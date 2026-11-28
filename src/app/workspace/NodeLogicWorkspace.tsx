@@ -3002,6 +3002,7 @@ export default function NodeLogicWorkspace({
             tokens={designTokens}
             logicNode={activeTransformPreviewNode}
             ownerLabel={ownerBreadcrumb.ownerName}
+            snapProfile={activeGraph.scope === 'component' ? 'component' : 'main'}
             onUpdateNodeData={(nodeId, patch) => {
               commitGraphUpdate(updateNodeDataInGraph(activeGraph, nodeId, patch), 'Update transform visually in canvas preview');
             }}

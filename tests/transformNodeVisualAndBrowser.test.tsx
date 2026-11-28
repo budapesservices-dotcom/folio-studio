@@ -16,7 +16,10 @@ vi.mock('preact/hooks', () => hookMocks);
 
 import { NodeLogicBrowser } from '../src/app/workspace/NodeLogicBrowser';
 import { NodeLogicNodeFields } from '../src/app/workspace/NodeLogicNodeFields';
-import { NodeLogicTransformPreview } from '../src/app/workspace/NodeLogicTransformPreview';
+import {
+  NodeLogicTransformPreview,
+  solveTransformPreviewDragSnap,
+} from '../src/app/workspace/NodeLogicTransformPreview';
 import type { NodeLogicOwnerContext } from '../src/app/workspace/nodeLogicGraphHelpers';
 import {
   createEllipseNode,
@@ -24,6 +27,7 @@ import {
   createInitialProject,
   createRectNode,
 } from '../src/core/document/factory';
+import { getEffectiveLayerStates } from '../src/core/document/layers';
 import { getActivePage } from '../src/core/document/project';
 import type { ComponentDefinition, EllipseNode, FolioProject, LogicGraph, RectNode } from '../src/core/document/types';
 import {
@@ -215,6 +219,100 @@ describe('Transform Node Visual Mode & CSS Mode', () => {
   it('computes accurate pixel delta for Set in Canvas drag operations', () => {
     const delta = computeVisualTransformDelta({ x: 30, y: 40 }, { x: 112.5, y: 24.2 });
     expect(delta).toEqual({ translateX: 82.5, translateY: -15.8 });
+  });
+
+  it('snaps Set in Canvas drag identically to native canvas (sibling alignment, artboard center, Shift axis-lock, Ctrl bypass)', () => {
+    const moving = makeRect({ id: 'moving-box', name: 'Moving', x: 50, y: 50, width: 100, height: 100 });
+    const sibling = makeRect({ id: 'sibling-box', name: 'Sibling', x: 240, y: 50, width: 100, height: 100 });
+    const canvasNodes = [moving, sibling];
+    const nodeById = new Map(canvasNodes.map((n) => [n.id, n]));
+    const layerStates = getEffectiveLayerStates(canvasNodes);
+
+    // Drag moving near sibling left edge (x = 240 => raw dx = 190, test 187 within snap threshold)
+    const snappedToSibling = solveTransformPreviewDragSnap({
+      targetNode: moving,
+      baseTranslateX: 0,
+      baseTranslateY: 0,
+      dragDeltaX: 187,
+      dragDeltaY: 1.5,
+      documentWidth: 800,
+      documentHeight: 600,
+      canvasNodes,
+      nodeById,
+      layerStates,
+      canvasUnitsPerPixel: 1,
+      profile: 'main',
+      shiftKey: false,
+      bypassSnap: false,
+      previousLock: null,
+    });
+    expect(snappedToSibling.translateX).toBe(190);
+    expect(snappedToSibling.translateY).toBe(0);
+    expect(snappedToSibling.guides.length).toBeGreaterThan(0);
+
+    // Drag near artboard horizontal center (400 - width/2 = 350 => dx = 300, test 298)
+    const snappedToCenter = solveTransformPreviewDragSnap({
+      targetNode: moving,
+      baseTranslateX: 0,
+      baseTranslateY: 0,
+      dragDeltaX: 298,
+      dragDeltaY: 201,
+      documentWidth: 800,
+      documentHeight: 600,
+      canvasNodes: [moving],
+      nodeById: new Map([[moving.id, moving]]),
+      layerStates: getEffectiveLayerStates([moving]),
+      canvasUnitsPerPixel: 1,
+      profile: 'main',
+      shiftKey: false,
+      bypassSnap: false,
+      previousLock: null,
+    });
+    expect(snappedToCenter.translateX).toBe(300);
+    expect(snappedToCenter.translateY).toBe(200);
+    expect(snappedToCenter.guides.length).toBeGreaterThan(0);
+
+    // Shift locks orthogonal axis strictly to base value
+    const shiftLocked = solveTransformPreviewDragSnap({
+      targetNode: moving,
+      baseTranslateX: 10,
+      baseTranslateY: 20,
+      dragDeltaX: 80,
+      dragDeltaY: 14,
+      documentWidth: 800,
+      documentHeight: 600,
+      canvasNodes: [moving],
+      nodeById: new Map([[moving.id, moving]]),
+      layerStates: getEffectiveLayerStates([moving]),
+      canvasUnitsPerPixel: 1,
+      profile: 'main',
+      shiftKey: true,
+      bypassSnap: false,
+      previousLock: null,
+    });
+    expect(shiftLocked.translateY).toBe(20);
+
+    // Ctrl/Cmd bypasses snapping and emits zero guides
+    const bypassed = solveTransformPreviewDragSnap({
+      targetNode: moving,
+      baseTranslateX: 0,
+      baseTranslateY: 0,
+      dragDeltaX: 187,
+      dragDeltaY: 1.5,
+      documentWidth: 800,
+      documentHeight: 600,
+      canvasNodes,
+      nodeById,
+      layerStates,
+      canvasUnitsPerPixel: 1,
+      profile: 'main',
+      shiftKey: false,
+      bypassSnap: true,
+      previousLock: null,
+    });
+    expect(bypassed.translateX).toBe(187);
+    expect(bypassed.translateY).toBe(1.5);
+    expect(bypassed.guides).toEqual([]);
   });
 
   it('renders Visual Mode by default with Move/Rotate/Scale + Set in Canvas, and writes back to node.data.transform', () => {
