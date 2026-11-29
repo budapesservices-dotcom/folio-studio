@@ -1119,7 +1119,7 @@ export function buildLivePreviewLogicScript(
           '            invokeHttpProxy({ url: reqUrl, method: "GET", headers: reqHeaders || undefined, authSecretRef: authRef || undefined }, function (resObj) {',
           '              var ok = Boolean(resObj && resObj.ok);',
           '              var listData = ok ? normalizeExternalList(resObj.data) : [];',
-          '              var extState = { data: listData, count: listData.length, status: resObj ? resObj.status : 0, ok: ok, error: resObj ? resObj.error : undefined };',
+          '              var extState = { data: listData, count: listData.length, status: resObj ? resObj.status : 0, ok: ok, simulated: false, mode: "live", error: resObj ? resObj.error : undefined };',
           '              externalDataByNodeId[enid] = extState;',
           '              if (ok) {',
           '                var resCtx = cloneCtx(ectx, enid, extState);',
@@ -1129,13 +1129,15 @@ export function buildLivePreviewLogicScript(
           '            });',
           '          })(g, n.id, ctx, extFullUrl, extNetCfg.globalHeaders, n.data.useAuth ? extNetCfg.authSecretRef : "");',
           '        } else {',
-          '          externalDataByNodeId[n.id] = { data: [], count: 0, status: 200, ok: true };',
-          '          pushOut(g, n.id, item.outPortId || "onReady", cloneCtx(ctx, n.id, { data: [], count: 0 }));',
+          '          var simExt = { data: [], count: 0, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: "Simulated External Data source (executionMode is not \'live\'); no external server was contacted." };',
+          '          externalDataByNodeId[n.id] = simExt;',
+          '          pushOut(g, n.id, item.outPortId || "onReady", cloneCtx(ctx, n.id, simExt));',
           '        }',
         ]
       : [
-          '        externalDataByNodeId[n.id] = { data: [], count: 0, status: 200, ok: true };',
-          '        pushOut(g, n.id, item.outPortId || "onReady", cloneCtx(ctx, n.id, { data: [], count: 0 }));',
+          '        var simExt = { data: [], count: 0, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: "Simulated External Data source (executionMode is not \'live\'); no external server was contacted." };',
+          '        externalDataByNodeId[n.id] = simExt;',
+          '        pushOut(g, n.id, item.outPortId || "onReady", cloneCtx(ctx, n.id, simExt));',
         ]),
     '      } else if (n.type.indexOf("event.") === 0) {',
     '        var ep = Object.assign({}, item.initPayload || {}, ctx.origin ? { targetLayerId: ctx.origin.layerId, originName: ctx.origin.name } : {});',
@@ -1761,7 +1763,7 @@ export function buildLivePreviewLogicScript(
           '          (function (hg, hnid, hctx, reqUrl, reqMethod, reqHeaders, reqBody, authRef) {',
           '            invokeHttpProxy({ url: reqUrl, method: reqMethod, headers: reqHeaders || undefined, body: reqMethod !== "GET" && reqMethod !== "HEAD" ? (typeof reqBody === "string" ? (reqBody || undefined) : (reqBody ? JSON.stringify(reqBody) : undefined)) : undefined, authSecretRef: authRef || undefined }, function (resObj) {',
           '              var ok = Boolean(resObj && resObj.ok);',
-          '              var outObj = { data: resObj ? resObj.data : null, status: resObj ? resObj.status : 0, ok: ok, error: resObj ? resObj.error : undefined };',
+          '              var outObj = { data: resObj ? resObj.data : null, status: resObj ? resObj.status : 0, ok: ok, simulated: false, mode: "live", error: resObj ? resObj.error : undefined };',
           '              httpResponseByNodeId[hnid] = outObj;',
           '              var resCtx = cloneCtx(hctx, hnid, outObj);',
           '              var nextItems = collectOutItems(hg, hnid, ok ? "success" : "error", resCtx);',
@@ -1769,24 +1771,26 @@ export function buildLivePreviewLogicScript(
           '            });',
           '          })(g, n.id, ctx, fullUrl, hMethod, netCfg.globalHeaders, hBody, n.data.useAuth ? netCfg.authSecretRef : "");',
           '        } else {',
-          '          var simRes = { ok: true, method: hMethod, url: hUrl, data: { items: [] } };',
-          '          httpResponseByNodeId[n.id] = { data: simRes, status: 200, ok: true };',
-          '          var httpCtx = cloneCtx(ctx, n.id, { data: simRes, status: 200 });',
+          '          var simDiag = "Simulated HTTP response (executionMode is not \'live\'); no external server was contacted.";',
+          '          var simRes = { simulated: true, mode: "simulated", ok: false, status: 0, method: hMethod, url: hUrl, data: { items: [] }, diagnostic: simDiag };',
+          '          httpResponseByNodeId[n.id] = { data: simRes, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: simDiag };',
+          '          var httpCtx = cloneCtx(ctx, n.id, { data: simRes, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: simDiag });',
           '          pushOut(g, n.id, "loading", httpCtx);',
           '          pushOut(g, n.id, "success", httpCtx);',
           '        }',
         ]
       : [
-          '        var simRes = { ok: true, method: hMethod, url: hUrl, data: { items: [] } };',
-          '        httpResponseByNodeId[n.id] = { data: simRes, status: 200, ok: true };',
-          '        var httpCtx = cloneCtx(ctx, n.id, { data: simRes, status: 200 });',
+          '        var simDiag = "Simulated HTTP response (executionMode is not \'live\'); no external server was contacted.";',
+          '        var simRes = { simulated: true, mode: "simulated", ok: false, status: 0, method: hMethod, url: hUrl, data: { items: [] }, diagnostic: simDiag };',
+          '        httpResponseByNodeId[n.id] = { data: simRes, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: simDiag };',
+          '        var httpCtx = cloneCtx(ctx, n.id, { data: simRes, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: simDiag });',
           '        pushOut(g, n.id, "loading", httpCtx);',
           '        pushOut(g, n.id, "success", httpCtx);',
         ]),
     '      } else if (n.type === "network.socket") {',
     '        var sAct = String(n.data.action || "listen");',
     '        var sChan = String(n.data.channel || "updates");',
-    '        var sockCtx = cloneCtx(ctx, n.id, { action: sAct, channel: sChan, connected: false, simulated: true });',
+    '        var sockCtx = cloneCtx(ctx, n.id, { action: sAct, channel: sChan, connected: false, simulated: true, mode: "simulated", diagnostic: "Simulated WebSocket event; live WebSocket transport is not enabled in exported static runtime." });',
     '        if (sAct === "listen" || sAct === "connect") pushOut(g, n.id, "onMessage", sockCtx);',
     '      }',
     '    }',
@@ -1965,6 +1969,12 @@ export function buildLivePreviewLogicScript(
   ].join('\n');
 }
 
+export const REACT_LOGIC_OVERRIDE_TYPE =
+  '{ visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }';
+
+export const REACT_LOGIC_EVENT_KIND_UNION =
+  '"click" | "double-click" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop"';
+
 export interface ReactPageLogicPlan {
   readonly hasLogic: boolean;
   readonly needsUseEffect: boolean;
@@ -2049,7 +2059,11 @@ export function buildReactPageLogicPlan(
                 const spring = easing === 'spring'
                   ? resolveLayerSpringParams(prop as unknown as Record<string, unknown>)
                   : undefined;
-                setLayerTimingFnByNodeId[`${n.id}::${prop.id}`] = buildLayerCssTimingFunction(easing, spring, durMs);
+                const cssTiming = buildLayerCssTimingFunction(easing, spring, durMs);
+                setLayerTimingFnByNodeId[`${g.id}::${n.id}::${prop.id}`] = cssTiming;
+                if (!Object.prototype.hasOwnProperty.call(setLayerTimingFnByNodeId, `${n.id}::${prop.id}`)) {
+                  setLayerTimingFnByNodeId[`${n.id}::${prop.id}`] = cssTiming;
+                }
               }
             }
           }
@@ -2058,20 +2072,23 @@ export function buildReactPageLogicPlan(
           if (durMs > 0) {
             const easing = normalizeSetLayerEasing(n.data.transitionEasing);
             const spring = easing === 'spring' ? resolveLayerSpringParams(n.data) : undefined;
-            setLayerTimingFnByNodeId[n.id] = buildLayerCssTimingFunction(easing, spring, durMs);
+            const cssTiming = buildLayerCssTimingFunction(easing, spring, durMs);
+            setLayerTimingFnByNodeId[`${g.id}::${n.id}`] = cssTiming;
+            if (!Object.prototype.hasOwnProperty.call(setLayerTimingFnByNodeId, n.id)) {
+              setLayerTimingFnByNodeId[n.id] = cssTiming;
+            }
           }
         }
       }
     }
   }
 
-  const overrideType =
-    '{ visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }';
+  const overrideType = REACT_LOGIC_OVERRIDE_TYPE;
   const varValType = 'string | number | boolean | unknown[] | Record<string, unknown>';
   const graphArrayType =
     'Array<{ id: string; instanceId?: string; nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>; connections: Array<{ sourceNodeId: string; sourcePortId: string; targetNodeId: string; targetPortId: string }>; bakedFrames: Array<{ id: string; title: string; childNodeIds: string[]; compiledPlan: { entryNodeIds: string[]; steps: Array<{ nodeId: string; nextByPort: Record<string, Array<{ targetNodeId: string; targetPort: string }>>; dataInputs: Record<string, { sourceNodeId: string; sourcePort: string }> }> } }> }>';
   const nodeMetaType =
-    'Record<string, { name: string; type: string; visible: boolean; display: string; text?: string; fill?: string; opacity?: number; componentId?: string; instanceId?: string; animationIds?: string[]; children?: Array<{ id: string; name: string; type: string }> }>';
+    'Record<string, { name: string; type: string; visible: boolean; display: string; text?: string; fill?: string; opacity?: number; componentId?: string; instanceId?: string; variantSelection?: Record<string, string>; baseText?: string; baseFill?: string; baseStroke?: string; baseVisible?: boolean; lockText?: boolean; lockFill?: boolean; lockStroke?: boolean; lockVisible?: boolean; animationIds?: string[]; children?: Array<{ id: string; name: string; type: string }> }>';
   const triggerKindUnion =
     '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop" | "enter-view" | "leave-view" | "page-scroll" | "resize" | "page-load" | "key-down" | "key-up" | "__resume__"';
   const usesStorage = graphsUseStorage(graphs);
@@ -2165,8 +2182,8 @@ export function buildReactPageLogicPlan(
     '  const logicExecCounterRef = React.useRef<number>(0);',
     '  const logicTimersRef = React.useRef<Record<string, ReturnType<typeof setInterval>>>({});',
     '  const logicTimeoutsRef = React.useRef<Set<ReturnType<typeof setTimeout>>>(new Set());',
-    '  const logicHttpResponsesRef = React.useRef<Record<string, { data: unknown; status: number; ok: boolean; error?: string }>>({});',
-    '  const logicExternalDataRef = React.useRef<Record<string, { data: unknown[]; count: number; status: number; ok: boolean; error?: string }>>({});',
+    '  const logicHttpResponsesRef = React.useRef<Record<string, { data: unknown; status: number; ok: boolean; simulated?: boolean; mode?: "live" | "simulated"; diagnostic?: string; error?: string }>>({});',
+    '  const logicExternalDataRef = React.useRef<Record<string, { data: unknown[]; count: number; status: number; ok: boolean; simulated?: boolean; mode?: "live" | "simulated"; diagnostic?: string; error?: string }>>({});',
     '  const logicMountedRef = React.useRef<boolean>(true);',
     `  const logicGraphs: ${graphArrayType} = ${JSON.stringify(config.graphs)};`,
     `  const logicNodeMeta: ${nodeMetaType} = ${JSON.stringify(config.nodeMeta)};`,
@@ -2735,21 +2752,24 @@ export function buildReactPageLogicPlan(
           '            const ok = Boolean(resObj?.ok);',
           '            const rawData = resObj?.data;',
           '            const listData = ok ? (Array.isArray(rawData) ? rawData : (rawData && typeof rawData === "object" && Array.isArray((rawData as Record<string, unknown>).items) ? ((rawData as Record<string, unknown>).items as unknown[]) : (rawData && typeof rawData === "object" && Array.isArray((rawData as Record<string, unknown>).data) ? ((rawData as Record<string, unknown>).data as unknown[]) : (rawData !== null && rawData !== undefined && rawData !== "" ? [rawData] : [])))) : [];',
-          '            const extState = { data: listData, count: listData.length, status: resObj?.status ?? 0, ok, error: resObj?.error };',
+          '            const extState = { data: listData, count: listData.length, status: resObj?.status ?? 0, ok, simulated: false, mode: "live" as const, error: resObj?.error };',
           '            logicExternalDataRef.current[extNodeId] = extState;',
           '            if (ok) runLogicTrigger("__resume__", undefined, undefined, { graphId: extGraphId, nodeId: extNodeId, outPortId: "onReady", ctx: cloneCtx(ctx, extNodeId, extState) });',
           '          }).catch((err: unknown) => {',
           '            if (!logicMountedRef.current) return;',
-          '            logicExternalDataRef.current[extNodeId] = { data: [], count: 0, status: 0, ok: false, error: err instanceof Error ? err.message : "Network error" };',
+          '            const errMsg = err instanceof Error ? err.message : "Network error";',
+          '            logicExternalDataRef.current[extNodeId] = { data: [], count: 0, status: 0, ok: false, simulated: false, mode: "live", error: errMsg, diagnostic: `Live External Data request failed via /api/logic/http-proxy: ${errMsg}` };',
           '          });',
           '        } else {',
-          '          logicExternalDataRef.current[n.id] = { data: [], count: 0, status: 200, ok: true };',
-          '          enqueueOut(step.ig, n.id, step.outPortId ?? "onReady", cloneCtx(ctx, n.id, { data: [], count: 0 }));',
+          '          const simExt = { data: [] as unknown[], count: 0, status: 0, ok: false, simulated: true, mode: "simulated" as const, diagnostic: "Simulated External Data source (executionMode is not \'live\'); no external server was contacted." };',
+          '          logicExternalDataRef.current[n.id] = simExt;',
+          '          enqueueOut(step.ig, n.id, step.outPortId ?? "onReady", cloneCtx(ctx, n.id, simExt));',
           '        }',
         ]
       : [
-          '        logicExternalDataRef.current[n.id] = { data: [], count: 0, status: 200, ok: true };',
-          '        enqueueOut(step.ig, n.id, step.outPortId ?? "onReady", cloneCtx(ctx, n.id, { data: [], count: 0 }));',
+          '        const simExt = { data: [] as unknown[], count: 0, status: 0, ok: false, simulated: true, mode: "simulated" as const, diagnostic: "Simulated External Data source (executionMode is not \'live\'); no external server was contacted." };',
+          '        logicExternalDataRef.current[n.id] = simExt;',
+          '        enqueueOut(step.ig, n.id, step.outPortId ?? "onReady", cloneCtx(ctx, n.id, simExt));',
         ]),
     '      } else if (n.type.startsWith("event.")) {',
     '        const ep: Record<string, unknown> = { ...(step.initPayload ?? {}), ...(ctx.origin ? { targetLayerId: ctx.origin.layerId, originName: ctx.origin.name } : {}) };',
@@ -2893,8 +2913,9 @@ export function buildReactPageLogicPlan(
     '                nextVal = hasDyn ? Boolean(dynVal) : Boolean(pr.disabled);',
     '              }',
     '              const pId = String(pr.id ?? "");',
-    '              const tMs = typeof pr.transitionMs === "number" && pr.transitionMs > 0 ? Math.min(5000, Math.round(pr.transitionMs)) : 0;',
-    '              const tFn = logicLayerTimingFns[`${n.id}::${pId}`] ?? "ease-out";',
+    '              const rawTrMs = Number(pr.transitionMs ?? 0);',
+    '              const tMs = Number.isFinite(rawTrMs) && rawTrMs > 0 ? Math.min(5000, Math.round(rawTrMs)) : 0;',
+    '              const tFn = logicLayerTimingFns[`${step.ig.graph.id}::${n.id}::${pId}`] ?? logicLayerTimingFns[`${n.id}::${pId}`] ?? "ease-out";',
     '              prepared.push({ tid: mTid, propId: pId, prop: pk, val: nextVal, transMs: tMs, timingFn: tFn });',
     '            }',
     '          }',
@@ -2907,7 +2928,7 @@ export function buildReactPageLogicPlan(
     '              touched.add(op.tid);',
     '              const prevOv = nextOverrides[op.tid] ?? {};',
     '              const nextPropTr: Record<string, string> = { ...(prevOv.propTransitions ?? {}) };',
-    '              const cssTrProps = op.prop === "transform" ? ["transform"] : op.prop === "opacity" || op.prop === "disabled" ? ["opacity"] : op.prop === "fill" ? (logicNodeMeta[op.tid]?.type === "text" ? ["color"] : ["background"]) : [];',
+    '              const cssTrProps = op.prop === "transform" ? ["transform"] : op.prop === "opacity" || op.prop === "disabled" ? ["opacity"] : op.prop === "fill" ? (logicNodeMeta[op.tid]?.type === "text" ? ["color"] : logicNodeMeta[op.tid]?.type === "path" ? ["fill"] : ["background-color", "background"]) : [];',
     '              for (const cp of cssTrProps) {',
     '                if (op.transMs > 0) nextPropTr[cp] = `${cp} ${op.transMs}ms ${op.timingFn}`;',
     '                else delete nextPropTr[cp];',
@@ -2941,13 +2962,14 @@ export function buildReactPageLogicPlan(
     '        const prop = String(n.data.property ?? "text");',
     '        const hasVal = hasDynIn(step.ig, n, "value", ctx, "pipelineRef");',
     '        const val = hasVal ? resolveIn(step.ig, n, "value", null, seen, ctx, "pipelineRef") : undefined;',
-    '        const transMs = typeof n.data.transitionMs === "number" && n.data.transitionMs > 0 ? Math.min(5000, Math.round(n.data.transitionMs)) : 0;',
-    '        const timingFn = logicLayerTimingFns[n.id] ?? "ease-out";',
+    '        const rawTransMs = Number(n.data.transitionMs ?? 0);',
+    '        const transMs = Number.isFinite(rawTransMs) && rawTransMs > 0 ? Math.min(5000, Math.round(rawTransMs)) : 0;',
+    '        const timingFn = logicLayerTimingFns[`${step.ig.graph.id}::${n.id}`] ?? logicLayerTimingFns[n.id] ?? "ease-out";',
     '        let applied: unknown = null;',
     '        if (tid) {',
     '          const prevOv = nextOverrides[tid] ?? {};',
     '          const nextPropTr: Record<string, string> = { ...(prevOv.propTransitions ?? {}) };',
-    '          const cssTrProps = prop === "transform" ? ["transform"] : prop === "opacity" || prop === "disabled" ? ["opacity"] : prop === "fill" ? (logicNodeMeta[tid]?.type === "text" ? ["color"] : ["background"]) : [];',
+    '          const cssTrProps = prop === "transform" ? ["transform"] : prop === "opacity" || prop === "disabled" ? ["opacity"] : prop === "fill" ? (logicNodeMeta[tid]?.type === "text" ? ["color"] : logicNodeMeta[tid]?.type === "path" ? ["fill"] : ["background-color", "background"]) : [];',
     '          for (const cp of cssTrProps) {',
     '            if (transMs > 0) nextPropTr[cp] = `${cp} ${transMs}ms ${timingFn}`;',
     '            else delete nextPropTr[cp];',
@@ -3248,33 +3270,36 @@ export function buildReactPageLogicPlan(
           '          }).then((resp) => resp.text().then((txt) => { try { return JSON.parse(txt) as { ok?: boolean; data?: unknown; status?: number; error?: string }; } catch { return { ok: false, data: txt, status: resp.status, error: `Proxy returned non-JSON HTTP ${resp.status}` }; } })).then((resObj) => {',
           '            if (!logicMountedRef.current) return;',
           '            const ok = Boolean(resObj?.ok);',
-          '            const outObj = { data: resObj?.data ?? null, status: resObj?.status ?? 0, ok, error: resObj?.error };',
+          '            const outObj = { data: resObj?.data ?? null, status: resObj?.status ?? 0, ok, simulated: false, mode: "live" as const, error: resObj?.error };',
           '            logicHttpResponsesRef.current[reqNodeId] = outObj;',
           '            const resCtx = cloneCtx(ctx, reqNodeId, outObj);',
           '            runLogicTrigger("__resume__", undefined, undefined, { graphId: reqGraphId, nodeId: reqNodeId, outPortId: ok ? "success" : "error", ctx: resCtx });',
           '          }).catch((err: unknown) => {',
           '            if (!logicMountedRef.current) return;',
-          '            const errObj = { data: null, status: 0, ok: false, error: err instanceof Error ? err.message : "Network error" };',
+          '            const errMsg = err instanceof Error ? err.message : "Network error";',
+          '            const errObj = { data: null, status: 0, ok: false, simulated: false, mode: "live" as const, error: errMsg, diagnostic: `Live HTTP request failed via /api/logic/http-proxy: ${errMsg}` };',
           '            logicHttpResponsesRef.current[reqNodeId] = errObj;',
           '            const errCtx = cloneCtx(ctx, reqNodeId, errObj);',
           '            runLogicTrigger("__resume__", undefined, undefined, { graphId: reqGraphId, nodeId: reqNodeId, outPortId: "error", ctx: errCtx });',
           '          });',
           '        } else {',
-          '          const simPayload = { ok: true, method: hMethod, url: hUrl, data: { items: [] } };',
-          '          logicHttpResponsesRef.current[n.id] = { data: simPayload, status: 200, ok: true };',
-          '          const httpCtx = cloneCtx(ctx, n.id, { data: simPayload, status: 200 });',
+          '          const simDiag = "Simulated HTTP response (executionMode is not \'live\'); no external server was contacted.";',
+          '          const simPayload = { simulated: true, mode: "simulated" as const, ok: false, status: 0, method: hMethod, url: hUrl, data: { items: [] }, diagnostic: simDiag };',
+          '          logicHttpResponsesRef.current[n.id] = { data: simPayload, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: simDiag };',
+          '          const httpCtx = cloneCtx(ctx, n.id, { data: simPayload, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: simDiag });',
           '          enqueueOut(step.ig, n.id, "loading", httpCtx); enqueueOut(step.ig, n.id, "success", httpCtx);',
           '        }',
         ]
       : [
-          '        const simPayload = { ok: true, method: String(n.data.method ?? "GET"), url: String(n.data.url ?? "/api/items"), data: { items: [] } };',
-          '        logicHttpResponsesRef.current[n.id] = { data: simPayload, status: 200, ok: true };',
-          '        const httpCtx = cloneCtx(ctx, n.id, { data: simPayload, status: 200 });',
+          '        const simDiag = "Simulated HTTP response (executionMode is not \'live\'); no external server was contacted.";',
+          '        const simPayload = { simulated: true, mode: "simulated" as const, ok: false, status: 0, method: String(n.data.method ?? "GET").toUpperCase(), url: String(n.data.url ?? "/api/items"), data: { items: [] }, diagnostic: simDiag };',
+          '        logicHttpResponsesRef.current[n.id] = { data: simPayload, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: simDiag };',
+          '        const httpCtx = cloneCtx(ctx, n.id, { data: simPayload, status: 0, ok: false, simulated: true, mode: "simulated", diagnostic: simDiag });',
           '        enqueueOut(step.ig, n.id, "loading", httpCtx); enqueueOut(step.ig, n.id, "success", httpCtx);',
         ]),
     '      } else if (n.type === "network.socket") {',
     '        const sockAct = String(n.data.action ?? "listen");',
-    '        if (sockAct === "listen" || sockAct === "connect") enqueueOut(step.ig, n.id, "onMessage", cloneCtx(ctx, n.id, { action: sockAct, channel: String(n.data.channel ?? "updates"), connected: false, simulated: true }));',
+    '        if (sockAct === "listen" || sockAct === "connect") enqueueOut(step.ig, n.id, "onMessage", cloneCtx(ctx, n.id, { action: sockAct, channel: String(n.data.channel ?? "updates"), connected: false, simulated: true, mode: "simulated", diagnostic: "Simulated WebSocket event; live WebSocket transport is not enabled in exported static runtime." }));',
     '      }',
     '    }',
     '    };',

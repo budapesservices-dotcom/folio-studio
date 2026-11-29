@@ -770,13 +770,18 @@ describe('Component Variant Editor — Per-Layer Visibility Overrides & Set Vari
     expect(preview.elements.get(`${instance.id}__${ids.bg}`)?.style.background).toBe('#1E293B');
     expect(preview.elements.get(`${instance.id}__${ids.bg}`)?.style.borderColor).toBe('#334155');
 
-    // 3. React Codegen CSS rules contain both display: none (Compact) and display: block (Default)
+    // 3. React Codegen CSS rules use transition-capable visibility (opacity + visibility + pointer-events)
+    // instead of abrupt `display: none;` so animations & transitions are never cut off
     const reactCompiled = compileFolioProject(project, { target: 'react' });
     const compCss = reactCompiled.files.find((f) => f.path === 'src/components/RichCard.css')?.content ?? '';
     expect(compCss).toContain('[data-variant-state="Compact"]');
-    expect(compCss).toContain('display: none;');
+    expect(compCss).toContain('opacity: 0;');
+    expect(compCss).toContain('visibility: hidden;');
+    expect(compCss).toContain('pointer-events: none;');
     expect(compCss).toContain('[data-variant-state="Default"]');
-    expect(compCss).toContain('display: block;');
+    expect(compCss).toContain('opacity: 1;');
+    expect(compCss).toContain('visibility: visible;');
+    expect(compCss).toContain('prefers-reduced-motion: reduce');
   });
 
   it('maintains full backward compatibility with legacy components that have variants without explicit visible overrides', () => {

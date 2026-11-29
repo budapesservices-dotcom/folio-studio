@@ -620,8 +620,9 @@ describe('Phase 2 — Component-Scoped Per-Instance Logic Execution Contract', (
     expect(reactHarness.getText('inst-local__title')).toBe('Local Override Title');
     expect(reactHarness.getText('inst-slot__title')).toBe('Slot Assigned Title');
     reactHarness.click('inst-local__panel');
-    expect(reactHarness.getStyle('inst-local__badge').display).toBe('block');
-    expect(reactHarness.getStyle('inst-slot__badge').display).toBeUndefined();
+    expect(reactHarness.getStyle('inst-local__badge').visibility).toBe('visible');
+    expect(reactHarness.getStyle('inst-local__badge').opacity).toBe(1);
+    expect(reactHarness.getStyle('inst-slot__badge').visibility).toBeUndefined();
   });
 
   it('propagates PipelineContext.origin and isolates Baked Frame private memory across nested component instances in all 3 runtimes', () => {

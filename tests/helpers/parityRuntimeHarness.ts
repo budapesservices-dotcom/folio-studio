@@ -436,6 +436,7 @@ export function createReactTsxHarness(
   let stateCursor = 0;
   let refCursor = 0;
   let effectCursor = 0;
+  let idCursor = 0;
   let stateDirty = false;
 
   const docListeners: Record<string, Array<(ev: unknown) => void>> = {};
@@ -582,6 +583,10 @@ export function createReactTsxHarness(
         pendingEffects.push({ cb, ran: false });
       }
     },
+    useId(): string {
+      const idx = idCursor++;
+      return `:r${idx}:`;
+    },
   };
 
   const moduleCache = new Map<string, Record<string, unknown>>();
@@ -653,6 +658,7 @@ export function createReactTsxHarness(
     stateCursor = 0;
     refCursor = 0;
     effectCursor = 0;
+    idCursor = 0;
     stateDirty = false;
     const raw = PageComponent({
       onNavigate: (route: string) => {
@@ -809,6 +815,9 @@ export function createReactTsxHarness(
         cb(ev);
       }
       rerender();
+    },
+    findAll(predicate: (node: RenderedVNode) => boolean) {
+      return findAllNodesByPredicate(currentTree, predicate);
     },
     rerender,
   };

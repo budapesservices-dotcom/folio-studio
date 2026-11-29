@@ -59,6 +59,7 @@ import {
   intervalsToSvgStrokeDash,
 } from '../../core/document/pathStudio';
 import { getAssetBundlePath, resolveAssetDisplayUrl, resolvePortableAssetUrl } from '../../core/persistence/assetStore';
+import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 import {
   escapeAttr,
   escapeHtml,
@@ -464,6 +465,24 @@ export function collectDynamicTransformTargets(graphs: readonly LogicGraph[]): D
   for (const graph of graphs) {
     for (const node of graph.nodes) {
       if (node.type !== 'action.set-layer') continue;
+      const parsed = parseSetLayerActionsConfig(node.data);
+      if (parsed.mode === 'multi') {
+        for (const group of parsed.config.targets) {
+          const hasTransformProp = group.properties.some((p) => p.property === 'transform');
+          if (!hasTransformProp) continue;
+          if (group.target.targetMode === 'pipeline') {
+            hasWildcard = true;
+            continue;
+          }
+          const targetId = typeof group.target.targetNodeId === 'string' ? group.target.targetNodeId.trim() : '';
+          if (targetId) {
+            ids.add(targetId);
+          } else {
+            hasWildcard = true;
+          }
+        }
+        continue;
+      }
       if (String(node.data?.property ?? '') !== 'transform') continue;
       if (node.data?.targetMode === 'pipeline') {
         hasWildcard = true;
@@ -583,6 +602,37 @@ export interface VectorMaskDefsOptions {
     readonly staticTransform: string;
   }) => string | undefined;
   readonly jsxMaskBaseIdExpr?: (localNodeId: string) => string;
+  readonly jsxMaskIdExpr?: (baseMaskId: string, nodeId: string, mode: 'inside' | 'outside') => string;
+}
+
+export function collectSvgMaskIdsByNodeId(
+  nodes: readonly DesignNode[],
+  prefix: string,
+  options: { readonly idPrefix?: string; readonly dynamicTransformTargets?: DynamicTransformTargets } = {},
+): Map<string, string> {
+  const { idPrefix = '', dynamicTransformTargets } = options;
+  const nodeById = new Map<string, DesignNode>();
+  for (const item of nodes) {
+    nodeById.set(item.id, item);
+  }
+  const result = new Map<string, string>();
+  for (const node of nodes) {
+    if (!node.clipMaskBaseId || node.onCanvas === false) continue;
+    const base = nodeById.get(node.clipMaskBaseId);
+    if (!base) continue;
+    const isDynamicTransform = isMaskBaseDynamicallyTransformed(
+      node,
+      base,
+      nodeById,
+      nodes,
+      idPrefix,
+      dynamicTransformTargets,
+    );
+    if (!needsSvgMaskForClip(node, base, { isDynamicTransform })) continue;
+    const mode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
+    result.set(node.id, buildVectorMaskId(prefix, node.id, mode));
+  }
+  return result;
 }
 
 export function buildVectorMaskDefsLines(
@@ -592,7 +642,7 @@ export function buildVectorMaskDefsLines(
   indent: string,
   options: VectorMaskDefsOptions = {},
 ): string[] {
-  const { idPrefix = '', dynamicTransformTargets, jsxTransformExpr, jsxMaskBaseIdExpr } = options;
+  const { idPrefix = '', dynamicTransformTargets, jsxTransformExpr, jsxMaskBaseIdExpr, jsxMaskIdExpr } = options;
   const nodeById = new Map<string, DesignNode>();
   const childrenByParent = new Map<string, DesignNode[]>();
   for (const item of nodes) {
@@ -745,8 +795,13 @@ export function buildVectorMaskDefsLines(
       ? `<g transform="${escapeAttr(`rotate(${roundCss(-nodeRot)} ${roundCss(node.width / 2)} ${roundCss(node.height / 2)})`)}">${shapeEl}</g>`
       : shapeEl;
 
+    const maskIdAttr =
+      jsxMode && jsxMaskIdExpr
+        ? `id={${jsxMaskIdExpr(maskId, node.id, mode)}}`
+        : `id="${escapeAttr(maskId)}"`;
+
     maskBlocks.push(
-      `${indent}    <mask id="${escapeAttr(maskId)}" maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000">`,
+      `${indent}    <mask ${maskIdAttr} maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000">`,
       `${indent}      <rect x="-10000" y="-10000" width="20000" height="20000" fill="${bgFill}" />`,
       `${indent}      ${wrappedShapeEl}`,
       `${indent}    </mask>`,
@@ -1001,6 +1056,8 @@ export function buildNodeCssDeclarations(
     morphNodeIds?: ReadonlySet<string>;
     trimNodeIds?: ReadonlySet<string>;
     emittedId?: string;
+    omitVectorMaskCss?: boolean;
+    omitShapeClipCss?: boolean;
   },
 ): string[] {
   const {
@@ -1017,6 +1074,8 @@ export function buildNodeCssDeclarations(
     morphNodeIds,
     trimNodeIds,
     emittedId,
+    omitVectorMaskCss,
+    omitShapeClipCss,
   } = options;
   const declarations: string[] = [];
 
@@ -1412,7 +1471,7 @@ export function buildNodeCssDeclarations(
       declarations.push('pointer-events: auto;');
     }
   } else if (node.type === 'path' && node.isContainer === true) {
-    if (node.clipContent === true) {
+    if (node.clipContent === true && !omitShapeClipCss) {
       const clipId = buildShapeContainerClipId(maskPrefix ?? 'page', node.id);
       declarations.push(`clip-path: url(#${clipId});`);
       declarations.push(`-webkit-clip-path: url(#${clipId});`);
@@ -1509,9 +1568,11 @@ export function buildNodeCssDeclarations(
         dynamicTransformTargets,
       );
       if (needsSvgMaskForClip(node, base, { isDynamicTransform })) {
-        const maskId = buildVectorMaskId(maskPrefix ?? 'page', node.id, mode);
-        declarations.push(`mask: url(#${maskId});`);
-        declarations.push(`-webkit-mask: url(#${maskId});`);
+        if (!omitVectorMaskCss) {
+          const maskId = buildVectorMaskId(maskPrefix ?? 'page', node.id, mode);
+          declarations.push(`mask: url(#${maskId});`);
+          declarations.push(`-webkit-mask: url(#${maskId});`);
+        }
       } else if (base.type === 'ellipse') {
         const rx = roundCss(Math.max(0.5, base.width / 2));
         const ry = roundCss(Math.max(0.5, base.height / 2));
@@ -1581,6 +1642,14 @@ const MAX_COMPONENT_RENDER_DEPTH = 16;
 
 export interface CompilePageHtmlCssOptions {
   assetMode?: 'bundle' | 'inline' | 'portable';
+  /**
+   * When true (used by React codegen), skips emitting internal `.f-...__...`
+   * CSS rules for component-instance children and `.f-...__inner` scale
+   * wrappers because React renders components via `<Component />` with `.fc-*`
+   * styles from `src/components/<Comp>.css`. Keeps page wrappers, instance
+   * wrappers, responsive layout rules, custom CSS, and extension CSS intact.
+   */
+  skipInstanceChildrenCss?: boolean;
 }
 
 export function compilePageHtmlCss(
@@ -1590,6 +1659,7 @@ export function compilePageHtmlCss(
 ): CompiledPageArtifacts {
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const assetMode = options.assetMode ?? 'bundle';
+  const skipInstanceChildrenCss = options.skipInstanceChildrenCss === true;
   const tokens = getProjectDesignTokens(project);
   const morphNodeIds = collectPageMorphNodeIds(project, page);
   const trimNodeIds = collectPageTrimNodeIds(project, page);
@@ -1967,7 +2037,9 @@ export function compilePageHtmlCss(
     } else if (node.type === 'component-instance') {
       const wrapperTag = isVoidHtmlTag(tag) ? 'div' : tag;
       const master = componentsById.get(node.componentId);
-      if (master && !visitedComponentIds.has(master.id) && componentDepth < MAX_COMPONENT_RENDER_DEPTH) {
+      if (skipInstanceChildrenCss) {
+        htmlBodyLines.push(`${indent}<${wrapperTag} ${attrs.join(' ')}></${wrapperTag}>`);
+      } else if (master && !visitedComponentIds.has(master.id) && componentDepth < MAX_COMPONENT_RENDER_DEPTH) {
         const nextVisited = new Set(visitedComponentIds);
         nextVisited.add(master.id);
         const resolvedRaw = resolveComponentInstanceNodes(node, master, tokens);

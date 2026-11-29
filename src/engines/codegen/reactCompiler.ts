@@ -41,6 +41,7 @@ import {
   buildShapeContainerClipId,
   buildVectorMaskDefsLines,
   collectDynamicTransformTargets,
+  collectSvgMaskIdsByNodeId,
   getNodeBorderInset,
   isVoidHtmlTag,
   resolveSemanticTag,
@@ -65,9 +66,13 @@ import { isBuiltInLogicNodeType } from '../prototype/catalog';
 import {
   buildReactPageLogicPlan,
   emitCssTransformToSvgHelperLines,
+  REACT_LOGIC_EVENT_KIND_UNION,
+  REACT_LOGIC_OVERRIDE_TYPE,
   type ReactPageLogicPlan,
 } from '../prototype/codegen';
 import { getApplicableGraphsForPage } from '../prototype/runtime';
+import { collectPageComponentInstances } from '../prototype/componentScope';
+import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 
 function escapeJsxText(value: string): string {
   return value
@@ -117,6 +122,8 @@ function buildInlineJsxSvgLines(
     readonly asBackdrop?: boolean;
     readonly forceEvenOdd?: boolean;
     readonly containerClipId?: string;
+    readonly containerClipIdExpr?: string;
+    readonly dynamicFillTransitionExpr?: string;
   },
 ): string[] {
   const d = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
@@ -128,6 +135,7 @@ function buildInlineJsxSvgLines(
   const baseStroke = strokeVar ?? sanitizeCssValue(node.style.stroke || 'none', 'none');
   const strokeWidth = Math.max(0, roundCss(node.style.strokeWidth));
   const effectiveDynamicFill = fillVar ? undefined : dynamicFillExpr;
+  const effectiveFillTransitionExpr = fillVar ? undefined : options?.dynamicFillTransitionExpr;
   const hasStaticTrim = hasActiveTrimPath(node.style);
   const useTrimContours = Boolean(options?.isTrimTarget) || hasStaticTrim;
 
@@ -139,13 +147,16 @@ function buildInlineJsxSvgLines(
     `${indent}<svg width={${w}} height={${h}} viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" fill="none" overflow="visible" style={${svgStyle}} aria-hidden="true">`,
   ];
 
-  if (options?.containerClipId) {
+  if (options?.containerClipIdExpr || options?.containerClipId) {
     const clipRuleProp =
       node.style.fillRule === 'evenodd' || (node.subpaths && node.subpaths.length > 0)
         ? ' clipRule="evenodd"'
         : '';
+    const clipIdAttr = options.containerClipIdExpr
+      ? `id={${options.containerClipIdExpr}}`
+      : `id=${escapeTsString(options.containerClipId ?? '')}`;
     svgLines.push(
-      `${indent}  <defs><clipPath id=${escapeTsString(options.containerClipId)} clipPathUnits="userSpaceOnUse"><path d=${escapeTsString(d)}${clipRuleProp} /></clipPath></defs>`,
+      `${indent}  <defs><clipPath ${clipIdAttr} clipPathUnits="userSpaceOnUse"><path d=${escapeTsString(d)}${clipRuleProp} /></clipPath></defs>`,
     );
   }
 
@@ -162,6 +173,9 @@ function buildInlineJsxSvgLines(
           ? ['fillRule="evenodd"']
           : []),
         ...(options?.isMorphTarget ? ['data-folio-morph-path="true"'] : []),
+        ...(effectiveFillTransitionExpr
+          ? [`style={${effectiveFillTransitionExpr} ? { transition: ${effectiveFillTransitionExpr} } : undefined}`]
+          : []),
       ];
       svgLines.push(`${indent}  <path ${fillAttrs.join(' ')} />`);
     }
@@ -221,6 +235,9 @@ function buildInlineJsxSvgLines(
     }
     if (options?.isMorphTarget) {
       pathAttrs.push('data-folio-morph-path="true"');
+    }
+    if (effectiveFillTransitionExpr) {
+      pathAttrs.push(`style={${effectiveFillTransitionExpr} ? { transition: ${effectiveFillTransitionExpr} } : undefined}`);
     }
     svgLines.push(`${indent}  <path ${pathAttrs.join(' ')} />`);
   }
@@ -308,6 +325,229 @@ interface SlotMeta {
   defaultText?: string;
 }
 
+interface ComponentInteractionBindings {
+  readonly eventKindsByNodeId: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly disabledTargetedNodeIds: ReadonlySet<string>;
+}
+
+function collectComponentInteractionBindings(
+  project: FolioProject,
+): Map<string, ComponentInteractionBindings> {
+  const eventsByComp = new Map<string, Map<string, Set<string>>>();
+  const disabledByComp = new Map<string, Set<string>>();
+
+  const addEvent = (componentId: string, localNodeId: string, kind: string) => {
+    const cleanNodeId = localNodeId.trim();
+    if (!cleanNodeId) return;
+    let nodeMap = eventsByComp.get(componentId);
+    if (!nodeMap) {
+      nodeMap = new Map<string, Set<string>>();
+      eventsByComp.set(componentId, nodeMap);
+    }
+    let kinds = nodeMap.get(cleanNodeId);
+    if (!kinds) {
+      kinds = new Set<string>();
+      nodeMap.set(cleanNodeId, kinds);
+    }
+    kinds.add(kind);
+  };
+
+  const addDisabled = (componentId: string, localNodeId: string) => {
+    const cleanNodeId = localNodeId.trim();
+    if (!cleanNodeId) return;
+    let set = disabledByComp.get(componentId);
+    if (!set) {
+      set = new Set<string>();
+      disabledByComp.set(componentId, set);
+    }
+    set.add(cleanNodeId);
+  };
+
+  const componentsById = new Map(project.components.map((c) => [c.id, c]));
+
+  const resolveScopedRoute = (
+    compId: string,
+    rawTargetId: string,
+    onMatch: (targetCompId: string, targetLocalId: string) => void,
+  ) => {
+    const trimmed = rawTargetId.trim();
+    if (!trimmed) return;
+    const sepIdx = trimmed.indexOf('__');
+    if (sepIdx <= 0) {
+      onMatch(compId, trimmed);
+      return;
+    }
+    const firstSeg = trimmed.slice(0, sepIdx);
+    const rest = trimmed.slice(sepIdx + 2);
+    const comp = componentsById.get(compId);
+    const instChild = comp?.document.nodes.find(
+      (n): n is ComponentInstanceNode => n.type === 'component-instance' && n.id === firstSeg,
+    );
+    if (instChild) {
+      resolveScopedRoute(instChild.componentId, rest, onMatch);
+    } else {
+      onMatch(compId, trimmed);
+    }
+  };
+
+  const inspectGraphNode = (
+    graph: FolioProject['logicGraphs'][number],
+    node: FolioProject['logicGraphs'][number]['nodes'][number],
+    onEventTarget: (rawTargetId: string, kind: string) => void,
+    onDisabledTarget: (rawTargetId: string) => void,
+  ) => {
+    const tid = typeof node.data.targetNodeId === 'string' ? node.data.targetNodeId.trim() : '';
+    if (node.type === 'event.on-click' && tid) {
+      const mode = String(node.data.mode ?? 'click');
+      if (mode === 'double-click') onEventTarget(tid, 'double-click');
+      else if (mode !== 'click-outside') onEventTarget(tid, 'click');
+    } else if (node.type === 'event.on-hover' && tid) {
+      const phase = String(node.data.phase ?? 'enter');
+      onEventTarget(tid, phase === 'leave' ? 'hover-leave' : 'hover-enter');
+    } else if (node.type === 'event.on-input' && tid) {
+      const mode = String(node.data.mode ?? node.data.trigger ?? 'change');
+      onEventTarget(tid, `input-${mode}`);
+    } else if (node.type === 'event.on-drag' && tid) {
+      const phase = String(node.data.phase ?? 'start');
+      onEventTarget(tid, `drag-${phase}`);
+    } else if (node.type === 'source.element' && tid) {
+      const outgoingPorts = new Set(
+        graph.connections.filter((c) => c.sourceNodeId === node.id).map((c) => c.sourcePortId),
+      );
+      if (outgoingPorts.has('onClick')) onEventTarget(tid, 'click');
+      if (outgoingPorts.has('onHover')) onEventTarget(tid, 'hover-enter');
+    } else if (node.type === 'source.component') {
+      const outgoingPorts = new Set(
+        graph.connections.filter((c) => c.sourceNodeId === node.id).map((c) => c.sourcePortId),
+      );
+      if (tid) {
+        if (outgoingPorts.has('onClick') || outgoingPorts.size === 0) onEventTarget(tid, 'click');
+        if (outgoingPorts.has('onHover')) onEventTarget(tid, 'hover-enter');
+      }
+    } else if (node.type === 'action.set-layer') {
+      const parsed = parseSetLayerActionsConfig(node.data);
+      if (parsed.mode === 'multi') {
+        for (const group of parsed.config.targets) {
+          if (group.properties.some((p) => p.property === 'disabled') && group.target.targetNodeId) {
+            onDisabledTarget(group.target.targetNodeId);
+          }
+        }
+      } else if (String(node.data.property ?? '') === 'disabled' && tid) {
+        onDisabledTarget(tid);
+      }
+    }
+  };
+
+  // 1. Component-scoped graphs
+  for (const graph of project.logicGraphs) {
+    if (graph.scope !== 'component' || !graph.targetId) continue;
+    const ownerComp = componentsById.get(graph.targetId);
+    if (!ownerComp || !ownerComp.nodeLogicEnabled) continue;
+    for (const node of graph.nodes) {
+      inspectGraphNode(
+        graph,
+        node,
+        (rawTid, kind) => resolveScopedRoute(ownerComp.id, rawTid, (cid, lid) => addEvent(cid, lid, kind)),
+        (rawTid) => resolveScopedRoute(ownerComp.id, rawTid, (cid, lid) => addDisabled(cid, lid)),
+      );
+    }
+  }
+
+  // 2. Page & project graphs targeting scoped children of component instances (including nested instances)
+  const pageInstancesByPrefix: Array<{ readonly prefix: string; readonly componentId: string }> = [];
+  for (const page of project.pages) {
+    const { expandedInstances } = collectPageComponentInstances(project, page);
+    for (const inst of expandedInstances) {
+      pageInstancesByPrefix.push({ prefix: `${inst.instanceId}__`, componentId: inst.componentId });
+    }
+  }
+  // Sort longest prefix first so nested instances match before parent prefixes
+  pageInstancesByPrefix.sort((a, b) => b.prefix.length - a.prefix.length);
+
+  const matchScopedPageTarget = (rawTargetId: string): { componentId: string; localNodeId: string } | null => {
+    for (const entry of pageInstancesByPrefix) {
+      if (rawTargetId.startsWith(entry.prefix)) {
+        const rest = rawTargetId.slice(entry.prefix.length);
+        if (rest && !rest.includes('__')) {
+          return { componentId: entry.componentId, localNodeId: rest };
+        }
+      }
+    }
+    return null;
+  };
+
+  for (const graph of project.logicGraphs) {
+    if (graph.scope === 'component') continue;
+    for (const node of graph.nodes) {
+      inspectGraphNode(
+        graph,
+        node,
+        (rawTid, kind) => {
+          const matched = matchScopedPageTarget(rawTid);
+          if (matched) addEvent(matched.componentId, matched.localNodeId, kind);
+        },
+        (rawTid) => {
+          const matched = matchScopedPageTarget(rawTid);
+          if (matched) addDisabled(matched.componentId, matched.localNodeId);
+        },
+      );
+    }
+  }
+
+  const result = new Map<string, ComponentInteractionBindings>();
+  for (const comp of project.components) {
+    result.set(comp.id, {
+      eventKindsByNodeId: eventsByComp.get(comp.id) ?? new Map<string, Set<string>>(),
+      disabledTargetedNodeIds: disabledByComp.get(comp.id) ?? new Set<string>(),
+    });
+  }
+  return result;
+}
+
+function buildScopedNodeEventAttrs(
+  eventKinds: ReadonlySet<string> | undefined,
+  scopedIdExpr: string,
+): string[] {
+  if (!eventKinds || eventKinds.size === 0) return [];
+  const attrs: string[] = [];
+  if (eventKinds.has('click')) {
+    attrs.push(`onClick={onLogicEvent ? () => onLogicEvent("click", ${scopedIdExpr}) : undefined}`);
+  }
+  if (eventKinds.has('double-click')) {
+    attrs.push(`onDoubleClick={onLogicEvent ? () => onLogicEvent("double-click", ${scopedIdExpr}) : undefined}`);
+  }
+  if (eventKinds.has('hover-enter')) {
+    attrs.push(`onMouseEnter={onLogicEvent ? () => onLogicEvent("hover-enter", ${scopedIdExpr}) : undefined}`);
+  }
+  if (eventKinds.has('hover-leave')) {
+    attrs.push(`onMouseLeave={onLogicEvent ? () => onLogicEvent("hover-leave", ${scopedIdExpr}) : undefined}`);
+  }
+  if (eventKinds.has('input-change')) {
+    attrs.push(`onChange={onLogicEvent ? (ev) => onLogicEvent("input-change", ${scopedIdExpr}, { value: (ev.currentTarget as unknown as { value?: string }).value ?? ev.currentTarget.textContent ?? "" }) : undefined}`);
+  }
+  if (eventKinds.has('input-focus')) {
+    attrs.push(`onFocus={onLogicEvent ? (ev) => onLogicEvent("input-focus", ${scopedIdExpr}, { value: (ev.currentTarget as unknown as { value?: string }).value ?? ev.currentTarget.textContent ?? "" }) : undefined}`);
+  }
+  if (eventKinds.has('input-blur')) {
+    attrs.push(`onBlur={onLogicEvent ? (ev) => onLogicEvent("input-blur", ${scopedIdExpr}, { value: (ev.currentTarget as unknown as { value?: string }).value ?? ev.currentTarget.textContent ?? "" }) : undefined}`);
+  }
+  if (eventKinds.has('input-submit')) {
+    attrs.push(`onSubmit={onLogicEvent ? (ev) => { ev.preventDefault(); onLogicEvent("input-submit", ${scopedIdExpr}); } : undefined}`);
+  }
+  if (eventKinds.has('drag-start')) {
+    attrs.push(`onPointerDown={onLogicEvent ? (ev) => onLogicEvent("drag-start", ${scopedIdExpr}, { x: ev.clientX ?? 0, y: ev.clientY ?? 0 }) : undefined}`);
+  }
+  if (eventKinds.has('drag-move')) {
+    attrs.push(`onPointerMove={onLogicEvent ? (ev) => onLogicEvent("drag-move", ${scopedIdExpr}, { x: ev.clientX ?? 0, y: ev.clientY ?? 0 }) : undefined}`);
+  }
+  if (eventKinds.has('drag-drop')) {
+    attrs.push(`onPointerUp={onLogicEvent ? (ev) => onLogicEvent("drag-drop", ${scopedIdExpr}, { x: ev.clientX ?? 0, y: ev.clientY ?? 0 }) : undefined}`);
+  }
+  return attrs;
+}
+
+const VARIANT_VISIBILITY_TRANSITION_MS = 220;
+
 function buildComponentStylesheet(
   component: ComponentDefinition,
   componentName: string,
@@ -315,6 +555,12 @@ function buildComponentStylesheet(
   tokens: DesignTokenCollection,
   variantAxes: readonly VariantAxisMeta[],
   dynamicTransformTargets?: DynamicTransformTargets,
+  options?: {
+    readonly supportsScopedLogic?: boolean;
+    readonly slotTargetIds?: ReadonlySet<string>;
+    readonly variantTargetedNodes?: ReadonlySet<string>;
+    readonly variantVisibilityNodeIds?: ReadonlySet<string>;
+  },
 ): CompiledCodeFile {
   const lines: string[] = [
     `/* Generated by FOLIO Code Engine — Stylesheet for Master Component "${sanitizeCommentLabel(component.name)}" */`,
@@ -322,6 +568,10 @@ function buildComponentStylesheet(
     '',
   ];
   const mappings: CodeMappingEntry[] = [];
+  const supportsScopedLogic = options?.supportsScopedLogic === true;
+  const slotTargetIds = options?.slotTargetIds ?? new Set<string>();
+  const variantTargetedNodes = options?.variantTargetedNodes ?? new Set<string>();
+  const variantVisibilityNodeIds = options?.variantVisibilityNodeIds ?? new Set<string>();
 
   const rootDecls: string[] = [
     'position: relative;',
@@ -347,6 +597,7 @@ function buildComponentStylesheet(
     : component.document.nodes;
   const { roots, childrenByParent, nodeById } = buildChildrenMap(solvedMasterNodes);
   const classByNodeId = new Map<string, string>();
+  const variantVisSelectors: string[] = [];
 
   const emitMasterCss = (
     node: DesignNode,
@@ -354,10 +605,19 @@ function buildComponentStylesheet(
     isChildOfAutoLayout: boolean,
     originOffset: { x: number; y: number },
   ) => {
+    const hasSlot = slotTargetIds.has(node.id);
+    const hasVariantTarget = variantTargetedNodes.has(node.id);
+    if (!node.visible && !hasSlot && !hasVariantTarget && !supportsScopedLogic) return;
+
     const cls = toCssClassName('fc', node.name, node.id);
     classByNodeId.set(node.id, cls);
     const selector = `.${rootClass} .${cls}`;
-    const declarations = buildNodeCssDeclarations(node, tokens, {
+    const isVariantVisTarget = variantVisibilityNodeIds.has(node.id);
+    // Keep layout display intact (avoid hard `display: none`) on nodes controlled
+    // by Variant visibility so opacity/visibility transitions and concurrent
+    // Set Layer transform animations never cancel abruptly.
+    const nodeForCss = isVariantVisTarget && !node.visible ? { ...node, visible: true } : node;
+    const declarations = buildNodeCssDeclarations(nodeForCss, tokens, {
       parent,
       isChildOfAutoLayout,
       isInstanceChild: true,
@@ -367,7 +627,22 @@ function buildComponentStylesheet(
       allNodes: solvedMasterNodes,
       maskPrefix: toKebabCase(componentName, 'comp'),
       dynamicTransformTargets,
+      omitVectorMaskCss: true,
+      omitShapeClipCss: true,
     });
+    if (isVariantVisTarget) {
+      variantVisSelectors.push(selector);
+      if (!node.visible) {
+        declarations.push('opacity: 0;');
+        declarations.push('visibility: hidden;');
+        declarations.push('pointer-events: none;');
+      }
+      if (!declarations.some((d) => d.startsWith('transition:'))) {
+        declarations.push(
+          `transition: opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear ${!node.visible ? `${VARIANT_VISIBILITY_TRANSITION_MS}ms` : '0ms'};`,
+        );
+      }
+    }
     if (declarations.length > 0) {
       const startLine = lines.length + 1;
       lines.push(`${selector} {`);
@@ -424,15 +699,20 @@ function buildComponentStylesheet(
 
         const decls: string[] = [];
         if (patch.visible === false) {
-          decls.push('display: none;');
+          decls.push('opacity: 0;');
+          decls.push('visibility: hidden;');
+          decls.push('pointer-events: none;');
+          decls.push(
+            `transition: opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear ${VARIANT_VISIBILITY_TRANSITION_MS}ms;`,
+          );
         } else if (patch.visible === true) {
-          const shownDisplay =
-            targetNode.layout?.mode === 'flex'
-              ? 'flex'
-              : targetNode.layout?.mode === 'grid'
-                ? 'grid'
-                : 'block';
-          decls.push(`display: ${shownDisplay};`);
+          const restoredOpacity = targetNode.opacity < 0.999 ? roundCss(targetNode.opacity) : 1;
+          decls.push(`opacity: ${restoredOpacity};`);
+          decls.push('visibility: visible;');
+          decls.push(targetNode.pointerEvents === 'none' ? 'pointer-events: none;' : 'pointer-events: auto;');
+          decls.push(
+            `transition: opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear 0ms;`,
+          );
         }
 
         if (patch.fill !== undefined && !hasBoundFill && targetNode.type !== 'path') {
@@ -466,6 +746,16 @@ function buildComponentStylesheet(
         }
       }
     }
+  }
+
+  if (variantVisSelectors.length > 0) {
+    lines.push('@media (prefers-reduced-motion: reduce) {');
+    lines.push(`  ${variantVisSelectors.join(',\n  ')} {`);
+    lines.push('    transition-duration: 0.01ms !important;');
+    lines.push('    transition-delay: 0ms !important;');
+    lines.push('  }');
+    lines.push('}');
+    lines.push('');
   }
 
   return {
@@ -576,8 +866,12 @@ function buildComponentFiles(
   supportsScopedLogic: boolean,
   componentsWithScopedLogic: ReadonlySet<string>,
   dynamicTransformTargets?: DynamicTransformTargets,
+  interactionBindings?: ComponentInteractionBindings,
 ): CompiledCodeFile[] {
   const rootClass = `folio-comp-${toKebabCase(component.name, 'component')}`;
+  const compMaskPrefix = toKebabCase(componentName, 'comp');
+  const eventKindsByNodeId = interactionBindings?.eventKindsByNodeId ?? new Map<string, ReadonlySet<string>>();
+  const disabledTargetedNodeIds = interactionBindings?.disabledTargetedNodeIds ?? new Set<string>();
   const usedProps = new Set<string>(
     supportsScopedLogic
       ? ['className', 'style', 'overrides', 'instanceId', 'logicOverrides', 'onLogicEvent']
@@ -631,13 +925,21 @@ function buildComponentFiles(
 
   // Track which master nodes are targeted by any variant override (visibility or text)
   const variantTargetedNodes = new Set<string>();
+  const variantVisibilityNodeIds = new Set<string>();
   const variantTextRulesByNodeId = new Map<string, Array<{ propName: string; optionLabel: string; text: string }>>();
+  const variantVisRulesByNodeId = new Map<string, Array<{ propName: string; optionLabel: string; visible: boolean }>>();
   for (const axisMeta of variantAxes) {
     const axis = (component.variants ?? []).find((item) => item.id === axisMeta.id);
     if (!axis) continue;
     for (const option of axis.options) {
       for (const [targetId, patch] of Object.entries(option.overrides)) {
         variantTargetedNodes.add(targetId);
+        if (patch.visible !== undefined) {
+          variantVisibilityNodeIds.add(targetId);
+          const vList = variantVisRulesByNodeId.get(targetId) ?? [];
+          vList.push({ propName: axisMeta.propName, optionLabel: option.label, visible: patch.visible });
+          variantVisRulesByNodeId.set(targetId, vList);
+        }
         if (patch.text !== undefined) {
           const list = variantTextRulesByNodeId.get(targetId) ?? [];
           list.push({ propName: axisMeta.propName, optionLabel: option.label, text: patch.text });
@@ -646,6 +948,19 @@ function buildComponentFiles(
       }
     }
   }
+
+  const svgMaskIdsByNodeId = collectSvgMaskIdsByNodeId(
+    component.document.nodes,
+    compMaskPrefix,
+    { dynamicTransformTargets },
+  );
+  const clippedShapeContainerIds = new Map<string, string>();
+  for (const node of component.document.nodes) {
+    if (node.type === 'path' && node.isContainer === true && node.clipContent === true) {
+      clippedShapeContainerIds.set(node.id, buildShapeContainerClipId(compMaskPrefix, node.id));
+    }
+  }
+  const needsUniqueSvgIdScope = svgMaskIdsByNodeId.size > 0 || clippedShapeContainerIds.size > 0;
 
   const usedNestedComponents = new Set<string>();
   for (const node of component.document.nodes) {
@@ -661,7 +976,7 @@ function buildComponentFiles(
   const lines: string[] = [
     '// Generated by FOLIO Code Engine — Component Contract',
     '// Precedence: Master -> Variants -> Slots -> Local Overrides -> Tokens.',
-    "import React from 'react';",
+    needsUniqueSvgIdScope ? "import React, { useId } from 'react';" : "import React from 'react';",
   ];
   for (const nestedCompId of usedNestedComponents) {
     const nestedCompName = componentNamesById.get(nestedCompId);
@@ -675,11 +990,14 @@ function buildComponentFiles(
   let compUsesMaskTransformHelper = false;
   const compMaskDefs = buildVectorMaskDefsLines(
     component.document.nodes,
-    toKebabCase(componentName, 'comp'),
+    compMaskPrefix,
     true,
     '      ',
     {
       dynamicTransformTargets,
+      jsxMaskIdExpr: needsUniqueSvgIdScope
+        ? (baseMaskId) => `\`${baseMaskId}-\${svgScopeId}\``
+        : undefined,
       jsxMaskBaseIdExpr: supportsScopedLogic
         ? (localId) => `scopedId(${escapeTsString(localId)})`
         : undefined,
@@ -725,11 +1043,9 @@ function buildComponentFiles(
   propLines.push('  overrides?: Record<string, { fill?: string; text?: string }>;');
   if (supportsScopedLogic) {
     propLines.push('  instanceId?: string;');
+    propLines.push(`  logicOverrides?: Record<string, ${REACT_LOGIC_OVERRIDE_TYPE}>;`);
     propLines.push(
-      '  logicOverrides?: Record<string, { visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }>;',
-    );
-    propLines.push(
-      '  onLogicEvent?: (kind: "click" | "double-click" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop", targetId: string, payload?: Record<string, unknown>) => void;',
+      `  onLogicEvent?: (kind: ${REACT_LOGIC_EVENT_KIND_UNION}, targetId: string, payload?: Record<string, unknown>) => void;`,
     );
   }
   propLines.push('  className?: string;');
@@ -751,9 +1067,14 @@ function buildComponentFiles(
     lines.push(`  ${entry},`);
   }
   lines.push(`}: ${componentName}Props) {`);
+  if (needsUniqueSvgIdScope) {
+    lines.push("  const svgScopeId = useId().replace(/[^a-zA-Z0-9_-]/g, '');");
+  }
   if (supportsScopedLogic) {
     lines.push('  const scopedId = (localId: string) => (instanceId ? `${instanceId}__${localId}` : localId);');
   }
+
+  const masterNodeById = new Map(component.document.nodes.map((n) => [n.id, n]));
 
   // Precompute variant-driven text resolution for any node that has variant text overrides
   const variantTextVarByNodeId = new Map<string, string>();
@@ -765,6 +1086,22 @@ function buildComponentFiles(
     lines.push(`  let ${varName}: string | undefined;`);
     for (const rule of rules) {
       lines.push(`  if (${rule.propName} === ${escapeTsString(rule.optionLabel)}) ${varName} = ${escapeTsString(rule.text)};`);
+    }
+  }
+
+  // Precompute variant-driven visibility state for accessibility (`aria-hidden`)
+  // and non-destructive transition composition with concurrent Set Layer animations.
+  const variantHiddenVarByNodeId = new Map<string, string>();
+  let variantHiddenCounter = 0;
+  for (const [targetId, rules] of variantVisRulesByNodeId.entries()) {
+    const targetNode = masterNodeById.get(targetId);
+    if (!targetNode) continue;
+    variantHiddenCounter += 1;
+    const varName = `variantHidden_${variantHiddenCounter}`;
+    variantHiddenVarByNodeId.set(targetId, varName);
+    lines.push(`  let ${varName} = ${targetNode.visible ? 'false' : 'true'};`);
+    for (const rule of rules) {
+      lines.push(`  if (${rule.propName} === ${escapeTsString(rule.optionLabel)}) ${varName} = ${rule.visible ? 'false' : 'true'};`);
     }
   }
 
@@ -820,6 +1157,7 @@ function buildComponentFiles(
     const nodeIdLit = escapeTsString(node.id);
     const scopedIdExpr = `scopedId(${nodeIdLit})`;
     const dynOvExpr = `logicOverrides?.[${scopedIdExpr}]`;
+    const variantHiddenVar = variantHiddenVarByNodeId.get(node.id);
 
     const extraClass =
       node.className?.trim() && isSafeHtmlClassName(node.className.trim())
@@ -836,6 +1174,15 @@ function buildComponentFiles(
     if (node.ariaLabel?.trim()) {
       attrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
     }
+    if (variantHiddenVar) {
+      const effectiveHiddenExpr = supportsScopedLogic
+        ? `(${dynOvExpr}?.visible === false || (${dynOvExpr}?.visible !== true && ${variantHiddenVar}))`
+        : variantHiddenVar;
+      attrs.push(`aria-hidden={${effectiveHiddenExpr} ? "true" : undefined}`);
+      if (tag === 'button' || tag === 'a' || tag === 'input') {
+        attrs.push(`tabIndex={${effectiveHiddenExpr} ? -1 : undefined}`);
+      }
+    }
     if (tag === 'a') {
       attrs.push(`href=${escapeTsString(sanitizeHref(node.href) ?? '#')}`);
       if (node.linkTarget === '_blank') {
@@ -847,19 +1194,12 @@ function buildComponentFiles(
       attrs.push('type="button"');
     }
     if (supportsScopedLogic) {
-      attrs.push(`onClick={onLogicEvent ? () => onLogicEvent("click", ${scopedIdExpr}) : undefined}`);
-      attrs.push(`onDoubleClick={onLogicEvent ? () => onLogicEvent("double-click", ${scopedIdExpr}) : undefined}`);
-      attrs.push(`onMouseEnter={onLogicEvent ? () => onLogicEvent("hover-enter", ${scopedIdExpr}) : undefined}`);
-      attrs.push(`onMouseLeave={onLogicEvent ? () => onLogicEvent("hover-leave", ${scopedIdExpr}) : undefined}`);
-      attrs.push(`onChange={onLogicEvent ? (ev) => onLogicEvent("input-change", ${scopedIdExpr}, { value: (ev.currentTarget as unknown as { value?: string }).value ?? ev.currentTarget.textContent ?? "" }) : undefined}`);
-      attrs.push(`onFocus={onLogicEvent ? (ev) => onLogicEvent("input-focus", ${scopedIdExpr}, { value: (ev.currentTarget as unknown as { value?: string }).value ?? ev.currentTarget.textContent ?? "" }) : undefined}`);
-      attrs.push(`onBlur={onLogicEvent ? (ev) => onLogicEvent("input-blur", ${scopedIdExpr}, { value: (ev.currentTarget as unknown as { value?: string }).value ?? ev.currentTarget.textContent ?? "" }) : undefined}`);
-      attrs.push(`onPointerDown={onLogicEvent ? (ev) => onLogicEvent("drag-start", ${scopedIdExpr}, { x: ev.clientX ?? 0, y: ev.clientY ?? 0 }) : undefined}`);
-      attrs.push(`onPointerMove={onLogicEvent ? (ev) => onLogicEvent("drag-move", ${scopedIdExpr}, { x: ev.clientX ?? 0, y: ev.clientY ?? 0 }) : undefined}`);
-      attrs.push(`onPointerUp={onLogicEvent ? (ev) => onLogicEvent("drag-drop", ${scopedIdExpr}, { x: ev.clientX ?? 0, y: ev.clientY ?? 0 }) : undefined}`);
-      attrs.push(`aria-disabled={${dynOvExpr}?.disabled ? "true" : undefined}`);
-      if (tag === 'button' || tag === 'input') {
-        attrs.push(`disabled={Boolean(${dynOvExpr}?.disabled)}`);
+      attrs.push(...buildScopedNodeEventAttrs(eventKindsByNodeId.get(node.id), scopedIdExpr));
+      if (disabledTargetedNodeIds.has(node.id)) {
+        attrs.push(`aria-disabled={${dynOvExpr}?.disabled ? "true" : undefined}`);
+        if (tag === 'button' || tag === 'input') {
+          attrs.push(`disabled={Boolean(${dynOvExpr}?.disabled)}`);
+        }
       }
     }
 
@@ -877,6 +1217,16 @@ function buildComponentFiles(
 
     const shownDisplay = node.layout?.mode === 'flex' ? 'flex' : node.layout?.mode === 'grid' ? 'grid' : 'block';
     const styleParts: string[] = [];
+    const baseMaskId = svgMaskIdsByNodeId.get(node.id);
+    if (baseMaskId) {
+      styleParts.push(`mask: \`url(#${baseMaskId}-\${svgScopeId})\``);
+      styleParts.push(`WebkitMask: \`url(#${baseMaskId}-\${svgScopeId})\``);
+    }
+    const baseContainerClipId = clippedShapeContainerIds.get(node.id);
+    if (baseContainerClipId) {
+      styleParts.push(`clipPath: \`url(#${baseContainerClipId}-\${svgScopeId})\``);
+      styleParts.push(`WebkitClipPath: \`url(#${baseContainerClipId}-\${svgScopeId})\``);
+    }
     const runtimeFillExpr = hasBoundFill
       ? (supportsScopedLogic ? `${dynOvExpr}?.fill` : undefined)
       : effectiveFillExpr;
@@ -897,6 +1247,10 @@ function buildComponentFiles(
         styleParts.push(
           `...(${dynOvExpr}?.visible === true ? { display: ${escapeTsString(shownDisplay)} } : { display: 'none' })`,
         );
+      } else if (variantHiddenVar) {
+        styleParts.push(
+          `...(${dynOvExpr}?.visible === false ? { opacity: 0, visibility: "hidden" as const, pointerEvents: "none" as const } : ${dynOvExpr}?.visible === true ? { opacity: ${node.opacity < 0.999 ? roundCss(node.opacity) : 1}, visibility: "visible" as const, pointerEvents: ${node.pointerEvents === 'none' ? '"none" as const' : '"auto" as const'} } : {})`,
+        );
       } else {
         styleParts.push(
           `...(${dynOvExpr}?.visible === false ? { display: 'none' } : ${dynOvExpr}?.visible === true ? { display: ${escapeTsString(shownDisplay)} } : {})`,
@@ -916,12 +1270,20 @@ function buildComponentFiles(
       styleParts.push(
         `...(${dynOvExpr}?.clearAnimation ? { animation: "none" } : {})`,
       );
-      styleParts.push(
-        `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.transitionCss } : ${dynOvExpr}?.transitionMs ? { transition: \`all \${${dynOvExpr}?.transitionMs}ms ease-out\` } : {})`,
-      );
-      styleParts.push(
-        `...(${dynOvExpr}?.disabled ? { pointerEvents: "none" as const, ...(${dynOvExpr}?.opacity === undefined ? { opacity: 0.5 } : {}) } : {})`,
-      );
+      if (variantHiddenVar) {
+        styleParts.push(
+          `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.propTransitions?.opacity ? ${dynOvExpr}?.transitionCss : \`\${${dynOvExpr}?.transitionCss}, opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear \${${variantHiddenVar} ? "${VARIANT_VISIBILITY_TRANSITION_MS}ms" : "0ms"}\` } : ${dynOvExpr}?.transitionMs ? { transition: \`all \${${dynOvExpr}?.transitionMs}ms ease-out\` } : {})`,
+        );
+      } else {
+        styleParts.push(
+          `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.transitionCss } : ${dynOvExpr}?.transitionMs ? { transition: \`all \${${dynOvExpr}?.transitionMs}ms ease-out\` } : {})`,
+        );
+      }
+      if (disabledTargetedNodeIds.has(node.id)) {
+        styleParts.push(
+          `...(${dynOvExpr}?.disabled ? { pointerEvents: "none" as const, ...(${dynOvExpr}?.opacity === undefined ? { opacity: 0.5 } : {}) } : {})`,
+        );
+      }
     }
     if (styleParts.length > 0) {
       attrs.push(`style={{ ${styleParts.join(', ')} }}`);
@@ -946,9 +1308,7 @@ function buildComponentFiles(
             `data-folio-component=${escapeTsString(node.componentId)}`,
           ];
           if (supportsScopedLogic) {
-            wrapperAttrs.push(`onClick={onLogicEvent ? () => onLogicEvent("click", ${scopedIdExpr}) : undefined}`);
-            wrapperAttrs.push(`onMouseEnter={onLogicEvent ? () => onLogicEvent("hover-enter", ${scopedIdExpr}) : undefined}`);
-            wrapperAttrs.push(`onMouseLeave={onLogicEvent ? () => onLogicEvent("hover-leave", ${scopedIdExpr}) : undefined}`);
+            wrapperAttrs.push(...buildScopedNodeEventAttrs(eventKindsByNodeId.get(node.id), scopedIdExpr));
           }
           if (styleParts.length > 0) {
             wrapperAttrs.push(`style={{ ${styleParts.join(', ')} }}`);
@@ -1001,10 +1361,9 @@ function buildComponentFiles(
       const children = childrenByParent.get(node.id) ?? [];
       const isMorph = compMorphNodeIds.has(node.id);
       const isTrim = compTrimNodeIds.has(node.id) || hasActiveTrimPath(node.style);
-      const containerClipId =
-        node.isContainer === true && node.clipContent === true
-          ? buildShapeContainerClipId(toKebabCase(componentName, 'comp'), node.id)
-          : undefined;
+      const containerClipIdExpr = baseContainerClipId
+        ? `\`${baseContainerClipId}-\${svgScopeId}\``
+        : undefined;
       lines.push(`${indent}<${wrapperTag} ${attrs.join(' ')}>`);
       lines.push(
         ...buildInlineJsxSvgLines(node, tokens, `${indent}  `, effectiveFillExpr, {
@@ -1012,7 +1371,8 @@ function buildComponentFiles(
           isTrimTarget: isTrim,
           asBackdrop: children.length > 0 || node.isContainer === true,
           forceEvenOdd: compMultiContourMorphNodeIds.has(node.id),
-          containerClipId,
+          containerClipIdExpr,
+          dynamicFillTransitionExpr: supportsScopedLogic ? `${dynOvExpr}?.propTransitions?.fill` : undefined,
         }),
       );
       for (const child of children) {
@@ -1039,6 +1399,7 @@ function buildComponentFiles(
             isTrimTarget: isTrim,
             asBackdrop: children.length > 0,
             forceEvenOdd: compMultiContourMorphNodeIds.has(node.id),
+            dynamicFillTransitionExpr: supportsScopedLogic ? `${dynOvExpr}?.propTransitions?.fill` : undefined,
           }),
         );
       }
@@ -1128,6 +1489,12 @@ function buildComponentFiles(
     tokens,
     variantAxes,
     dynamicTransformTargets,
+    {
+      supportsScopedLogic,
+      slotTargetIds: new Set(slotByTargetId.keys()),
+      variantTargetedNodes,
+      variantVisibilityNodeIds,
+    },
   );
   return [tsxFile, cssFile];
 }
@@ -1575,6 +1942,9 @@ function buildPageReactFile(
             asBackdrop: children.length > 0 || node.isContainer === true,
             forceEvenOdd: multiContourMorphNodeIds.has(node.id),
             containerClipId,
+            dynamicFillTransitionExpr: logicPlan.hasDynamicFill(node.id)
+              ? `logicOverrides[${escapeTsString(node.id)}]?.propTransitions?.fill`
+              : undefined,
           },
         ),
       );
@@ -1610,6 +1980,9 @@ function buildPageReactFile(
               isTrimTarget: isTrim,
               asBackdrop: children.length > 0,
               forceEvenOdd: multiContourMorphNodeIds.has(node.id),
+              dynamicFillTransitionExpr: logicPlan.hasDynamicFill(node.id)
+                ? `logicOverrides[${escapeTsString(node.id)}]?.propTransitions?.fill`
+                : undefined,
             },
           ),
         );
@@ -2254,6 +2627,7 @@ export function compileReactProjectFiles(
   ];
   const componentsById = new Map(project.components.map((c) => [c.id, c]));
   const assetsById = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const componentInteractionsById = collectComponentInteractionBindings(project);
   const pageDynamicTargetsByPageId = new Map<string, DynamicTransformTargets>();
   for (const page of project.pages) {
     pageDynamicTargetsByPageId.set(
@@ -2296,6 +2670,7 @@ export function compileReactProjectFiles(
         componentsWithScopedLogic.has(component.id),
         componentsWithScopedLogic,
         { ids: mergedIds, hasWildcard: mergedWildcard },
+        componentInteractionsById.get(component.id),
       ),
     );
   }
