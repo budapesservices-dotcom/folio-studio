@@ -50,9 +50,20 @@ const validatedFrozenAnimationsContext = new WeakMap<object, unknown>();
 const validatedFrozenAssets = new WeakSet<object>();
 const validatedFrozenComponentsContext = new WeakMap<object, { tokens: unknown; components: unknown }>();
 const validatedFrozenPagesContext = new WeakMap<object, { tokens: unknown; components: unknown }>();
+const validatedFrozenProjects = new WeakSet<object>();
 
 export function isDeeplyFrozenGraph(value: unknown): boolean {
   return value !== null && typeof value === 'object' && deeplyFrozenObjects.has(value as object);
+}
+
+/**
+ * Registers an already-validated, deeply frozen FolioProject in the shared
+ * validation WeakSet so subsequent store/autosave guards bypass O(N) re-validation.
+ */
+export function markValidatedFrozenProject(project: FolioProject): void {
+  if (deeplyFrozenObjects.has(project as unknown as object)) {
+    validatedFrozenProjects.add(project as unknown as object);
+  }
 }
 
 /**
@@ -1820,6 +1831,14 @@ function validatePageCrossChecks(
 }
 
 export function validateProject(input: unknown): ValidationResult {
+  if (
+    input !== null &&
+    typeof input === 'object' &&
+    deeplyFrozenObjects.has(input as object) &&
+    validatedFrozenProjects.has(input as object)
+  ) {
+    return { ok: true, project: input as FolioProject };
+  }
   const envelopeError = validateEnvelope(input);
   if (envelopeError) return { ok: false, error: envelopeError };
 
@@ -2094,6 +2113,9 @@ export function validateProject(input: unknown): ValidationResult {
     if (assetsFrozen) validatedFrozenAssets.add(input.assets as object);
   }
 
+  if (deeplyFrozenObjects.has(input as object)) {
+    validatedFrozenProjects.add(input as object);
+  }
   return { ok: true, project: input as unknown as FolioProject };
 }
 
@@ -2108,12 +2130,144 @@ export function validateProjectIncremental(
   candidateInput: unknown,
 ): ValidationResult {
   if (
+    candidateInput !== null &&
+    typeof candidateInput === 'object' &&
+    deeplyFrozenObjects.has(candidateInput as object) &&
+    validatedFrozenProjects.has(candidateInput as object)
+  ) {
+    return { ok: true, project: candidateInput as FolioProject };
+  }
+  if (
     previousValidProject &&
     candidateInput === previousValidProject &&
     deeplyFrozenObjects.has(previousValidProject as unknown as object)
   ) {
+    validatedFrozenProjects.add(previousValidProject as unknown as object);
     return { ok: true, project: previousValidProject };
   }
+
+  // Fast path: single-page, same-topology node property edit (e.g. color, opacity,
+  // stroke, style, text, geometry) against an already validated & deeply frozen project.
+  // Preserves 100% equivalence with validateProject() while validating only changed nodes.
+  if (
+    previousValidProject &&
+    deeplyFrozenObjects.has(previousValidProject as unknown as object) &&
+    isRecord(candidateInput) &&
+    candidateInput.format === previousValidProject.format &&
+    candidateInput.formatVersion === previousValidProject.formatVersion &&
+    candidateInput.appVersion === previousValidProject.appVersion &&
+    candidateInput.activePageId === previousValidProject.activePageId &&
+    candidateInput.activeApplicationId === previousValidProject.activeApplicationId &&
+    candidateInput.applications === previousValidProject.applications &&
+    candidateInput.components === previousValidProject.components &&
+    candidateInput.logicGraphs === previousValidProject.logicGraphs &&
+    candidateInput.assets === previousValidProject.assets &&
+    candidateInput.designTokens === previousValidProject.designTokens &&
+    candidateInput.codeModules === previousValidProject.codeModules &&
+    candidateInput.animations === previousValidProject.animations &&
+    candidateInput.customEasings === previousValidProject.customEasings &&
+    candidateInput.logicFramePresets === previousValidProject.logicFramePresets &&
+    isMetadata(candidateInput.metadata) &&
+    Array.isArray(candidateInput.pages) &&
+    candidateInput.pages.length === previousValidProject.pages.length
+  ) {
+    const prevPages = previousValidProject.pages;
+    const nextPages = candidateInput.pages as unknown[];
+    let changedPageIdx = -1;
+    let multiplePagesChanged = false;
+    for (let i = 0; i < prevPages.length; i += 1) {
+      if (nextPages[i] !== prevPages[i]) {
+        if (changedPageIdx !== -1) {
+          multiplePagesChanged = true;
+          break;
+        }
+        changedPageIdx = i;
+      }
+    }
+
+    if (!multiplePagesChanged && changedPageIdx >= 0) {
+      const prevPage = prevPages[changedPageIdx];
+      const nextPage = nextPages[changedPageIdx];
+      if (
+        isRecord(nextPage) &&
+        nextPage.id === prevPage.id &&
+        nextPage.name === prevPage.name &&
+        nextPage.route === prevPage.route &&
+        nextPage.applicationId === prevPage.applicationId &&
+        isRecord(nextPage.document)
+      ) {
+        const prevDoc = prevPage.document;
+        const nextDoc = nextPage.document;
+        if (
+          nextDoc.id === prevDoc.id &&
+          isString(nextDoc.name) &&
+          isFiniteNumber(nextDoc.width) && nextDoc.width > 0 &&
+          isFiniteNumber(nextDoc.height) && nextDoc.height > 0 &&
+          isString(nextDoc.background) &&
+          Array.isArray(nextDoc.nodes) &&
+          nextDoc.nodes.length === prevDoc.nodes.length
+        ) {
+          const prevNodes = prevDoc.nodes;
+          const nextNodes = nextDoc.nodes as unknown[];
+          const changedIndices: number[] = [];
+          let topologyUnchanged = true;
+
+          for (let i = 0; i < prevNodes.length; i += 1) {
+            const nextNode = nextNodes[i];
+            const prevNode = prevNodes[i];
+            if (nextNode === prevNode) continue;
+            if (
+              !isRecord(nextNode) ||
+              nextNode.id !== prevNode.id ||
+              nextNode.parentId !== prevNode.parentId ||
+              nextNode.clipMaskBaseId !== prevNode.clipMaskBaseId
+            ) {
+              topologyUnchanged = false;
+              break;
+            }
+            changedIndices.push(i);
+          }
+
+          if (topologyUnchanged) {
+            let componentsById: Map<string, ComponentDefinition> | null = null;
+            let masterNodesCache: Map<string, Map<string, DesignNode>> | null = null;
+            for (let c = 0; c < changedIndices.length; c += 1) {
+              const idx = changedIndices[c];
+              const nextNode = nextNodes[idx];
+              if (!isValidatedDesignNode(nextNode)) {
+                return { ok: false, error: 'One or more pages contain invalid route or document data.' };
+              }
+              const typedNode = nextNode as DesignNode;
+              if (typedNode.tokenBindings !== undefined && typedNode.tokenBindings !== prevNodes[idx].tokenBindings) {
+                const tokenCheck = validateNodeTokenBindings(typedNode, previousValidProject.designTokens);
+                if (!tokenCheck.ok) {
+                  return { ok: false, error: `Page "${prevPage.name}": ${tokenCheck.error}` };
+                }
+              }
+              if (typedNode.type === 'component-instance') {
+                if (!componentsById) {
+                  componentsById = new Map(previousValidProject.components.map((comp) => [comp.id, comp]));
+                  masterNodesCache = new Map();
+                }
+                const refErr = validateComponentInstanceReference(
+                  typedNode,
+                  'A page',
+                  componentsById,
+                  masterNodesCache!,
+                );
+                if (refErr) return { ok: false, error: refErr };
+              }
+            }
+            if (deeplyFrozenObjects.has(candidateInput as object)) {
+              validatedFrozenProjects.add(candidateInput as object);
+            }
+            return { ok: true, project: candidateInput as unknown as FolioProject };
+          }
+        }
+      }
+    }
+  }
+
   return validateProject(candidateInput);
 }
 

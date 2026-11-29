@@ -1,4 +1,5 @@
 import type { JSX } from 'preact';
+import { memo } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   CURATED_FONT_FAMILIES,
@@ -125,14 +126,62 @@ export interface InspectorTypographySectionProps {
   onCommitEdit: () => void;
 }
 
-export function InspectorTypographySection({
+const EMPTY_ASSETS: readonly AssetReference[] = [];
+
+interface InspectorTypographyInnerProps {
+  selectedNode: TextNode;
+  projectAssets: readonly AssetReference[];
+  hasImportFontFiles: boolean;
+  propsRef: { current: InspectorTypographySectionProps };
+}
+
+function areTypographyPropsEqual(
+  prev: InspectorTypographyInnerProps,
+  next: InspectorTypographyInnerProps,
+): boolean {
+  if (
+    prev.projectAssets !== next.projectAssets ||
+    prev.hasImportFontFiles !== next.hasImportFontFiles
+  ) {
+    return false;
+  }
+  const a = prev.selectedNode;
+  const b = next.selectedNode;
+  if (a === b) return true;
+  if (a.id !== b.id) return false;
+  const sa = a.style;
+  const sb = b.style;
+  return (
+    sa.fontFamily === sb.fontFamily &&
+    sa.fontSize === sb.fontSize &&
+    sa.fontSizeUnit === sb.fontSizeUnit &&
+    sa.fontWeight === sb.fontWeight &&
+    sa.lineHeight === sb.lineHeight &&
+    sa.lineHeightUnit === sb.lineHeightUnit &&
+    sa.letterSpacing === sb.letterSpacing &&
+    sa.letterSpacingUnit === sb.letterSpacingUnit &&
+    sa.textAlign === sb.textAlign &&
+    sa.verticalAlign === sb.verticalAlign &&
+    sa.textTransform === sb.textTransform &&
+    sa.textDecoration === sb.textDecoration
+  );
+}
+
+const InspectorTypographySectionInner = memo(function InspectorTypographySectionInner({
   selectedNode,
-  projectAssets = [],
-  onImportFontFiles,
-  onUpdateSelectedStyle,
-  onUpdateExtendedStyle,
-  onCommitEdit,
-}: InspectorTypographySectionProps) {
+  projectAssets,
+  hasImportFontFiles,
+  propsRef,
+}: InspectorTypographyInnerProps) {
+  const onImportFontFiles = hasImportFontFiles
+    ? (files: readonly File[]) => propsRef.current.onImportFontFiles?.(files)
+    : undefined;
+  const onUpdateSelectedStyle = (patch: Record<string, string | number>) =>
+    propsRef.current.onUpdateSelectedStyle(patch);
+  const onUpdateExtendedStyle = (patch: Record<string, unknown>) =>
+    propsRef.current.onUpdateExtendedStyle(patch);
+  const onCommitEdit = () => propsRef.current.onCommitEdit();
+
   const [browserOpen, setBrowserOpen] = useState(false);
   const [browserTab, setBrowserTab] = useState<FontBrowserTab>('all');
   const [fontQuery, setFontQuery] = useState('');
@@ -576,5 +625,18 @@ export function InspectorTypographySection({
         </label>
       </div>
     </div>
+  );
+}, areTypographyPropsEqual);
+
+export function InspectorTypographySection(props: InspectorTypographySectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return (
+    <InspectorTypographySectionInner
+      selectedNode={props.selectedNode}
+      projectAssets={props.projectAssets ?? EMPTY_ASSETS}
+      hasImportFontFiles={Boolean(props.onImportFontFiles)}
+      propsRef={propsRef}
+    />
   );
 }

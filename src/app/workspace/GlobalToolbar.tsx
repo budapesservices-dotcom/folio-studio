@@ -1,4 +1,5 @@
 import type { JSX, RefObject } from 'preact';
+import { memo } from 'preact/compat';
 import { useState } from 'preact/hooks';
 import type { PathfinderOperation } from '../../core/document/vector';
 import type { CanvasToolId } from '../../core/tools/operationContract';
@@ -122,11 +123,62 @@ const TOOLS_MENU_ITEMS: ReadonlyArray<{ id: CanvasToolId; label: string; shortcu
   { id: 'hand', label: 'Hand', shortcut: 'H' },
 ];
 
-export function GlobalToolbar({
+interface GlobalToolbarInnerProps {
+  projectName: string;
+  isHydrating: boolean;
+  openMenu: TopMenuId | null;
+  menuCanUndo: boolean;
+  menuCanRedo: boolean;
+  menuHasSelection: boolean;
+  menuHasClipboard: boolean;
+  menuCanGroup: boolean;
+  menuCanUngroup: boolean;
+  menuCanMask: boolean;
+  menuCanUnmask: boolean;
+  menuCanPathfinder: boolean;
+  menuCanCombine: boolean;
+  menuHasCombine: boolean;
+  menuCanConvertToPath: boolean;
+  menuActiveToolId: CanvasToolId;
+  menuActiveThemeId: string;
+  menuThemes: ReadonlyArray<{ id: string; name: string }>;
+  menuBarRef: RefObject<HTMLDivElement>;
+  projectFileInputRef: RefObject<HTMLInputElement>;
+  pagesRackToggleRef: RefObject<HTMLButtonElement>;
+  componentRackToggleRef: RefObject<HTMLButtonElement>;
+  tokensRackToggleRef: RefObject<HTMLButtonElement>;
+  projectNameEditing: boolean;
+  projectNameDraft: string;
+  pagesRackOpen: boolean;
+  componentRackOpen: boolean;
+  tokensRackOpen: boolean;
+  layersVisible: boolean;
+  inspectorVisible: boolean;
+  canvasClosed: boolean;
+  canvasMinimized: boolean;
+  componentCanvasOpen: boolean;
+  componentCanvasClosed: boolean;
+  componentCanvasMinimized: boolean;
+  nodeLogicOpen: boolean;
+  nodeLogicClosed: boolean;
+  nodeLogicMinimized: boolean;
+  codeWorkspaceOpen: boolean;
+  motionTimelineOpen: boolean;
+  shortcutsModalOpen: boolean;
+  projectLibraryOpen: boolean;
+  toolbarHintStore: ToolbarHintStore;
+  hasRequestNewProject: boolean;
+  hasExportArchive: boolean;
+  hasOpenProjectLibrary: boolean;
+  hasOpenMotionExport: boolean;
+  hasOpenDiagnosticsModal: boolean;
+  propsRef: { current: GlobalToolbarProps };
+}
+
+function GlobalToolbarBody({
   projectName,
   isHydrating,
   openMenu,
-  menuActions,
   menuBarRef,
   projectFileInputRef,
   pagesRackToggleRef,
@@ -150,39 +202,54 @@ export function GlobalToolbar({
   codeWorkspaceOpen,
   motionTimelineOpen,
   shortcutsModalOpen,
-  projectLibraryOpen = false,
+  projectLibraryOpen,
   toolbarHintStore,
-  onToggleMenu,
-  onCloseMenus,
-  onRequestNewProject,
-  onOpenProjectPicker,
-  onProjectFileSelected,
-  onExportCurrentProject,
-  onExportCurrentProjectArchive,
-  onOpenProjectLibrary,
-  onExportActiveCanvasSvg,
-  onExportActiveCanvasPng,
-  onOpenMotionExport,
-  onResetWindowLayout,
-  onOpenShortcutsModal,
-  onOpenDiagnosticsModal,
-  onStartProjectRename,
-  onProjectNameDraftChange,
-  onCommitProjectRename,
-  onCancelProjectRename,
-  onTogglePagesRack,
-  onToggleComponentRack,
-  onToggleTokensRack,
-  onToggleLayersVisible,
-  onToggleInspectorVisible,
-  onToggleMainCanvas,
-  onToggleComponentCanvas,
-  onToggleNodeLogic,
-  onToggleCodeWorkspace,
-  onToggleMotionTimeline,
-  onEnterFullscreen,
-  onUpdateToolbarHint,
-}: GlobalToolbarProps) {
+  hasRequestNewProject,
+  hasExportArchive,
+  hasOpenProjectLibrary,
+  hasOpenMotionExport,
+  hasOpenDiagnosticsModal,
+  propsRef,
+}: GlobalToolbarInnerProps) {
+  const menuActions = propsRef.current.menuActions;
+  const onToggleMenu = (menu: TopMenuId) => propsRef.current.onToggleMenu(menu);
+  const onCloseMenus = () => propsRef.current.onCloseMenus();
+  const onRequestNewProject = hasRequestNewProject ? () => propsRef.current.onRequestNewProject?.() : undefined;
+  const onOpenProjectPicker = () => propsRef.current.onOpenProjectPicker();
+  const onProjectFileSelected = (file: File) => propsRef.current.onProjectFileSelected(file);
+  const onExportCurrentProject = () => propsRef.current.onExportCurrentProject();
+  const onExportCurrentProjectArchive = hasExportArchive
+    ? () => propsRef.current.onExportCurrentProjectArchive?.()
+    : undefined;
+  const onOpenProjectLibrary = hasOpenProjectLibrary
+    ? () => propsRef.current.onOpenProjectLibrary?.()
+    : undefined;
+  const onExportActiveCanvasSvg = () => propsRef.current.onExportActiveCanvasSvg();
+  const onExportActiveCanvasPng = () => propsRef.current.onExportActiveCanvasPng();
+  const onOpenMotionExport = hasOpenMotionExport ? () => propsRef.current.onOpenMotionExport?.() : undefined;
+  const onResetWindowLayout = () => propsRef.current.onResetWindowLayout();
+  const onOpenShortcutsModal = () => propsRef.current.onOpenShortcutsModal();
+  const onOpenDiagnosticsModal = hasOpenDiagnosticsModal
+    ? () => propsRef.current.onOpenDiagnosticsModal?.()
+    : undefined;
+  const onStartProjectRename = () => propsRef.current.onStartProjectRename();
+  const onProjectNameDraftChange = (value: string) => propsRef.current.onProjectNameDraftChange(value);
+  const onCommitProjectRename = () => propsRef.current.onCommitProjectRename();
+  const onCancelProjectRename = () => propsRef.current.onCancelProjectRename();
+  const onTogglePagesRack = () => propsRef.current.onTogglePagesRack();
+  const onToggleComponentRack = () => propsRef.current.onToggleComponentRack();
+  const onToggleTokensRack = () => propsRef.current.onToggleTokensRack();
+  const onToggleLayersVisible = () => propsRef.current.onToggleLayersVisible();
+  const onToggleInspectorVisible = () => propsRef.current.onToggleInspectorVisible();
+  const onToggleMainCanvas = () => propsRef.current.onToggleMainCanvas();
+  const onToggleComponentCanvas = () => propsRef.current.onToggleComponentCanvas();
+  const onToggleNodeLogic = () => propsRef.current.onToggleNodeLogic();
+  const onToggleCodeWorkspace = () => propsRef.current.onToggleCodeWorkspace();
+  const onToggleMotionTimeline = () => propsRef.current.onToggleMotionTimeline();
+  const onEnterFullscreen = () => propsRef.current.onEnterFullscreen();
+  const onUpdateToolbarHint = (panel: string, description: string, shortcuts?: string[]) =>
+    propsRef.current.onUpdateToolbarHint(panel, description, shortcuts);
+
   const [importError, setImportError] = useState<string | null>(null);
   const [studioTheme, setStudioTheme] = useState<'dark' | 'light'>(() => {
     if (typeof document !== 'undefined' && document.documentElement.dataset.studioTheme === 'light') {
@@ -895,6 +962,76 @@ export function GlobalToolbar({
       )}
     </header>
   );
+}
+
+const GlobalToolbarInner = memo(GlobalToolbarBody);
+
+function buildGlobalToolbarInnerProps(
+  props: GlobalToolbarProps,
+  propsRef: { current: GlobalToolbarProps },
+): GlobalToolbarInnerProps {
+  const ma = props.menuActions;
+  return {
+    projectName: props.projectName,
+    isHydrating: props.isHydrating,
+    openMenu: props.openMenu,
+    menuCanUndo: ma.canUndo,
+    menuCanRedo: ma.canRedo,
+    menuHasSelection: ma.hasSelection,
+    menuHasClipboard: ma.hasClipboard,
+    menuCanGroup: ma.canGroup,
+    menuCanUngroup: ma.canUngroup,
+    menuCanMask: ma.canMask,
+    menuCanUnmask: ma.canUnmask,
+    menuCanPathfinder: ma.canPathfinder,
+    menuCanCombine: Boolean(ma.canCombine),
+    menuHasCombine: Boolean(ma.onCombine),
+    menuCanConvertToPath: ma.canConvertToPath,
+    menuActiveToolId: ma.activeToolId,
+    menuActiveThemeId: ma.activeThemeId,
+    menuThemes: ma.themes,
+    menuBarRef: props.menuBarRef,
+    projectFileInputRef: props.projectFileInputRef,
+    pagesRackToggleRef: props.pagesRackToggleRef,
+    componentRackToggleRef: props.componentRackToggleRef,
+    tokensRackToggleRef: props.tokensRackToggleRef,
+    projectNameEditing: props.projectNameEditing,
+    projectNameDraft: props.projectNameDraft,
+    pagesRackOpen: props.pagesRackOpen,
+    componentRackOpen: props.componentRackOpen,
+    tokensRackOpen: props.tokensRackOpen,
+    layersVisible: props.layersVisible,
+    inspectorVisible: props.inspectorVisible,
+    canvasClosed: props.canvasClosed,
+    canvasMinimized: props.canvasMinimized,
+    componentCanvasOpen: props.componentCanvasOpen,
+    componentCanvasClosed: props.componentCanvasClosed,
+    componentCanvasMinimized: props.componentCanvasMinimized,
+    nodeLogicOpen: props.nodeLogicOpen,
+    nodeLogicClosed: props.nodeLogicClosed,
+    nodeLogicMinimized: props.nodeLogicMinimized,
+    codeWorkspaceOpen: props.codeWorkspaceOpen,
+    motionTimelineOpen: props.motionTimelineOpen,
+    shortcutsModalOpen: props.shortcutsModalOpen,
+    projectLibraryOpen: props.projectLibraryOpen ?? false,
+    toolbarHintStore: props.toolbarHintStore,
+    hasRequestNewProject: Boolean(props.onRequestNewProject),
+    hasExportArchive: Boolean(props.onExportCurrentProjectArchive),
+    hasOpenProjectLibrary: Boolean(props.onOpenProjectLibrary),
+    hasOpenMotionExport: Boolean(props.onOpenMotionExport),
+    hasOpenDiagnosticsModal: Boolean(props.onOpenDiagnosticsModal),
+    propsRef,
+  };
+}
+
+export function GlobalToolbar(props: GlobalToolbarProps) {
+  return GlobalToolbarBody(buildGlobalToolbarInnerProps(props, { current: props }));
+}
+
+export function MemoGlobalToolbar(props: GlobalToolbarProps) {
+  const [propsRef] = useState<{ current: GlobalToolbarProps }>(() => ({ current: props }));
+  propsRef.current = props;
+  return <GlobalToolbarInner {...buildGlobalToolbarInnerProps(props, propsRef)} />;
 }
 
 export interface WorkspacePreferencesRecoveryBannerProps {

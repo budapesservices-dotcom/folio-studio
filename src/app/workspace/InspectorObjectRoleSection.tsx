@@ -1,3 +1,5 @@
+import { memo } from 'preact/compat';
+import { useRef } from 'preact/hooks';
 import type { DesignNode } from '../../core/document/types';
 import { isShapeContainerCapable, isShapeContainerNode } from '../../core/document/layers';
 
@@ -10,14 +12,28 @@ export interface InspectorObjectRoleSectionProps {
   onPromoteSelectionToComponent?: () => void;
 }
 
-export function InspectorObjectRoleSection({
+interface InspectorObjectRoleInnerProps {
+  selectedNode: DesignNode;
+  directChildCount: number;
+  hasUngroupSelection: boolean;
+  hasPromoteSelectionToComponent: boolean;
+  propsRef: { current: InspectorObjectRoleSectionProps };
+}
+
+const InspectorObjectRoleSectionInner = memo(function InspectorObjectRoleSectionInner({
   selectedNode,
   directChildCount,
-  onUpdateSelected,
-  onCommitEdit,
-  onUngroupSelection,
-  onPromoteSelectionToComponent,
-}: InspectorObjectRoleSectionProps) {
+  hasUngroupSelection,
+  hasPromoteSelectionToComponent,
+  propsRef,
+}: InspectorObjectRoleInnerProps) {
+  const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
+  const onCommitEdit = () => propsRef.current.onCommitEdit();
+  const onUngroupSelection = hasUngroupSelection ? () => propsRef.current.onUngroupSelection?.() : undefined;
+  const onPromoteSelectionToComponent = hasPromoteSelectionToComponent
+    ? () => propsRef.current.onPromoteSelectionToComponent?.()
+    : undefined;
+
   const canBeShapeContainer = isShapeContainerCapable(selectedNode);
   const isShapeContainer = isShapeContainerNode(selectedNode);
   const isGroupNode = selectedNode.type === 'group';
@@ -138,4 +154,31 @@ export function InspectorObjectRoleSection({
   }
 
   return null;
+}, (prev, next) => (
+  prev.directChildCount === next.directChildCount &&
+  prev.hasUngroupSelection === next.hasUngroupSelection &&
+  prev.hasPromoteSelectionToComponent === next.hasPromoteSelectionToComponent &&
+  (prev.selectedNode === next.selectedNode || (
+    prev.selectedNode.id === next.selectedNode.id &&
+    prev.selectedNode.type === next.selectedNode.type &&
+    ('isContainer' in prev.selectedNode ? prev.selectedNode.isContainer : undefined) ===
+      ('isContainer' in next.selectedNode ? next.selectedNode.isContainer : undefined) &&
+    ('clipContent' in prev.selectedNode ? prev.selectedNode.clipContent : undefined) ===
+      ('clipContent' in next.selectedNode ? next.selectedNode.clipContent : undefined) &&
+    prev.selectedNode.layout === next.selectedNode.layout
+  ))
+));
+
+export function InspectorObjectRoleSection(props: InspectorObjectRoleSectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return (
+    <InspectorObjectRoleSectionInner
+      selectedNode={props.selectedNode}
+      directChildCount={props.directChildCount}
+      hasUngroupSelection={Boolean(props.onUngroupSelection)}
+      hasPromoteSelectionToComponent={Boolean(props.onPromoteSelectionToComponent)}
+      propsRef={propsRef}
+    />
+  );
 }

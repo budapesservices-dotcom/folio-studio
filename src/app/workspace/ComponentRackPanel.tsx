@@ -1,5 +1,6 @@
 import type { RefObject } from 'preact';
-import { useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { useRef, useState } from 'preact/hooks';
 import {
   canUseComponentInApplication,
   getComponentScope,
@@ -42,7 +43,24 @@ export interface ComponentRackPanelProps {
   onSetComponentScope?: (component: ComponentDefinition, scope: ComponentScope) => void;
 }
 
-export function ComponentRackPanel({
+interface ComponentRackInnerProps {
+  panelRef: RefObject<HTMLElement>;
+  open: boolean;
+  components: ComponentDefinition[];
+  designTokens?: DesignTokenCollection;
+  assets?: readonly AssetReference[];
+  searchQuery: string;
+  canSaveSelection: boolean;
+  renamingComponentId: string | null;
+  componentNameDraft: string;
+  activeApplicationId?: string;
+  activeApplicationName?: string;
+  hasToggleNodeLogic: boolean;
+  hasSetComponentScope: boolean;
+  propsRef: { current: ComponentRackPanelProps };
+}
+
+function ComponentRackPanelBody({
   panelRef,
   open,
   components,
@@ -52,23 +70,31 @@ export function ComponentRackPanel({
   canSaveSelection,
   renamingComponentId,
   componentNameDraft,
-  onSearchChange,
-  onCreateNewMaster,
-  onSaveSelection,
-  onClose,
-  onInsertComponent,
-  onEditMaster,
-  onStartRename,
-  onRenameDraftChange,
-  onCommitRename,
-  onCancelRename,
-  onDuplicateComponent,
-  onDeleteComponent,
-  onToggleNodeLogic,
   activeApplicationId,
   activeApplicationName,
-  onSetComponentScope,
-}: ComponentRackPanelProps) {
+  hasToggleNodeLogic,
+  hasSetComponentScope,
+  propsRef,
+}: ComponentRackInnerProps) {
+  const onSearchChange = (value: string) => propsRef.current.onSearchChange(value);
+  const onCreateNewMaster = () => propsRef.current.onCreateNewMaster();
+  const onSaveSelection = () => propsRef.current.onSaveSelection();
+  const onClose = () => propsRef.current.onClose();
+  const onInsertComponent = (component: ComponentDefinition) => propsRef.current.onInsertComponent(component);
+  const onEditMaster = (component: ComponentDefinition) => propsRef.current.onEditMaster(component);
+  const onStartRename = (component: ComponentDefinition) => propsRef.current.onStartRename(component);
+  const onRenameDraftChange = (value: string) => propsRef.current.onRenameDraftChange(value);
+  const onCommitRename = (componentId: string) => propsRef.current.onCommitRename(componentId);
+  const onCancelRename = () => propsRef.current.onCancelRename();
+  const onDuplicateComponent = (component: ComponentDefinition) => propsRef.current.onDuplicateComponent(component);
+  const onDeleteComponent = (component: ComponentDefinition) => propsRef.current.onDeleteComponent(component);
+  const onToggleNodeLogic = hasToggleNodeLogic
+    ? (component: ComponentDefinition) => propsRef.current.onToggleNodeLogic?.(component)
+    : undefined;
+  const onSetComponentScope = hasSetComponentScope
+    ? (component: ComponentDefinition, scope: ComponentScope) => propsRef.current.onSetComponentScope?.(component, scope)
+    : undefined;
+
   const [scopeFilter, setScopeFilter] = useState<'all' | 'global' | 'local'>('all');
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -366,3 +392,38 @@ export function ComponentRackPanel({
     </section>
   );
 }
+
+const ComponentRackPanelInner = memo(ComponentRackPanelBody);
+
+function buildComponentRackInnerProps(
+  props: ComponentRackPanelProps,
+  propsRef: { current: ComponentRackPanelProps },
+): ComponentRackInnerProps {
+  return {
+    panelRef: props.panelRef,
+    open: props.open,
+    components: props.components,
+    designTokens: props.designTokens,
+    assets: props.assets,
+    searchQuery: props.searchQuery,
+    canSaveSelection: props.canSaveSelection,
+    renamingComponentId: props.renamingComponentId,
+    componentNameDraft: props.componentNameDraft,
+    activeApplicationId: props.activeApplicationId,
+    activeApplicationName: props.activeApplicationName,
+    hasToggleNodeLogic: Boolean(props.onToggleNodeLogic),
+    hasSetComponentScope: Boolean(props.onSetComponentScope),
+    propsRef,
+  };
+}
+
+export function ComponentRackPanel(props: ComponentRackPanelProps) {
+  return ComponentRackPanelBody(buildComponentRackInnerProps(props, { current: props }));
+}
+
+export function MemoComponentRackPanel(props: ComponentRackPanelProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return <ComponentRackPanelInner {...buildComponentRackInnerProps(props, propsRef)} />;
+}
+

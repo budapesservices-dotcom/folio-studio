@@ -1,3 +1,5 @@
+import { memo } from 'preact/compat';
+import { useRef } from 'preact/hooks';
 import {
   BLEND_MODES,
   SHADOW_PRESETS,
@@ -81,14 +83,18 @@ function KeyframeDiamondButton({
   );
 }
 
-export function InspectorModernEffectsSection({
-  selectedNode,
-  activeState,
-  onUpdateSelected,
-  onCommitEdit,
-  onTogglePropertyKeyframe,
-  isPropertyKeyedAtPlayhead,
-}: InspectorModernEffectsSectionProps) {
+function InspectorModernEffectsSectionInner(props: InspectorModernEffectsSectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const { selectedNode, activeState } = props;
+  const onUpdateSelected = (patch: Partial<DesignNode>, coalesceKey?: string) =>
+    propsRef.current.onUpdateSelected(patch, coalesceKey);
+  const onCommitEdit = () => propsRef.current.onCommitEdit();
+  const onTogglePropertyKeyframe = props.onTogglePropertyKeyframe
+    ? (nodeId: string, property: AnimatableProperty) =>
+        propsRef.current.onTogglePropertyKeyframe?.(nodeId, property)
+    : undefined;
+  const isPropertyKeyedAtPlayhead = props.isPropertyKeyedAtPlayhead;
   if (selectedNode.type === 'group') return null;
 
   const isPseudoState = activeState !== 'default';
@@ -557,3 +563,30 @@ export function InspectorModernEffectsSection({
     </div>
   );
 }
+
+function areInspectorModernEffectsPropsEqual(
+  prev: InspectorModernEffectsSectionProps,
+  next: InspectorModernEffectsSectionProps,
+): boolean {
+  if (prev.isPropertyKeyedAtPlayhead || next.isPropertyKeyedAtPlayhead) {
+    return false;
+  }
+  const a = prev.selectedNode;
+  const b = next.selectedNode;
+  return (
+    prev.activeState === next.activeState &&
+    Boolean(prev.onTogglePropertyKeyframe) === Boolean(next.onTogglePropertyKeyframe) &&
+    a.id === b.id &&
+    a.type === b.type &&
+    a.effects === b.effects &&
+    a.cssFilters === b.cssFilters &&
+    a.blendMode === b.blendMode &&
+    a.stateOverrides === b.stateOverrides
+  );
+}
+
+export const InspectorModernEffectsSection = memo(
+  InspectorModernEffectsSectionInner,
+  areInspectorModernEffectsPropsEqual,
+);
+

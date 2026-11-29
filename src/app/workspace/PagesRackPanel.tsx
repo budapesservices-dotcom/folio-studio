@@ -1,4 +1,5 @@
 import type { RefObject } from 'preact';
+import { memo } from 'preact/compat';
 import { useRef, useState } from 'preact/hooks';
 import { DEFAULT_APPLICATION_ID } from '../../core/document/applications';
 import type { FolioApplication, FolioPage } from '../../core/document/types';
@@ -23,7 +24,36 @@ export interface PagesRackPanelProps {
   onNotice?: (message: string) => void;
 }
 
-export function PagesRackPanel({
+interface PagesRackInnerProps {
+  panelRef: RefObject<HTMLElement>;
+  open: boolean;
+  pages: readonly FolioPage[];
+  activePageId: string;
+  pageNameDraft: string;
+  applications?: readonly FolioApplication[];
+  activeApplicationId?: string;
+  hasSelectApplication: boolean;
+  hasCreateApplication: boolean;
+  propsRef: { current: PagesRackPanelProps };
+}
+
+function arePagesMetadataEqual(a: readonly FolioPage[], b: readonly FolioPage[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i].id !== b[i].id ||
+      a[i].name !== b[i].name ||
+      a[i].route !== b[i].route ||
+      a[i].applicationId !== b[i].applicationId
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const PagesRackPanelInner = memo(function PagesRackPanelInner({
   panelRef,
   open,
   pages,
@@ -31,15 +61,23 @@ export function PagesRackPanel({
   pageNameDraft,
   applications,
   activeApplicationId,
-  onSelectApplication,
-  onCreateApplication,
-  onFocus,
-  onPageNameDraftChange,
-  onAddPage,
-  onSwitchPage,
-  onClose,
-  onNotice,
-}: PagesRackPanelProps) {
+  hasSelectApplication,
+  hasCreateApplication,
+  propsRef,
+}: PagesRackInnerProps) {
+  const onSelectApplication = hasSelectApplication
+    ? (applicationId: string) => propsRef.current.onSelectApplication?.(applicationId)
+    : undefined;
+  const onCreateApplication = hasCreateApplication
+    ? (name: string) => propsRef.current.onCreateApplication?.(name)
+    : undefined;
+  const onFocus = () => propsRef.current.onFocus();
+  const onPageNameDraftChange = (value: string) => propsRef.current.onPageNameDraftChange(value);
+  const onAddPage = () => propsRef.current.onAddPage();
+  const onSwitchPage = (page: FolioPage) => propsRef.current.onSwitchPage(page);
+  const onClose = () => propsRef.current.onClose();
+  const onNotice = (message: string) => propsRef.current.onNotice?.(message);
+
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; page: FolioPage | null } | null>(null);
   const [addingApp, setAddingApp] = useState(false);
@@ -256,6 +294,35 @@ export function PagesRackPanel({
         />
       )}
     </section>
+  );
+}, (prev, next) => (
+  prev.panelRef === next.panelRef &&
+  prev.open === next.open &&
+  prev.activePageId === next.activePageId &&
+  prev.pageNameDraft === next.pageNameDraft &&
+  prev.applications === next.applications &&
+  prev.activeApplicationId === next.activeApplicationId &&
+  prev.hasSelectApplication === next.hasSelectApplication &&
+  prev.hasCreateApplication === next.hasCreateApplication &&
+  arePagesMetadataEqual(prev.pages, next.pages)
+));
+
+export function PagesRackPanel(props: PagesRackPanelProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return (
+    <PagesRackPanelInner
+      panelRef={props.panelRef}
+      open={props.open}
+      pages={props.pages}
+      activePageId={props.activePageId}
+      pageNameDraft={props.pageNameDraft}
+      applications={props.applications}
+      activeApplicationId={props.activeApplicationId}
+      hasSelectApplication={Boolean(props.onSelectApplication)}
+      hasCreateApplication={Boolean(props.onCreateApplication)}
+      propsRef={propsRef}
+    />
   );
 }
 

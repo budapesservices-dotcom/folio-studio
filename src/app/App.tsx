@@ -29,12 +29,12 @@ import { useMediaAndFontsLifecycle } from './workspace/useMediaAndFontsLifecycle
 import { useWorkspaceDerivedActions } from './workspace/useWorkspaceDerivedActions';
 import { useCanvasPathStudioBridge } from './workspace/useCanvasPathStudioBridge';
 import { useQuickInteractionActions } from './workspace/useQuickInteractionActions';
-import { GlobalToolbar, WorkspacePreferencesRecoveryBanner } from './workspace/GlobalToolbar';
+import { MemoGlobalToolbar, WorkspacePreferencesRecoveryBanner } from './workspace/GlobalToolbar';
 import { ToolRail } from './workspace/ToolRail';
 import { LayersPanel } from './workspace/LayersPanel';
 import { MainCanvasWindow } from './workspace/CanvasWindows';
 import { PagesRackPanel } from './workspace/PagesRackPanel';
-import { ComponentRackPanel } from './workspace/ComponentRackPanel';
+import { MemoComponentRackPanel } from './workspace/ComponentRackPanel';
 import { StatusBar } from './workspace/StatusBar';
 import { WorkspaceInspectorHost } from './workspace/WorkspaceInspectorHost';
 import { WorkspaceSecondaryWindowsHost } from './workspace/WorkspaceSecondaryWindowsHost';
@@ -519,7 +519,7 @@ export function App() {
         }
       }}
     >
-      <GlobalToolbar
+      <MemoGlobalToolbar
         projectName={state.project.metadata.name}
         isHydrating={isHydrating}
         openMenu={toolShell.openMenu}
@@ -878,7 +878,7 @@ export function App() {
         onSwitchPage={pageActions.switchPage} onClose={toolShell.closePagesRack} onNotice={setNotice}
       />
 
-      <ComponentRackPanel
+      <MemoComponentRackPanel
         panelRef={toolShell.componentRackRef} open={windows.componentRackOpen} components={ownedComponents}
         activeApplicationId={activeApplication.id} activeApplicationName={activeApplication.name}
         onSetComponentScope={componentMaster.setComponentScope}

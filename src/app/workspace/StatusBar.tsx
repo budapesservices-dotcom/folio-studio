@@ -1,3 +1,6 @@
+import { memo } from 'preact/compat';
+import { useRef } from 'preact/hooks';
+
 export interface StatusBarProps {
   layerCount: number;
   documentWidth: number;
@@ -11,7 +14,19 @@ export interface StatusBarProps {
   onRetryComponentCleanup: () => void;
 }
 
-export function StatusBar({
+interface StatusBarDataProps {
+  layerCount: number;
+  documentWidth: number;
+  documentHeight: number;
+  isHydrating: boolean;
+  saveStatus: 'loading' | 'saving' | 'saved' | 'error';
+  componentSaveStatus: 'saving' | 'saved' | 'error';
+  componentSaveError: string | null;
+  componentCleanupPending: boolean;
+  handlersRef: { current: Pick<StatusBarProps, 'onRetryComponentSave' | 'onRetryComponentCleanup'> };
+}
+
+const StatusBarInner = memo(function StatusBarInner({
   layerCount,
   documentWidth,
   documentHeight,
@@ -20,9 +35,8 @@ export function StatusBar({
   componentSaveStatus,
   componentSaveError,
   componentCleanupPending,
-  onRetryComponentSave,
-  onRetryComponentCleanup,
-}: StatusBarProps) {
+  handlersRef,
+}: StatusBarDataProps) {
   const statusLabel = saveStatus === 'loading'
     ? 'LOADING'
     : saveStatus === 'saving'
@@ -49,12 +63,30 @@ export function StatusBar({
           {componentSaveError && <span class="component-buffer-save-error"> — {componentSaveError}</span>}
         </span>
         {componentSaveStatus === 'error' && (
-          <button type="button" onClick={onRetryComponentSave}>Retry buffer save</button>
+          <button type="button" onClick={() => handlersRef.current.onRetryComponentSave()}>Retry buffer save</button>
         )}
         {componentCleanupPending && (
-          <button type="button" onClick={onRetryComponentCleanup}>Retry buffer cleanup</button>
+          <button type="button" onClick={() => handlersRef.current.onRetryComponentCleanup()}>Retry buffer cleanup</button>
         )}
       </div>
     </footer>
+  );
+});
+
+export function StatusBar(props: StatusBarProps) {
+  const handlersRef = useRef(props);
+  handlersRef.current = props;
+  return (
+    <StatusBarInner
+      layerCount={props.layerCount}
+      documentWidth={props.documentWidth}
+      documentHeight={props.documentHeight}
+      isHydrating={props.isHydrating}
+      saveStatus={props.saveStatus}
+      componentSaveStatus={props.componentSaveStatus}
+      componentSaveError={props.componentSaveError}
+      componentCleanupPending={props.componentCleanupPending}
+      handlersRef={handlersRef}
+    />
   );
 }

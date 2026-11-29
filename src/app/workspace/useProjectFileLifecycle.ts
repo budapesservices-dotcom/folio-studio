@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AssetReference, BreakpointId, FolioDocument, FolioProject } from '../../core/document/types';
 import {
   deleteProjectById,
@@ -639,10 +639,31 @@ export function useProjectFileLifecycle({
     });
   }, [getCanonicalProject, setNotice]);
 
+  const pendingAutosaveFlushRef = useRef<(() => void) | null>(null);
+
+  // Register pagehide/visibilitychange autosave flush listeners once while loaded
+  useEffect(() => {
+    if (!isProjectLoaded) return;
+    const handlePageHide = () => {
+      pendingAutosaveFlushRef.current?.();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        pendingAutosaveFlushRef.current?.();
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isProjectLoaded]);
+
   // Revision-fenced debounced autosave for primary project with pagehide/visibility flush
   useEffect(() => {
     if (!isProjectLoaded) return;
-    setSaveStatus('saving');
+    setSaveStatus((prev) => (prev === 'saving' ? prev : 'saving'));
     const projectRevision = getCanonicalRevision();
     const canonicalProject = getCanonicalProject();
     let flushed = false;
@@ -650,6 +671,9 @@ export function useProjectFileLifecycle({
     const persistNow = () => {
       if (flushed) return;
       flushed = true;
+      if (pendingAutosaveFlushRef.current === persistNow) {
+        pendingAutosaveFlushRef.current = null;
+      }
       window.clearTimeout(timer);
       saveProjectIfRevisionCurrent(
         canonicalProject,
@@ -673,16 +697,13 @@ export function useProjectFileLifecycle({
         });
     };
 
+    pendingAutosaveFlushRef.current = persistNow;
     const timer = window.setTimeout(persistNow, 450);
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') persistNow();
-    };
-    window.addEventListener('pagehide', persistNow);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener('pagehide', persistNow);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (pendingAutosaveFlushRef.current === persistNow) {
+        pendingAutosaveFlushRef.current = null;
+      }
     };
   }, [project, isProjectLoaded, getCanonicalRevision, getCanonicalProject, subscribeCanonicalStore, setNotice]);
 

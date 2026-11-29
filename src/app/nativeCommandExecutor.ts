@@ -1,7 +1,11 @@
 import { getClippingMaskBaseId, getEffectiveLayerStates } from '../core/document/layers';
 import { getProjectApplications } from '../core/document/applications';
 import { areDocumentsStructurallyEqual } from '../core/document/equality';
-import { freezeImmutableGraph, validateProjectIncremental } from '../core/document/validation';
+import {
+  freezeImmutableGraph,
+  markValidatedFrozenProject,
+  validateProjectIncremental,
+} from '../core/document/validation';
 import { createDocumentAstView, type DocumentAddress, type NativeAstDocumentView, type NativeNodeRef } from '../core/document/ast';
 import type { DesignNode, FolioDocument, FolioProject } from '../core/document/types';
 import {
@@ -432,15 +436,39 @@ function computeDocumentNodeDiff(
     return { added: [], updated: [], removed: [] };
   }
 
+  const beforeNodes = beforeDocument.nodes;
+  const afterNodes = afterDocument.nodes;
+
+  // Fast path: identical length and identical ID at every index (single-node/multi-node property edits).
+  // Avoids allocating two O(N) Maps and skips JSON.stringify on untouched nodes.
+  if (beforeNodes.length === afterNodes.length) {
+    let sameOrder = true;
+    const updated: string[] = [];
+    for (let index = 0; index < beforeNodes.length; index += 1) {
+      const beforeNode = beforeNodes[index];
+      const afterNode = afterNodes[index];
+      if (beforeNode.id !== afterNode.id) {
+        sameOrder = false;
+        break;
+      }
+      if (beforeNode !== afterNode) {
+        updated.push(afterNode.id);
+      }
+    }
+    if (sameOrder) {
+      return { added: [], updated, removed: [] };
+    }
+  }
+
   const beforeById = new Map<string, { node: DesignNode; index: number }>();
-  for (let index = 0; index < beforeDocument.nodes.length; index += 1) {
-    const node = beforeDocument.nodes[index];
+  for (let index = 0; index < beforeNodes.length; index += 1) {
+    const node = beforeNodes[index];
     beforeById.set(node.id, { node, index });
   }
 
   const afterById = new Map<string, { node: DesignNode; index: number }>();
-  for (let index = 0; index < afterDocument.nodes.length; index += 1) {
-    const node = afterDocument.nodes[index];
+  for (let index = 0; index < afterNodes.length; index += 1) {
+    const node = afterNodes[index];
     afterById.set(node.id, { node, index });
   }
 
@@ -854,8 +882,27 @@ function prepareCommandStep(
 
     const lockCheckedIds = getLockCheckedNodeIds(command);
     if (lockCheckedIds.length > 0) {
-      const effectiveStates = getEffectiveLayerStates(document.nodes);
-      if (lockCheckedIds.some((nodeId) => effectiveStates.get(nodeId)?.locked)) {
+      let hasLockedTarget = false;
+      if (lockCheckedIds.length <= 16) {
+        // O(depth) ancestor walk via AST view avoids computing effective layer states for all N nodes.
+        for (let i = 0; i < lockCheckedIds.length; i += 1) {
+          let cursor = astView.getNode(lockCheckedIds[i]);
+          let depth = 0;
+          while (cursor && depth < 128) {
+            if (cursor.locked) {
+              hasLockedTarget = true;
+              break;
+            }
+            cursor = astView.getParent(cursor.id);
+            depth += 1;
+          }
+          if (hasLockedTarget) break;
+        }
+      } else {
+        const effectiveStates = getEffectiveLayerStates(document.nodes);
+        hasLockedTarget = lockCheckedIds.some((nodeId) => effectiveStates.get(nodeId)?.locked);
+      }
+      if (hasLockedTarget) {
         return {
           status: 'rejected',
           result: createResult(snapshot, command, 'rejected', 'LOCKED_TARGET', 'A locked layer or one of its locked ancestors cannot be modified.'),
@@ -1153,6 +1200,7 @@ export function prepareNativeCommand(
 
   const { step } = outcome;
   const immutableCandidateState = freezeGraph(step.candidateState);
+  markValidatedFrozenProject(immutableCandidateState.project);
   const immutableChangeDraft = freezeGraph(step.changeDraft);
   const immutableAffectedNodes = freezeGraph(step.affectedNodes);
   const warnings = freezeGraph([] as NativeCommandWarning[]);

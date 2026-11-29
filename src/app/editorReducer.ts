@@ -34,6 +34,7 @@ import {
   computeProjectDelta,
   DEFAULT_DELTA_HISTORY_LIMIT,
   isProjectDeltaEmpty,
+  mergeCoalescedProjectDelta,
   type ProjectDelta,
 } from '../engines/history/deltaHistory';
 
@@ -109,8 +110,7 @@ function pushDeltaToPast(
 ): ProjectDelta[] {
   if (coalesceKey && state.historyGroup === coalesceKey && state.past.length > 0) {
     const previousDelta = state.past[state.past.length - 1];
-    const baselineProject = applyProjectDelta(state.project, previousDelta, 'backward');
-    const mergedDelta = computeProjectDelta(baselineProject, nextProject, { coalesceKey });
+    const mergedDelta = mergeCoalescedProjectDelta(previousDelta, state.project, nextProject, { coalesceKey });
     if (isProjectDeltaEmpty(mergedDelta)) {
       return state.past.slice(0, -1);
     }

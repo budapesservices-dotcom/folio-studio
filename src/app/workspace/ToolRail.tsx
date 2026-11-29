@@ -1,5 +1,6 @@
 import type { RefObject } from 'preact';
-import { lazy, Suspense } from 'preact/compat';
+import { lazy, memo, Suspense } from 'preact/compat';
+import { useRef } from 'preact/hooks';
 import type { CanvasToolId } from '../../core/tools/operationContract';
 import type { StudioTemplateDefinition, TemplateInsertMode } from '../../core/document/templates';
 import type { EditorTarget } from '../editorContext';
@@ -56,26 +57,60 @@ export interface ToolRailProps {
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
 }
 
-export function ToolRail({
+interface ToolRailInnerProps {
+  toolRailRef: RefObject<HTMLElement>;
+  activeEditorId: EditorTarget;
+  activeCanvasToolId: CanvasToolId;
+  toolGroups: readonly ToolRailGroupDescriptor[];
+  toolRackOpen: string | null;
+  templateInsertMode: TemplateInsertMode;
+  canUndo: boolean;
+  canRedo: boolean;
+  hasColorSwatch: boolean;
+  swatchFillColor: string;
+  swatchStrokeColor: string;
+  swatchStrokeWidth: number;
+  propsRef: { current: ToolRailProps };
+}
+
+const ToolRailInner = memo(function ToolRailInner({
   toolRailRef,
   activeEditorId,
   activeCanvasToolId,
   toolGroups,
-  resolveTool,
   toolRackOpen,
   templateInsertMode,
   canUndo,
   canRedo,
-  colorSwatch,
-  onCloseTopMenus,
-  onToggleToolRack,
-  onChooseTool,
-  onTemplateInsertModeChange,
-  onInsertTemplate,
-  onUndo,
-  onRedo,
-  onUpdateToolbarHint,
-}: ToolRailProps) {
+  hasColorSwatch,
+  swatchFillColor,
+  swatchStrokeColor,
+  swatchStrokeWidth,
+  propsRef,
+}: ToolRailInnerProps) {
+  const resolveTool = (toolId: CanvasToolId) => propsRef.current.resolveTool(toolId);
+  const onCloseTopMenus = () => propsRef.current.onCloseTopMenus();
+  const onToggleToolRack = (groupId: string | null) => propsRef.current.onToggleToolRack(groupId);
+  const onChooseTool = (toolId: CanvasToolId) => propsRef.current.onChooseTool(toolId);
+  const onTemplateInsertModeChange = (mode: TemplateInsertMode) => propsRef.current.onTemplateInsertModeChange(mode);
+  const onInsertTemplate = (template: StudioTemplateDefinition, mode: TemplateInsertMode) =>
+    propsRef.current.onInsertTemplate(template, mode);
+  const onUndo = () => propsRef.current.onUndo();
+  const onRedo = () => propsRef.current.onRedo();
+  const onUpdateToolbarHint = (panel: string, description: string, shortcuts?: string[]) =>
+    propsRef.current.onUpdateToolbarHint(panel, description, shortcuts);
+  const colorSwatch = hasColorSwatch
+    ? {
+        fillColor: swatchFillColor,
+        strokeColor: swatchStrokeColor,
+        strokeWidth: swatchStrokeWidth,
+        onChangeFill: (color: string) => propsRef.current.colorSwatch?.onChangeFill(color),
+        onChangeStroke: (color: string) => propsRef.current.colorSwatch?.onChangeStroke(color),
+        onSwap: () => propsRef.current.colorSwatch?.onSwap(),
+        onResetDefault: () => propsRef.current.colorSwatch?.onResetDefault(),
+      }
+    : undefined;
+
   return (
     <nav
       ref={toolRailRef}
@@ -265,5 +300,27 @@ export function ToolRail({
         </button>
       </div>
     </nav>
+  );
+});
+
+export function ToolRail(props: ToolRailProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return (
+    <ToolRailInner
+      toolRailRef={props.toolRailRef}
+      activeEditorId={props.activeEditorId}
+      activeCanvasToolId={props.activeCanvasToolId}
+      toolGroups={props.toolGroups}
+      toolRackOpen={props.toolRackOpen}
+      templateInsertMode={props.templateInsertMode}
+      canUndo={props.canUndo}
+      canRedo={props.canRedo}
+      hasColorSwatch={Boolean(props.colorSwatch)}
+      swatchFillColor={props.colorSwatch?.fillColor ?? ''}
+      swatchStrokeColor={props.colorSwatch?.strokeColor ?? ''}
+      swatchStrokeWidth={props.colorSwatch?.strokeWidth ?? 0}
+      propsRef={propsRef}
+    />
   );
 }

@@ -1,4 +1,6 @@
+import { memo } from 'preact/compat';
 import type { JSX } from 'preact';
+import { nodeHasStyleDefs } from './sceneDiff';
 import type {
   AssetReference,
   BorderSidesConfig,
@@ -1337,6 +1339,80 @@ export function ClipMaskArtwork({
   );
 }
 
+export interface DocumentMaskDefsProps {
+  nodes: DesignNode[];
+  width: number;
+  height: number;
+  components: ComponentDefinition[];
+  maskPrefix: string;
+  nodeById?: ReadonlyMap<string, DesignNode>;
+  clipMaskMap?: ReadonlyMap<string, string[]>;
+  frameClipMap?: ReadonlyMap<string, string[]>;
+  componentById?: ReadonlyMap<string, ComponentDefinition>;
+  assetById?: ReadonlyMap<string, AssetReference>;
+  tokens?: DesignTokenCollection;
+  visitedComponentIds?: ReadonlySet<string>;
+  depth?: number;
+  animationTimeMs?: number;
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  overrideIdPrefix?: string;
+}
+
+function areDocumentMaskDefsPropsEqual(
+  prev: DocumentMaskDefsProps,
+  next: DocumentMaskDefsProps,
+): boolean {
+  if (
+    prev.width !== next.width ||
+    prev.height !== next.height ||
+    prev.maskPrefix !== next.maskPrefix ||
+    prev.components !== next.components ||
+    prev.componentById !== next.componentById ||
+    prev.assetById !== next.assetById ||
+    prev.tokens !== next.tokens ||
+    prev.visitedComponentIds !== next.visitedComponentIds ||
+    prev.depth !== next.depth ||
+    prev.animationTimeMs !== next.animationTimeMs ||
+    prev.nodeOverrides !== next.nodeOverrides ||
+    prev.overrideIdPrefix !== next.overrideIdPrefix ||
+    prev.clipMaskMap !== next.clipMaskMap ||
+    prev.frameClipMap !== next.frameClipMap
+  ) {
+    return false;
+  }
+  if (prev.nodes === next.nodes) return true;
+  if (prev.nodes.length !== next.nodes.length) return false;
+  if (!next.clipMaskMap || !next.frameClipMap) return false;
+
+  // Check whether any changed node actually affects SVG <defs> (mask base, clipped frame,
+  // group container, gradient fill, SVG filter effect, rounded image clip, or inside path stroke).
+  let referencedMaskBases: Set<string> | null = null;
+  let referencedFrames: Set<string> | null = null;
+  for (let i = 0; i < prev.nodes.length; i += 1) {
+    const prevNode = prev.nodes[i];
+    const nextNode = next.nodes[i];
+    if (prevNode === nextNode) continue;
+    if (prevNode.id !== nextNode.id) return false;
+    if (nextNode.type === 'group' || prevNode.type === 'group') return false;
+    if (nodeHasStyleDefs(prevNode) || nodeHasStyleDefs(nextNode)) return false;
+
+    if (!referencedMaskBases) {
+      referencedMaskBases = new Set<string>();
+      for (const baseIds of next.clipMaskMap.values()) {
+        for (let b = 0; b < baseIds.length; b += 1) referencedMaskBases.add(baseIds[b]);
+      }
+      referencedFrames = new Set<string>();
+      for (const frameIds of next.frameClipMap.values()) {
+        for (let f = 0; f < frameIds.length; f += 1) referencedFrames.add(frameIds[f]);
+      }
+    }
+    if (referencedMaskBases.has(nextNode.id) || referencedFrames!.has(nextNode.id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function DocumentMaskDefs({
   nodes,
   width,
@@ -1354,24 +1430,7 @@ export function DocumentMaskDefs({
   animationTimeMs,
   nodeOverrides,
   overrideIdPrefix = '',
-}: {
-  nodes: DesignNode[];
-  width: number;
-  height: number;
-  components: ComponentDefinition[];
-  maskPrefix: string;
-  nodeById?: ReadonlyMap<string, DesignNode>;
-  clipMaskMap?: ReadonlyMap<string, string[]>;
-  frameClipMap?: ReadonlyMap<string, string[]>;
-  componentById?: ReadonlyMap<string, ComponentDefinition>;
-  assetById?: ReadonlyMap<string, AssetReference>;
-  tokens?: DesignTokenCollection;
-  visitedComponentIds?: ReadonlySet<string>;
-  depth?: number;
-  animationTimeMs?: number;
-  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
-  overrideIdPrefix?: string;
-}) {
+}: DocumentMaskDefsProps) {
   const resolvedNodeById = nodeById ?? new Map(nodes.map((node) => [node.id, node]));
   const resolvedClipMaskMap = clipMaskMap ?? buildLayerClipMaskMap(nodes, resolvedNodeById);
   const resolvedFrameClipMap = frameClipMap ?? buildFrameClipAncestorMap(nodes, resolvedNodeById);
@@ -1569,6 +1628,8 @@ export function DocumentMaskDefs({
   );
 }
 
+export const MemoDocumentMaskDefs = memo(DocumentMaskDefs, areDocumentMaskDefsPropsEqual);
+
 export function NodeArtwork({
   node,
   components = [],
@@ -1758,6 +1819,9 @@ export function MaskedNodeArtwork({
   nodeById,
   clipMaskMap,
   frameClipMap,
+  resolvedMaskIds,
+  resolvedFrameIds,
+  resolvedAncestorTransforms,
   componentById,
   assetById,
   tokens,
@@ -1776,6 +1840,9 @@ export function MaskedNodeArtwork({
   nodeById?: ReadonlyMap<string, DesignNode>;
   clipMaskMap?: ReadonlyMap<string, string[]>;
   frameClipMap?: ReadonlyMap<string, string[]>;
+  resolvedMaskIds?: readonly string[];
+  resolvedFrameIds?: readonly string[];
+  resolvedAncestorTransforms?: readonly string[];
   componentById?: ReadonlyMap<string, ComponentDefinition>;
   assetById?: ReadonlyMap<string, AssetReference>;
   tokens?: DesignTokenCollection;
@@ -1785,15 +1852,24 @@ export function MaskedNodeArtwork({
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   overrideIdPrefix?: string;
 }) {
-  const resolvedNodeById = nodeById ?? new Map(nodes.map((item) => [item.id, item]));
-  const maskIds = clipMaskMap ? (clipMaskMap.get(node.id) ?? []) : getLayerClipMaskBaseIds(nodes, node.id, resolvedNodeById);
-  const frameIds = frameClipMap ? (frameClipMap.get(node.id) ?? []) : getLayerFrameClipAncestorIds(nodes, node.id, resolvedNodeById);
-  const ancestorGroupTransforms = getAncestorGroupSvgTransforms(
-    node,
-    resolvedNodeById,
-    nodeOverrides,
-    overrideIdPrefix,
-  );
+  const resolvedNodeById =
+    resolvedMaskIds !== undefined && resolvedFrameIds !== undefined && resolvedAncestorTransforms !== undefined
+      ? undefined
+      : (nodeById ?? new Map(nodes.map((item) => [item.id, item])));
+  const maskIds =
+    resolvedMaskIds ??
+    (clipMaskMap ? (clipMaskMap.get(node.id) ?? []) : getLayerClipMaskBaseIds(nodes, node.id, resolvedNodeById));
+  const frameIds =
+    resolvedFrameIds ??
+    (frameClipMap ? (frameClipMap.get(node.id) ?? []) : getLayerFrameClipAncestorIds(nodes, node.id, resolvedNodeById));
+  const ancestorGroupTransforms =
+    resolvedAncestorTransforms ??
+    getAncestorGroupSvgTransforms(
+      node,
+      resolvedNodeById!,
+      nodeOverrides,
+      overrideIdPrefix,
+    );
   const baseArtwork = (
     <NodeArtwork
       node={node}

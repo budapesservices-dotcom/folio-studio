@@ -1,4 +1,4 @@
-import { createPortal } from 'preact/compat';
+import { createPortal, memo } from 'preact/compat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type {
   DesignNode,
@@ -72,13 +72,21 @@ export interface InspectorInteractiveStateSectionProps {
   onCommitEdit: () => void;
 }
 
-export function InspectorInteractiveStateSection({
+interface InspectorInteractiveStateInnerProps {
+  selectedNode: DesignNode;
+  activeState: InteractiveStateId;
+  propsRef: { current: InspectorInteractiveStateSectionProps };
+}
+
+const InspectorInteractiveStateSectionInner = memo(function InspectorInteractiveStateSectionInner({
   selectedNode,
   activeState,
-  onSelectState,
-  onUpdateSelected,
-  onCommitEdit,
-}: InspectorInteractiveStateSectionProps) {
+  propsRef,
+}: InspectorInteractiveStateInnerProps) {
+  const onSelectState = (state: InteractiveStateId) => propsRef.current.onSelectState(state);
+  const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
+  const onCommitEdit = () => propsRef.current.onCommitEdit();
+
   const isPseudoState = activeState !== 'default';
   const pseudoKey = activeState as PseudoStateKey;
   const activeStateOverride: NodeStateOverride | undefined = isPseudoState
@@ -303,6 +311,26 @@ export function InspectorInteractiveStateSection({
       )}
     </div>
   );
+}, (prev, next) => (
+  prev.activeState === next.activeState &&
+  (prev.selectedNode === next.selectedNode || (
+    prev.selectedNode.id === next.selectedNode.id &&
+    prev.selectedNode.opacity === next.selectedNode.opacity &&
+    prev.selectedNode.stateOverrides === next.selectedNode.stateOverrides &&
+    prev.selectedNode.transition === next.selectedNode.transition
+  ))
+));
+
+export function InspectorInteractiveStateSection(props: InspectorInteractiveStateSectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return (
+    <InspectorInteractiveStateSectionInner
+      selectedNode={props.selectedNode}
+      activeState={props.activeState}
+      propsRef={propsRef}
+    />
+  );
 }
 
 export interface InspectorQuickHeaderActionsProps {
@@ -313,13 +341,22 @@ export interface InspectorQuickHeaderActionsProps {
   onCommitEdit: () => void;
 }
 
-export function InspectorQuickHeaderActions({
+interface InspectorQuickHeaderActionsInnerProps {
+  selectedNode: DesignNode;
+  hasStudioActions: boolean;
+  propsRef: { current: InspectorQuickHeaderActionsProps };
+}
+
+const InspectorQuickHeaderActionsInner = memo(function InspectorQuickHeaderActionsInner({
   selectedNode,
-  studioActions,
-  onUpdateSelected,
-  onDuplicateSelection,
-  onCommitEdit,
-}: InspectorQuickHeaderActionsProps) {
+  hasStudioActions,
+  propsRef,
+}: InspectorQuickHeaderActionsInnerProps) {
+  const studioActions = hasStudioActions ? propsRef.current.studioActions : undefined;
+  const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
+  const onDuplicateSelection = () => propsRef.current.onDuplicateSelection();
+  const onCommitEdit = () => propsRef.current.onCommitEdit();
+
   const [moreOpen, setMoreOpen] = useState(false);
   const [menuCoords, setMenuCoords] = useState<{ x: number; y: number } | null>(null);
   const moreRef = useRef<HTMLDivElement | null>(null);
@@ -517,6 +554,27 @@ export function InspectorQuickHeaderActions({
         ) : null)}
       </div>
     </div>
+  );
+}, (prev, next) => (
+  prev.hasStudioActions === next.hasStudioActions &&
+  (prev.selectedNode === next.selectedNode || (
+    prev.selectedNode.id === next.selectedNode.id &&
+    prev.selectedNode.locked === next.selectedNode.locked &&
+    prev.selectedNode.visible === next.selectedNode.visible &&
+    prev.selectedNode.rotation === next.selectedNode.rotation &&
+    prev.selectedNode.opacity === next.selectedNode.opacity
+  ))
+));
+
+export function InspectorQuickHeaderActions(props: InspectorQuickHeaderActionsProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return (
+    <InspectorQuickHeaderActionsInner
+      selectedNode={props.selectedNode}
+      hasStudioActions={Boolean(props.studioActions)}
+      propsRef={propsRef}
+    />
   );
 }
 

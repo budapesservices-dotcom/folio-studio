@@ -771,9 +771,33 @@ export function computeAutoLayoutNodes(
   const breakpoint = options.breakpoint ?? 'desktop';
   const tokens = options.tokens;
 
+  // Fast scan: check whether any node actually requires token resolution,
+  // responsive overrides, or flex/grid auto-layout solving.
+  let hasAnyLayout = false;
+  let hasAnyTokenOrResponsive = false;
+  const checkResponsive = breakpoint !== 'desktop';
+  for (let i = 0; i < nodes.length; i += 1) {
+    const raw = nodes[i];
+    if (!hasAnyLayout && raw.layout && raw.layout.mode !== 'none') {
+      hasAnyLayout = true;
+    }
+    if (!hasAnyTokenOrResponsive) {
+      if ((tokens && raw.tokenBindings) || (checkResponsive && raw.responsive)) {
+        hasAnyTokenOrResponsive = true;
+      }
+    }
+    if (hasAnyLayout && hasAnyTokenOrResponsive) break;
+  }
+
+  if (!hasAnyLayout && !hasAnyTokenOrResponsive) {
+    return nodes as DesignNode[];
+  }
+
   const working: DesignNode[] = nodes.map((raw) => {
-    const withTokens = tokens ? resolveNodeWithTokens(raw, tokens) : raw;
-    const withResponsive = resolveEffectiveNodeForBreakpoint(withTokens, breakpoint);
+    const withTokens = tokens && raw.tokenBindings ? resolveNodeWithTokens(raw, tokens) : raw;
+    const withResponsive = checkResponsive && withTokens.responsive
+      ? resolveEffectiveNodeForBreakpoint(withTokens, breakpoint)
+      : withTokens;
     // Clamp top-level Auto-Layout containers to active preview width on tablet/mobile
     if (
       options.canvasWidth !== undefined &&
@@ -791,6 +815,10 @@ export function computeAutoLayoutNodes(
     }
     return withResponsive;
   });
+
+  if (!hasAnyLayout) {
+    return working;
+  }
 
   const nodeById = new Map<string, DesignNode>(working.map((node) => [node.id, node]));
   const childrenByParent = new Map<string, string[]>();

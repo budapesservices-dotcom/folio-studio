@@ -21,6 +21,7 @@ const snapshotOwners = new WeakMap<object, object>();
 const snapshotWorkspaces = new WeakMap<object, CanonicalEditorStoreWorkspace>();
 const validatedFrozenProjects = new WeakSet<object>();
 const validatedFrozenDeltas = new WeakSet<object>();
+const frozenDocumentNodeIdCache = new WeakMap<FolioDocument, Set<string>>();
 
 export type CanonicalEditorStoreWorkspace = 'main' | 'component';
 
@@ -140,12 +141,37 @@ function isEditorState(
         (candidate.historyGroup !== null && typeof candidate.historyGroup !== 'string')) return false;
 
     const selectedIds = candidate.selectedNodeIds as string[];
-    if (new Set(selectedIds).size !== selectedIds.length) return false;
+    if (selectedIds.length > 1 && new Set(selectedIds).size !== selectedIds.length) return false;
     const expectedSelectedNodeId = selectedIds.length === 1 ? selectedIds[0] : null;
     if (candidate.selectedNodeId !== expectedSelectedNodeId) return false;
+    if (selectedIds.length === 0) return true;
 
-    const activeNodeIds = new Set(getActiveDocument(candidate.project as EditorState['project']).nodes.map((node) => node.id));
-    return selectedIds.every((id) => activeNodeIds.has(id));
+    const activeDoc = getActiveDocument(candidate.project as EditorState['project']);
+    const nodes = activeDoc.nodes;
+    if (selectedIds.length <= 4) {
+      // Fast path for single/small selection: avoid allocating an O(N) Set on every scrub commit.
+      for (let s = 0; s < selectedIds.length; s += 1) {
+        const targetId = selectedIds[s];
+        let found = false;
+        for (let i = 0; i < nodes.length; i += 1) {
+          if (nodes[i].id === targetId) {
+            found = true;
+            break;
+          }
+        }
+        if (!found) return false;
+      }
+      return true;
+    }
+
+    let activeNodeIds = isDeeplyFrozenGraph(activeDoc) ? frozenDocumentNodeIdCache.get(activeDoc) : undefined;
+    if (!activeNodeIds) {
+      activeNodeIds = new Set(nodes.map((node) => node.id));
+      if (isDeeplyFrozenGraph(activeDoc)) {
+        frozenDocumentNodeIdCache.set(activeDoc, activeNodeIds);
+      }
+    }
+    return selectedIds.every((id) => activeNodeIds!.has(id));
   } catch {
     return false;
   }

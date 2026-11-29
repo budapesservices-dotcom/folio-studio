@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { useRef, useState } from 'preact/hooks';
 import {
   parseAspectRatioNumeric,
   type CssLengthUnit,
@@ -174,16 +175,59 @@ export interface InspectorSizePositionSectionProps {
   onCommitEdit: () => void;
 }
 
-export function InspectorSizePositionSection({
+interface InspectorSizePositionInnerProps {
+  selectedNode: DesignNode;
+  parentNode: DesignNode | null;
+  hasStudioActions: boolean;
+  positionLockedByMotionPath: boolean;
+  autoOrientByMotionPath: boolean;
+  propsRef: { current: InspectorSizePositionSectionProps };
+}
+
+function areSizePositionPropsEqual(
+  prev: InspectorSizePositionInnerProps,
+  next: InspectorSizePositionInnerProps,
+): boolean {
+  if (
+    prev.hasStudioActions !== next.hasStudioActions ||
+    prev.positionLockedByMotionPath !== next.positionLockedByMotionPath ||
+    prev.autoOrientByMotionPath !== next.autoOrientByMotionPath ||
+    prev.parentNode?.id !== next.parentNode?.id ||
+    prev.parentNode?.layout !== next.parentNode?.layout
+  ) {
+    return false;
+  }
+  const a = prev.selectedNode;
+  const b = next.selectedNode;
+  if (a === b) return true;
+  return (
+    a.id === b.id &&
+    a.type === b.type &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.rotation === b.rotation &&
+    a.opacity === b.opacity &&
+    a.aspectRatioLocked === b.aspectRatioLocked &&
+    a.layoutChild === b.layoutChild &&
+    a.layout === b.layout
+  );
+}
+
+const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSectionInner({
   selectedNode,
   parentNode,
-  studioActions,
-  positionLockedByMotionPath = false,
-  autoOrientByMotionPath = false,
-  onUpdateSelected,
-  onApplyAutoLayout,
-  onCommitEdit,
-}: InspectorSizePositionSectionProps) {
+  hasStudioActions,
+  positionLockedByMotionPath,
+  autoOrientByMotionPath,
+  propsRef,
+}: InspectorSizePositionInnerProps) {
+  const studioActions = hasStudioActions ? propsRef.current.studioActions : undefined;
+  const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
+  const onApplyAutoLayout = (containerId: string) => propsRef.current.onApplyAutoLayout(containerId);
+  const onCommitEdit = () => propsRef.current.onCommitEdit();
+
   const [transformOrigin, setTransformOrigin] = useState<TransformOriginAnchor>('tl');
   const [showMinMax, setShowMinMax] = useState(false);
 
@@ -746,5 +790,20 @@ export function InspectorSizePositionSection({
         </div>
       </div>
     </>
+  );
+}, areSizePositionPropsEqual);
+
+export function InspectorSizePositionSection(props: InspectorSizePositionSectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return (
+    <InspectorSizePositionSectionInner
+      selectedNode={props.selectedNode}
+      parentNode={props.parentNode}
+      hasStudioActions={Boolean(props.studioActions)}
+      positionLockedByMotionPath={props.positionLockedByMotionPath ?? false}
+      autoOrientByMotionPath={props.autoOrientByMotionPath ?? false}
+      propsRef={propsRef}
+    />
   );
 }

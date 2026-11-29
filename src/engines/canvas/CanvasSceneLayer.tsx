@@ -6,9 +6,77 @@ import type {
   DesignNode,
   DesignTokenCollection,
 } from '../../core/document/types';
-import { DocumentMaskDefs, MaskedNodeArtwork } from './artwork';
+import { MaskedNodeArtwork, MemoDocumentMaskDefs } from './artwork';
 import { buildSmoothSvgTrailPath } from './canvasHelpers';
+import { getAncestorGroupSvgTransforms } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
+
+const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([]);
+const EMPTY_NODES: DesignNode[] = [];
+const EMPTY_COMPONENTS: ComponentDefinition[] = [];
+const EMPTY_COMPONENT_MAP: ReadonlyMap<string, ComponentDefinition> = new Map();
+
+interface MemoCanvasLayerItemProps {
+  readonly node: DesignNode;
+  readonly maskIds: readonly string[];
+  readonly frameIds: readonly string[];
+  readonly ancestorTransformsKey: string;
+  readonly maskPrefix: string;
+  readonly components: ComponentDefinition[];
+  readonly componentById: ReadonlyMap<string, ComponentDefinition>;
+  readonly assets?: readonly AssetReference[];
+  readonly assetById?: ReadonlyMap<string, AssetReference>;
+  readonly tokens?: DesignTokenCollection;
+  readonly animationTimeMs?: number;
+  readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  readonly eraserMode: 'none' | 'slice' | 'object';
+  readonly liveEraserMaskId?: string;
+}
+
+const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
+  node,
+  maskIds,
+  frameIds,
+  ancestorTransformsKey,
+  maskPrefix,
+  components,
+  componentById,
+  assets,
+  assetById,
+  tokens,
+  animationTimeMs,
+  nodeOverrides,
+  eraserMode,
+  liveEraserMaskId,
+}: MemoCanvasLayerItemProps) {
+  const ancestorTransforms = ancestorTransformsKey
+    ? ancestorTransformsKey.split('\0')
+    : EMPTY_STRING_ARRAY;
+  const artwork = (
+    <MaskedNodeArtwork
+      node={node}
+      nodes={EMPTY_NODES}
+      components={components}
+      assets={assets}
+      maskPrefix={maskPrefix}
+      resolvedMaskIds={maskIds}
+      resolvedFrameIds={frameIds}
+      resolvedAncestorTransforms={ancestorTransforms}
+      componentById={componentById}
+      assetById={assetById}
+      tokens={tokens}
+      animationTimeMs={animationTimeMs}
+      nodeOverrides={nodeOverrides}
+    />
+  );
+  if (eraserMode === 'slice' && liveEraserMaskId) {
+    return <g mask={`url(#${liveEraserMaskId})`}>{artwork}</g>;
+  }
+  if (eraserMode === 'object') {
+    return <g opacity={0.18}>{artwork}</g>;
+  }
+  return artwork;
+});
 
 export interface LiveEraserPreview {
   readonly points: ReadonlyArray<{ x: number; y: number }>;
@@ -46,10 +114,9 @@ export interface CanvasSceneLayerProps {
 }
 
 /**
- * Memoized static SVG scene layer.
- * Isolates artwork DOM reconciliation from high-frequency pointer hover,
- * zoom ticks, active node drag previews, marquee, selection-box, and overlay
- * updates so large 1,500+ node scenes stay smooth at 60–120 FPS.
+ * Memoized static SVG scene layer with per-layer memo isolation.
+ * Editing a single layer's fill/style only re-renders that layer's SVG subtree
+ * while all N-1 untouched layers bail out in O(1) memo checks.
  */
 export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   width,
@@ -134,7 +201,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
             )}
           </mask>
         )}
-        <DocumentMaskDefs
+        <MemoDocumentMaskDefs
           nodes={canvasNodes as DesignNode[]}
           width={width}
           height={height}
@@ -162,39 +229,45 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         {renderNodes.map((node) => {
           if (inlineEditNodeId === node.id || hiddenNodeIds?.has(node.id)) return null;
           const isEraserTarget = Boolean(liveEraserPreview?.targetNodeIds.has(node.id));
-          const artwork = (
-            <MaskedNodeArtwork
+          const eraserMode: 'none' | 'slice' | 'object' =
+            hasLiveSliceMask && isEraserTarget
+              ? 'slice'
+              : liveEraserPreview?.mode === 'object' && isEraserTarget
+                ? 'object'
+                : 'none';
+          const maskIds = clipMaskMap.get(node.id) ?? EMPTY_STRING_ARRAY;
+          const frameIds = frameClipMap.get(node.id) ?? EMPTY_STRING_ARRAY;
+          const ancestorTransforms = node.parentId
+            ? getAncestorGroupSvgTransforms(node, nodeById, nodeOverrides, '')
+            : EMPTY_STRING_ARRAY;
+          const ancestorTransformsKey =
+            ancestorTransforms.length === 0 ? '' : ancestorTransforms.join('\0');
+          const isComponentInstance = node.type === 'component-instance';
+          const needsAssets = isComponentInstance || node.type === 'image';
+          const relevantOverrides =
+            nodeOverrides && (isComponentInstance || nodeOverrides[node.id])
+              ? nodeOverrides
+              : undefined;
+
+          return (
+            <MemoCanvasLayerItem
               key={node.id}
               node={node}
-              nodes={canvasNodes as DesignNode[]}
-              components={components as ComponentDefinition[]}
-              assets={assets}
+              maskIds={maskIds}
+              frameIds={frameIds}
+              ancestorTransformsKey={ancestorTransformsKey}
               maskPrefix={maskPrefix}
-              nodeById={nodeById as Map<string, DesignNode>}
-              clipMaskMap={clipMaskMap as Map<string, string[]>}
-              frameClipMap={frameClipMap as Map<string, string[]>}
-              componentById={componentById as Map<string, ComponentDefinition>}
-              assetById={assetById}
-              tokens={tokens}
-              animationTimeMs={animationTimeMs}
-              nodeOverrides={nodeOverrides}
+              components={isComponentInstance ? (components as ComponentDefinition[]) : EMPTY_COMPONENTS}
+              componentById={isComponentInstance ? componentById : EMPTY_COMPONENT_MAP}
+              assets={needsAssets ? assets : undefined}
+              assetById={needsAssets ? assetById : undefined}
+              tokens={isComponentInstance ? tokens : undefined}
+              animationTimeMs={isComponentInstance ? animationTimeMs : undefined}
+              nodeOverrides={relevantOverrides}
+              eraserMode={eraserMode}
+              liveEraserMaskId={eraserMode === 'slice' ? liveEraserMaskId : undefined}
             />
           );
-          if (hasLiveSliceMask && isEraserTarget) {
-            return (
-              <g key={node.id} mask={`url(#${liveEraserMaskId})`}>
-                {artwork}
-              </g>
-            );
-          }
-          if (liveEraserPreview?.mode === 'object' && isEraserTarget) {
-            return (
-              <g key={node.id} opacity={0.18}>
-                {artwork}
-              </g>
-            );
-          }
-          return artwork;
         })}
       </g>
     </>

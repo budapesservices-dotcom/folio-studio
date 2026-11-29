@@ -24,9 +24,23 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
     motionPlayheadMs,
   } = options;
 
+  const hasAnyAnimatedComponentDef = useMemo(
+    () =>
+      components.some((comp) =>
+        Boolean(
+          comp.animations?.some(
+            (clip) =>
+              clip.tracks.some((t) => t.keyframes.length >= 2) ||
+              (clip.motionPaths !== undefined && clip.motionPaths.some((mp) => mp.points.length >= 2)),
+          ),
+        ),
+      ),
+    [components],
+  );
+
   const hasAnimatedComponentsOnMain = useMemo(
-    () => documentHasAnyAnimations(nodes, components, null),
-    [nodes, components],
+    () => (hasAnyAnimatedComponentDef ? documentHasAnyAnimations(nodes, components, null) : false),
+    [hasAnyAnimatedComponentDef, nodes, components],
   );
 
   const [componentAnimPlaying, setComponentAnimPlaying] = useState(true);

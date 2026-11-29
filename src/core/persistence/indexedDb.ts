@@ -161,8 +161,9 @@ async function persistProjectUnlocked(
   input: FolioProject,
   activate: boolean,
   revisionFence?: ProjectRevisionFence,
+  alreadyValidated = false,
 ): Promise<boolean> {
-  const project = requireValidProject(sanitizeProjectNetworkSecrets(input));
+  const project = alreadyValidated ? input : requireValidProject(sanitizeProjectNetworkSecrets(input));
   if (activate && project.metadata.id === RESERVED_COMPONENT_PROJECT_ID) {
     throw new Error('The Component Canvas workspace cannot be activated as a root project.');
   }
@@ -245,7 +246,7 @@ export function saveProject(input: FolioProject, projectRevision?: number): Prom
   return enqueueProjectWrite(async () => {
     const persistedRevision = persistedProjectRevisions.get(project.metadata.id);
     if (projectRevision !== undefined && persistedRevision !== undefined && projectRevision < persistedRevision) return;
-    await persistProjectUnlocked(project, false);
+    await persistProjectUnlocked(project, false, undefined, true);
     if (projectRevision !== undefined) {
       persistedProjectRevisions.set(project.metadata.id, Math.max(projectRevision, persistedRevision ?? projectRevision));
     }
@@ -284,7 +285,7 @@ export function saveProjectIfRevisionCurrent(
     const persisted = await persistProjectUnlocked(project, false, {
       isCurrent,
       subscribe: subscribeToCanonicalRevision,
-    });
+    }, true);
     // The transaction may have committed just before a newer revision was
     // published. Never return saved unless this final read still matches.
     if (!persisted || !isCurrent()) return { status: 'stale' };

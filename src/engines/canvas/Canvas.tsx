@@ -46,6 +46,7 @@ import {
   type ToolOperation,
 } from '../../core/tools/operationContract';
 import { sanitizeMaskIdSegment } from './artwork';
+import { findVisualStyleOnlyChangedIndices } from './sceneDiff';
 import { hasActiveNodeOverrides } from './transformUtils';
 import { applyPrototypeOverridesToNodes } from '../prototype/overrideResolution';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
@@ -514,14 +515,76 @@ export function Canvas({
     setAssetCacheRevision(getAssetCacheRevision());
   }), []);
 
-  const resolvedLayoutNodes = useMemo(
-    () => computeAutoLayoutNodes(document.nodes, {
+  const prevLayoutCacheRef = useRef<{
+    rawNodes: readonly DesignNode[];
+    resolvedNodes: DesignNode[];
+    breakpoint: BreakpointId;
+    tokens: DesignTokenCollection | undefined;
+    canvasWidth: number;
+  } | null>(null);
+
+  const resolvedLayoutNodes = useMemo(() => {
+    const prev = prevLayoutCacheRef.current;
+    if (
+      prev &&
+      prev.breakpoint === activeBreakpoint &&
+      prev.tokens === designTokens &&
+      prev.canvasWidth === effectiveDocWidth
+    ) {
+      const styleOnlyIndices = findVisualStyleOnlyChangedIndices(prev.rawNodes, document.nodes);
+      if (styleOnlyIndices !== null) {
+        if (styleOnlyIndices.length === 0) {
+          prev.rawNodes = document.nodes;
+          return prev.resolvedNodes;
+        }
+        // Visual-style-only update: skip O(N) Auto-Layout solver and preserve layout-computed geometry.
+        const patched = prev.resolvedNodes.slice();
+        for (let i = 0; i < styleOnlyIndices.length; i += 1) {
+          const idx = styleOnlyIndices[i];
+          const nextRaw = document.nodes[idx];
+          const prevRes = prev.resolvedNodes[idx];
+          if (
+            prevRes.x === nextRaw.x &&
+            prevRes.y === nextRaw.y &&
+            prevRes.width === nextRaw.width &&
+            prevRes.height === nextRaw.height
+          ) {
+            patched[idx] = nextRaw;
+          } else {
+            patched[idx] = {
+              ...nextRaw,
+              x: prevRes.x,
+              y: prevRes.y,
+              width: prevRes.width,
+              height: prevRes.height,
+            };
+          }
+        }
+        prevLayoutCacheRef.current = {
+          rawNodes: document.nodes,
+          resolvedNodes: patched,
+          breakpoint: activeBreakpoint,
+          tokens: designTokens,
+          canvasWidth: effectiveDocWidth,
+        };
+        return patched;
+      }
+    }
+
+    const computed = computeAutoLayoutNodes(document.nodes, {
       breakpoint: activeBreakpoint,
       tokens: designTokens,
       canvasWidth: effectiveDocWidth,
-    }),
-    [document.nodes, activeBreakpoint, designTokens, effectiveDocWidth],
-  );
+    });
+    prevLayoutCacheRef.current = {
+      rawNodes: document.nodes,
+      resolvedNodes: computed,
+      breakpoint: activeBreakpoint,
+      tokens: designTokens,
+      canvasWidth: effectiveDocWidth,
+    };
+    return computed;
+  }, [document.nodes, activeBreakpoint, designTokens, effectiveDocWidth]);
 
   // Static scene structures depend ONLY on committed layout nodes (not active drag preview),
   // so 1,500+ idle nodes keep stable references and skip reconciliation during drags.
@@ -534,7 +597,62 @@ export function Canvas({
     [resolvedLayoutNodes, nodeOverrides],
   );
 
+  const prevStaticSceneRef = useRef<{
+    canvasNodes: readonly DesignNode[];
+    data: {
+      nodeById: Map<string, DesignNode>;
+      layerStates: ReturnType<typeof getEffectiveLayerStates>;
+      clipMaskMap: Map<string, string[]>;
+      frameClipMap: Map<string, string[]>;
+      clipMaskBaseIds: Set<string>;
+      visibleRenderNodes: DesignNode[];
+      selectableNodes: DesignNode[];
+      spatialIndex: ReturnType<typeof buildSpatialIndexForNodes>;
+    };
+  } | null>(null);
+
   const staticSceneData = useMemo(() => {
+    const prev = prevStaticSceneRef.current;
+    if (prev) {
+      const styleOnlyIndices = findVisualStyleOnlyChangedIndices(prev.canvasNodes, staticCanvasNodes);
+      if (styleOnlyIndices !== null) {
+        if (styleOnlyIndices.length === 0) {
+          return prev.data;
+        }
+        // Visual-style-only update: geometry, visibility, lock, hierarchy, clip masks,
+        // frame clips, render order, and spatial index bounds are all 100% unchanged!
+        const nextById = new Map(prev.data.nodeById);
+        const changedById = new Map<string, DesignNode>();
+        for (let i = 0; i < styleOnlyIndices.length; i += 1) {
+          const updatedNode = staticCanvasNodes[styleOnlyIndices[i]];
+          nextById.set(updatedNode.id, updatedNode);
+          changedById.set(updatedNode.id, updatedNode);
+        }
+        const nextRenderNodes = prev.data.visibleRenderNodes.slice();
+        for (let i = 0; i < nextRenderNodes.length; i += 1) {
+          const replacement = changedById.get(nextRenderNodes[i].id);
+          if (replacement) nextRenderNodes[i] = replacement;
+        }
+        const nextSelectable = prev.data.selectableNodes.slice();
+        for (let i = 0; i < nextSelectable.length; i += 1) {
+          const replacement = changedById.get(nextSelectable[i].id);
+          if (replacement) nextSelectable[i] = replacement;
+        }
+        const nextData = {
+          nodeById: nextById,
+          layerStates: prev.data.layerStates,
+          clipMaskMap: prev.data.clipMaskMap,
+          frameClipMap: prev.data.frameClipMap,
+          clipMaskBaseIds: prev.data.clipMaskBaseIds,
+          visibleRenderNodes: nextRenderNodes,
+          selectableNodes: nextSelectable,
+          spatialIndex: prev.data.spatialIndex,
+        };
+        prevStaticSceneRef.current = { canvasNodes: staticCanvasNodes, data: nextData };
+        return nextData;
+      }
+    }
+
     const byId = new Map(staticCanvasNodes.map((node) => [node.id, node]));
     const states = getEffectiveLayerStates(staticCanvasNodes);
     const masks = buildLayerClipMaskMap(staticCanvasNodes, byId);
@@ -553,7 +671,7 @@ export function Canvas({
       const effective = states.get(node.id);
       return effective?.visible && !effective.locked;
     });
-    return {
+    const nextData = {
       nodeById: byId,
       layerStates: states,
       clipMaskMap: masks,
@@ -563,6 +681,8 @@ export function Canvas({
       selectableNodes: selectable,
       spatialIndex: buildSpatialIndexForNodes(renderNodes),
     };
+    prevStaticSceneRef.current = { canvasNodes: staticCanvasNodes, data: nextData };
+    return nextData;
   }, [staticCanvasNodes]);
 
   // Isolate dragged preview nodes onto the active overlay whenever they are not

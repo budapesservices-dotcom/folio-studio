@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { useRef, useState } from 'preact/hooks';
 import {
   isSafeCssGridTemplate,
   type CssLengthUnit,
@@ -146,14 +147,16 @@ function toLengthUnit(unit: CssUnitOption, fallback: CssLengthUnit = 'px'): CssL
   return fallback;
 }
 
-export function InspectorFrameLayoutSection({
-  selectedNode,
-  parentNode,
-  onUpdateSelected,
-  onApplyAutoLayout,
-  onConvertFrameLayoutMode,
-  onCommitEdit,
-}: InspectorFrameLayoutSectionProps) {
+function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const { selectedNode, parentNode } = props;
+  const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
+  const onApplyAutoLayout = (containerId: string) => propsRef.current.onApplyAutoLayout(containerId);
+  const onConvertFrameLayoutMode = props.onConvertFrameLayoutMode
+    ? (containerId: string, mode: LayoutMode) => propsRef.current.onConvertFrameLayoutMode?.(containerId, mode)
+    : undefined;
+  const onCommitEdit = () => propsRef.current.onCommitEdit();
   const [customColsDraft, setCustomColsDraft] = useState<string | null>(null);
   const [customColsInvalid, setCustomColsInvalid] = useState(false);
   const [customRowsDraft, setCustomRowsDraft] = useState<string | null>(null);
@@ -1250,3 +1253,38 @@ export function InspectorFrameLayoutSection({
     </div>
   );
 }
+
+function areInspectorFrameLayoutPropsEqual(
+  prev: InspectorFrameLayoutSectionProps,
+  next: InspectorFrameLayoutSectionProps,
+): boolean {
+  const a = prev.selectedNode;
+  const b = next.selectedNode;
+  if (
+    a.id !== b.id ||
+    a.type !== b.type ||
+    ('isContainer' in a ? a.isContainer : undefined) !== ('isContainer' in b ? b.isContainer : undefined) ||
+    ('clipContent' in a ? a.clipContent : undefined) !== ('clipContent' in b ? b.clipContent : undefined) ||
+    a.layout !== b.layout ||
+    a.layoutChild !== b.layoutChild ||
+    a.cursor !== b.cursor ||
+    a.pointerEvents !== b.pointerEvents ||
+    a.userSelect !== b.userSelect
+  ) {
+    return false;
+  }
+  if (
+    prev.parentNode?.id !== next.parentNode?.id ||
+    prev.parentNode?.layout !== next.parentNode?.layout ||
+    Boolean(prev.onConvertFrameLayoutMode) !== Boolean(next.onConvertFrameLayoutMode)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export const InspectorFrameLayoutSection = memo(
+  InspectorFrameLayoutSectionInner,
+  areInspectorFrameLayoutPropsEqual,
+);
+

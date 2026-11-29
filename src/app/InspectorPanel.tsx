@@ -114,7 +114,9 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
   const isTextNode = selectedNode.type === 'text';
   const isGroupNode = selectedNode.type === 'group';
   const isShapeContainer = isShapeContainerNode(selectedNode);
-  const directChildCount = scopedNodes.filter((n) => n.parentId === selectedNode.id).length;
+  const directChildCount = isShapeContainer || isGroupNode
+    ? scopedNodes.filter((n) => n.parentId === selectedNode.id).length
+    : 0;
   const isConvertibleVector =
     selectedNode.type === 'rect' || selectedNode.type === 'ellipse' || selectedNode.type === 'frame';
   const isPathNode = selectedNode.type === 'path';
@@ -192,19 +194,21 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     : null;
   const isPseudoState = activeState !== 'default';
   const layoutBadge = resolveInspectorLayoutBadge(selectedNode, parentNode);
-  const inspectorContextEntries = buildInspectorContextEntries({
-    selectedNode,
-    canRemoveFromCanvas,
-    allExpanded,
-    openCount,
-    onDuplicateSelection,
-    onCopySelection,
-    onUpdateSelected,
-    onCommitEdit,
-    onSetAllSectionsOpen: setAllSectionsOpen,
-    onRemoveFromCanvas,
-    onPromoteSelectionToComponent,
-  });
+  const inspectorContextEntries = contextMenu
+    ? buildInspectorContextEntries({
+        selectedNode,
+        canRemoveFromCanvas,
+        allExpanded,
+        openCount,
+        onDuplicateSelection,
+        onCopySelection,
+        onUpdateSelected,
+        onCommitEdit,
+        onSetAllSectionsOpen: setAllSectionsOpen,
+        onRemoveFromCanvas,
+        onPromoteSelectionToComponent,
+      })
+    : [];
 
   return (
     <div
@@ -277,16 +281,18 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
         isOpen={openSections['size-position']}
         onToggle={toggleSection}
       >
-        <InspectorSizePositionSection
-          selectedNode={selectedNode}
-          parentNode={parentNode}
-          studioActions={studioActions}
-          positionLockedByMotionPath={positionLockedByMotionPath}
-          autoOrientByMotionPath={autoOrientByMotionPath}
-          onUpdateSelected={onUpdateSelected}
-          onApplyAutoLayout={onApplyAutoLayout}
-          onCommitEdit={onCommitEdit}
-        />
+        {openSections['size-position'] && (
+          <InspectorSizePositionSection
+            selectedNode={selectedNode}
+            parentNode={parentNode}
+            studioActions={studioActions}
+            positionLockedByMotionPath={positionLockedByMotionPath}
+            autoOrientByMotionPath={autoOrientByMotionPath}
+            onUpdateSelected={onUpdateSelected}
+            onApplyAutoLayout={onApplyAutoLayout}
+            onCommitEdit={onCommitEdit}
+          />
+        )}
       </InspectorAccordionSection>
 
       {/* SECTION 3 — FILL, BORDER & RADIUS (HIDDEN FOR PURE STRUCTURAL GROUPS) */}
@@ -298,16 +304,18 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
           isOpen={openSections.appearance}
           onToggle={toggleSection}
         >
-          <InspectorAppearanceSection
-            selectedNode={selectedNode}
-            activeState={activeState}
-            designTokens={designTokens}
-            defaultFillColor={defaultFillColor}
-            onUpdateSelected={onUpdateSelected}
-            onUpdateSelectedStyle={handleUpdateExtendedStyle}
-            onConvertToPath={() => onConvertToPath(activeEditorId)}
-            onCommitEdit={onCommitEdit}
-          />
+          {openSections.appearance && (
+            <InspectorAppearanceSection
+              selectedNode={selectedNode}
+              activeState={activeState}
+              designTokens={designTokens}
+              defaultFillColor={defaultFillColor}
+              onUpdateSelected={onUpdateSelected}
+              onUpdateSelectedStyle={handleUpdateExtendedStyle}
+              onConvertToPath={() => onConvertToPath(activeEditorId)}
+              onCommitEdit={onCommitEdit}
+            />
+          )}
         </InspectorAccordionSection>
       )}
 
@@ -320,14 +328,16 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
           isOpen={openSections.text}
           onToggle={toggleSection}
         >
-          <InspectorTypographySection
-            selectedNode={selectedNode}
-            projectAssets={project?.assets}
-            onImportFontFiles={onImportFontFiles}
-            onUpdateSelectedStyle={onUpdateSelectedStyle}
-            onUpdateExtendedStyle={handleUpdateExtendedStyle}
-            onCommitEdit={onCommitEdit}
-          />
+          {openSections.text && (
+            <InspectorTypographySection
+              selectedNode={selectedNode}
+              projectAssets={project?.assets}
+              onImportFontFiles={onImportFontFiles}
+              onUpdateSelectedStyle={onUpdateSelectedStyle}
+              onUpdateExtendedStyle={handleUpdateExtendedStyle}
+              onCommitEdit={onCommitEdit}
+            />
+          )}
         </InspectorAccordionSection>
       )}
 
@@ -339,14 +349,16 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
         isOpen={openSections['layout-frame']}
         onToggle={toggleSection}
       >
-        <InspectorFrameLayoutSection
-          selectedNode={selectedNode}
-          parentNode={parentNode}
-          onUpdateSelected={onUpdateSelected}
-          onApplyAutoLayout={onApplyAutoLayout}
-          onConvertFrameLayoutMode={onConvertFrameLayoutMode}
-          onCommitEdit={onCommitEdit}
-        />
+        {openSections['layout-frame'] && (
+          <InspectorFrameLayoutSection
+            selectedNode={selectedNode}
+            parentNode={parentNode}
+            onUpdateSelected={onUpdateSelected}
+            onApplyAutoLayout={onApplyAutoLayout}
+            onConvertFrameLayoutMode={onConvertFrameLayoutMode}
+            onCommitEdit={onCommitEdit}
+          />
+        )}
       </InspectorAccordionSection>
 
       {/* SECTION 6 — MODERN EFFECTS */}
@@ -361,20 +373,24 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
         isOpen={openSections['modern-effects']}
         onToggle={toggleSection}
       >
-        <InspectorModernEffectsSection
-          selectedNode={selectedNode}
-          activeState={activeState}
-          onUpdateSelected={onUpdateSelected}
-          onCommitEdit={onCommitEdit}
-          onTogglePropertyKeyframe={onTogglePropertyKeyframe}
-          isPropertyKeyedAtPlayhead={isPropertyKeyedAtPlayhead}
-        />
-        <InspectorVectorMaskingControl
-          selectedNode={selectedNode}
-          studioActions={studioActions}
-          onUpdateSelected={onUpdateSelected}
-          onCommitEdit={onCommitEdit}
-        />
+        {openSections['modern-effects'] && (
+          <>
+            <InspectorModernEffectsSection
+              selectedNode={selectedNode}
+              activeState={activeState}
+              onUpdateSelected={onUpdateSelected}
+              onCommitEdit={onCommitEdit}
+              onTogglePropertyKeyframe={onTogglePropertyKeyframe}
+              isPropertyKeyedAtPlayhead={isPropertyKeyedAtPlayhead}
+            />
+            <InspectorVectorMaskingControl
+              selectedNode={selectedNode}
+              studioActions={studioActions}
+              onUpdateSelected={onUpdateSelected}
+              onCommitEdit={onCommitEdit}
+            />
+          </>
+        )}
       </InspectorAccordionSection>
 
       {/* SECTION 7 — RESPONSIVE, SEMANTIC HTML & A11Y */}
@@ -385,15 +401,17 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
         isOpen={openSections['responsive-semantic']}
         onToggle={toggleSection}
       >
-        <InspectorResponsiveSemanticSection
-          selectedNode={selectedNode}
-          activeBreakpoint={activeBreakpoint}
-          project={project}
-          activePageId={activePageId}
-          onSwitchBreakpoint={onSwitchBreakpoint}
-          onUpdateSelected={onUpdateSelected}
-          onCommitEdit={onCommitEdit}
-        />
+        {openSections['responsive-semantic'] && (
+          <InspectorResponsiveSemanticSection
+            selectedNode={selectedNode}
+            activeBreakpoint={activeBreakpoint}
+            project={project}
+            activePageId={activePageId}
+            onSwitchBreakpoint={onSwitchBreakpoint}
+            onUpdateSelected={onUpdateSelected}
+            onCommitEdit={onCommitEdit}
+          />
+        )}
       </InspectorAccordionSection>
 
       {/* SECTION 8 — COMPONENT, VECTOR & LOGIC */}
@@ -405,42 +423,46 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
           isOpen={openSections['component-logic']}
           onToggle={toggleSection}
         >
-          <InspectorComponentLogicSection
-            activeEditorId={activeEditorId}
-            selectedNode={selectedNode}
-            scopedNodes={scopedNodes}
-            selectedInstanceComponent={selectedInstanceComponent}
-            editingMasterComponent={editingMasterComponent}
-            project={project}
-            activePageId={activePageId}
-            onUpdateInstanceVariant={onUpdateInstanceVariant}
-            onUpdateInstanceSlot={onUpdateInstanceSlot}
-            onUpdateMasterContract={onUpdateMasterContract}
-            onToggleComponentNodeLogic={onToggleComponentNodeLogic}
-            onResetInstanceOverrides={onResetInstanceOverrides}
-            onDetachInstance={onDetachInstance}
-            onConvertToPath={onConvertToPath}
-            onTogglePathClosed={onTogglePathClosed}
-            onSimplifyPath={onSimplifyPath}
-            onChooseTool={onChooseTool}
-            onCreateQuickInteraction={onCreateQuickInteraction}
-            onUpdateQuickInteraction={onUpdateQuickInteraction}
-            onDeleteQuickInteraction={onDeleteQuickInteraction}
-            onOpenInteractionInNodeGraph={onOpenInteractionInNodeGraph}
-            studioActions={studioActions}
-            runtimeNodeOverrides={runtimeNodeOverrides}
-            runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
-          />
+          {openSections['component-logic'] && (
+            <InspectorComponentLogicSection
+              activeEditorId={activeEditorId}
+              selectedNode={selectedNode}
+              scopedNodes={scopedNodes}
+              selectedInstanceComponent={selectedInstanceComponent}
+              editingMasterComponent={editingMasterComponent}
+              project={project}
+              activePageId={activePageId}
+              onUpdateInstanceVariant={onUpdateInstanceVariant}
+              onUpdateInstanceSlot={onUpdateInstanceSlot}
+              onUpdateMasterContract={onUpdateMasterContract}
+              onToggleComponentNodeLogic={onToggleComponentNodeLogic}
+              onResetInstanceOverrides={onResetInstanceOverrides}
+              onDetachInstance={onDetachInstance}
+              onConvertToPath={onConvertToPath}
+              onTogglePathClosed={onTogglePathClosed}
+              onSimplifyPath={onSimplifyPath}
+              onChooseTool={onChooseTool}
+              onCreateQuickInteraction={onCreateQuickInteraction}
+              onUpdateQuickInteraction={onUpdateQuickInteraction}
+              onDeleteQuickInteraction={onDeleteQuickInteraction}
+              onOpenInteractionInNodeGraph={onOpenInteractionInNodeGraph}
+              studioActions={studioActions}
+              runtimeNodeOverrides={runtimeNodeOverrides}
+              runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
+            />
+          )}
         </InspectorAccordionSection>
       )}
 
-      <StudioContextMenu
-        position={contextMenu}
-        ariaLabel="Inspector actions"
-        entries={inspectorContextEntries}
-        testId="inspector-context-menu"
-        onClose={() => setContextMenu(null)}
-      />
+      {contextMenu && (
+        <StudioContextMenu
+          position={contextMenu}
+          ariaLabel="Inspector actions"
+          entries={inspectorContextEntries}
+          testId="inspector-context-menu"
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </div>
   );
 }

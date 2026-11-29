@@ -52,6 +52,8 @@ export interface NativeAstDocumentView {
   getLayerPanelRows(collapsedIds?: readonly string[]): readonly LayerPanelRow[];
 }
 
+const frozenAstViewCache = new WeakMap<FolioDocument, Map<string, NativeAstDocumentView>>();
+
 /**
  * Build a document-scoped read view over a validated FolioDocument.
  *
@@ -76,6 +78,15 @@ export function createDocumentAstView(
     throw new Error('A native AST document address has an unsupported owner kind.');
   }
 
+  const isImmutable = Object.isFrozen(document) && Object.isFrozen(document.nodes);
+  const cacheKey = isImmutable
+    ? `${address.projectId}\0${owner.kind}\0${owner.id}\0${address.documentId}`
+    : '';
+  if (isImmutable) {
+    const cached = frozenAstViewCache.get(document)?.get(cacheKey);
+    if (cached) return cached;
+  }
+
   const stableAddress: DocumentAddress = Object.freeze({
     projectId: address.projectId,
     owner: Object.freeze({ kind: owner.kind, id: owner.id }),
@@ -85,34 +96,39 @@ export function createDocumentAstView(
   const nodeById = new Map<string, DesignNode>();
   const storageIndexById = new Map<string, number>();
 
-  document.nodes.forEach((node, index) => {
+  for (let index = 0; index < document.nodes.length; index += 1) {
+    const node = document.nodes[index];
     if (nodeById.has(node.id)) {
       throw new Error(`Cannot create a native AST view: duplicate node ID "${node.id}".`);
     }
     nodeById.set(node.id, node);
     storageIndexById.set(node.id, index);
-  });
+  }
 
   // Match the current layer helpers: missing and self-parent references are
   // treated as roots by read traversal. Valid project imports reject them.
   const parentIdByNodeId = new Map<string, string | null>();
   const childrenByParentId = new Map<string | null, DesignNode[]>();
 
-  for (const node of document.nodes) {
+  for (let index = 0; index < document.nodes.length; index += 1) {
+    const node = document.nodes[index];
     const candidate = node.parentId ?? null;
     const parentId = candidate && candidate !== node.id && nodeById.has(candidate)
       ? candidate
       : null;
 
     parentIdByNodeId.set(node.id, parentId);
-    const siblings = childrenByParentId.get(parentId) ?? [];
-    siblings.push(node);
-    childrenByParentId.set(parentId, siblings);
+    const siblings = childrenByParentId.get(parentId);
+    if (siblings) {
+      siblings.push(node);
+    } else {
+      childrenByParentId.set(parentId, [node]);
+    }
   }
 
   const getNode = (nodeId: string): DesignNode | null => nodeById.get(nodeId) ?? null;
 
-  return {
+  const view: NativeAstDocumentView = {
     address: stableAddress,
 
     getNode,
@@ -168,4 +184,15 @@ export function createDocumentAstView(
       return getLayerPanelRows(document.nodes, collapsedIds);
     },
   };
+
+  if (isImmutable) {
+    let byAddress = frozenAstViewCache.get(document);
+    if (!byAddress) {
+      byAddress = new Map<string, NativeAstDocumentView>();
+      frozenAstViewCache.set(document, byAddress);
+    }
+    byAddress.set(cacheKey, view);
+  }
+
+  return view;
 }

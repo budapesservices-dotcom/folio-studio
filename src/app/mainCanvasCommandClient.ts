@@ -298,6 +298,16 @@ export function createWorkspaceCommandClient(
 ): WorkspaceCommandClient {
   const actorId = options.actorId ?? (workspace === 'main' ? 'local-main-user' : 'local-component-user');
 
+  const getActiveDocumentAddress = (): DocumentAddress => {
+    const project = store.getSnapshot().editorState.project;
+    const page = getActivePage(project);
+    return {
+      projectId: project.metadata.id,
+      owner: { kind: 'page', id: page.id },
+      documentId: page.document.id,
+    };
+  };
+
   const getActiveAstView = (): NativeAstDocumentView => {
     const project = store.getSnapshot().editorState.project;
     const page = getActivePage(project);
@@ -987,10 +997,10 @@ export function createWorkspaceCommandClient(
     },
 
     editNode(node, coalesceKey, description = 'Edit node properties') {
-      const astView = getActiveAstView();
+      const address = getActiveDocumentAddress();
       return submit(
         'node.edit',
-        { kind: 'document', address: astView.address },
+        { kind: 'document', address },
         { node: stripUndefinedEntries(node), coalesceKey },
         description,
       );
@@ -1053,10 +1063,10 @@ export function createWorkspaceCommandClient(
     },
 
     selectNodes(nodeIds, description = 'Select layers') {
-      const astView = getActiveAstView();
+      const address = getActiveDocumentAddress();
       return submit(
         'selection.set',
-        { kind: 'document', address: astView.address },
+        { kind: 'document', address },
         { nodeIds: [...nodeIds] },
         description,
       );

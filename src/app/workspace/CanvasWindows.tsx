@@ -1,5 +1,5 @@
 import { createPortal, lazy, Suspense } from 'preact/compat';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AssetReference, BreakpointId, ComponentDefinition, DesignNode, DesignTokenCollection, FolioDocument, FolioProject, MotionPathBinding } from '../../core/document/types';
 import type { MotionPathSpacingDot } from '../../core/document/pathStudio';
 import type { PathfinderOperation } from '../../core/document/vector';
@@ -501,6 +501,23 @@ export function MainCanvasWindow({
 }: MainCanvasWindowProps) {
   const [rendererMode, setRendererMode] = useState<ViewportRendererMode>('auto');
   const [gpuMetrics, setGpuMetrics] = useState<GpuSceneMetrics | null>(null);
+  const handleGpuMetrics = useCallback((next: GpuSceneMetrics | null) => {
+    setGpuMetrics((prev) => {
+      if (prev === next) return prev;
+      if (
+        prev &&
+        next &&
+        prev.backend === next.backend &&
+        prev.totalNodes === next.totalNodes &&
+        prev.instancedPrimitives === next.instancedPrimitives &&
+        prev.richNodes === next.richNodes &&
+        prev.culledNodes === next.culledNodes
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
 
   const mergedContextMenuActions: CanvasContextMenuActions | undefined = studioActions
     ? {
@@ -660,7 +677,7 @@ export function MainCanvasWindow({
               onLayerDrop={onLayerDrop}
               onDropImageFiles={onDropImageFiles}
               rendererMode={rendererMode}
-              onGpuMetrics={setGpuMetrics}
+              onGpuMetrics={handleGpuMetrics}
               animationTimeMs={animationTimeMs}
               contextMenuActions={mergedContextMenuActions}
               motionPaths={motionPaths}

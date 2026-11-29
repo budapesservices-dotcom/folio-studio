@@ -87,7 +87,45 @@ export function useLayerPanelController({
     setLayerSearchQuery('');
   }, [activeEditorId, focusedDocument.id]);
 
-  const layerSourceNodes: DesignNode[] = focusedDocument.nodes;
+  const rawLayerSourceNodes: DesignNode[] = focusedDocument.nodes;
+  const stableLayerNodesRef = useRef<DesignNode[]>(rawLayerSourceNodes);
+  if (stableLayerNodesRef.current !== rawLayerSourceNodes) {
+    const prev = stableLayerNodesRef.current;
+    let panelDataEqual = prev.length === rawLayerSourceNodes.length;
+    if (panelDataEqual) {
+      for (let i = 0; i < prev.length; i += 1) {
+        const a = prev[i];
+        const b = rawLayerSourceNodes[i];
+        if (a === b) continue;
+        if (
+          a.id !== b.id ||
+          a.name !== b.name ||
+          a.type !== b.type ||
+          a.parentId !== b.parentId ||
+          a.visible !== b.visible ||
+          a.locked !== b.locked ||
+          a.onCanvas !== b.onCanvas ||
+          a.layerColor !== b.layerColor ||
+          a.clipMaskBaseId !== b.clipMaskBaseId ||
+          a.clipMaskMode !== b.clipMaskMode ||
+          ('clipContent' in a ? a.clipContent : undefined) !== ('clipContent' in b ? b.clipContent : undefined) ||
+          ('isContainer' in a ? a.isContainer : undefined) !== ('isContainer' in b ? b.isContainer : undefined) ||
+          ('isSection' in a ? a.isSection : undefined) !== ('isSection' in b ? b.isSection : undefined) ||
+          a.htmlId !== b.htmlId ||
+          (a.type === 'component-instance' &&
+            b.type === 'component-instance' &&
+            a.componentId !== b.componentId)
+        ) {
+          panelDataEqual = false;
+          break;
+        }
+      }
+    }
+    if (!panelDataEqual) {
+      stableLayerNodesRef.current = rawLayerSourceNodes;
+    }
+  }
+  const layerSourceNodes: DesignNode[] = stableLayerNodesRef.current;
   const activeCollapsedLayers = collapsedLayers[activeEditorId];
   const layerSourceIds = useMemo(
     () => new Set(layerSourceNodes.map((node) => node.id)),

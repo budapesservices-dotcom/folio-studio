@@ -1,4 +1,5 @@
 import type { JSX, RefObject } from 'preact';
+import { memo } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { isShapeContainerNode, type EffectiveLayerState, type LayerDropPosition, type LayerPanelRow } from '../../core/document/layers';
 import type { ComponentDefinition, DesignNode } from '../../core/document/types';
@@ -60,7 +61,50 @@ export interface LayersPanelProps {
   onQuickAddLayer?: (kind: 'rect' | 'ellipse' | 'triangle' | 'text' | 'frame') => void;
 }
 
-export function LayersPanel({
+interface LayersPanelInnerProps {
+  visible: boolean;
+  width: number;
+  isResizing: boolean;
+  resizeHandleRef: RefObject<HTMLDivElement>;
+  activeEditorId: EditorTarget;
+  focusedPageId: string | undefined;
+  layerContextLabel: string;
+  layerContextTitle: string;
+  layerSourceNodes: readonly DesignNode[];
+  layerRows: readonly LayerPanelRow[];
+  layerEffectiveStates: ReadonlyMap<string, EffectiveLayerState>;
+  selectedNodeIds: readonly string[];
+  collapsedLayerIds: readonly string[];
+  layerDropTarget: { nodeId: string; position: LayerDropPosition } | null;
+  layerRename: LayerRenameSession | null;
+  layerRenameInputRef: RefObject<HTMLInputElement>;
+  layerColorPickerKey: string | null;
+  searchQuery: string;
+  isSearchActive: boolean;
+  searchMatchedIds?: ReadonlySet<string>;
+  searchMatchCount?: number;
+  components: readonly ComponentDefinition[];
+  canPaste: boolean;
+  hasSearchQueryChange: boolean;
+  hasUnpackComponentInstance: boolean;
+  hasPasteLayers: boolean;
+  hasSelectAllLayers: boolean;
+  hasQuickAddLayer: boolean;
+  propsRef: { current: LayersPanelProps };
+}
+
+function areStringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+const EMPTY_COMPONENTS: readonly ComponentDefinition[] = [];
+
+const LayersPanelInner = memo(function LayersPanelInner({
   visible,
   width,
   isResizing,
@@ -78,34 +122,54 @@ export function LayersPanel({
   layerRename,
   layerRenameInputRef,
   layerColorPickerKey,
-  searchQuery = '',
-  isSearchActive = false,
+  searchQuery,
+  isSearchActive,
   searchMatchedIds,
   searchMatchCount,
-  onSearchQueryChange,
-  onStartResize,
-  onResizeDoubleClick,
-  onResizeKeyDown,
-  onHoverHint,
-  onSelectLayer,
-  onOpenContextMenu,
-  onStartDrag,
-  onDragOver,
-  onDrop,
-  onDragEnd,
-  onDragLeave,
-  onToggleCollapsed,
-  onUpdateRenameDraft,
-  onFinishRename,
-  onToggleColorPicker,
-  onToggleLayerProperty,
-  components = [],
-  onUnpackComponentInstance,
-  canPaste = false,
-  onPasteLayers,
-  onSelectAllLayers,
-  onQuickAddLayer,
-}: LayersPanelProps) {
+  components,
+  canPaste,
+  hasSearchQueryChange,
+  hasUnpackComponentInstance,
+  hasPasteLayers,
+  hasSelectAllLayers,
+  hasQuickAddLayer,
+  propsRef,
+}: LayersPanelInnerProps) {
+  const onSearchQueryChange = hasSearchQueryChange
+    ? (value: string) => propsRef.current.onSearchQueryChange?.(value)
+    : undefined;
+  const onStartResize = (panel: ResizablePanelId, event: MouseEvent) => propsRef.current.onStartResize(panel, event);
+  const onResizeDoubleClick = (panel: ResizablePanelId, event: MouseEvent) => propsRef.current.onResizeDoubleClick(panel, event);
+  const onResizeKeyDown = (panel: ResizablePanelId, event: KeyboardEvent) => propsRef.current.onResizeKeyDown(panel, event);
+  const onHoverHint = () => propsRef.current.onHoverHint();
+  const onSelectLayer = (nodeId: string, modifiers: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean }) =>
+    propsRef.current.onSelectLayer(nodeId, modifiers);
+  const onOpenContextMenu = (nodeId: string, event: JSX.TargetedMouseEvent<HTMLDivElement>) =>
+    propsRef.current.onOpenContextMenu(nodeId, event);
+  const onStartDrag = (nodeId: string, event: JSX.TargetedDragEvent<HTMLDivElement>) =>
+    propsRef.current.onStartDrag(nodeId, event);
+  const onDragOver = (nodeId: string, event: JSX.TargetedDragEvent<HTMLDivElement>) =>
+    propsRef.current.onDragOver(nodeId, event);
+  const onDrop = (nodeId: string, event: JSX.TargetedDragEvent<HTMLDivElement>) =>
+    propsRef.current.onDrop(nodeId, event);
+  const onDragEnd = () => propsRef.current.onDragEnd();
+  const onDragLeave = (nodeId: string) => propsRef.current.onDragLeave(nodeId);
+  const onToggleCollapsed = (nodeId: string) => propsRef.current.onToggleCollapsed(nodeId);
+  const onUpdateRenameDraft = (value: string) => propsRef.current.onUpdateRenameDraft(value);
+  const onFinishRename = (save: boolean) => propsRef.current.onFinishRename(save);
+  const onToggleColorPicker = (nodeId: string, anchor: HTMLButtonElement) =>
+    propsRef.current.onToggleColorPicker(nodeId, anchor);
+  const onToggleLayerProperty = (nodeId: string, property: 'visible' | 'locked') =>
+    propsRef.current.onToggleLayerProperty(nodeId, property);
+  const onUnpackComponentInstance = hasUnpackComponentInstance
+    ? (nodeId: string) => propsRef.current.onUnpackComponentInstance?.(nodeId)
+    : undefined;
+  const onPasteLayers = hasPasteLayers ? () => propsRef.current.onPasteLayers?.() : undefined;
+  const onSelectAllLayers = hasSelectAllLayers ? () => propsRef.current.onSelectAllLayers?.() : undefined;
+  const onQuickAddLayer = hasQuickAddLayer
+    ? (kind: 'rect' | 'ellipse' | 'triangle' | 'text' | 'frame') => propsRef.current.onQuickAddLayer?.(kind)
+    : undefined;
+
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
   const scrollRafRef = useRef<number | null>(null);
@@ -702,5 +766,72 @@ export function LayersPanel({
         />
       )}
     </aside>
+  );
+}, (prev, next) => (
+  prev.visible === next.visible &&
+  prev.width === next.width &&
+  prev.isResizing === next.isResizing &&
+  prev.resizeHandleRef === next.resizeHandleRef &&
+  prev.activeEditorId === next.activeEditorId &&
+  prev.focusedPageId === next.focusedPageId &&
+  prev.layerContextLabel === next.layerContextLabel &&
+  prev.layerContextTitle === next.layerContextTitle &&
+  prev.layerSourceNodes === next.layerSourceNodes &&
+  prev.layerRows === next.layerRows &&
+  prev.layerEffectiveStates === next.layerEffectiveStates &&
+  areStringArraysEqual(prev.selectedNodeIds, next.selectedNodeIds) &&
+  areStringArraysEqual(prev.collapsedLayerIds, next.collapsedLayerIds) &&
+  prev.layerDropTarget === next.layerDropTarget &&
+  prev.layerRename === next.layerRename &&
+  prev.layerRenameInputRef === next.layerRenameInputRef &&
+  prev.layerColorPickerKey === next.layerColorPickerKey &&
+  prev.searchQuery === next.searchQuery &&
+  prev.isSearchActive === next.isSearchActive &&
+  prev.searchMatchedIds === next.searchMatchedIds &&
+  prev.searchMatchCount === next.searchMatchCount &&
+  prev.components === next.components &&
+  prev.canPaste === next.canPaste &&
+  prev.hasSearchQueryChange === next.hasSearchQueryChange &&
+  prev.hasUnpackComponentInstance === next.hasUnpackComponentInstance &&
+  prev.hasPasteLayers === next.hasPasteLayers &&
+  prev.hasSelectAllLayers === next.hasSelectAllLayers &&
+  prev.hasQuickAddLayer === next.hasQuickAddLayer
+));
+
+export function LayersPanel(props: LayersPanelProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return (
+    <LayersPanelInner
+      visible={props.visible}
+      width={props.width}
+      isResizing={props.isResizing}
+      resizeHandleRef={props.resizeHandleRef}
+      activeEditorId={props.activeEditorId}
+      focusedPageId={props.focusedPageId}
+      layerContextLabel={props.layerContextLabel}
+      layerContextTitle={props.layerContextTitle}
+      layerSourceNodes={props.layerSourceNodes}
+      layerRows={props.layerRows}
+      layerEffectiveStates={props.layerEffectiveStates}
+      selectedNodeIds={props.selectedNodeIds}
+      collapsedLayerIds={props.collapsedLayerIds}
+      layerDropTarget={props.layerDropTarget}
+      layerRename={props.layerRename}
+      layerRenameInputRef={props.layerRenameInputRef}
+      layerColorPickerKey={props.layerColorPickerKey}
+      searchQuery={props.searchQuery ?? ''}
+      isSearchActive={props.isSearchActive ?? false}
+      searchMatchedIds={props.searchMatchedIds}
+      searchMatchCount={props.searchMatchCount}
+      components={props.components ?? EMPTY_COMPONENTS}
+      canPaste={props.canPaste ?? false}
+      hasSearchQueryChange={Boolean(props.onSearchQueryChange)}
+      hasUnpackComponentInstance={Boolean(props.onUnpackComponentInstance)}
+      hasPasteLayers={Boolean(props.onPasteLayers)}
+      hasSelectAllLayers={Boolean(props.onSelectAllLayers)}
+      hasQuickAddLayer={Boolean(props.onQuickAddLayer)}
+      propsRef={propsRef}
+    />
   );
 }

@@ -154,18 +154,62 @@ function computeDocumentNodesDelta(
   beforeDoc: FolioPage['document'],
   afterDoc: FolioPage['document'],
 ): DocumentNodesDelta {
+  const beforeNodes = beforeDoc.nodes;
+  const afterNodes = afterDoc.nodes;
+
+  // Fast path: identical node count and identical ID order (e.g. color/style/transform edits).
+  // Avoids allocating two O(N) Maps and shares a single order array reference.
+  if (beforeNodes.length === afterNodes.length) {
+    let sameOrder = true;
+    for (let i = 0; i < beforeNodes.length; i += 1) {
+      if (beforeNodes[i].id !== afterNodes[i].id) {
+        sameOrder = false;
+        break;
+      }
+    }
+    if (sameOrder) {
+      const order: string[] = new Array(beforeNodes.length);
+      const removedOrPreviousNodes: Array<readonly [string, DesignNode]> = [];
+      const addedOrNextNodes: Array<readonly [string, DesignNode]> = [];
+      for (let i = 0; i < beforeNodes.length; i += 1) {
+        const beforeNode = beforeNodes[i];
+        const afterNode = afterNodes[i];
+        order[i] = beforeNode.id;
+        if (beforeNode !== afterNode && !areValuesDeepEqual(beforeNode, afterNode)) {
+          removedOrPreviousNodes.push([beforeNode.id, beforeNode]);
+          addedOrNextNodes.push([afterNode.id, afterNode]);
+        }
+      }
+      return {
+        documentId: afterDoc.id,
+        documentNameBefore: beforeDoc.name,
+        documentNameAfter: afterDoc.name,
+        widthBefore: beforeDoc.width,
+        widthAfter: afterDoc.width,
+        heightBefore: beforeDoc.height,
+        heightAfter: afterDoc.height,
+        backgroundBefore: beforeDoc.background,
+        backgroundAfter: afterDoc.background,
+        beforeOrder: order,
+        afterOrder: order,
+        removedOrPreviousNodes,
+        addedOrNextNodes,
+      };
+    }
+  }
+
   const beforeById = new Map<string, DesignNode>();
-  const beforeOrder: string[] = new Array(beforeDoc.nodes.length);
-  for (let i = 0; i < beforeDoc.nodes.length; i += 1) {
-    const node = beforeDoc.nodes[i];
+  const beforeOrder: string[] = new Array(beforeNodes.length);
+  for (let i = 0; i < beforeNodes.length; i += 1) {
+    const node = beforeNodes[i];
     beforeOrder[i] = node.id;
     beforeById.set(node.id, node);
   }
 
   const afterById = new Map<string, DesignNode>();
-  const afterOrder: string[] = new Array(afterDoc.nodes.length);
-  for (let i = 0; i < afterDoc.nodes.length; i += 1) {
-    const node = afterDoc.nodes[i];
+  const afterOrder: string[] = new Array(afterNodes.length);
+  for (let i = 0; i < afterNodes.length; i += 1) {
+    const node = afterNodes[i];
     afterOrder[i] = node.id;
     afterById.set(node.id, node);
   }
@@ -175,14 +219,14 @@ function computeDocumentNodesDelta(
 
   for (const [id, beforeNode] of beforeById) {
     const afterNode = afterById.get(id);
-    if (!afterNode || !areValuesDeepEqual(beforeNode, afterNode)) {
+    if (!afterNode || (beforeNode !== afterNode && !areValuesDeepEqual(beforeNode, afterNode))) {
       removedOrPreviousNodes.push([id, beforeNode]);
     }
   }
 
   for (const [id, afterNode] of afterById) {
     const beforeNode = beforeById.get(id);
-    if (!beforeNode || !areValuesDeepEqual(beforeNode, afterNode)) {
+    if (!beforeNode || (beforeNode !== afterNode && !areValuesDeepEqual(beforeNode, afterNode))) {
       addedOrNextNodes.push([id, afterNode]);
     }
   }
@@ -209,19 +253,56 @@ function applyDocumentNodesDelta(
   delta: DocumentNodesDelta,
   direction: 'forward' | 'backward',
 ): FolioPage['document'] {
+  const patches = direction === 'forward' ? delta.addedOrNextNodes : delta.removedOrPreviousNodes;
+  const targetOrder = direction === 'forward' ? delta.afterOrder : delta.beforeOrder;
+
+  // Fast path: same-order patch (no add/remove/reorder) — patch directly without allocating an O(N) Map.
+  if (
+    delta.beforeOrder === delta.afterOrder &&
+    baseDoc.nodes.length === targetOrder.length &&
+    patches.length <= 16
+  ) {
+    let matchesBase = true;
+    for (let i = 0; i < targetOrder.length; i += 1) {
+      if (baseDoc.nodes[i].id !== targetOrder[i]) {
+        matchesBase = false;
+        break;
+      }
+    }
+    if (matchesBase) {
+      const nextNodes = baseDoc.nodes.slice();
+      for (let p = 0; p < patches.length; p += 1) {
+        const [patchId, patchNode] = patches[p];
+        for (let i = 0; i < nextNodes.length; i += 1) {
+          if (nextNodes[i].id === patchId) {
+            nextNodes[i] = patchNode;
+            break;
+          }
+        }
+      }
+      return {
+        ...baseDoc,
+        id: delta.documentId,
+        name: direction === 'forward' ? delta.documentNameAfter : delta.documentNameBefore,
+        width: direction === 'forward' ? delta.widthAfter : delta.widthBefore,
+        height: direction === 'forward' ? delta.heightAfter : delta.heightBefore,
+        background: direction === 'forward' ? delta.backgroundAfter : delta.backgroundBefore,
+        nodes: nextNodes,
+      };
+    }
+  }
+
   const nodeMap = new Map<string, DesignNode>();
   for (let i = 0; i < baseDoc.nodes.length; i += 1) {
     const node = baseDoc.nodes[i];
     nodeMap.set(node.id, node);
   }
 
-  const patches = direction === 'forward' ? delta.addedOrNextNodes : delta.removedOrPreviousNodes;
   for (let i = 0; i < patches.length; i += 1) {
     const [id, node] = patches[i];
     nodeMap.set(id, node);
   }
 
-  const targetOrder = direction === 'forward' ? delta.afterOrder : delta.beforeOrder;
   const nextNodes: DesignNode[] = new Array(targetOrder.length);
   for (let i = 0; i < targetOrder.length; i += 1) {
     const node = nodeMap.get(targetOrder[i]);
@@ -631,6 +712,162 @@ export function createDeltaHistoryTimeline(
   };
 }
 
+/**
+ * Fast-path coalescing for repeated edits on the same page/nodes (e.g. color picker
+ * scrubbing or drag ticks): merges the incremental step (currentProject -> nextProject)
+ * directly into previousDelta while preserving its original pre-drag baseline and
+ * reusing frozen beforeOrder/afterOrder arrays without O(N) Map reconstruction.
+ * Falls back to applyProjectDelta + computeProjectDelta for structural/multi-page edits.
+ */
+export function mergeCoalescedProjectDelta(
+  previousDelta: ProjectDelta,
+  currentProject: FolioProject,
+  nextProject: FolioProject,
+  options?: { label?: string; coalesceKey?: string | null },
+): ProjectDelta {
+  const canFastPathSinglePageDocEdit =
+    previousDelta.pages.length === 1 &&
+    previousDelta.pages[0].kind === 'updated' &&
+    previousDelta.pages[0].documentDelta !== undefined &&
+    previousDelta.pages[0].beforePage === undefined &&
+    previousDelta.pages[0].afterPage === undefined &&
+    previousDelta.pages[0].documentDelta.beforeOrder === previousDelta.pages[0].documentDelta.afterOrder &&
+    previousDelta.activePageIdAfter === undefined &&
+    !previousDelta.applicationsChanged &&
+    !previousDelta.activeApplicationIdChanged &&
+    previousDelta.pageOrderAfter === undefined &&
+    previousDelta.componentOrderAfter === undefined &&
+    previousDelta.components.length === 0 &&
+    !previousDelta.designTokensChanged &&
+    !previousDelta.codeModulesChanged &&
+    !previousDelta.logicGraphsChanged &&
+    !previousDelta.assetsChanged &&
+    !previousDelta.animationsChanged &&
+    !previousDelta.customEasingsChanged &&
+    !previousDelta.logicFramePresetsChanged &&
+    currentProject.activePageId === nextProject.activePageId &&
+    currentProject.activeApplicationId === nextProject.activeApplicationId &&
+    currentProject.applications === nextProject.applications &&
+    currentProject.components === nextProject.components &&
+    currentProject.designTokens === nextProject.designTokens &&
+    currentProject.codeModules === nextProject.codeModules &&
+    currentProject.logicGraphs === nextProject.logicGraphs &&
+    currentProject.assets === nextProject.assets &&
+    currentProject.animations === nextProject.animations &&
+    currentProject.customEasings === nextProject.customEasings &&
+    currentProject.logicFramePresets === nextProject.logicFramePresets &&
+    currentProject.pages.length === nextProject.pages.length;
+
+  if (canFastPathSinglePageDocEdit) {
+    const prevPageEntry = previousDelta.pages[0];
+    const prevDocDelta = prevPageEntry.documentDelta!;
+    let changedPageIdx = -1;
+    let onlyTargetPageChanged = true;
+    for (let i = 0; i < currentProject.pages.length; i += 1) {
+      if (currentProject.pages[i] !== nextProject.pages[i]) {
+        if (changedPageIdx !== -1 || currentProject.pages[i].id !== prevPageEntry.pageId) {
+          onlyTargetPageChanged = false;
+          break;
+        }
+        changedPageIdx = i;
+      }
+    }
+
+    if (onlyTargetPageChanged && changedPageIdx >= 0) {
+      const curPage = currentProject.pages[changedPageIdx];
+      const nextPage = nextProject.pages[changedPageIdx];
+      const curDoc = curPage.document;
+      const nextDoc = nextPage.document;
+      const pageMetaUnchanged =
+        curPage.id === nextPage.id &&
+        curPage.name === nextPage.name &&
+        curPage.route === nextPage.route &&
+        curPage.applicationId === nextPage.applicationId &&
+        curDoc.id === nextDoc.id &&
+        curDoc.id === prevDocDelta.documentId;
+
+      if (pageMetaUnchanged && curDoc.nodes.length === nextDoc.nodes.length) {
+        let sameOrder = true;
+        const stepChangedIndices: number[] = [];
+        for (let i = 0; i < curDoc.nodes.length; i += 1) {
+          if (curDoc.nodes[i].id !== nextDoc.nodes[i].id) {
+            sameOrder = false;
+            break;
+          }
+          if (curDoc.nodes[i] !== nextDoc.nodes[i]) {
+            stepChangedIndices.push(i);
+          }
+        }
+
+        if (sameOrder && prevDocDelta.beforeOrder.length === curDoc.nodes.length) {
+          const prevBeforeMap = new Map<string, DesignNode>(prevDocDelta.removedOrPreviousNodes);
+          const nextAfterMap = new Map<string, DesignNode>(prevDocDelta.addedOrNextNodes);
+
+          for (let s = 0; s < stepChangedIndices.length; s += 1) {
+            const idx = stepChangedIndices[s];
+            const curNode = curDoc.nodes[idx];
+            const nextNode = nextDoc.nodes[idx];
+            const baselineNode = prevBeforeMap.get(curNode.id) ?? curNode;
+            if (areValuesDeepEqual(baselineNode, nextNode)) {
+              prevBeforeMap.delete(curNode.id);
+              nextAfterMap.delete(curNode.id);
+            } else {
+              if (!prevBeforeMap.has(curNode.id)) {
+                prevBeforeMap.set(curNode.id, baselineNode);
+              }
+              nextAfterMap.set(curNode.id, nextNode);
+            }
+          }
+
+          const mergedDocDelta: DocumentNodesDelta = {
+            documentId: nextDoc.id,
+            documentNameBefore: prevDocDelta.documentNameBefore,
+            documentNameAfter: nextDoc.name,
+            widthBefore: prevDocDelta.widthBefore,
+            widthAfter: nextDoc.width,
+            heightBefore: prevDocDelta.heightBefore,
+            heightAfter: nextDoc.height,
+            backgroundBefore: prevDocDelta.backgroundBefore,
+            backgroundAfter: nextDoc.background,
+            beforeOrder: prevDocDelta.beforeOrder,
+            afterOrder: prevDocDelta.afterOrder,
+            removedOrPreviousNodes: Array.from(prevBeforeMap.entries()),
+            addedOrNextNodes: Array.from(nextAfterMap.entries()),
+          };
+
+          const docChanged = !isDocumentNodesDeltaEmpty(mergedDocDelta);
+          const metadataBefore = previousDelta.metadataBefore ?? currentProject.metadata;
+          const metadataCoreChanged =
+            metadataBefore.id !== nextProject.metadata.id ||
+            metadataBefore.name !== nextProject.metadata.name ||
+            metadataBefore.createdAt !== nextProject.metadata.createdAt;
+          const includeMetadataDelta =
+            metadataBefore !== nextProject.metadata && (metadataCoreChanged || docChanged);
+
+          return {
+            id: nextDeltaId(),
+            ...(options?.label ?? previousDelta.label ? { label: options?.label ?? previousDelta.label } : {}),
+            ...(options?.coalesceKey !== undefined ? { coalesceKey: options.coalesceKey } : {}),
+            ...(includeMetadataDelta
+              ? { metadataBefore, metadataAfter: nextProject.metadata }
+              : {}),
+            pages: docChanged
+              ? [{ kind: 'updated', pageId: prevPageEntry.pageId, documentDelta: mergedDocDelta }]
+              : [],
+            components: [],
+          };
+        }
+      }
+    }
+  }
+
+  const baselineProject = applyProjectDelta(currentProject, previousDelta, 'backward');
+  return computeProjectDelta(baselineProject, nextProject, {
+    label: options?.label ?? previousDelta.label,
+    coalesceKey: options?.coalesceKey,
+  });
+}
+
 export function pushProjectDelta(
   timeline: DeltaHistoryTimeline,
   nextProject: FolioProject,
@@ -647,8 +884,7 @@ export function pushProjectDelta(
     // Rebase against the pre-coalesced baseline so rapid slider/drag ticks
     // collapse into one clean atomic delta entry.
     const previousDelta = timeline.past[timeline.past.length - 1];
-    const baselineProject = applyProjectDelta(timeline.current, previousDelta, 'backward');
-    const mergedDelta = computeProjectDelta(baselineProject, nextProject, {
+    const mergedDelta = mergeCoalescedProjectDelta(previousDelta, timeline.current, nextProject, {
       label: options?.label ?? previousDelta.label,
       coalesceKey,
     });

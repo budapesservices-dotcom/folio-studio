@@ -77,26 +77,21 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
 
   const isActiveMotionPose = motion.motionOpen && (motion.previewActive || motion.isPlaying);
   const animatedActiveNodesById = useMemo(
-    () => new Map(motion.animatedMainDocument.nodes.map((node) => [node.id, node])),
-    [motion.animatedMainDocument.nodes],
+    () => (
+      isActiveMotionPose
+        ? new Map(motion.animatedMainDocument.nodes.map((node) => [node.id, node]))
+        : null
+    ),
+    [isActiveMotionPose, motion.animatedMainDocument.nodes],
   );
-  const inspectorSelectedNode = isActiveMotionPose && selectedNode
+  const inspectorSelectedNode = isActiveMotionPose && selectedNode && animatedActiveNodesById
     ? (animatedActiveNodesById.get(selectedNode.id) ?? selectedNode)
     : selectedNode;
-  const inspectorSelectedNodes = isActiveMotionPose
+  const inspectorSelectedNodes = isActiveMotionPose && animatedActiveNodesById
     ? selectedNodes.map((node) => animatedActiveNodesById.get(node.id) ?? node)
     : selectedNodes;
 
-  const canonicalActiveNodesById = useMemo(
-    () =>
-      new Map(
-        (activeEditorId === 'component' ? componentDocument : activeDocument).nodes.map((node) => [
-          node.id,
-          node,
-        ]),
-      ),
-    [activeEditorId, activeDocument.nodes, componentDocument.nodes],
-  );
+  const canonicalNodes = (activeEditorId === 'component' ? componentDocument : activeDocument).nodes;
 
   const motionAutoKeyBridge = createMotionAutoKeyBridge({
     activeEditorId,
@@ -110,7 +105,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     onSampledColorOption,
     onCanvasInteraction,
     onNotice,
-    getCanonicalNodeById: (nodeId) => canonicalActiveNodesById.get(nodeId),
+    getCanonicalNodeById: (nodeId) => canonicalNodes.find((node) => node.id === nodeId),
   });
 
   const {
