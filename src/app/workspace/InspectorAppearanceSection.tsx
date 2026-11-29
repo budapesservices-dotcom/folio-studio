@@ -28,6 +28,7 @@ import type {
   NodeStateOverride,
   PseudoStateKey,
   StrokeAlign,
+  TrimPathMode,
 } from '../../core/document/types';
 import {
   setAllPathCornerRadii,
@@ -77,7 +78,7 @@ const BORDER_SIDES: ReadonlyArray<{ key: BorderSideKey; label: string }> = [
 export function InspectorAppearanceSection({
   selectedNode,
   activeState,
-  designTokens,
+  designTokens: _designTokens,
   defaultFillColor,
   onUpdateSelected,
   onUpdateSelectedStyle,
@@ -129,8 +130,8 @@ export function InspectorAppearanceSection({
     onCommitEdit();
   };
 
-  const colorTokens = designTokens.tokens.filter((t) => t.category === 'color');
-  const radiusTokens = designTokens.tokens.filter((t) => t.category === 'radius');
+  const hasFillToken = Boolean(selectedNode.tokenBindings?.fill);
+  const hasRadiusToken = Boolean(selectedNode.tokenBindings?.radius);
 
   const rawFill = isPseudoState && activeStateOverride?.fill !== undefined
     ? activeStateOverride.fill
@@ -269,26 +270,91 @@ export function InspectorAppearanceSection({
 
   return (
     <div class="folio-appearance-stack">
-      {/* IMAGE FIT */}
+      {/* IMAGE FIT & ALT TEXT */}
       {isImage && !isPseudoState && (
-        <div class="folio-prop-group">
-          <span class="folio-prop-label">Image Fit</span>
-          <div class="folio-seg-3" role="group" aria-label="Image object-fit mode">
-            {(['cover', 'contain', 'fill'] as ImageFitMode[]).map((fit) => (
-              <button
-                key={fit}
-                type="button"
-                class={`folio-seg-btn${selectedNode.style.fit === fit ? ' is-active' : ''}`}
-                onClick={() => {
-                  onUpdateSelectedStyle({ fit });
-                  onCommitEdit();
-                }}
-              >
-                {fit === 'cover' ? 'Cover' : fit === 'contain' ? 'Contain' : 'Fill'}
-              </button>
-            ))}
+        <>
+          <div class="folio-prop-group">
+            <span class="folio-prop-label">Image Fit</span>
+            <div class="folio-seg-3" role="group" aria-label="Image object-fit mode">
+              {(['cover', 'contain', 'fill'] as ImageFitMode[]).map((fit) => (
+                <button
+                  key={fit}
+                  type="button"
+                  data-testid={`inspector-image-fit-${fit}`}
+                  class={`folio-seg-btn${selectedNode.style.fit === fit ? ' is-active' : ''}`}
+                  aria-pressed={selectedNode.style.fit === fit}
+                  onClick={() => {
+                    onUpdateSelectedStyle({ fit });
+                    onCommitEdit();
+                  }}
+                >
+                  {fit === 'cover' ? 'Cover' : fit === 'contain' ? 'Contain' : 'Fill'}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+
+          <div class="folio-prop-group" data-testid="inspector-image-alt-group">
+            <div class="folio-prop-header-row">
+              <span class="folio-prop-label">Alt Text</span>
+              <div class="folio-inline-actions">
+                {selectedNode.alt !== '' && (
+                  <button
+                    type="button"
+                    class="folio-chip-btn"
+                    data-testid="inspector-image-alt-decorative-btn"
+                    title='Set empty alt="" for decorative images'
+                    onClick={() => {
+                      onUpdateSelected({ alt: '' });
+                      onCommitEdit();
+                    }}
+                  >
+                    Decorative
+                  </button>
+                )}
+                {selectedNode.alt !== undefined && (
+                  <button
+                    type="button"
+                    class="folio-chip-btn"
+                    data-testid="inspector-image-alt-reset-btn"
+                    title="Reset alt text to layer name fallback"
+                    onClick={() => {
+                      onUpdateSelected({ alt: undefined });
+                      onCommitEdit();
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+            <input
+              class="folio-web-attr-input"
+              type="text"
+              data-testid="inspector-image-alt-input"
+              aria-label="Image alt text"
+              placeholder={`Describe image (fallback: ${selectedNode.name})`}
+              value={selectedNode.alt ?? ''}
+              onInput={(event) => {
+                onUpdateSelected({ alt: event.currentTarget.value });
+              }}
+              onBlur={onCommitEdit}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.currentTarget.blur();
+                  onCommitEdit();
+                }
+              }}
+            />
+            <span class="folio-field-hint" data-testid="inspector-image-alt-status">
+              {selectedNode.alt === ''
+                ? 'Decorative image — exports as alt=""'
+                : selectedNode.alt !== undefined
+                  ? 'Custom alt attribute — distinct from aria-label'
+                  : `Default fallback — exports as alt="${selectedNode.name}"`}
+            </span>
+          </div>
+        </>
       )}
 
       {/* FILL */}
@@ -398,29 +464,10 @@ export function InspectorAppearanceSection({
                 <span class="folio-slider-readout">{`${Math.round(parsedFill.alpha * 100)}%`}</span>
               </div>
 
-              {!isPseudoState && colorTokens.length > 0 && (
-                <select
-                  class="select-field folio-token-select"
-                  aria-label="Fill design token"
-                  value={selectedNode.tokenBindings?.fill ?? ''}
-                  onChange={(event) => {
-                    const tokenId = event.currentTarget.value || undefined;
-                    const nextBindings = { ...(selectedNode.tokenBindings ?? {}) };
-                    if (tokenId) nextBindings.fill = tokenId;
-                    else delete nextBindings.fill;
-                    onUpdateSelected({
-                      tokenBindings: Object.keys(nextBindings).length > 0 ? nextBindings : undefined,
-                    });
-                    onCommitEdit();
-                  }}
-                >
-                  <option value="">Token: Custom Fill</option>
-                  {colorTokens.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      Token: {t.name}
-                    </option>
-                  ))}
-                </select>
+              {!isPseudoState && hasFillToken && (
+                <span class="folio-context-pill" title="Bound to a color design token in Advanced">
+                  Token Bound (edit in Advanced)
+                </span>
               )}
             </>
           ) : activeGradient ? (
@@ -796,43 +843,59 @@ export function InspectorAppearanceSection({
               Corner Radius
             </span>
             {!isPseudoState && (
-              <div class="folio-mini-seg" role="group" aria-label="Corner radius mode">
-                <button
-                  type="button"
-                  class={`folio-mini-seg-btn${radiusMode === 'uniform' ? ' is-active' : ''}`}
-                  onClick={() => {
-                    setRadiusMode('uniform');
-                    if (selectedNode.style.cornerRadii) {
-                      onUpdateSelectedStyle({
-                        radius: currentCornerRadii.topLeft,
-                        cornerRadii: undefined,
-                      });
+              <div class="folio-inline-actions">
+                {(currentRadius > 0 || Boolean(selectedNode.style.cornerRadii)) && (
+                  <button
+                    type="button"
+                    class="folio-chip-btn"
+                    title="Reset corner radius to 0"
+                    onClick={() => {
+                      setRadiusMode('uniform');
+                      onUpdateSelectedStyle({ radius: 0, cornerRadii: undefined });
                       onCommitEdit();
-                    }
-                  }}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  class={`folio-mini-seg-btn${radiusMode === 'per-corner' ? ' is-active' : ''}`}
-                  onClick={() => {
-                    setRadiusMode('per-corner');
-                    if (!selectedNode.style.cornerRadii) {
-                      onUpdateSelectedStyle({
-                        cornerRadii: {
-                          topLeft: currentRadius,
-                          topRight: currentRadius,
-                          bottomRight: currentRadius,
-                          bottomLeft: currentRadius,
-                        },
-                      });
-                      onCommitEdit();
-                    }
-                  }}
-                >
-                  4 Corners
-                </button>
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+                <div class="folio-mini-seg" role="group" aria-label="Corner radius mode">
+                  <button
+                    type="button"
+                    class={`folio-mini-seg-btn${radiusMode === 'uniform' ? ' is-active' : ''}`}
+                    onClick={() => {
+                      setRadiusMode('uniform');
+                      if (selectedNode.style.cornerRadii) {
+                        onUpdateSelectedStyle({
+                          radius: currentCornerRadii.topLeft,
+                          cornerRadii: undefined,
+                        });
+                        onCommitEdit();
+                      }
+                    }}
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    class={`folio-mini-seg-btn${radiusMode === 'per-corner' ? ' is-active' : ''}`}
+                    onClick={() => {
+                      setRadiusMode('per-corner');
+                      if (!selectedNode.style.cornerRadii) {
+                        onUpdateSelectedStyle({
+                          cornerRadii: {
+                            topLeft: currentRadius,
+                            topRight: currentRadius,
+                            bottomRight: currentRadius,
+                            bottomLeft: currentRadius,
+                          },
+                        });
+                        onCommitEdit();
+                      }
+                    }}
+                  >
+                    4 Corners
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -902,32 +965,121 @@ export function InspectorAppearanceSection({
             </div>
           )}
 
-          {!isPseudoState && radiusTokens.length > 0 && (
-            <select
-              class="select-field folio-token-select"
-              aria-label="Radius design token"
-              value={selectedNode.tokenBindings?.radius ?? ''}
-              onChange={(event) => {
-                const tokenId = event.currentTarget.value || undefined;
-                const nextBindings = { ...(selectedNode.tokenBindings ?? {}) };
-                if (tokenId) nextBindings.radius = tokenId;
-                else delete nextBindings.radius;
-                onUpdateSelected({
-                  tokenBindings: Object.keys(nextBindings).length > 0 ? nextBindings : undefined,
-                });
-                onCommitEdit();
-              }}
-            >
-              <option value="">Token: Custom Radius</option>
-              {radiusTokens.map((t) => (
-                <option key={t.id} value={t.id}>
-                  Token: {t.name}
-                </option>
-              ))}
-            </select>
+          {!isPseudoState && hasRadiusToken && (
+            <span class="folio-context-pill" title="Bound to a radius design token in Advanced">
+              Token Bound (edit in Advanced)
+            </span>
           )}
         </div>
       )}
+
+      {/* TRIM PATH CONTROLS (PATH NODES ONLY) */}
+      {isPath && !isPseudoState && (() => {
+        const trimStart = selectedNode.style.trimStart ?? 0;
+        const trimEnd = selectedNode.style.trimEnd ?? 100;
+        const trimOffset = selectedNode.style.trimOffset ?? 0;
+        const trimMode: TrimPathMode = selectedNode.style.trimMode ?? 'simultaneous';
+        const isTrimCustomized =
+          trimStart !== 0 || trimEnd !== 100 || trimOffset !== 0 || trimMode !== 'simultaneous';
+
+        return (
+          <div class="folio-prop-group" data-testid="path-trim-section">
+            <div class="folio-prop-header-row">
+              <span class="folio-prop-label">Trim Path</span>
+              {isTrimCustomized && (
+                <button
+                  type="button"
+                  class="folio-chip-btn"
+                  data-testid="path-trim-reset-btn"
+                  title="Reset trim path to full stroke (0% – 100%)"
+                  onClick={() => {
+                    onUpdateSelectedStyle({
+                      trimStart: 0,
+                      trimEnd: 100,
+                      trimOffset: 0,
+                      trimMode: 'simultaneous',
+                    });
+                    onCommitEdit();
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            <div class="folio-two-col">
+              <NumericUnitInput
+                label="Start"
+                ariaLabel="Trim Path Start"
+                value={trimStart}
+                unit="%"
+                units={['%']}
+                min={0}
+                max={100}
+                step={2}
+                onPreview={(res) => onUpdateSelectedStyle({ trimStart: res.value })}
+                onChange={(res) => {
+                  onUpdateSelectedStyle({ trimStart: res.value });
+                  onCommitEdit();
+                }}
+              />
+              <NumericUnitInput
+                label="End"
+                ariaLabel="Trim Path End"
+                value={trimEnd}
+                unit="%"
+                units={['%']}
+                min={0}
+                max={100}
+                step={2}
+                onPreview={(res) => onUpdateSelectedStyle({ trimEnd: res.value })}
+                onChange={(res) => {
+                  onUpdateSelectedStyle({ trimEnd: res.value });
+                  onCommitEdit();
+                }}
+              />
+            </div>
+            <div class="folio-two-col">
+              <NumericUnitInput
+                label="Off"
+                ariaLabel="Trim Path Offset"
+                value={trimOffset}
+                unit="%"
+                units={['%']}
+                min={-1000}
+                max={1000}
+                step={5}
+                allowNegative
+                onPreview={(res) => onUpdateSelectedStyle({ trimOffset: res.value })}
+                onChange={(res) => {
+                  onUpdateSelectedStyle({ trimOffset: res.value });
+                  onCommitEdit();
+                }}
+              />
+              <div class="folio-mini-seg" role="group" aria-label="Trim Path mode">
+                {(
+                  [
+                    { id: 'simultaneous', label: 'Simul' },
+                    { id: 'sequential', label: 'Seq' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    class={`folio-mini-seg-btn${trimMode === opt.id ? ' is-active' : ''}`}
+                    aria-pressed={trimMode === opt.id}
+                    onClick={() => {
+                      onUpdateSelectedStyle({ trimMode: opt.id });
+                      onCommitEdit();
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* PER-CORNER POINT ROUNDING FOR ALL VECTOR / POLYGON / TRIANGLE / STAR / BOOLEAN SHAPES */}
       {isPath && !isPseudoState && selectedNode.points.length >= 2 && (() => {

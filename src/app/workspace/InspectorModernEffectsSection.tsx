@@ -87,8 +87,13 @@ function InspectorModernEffectsSectionInner(props: InspectorModernEffectsSection
   const propsRef = useRef(props);
   propsRef.current = props;
   const { selectedNode, activeState } = props;
-  const onUpdateSelected = (patch: Partial<DesignNode>, coalesceKey?: string) =>
-    propsRef.current.onUpdateSelected(patch, coalesceKey);
+  const onUpdateSelected = (patch: Partial<DesignNode>, coalesceKey?: string) => {
+    if (coalesceKey !== undefined) {
+      propsRef.current.onUpdateSelected(patch, coalesceKey);
+    } else {
+      propsRef.current.onUpdateSelected(patch);
+    }
+  };
   const onCommitEdit = () => propsRef.current.onCommitEdit();
   const onTogglePropertyKeyframe = props.onTogglePropertyKeyframe
     ? (nodeId: string, property: AnimatableProperty) =>
@@ -188,8 +193,35 @@ function InspectorModernEffectsSectionInner(props: InspectorModernEffectsSection
     onCommitEdit();
   };
 
+  const hasAnyEffects =
+    currentEffects.length > 0 ||
+    Boolean(selectedNode.cssFilters) ||
+    Boolean(selectedNode.blendMode && selectedNode.blendMode !== 'normal');
+
   return (
     <div class="folio-effects-stack">
+      {!isPseudoState && hasAnyEffects && (
+        <div class="folio-prop-header-row">
+          <span class="folio-context-pill">Active Effects</span>
+          <button
+            type="button"
+            class="folio-chip-btn"
+            data-testid="inspector-reset-effects-btn"
+            title="Clear shadows, blur, filters, and blend mode"
+            onClick={() => {
+              onUpdateSelected({
+                effects: undefined,
+                cssFilters: undefined,
+                blendMode: undefined,
+              });
+              onCommitEdit();
+            }}
+          >
+            Reset Effects
+          </button>
+        </div>
+      )}
+
       {/* SHADOW PRESET + CUSTOM */}
       <div class="folio-prop-group">
         <span class="folio-prop-label">

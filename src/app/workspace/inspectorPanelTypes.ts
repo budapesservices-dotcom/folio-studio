@@ -119,6 +119,7 @@ export type InspectorAccordionSectionId =
   | 'text'
   | 'modern-effects'
   | 'responsive-semantic'
+  | 'advanced'
   | 'component-logic';
 
 export function getDefaultInspectorOpenSections(
@@ -126,11 +127,12 @@ export function getDefaultInspectorOpenSections(
 ): Record<InspectorAccordionSectionId, boolean> {
   return {
     'size-position': true,
-    appearance: true,
+    appearance: nodeType !== 'text' && nodeType !== 'group' && nodeType !== 'component-instance',
     text: nodeType === 'text',
     'layout-frame': nodeType === 'frame' || nodeType === 'group',
     'modern-effects': false,
     'responsive-semantic': false,
+    advanced: false,
     'component-logic': nodeType === 'component-instance',
   };
 }
@@ -149,8 +151,8 @@ export function resolveInspectorLayoutBadge(
     return 'FREE';
   }
   if (parentLayout?.mode === 'grid') return 'GRID ITEM';
-  if (parentLayout?.mode === 'flex') return 'STACK ITEM';
-  return 'WEB';
+  if (parentLayout?.mode === 'flex') return 'FLEX ITEM';
+  return 'LAYOUT';
 }
 
 export interface BuildInspectorContextEntriesOptions {

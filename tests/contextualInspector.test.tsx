@@ -1,0 +1,1093 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createRef } from 'preact';
+
+const hookMocks = vi.hoisted(() => ({
+  useState: vi.fn((initial: unknown) => [
+    typeof initial === 'function' ? (initial as () => unknown)() : initial,
+    vi.fn(),
+  ]),
+  useEffect: vi.fn(),
+  useLayoutEffect: vi.fn(),
+  useRef: vi.fn((initial: unknown) => ({ current: initial })),
+  useMemo: vi.fn((factory: () => unknown) => factory()),
+  useCallback: vi.fn((fn: unknown) => fn),
+}));
+
+vi.mock('preact/hooks', () => hookMocks);
+
+import {
+  createEllipseNode,
+  createFrameNode,
+  createInitialProject,
+  createRectNode,
+  createTextNode,
+} from '../src/core/document/factory';
+import { getActivePage } from '../src/core/document/project';
+import { createDefaultDesignTokens } from '../src/core/document/tokens';
+import type {
+  ComponentDefinition,
+  ComponentInstanceNode,
+  DesignNode,
+  FrameNode,
+  GroupNode,
+  ImageNode,
+  PathNode,
+  RectNode,
+  TextNode,
+} from '../src/core/document/types';
+import { validateProject } from '../src/core/document/validation';
+import { createStarPathPoints } from '../src/core/document/vector';
+import { createEditorState } from '../src/app/editorReducer';
+import { createCanonicalEditorStore } from '../src/app/editorStore';
+import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+import { InspectorPanel, type InspectorPanelProps } from '../src/app/InspectorPanel';
+import { resolveInspectorContext } from '../src/app/workspace/inspectorContext';
+import {
+  countBreakpointOverrides,
+  countTotalResponsiveOverrides,
+  getEffectiveResponsiveSnapshot,
+  patchBreakpointOverride,
+  resetBreakpointField,
+  resetSingleBreakpoint,
+} from '../src/app/workspace/inspectorResponsiveHelpers';
+import { InspectorAppearanceSection } from '../src/app/workspace/InspectorAppearanceSection';
+import { InspectorTypographySection } from '../src/app/workspace/InspectorTypographySection';
+import { InspectorResponsiveSemanticSection } from '../src/app/workspace/InspectorResponsiveSemanticSection';
+import { InspectorSizePositionSection } from '../src/app/workspace/InspectorSizePositionSection';
+import { InspectorModernEffectsSection } from '../src/app/workspace/InspectorModernEffectsSection';
+import {
+  InspectorAdvancedSection,
+  countActiveAdvancedSettings,
+} from '../src/app/workspace/InspectorAdvancedSection';
+import { resolveEffectiveNodeForBreakpoint } from '../src/engines/layout/autoLayout';
+import { compileFolioProject } from '../src/engines/codegen';
+import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
+
+import inspectorPanelSource from '../src/app/InspectorPanel.tsx?raw';
+import inspectorAdvancedSource from '../src/app/workspace/InspectorAdvancedSection.tsx?raw';
+import inspectorResponsiveSource from '../src/app/workspace/InspectorResponsiveSemanticSection.tsx?raw';
+import inspectorAppearanceSource from '../src/app/workspace/InspectorAppearanceSection.tsx?raw';
+import inspectorTypographySource from '../src/app/workspace/InspectorTypographySection.tsx?raw';
+
+interface VNodeLike {
+  type?: unknown;
+  props?: Record<string, unknown> & { children?: unknown };
+}
+
+function collectElements(
+  node: unknown,
+  predicate: (el: VNodeLike) => boolean,
+  out: VNodeLike[] = [],
+): VNodeLike[] {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectElements(item, predicate, out);
+    return out;
+  }
+  const vnode = node as VNodeLike;
+  if (typeof vnode.type === 'function') {
+    const rendered = (vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props ?? {});
+    collectElements(rendered, predicate, out);
+    return out;
+  }
+  if (
+    typeof vnode.type === 'object' &&
+    vnode.type !== null &&
+    'type' in (vnode.type as Record<string, unknown>) &&
+    typeof (vnode.type as { type: unknown }).type === 'function'
+  ) {
+    const innerFn = (vnode.type as { type: (props: Record<string, unknown>) => unknown }).type;
+    collectElements(innerFn(vnode.props ?? {}), predicate, out);
+    return out;
+  }
+  if (predicate(vnode)) out.push(vnode);
+  const children = vnode.props?.children;
+  if (children !== undefined && children !== null) {
+    collectElements(children, predicate, out);
+  }
+  return out;
+}
+
+function collectText(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (!node || typeof node !== 'object') return '';
+  if (Array.isArray(node)) return node.map(collectText).join(' ');
+  const vnode = node as VNodeLike;
+  if (typeof vnode.type === 'function') {
+    return collectText((vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props ?? {}));
+  }
+  if (
+    typeof vnode.type === 'object' &&
+    vnode.type !== null &&
+    'type' in (vnode.type as Record<string, unknown>) &&
+    typeof (vnode.type as { type: unknown }).type === 'function'
+  ) {
+    return collectText(
+      (vnode.type as { type: (props: Record<string, unknown>) => unknown }).type(vnode.props ?? {}),
+    );
+  }
+  return collectText(vnode.props?.children);
+}
+
+function createBaseInspectorProps(overrides: Partial<InspectorPanelProps> = {}): InspectorPanelProps {
+  return {
+    visible: true,
+    width: 300,
+    isResizing: false,
+    resizeHandleRef: createRef<HTMLDivElement>(),
+    activeEditorId: 'main',
+    selectedNode: null,
+    selectedNodes: [],
+    selectedCount: 0,
+    canRemoveFromCanvas: false,
+    selectedInstanceComponent: null,
+    editingMasterComponent: null,
+    instanceOverrideTargets: null,
+    activeBreakpoint: 'desktop',
+    designTokens: createDefaultDesignTokens(),
+    assets: [],
+    defaultFillColor: '#00E5FF',
+    renderIcon: () => <span />,
+    onStartResize: vi.fn(),
+    onResizeDoubleClick: vi.fn(),
+    onResizeKeyDown: vi.fn(),
+    onCommitEdit: vi.fn(),
+    onHoverHint: vi.fn(),
+    onRemoveFromCanvas: vi.fn(),
+    onUpdateSelected: vi.fn(),
+    onUpdateSelectedStyle: vi.fn(),
+    onApplyAutoLayout: vi.fn(),
+    onConvertFrameLayoutMode: vi.fn(),
+    onSwitchBreakpoint: vi.fn(),
+    onUpdateInstanceOverride: vi.fn(),
+    onUpdateInstanceVariant: vi.fn(),
+    onUpdateInstanceSlot: vi.fn(),
+    onUpdateMasterContract: vi.fn(),
+    onToggleComponentNodeLogic: vi.fn(),
+    onResetInstanceOverrides: vi.fn(),
+    onDetachInstance: vi.fn(),
+    onConvertToPath: vi.fn(),
+    onTogglePathClosed: vi.fn(),
+    onSimplifyPath: vi.fn(),
+    onChooseTool: vi.fn(),
+    onQuickAdd: vi.fn(),
+    onDuplicateSelection: vi.fn(),
+    onCopySelection: vi.fn(),
+    ...overrides,
+  };
+}
+
+function makeImageNode(id = 'img-1', assetId = 'asset-1', name = 'Hero Photo', width = 320, height = 200): ImageNode {
+  return {
+    id,
+    type: 'image',
+    name,
+    assetId,
+    x: 40,
+    y: 40,
+    width,
+    height,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    naturalWidth: width,
+    naturalHeight: height,
+    style: {
+      fit: 'cover',
+      radius: 8,
+    },
+  };
+}
+
+function makeGroupNode(id = 'grp-1'): GroupNode {
+  return {
+    id,
+    type: 'group',
+    name: 'Card Group',
+    x: 10,
+    y: 10,
+    width: 220,
+    height: 140,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+  };
+}
+
+function makeInstanceNode(componentId = 'comp-btn', name = 'Primary Button'): ComponentInstanceNode {
+  return {
+    id: 'inst-1',
+    type: 'component-instance',
+    name,
+    componentId,
+    x: 24,
+    y: 24,
+    width: 160,
+    height: 44,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    overrides: {},
+  };
+}
+
+function makePathNode(id = 'path-1'): PathNode {
+  return {
+    id,
+    type: 'path',
+    name: 'Star Path',
+    x: 20,
+    y: 30,
+    width: 140,
+    height: 140,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    points: createStarPathPoints(140, 140, 5, 0.45),
+    closed: true,
+    style: {
+      fill: '#1E293B',
+      stroke: '#00E5FF',
+      strokeWidth: 3,
+      trimStart: 0,
+      trimEnd: 100,
+      trimOffset: 0,
+      trimMode: 'simultaneous',
+    },
+  };
+}
+
+function makeFlexParent(): FrameNode {
+  const frame = createFrameNode(0);
+  frame.id = 'frame-flex';
+  frame.name = 'Flex Stack';
+  frame.layout = {
+    mode: 'flex',
+    direction: 'row',
+    wrap: 'nowrap',
+    gap: 16,
+    padding: { top: 20, right: 20, bottom: 20, left: 20 },
+    paddingMode: 'uniform',
+    justifyContent: 'start',
+    alignItems: 'center',
+    gridColumns: 2,
+    overflow: 'hidden',
+  };
+  return frame;
+}
+
+function makeGridParent(): FrameNode {
+  const frame = createFrameNode(1);
+  frame.id = 'frame-grid';
+  frame.name = 'Grid Frame';
+  frame.layout = {
+    mode: 'grid',
+    direction: 'row',
+    wrap: 'nowrap',
+    gap: 12,
+    padding: { top: 16, right: 16, bottom: 16, left: 16 },
+    paddingMode: 'uniform',
+    justifyContent: 'start',
+    alignItems: 'stretch',
+    gridColumns: 3,
+    overflow: 'hidden',
+  };
+  return frame;
+}
+
+describe('Contextual Inspector — Pure Context Resolver', () => {
+  it('resolves distinct, relevant section sets and ordering for all 7 object categories', () => {
+    const text = createTextNode(0);
+    const frame = makeFlexParent();
+    const image = makeImageNode('img-ctx', 'asset-1', 'Hero Photo', 320, 200);
+    const rect = createRectNode(0);
+    const ellipse = createEllipseNode(0);
+    const path = makePathNode();
+    const group = makeGroupNode();
+    const instance = makeInstanceNode('comp-1', 'Card Instance');
+
+    // Text standalone: no appearance, no container layout
+    const textCtx = resolveInspectorContext({ selectedNode: text, parentNode: null });
+    expect(textCtx.category).toBe('text');
+    expect(textCtx.showTypographySection).toBe(true);
+    expect(textCtx.showAppearanceSection).toBe(false);
+    expect(textCtx.showLayoutSection).toBe(false);
+    expect(textCtx.visibleSectionIds).toEqual([
+      'size-position',
+      'text',
+      'modern-effects',
+      'responsive-semantic',
+      'advanced',
+    ]);
+
+    // Text inside Flex parent: gains Flex Item layout section
+    const textInFlex = resolveInspectorContext({ selectedNode: text, parentNode: frame });
+    expect(textInFlex.showLayoutSection).toBe(true);
+    expect(textInFlex.sectionMeta['layout-frame'].title).toBe('Flex Item');
+    expect(textInFlex.visibleSectionIds).toContain('layout-frame');
+
+    // Frame: leads with Size & Position -> Auto-Layout & Frame -> Fill, Border & Radius
+    const frameCtx = resolveInspectorContext({ selectedNode: frame, parentNode: null });
+    expect(frameCtx.category).toBe('frame');
+    expect(frameCtx.sectionMeta['layout-frame'].title).toBe('Auto-Layout & Frame');
+    expect(frameCtx.visibleSectionIds.slice(0, 3)).toEqual([
+      'size-position',
+      'layout-frame',
+      'appearance',
+    ]);
+
+    // Image standalone: Image & Style, no Text, no Layout
+    const imgCtx = resolveInspectorContext({ selectedNode: image, parentNode: null });
+    expect(imgCtx.category).toBe('image');
+    expect(imgCtx.sectionMeta.appearance.title).toBe('Image & Style');
+    expect(imgCtx.showLayoutSection).toBe(false);
+    expect(imgCtx.showTypographySection).toBe(false);
+
+    // Image inside Grid parent: gains Grid Item section
+    const imgInGrid = resolveInspectorContext({
+      selectedNode: image,
+      parentNode: makeGridParent(),
+    });
+    expect(imgInGrid.showLayoutSection).toBe(true);
+    expect(imgInGrid.sectionMeta['layout-frame'].title).toBe('Grid Item');
+
+    // Shape (Rect vs Ellipse): standalone hides Layout; Ellipse title omits Radius
+    const rectCtx = resolveInspectorContext({ selectedNode: rect, parentNode: null });
+    expect(rectCtx.category).toBe('shape');
+    expect(rectCtx.sectionMeta.appearance.title).toBe('Fill, Border & Radius');
+    expect(rectCtx.showLayoutSection).toBe(false);
+
+    const ellipseCtx = resolveInspectorContext({ selectedNode: ellipse, parentNode: null });
+    expect(ellipseCtx.sectionMeta.appearance.title).toBe('Fill & Border');
+
+    // Path: Fill, Stroke & Trim + Vector & Logic + Trim Path flag
+    const pathCtx = resolveInspectorContext({ selectedNode: path, parentNode: null });
+    expect(pathCtx.category).toBe('path');
+    expect(pathCtx.showTrimPath).toBe(true);
+    expect(pathCtx.sectionMeta.appearance.title).toBe('Fill, Stroke & Trim');
+    expect(pathCtx.sectionMeta['component-logic'].title).toBe('Vector & Logic');
+
+    // Group: hides Appearance, hides Effects, hides Rotation
+    const groupCtx = resolveInspectorContext({ selectedNode: group, parentNode: null });
+    expect(groupCtx.category).toBe('group');
+    expect(groupCtx.showAppearanceSection).toBe(false);
+    expect(groupCtx.showEffectsSection).toBe(false);
+    expect(groupCtx.showRotation).toBe(false);
+    expect(groupCtx.visibleSectionIds).not.toContain('appearance');
+    expect(groupCtx.visibleSectionIds).not.toContain('modern-effects');
+
+    // Component Instance: leads with Component & Overrides, hides empty Appearance
+    const instCtx = resolveInspectorContext({ selectedNode: instance, parentNode: null });
+    expect(instCtx.category).toBe('component-instance');
+    expect(instCtx.visibleSectionIds[0]).toBe('component-logic');
+    expect(instCtx.sectionMeta['component-logic'].title).toBe('Component & Overrides');
+    expect(instCtx.visibleSectionIds).not.toContain('appearance');
+  });
+});
+
+describe('Contextual Inspector — Rendered UI & Progressive Disclosure', () => {
+  it('renders Text Inspector with Typography, Text Color & Text Wrap, and hides Border/Radius/Image Fit', () => {
+    const text = createTextNode(0);
+    const vnode = InspectorPanel(
+      createBaseInspectorProps({
+        selectedNode: text,
+        selectedNodes: [text],
+        selectedCount: 1,
+        scopedNodes: [text],
+      }),
+    );
+
+    const sections = collectElements(vnode, (el) => typeof el.props?.['data-accordion-id'] === 'string');
+    const sectionIds = sections.map((el) => el.props?.['data-accordion-id']);
+    expect(sectionIds).toEqual([
+      'size-position',
+      'text',
+      'modern-effects',
+      'responsive-semantic',
+      'advanced',
+    ]);
+
+    const wrapBtn = collectElements(vnode, (el) => el.props?.['data-testid'] === 'inspector-text-wrap-wrap');
+    const nowrapBtn = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'inspector-text-wrap-nowrap',
+    );
+    const textColorInput = collectElements(
+      vnode,
+      (el) => el.props?.['aria-label'] === 'Text color picker',
+    );
+    expect(wrapBtn.length).toBe(1);
+    expect(nowrapBtn.length).toBe(1);
+    expect(textColorInput.length).toBe(1);
+
+    const fullText = collectText(vnode);
+    expect(fullText).not.toContain('Image Fit');
+    expect(fullText).not.toContain('Corner Radius');
+  });
+
+  it('renders Image Inspector with Image Fit + Alt Text, without Typography', () => {
+    const img = makeImageNode('img-render', 'asset-1', 'Product Shot', 400, 260);
+    const vnode = InspectorPanel(
+      createBaseInspectorProps({
+        selectedNode: img,
+        selectedNodes: [img],
+        selectedCount: 1,
+        scopedNodes: [img],
+      }),
+    );
+
+    const altInput = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'inspector-image-alt-input',
+    );
+    expect(altInput.length).toBe(1);
+    const fullText = collectText(vnode);
+    expect(fullText).toContain('Image & Style');
+    expect(fullText).toContain('Alt Text');
+    expect(fullText).not.toContain('Font Family');
+  });
+
+  it('renders Path Inspector with Trim Path section and Vector & Logic', () => {
+    const path = makePathNode();
+    const vnode = InspectorPanel(
+      createBaseInspectorProps({
+        selectedNode: path,
+        selectedNodes: [path],
+        selectedCount: 1,
+        scopedNodes: [path],
+      }),
+    );
+
+    const trimSection = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'path-trim-section',
+    );
+    expect(trimSection.length).toBe(1);
+    const fullText = collectText(vnode);
+    expect(fullText).toContain('Fill, Stroke & Trim');
+    expect(fullText).toContain('Vector & Logic');
+  });
+
+  it('renders Group Inspector without Rotation, Fill/Border/Radius, or empty Effects', () => {
+    const group = makeGroupNode('grp-render');
+    const child = createRectNode(0);
+    child.parentId = group.id;
+
+    const vnode = InspectorPanel(
+      createBaseInspectorProps({
+        selectedNode: group,
+        selectedNodes: [group],
+        selectedCount: 1,
+        scopedNodes: [group, child],
+      }),
+    );
+
+    const sections = collectElements(vnode, (el) => typeof el.props?.['data-accordion-id'] === 'string');
+    const sectionIds = sections.map((el) => el.props?.['data-accordion-id']);
+    expect(sectionIds).not.toContain('appearance');
+    expect(sectionIds).not.toContain('modern-effects');
+
+    const rotInputs = collectElements(vnode, (el) => el.props?.ariaLabel === 'Rotation angle');
+    expect(rotInputs.length).toBe(0);
+  });
+
+  it('renders Component Instance Inspector leading with Component & Overrides and no empty Appearance', () => {
+    const now = new Date().toISOString();
+    const compDef: ComponentDefinition = {
+      id: 'comp-btn',
+      name: 'Primary Button',
+      createdAt: now,
+      updatedAt: now,
+      document: {
+        id: 'doc-comp-btn',
+        name: 'Primary Button',
+        width: 160,
+        height: 44,
+        background: '#0F172A',
+        nodes: [createRectNode(0)],
+      },
+      variants: [
+        {
+          id: 'axis-style',
+          name: 'Style',
+          defaultOptionId: 'opt-default',
+          options: [
+            { id: 'opt-default', label: 'Default', overrides: {} },
+            { id: 'opt-outline', label: 'Outline', overrides: {} },
+          ],
+        },
+      ],
+      slots: [],
+    };
+    const instance = makeInstanceNode('comp-btn', 'Primary Button');
+    const vnode = InspectorPanel(
+      createBaseInspectorProps({
+        selectedNode: instance,
+        selectedNodes: [instance],
+        selectedCount: 1,
+        scopedNodes: [instance],
+        selectedInstanceComponent: compDef,
+      }),
+    );
+
+    const sections = collectElements(vnode, (el) => typeof el.props?.['data-accordion-id'] === 'string');
+    expect(sections[0]?.props?.['data-accordion-id']).toBe('component-logic');
+    expect(sections.map((el) => el.props?.['data-accordion-id'])).not.toContain('appearance');
+  });
+
+  it('keeps Advanced collapsed by default while retaining every power-user feature inside InspectorAdvancedSection', () => {
+    const frame = makeFlexParent();
+    frame.semanticTag = 'section';
+    frame.htmlId = 'hero-sec';
+    frame.className = 'hero-grid';
+    frame.ariaLabel = 'Hero showcase';
+    frame.cursor = 'pointer';
+    frame.layoutChild = {
+      widthMode: 'fixed',
+      heightMode: 'fixed',
+      position: 'sticky',
+      zIndex: 20,
+      maxWidth: 1280,
+    };
+
+    expect(countActiveAdvancedSettings(frame)).toBeGreaterThanOrEqual(7);
+
+    const advVnode = InspectorAdvancedSection({
+      selectedNode: frame,
+      parentNode: null,
+      designTokens: createDefaultDesignTokens(),
+      onUpdateSelected: vi.fn(),
+      onApplyAutoLayout: vi.fn(),
+      onCommitEdit: vi.fn(),
+    });
+
+    const text = collectText(advVnode);
+    expect(text).toContain('Accessibility');
+    expect(text).toContain('Semantic HTML Tag');
+    expect(text).toContain('HTML Attributes');
+    expect(text).toContain('Web Interaction');
+    expect(text).toContain('Positioning & Constraints');
+    expect(text).toContain('Design Token Bindings');
+  });
+
+  it('renders Multi-selection and Narrow Inspector (248px) cleanly', () => {
+    const a = createRectNode(0);
+    const b = createTextNode(1);
+    const multiVnode = InspectorPanel(
+      createBaseInspectorProps({
+        width: 248,
+        selectedNode: null,
+        selectedNodes: [a, b],
+        selectedCount: 2,
+      }),
+    );
+    expect(collectText(multiVnode)).toContain('2');
+
+    const narrowSingle = InspectorPanel(
+      createBaseInspectorProps({
+        width: 248,
+        selectedNode: a,
+        selectedNodes: [a],
+        selectedCount: 1,
+        scopedNodes: [a],
+      }),
+    );
+    expect(collectText(narrowSingle)).toContain('Size & Position');
+  });
+
+  it('maintains strict Zero-Typing discipline across all new and updated Inspector files', () => {
+    for (const src of [
+      inspectorPanelSource,
+      inspectorAdvancedSource,
+      inspectorResponsiveSource,
+      inspectorAppearanceSource,
+      inspectorTypographySource,
+    ]) {
+      expect(src).not.toMatch(/type=["']number["']/);
+      expect(src).not.toMatch(/<textarea[\s>]/i);
+    }
+  });
+});
+
+describe('Capability A — Image Alt Text (UI, .flop, HTML/CSS & React Parity)', () => {
+  it('supports editing, decorative alt="", and resetting alt while staying distinct from aria-label', () => {
+    const img = makeImageNode('img-alt-ui', 'asset-hero', 'Hero Banner', 480, 300);
+    const onUpdateSelected = vi.fn();
+    const onCommitEdit = vi.fn();
+
+    const vnode = InspectorAppearanceSection({
+      selectedNode: img,
+      activeState: 'default',
+      designTokens: createDefaultDesignTokens(),
+      defaultFillColor: '#00E5FF',
+      onUpdateSelected,
+      onUpdateSelectedStyle: vi.fn(),
+      onConvertToPath: vi.fn(),
+      onCommitEdit,
+    });
+
+    const altInput = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'inspector-image-alt-input',
+    )[0];
+    expect(altInput).toBeDefined();
+
+    // Edit alt text via onInput/oninput + commit via onBlur/onfocusout (preact/compat normalizes JSX events)
+    const fireInput = (altInput.props?.onInput ?? altInput.props?.oninput) as (e: {
+      currentTarget: { value: string };
+    }) => void;
+    const fireBlur = (altInput.props?.onBlur ?? altInput.props?.onfocusout) as () => void;
+    expect(typeof fireInput).toBe('function');
+    expect(typeof fireBlur).toBe('function');
+    fireInput({ currentTarget: { value: 'Founder presenting Folio Studio' } });
+    fireBlur();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({ alt: 'Founder presenting Folio Studio' });
+    expect(onCommitEdit).toHaveBeenCalled();
+
+    // Mark decorative -> alt: ""
+    const decoBtn = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'inspector-image-alt-decorative-btn',
+    )[0];
+    (decoBtn.props?.onClick as () => void)();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({ alt: '' });
+
+    // When alt is set, Reset button clears back to undefined
+    const vnodeWithAlt = InspectorAppearanceSection({
+      selectedNode: { ...img, alt: 'Custom alt' },
+      activeState: 'default',
+      designTokens: createDefaultDesignTokens(),
+      defaultFillColor: '#00E5FF',
+      onUpdateSelected,
+      onUpdateSelectedStyle: vi.fn(),
+      onConvertToPath: vi.fn(),
+      onCommitEdit,
+    });
+    const resetBtn = collectElements(
+      vnodeWithAlt,
+      (el) => el.props?.['data-testid'] === 'inspector-image-alt-reset-btn',
+    )[0];
+    (resetBtn.props?.onClick as () => void)();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({ alt: undefined });
+  });
+
+  it('persists ImageNode.alt in .flop v2 and exports accurate HTML and React alt attributes', () => {
+    const project = createInitialProject();
+    const page = getActivePage(project);
+    project.assets = [
+      {
+        id: 'asset-photo',
+        name: 'studio.png',
+        kind: 'image',
+        mimeType: 'image/png',
+        source: 'data:image/png;base64,iVBORw0KGgo=',
+        createdAt: new Date().toISOString(),
+        width: 320,
+        height: 200,
+      },
+    ];
+    const informativeImg: ImageNode = {
+      ...makeImageNode('img-informative', 'asset-photo', 'Layer Photo', 320, 200),
+      alt: 'Team working at studio desk',
+      ariaLabel: 'Primary hero media',
+    };
+    const decorativeImg: ImageNode = {
+      ...makeImageNode('img-decorative', 'asset-photo', 'Divider Graphic', 320, 20),
+      alt: '',
+    };
+    page.document.nodes = [informativeImg, decorativeImg];
+
+    // .flop v2 round-trip validation
+    const validated = validateProject(JSON.parse(JSON.stringify(project)));
+    expect(validated.ok).toBe(true);
+    if (!validated.ok || !validated.project) return;
+    const roundTripped = validated.project;
+    const roundTrippedNodes = roundTripped.pages[0].document.nodes;
+    expect((roundTrippedNodes[0] as ImageNode).alt).toBe('Team working at studio desk');
+    expect((roundTrippedNodes[0] as ImageNode).ariaLabel).toBe('Primary hero media');
+    expect((roundTrippedNodes[1] as ImageNode).alt).toBe('');
+
+    // HTML/CSS export
+    const compiled = compilePageHtmlCss(roundTripped, roundTripped.pages[0]);
+    expect(compiled.htmlFile.content).toContain('alt="Team working at studio desk"');
+    expect(compiled.htmlFile.content).toContain('aria-label="Primary hero media"');
+    expect(compiled.htmlFile.content).toContain('alt=""');
+
+    // React export
+    const reactFiles = compileReactProjectFiles(roundTripped, roundTripped.pages[0].id);
+    const pageTsx = reactFiles.find((f) => f.path.startsWith('src/pages/'))?.content ?? '';
+    expect(pageTsx).toContain('alt="Team working at studio desk"');
+    expect(pageTsx).toContain('aria-label="Primary hero media"');
+    expect(pageTsx).toContain('alt=""');
+  });
+});
+
+describe('Capability B — Text Wrapping (Wrap / No Wrap) Parity', () => {
+  it('toggles textWrap in Typography Inspector and compiles white-space parity across HTML/CSS, React & .flop', () => {
+    const textNode: TextNode = createTextNode(0);
+    textNode.id = 'txt-wrap-test';
+    textNode.text = 'Hello Folio Studio';
+
+    const onUpdateSelectedStyle = vi.fn();
+    const onUpdateExtendedStyle = vi.fn();
+    const onCommitEdit = vi.fn();
+
+    const vnode = InspectorTypographySection({
+      selectedNode: textNode,
+      onUpdateSelectedStyle,
+      onUpdateExtendedStyle,
+      onCommitEdit,
+    });
+
+    const nowrapBtn = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'inspector-text-wrap-nowrap',
+    )[0];
+    (nowrapBtn.props?.onClick as () => void)();
+    expect(onUpdateSelectedStyle).toHaveBeenCalledWith({ textWrap: 'nowrap' });
+    expect(onCommitEdit).toHaveBeenCalled();
+
+    const project = createInitialProject();
+    const page = getActivePage(project);
+    const nowrapNode: TextNode = {
+      ...textNode,
+      id: 'txt-nowrap',
+      style: { ...textNode.style, textWrap: 'nowrap' },
+    };
+    const wrapNode: TextNode = {
+      ...createTextNode(1),
+      id: 'txt-wrap',
+      style: { ...textNode.style, textWrap: 'wrap' },
+    };
+    page.document.nodes = [nowrapNode, wrapNode];
+
+    const validated = validateProject(JSON.parse(JSON.stringify(project)));
+    expect(validated.ok).toBe(true);
+    if (!validated.ok || !validated.project) return;
+    const roundTripped = validated.project;
+    expect((roundTripped.pages[0].document.nodes[0] as TextNode).style.textWrap).toBe('nowrap');
+    expect((roundTripped.pages[0].document.nodes[1] as TextNode).style.textWrap).toBe('wrap');
+
+    const compiled = compilePageHtmlCss(roundTripped, roundTripped.pages[0]);
+    expect(compiled.pageCssContent).toContain('white-space: pre;');
+    expect(compiled.pageCssContent).toContain('white-space: pre-wrap;');
+
+    const reactExport = compileFolioProject(roundTripped, 'react-tsx');
+    const combinedCss = reactExport.files
+      .filter((f) => f.path.endsWith('.css'))
+      .map((f) => f.content)
+      .join('\n');
+    expect(combinedCss).toContain('white-space: pre;');
+    expect(combinedCss).toContain('white-space: pre-wrap;');
+  });
+});
+
+describe('Capability C & D — Responsive Overrides, Breakpoint Isolation & Reset/Inherit', () => {
+  it('enforces Desktop -> Tablet -> Mobile inheritance without cross-breakpoint corruption', () => {
+    const frame = makeFlexParent();
+    frame.width = 960;
+    frame.height = 420;
+    frame.visible = true;
+
+    let resp = patchBreakpointOverride(frame.responsive, 'tablet', {
+      width: 680,
+      layoutDirection: 'column',
+      gap: 12,
+      padding: { top: 12, right: 12, bottom: 12, left: 12 },
+    });
+    resp = patchBreakpointOverride(resp, 'mobile', {
+      width: 340,
+      visible: false,
+      gap: 8,
+    });
+
+    const updated: FrameNode = { ...frame, responsive: resp };
+
+    // Desktop base remains untouched
+    expect(updated.width).toBe(960);
+    expect(updated.visible).toBe(true);
+    expect(updated.layout?.direction).toBe('row');
+    expect(updated.layout?.gap).toBe(16);
+
+    // Tablet snapshot
+    const tabletSnap = getEffectiveResponsiveSnapshot(updated, 'tablet');
+    expect(tabletSnap.width.value).toBe(680);
+    expect(tabletSnap.width.source).toBe('overridden');
+    expect(tabletSnap.height.value).toBe(420);
+    expect(tabletSnap.height.source).toBe('inherited-desktop');
+    expect(tabletSnap.layoutDirection.value).toBe('column');
+    expect(tabletSnap.gap.value).toBe(12);
+
+    // Mobile inherits Tablet's layoutDirection & padding, uses its own width/visible/gap
+    const mobileSnap = getEffectiveResponsiveSnapshot(updated, 'mobile');
+    expect(mobileSnap.width.value).toBe(340);
+    expect(mobileSnap.width.source).toBe('overridden');
+    expect(mobileSnap.visible.value).toBe(false);
+    expect(mobileSnap.layoutDirection.value).toBe('column');
+    expect(mobileSnap.layoutDirection.source).toBe('inherited-tablet');
+    expect(mobileSnap.gap.value).toBe(8);
+
+    // AutoLayout effective breakpoint resolver matches snapshot
+    const effTablet = resolveEffectiveNodeForBreakpoint(updated, 'tablet');
+    expect(effTablet.width).toBe(680);
+    expect(effTablet.layout?.direction).toBe('column');
+    expect(effTablet.layout?.gap).toBe(12);
+
+    const effMobile = resolveEffectiveNodeForBreakpoint(updated, 'mobile');
+    expect(effMobile.width).toBe(340);
+    expect(effMobile.visible).toBe(false);
+    expect(effMobile.layout?.direction).toBe('column');
+    expect(effMobile.layout?.gap).toBe(8);
+
+    // Reset single field on Tablet (gap) keeps width/direction/padding on Tablet AND keeps Mobile intact
+    const afterFieldReset = resetBreakpointField(updated.responsive, 'tablet', 'gap');
+    expect(afterFieldReset?.tablet?.gap).toBeUndefined();
+    expect(afterFieldReset?.tablet?.width).toBe(680);
+    expect(afterFieldReset?.mobile?.width).toBe(340);
+
+    // Reset entire Tablet breakpoint keeps Mobile overrides intact
+    const afterTabletReset = resetSingleBreakpoint(afterFieldReset, 'tablet');
+    expect(afterTabletReset?.tablet).toBeUndefined();
+    expect(afterTabletReset?.mobile?.width).toBe(340);
+    expect(afterTabletReset?.mobile?.gap).toBe(8);
+    expect(countBreakpointOverrides(afterTabletReset, 'tablet')).toBe(0);
+    expect(countBreakpointOverrides(afterTabletReset, 'mobile')).toBe(3);
+    expect(countTotalResponsiveOverrides(afterTabletReset)).toBe(3);
+  });
+
+  it('compiles Tablet hide + Mobile show and Grid/Flex responsive overrides into HTML/CSS and React CSS', () => {
+    const project = createInitialProject();
+    const page = getActivePage(project);
+    const grid = makeGridParent();
+    grid.id = 'grid-resp';
+    grid.responsive = {
+      tablet: {
+        visible: false,
+        gridColumns: 2,
+        gap: 10,
+        padding: { top: 12, right: 12, bottom: 12, left: 12 },
+      },
+      mobile: {
+        visible: true,
+        gridColumns: 1,
+        gap: 6,
+      },
+    };
+    page.document.nodes = [grid];
+
+    const validated = validateProject(JSON.parse(JSON.stringify(project)));
+    expect(validated.ok).toBe(true);
+    if (!validated.ok || !validated.project) return;
+    const roundTripped = validated.project;
+
+    const compiled = compilePageHtmlCss(roundTripped, roundTripped.pages[0]);
+    expect(compiled.pageCssContent).toContain('@media (max-width: 768px)');
+    expect(compiled.pageCssContent).toContain('display: none;');
+    expect(compiled.pageCssContent).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(compiled.pageCssContent).toContain('@media (max-width: 390px)');
+    // Mobile visible: true MUST emit display: grid to override tablet display: none
+    expect(compiled.pageCssContent).toContain('display: grid;');
+    expect(compiled.pageCssContent).toContain('grid-template-columns: repeat(1, minmax(0, 1fr));');
+
+    const reactExport = compileFolioProject(roundTripped, 'react-tsx');
+    const reactCss = reactExport.files
+      .filter((f) => f.path.endsWith('.css'))
+      .map((f) => f.content)
+      .join('\n');
+    expect(reactCss).toContain('@media (max-width: 768px)');
+    expect(reactCss).toContain('@media (max-width: 390px)');
+    expect(reactCss).toContain('display: grid;');
+    expect(reactCss).toContain('grid-template-columns: repeat(1, minmax(0, 1fr));');
+  });
+
+  it('renders Responsive Editor controls and fires per-field, per-breakpoint, and Reset All actions', () => {
+    const frame = makeFlexParent();
+    frame.responsive = {
+      tablet: { width: 640, gap: 10 },
+      mobile: { width: 320 },
+    };
+    const onUpdateSelected = vi.fn();
+    const onApplyAutoLayout = vi.fn();
+    const onCommitEdit = vi.fn();
+
+    const vnode = InspectorResponsiveSemanticSection({
+      selectedNode: frame,
+      activeBreakpoint: 'tablet',
+      onUpdateSelected,
+      onApplyAutoLayout,
+      onCommitEdit,
+    });
+
+    // Reset Tablet preserves Mobile
+    const resetBpBtn = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'responsive-reset-breakpoint-btn',
+    )[0];
+    expect(resetBpBtn).toBeDefined();
+    (resetBpBtn.props?.onClick as () => void)();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({
+      responsive: { mobile: { width: 320 } },
+    });
+    expect(onApplyAutoLayout).toHaveBeenCalledWith(frame.id);
+
+    // Reset single field (gap) on Tablet preserves Tablet width & Mobile
+    const resetGapBtn = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'responsive-reset-gap-tablet',
+    )[0];
+    (resetGapBtn.props?.onClick as () => void)();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({
+      responsive: { tablet: { width: 640 }, mobile: { width: 320 } },
+    });
+
+    // Reset All clears responsive completely
+    const resetAllBtn = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'responsive-reset-all-btn',
+    )[0];
+    (resetAllBtn.props?.onClick as () => void)();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({ responsive: undefined });
+  });
+
+  it('exposes inline Reset controls for Rotation, Opacity, and Effects', () => {
+    const rect: RectNode = {
+      ...createRectNode(0),
+      rotation: 35,
+      opacity: 0.6,
+      effects: [{ id: 'fx-1', type: 'layer-blur', radius: 10, visible: true }],
+      blendMode: 'multiply',
+    };
+    const onUpdateSelected = vi.fn();
+    const onCommitEdit = vi.fn();
+
+    const sizeVnode = InspectorSizePositionSection({
+      selectedNode: rect,
+      parentNode: null,
+      onUpdateSelected,
+      onApplyAutoLayout: vi.fn(),
+      onCommitEdit,
+    });
+    const resetRot = collectElements(
+      sizeVnode,
+      (el) => el.props?.['data-testid'] === 'inspector-reset-rotation-btn',
+    )[0];
+    const resetOpacity = collectElements(
+      sizeVnode,
+      (el) => el.props?.['data-testid'] === 'inspector-reset-opacity-btn',
+    )[0];
+    expect(resetRot).toBeDefined();
+    expect(resetOpacity).toBeDefined();
+    (resetRot.props?.onClick as () => void)();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({ rotation: 0 });
+    (resetOpacity.props?.onClick as () => void)();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({ opacity: 1 });
+
+    const fxVnode = InspectorModernEffectsSection({
+      selectedNode: rect,
+      activeState: 'default',
+      onUpdateSelected,
+      onCommitEdit,
+    });
+    const resetFx = collectElements(
+      fxVnode,
+      (el) => el.props?.['data-testid'] === 'inspector-reset-effects-btn',
+    )[0];
+    expect(resetFx).toBeDefined();
+    (resetFx.props?.onClick as () => void)();
+    expect(onUpdateSelected).toHaveBeenLastCalledWith({
+      effects: undefined,
+      cssFilters: undefined,
+      blendMode: undefined,
+    });
+  });
+});
+
+describe('Path Trim Path Codegen Parity & Undo/Redo Integration', () => {
+  it('compiles Path Trim Path attributes into HTML/CSS and React SVG exports', () => {
+    const project = createInitialProject();
+    const page = getActivePage(project);
+    const path = makePathNode('path-trim');
+    path.style.trimStart = 15;
+    path.style.trimEnd = 80;
+    path.style.trimOffset = 10;
+    page.document.nodes = [path];
+
+    const compiled = compilePageHtmlCss(project, page);
+    expect(compiled.htmlFile.content).toContain('data-folio-trim-contour="0"');
+    expect(compiled.htmlFile.content).toContain('stroke-dasharray="');
+    expect(compiled.htmlFile.content).toContain('stroke-dashoffset="');
+
+    const reactFiles = compileReactProjectFiles(project, page.id);
+    const pageTsx = reactFiles.find((f) => f.path.startsWith('src/pages/'))?.content ?? '';
+    expect(pageTsx).toContain('data-folio-trim-contour="0"');
+    expect(pageTsx).toContain('strokeDasharray=');
+    expect(pageTsx).toContain('strokeDashoffset=');
+  });
+
+  it('commits Image Alt Text, Text Wrap, and Responsive overrides cleanly through Undo / Redo', () => {
+    const project = createInitialProject();
+    const page = getActivePage(project);
+    const img = makeImageNode('img-undo', 'asset-1', 'Card Cover', 300, 200);
+    const txt = createTextNode(1);
+    const frame = makeFlexParent();
+    page.document.nodes = [img, txt, frame];
+
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+    const readNodes = (): DesignNode[] =>
+      getActivePage(store.getSnapshot().editorState.project).document.nodes;
+
+    // 1. Update Image Alt Text -> Undo -> Redo
+    client.selectNodes([img.id]);
+    client.editNode({ ...img, alt: 'Accessible card cover' }, 'inspector-alt');
+    client.commitEdit();
+    expect((readNodes()[0] as ImageNode).alt).toBe('Accessible card cover');
+    client.undo();
+    expect((readNodes()[0] as ImageNode).alt).toBeUndefined();
+    client.redo();
+    expect((readNodes()[0] as ImageNode).alt).toBe('Accessible card cover');
+
+    // 2. Update Text Wrap -> Undo -> Redo
+    client.selectNodes([txt.id]);
+    client.editNode(
+      { ...txt, style: { ...txt.style, textWrap: 'nowrap' } },
+      'inspector-text-wrap',
+    );
+    client.commitEdit();
+    expect((readNodes()[1] as TextNode).style.textWrap).toBe('nowrap');
+    client.undo();
+    expect((readNodes()[1] as TextNode).style.textWrap).not.toBe('nowrap');
+    client.redo();
+    expect((readNodes()[1] as TextNode).style.textWrap).toBe('nowrap');
+
+    // 3. Responsive Override -> Reset -> Undo
+    client.selectNodes([frame.id]);
+    const frameWithResp: FrameNode = {
+      ...frame,
+      responsive: {
+        tablet: { layoutDirection: 'column', gap: 8 },
+        mobile: { visible: false },
+      },
+    };
+    client.editNode(frameWithResp, 'inspector-responsive');
+    client.commitEdit();
+    expect(readNodes()[2].responsive?.tablet?.gap).toBe(8);
+
+    const afterTabletReset: FrameNode = {
+      ...(readNodes()[2] as FrameNode),
+      responsive: resetSingleBreakpoint(readNodes()[2].responsive, 'tablet'),
+    };
+    client.editNode(afterTabletReset, 'inspector-responsive-reset');
+    client.commitEdit();
+    expect(readNodes()[2].responsive?.tablet).toBeUndefined();
+    expect(readNodes()[2].responsive?.mobile?.visible).toBe(false);
+
+    client.undo();
+    expect(readNodes()[2].responsive?.tablet?.gap).toBe(8);
+  });
+});

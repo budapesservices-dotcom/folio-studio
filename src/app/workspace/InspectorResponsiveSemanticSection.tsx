@@ -1,14 +1,24 @@
-import { useMemo, useState } from 'preact/hooks';
-import { isSafeHtmlClassName, isSafeHtmlId } from '../../core/document/cssUnits';
+import { useEffect, useState } from 'preact/hooks';
 import type {
   BreakpointId,
   DesignNode,
   FolioProject,
+  LayoutDirection,
+  NodePadding,
   ResponsiveNodeOverride,
-  SemanticHtmlTag,
 } from '../../core/document/types';
-import { applyA11yQuickFixToNode, auditPageAccessibility } from '../../engines/codegen/a11yAudit';
-import { resolveSemanticTag } from '../../engines/codegen/htmlCssCompiler';
+import {
+  countBreakpointOverrides,
+  countTotalResponsiveOverrides,
+  getEffectiveResponsiveSnapshot,
+  patchBreakpointOverride,
+  resetBreakpointField,
+  resetSingleBreakpoint,
+  type EditableBreakpointId,
+  type ResponsiveFieldSource,
+  type ResponsiveOverrideField,
+} from './inspectorResponsiveHelpers';
+import { NumericUnitInput, type NumericUnitPreset } from './NumericUnitInput';
 
 export interface InspectorResponsiveSemanticSectionProps {
   selectedNode: DesignNode;
@@ -17,62 +27,90 @@ export interface InspectorResponsiveSemanticSectionProps {
   activePageId?: string;
   onSwitchBreakpoint?: (bp: BreakpointId) => void;
   onUpdateSelected: (patch: Partial<DesignNode>) => void;
+  onApplyAutoLayout?: (containerId: string) => void;
   onCommitEdit: () => void;
 }
 
-const SEMANTIC_TAGS: ReadonlyArray<{ value: SemanticHtmlTag; label: string }> = [
-  { value: 'div', label: '<div> Container' },
-  { value: 'section', label: '<section> Section' },
-  { value: 'header', label: '<header> Header' },
-  { value: 'nav', label: '<nav> Navigation' },
-  { value: 'main', label: '<main> Main' },
-  { value: 'article', label: '<article> Article' },
-  { value: 'aside', label: '<aside> Aside' },
-  { value: 'footer', label: '<footer> Footer' },
-  { value: 'button', label: '<button> Button' },
-  { value: 'a', label: '<a> Link' },
-  { value: 'h1', label: '<h1> Heading 1' },
-  { value: 'h2', label: '<h2> Heading 2' },
-  { value: 'h3', label: '<h3> Heading 3' },
-  { value: 'h4', label: '<h4> Heading 4' },
-  { value: 'h5', label: '<h5> Heading 5' },
-  { value: 'h6', label: '<h6> Heading 6' },
-  { value: 'p', label: '<p> Paragraph' },
-  { value: 'span', label: '<span> Inline' },
-  { value: 'ul', label: '<ul> List' },
-  { value: 'li', label: '<li> List Item' },
-  { value: 'form', label: '<form> Form' },
+const BREAKPOINTS: ReadonlyArray<{ id: BreakpointId; label: string; hint: string }> = [
+  { id: 'desktop', label: 'Desktop', hint: 'Base' },
+  { id: 'tablet', label: 'Tablet', hint: '≤768px' },
+  { id: 'mobile', label: 'Mobile', hint: '≤390px' },
 ];
 
-const BREAKPOINTS: ReadonlyArray<{ id: BreakpointId; label: string }> = [
-  { id: 'desktop', label: 'Desktop' },
-  { id: 'tablet', label: 'Tablet' },
-  { id: 'mobile', label: 'Mobile' },
+const SPACING_PRESETS: readonly NumericUnitPreset[] = [
+  { label: '0 px', value: 0, unit: 'px' },
+  { label: '8 px', value: 8, unit: 'px' },
+  { label: '12 px', value: 12, unit: 'px' },
+  { label: '16 px', value: 16, unit: 'px' },
+  { label: '24 px', value: 24, unit: 'px' },
+  { label: '32 px', value: 32, unit: 'px' },
 ];
+
+const GRID_COL_PRESETS: readonly NumericUnitPreset[] = [
+  { label: '1 col', value: 1 },
+  { label: '2 cols', value: 2 },
+  { label: '3 cols', value: 3 },
+  { label: '4 cols', value: 4 },
+  { label: '6 cols', value: 6 },
+];
+
+function formatSourceTag(source: ResponsiveFieldSource): string {
+  if (source === 'overridden') return 'Override';
+  if (source === 'inherited-tablet') return 'From Tablet';
+  if (source === 'inherited-desktop') return 'From Desktop';
+  return 'Base';
+}
 
 export function InspectorResponsiveSemanticSection({
   selectedNode,
   activeBreakpoint,
-  project,
-  activePageId,
   onSwitchBreakpoint,
   onUpdateSelected,
+  onApplyAutoLayout,
   onCommitEdit,
 }: InspectorResponsiveSemanticSectionProps) {
-  const [idDraft, setIdDraft] = useState<string | null>(null);
-  const [classDraft, setClassDraft] = useState<string | null>(null);
-  const [hrefDraft, setHrefDraft] = useState<string | null>(null);
-  const [ariaDraft, setAriaDraft] = useState<string | null>(null);
+  const [selectedBp, setSelectedBp] = useState<BreakpointId>(activeBreakpoint);
+  const [showPerSidePadding, setShowPerSidePadding] = useState(false);
 
-  const effectiveTag = selectedNode.semanticTag ?? resolveSemanticTag(selectedNode);
+  useEffect(() => {
+    setSelectedBp(activeBreakpoint);
+  }, [activeBreakpoint]);
 
-  const nodeA11yIssues = useMemo(() => {
-    if (!project || !activePageId) return [];
-    const page = project.pages.find((p) => p.id === activePageId);
-    if (!page) return [];
-    const report = auditPageAccessibility(project, page);
-    return report.issues.filter((issue) => issue.nodeId === selectedNode.id);
-  }, [project, activePageId, selectedNode]);
+  const totalOverrides = countTotalResponsiveOverrides(selectedNode.responsive);
+  const tabletCount = countBreakpointOverrides(selectedNode.responsive, 'tablet');
+  const mobileCount = countBreakpointOverrides(selectedNode.responsive, 'mobile');
+
+  const snapshot = getEffectiveResponsiveSnapshot(selectedNode, selectedBp);
+  const isContainerLayout = Boolean(selectedNode.layout && selectedNode.layout.mode !== 'none');
+  const isFlexContainer = selectedNode.layout?.mode === 'flex';
+  const isGridContainer = selectedNode.layout?.mode === 'grid';
+
+  const commitResponsive = (nextResponsive: DesignNode['responsive'], commit = true) => {
+    onUpdateSelected({ responsive: nextResponsive });
+    if (isContainerLayout) {
+      onApplyAutoLayout?.(selectedNode.id);
+    }
+    if (commit) onCommitEdit();
+  };
+
+  const applyFieldOverride = (
+    bp: EditableBreakpointId,
+    patch: Partial<ResponsiveNodeOverride>,
+    commit = true,
+  ) => {
+    const next = patchBreakpointOverride(selectedNode.responsive, bp, patch);
+    commitResponsive(next, commit);
+  };
+
+  const resetField = (bp: EditableBreakpointId, field: ResponsiveOverrideField) => {
+    const next = resetBreakpointField(selectedNode.responsive, bp, field);
+    commitResponsive(next, true);
+  };
+
+  const handleSelectBreakpoint = (bp: BreakpointId) => {
+    setSelectedBp(bp);
+    onSwitchBreakpoint?.(bp);
+  };
 
   const toggleBreakpointVisibility = (bp: BreakpointId) => {
     if (bp === 'desktop') {
@@ -80,66 +118,66 @@ export function InspectorResponsiveSemanticSection({
       onCommitEdit();
       return;
     }
-    const prevAll = selectedNode.responsive ?? {};
-    const prevBp: ResponsiveNodeOverride = prevAll[bp] ?? {};
-    const currentVisible = prevBp.visible ?? selectedNode.visible;
-    const nextBp: ResponsiveNodeOverride = { ...prevBp, visible: !currentVisible };
-    onUpdateSelected({
-      responsive: {
-        ...prevAll,
-        [bp]: nextBp,
-      },
-    });
-    onCommitEdit();
+    const bpSnap = getEffectiveResponsiveSnapshot(selectedNode, bp);
+    applyFieldOverride(bp, { visible: !bpSnap.visible.value }, true);
   };
 
-  const hasResponsiveOverride = (bp: BreakpointId): boolean => {
-    if (bp === 'desktop') return false;
-    const ov = selectedNode.responsive?.[bp];
-    return Boolean(ov && Object.keys(ov).length > 0);
-  };
+  const editableBp: EditableBreakpointId | null = selectedBp === 'desktop' ? null : selectedBp;
+  const activeBpOverrideCount = editableBp
+    ? countBreakpointOverrides(selectedNode.responsive, editableBp)
+    : 0;
 
   return (
-    <div class="folio-responsive-semantic-stack">
-      {/* BREAKPOINT VISIBILITY & OVERRIDE INDICATORS */}
+    <div class="folio-responsive-semantic-stack" data-testid="inspector-responsive-section">
+      {/* BREAKPOINT SWITCHER & VISIBILITY MATRIX */}
       <div class="folio-prop-group">
         <div class="folio-prop-header-row">
-          <span class="folio-prop-label">Responsive Visibility</span>
-          {selectedNode.responsive && (
+          <span class="folio-prop-label">Breakpoints</span>
+          {totalOverrides > 0 && (
             <button
               type="button"
               class="folio-chip-btn"
-              onClick={() => {
-                onUpdateSelected({ responsive: undefined });
-                onCommitEdit();
-              }}
+              data-testid="responsive-reset-all-btn"
+              title="Reset all Tablet and Mobile overrides back to Desktop"
+              onClick={() => commitResponsive(undefined, true)}
             >
-              Reset All
+              Reset All ({totalOverrides})
             </button>
           )}
         </div>
-        <div class="folio-bp-grid" role="group" aria-label="Breakpoint visibility toggles">
+        <div class="folio-bp-grid" role="group" aria-label="Breakpoint visibility and overrides">
           {BREAKPOINTS.map((bp) => {
-            const isVis =
-              bp.id === 'desktop'
-                ? selectedNode.visible
-                : (selectedNode.responsive?.[bp.id]?.visible ?? selectedNode.visible);
-            const hasDot = hasResponsiveOverride(bp.id);
-            const isCurrentBp = activeBreakpoint === bp.id;
+            const bpSnap = getEffectiveResponsiveSnapshot(selectedNode, bp.id);
+            const isVis = bpSnap.visible.value;
+            const overrideCount =
+              bp.id === 'desktop' ? 0 : countBreakpointOverrides(selectedNode.responsive, bp.id);
+            const isCurrentBp = selectedBp === bp.id;
             return (
-              <div key={bp.id} class={`folio-bp-card${isCurrentBp ? ' is-current' : ''}`}>
+              <div
+                key={bp.id}
+                class={`folio-bp-card${isCurrentBp ? ' is-current' : ''}`}
+                data-testid={`responsive-bp-card-${bp.id}`}
+              >
                 <button
                   type="button"
                   class="folio-bp-name-btn"
-                  title={`Preview ${bp.label} breakpoint`}
-                  onClick={() => onSwitchBreakpoint?.(bp.id)}
+                  data-testid={`responsive-bp-tab-${bp.id}`}
+                  aria-pressed={isCurrentBp}
+                  title={`Edit ${bp.label} (${bp.hint}) overrides`}
+                  onClick={() => handleSelectBreakpoint(bp.id)}
                 >
-                  {hasDot && <span class="folio-override-dot" aria-hidden="true" />}
-                  {bp.label}
+                  {overrideCount > 0 && <span class="folio-override-dot" aria-hidden="true" />}
+                  <span>{bp.label}</span>
+                  {overrideCount > 0 && (
+                    <span class="folio-bp-count-badge" aria-label={`${overrideCount} overrides`}>
+                      {overrideCount}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
                   class={`folio-bp-vis-btn${isVis ? ' is-visible' : ' is-hidden'}`}
+                  data-testid={`responsive-bp-vis-${bp.id}`}
                   aria-label={`Toggle ${bp.label} visibility`}
                   onClick={() => toggleBreakpointVisibility(bp.id)}
                 >
@@ -151,161 +189,434 @@ export function InspectorResponsiveSemanticSection({
         </div>
       </div>
 
-      {/* SEMANTIC HTML TAG */}
-      <div class="folio-prop-group">
-        <span class="folio-prop-label">Semantic HTML Tag</span>
-        <select
-          class="select-field"
-          aria-label="Semantic HTML tag"
-          value={effectiveTag}
-          onChange={(e) => {
-            onUpdateSelected({ semanticTag: e.currentTarget.value as SemanticHtmlTag });
-            onCommitEdit();
-          }}
-        >
-          {SEMANTIC_TAGS.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* LINK HREF + OPEN IN NEW TAB */}
-      {effectiveTag === 'a' && (
-        <div class="folio-prop-group">
-          <span class="folio-prop-label">Link Destination (href)</span>
-          <input
-            class="folio-web-attr-input"
-            type="text"
-            aria-label="Link href"
-            placeholder="https://example.com or /about"
-            value={hrefDraft ?? selectedNode.href ?? ''}
-            onFocus={(e) => setHrefDraft(e.currentTarget.value)}
-            onInput={(e) => setHrefDraft(e.currentTarget.value)}
-            onBlur={(e) => {
-              const val = e.currentTarget.value.trim();
-              setHrefDraft(null);
-              onUpdateSelected({ href: val || undefined });
-              onCommitEdit();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-            }}
-          />
-          <label class="folio-checkbox-row">
-            <input
-              type="checkbox"
-              aria-label="Open link in new tab"
-              checked={selectedNode.linkTarget === '_blank'}
-              onChange={(e) => {
-                onUpdateSelected({ linkTarget: e.currentTarget.checked ? '_blank' : undefined });
-                onCommitEdit();
-              }}
-            />
-            <span>Open in New Tab (noopener noreferrer)</span>
-          </label>
-        </div>
-      )}
-
-      {/* WEB ATTRIBUTES: id, className, aria-label */}
-      <div class="folio-prop-group">
-        <span class="folio-prop-label">HTML Attributes</span>
-        <div class="folio-two-col">
-          <input
-            class="folio-web-attr-input"
-            type="text"
-            aria-label="HTML id attribute"
-            placeholder="id (e.g. hero-cta)"
-            value={idDraft ?? selectedNode.htmlId ?? ''}
-            onFocus={(e) => setIdDraft(e.currentTarget.value)}
-            onInput={(e) => setIdDraft(e.currentTarget.value)}
-            onBlur={(e) => {
-              const val = e.currentTarget.value.trim();
-              setIdDraft(null);
-              if (isSafeHtmlId(val)) {
-                onUpdateSelected({ htmlId: val || undefined });
-                onCommitEdit();
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-            }}
-          />
-          <input
-            class="folio-web-attr-input"
-            type="text"
-            aria-label="CSS className attribute"
-            placeholder="className"
-            value={classDraft ?? selectedNode.className ?? ''}
-            onFocus={(e) => setClassDraft(e.currentTarget.value)}
-            onInput={(e) => setClassDraft(e.currentTarget.value)}
-            onBlur={(e) => {
-              const val = e.currentTarget.value.trim();
-              setClassDraft(null);
-              if (isSafeHtmlClassName(val)) {
-                onUpdateSelected({ className: val || undefined });
-                onCommitEdit();
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-            }}
-          />
-        </div>
-        <input
-          class="folio-web-attr-input"
-          type="text"
-          aria-label="ARIA accessible label"
-          placeholder="aria-label (for screen readers)"
-          value={ariaDraft ?? selectedNode.ariaLabel ?? ''}
-          onFocus={(e) => setAriaDraft(e.currentTarget.value)}
-          onInput={(e) => setAriaDraft(e.currentTarget.value)}
-          onBlur={(e) => {
-            const val = e.currentTarget.value.trim();
-            setAriaDraft(null);
-            onUpdateSelected({ ariaLabel: val || undefined });
-            onCommitEdit();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-          }}
-        />
-      </div>
-
-      {/* LIVE A11Y / WCAG CONTRAST BADGE */}
-      <div class="folio-a11y-status-box" aria-label="Accessibility audit status">
-        {nodeA11yIssues.length === 0 ? (
-          <div class="folio-a11y-pass">
-            <span class="folio-a11y-dot is-pass" aria-hidden="true" />
-            <span>WCAG AA &amp; Semantic checks passed</span>
+      {/* DESKTOP BASE SUMMARY */}
+      {!editableBp ? (
+        <div class="folio-bp-override-panel" data-testid="responsive-desktop-summary">
+          <div class="folio-bp-panel-header">
+            <span class="folio-prop-label">Desktop (Base)</span>
+            <span class="folio-context-pill">Default Source</span>
           </div>
-        ) : (
-          <div class="folio-a11y-issues-list">
-            {nodeA11yIssues.map((issue) => (
-              <div key={issue.id} class={`folio-a11y-issue-row is-${issue.severity}`}>
-                <div class="folio-a11y-issue-text">
-                  <strong>{issue.title}</strong>
-                  <span>{issue.message}</span>
-                </div>
-                {issue.fix && (
+          <p class="folio-field-hint">
+            Desktop defines the base layout. Select <strong>Tablet</strong> or{' '}
+            <strong>Mobile</strong> above to override visibility, size, or layout without
+            affecting Desktop.
+          </p>
+          <div class="folio-bp-summary-list">
+            <div class="folio-bp-summary-row">
+              <span>Tablet overrides</span>
+              <strong>{tabletCount > 0 ? `${tabletCount} active` : 'Inherits Desktop'}</strong>
+            </div>
+            <div class="folio-bp-summary-row">
+              <span>Mobile overrides</span>
+              <strong>
+                {mobileCount > 0
+                  ? `${mobileCount} active`
+                  : tabletCount > 0
+                    ? 'Inherits Tablet'
+                    : 'Inherits Desktop'}
+              </strong>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* TABLET / MOBILE OVERRIDE EDITOR */
+        <div class="folio-bp-override-panel" data-testid={`responsive-editor-${editableBp}`}>
+          <div class="folio-bp-panel-header">
+            <span class="folio-prop-label">
+              {editableBp === 'tablet' ? 'Tablet Overrides (≤768px)' : 'Mobile Overrides (≤390px)'}
+            </span>
+            {activeBpOverrideCount > 0 ? (
+              <button
+                type="button"
+                class="folio-chip-btn"
+                data-testid="responsive-reset-breakpoint-btn"
+                title={`Reset all ${editableBp} overrides without touching other breakpoints`}
+                onClick={() =>
+                  commitResponsive(resetSingleBreakpoint(selectedNode.responsive, editableBp), true)
+                }
+              >
+                Reset {editableBp === 'tablet' ? 'Tablet' : 'Mobile'}
+              </button>
+            ) : (
+              <span class="folio-context-pill">
+                {editableBp === 'mobile' && tabletCount > 0
+                  ? 'Inherits Tablet'
+                  : 'Inherits Desktop'}
+              </span>
+            )}
+          </div>
+
+          {/* 1. VISIBILITY OVERRIDE */}
+          <div class="folio-bp-field-block">
+            <div class="folio-bp-field-header">
+              <span class="framer-mini-kicker">
+                {snapshot.visible.isOverriddenHere && (
+                  <span class="folio-override-dot" aria-hidden="true" />
+                )}
+                Visibility
+              </span>
+              <span class="folio-bp-source-tag">{formatSourceTag(snapshot.visible.source)}</span>
+            </div>
+            <div
+              class="framer-seg-row cols-3"
+              role="group"
+              aria-label={`${editableBp} visibility override`}
+            >
+              <button
+                type="button"
+                class={`framer-seg-btn${!snapshot.visible.isOverriddenHere ? ' is-active' : ''}`}
+                aria-pressed={!snapshot.visible.isOverriddenHere}
+                data-testid={`responsive-vis-inherit-${editableBp}`}
+                onClick={() => resetField(editableBp, 'visible')}
+              >
+                Inherit
+              </button>
+              <button
+                type="button"
+                class={`framer-seg-btn${
+                  snapshot.visible.isOverriddenHere && snapshot.visible.value ? ' is-active' : ''
+                }`}
+                aria-pressed={snapshot.visible.isOverriddenHere && snapshot.visible.value}
+                data-testid={`responsive-vis-show-${editableBp}`}
+                onClick={() => applyFieldOverride(editableBp, { visible: true }, true)}
+              >
+                Show
+              </button>
+              <button
+                type="button"
+                class={`framer-seg-btn${
+                  snapshot.visible.isOverriddenHere && !snapshot.visible.value ? ' is-active' : ''
+                }`}
+                aria-pressed={snapshot.visible.isOverriddenHere && !snapshot.visible.value}
+                data-testid={`responsive-vis-hide-${editableBp}`}
+                onClick={() => applyFieldOverride(editableBp, { visible: false }, true)}
+              >
+                Hide
+              </button>
+            </div>
+          </div>
+
+          {/* 2. WIDTH & HEIGHT OVERRIDES */}
+          <div class="folio-bp-field-block">
+            <div class="folio-bp-field-header">
+              <span class="framer-mini-kicker">
+                {(snapshot.width.isOverriddenHere || snapshot.height.isOverriddenHere) && (
+                  <span class="folio-override-dot" aria-hidden="true" />
+                )}
+                Dimensions
+              </span>
+              <div class="folio-bp-field-actions">
+                {snapshot.width.isOverriddenHere && (
                   <button
                     type="button"
-                    class="folio-chip-btn is-accent"
-                    onClick={() => {
-                      const fixed = applyA11yQuickFixToNode(selectedNode, issue.fix!);
-                      onUpdateSelected(fixed);
-                      onCommitEdit();
-                    }}
+                    class="folio-bp-reset-btn"
+                    data-testid={`responsive-reset-width-${editableBp}`}
+                    title="Reset Width override to inherit"
+                    onClick={() => resetField(editableBp, 'width')}
                   >
-                    {issue.fix.label}
+                    ↺ W
+                  </button>
+                )}
+                {snapshot.height.isOverriddenHere && (
+                  <button
+                    type="button"
+                    class="folio-bp-reset-btn"
+                    data-testid={`responsive-reset-height-${editableBp}`}
+                    title="Reset Height override to inherit"
+                    onClick={() => resetField(editableBp, 'height')}
+                  >
+                    ↺ H
                   </button>
                 )}
               </div>
-            ))}
+            </div>
+            <div class="folio-dual-grid">
+              <NumericUnitInput
+                label="W"
+                ariaLabel={`${editableBp} width override`}
+                value={snapshot.width.value}
+                unit="px"
+                units={['px']}
+                min={1}
+                max={4000}
+                step={2}
+                onPreview={(p) => applyFieldOverride(editableBp, { width: p.value }, false)}
+                onChange={(p) => applyFieldOverride(editableBp, { width: p.value }, true)}
+              />
+              <NumericUnitInput
+                label="H"
+                ariaLabel={`${editableBp} height override`}
+                value={snapshot.height.value}
+                unit="px"
+                units={['px']}
+                min={1}
+                max={4000}
+                step={2}
+                onPreview={(p) => applyFieldOverride(editableBp, { height: p.value }, false)}
+                onChange={(p) => applyFieldOverride(editableBp, { height: p.value }, true)}
+              />
+            </div>
           </div>
-        )}
-      </div>
+
+          {/* 3. CONTAINER AUTO-LAYOUT OVERRIDES (DIRECTION / GRID COLS / GAP / PADDING) */}
+          {isContainerLayout && (
+            <>
+              {isFlexContainer && (
+                <div class="folio-bp-field-block">
+                  <div class="folio-bp-field-header">
+                    <span class="framer-mini-kicker">
+                      {snapshot.layoutDirection.isOverriddenHere && (
+                        <span class="folio-override-dot" aria-hidden="true" />
+                      )}
+                      Stack Direction
+                    </span>
+                    <div class="folio-bp-field-actions">
+                      <span class="folio-bp-source-tag">
+                        {formatSourceTag(snapshot.layoutDirection.source)}
+                      </span>
+                      {snapshot.layoutDirection.isOverriddenHere && (
+                        <button
+                          type="button"
+                          class="folio-bp-reset-btn"
+                          data-testid={`responsive-reset-direction-${editableBp}`}
+                          title="Reset Direction override to inherit"
+                          onClick={() => resetField(editableBp, 'layoutDirection')}
+                        >
+                          ↺
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div
+                    class="framer-seg-row cols-4"
+                    role="group"
+                    aria-label={`${editableBp} stack direction`}
+                  >
+                    {(
+                      [
+                        { value: 'row', label: '→ Row' },
+                        { value: 'column', label: '↓ Col' },
+                        { value: 'row-reverse', label: '← Rev' },
+                        { value: 'column-reverse', label: '↑ Rev' },
+                      ] as const
+                    ).map((dir) => (
+                      <button
+                        key={dir.value}
+                        type="button"
+                        class={`framer-seg-btn${
+                          snapshot.layoutDirection.value === dir.value ? ' is-active' : ''
+                        }`}
+                        aria-pressed={snapshot.layoutDirection.value === dir.value}
+                        data-testid={`responsive-dir-${dir.value}-${editableBp}`}
+                        onClick={() =>
+                          applyFieldOverride(
+                            editableBp,
+                            { layoutDirection: dir.value as LayoutDirection },
+                            true,
+                          )
+                        }
+                      >
+                        {dir.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {isGridContainer && (
+                <div class="folio-bp-field-block">
+                  <div class="folio-bp-field-header">
+                    <span class="framer-mini-kicker">
+                      {snapshot.gridColumns.isOverriddenHere && (
+                        <span class="folio-override-dot" aria-hidden="true" />
+                      )}
+                      Grid Columns
+                    </span>
+                    <div class="folio-bp-field-actions">
+                      <span class="folio-bp-source-tag">
+                        {formatSourceTag(snapshot.gridColumns.source)}
+                      </span>
+                      {snapshot.gridColumns.isOverriddenHere && (
+                        <button
+                          type="button"
+                          class="folio-bp-reset-btn"
+                          data-testid={`responsive-reset-gridColumns-${editableBp}`}
+                          title="Reset Grid Columns override to inherit"
+                          onClick={() => resetField(editableBp, 'gridColumns')}
+                        >
+                          ↺
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <NumericUnitInput
+                    label="Cols"
+                    ariaLabel={`${editableBp} grid columns override`}
+                    value={snapshot.gridColumns.value}
+                    unit=""
+                    units={['']}
+                    presets={GRID_COL_PRESETS}
+                    min={1}
+                    max={12}
+                    step={1}
+                    precision={0}
+                    onPreview={(p) =>
+                      applyFieldOverride(
+                        editableBp,
+                        { gridColumns: Math.max(1, Math.round(p.value)) },
+                        false,
+                      )
+                    }
+                    onChange={(p) =>
+                      applyFieldOverride(
+                        editableBp,
+                        { gridColumns: Math.max(1, Math.round(p.value)) },
+                        true,
+                      )
+                    }
+                  />
+                </div>
+              )}
+
+              {/* GAP OVERRIDE */}
+              <div class="folio-bp-field-block">
+                <div class="folio-bp-field-header">
+                  <span class="framer-mini-kicker">
+                    {snapshot.gap.isOverriddenHere && (
+                      <span class="folio-override-dot" aria-hidden="true" />
+                    )}
+                    Gap
+                  </span>
+                  <div class="folio-bp-field-actions">
+                    <span class="folio-bp-source-tag">{formatSourceTag(snapshot.gap.source)}</span>
+                    {snapshot.gap.isOverriddenHere && (
+                      <button
+                        type="button"
+                        class="folio-bp-reset-btn"
+                        data-testid={`responsive-reset-gap-${editableBp}`}
+                        title="Reset Gap override to inherit"
+                        onClick={() => resetField(editableBp, 'gap')}
+                      >
+                        ↺
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <NumericUnitInput
+                  label="Gap"
+                  ariaLabel={`${editableBp} gap override`}
+                  value={snapshot.gap.value}
+                  unit="px"
+                  units={['px']}
+                  presets={SPACING_PRESETS}
+                  min={0}
+                  max={256}
+                  step={2}
+                  onPreview={(p) => applyFieldOverride(editableBp, { gap: p.value }, false)}
+                  onChange={(p) => applyFieldOverride(editableBp, { gap: p.value }, true)}
+                />
+              </div>
+
+              {/* PADDING OVERRIDE */}
+              <div class="folio-bp-field-block">
+                <div class="folio-bp-field-header">
+                  <span class="framer-mini-kicker">
+                    {snapshot.padding.isOverriddenHere && (
+                      <span class="folio-override-dot" aria-hidden="true" />
+                    )}
+                    Padding
+                  </span>
+                  <div class="folio-bp-field-actions">
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      onClick={() => setShowPerSidePadding((prev) => !prev)}
+                    >
+                      {showPerSidePadding ? 'Uniform' : 'T/R/B/L'}
+                    </button>
+                    {snapshot.padding.isOverriddenHere && (
+                      <button
+                        type="button"
+                        class="folio-bp-reset-btn"
+                        data-testid={`responsive-reset-padding-${editableBp}`}
+                        title="Reset Padding override to inherit"
+                        onClick={() => resetField(editableBp, 'padding')}
+                      >
+                        ↺
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!showPerSidePadding ? (
+                  <NumericUnitInput
+                    label="Pad"
+                    ariaLabel={`${editableBp} uniform padding override`}
+                    value={snapshot.padding.value.top}
+                    unit="px"
+                    units={['px']}
+                    presets={SPACING_PRESETS}
+                    min={0}
+                    max={256}
+                    step={2}
+                    onPreview={(p) =>
+                      applyFieldOverride(
+                        editableBp,
+                        { padding: { top: p.value, right: p.value, bottom: p.value, left: p.value } },
+                        false,
+                      )
+                    }
+                    onChange={(p) =>
+                      applyFieldOverride(
+                        editableBp,
+                        { padding: { top: p.value, right: p.value, bottom: p.value, left: p.value } },
+                        true,
+                      )
+                    }
+                  />
+                ) : (
+                  <div class="folio-dual-grid">
+                    {(
+                      [
+                        { key: 'top', label: 'T', aria: `${editableBp} padding top` },
+                        { key: 'right', label: 'R', aria: `${editableBp} padding right` },
+                        { key: 'bottom', label: 'B', aria: `${editableBp} padding bottom` },
+                        { key: 'left', label: 'L', aria: `${editableBp} padding left` },
+                      ] as const
+                    ).map((side) => (
+                      <NumericUnitInput
+                        key={side.key}
+                        label={side.label}
+                        ariaLabel={side.aria}
+                        value={snapshot.padding.value[side.key]}
+                        unit="px"
+                        units={['px']}
+                        min={0}
+                        max={256}
+                        step={2}
+                        onPreview={(p) => {
+                          const nextPad: NodePadding = {
+                            ...snapshot.padding.value,
+                            [side.key]: p.value,
+                          };
+                          applyFieldOverride(editableBp, { padding: nextPad }, false);
+                        }}
+                        onChange={(p) => {
+                          const nextPad: NodePadding = {
+                            ...snapshot.padding.value,
+                            [side.key]: p.value,
+                          };
+                          applyFieldOverride(editableBp, { padding: nextPad }, true);
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

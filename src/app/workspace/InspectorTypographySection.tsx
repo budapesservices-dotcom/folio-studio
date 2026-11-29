@@ -9,14 +9,20 @@ import {
   getProjectCustomFontEntries,
   type CuratedFontCategory,
 } from '../../core/document/fonts';
-import type { CssUnitOption } from '../../core/document/cssUnits';
+import { isSafeCssColorString, type CssUnitOption } from '../../core/document/cssUnits';
+import { formatColorWithAlpha, parseColorWithAlpha } from '../../core/document/styling';
 import type {
   AssetReference,
+  DesignNode,
+  InteractiveStateId,
+  NodeStateOverride,
+  PseudoStateKey,
   TextAlign,
   TextDecoration,
   TextNode,
   TextTransform,
   TextVerticalAlign,
+  TextWrapMode,
 } from '../../core/document/types';
 import { NumericUnitInput, type NumericUnitPreset } from './NumericUnitInput';
 
@@ -119,8 +125,11 @@ type FontBrowserTab = 'all' | 'custom' | CuratedFontCategory;
 
 export interface InspectorTypographySectionProps {
   selectedNode: TextNode;
+  activeState?: InteractiveStateId;
+  defaultFillColor?: string;
   projectAssets?: readonly AssetReference[];
   onImportFontFiles?: (files: readonly File[]) => void;
+  onUpdateSelected?: (patch: Partial<DesignNode>) => void;
   onUpdateSelectedStyle: (patch: Record<string, string | number>) => void;
   onUpdateExtendedStyle: (patch: Record<string, unknown>) => void;
   onCommitEdit: () => void;
@@ -130,6 +139,8 @@ const EMPTY_ASSETS: readonly AssetReference[] = [];
 
 interface InspectorTypographyInnerProps {
   selectedNode: TextNode;
+  activeState: InteractiveStateId;
+  defaultFillColor: string;
   projectAssets: readonly AssetReference[];
   hasImportFontFiles: boolean;
   propsRef: { current: InspectorTypographySectionProps };
@@ -140,6 +151,8 @@ function areTypographyPropsEqual(
   next: InspectorTypographyInnerProps,
 ): boolean {
   if (
+    prev.activeState !== next.activeState ||
+    prev.defaultFillColor !== next.defaultFillColor ||
     prev.projectAssets !== next.projectAssets ||
     prev.hasImportFontFiles !== next.hasImportFontFiles
   ) {
@@ -149,9 +162,11 @@ function areTypographyPropsEqual(
   const b = next.selectedNode;
   if (a === b) return true;
   if (a.id !== b.id) return false;
+  if (a.stateOverrides !== b.stateOverrides || a.tokenBindings !== b.tokenBindings) return false;
   const sa = a.style;
   const sb = b.style;
   return (
+    sa.fill === sb.fill &&
     sa.fontFamily === sb.fontFamily &&
     sa.fontSize === sb.fontSize &&
     sa.fontSizeUnit === sb.fontSizeUnit &&
@@ -162,6 +177,7 @@ function areTypographyPropsEqual(
     sa.letterSpacingUnit === sb.letterSpacingUnit &&
     sa.textAlign === sb.textAlign &&
     sa.verticalAlign === sb.verticalAlign &&
+    sa.textWrap === sb.textWrap &&
     sa.textTransform === sb.textTransform &&
     sa.textDecoration === sb.textDecoration
   );
@@ -169,6 +185,8 @@ function areTypographyPropsEqual(
 
 const InspectorTypographySectionInner = memo(function InspectorTypographySectionInner({
   selectedNode,
+  activeState,
+  defaultFillColor,
   projectAssets,
   hasImportFontFiles,
   propsRef,
@@ -176,6 +194,8 @@ const InspectorTypographySectionInner = memo(function InspectorTypographySection
   const onImportFontFiles = hasImportFontFiles
     ? (files: readonly File[]) => propsRef.current.onImportFontFiles?.(files)
     : undefined;
+  const onUpdateSelected = (patch: Partial<DesignNode>) =>
+    propsRef.current.onUpdateSelected?.(patch);
   const onUpdateSelectedStyle = (patch: Record<string, string | number>) =>
     propsRef.current.onUpdateSelectedStyle(patch);
   const onUpdateExtendedStyle = (patch: Record<string, unknown>) =>
@@ -185,7 +205,33 @@ const InspectorTypographySectionInner = memo(function InspectorTypographySection
   const [browserOpen, setBrowserOpen] = useState(false);
   const [browserTab, setBrowserTab] = useState<FontBrowserTab>('all');
   const [fontQuery, setFontQuery] = useState('');
+  const [colorDraft, setColorDraft] = useState<string | null>(null);
   const fontFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isPseudoState = activeState !== 'default';
+  const pseudoKey = activeState as PseudoStateKey;
+  const activeStateOverride: NodeStateOverride | undefined = isPseudoState
+    ? selectedNode.stateOverrides?.[pseudoKey]
+    : undefined;
+  const rawTextColor =
+    isPseudoState && activeStateOverride?.fill !== undefined
+      ? activeStateOverride.fill
+      : selectedNode.style.fill;
+  const parsedTextColor = parseColorWithAlpha(rawTextColor, defaultFillColor || '#F8FAFC');
+
+  const commitTextColor = (nextColor: string, commit = true) => {
+    if (isPseudoState && propsRef.current.onUpdateSelected) {
+      const prevAll = selectedNode.stateOverrides ?? {};
+      const nextState: NodeStateOverride = { ...(prevAll[pseudoKey] ?? {}), fill: nextColor };
+      onUpdateSelected({
+        stateOverrides: { ...prevAll, [pseudoKey]: nextState },
+      });
+      if (commit) onCommitEdit();
+      return;
+    }
+    onUpdateSelectedStyle({ fill: nextColor });
+    if (commit) onCommitEdit();
+  };
 
   const customFonts = useMemo(
     () => getProjectCustomFontEntries(projectAssets),
@@ -585,6 +631,119 @@ const InspectorTypographySectionInner = memo(function InspectorTypographySection
         </div>
       </div>
 
+      {/* TEXT WRAPPING (Wrap / No Wrap) */}
+      <div class="framer-subcontrol">
+        <span class="framer-mini-kicker">Text Wrapping</span>
+        <div class="framer-seg-row cols-2" role="group" aria-label="Text wrapping">
+          {(
+            [
+              { value: 'wrap', label: 'Wrap' },
+              { value: 'nowrap', label: 'No Wrap' },
+            ] as ReadonlyArray<{ value: TextWrapMode; label: string }>
+          ).map((opt) => {
+            const active = (selectedNode.style.textWrap ?? 'wrap') === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                data-testid={`inspector-text-wrap-${opt.value}`}
+                class={`framer-seg-btn${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                onClick={() => {
+                  onUpdateSelectedStyle({ textWrap: opt.value });
+                  onCommitEdit();
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* TEXT COLOR */}
+      <div class="folio-prop-group" data-testid="inspector-text-color-group">
+        <div class="folio-prop-header-row">
+          <span class="folio-prop-label">
+            {isPseudoState && activeStateOverride?.fill !== undefined && (
+              <span class="folio-override-dot" aria-hidden="true" />
+            )}
+            Text Color
+          </span>
+          {!isPseudoState && selectedNode.tokenBindings?.fill && (
+            <span class="folio-context-pill" title="Bound to a color design token in Advanced">
+              Token Bound
+            </span>
+          )}
+        </div>
+        <div class="folio-color-row">
+          <input
+            class="color-swatch"
+            type="color"
+            aria-label="Text color picker"
+            value={parsedTextColor.hex}
+            onInput={(event) => {
+              const isLegacyNone =
+                rawTextColor.trim().toLowerCase() === 'transparent' ||
+                rawTextColor.trim().toLowerCase() === 'none';
+              const alpha = isLegacyNone ? 1 : parsedTextColor.alpha;
+              commitTextColor(formatColorWithAlpha(event.currentTarget.value, alpha), false);
+            }}
+            onPointerUp={onCommitEdit}
+            onBlur={onCommitEdit}
+          />
+          <input
+            class="folio-color-paste-input"
+            type="text"
+            aria-label="Text hex or CSS color"
+            placeholder="#F8FAFC / rgba(...)"
+            value={colorDraft ?? rawTextColor}
+            onFocus={(e) => setColorDraft(e.currentTarget.value)}
+            onInput={(e) => setColorDraft(e.currentTarget.value)}
+            onBlur={(e) => {
+              const val = e.currentTarget.value.trim();
+              setColorDraft(null);
+              if (val && isSafeCssColorString(val)) {
+                commitTextColor(val, true);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const val = e.currentTarget.value.trim();
+                setColorDraft(null);
+                if (val && isSafeCssColorString(val)) {
+                  commitTextColor(val, true);
+                }
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setColorDraft(null);
+                e.currentTarget.blur();
+              }
+            }}
+          />
+        </div>
+        <div class="folio-slider-inline-row">
+          <span class="folio-mini-label">Color Opacity</span>
+          <input
+            class="folio-range-slider"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            aria-label="Text color opacity slider"
+            value={Math.round(parsedTextColor.alpha * 100)}
+            onInput={(event) => {
+              const pct = Math.min(100, Math.max(0, Number(event.currentTarget.value))) / 100;
+              commitTextColor(formatColorWithAlpha(parsedTextColor.hex, pct), false);
+            }}
+            onPointerUp={onCommitEdit}
+            onKeyUp={onCommitEdit}
+            onBlur={onCommitEdit}
+          />
+          <span class="folio-slider-readout">{`${Math.round(parsedTextColor.alpha * 100)}%`}</span>
+        </div>
+      </div>
+
       <div class="folio-dual-grid">
         <label class="field-label">
           Transform
@@ -634,6 +793,8 @@ export function InspectorTypographySection(props: InspectorTypographySectionProp
   return (
     <InspectorTypographySectionInner
       selectedNode={props.selectedNode}
+      activeState={props.activeState ?? 'default'}
+      defaultFillColor={props.defaultFillColor ?? '#F8FAFC'}
       projectAssets={props.projectAssets ?? EMPTY_ASSETS}
       hasImportFontFiles={Boolean(props.onImportFontFiles)}
       propsRef={propsRef}

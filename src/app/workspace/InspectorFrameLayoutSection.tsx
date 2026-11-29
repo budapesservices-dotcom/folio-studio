@@ -103,6 +103,8 @@ const CURSOR_OPTIONS: ReadonlyArray<{ value: NodeCursorType; label: string }> = 
 export interface InspectorFrameLayoutSectionProps {
   selectedNode: DesignNode;
   parentNode: DesignNode | null;
+  /** Web Interaction controls (cursor, pointerEvents, userSelect) now live in Advanced by default. */
+  showWebInteraction?: boolean;
   onUpdateSelected: (patch: Partial<DesignNode>) => void;
   onApplyAutoLayout: (containerId: string) => void;
   onConvertFrameLayoutMode?: (containerId: string, mode: LayoutMode) => void;
@@ -150,7 +152,7 @@ function toLengthUnit(unit: CssUnitOption, fallback: CssLengthUnit = 'px'): CssL
 function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionProps) {
   const propsRef = useRef(props);
   propsRef.current = props;
-  const { selectedNode, parentNode } = props;
+  const { selectedNode, parentNode, showWebInteraction = false } = props;
   const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
   const onApplyAutoLayout = (containerId: string) => propsRef.current.onApplyAutoLayout(containerId);
   const onConvertFrameLayoutMode = props.onConvertFrameLayoutMode
@@ -166,6 +168,10 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionProp
   const isContainer = selectedNode.type === 'frame' || selectedNode.type === 'group' || isShapeContainer;
   const parentLayout = parentNode?.layout;
   const isInsideAutoLayout = Boolean(parentLayout && parentLayout.mode !== 'none');
+
+  if (!isContainer && !isInsideAutoLayout && !showWebInteraction) {
+    return null;
+  }
 
   const layout: NodeLayoutConfig = {
     ...DEFAULT_LAYOUT,
@@ -1168,7 +1174,8 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionProp
         </div>
       )}
 
-      {/* 3. WEB INTERACTION (CURSOR, POINTER EVENTS, USER SELECT) */}
+      {/* 3. WEB INTERACTION (CURSOR, POINTER EVENTS, USER SELECT) — Shown in Advanced by default */}
+      {showWebInteraction && (
       <div class="inspector-acc-group framer-layout-card">
         <div class="inspector-sublabel-row">
           <span class="inspector-sublabel">Web Interaction</span>
@@ -1250,6 +1257,7 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionProp
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }
@@ -1269,7 +1277,8 @@ function areInspectorFrameLayoutPropsEqual(
     a.layoutChild !== b.layoutChild ||
     a.cursor !== b.cursor ||
     a.pointerEvents !== b.pointerEvents ||
-    a.userSelect !== b.userSelect
+    a.userSelect !== b.userSelect ||
+    Boolean(prev.showWebInteraction) !== Boolean(next.showWebInteraction)
   ) {
     return false;
   }

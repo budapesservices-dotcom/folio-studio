@@ -170,6 +170,8 @@ export interface InspectorSizePositionSectionProps {
   studioActions?: StudioVectorActions;
   positionLockedByMotionPath?: boolean;
   autoOrientByMotionPath?: boolean;
+  /** When false (default), Min/Max Bounds, CSS Position Type, Insets, Pin Anchor, and Z-Index live in the Advanced section. */
+  showAdvancedPositioning?: boolean;
   onUpdateSelected: (patch: Partial<DesignNode>) => void;
   onApplyAutoLayout: (containerId: string) => void;
   onCommitEdit: () => void;
@@ -181,6 +183,7 @@ interface InspectorSizePositionInnerProps {
   hasStudioActions: boolean;
   positionLockedByMotionPath: boolean;
   autoOrientByMotionPath: boolean;
+  showAdvancedPositioning: boolean;
   propsRef: { current: InspectorSizePositionSectionProps };
 }
 
@@ -192,6 +195,7 @@ function areSizePositionPropsEqual(
     prev.hasStudioActions !== next.hasStudioActions ||
     prev.positionLockedByMotionPath !== next.positionLockedByMotionPath ||
     prev.autoOrientByMotionPath !== next.autoOrientByMotionPath ||
+    prev.showAdvancedPositioning !== next.showAdvancedPositioning ||
     prev.parentNode?.id !== next.parentNode?.id ||
     prev.parentNode?.layout !== next.parentNode?.layout
   ) {
@@ -221,12 +225,14 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
   hasStudioActions,
   positionLockedByMotionPath,
   autoOrientByMotionPath,
+  showAdvancedPositioning,
   propsRef,
 }: InspectorSizePositionInnerProps) {
   const studioActions = hasStudioActions ? propsRef.current.studioActions : undefined;
   const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
   const onApplyAutoLayout = (containerId: string) => propsRef.current.onApplyAutoLayout(containerId);
   const onCommitEdit = () => propsRef.current.onCommitEdit();
+  const isGroupNode = selectedNode.type === 'group';
 
   const [transformOrigin, setTransformOrigin] = useState<TransformOriginAnchor>('tl');
   const [showMinMax, setShowMinMax] = useState(false);
@@ -488,77 +494,80 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
           </select>
         </div>
 
-        {/* Min / Max Bounds (Container Presets 640/768/1024/1280/1440px) */}
-        <div class="framer-minmax-wrap">
-          <button
-            type="button"
-            class={`framer-minmax-toggle${showMinMax || activeBoundsCount > 0 ? ' is-active' : ''}`}
-            aria-expanded={showMinMax}
-            onClick={() => setShowMinMax((prev) => !prev)}
-          >
-            <span>Min / Max Bounds</span>
-            <span class="framer-minmax-meta">
-              {activeBoundsCount > 0 ? `${activeBoundsCount} active` : showMinMax ? 'Hide' : 'Set'}
-            </span>
-          </button>
-          {showMinMax && (
-            <div class="framer-minmax-panel">
-              <div class="folio-dual-grid">
-                <NumericUnitInput
-                  label="MinW"
-                  ariaLabel="Min Width"
-                  value={resolveBound(layoutChild, 'minWidth').value}
-                  unit={resolveBound(layoutChild, 'minWidth').unit}
-                  units={BOUND_UNITS}
-                  presets={BOUND_PRESETS}
-                  min={0}
-                  max={4000}
-                  step={8}
-                  onChange={(p) => applyBound('minWidth', p, true)}
-                />
-                <NumericUnitInput
-                  label="MaxW"
-                  ariaLabel="Max Width"
-                  value={resolveBound(layoutChild, 'maxWidth').value}
-                  unit={resolveBound(layoutChild, 'maxWidth').unit}
-                  units={BOUND_UNITS}
-                  presets={CONTAINER_MAX_WIDTH_PRESETS}
-                  min={0}
-                  max={4000}
-                  step={8}
-                  onChange={(p) => applyBound('maxWidth', p, true)}
-                />
-                <NumericUnitInput
-                  label="MinH"
-                  ariaLabel="Min Height"
-                  value={resolveBound(layoutChild, 'minHeight').value}
-                  unit={resolveBound(layoutChild, 'minHeight').unit}
-                  units={BOUND_UNITS}
-                  presets={BOUND_PRESETS}
-                  min={0}
-                  max={4000}
-                  step={8}
-                  onChange={(p) => applyBound('minHeight', p, true)}
-                />
-                <NumericUnitInput
-                  label="MaxH"
-                  ariaLabel="Max Height"
-                  value={resolveBound(layoutChild, 'maxHeight').value}
-                  unit={resolveBound(layoutChild, 'maxHeight').unit}
-                  units={BOUND_UNITS}
-                  presets={BOUND_PRESETS}
-                  min={0}
-                  max={4000}
-                  step={8}
-                  onChange={(p) => applyBound('maxHeight', p, true)}
-                />
+        {/* Min / Max Bounds (Advanced positioning mode) */}
+        {showAdvancedPositioning && (
+          <div class="framer-minmax-wrap">
+            <button
+              type="button"
+              class={`framer-minmax-toggle${showMinMax || activeBoundsCount > 0 ? ' is-active' : ''}`}
+              aria-expanded={showMinMax}
+              onClick={() => setShowMinMax((prev) => !prev)}
+            >
+              <span>Min / Max Bounds</span>
+              <span class="framer-minmax-meta">
+                {activeBoundsCount > 0 ? `${activeBoundsCount} active` : showMinMax ? 'Hide' : 'Set'}
+              </span>
+            </button>
+            {showMinMax && (
+              <div class="framer-minmax-panel">
+                <div class="folio-dual-grid">
+                  <NumericUnitInput
+                    label="MinW"
+                    ariaLabel="Min Width"
+                    value={resolveBound(layoutChild, 'minWidth').value}
+                    unit={resolveBound(layoutChild, 'minWidth').unit}
+                    units={BOUND_UNITS}
+                    presets={BOUND_PRESETS}
+                    min={0}
+                    max={4000}
+                    step={8}
+                    onChange={(p) => applyBound('minWidth', p, true)}
+                  />
+                  <NumericUnitInput
+                    label="MaxW"
+                    ariaLabel="Max Width"
+                    value={resolveBound(layoutChild, 'maxWidth').value}
+                    unit={resolveBound(layoutChild, 'maxWidth').unit}
+                    units={BOUND_UNITS}
+                    presets={CONTAINER_MAX_WIDTH_PRESETS}
+                    min={0}
+                    max={4000}
+                    step={8}
+                    onChange={(p) => applyBound('maxWidth', p, true)}
+                  />
+                  <NumericUnitInput
+                    label="MinH"
+                    ariaLabel="Min Height"
+                    value={resolveBound(layoutChild, 'minHeight').value}
+                    unit={resolveBound(layoutChild, 'minHeight').unit}
+                    units={BOUND_UNITS}
+                    presets={BOUND_PRESETS}
+                    min={0}
+                    max={4000}
+                    step={8}
+                    onChange={(p) => applyBound('minHeight', p, true)}
+                  />
+                  <NumericUnitInput
+                    label="MaxH"
+                    ariaLabel="Max Height"
+                    value={resolveBound(layoutChild, 'maxHeight').value}
+                    unit={resolveBound(layoutChild, 'maxHeight').unit}
+                    units={BOUND_UNITS}
+                    presets={BOUND_PRESETS}
+                    min={0}
+                    max={4000}
+                    step={8}
+                    onChange={(p) => applyBound('maxHeight', p, true)}
+                  />
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Position Type (Relative | Absolute | Fixed | Sticky) + Insets + Pinning */}
+      {showAdvancedPositioning && (
       <div class="inspector-acc-group">
         <span class="framer-mini-kicker">Position Type</span>
         <div class="framer-seg-row cols-4" role="group" aria-label="CSS Position Type">
@@ -639,6 +648,7 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
           </div>
         )}
       </div>
+      )}
 
       {/* Canvas X / Y, Rotation, Flip, Transform Origin, Opacity & Z-Index */}
       <div class="inspector-acc-group">
@@ -693,54 +703,77 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
           />
         </div>
 
-        <div class="folio-dual-grid">
-          <div class="inspector-rot-cell">
-            <NumericUnitInput
-              label="Rot"
-              ariaLabel="Rotation angle"
-              value={Math.round(selectedNode.rotation)}
-              unit="deg"
-              units={ROTATION_UNITS}
-              min={-360}
-              max={360}
-              step={1}
-              allowNegative
-              onPreview={(p) => onUpdateSelected({ rotation: p.value })}
-              onChange={(p) => {
-                onUpdateSelected({ rotation: p.value });
-                onCommitEdit();
-              }}
-            />
-            {autoOrientByMotionPath && (
-              <div
-                class="inspector-auto-orient-badge"
-                data-testid="inspector-auto-orient-badge"
-                title="Motion Path Auto-Orient is active. Rotation keyframes apply as an additive offset on top of the curve tangent angle."
-              >
-                AUTO-ORIENT + OFFSET
+        {(!isGroupNode || showAdvancedPositioning) && (
+          <div class={!isGroupNode && showAdvancedPositioning ? 'folio-dual-grid' : 'folio-single-row'}>
+            {!isGroupNode && (
+              <div class="inspector-rot-cell">
+                <div class="folio-rot-input-row">
+                  <NumericUnitInput
+                    label="Rot"
+                    ariaLabel="Rotation angle"
+                    value={Math.round(selectedNode.rotation)}
+                    unit="deg"
+                    units={ROTATION_UNITS}
+                    min={-360}
+                    max={360}
+                    step={1}
+                    allowNegative
+                    onPreview={(p) => onUpdateSelected({ rotation: p.value })}
+                    onChange={(p) => {
+                      onUpdateSelected({ rotation: p.value });
+                      onCommitEdit();
+                    }}
+                  />
+                  {Math.abs(selectedNode.rotation) > 0.01 && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid="inspector-reset-rotation-btn"
+                      title="Reset rotation to 0°"
+                      aria-label="Reset rotation"
+                      onClick={() => {
+                        onUpdateSelected({ rotation: 0 });
+                        onCommitEdit();
+                      }}
+                    >
+                      ↺
+                    </button>
+                  )}
+                </div>
+                {autoOrientByMotionPath && (
+                  <div
+                    class="inspector-auto-orient-badge"
+                    data-testid="inspector-auto-orient-badge"
+                    title="Motion Path Auto-Orient is active. Rotation keyframes apply as an additive offset on top of the curve tangent angle."
+                  >
+                    AUTO-ORIENT + OFFSET
+                  </div>
+                )}
               </div>
             )}
+            {showAdvancedPositioning && (
+              <NumericUnitInput
+                label="Z"
+                ariaLabel="Z-Index"
+                value={Math.round(layoutChild.zIndex ?? 0)}
+                unit=""
+                units={['']}
+                presets={Z_INDEX_PRESETS}
+                min={-100}
+                max={9999}
+                step={1}
+                precision={0}
+                allowNegative
+                onChange={(p) => commitLayoutChild({ zIndex: Math.round(p.value) })}
+              />
+            )}
           </div>
-          <NumericUnitInput
-            label="Z"
-            ariaLabel="Z-Index"
-            value={Math.round(layoutChild.zIndex ?? 0)}
-            unit=""
-            units={['']}
-            presets={Z_INDEX_PRESETS}
-            min={-100}
-            max={9999}
-            step={1}
-            precision={0}
-            allowNegative
-            onChange={(p) => commitLayoutChild({ zIndex: Math.round(p.value) })}
-          />
-        </div>
+        )}
 
         <div class="folio-origin-flip-row">
           <TransformOriginSelector value={transformOrigin} onChange={setTransformOrigin} />
           <div class="folio-flip-col">
-            {studioActions && (
+            {studioActions && !isGroupNode && (
               <div class="inspector-quick-row cols-2">
                 <button
                   type="button"
@@ -763,7 +796,24 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
             <div class="folio-opacity-compact">
               <div class="inspector-sublabel-row">
                 <span class="framer-mini-kicker">Opacity</span>
-                <span class="zt-value-readout">{Math.round(selectedNode.opacity * 100)}%</span>
+                <div class="folio-bp-field-actions">
+                  <span class="zt-value-readout">{Math.round(selectedNode.opacity * 100)}%</span>
+                  {Math.abs(selectedNode.opacity - 1) > 0.001 && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid="inspector-reset-opacity-btn"
+                      title="Reset opacity to 100%"
+                      aria-label="Reset opacity"
+                      onClick={() => {
+                        onUpdateSelected({ opacity: 1 });
+                        onCommitEdit();
+                      }}
+                    >
+                      ↺
+                    </button>
+                  )}
+                </div>
               </div>
               <input
                 type="range"
@@ -803,6 +853,7 @@ export function InspectorSizePositionSection(props: InspectorSizePositionSection
       hasStudioActions={Boolean(props.studioActions)}
       positionLockedByMotionPath={props.positionLockedByMotionPath ?? false}
       autoOrientByMotionPath={props.autoOrientByMotionPath ?? false}
+      showAdvancedPositioning={props.showAdvancedPositioning ?? false}
       propsRef={propsRef}
     />
   );

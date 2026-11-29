@@ -2044,7 +2044,9 @@ export function compilePageHtmlCss(
     if (node.responsive?.mobile) {
       const m = node.responsive.mobile;
       if (m.visible === false) mDecls.push('display: none;');
-      else if (m.visible === true && !node.visible) mDecls.push(`display: ${restoreDisplay};`);
+      else if (m.visible === true && (!node.visible || node.responsive?.tablet?.visible === false)) {
+        mDecls.push(`display: ${restoreDisplay};`);
+      }
       if (m.width !== undefined) mDecls.push(`width: ${roundCss(m.width)}px;`);
       if (m.height !== undefined) mDecls.push(`min-height: ${roundCss(m.height)}px;`);
       if (m.layoutDirection) mDecls.push(`flex-direction: ${m.layoutDirection};`);

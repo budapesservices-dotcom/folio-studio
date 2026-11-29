@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'preact/hooks';
-import { isShapeContainerNode } from '../core/document/layers';
 import type { DesignNode, InteractiveStateId } from '../core/document/types';
 import { PANEL_RESIZE_CONSTRAINTS } from './panelResize';
 import {
@@ -21,6 +20,10 @@ import {
 import { InspectorModernEffectsSection } from './workspace/InspectorModernEffectsSection';
 import { InspectorResponsiveSemanticSection } from './workspace/InspectorResponsiveSemanticSection';
 import {
+  InspectorAdvancedSection,
+  countActiveAdvancedSettings,
+} from './workspace/InspectorAdvancedSection';
+import {
   InspectorComponentLogicSection,
   InspectorVectorMaskingControl,
 } from './workspace/InspectorComponentLogicSection';
@@ -29,6 +32,8 @@ import {
   InspectorMultiSelectionView,
 } from './workspace/InspectorSelectionStates';
 import { StudioContextMenu } from './workspace/StudioContextMenu';
+import { resolveInspectorContext } from './workspace/inspectorContext';
+import { countTotalResponsiveOverrides } from './workspace/inspectorResponsiveHelpers';
 import {
   buildInspectorContextEntries,
   getDefaultInspectorOpenSections,
@@ -111,15 +116,10 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     setOpenSections(getDefaultInspectorOpenSections(selectedNode.type));
   }, [selectedNode.type]);
 
-  const isTextNode = selectedNode.type === 'text';
-  const isGroupNode = selectedNode.type === 'group';
-  const isShapeContainer = isShapeContainerNode(selectedNode);
-  const directChildCount = isShapeContainer || isGroupNode
-    ? scopedNodes.filter((n) => n.parentId === selectedNode.id).length
-    : 0;
-  const isConvertibleVector =
-    selectedNode.type === 'rect' || selectedNode.type === 'ellipse' || selectedNode.type === 'frame';
-  const isPathNode = selectedNode.type === 'path';
+  const parentNode = selectedNode.parentId
+    ? scopedNodes.find((node) => node.id === selectedNode.parentId) ?? null
+    : null;
+
   const hasQuickInteractions = Boolean(
     project &&
       activePageId &&
@@ -128,24 +128,21 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
       onDeleteQuickInteraction &&
       onOpenInteractionInNodeGraph,
   );
-  const isComponentLogicVisible =
-    selectedNode.type === 'component-instance' ||
-    Boolean(editingMasterComponent) ||
-    isPathNode ||
-    isConvertibleVector ||
-    hasQuickInteractions ||
-    Boolean(studioActions?.onOpenNodeLogic);
 
-  const visibleSectionIds: InspectorAccordionSectionId[] = [
-    'size-position',
-    ...(!isGroupNode ? (['appearance'] as const) : []),
-    ...(isTextNode ? (['text'] as const) : []),
-    'layout-frame',
-    'modern-effects',
-    'responsive-semantic',
-    ...(isComponentLogicVisible ? (['component-logic'] as const) : []),
-  ];
+  const ctx = resolveInspectorContext({
+    selectedNode,
+    parentNode,
+    editingMasterComponent,
+    hasQuickInteractions,
+    hasOpenNodeLogic: Boolean(studioActions?.onOpenNodeLogic),
+  });
 
+  const directChildCount =
+    ctx.isShapeContainer || selectedNode.type === 'group'
+      ? scopedNodes.filter((n) => n.parentId === selectedNode.id).length
+      : 0;
+
+  const visibleSectionIds = ctx.visibleSectionIds;
   const openCount = visibleSectionIds.filter((id) => openSections[id]).length;
   const allExpanded = openCount === visibleSectionIds.length;
 
@@ -189,11 +186,11 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     }
   };
 
-  const parentNode = selectedNode.parentId
-    ? scopedNodes.find((node) => node.id === selectedNode.parentId) ?? null
-    : null;
   const isPseudoState = activeState !== 'default';
   const layoutBadge = resolveInspectorLayoutBadge(selectedNode, parentNode);
+  const totalResponsiveOverrides = countTotalResponsiveOverrides(selectedNode.responsive);
+  const activeAdvancedCount = countActiveAdvancedSettings(selectedNode);
+
   const inspectorContextEntries = contextMenu
     ? buildInspectorContextEntries({
         selectedNode,
@@ -210,9 +207,181 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
       })
     : [];
 
+  const resolveSectionBadge = (id: InspectorAccordionSectionId): string | undefined => {
+    switch (id) {
+      case 'size-position':
+        return `${Math.round(selectedNode.width)}×${Math.round(selectedNode.height)}`;
+      case 'appearance':
+        if (isPseudoState) return `:${activeState}`;
+        if (selectedNode.type === 'image') {
+          return selectedNode.alt !== undefined ? 'ALT' : selectedNode.style.fit.toUpperCase();
+        }
+        return undefined;
+      case 'text':
+        return selectedNode.type === 'text'
+          ? `${selectedNode.style.fontSize}${selectedNode.style.fontSizeUnit ?? 'px'}`
+          : undefined;
+      case 'layout-frame':
+        return layoutBadge;
+      case 'modern-effects':
+        return (selectedNode.effects?.length ?? 0) > 0 ||
+          Boolean(selectedNode.cssFilters) ||
+          Boolean(selectedNode.blendMode && selectedNode.blendMode !== 'normal')
+          ? 'ACTIVE'
+          : undefined;
+      case 'responsive-semantic':
+        return totalResponsiveOverrides > 0
+          ? `${totalResponsiveOverrides} OVR`
+          : activeBreakpoint.toUpperCase();
+      case 'advanced':
+        if (selectedNode.semanticTag) return `<${selectedNode.semanticTag}>`;
+        return activeAdvancedCount > 0 ? `${activeAdvancedCount} SET` : undefined;
+      case 'component-logic':
+        return (
+          selectedInstanceComponent?.name ??
+          editingMasterComponent?.name ??
+          (selectedNode.type === 'path' ? 'PATH' : 'LOGIC')
+        );
+    }
+  };
+
+  const renderSectionBody = (id: InspectorAccordionSectionId) => {
+    switch (id) {
+      case 'size-position':
+        return (
+          <InspectorSizePositionSection
+            selectedNode={selectedNode}
+            parentNode={parentNode}
+            studioActions={studioActions}
+            positionLockedByMotionPath={positionLockedByMotionPath}
+            autoOrientByMotionPath={autoOrientByMotionPath}
+            onUpdateSelected={onUpdateSelected}
+            onApplyAutoLayout={onApplyAutoLayout}
+            onCommitEdit={onCommitEdit}
+          />
+        );
+      case 'appearance':
+        return (
+          <InspectorAppearanceSection
+            selectedNode={selectedNode}
+            activeState={activeState}
+            designTokens={designTokens}
+            defaultFillColor={defaultFillColor}
+            onUpdateSelected={onUpdateSelected}
+            onUpdateSelectedStyle={handleUpdateExtendedStyle}
+            onConvertToPath={() => onConvertToPath(activeEditorId)}
+            onCommitEdit={onCommitEdit}
+          />
+        );
+      case 'text':
+        if (selectedNode.type !== 'text') return null;
+        return (
+          <InspectorTypographySection
+            selectedNode={selectedNode}
+            activeState={activeState}
+            defaultFillColor={defaultFillColor}
+            projectAssets={project?.assets}
+            onImportFontFiles={onImportFontFiles}
+            onUpdateSelected={onUpdateSelected}
+            onUpdateSelectedStyle={onUpdateSelectedStyle}
+            onUpdateExtendedStyle={handleUpdateExtendedStyle}
+            onCommitEdit={onCommitEdit}
+          />
+        );
+      case 'layout-frame':
+        return (
+          <InspectorFrameLayoutSection
+            selectedNode={selectedNode}
+            parentNode={parentNode}
+            onUpdateSelected={onUpdateSelected}
+            onApplyAutoLayout={onApplyAutoLayout}
+            onConvertFrameLayoutMode={onConvertFrameLayoutMode}
+            onCommitEdit={onCommitEdit}
+          />
+        );
+      case 'modern-effects':
+        return (
+          <>
+            <InspectorModernEffectsSection
+              selectedNode={selectedNode}
+              activeState={activeState}
+              onUpdateSelected={onUpdateSelected}
+              onCommitEdit={onCommitEdit}
+              onTogglePropertyKeyframe={onTogglePropertyKeyframe}
+              isPropertyKeyedAtPlayhead={isPropertyKeyedAtPlayhead}
+            />
+            {ctx.showVectorMasking && (
+              <InspectorVectorMaskingControl
+                selectedNode={selectedNode}
+                studioActions={studioActions}
+                onUpdateSelected={onUpdateSelected}
+                onCommitEdit={onCommitEdit}
+              />
+            )}
+          </>
+        );
+      case 'responsive-semantic':
+        return (
+          <InspectorResponsiveSemanticSection
+            selectedNode={selectedNode}
+            activeBreakpoint={activeBreakpoint}
+            project={project}
+            activePageId={activePageId}
+            onSwitchBreakpoint={onSwitchBreakpoint}
+            onUpdateSelected={onUpdateSelected}
+            onApplyAutoLayout={onApplyAutoLayout}
+            onCommitEdit={onCommitEdit}
+          />
+        );
+      case 'advanced':
+        return (
+          <InspectorAdvancedSection
+            selectedNode={selectedNode}
+            parentNode={parentNode}
+            designTokens={designTokens}
+            project={project}
+            activePageId={activePageId}
+            onUpdateSelected={onUpdateSelected}
+            onApplyAutoLayout={onApplyAutoLayout}
+            onCommitEdit={onCommitEdit}
+          />
+        );
+      case 'component-logic':
+        return (
+          <InspectorComponentLogicSection
+            activeEditorId={activeEditorId}
+            selectedNode={selectedNode}
+            scopedNodes={scopedNodes}
+            selectedInstanceComponent={selectedInstanceComponent}
+            editingMasterComponent={editingMasterComponent}
+            project={project}
+            activePageId={activePageId}
+            onUpdateInstanceVariant={onUpdateInstanceVariant}
+            onUpdateInstanceSlot={onUpdateInstanceSlot}
+            onUpdateMasterContract={onUpdateMasterContract}
+            onToggleComponentNodeLogic={onToggleComponentNodeLogic}
+            onResetInstanceOverrides={onResetInstanceOverrides}
+            onDetachInstance={onDetachInstance}
+            onConvertToPath={onConvertToPath}
+            onTogglePathClosed={onTogglePathClosed}
+            onSimplifyPath={onSimplifyPath}
+            onChooseTool={onChooseTool}
+            onCreateQuickInteraction={onCreateQuickInteraction}
+            onUpdateQuickInteraction={onUpdateQuickInteraction}
+            onDeleteQuickInteraction={onDeleteQuickInteraction}
+            onOpenInteractionInNodeGraph={onOpenInteractionInNodeGraph}
+            studioActions={studioActions}
+            runtimeNodeOverrides={runtimeNodeOverrides}
+            runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
+          />
+        );
+    }
+  };
+
   return (
     <div
       class={`inspector-content inspector-zero-typing${isPseudoState ? ' is-state-editing' : ''}`}
+      data-inspector-category={ctx.category}
       onContextMenu={(event) => {
         const target = event.target as HTMLElement | null;
         if (target?.matches('input, select')) return;
@@ -228,7 +397,7 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
         onToggleAll={() => setAllSectionsOpen(!allExpanded)}
       />
 
-      {/* SECTION 1 — HEADER IDENTITY & COMPACT QUICK ACTIONS */}
+      {/* HEADER IDENTITY & COMPACT QUICK ACTIONS */}
       <section class="inspector-quick-header" aria-label="Identity and interactive states">
         <div class="inspector-quick-name-row">
           <input
@@ -239,11 +408,7 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
             onInput={(event) => onUpdateSelected({ name: event.currentTarget.value })}
           />
           <span class="inspector-type-tag" data-testid="inspector-object-type-tag">
-            {selectedNode.type === 'component-instance'
-              ? 'COMPONENT'
-              : isShapeContainer
-                ? 'SHAPE CONTAINER'
-                : selectedNode.type.toUpperCase()}
+            {ctx.typeTag}
           </span>
         </div>
 
@@ -273,186 +438,23 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
         />
       </section>
 
-      {/* SECTION 2 — SIZE & POSITION */}
-      <InspectorAccordionSection
-        id="size-position"
-        title="Size & Position"
-        badge={`${Math.round(selectedNode.width)}×${Math.round(selectedNode.height)}`}
-        isOpen={openSections['size-position']}
-        onToggle={toggleSection}
-      >
-        {openSections['size-position'] && (
-          <InspectorSizePositionSection
-            selectedNode={selectedNode}
-            parentNode={parentNode}
-            studioActions={studioActions}
-            positionLockedByMotionPath={positionLockedByMotionPath}
-            autoOrientByMotionPath={autoOrientByMotionPath}
-            onUpdateSelected={onUpdateSelected}
-            onApplyAutoLayout={onApplyAutoLayout}
-            onCommitEdit={onCommitEdit}
-          />
-        )}
-      </InspectorAccordionSection>
-
-      {/* SECTION 3 — FILL, BORDER & RADIUS (HIDDEN FOR PURE STRUCTURAL GROUPS) */}
-      {!isGroupNode && (
-        <InspectorAccordionSection
-          id="appearance"
-          title="Fill, Border & Radius"
-          badge={isPseudoState ? `:${activeState}` : undefined}
-          isOpen={openSections.appearance}
-          onToggle={toggleSection}
-        >
-          {openSections.appearance && (
-            <InspectorAppearanceSection
-              selectedNode={selectedNode}
-              activeState={activeState}
-              designTokens={designTokens}
-              defaultFillColor={defaultFillColor}
-              onUpdateSelected={onUpdateSelected}
-              onUpdateSelectedStyle={handleUpdateExtendedStyle}
-              onConvertToPath={() => onConvertToPath(activeEditorId)}
-              onCommitEdit={onCommitEdit}
-            />
-          )}
-        </InspectorAccordionSection>
-      )}
-
-      {/* SECTION 4 — TEXT & PARAGRAPH (TEXT NODES ONLY) */}
-      {isTextNode && (
-        <InspectorAccordionSection
-          id="text"
-          title="Text & Paragraph"
-          badge={`${selectedNode.style.fontSize}${selectedNode.style.fontSizeUnit ?? 'px'}`}
-          isOpen={openSections.text}
-          onToggle={toggleSection}
-        >
-          {openSections.text && (
-            <InspectorTypographySection
-              selectedNode={selectedNode}
-              projectAssets={project?.assets}
-              onImportFontFiles={onImportFontFiles}
-              onUpdateSelectedStyle={onUpdateSelectedStyle}
-              onUpdateExtendedStyle={handleUpdateExtendedStyle}
-              onCommitEdit={onCommitEdit}
-            />
-          )}
-        </InspectorAccordionSection>
-      )}
-
-      {/* SECTION 5 — LAYOUT & FRAME */}
-      <InspectorAccordionSection
-        id="layout-frame"
-        title="Layout & Frame"
-        badge={layoutBadge}
-        isOpen={openSections['layout-frame']}
-        onToggle={toggleSection}
-      >
-        {openSections['layout-frame'] && (
-          <InspectorFrameLayoutSection
-            selectedNode={selectedNode}
-            parentNode={parentNode}
-            onUpdateSelected={onUpdateSelected}
-            onApplyAutoLayout={onApplyAutoLayout}
-            onConvertFrameLayoutMode={onConvertFrameLayoutMode}
-            onCommitEdit={onCommitEdit}
-          />
-        )}
-      </InspectorAccordionSection>
-
-      {/* SECTION 6 — MODERN EFFECTS */}
-      <InspectorAccordionSection
-        id="modern-effects"
-        title="Modern Effects"
-        badge={
-          (selectedNode.effects?.length ?? 0) > 0 || Boolean(selectedNode.cssFilters)
-            ? 'ACTIVE'
-            : undefined
-        }
-        isOpen={openSections['modern-effects']}
-        onToggle={toggleSection}
-      >
-        {openSections['modern-effects'] && (
-          <>
-            <InspectorModernEffectsSection
-              selectedNode={selectedNode}
-              activeState={activeState}
-              onUpdateSelected={onUpdateSelected}
-              onCommitEdit={onCommitEdit}
-              onTogglePropertyKeyframe={onTogglePropertyKeyframe}
-              isPropertyKeyedAtPlayhead={isPropertyKeyedAtPlayhead}
-            />
-            <InspectorVectorMaskingControl
-              selectedNode={selectedNode}
-              studioActions={studioActions}
-              onUpdateSelected={onUpdateSelected}
-              onCommitEdit={onCommitEdit}
-            />
-          </>
-        )}
-      </InspectorAccordionSection>
-
-      {/* SECTION 7 — RESPONSIVE, SEMANTIC HTML & A11Y */}
-      <InspectorAccordionSection
-        id="responsive-semantic"
-        title="Responsive, Semantic & A11y"
-        badge={selectedNode.semanticTag ? `<${selectedNode.semanticTag}>` : activeBreakpoint.toUpperCase()}
-        isOpen={openSections['responsive-semantic']}
-        onToggle={toggleSection}
-      >
-        {openSections['responsive-semantic'] && (
-          <InspectorResponsiveSemanticSection
-            selectedNode={selectedNode}
-            activeBreakpoint={activeBreakpoint}
-            project={project}
-            activePageId={activePageId}
-            onSwitchBreakpoint={onSwitchBreakpoint}
-            onUpdateSelected={onUpdateSelected}
-            onCommitEdit={onCommitEdit}
-          />
-        )}
-      </InspectorAccordionSection>
-
-      {/* SECTION 8 — COMPONENT, VECTOR & LOGIC */}
-      {isComponentLogicVisible && (
-        <InspectorAccordionSection
-          id="component-logic"
-          title="Component & Logic"
-          badge={selectedInstanceComponent?.name ?? editingMasterComponent?.name ?? (isPathNode ? 'PATH' : 'LOGIC')}
-          isOpen={openSections['component-logic']}
-          onToggle={toggleSection}
-        >
-          {openSections['component-logic'] && (
-            <InspectorComponentLogicSection
-              activeEditorId={activeEditorId}
-              selectedNode={selectedNode}
-              scopedNodes={scopedNodes}
-              selectedInstanceComponent={selectedInstanceComponent}
-              editingMasterComponent={editingMasterComponent}
-              project={project}
-              activePageId={activePageId}
-              onUpdateInstanceVariant={onUpdateInstanceVariant}
-              onUpdateInstanceSlot={onUpdateInstanceSlot}
-              onUpdateMasterContract={onUpdateMasterContract}
-              onToggleComponentNodeLogic={onToggleComponentNodeLogic}
-              onResetInstanceOverrides={onResetInstanceOverrides}
-              onDetachInstance={onDetachInstance}
-              onConvertToPath={onConvertToPath}
-              onTogglePathClosed={onTogglePathClosed}
-              onSimplifyPath={onSimplifyPath}
-              onChooseTool={onChooseTool}
-              onCreateQuickInteraction={onCreateQuickInteraction}
-              onUpdateQuickInteraction={onUpdateQuickInteraction}
-              onDeleteQuickInteraction={onDeleteQuickInteraction}
-              onOpenInteractionInNodeGraph={onOpenInteractionInNodeGraph}
-              studioActions={studioActions}
-              runtimeNodeOverrides={runtimeNodeOverrides}
-              runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
-            />
-          )}
-        </InspectorAccordionSection>
-      )}
+      {/* CONTEXTUAL ACCORDION SECTIONS */}
+      {visibleSectionIds.map((sectionId) => {
+        const meta = ctx.sectionMeta[sectionId];
+        const isOpen = openSections[sectionId];
+        return (
+          <InspectorAccordionSection
+            key={sectionId}
+            id={sectionId}
+            title={meta.title}
+            badge={resolveSectionBadge(sectionId)}
+            isOpen={isOpen}
+            onToggle={toggleSection}
+          >
+            {isOpen && renderSectionBody(sectionId)}
+          </InspectorAccordionSection>
+        );
+      })}
 
       {contextMenu && (
         <StudioContextMenu
