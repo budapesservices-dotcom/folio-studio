@@ -726,7 +726,7 @@ function buildComponentFiles(
   if (supportsScopedLogic) {
     propLines.push('  instanceId?: string;');
     propLines.push(
-      '  logicOverrides?: Record<string, { visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; variants?: Record<string, string> }>;',
+      '  logicOverrides?: Record<string, { visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }>;',
     );
     propLines.push(
       '  onLogicEvent?: (kind: "click" | "double-click" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop", targetId: string, payload?: Record<string, unknown>) => void;',
@@ -914,10 +914,13 @@ function buildComponentFiles(
         );
       }
       styleParts.push(
-        `...(${dynOvExpr}?.transitionMs ? { transition: \`all \${${dynOvExpr}?.transitionMs}ms ease\` } : {})`,
+        `...(${dynOvExpr}?.clearAnimation ? { animation: "none" } : {})`,
       );
       styleParts.push(
-        `...(${dynOvExpr}?.disabled ? { pointerEvents: "none" as const, opacity: 0.5 } : {})`,
+        `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.transitionCss } : ${dynOvExpr}?.transitionMs ? { transition: \`all \${${dynOvExpr}?.transitionMs}ms ease-out\` } : {})`,
+      );
+      styleParts.push(
+        `...(${dynOvExpr}?.disabled ? { pointerEvents: "none" as const, ...(${dynOvExpr}?.opacity === undefined ? { opacity: 0.5 } : {}) } : {})`,
       );
     }
     if (styleParts.length > 0) {
@@ -1396,15 +1399,20 @@ function buildPageReactFile(
               `...(logicOverrides[${escapeTsString(node.id)}]?.transform ? { transform: logicOverrides[${escapeTsString(node.id)}]?.transform } : {})`,
             );
           }
+          if (instanceDynamicTransform || instanceDynamicOpacity) {
+            wrapperStyles.push(
+              `...(logicOverrides[${escapeTsString(node.id)}]?.clearAnimation ? { animation: "none" } : {})`,
+            );
+          }
           if (instanceDynamicTransition) {
             wrapperStyles.push(
-              `...(logicOverrides[${escapeTsString(node.id)}]?.transitionMs ? { transition: \`all \${logicOverrides[${escapeTsString(node.id)}]?.transitionMs}ms ease\` } : {})`,
+              `...(logicOverrides[${escapeTsString(node.id)}]?.transitionCss ? { transition: logicOverrides[${escapeTsString(node.id)}]?.transitionCss } : logicOverrides[${escapeTsString(node.id)}]?.transitionMs ? { transition: \`all \${logicOverrides[${escapeTsString(node.id)}]?.transitionMs}ms ease-out\` } : {})`,
             );
           }
           if (instanceDynamicDisabled) {
             wrapperAttrs.push(`aria-disabled={logicOverrides[${escapeTsString(node.id)}]?.disabled ? "true" : undefined}`);
             wrapperStyles.push(
-              `...(logicOverrides[${escapeTsString(node.id)}]?.disabled ? { pointerEvents: "none" as const, opacity: 0.5 } : {})`,
+              `...(logicOverrides[${escapeTsString(node.id)}]?.disabled ? { pointerEvents: "none" as const, ...(logicOverrides[${escapeTsString(node.id)}]?.opacity === undefined ? { opacity: 0.5 } : {}) } : {})`,
             );
           }
           if (wrapperStyles.length > 0) {
@@ -1496,14 +1504,19 @@ function buildPageReactFile(
         `...(logicOverrides[${escapeTsString(node.id)}]?.imageUrl ? { backgroundImage: \`url(\${JSON.stringify(logicOverrides[${escapeTsString(node.id)}]?.imageUrl)})\` } : {})`,
       );
     }
+    if (logicPlan.hasDynamicTransform(node.id) || logicPlan.hasDynamicOpacity(node.id) || logicPlan.hasDynamicFill(node.id)) {
+      logicStyleParts.push(
+        `...(logicOverrides[${escapeTsString(node.id)}]?.clearAnimation ? { animation: "none" } : {})`,
+      );
+    }
     if (logicPlan.hasDynamicTransition(node.id)) {
       logicStyleParts.push(
-        `...(logicOverrides[${escapeTsString(node.id)}]?.transitionMs ? { transition: \`all \${logicOverrides[${escapeTsString(node.id)}]?.transitionMs}ms ease\` } : {})`,
+        `...(logicOverrides[${escapeTsString(node.id)}]?.transitionCss ? { transition: logicOverrides[${escapeTsString(node.id)}]?.transitionCss } : logicOverrides[${escapeTsString(node.id)}]?.transitionMs ? { transition: \`all \${logicOverrides[${escapeTsString(node.id)}]?.transitionMs}ms ease-out\` } : {})`,
       );
     }
     if (logicPlan.hasDynamicDisabled(node.id)) {
       logicStyleParts.push(
-        `...(logicOverrides[${escapeTsString(node.id)}]?.disabled ? { pointerEvents: "none" as const, opacity: 0.5 } : {})`,
+        `...(logicOverrides[${escapeTsString(node.id)}]?.disabled ? { pointerEvents: "none" as const, ...(logicOverrides[${escapeTsString(node.id)}]?.opacity === undefined ? { opacity: 0.5 } : {}) } : {})`,
       );
     }
     if (logicStyleParts.length > 0) {

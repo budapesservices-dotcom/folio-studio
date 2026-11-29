@@ -404,7 +404,7 @@ function buildActionNodeSpec(
           property: 'visible',
           visibleMode: config.visibleMode,
           transitionMs: 0,
-          transitionEasing: 'ease',
+          transitionEasing: 'ease-out',
         },
       };
     case 'navigate':
@@ -433,7 +433,7 @@ function buildActionNodeSpec(
         targetNodeId: config.targetNodeId,
         property: config.layerProperty,
         transitionMs: Math.max(0, Math.min(5000, Math.round(config.transitionMs || 0))),
-        transitionEasing: 'ease',
+        transitionEasing: 'ease-out',
       };
       if (config.layerProperty === 'fill') baseData.fill = config.fill.trim() || '#2dd4bf';
       else if (config.layerProperty === 'opacity') {

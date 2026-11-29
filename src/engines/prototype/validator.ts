@@ -33,6 +33,7 @@ import {
   type PipelineOriginRef,
 } from './pipeline';
 import { validateComputedExpression } from './computedExpr';
+import { validateAndSanitizeTransform } from './layerTransition';
 import {
   containsRawSecretPattern,
   detectInlineSecretHeaders,
@@ -797,11 +798,26 @@ export function validateLogicGraphSemantics(
         if (property === 'opacity' && typeof node.data.opacity === 'number' && (node.data.opacity < 0 || node.data.opacity > 1)) {
           push('error', 'INVALID_NODE_CONFIG', `Set Layer node "${node.id}" opacity must be between 0 and 1.`, { nodeId: node.id });
         }
-        if (property === 'transform' && !hasDynamicValue && typeof node.data.transform === 'string' && node.data.transform.trim() && !sanitizeCssTransformValue(node.data.transform)) {
-          push('error', 'UNSAFE_CSS_VALUE', `Set Layer node "${node.id}" contains an unsafe CSS transform value.`, { nodeId: node.id });
+        if (property === 'transform' && !hasDynamicValue && typeof node.data.transform === 'string' && node.data.transform.trim()) {
+          if (!sanitizeCssTransformValue(node.data.transform)) {
+            push('error', 'UNSAFE_CSS_VALUE', `Set Layer node "${node.id}" contains an unsafe CSS transform value.`, { nodeId: node.id });
+          } else {
+            const check = validateAndSanitizeTransform(node.data.transform);
+            if (!check.valid) {
+              push('warning', 'INVALID_NODE_CONFIG', `Set Layer node "${node.id}" transform syntax is invalid: ${check.reason ?? 'expected CSS transform function'}.`, { nodeId: node.id });
+            }
+          }
         }
         if (property === 'image' && typeof node.data.imageUrl === 'string' && node.data.imageUrl.trim() && !sanitizeImageUrl(node.data.imageUrl.trim())) {
           push('error', 'UNSAFE_NAVIGATE_URL', `Set Layer node "${node.id}" uses an unsafe image URL.`, { nodeId: node.id });
+        }
+        if (node.data.transitionEasing === 'spring') {
+          const stiffness = node.data.springStiffness;
+          const damping = node.data.springDamping;
+          const mass = node.data.springMass;
+          if ((typeof stiffness === 'number' && stiffness <= 0) || (typeof damping === 'number' && damping <= 0) || (typeof mass === 'number' && mass <= 0)) {
+            push('warning', 'INVALID_NODE_CONFIG', `Set Layer node "${node.id}" spring parameters (stiffness, damping, mass) must be positive numbers.`, { nodeId: node.id });
+          }
         }
         break;
       }

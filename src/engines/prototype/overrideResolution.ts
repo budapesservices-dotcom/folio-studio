@@ -26,6 +26,7 @@ import type {
   DesignTokenCollection,
 } from '../../core/document/types';
 import { COMPONENT_INSTANCE_NODE_SEP } from './componentScope';
+import type { LayerPropertyTransitionSpec } from './layerTransition';
 
 export interface PrototypeNodeOverride {
   visible?: boolean;
@@ -37,6 +38,8 @@ export interface PrototypeNodeOverride {
   imageUrl?: string;
   disabled?: boolean;
   variantSelection?: Record<string, string>;
+  /** Per-property transition specs (duration, easing, spring physics) recorded by Set Layer actions. */
+  transitions?: Record<string, LayerPropertyTransitionSpec>;
 }
 
 export type OverridePropertySource = 'variant' | 'slot' | 'local' | 'runtime';
@@ -95,7 +98,7 @@ export function extractLayerOverrideEntries(
   if (!override) return [];
   const entries: Array<[string, unknown]> = [];
   for (const [key, value] of Object.entries(override)) {
-    if (key === 'variantSelection') continue;
+    if (key === 'variantSelection' || key === 'transitions') continue;
     if (value !== undefined) {
       entries.push([key, value]);
     }
@@ -118,7 +121,7 @@ export function hasActiveNodeOverrides(
       return true;
     }
     for (const [key, value] of Object.entries(override)) {
-      if (key === 'variantSelection' || value === undefined) continue;
+      if (key === 'variantSelection' || key === 'transitions' || value === undefined) continue;
       if (key === 'transform' && typeof value === 'string' && value.trim().length === 0) {
         continue;
       }
@@ -256,6 +259,13 @@ export function clonePrototypeNodeOverride(override: PrototypeNodeOverride): Pro
   const cloned: PrototypeNodeOverride = { ...override };
   if (override.variantSelection) {
     cloned.variantSelection = { ...override.variantSelection };
+  }
+  if (override.transitions) {
+    const nextTransitions: Record<string, LayerPropertyTransitionSpec> = {};
+    for (const [prop, spec] of Object.entries(override.transitions)) {
+      nextTransitions[prop] = spec.spring ? { ...spec, spring: { ...spec.spring } } : { ...spec };
+    }
+    cloned.transitions = nextTransitions;
   }
   return cloned;
 }

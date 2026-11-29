@@ -404,17 +404,20 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     const snap = runtime.dispatchNodeEvent(fx.groupAId, 'click');
     expect(snap.privateMemory[`${toggle.id}:${fx.groupAId}`]).toBe(true);
     expect(snap.nodeOverrides[fx.rectAId]?.fill).toBe('#10B981');
+    expect(snap.nodeOverrides[fx.rectAId]?.transitions?.fill?.durationMs).toBe(250);
+    expect(snap.nodeOverrides[fx.rectAId]?.transitions?.fill?.easing).toBe('ease-out');
     expect(snap.nodeOverrides[fx.dotAId]?.opacity).toBe(0.35);
     expect(snap.nodeOverrides[fx.dotAId]?.transform).toBe('scale(1.2)');
     expect(snap.nodeOverrides[fx.triggerBtnId]?.disabled).toBe(true);
 
-    // 2. Live Preview Micro-Runtime
+    // 2. Live Preview Micro-Runtime (uses per-property RAF easing engine instead of clobbering `style.transition = "all ...ms ease"`)
     const script = buildLivePreviewLogicScript(project, page);
     expect(script).not.toBeNull();
+    expect(script!).toContain('runLayerPropertyTween');
     const harness = createParityPreviewHarness(script!, [fx.groupAId, fx.rectAId, fx.dotAId, fx.triggerBtnId]);
     harness.click(fx.groupAId);
     expect(harness.elements.get(fx.rectAId)?.style.background).toBe('#10B981');
-    expect(harness.elements.get(fx.rectAId)?.style.transition).toBe('all 250ms ease');
+    expect(harness.elements.get(fx.rectAId)?.style.transition).toBe('');
     expect(harness.elements.get(fx.dotAId)?.style.opacity).toBe('0.35');
     expect(harness.elements.get(fx.dotAId)?.style.transform).toBe('scale(1.2)');
     expect(harness.elements.get(fx.triggerBtnId)?.disabled).toBe(true);

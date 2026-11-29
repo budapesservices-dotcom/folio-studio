@@ -12,6 +12,7 @@ import type {
   LogicVariableDefinition,
 } from '../../core/document/types';
 import {
+  DEFAULT_LAYER_SPRING_PARAMS,
   getNodeTargetMode,
   getScopedUpstreamOutputs,
   getSessionNetworkTestToken,
@@ -22,6 +23,8 @@ import {
   parseSafeRuntimeHeaders,
   resolveAstNodeById,
   serializeVisualTransformToCss,
+  SET_LAYER_EASING_OPTIONS,
+  validateAndSanitizeTransform,
   type LogicPortDataType,
   type PipelineOriginChildRef,
   type PipelineTargetMode,
@@ -1743,7 +1746,15 @@ export function NodeLogicNodeFields({
             <select
               class="select-field"
               value={property}
-              onChange={(event) => onUpdateNodeData(node.id, { property: event.currentTarget.value })}
+              onChange={(event) => {
+                const nextProp = event.currentTarget.value;
+                const patch: Record<string, string | number | boolean | null> = { property: nextProp };
+                // Clear stale pipelineRef when switching property type so e.g. boolean/numeric refs never leak into transform.
+                if (typeof node.data.pipelineRef === 'string' && node.data.pipelineRef.trim().length > 0) {
+                  patch.pipelineRef = '';
+                }
+                onUpdateNodeData(node.id, patch);
+              }}
             >
               <option value="visible">Visible (Show / Hide / Toggle)</option>
               <option value="fill">Fill Color</option>
@@ -2009,11 +2020,18 @@ export function NodeLogicNodeFields({
                       value={rawTransform}
                       onInput={(event) => onUpdateNodeData(node.id, { transform: event.currentTarget.value })}
                     />
-                    {!parsedTransform.supported && (
-                      <span class="nl-field-hint">
-                        Custom CSS syntax detected · preserved directly in CSS Mode.
-                      </span>
-                    )}
+                    {!parsedTransform.supported && (() => {
+                      const check = validateAndSanitizeTransform(rawTransform);
+                      return check.valid ? (
+                        <span class="nl-field-hint">
+                          Custom CSS syntax detected · preserved directly in CSS Mode.
+                        </span>
+                      ) : (
+                        <span class="nl-field-error">
+                          {check.reason ?? 'Enter a valid CSS transform like translateX(40px) rotate(15deg) scale(1.1).'}
+                        </span>
+                      );
+                    })()}
                   </label>
                 )}
               </div>
@@ -2063,10 +2081,12 @@ export function NodeLogicNodeFields({
                 class="nl-input nl-tabular"
                 type="number"
                 min={0}
+                max={5000}
                 step={50}
+                data-testid="nl-set-layer-transition-ms"
                 value={typeof node.data.transitionMs === 'number' ? node.data.transitionMs : 0}
                 onInput={(event) => {
-                  const next = Math.max(0, Number(event.currentTarget.value));
+                  const next = Math.max(0, Math.min(5000, Number(event.currentTarget.value)));
                   onUpdateNodeData(node.id, { transitionMs: Number.isFinite(next) ? next : 0 });
                 }}
               />
@@ -2075,16 +2095,70 @@ export function NodeLogicNodeFields({
               <span>Easing</span>
               <select
                 class="select-field"
+                data-testid="nl-set-layer-transition-easing"
                 value={typeof node.data.transitionEasing === 'string' ? node.data.transitionEasing : 'ease-out'}
                 onChange={(event) => onUpdateNodeData(node.id, { transitionEasing: event.currentTarget.value })}
               >
-                <option value="ease-out">Ease Out</option>
-                <option value="ease-in-out">Ease In-Out</option>
-                <option value="linear">Linear</option>
-                <option value="spring">Spring</option>
+                {SET_LAYER_EASING_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
+          {node.data.transitionEasing === 'spring' && (
+            <div class="nl-field-grid nl-field-grid-2" data-testid="nl-set-layer-spring-params">
+              <label class="nl-field">
+                <span>Stiffness</span>
+                <input
+                  class="nl-input nl-tabular"
+                  type="number"
+                  min={10}
+                  max={2000}
+                  step={10}
+                  data-testid="nl-spring-stiffness"
+                  value={typeof node.data.springStiffness === 'number' ? node.data.springStiffness : DEFAULT_LAYER_SPRING_PARAMS.stiffness}
+                  onInput={(event) => {
+                    const next = Math.max(10, Math.min(2000, Number(event.currentTarget.value)));
+                    onUpdateNodeData(node.id, { springStiffness: Number.isFinite(next) ? next : DEFAULT_LAYER_SPRING_PARAMS.stiffness });
+                  }}
+                />
+              </label>
+              <label class="nl-field">
+                <span>Damping</span>
+                <input
+                  class="nl-input nl-tabular"
+                  type="number"
+                  min={1}
+                  max={200}
+                  step={1}
+                  data-testid="nl-spring-damping"
+                  value={typeof node.data.springDamping === 'number' ? node.data.springDamping : DEFAULT_LAYER_SPRING_PARAMS.damping}
+                  onInput={(event) => {
+                    const next = Math.max(1, Math.min(200, Number(event.currentTarget.value)));
+                    onUpdateNodeData(node.id, { springDamping: Number.isFinite(next) ? next : DEFAULT_LAYER_SPRING_PARAMS.damping });
+                  }}
+                />
+              </label>
+              <label class="nl-field">
+                <span>Mass</span>
+                <input
+                  class="nl-input nl-tabular"
+                  type="number"
+                  min={0.1}
+                  max={20}
+                  step={0.1}
+                  data-testid="nl-spring-mass"
+                  value={typeof node.data.springMass === 'number' ? node.data.springMass : DEFAULT_LAYER_SPRING_PARAMS.mass}
+                  onInput={(event) => {
+                    const next = Math.max(0.1, Math.min(20, Number(event.currentTarget.value)));
+                    onUpdateNodeData(node.id, { springMass: Number.isFinite(next) ? next : DEFAULT_LAYER_SPRING_PARAMS.mass });
+                  }}
+                />
+              </label>
+            </div>
+          )}
         </>
       );
     }

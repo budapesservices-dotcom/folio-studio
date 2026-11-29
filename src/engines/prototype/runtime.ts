@@ -35,6 +35,16 @@ import {
 } from './componentScope';
 import { evaluateComputedExpression } from './computedExpr';
 import {
+  buildLayerPropertyTransitionSpec,
+  composeSamePassTransform,
+  evaluateLayerTransitionProgress,
+  interpolateFillColor,
+  interpolateOpacityValue,
+  interpolateTransformString,
+  validateAndSanitizeTransform,
+  type LayerPropertyTransitionSpec,
+} from './layerTransition';
+import {
   applyPrototypeOverrideToNode,
   clonePrototypeNodeOverride,
   computeMasterEffectiveNodeOverrides,
@@ -56,6 +66,7 @@ import {
 } from './pipeline';
 
 export type { PrototypeNodeOverride };
+export type ActiveLayerTransition = LayerPropertyTransitionSpec & { readonly targetNodeId: string };
 
 export const MAX_LOGIC_EXECUTION_STEPS = 256;
 const HARD_MAX_EXECUTION_STEPS = 1024;
@@ -167,6 +178,12 @@ export interface PrototypeRuntime {
   setVariable(variableId: string, value: LogicVariableValue): PrototypeRuntimeSnapshot;
   reset(): PrototypeRuntimeSnapshot;
   getSnapshot(): PrototypeRuntimeSnapshot;
+  /** Returns active Set Layer property transitions triggered by the latest dispatch. */
+  getActiveTransitions(): readonly ActiveLayerTransition[];
+  /** Returns the longest active Set Layer transition duration (ms), or 0 if all are instant. */
+  getMaxTransitionDurationMs(): number;
+  /** Evaluates interpolated node overrides at `elapsedMs` using the exact easing/spring curves. */
+  evaluateOverridesAtTime(elapsedMs: number): Record<string, PrototypeNodeOverride>;
 }
 
 interface BakedFrameNodeIndex {
@@ -684,6 +701,8 @@ export function createPrototypeRuntime(
     recomputeComputedVariables();
   };
 
+  let activeTransitions = new Map<string, ActiveLayerTransition>();
+
   const resetState = () => {
     activeThemeId = tokens.activeThemeId;
     mounted = false;
@@ -691,6 +710,7 @@ export function createPrototypeRuntime(
     privateMemory = {};
     memoryStorage = { local: new Map(), session: new Map() };
     nodeOverrides = {};
+    activeTransitions = new Map();
     playedAnimations = [];
     toasts = [];
     trace = [];
@@ -1220,12 +1240,27 @@ export function createPrototypeRuntime(
     readonly request: PrototypeHttpProxyRequest;
   }
 
+  interface DispatchExecutionContext {
+    steps: number;
+    readonly transformedTargets: Set<string>;
+    readonly initialTransformByTarget: Map<string, string>;
+  }
+
   const runExecutionQueue = (
     initialQueue: ExecutionQueueItem[],
     pendingAsyncJobs?: PendingLiveHttpJob[],
+    sharedDispatch?: DispatchExecutionContext,
   ) => {
     const queue: ExecutionQueueItem[] = [...initialQueue];
-    let dispatchSteps = 0;
+    const isTopLevel = !sharedDispatch;
+    const dispatch: DispatchExecutionContext = sharedDispatch ?? {
+      steps: 0,
+      transformedTargets: new Set<string>(),
+      initialTransformByTarget: new Map<string, string>(),
+    };
+    if (isTopLevel) {
+      activeTransitions = new Map();
+    }
 
     interface ActiveFrameTraceGroup {
       readonly frame: LogicFrame;
@@ -1296,7 +1331,7 @@ export function createPrototypeRuntime(
     };
 
     while (queue.length > 0) {
-      if (dispatchSteps >= maxSteps) {
+      if (dispatch.steps >= maxSteps) {
         warnings.push(`Execution halted after reaching the deterministic step budget (${maxSteps}).`);
         break;
       }
@@ -1312,7 +1347,7 @@ export function createPrototypeRuntime(
         firedOnceEvents.add(onceKey);
       }
 
-      dispatchSteps += 1;
+      dispatch.steps += 1;
       totalSteps += 1;
       const visiting = new Set<string>();
       const activeBakedEntry = next.indexed.compiledStepByNodeId.get(node.id);
@@ -1711,6 +1746,7 @@ export function createPrototypeRuntime(
           const astNode = resolveAstNodeById(targetNodeId, astNodesById, componentsById, tokens);
           if (!astNode) {
             warnings.push(`Set Layer "${node.id}" target node "${targetNodeId}" not found.`);
+            enqueueOutgoing(next.indexed, node.id, 'next', ctx);
             break;
           }
           const property = String(node.data.property ?? 'text');
@@ -1718,55 +1754,101 @@ export function createPrototypeRuntime(
           const connectedVal = hasDynVal
             ? resolveInputValue(next.indexed, node, 'value', null, visiting, ctx, 'pipelineRef')
             : undefined;
+          const prevEffectiveOv = getEffectiveNodeOverride(targetNodeId);
+          const effectiveAst = resolveEffectiveAstNodeById(targetNodeId);
           const ov = ensureNodeOverride(targetNodeId);
           let appliedValue: unknown = null;
+          let fromValue: unknown = undefined;
+          let didApply = true;
 
           if (property === 'visible') {
+            const curVis = prevEffectiveOv?.visible ?? effectiveAst?.visible ?? astNode.visible;
+            fromValue = curVis;
             if (hasDynVal) {
               ov.visible = Boolean(connectedVal);
             } else {
               const mode = String(node.data.visibleMode ?? 'toggle');
-              const effectiveAst = resolveEffectiveAstNodeById(targetNodeId);
-              const curVis = getEffectiveNodeOverride(targetNodeId)?.visible ?? effectiveAst?.visible ?? astNode.visible;
               ov.visible = mode === 'show' ? true : mode === 'hide' ? false : !curVis;
             }
             appliedValue = ov.visible;
           } else if (property === 'fill') {
+            const baseFill = getNodeBasePropertyValue(effectiveAst ?? astNode, 'fill');
+            fromValue = prevEffectiveOv?.fill ?? (typeof baseFill === 'string' ? baseFill : '');
             const fill = String(hasDynVal ? connectedVal ?? '' : node.data.fill ?? '').trim();
             if (!isSafeCssColorValue(fill)) {
               warnings.push(`Set Layer "${node.id}" blocked unsafe CSS fill color.`);
-              break;
+              didApply = false;
+            } else {
+              ov.fill = fill;
+              appliedValue = fill;
             }
-            ov.fill = fill;
-            appliedValue = fill;
           } else if (property === 'opacity') {
+            fromValue = prevEffectiveOv?.opacity ?? effectiveAst?.opacity ?? astNode.opacity;
             const rawOp = Number(hasDynVal ? connectedVal : node.data.opacity ?? 1);
             ov.opacity = Number.isFinite(rawOp) ? Math.max(0, Math.min(1, rawOp)) : 1;
             appliedValue = ov.opacity;
           } else if (property === 'transform') {
+            if (!dispatch.initialTransformByTarget.has(targetNodeId)) {
+              dispatch.initialTransformByTarget.set(targetNodeId, prevEffectiveOv?.transform ?? '');
+            }
+            fromValue = dispatch.initialTransformByTarget.get(targetNodeId) ?? '';
             const rawTransform = String(hasDynVal ? connectedVal ?? '' : node.data.transform ?? '').trim();
-            const safeTransform = sanitizeCssTransformValue(rawTransform);
-            if (rawTransform && !safeTransform) {
+            const safeRaw = sanitizeCssTransformValue(rawTransform);
+            if (rawTransform && !safeRaw) {
               warnings.push(`Set Layer "${node.id}" blocked unsafe CSS transform value.`);
+              didApply = false;
             } else {
-              ov.transform = safeTransform;
-              appliedValue = safeTransform;
+              const validation = validateAndSanitizeTransform(rawTransform);
+              if (!validation.valid) {
+                warnings.push(`Set Layer "${node.id}" ignored invalid CSS transform value "${rawTransform}".`);
+                didApply = false;
+              } else {
+                const nextTransform = dispatch.transformedTargets.has(targetNodeId)
+                  ? composeSamePassTransform(ov.transform, validation.value)
+                  : validation.value;
+                dispatch.transformedTargets.add(targetNodeId);
+                ov.transform = nextTransform;
+                appliedValue = nextTransform;
+              }
             }
           } else if (property === 'text') {
+            const baseText = getNodeBasePropertyValue(effectiveAst ?? astNode, 'text');
+            fromValue = prevEffectiveOv?.text ?? (typeof baseText === 'string' ? baseText : '');
             ov.text = String(hasDynVal ? connectedVal ?? '' : node.data.text ?? '');
             appliedValue = ov.text;
           } else if (property === 'image') {
+            fromValue = prevEffectiveOv?.imageUrl ?? '';
             const url = String(hasDynVal ? connectedVal ?? '' : node.data.imageUrl ?? '').trim();
             const safeUrl = url ? sanitizeImageUrl(url) : '';
             if (url && !safeUrl) {
               warnings.push(`Set Layer "${node.id}" blocked unsafe image URL.`);
+              didApply = false;
             } else {
               ov.imageUrl = safeUrl ?? '';
               appliedValue = safeUrl ?? '';
             }
           } else if (property === 'disabled') {
+            fromValue = prevEffectiveOv?.disabled ?? false;
             ov.disabled = hasDynVal ? Boolean(connectedVal) : Boolean(node.data.disabled);
             appliedValue = ov.disabled;
+          }
+
+          if (didApply) {
+            const transitionSpec = buildLayerPropertyTransitionSpec(property, node.data, fromValue, appliedValue);
+            const transitionKey = `${targetNodeId}:${property}`;
+            if (transitionSpec) {
+              if (!ov.transitions) ov.transitions = {};
+              ov.transitions[property] = transitionSpec;
+              activeTransitions.set(transitionKey, { ...transitionSpec, targetNodeId });
+            } else {
+              if (ov.transitions && Object.prototype.hasOwnProperty.call(ov.transitions, property)) {
+                delete ov.transitions[property];
+                if (Object.keys(ov.transitions).length === 0) {
+                  delete ov.transitions;
+                }
+              }
+              activeTransitions.delete(transitionKey);
+            }
           }
 
           const stepPayload: PipelineStepOutput = {
@@ -2247,8 +2329,20 @@ export function createPrototypeRuntime(
             originLayerId: ctx.origin?.layerId ?? null,
             payload: stepPayload,
           });
-          enqueueOutgoing(next.indexed, node.id, 'step1', nextCtx);
-          enqueueOutgoing(next.indexed, node.id, 'step2', nextCtx);
+          const step1Items = collectOutgoingForPort(next.indexed, node.id, 'step1', nextCtx);
+          const step2Items = collectOutgoingForPort(next.indexed, node.id, 'step2', nextCtx);
+          if (mode === 'parallel') {
+            if (step1Items.length > 0 || step2Items.length > 0) {
+              runExecutionQueue([...step1Items, ...step2Items], pendingAsyncJobs, dispatch);
+            }
+          } else {
+            if (step1Items.length > 0) {
+              runExecutionQueue(step1Items, pendingAsyncJobs, dispatch);
+            }
+            if (step2Items.length > 0) {
+              runExecutionQueue(step2Items, pendingAsyncJobs, dispatch);
+            }
+          }
           enqueueOutgoing(next.indexed, node.id, 'done', nextCtx);
           break;
         }
@@ -2849,5 +2943,59 @@ export function createPrototypeRuntime(
     },
 
     getSnapshot,
+
+    getActiveTransitions() {
+      return [...activeTransitions.values()].map((entry) => ({
+        ...entry,
+        ...(entry.spring ? { spring: { ...entry.spring } } : {}),
+      }));
+    },
+
+    getMaxTransitionDurationMs() {
+      let maxMs = 0;
+      for (const entry of activeTransitions.values()) {
+        if (entry.durationMs > maxMs) maxMs = entry.durationMs;
+      }
+      return maxMs;
+    },
+
+    evaluateOverridesAtTime(elapsedMs: number) {
+      const evaluated = getEffectiveOverridesMap();
+      if (activeTransitions.size === 0) return evaluated;
+      const safeElapsed = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
+
+      for (const tr of activeTransitions.values()) {
+        const rawT = tr.durationMs <= 0 ? 1 : Math.max(0, Math.min(1, safeElapsed / tr.durationMs));
+        if (rawT >= 1) continue;
+        const eased = evaluateLayerTransitionProgress(rawT, tr.easing, tr.spring, tr.durationMs);
+        const target = evaluated[tr.targetNodeId]
+          ? clonePrototypeNodeOverride(evaluated[tr.targetNodeId])
+          : {};
+        if (tr.property === 'transform') {
+          target.transform = interpolateTransformString(
+            typeof tr.fromValue === 'string' ? tr.fromValue : '',
+            typeof tr.toValue === 'string' ? tr.toValue : '',
+            eased,
+            rawT,
+          );
+        } else if (tr.property === 'opacity') {
+          target.opacity = interpolateOpacityValue(
+            typeof tr.fromValue === 'number' ? tr.fromValue : 1,
+            typeof tr.toValue === 'number' ? tr.toValue : 1,
+            eased,
+            rawT,
+          );
+        } else if (tr.property === 'fill') {
+          target.fill = interpolateFillColor(
+            typeof tr.fromValue === 'string' ? tr.fromValue : '',
+            typeof tr.toValue === 'string' ? tr.toValue : '',
+            eased,
+            rawT,
+          );
+        }
+        evaluated[tr.targetNodeId] = target;
+      }
+      return evaluated;
+    },
   };
 }

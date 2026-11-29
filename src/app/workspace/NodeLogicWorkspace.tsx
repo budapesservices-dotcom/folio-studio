@@ -583,7 +583,54 @@ export default function NodeLogicWorkspace({
 
   // Headless PrototypeRuntime instance rebuilt cleanly when project changes
   const runtimeRef = useRef<PrototypeRuntime | null>(null);
+  const transitionRafRef = useRef<number | null>(null);
   const [runtimeSnapshot, setRuntimeSnapshot] = useState<PrototypeRuntimeSnapshot | null>(null);
+
+  const cancelRuntimeTransitionPlayback = useCallback(() => {
+    if (transitionRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(transitionRafRef.current);
+    }
+    transitionRafRef.current = null;
+  }, []);
+
+  const commitRuntimeSnapshotWithTransitions = useCallback(
+    (runtime: PrototypeRuntime, settledSnap: PrototypeRuntimeSnapshot) => {
+      cancelRuntimeTransitionPlayback();
+      const maxDurationMs = runtime.getMaxTransitionDurationMs();
+      if (maxDurationMs <= 0 || typeof requestAnimationFrame !== 'function') {
+        setRuntimeSnapshot(settledSnap);
+        return;
+      }
+      let startTime: number | null = null;
+      const tick = (ts: number) => {
+        if (runtimeRef.current !== runtime) {
+          transitionRafRef.current = null;
+          return;
+        }
+        const now = typeof ts === 'number' ? ts : Date.now();
+        if (startTime === null) startTime = now;
+        const elapsed = Math.max(0, now - startTime);
+        if (elapsed >= maxDurationMs) {
+          transitionRafRef.current = null;
+          setRuntimeSnapshot(settledSnap);
+          return;
+        }
+        const frameOverrides = runtime.evaluateOverridesAtTime(elapsed);
+        setRuntimeSnapshot({
+          ...settledSnap,
+          nodeOverrides: frameOverrides,
+        });
+        transitionRafRef.current = requestAnimationFrame(tick);
+      };
+      // Emit initial frame immediately so transitions start cleanly from fromValue
+      setRuntimeSnapshot({
+        ...settledSnap,
+        nodeOverrides: runtime.evaluateOverridesAtTime(0),
+      });
+      transitionRafRef.current = requestAnimationFrame(tick);
+    },
+    [cancelRuntimeTransitionPlayback],
+  );
 
   const targetPageIdForRuntime =
     activeGraph?.scope === 'page' && activeGraph.targetId
@@ -599,13 +646,14 @@ export default function NodeLogicWorkspace({
         : undefined;
 
   useEffect(() => {
+    cancelRuntimeTransitionPlayback();
     const nextRuntime = createPrototypeRuntime(project, {
       pageId: targetPageIdForRuntime,
       ...(targetComponentIdForRuntime ? { componentId: targetComponentIdForRuntime } : {}),
     });
     runtimeRef.current = nextRuntime;
     setRuntimeSnapshot(nextRuntime.getSnapshot());
-  }, [project, targetPageIdForRuntime, targetComponentIdForRuntime]);
+  }, [project, targetPageIdForRuntime, targetComponentIdForRuntime, cancelRuntimeTransitionPlayback]);
 
   useEffect(() => {
     const scope = activeGraph?.scope ?? effectiveOwnerContext.scope;
@@ -619,8 +667,9 @@ export default function NodeLogicWorkspace({
   }, [runtimeSnapshot, activeGraph?.scope, effectiveOwnerContext.scope, targetComponentIdForRuntime, targetPageIdForRuntime, onRuntimeSnapshotChange]);
 
   useEffect(() => () => {
+    cancelRuntimeTransitionPlayback();
     onRuntimeSnapshotChange?.(null, 'page', undefined);
-  }, [onRuntimeSnapshotChange]);
+  }, [cancelRuntimeTransitionPlayback, onRuntimeSnapshotChange]);
 
   const commitGraphUpdate = useCallback(
     (nextGraph: LogicGraph, description: string) => {
@@ -3091,38 +3140,39 @@ export default function NodeLogicWorkspace({
           }}
           onRunMount={() => {
             if (!runtimeRef.current) return;
+            const activeRuntime = runtimeRef.current;
             const hasLiveNodes = project.logicGraphs.some((g) =>
               g.nodes.some(
                 (n) => (n.type === 'network.http' || n.type === 'source.external') && n.data.executionMode === 'live',
               ),
             );
             if (hasLiveNodes) {
-              const activeRuntime = runtimeRef.current;
               void activeRuntime.mountAsync().then((snap) => {
-                if (runtimeRef.current === activeRuntime) setRuntimeSnapshot(snap);
+                if (runtimeRef.current === activeRuntime) commitRuntimeSnapshotWithTransitions(activeRuntime, snap);
               });
               return;
             }
-            setRuntimeSnapshot(runtimeRef.current.mount());
+            commitRuntimeSnapshotWithTransitions(activeRuntime, activeRuntime.mount());
           }}
           onTriggerNodeEvent={(targetAstNodeId: string, eventKind: LogicNodeEventKind) => {
             if (!runtimeRef.current) return;
+            const activeRuntime = runtimeRef.current;
             const hasLiveNodes = project.logicGraphs.some((g) =>
               g.nodes.some(
                 (n) => (n.type === 'network.http' || n.type === 'source.external') && n.data.executionMode === 'live',
               ),
             );
             if (hasLiveNodes) {
-              const activeRuntime = runtimeRef.current;
               void activeRuntime.dispatchNodeEventAsync(targetAstNodeId, eventKind).then((snap) => {
-                if (runtimeRef.current === activeRuntime) setRuntimeSnapshot(snap);
+                if (runtimeRef.current === activeRuntime) commitRuntimeSnapshotWithTransitions(activeRuntime, snap);
               });
               return;
             }
-            setRuntimeSnapshot(runtimeRef.current.dispatchNodeEvent(targetAstNodeId, eventKind));
+            commitRuntimeSnapshotWithTransitions(activeRuntime, activeRuntime.dispatchNodeEvent(targetAstNodeId, eventKind));
           }}
           onResetRuntime={() => {
             if (!runtimeRef.current) return;
+            cancelRuntimeTransitionPlayback();
             setRuntimeSnapshot(runtimeRef.current.reset());
           }}
           onUpgradeLegacyNode={(nodeId) => {
