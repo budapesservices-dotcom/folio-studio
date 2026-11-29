@@ -35,6 +35,10 @@ import {
 import { validateComputedExpression } from './computedExpr';
 import { validateAndSanitizeTransform } from './layerTransition';
 import {
+  parseSetLayerActionsConfig,
+  type SetLayerTargetSelector,
+} from './setLayerActions';
+import {
   containsRawSecretPattern,
   detectInlineSecretHeaders,
   hasEmbeddedUrlCredentials,
@@ -417,10 +421,11 @@ export function validateLogicGraphSemantics(
       }
     }
 
-    const resolveActionTarget = (
+    const resolveTargetSelector = (
       nodeLabel: string,
-    ): { readonly targetNode: DesignNode | undefined; readonly failed: boolean } => {
-      if (getNodeTargetMode(node) === 'pipeline') {
+      selector: SetLayerTargetSelector,
+    ): { readonly targetNode: DesignNode | undefined; readonly failed: boolean; readonly resolvedId: string } => {
+      if (selector.targetMode === 'pipeline') {
         const origins = ensureUpstreamOrigins();
         if (origins.length === 0) {
           push(
@@ -429,10 +434,9 @@ export function validateLogicGraphSemantics(
             `${nodeLabel} uses "Inherit from Pipeline", but no upstream Event or Element Source with a bound layer is connected.`,
             { nodeId: node.id },
           );
-          return { targetNode: undefined, failed: true };
+          return { targetNode: undefined, failed: true, resolvedId: '' };
         }
-        const pipelineChildId =
-          typeof node.data.pipelineChildId === 'string' ? node.data.pipelineChildId.trim() : '';
+        const pipelineChildId = selector.pipelineChildId.trim();
         if (pipelineChildId) {
           const matchingOrigin = origins.find(
             (orig) =>
@@ -446,27 +450,43 @@ export function validateLogicGraphSemantics(
               `${nodeLabel} targets pipeline child "${pipelineChildId}", which is not inside the connected upstream origin.`,
               { nodeId: node.id },
             );
-            return { targetNode: undefined, failed: true };
+            return { targetNode: undefined, failed: true, resolvedId: '' };
           }
           const resolvedChild = resolveAstNodeById(pipelineChildId, astNodesById, componentsById);
-          return { targetNode: resolvedChild, failed: !resolvedChild };
+          return { targetNode: resolvedChild, failed: !resolvedChild, resolvedId: resolvedChild ? pipelineChildId : '' };
         }
         const primaryOrigin = origins[0];
         const resolvedOrigin = resolveAstNodeById(primaryOrigin.layerId, astNodesById, componentsById);
-        return { targetNode: resolvedOrigin, failed: !resolvedOrigin };
+        return {
+          targetNode: resolvedOrigin,
+          failed: !resolvedOrigin,
+          resolvedId: resolvedOrigin ? primaryOrigin.layerId : '',
+        };
       }
 
-      const resolved = targetNodeId ? resolveAstNodeById(targetNodeId, astNodesById, componentsById) : undefined;
+      const rawId = selector.targetNodeId.trim();
+      const resolved = rawId ? resolveAstNodeById(rawId, astNodesById, componentsById) : undefined;
       if (!resolved) {
         push(
           'error',
           'MISSING_TARGET_NODE',
-          `${nodeLabel} node "${node.id}" references missing AST node "${targetNodeId}".`,
+          `${nodeLabel} node "${node.id}" references missing AST node "${rawId}".`,
           { nodeId: node.id },
         );
-        return { targetNode: undefined, failed: true };
+        return { targetNode: undefined, failed: true, resolvedId: '' };
       }
-      return { targetNode: resolved, failed: false };
+      return { targetNode: resolved, failed: false, resolvedId: rawId };
+    };
+
+    const resolveActionTarget = (
+      nodeLabel: string,
+    ): { readonly targetNode: DesignNode | undefined; readonly failed: boolean } => {
+      const result = resolveTargetSelector(nodeLabel, {
+        targetMode: getNodeTargetMode(node),
+        targetNodeId: targetNodeId,
+        pipelineChildId: typeof node.data.pipelineChildId === 'string' ? node.data.pipelineChildId.trim() : '',
+      });
+      return { targetNode: result.targetNode, failed: result.failed };
     };
 
     switch (node.type) {
@@ -778,47 +798,139 @@ export function validateLogicGraphSemantics(
       }
 
       case 'action.set-layer': {
+        const validateSetLayerPropertyValues = (
+          labelPrefix: string,
+          targetNode: DesignNode | undefined,
+          property: string,
+          propData: Readonly<Record<string, unknown>>,
+          hasDynamicValue: boolean,
+        ) => {
+          if (targetNode && property === 'fill' && (targetNode.type === 'group' || targetNode.type === 'component-instance')) {
+            push(
+              'warning',
+              'INCOMPATIBLE_TARGET_NODE',
+              `${labelPrefix} sets fill on ${targetNode.type} "${targetNode.name}". Select a child shape from the pipeline target instead.`,
+              { nodeId: node.id },
+            );
+          }
+          if (property === 'fill' && !hasDynamicValue) {
+            const fill = typeof propData.fill === 'string' ? propData.fill : '';
+            if (!isSafeCssColorValue(fill)) {
+              push('error', 'UNSAFE_CSS_VALUE', `${labelPrefix} contains an invalid or unsafe CSS color value.`, { nodeId: node.id });
+            }
+          }
+          if (property === 'opacity' && typeof propData.opacity === 'number' && (propData.opacity < 0 || propData.opacity > 1)) {
+            push('error', 'INVALID_NODE_CONFIG', `${labelPrefix} opacity must be between 0 and 1.`, { nodeId: node.id });
+          }
+          if (property === 'transform' && !hasDynamicValue && typeof propData.transform === 'string' && propData.transform.trim()) {
+            if (!sanitizeCssTransformValue(propData.transform)) {
+              push('error', 'UNSAFE_CSS_VALUE', `${labelPrefix} contains an unsafe CSS transform value.`, { nodeId: node.id });
+            } else {
+              const check = validateAndSanitizeTransform(propData.transform);
+              if (!check.valid) {
+                push('warning', 'INVALID_NODE_CONFIG', `${labelPrefix} transform syntax is invalid: ${check.reason ?? 'expected CSS transform function'}.`, { nodeId: node.id });
+              }
+            }
+          }
+          if (property === 'image' && typeof propData.imageUrl === 'string' && propData.imageUrl.trim() && !sanitizeImageUrl(propData.imageUrl.trim())) {
+            push('error', 'UNSAFE_NAVIGATE_URL', `${labelPrefix} uses an unsafe image URL.`, { nodeId: node.id });
+          }
+          if (propData.transitionEasing === 'spring') {
+            const stiffness = propData.springStiffness;
+            const damping = propData.springDamping;
+            const mass = propData.springMass;
+            if ((typeof stiffness === 'number' && stiffness <= 0) || (typeof damping === 'number' && damping <= 0) || (typeof mass === 'number' && mass <= 0)) {
+              push('warning', 'INVALID_NODE_CONFIG', `${labelPrefix} spring parameters (stiffness, damping, mass) must be positive numbers.`, { nodeId: node.id });
+            }
+          }
+        };
+
+        const parsedMulti = parseSetLayerActionsConfig(node.data);
+        if (parsedMulti.mode === 'invalid') {
+          for (const err of parsedMulti.errors) {
+            push('error', err.code, `Set Layer node "${node.id}": ${err.message}`, { nodeId: node.id });
+          }
+          break;
+        }
+
+        if (parsedMulti.mode === 'multi') {
+          const seenResolvedTargetProps = new Set<string>();
+          for (const group of parsedMulti.config.targets) {
+            const { targetNode, resolvedId } = resolveTargetSelector(`Set Layer (${group.id})`, group.target);
+            for (const prop of group.properties) {
+              if (resolvedId) {
+                const resolvedKey = `${resolvedId}:${prop.property}`;
+                if (seenResolvedTargetProps.has(resolvedKey)) {
+                  push(
+                    'error',
+                    'DUPLICATE_SET_LAYER_PROPERTY',
+                    `Set Layer node "${node.id}" targets layer "${resolvedId}" property "${prop.property}" more than once.`,
+                    { nodeId: node.id },
+                  );
+                } else {
+                  seenResolvedTargetProps.add(resolvedKey);
+                }
+              }
+
+              const rawRef = typeof prop.pipelineRef === 'string' ? prop.pipelineRef.trim() : '';
+              if (rawRef) {
+                const parsedRef = parsePipelineRef(rawRef);
+                if (!parsedRef) {
+                  push(
+                    'error',
+                    'INVALID_PIPELINE_REF',
+                    `Set Layer node "${node.id}" (${group.id}.${prop.property}) has an invalid pipeline data reference "${rawRef}".`,
+                    { nodeId: node.id },
+                  );
+                } else if (parsedRef.kind === 'origin') {
+                  if (ensureUpstreamOrigins().length === 0) {
+                    push(
+                      'error',
+                      'DISCONNECTED_PIPELINE_ORIGIN',
+                      `Set Layer (${group.id}.${prop.property}) references "origin.${parsedRef.field}", but no upstream Event or Source with a bound layer is connected.`,
+                      { nodeId: node.id },
+                    );
+                  }
+                } else {
+                  const upstreamIds = new Set(ensureUpstreamNodes().map((item) => item.id));
+                  if (!upstreamIds.has(parsedRef.sourceNodeId)) {
+                    const referencedNode = logicNodesById.get(parsedRef.sourceNodeId);
+                    const srcLabel = referencedNode
+                      ? (getLogicNodeDefinition(referencedNode.type)?.label ?? referencedNode.type)
+                      : parsedRef.sourceNodeId;
+                    push(
+                      'error',
+                      'DISCONNECTED_PIPELINE_REF',
+                      `Set Layer (${group.id}.${prop.property}) references "${parsedRef.field}" from disconnected node "${srcLabel}".`,
+                      { nodeId: node.id },
+                    );
+                  }
+                }
+              }
+
+              const hasDynamicValue = incomingDataPorts.has(`${node.id}:value`) || rawRef.length > 0;
+              validateSetLayerPropertyValues(
+                `Set Layer node "${node.id}" (${group.id}.${prop.property})`,
+                targetNode,
+                prop.property,
+                prop as unknown as Record<string, unknown>,
+                hasDynamicValue,
+              );
+            }
+          }
+          break;
+        }
+
         const { targetNode } = resolveActionTarget('Set Layer');
         const property = String(node.data.property ?? 'text');
         const hasDynamicValue = incomingDataPorts.has(`${node.id}:value`) || hasScopedRef.has('pipelineRef');
-        if (targetNode && property === 'fill' && (targetNode.type === 'group' || targetNode.type === 'component-instance')) {
-          push(
-            'warning',
-            'INCOMPATIBLE_TARGET_NODE',
-            `Set Layer "${node.id}" sets fill on ${targetNode.type} "${targetNode.name}". Select a child shape from the pipeline target instead.`,
-            { nodeId: node.id },
-          );
-        }
-        if (property === 'fill' && !hasDynamicValue) {
-          const fill = typeof node.data.fill === 'string' ? node.data.fill : '';
-          if (!isSafeCssColorValue(fill)) {
-            push('error', 'UNSAFE_CSS_VALUE', `Set Layer node "${node.id}" contains an invalid or unsafe CSS color value.`, { nodeId: node.id });
-          }
-        }
-        if (property === 'opacity' && typeof node.data.opacity === 'number' && (node.data.opacity < 0 || node.data.opacity > 1)) {
-          push('error', 'INVALID_NODE_CONFIG', `Set Layer node "${node.id}" opacity must be between 0 and 1.`, { nodeId: node.id });
-        }
-        if (property === 'transform' && !hasDynamicValue && typeof node.data.transform === 'string' && node.data.transform.trim()) {
-          if (!sanitizeCssTransformValue(node.data.transform)) {
-            push('error', 'UNSAFE_CSS_VALUE', `Set Layer node "${node.id}" contains an unsafe CSS transform value.`, { nodeId: node.id });
-          } else {
-            const check = validateAndSanitizeTransform(node.data.transform);
-            if (!check.valid) {
-              push('warning', 'INVALID_NODE_CONFIG', `Set Layer node "${node.id}" transform syntax is invalid: ${check.reason ?? 'expected CSS transform function'}.`, { nodeId: node.id });
-            }
-          }
-        }
-        if (property === 'image' && typeof node.data.imageUrl === 'string' && node.data.imageUrl.trim() && !sanitizeImageUrl(node.data.imageUrl.trim())) {
-          push('error', 'UNSAFE_NAVIGATE_URL', `Set Layer node "${node.id}" uses an unsafe image URL.`, { nodeId: node.id });
-        }
-        if (node.data.transitionEasing === 'spring') {
-          const stiffness = node.data.springStiffness;
-          const damping = node.data.springDamping;
-          const mass = node.data.springMass;
-          if ((typeof stiffness === 'number' && stiffness <= 0) || (typeof damping === 'number' && damping <= 0) || (typeof mass === 'number' && mass <= 0)) {
-            push('warning', 'INVALID_NODE_CONFIG', `Set Layer node "${node.id}" spring parameters (stiffness, damping, mass) must be positive numbers.`, { nodeId: node.id });
-          }
-        }
+        validateSetLayerPropertyValues(
+          `Set Layer node "${node.id}"`,
+          targetNode,
+          property,
+          node.data,
+          hasDynamicValue,
+        );
         break;
       }
 

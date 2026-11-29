@@ -27,6 +27,7 @@ import {
   getLogicNodeGuide,
   instantiateLogicFramePreset,
   loadStoredLogicFramePresets,
+  parseSetLayerActionsConfig,
   saveStoredLogicFramePresets,
   unbakeLogicFrame,
   validateLogicGraphSemantics,
@@ -441,7 +442,7 @@ export default function NodeLogicWorkspace({
     if (openGuideNodeId && !validIds.has(openGuideNodeId)) {
       setOpenGuideNodeId(null);
     }
-    if (transformPreviewNodeId && !validIds.has(transformPreviewNodeId)) {
+    if (transformPreviewNodeId && !validIds.has(transformPreviewNodeId.split('::')[0])) {
       setTransformPreviewNodeId(null);
     }
   }, [activeGraph, selectedNodeId, selectedNodeIds, selectedFrameId, selectedConnectionId, openGuideNodeId, transformPreviewNodeId]);
@@ -541,11 +542,28 @@ export default function NodeLogicWorkspace({
     return activePage.document;
   }, [activeGraph, effectiveOwnerContext, ownerComponent, project.components, project.pages, activePage.document]);
 
-  const activeTransformPreviewNode: LogicNode | null = useMemo(() => {
+  const activeTransformPreviewTarget = useMemo<{
+    readonly node: LogicNode;
+    readonly targetId: string | null;
+    readonly propId: string | null;
+  } | null>(() => {
     if (!transformPreviewNodeId || !activeGraph) return null;
-    const found = activeGraph.nodes.find((n) => n.id === transformPreviewNodeId);
-    if (!found || found.type !== 'action.set-layer' || found.data.property !== 'transform') return null;
-    return found;
+    const parts = transformPreviewNodeId.split('::');
+    const baseNodeId = parts[0];
+    const targetId = parts[1] ?? null;
+    const propId = parts[2] ?? null;
+    const found = activeGraph.nodes.find((n) => n.id === baseNodeId);
+    if (!found || found.type !== 'action.set-layer') return null;
+    const parsedMulti = parseSetLayerActionsConfig(found.data);
+    if (parsedMulti.mode === 'multi') {
+      if (!targetId || !propId) return null;
+      const grp = parsedMulti.config.targets.find((g) => g.id === targetId);
+      const pr = grp?.properties.find((p) => p.id === propId);
+      if (!pr || pr.property !== 'transform') return null;
+      return { node: found, targetId, propId };
+    }
+    if (found.data.property !== 'transform') return null;
+    return { node: found, targetId: null, propId: null };
   }, [transformPreviewNodeId, activeGraph]);
 
   const availableVariables: readonly LogicVariableDefinition[] = useMemo(() => {
@@ -3043,13 +3061,15 @@ export default function NodeLogicWorkspace({
           )}
         </div>
 
-        {activeTransformPreviewNode && activeGraph && (
+        {activeTransformPreviewTarget && activeGraph && (
           <NodeLogicTransformPreview
             document={scopedPreviewDocument}
             components={project.components}
             assets={project.assets}
             tokens={designTokens}
-            logicNode={activeTransformPreviewNode}
+            logicNode={activeTransformPreviewTarget.node}
+            multiActionTargetId={activeTransformPreviewTarget.targetId}
+            multiActionPropId={activeTransformPreviewTarget.propId}
             ownerLabel={ownerBreadcrumb.ownerName}
             snapProfile={activeGraph.scope === 'component' ? 'component' : 'main'}
             onUpdateNodeData={(nodeId, patch) => {
@@ -3185,7 +3205,7 @@ export default function NodeLogicWorkspace({
             onNotice(`Upgraded legacy node to “${upgradedDef?.label ?? 'modern node'}”.`);
           }}
           onToggleComponentNodeLogic={onToggleComponentNodeLogic}
-          activeTransformPreviewNodeId={activeTransformPreviewNode?.id ?? null}
+          activeTransformPreviewNodeId={activeTransformPreviewTarget ? transformPreviewNodeId : null}
           onToggleTransformPreview={(logicNodeId) => setTransformPreviewNodeId(logicNodeId)}
         />
       </div>

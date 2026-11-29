@@ -39,6 +39,10 @@ import {
 } from './componentScope';
 import { buildPipelineOriginRef, getNodeTargetMode, getUpstreamPipelineOrigins } from './pipeline';
 import { MAX_LOGIC_EXECUTION_STEPS } from './runtime';
+import {
+  parseSetLayerActionsConfig,
+  type SetLayerTargetSelector,
+} from './setLayerActions';
 
 export type ParitySupportLevel = 'full' | 'simulated' | 'unsupported' | 'not-applicable';
 
@@ -628,8 +632,10 @@ function resolvePossibleActionTargetIds(
   astNodesById: ReadonlyMap<string, DesignNode>,
   componentsById: ReadonlyMap<string, FolioProject['components'][number]>,
   project: FolioProject,
+  selectorOverride?: SetLayerTargetSelector,
 ): string[] {
-  if (getNodeTargetMode(node) === 'pipeline') {
+  const mode = selectorOverride ? selectorOverride.targetMode : getNodeTargetMode(node);
+  if (mode === 'pipeline') {
     const tokens = getProjectDesignTokens(project);
     const origins = getUpstreamPipelineOrigins(
       graph.nodes,
@@ -640,7 +646,9 @@ function resolvePossibleActionTargetIds(
       project.animations,
       tokens,
     );
-    const childId = typeof node.data.pipelineChildId === 'string' ? node.data.pipelineChildId.trim() : '';
+    const childId = selectorOverride
+      ? selectorOverride.pipelineChildId.trim()
+      : (typeof node.data.pipelineChildId === 'string' ? node.data.pipelineChildId.trim() : '');
     const resolved = new Set<string>();
     for (const origin of origins) {
       if (!childId || childId === origin.layerId) {
@@ -656,7 +664,9 @@ function resolvePossibleActionTargetIds(
     return Array.from(resolved);
   }
 
-  const explicit = typeof node.data.targetNodeId === 'string' ? node.data.targetNodeId.trim() : '';
+  const explicit = selectorOverride
+    ? selectorOverride.targetNodeId.trim()
+    : (typeof node.data.targetNodeId === 'string' ? node.data.targetNodeId.trim() : '');
   return explicit ? [explicit] : [];
 }
 
@@ -788,17 +798,45 @@ export function discoverDynamicReactTargets(
           fillTargets.add(tid);
         }
       } else if (node.type === 'action.set-layer') {
-        const prop = String(node.data.property ?? 'text');
-        const hasTransition = typeof node.data.transitionMs === 'number' && node.data.transitionMs > 0;
-        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project)) {
-          if (prop === 'visible') visibleTargets.add(tid);
-          else if (prop === 'fill') fillTargets.add(tid);
-          else if (prop === 'text') textTargets.add(tid);
-          else if (prop === 'opacity') opacityTargets.add(tid);
-          else if (prop === 'transform') transformTargets.add(tid);
-          else if (prop === 'image') imageTargets.add(tid);
-          else if (prop === 'disabled') disabledTargets.add(tid);
-          if (hasTransition) transitionTargets.add(tid);
+        const parsedMulti = parseSetLayerActionsConfig(node.data);
+        if (parsedMulti.mode === 'multi') {
+          for (const group of parsedMulti.config.targets) {
+            const resolvedIds = resolvePossibleActionTargetIds(
+              graph,
+              node,
+              astNodesById,
+              componentsById,
+              project,
+              group.target,
+            );
+            for (const propItem of group.properties) {
+              const prop = propItem.property;
+              const hasTransition = typeof propItem.transitionMs === 'number' && propItem.transitionMs > 0;
+              for (const tid of resolvedIds) {
+                if (prop === 'visible') visibleTargets.add(tid);
+                else if (prop === 'fill') fillTargets.add(tid);
+                else if (prop === 'text') textTargets.add(tid);
+                else if (prop === 'opacity') opacityTargets.add(tid);
+                else if (prop === 'transform') transformTargets.add(tid);
+                else if (prop === 'image') imageTargets.add(tid);
+                else if (prop === 'disabled') disabledTargets.add(tid);
+                if (hasTransition) transitionTargets.add(tid);
+              }
+            }
+          }
+        } else if (parsedMulti.mode === 'legacy') {
+          const prop = String(node.data.property ?? 'text');
+          const hasTransition = typeof node.data.transitionMs === 'number' && node.data.transitionMs > 0;
+          for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project)) {
+            if (prop === 'visible') visibleTargets.add(tid);
+            else if (prop === 'fill') fillTargets.add(tid);
+            else if (prop === 'text') textTargets.add(tid);
+            else if (prop === 'opacity') opacityTargets.add(tid);
+            else if (prop === 'transform') transformTargets.add(tid);
+            else if (prop === 'image') imageTargets.add(tid);
+            else if (prop === 'disabled') disabledTargets.add(tid);
+            if (hasTransition) transitionTargets.add(tid);
+          }
         }
       } else if (node.type === 'action.set-variant') {
         const axisId = typeof node.data.axisId === 'string' ? node.data.axisId : '';

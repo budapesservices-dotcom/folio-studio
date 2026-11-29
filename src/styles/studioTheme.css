@@ -7441,6 +7441,227 @@ textarea:focus-visible {
   cursor: default;
 }
 
+/* Multi-Action Set Layer Collapsible Cards */
+.nl-sl-multi-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nl-sl-multi-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 6px;
+}
+
+.nl-sl-summary-meta {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nl-sl-toolbar-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.nl-sl-toolbar-btns button {
+  white-space: nowrap;
+}
+
+.nl-sl-target-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-elevated);
+  overflow: hidden;
+}
+
+.nl-sl-target-header,
+.nl-sl-prop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 6px;
+  background: var(--control-bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.nl-sl-target-card.is-collapsed .nl-sl-target-header,
+.nl-sl-prop-card.is-collapsed .nl-sl-prop-header {
+  border-bottom-color: transparent;
+}
+
+.nl-sl-target-toggle,
+.nl-sl-prop-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nl-sl-chevron {
+  flex: 0 0 auto;
+  width: 11px;
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.nl-sl-target-title,
+.nl-sl-prop-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nl-sl-summary-badge,
+.nl-sl-prop-summary {
+  flex: 0 1 auto;
+  max-width: 115px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+.nl-sl-collapsed-summary {
+  padding: 5px 8px 6px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  border-top: 1px solid var(--line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nl-sl-target-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.nl-sl-prop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nl-sl-prop-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.nl-sl-prop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.nl-sl-remove-btn {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nl-sl-remove-btn:hover {
+  border-color: var(--line);
+  color: var(--danger, #f87171);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.nl-sl-add-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px dashed var(--control-border);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.nl-sl-add-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.nl-sl-add-btn.is-target {
+  height: 28px;
+  border-style: solid;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.nl-sl-add-btn.is-target:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.nl-sl-add-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nl-sl-invalid-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-radius: var(--radius-sm);
+  background: rgba(248, 113, 113, 0.1);
+  color: var(--text-primary);
+  font-size: 11px;
+}
+
+.nl-sl-invalid-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
 /* Transform Visual / CSS Mode */
 .nl-transform-editor {
   display: flex;

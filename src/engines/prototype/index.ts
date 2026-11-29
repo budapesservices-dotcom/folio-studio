@@ -11,6 +11,7 @@ export * from './parity';
 export * from './codegen';
 export * from './transformValue';
 export * from './layerTransition';
+export * from './setLayerActions';
 
 
 

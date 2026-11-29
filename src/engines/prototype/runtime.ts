@@ -64,6 +64,11 @@ import {
   type PipelineContext,
   type PipelineStepOutput,
 } from './pipeline';
+import {
+  parseSetLayerActionsConfig,
+  resolveSetLayerTargetId,
+  type SetLayerPropertyAction,
+} from './setLayerActions';
 
 export type { PrototypeNodeOverride };
 export type ActiveLayerTransition = LayerPropertyTransitionSpec & { readonly targetNodeId: string };
@@ -1742,6 +1747,260 @@ export function createPrototypeRuntime(
         }
 
         case 'action.set-layer': {
+          const parsedMulti = parseSetLayerActionsConfig(node.data);
+          if (parsedMulti.mode === 'invalid') {
+            for (const err of parsedMulti.errors) {
+              warnings.push(`Set Layer "${node.id}" aborted: ${err.message}`);
+            }
+            enqueueOutgoing(next.indexed, node.id, 'next', ctx);
+            break;
+          }
+
+          if (parsedMulti.mode === 'multi') {
+            const portHasDynVal = hasDynamicInput(next.indexed, node, 'value', ctx);
+            const portConnectedVal = portHasDynVal
+              ? resolveInputValue(next.indexed, node, 'value', null, visiting, ctx)
+              : undefined;
+
+            interface PreparedMultiOp {
+              readonly targetNodeId: string;
+              readonly astNode: DesignNode;
+              readonly prop: SetLayerPropertyAction;
+              readonly fromValue: unknown;
+              readonly appliedValue: unknown;
+              readonly transitionSpec: LayerPropertyTransitionSpec | undefined;
+            }
+
+            const preparedOps: PreparedMultiOp[] = [];
+            const batchErrors: string[] = [];
+            const missingTargetWarnings: string[] = [];
+            const seenResolvedTargetProps = new Set<string>();
+            const localAstCache = new Map<string, DesignNode | undefined>();
+
+            for (const group of parsedMulti.config.targets) {
+              const targetNodeId = resolveSetLayerTargetId(group.target, ctx);
+              let astNode: DesignNode | undefined;
+              if (localAstCache.has(targetNodeId)) {
+                astNode = localAstCache.get(targetNodeId);
+              } else {
+                astNode = targetNodeId
+                  ? resolveAstNodeById(targetNodeId, astNodesById, componentsById, tokens)
+                  : undefined;
+                localAstCache.set(targetNodeId, astNode);
+              }
+
+              if (!astNode) {
+                missingTargetWarnings.push(`Set Layer "${node.id}" (${group.id}) target node "${targetNodeId}" not found.`);
+                continue;
+              }
+
+              const prevEffectiveOv = getEffectiveNodeOverride(targetNodeId);
+              const effectiveAst = resolveEffectiveAstNodeById(targetNodeId);
+
+              for (const prop of group.properties) {
+                const resolvedKey = `${targetNodeId}:${prop.property}`;
+                if (seenResolvedTargetProps.has(resolvedKey)) {
+                  batchErrors.push(
+                    `Set Layer "${node.id}" has conflicting duplicate property "${prop.property}" on target "${astNode.name}" ("${targetNodeId}").`,
+                  );
+                  continue;
+                }
+                seenResolvedTargetProps.add(resolvedKey);
+
+                let hasDynVal = false;
+                let connectedVal: unknown = undefined;
+                if (typeof prop.pipelineRef === 'string' && prop.pipelineRef.trim().length > 0) {
+                  const refResolved = resolvePipelineRefValue(ctx, prop.pipelineRef);
+                  if (refResolved.found) {
+                    hasDynVal = true;
+                    connectedVal = refResolved.value;
+                  }
+                } else if (portHasDynVal) {
+                  hasDynVal = true;
+                  connectedVal = portConnectedVal;
+                }
+
+                let fromValue: unknown = undefined;
+                let appliedValue: unknown = null;
+                let opValid = true;
+
+                if (prop.property === 'visible') {
+                  const curVis = prevEffectiveOv?.visible ?? effectiveAst?.visible ?? astNode.visible;
+                  fromValue = curVis;
+                  if (hasDynVal) {
+                    appliedValue = Boolean(connectedVal);
+                  } else {
+                    const mode = prop.visibleMode ?? 'toggle';
+                    appliedValue = mode === 'show' ? true : mode === 'hide' ? false : !curVis;
+                  }
+                } else if (prop.property === 'fill') {
+                  const baseFill = getNodeBasePropertyValue(effectiveAst ?? astNode, 'fill');
+                  fromValue = prevEffectiveOv?.fill ?? (typeof baseFill === 'string' ? baseFill : '');
+                  const fill = String(hasDynVal ? connectedVal ?? '' : prop.fill ?? '').trim();
+                  if (!isSafeCssColorValue(fill)) {
+                    batchErrors.push(`Set Layer "${node.id}" (${group.id}.fill) blocked unsafe CSS fill color.`);
+                    opValid = false;
+                  } else {
+                    appliedValue = fill;
+                  }
+                } else if (prop.property === 'opacity') {
+                  fromValue = prevEffectiveOv?.opacity ?? effectiveAst?.opacity ?? astNode.opacity;
+                  const rawOp = Number(hasDynVal ? connectedVal : prop.opacity ?? 1);
+                  appliedValue = Number.isFinite(rawOp) ? Math.max(0, Math.min(1, rawOp)) : 1;
+                } else if (prop.property === 'transform') {
+                  fromValue = dispatch.initialTransformByTarget.has(targetNodeId)
+                    ? (dispatch.initialTransformByTarget.get(targetNodeId) ?? '')
+                    : (prevEffectiveOv?.transform ?? '');
+                  const rawTransform = String(hasDynVal ? connectedVal ?? '' : prop.transform ?? '').trim();
+                  const safeRaw = sanitizeCssTransformValue(rawTransform);
+                  if (rawTransform && !safeRaw) {
+                    batchErrors.push(`Set Layer "${node.id}" (${group.id}.transform) blocked unsafe CSS transform value.`);
+                    opValid = false;
+                  } else {
+                    const validation = validateAndSanitizeTransform(rawTransform);
+                    if (!validation.valid) {
+                      batchErrors.push(`Set Layer "${node.id}" (${group.id}.transform) ignored invalid CSS transform value "${rawTransform}".`);
+                      opValid = false;
+                    } else {
+                      appliedValue = dispatch.transformedTargets.has(targetNodeId)
+                        ? composeSamePassTransform(nodeOverrides[targetNodeId]?.transform, validation.value)
+                        : validation.value;
+                    }
+                  }
+                } else if (prop.property === 'text') {
+                  const baseText = getNodeBasePropertyValue(effectiveAst ?? astNode, 'text');
+                  fromValue = prevEffectiveOv?.text ?? (typeof baseText === 'string' ? baseText : '');
+                  appliedValue = String(hasDynVal ? connectedVal ?? '' : prop.text ?? '');
+                } else if (prop.property === 'image') {
+                  fromValue = prevEffectiveOv?.imageUrl ?? '';
+                  const url = String(hasDynVal ? connectedVal ?? '' : prop.imageUrl ?? '').trim();
+                  const safeUrl = url ? sanitizeImageUrl(url) : '';
+                  if (url && !safeUrl) {
+                    batchErrors.push(`Set Layer "${node.id}" (${group.id}.image) blocked unsafe image URL.`);
+                    opValid = false;
+                  } else {
+                    appliedValue = safeUrl ?? '';
+                  }
+                } else if (prop.property === 'disabled') {
+                  fromValue = prevEffectiveOv?.disabled ?? false;
+                  appliedValue = hasDynVal ? Boolean(connectedVal) : Boolean(prop.disabled);
+                }
+
+                if (opValid) {
+                  const transitionSpec = buildLayerPropertyTransitionSpec(
+                    prop.property,
+                    prop as unknown as Record<string, unknown>,
+                    fromValue,
+                    appliedValue,
+                  );
+                  preparedOps.push({
+                    targetNodeId,
+                    astNode,
+                    prop,
+                    fromValue,
+                    appliedValue,
+                    transitionSpec,
+                  });
+                }
+              }
+            }
+
+            if (batchErrors.length > 0) {
+              for (const errMsg of batchErrors) {
+                warnings.push(errMsg);
+              }
+              enqueueOutgoing(next.indexed, node.id, 'next', ctx);
+              break;
+            }
+
+            for (const warnMsg of missingTargetWarnings) {
+              warnings.push(warnMsg);
+            }
+
+            const touchedTargets = new Set<string>();
+            for (const op of preparedOps) {
+              touchedTargets.add(op.targetNodeId);
+              const ov = ensureNodeOverride(op.targetNodeId);
+              switch (op.prop.property) {
+                case 'visible':
+                  ov.visible = Boolean(op.appliedValue);
+                  break;
+                case 'fill':
+                  ov.fill = String(op.appliedValue ?? '');
+                  break;
+                case 'opacity':
+                  ov.opacity = Number(op.appliedValue);
+                  break;
+                case 'transform':
+                  if (!dispatch.initialTransformByTarget.has(op.targetNodeId)) {
+                    dispatch.initialTransformByTarget.set(op.targetNodeId, String(op.fromValue ?? ''));
+                  }
+                  dispatch.transformedTargets.add(op.targetNodeId);
+                  ov.transform = String(op.appliedValue ?? '');
+                  break;
+                case 'text':
+                  ov.text = String(op.appliedValue ?? '');
+                  break;
+                case 'image':
+                  ov.imageUrl = String(op.appliedValue ?? '');
+                  break;
+                case 'disabled':
+                  ov.disabled = Boolean(op.appliedValue);
+                  break;
+              }
+
+              const transitionKey = `${op.targetNodeId}:${op.prop.property}`;
+              if (op.transitionSpec) {
+                if (!ov.transitions) ov.transitions = {};
+                ov.transitions[op.prop.property] = op.transitionSpec;
+                activeTransitions.set(transitionKey, { ...op.transitionSpec, targetNodeId: op.targetNodeId });
+              } else {
+                if (ov.transitions && Object.prototype.hasOwnProperty.call(ov.transitions, op.prop.property)) {
+                  delete ov.transitions[op.prop.property];
+                  if (Object.keys(ov.transitions).length === 0) {
+                    delete ov.transitions;
+                  }
+                }
+                activeTransitions.delete(transitionKey);
+              }
+            }
+
+            const lastOp = preparedOps[preparedOps.length - 1];
+            const stepPayload: PipelineStepOutput = {
+              targetsCount: touchedTargets.size,
+              propertiesCount: preparedOps.length,
+              ...(lastOp
+                ? {
+                    targetNodeId: lastOp.targetNodeId,
+                    targetName: lastOp.astNode.name,
+                    property: lastOp.prop.property,
+                    value: lastOp.appliedValue,
+                  }
+                : {}),
+            };
+            const nextCtx = clonePipelineContextWithStep(ctx, node.id, stepPayload);
+            trace.push({
+              step: totalSteps,
+              graphId: next.indexed.graph.id,
+              nodeId: node.id,
+              nodeType: node.type,
+              detail: `Set Layer batch (${touchedTargets.size} targets, ${preparedOps.length} properties)`,
+              originLayerId: ctx.origin?.layerId ?? null,
+              payload: {
+                targetsCount: touchedTargets.size,
+                propertiesCount: preparedOps.length,
+                actions: preparedOps.map((op) => ({
+                  targetNodeId: op.targetNodeId,
+                  target: op.astNode.name,
+                  property: op.prop.property,
+                  value: op.appliedValue,
+                })),
+              },
+            });
+            enqueueOutgoing(next.indexed, node.id, 'next', nextCtx);
+            break;
+          }
+
           const targetNodeId = resolvePipelineTargetLayerId(node, ctx);
           const astNode = resolveAstNodeById(targetNodeId, astNodesById, componentsById, tokens);
           if (!astNode) {

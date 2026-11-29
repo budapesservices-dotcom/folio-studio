@@ -20,7 +20,10 @@ import {
 import {
   computeVisualTransformDelta,
   parseCssTransformForVisual,
+  parseSetLayerActionsConfig,
+  serializeSetLayerActionsConfig,
   serializeVisualTransformToCss,
+  SET_LAYER_ACTIONS_FIELD,
   type PrototypeNodeOverride,
 } from '../../engines/prototype';
 import { StudioIcon } from './StudioIcon';
@@ -31,6 +34,8 @@ export interface NodeLogicTransformPreviewProps {
   assets?: readonly AssetReference[];
   tokens?: DesignTokenCollection;
   logicNode: LogicNode;
+  multiActionTargetId?: string | null;
+  multiActionPropId?: string | null;
   ownerLabel: string;
   snapProfile?: SnapProfile;
   onUpdateNodeData: (nodeId: string, patch: Record<string, string | number | boolean | null>) => void;
@@ -181,6 +186,8 @@ export function NodeLogicTransformPreview({
   assets = [],
   tokens,
   logicNode,
+  multiActionTargetId = null,
+  multiActionPropId = null,
   ownerLabel,
   snapProfile = 'main',
   onUpdateNodeData,
@@ -194,7 +201,60 @@ export function NodeLogicTransformPreview({
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [invZoom, setInvZoom] = useState(1);
 
-  const rawTransform = typeof logicNode.data.transform === 'string' ? logicNode.data.transform : '';
+  const parsedMulti = useMemo(() => parseSetLayerActionsConfig(logicNode.data), [logicNode.data]);
+  const activeMultiGroup = useMemo(() => {
+    if (parsedMulti.mode !== 'multi' || !multiActionTargetId) return null;
+    return parsedMulti.config.targets.find((g) => g.id === multiActionTargetId) ?? null;
+  }, [parsedMulti, multiActionTargetId]);
+  const activeMultiProp = useMemo(() => {
+    if (!activeMultiGroup || !multiActionPropId) return null;
+    return activeMultiGroup.properties.find((p) => p.id === multiActionPropId) ?? null;
+  }, [activeMultiGroup, multiActionPropId]);
+
+  const commitTransformPreviewPatch = (nextTargetNodeId: string | null, nextTransform: string | null) => {
+    if (parsedMulti.mode === 'multi' && activeMultiGroup && activeMultiProp) {
+      const nextTargets = parsedMulti.config.targets.map((group) => {
+        if (group.id !== activeMultiGroup.id) return group;
+        return {
+          ...group,
+          ...(nextTargetNodeId !== null
+            ? {
+                target: {
+                  ...group.target,
+                  targetMode: 'override' as const,
+                  targetNodeId: nextTargetNodeId,
+                },
+              }
+            : {}),
+          properties: group.properties.map((prop) => {
+            if (prop.id !== activeMultiProp.id || nextTransform === null) return prop;
+            return { ...prop, transform: nextTransform };
+          }),
+        };
+      });
+      onUpdateNodeData(logicNode.id, {
+        [SET_LAYER_ACTIONS_FIELD]: serializeSetLayerActionsConfig({
+          ...parsedMulti.config,
+          targets: nextTargets,
+        }),
+      });
+      return;
+    }
+
+    const patch: Record<string, string | number | boolean | null> = {};
+    if (nextTargetNodeId !== null) {
+      patch.targetMode = 'override';
+      patch.targetNodeId = nextTargetNodeId;
+    }
+    if (nextTransform !== null) {
+      patch.transform = nextTransform;
+    }
+    onUpdateNodeData(logicNode.id, patch);
+  };
+
+  const rawTransform = activeMultiProp
+    ? (typeof activeMultiProp.transform === 'string' ? activeMultiProp.transform : '')
+    : (typeof logicNode.data.transform === 'string' ? logicNode.data.transform : '');
   const activeCss = draftCss ?? rawTransform;
   const parsed = useMemo(() => parseCssTransformForVisual(activeCss), [activeCss]);
 
@@ -218,7 +278,9 @@ export function NodeLogicTransformPreview({
     return map;
   }, [canvasNodes]);
 
-  const targetNodeId = typeof logicNode.data.targetNodeId === 'string' ? logicNode.data.targetNodeId : '';
+  const targetNodeId = activeMultiGroup
+    ? activeMultiGroup.target.targetNodeId
+    : (typeof logicNode.data.targetNodeId === 'string' ? logicNode.data.targetNodeId : '');
   const targetNode: DesignNode | null = useMemo(
     () => document.nodes.find((node) => node.id === targetNodeId) ?? null,
     [document.nodes, targetNodeId],
@@ -258,10 +320,7 @@ export function NodeLogicTransformPreview({
       if (hit) {
         pickedNode = hit;
         if (hit.id !== targetNodeId) {
-          onUpdateNodeData(logicNode.id, {
-            targetMode: 'override',
-            targetNodeId: hit.id,
-          });
+          commitTransformPreviewPatch(hit.id, null);
         }
       }
     }
@@ -350,11 +409,7 @@ export function NodeLogicTransformPreview({
     const committedCss = draftCssRef.current ?? draftCss;
     draftCssRef.current = null;
     if (commit && committedCss !== null) {
-      onUpdateNodeData(logicNode.id, {
-        targetMode: 'override',
-        targetNodeId: session.targetNode.id,
-        transform: committedCss,
-      });
+      commitTransformPreviewPatch(session.targetNode.id, committedCss);
     }
     setDraftCss(null);
   };
@@ -387,7 +442,7 @@ export function NodeLogicTransformPreview({
               draftCssRef.current = null;
               setDraftCss(null);
               setGuides([]);
-              onUpdateNodeData(logicNode.id, { transform: 'scale(1)' });
+              commitTransformPreviewPatch(null, 'scale(1)');
             }}
           >
             Reset

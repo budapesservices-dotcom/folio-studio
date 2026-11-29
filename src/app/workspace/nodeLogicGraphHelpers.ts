@@ -33,6 +33,7 @@ import {
   createLogicConnection,
   createLogicFrameId,
   createLogicGraph,
+  summarizeSetLayerNode,
   createLogicNode,
   createLogicVariable,
   getLogicNodeDefinition,
@@ -1346,6 +1347,11 @@ export function getLogicNodeSummary(
     case 'logic.list':
       return `List · ${String(node.data.operation ?? 'filter')}`;
     case 'action.set-layer': {
+      const multiSummary = summarizeSetLayerNode(
+        node,
+        (targetId) => astNodes.find((item) => item.id === targetId)?.name ?? targetId,
+      );
+      if (multiSummary) return multiSummary;
       const prop = String(node.data.property ?? 'text');
       const extra = prop === 'fill' ? ` ${String(node.data.fill ?? '')}` : prop === 'visible' ? ` ${String(node.data.visibleMode ?? 'toggle')}` : '';
       return `${findTargetLabel()} · ${prop}${extra}`;

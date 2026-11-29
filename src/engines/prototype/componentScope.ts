@@ -35,6 +35,10 @@ import type {
   LogicNode,
   LogicVariableDefinition,
 } from '../../core/document/types';
+import {
+  SET_LAYER_ACTIONS_FIELD,
+  rewriteSetLayerActionsForComponentInstance,
+} from './setLayerActions';
 
 export const COMPONENT_INSTANCE_NODE_SEP = '__';
 export const COMPONENT_INSTANCE_VAR_SEP = '::';
@@ -242,6 +246,21 @@ function expandComponentGraphForInstance(
             localVarNameMap,
           );
         }
+      }
+    }
+
+    // 6. Rewrite Multi-Action Set Layer targets and text templates inside actionsJson
+    if (node.type === 'action.set-layer') {
+      const rawActions = nextData[SET_LAYER_ACTIONS_FIELD];
+      if (typeof rawActions === 'string' && rawActions.trim().length > 0) {
+        nextData[SET_LAYER_ACTIONS_FIELD] = rewriteSetLayerActionsForComponentInstance(
+          rawActions,
+          (rawId) => rewriteScopedNodeTarget(rawId, instanceId, masterNodeIds) ?? null,
+          (template) =>
+            localVarIdMap.size > 0
+              ? rewriteTemplateLocalVariables(template, localVarIdMap, localVarNameMap)
+              : template,
+        );
       }
     }
 
