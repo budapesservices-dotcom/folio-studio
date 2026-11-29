@@ -67,6 +67,15 @@ function findByTestId(tree: unknown, testId: string): VNodeLike | undefined {
   return collectElements(tree, (el) => el.props?.['data-testid'] === testId)[0];
 }
 
+// Note: importing preact/compat (via canvas artwork memo) installs Preact's global options.vnode
+// normalizer which rewrites JSX `onInput` to lowercase `oninput` on intrinsic VNodes.
+function getInputHandler(vnode: VNodeLike | undefined): ((e: { currentTarget: { value: string } }) => void) | undefined {
+  const handler = vnode?.props?.onInput ?? vnode?.props?.oninput;
+  return typeof handler === 'function'
+    ? (handler as (e: { currentTarget: { value: string } }) => void)
+    : undefined;
+}
+
 function makeEllipse(overrides: Partial<EllipseNode> & { fill?: string }): EllipseNode {
   const base = createEllipseNode(0);
   const { fill, ...rest } = overrides;
@@ -358,7 +367,9 @@ describe('Transform Node Visual Mode & CSS Mode', () => {
     expect(findByTestId(tree, 'nl-transform-visual-panel')).toBeTruthy();
     const moveXInput = findByTestId(tree, 'nl-transform-move-x');
     expect(moveXInput?.props?.value).toBe(24);
-    (moveXInput?.props?.onInput as (e: { currentTarget: { value: string } }) => void)({
+    const moveXOnInput = getInputHandler(moveXInput);
+    expect(typeof moveXOnInput).toBe('function');
+    moveXOnInput!({
       currentTarget: { value: '60' },
     });
     expect(onUpdateNodeData).toHaveBeenCalledWith('ln-xform', {

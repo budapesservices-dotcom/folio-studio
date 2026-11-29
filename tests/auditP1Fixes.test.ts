@@ -1,4 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const hookMocks = vi.hoisted(() => ({
+  useState: vi.fn((initial: unknown) => [
+    typeof initial === 'function' ? (initial as () => unknown)() : initial,
+    vi.fn(),
+  ]),
+  useEffect: vi.fn(),
+  useLayoutEffect: vi.fn(),
+  useRef: vi.fn((initial: unknown) => ({ current: initial })),
+  useMemo: vi.fn((factory: () => unknown) => factory()),
+  useCallback: vi.fn((fn: unknown) => fn),
+}));
+
+vi.mock('preact/hooks', () => hookMocks);
+
 import {
   createInitialProject,
   createRectNode,
@@ -6,12 +21,15 @@ import {
 } from '../src/core/document/factory';
 import {
   expandSelectedLayerIds,
+  getEffectiveLayerStates,
   getLayerAncestorIds,
   getLayerAncestorIdsFromMap,
+  getLayerPanelRows,
   getSelectedLayerRootIds,
 } from '../src/core/document/layers';
 import type { ComponentDefinition, DesignNode, GroupNode } from '../src/core/document/types';
 import { validateProject } from '../src/core/document/validation';
+import { LayersPanel, type LayersPanelProps } from '../src/app/workspace/LayersPanel';
 import { filterLayerPanelRows } from '../src/app/workspace/layerOperations';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import { buildLivePreviewHtml, compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
@@ -120,15 +138,125 @@ describe('Audit P1 Regression Suite', () => {
     expect(content).not.toContain('bad id');
   });
 
-  it('P1-3 & P1-6: precomputes O(N) lookup maps and disables drag-reorder during active search in LayersPanel', () => {
+  it('P1-3 & P1-6: precomputes O(N) lookup maps and disables drag-reorder during active search or layer rename in LayersPanel', () => {
     const layersSource = RAW_SOURCES['../src/app/workspace/LayersPanel.tsx'] ?? '';
     expect(layersSource).toContain('new Map<string, DesignNode>()');
     expect(layersSource).toContain('new Set<string>()');
-    expect(layersSource).toContain('draggable={!isSearchActive}');
-    expect(layersSource).toContain('onDragStart={isSearchActive ? undefined :');
-    expect(layersSource).toContain('onDrop={isSearchActive ? undefined :');
     expect(layersSource).not.toContain('layerSourceNodes.find((item) => item.id === node.clipMaskBaseId)');
     expect(layersSource).not.toContain('layerSourceNodes.some((item) => item.clipMaskBaseId === node.id)');
+
+    interface VNodeLike {
+      type?: unknown;
+      props?: Record<string, unknown> & { children?: unknown };
+    }
+
+    const collectVNodes = (node: unknown, predicate: (el: VNodeLike) => boolean, out: VNodeLike[] = []): VNodeLike[] => {
+      if (!node || typeof node !== 'object') return out;
+      if (Array.isArray(node)) {
+        for (const item of node) collectVNodes(item, predicate, out);
+        return out;
+      }
+      const vnode = node as VNodeLike;
+      if (typeof vnode.type === 'function') {
+        const typeWithInner = vnode.type as ((props: Record<string, unknown>) => unknown) & {
+          type?: (props: Record<string, unknown>) => unknown;
+        };
+        const renderFn = typeof typeWithInner.type === 'function' ? typeWithInner.type : typeWithInner;
+        collectVNodes(renderFn(vnode.props ?? {}), predicate, out);
+        return out;
+      }
+      if (predicate(vnode)) out.push(vnode);
+      if (vnode.props?.children !== undefined && vnode.props?.children !== null) {
+        collectVNodes(vnode.props.children, predicate, out);
+      }
+      return out;
+    };
+
+    const nodeA: DesignNode = { ...createRectNode(0), id: 'layer-a', name: 'Hero Card' };
+    const nodeB: DesignNode = { ...createTextNode(1), id: 'layer-b', name: 'Subtitle' };
+    const nodes: DesignNode[] = [nodeA, nodeB];
+    const rows = getLayerPanelRows(nodes, []);
+    const effectiveStates = getEffectiveLayerStates(nodes);
+
+    const makePanelProps = (overrides: Partial<LayersPanelProps> = {}): LayersPanelProps => ({
+      visible: true,
+      width: 260,
+      isResizing: false,
+      resizeHandleRef: { current: null },
+      activeEditorId: 'main',
+      focusedPageId: 'page-1',
+      layerContextLabel: 'Home',
+      layerContextTitle: 'Home',
+      layerSourceNodes: nodes,
+      layerRows: rows,
+      layerEffectiveStates: effectiveStates,
+      selectedNodeIds: [nodeA.id],
+      collapsedLayerIds: [],
+      layerDropTarget: null,
+      layerRename: null,
+      layerRenameInputRef: { current: null },
+      layerColorPickerKey: null,
+      searchQuery: '',
+      isSearchActive: false,
+      onStartResize: vi.fn(),
+      onResizeDoubleClick: vi.fn(),
+      onResizeKeyDown: vi.fn(),
+      onHoverHint: vi.fn(),
+      onSelectLayer: vi.fn(),
+      onOpenContextMenu: vi.fn(),
+      onStartDrag: vi.fn(),
+      onDragOver: vi.fn(),
+      onDrop: vi.fn(),
+      onDragEnd: vi.fn(),
+      onDragLeave: vi.fn(),
+      onToggleCollapsed: vi.fn(),
+      onUpdateRenameDraft: vi.fn(),
+      onFinishRename: vi.fn(),
+      onToggleColorPicker: vi.fn(),
+      onToggleLayerProperty: vi.fn(),
+      ...overrides,
+    });
+
+    const getTreeItems = (props: LayersPanelProps) =>
+      collectVNodes(LayersPanel(props), (el) => el.props?.role === 'treeitem');
+
+    // Default state: drag-reorder enabled with active drag/drop handlers
+    const defaultItems = getTreeItems(makePanelProps());
+    expect(defaultItems).toHaveLength(2);
+    for (const item of defaultItems) {
+      expect(item.props?.draggable).toBe(true);
+      expect(typeof item.props?.onDragStart).toBe('function');
+      expect(typeof item.props?.onDrop).toBe('function');
+    }
+
+    // Active search: drag disabled and onDragStart/onDrop omitted
+    const searchItems = getTreeItems(makePanelProps({ searchQuery: 'Hero', isSearchActive: true }));
+    expect(searchItems).toHaveLength(2);
+    for (const item of searchItems) {
+      expect(item.props?.draggable).toBe(false);
+      expect(item.props?.onDragStart).toBeUndefined();
+      expect(item.props?.onDrop).toBeUndefined();
+    }
+
+    // Active rename: drag disabled specifically for the layer being renamed, while sibling remains draggable
+    const renameItems = getTreeItems(
+      makePanelProps({
+        isSearchActive: false,
+        layerRename: {
+          anchorId: nodeA.id,
+          nodeIds: [nodeA.id],
+          value: 'Hero Card Renamed',
+          batch: false,
+          editorId: 'main',
+          existingNames: [nodeA.name],
+        },
+      }),
+    );
+    expect(renameItems).toHaveLength(2);
+    const rowA = renameItems.find((item) => typeof item.props?.title === 'string' && item.props.title.includes(nodeA.id));
+    const rowB = renameItems.find((item) => typeof item.props?.title === 'string' && item.props.title.includes(nodeB.id));
+    expect(rowA?.props?.draggable).toBe(false);
+    expect(rowB?.props?.draggable).toBe(true);
   });
 
   it('P1-4: performs O(N) layer root reduction, subtree expansion, and search filtering accurately on 600 layers', () => {
