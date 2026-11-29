@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { VNode } from 'preact';
 import {
   createEllipseNode,
+  createFrameNode,
   createInitialProject,
   createRectNode,
   createTriangleNode,
@@ -22,6 +23,7 @@ import {
 } from '../src/engines/canvas/transformUtils';
 import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
+import { toCssClassName } from '../src/engines/codegen/sanitize';
 import {
   buildLivePreviewLogicScript,
   createLogicConnection,
@@ -1045,4 +1047,306 @@ describe('Clip Mask + Node Logic Transform Integration', () => {
     );
     expect(maskOnlyChain).toEqual([['translate(45 0)']]);
   });
+
+  it('7) wraps dynamically transformed clipped layers in a stationary __clip-host across HTML/CSS, Live Preview, React Page, and React Component', () => {
+    const project = createInitialProject('Clipped Layer Set Transform');
+    const page = project.pages[0];
+
+    const maskEllipse: DesignNode = {
+      ...createEllipseNode(0),
+      id: 'page-mask-ellipse',
+      name: 'Mask Circle',
+      x: 100,
+      y: 80,
+      width: 140,
+      height: 140,
+    };
+    const clippedLayer: DesignNode = {
+      ...createRectNode(1),
+      id: 'page-clipped-box',
+      name: 'Clipped Box',
+      x: 110,
+      y: 90,
+      width: 120,
+      height: 120,
+      clipMaskBaseId: 'page-mask-ellipse',
+      clipMaskMode: 'inside',
+    };
+    const triggerBtn: DesignNode = {
+      ...createRectNode(2),
+      id: 'page-btn-move-clipped',
+      name: 'Move Clipped',
+      x: 100,
+      y: 260,
+      width: 120,
+      height: 36,
+    };
+
+    // Component master where the CLIPPED child itself receives Set Transform
+    const compMask: DesignNode = {
+      ...createEllipseNode(0),
+      id: 'cm-base',
+      name: 'Avatar Mask',
+      x: 20,
+      y: 20,
+      width: 80,
+      height: 80,
+    };
+    const compClipped: DesignNode = {
+      ...createRectNode(1),
+      id: 'cm-shine',
+      name: 'Avatar Shine',
+      x: 10,
+      y: 20,
+      width: 60,
+      height: 80,
+      clipMaskBaseId: 'cm-base',
+      clipMaskMode: 'inside',
+    };
+    const compBtn: DesignNode = {
+      ...createRectNode(2),
+      id: 'cm-trigger',
+      name: 'Shine Trigger',
+      x: 20,
+      y: 110,
+      width: 80,
+      height: 24,
+    };
+    const comp: ComponentDefinition = {
+      id: 'comp-clipped-shine',
+      name: 'Avatar Shine Card',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      nodeLogicEnabled: true,
+      document: {
+        id: 'doc-comp-clipped-shine',
+        name: 'Avatar Shine Card',
+        width: 140,
+        height: 150,
+        background: '#ffffff',
+        nodes: [compMask, compClipped, compBtn],
+      },
+    };
+    const compInst = makeInstanceNode('inst-shine-1', 'Shine Card Instance', comp, 320, 80);
+
+    project.components = [comp];
+    page.document.nodes = [maskEllipse, clippedLayer, triggerBtn, compInst];
+    project.logicGraphs = [
+      makeTransformClickGraph('g-move-clipped-page', 'page', page.id, [
+        {
+          triggerId: 'page-btn-move-clipped',
+          targetNodeId: 'page-clipped-box',
+          transform: 'translateX(90px) rotate(25deg) scale(1.3)',
+        },
+      ]),
+      makeTransformClickGraph('g-move-clipped-comp', 'component', comp.id, [
+        {
+          triggerId: 'cm-trigger',
+          targetNodeId: 'cm-shine',
+          transform: 'translateX(70px)',
+        },
+      ]),
+    ];
+
+    // (a) Page HTML/CSS + Live Preview
+    const compiled = compilePageHtmlCss(project, page);
+    const clippedCls = toCssClassName('f', clippedLayer.name, clippedLayer.id);
+    const compClippedCls = toCssClassName('fc', compClipped.name, compClipped.id);
+    expect(compiled.htmlFile.content).toContain('data-folio-clip-host="page-clipped-box"');
+    expect(compiled.htmlFile.content).toContain('data-folio-clip-host="inst-shine-1__cm-shine"');
+    expect(compiled.pageCssContent).toMatch(
+      new RegExp(`\\.${clippedCls}__clip-host\\s*\\{[\\s\\S]*?position:\\s*absolute;[\\s\\S]*?inset:\\s*0;[\\s\\S]*?pointer-events:\\s*none;[\\s\\S]*?mask:\\s*url\\(#folio-mask-`),
+    );
+    expect(compiled.pageCssContent).toContain('mask-clip: no-clip;');
+
+    // Inner clipped node MUST NOT carry `mask:` or `clip-path:` (mask stays stationary on __clip-host!)
+    const innerRuleMatch = compiled.pageCssContent.match(
+      new RegExp(`\\.${clippedCls}\\s*\\{([^}]*)\\}`),
+    );
+    expect(innerRuleMatch).toBeTruthy();
+    expect(innerRuleMatch?.[1]).not.toContain('mask:');
+    expect(innerRuleMatch?.[1]).not.toContain('clip-path:');
+    expect(innerRuleMatch?.[1]).toContain('pointer-events: auto;');
+
+    // Mask coordinates use parent origin (0, 0) instead of clipped node origin (110, 90):
+    // maskEllipse is at (100, 80) with size 140x140 -> center (170, 150)
+    expect(compiled.htmlFile.content).toContain(
+      '<g data-folio-mask-base="page-mask-ellipse" data-folio-mask-cx="170" data-folio-mask-cy="150" data-folio-mask-w="140" data-folio-mask-h="140"><ellipse cx="170" cy="150" rx="70" ry="70" fill="#ffffff" /></g>',
+    );
+
+    // Live Preview script transforms inner element while stationary __clip-host keeps mask locked
+    const script = buildLivePreviewLogicScript(project, page)!;
+    const dom = createMockDomFromCompiledHtml(compiled.htmlFile.content);
+    dom.runScript(script);
+    dom.click('page-btn-move-clipped');
+    expect(dom.folioEls.get('page-clipped-box')?.style.transform).toBe(
+      'translateX(90px) rotate(25deg) scale(1.3)',
+    );
+
+    // (b) React export: Page TSX + Component TSX/CSS
+    const reactFiles = compileReactProjectFiles(project, page.id);
+    const pageTsx = reactFiles.find((f) => f.path.endsWith('Page.tsx'))?.content ?? '';
+    const compTsx = reactFiles.find((f) => f.path === 'src/components/AvatarShineCard.tsx')?.content ?? '';
+    const compCss = reactFiles.find((f) => f.path === 'src/components/AvatarShineCard.css')?.content ?? '';
+
+    expect(pageTsx).toContain(`className="${clippedCls}__clip-host"`);
+    expect(pageTsx).toContain('data-folio-clip-host="page-clipped-box"');
+
+    // React component puts useId-scoped mask on __clip-host (NOT on inner transformed element) and zero static mask URL in CSS
+    expect(compCss).toContain(`.${compClippedCls}__clip-host {`);
+    expect(compCss).not.toContain('mask: url(#');
+    expect(compTsx).toContain(`className="${compClippedCls}__clip-host"`);
+    expect(compTsx).toContain('data-folio-clip-host={scopedId("cm-shine")}');
+    expect(compTsx).toContain('maskClip: "no-clip"');
+    // Inner element in compTsx must not carry `mask:` inline style
+    const innerCompLine = compTsx
+      .split('\n')
+      .find((l) => l.includes(`className="${compClippedCls}"`));
+    expect(innerCompLine).toBeTruthy();
+    expect(innerCompLine).not.toContain('WebkitMask:');
+  });
+
+  it('8) coordinates simultaneous Set Transform on BOTH mask base and statically rotated clipped layer without inverse-rotation bleed', () => {
+    const project = createInitialProject('Simultaneous Base And Clipped Transform');
+    const page = project.pages[0];
+
+    const container: DesignNode = {
+      ...createFrameNode(0),
+      id: 'outer-frame',
+      name: 'Outer Frame',
+      x: 50,
+      y: 40,
+      width: 300,
+      height: 240,
+      style: {
+        ...createFrameNode(0).style,
+        stroke: '#334155',
+        strokeWidth: 4,
+      },
+    };
+    const maskBase: DesignNode = {
+      ...createRectNode(1),
+      id: 'sim-base',
+      name: 'Sim Base',
+      parentId: 'outer-frame',
+      x: 94,
+      y: 84,
+      width: 120,
+      height: 100,
+    };
+    const rotatedClipped: DesignNode = {
+      ...createRectNode(2),
+      id: 'sim-clipped',
+      name: 'Rotated Clipped',
+      parentId: 'outer-frame',
+      x: 104,
+      y: 94,
+      width: 100,
+      height: 80,
+      rotation: 35,
+      clipMaskBaseId: 'sim-base',
+      clipMaskMode: 'inside',
+    };
+    const trigger: DesignNode = {
+      ...createRectNode(3),
+      id: 'sim-trigger',
+      name: 'Trigger',
+      x: 50,
+      y: 300,
+      width: 100,
+      height: 30,
+    };
+
+    page.document.nodes = [container, maskBase, rotatedClipped, trigger];
+    project.logicGraphs = [
+      makeTransformClickGraph('g-sim', 'page', page.id, [
+        { triggerId: 'sim-trigger', targetNodeId: 'sim-base', transform: 'translateX(40px) rotate(15deg)' },
+        { triggerId: 'sim-trigger', targetNodeId: 'sim-clipped', transform: 'translateY(30px) scale(1.25)' },
+      ]),
+    ];
+
+    const compiled = compilePageHtmlCss(project, page);
+    // Parent origin includes border inset: (50 + 4, 40 + 4) = (54, 44).
+    // sim-base is at (94, 84) -> dx = 40, dy = 40, size 120x100 -> cx = 100, cy = 90.
+    expect(compiled.htmlFile.content).toContain('data-folio-clip-host="sim-clipped"');
+    expect(compiled.htmlFile.content).toContain(
+      'data-folio-mask-base="sim-base" data-folio-mask-cx="100" data-folio-mask-cy="90" data-folio-mask-w="120" data-folio-mask-h="100"',
+    );
+    // MUST NOT emit baked rotate(-35 ...) counter-rotation inside <mask> because __clip-host is unrotated
+    expect(compiled.htmlFile.content).not.toContain('rotate(-35');
+
+    const script = buildLivePreviewLogicScript(project, page)!;
+    const dom = createMockDomFromCompiledHtml(compiled.htmlFile.content);
+    dom.runScript(script);
+    dom.click('sim-trigger');
+
+    expect(dom.folioEls.get('sim-base')?.style.transform).toBe('translateX(40px) rotate(15deg)');
+    expect(dom.folioEls.get('sim-clipped')?.style.transform).toBe('translateY(30px) scale(1.25)');
+    const baseMaskEl = dom.maskBaseEls.find(
+      (el) => el.getAttribute('data-folio-mask-base') === 'sim-base',
+    );
+    expect(baseMaskEl?.getAttribute('transform')).toBe(
+      cssTransformToSvgTransform('translateX(40px) rotate(15deg)', 100, 90, 120, 100),
+    );
+  });
+
+  it('9) isolates rounded clipContent frames/shape containers and wraps hover/timeline transformed clipped layers', () => {
+    const project = createInitialProject('Rounded Clip Isolation And Hover Transform');
+    const page = project.pages[0];
+
+    const roundedFrame: DesignNode = {
+      ...createFrameNode(0),
+      id: 'rounded-clip-frame',
+      name: 'Rounded Card',
+      x: 40,
+      y: 40,
+      width: 200,
+      height: 160,
+      clipContent: true,
+      style: {
+        ...createFrameNode(0).style,
+        radius: 28,
+      },
+    };
+    const hoverMaskBase: DesignNode = {
+      ...createRectNode(1),
+      id: 'hover-mask-base',
+      name: 'Hover Mask Base',
+      x: 300,
+      y: 40,
+      width: 120,
+      height: 120,
+    };
+    const hoverClipped: DesignNode = {
+      ...createRectNode(2),
+      id: 'hover-clipped',
+      name: 'Hover Clipped',
+      x: 310,
+      y: 50,
+      width: 100,
+      height: 100,
+      clipMaskBaseId: 'hover-mask-base',
+      clipMaskMode: 'inside',
+      stateOverrides: {
+        hover: { scale: 1.25 },
+      },
+    };
+
+    page.document.nodes = [roundedFrame, hoverMaskBase, hoverClipped];
+
+    const compiled = compilePageHtmlCss(project, page);
+    const frameCls = toCssClassName('f', roundedFrame.name, roundedFrame.id);
+    const hoverClippedCls = toCssClassName('f', hoverClipped.name, hoverClipped.id);
+    // Rounded clipContent frame emits `isolation: isolate;` alongside `overflow: hidden;`
+    const frameRule = compiled.pageCssContent.match(
+      new RegExp(`\\.${frameCls}\\s*\\{([^}]*)\\}`),
+    )?.[1] ?? '';
+    expect(frameRule).toContain('overflow: hidden;');
+    expect(frameRule).toContain('isolation: isolate;');
+
+    // Hover-scaled clipped layer automatically receives stationary __clip-host
+    expect(compiled.htmlFile.content).toContain('data-folio-clip-host="hover-clipped"');
+    expect(compiled.pageCssContent).toContain(`.${hoverClippedCls}__clip-host {`);
+  });
 });
+

@@ -42,8 +42,10 @@ import {
   buildVectorMaskDefsLines,
   collectDynamicTransformTargets,
   collectSvgMaskIdsByNodeId,
+  buildClipHostCssDeclarations,
   getNodeBorderInset,
   isVoidHtmlTag,
+  needsClipHostWrapper,
   resolveSemanticTag,
   resolveTokenCssVar,
   roundCss,
@@ -613,6 +615,19 @@ function buildComponentStylesheet(
     const cls = toCssClassName('fc', node.name, node.id);
     classByNodeId.set(node.id, cls);
     const selector = `.${rootClass} .${cls}`;
+    const usesClipHost = needsClipHostWrapper(node, nodeById, { dynamicTransformTargets });
+    if (usesClipHost) {
+      const clipHostDecls = buildClipHostCssDeclarations(node, nodeById, {
+        isInstanceChild: true,
+        omitVectorMaskCss: true,
+      });
+      if (clipHostDecls.length > 0) {
+        lines.push(`.${rootClass} .${cls}__clip-host {`);
+        for (const decl of clipHostDecls) lines.push(`  ${decl}`);
+        lines.push('}');
+        lines.push('');
+      }
+    }
     const isVariantVisTarget = variantVisibilityNodeIds.has(node.id);
     // Keep layout display intact (avoid hard `display: none`) on nodes controlled
     // by Variant visibility so opacity/visibility transitions and concurrent
@@ -1017,6 +1032,7 @@ function buildComponentFiles(
     true,
     '      ',
     {
+      isInstanceChild: true,
       dynamicTransformTargets,
       jsxMaskIdExpr: needsUniqueSvgIdScope
         ? (baseMaskId) => `\`${baseMaskId}-\${svgScopeId}\``
@@ -1173,7 +1189,10 @@ function buildComponentFiles(
     const hasVariantTarget = variantTargetedNodes.has(node.id);
     if (!node.visible && !slot && !hasVariantTarget && !supportsScopedLogic) return;
 
-    const indent = '  '.repeat(depth);
+    const usesClipHost = needsClipHostWrapper(node, masterNodeById, { dynamicTransformTargets });
+    const outerIndent = '  '.repeat(depth);
+    const nodeDepth = usesClipHost ? depth + 1 : depth;
+    const indent = '  '.repeat(nodeDepth);
     const tag = resolveSemanticTag(node);
     const cls = toCssClassName('fc', node.name, node.id);
     const startLine = lines.length + 1;
@@ -1244,7 +1263,7 @@ function buildComponentFiles(
     const shownDisplay = node.layout?.mode === 'flex' ? 'flex' : node.layout?.mode === 'grid' ? 'grid' : 'block';
     const styleParts: string[] = [];
     const baseMaskId = svgMaskIdsByNodeId.get(node.id);
-    if (baseMaskId) {
+    if (baseMaskId && !usesClipHost) {
       styleParts.push(`mask: \`url(#${baseMaskId}-\${svgScopeId})\``);
       styleParts.push(`WebkitMask: \`url(#${baseMaskId}-\${svgScopeId})\``);
     }
@@ -1319,6 +1338,19 @@ function buildComponentFiles(
     }
     if (styleParts.length > 0) {
       attrs.push(`style={{ ${styleParts.join(', ')} }}`);
+    }
+
+    if (usesClipHost) {
+      const clipHostAttrs: string[] = [
+        `className=${escapeTsString(`${cls}__clip-host`)}`,
+        supportsScopedLogic ? `data-folio-clip-host={${scopedIdExpr}}` : `data-folio-clip-host=${nodeIdLit}`,
+      ];
+      if (baseMaskId) {
+        clipHostAttrs.push(
+          `style={{ mask: \`url(#${baseMaskId}-\${svgScopeId})\`, WebkitMask: \`url(#${baseMaskId}-\${svgScopeId})\`, maskClip: "no-clip", WebkitMaskClip: "no-clip" }}`,
+        );
+      }
+      lines.push(`${outerIndent}<div ${clipHostAttrs.join(' ')}>`);
     }
 
     if (node.type === 'component-instance') {
@@ -1408,7 +1440,7 @@ function buildComponentFiles(
         }),
       );
       for (const child of children) {
-        emitMasterJsx(child, depth + 1);
+        emitMasterJsx(child, nodeDepth + 1);
       }
       lines.push(`${indent}</${wrapperTag}>`);
     } else if (
@@ -1436,7 +1468,7 @@ function buildComponentFiles(
         );
       }
       for (const child of children) {
-        emitMasterJsx(child, depth + 1);
+        emitMasterJsx(child, nodeDepth + 1);
       }
       lines.push(`${indent}</${wrapperTag}>`);
     } else {
@@ -1476,10 +1508,14 @@ function buildComponentFiles(
           lines.push(`${indent}  {${slot.contentProp}}`);
         }
         for (const child of children) {
-          emitMasterJsx(child, depth + 1);
+          emitMasterJsx(child, nodeDepth + 1);
         }
         lines.push(`${indent}</${wrapperTag}>`);
       }
+    }
+
+    if (usesClipHost) {
+      lines.push(`${outerIndent}</div>`);
     }
 
     mappings.push({
@@ -1618,8 +1654,12 @@ function buildPageReactFile(
   }
 
   const solvedPageNodes = applyAutoLayoutToNodes(page.document.nodes, undefined, tokens);
+  const pageAnimations = (project.animations ?? []).filter(
+    (clip) => !clip.pageId || clip.pageId === page.id,
+  );
   const pageDynamicTransformTargets = collectDynamicTransformTargets(
     getApplicableGraphsForPage(project, page.id),
+    pageAnimations,
   );
   let pageUsesMaskTransformHelper = false;
   const pageMaskDefs = buildVectorMaskDefsLines(solvedPageNodes, slug, true, '      ', {
@@ -1670,13 +1710,24 @@ function buildPageReactFile(
     }
   };
 
-  const { roots, childrenByParent } = buildChildrenMap(solvedPageNodes);
+  const { roots, childrenByParent, nodeById: pageNodeById } = buildChildrenMap(solvedPageNodes);
   const mappings: CodeMappingEntry[] = [];
 
   const emitJsx = (node: DesignNode, depth: number) => {
-    const indent = '  '.repeat(depth);
+    const usesClipHost = needsClipHostWrapper(node, pageNodeById, {
+      dynamicTransformTargets: pageDynamicTransformTargets,
+    });
+    const outerIndent = '  '.repeat(depth);
+    const nodeDepth = usesClipHost ? depth + 1 : depth;
+    const indent = '  '.repeat(nodeDepth);
     const cls = toCssClassName('f', node.name, node.id);
     const startLine = lines.length + 1;
+
+    if (usesClipHost) {
+      lines.push(
+        `${outerIndent}<div className=${escapeTsString(`${cls}__clip-host`)} data-folio-clip-host=${escapeTsString(node.id)}>`,
+      );
+    }
 
     if (node.type === 'component-instance') {
       const comp = componentsById.get(node.componentId);
@@ -1825,6 +1876,9 @@ function buildPageReactFile(
           lines.push(`${indent}</div>`);
         } else {
           lines.push(`${indent}<${compName} ${instanceProps.join(' ')} />`);
+        }
+        if (usesClipHost) {
+          lines.push(`${outerIndent}</div>`);
         }
         mappings.push({
           nodeId: node.id,
@@ -1981,7 +2035,7 @@ function buildPageReactFile(
         ),
       );
       for (const child of children) {
-        emitJsx(child, depth + 1);
+        emitJsx(child, nodeDepth + 1);
       }
       lines.push(`${indent}</${wrapperTag}>`);
     } else if (
@@ -2020,7 +2074,7 @@ function buildPageReactFile(
         );
       }
       for (const child of children) {
-        emitJsx(child, depth + 1);
+        emitJsx(child, nodeDepth + 1);
       }
       lines.push(`${indent}</${wrapperTag}>`);
     } else {
@@ -2045,10 +2099,14 @@ function buildPageReactFile(
           lines.push(...trimOverlayLines);
         }
         for (const child of children) {
-          emitJsx(child, depth + 1);
+          emitJsx(child, nodeDepth + 1);
         }
         lines.push(`${indent}</${wrapperTag}>`);
       }
+    }
+
+    if (usesClipHost) {
+      lines.push(`${outerIndent}</div>`);
     }
 
     mappings.push({
@@ -2662,9 +2720,12 @@ export function compileReactProjectFiles(
   const componentInteractionsById = collectComponentInteractionBindings(project);
   const pageDynamicTargetsByPageId = new Map<string, DynamicTransformTargets>();
   for (const page of project.pages) {
+    const pageAnimations = (project.animations ?? []).filter(
+      (clip) => !clip.pageId || clip.pageId === page.id,
+    );
     pageDynamicTargetsByPageId.set(
       page.id,
-      collectDynamicTransformTargets(getApplicableGraphsForPage(project, page.id)),
+      collectDynamicTransformTargets(getApplicableGraphsForPage(project, page.id), pageAnimations),
     );
   }
   for (const component of project.components) {
@@ -2672,7 +2733,7 @@ export function compileReactProjectFiles(
     const compGraphs = project.logicGraphs.filter(
       (g) => g.scope === 'component' && g.targetId === component.id,
     );
-    const baseTargets = collectDynamicTransformTargets(compGraphs);
+    const baseTargets = collectDynamicTransformTargets(compGraphs, component.animations);
     const mergedIds = new Set<string>(baseTargets.ids);
     let mergedWildcard = baseTargets.hasWildcard;
     for (const page of project.pages) {
