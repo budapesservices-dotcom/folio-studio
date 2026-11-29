@@ -495,6 +495,8 @@ export function NodeLogicTransformPreview({
             <g class="canvas-guides-layer" data-testid="nl-transform-snap-guides" pointer-events="none">
               {guides.map((guide, index) => {
                 const kindClass = guide.kind ? ` is-${guide.kind}` : '';
+                const isCenterGuide = guide.label === 'Center';
+                const centerCrossHalf = 7 * invZoom;
                 const x1 = guide.axis === 'x'
                   ? (guide.x1 ?? guide.position)
                   : (guide.x1 ?? 0);
@@ -511,9 +513,10 @@ export function NodeLogicTransformPreview({
                 return (
                   <g key={`nl-guide-${guide.axis}-${guide.kind ?? 'base'}-${index}`} pointer-events="none">
                     <line
-                      class={`canvas-guide${kindClass}`}
+                      class={`canvas-guide${kindClass}${isCenterGuide ? ' is-center' : ''}`}
                       data-guide-axis={guide.axis}
                       data-guide-kind={guide.kind ?? 'alignment'}
+                      data-guide-center={isCenterGuide ? 'true' : undefined}
                       x1={x1}
                       y1={y1}
                       x2={x2}
@@ -523,14 +526,45 @@ export function NodeLogicTransformPreview({
                     />
 
                     {guide.marker && (
-                      <circle
-                        class="canvas-guide-marker"
-                        cx={guide.marker.x}
-                        cy={guide.marker.y}
-                        r={markerRadius}
-                        vector-effect="non-scaling-stroke"
-                        pointer-events="none"
-                      />
+                      guide.marker.kind === 'center' ? (
+                        <g class="canvas-guide-center-marker" pointer-events="none">
+                          <line
+                            class="canvas-guide-center-cross"
+                            x1={guide.marker.x - centerCrossHalf}
+                            y1={guide.marker.y}
+                            x2={guide.marker.x + centerCrossHalf}
+                            y2={guide.marker.y}
+                            vector-effect="non-scaling-stroke"
+                            pointer-events="none"
+                          />
+                          <line
+                            class="canvas-guide-center-cross"
+                            x1={guide.marker.x}
+                            y1={guide.marker.y - centerCrossHalf}
+                            x2={guide.marker.x}
+                            y2={guide.marker.y + centerCrossHalf}
+                            vector-effect="non-scaling-stroke"
+                            pointer-events="none"
+                          />
+                          <circle
+                            class="canvas-guide-marker is-center"
+                            cx={guide.marker.x}
+                            cy={guide.marker.y}
+                            r={4 * invZoom}
+                            vector-effect="non-scaling-stroke"
+                            pointer-events="none"
+                          />
+                        </g>
+                      ) : (
+                        <circle
+                          class="canvas-guide-marker"
+                          cx={guide.marker.x}
+                          cy={guide.marker.y}
+                          r={markerRadius}
+                          vector-effect="non-scaling-stroke"
+                          pointer-events="none"
+                        />
+                      )
                     )}
 
                     {guide.kind === 'fractional' && guide.label && (

@@ -3,6 +3,7 @@ import type { VNode } from 'preact';
 import {
   createEmptyDocument,
   createFrameNode,
+  createInitialProject,
   createRectNode,
   createVectorPathNode,
 } from '../src/core/document/factory';
@@ -19,6 +20,7 @@ import {
   type SnapLockState,
 } from '../src/engines/canvas/snappingEngine';
 import { CanvasInteractiveOverlays, type CanvasInteractiveOverlaysProps } from '../src/engines/canvas/CanvasOverlays';
+import { drawRectTool } from '../src/engines/canvas/tools/draw-tools';
 import { selectTool } from '../src/engines/canvas/tools/select';
 import { DEFAULT_CANVAS_TOOL_OPTIONS, type CanvasToolContext, type CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
 
@@ -949,3 +951,334 @@ describe('Unified Snapping Engine — Performance Benchmarks (1,500 & 5,000 obje
     expect(stats.maxGuides).toBeLessThanOrEqual(6);
   });
 });
+
+describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Center Snapping', () => {
+  it('snaps a 280x180 rectangle to exact starter artboard center (720, 450) at fit zoom despite Visual card left edge at x=850', () => {
+    const doc = createInitialProject().pages[0].document;
+    const rect = makeRect('new-rect', 100, 100, 280, 180);
+    const allNodes = [...doc.nodes, rect];
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(allNodes);
+    const artboard = { x: 0, y: 0, width: doc.width, height: doc.height };
+
+    // Target center is (720, 450) -> rect top-left should be (580, 360), so dx = 480, dy = 260.
+    // Approach slightly off-center (dx = 476, dy = 256) at default fit-to-screen zoom (1.85 canvas units/px).
+    const res = solveTranslationSnap({
+      movingNodes: [rect],
+      dx: 476,
+      dy: 256,
+      artboard,
+      spatialIndex,
+      nodeById,
+      layerStates,
+      canvasUnitsPerPixel: 1.85,
+    });
+
+    expect(rect.x + res.dx + rect.width / 2).toBe(720);
+    expect(rect.y + res.dy + rect.height / 2).toBe(450);
+    const xCenterGuide = res.guides.find((g) => g.axis === 'x' && g.label === 'Center');
+    const yCenterGuide = res.guides.find((g) => g.axis === 'y' && g.label === 'Center');
+    expect(xCenterGuide).toBeDefined();
+    expect(yCenterGuide).toBeDefined();
+    expect(xCenterGuide?.position).toBe(720);
+    expect(yCenterGuide?.position).toBe(450);
+    expect(xCenterGuide?.marker).toEqual({ x: 720, y: 450, kind: 'center' });
+  });
+
+  it('snaps Sun smoothly to exact starter artboard 2D center (720, 450) without being hijacked by overlapping Hero title bottom edge at y=510', () => {
+    const doc = createInitialProject().pages[0].document;
+    const sun = doc.nodes.find((n) => n.name === 'Sun')!;
+    expect(sun).toBeDefined();
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(doc.nodes);
+    const artboard = { x: 0, y: 0, width: doc.width, height: doc.height };
+
+    const startCx = sun.x + sun.width / 2;
+    const startCy = sun.y + sun.height / 2;
+    const targetDx = 720 - startCx;
+    const targetDy = 450 - startCy;
+
+    // Simulate realistic 18-step drag ending slightly off-center (+3, -5 canvas px),
+    // passing right across Hero title bottom (y=510) along the way.
+    let lock: SnapLockState | null = null;
+    let lastRes = solveTranslationSnap({
+      movingNodes: [sun],
+      dx: 0,
+      dy: 0,
+      artboard,
+      spatialIndex,
+      nodeById,
+      layerStates,
+      canvasUnitsPerPixel: 1.85,
+      previousLock: lock,
+    });
+    for (let step = 1; step <= 18; step += 1) {
+      const t = step / 18;
+      lastRes = solveTranslationSnap({
+        movingNodes: [sun],
+        dx: (targetDx + 3) * t,
+        dy: (targetDy - 5) * t,
+        artboard,
+        spatialIndex,
+        nodeById,
+        layerStates,
+        canvasUnitsPerPixel: 1.85,
+        previousLock: lock,
+      });
+      lock = lastRes.nextLock;
+    }
+
+    expect(sun.x + lastRes.dx + sun.width / 2).toBe(720);
+    expect(sun.y + lastRes.dy + sun.height / 2).toBe(450);
+    expect(lastRes.guides.some((g) => g.axis === 'x' && g.label === 'Center')).toBe(true);
+    expect(lastRes.guides.some((g) => g.axis === 'y' && g.label === 'Center')).toBe(true);
+    expect(lastRes.guides.find((g) => g.axis === 'x')?.marker).toEqual({ x: 720, y: 450, kind: 'center' });
+  });
+
+  it('acquires artboard vertical center when sliding past a previously locked 1/3 fractional guide or sibling edge (no hostage lock)', () => {
+    const doc = createInitialProject().pages[0].document;
+    const orbit = doc.nodes.find((n) => n.name === 'Orbit')!;
+    expect(orbit).toBeDefined();
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(doc.nodes);
+    const artboard = { x: 0, y: 0, width: doc.width, height: doc.height };
+
+    // Drag Orbit smoothly upward from its starting centerY toward artboard vertical center (450),
+    // passing through 2/3 (y=600) and 1/3 (y=300) fractional lines along the way.
+    let lock: SnapLockState | null = null;
+    const startCenterY = orbit.y + orbit.height / 2;
+    const targetDy = 450 - startCenterY;
+
+    let hitVerticalCenter = false;
+    for (let step = 0; step <= 40; step += 1) {
+      const dy = targetDy - 80 + step * 4;
+      const res = solveTranslationSnap({
+        movingNodes: [orbit],
+        dx: 0,
+        dy,
+        artboard,
+        spatialIndex,
+        nodeById,
+        layerStates,
+        canvasUnitsPerPixel: 1.85,
+        previousLock: lock,
+      });
+      lock = res.nextLock;
+      if (Math.abs(dy - targetDy) <= 8) {
+        expect(orbit.y + res.dy + orbit.height / 2).toBe(450);
+        expect(res.guides.some((g) => g.axis === 'y' && g.label === 'Center')).toBe(true);
+        hitVerticalCenter = true;
+      }
+    }
+    expect(hitVerticalCenter).toBe(true);
+  });
+
+  it('snaps an unparented child shape cleanly to the center of its enclosing card container', () => {
+    const doc = createInitialProject().pages[0].document;
+    const card = doc.nodes.find((n) => n.name === 'Visual card')!;
+    const sun = doc.nodes.find((n) => n.name === 'Sun')!;
+    expect(card).toBeDefined();
+    expect(sun).toBeDefined();
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(doc.nodes);
+    const artboard = { x: 0, y: 0, width: doc.width, height: doc.height };
+
+    const cardCenterX = card.x + card.width / 2;
+    const cardCenterY = card.y + card.height / 2;
+    const sunCenterX = sun.x + sun.width / 2;
+    const sunCenterY = sun.y + sun.height / 2;
+
+    // Move Sun close to Visual card's exact center
+    const res = solveTranslationSnap({
+      movingNodes: [sun],
+      dx: cardCenterX - sunCenterX + 4,
+      dy: cardCenterY - sunCenterY - 5,
+      artboard,
+      spatialIndex,
+      nodeById,
+      layerStates,
+      canvasUnitsPerPixel: 1.5,
+    });
+
+    expect(sun.x + res.dx + sun.width / 2).toBe(cardCenterX);
+    expect(sun.y + res.dy + sun.height / 2).toBe(cardCenterY);
+    const xGuide = res.guides.find((g) => g.axis === 'x' && g.label === 'Center');
+    const yGuide = res.guides.find((g) => g.axis === 'y' && g.label === 'Center');
+    expect(xGuide).toBeDefined();
+    expect(yGuide).toBeDefined();
+    expect(xGuide?.marker).toEqual({ x: cardCenterX, y: cardCenterY, kind: 'center' });
+  });
+
+  it('snaps resize handles to artboard horizontal and vertical centers', () => {
+    const rect = makeRect('resize-box', 200, 150, 400, 200);
+    const artboard = { x: 0, y: 0, width: 1440, height: 900 };
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex([rect]);
+
+    // Resize right edge near artboard horizontal center (720): initial right = 600 -> dx = 117 puts right at 717
+    const resX = solveResizeSnap({
+      bounds: { x: 200, y: 150, width: 400, height: 200 },
+      handle: 'e',
+      dx: 117,
+      dy: 0,
+      artboard,
+      movingNodes: [rect],
+      spatialIndex,
+      nodeById,
+      layerStates,
+      canvasUnitsPerPixel: 1,
+    });
+    expect(200 + 400 + resX.dx).toBe(720);
+    expect(resX.guides.some((g) => g.axis === 'x' && g.position === 720 && g.label === 'Center')).toBe(true);
+
+    // Resize bottom edge near artboard vertical center (450): initial bottom = 350 -> dy = 97 puts bottom at 447
+    const resY = solveResizeSnap({
+      bounds: { x: 200, y: 150, width: 400, height: 200 },
+      handle: 's',
+      dx: 0,
+      dy: 97,
+      artboard,
+      movingNodes: [rect],
+      spatialIndex,
+      nodeById,
+      layerStates,
+      canvasUnitsPerPixel: 1,
+    });
+    expect(150 + 200 + resY.dy).toBe(450);
+    expect(resY.guides.some((g) => g.axis === 'y' && g.position === 450 && g.label === 'Center')).toBe(true);
+  });
+
+  it('snaps draw tools to responsive artboard center axes and emits live center guides', () => {
+    const doc = createEmptyDocument();
+    const context: CanvasToolContext = {
+      document: doc,
+      canvasNodes: [],
+      selectableNodes: [],
+      otherNodes: [],
+      selectedNodeIds: [],
+      selectedNodes: [],
+      selectionBounds: null,
+      zoom: 1,
+      canvasUnitsPerPixel: 1,
+      effectiveDocWidth: 800,
+      pan: { x: 0, y: 0 },
+      viewportWidth: 800,
+      session: null,
+      workspace: 'main',
+      toolOptions: DEFAULT_CANVAS_TOOL_OPTIONS,
+    };
+
+    const downEvent = makePointer({ x: 404, y: 446 }); // within 10px of effective center (400, 450)
+
+    const down = drawRectTool.onPointerDown(downEvent, context);
+    expect(down.session?.kind).toBe('draw-shape');
+    if (down.session?.kind === 'draw-shape') {
+      expect(down.session.start).toEqual({ x: 400, y: 450 });
+    }
+    expect(down.guides?.some((g) => g.axis === 'x' && g.position === 400 && g.label === 'Center')).toBe(true);
+    expect(down.guides?.some((g) => g.axis === 'y' && g.position === 450 && g.label === 'Center')).toBe(true);
+    expect(down.guides?.find((g) => g.axis === 'x')?.marker).toEqual({ x: 400, y: 450, kind: 'center' });
+  });
+
+  it('renders crisp center guide classes and center intersection crosshair in CanvasInteractiveOverlays', () => {
+    const centerGuides: SnapGuide[] = [
+      {
+        axis: 'x',
+        position: 720,
+        x1: 720,
+        y1: 0,
+        x2: 720,
+        y2: 900,
+        kind: 'alignment',
+        label: 'Center',
+        marker: { x: 720, y: 450, kind: 'center' },
+      },
+      {
+        axis: 'y',
+        position: 450,
+        x1: 0,
+        y1: 450,
+        x2: 1440,
+        y2: 450,
+        kind: 'alignment',
+        label: 'Center',
+      },
+    ];
+
+    const overlayProps: CanvasInteractiveOverlaysProps = {
+      docWidth: 1440,
+      docHeight: 900,
+      invZoom: 1,
+      toolId: 'select',
+      toolOptions: DEFAULT_CANVAS_TOOL_OPTIONS,
+      toolSession: null,
+      toolOverlay: null,
+      selectedNodes: [],
+      selectedPathNodes: [],
+      selectionBounds: null,
+      showSelectionBox: false,
+      canResize: false,
+      showVectorAnchors: false,
+      vectorAnchorsInteractive: false,
+      activeAnchor: null,
+      previewCreateNodes: null,
+      isolatedPreviewNodes: null,
+      canvasNodes: [],
+      components: [],
+      assets: [],
+      maskPrefix: 'test-center',
+      clipMaskMap: new Map(),
+      frameClipMap: new Map(),
+      componentById: new Map(),
+      assetById: new Map(),
+      designTokens: undefined,
+      shapeBuilderHoverArrangement: null,
+      shapeBuilderHoveredFace: null,
+      altHeld: false,
+      shiftHeld: false,
+      smartHandleNode: null,
+      autoLayoutHandleContainer: null,
+      hoveredAutoLayoutHandle: null,
+      pivotPoint: null,
+      spacingRedlines: null,
+      pathSnapWorldPoint: null,
+      hoverPoint: null,
+      eyedropperLoupe: null,
+      guides: centerGuides,
+    };
+
+    const collect = (
+      root: unknown,
+      predicate: (vnode: VNode<Record<string, unknown>>) => boolean,
+    ): Array<VNode<Record<string, unknown>>> => {
+      const out: Array<VNode<Record<string, unknown>>> = [];
+      const visit = (cur: unknown) => {
+        if (!cur || typeof cur !== 'object') return;
+        if (Array.isArray(cur)) {
+          cur.forEach(visit);
+          return;
+        }
+        const cand = cur as VNode<Record<string, unknown>>;
+        if ('type' in cand && 'props' in cand) {
+          if (predicate(cand)) out.push(cand);
+          if (cand.props && 'children' in cand.props) visit(cand.props.children);
+        }
+      };
+      visit(root);
+      return out;
+    };
+
+    const tree = CanvasInteractiveOverlays(overlayProps);
+    const centerLines = collect(
+      tree,
+      (v) => v.type === 'line' && typeof v.props.class === 'string' && v.props.class.includes('is-center'),
+    );
+    const centerCrosses = collect(
+      tree,
+      (v) => v.type === 'line' && v.props.class === 'canvas-guide-center-cross',
+    );
+    const centerDot = collect(
+      tree,
+      (v) => v.type === 'circle' && v.props.class === 'canvas-guide-marker is-center',
+    );
+    expect(centerLines).toHaveLength(2);
+    expect(centerCrosses).toHaveLength(2);
+    expect(centerDot).toHaveLength(1);
+  });
+});
+

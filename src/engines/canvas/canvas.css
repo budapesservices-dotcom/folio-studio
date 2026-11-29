@@ -89,6 +89,11 @@
   stroke-width: 1.25;
   stroke-dasharray: 3 3;
 }
+.canvas-guide.is-center {
+  stroke: #f43f5e;
+  stroke-width: 1.35;
+  stroke-dasharray: none;
+}
 .artboard[data-workspace="component"] .canvas-guide {
   stroke: var(--studio-amber, #e09834);
 }
@@ -102,12 +107,34 @@
 .artboard[data-workspace="component"] .canvas-guide.is-mirror-padding {
   stroke: #f43f5e;
 }
+.artboard[data-workspace="component"] .canvas-guide.is-center {
+  stroke: #f59e0b;
+  stroke-width: 1.4;
+  stroke-dasharray: none;
+}
 .canvas-guide-marker {
   fill: #ffffff;
   stroke: #22d3ee;
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
+}
+.canvas-guide-marker.is-center {
+  fill: #ffffff;
+  stroke: #f43f5e;
+  stroke-width: 1.75;
+}
+.artboard[data-workspace="component"] .canvas-guide-marker.is-center {
+  stroke: #f59e0b;
+}
+.canvas-guide-center-cross {
+  stroke: #f43f5e;
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.artboard[data-workspace="component"] .canvas-guide-center-cross {
+  stroke: #f59e0b;
 }
 .canvas-guide-spacing-line {
   stroke: #f43f5e;

@@ -9,7 +9,7 @@ import {
   createTriangleNode,
 } from '../../../core/document/factory';
 import type { DesignNode } from '../../../core/document/types';
-import { getBounds, snapPointToTargets, type Bounds } from '../geometry';
+import { getBounds, snapPointToTargets, type Bounds, type SnapGuide } from '../geometry';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
   type CanvasToolContext,
@@ -22,8 +22,12 @@ import {
 
 import { getCanvasUnitsPerPixel } from './geometry';
 
+function getDrawDocWidth(context: CanvasToolContext): number {
+  return context.effectiveDocWidth ?? context.document.width;
+}
+
 function getDrawSnapTargets(context: CanvasToolContext): Bounds[] {
-  const targets: Bounds[] = [{ x: 0, y: 0, width: context.document.width, height: context.document.height }];
+  const targets: Bounds[] = [{ x: 0, y: 0, width: getDrawDocWidth(context), height: context.document.height }];
   for (const node of context.selectableNodes) {
     const b = getBounds([node]);
     if (b) targets.push(b);
@@ -35,10 +39,80 @@ function resolveDrawPoint(
   rawPoint: { x: number; y: number },
   bypassSnap: boolean,
   context: CanvasToolContext,
-): { x: number; y: number } {
-  if (bypassSnap) return rawPoint;
-  const tolerance = 7 * getCanvasUnitsPerPixel(context);
-  return snapPointToTargets(rawPoint, getDrawSnapTargets(context), tolerance).point;
+  draftAnchor?: { start: { x: number; y: number }; constrain: boolean; fromCenter: boolean; isLine: boolean },
+): { point: { x: number; y: number }; guides: SnapGuide[] } {
+  if (bypassSnap) return { point: rawPoint, guides: [] };
+  const unitsPerPx = getCanvasUnitsPerPixel(context);
+  const docWidth = getDrawDocWidth(context);
+  const docHeight = context.document.height;
+  const centerX = docWidth / 2;
+  const centerY = docHeight / 2;
+  const pointTolerance = 7 * unitsPerPx;
+  const centerAxisTolerance = 10 * unitsPerPx;
+
+  const snappedPoint = snapPointToTargets(rawPoint, getDrawSnapTargets(context), pointTolerance).point;
+  let x = snappedPoint.x;
+  let y = snappedPoint.y;
+
+  let snappedCenterX = Math.abs(rawPoint.x - centerX) <= centerAxisTolerance;
+  let snappedCenterY = Math.abs(rawPoint.y - centerY) <= centerAxisTolerance;
+
+  if (snappedCenterX) {
+    x = centerX;
+  } else if (
+    draftAnchor &&
+    !draftAnchor.isLine &&
+    !draftAnchor.fromCenter &&
+    !draftAnchor.constrain &&
+    Math.abs(rawPoint.x - draftAnchor.start.x) > centerAxisTolerance * 2 &&
+    Math.abs((draftAnchor.start.x + rawPoint.x) / 2 - centerX) <= centerAxisTolerance
+  ) {
+    x = 2 * centerX - draftAnchor.start.x;
+    snappedCenterX = true;
+  }
+
+  if (snappedCenterY) {
+    y = centerY;
+  } else if (
+    draftAnchor &&
+    !draftAnchor.isLine &&
+    !draftAnchor.fromCenter &&
+    !draftAnchor.constrain &&
+    Math.abs(rawPoint.y - draftAnchor.start.y) > centerAxisTolerance * 2 &&
+    Math.abs((draftAnchor.start.y + rawPoint.y) / 2 - centerY) <= centerAxisTolerance
+  ) {
+    y = 2 * centerY - draftAnchor.start.y;
+    snappedCenterY = true;
+  }
+
+  const guides: SnapGuide[] = [];
+  if (snappedCenterX) {
+    guides.push({
+      axis: 'x',
+      position: centerX,
+      x1: centerX,
+      y1: 0,
+      x2: centerX,
+      y2: docHeight,
+      kind: 'alignment',
+      label: 'Center',
+      ...(snappedCenterY ? { marker: { x: centerX, y: centerY, kind: 'center' as const } } : {}),
+    });
+  }
+  if (snappedCenterY) {
+    guides.push({
+      axis: 'y',
+      position: centerY,
+      x1: 0,
+      y1: centerY,
+      x2: docWidth,
+      y2: centerY,
+      kind: 'alignment',
+      label: 'Center',
+    });
+  }
+
+  return { point: { x, y }, guides };
 }
 
 function computeDraftRect(
@@ -96,7 +170,7 @@ function buildDrawnNode(
   isClickFallback: boolean,
 ): DesignNode {
   const opts = context.toolOptions ?? DEFAULT_CANVAS_TOOL_OPTIONS;
-  const isCompact = context.document.width < 700 || context.document.height < 500;
+  const isCompact = getDrawDocWidth(context) < 700 || context.document.height < 500;
   const defaultSize = isCompact ? 110 : 180;
   const strokeColor = opts.strokeColor;
   const hasVisibleStroke = Number.isFinite(opts.strokeWidth) && opts.strokeWidth > 0;
@@ -204,24 +278,26 @@ function createDrawTool(config: {
   icon: string;
   shortcut: string;
 }): CanvasToolHandler {
+  const isLineTool = config.id === 'draw-line' || config.id === 'draw-arrow';
   return {
     ...config,
     onPointerDown(event, context): CanvasToolTransition {
       if (event.button !== 0) return {};
       const opts = context.toolOptions ?? DEFAULT_CANVAS_TOOL_OPTIONS;
-      const start = resolveDrawPoint(event.point, event.ctrlKey || event.metaKey, context);
+      const resolved = resolveDrawPoint(event.point, event.ctrlKey || event.metaKey, context);
       return {
         session: {
           kind: 'draw-shape',
           pointerId: event.pointerId,
           toolId: config.id,
-          start,
-          current: start,
+          start: resolved.point,
+          current: resolved.point,
           constrain: event.shiftKey,
           fromCenter: event.altKey,
           ...(config.id === 'draw-polygon' ? { sidesOverride: opts.polygonSides } : {}),
           ...(config.id === 'draw-star' ? { spikesOverride: opts.starPoints, innerRatioOverride: opts.starInnerRatio } : {}),
         },
+        guides: resolved.guides,
         capturePointer: true,
         preventDefault: true,
       };
@@ -229,24 +305,35 @@ function createDrawTool(config: {
     onPointerMove(event, context): CanvasToolTransition {
       const session = context.session;
       if (!session || session.kind !== 'draw-shape' || session.pointerId !== event.pointerId) return {};
-      const current = resolveDrawPoint(event.point, event.ctrlKey || event.metaKey, context);
+      const resolved = resolveDrawPoint(event.point, event.ctrlKey || event.metaKey, context, {
+        start: session.start,
+        constrain: event.shiftKey,
+        fromCenter: event.altKey,
+        isLine: isLineTool,
+      });
       return {
         session: {
           ...session,
-          current,
+          current: resolved.point,
           constrain: event.shiftKey,
           fromCenter: event.altKey,
         },
+        guides: resolved.guides,
         preventDefault: true,
       };
     },
     onPointerUp(event, context): CanvasToolTransition {
       const session = context.session;
       if (!session || session.kind !== 'draw-shape' || session.pointerId !== event.pointerId) return {};
-      const current = resolveDrawPoint(event.point, event.ctrlKey || event.metaKey, context);
+      const resolved = resolveDrawPoint(event.point, event.ctrlKey || event.metaKey, context, {
+        start: session.start,
+        constrain: event.shiftKey,
+        fromCenter: event.altKey,
+        isLine: isLineTool,
+      });
       const finalSession: DrawShapeSession = {
         ...session,
-        current,
+        current: resolved.point,
         constrain: event.shiftKey,
         fromCenter: event.altKey,
       };

@@ -39,7 +39,7 @@ export interface SnapSpacingSegment {
 export interface SnapPointMarker {
   readonly x: number;
   readonly y: number;
-  readonly kind: 'vertex' | 'edge-point';
+  readonly kind: 'vertex' | 'edge-point' | 'center';
 }
 
 export interface SnapGuide {
@@ -199,7 +199,10 @@ export interface NodeWorldGeometry {
 
 export const SNAP_ENTRY_SCREEN_PX = 8;
 export const SNAP_RELEASE_SCREEN_PX = 12;
+export const SNAP_CENTER_ENTRY_SCREEN_PX = 10;
+export const SNAP_CENTER_RELEASE_SCREEN_PX = 14;
 
+const LOCK_HYSTERESIS_BONUS_PX = 3.5;
 const MAX_ACTIVE_GUIDES = 6;
 const MAX_LOCAL_CANDIDATES = 96;
 const MAX_CORRIDOR_CANDIDATES = 64;
@@ -220,9 +223,10 @@ const FRACTION_SPECS: readonly { readonly ratio: number; readonly label: string 
   { ratio: 3 / 4, label: '3/4' },
 ];
 
-const PRIORITY_ACTIVE_LOCK = 0;
+const PRIORITY_CENTER = 0.5;
 const PRIORITY_GEOMETRY = 1;
 const PRIORITY_ALIGNMENT = 2;
+const PRIORITY_CROSS_ALIGNMENT = 2.5;
 const PRIORITY_SPACING = 3;
 const PRIORITY_FRACTIONAL = 4;
 
@@ -847,6 +851,8 @@ interface AxisCandidate {
   readonly axis: 'x' | 'y';
   readonly kind: SnapLayerKind;
   readonly priority: number;
+  readonly isLocked: boolean;
+  readonly isCenter: boolean;
   readonly snappedDelta: number;
   readonly targetPosition: number;
   readonly distance: number;
@@ -858,6 +864,7 @@ interface CoupledCandidate {
   readonly id: string;
   readonly kind: SnapLayerKind;
   readonly priority: number;
+  readonly isLocked: boolean;
   readonly mode: 'point' | 'line';
   readonly snappedDx: number;
   readonly snappedDy: number;
@@ -867,26 +874,43 @@ interface CoupledCandidate {
   readonly lockData: SnapCoupledLock;
 }
 
+function effectiveLockDistance(screenDistance: number, isLocked: boolean): number {
+  return isLocked ? Math.max(0, screenDistance - LOCK_HYSTERESIS_BONUS_PX) : screenDistance;
+}
+
 function isBetterAxisCandidate(next: AxisCandidate, current: AxisCandidate | null): boolean {
   if (!current) return true;
   if (next.priority !== current.priority) return next.priority < current.priority;
-  const distDiff = next.screenDistance - current.screenDistance;
+  const nextEffDist = effectiveLockDistance(next.screenDistance, next.isLocked);
+  const currEffDist = effectiveLockDistance(current.screenDistance, current.isLocked);
+  const distDiff = nextEffDist - currEffDist;
   if (Math.abs(distDiff) > DIST_TIE_EPS) return distDiff < 0;
+  if (next.isLocked !== current.isLocked) return next.isLocked;
+  if (next.isCenter !== current.isCenter) return next.isCenter;
   return next.id.localeCompare(current.id) < 0;
 }
 
 function isBetterCoupledCandidate(next: CoupledCandidate, current: CoupledCandidate | null): boolean {
   if (!current) return true;
   if (next.priority !== current.priority) return next.priority < current.priority;
-  const distDiff = next.screenDistance - current.screenDistance;
+  const nextEffDist = effectiveLockDistance(next.screenDistance, next.isLocked);
+  const currEffDist = effectiveLockDistance(current.screenDistance, current.isLocked);
+  const distDiff = nextEffDist - currEffDist;
   if (Math.abs(distDiff) > DIST_TIE_EPS) return distDiff < 0;
+  if (next.isLocked !== current.isLocked) return next.isLocked;
   return next.id.localeCompare(current.id) < 0;
 }
 
 function resolveThresholds(
   canvasUnitsPerPixel: number | undefined,
   toleranceOverride: number | undefined,
-): { entryTol: number; releaseTol: number; unitsPerPx: number } {
+): {
+  entryTol: number;
+  releaseTol: number;
+  centerEntryTol: number;
+  centerReleaseTol: number;
+  unitsPerPx: number;
+} {
   const unitsPerPx =
     typeof canvasUnitsPerPixel === 'number' && Number.isFinite(canvasUnitsPerPixel) && canvasUnitsPerPixel > 0
       ? canvasUnitsPerPixel
@@ -895,12 +919,20 @@ function resolveThresholds(
   if (typeof toleranceOverride === 'number' && Number.isFinite(toleranceOverride)) {
     const entryTol = Math.max(0, toleranceOverride);
     const releaseTol = entryTol * (SNAP_RELEASE_SCREEN_PX / SNAP_ENTRY_SCREEN_PX);
-    return { entryTol, releaseTol, unitsPerPx };
+    return {
+      entryTol,
+      releaseTol,
+      centerEntryTol: entryTol,
+      centerReleaseTol: releaseTol,
+      unitsPerPx,
+    };
   }
 
   return {
     entryTol: SNAP_ENTRY_SCREEN_PX * unitsPerPx,
     releaseTol: SNAP_RELEASE_SCREEN_PX * unitsPerPx,
+    centerEntryTol: SNAP_CENTER_ENTRY_SCREEN_PX * unitsPerPx,
+    centerReleaseTol: SNAP_CENTER_RELEASE_SCREEN_PX * unitsPerPx,
     unitsPerPx,
   };
 }
@@ -939,10 +971,11 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     };
   }
 
-  const { entryTol, releaseTol, unitsPerPx } = resolveThresholds(
+  const { entryTol, releaseTol, centerEntryTol, centerReleaseTol, unitsPerPx } = resolveThresholds(
     input.canvasUnitsPerPixel,
     input.toleranceOverride,
   );
+  const queryTol = Math.max(releaseTol, centerReleaseTol);
   if (entryTol <= 0) {
     return {
       dx: input.dx,
@@ -1013,7 +1046,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
       maxY: rawBottom,
     },
     input.artboard,
-    releaseTol,
+    queryTol,
     input.spatialIndex,
     input.nodeById,
     input.layerStates,
@@ -1040,20 +1073,25 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     snappedDelta: number,
     targetPosition: number,
     guide: SnapGuide,
+    options?: { readonly isCenter?: boolean; readonly useCenterTolerance?: boolean },
   ) => {
     if (axis === 'x' && !allowX) return;
     if (axis === 'y' && !allowY) return;
     const rawDelta = axis === 'x' ? rawDx : rawDy;
     const distance = Math.abs(snappedDelta - rawDelta);
     const isLockedMatch = axis === 'x' ? id === prevXLockId : id === prevYLockId;
-    const maxTol = isLockedMatch ? releaseTol : entryTol;
+    const activeEntryTol = options?.useCenterTolerance ? centerEntryTol : entryTol;
+    const activeReleaseTol = options?.useCenterTolerance ? centerReleaseTol : releaseTol;
+    const maxTol = isLockedMatch ? activeReleaseTol : activeEntryTol;
     if (distance > maxTol + 1e-6) return;
 
     const candidate: AxisCandidate = {
       id,
       axis,
       kind,
-      priority: isLockedMatch ? PRIORITY_ACTIVE_LOCK : basePriority,
+      priority: basePriority,
+      isLocked: isLockedMatch,
+      isCenter: Boolean(options?.isCenter),
       snappedDelta: roundSnapValue(snappedDelta),
       targetPosition: roundSnapValue(targetPosition),
       distance,
@@ -1083,13 +1121,13 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     const maxTol = isLockedMatch ? releaseTol : entryTol;
     if (distance > maxTol + 1e-6) return;
 
-    const priority = isLockedMatch ? PRIORITY_ACTIVE_LOCK : basePriority;
     const roundedDx = roundSnapValue(snappedDx);
     const roundedDy = roundSnapValue(snappedDy);
     const candidate: CoupledCandidate = {
       id,
       kind,
-      priority,
+      priority: basePriority,
+      isLocked: isLockedMatch,
       mode,
       snappedDx: roundedDx,
       snappedDy: roundedDy,
@@ -1573,6 +1611,84 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     { value: rawBottom, name: 'b' },
   ];
 
+  // Precompute mirror-padding eligibility so Component Canvas & parent container
+  // centering keep their rich equal-gap mirror-padding guides without duplicating
+  // plain center alignment lines at the same coordinate.
+  const content = containerCtx.contentBounds;
+  const subjectFitsHoriz =
+    rawBounds.width <= content.width + 0.5 &&
+    rawBounds.y >= content.y - centerReleaseTol &&
+    rawBottom <= content.y + content.height + centerReleaseTol;
+  const subjectFitsVert =
+    rawBounds.height <= content.height + 0.5 &&
+    rawBounds.x >= content.x - centerReleaseTol &&
+    rawRight <= content.x + content.width + centerReleaseTol;
+  const enableMirrorOnRoot = !containerCtx.isArtboard || profile === 'component';
+  const mirrorHandlesArtboardX =
+    enableMirrorOnRoot &&
+    containerCtx.isArtboard &&
+    subjectFitsHoriz &&
+    (content.width - rawBounds.width) * 0.5 >= 0.5;
+  const mirrorHandlesArtboardY =
+    enableMirrorOnRoot &&
+    containerCtx.isArtboard &&
+    subjectFitsVert &&
+    (content.height - rawBounds.height) * 0.5 >= 0.5;
+
+  // Artboard horizontal & vertical center (Center-to-Center, top-tier magnetic priority).
+  // Edge-to-1/2 alignment remains in Layer 1 Fractional so 1/2 edge guides stay distinct.
+  if (allowX && input.artboard.width > 0 && !mirrorHandlesArtboardX) {
+    const artboardCenterX = input.artboard.x + input.artboard.width * 0.5;
+    const adj = artboardCenterX - rawCenterX;
+    if (Math.abs(adj) <= centerReleaseTol + 1e-6) {
+      considerAxis(
+        'align:artboard:x:center:c',
+        'x',
+        'alignment',
+        PRIORITY_CENTER,
+        rawDx + adj,
+        artboardCenterX,
+        {
+          axis: 'x',
+          position: roundSnapValue(artboardCenterX),
+          x1: roundSnapValue(artboardCenterX),
+          y1: roundSnapValue(input.artboard.y),
+          x2: roundSnapValue(artboardCenterX),
+          y2: roundSnapValue(input.artboard.y + input.artboard.height),
+          kind: 'alignment',
+          label: 'Center',
+        },
+        { isCenter: true, useCenterTolerance: true },
+      );
+    }
+  }
+
+  if (allowY && input.artboard.height > 0 && !mirrorHandlesArtboardY) {
+    const artboardCenterY = input.artboard.y + input.artboard.height * 0.5;
+    const adj = artboardCenterY - rawCenterY;
+    if (Math.abs(adj) <= centerReleaseTol + 1e-6) {
+      considerAxis(
+        'align:artboard:y:center:m',
+        'y',
+        'alignment',
+        PRIORITY_CENTER,
+        rawDy + adj,
+        artboardCenterY,
+        {
+          axis: 'y',
+          position: roundSnapValue(artboardCenterY),
+          x1: roundSnapValue(input.artboard.x),
+          y1: roundSnapValue(artboardCenterY),
+          x2: roundSnapValue(input.artboard.x + input.artboard.width),
+          y2: roundSnapValue(artboardCenterY),
+          kind: 'alignment',
+          label: 'Center',
+        },
+        { isCenter: true, useCenterTolerance: true },
+      );
+    }
+  }
+
   // Artboard outer edges (active breakpoint effectiveDocWidth x docHeight)
   const artboardXEdges: readonly { readonly value: number; readonly name: string }[] = [
     { value: input.artboard.x, name: 'left' },
@@ -1645,6 +1761,21 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     const tTop = tb.y;
     const tCenterY = tb.y + tb.height * 0.5;
     const tBottom = tb.y + tb.height;
+    const isEnclosingTarget =
+      isBoundsEnclosing(tb, rawBounds) &&
+      (tb.width > rawBounds.width + 1 || tb.height > rawBounds.height + 1);
+    const isParentWithMirrorX =
+      !containerCtx.isArtboard &&
+      geom.id === containerCtx.id &&
+      subjectFitsHoriz &&
+      (content.width - rawBounds.width) * 0.5 >= 0.5 &&
+      Math.abs(tCenterX - (content.x + content.width * 0.5)) <= 0.5;
+    const isParentWithMirrorY =
+      !containerCtx.isArtboard &&
+      geom.id === containerCtx.id &&
+      subjectFitsVert &&
+      (content.height - rawBounds.height) * 0.5 >= 0.5 &&
+      Math.abs(tCenterY - (content.y + content.height * 0.5)) <= 0.5;
 
     if (allowX) {
       const targetXs = [
@@ -1652,19 +1783,29 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
         { value: tCenterX, name: 'c' },
         { value: tRight, name: 'r' },
       ];
-      const guideY1 = Math.min(rawBounds.y, tTop) - overhang;
-      const guideY2 = Math.max(rawBottom, tBottom) + overhang;
+      const guideY1 = isEnclosingTarget ? tTop : Math.min(rawBounds.y, tTop) - overhang;
+      const guideY2 = isEnclosingTarget ? tBottom : Math.max(rawBottom, tBottom) + overhang;
       for (let sIdx = 0; sIdx < subjectXAnchors.length; sIdx += 1) {
         const sa = subjectXAnchors[sIdx];
         for (let tIdx = 0; tIdx < targetXs.length; tIdx += 1) {
           const ta = targetXs[tIdx];
+          const isCenterToCenter = ta.name === 'c' && sa.name === 'c';
+          if (isCenterToCenter && isParentWithMirrorX) continue;
+          const isCrossAnchor = (ta.name === 'c') !== (sa.name === 'c');
           const adj = ta.value - sa.value;
-          if (Math.abs(adj) > releaseTol + 1e-6) continue;
+          const checkTol = isCenterToCenter && isEnclosingTarget ? centerReleaseTol : releaseTol;
+          if (Math.abs(adj) > checkTol + 1e-6) continue;
+          const priority =
+            isCenterToCenter && isEnclosingTarget
+              ? PRIORITY_CENTER
+              : isCrossAnchor
+                ? PRIORITY_CROSS_ALIGNMENT
+                : PRIORITY_ALIGNMENT;
           considerAxis(
             `align:obj:x:${geom.id}:${ta.name}:${sa.name}`,
             'x',
             'alignment',
-            PRIORITY_ALIGNMENT,
+            priority,
             rawDx + adj,
             ta.value,
             {
@@ -1675,6 +1816,11 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
               x2: roundSnapValue(ta.value),
               y2: roundSnapValue(guideY2),
               kind: 'alignment',
+              ...(isCenterToCenter && isEnclosingTarget ? { label: 'Center' } : {}),
+            },
+            {
+              isCenter: isCenterToCenter,
+              useCenterTolerance: isCenterToCenter && isEnclosingTarget,
             },
           );
         }
@@ -1687,19 +1833,29 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
         { value: tCenterY, name: 'm' },
         { value: tBottom, name: 'b' },
       ];
-      const guideX1 = Math.min(rawBounds.x, tLeft) - overhang;
-      const guideX2 = Math.max(rawRight, tRight) + overhang;
+      const guideX1 = isEnclosingTarget ? tLeft : Math.min(rawBounds.x, tLeft) - overhang;
+      const guideX2 = isEnclosingTarget ? tRight : Math.max(rawRight, tRight) + overhang;
       for (let sIdx = 0; sIdx < subjectYAnchors.length; sIdx += 1) {
         const sa = subjectYAnchors[sIdx];
         for (let tIdx = 0; tIdx < targetYs.length; tIdx += 1) {
           const ta = targetYs[tIdx];
+          const isCenterToCenter = ta.name === 'm' && sa.name === 'm';
+          if (isCenterToCenter && isParentWithMirrorY) continue;
+          const isCrossAnchor = (ta.name === 'm') !== (sa.name === 'm');
           const adj = ta.value - sa.value;
-          if (Math.abs(adj) > releaseTol + 1e-6) continue;
+          const checkTol = isCenterToCenter && isEnclosingTarget ? centerReleaseTol : releaseTol;
+          if (Math.abs(adj) > checkTol + 1e-6) continue;
+          const priority =
+            isCenterToCenter && isEnclosingTarget
+              ? PRIORITY_CENTER
+              : isCrossAnchor
+                ? PRIORITY_CROSS_ALIGNMENT
+                : PRIORITY_ALIGNMENT;
           considerAxis(
             `align:obj:y:${geom.id}:${ta.name}:${sa.name}`,
             'y',
             'alignment',
-            PRIORITY_ALIGNMENT,
+            priority,
             rawDy + adj,
             ta.value,
             {
@@ -1710,6 +1866,11 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
               x2: roundSnapValue(guideX2),
               y2: roundSnapValue(ta.value),
               kind: 'alignment',
+              ...(isCenterToCenter && isEnclosingTarget ? { label: 'Center' } : {}),
+            },
+            {
+              isCenter: isCenterToCenter,
+              useCenterTolerance: isCenterToCenter && isEnclosingTarget,
             },
           );
         }
@@ -1718,20 +1879,9 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
   }
 
   // =========================================================================
-  // LAYER 3: MIRROR PADDING & EQUAL SPACING (Priority 3)
+  // LAYER 3: MIRROR PADDING & EQUAL SPACING (Priority 3; Mirror Center at Priority 1)
   // =========================================================================
   // 3A. Mirror Padding relative to active parent container content box (or Component Canvas root)
-  const content = containerCtx.contentBounds;
-  const subjectFitsHoriz =
-    rawBounds.width <= content.width + 0.5 &&
-    rawBounds.y >= content.y - releaseTol &&
-    rawBottom <= content.y + content.height + releaseTol;
-  const subjectFitsVert =
-    rawBounds.height <= content.height + 0.5 &&
-    rawBounds.x >= content.x - releaseTol &&
-    rawRight <= content.x + content.width + releaseTol;
-
-  const enableMirrorOnRoot = !containerCtx.isArtboard || profile === 'component';
 
   if (allowX && subjectFitsHoriz) {
     // Explicit container inner padding edges (when container defines layout.padding)
@@ -1805,14 +1955,14 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
       const mirrorLeft = content.x + (content.width - rawBounds.width) * 0.5;
       const mirrorGap = (content.width - rawBounds.width) * 0.5;
       const adj = mirrorLeft - rawBounds.x;
-      if (mirrorGap >= 0.5 && Math.abs(adj) <= releaseTol + 1e-6) {
+      if (mirrorGap >= 0.5 && Math.abs(adj) <= centerReleaseTol + 1e-6) {
         const centerX = content.x + content.width * 0.5;
         const gapVal = Math.round(mirrorGap);
         considerAxis(
           `mirror:x:${containerCtx.id}`,
           'x',
           'mirror-padding',
-          PRIORITY_SPACING,
+          PRIORITY_CENTER,
           rawDx + adj,
           centerX,
           {
@@ -1843,6 +1993,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
               },
             ],
           },
+          { isCenter: true, useCenterTolerance: true },
         );
       }
     }
@@ -1918,14 +2069,14 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
       const mirrorTop = content.y + (content.height - rawBounds.height) * 0.5;
       const mirrorGap = (content.height - rawBounds.height) * 0.5;
       const adj = mirrorTop - rawBounds.y;
-      if (mirrorGap >= 0.5 && Math.abs(adj) <= releaseTol + 1e-6) {
+      if (mirrorGap >= 0.5 && Math.abs(adj) <= centerReleaseTol + 1e-6) {
         const centerY = content.y + content.height * 0.5;
         const gapVal = Math.round(mirrorGap);
         considerAxis(
           `mirror:y:${containerCtx.id}`,
           'y',
           'mirror-padding',
-          PRIORITY_SPACING,
+          PRIORITY_CENTER,
           rawDy + adj,
           centerY,
           {
@@ -1956,6 +2107,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
               },
             ],
           },
+          { isCenter: true, useCenterTolerance: true },
         );
       }
     }
@@ -2433,22 +2585,28 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
   );
   const xAtMinPriority = chosenX && chosenX.priority === minAxialPriority ? chosenX : null;
   const yAtMinPriority = chosenY && chosenY.priority === minAxialPriority ? chosenY : null;
-  const minAxialScreenDist = Math.min(
-    xAtMinPriority ? xAtMinPriority.screenDistance : Infinity,
-    yAtMinPriority ? yAtMinPriority.screenDistance : Infinity,
-  );
+  const xEffDist = xAtMinPriority
+    ? effectiveLockDistance(xAtMinPriority.screenDistance, xAtMinPriority.isLocked)
+    : Infinity;
+  const yEffDist = yAtMinPriority
+    ? effectiveLockDistance(yAtMinPriority.screenDistance, yAtMinPriority.isLocked)
+    : Infinity;
+  const minAxialScreenDist = Math.min(xEffDist, yEffDist);
   const combinedAxialScreenDist =
     xAtMinPriority && yAtMinPriority
-      ? Math.hypot(xAtMinPriority.screenDistance, yAtMinPriority.screenDistance)
+      ? Math.hypot(xEffDist, yEffDist)
       : minAxialScreenDist;
+  const coupledEffDist = chosenCoupled
+    ? effectiveLockDistance(chosenCoupled.screenDistance, chosenCoupled.isLocked)
+    : Infinity;
 
   const useCoupled =
     chosenCoupled !== null &&
     (chosenCoupled.priority < minAxialPriority ||
       (chosenCoupled.priority === minAxialPriority &&
         (chosenCoupled.mode === 'point'
-          ? chosenCoupled.screenDistance <= combinedAxialScreenDist + DIST_TIE_EPS
-          : chosenCoupled.screenDistance <= minAxialScreenDist + DIST_TIE_EPS)));
+          ? coupledEffDist <= combinedAxialScreenDist + DIST_TIE_EPS
+          : coupledEffDist <= minAxialScreenDist + DIST_TIE_EPS)));
 
   if (useCoupled && chosenCoupled) {
     finalDx = chosenCoupled.snappedDx;
@@ -2460,16 +2618,25 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
   } else {
     let lockX: SnapAxisLock | null = null;
     let lockY: SnapAxisLock | null = null;
+    const bothCenterLocked = Boolean(chosenX?.isCenter && chosenY?.isCenter);
 
     if (chosenX) {
       finalDx = chosenX.snappedDelta;
-      guides.push(chosenX.guide);
+      const xGuide: SnapGuide = bothCenterLocked && chosenY && !chosenX.guide.marker
+        ? {
+            ...chosenX.guide,
+            marker: {
+              x: chosenX.targetPosition,
+              y: chosenY.targetPosition,
+              kind: 'center',
+            },
+          }
+        : chosenX.guide;
+      guides.push(xGuide);
       lockX = {
         id: chosenX.id,
         kind: chosenX.kind,
-        priority: chosenX.priority === PRIORITY_ACTIVE_LOCK
-          ? (prevLock?.x?.priority ?? PRIORITY_ALIGNMENT)
-          : chosenX.priority,
+        priority: chosenX.priority,
         snappedDelta: chosenX.snappedDelta,
         targetPosition: chosenX.targetPosition,
       };
@@ -2481,9 +2648,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
       lockY = {
         id: chosenY.id,
         kind: chosenY.kind,
-        priority: chosenY.priority === PRIORITY_ACTIVE_LOCK
-          ? (prevLock?.y?.priority ?? PRIORITY_ALIGNMENT)
-          : chosenY.priority,
+        priority: chosenY.priority,
         snappedDelta: chosenY.snappedDelta,
         targetPosition: chosenY.targetPosition,
       };
@@ -2596,6 +2761,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
     basePriority: number,
     targetPosition: number,
     guide: SnapGuide,
+    isCenter = false,
   ) => {
     const activeVal = axis === 'x' ? activeEdgeX : activeEdgeY;
     const rawDelta = axis === 'x' ? rawDx : rawDy;
@@ -2609,7 +2775,9 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
       id,
       axis,
       kind,
-      priority: isLocked ? PRIORITY_ACTIVE_LOCK : basePriority,
+      priority: basePriority,
+      isLocked,
+      isCenter,
       snappedDelta: roundSnapValue(rawDelta + adj),
       targetPosition: roundSnapValue(targetPosition),
       distance,
@@ -2623,31 +2791,59 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
     }
   };
 
-  // Artboard outer edges
+  // Artboard outer edges & center lines
   if (affectsX) {
-    for (const [name, pos] of [['left', input.artboard.x], ['right', input.artboard.x + input.artboard.width]] as const) {
-      considerResizeAxis(`resize:artboard:x:${name}`, 'x', 'alignment', PRIORITY_ALIGNMENT, pos, {
-        axis: 'x',
-        position: roundSnapValue(pos),
-        x1: roundSnapValue(pos),
-        y1: roundSnapValue(input.artboard.y),
-        x2: roundSnapValue(pos),
-        y2: roundSnapValue(input.artboard.y + input.artboard.height),
-        kind: 'alignment',
-      });
+    for (const [name, pos] of [
+      ['left', input.artboard.x],
+      ['center', input.artboard.x + input.artboard.width * 0.5],
+      ['right', input.artboard.x + input.artboard.width],
+    ] as const) {
+      const isCenter = name === 'center';
+      considerResizeAxis(
+        `resize:artboard:x:${name}`,
+        'x',
+        'alignment',
+        PRIORITY_ALIGNMENT,
+        pos,
+        {
+          axis: 'x',
+          position: roundSnapValue(pos),
+          x1: roundSnapValue(pos),
+          y1: roundSnapValue(input.artboard.y),
+          x2: roundSnapValue(pos),
+          y2: roundSnapValue(input.artboard.y + input.artboard.height),
+          kind: 'alignment',
+          ...(isCenter ? { label: 'Center' } : {}),
+        },
+        isCenter,
+      );
     }
   }
   if (affectsY) {
-    for (const [name, pos] of [['top', input.artboard.y], ['bottom', input.artboard.y + input.artboard.height]] as const) {
-      considerResizeAxis(`resize:artboard:y:${name}`, 'y', 'alignment', PRIORITY_ALIGNMENT, pos, {
-        axis: 'y',
-        position: roundSnapValue(pos),
-        x1: roundSnapValue(input.artboard.x),
-        y1: roundSnapValue(pos),
-        x2: roundSnapValue(input.artboard.x + input.artboard.width),
-        y2: roundSnapValue(pos),
-        kind: 'alignment',
-      });
+    for (const [name, pos] of [
+      ['top', input.artboard.y],
+      ['center', input.artboard.y + input.artboard.height * 0.5],
+      ['bottom', input.artboard.y + input.artboard.height],
+    ] as const) {
+      const isCenter = name === 'center';
+      considerResizeAxis(
+        `resize:artboard:y:${name}`,
+        'y',
+        'alignment',
+        PRIORITY_ALIGNMENT,
+        pos,
+        {
+          axis: 'y',
+          position: roundSnapValue(pos),
+          x1: roundSnapValue(input.artboard.x),
+          y1: roundSnapValue(pos),
+          x2: roundSnapValue(input.artboard.x + input.artboard.width),
+          y2: roundSnapValue(pos),
+          kind: 'alignment',
+          ...(isCenter ? { label: 'Center' } : {}),
+        },
+        isCenter,
+      );
     }
   }
 
@@ -2791,7 +2987,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
         lockX = {
           id: chosenX.id,
           kind: chosenX.kind,
-          priority: chosenX.priority === PRIORITY_ACTIVE_LOCK ? (prevLock?.x?.priority ?? PRIORITY_ALIGNMENT) : chosenX.priority,
+          priority: chosenX.priority,
           snappedDelta: chosenX.snappedDelta,
           targetPosition: chosenX.targetPosition,
         };
@@ -2802,7 +2998,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
       lockY = {
         id: chosenY.id,
         kind: chosenY.kind,
-        priority: chosenY.priority === PRIORITY_ACTIVE_LOCK ? (prevLock?.y?.priority ?? PRIORITY_ALIGNMENT) : chosenY.priority,
+        priority: chosenY.priority,
         snappedDelta: chosenY.snappedDelta,
         targetPosition: chosenY.targetPosition,
       };
@@ -2814,7 +3010,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
       lockX = {
         id: chosenX.id,
         kind: chosenX.kind,
-        priority: chosenX.priority === PRIORITY_ACTIVE_LOCK ? (prevLock?.x?.priority ?? PRIORITY_ALIGNMENT) : chosenX.priority,
+        priority: chosenX.priority,
         snappedDelta: chosenX.snappedDelta,
         targetPosition: chosenX.targetPosition,
       };
@@ -2825,7 +3021,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
       lockY = {
         id: chosenY.id,
         kind: chosenY.kind,
-        priority: chosenY.priority === PRIORITY_ACTIVE_LOCK ? (prevLock?.y?.priority ?? PRIORITY_ALIGNMENT) : chosenY.priority,
+        priority: chosenY.priority,
         snappedDelta: chosenY.snappedDelta,
         targetPosition: chosenY.targetPosition,
       };
