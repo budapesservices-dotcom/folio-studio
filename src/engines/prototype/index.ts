@@ -5,6 +5,7 @@ export * from './pipeline';
 export * from './componentScope';
 export * from './frames';
 export * from './validator';
+export * from './overrideResolution';
 export * from './runtime';
 export * from './parity';
 export * from './codegen';

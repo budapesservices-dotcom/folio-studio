@@ -13,6 +13,7 @@ import {
   InspectorAlignDistributeSection,
   InspectorTransformActions,
 } from './InspectorVectorStudioSection';
+import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 
 export interface InspectorMultiSelectionViewProps {
   activeEditorId: EditorTarget;
@@ -169,6 +170,8 @@ export interface InspectorEmptyStateViewProps {
   onQuickAdd: (type: 'rect' | 'text') => void;
   hasImageInsert: boolean;
   onTriggerImagePicker: () => void;
+  runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
 }
 
 export function InspectorEmptyStateView({
@@ -180,6 +183,8 @@ export function InspectorEmptyStateView({
   onQuickAdd,
   hasImageInsert,
   onTriggerImagePicker,
+  runtimeNodeOverrides,
+  runtimeExplicitNodeOverrides,
 }: InspectorEmptyStateViewProps) {
   if (activeEditorId === 'component' && editingMasterComponent) {
     return (
@@ -217,6 +222,8 @@ export function InspectorEmptyStateView({
             onUpdateInstanceSlot={() => {}}
             onUpdateMasterContract={onUpdateMasterContract}
             onToggleComponentNodeLogic={onToggleComponentNodeLogic}
+            runtimeNodeOverrides={runtimeNodeOverrides}
+            runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
           />
         )}
       </div>

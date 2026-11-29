@@ -93,6 +93,8 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     onImportFontFiles,
     onPromoteSelectionToComponent,
     studioActions,
+    runtimeNodeOverrides,
+    runtimeExplicitNodeOverrides,
   } = panel;
 
   const [openSections, setOpenSections] = useState<Record<InspectorAccordionSectionId, boolean>>(
@@ -426,6 +428,8 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
             onDeleteQuickInteraction={onDeleteQuickInteraction}
             onOpenInteractionInNodeGraph={onOpenInteractionInNodeGraph}
             studioActions={studioActions}
+            runtimeNodeOverrides={runtimeNodeOverrides}
+            runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
           />
         </InspectorAccordionSection>
       )}
@@ -581,6 +585,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
           onQuickAdd,
           hasImageInsert: Boolean(onInsertImageFiles),
           onTriggerImagePicker: triggerImagePicker,
+          runtimeNodeOverrides: props.runtimeNodeOverrides,
+          runtimeExplicitNodeOverrides: props.runtimeExplicitNodeOverrides,
         })
       )}
     </aside>

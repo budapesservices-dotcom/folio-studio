@@ -10,10 +10,15 @@ import type {
 import {
   createComponentSlot,
   createComponentVariantAxis,
-  getEffectiveVariantSelection,
   isOverrideFieldCompatibleWithNodeType,
 } from '../../core/document/components';
 import { getLayerPanelRows } from '../../core/document/layers';
+import {
+  formatOverridePropertyEntry,
+  resolveEffectiveComponentVariantSummary,
+  resolveVariantOptionChangeSummary,
+  type PrototypeNodeOverride,
+} from '../../engines/prototype/overrideResolution';
 
 export function getEffectiveVariantOptionLayerVisibility(
   option: Pick<ComponentVariantOption, 'overrides'>,
@@ -91,6 +96,9 @@ export interface InspectorComponentContractSectionProps {
     },
   ) => void;
   onToggleComponentNodeLogic?: (component: ComponentDefinition, enabled?: boolean) => void;
+  /** Optional active runtime overrides from Node Logic simulator to keep Variant info synchronized. */
+  runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
 }
 
 export function InspectorComponentContractSection({
@@ -101,6 +109,8 @@ export function InspectorComponentContractSection({
   onUpdateInstanceSlot,
   onUpdateMasterContract,
   onToggleComponentNodeLogic,
+  runtimeNodeOverrides,
+  runtimeExplicitNodeOverrides,
 }: InspectorComponentContractSectionProps) {
   const [newAxisName, setNewAxisName] = useState('');
   const [newSlotName, setNewSlotName] = useState('');
@@ -144,7 +154,13 @@ export function InspectorComponentContractSection({
   if (instanceNode && instanceComponent) {
     const variants = instanceComponent.variants ?? [];
     const slots = instanceComponent.slots ?? [];
-    const effectiveSelection = getEffectiveVariantSelection(instanceNode, instanceComponent);
+    const variantSummary = resolveEffectiveComponentVariantSummary({
+      component: instanceComponent,
+      instanceNode,
+      nodeOverrides: runtimeNodeOverrides,
+      explicitNodeOverrides: runtimeExplicitNodeOverrides,
+    });
+    const effectiveSelection = variantSummary.effectiveSelection;
 
     return (
       <section class="property-section" aria-label="Component Contract">
@@ -173,6 +189,37 @@ export function InspectorComponentContractSection({
                 </select>
               </label>
             ))}
+          </div>
+        )}
+
+        {variantSummary.layerChanges.length > 0 && (
+          <div class="contract-group">
+            <div class="contract-card" data-testid="variant-effective-changes">
+              <div class="contract-card-header">
+                <span class="contract-card-title">
+                  Effective Changes ({variantSummary.layerChanges.length})
+                </span>
+                {variantSummary.activeVariants.length > 0 && (
+                  <span class="contract-card-meta">
+                    {variantSummary.activeVariants
+                      .map((a) => `${a.axisName}: ${a.optionLabel}`)
+                      .join(' · ')}
+                  </span>
+                )}
+              </div>
+              {variantSummary.layerChanges.map((lc) => (
+                <div
+                  key={lc.scopedNodeId}
+                  class="contract-card-meta"
+                  data-variant-change-layer-id={lc.nodeId}
+                >
+                  <strong>{lc.nodeName}:</strong>{' '}
+                  {lc.changes
+                    .map((c) => formatOverridePropertyEntry(c.property, c.effectiveValue))
+                    .join(' · ')}
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -235,6 +282,14 @@ export function InspectorComponentContractSection({
     const primaryStylableNode = masterNodes.find(
       (n) => n.type === 'rect' || n.type === 'frame' || n.type === 'ellipse' || n.type === 'path' || n.type === 'text',
     );
+    const masterRuntimeSummary =
+      runtimeNodeOverrides && Object.keys(runtimeNodeOverrides).length > 0
+        ? resolveEffectiveComponentVariantSummary({
+            component: editingMasterComponent,
+            nodeOverrides: runtimeNodeOverrides,
+            explicitNodeOverrides: runtimeExplicitNodeOverrides,
+          })
+        : null;
     const defaultSlotTarget = newSlotTargetId || masterNodes.find((n) => n.type === 'text')?.id || masterNodes[0]?.id || '';
 
     const handleAddAxis = () => {
@@ -356,11 +411,24 @@ export function InspectorComponentContractSection({
                   const fillVal = targetId
                     ? (opt.overrides[targetId]?.fill ?? (primaryStylableNode && 'style' in primaryStylableNode ? primaryStylableNode.style.fill : '#8B7CF6'))
                     : '#8B7CF6';
+                  const isRuntimeActiveOption = Boolean(
+                    masterRuntimeSummary?.hasRuntimeVariantOverride
+                    && masterRuntimeSummary.effectiveSelection[axis.id] === opt.id,
+                  );
+                  const displayedChanges = isRuntimeActiveOption && masterRuntimeSummary
+                    ? masterRuntimeSummary.layerChanges
+                    : resolveVariantOptionChangeSummary(editingMasterComponent, opt);
                   return (
-                    <div class="contract-option-card" key={opt.id} data-variant-option-id={opt.id}>
+                    <div
+                      class="contract-option-card"
+                      key={opt.id}
+                      data-variant-option-id={opt.id}
+                      data-runtime-active={isRuntimeActiveOption ? 'true' : undefined}
+                    >
                       <div class="contract-option-row">
                         <span class="contract-option-label">
                           {opt.label}{opt.id === axis.defaultOptionId ? ' (default)' : ''}
+                          {isRuntimeActiveOption ? ' · active' : ''}
                         </span>
                         {targetId && (
                           <input
@@ -373,6 +441,21 @@ export function InspectorComponentContractSection({
                           />
                         )}
                       </div>
+                      {displayedChanges.length > 0 && (
+                        <div
+                          class="contract-card-meta"
+                          data-testid={isRuntimeActiveOption ? 'variant-option-effective-changes' : 'variant-option-overrides'}
+                        >
+                          {displayedChanges.map((lc) => (
+                            <div key={lc.scopedNodeId} data-variant-change-layer-id={lc.nodeId}>
+                              <strong>{lc.nodeName}:</strong>{' '}
+                              {lc.changes
+                                .map((c) => formatOverridePropertyEntry(c.property, c.effectiveValue))
+                                .join(' · ')}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {visibleOverrideLayerRows.length > 0 && (
                         <div
                           class="contract-option-layers"

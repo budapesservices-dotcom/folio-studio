@@ -27,6 +27,7 @@ import type {
   QuickInteractionScopeContext,
 } from './quickInteractions';
 import type { StudioContextMenuEntry } from './StudioContextMenu';
+import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 
 export interface InspectorOverrideTargets {
   fillNode?: FrameNode | RectNode | EllipseNode | PathNode | TextNode | null;
@@ -107,6 +108,8 @@ export interface InspectorPanelProps {
   onChangeColorBlendMode?: (mode: ShapeColorBlendMode) => void;
   onPromoteSelectionToComponent?: () => void;
   studioActions?: StudioVectorActions;
+  runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
 }
 
 export type InspectorAccordionSectionId =

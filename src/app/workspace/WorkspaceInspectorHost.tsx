@@ -21,6 +21,7 @@ import type { useQuickInteractionActions } from './useQuickInteractionActions';
 import type { useSelectionAndVectorActions } from './useSelectionAndVectorActions';
 import type { useWorkspaceMotionBridge } from './useWorkspaceMotionBridge';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
+import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 
 export interface WorkspaceInspectorHostProps {
   project: FolioProject;
@@ -53,6 +54,8 @@ export interface WorkspaceInspectorHostProps {
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
   onInsertImageFiles: (files: readonly File[], targetEditor?: EditorTarget, dropPoint?: { x: number; y: number }) => Promise<void>;
   onImportFontFiles: (files: readonly File[], targetEditor?: EditorTarget) => Promise<void>;
+  runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
 }
 
 export function WorkspaceInspectorHost({
@@ -86,6 +89,8 @@ export function WorkspaceInspectorHost({
   onUpdateToolbarHint,
   onInsertImageFiles,
   onImportFontFiles,
+  runtimeNodeOverrides,
+  runtimeExplicitNodeOverrides,
 }: WorkspaceInspectorHostProps) {
   return (
     <InspectorPanel
@@ -162,6 +167,8 @@ export function WorkspaceInspectorHost({
           : undefined
       }
       studioActions={activeStudioActions}
+      runtimeNodeOverrides={runtimeNodeOverrides}
+      runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
     />
   );
 }

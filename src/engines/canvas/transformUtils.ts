@@ -267,6 +267,8 @@ export function hasActiveTransformOverrides(
   return false;
 }
 
+export { hasActiveNodeOverrides } from '../prototype/overrideResolution';
+
 export function hasActiveVariantOverrides(
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
 ): boolean {
@@ -278,3 +280,4 @@ export function hasActiveVariantOverrides(
   }
   return false;
 }
+

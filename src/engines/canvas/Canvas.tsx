@@ -46,7 +46,8 @@ import {
   type ToolOperation,
 } from '../../core/tools/operationContract';
 import { sanitizeMaskIdSegment } from './artwork';
-import { hasActiveTransformOverrides, hasActiveVariantOverrides } from './transformUtils';
+import { hasActiveNodeOverrides } from './transformUtils';
+import { applyPrototypeOverridesToNodes } from '../prototype/overrideResolution';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import {
   buildCanvasPointerInput,
@@ -525,8 +526,12 @@ export function Canvas({
   // Static scene structures depend ONLY on committed layout nodes (not active drag preview),
   // so 1,500+ idle nodes keep stable references and skip reconciliation during drags.
   const staticCanvasNodes = useMemo(
-    () => resolvedLayoutNodes.filter((node) => node.onCanvas !== false),
-    [resolvedLayoutNodes],
+    () =>
+      applyPrototypeOverridesToNodes(
+        resolvedLayoutNodes.filter((node) => node.onCanvas !== false),
+        nodeOverrides,
+      ),
+    [resolvedLayoutNodes, nodeOverrides],
   );
 
   const staticSceneData = useMemo(() => {
@@ -594,8 +599,14 @@ export function Canvas({
   }, [resolvedLayoutNodes, previewNodes]);
 
   const canvasNodes = useMemo(
-    () => (previewNodes && previewNodes.length > 0 ? displayedNodes.filter((node) => node.onCanvas !== false) : staticCanvasNodes),
-    [displayedNodes, previewNodes, staticCanvasNodes],
+    () =>
+      previewNodes && previewNodes.length > 0
+        ? applyPrototypeOverridesToNodes(
+            displayedNodes.filter((node) => node.onCanvas !== false),
+            nodeOverrides,
+          )
+        : staticCanvasNodes,
+    [displayedNodes, nodeOverrides, previewNodes, staticCanvasNodes],
   );
 
   // When drag preview is isolated, reuse static scene maps and spatial index directly
@@ -712,7 +723,7 @@ export function Canvas({
   );
 
   const hasRuntimeOverrides = useMemo(
-    () => hasActiveTransformOverrides(nodeOverrides) || hasActiveVariantOverrides(nodeOverrides),
+    () => hasActiveNodeOverrides(nodeOverrides),
     [nodeOverrides],
   );
 

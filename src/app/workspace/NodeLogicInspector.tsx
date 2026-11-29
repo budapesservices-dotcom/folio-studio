@@ -18,12 +18,15 @@ import type {
 } from '../../core/document/types';
 import {
   clearSessionNetworkTestToken,
+  formatOverridePropertiesSummary,
+  formatOverridePropertyEntry,
   formatPipelinePayloadSummary,
   getLogicNodeDefinition,
   getSessionNetworkTestToken,
   hasSessionNetworkTestToken,
   isSafeSecretRef,
   resolveAstNodeById,
+  resolveEffectiveComponentVariantSummary,
   setSessionNetworkTestToken,
   type LogicDiagnostic,
   type LogicNodeEventKind,
@@ -898,37 +901,77 @@ export function NodeLogicInspector({
                   </div>
                 )}
 
-                {Object.keys(runtimeSnapshot.nodeOverrides).length > 0 && (
-                  <div class="nl-sim-overrides">
-                    <div class="nl-section-label">Visual Overrides</div>
-                    {Object.entries(runtimeSnapshot.nodeOverrides).map(([astId, override]) => {
-                      const astMap = new Map(scopedAstNodes.map((n) => [n.id, n]));
-                      const compMap = new Map(components.map((c) => [c.id, c]));
-                      const layerName = resolveAstNodeById(astId, astMap, compMap)?.name ?? astId;
-                      return (
-                        <div key={astId} class="nl-sim-override-row">
-                          <strong>{layerName}</strong>
-                          <span class="nl-tabular">
-                            {[
-                              override.text !== undefined ? `text: "${override.text}"` : null,
-                              override.fill !== undefined ? `fill: ${override.fill}` : null,
-                              override.visible !== undefined ? `visible: ${String(override.visible)}` : null,
-                              override.opacity !== undefined ? `opacity: ${override.opacity}` : null,
-                              override.transform !== undefined ? `transform: ${override.transform}` : null,
-                              override.imageUrl !== undefined ? `image: ${override.imageUrl}` : null,
-                              override.disabled !== undefined ? `disabled: ${String(override.disabled)}` : null,
-                              override.variantSelection
-                                ? `variant: ${Object.values(override.variantSelection).join(', ')}`
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                {Object.keys(runtimeSnapshot.nodeOverrides).length > 0 && (() => {
+                  const astMap = new Map(scopedAstNodes.map((n) => [n.id, n]));
+                  const compMap = new Map(components.map((c) => [c.id, c]));
+                  return (
+                    <div class="nl-sim-overrides" data-testid="nl-sim-overrides">
+                      <div class="nl-section-label">Visual Overrides</div>
+                      {Object.entries(runtimeSnapshot.nodeOverrides).map(([astId, override]) => {
+                        const resolvedNode = resolveAstNodeById(astId, astMap, compMap);
+                        const masterComp = compMap.get(astId);
+                        const instanceComp =
+                          resolvedNode?.type === 'component-instance'
+                            ? compMap.get(resolvedNode.componentId)
+                            : undefined;
+                        const targetComp = masterComp ?? instanceComp;
+                        const sepIdx = astId.indexOf('__');
+                        const scopedParentName =
+                          sepIdx > 0 ? astMap.get(astId.slice(0, sepIdx))?.name : undefined;
+                        const layerName =
+                          scopedParentName && resolvedNode
+                            ? `${scopedParentName} / ${resolvedNode.name}`
+                            : (resolvedNode?.name ?? masterComp?.name ?? astId);
+
+                        const parts: string[] = [];
+                        if (targetComp && override.variantSelection) {
+                          const summary = resolveEffectiveComponentVariantSummary({
+                            component: targetComp,
+                            instanceNode:
+                              resolvedNode?.type === 'component-instance' ? resolvedNode : null,
+                            nodeOverrides: runtimeSnapshot.nodeOverrides,
+                            explicitNodeOverrides: runtimeSnapshot.explicitNodeOverrides,
+                          });
+                          if (summary.activeVariants.length > 0) {
+                            parts.push(
+                              `variant: ${summary.activeVariants
+                                .map((a) => `${a.axisName}: ${a.optionLabel}`)
+                                .join(', ')}`,
+                            );
+                          }
+                          const directProps = formatOverridePropertiesSummary(override);
+                          if (directProps) parts.push(directProps);
+                          if (summary.layerChanges.length > 0) {
+                            parts.push(
+                              ...summary.layerChanges.map(
+                                (lc) =>
+                                  `${lc.nodeName}: ${lc.changes
+                                    .map((c) => formatOverridePropertyEntry(c.property, c.effectiveValue))
+                                    .join(', ')}`,
+                              ),
+                            );
+                          }
+                        } else {
+                          const propSummary = formatOverridePropertiesSummary(override);
+                          if (propSummary) parts.push(propSummary);
+                          if (override.variantSelection) {
+                            parts.push(
+                              `variant: ${Object.values(override.variantSelection).join(', ')}`,
+                            );
+                          }
+                        }
+
+                        if (parts.length === 0) return null;
+                        return (
+                          <div key={astId} class="nl-sim-override-row" data-override-target-id={astId}>
+                            <strong>{layerName}</strong>
+                            <span class="nl-tabular">{parts.join(' · ')}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
 
                 <div class="nl-sim-trace">
                   <div class="nl-section-label">

@@ -48,7 +48,11 @@ import {
   getLayerRenderOrder,
   isShapeContainerNode,
 } from '../../core/document/layers';
-import type { PrototypeNodeOverride } from '../prototype/runtime';
+import {
+  applyPrototypeOverrideToNode,
+  applyPrototypeOverridesToNodes,
+  type PrototypeNodeOverride,
+} from '../prototype/overrideResolution';
 import {
   getAncestorGroupSvgTransforms,
   resolveNodeEffectiveSvgTransform,
@@ -486,7 +490,7 @@ function resolveSingleContourTrimStroke(
 }
 
 export function NodeShape({
-  node,
+  node: rawNode,
   mask = false,
   maskFill = '#fff',
   maskPrefix = 'folio',
@@ -502,14 +506,15 @@ export function NodeShape({
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   overrideIdPrefix?: string;
 }) {
+  const scopedNodeId = overrideIdPrefix ? `${overrideIdPrefix}${rawNode.id}` : rawNode.id;
+  const activeOverride = nodeOverrides?.[scopedNodeId];
+  const node = applyPrototypeOverrideToNode(rawNode, activeOverride) as PrimitiveNode;
   const { svgTransform: transform } = resolveNodeEffectiveSvgTransform(
     node,
     nodeOverrides,
     overrideIdPrefix,
   );
-  const scopedMaskBaseId = mask
-    ? (overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id)
-    : undefined;
+  const scopedMaskBaseId = mask ? scopedNodeId : undefined;
   const filterAttr = !mask && hasSvgFilterEffects(node)
     ? `url(#${buildSvgFilterId(maskPrefix, node.id)})`
     : undefined;
@@ -529,6 +534,7 @@ export function NodeShape({
   return (
     <g
       data-mask-base-id={scopedMaskBaseId}
+      data-disabled={activeOverride?.disabled ? 'true' : undefined}
       transform={transform}
       opacity={node.opacity}
       filter={combinedCssFilter ? undefined : filterAttr}
@@ -1003,7 +1009,9 @@ export function NodeShape({
           );
         }
         const asset = assetById?.get(imgNode.assetId);
-        const href = resolveAssetDisplayUrl(asset);
+        const href = activeOverride?.imageUrl !== undefined
+          ? activeOverride.imageUrl
+          : resolveAssetDisplayUrl(asset);
         const clipAttr = hasRadius ? `url(#${buildImageClipElementId(maskPrefix, imgNode.id)})` : undefined;
         const strokeColor = imgNode.style.stroke && imgNode.style.stroke !== 'none' ? imgNode.style.stroke : undefined;
         const strokeWidth = imgNode.style.strokeWidth ?? 0;
@@ -1205,16 +1213,10 @@ export function ClipMaskArtwork({
     nextVisited.add(node.componentId);
     const scaleX = node.width / Math.max(1, component.document.width);
     const scaleY = node.height / Math.max(1, component.document.height);
-    const instanceVariantOverride = nodeOverrides?.[scopedMaskBaseId]?.variantSelection;
-    const effectiveInstanceNode = instanceVariantOverride
-      ? {
-          ...node,
-          variantSelection: {
-            ...(node.variantSelection ?? {}),
-            ...instanceVariantOverride,
-          },
-        }
-      : node;
+    const effectiveInstanceNode = applyPrototypeOverrideToNode(
+      node,
+      nodeOverrides?.[scopedMaskBaseId],
+    );
     const resolvedBase = resolveComponentInstanceNodes(effectiveInstanceNode, component, tokens);
     const animatedDoc = animationTimeMs !== undefined && component.animations && component.animations.length > 0
       ? evaluateComponentDocumentAtTime({ ...component.document, nodes: resolvedBase }, component.animations, animationTimeMs)
@@ -1223,15 +1225,19 @@ export function ClipMaskArtwork({
     const resolved = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')
       ? computeAutoLayoutNodes(resolvedRaw, { breakpoint: 'desktop', tokens, canvasWidth: component.document.width })
       : resolvedRaw;
-    const visibleChildren = resolved.filter((child) => child.onCanvas !== false);
+    const childOverridePrefix = `${scopedMaskBaseId}__`;
+    const visibleChildren = applyPrototypeOverridesToNodes(
+      resolved.filter((child) => child.onCanvas !== false),
+      nodeOverrides,
+      childOverridePrefix,
+    );
     const childNodeById = new Map(visibleChildren.map((child) => [child.id, child]));
     const childClipMaskMap = buildLayerClipMaskMap(visibleChildren, childNodeById);
     const childFrameClipMap = buildFrameClipAncestorMap(visibleChildren, childNodeById);
     const states = getEffectiveLayerStates(visibleChildren);
     const instanceMaskPrefix = `${maskPrefix}-instmask-${sanitizeMaskIdSegment(node.id)}`;
-    const childOverridePrefix = `${scopedMaskBaseId}__`;
     return (
-      <g data-mask-base-id={scopedMaskBaseId} transform={transform} opacity={node.opacity}>
+      <g data-mask-base-id={scopedMaskBaseId} transform={transform} opacity={effectiveInstanceNode.opacity}>
         <g transform={`translate(${node.x} ${node.y}) scale(${scaleX} ${scaleY})`}>
           <defs>
             <DocumentMaskDefs
@@ -1616,16 +1622,10 @@ export function NodeArtwork({
       : undefined;
     const nextVisited = new Set(visited);
     nextVisited.add(node.componentId);
-    const instanceVariantOverride = nodeOverrides?.[scopedInstanceId]?.variantSelection;
-    const effectiveInstanceNode = instanceVariantOverride
-      ? {
-          ...node,
-          variantSelection: {
-            ...(node.variantSelection ?? {}),
-            ...instanceVariantOverride,
-          },
-        }
-      : node;
+    const effectiveInstanceNode = applyPrototypeOverrideToNode(
+      node,
+      nodeOverrides?.[scopedInstanceId],
+    );
     const resolvedChildren = component && !blockedByCycle
       ? (() => {
           const resolvedBase = resolveComponentInstanceNodes(effectiveInstanceNode, component, tokens);
@@ -1636,7 +1636,11 @@ export function NodeArtwork({
           const laidOut = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')
             ? computeAutoLayoutNodes(resolvedRaw, { breakpoint: 'desktop', tokens, canvasWidth: component.document.width })
             : resolvedRaw;
-          return laidOut.filter((child) => child.onCanvas !== false);
+          return applyPrototypeOverridesToNodes(
+            laidOut.filter((child) => child.onCanvas !== false),
+            nodeOverrides,
+            childOverridePrefix,
+          );
         })()
       : [];
     const childNodeById = new Map(resolvedChildren.map((child) => [child.id, child]));
@@ -1648,8 +1652,9 @@ export function NodeArtwork({
       <g
         data-node-id={emitNodeId ? node.id : undefined}
         data-animated-component={component?.animations?.length ? 'true' : undefined}
+        data-disabled={nodeOverrides?.[scopedInstanceId]?.disabled ? 'true' : undefined}
         transform={transform}
-        opacity={node.opacity}
+        opacity={effectiveInstanceNode.opacity}
         filter={filterAttr}
         style={blendStyle}
         class="canvas-node component-instance-artwork"
@@ -1846,7 +1851,10 @@ export function DocumentArtworkContent({
     tokens,
     canvasWidth: document.width,
   });
-  const canvasNodes = resolvedNodes.filter((node) => node.onCanvas !== false);
+  const canvasNodes = applyPrototypeOverridesToNodes(
+    resolvedNodes.filter((node) => node.onCanvas !== false),
+    nodeOverrides,
+  );
   const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
   const clipMaskMap = buildLayerClipMaskMap(canvasNodes, nodeById);
   const frameClipMap = buildFrameClipAncestorMap(canvasNodes, nodeById);

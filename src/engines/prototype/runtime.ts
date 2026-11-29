@@ -29,10 +29,19 @@ import type {
 import { safeRegexTest, sanitizeCssTransformValue, sanitizeHref, sanitizeImageUrl } from '../codegen/sanitize';
 import { isBuiltInLogicNodeType, type LogicCompareOperator } from './catalog';
 import {
+  COMPONENT_INSTANCE_NODE_SEP,
   getInstanceIdFromExpandedGraphId,
   resolveApplicableGraphsForPage,
 } from './componentScope';
 import { evaluateComputedExpression } from './computedExpr';
+import {
+  applyPrototypeOverrideToNode,
+  clonePrototypeNodeOverride,
+  computeMasterEffectiveNodeOverrides,
+  getNodeBasePropertyValue,
+  resolveEffectiveComponentVariantSummary,
+  type PrototypeNodeOverride,
+} from './overrideResolution';
 import {
   buildPipelineOriginRef,
   clonePipelineContextWithStep,
@@ -45,6 +54,8 @@ import {
   type PipelineContext,
   type PipelineStepOutput,
 } from './pipeline';
+
+export type { PrototypeNodeOverride };
 
 export const MAX_LOGIC_EXECUTION_STEPS = 256;
 const HARD_MAX_EXECUTION_STEPS = 1024;
@@ -59,17 +70,6 @@ export type LogicNodeEventKind =
   | 'key-press'
   | 'drag'
   | 'scroll-view';
-
-export interface PrototypeNodeOverride {
-  visible?: boolean;
-  text?: string;
-  fill?: string;
-  opacity?: number;
-  transform?: string;
-  imageUrl?: string;
-  disabled?: boolean;
-  variantSelection?: Record<string, string>;
-}
 
 export interface LogicExecutionTraceEntry {
   readonly step: number;
@@ -98,6 +98,8 @@ export interface PrototypeRuntimeSnapshot {
   readonly variables: Readonly<Record<string, LogicVariableValue>>;
   readonly privateMemory: Readonly<Record<string, boolean>>;
   readonly nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
+  /** Explicit runtime overrides written directly by Set Layer / Set Variant actions (excludes derived master variant fallbacks). */
+  readonly explicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   readonly playedAnimations: readonly string[];
   readonly toasts?: readonly PrototypeToastNotice[];
   readonly trace: readonly LogicExecutionTraceEntry[];
@@ -758,9 +760,9 @@ export function createPrototypeRuntime(
         case 'source.element': {
           const targetId = typeof node.data.targetNodeId === 'string' ? node.data.targetNodeId : '';
           if (portId === 'target') return targetId;
-          const ast = resolveAstNodeById(targetId, astNodesById, componentsById, tokens);
+          const ast = resolveEffectiveAstNodeById(targetId);
           const prop = String(node.data.property ?? 'value');
-          const ov = nodeOverrides[targetId];
+          const ov = getEffectiveNodeOverride(targetId);
           if (prop === 'text' || prop === 'value') {
             if (ov?.text !== undefined) return ov.text;
             return ast && ast.type === 'text' ? ast.text : (ast?.name ?? '');
@@ -768,9 +770,7 @@ export function createPrototypeRuntime(
           if (prop === 'visible') return ov?.visible ?? ast?.visible ?? true;
           if (prop === 'fill') {
             if (ov?.fill !== undefined) return ov.fill;
-            return ast && 'style' in ast && ast.style && 'fill' in ast.style && typeof ast.style.fill === 'string'
-              ? ast.style.fill
-              : '';
+            return (getNodeBasePropertyValue(ast, 'fill') as string | undefined) ?? '';
           }
           if (prop === 'opacity') return ov?.opacity ?? ast?.opacity ?? 1;
           if (prop === 'componentId') return typeof node.data.componentId === 'string' ? node.data.componentId : '';
@@ -1042,6 +1042,53 @@ export function createPrototypeRuntime(
       nodeOverrides[nodeId] = {};
     }
     return nodeOverrides[nodeId];
+  };
+
+  const getEffectiveOverridesMap = (): Record<string, PrototypeNodeOverride> => {
+    if (targetComponent) {
+      return computeMasterEffectiveNodeOverrides(targetComponent, astNodesById, nodeOverrides);
+    }
+    const cloned: Record<string, PrototypeNodeOverride> = {};
+    for (const [id, override] of Object.entries(nodeOverrides)) {
+      cloned[id] = clonePrototypeNodeOverride(override);
+    }
+    return cloned;
+  };
+
+  const getEffectiveNodeOverride = (nodeId: string): PrototypeNodeOverride | undefined => {
+    if (targetComponent) {
+      return computeMasterEffectiveNodeOverrides(targetComponent, astNodesById, nodeOverrides)[nodeId];
+    }
+    return nodeOverrides[nodeId];
+  };
+
+  const resolveEffectiveAstNodeById = (nodeId: string): DesignNode | undefined => {
+    if (!nodeId) return undefined;
+    if (targetComponent) {
+      const base = resolveAstNodeById(nodeId, astNodesById, componentsById, tokens);
+      if (!base) return undefined;
+      return applyPrototypeOverrideToNode(base, getEffectiveNodeOverride(nodeId));
+    }
+    if (nodeId.includes(COMPONENT_INSTANCE_NODE_SEP)) {
+      const segments = nodeId.split(COMPONENT_INSTANCE_NODE_SEP);
+      const rootInst = astNodesById.get(segments[0]);
+      if (rootInst && rootInst.type === 'component-instance') {
+        const master = componentsById.get(rootInst.componentId);
+        if (master && segments.length === 2) {
+          const summary = resolveEffectiveComponentVariantSummary({
+            component: master,
+            instanceNode: rootInst,
+            nodeOverrides,
+            explicitNodeOverrides: nodeOverrides,
+            tokens,
+          });
+          const resolvedChild = summary.effectiveNodes.find((n) => n.id === segments[1]);
+          if (resolvedChild) return resolvedChild;
+        }
+      }
+    }
+    const base = resolveAstNodeById(nodeId, astNodesById, componentsById, tokens);
+    return base ? applyPrototypeOverrideToNode(base, nodeOverrides[nodeId]) : undefined;
   };
 
   interface ExecutionQueueItem {
@@ -1679,7 +1726,8 @@ export function createPrototypeRuntime(
               ov.visible = Boolean(connectedVal);
             } else {
               const mode = String(node.data.visibleMode ?? 'toggle');
-              const curVis = ov.visible ?? astNode.visible;
+              const effectiveAst = resolveEffectiveAstNodeById(targetNodeId);
+              const curVis = getEffectiveNodeOverride(targetNodeId)?.visible ?? effectiveAst?.visible ?? astNode.visible;
               ov.visible = mode === 'show' ? true : mode === 'hide' ? false : !curVis;
             }
             appliedValue = ov.visible;
@@ -1754,7 +1802,8 @@ export function createPrototypeRuntime(
             nextVisible = Boolean(resolveInputValue(next.indexed, node, 'visible', true, visiting, ctx, 'pipelineRef'));
           } else {
             const mode = String(node.data.mode ?? 'toggle');
-            const currentVisible = nodeOverrides[targetNodeId]?.visible ?? astNode.visible;
+            const effectiveAst = resolveEffectiveAstNodeById(targetNodeId);
+            const currentVisible = getEffectiveNodeOverride(targetNodeId)?.visible ?? effectiveAst?.visible ?? astNode.visible;
             nextVisible = mode === 'show' ? true : mode === 'hide' ? false : !currentVisible;
           }
           ensureNodeOverride(targetNodeId).visible = nextVisible;
@@ -1860,56 +1909,9 @@ export function createPrototypeRuntime(
             };
             selfOverride.variantSelection = nextVariantSelection;
 
-            // Mirror Live Preview behavior in Component Canvas simulator: apply the
-            // merged variant overrides onto internal master child nodes.
-            const affectedChildIds = new Set<string>();
-            const mergedOverrides = new Map<string, { visible?: boolean; fill?: string; text?: string }>();
-            for (const compAxis of targetComponent.variants ?? []) {
-              for (const opt of compAxis.options) {
-                for (const childId of Object.keys(opt.overrides)) {
-                  affectedChildIds.add(childId);
-                }
-              }
-              const activeOptId = nextVariantSelection[compAxis.id] ?? compAxis.defaultOptionId ?? compAxis.options[0]?.id;
-              const activeOpt = compAxis.options.find((opt) => opt.id === activeOptId) ?? compAxis.options[0];
-              if (!activeOpt) continue;
-              for (const [childId, patch] of Object.entries(activeOpt.overrides)) {
-                const prev = mergedOverrides.get(childId) ?? {};
-                mergedOverrides.set(childId, {
-                  ...prev,
-                  ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
-                  ...(patch.fill !== undefined ? { fill: patch.fill } : {}),
-                  ...(patch.text !== undefined ? { text: patch.text } : {}),
-                });
-              }
-            }
-            for (const childId of affectedChildIds) {
-              const baseNode = astNodesById.get(childId);
-              const patch = mergedOverrides.get(childId);
-              const childOv = ensureNodeOverride(childId);
-              if (patch?.visible !== undefined) {
-                childOv.visible = patch.visible;
-              } else if (baseNode) {
-                childOv.visible = baseNode.visible;
-              }
-              if (patch?.fill !== undefined) {
-                childOv.fill = patch.fill;
-              } else if (
-                baseNode
-                && 'style' in baseNode
-                && baseNode.style
-                && 'fill' in baseNode.style
-                && baseNode.style.fill !== undefined
-              ) {
-                childOv.fill = baseNode.style.fill;
-              }
-              if (patch?.text !== undefined) {
-                childOv.text = patch.text;
-              } else if (baseNode && baseNode.type === 'text') {
-                childOv.text = baseNode.text;
-              }
-            }
-
+            // Variant-derived child overrides are resolved cleanly on read/snapshot via
+            // `computeMasterEffectiveNodeOverrides` so `Set Variant` never clobbers
+            // explicit `Set Layer` overrides regardless of Branch execution order.
             const stepPayload: PipelineStepOutput = { targetNodeId: targetComponent.id, axisId, optionId };
             const nextCtx = clonePipelineContextWithStep(ctx, node.id, stepPayload);
             trace.push({
@@ -2398,12 +2400,10 @@ export function createPrototypeRuntime(
   };
 
   const getSnapshot = (): PrototypeRuntimeSnapshot => {
-    const clonedOverrides: Record<string, PrototypeNodeOverride> = {};
+    const clonedOverrides = getEffectiveOverridesMap();
+    const clonedExplicitOverrides: Record<string, PrototypeNodeOverride> = {};
     for (const [id, override] of Object.entries(nodeOverrides)) {
-      clonedOverrides[id] = {
-        ...override,
-        ...(override.variantSelection ? { variantSelection: { ...override.variantSelection } } : {}),
-      };
+      clonedExplicitOverrides[id] = clonePrototypeNodeOverride(override);
     }
     return {
       pageId: activePageId,
@@ -2414,6 +2414,7 @@ export function createPrototypeRuntime(
       variables: { ...variables },
       privateMemory: { ...privateMemory },
       nodeOverrides: clonedOverrides,
+      explicitNodeOverrides: clonedExplicitOverrides,
       playedAnimations: [...playedAnimations],
       ...(toasts.length > 0 ? { toasts: [...toasts] } : {}),
       trace: trace.map((entry) => ({

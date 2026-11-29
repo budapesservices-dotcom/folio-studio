@@ -48,6 +48,7 @@ export function App() {
     readonly scope: 'page' | 'component' | 'project';
     readonly targetId?: string;
     readonly nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
+    readonly explicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   } | null>(null);
   const handleLogicRuntimeSnapshotChange = useCallback(
     (
@@ -63,6 +64,7 @@ export function App() {
         scope,
         targetId,
         nodeOverrides: snapshot.nodeOverrides,
+        explicitNodeOverrides: snapshot.explicitNodeOverrides,
       });
     },
     [],
@@ -835,6 +837,36 @@ export function App() {
         onUpdateToolbarHint={toolShell.updateToolbarHint}
         onInsertImageFiles={handleInsertImageFiles}
         onImportFontFiles={handleImportFontFiles}
+        runtimeNodeOverrides={
+          activeEditorId === 'component'
+            ? (logicRuntimeState &&
+              logicRuntimeState.scope === 'component' &&
+              componentMaster.editingComponent &&
+              componentMaster.editingComponent.id === logicRuntimeState.targetId
+                ? logicRuntimeState.nodeOverrides
+                : undefined)
+            : (logicRuntimeState &&
+              (logicRuntimeState.scope === 'project' ||
+                (logicRuntimeState.scope === 'page' &&
+                  (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
+                ? logicRuntimeState.nodeOverrides
+                : undefined)
+        }
+        runtimeExplicitNodeOverrides={
+          activeEditorId === 'component'
+            ? (logicRuntimeState &&
+              logicRuntimeState.scope === 'component' &&
+              componentMaster.editingComponent &&
+              componentMaster.editingComponent.id === logicRuntimeState.targetId
+                ? logicRuntimeState.explicitNodeOverrides
+                : undefined)
+            : (logicRuntimeState &&
+              (logicRuntimeState.scope === 'project' ||
+                (logicRuntimeState.scope === 'page' &&
+                  (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
+                ? logicRuntimeState.explicitNodeOverrides
+                : undefined)
+        }
       />
 
       <PagesRackPanel

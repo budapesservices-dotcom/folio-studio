@@ -16,6 +16,7 @@ import type {
   QuickInteractionEntry,
   QuickInteractionScopeContext,
 } from './quickInteractions';
+import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 
 export interface InspectorVectorMaskingControlProps {
   selectedNode: DesignNode;
@@ -107,6 +108,8 @@ export interface InspectorComponentLogicSectionProps {
   onDeleteQuickInteraction?: (entry: QuickInteractionEntry) => void;
   onOpenInteractionInNodeGraph?: (graphId: string, nodeIds: readonly string[]) => void;
   studioActions?: StudioVectorActions;
+  runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
 }
 
 export function InspectorComponentLogicSection({
@@ -132,6 +135,8 @@ export function InspectorComponentLogicSection({
   onDeleteQuickInteraction,
   onOpenInteractionInNodeGraph,
   studioActions,
+  runtimeNodeOverrides,
+  runtimeExplicitNodeOverrides,
 }: InspectorComponentLogicSectionProps) {
   const isConvertibleVector =
     selectedNode.type === 'rect' || selectedNode.type === 'ellipse' || selectedNode.type === 'frame';
@@ -153,6 +158,8 @@ export function InspectorComponentLogicSection({
           onUpdateInstanceSlot={onUpdateInstanceSlot}
           onUpdateMasterContract={onUpdateMasterContract}
           onToggleComponentNodeLogic={onToggleComponentNodeLogic}
+          runtimeNodeOverrides={runtimeNodeOverrides}
+          runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
         />
       )}
 
