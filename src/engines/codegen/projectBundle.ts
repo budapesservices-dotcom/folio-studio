@@ -426,6 +426,56 @@ function computeBinaryFingerprint(bytes: Uint8Array): string {
   return `${bytes.length}:${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+function buildNetworkTransparencyReadmeLines(project: FolioProject): string[] {
+  let simHttpCount = 0;
+  let liveHttpCount = 0;
+  let simExternalCount = 0;
+  let liveExternalCount = 0;
+  let simSocketCount = 0;
+
+  for (const graph of project.logicGraphs) {
+    for (const node of graph.nodes) {
+      if (node.type === 'network.http') {
+        if (node.data.executionMode === 'live') liveHttpCount += 1;
+        else simHttpCount += 1;
+      } else if (node.type === 'source.external') {
+        if (node.data.executionMode === 'live') liveExternalCount += 1;
+        else simExternalCount += 1;
+      } else if (node.type === 'network.socket') {
+        simSocketCount += 1;
+      }
+    }
+  }
+
+  if (simHttpCount + liveHttpCount + simExternalCount + liveExternalCount + simSocketCount === 0) {
+    return [];
+  }
+
+  const lines: string[] = [
+    '## Network & Runtime Modes',
+    '',
+    'This exported bundle distinguishes simulated network nodes from live server-proxied requests and never embeds API secrets or fabricates live backend success:',
+    '',
+  ];
+  if (simHttpCount + simExternalCount > 0) {
+    lines.push(
+      `- **Simulation Mode (${simHttpCount} HTTP, ${simExternalCount} External Data)**: Runs offline without contacting external servers. Runtime payloads explicitly report \`mode: "simulated"\`, \`simulated: true\`, \`ok: false\`, and a diagnostic message.`,
+    );
+  }
+  if (liveHttpCount + liveExternalCount > 0) {
+    lines.push(
+      `- **Live HTTP Mode (${liveHttpCount} HTTP, ${liveExternalCount} External Data)**: Dispatches requests through \`POST /api/logic/http-proxy\` with zero client-side secrets. Host the FOLIO Cloudflare Pages Function (\`functions/api/logic/http-proxy.ts\`) or a compatible authenticated proxy endpoint; opening the static bundle without that proxy returns \`ok: false\` with a clear diagnostic.`,
+    );
+  }
+  if (simSocketCount > 0) {
+    lines.push(
+      `- **WebSocket (${simSocketCount} node${simSocketCount === 1 ? '' : 's'} — Simulation Only)**: Live WebSocket transport is not enabled in the exported static runtime. Socket events report \`connected: false\`, \`simulated: true\`, \`mode: "simulated"\`, and an explicit diagnostic.`,
+    );
+  }
+  lines.push('');
+  return lines;
+}
+
 function buildReactScaffoldEntries(
   project: FolioProject,
   packageSlug: string,
@@ -567,6 +617,7 @@ function buildReactScaffoldEntries(
     '- **Netlify** (`netlify.toml`): Connect your Git repo or run `npm run build` and drag the `dist/` folder into Netlify Drop.',
     '- **GitHub Pages** (`.github/workflows/deploy-pages.yml`, `public/404.html`, `public/.nojekyll`): Push to `main` and enable **Settings → Pages → Source: GitHub Actions**.',
     '',
+    ...buildNetworkTransparencyReadmeLines(project),
   ].join('\n');
 
   return [
@@ -635,6 +686,7 @@ function buildHtmlCssScaffoldEntries(
     '- **Netlify Drop** (`netlify.toml`): Drag & drop this unzipped folder directly into [app.netlify.com/drop](https://app.netlify.com/drop).',
     '- **GitHub Pages** (`.github/workflows/deploy-pages.yml`, `404.html`, `.nojekyll`): Push to `main` and enable **Settings → Pages → Source: GitHub Actions**.',
     '',
+    ...buildNetworkTransparencyReadmeLines(project),
   ].join('\n');
 
   return [

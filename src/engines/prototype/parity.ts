@@ -747,19 +747,27 @@ export function discoverDynamicReactTargets(
       } else if (node.type === 'event.on-key-press') {
         hasKeyPress = true;
       } else if (node.type === 'source.element' && targetId) {
-        clickNodes.add(targetId);
-        hoverEnterNodes.add(targetId);
+        const outgoingPorts = new Set(
+          graph.connections.filter((c) => c.sourceNodeId === node.id).map((c) => c.sourcePortId),
+        );
+        if (outgoingPorts.has('onClick')) clickNodes.add(targetId);
+        if (outgoingPorts.has('onHover')) hoverEnterNodes.add(targetId);
       } else if (node.type === 'source.component') {
+        const outgoingPorts = new Set(
+          graph.connections.filter((c) => c.sourceNodeId === node.id).map((c) => c.sourcePortId),
+        );
+        const bindClick = outgoingPorts.has('onClick') || outgoingPorts.size === 0;
+        const bindHover = outgoingPorts.has('onHover');
         if (targetId) {
-          clickNodes.add(targetId);
-          hoverEnterNodes.add(targetId);
+          if (bindClick) clickNodes.add(targetId);
+          if (bindHover) hoverEnterNodes.add(targetId);
         } else {
           const compId = typeof node.data.componentId === 'string' ? node.data.componentId : '';
           if (compId) {
             for (const inst of expandedInstances) {
               if (inst.componentId === compId) {
-                clickNodes.add(inst.instanceId);
-                hoverEnterNodes.add(inst.instanceId);
+                if (bindClick) clickNodes.add(inst.instanceId);
+                if (bindHover) hoverEnterNodes.add(inst.instanceId);
               }
             }
           }

@@ -436,7 +436,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(pageTsx).toContain('logicPrivateMemoryRef');
     expect(pageTsx).toContain('resolveTargetId');
     expect(pageTsx).toContain(`logicOverrides["${fx.rectAId}"]?.fill`);
-    expect(pageTsx).toContain(`logicOverrides["${fx.rectAId}"]?.transitionMs`);
+    expect(pageTsx).toContain(`logicOverrides["${fx.rectAId}"]?.transitionCss`);
     expect(pageTsx).toContain(`logicOverrides["${fx.dotAId}"]?.opacity`);
     expect(pageTsx).toContain(`logicOverrides["${fx.dotAId}"]?.transform`);
     expect(pageTsx).toContain(`disabled={Boolean(logicOverrides["${fx.triggerBtnId}"]?.disabled)}`);

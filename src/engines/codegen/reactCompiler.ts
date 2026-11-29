@@ -597,6 +597,7 @@ function buildComponentStylesheet(
     : component.document.nodes;
   const { roots, childrenByParent, nodeById } = buildChildrenMap(solvedMasterNodes);
   const classByNodeId = new Map<string, string>();
+  const baseTransitionByNodeId = new Map<string, string>();
   const variantVisSelectors: string[] = [];
 
   const emitMasterCss = (
@@ -630,6 +631,14 @@ function buildComponentStylesheet(
       omitVectorMaskCss: true,
       omitShapeClipCss: true,
     });
+    const existingTransitionIdx = declarations.findIndex((d) => d.startsWith('transition:'));
+    const existingBaseTransition =
+      existingTransitionIdx >= 0
+        ? declarations[existingTransitionIdx].replace(/^transition:\s*/i, '').replace(/;\s*$/, '').trim()
+        : '';
+    if (existingBaseTransition) {
+      baseTransitionByNodeId.set(node.id, existingBaseTransition);
+    }
     if (isVariantVisTarget) {
       variantVisSelectors.push(selector);
       if (!node.visible) {
@@ -637,9 +646,16 @@ function buildComponentStylesheet(
         declarations.push('visibility: hidden;');
         declarations.push('pointer-events: none;');
       }
-      if (!declarations.some((d) => d.startsWith('transition:'))) {
+      const visDelay = !node.visible ? `${VARIANT_VISIBILITY_TRANSITION_MS}ms` : '0ms';
+      if (existingBaseTransition) {
+        const baseHasOpacity = /(?:^|,)\s*(?:opacity|all)\b/i.test(existingBaseTransition);
+        const visSuffix = baseHasOpacity
+          ? `visibility 0ms linear ${visDelay}`
+          : `opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear ${visDelay}`;
+        declarations[existingTransitionIdx] = `transition: ${existingBaseTransition}, ${visSuffix};`;
+      } else {
         declarations.push(
-          `transition: opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear ${!node.visible ? `${VARIANT_VISIBILITY_TRANSITION_MS}ms` : '0ms'};`,
+          `transition: opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear ${visDelay};`,
         );
       }
     }
@@ -698,21 +714,28 @@ function buildComponentStylesheet(
         const hasBoundStroke = Boolean(resolveTokenCssVar(tokens, targetNode.tokenBindings?.stroke));
 
         const decls: string[] = [];
+        const baseTr = baseTransitionByNodeId.get(targetId);
+        const buildVariantVisTransition = (visDelayMs: number): string => {
+          if (baseTr) {
+            const baseHasOpacity = /(?:^|,)\s*(?:opacity|all)\b/i.test(baseTr);
+            const visSuffix = baseHasOpacity
+              ? `visibility 0ms linear ${visDelayMs}ms`
+              : `opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear ${visDelayMs}ms`;
+            return `transition: ${baseTr}, ${visSuffix};`;
+          }
+          return `transition: opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear ${visDelayMs}ms;`;
+        };
         if (patch.visible === false) {
           decls.push('opacity: 0;');
           decls.push('visibility: hidden;');
           decls.push('pointer-events: none;');
-          decls.push(
-            `transition: opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear ${VARIANT_VISIBILITY_TRANSITION_MS}ms;`,
-          );
+          decls.push(buildVariantVisTransition(VARIANT_VISIBILITY_TRANSITION_MS));
         } else if (patch.visible === true) {
           const restoredOpacity = targetNode.opacity < 0.999 ? roundCss(targetNode.opacity) : 1;
           decls.push(`opacity: ${restoredOpacity};`);
           decls.push('visibility: visible;');
           decls.push(targetNode.pointerEvents === 'none' ? 'pointer-events: none;' : 'pointer-events: auto;');
-          decls.push(
-            `transition: opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear 0ms;`,
-          );
+          decls.push(buildVariantVisTransition(0));
         }
 
         if (patch.fill !== undefined && !hasBoundFill && targetNode.type !== 'path') {
@@ -1174,13 +1197,16 @@ function buildComponentFiles(
     if (node.ariaLabel?.trim()) {
       attrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
     }
-    if (variantHiddenVar) {
-      const effectiveHiddenExpr = supportsScopedLogic
+    const effectiveVariantHiddenExpr = variantHiddenVar
+      ? supportsScopedLogic
         ? `(${dynOvExpr}?.visible === false || (${dynOvExpr}?.visible !== true && ${variantHiddenVar}))`
-        : variantHiddenVar;
-      attrs.push(`aria-hidden={${effectiveHiddenExpr} ? "true" : undefined}`);
-      if (tag === 'button' || tag === 'a' || tag === 'input') {
-        attrs.push(`tabIndex={${effectiveHiddenExpr} ? -1 : undefined}`);
+        : variantHiddenVar
+      : undefined;
+    if (effectiveVariantHiddenExpr) {
+      attrs.push(`aria-hidden={${effectiveVariantHiddenExpr} ? "true" : undefined}`);
+      const hasInteractiveEvents = supportsScopedLogic && (eventKindsByNodeId.get(node.id)?.size ?? 0) > 0;
+      if (tag === 'button' || tag === 'a' || tag === 'input' || hasInteractiveEvents) {
+        attrs.push(`tabIndex={${effectiveVariantHiddenExpr} ? -1 : undefined}`);
       }
     }
     if (tag === 'a') {
@@ -1247,7 +1273,7 @@ function buildComponentFiles(
         styleParts.push(
           `...(${dynOvExpr}?.visible === true ? { display: ${escapeTsString(shownDisplay)} } : { display: 'none' })`,
         );
-      } else if (variantHiddenVar) {
+      } else if (effectiveVariantHiddenExpr) {
         styleParts.push(
           `...(${dynOvExpr}?.visible === false ? { opacity: 0, visibility: "hidden" as const, pointerEvents: "none" as const } : ${dynOvExpr}?.visible === true ? { opacity: ${node.opacity < 0.999 ? roundCss(node.opacity) : 1}, visibility: "visible" as const, pointerEvents: ${node.pointerEvents === 'none' ? '"none" as const' : '"auto" as const'} } : {})`,
         );
@@ -1256,9 +1282,15 @@ function buildComponentFiles(
           `...(${dynOvExpr}?.visible === false ? { display: 'none' } : ${dynOvExpr}?.visible === true ? { display: ${escapeTsString(shownDisplay)} } : {})`,
         );
       }
-      styleParts.push(
-        `...(${dynOvExpr}?.opacity !== undefined ? { opacity: ${dynOvExpr}?.opacity } : {})`,
-      );
+      if (effectiveVariantHiddenExpr) {
+        styleParts.push(
+          `...(${effectiveVariantHiddenExpr} ? { opacity: 0 } : ${dynOvExpr}?.opacity !== undefined ? { opacity: ${dynOvExpr}?.opacity } : {})`,
+        );
+      } else {
+        styleParts.push(
+          `...(${dynOvExpr}?.opacity !== undefined ? { opacity: ${dynOvExpr}?.opacity } : {})`,
+        );
+      }
       styleParts.push(
         `...(${dynOvExpr}?.transform ? { transform: ${dynOvExpr}?.transform } : {})`,
       );
@@ -1270,13 +1302,13 @@ function buildComponentFiles(
       styleParts.push(
         `...(${dynOvExpr}?.clearAnimation ? { animation: "none" } : {})`,
       );
-      if (variantHiddenVar) {
+      if (effectiveVariantHiddenExpr) {
         styleParts.push(
-          `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.propTransitions?.opacity ? ${dynOvExpr}?.transitionCss : \`\${${dynOvExpr}?.transitionCss}, opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear \${${variantHiddenVar} ? "${VARIANT_VISIBILITY_TRANSITION_MS}ms" : "0ms"}\` } : ${dynOvExpr}?.transitionMs ? { transition: \`all \${${dynOvExpr}?.transitionMs}ms ease-out\` } : {})`,
+          `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.propTransitions?.opacity ? \`\${${dynOvExpr}?.transitionCss}, visibility 0ms linear \${${effectiveVariantHiddenExpr} ? \`\${${dynOvExpr}?.transitionMs ?? ${VARIANT_VISIBILITY_TRANSITION_MS}}ms\` : "0ms"}\` : \`\${${dynOvExpr}?.transitionCss}, opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear \${${effectiveVariantHiddenExpr} ? "${VARIANT_VISIBILITY_TRANSITION_MS}ms" : "0ms"}\` } : {})`,
         );
       } else {
         styleParts.push(
-          `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.transitionCss } : ${dynOvExpr}?.transitionMs ? { transition: \`all \${${dynOvExpr}?.transitionMs}ms ease-out\` } : {})`,
+          `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.transitionCss } : {})`,
         );
       }
       if (disabledTargetedNodeIds.has(node.id)) {
@@ -1773,7 +1805,7 @@ function buildPageReactFile(
           }
           if (instanceDynamicTransition) {
             wrapperStyles.push(
-              `...(logicOverrides[${escapeTsString(node.id)}]?.transitionCss ? { transition: logicOverrides[${escapeTsString(node.id)}]?.transitionCss } : logicOverrides[${escapeTsString(node.id)}]?.transitionMs ? { transition: \`all \${logicOverrides[${escapeTsString(node.id)}]?.transitionMs}ms ease-out\` } : {})`,
+              `...(logicOverrides[${escapeTsString(node.id)}]?.transitionCss ? { transition: logicOverrides[${escapeTsString(node.id)}]?.transitionCss } : {})`,
             );
           }
           if (instanceDynamicDisabled) {
@@ -1878,7 +1910,7 @@ function buildPageReactFile(
     }
     if (logicPlan.hasDynamicTransition(node.id)) {
       logicStyleParts.push(
-        `...(logicOverrides[${escapeTsString(node.id)}]?.transitionCss ? { transition: logicOverrides[${escapeTsString(node.id)}]?.transitionCss } : logicOverrides[${escapeTsString(node.id)}]?.transitionMs ? { transition: \`all \${logicOverrides[${escapeTsString(node.id)}]?.transitionMs}ms ease-out\` } : {})`,
+        `...(logicOverrides[${escapeTsString(node.id)}]?.transitionCss ? { transition: logicOverrides[${escapeTsString(node.id)}]?.transitionCss } : {})`,
       );
     }
     if (logicPlan.hasDynamicDisabled(node.id)) {

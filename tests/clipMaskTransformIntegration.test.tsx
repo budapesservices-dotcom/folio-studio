@@ -890,11 +890,14 @@ describe('Clip Mask + Node Logic Transform Integration', () => {
     );
     expect(instMaskEl?.getAttribute('transform')).toBe(expectedCompLocalSvg);
 
-    // (d) React export component TSX + CSS
+    // (d) React export component TSX + CSS (instance-scoped SVG mask IDs via useId)
     const reactFiles = compileReactProjectFiles(project, page.id);
     const compCss = reactFiles.find((f) => f.path === 'src/components/MaskCard.css');
     const compTsx = reactFiles.find((f) => f.path === 'src/components/MaskCard.tsx');
-    expect(compCss?.content).toContain('mask: url(#folio-mask-');
+    expect(compCss?.content).not.toContain('mask: url(#folio-mask-');
+    expect(compTsx?.content).toContain('useId()');
+    expect(compTsx?.content).toContain('mask: `url(#folio-mask-');
+    expect(compTsx?.content).toContain('id={`folio-mask-');
     expect(compTsx?.content).toContain('function folioCssTransformToSvg(');
     expect(compTsx?.content).toContain(
       'folioCssTransformToSvg(logicOverrides?.[scopedId("comp-mask-base")]?.transform, 60, 50, 100, 80)',
