@@ -1,7 +1,13 @@
 import type { JSX, RefObject } from 'preact';
 import { memo } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { isShapeContainerNode, type EffectiveLayerState, type LayerDropPosition, type LayerPanelRow } from '../../core/document/layers';
+import {
+  getSelectedLayerRootIds,
+  isShapeContainerNode,
+  type EffectiveLayerState,
+  type LayerDropPosition,
+  type LayerPanelRow,
+} from '../../core/document/layers';
 import type { ComponentDefinition, DesignNode } from '../../core/document/types';
 import type { EditorTarget } from '../editorContext';
 import { PANEL_RESIZE_CONSTRAINTS, type ResizablePanelId } from '../panelResize';
@@ -49,6 +55,7 @@ export interface LayersPanelProps {
   onDragEnd: () => void;
   onDragLeave: (nodeId: string) => void;
   onToggleCollapsed: (nodeId: string) => void;
+  onBeginBatchRename?: () => void;
   onUpdateRenameDraft: (value: string) => void;
   onFinishRename: (save: boolean) => void;
   onToggleColorPicker: (nodeId: string, anchor: HTMLButtonElement) => void;
@@ -86,6 +93,7 @@ interface LayersPanelInnerProps {
   components: readonly ComponentDefinition[];
   canPaste: boolean;
   hasSearchQueryChange: boolean;
+  hasBeginBatchRename: boolean;
   hasUnpackComponentInstance: boolean;
   hasPasteLayers: boolean;
   hasSelectAllLayers: boolean;
@@ -129,6 +137,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
   components,
   canPaste,
   hasSearchQueryChange,
+  hasBeginBatchRename,
   hasUnpackComponentInstance,
   hasPasteLayers,
   hasSelectAllLayers,
@@ -155,6 +164,9 @@ const LayersPanelInner = memo(function LayersPanelInner({
   const onDragEnd = () => propsRef.current.onDragEnd();
   const onDragLeave = (nodeId: string) => propsRef.current.onDragLeave(nodeId);
   const onToggleCollapsed = (nodeId: string) => propsRef.current.onToggleCollapsed(nodeId);
+  const onBeginBatchRename = hasBeginBatchRename
+    ? () => propsRef.current.onBeginBatchRename?.()
+    : undefined;
   const onUpdateRenameDraft = (value: string) => propsRef.current.onUpdateRenameDraft(value);
   const onFinishRename = (save: boolean) => propsRef.current.onFinishRename(save);
   const onToggleColorPicker = (nodeId: string, anchor: HTMLButtonElement) =>
@@ -253,6 +265,10 @@ const LayersPanelInner = memo(function LayersPanelInner({
   }, [layerSourceNodes]);
 
   const selectedIdSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds]);
+  const selectedRootCount = useMemo(
+    () => getSelectedLayerRootIds(layerSourceNodes, selectedNodeIds).length,
+    [layerSourceNodes, selectedNodeIds],
+  );
   const collapsedIdSet = useMemo(() => new Set(collapsedLayerIds), [collapsedLayerIds]);
 
   const pinnedIndices = useMemo(() => {
@@ -283,13 +299,14 @@ const LayersPanelInner = memo(function LayersPanelInner({
     }
   }, [virtualWindow.totalHeightPx, viewportHeight, activeEditorId, focusedPageId, isSearchActive]);
 
-  // Keep single-selected layer visible when virtualized.
+  // Keep single-selected or actively renaming layer visible when virtualized.
   const primarySelectedId = selectedNodeIds.length === 1 ? selectedNodeIds[0] : null;
+  const focusScrollTargetId = layerRename?.anchorId ?? primarySelectedId;
   useEffect(() => {
-    if (!virtualWindow.isVirtualized || !primarySelectedId) return;
+    if (!virtualWindow.isVirtualized || !focusScrollTargetId) return;
     const listEl = layerListRef.current;
     if (!listEl) return;
-    const idx = layerRows.findIndex((row) => row.node.id === primarySelectedId);
+    const idx = layerRows.findIndex((row) => row.node.id === focusScrollTargetId);
     if (idx < 0) return;
     const targetTop = computeScrollTopForLayerIndex({
       index: idx,
@@ -300,7 +317,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
       listEl.scrollTop = targetTop;
       setScrollTop(targetTop);
     }
-  }, [primarySelectedId, virtualWindow.isVirtualized, layerRows, viewportHeight]);
+  }, [focusScrollTargetId, virtualWindow.isVirtualized, layerRows, viewportHeight]);
 
   const visibleLayerRows = virtualWindow.isVirtualized
     ? layerRows.slice(virtualWindow.startIndex, virtualWindow.endIndex)
@@ -405,12 +422,29 @@ const LayersPanelInner = memo(function LayersPanelInner({
             ? `${effectiveMatchCount} / ${layerSourceNodes.length} MATCHES`
             : `LAYERS · ${layerSourceNodes.length}`}
         </span>
-        <span
-          class={`layer-page-context${activeEditorId === 'component' ? ' is-component' : ''}`}
-          title={layerContextTitle}
-        >
-          <span class="layer-page-context-label">{layerContextLabel}</span>
-        </span>
+        <div class="layer-list-heading-meta">
+          {selectedRootCount > 1 && onBeginBatchRename ? (
+            <button
+              type="button"
+              class="layer-batch-rename-btn"
+              data-testid="layers-batch-rename-btn"
+              title={`Batch rename ${selectedRootCount} selected layers (F2)`}
+              aria-label={`Batch rename ${selectedRootCount} selected layers`}
+              disabled={Boolean(layerRename?.batch)}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => onBeginBatchRename()}
+            >
+              Batch Rename ({selectedRootCount})
+            </button>
+          ) : (
+            <span
+              class={`layer-page-context${activeEditorId === 'component' ? ' is-component' : ''}`}
+              title={layerContextTitle}
+            >
+              <span class="layer-page-context-label">{layerContextLabel}</span>
+            </span>
+          )}
+        </div>
       </div>
       <div
         ref={layerListRef}
@@ -468,7 +502,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
                 aria-selected={selected}
                 aria-expanded={hasChildren ? !collapsed : (hasComponentInnerLayers ? isComponentExpanded : undefined)}
                 tabIndex={0}
-                draggable={!isSearchActive}
+                draggable={!isSearchActive && layerRename?.anchorId !== node.id}
                 class={
                   'layer-row '
                   + (selected ? 'selected ' : '')
@@ -544,28 +578,41 @@ const LayersPanelInner = memo(function LayersPanelInner({
                 )}
                 <LayerTypeIcon type={node.type} />
                 {layerRename?.anchorId === node.id ? (
-                  <input
-                    ref={layerRenameInputRef}
-                    class="layer-name-editor"
-                    type="text"
-                    value={layerRename.value}
-                    aria-label={layerRename.batch ? `Rename ${layerRename.nodeIds.length} selected layers` : `Rename ${node.name}`}
-                    title={layerRename.batch ? `Batch rename ${layerRename.nodeIds.length} layers (numbered)` : 'Rename layer'}
-                    onClick={(event) => event.stopPropagation()}
-                    onInput={(event) => onUpdateRenameDraft(event.currentTarget.value)}
-                    onKeyDown={(event) => {
-                      event.stopPropagation();
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        onFinishRename(true);
-                      }
-                      if (event.key === 'Escape') {
-                        event.preventDefault();
-                        onFinishRename(false);
-                      }
-                    }}
-                    onBlur={() => onFinishRename(true)}
-                  />
+                  <span class="layer-rename-wrap">
+                    <input
+                      ref={layerRenameInputRef}
+                      class="layer-name-editor"
+                      type="text"
+                      value={layerRename.value}
+                      aria-label={layerRename.batch ? `Rename ${layerRename.nodeIds.length} selected layers` : `Rename ${node.name}`}
+                      title={layerRename.batch ? `Batch rename ${layerRename.nodeIds.length} layers (numbered)` : 'Rename layer'}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onMouseDown={(event) => event.stopPropagation()}
+                      onClick={(event) => event.stopPropagation()}
+                      onInput={(event) => onUpdateRenameDraft(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        event.stopPropagation();
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          onFinishRename(true);
+                        }
+                        if (event.key === 'Escape') {
+                          event.preventDefault();
+                          onFinishRename(false);
+                        }
+                      }}
+                      onBlur={() => onFinishRename(true)}
+                    />
+                    {layerRename.batch && (
+                      <span
+                        class="layer-rename-batch-badge"
+                        data-testid="layer-rename-batch-badge"
+                        title={`Renaming ${layerRename.nodeIds.length} layers with automatic numbering`}
+                      >
+                        ×{layerRename.nodeIds.length}
+                      </span>
+                    )}
+                  </span>
                 ) : (
                   <span class="layer-name-group">
                     <span class={'layer-name ' + (isMaskBase ? 'layer-mask-base-name' : '')}>{node.name}</span>
@@ -596,6 +643,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
                     )}
                   </span>
                 )}
+                {layerRename?.anchorId !== node.id && (
                 <div class="layer-actions">
                   {node.type === 'component-instance' && masterComponent && onUnpackComponentInstance && (
                     <button
@@ -655,6 +703,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
                     <StudioIcon name={node.locked ? 'lock' : 'unlock'} />
                   </button>
                 </div>
+                )}
                 <span
                   class="layer-color-rail"
                   style={{ backgroundColor: node.layerColor ?? 'transparent' }}
@@ -792,6 +841,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
   prev.components === next.components &&
   prev.canPaste === next.canPaste &&
   prev.hasSearchQueryChange === next.hasSearchQueryChange &&
+  prev.hasBeginBatchRename === next.hasBeginBatchRename &&
   prev.hasUnpackComponentInstance === next.hasUnpackComponentInstance &&
   prev.hasPasteLayers === next.hasPasteLayers &&
   prev.hasSelectAllLayers === next.hasSelectAllLayers &&
@@ -827,6 +877,7 @@ export function LayersPanel(props: LayersPanelProps) {
       components={props.components ?? EMPTY_COMPONENTS}
       canPaste={props.canPaste ?? false}
       hasSearchQueryChange={Boolean(props.onSearchQueryChange)}
+      hasBeginBatchRename={Boolean(props.onBeginBatchRename)}
       hasUnpackComponentInstance={Boolean(props.onUnpackComponentInstance)}
       hasPasteLayers={Boolean(props.onPasteLayers)}
       hasSelectAllLayers={Boolean(props.onSelectAllLayers)}

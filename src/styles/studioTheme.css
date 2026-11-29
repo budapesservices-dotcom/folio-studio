@@ -582,10 +582,51 @@ textarea:focus-visible {
 
 .layer-list-heading {
   padding: 8px 12px 6px;
+  gap: 6px;
   color: var(--muted);
   font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.06em;
+}
+
+.layer-list-count {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.layer-list-heading-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.layer-batch-rename-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.layer-batch-rename-btn:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.layer-batch-rename-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .layer-page-context {
@@ -658,12 +699,36 @@ textarea:focus-visible {
   font-weight: 500;
 }
 
+.layer-rename-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .layer-name-editor {
   border-color: var(--accent);
   color: var(--text-primary);
   background: var(--control-bg);
   border-radius: var(--radius-xs);
   font-size: 12px;
+}
+
+.layer-rename-batch-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .layer-control {

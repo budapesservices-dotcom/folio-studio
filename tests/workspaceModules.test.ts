@@ -8,12 +8,14 @@ import {
   computeClampedPopoverPosition,
   computeLayerRenameUpdates,
   computeLayerSelection,
+  createLayerRenameSession,
   filterLayerPanelRows,
   getLayerContextMenuCapabilities,
   getLayerDropPosition,
   getLayerDropPositionFromRatio,
   LAYER_COLOR_PRESETS,
   matchesLayerSearchQuery,
+  resolveBatchRenameNodeIds,
   tokenizeLayerSearchQuery,
 } from '../src/app/workspace/layerOperations';
 import {
@@ -203,6 +205,79 @@ describe('workspace/layerOperations', () => {
     });
     expect(additiveOff.action).toBe('select');
     expect(additiveOff.nodeIds).toEqual(['r3']);
+  });
+
+  it('supports automatic batch rename for nested layers, multiple roots, and protects group children', () => {
+    const groupA = makeGroupNode('gA', 'Section 1');
+    const childA1: DesignNode = { ...createRectNode(1), id: 'cA1', name: 'Item 1', parentId: 'gA' };
+    const childA2: DesignNode = { ...createRectNode(2), id: 'cA2', name: 'Item 2', parentId: 'gA' };
+    const groupB = makeGroupNode('gB', 'Section 2');
+    const childB1: DesignNode = { ...createRectNode(3), id: 'cB1', name: 'Badge', parentId: 'gB' };
+    const nodes: DesignNode[] = [groupA, childA1, childA2, groupB, childB1];
+    const rows = getLayerPanelRows(nodes);
+
+    // Shift-clicking an already-selected nested child in a multi-child selection triggers batch rename
+    const nestedShiftBatch = computeLayerSelection({
+      nodeId: 'cA2',
+      modifiers: { shiftKey: true },
+      nodes,
+      rows,
+      selectedNodeIds: ['cA1', 'cA2'],
+      currentAnchorId: 'cA1',
+    });
+    expect(nestedShiftBatch).toEqual({ action: 'rename-batch' });
+
+    // Shift-clicking a child when only its single parent group is selected does NOT falsely trigger batch rename
+    const singleGroupShift = computeLayerSelection({
+      nodeId: 'cA1',
+      modifiers: { shiftKey: true },
+      nodes,
+      rows,
+      selectedNodeIds: ['gA', 'cA1', 'cA2'],
+      currentAnchorId: 'gA',
+    });
+    expect(singleGroupShift.action).toBe('select');
+
+    // Selecting 2 groups resolves only the 2 group roots (in panel order) without clobbering internal children
+    expect(resolveBatchRenameNodeIds(nodes, rows, ['gA', 'cA1', 'cA2', 'gB', 'cB1'])).toEqual(['gB', 'gA']);
+
+    // Omitting `batch` auto-enables batch rename for 2+ selected nested children (F2 / Context Menu)
+    const autoNestedSession = createLayerRenameSession({
+      anchorId: 'cA1',
+      editorId: 'main',
+      nodes,
+      rows,
+      selectedNodeIds: ['cA1', 'cA2'],
+    });
+    expect(autoNestedSession).not.toBeNull();
+    expect(autoNestedSession?.batch).toBe(true);
+    expect(autoNestedSession?.anchorId).toBe('cA1');
+    expect(autoNestedSession?.nodeIds).toEqual(['cA2', 'cA1']);
+    expect(autoNestedSession?.value).toBe('Item');
+
+    // Omitting `batch` keeps single rename when only 1 group + its expanded children are selected
+    const autoSingleGroupSession = createLayerRenameSession({
+      anchorId: 'gA',
+      editorId: 'main',
+      nodes,
+      rows,
+      selectedNodeIds: ['gA', 'cA1', 'cA2'],
+    });
+    expect(autoSingleGroupSession?.batch).toBe(false);
+    expect(autoSingleGroupSession?.nodeIds).toEqual(['gA']);
+    expect(autoSingleGroupSession?.value).toBe('Section 1');
+
+    // Auto batch rename with child anchor inside multi-group selection promotes anchor to a visible root
+    const promotedAnchorSession = createLayerRenameSession({
+      anchorId: 'cA1',
+      editorId: 'main',
+      nodes,
+      rows,
+      selectedNodeIds: ['gA', 'cA1', 'cA2', 'gB', 'cB1'],
+    });
+    expect(promotedAnchorSession?.batch).toBe(true);
+    expect(promotedAnchorSession?.nodeIds).toEqual(['gB', 'gA']);
+    expect(promotedAnchorSession?.anchorId).toBe('gB');
   });
 
   it('clamps color popover and context menu coordinates within the viewport', () => {

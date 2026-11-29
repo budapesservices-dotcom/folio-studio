@@ -69,6 +69,80 @@ export interface ViewportSize {
 }
 
 /**
+ * Resolves ordered target node IDs for automatic batch rename from the current
+ * selection using distinct selected layer roots so selecting a parent group or
+ * frame does not overwrite the names of its nested children.
+ */
+export function resolveBatchRenameNodeIds(
+  nodes: readonly DesignNode[],
+  rows: readonly LayerPanelRow[],
+  selectedNodeIds: readonly string[],
+): string[] {
+  const rootIds = getSelectedLayerRootIds(nodes, selectedNodeIds);
+  if (rootIds.length === 0) return [];
+  const rootSet = new Set(rootIds);
+  const ordered = rows
+    .filter(({ node }) => rootSet.has(node.id))
+    .map(({ node }) => node.id);
+  const seen = new Set(ordered);
+  for (const id of rootIds) {
+    if (!seen.has(id)) {
+      ordered.push(id);
+    }
+  }
+  return ordered;
+}
+
+/**
+ * Builds a single or automatic batch rename session. When `batch` is omitted,
+ * batch mode activates automatically whenever 2+ distinct layer roots are
+ * selected and the anchor belongs to the current selection.
+ */
+export function createLayerRenameSession(params: {
+  anchorId: string;
+  batch?: boolean;
+  editorId: EditorTarget;
+  nodes: readonly DesignNode[];
+  rows: readonly LayerPanelRow[];
+  selectedNodeIds: readonly string[];
+}): LayerRenameSession | null {
+  const { anchorId, batch, editorId, nodes, rows, selectedNodeIds } = params;
+  const batchTargetIds = resolveBatchRenameNodeIds(nodes, rows, selectedNodeIds);
+  const selectedSet = new Set(selectedNodeIds);
+  const shouldBatch = batch === true
+    ? batchTargetIds.length > 1
+    : batch === false
+      ? false
+      : batchTargetIds.length > 1 && selectedSet.has(anchorId);
+
+  const nodeIds = shouldBatch ? batchTargetIds : [anchorId];
+  if (nodeIds.length === 0) return null;
+
+  const visibleRowIds = new Set(rows.map((row) => row.node.id));
+  const effectiveAnchorId = shouldBatch
+    ? (visibleRowIds.has(anchorId) && nodeIds.includes(anchorId)
+      ? anchorId
+      : (nodeIds.find((id) => visibleRowIds.has(id)) ?? nodeIds[0]))
+    : anchorId;
+
+  const anchorNode = nodes.find((node) => node.id === effectiveAnchorId);
+  if (!anchorNode) return null;
+
+  const renamedSet = new Set(nodeIds);
+  const strippedBase = anchorNode.name.replace(/\s+\d+$/, '').trim();
+  return {
+    anchorId: effectiveAnchorId,
+    nodeIds,
+    value: shouldBatch ? (strippedBase || anchorNode.name) : anchorNode.name,
+    batch: shouldBatch,
+    editorId,
+    existingNames: nodes
+      .filter((node) => !renamedSet.has(node.id))
+      .map((node) => node.name),
+  };
+}
+
+/**
  * Computes deterministic node rename updates for both single-layer and numbered
  * batch renames while avoiding collisions with non-selected sibling names.
  */
@@ -176,7 +250,7 @@ export function computeLayerSelection(params: {
     && selectedNodeIds.length > 1
     && selectedNodeIds.includes(nodeId)
     && !subtreeIsSelected
-    && getLayerAncestorIds(nodes, nodeId).size === 0
+    && getSelectedLayerRootIds(nodes, selectedNodeIds).length > 1
   ) {
     return { action: 'rename-batch' };
   }

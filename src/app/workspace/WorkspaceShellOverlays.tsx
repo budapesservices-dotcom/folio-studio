@@ -139,7 +139,7 @@ export function WorkspaceShellOverlays({
         contextMenuCapabilities={layers.contextMenuCapabilities}
         canPaste={canPaste}
         onDismissLayerContextMenu={() => layers.setLayerContextMenu(null)}
-        onRenameLayer={(nodeId) => layers.beginLayerRename(nodeId, false)}
+        onRenameLayer={(nodeId) => layers.beginLayerRename(nodeId)}
         onCopyLayer={selectionActions.copySelection}
         onCutLayer={selectionActions.cutSelection}
         onPasteLayer={selectionActions.pasteSelection}

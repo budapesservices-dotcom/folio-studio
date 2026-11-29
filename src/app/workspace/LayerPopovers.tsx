@@ -191,7 +191,9 @@ export function LayerContextMenu({
       </div>
 
       <button type="button" role="menuitem" class="studio-context-menu-item" onClick={() => onRename(menu.nodeId)}>
-        <span class="studio-context-menu-label">Rename</span>
+        <span class="studio-context-menu-label">
+          {capabilities.rootIds.length > 1 ? `Batch Rename (${capabilities.rootIds.length})` : 'Rename'}
+        </span>
         {kbd(['F2'])}
       </button>
 

@@ -4,6 +4,7 @@ import type { DesignNode, FolioDocument } from '../../core/document/types';
 import {
   expandSelectedLayerIds,
   getEffectiveLayerStates,
+  getLayerAncestorIds,
   type LayerDropPosition,
 } from '../../core/document/layers';
 import { getActiveEditorContext, type EditorTarget } from '../editorContext';
@@ -14,9 +15,11 @@ import {
   computeClampedPopoverPosition,
   computeLayerRenameUpdates,
   computeLayerSelection,
+  createLayerRenameSession,
   filterLayerPanelRows,
   getLayerContextMenuCapabilities,
   getLayerDropPosition,
+  resolveBatchRenameNodeIds,
   type LayerContextMenuState,
   type LayerRenameSession,
 } from './layerOperations';
@@ -226,24 +229,33 @@ export function useLayerPanelController({
     return () => controller.abort();
   }, [layerContextMenu]);
 
-  const beginLayerRename = (nodeId: string, batch: boolean) => {
-    const selectedIds = focusedSelectedNodeIds;
-    const nodeIds = batch
-      ? layerRows.filter(({ node }) => selectedIds.includes(node.id)).map(({ node }) => node.id)
-      : [nodeId];
-    const clickedNode = layerSourceNodes.find((node) => node.id === nodeId);
-    if (!clickedNode || nodeIds.length === 0) return;
-    const selectedSet = new Set(nodeIds);
-    const session: LayerRenameSession = {
+  const beginLayerRename = (nodeId: string, batch?: boolean) => {
+    const session = createLayerRenameSession({
       anchorId: nodeId,
-      nodeIds,
-      value: batch ? clickedNode.name.replace(/\s+\d+$/, '') : clickedNode.name,
       batch,
       editorId: activeEditorId,
-      existingNames: layerSourceNodes.filter((node) => !selectedSet.has(node.id)).map((node) => node.name),
-    };
+      nodes: layerSourceNodes,
+      rows: layerRows,
+      selectedNodeIds: focusedSelectedNodeIds,
+    });
+    if (!session) return;
+    const ancestorIds = getLayerAncestorIds(layerSourceNodes, session.anchorId);
+    if (ancestorIds.size > 0) {
+      setCollapsedLayers((current) => {
+        const ids = current[activeEditorId] ?? [];
+        const nextIds = ids.filter((id) => !ancestorIds.has(id));
+        if (nextIds.length === ids.length) return current;
+        return { ...current, [activeEditorId]: nextIds };
+      });
+    }
     layerRenameRef.current = session;
     setLayerRename(session);
+  };
+
+  const beginBatchRenameSelected = () => {
+    const targets = resolveBatchRenameNodeIds(layerSourceNodes, layerRows, focusedSelectedNodeIds);
+    if (targets.length === 0) return;
+    beginLayerRename(targets[0], targets.length > 1);
   };
 
   const updateLayerRenameDraft = (value: string) => {
@@ -274,24 +286,35 @@ export function useLayerPanelController({
 
   useEffect(() => {
     if (!layerRename) return;
-    const input = layerRenameInputRef.current;
-    if (input) {
+    let rafId: number | null = null;
+    const focusInput = () => {
+      const input = layerRenameInputRef.current;
+      if (!input) return false;
       input.focus({ preventScroll: true });
       input.setSelectionRange(0, input.value.length);
+      return true;
+    };
+    if (!focusInput() && typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        focusInput();
+      });
     }
     const handleOutsidePointerDown = (event: PointerEvent) => {
       const activeInput = layerRenameInputRef.current;
-      if (!activeInput) {
-        finishLayerRename(true);
-        return;
-      }
+      if (!activeInput) return;
       if (event.target instanceof Node && activeInput.contains(event.target)) return;
       finishLayerRename(true);
     };
     const controller = new AbortController();
     document.addEventListener('pointerdown', handleOutsidePointerDown, { capture: true, signal: controller.signal });
-    return () => controller.abort();
-  }, [layerRename?.anchorId]);
+    return () => {
+      controller.abort();
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [layerRename?.anchorId, layerRename?.batch, layerRename?.nodeIds.length]);
 
   const setLayerColorFromRow = (nodeId: string, color: string) => {
     const selectedIds = focusedSelectedNodeIds;
@@ -526,6 +549,7 @@ export function useLayerPanelController({
     layerColorPaletteRef,
     layerColorPickerPosition,
     beginLayerRename,
+    beginBatchRenameSelected,
     updateLayerRenameDraft,
     finishLayerRename,
     setLayerColorFromRow,

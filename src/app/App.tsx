@@ -368,7 +368,7 @@ export function App() {
       const primaryId = (target === 'main' ? state : componentState).selectedNodeIds[0];
       if (primaryId) layers.toggleLayerPropertyFromRow(primaryId, property);
     },
-    onBeginLayerRename: (nodeId) => { if (!windows.layersVisible) windows.setLayersVisible(true); layers.beginLayerRename(nodeId, false); },
+    onBeginLayerRename: (nodeId) => { if (!windows.layersVisible) windows.setLayersVisible(true); layers.beginLayerRename(nodeId); },
     onToggleFocusCanvas: () => chromeActionsRef.current?.toggleFocusCanvas(),
     onToggleStudioPanel: (panel) => chromeActionsRef.current?.toggleStudioPanel(panel),
   });
@@ -655,6 +655,7 @@ export function App() {
         onDragEnd={layers.endLayerDrag}
         onDragLeave={layers.clearLayerDropTarget}
         onToggleCollapsed={layers.toggleLayerCollapsed}
+        onBeginBatchRename={layers.beginBatchRenameSelected}
         onUpdateRenameDraft={layers.updateLayerRenameDraft}
         onFinishRename={layers.finishLayerRename}
         onToggleColorPicker={layers.toggleLayerColorPicker}
