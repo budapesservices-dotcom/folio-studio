@@ -59,8 +59,10 @@ import {
   InspectorAdvancedSection,
   countActiveAdvancedSettings,
 } from '../src/app/workspace/InspectorAdvancedSection';
+import { InspectorComponentLogicSection } from '../src/app/workspace/InspectorComponentLogicSection';
+import { getComponentOverrideTargets } from '../src/core/document/components';
 import { resolveEffectiveNodeForBreakpoint } from '../src/engines/layout/autoLayout';
-import { compileFolioProject } from '../src/engines/codegen';
+import { buildLivePreviewHtml, compileFolioProject } from '../src/engines/codegen';
 import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 
@@ -777,13 +779,23 @@ describe('Capability B — Text Wrapping (Wrap / No Wrap) Parity', () => {
     expect(compiled.pageCssContent).toContain('white-space: pre;');
     expect(compiled.pageCssContent).toContain('white-space: pre-wrap;');
 
-    const reactExport = compileFolioProject(roundTripped, 'react-tsx');
+    const reactExport = compileFolioProject(roundTripped, {
+      target: 'react',
+      pageId: roundTripped.pages[0].id,
+    });
     const combinedCss = reactExport.files
       .filter((f) => f.path.endsWith('.css'))
       .map((f) => f.content)
       .join('\n');
     expect(combinedCss).toContain('white-space: pre;');
     expect(combinedCss).toContain('white-space: pre-wrap;');
+
+    // Live Preview HTML also carries white-space parity
+    const previewHtml = buildLivePreviewHtml(roundTripped, {
+      pageId: roundTripped.pages[0].id,
+    });
+    expect(previewHtml).toContain('white-space: pre;');
+    expect(previewHtml).toContain('white-space: pre-wrap;');
   });
 });
 
@@ -894,7 +906,10 @@ describe('Capability C & D — Responsive Overrides, Breakpoint Isolation & Rese
     expect(compiled.pageCssContent).toContain('display: grid;');
     expect(compiled.pageCssContent).toContain('grid-template-columns: repeat(1, minmax(0, 1fr));');
 
-    const reactExport = compileFolioProject(roundTripped, 'react-tsx');
+    const reactExport = compileFolioProject(roundTripped, {
+      target: 'react',
+      pageId: roundTripped.pages[0].id,
+    });
     const reactCss = reactExport.files
       .filter((f) => f.path.endsWith('.css'))
       .map((f) => f.content)
@@ -933,7 +948,8 @@ describe('Capability C & D — Responsive Overrides, Breakpoint Isolation & Rese
     expect(onUpdateSelected).toHaveBeenLastCalledWith({
       responsive: { mobile: { width: 320 } },
     });
-    expect(onApplyAutoLayout).toHaveBeenCalledWith(frame.id);
+    // Editing/resetting Tablet overrides must NOT invoke Desktop applyAutoLayout
+    expect(onApplyAutoLayout).not.toHaveBeenCalled();
 
     // Reset single field (gap) on Tablet preserves Tablet width & Mobile
     const resetGapBtn = collectElements(
@@ -1089,5 +1105,147 @@ describe('Path Trim Path Codegen Parity & Undo/Redo Integration', () => {
 
     client.undo();
     expect(readNodes()[2].responsive?.tablet?.gap).toBe(8);
+  });
+
+  it('renders Live Preview HTML with custom alt, decorative alt="", and distinct aria-label', () => {
+    const project = createInitialProject();
+    const page = getActivePage(project);
+    const customImg = makeImageNode('img-prev-1', 'asset-prev-1', 'Hero', 320, 200);
+    customImg.alt = 'Studio preview hero';
+    customImg.ariaLabel = 'Hero showcase region';
+    const decoImg = makeImageNode('img-prev-2', 'asset-prev-2', 'Divider', 320, 20);
+    decoImg.alt = '';
+    project.assets = [
+      {
+        id: 'asset-prev-1',
+        name: 'hero.png',
+        kind: 'image',
+        mimeType: 'image/png',
+        source: 'data:image/png;base64,iVBORw0KGgo=',
+        createdAt: new Date().toISOString(),
+        width: 320,
+        height: 200,
+      },
+      {
+        id: 'asset-prev-2',
+        name: 'divider.png',
+        kind: 'image',
+        mimeType: 'image/png',
+        source: 'data:image/png;base64,iVBORw0KGgo=',
+        createdAt: new Date().toISOString(),
+        width: 320,
+        height: 20,
+      },
+    ];
+    page.document.nodes = [customImg, decoImg];
+
+    const previewHtml = buildLivePreviewHtml(project, { pageId: page.id });
+    expect(previewHtml).toContain('alt="Studio preview hero"');
+    expect(previewHtml).toContain('aria-label="Hero showcase region"');
+    expect(previewHtml).toContain('alt=""');
+  });
+
+  it('renders Component Instance Overrides without duplicating Node Logic toggle', () => {
+    const masterRect = createRectNode(0);
+    masterRect.id = 'btn-bg';
+    masterRect.name = 'Background';
+    masterRect.style.fill = '#4F46E5';
+    const masterText = createTextNode(1);
+    masterText.id = 'btn-label';
+    masterText.name = 'Label';
+    masterText.text = 'Submit';
+
+    const now = new Date().toISOString();
+    const master: ComponentDefinition = {
+      id: 'comp-cta',
+      name: 'CTA Button',
+      scope: 'global',
+      createdAt: now,
+      updatedAt: now,
+      document: {
+        id: 'doc-comp-cta',
+        name: 'CTA Button',
+        width: 180,
+        height: 48,
+        background: '#111827',
+        nodes: [masterRect, masterText],
+      },
+      variants: [],
+      slots: [],
+      nodeLogicEnabled: false,
+    };
+
+    const instance: ComponentInstanceNode = {
+      id: 'inst-cta-1',
+      type: 'component-instance',
+      name: 'CTA Button Instance',
+      componentId: master.id,
+      x: 40,
+      y: 40,
+      width: 180,
+      height: 48,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      overrides: {
+        'btn-label': { text: 'Get Started' },
+      },
+    };
+
+    const targets = getComponentOverrideTargets(master);
+    const onUpdateInstanceOverride = vi.fn();
+    const onCommitEdit = vi.fn();
+
+    const vnode = InspectorComponentLogicSection({
+      activeEditorId: 'main',
+      selectedNode: instance,
+      scopedNodes: [instance],
+      selectedInstanceComponent: master,
+      editingMasterComponent: null,
+      instanceOverrideTargets: targets,
+      onUpdateInstanceOverride,
+      onUpdateInstanceVariant: vi.fn(),
+      onUpdateInstanceSlot: vi.fn(),
+      onUpdateMasterContract: vi.fn(),
+      onToggleComponentNodeLogic: vi.fn(),
+      onResetInstanceOverrides: vi.fn(),
+      onDetachInstance: vi.fn(),
+      onCommitEdit,
+      onConvertToPath: vi.fn(),
+      onTogglePathClosed: vi.fn(),
+      onSimplifyPath: vi.fn(),
+      onChooseTool: vi.fn(),
+    });
+
+    const textInput = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'instance-override-text-input',
+    )[0];
+    const fillInput = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'instance-override-fill-input',
+    )[0];
+    const resetTextBtn = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'instance-override-reset-text',
+    )[0];
+
+    expect(textInput).toBeDefined();
+    expect(textInput.props?.value).toBe('Get Started');
+    expect(fillInput).toBeDefined();
+    expect(resetTextBtn).toBeDefined();
+
+    // Inline reset clears only the overridden text field
+    (resetTextBtn.props?.onClick as () => void)();
+    expect(onUpdateInstanceOverride).toHaveBeenCalledWith('btn-label', { text: undefined });
+    expect(onCommitEdit).toHaveBeenCalled();
+
+    // No duplicate "Node Logic Enabled" toggle alongside InspectorComponentContractSection
+    const duplicateToggle = collectElements(
+      vnode,
+      (el) => el.type === 'span' && el.props?.children === 'Node Logic Enabled',
+    );
+    expect(duplicateToggle).toHaveLength(0);
   });
 });

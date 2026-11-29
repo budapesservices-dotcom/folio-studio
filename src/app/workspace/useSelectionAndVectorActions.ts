@@ -139,10 +139,18 @@ export function useSelectionAndVectorActions({
   const updateInstanceOverride = (childNodeId: string, patch: { fill?: string; text?: string }) => {
     if (!selectedNode || selectedNode.type !== 'component-instance') return;
     const instance = selectedNode as ComponentInstanceNode;
-    const overrides = {
-      ...instance.overrides,
-      [childNodeId]: { ...instance.overrides[childNodeId], ...patch },
+    const nextEntry: { fill?: string; text?: string } = {
+      ...instance.overrides[childNodeId],
+      ...patch,
     };
+    if (nextEntry.fill === undefined) delete nextEntry.fill;
+    if (nextEntry.text === undefined) delete nextEntry.text;
+    const overrides = { ...instance.overrides };
+    if (Object.keys(nextEntry).length === 0) {
+      delete overrides[childNodeId];
+    } else {
+      overrides[childNodeId] = nextEntry;
+    }
     focusedCommandClient.editNode(
       { ...instance, overrides },
       'instance-override:' + instance.id,

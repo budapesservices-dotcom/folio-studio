@@ -66,7 +66,6 @@ export function InspectorResponsiveSemanticSection({
   activeBreakpoint,
   onSwitchBreakpoint,
   onUpdateSelected,
-  onApplyAutoLayout,
   onCommitEdit,
 }: InspectorResponsiveSemanticSectionProps) {
   const [selectedBp, setSelectedBp] = useState<BreakpointId>(activeBreakpoint);
@@ -87,9 +86,6 @@ export function InspectorResponsiveSemanticSection({
 
   const commitResponsive = (nextResponsive: DesignNode['responsive'], commit = true) => {
     onUpdateSelected({ responsive: nextResponsive });
-    if (isContainerLayout) {
-      onApplyAutoLayout?.(selectedNode.id);
-    }
     if (commit) onCommitEdit();
   };
 

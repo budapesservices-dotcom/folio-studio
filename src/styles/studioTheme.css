@@ -1990,6 +1990,9 @@ textarea:focus-visible {
 }
 
 .framer-mini-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 10.5px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -8318,6 +8321,10 @@ textarea:focus-visible {
   color: var(--accent-bright);
   font-size: 10px;
   font-weight: 600;
+}
+
+.inspector-sublabel-row {
+  flex-wrap: wrap;
 }
 
 

@@ -10,7 +10,7 @@
  * Strictly Zero-Typing compliant: uses NumericUnitInput and selects instead of raw numeric inputs or multiline textareas.
  */
 
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import {
   isSafeHtmlClassName,
   isSafeHtmlId,
@@ -142,6 +142,13 @@ export function InspectorAdvancedSection({
   const [hrefDraft, setHrefDraft] = useState<string | null>(null);
   const [ariaDraft, setAriaDraft] = useState<string | null>(null);
   const [showMinMax, setShowMinMax] = useState(false);
+
+  useEffect(() => {
+    setIdDraft(null);
+    setClassDraft(null);
+    setHrefDraft(null);
+    setAriaDraft(null);
+  }, [selectedNode.id]);
 
   const effectiveTag = selectedNode.semanticTag ?? resolveSemanticTag(selectedNode);
   const isImage = selectedNode.type === 'image';

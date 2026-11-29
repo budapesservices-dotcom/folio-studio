@@ -63,6 +63,7 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     canRemoveFromCanvas,
     selectedInstanceComponent,
     editingMasterComponent = null,
+    instanceOverrideTargets,
     activeBreakpoint,
     designTokens,
     defaultFillColor,
@@ -79,6 +80,7 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     onApplyAutoLayout,
     onConvertFrameLayoutMode,
     onSwitchBreakpoint,
+    onUpdateInstanceOverride,
     onUpdateInstanceVariant,
     onUpdateInstanceSlot,
     onUpdateMasterContract,
@@ -354,14 +356,17 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
             scopedNodes={scopedNodes}
             selectedInstanceComponent={selectedInstanceComponent}
             editingMasterComponent={editingMasterComponent}
+            instanceOverrideTargets={instanceOverrideTargets}
             project={project}
             activePageId={activePageId}
+            onUpdateInstanceOverride={onUpdateInstanceOverride}
             onUpdateInstanceVariant={onUpdateInstanceVariant}
             onUpdateInstanceSlot={onUpdateInstanceSlot}
             onUpdateMasterContract={onUpdateMasterContract}
             onToggleComponentNodeLogic={onToggleComponentNodeLogic}
             onResetInstanceOverrides={onResetInstanceOverrides}
             onDetachInstance={onDetachInstance}
+            onCommitEdit={onCommitEdit}
             onConvertToPath={onConvertToPath}
             onTogglePathClosed={onTogglePathClosed}
             onSimplifyPath={onSimplifyPath}

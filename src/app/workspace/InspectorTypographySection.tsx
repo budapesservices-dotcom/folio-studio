@@ -208,6 +208,10 @@ const InspectorTypographySectionInner = memo(function InspectorTypographySection
   const [colorDraft, setColorDraft] = useState<string | null>(null);
   const fontFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    setColorDraft(null);
+  }, [selectedNode.id]);
+
   const isPseudoState = activeState !== 'default';
   const pseudoKey = activeState as PseudoStateKey;
   const activeStateOverride: NodeStateOverride | undefined = isPseudoState

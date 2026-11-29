@@ -17,6 +17,8 @@ import type {
   QuickInteractionScopeContext,
 } from './quickInteractions';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
+import type { InspectorOverrideTargets } from './inspectorPanelTypes';
+import { parseColorWithAlpha } from '../../core/document/styling';
 
 export interface InspectorVectorMaskingControlProps {
   selectedNode: DesignNode;
@@ -77,8 +79,10 @@ export interface InspectorComponentLogicSectionProps {
   scopedNodes: readonly DesignNode[];
   selectedInstanceComponent: ComponentDefinition | null;
   editingMasterComponent: ComponentDefinition | null;
+  instanceOverrideTargets?: InspectorOverrideTargets | null;
   project?: FolioProject;
   activePageId?: string;
+  onUpdateInstanceOverride?: (childNodeId: string, patch: { fill?: string; text?: string }) => void;
   onUpdateInstanceVariant: (axisId: string, optionId: string) => void;
   onUpdateInstanceSlot: (slotId: string, patch: { text?: string; visible?: boolean }) => void;
   onUpdateMasterContract: (
@@ -92,6 +96,7 @@ export interface InspectorComponentLogicSectionProps {
   onToggleComponentNodeLogic?: (component: ComponentDefinition, enabled?: boolean) => void;
   onResetInstanceOverrides: () => void;
   onDetachInstance: () => void;
+  onCommitEdit?: () => void;
   onConvertToPath: (target: EditorTarget) => void;
   onTogglePathClosed: (target: EditorTarget) => void;
   onSimplifyPath: (target: EditorTarget) => void;
@@ -118,14 +123,17 @@ export function InspectorComponentLogicSection({
   scopedNodes,
   selectedInstanceComponent,
   editingMasterComponent,
+  instanceOverrideTargets,
   project,
   activePageId,
+  onUpdateInstanceOverride,
   onUpdateInstanceVariant,
   onUpdateInstanceSlot,
   onUpdateMasterContract,
   onToggleComponentNodeLogic,
   onResetInstanceOverrides,
   onDetachInstance,
+  onCommitEdit,
   onConvertToPath,
   onTogglePathClosed,
   onSimplifyPath,
@@ -141,17 +149,30 @@ export function InspectorComponentLogicSection({
   const isConvertibleVector =
     selectedNode.type === 'rect' || selectedNode.type === 'ellipse' || selectedNode.type === 'frame';
   const isPathNode = selectedNode.type === 'path';
-  const targetLogicComponent =
-    activeEditorId === 'component'
-      ? editingMasterComponent
-      : selectedInstanceComponent ?? editingMasterComponent;
+  const isComponentInstance = selectedNode.type === 'component-instance';
+
+  const overrideTextNode = isComponentInstance ? instanceOverrideTargets?.textNode : undefined;
+  const overrideFillNode = isComponentInstance ? instanceOverrideTargets?.fillNode : undefined;
+  const hasDirectOverridesUi =
+    isComponentInstance &&
+    Boolean(onUpdateInstanceOverride) &&
+    Boolean(overrideTextNode || overrideFillNode);
+
+  const textOverrideVal =
+    isComponentInstance && overrideTextNode
+      ? selectedNode.overrides[overrideTextNode.id]?.text
+      : undefined;
+  const fillOverrideVal =
+    isComponentInstance && overrideFillNode
+      ? selectedNode.overrides[overrideFillNode.id]?.fill
+      : undefined;
 
   return (
     <div class="inspector-acc-group">
       {/* Component Instance & Master Contract */}
-      {(selectedNode.type === 'component-instance' || editingMasterComponent) && (
+      {(isComponentInstance || editingMasterComponent) && (
         <InspectorComponentContractSection
-          instanceNode={selectedNode.type === 'component-instance' ? selectedNode : null}
+          instanceNode={isComponentInstance ? selectedNode : null}
           instanceComponent={selectedInstanceComponent}
           editingMasterComponent={editingMasterComponent}
           onUpdateInstanceVariant={onUpdateInstanceVariant}
@@ -163,17 +184,125 @@ export function InspectorComponentLogicSection({
         />
       )}
 
-      {selectedNode.type === 'component-instance' && (
+      {/* Direct Component Instance Overrides (Text & Fill) */}
+      {hasDirectOverridesUi && isComponentInstance && onUpdateInstanceOverride && (
+        <div class="folio-prop-group" data-testid="inspector-instance-overrides">
+          <span class="folio-prop-label">Instance Overrides</span>
+          {overrideTextNode && (
+            <div class="folio-bp-field-block">
+              <div class="folio-bp-field-header">
+                <span class="framer-mini-kicker">
+                  {textOverrideVal !== undefined && (
+                    <span class="folio-override-dot" aria-hidden="true" />
+                  )}
+                  {overrideTextNode.name} (Text)
+                </span>
+                {textOverrideVal !== undefined && (
+                  <button
+                    type="button"
+                    class="folio-bp-reset-btn"
+                    data-testid="instance-override-reset-text"
+                    title="Reset text override to master"
+                    onClick={() => {
+                      onUpdateInstanceOverride(overrideTextNode.id, { text: undefined });
+                      onCommitEdit?.();
+                    }}
+                  >
+                    ↺
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                class="folio-web-attr-input"
+                data-testid="instance-override-text-input"
+                aria-label={`Override ${overrideTextNode.name} text`}
+                value={textOverrideVal ?? overrideTextNode.text}
+                onInput={(event) =>
+                  onUpdateInstanceOverride(overrideTextNode.id, {
+                    text: event.currentTarget.value,
+                  })
+                }
+                onBlur={() => onCommitEdit?.()}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.currentTarget.blur();
+                    onCommitEdit?.();
+                  }
+                }}
+              />
+            </div>
+          )}
+          {overrideFillNode && (
+            <div class="folio-bp-field-block">
+              <div class="folio-bp-field-header">
+                <span class="framer-mini-kicker">
+                  {fillOverrideVal !== undefined && (
+                    <span class="folio-override-dot" aria-hidden="true" />
+                  )}
+                  {overrideFillNode.name} (Fill)
+                </span>
+                {fillOverrideVal !== undefined && (
+                  <button
+                    type="button"
+                    class="folio-bp-reset-btn"
+                    data-testid="instance-override-reset-fill"
+                    title="Reset fill override to master"
+                    onClick={() => {
+                      onUpdateInstanceOverride(overrideFillNode.id, { fill: undefined });
+                      onCommitEdit?.();
+                    }}
+                  >
+                    ↺
+                  </button>
+                )}
+              </div>
+              <div class="folio-color-row">
+                <input
+                  type="color"
+                  class="color-swatch"
+                  data-testid="instance-override-fill-input"
+                  aria-label={`Override ${overrideFillNode.name} fill`}
+                  value={
+                    parseColorWithAlpha(
+                      fillOverrideVal ?? overrideFillNode.style.fill,
+                      '#6366F1',
+                    ).hex
+                  }
+                  onInput={(event) =>
+                    onUpdateInstanceOverride(overrideFillNode.id, {
+                      fill: event.currentTarget.value,
+                    })
+                  }
+                  onPointerUp={() => onCommitEdit?.()}
+                  onBlur={() => onCommitEdit?.()}
+                />
+                <span class="folio-field-hint">
+                  {fillOverrideVal ?? overrideFillNode.style.fill}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {isComponentInstance && (
         <div class="inspector-quick-row cols-2">
           <button
             type="button"
             class="inspector-mini-btn"
+            data-testid="inspector-reset-instance-overrides-btn"
             onClick={onResetInstanceOverrides}
             disabled={Object.keys(selectedNode.overrides).length === 0}
           >
             Reset Overrides
           </button>
-          <button type="button" class="inspector-mini-btn" onClick={onDetachInstance}>
+          <button
+            type="button"
+            class="inspector-mini-btn"
+            data-testid="inspector-detach-instance-btn"
+            onClick={onDetachInstance}
+          >
             Detach Instance
           </button>
         </div>
@@ -239,19 +368,6 @@ export function InspectorComponentLogicSection({
             onOpenInteractionInNodeGraph={onOpenInteractionInNodeGraph}
           />
         )}
-
-      {targetLogicComponent && onToggleComponentNodeLogic && (
-        <label class="toggle-row">
-          <span>Node Logic Enabled</span>
-          <input
-            type="checkbox"
-            checked={Boolean(targetLogicComponent.nodeLogicEnabled)}
-            onChange={(event) =>
-              onToggleComponentNodeLogic(targetLogicComponent, event.currentTarget.checked)
-            }
-          />
-        </label>
-      )}
 
       {studioActions?.onOpenNodeLogic && (
         <button

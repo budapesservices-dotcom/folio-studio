@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import {
   isSafeCssColorString,
   type CssLengthUnit,
@@ -100,6 +100,11 @@ export function InspectorAppearanceSection({
   const [radiusMode, setRadiusMode] = useState<'uniform' | 'per-corner'>(hasPerCornerRadii ? 'per-corner' : 'uniform');
   const [fillPasteDraft, setFillPasteDraft] = useState<string | null>(null);
   const [strokePasteDraft, setStrokePasteDraft] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFillPasteDraft(null);
+    setStrokePasteDraft(null);
+  }, [selectedNode.id]);
 
   if (selectedNode.type === 'group' || selectedNode.type === 'component-instance') {
     return null;
