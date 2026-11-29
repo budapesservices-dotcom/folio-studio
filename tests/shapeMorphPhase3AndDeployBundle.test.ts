@@ -422,8 +422,12 @@ describe('Free Static Deploy-Ready Export Bundles (Cloudflare Pages, Netlify, Gi
     expect(byPath.get('netlify.toml')).toContain('publish = "dist"');
     expect(byPath.get('public/404.html')).toContain('folio_route=');
     expect(byPath.has('public/.nojekyll')).toBe(true);
-    expect(byPath.get('.github/workflows/deploy-pages.yml')).toContain('actions/deploy-pages@v4');
-    expect(byPath.get('.github/workflows/deploy-pages.yml')).toContain('VITE_BASE_PATH');
+    const deployPagesYaml = byPath.get('.github/workflows/deploy-pages.yml')!;
+    expect(deployPagesYaml).toContain('actions/deploy-pages@v4');
+    expect(deployPagesYaml).toContain('VITE_BASE_PATH');
+    expect(byPath.has('package-lock.json')).toBe(false);
+    expect(deployPagesYaml).not.toMatch(/^\s*cache:\s*npm\s*$/m);
+    expect(deployPagesYaml).toContain('if [ -f package-lock.json ]; then npm ci; else npm install; fi');
     expect(byPath.get('vite.config.ts')).toContain('VITE_BASE_PATH');
     expect(byPath.get('index.html')).toContain('name="folio-base-path"');
     expect(byPath.get('index.html')).toContain('folio_route');

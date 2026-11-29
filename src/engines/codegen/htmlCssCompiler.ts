@@ -1932,6 +1932,12 @@ export function compilePageHtmlCss(
     'overflow-x: clip;',
   ]);
 
+  pushCssRule(
+    cssLines,
+    `.${pageClass} [role="button"]:focus-visible, .${pageClass} button:focus-visible, .${pageClass} a:focus-visible`,
+    ['outline: 2px solid currentColor;', 'outline-offset: 2px;'],
+  );
+
   const pushMultilineHtml = (value: string) => {
     if (!value.includes('\n')) {
       htmlBodyLines.push(value);

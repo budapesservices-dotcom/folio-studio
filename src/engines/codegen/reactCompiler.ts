@@ -548,6 +548,38 @@ function buildScopedNodeEventAttrs(
   return attrs;
 }
 
+function hasVisibleTextContent(
+  node: DesignNode,
+  childrenByParent: ReadonlyMap<string | null, readonly DesignNode[]>,
+): boolean {
+  if (!node.visible) return false;
+  if (node.type === 'text' && node.text.trim().length > 0) return true;
+  if (node.type === 'image' && (node.alt?.trim().length ?? 0) > 0) return true;
+  const children = childrenByParent.get(node.id);
+  if (!children) return false;
+  for (const child of children) {
+    if (hasVisibleTextContent(child, childrenByParent)) return true;
+  }
+  return false;
+}
+
+function buildInteractiveKeyboardAttr(options: {
+  readonly eventKind: 'click' | 'double-click';
+  readonly isScopedComponent: boolean;
+  readonly idExpr: string;
+  readonly disabledExpr?: string;
+}): string {
+  const { eventKind, isScopedComponent, idExpr, disabledExpr } = options;
+  const disabledGuard = disabledExpr ? `if (${disabledExpr}) return; ` : '';
+  const triggerCall = isScopedComponent
+    ? `onLogicEvent(${escapeTsString(eventKind)}, ${idExpr})`
+    : `runLogicTrigger(${escapeTsString(eventKind)}, ${idExpr})`;
+  const body = `(ev: { key: string; preventDefault: () => void }) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ${disabledGuard}${triggerCall}; } }`;
+  return isScopedComponent
+    ? `onKeyDown={onLogicEvent ? ${body} : undefined}`
+    : `onKeyDown={${body}}`;
+}
+
 const VARIANT_VISIBILITY_TRANSITION_MS = 220;
 
 function buildComponentStylesheet(
@@ -591,6 +623,11 @@ function buildComponentStylesheet(
 
   lines.push(`.${rootClass} {`);
   for (const decl of rootDecls) lines.push(`  ${decl}`);
+  lines.push('}');
+  lines.push('');
+  lines.push(`.${rootClass} [role="button"]:focus-visible, .${rootClass} button:focus-visible, .${rootClass} a:focus-visible {`);
+  lines.push('  outline: 2px solid currentColor;');
+  lines.push('  outline-offset: 2px;');
   lines.push('}');
   lines.push('');
 
@@ -1213,8 +1250,22 @@ function buildComponentFiles(
       `className=${escapeTsString(`${cls}${extraClass}`)}`,
       supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`,
     );
+    const nodeEventKinds = supportsScopedLogic ? eventKindsByNodeId.get(node.id) : undefined;
+    const hasClick = Boolean(nodeEventKinds?.has('click'));
+    const hasDoubleClick = Boolean(nodeEventKinds?.has('double-click'));
+    const isNativeInteractive = tag === 'button' || tag === 'a' || tag === 'input';
+    const isKeyboardClickable = !isNativeInteractive && (hasClick || hasDoubleClick);
+    const isDynamicDisabled = supportsScopedLogic && disabledTargetedNodeIds.has(node.id);
+    const disabledExpr = isDynamicDisabled ? `Boolean(${dynOvExpr}?.disabled)` : undefined;
+
     if (node.ariaLabel?.trim()) {
       attrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
+    } else if (
+      (isKeyboardClickable || tag === 'button')
+      && node.name.trim()
+      && !hasVisibleTextContent(node, childrenByParent)
+    ) {
+      attrs.push(`aria-label=${escapeTsString(node.name.trim())}`);
     }
     const effectiveVariantHiddenExpr = variantHiddenVar
       ? supportsScopedLogic
@@ -1223,8 +1274,22 @@ function buildComponentFiles(
       : undefined;
     if (effectiveVariantHiddenExpr) {
       attrs.push(`aria-hidden={${effectiveVariantHiddenExpr} ? "true" : undefined}`);
-      const hasInteractiveEvents = supportsScopedLogic && (eventKindsByNodeId.get(node.id)?.size ?? 0) > 0;
-      if (tag === 'button' || tag === 'a' || tag === 'input' || hasInteractiveEvents) {
+    }
+    if (isKeyboardClickable) {
+      attrs.push('role="button"');
+    }
+    if (isKeyboardClickable) {
+      const inactiveConds: string[] = [];
+      if (effectiveVariantHiddenExpr) inactiveConds.push(effectiveVariantHiddenExpr);
+      if (disabledExpr) inactiveConds.push(disabledExpr);
+      if (inactiveConds.length > 0) {
+        attrs.push(`tabIndex={${inactiveConds.join(' || ')} ? -1 : 0}`);
+      } else {
+        attrs.push('tabIndex={0}');
+      }
+    } else if (effectiveVariantHiddenExpr) {
+      const hasInteractiveEvents = supportsScopedLogic && (nodeEventKinds?.size ?? 0) > 0;
+      if (isNativeInteractive || hasInteractiveEvents) {
         attrs.push(`tabIndex={${effectiveVariantHiddenExpr} ? -1 : undefined}`);
       }
     }
@@ -1239,8 +1304,18 @@ function buildComponentFiles(
       attrs.push('type="button"');
     }
     if (supportsScopedLogic) {
-      attrs.push(...buildScopedNodeEventAttrs(eventKindsByNodeId.get(node.id), scopedIdExpr));
-      if (disabledTargetedNodeIds.has(node.id)) {
+      attrs.push(...buildScopedNodeEventAttrs(nodeEventKinds, scopedIdExpr));
+      if (isKeyboardClickable) {
+        attrs.push(
+          buildInteractiveKeyboardAttr({
+            eventKind: hasClick ? 'click' : 'double-click',
+            isScopedComponent: true,
+            idExpr: scopedIdExpr,
+            disabledExpr,
+          }),
+        );
+      }
+      if (isDynamicDisabled) {
         attrs.push(`aria-disabled={${dynOvExpr}?.disabled ? "true" : undefined}`);
         if (tag === 'button' || tag === 'input') {
           attrs.push(`disabled={Boolean(${dynOvExpr}?.disabled)}`);
@@ -1372,7 +1447,32 @@ function buildComponentFiles(
             `data-folio-component=${escapeTsString(node.componentId)}`,
           ];
           if (supportsScopedLogic) {
-            wrapperAttrs.push(...buildScopedNodeEventAttrs(eventKindsByNodeId.get(node.id), scopedIdExpr));
+            if (isKeyboardClickable) {
+              wrapperAttrs.push('role="button"');
+              const inactiveConds: string[] = [];
+              if (effectiveVariantHiddenExpr) inactiveConds.push(effectiveVariantHiddenExpr);
+              if (disabledExpr) inactiveConds.push(disabledExpr);
+              wrapperAttrs.push(inactiveConds.length > 0 ? `tabIndex={${inactiveConds.join(' || ')} ? -1 : 0}` : 'tabIndex={0}');
+              if (node.ariaLabel?.trim()) {
+                wrapperAttrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
+              } else if (node.name.trim()) {
+                wrapperAttrs.push(`aria-label=${escapeTsString(node.name.trim())}`);
+              }
+            }
+            wrapperAttrs.push(...buildScopedNodeEventAttrs(nodeEventKinds, scopedIdExpr));
+            if (isKeyboardClickable) {
+              wrapperAttrs.push(
+                buildInteractiveKeyboardAttr({
+                  eventKind: hasClick ? 'click' : 'double-click',
+                  isScopedComponent: true,
+                  idExpr: scopedIdExpr,
+                  disabledExpr,
+                }),
+              );
+            }
+            if (isDynamicDisabled) {
+              wrapperAttrs.push(`aria-disabled={${dynOvExpr}?.disabled ? "true" : undefined}`);
+            }
           }
           if (styleParts.length > 0) {
             wrapperAttrs.push(`style={{ ${styleParts.join(', ')} }}`);
@@ -1827,12 +1927,37 @@ function buildPageReactFile(
           || instanceDynamicTransition;
 
         if (needsInteractiveWrapper) {
+          const instanceHasClick = logicPlan.hasClickInteraction(node.id);
+          const instanceHasDoubleClick = logicPlan.hasDoubleClickInteraction(node.id);
+          const instanceIsClickable = instanceHasClick || instanceHasDoubleClick;
+          const instanceDisabledExpr = instanceDynamicDisabled
+            ? `Boolean(logicOverrides[${escapeTsString(node.id)}]?.disabled)`
+            : undefined;
           const wrapperAttrs: string[] = [
             `className=${escapeTsString(cls)}`,
             `data-folio-id=${escapeTsString(node.id)}`,
             `data-folio-component=${escapeTsString(node.componentId)}`,
-            ...instanceEventAttrs,
           ];
+          if (node.ariaLabel?.trim()) {
+            wrapperAttrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
+          } else if (instanceIsClickable && node.name.trim()) {
+            wrapperAttrs.push(`aria-label=${escapeTsString(node.name.trim())}`);
+          }
+          if (instanceIsClickable) {
+            wrapperAttrs.push('role="button"');
+            wrapperAttrs.push(instanceDisabledExpr ? `tabIndex={${instanceDisabledExpr} ? -1 : 0}` : 'tabIndex={0}');
+          }
+          wrapperAttrs.push(...instanceEventAttrs);
+          if (instanceIsClickable) {
+            wrapperAttrs.push(
+              buildInteractiveKeyboardAttr({
+                eventKind: instanceHasClick ? 'click' : 'double-click',
+                isScopedComponent: false,
+                idExpr: escapeTsString(node.id),
+                disabledExpr: instanceDisabledExpr,
+              }),
+            );
+          }
           const wrapperStyles: string[] = [];
           if (instanceDynamicVisible) {
             wrapperStyles.push(
@@ -1906,8 +2031,27 @@ function buildPageReactFile(
       `className=${escapeTsString(`${cls}${extraClass}`)}`,
       `data-folio-id=${escapeTsString(node.id)}`,
     );
+    const pageHasClick = logicPlan.hasClickInteraction(node.id);
+    const pageHasDoubleClick = logicPlan.hasDoubleClickInteraction(node.id);
+    const pageIsNativeInteractive = tag === 'button' || tag === 'a' || tag === 'input';
+    const pageIsKeyboardClickable = !pageIsNativeInteractive && (pageHasClick || pageHasDoubleClick);
+    const pageIsDynamicDisabled = logicPlan.hasDynamicDisabled(node.id);
+    const pageDisabledExpr = pageIsDynamicDisabled
+      ? `Boolean(logicOverrides[${escapeTsString(node.id)}]?.disabled)`
+      : undefined;
+
     if (node.ariaLabel?.trim()) {
       attrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
+    } else if (
+      (pageIsKeyboardClickable || tag === 'button')
+      && node.name.trim()
+      && !hasVisibleTextContent(node, childrenByParent)
+    ) {
+      attrs.push(`aria-label=${escapeTsString(node.name.trim())}`);
+    }
+    if (pageIsKeyboardClickable) {
+      attrs.push('role="button"');
+      attrs.push(pageDisabledExpr ? `tabIndex={${pageDisabledExpr} ? -1 : 0}` : 'tabIndex={0}');
     }
     if (tag === 'a') {
       attrs.push(`href=${escapeTsString(sanitizeHref(node.href) ?? '#')}`);
@@ -1920,7 +2064,17 @@ function buildPageReactFile(
       attrs.push('type="button"');
     }
     attrs.push(...logicPlan.getNodeEventAttrs(node.id));
-    if (logicPlan.hasDynamicDisabled(node.id)) {
+    if (pageIsKeyboardClickable) {
+      attrs.push(
+        buildInteractiveKeyboardAttr({
+          eventKind: pageHasClick ? 'click' : 'double-click',
+          isScopedComponent: false,
+          idExpr: escapeTsString(node.id),
+          disabledExpr: pageDisabledExpr,
+        }),
+      );
+    }
+    if (pageIsDynamicDisabled) {
       if (tag === 'button' || tag === 'input') {
         attrs.push(`disabled={Boolean(logicOverrides[${escapeTsString(node.id)}]?.disabled)}`);
       }

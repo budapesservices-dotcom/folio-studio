@@ -18,12 +18,14 @@ import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClien
 import { createEditorState } from '../src/app/editorReducer';
 import { getLogicNodeSummary } from '../src/app/workspace/nodeLogicGraphHelpers';
 import {
+  buildLayerCssTimingFunction,
   buildLegacySetLayerAsMultiConfig,
   buildLivePreviewLogicScript,
   clearSetLayerActionsParseCacheForTest,
   createLogicConnection,
   createLogicGraph,
   createLogicNode,
+  createLogicVariable,
   createPrototypeRuntime,
   discoverDynamicReactTargets,
   parseSetLayerActionsConfig,
@@ -34,6 +36,7 @@ import {
   validateLogicGraphSemantics,
   type SetLayerMultiActionConfigV1,
 } from '../src/engines/prototype';
+import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { createPreviewDomHarness, createReactTsxHarness } from './helpers/parityRuntimeHarness';
 
 function makeRect(id: string, name: string, fill: string, x = 20, y = 20): RectNode {
@@ -805,6 +808,290 @@ describe('Multi-Action Set Layer — 3-Way Parity (Headless, Live Preview, React
     expect(styleBox2.background).toBe('#22c55e');
     expect(styleBox2.display).toBe('none');
     expect(react.getText('txt-1')).toBe('After Multi');
+  });
+
+  it('P1 regression: preserves independent easings & spring parameters across 4 targets that all reuse prop-1 inside one Set Layer node', () => {
+    const trigger = makeRect('btn-p1', 'Run P1', '#0f172a', 20, 20);
+    const box1 = makeRect('box-p1-1', 'Box 1', '#3b82f6', 20, 90);
+    const box2 = makeRect('box-p1-2', 'Box 2', '#64748b', 160, 90);
+    const box3 = makeRect('box-p1-3', 'Box 3', '#10b981', 300, 90);
+    const box4 = makeRect('box-p1-4', 'Box 4', '#f59e0b', 440, 90);
+
+    const springA = { stiffness: 420, damping: 14, mass: 0.8 };
+    const springB = { stiffness: 140, damping: 28, mass: 2.2 };
+
+    const onClick = makeLogicNode('event.on-click', 0, 0, { targetNodeId: 'btn-p1' });
+    const setLayer = makeLogicNode('action.set-layer', 240, 0, {
+      [SET_LAYER_ACTIONS_FIELD]: serializeSetLayerActionsConfig({
+        version: 1,
+        targets: [
+          {
+            id: 'target-1',
+            target: { targetMode: 'override', targetNodeId: 'box-p1-1', pipelineChildId: '' },
+            properties: [
+              {
+                id: 'prop-1',
+                property: 'transform',
+                transform: 'translateX(40px)',
+                transitionMs: 320,
+                transitionEasing: 'linear',
+              },
+            ],
+          },
+          {
+            id: 'target-2',
+            target: { targetMode: 'override', targetNodeId: 'box-p1-2', pipelineChildId: '' },
+            properties: [
+              {
+                id: 'prop-1',
+                property: 'transform',
+                transform: 'translateY(30px)',
+                transitionMs: 280,
+                transitionEasing: 'ease-in',
+              },
+            ],
+          },
+          {
+            id: 'target-3',
+            target: { targetMode: 'override', targetNodeId: 'box-p1-3', pipelineChildId: '' },
+            properties: [
+              {
+                id: 'prop-1',
+                property: 'transform',
+                transform: 'scale(1.25)',
+                transitionMs: 420,
+                transitionEasing: 'spring',
+                springStiffness: springA.stiffness,
+                springDamping: springA.damping,
+                springMass: springA.mass,
+              },
+            ],
+          },
+          {
+            id: 'target-4',
+            target: { targetMode: 'override', targetNodeId: 'box-p1-4', pipelineChildId: '' },
+            properties: [
+              {
+                id: 'prop-1',
+                property: 'transform',
+                transform: 'rotate(24deg)',
+                transitionMs: 420,
+                transitionEasing: 'spring',
+                springStiffness: springB.stiffness,
+                springDamping: springB.damping,
+                springMass: springB.mass,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    const { project, pageId, graph } = buildMultiActionProject(
+      [trigger, box1, box2, box3, box4],
+      [onClick, setLayer],
+      [makeLogicConn(onClick.id, 'exec', setLayer.id, 'exec')],
+    );
+    const page = getActivePage(project);
+
+    const expectedLinear = buildLayerCssTimingFunction('linear', undefined, 320);
+    const expectedEaseIn = buildLayerCssTimingFunction('ease-in', undefined, 280);
+    const expectedSpringA = buildLayerCssTimingFunction('spring', springA, 420);
+    const expectedSpringB = buildLayerCssTimingFunction('spring', springB, 420);
+    expect(expectedSpringA).not.toBe(expectedSpringB);
+
+    // 1. Headless Runtime preserves each target's independent easing & spring params
+    const rt = createPrototypeRuntime(project, { pageId });
+    const snap = rt.dispatchNodeEvent('btn-p1', 'click');
+    expect(snap.nodeOverrides['box-p1-1']?.transitions?.transform?.easing).toBe('linear');
+    expect(snap.nodeOverrides['box-p1-1']?.transitions?.transform?.durationMs).toBe(320);
+    expect(snap.nodeOverrides['box-p1-2']?.transitions?.transform?.easing).toBe('ease-in');
+    expect(snap.nodeOverrides['box-p1-2']?.transitions?.transform?.durationMs).toBe(280);
+    expect(snap.nodeOverrides['box-p1-3']?.transitions?.transform?.easing).toBe('spring');
+    expect(snap.nodeOverrides['box-p1-3']?.transitions?.transform?.spring).toEqual(springA);
+    expect(snap.nodeOverrides['box-p1-4']?.transitions?.transform?.easing).toBe('spring');
+    expect(snap.nodeOverrides['box-p1-4']?.transitions?.transform?.spring).toEqual(springB);
+
+    // 2. Live Preview preserves all 4 transforms
+    const previewScript = buildLivePreviewLogicScript(project, page) ?? '';
+    const preview = createPreviewDomHarness(previewScript, ['btn-p1', 'box-p1-1', 'box-p1-2', 'box-p1-3', 'box-p1-4']);
+    preview.click('btn-p1');
+    expect(preview.elements.get('box-p1-1')?.style.transform).toBe('translateX(40px)');
+    expect(preview.elements.get('box-p1-2')?.style.transform).toBe('translateY(30px)');
+    expect(preview.elements.get('box-p1-3')?.style.transform).toBe('scale(1.25)');
+    expect(preview.elements.get('box-p1-4')?.style.transform).toBe('rotate(24deg)');
+
+    // 3. Exported React TSX keys include graphId::nodeId::targetGroupId::propertyId and apply distinct curves
+    const react = createReactTsxHarness(project, page.id);
+    expect(react.pageFile.content).toContain(`${graph.id}::${setLayer.id}::target-1::prop-1`);
+    expect(react.pageFile.content).toContain(`${graph.id}::${setLayer.id}::target-2::prop-1`);
+    expect(react.pageFile.content).toContain(`${graph.id}::${setLayer.id}::target-3::prop-1`);
+    expect(react.pageFile.content).toContain(`${graph.id}::${setLayer.id}::target-4::prop-1`);
+
+    react.click('btn-p1');
+    const tr1 = String(react.getStyle('box-p1-1').transition ?? '');
+    const tr2 = String(react.getStyle('box-p1-2').transition ?? '');
+    const tr3 = String(react.getStyle('box-p1-3').transition ?? '');
+    const tr4 = String(react.getStyle('box-p1-4').transition ?? '');
+
+    expect(tr1).toBe(`transform 320ms ${expectedLinear}`);
+    expect(tr2).toBe(`transform 280ms ${expectedEaseIn}`);
+    expect(tr3).toBe(`transform 420ms ${expectedSpringA}`);
+    expect(tr4).toBe(`transform 420ms ${expectedSpringB}`);
+    expect(tr3).not.toBe(tr4);
+  });
+
+  it('audit regression: emits keyboard, role, focus, accessible name, and disabled state for interactive React nodes', () => {
+    const iconTrigger = makeRect('btn-icon', 'Toggle Card', '#2563eb', 20, 20);
+    const disableBtn = makeRect('btn-disable', 'Disable Toggle', '#334155', 160, 20);
+    const statusLabel = makeText('txt-a11y', 'Status', 'Ready', '#111827', 20, 100);
+
+    const onIconClick = makeLogicNode('event.on-click', 0, 0, { targetNodeId: 'btn-icon' });
+    const setStatus = makeLogicNode('action.set-layer', 240, 0, {
+      targetMode: 'override',
+      targetNodeId: 'txt-a11y',
+      property: 'text',
+      text: 'Keyboard Activated',
+    });
+    const onDisableClick = makeLogicNode('event.on-click', 0, 120, { targetNodeId: 'btn-disable' });
+    const setDisabled = makeLogicNode('action.set-layer', 240, 120, {
+      targetMode: 'override',
+      targetNodeId: 'btn-icon',
+      property: 'disabled',
+      disabled: true,
+    });
+
+    const { project } = buildMultiActionProject(
+      [iconTrigger, disableBtn, statusLabel],
+      [onIconClick, setStatus, onDisableClick, setDisabled],
+      [
+        makeLogicConn(onIconClick.id, 'exec', setStatus.id, 'exec'),
+        makeLogicConn(onDisableClick.id, 'exec', setDisabled.id, 'exec'),
+      ],
+    );
+    const page = getActivePage(project);
+    const react = createReactTsxHarness(project, page.id);
+
+    // Non-native clickable shape gets role="button", tabIndex=0, fallback aria-label, and :focus-visible CSS
+    expect(react.getAttr('btn-icon', 'role')).toBe('button');
+    expect(react.getAttr('btn-icon', 'tabIndex')).toBe('0');
+    expect(react.getAttr('btn-icon', 'aria-label')).toBe('Toggle Card');
+    const pageCss = compilePageHtmlCss(project, page).cssFile.content;
+    expect(pageCss).toContain('[role="button"]:focus-visible');
+
+    // Keyboard Enter & Space activate the interactive node and prevent default scrolling
+    const spaceRes = react.keydownOnNode('btn-icon', ' ');
+    expect(spaceRes.prevented).toBe(true);
+    expect(react.getText('txt-a11y')).toBe('Keyboard Activated');
+
+    // Disabling dynamically sets aria-disabled="true", moves tabIndex to -1, and blocks keyboard activation
+    react.click('btn-disable');
+    expect(react.getAttr('btn-icon', 'aria-disabled')).toBe('true');
+    expect(react.getAttr('btn-icon', 'tabIndex')).toBe('-1');
+    const disabledKey = react.keydownOnNode('btn-icon', 'Enter');
+    expect(disabledKey.prevented).toBe(true);
+    expect(react.getText('txt-a11y')).toBe('Keyboard Activated');
+  });
+
+  it('audit regression: cleans up flow.delay, flow.loop-timer, and toast timeouts/intervals on unmount and verifies navigate/system-form/persist/computed parity', async () => {
+    const btnRun = makeRect('btn-audit', 'Run Audit', '#0f172a', 20, 20);
+    const scrollTarget = makeRect('sec-target', 'Target Section', '#e2e8f0', 20, 200);
+    const statusText = makeText('txt-audit', 'Status', 'Init', '#111827', 20, 100);
+
+    const baseVar = createLogicVariable({
+      id: 'var-base',
+      name: 'baseCount',
+      valueType: 'number',
+      initialValue: 3,
+      persist: 'local',
+    });
+    const doubledVar = createLogicVariable({
+      id: 'var-doubled',
+      name: 'doubled',
+      valueType: 'number',
+      initialValue: 0,
+      computed: true,
+      computedExpression: 'baseCount * 2',
+    });
+
+    const onClick = makeLogicNode('event.on-click', 0, 0, { targetNodeId: 'btn-audit' });
+    const incBase = makeLogicNode('state.update', 160, 0, { variableId: baseVar.id, operation: 'increment', step: 2 });
+    const showToast = makeLogicNode('action.overlay-toast', 320, 0, { mode: 'show-toast', tone: 'info', message: 'Saved!' });
+    const scrollTo = makeLogicNode('action.navigate', 480, 0, { mode: 'scroll-to', targetNodeId: 'sec-target' });
+    const focusEl = makeLogicNode('action.system-form', 640, 0, { action: 'focus', targetNodeId: 'sec-target' });
+    const copyClip = makeLogicNode('action.system-form', 800, 0, { action: 'clipboard', value: 'FOLIO-COPY' });
+    const delayNode = makeLogicNode('flow.delay', 960, 0, { duration: 40, unit: 'ms' });
+    const afterDelay = makeLogicNode('action.set-layer', 1120, 0, {
+      targetMode: 'override',
+      targetNodeId: 'txt-audit',
+      property: 'text',
+      text: 'Fired After Delay',
+    });
+    const intervalNode = makeLogicNode('flow.loop-timer', 960, 140, { mode: 'interval-start', timerId: 'audit-tick', intervalMs: 50 });
+    const afterTick = makeLogicNode('action.set-layer', 1120, 140, {
+      targetMode: 'override',
+      targetNodeId: 'txt-audit',
+      property: 'text',
+      text: 'Ticked',
+    });
+
+    const base = createBlankProject('Audit Parity & Cleanup');
+    const page = getActivePage(base);
+    const graph = createLogicGraph({
+      id: 'graph-audit',
+      name: 'Audit Graph',
+      scope: 'page',
+      targetId: page.id,
+      variables: [baseVar, doubledVar],
+      nodes: [onClick, incBase, showToast, scrollTo, focusEl, copyClip, delayNode, afterDelay, intervalNode, afterTick],
+      connections: [
+        makeLogicConn(onClick.id, 'exec', incBase.id, 'exec'),
+        makeLogicConn(incBase.id, 'next', showToast.id, 'exec'),
+        makeLogicConn(showToast.id, 'next', scrollTo.id, 'exec'),
+        makeLogicConn(scrollTo.id, 'next', focusEl.id, 'exec'),
+        makeLogicConn(focusEl.id, 'next', copyClip.id, 'exec'),
+        makeLogicConn(copyClip.id, 'next', delayNode.id, 'exec'),
+        makeLogicConn(delayNode.id, 'next', afterDelay.id, 'exec'),
+        makeLogicConn(copyClip.id, 'next', intervalNode.id, 'exec'),
+        makeLogicConn(intervalNode.id, 'tick', afterTick.id, 'exec'),
+      ],
+    });
+    const project: FolioProject = {
+      ...base,
+      pages: base.pages.map((p) =>
+        p.id === page.id ? { ...p, document: { ...p.document, nodes: [btnRun, scrollTarget, statusText] } } : p,
+      ),
+      logicGraphs: [graph],
+    };
+
+    // 1. Headless computed + persist check
+    const rt = createPrototypeRuntime(project, { pageId: page.id });
+    expect(rt.getSnapshot().variables[doubledVar.id]).toBe(6);
+    const snap = rt.dispatchNodeEvent('btn-audit', 'click');
+    expect(snap.variables[baseVar.id]).toBe(5);
+    expect(snap.variables[doubledVar.id]).toBe(10);
+    expect(snap.toasts).toEqual([{ message: 'Saved!', tone: 'info' }]);
+
+    // 2. Live Preview tracks toast timeouts in activeTimeouts for cleanup
+    const previewScript = buildLivePreviewLogicScript(project, page) ?? '';
+    expect(previewScript).toContain('activeTimeouts.push(toastTid)');
+
+    // 3. React TSX executes scroll-to, focus, clipboard, toast, AND cancels delay + interval + toast timers on unmount
+    const react = createReactTsxHarness(project, page.id);
+    react.click('btn-audit');
+    expect(react.getToasts()).toEqual([{ message: 'Saved!', tone: 'info' }]);
+    expect(react.domActions).toContainEqual({ type: 'scrollIntoView', id: 'sec-target' });
+    expect(react.domActions).toContainEqual({ type: 'focus', id: 'sec-target' });
+    expect(react.domActions).toContainEqual({ type: 'clipboard', detail: 'FOLIO-COPY' });
+    // Interval initial tick ran synchronously, delay (40ms) has not fired yet
+    expect(react.getText('txt-audit')).toBe('Ticked');
+
+    // Unmount immediately -> all pending timeouts (delay + toast auto-dismiss) and intervals are cleared
+    react.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    react.rerender();
+    // Delay action MUST NOT have fired after unmount
+    expect(react.getText('txt-audit')).toBe('Ticked');
   });
 });
 

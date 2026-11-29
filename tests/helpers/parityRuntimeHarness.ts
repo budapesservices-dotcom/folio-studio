@@ -432,7 +432,7 @@ export function createReactTsxHarness(
   // Mini React hooks runtime scoped to this page harness instance
   const hookStates: unknown[] = [];
   const hookRefs: Array<{ current: unknown }> = [];
-  const pendingEffects: Array<{ cb: () => void | (() => void); ran: boolean }> = [];
+  const pendingEffects: Array<{ cb: () => void | (() => void); ran: boolean; cleanup?: () => void }> = [];
   let stateCursor = 0;
   let refCursor = 0;
   let effectCursor = 0;
@@ -444,9 +444,47 @@ export function createReactTsxHarness(
   const docElementAttrs: Record<string, string> = {};
   const docClassList = new Set<string>();
   const navigatedRoutes: string[] = [];
+  const domActions: Array<{ type: string; id?: string; detail?: string }> = [];
 
   let currentTree: RenderedVNode | null = null;
-  const mockDomCache = new Map<string, { id: string; getAttribute: (attr: string) => string | null; contains: (other: unknown) => boolean }>();
+  type MockHarnessEl = {
+    id: string;
+    getAttribute: (attr: string) => string | null;
+    contains: (other: unknown) => boolean;
+    focus: () => void;
+    blur: () => void;
+    reset: () => void;
+    scrollIntoView: (opts?: unknown) => void;
+  };
+  const mockDomCache = new Map<string, MockHarnessEl>();
+  const getOrCreateMockEl = (targetId: string): MockHarnessEl => {
+    let el = mockDomCache.get(targetId);
+    if (!el) {
+      el = {
+        id: targetId,
+        getAttribute(attr: string) {
+          return attr === 'data-folio-id' ? targetId : null;
+        },
+        contains(other: unknown) {
+          return other === this;
+        },
+        focus() {
+          domActions.push({ type: 'focus', id: targetId });
+        },
+        blur() {
+          domActions.push({ type: 'blur', id: targetId });
+        },
+        reset() {
+          domActions.push({ type: 'reset', id: targetId });
+        },
+        scrollIntoView() {
+          domActions.push({ type: 'scrollIntoView', id: targetId });
+        },
+      };
+      mockDomCache.set(targetId, el);
+    }
+    return el;
+  };
 
   const mockDocument = {
     documentElement: {
@@ -482,42 +520,16 @@ export function createReactTsxHarness(
       const targetId = match[1];
       const found = findNodeByPredicate(currentTree, (node) => node.props['data-folio-id'] === targetId);
       if (!found) return null;
-      let el = mockDomCache.get(targetId);
-      if (!el) {
-        el = {
-          id: targetId,
-          getAttribute(attr: string) {
-            return attr === 'data-folio-id' ? targetId : null;
-          },
-          contains(other: unknown) {
-            return other === this;
-          },
-        };
-        mockDomCache.set(targetId, el);
-      }
-      return el;
+      return getOrCreateMockEl(targetId);
     },
     querySelectorAll: (selector: string) => {
       if (selector !== '[data-folio-id]') return [];
-      const collected: Array<{ id: string; getAttribute(attr: string): string | null; contains(other: unknown): boolean }> = [];
+      const collected: MockHarnessEl[] = [];
       const walk = (node: RenderedVNode | null) => {
         if (!node) return;
         const fid = node.props['data-folio-id'];
         if (typeof fid === 'string' && fid.length > 0) {
-          let el = mockDomCache.get(fid);
-          if (!el) {
-            el = {
-              id: fid,
-              getAttribute(attr: string) {
-                return attr === 'data-folio-id' ? fid : null;
-              },
-              contains(other: unknown) {
-                return other === this;
-              },
-            };
-            mockDomCache.set(fid, el);
-          }
-          collected.push(el);
+          collected.push(getOrCreateMockEl(fid));
         }
         for (const child of node.children) {
           if (typeof child !== 'string') walk(child);
@@ -525,6 +537,15 @@ export function createReactTsxHarness(
       };
       walk(currentTree);
       return collected;
+    },
+  };
+
+  const mockNavigator = {
+    clipboard: {
+      writeText: (txt: string) => {
+        domActions.push({ type: 'clipboard', detail: txt });
+        return Promise.resolve();
+      },
     },
   };
 
@@ -618,6 +639,7 @@ export function createReactTsxHarness(
       'module',
       'window',
       'document',
+      'navigator',
       'fetch',
       'setTimeout',
       'clearTimeout',
@@ -631,6 +653,7 @@ export function createReactTsxHarness(
       mod,
       mockWindow,
       mockDocument,
+      mockNavigator,
       options.fetchMock ?? undefined,
       setTimeout,
       clearTimeout,
@@ -681,7 +704,10 @@ export function createReactTsxHarness(
         if (!eff.ran) {
           eff.ran = true;
           ranAny = true;
-          eff.cb();
+          const cleanup = eff.cb();
+          if (typeof cleanup === 'function') {
+            eff.cleanup = cleanup;
+          }
         }
       }
       if (stateDirty) {
@@ -715,6 +741,7 @@ export function createReactTsxHarness(
     docElementAttrs,
     docClassList,
     navigatedRoutes,
+    domActions,
     getTree: () => currentTree,
     getByFolioId,
     getText(id: string): string {
@@ -815,6 +842,24 @@ export function createReactTsxHarness(
         cb(ev);
       }
       rerender();
+    },
+    keydownOnNode(id: string, key: string) {
+      let prevented = false;
+      invokeHandler(id, 'onKeyDown', {
+        key,
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+      return { prevented };
+    },
+    unmount() {
+      for (const eff of pendingEffects) {
+        if (typeof eff.cleanup === 'function') {
+          eff.cleanup();
+          eff.cleanup = undefined;
+        }
+      }
     },
     findAll(predicate: (node: RenderedVNode) => boolean) {
       return findAllNodesByPredicate(currentTree, predicate);

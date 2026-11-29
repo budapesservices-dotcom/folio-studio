@@ -595,7 +595,11 @@ export function buildLivePreviewLogicScript(
         '      if (tid !== null) activeTimeouts.push(tid);',
         '      proxyBridgePending[rid] = function (resObj) {',
         '        if (settled) return; settled = true;',
-        '        if (tid !== null && typeof clearTimeout === "function") clearTimeout(tid);',
+        '        if (tid !== null) {',
+        '          if (typeof clearTimeout === "function") clearTimeout(tid);',
+        '          var pIdx = activeTimeouts.indexOf(tid);',
+        '          if (pIdx !== -1) activeTimeouts.splice(pIdx, 1);',
+        '        }',
         '        cb(resObj);',
         '      };',
         '      window.parent.postMessage({ type: "folio:http-proxy-request", requestId: rid, payload: payload }, "*");',
@@ -847,7 +851,12 @@ export function buildLivePreviewLogicScript(
     '    }',
     '    document.body.appendChild(toast);',
     '    if (typeof setTimeout === "function") {',
-    '      setTimeout(function () { if (typeof toast.remove === "function") toast.remove(); }, 3200);',
+    '      var toastTid = setTimeout(function () {',
+    '        var tIdx = activeTimeouts.indexOf(toastTid);',
+    '        if (tIdx !== -1) activeTimeouts.splice(tIdx, 1);',
+    '        if (typeof toast.remove === "function") toast.remove();',
+    '      }, 3200);',
+    '      activeTimeouts.push(toastTid);',
     '    }',
     '  }',
     '  function matchKeyCombo(ev, combo) {',
@@ -1994,6 +2003,8 @@ export interface ReactPageLogicPlan {
   hasDynamicTransition(nodeId: string): boolean;
   hasDynamicVariant(nodeId: string, axisId?: string): boolean;
   hasScopedChildLogic(instanceIdPrefix: string): boolean;
+  hasClickInteraction(nodeId: string): boolean;
+  hasDoubleClickInteraction(nodeId: string): boolean;
 }
 
 /**
@@ -2031,6 +2042,8 @@ export function buildReactPageLogicPlan(
       hasDynamicTransition: () => false,
       hasDynamicVariant: () => false,
       hasScopedChildLogic: () => false,
+      hasClickInteraction: () => false,
+      hasDoubleClickInteraction: () => false,
     };
   }
 
@@ -2061,9 +2074,9 @@ export function buildReactPageLogicPlan(
                   ? resolveLayerSpringParams(prop as unknown as Record<string, unknown>)
                   : undefined;
                 const cssTiming = buildLayerCssTimingFunction(easing, spring, durMs);
-                setLayerTimingFnByNodeId[`${g.id}::${n.id}::${prop.id}`] = cssTiming;
-                if (!Object.prototype.hasOwnProperty.call(setLayerTimingFnByNodeId, `${n.id}::${prop.id}`)) {
-                  setLayerTimingFnByNodeId[`${n.id}::${prop.id}`] = cssTiming;
+                setLayerTimingFnByNodeId[`${g.id}::${n.id}::${group.id}::${prop.id}`] = cssTiming;
+                if (!Object.prototype.hasOwnProperty.call(setLayerTimingFnByNodeId, `${n.id}::${group.id}::${prop.id}`)) {
+                  setLayerTimingFnByNodeId[`${n.id}::${group.id}::${prop.id}`] = cssTiming;
                 }
               }
             }
@@ -2097,8 +2110,23 @@ export function buildReactPageLogicPlan(
   const usesLiveHttp = graphsUseLiveHttp(graphs);
   const hasAsyncTimers =
     usesLiveHttp
+    || targets.hasToastAction
+    || config.graphs.some((g) => g.nodes.some((n) => n.type === 'flow.delay' || n.type === 'flow.loop-timer'))
     || graphs.some((g) => g.nodes.some((n) => n.type === 'flow.delay' || n.type === 'flow.loop-timer'));
-  const needsFindFolioEl = targets.clickOutsideNodes.size > 0 || targets.scrollViewTargets.size > 0;
+  const needsDomTargetLookup = config.graphs.some((g) =>
+    g.nodes.some((n) => {
+      if (n.type === 'action.navigate' && String(n.data?.mode ?? '') === 'scroll-to') return true;
+      if (n.type === 'action.system-form') {
+        const act = String(n.data?.action ?? '');
+        return act === 'focus' || act === 'focus-input' || act === 'blur' || act === 'blur-input' || act === 'reset-form';
+      }
+      return false;
+    }),
+  );
+  const needsFindFolioEl =
+    targets.clickOutsideNodes.size > 0
+    || targets.scrollViewTargets.size > 0
+    || needsDomTargetLookup;
   const pipelineOriginType =
     '{ layerId: string; name: string; type: string; instanceId?: string; animationIds: string[]; children: Array<{ id: string; name: string; type: string }> }';
   const pipelineCtxType =
@@ -2156,7 +2184,7 @@ export function buildReactPageLogicPlan(
                 '        const ev = evalComputedExpr(logicVarComputed[cid], init, logicVarNameToId);',
                 '        if (!ev.ok) continue;',
                 '        const raw = ev.value;',
-                '        const nextC = ct === "string" ? (raw == null ? "" : String(raw)) : ct === "number" ? (Number.isFinite(Number(raw)) ? Number(raw) : Number(init[cid] ?? 0)) : ct === "boolean" ? Boolean(raw) : (init[cid] ?? "");',
+                '        const nextC = ct === "string" ? (raw == null ? "" : String(raw)) : ct === "number" ? (Number.isFinite(Number(raw)) ? Number(raw) : Number(init[cid] ?? 0)) : ct === "boolean" ? (typeof raw === "string" ? (raw.trim().toLowerCase() !== "" && raw.trim().toLowerCase() !== "false" && raw.trim().toLowerCase() !== "0") : Boolean(raw)) : (init[cid] ?? "");',
                 '        if (JSON.stringify(nextC) !== JSON.stringify(init[cid])) { init[cid] = nextC; changed = true; }',
                 '      }',
                 '      if (!changed) break;',
@@ -2913,10 +2941,11 @@ export function buildReactPageLogicPlan(
     '              } else if (pk === "disabled") {',
     '                nextVal = hasDyn ? Boolean(dynVal) : Boolean(pr.disabled);',
     '              }',
+    '              const gId = String(grp.id ?? "");',
     '              const pId = String(pr.id ?? "");',
     '              const rawTrMs = Number(pr.transitionMs ?? 0);',
     '              const tMs = Number.isFinite(rawTrMs) && rawTrMs > 0 ? Math.min(5000, Math.round(rawTrMs)) : 0;',
-    '              const tFn = logicLayerTimingFns[`${step.ig.graph.id}::${n.id}::${pId}`] ?? logicLayerTimingFns[`${n.id}::${pId}`] ?? "ease-out";',
+    '              const tFn = logicLayerTimingFns[`${step.ig.graph.id}::${n.id}::${gId}::${pId}`] ?? logicLayerTimingFns[`${n.id}::${gId}::${pId}`] ?? "ease-out";',
     '              prepared.push({ tid: mTid, propId: pId, prop: pk, val: nextVal, transMs: tMs, timingFn: tFn });',
     '            }',
     '          }',
@@ -3129,17 +3158,52 @@ export function buildReactPageLogicPlan(
           '            enqueueOut(step.ig, n.id, "next", cloneCtx(ctx, n.id, { action: sysAct, storageScope: sScope, cleared: true }));',
           '          }',
           '        } else {',
+          ...(needsDomTargetLookup
+            ? [
+                '          const sysTarget = resolveTargetId(n, ctx);',
+                '          const sysEl = sysTarget ? (findFolioEl(sysTarget) as (HTMLElement & { reset?: () => void }) | null) : null;',
+                '          if ((sysAct === "focus" || sysAct === "focus-input") && sysEl && typeof sysEl.focus === "function") sysEl.focus();',
+                '          else if ((sysAct === "blur" || sysAct === "blur-input") && sysEl && typeof sysEl.blur === "function") sysEl.blur();',
+                '          else if (sysAct === "reset-form" && sysEl && typeof sysEl.reset === "function") sysEl.reset();',
+              ]
+            : []),
+          '          if ((sysAct === "clipboard" || sysAct === "copy-clipboard") && typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {',
+          '            const clipTxt = String(resolveIn(step.ig, n, "value", n.data.value ?? "", seen, ctx, "pipelineRef") ?? "");',
+          '            try { void navigator.clipboard.writeText(clipTxt); } catch { /* ignore */ }',
+          '          }',
           '          enqueueOut(step.ig, n.id, "next", cloneCtx(ctx, n.id, { action: sysAct }));',
           '        }',
         ]
       : [
+          ...(needsDomTargetLookup
+            ? [
+                '        const sysTarget = resolveTargetId(n, ctx);',
+                '        const sysEl = sysTarget ? (findFolioEl(sysTarget) as (HTMLElement & { reset?: () => void }) | null) : null;',
+                '        if ((sysAct === "focus" || sysAct === "focus-input") && sysEl && typeof sysEl.focus === "function") sysEl.focus();',
+                '        else if ((sysAct === "blur" || sysAct === "blur-input") && sysEl && typeof sysEl.blur === "function") sysEl.blur();',
+                '        else if (sysAct === "reset-form" && sysEl && typeof sysEl.reset === "function") sysEl.reset();',
+              ]
+            : []),
+          '        if ((sysAct === "clipboard" || sysAct === "copy-clipboard") && typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {',
+          '          const clipTxt = String(resolveIn(step.ig, n, "value", n.data.value ?? "", seen, ctx, "pipelineRef") ?? "");',
+          '          try { void navigator.clipboard.writeText(clipTxt); } catch { /* ignore */ }',
+          '        }',
           '        enqueueOut(step.ig, n.id, "next", cloneCtx(ctx, n.id, { action: sysAct }));',
         ]),
     ...(targets.hasNavigation
       ? [
           '      } else if (n.type === "action.navigate") {',
           '        const navMode = String(n.data.mode ?? "internal");',
-          '        if (navMode === "scroll-to" || navMode === "back" || navMode === "forward" || navMode === "reload" || navMode === "url-params") {',
+          '        if (navMode === "scroll-to") {',
+          '          const stId = resolveTargetId(n, ctx);',
+          ...(needsFindFolioEl
+            ? [
+                '          const stEl = stId ? (findFolioEl(stId) as (Element & { scrollIntoView?: (arg?: ScrollIntoViewOptions) => void }) | null) : null;',
+                '          if (stEl && typeof stEl.scrollIntoView === "function") stEl.scrollIntoView({ behavior: "smooth" });',
+              ]
+            : []),
+          '          enqueueOut(step.ig, n.id, "next", cloneCtx(ctx, n.id, { mode: navMode, ...(stId ? { targetNodeId: stId } : {}) }));',
+          '        } else if (navMode === "back" || navMode === "forward" || navMode === "reload" || navMode === "url-params") {',
           '          enqueueOut(step.ig, n.id, "next", cloneCtx(ctx, n.id, { mode: navMode }));',
           '        } else {',
           '          const nextRoute = String(resolveIn(step.ig, n, "route", n.data.route ?? "", seen, ctx, "pipelineRef") ?? "").trim();',
@@ -3310,7 +3374,19 @@ export function buildReactPageLogicPlan(
     '    setLogicState(nextVars);',
     '    setLogicOverrides(nextOverrides);',
     ...(targets.hasToastAction
-      ? ['    if (emittedToasts.length > 0) setLogicToasts((prev) => [...prev, ...emittedToasts].slice(-5));']
+      ? [
+          '    if (emittedToasts.length > 0) {',
+          '      setLogicToasts((prev) => [...prev, ...emittedToasts].slice(-5));',
+          '      if (typeof setTimeout === "function") {',
+          '        const emittedIds = new Set(emittedToasts.map((t) => t.id));',
+          '        const toastTid = setTimeout(() => {',
+          '          logicTimeoutsRef.current.delete(toastTid);',
+          '          if (logicMountedRef.current) setLogicToasts((prev) => prev.filter((t) => !emittedIds.has(t.id)));',
+          '        }, 3200);',
+          '        logicTimeoutsRef.current.add(toastTid);',
+          '      }',
+          '    }',
+        ]
       : []),
     '  };',
   ];
@@ -3474,5 +3550,7 @@ export function buildReactPageLogicPlan(
       }
       return false;
     },
+    hasClickInteraction: (nodeId: string) => targets.clickNodes.has(nodeId),
+    hasDoubleClickInteraction: (nodeId: string) => targets.doubleClickNodes.has(nodeId),
   };
 }
