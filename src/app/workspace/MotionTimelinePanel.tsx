@@ -27,7 +27,6 @@ import {
   upsertMotionPathShapeKeyframe,
 } from '../../core/document/pathStudio';
 import {
-  MORPH_SHAPE_PRESETS,
   checkNodeMorphSupport,
   createMorphPresetSnapshot,
   extractMorphSnapshotFromNode,
@@ -61,6 +60,7 @@ import {
   type MotionPresetDefinition,
 } from '../../engines/animation';
 import { EasingCurveMiniSvg, MotionGraphEditor, type MotionGraphViewMode } from './MotionGraphEditor';
+import { MotionTimelineMorphInspector } from './MotionTimelineMorphInspector';
 import { PathStudioControls } from './PathStudioControls';
 import type { MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
 import { StudioContextMenu, clampContextMenuPosition, type StudioContextMenuEntry } from './StudioContextMenu';
@@ -2186,129 +2186,51 @@ export function MotionTimelinePanel({
               };
 
               return (
-                <div class="mt-inspector-field mt-morph-inspector-group" data-testid="morph-keyframe-inspector">
-                  <span class="mt-morph-summary" data-testid="morph-shape-summary">
-                    {snap ? `${snap.label ?? 'Shape'} · ${snap.points.length} pts` : 'Shape Morph'}
-                  </span>
-                  <select
-                    class="mt-select mt-morph-preset-select"
-                    aria-label="Morph shape preset or component"
-                    data-testid="morph-preset-select"
-                    value=""
-                    title="Transform this keyframe into a built-in closed shape or import a static/animated SVG from a saved component while keeping the same object ID"
-                    onChange={(event) => {
-                      const rawChoice = event.currentTarget.value;
-                      event.currentTarget.value = '';
-                      if (!rawChoice) return;
-                      if (rawChoice.startsWith('component:')) {
-                        const componentId = rawChoice.slice('component:'.length);
-                        const component = componentById.get(componentId);
-                        if (component && onImportMorphFromComponent) {
-                          onImportMorphFromComponent(component, {
-                            targetNodeId: activeTrackSelection.track.targetNodeId,
-                            atTimeMs: activeTrackSelection.keyframe.timeMs,
-                          });
-                        }
-                        return;
+                <MotionTimelineMorphInspector
+                  summaryLabel={snap ? `${snap.label ?? 'Shape'} · ${snap.points.length} pts` : 'Shape Morph'}
+                  canImportFromComponent={Boolean(onImportMorphFromComponent)}
+                  componentMorphOptions={componentMorphOptions}
+                  canEditPoints={Boolean(onEditMorphPoints && targetNode)}
+                  canRecapture={Boolean(targetNode && targetSupport.supported)}
+                  matchMode={matchMode}
+                  isReversed={isReversed}
+                  startOffset={startOffset}
+                  onSelectMorphChoice={(rawChoice) => {
+                    if (rawChoice.startsWith('component:')) {
+                      const componentId = rawChoice.slice('component:'.length);
+                      const component = componentById.get(componentId);
+                      if (component && onImportMorphFromComponent) {
+                        onImportMorphFromComponent(component, {
+                          targetNodeId: activeTrackSelection.track.targetNodeId,
+                          atTimeMs: activeTrackSelection.keyframe.timeMs,
+                        });
                       }
-                      const preset = rawChoice as MorphShapePresetId;
-                      const w = targetNode?.width ?? snap?.w ?? 120;
-                      const h = targetNode?.height ?? snap?.h ?? 120;
-                      const nextSnap = createMorphPresetSnapshot(preset, w, h, snap?.morph);
-                      handleInspectorPatch({ value: nextSnap });
-                    }}
-                  >
-                    <option value="">Morph into…</option>
-                    <optgroup label="Built-in Shapes">
-                      {MORPH_SHAPE_PRESETS.map((preset) => (
-                        <option key={preset.id} value={preset.id}>
-                          {preset.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                    {onImportMorphFromComponent && componentMorphOptions.length > 0 && (
-                      <optgroup label="From Component (Shape / Animated SVG)">
-                        {componentMorphOptions.map(({ component, info }) => (
-                          <option
-                            key={component.id}
-                            value={`component:${component.id}`}
-                            disabled={!info.supported}
-                          >
-                            {!info.supported
-                              ? `${component.name} (unsupported)`
-                              : info.isAnimated
-                                ? `✦ ${component.name} (Anim SVG · ${info.keyframeCount} kf)`
-                                : `◇ ${component.name}`}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  {onEditMorphPoints && targetNode && (
-                    <button
-                      type="button"
-                      class="mt-btn"
-                      data-testid="morph-edit-points-btn"
-                      title="Edit this keyframe's Bezier anchors and curve handles directly on the canvas (Direct Selection A)"
-                      onClick={() => onEditMorphPoints(targetNode.id)}
-                    >
-                      Edit Points
-                    </button>
-                  )}
-                  {targetNode && targetSupport.supported && (
-                    <button
-                      type="button"
-                      class="mt-btn"
-                      title="Recapture the selected layer's current geometry into this keyframe"
-                      onClick={() => {
-                        const freshValue = extractMorphSnapshotFromNode(targetNode);
-                        if (freshValue) {
-                          handleInspectorPatch({ value: freshValue });
+                      return;
+                    }
+                    const preset = rawChoice as MorphShapePresetId;
+                    const w = targetNode?.width ?? snap?.w ?? 120;
+                    const h = targetNode?.height ?? snap?.h ?? 120;
+                    const nextSnap = createMorphPresetSnapshot(preset, w, h, snap?.morph);
+                    handleInspectorPatch({ value: nextSnap });
+                  }}
+                  onEditPoints={onEditMorphPoints && targetNode ? () => onEditMorphPoints(targetNode.id) : undefined}
+                  onRecapture={
+                    targetNode && targetSupport.supported
+                      ? () => {
+                          const freshValue = extractMorphSnapshotFromNode(targetNode);
+                          if (freshValue) {
+                            handleInspectorPatch({ value: freshValue });
+                          }
                         }
-                      }}
-                    >
-                      Recapture
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    class={`mt-btn${matchMode === 'index' ? ' active' : ''}`}
-                    data-testid="morph-match-mode-btn"
-                    title="Toggle between automatic start/winding alignment (Auto) and strict vertex index correspondence (Index)"
-                    onClick={() => applyMorphOptionPatch({ matchMode: matchMode === 'auto' ? 'index' : 'auto' })}
-                  >
-                    {matchMode === 'auto' ? 'Auto Match' : 'Index Match'}
-                  </button>
-                  <button
-                    type="button"
-                    class={`mt-btn${isReversed ? ' active' : ''}`}
-                    data-testid="morph-reverse-btn"
-                    title="Reverse contour traversal direction to fix twisting or fold-overs"
-                    onClick={() => applyMorphOptionPatch({ reverse: !isReversed })}
-                  >
-                    Reverse
-                  </button>
-                  <span class="mt-morph-shift-controls" title="Shift start-anchor correspondence around the contour">
-                    <button
-                      type="button"
-                      class="mt-btn"
-                      data-testid="morph-shift-prev-btn"
-                      aria-label="Shift morph start point backward"
-                      onClick={() => applyMorphOptionPatch({ startOffset: startOffset - 1 })}
-                    >
-                      Start −
-                    </button>
-                    <button
-                      type="button"
-                      class="mt-btn"
-                      data-testid="morph-shift-next-btn"
-                      aria-label="Shift morph start point forward"
-                      onClick={() => applyMorphOptionPatch({ startOffset: startOffset + 1 })}
-                    >
-                      Start +{startOffset !== 0 ? ` (${startOffset > 0 ? `+${startOffset}` : startOffset})` : ''}
-                    </button>
-                  </span>
-                </div>
+                      : undefined
+                  }
+                  onToggleMatchMode={() =>
+                    applyMorphOptionPatch({ matchMode: matchMode === 'auto' ? 'index' : 'auto' })
+                  }
+                  onToggleReverse={() => applyMorphOptionPatch({ reverse: !isReversed })}
+                  onShiftStartPrev={() => applyMorphOptionPatch({ startOffset: startOffset - 1 })}
+                  onShiftStartNext={() => applyMorphOptionPatch({ startOffset: startOffset + 1 })}
+                />
               );
             })() : ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].kind === 'color' ? (
               <label class="mt-inspector-field">
