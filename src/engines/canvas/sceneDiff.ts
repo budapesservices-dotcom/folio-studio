@@ -80,7 +80,9 @@ export function isVisualStyleOnlyNodeChange(prev: DesignNode, next: DesignNode):
       prev.alt !== next.alt ||
       prev.naturalWidth !== next.naturalWidth ||
       prev.naturalHeight !== next.naturalHeight ||
-      prev.style.fit !== next.style.fit
+      prev.style.fit !== next.style.fit ||
+      prev.style.objectPositionX !== next.style.objectPositionX ||
+      prev.style.objectPositionY !== next.style.objectPositionY
     ) {
       return false;
     }

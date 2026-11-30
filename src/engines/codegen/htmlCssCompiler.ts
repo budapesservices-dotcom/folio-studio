@@ -1670,6 +1670,14 @@ export function buildNodeCssDeclarations(
     const radiusVar = resolveTokenCssVar(tokens, node.tokenBindings?.radius);
     declarations.push('display: block;');
     declarations.push(`object-fit: ${node.style.fit};`);
+    if (
+      (node.style.objectPositionX !== undefined && Math.abs(node.style.objectPositionX - 50) > 0.01) ||
+      (node.style.objectPositionY !== undefined && Math.abs(node.style.objectPositionY - 50) > 0.01)
+    ) {
+      const posX = Math.max(0, Math.min(100, node.style.objectPositionX ?? 50));
+      const posY = Math.max(0, Math.min(100, node.style.objectPositionY ?? 50));
+      declarations.push(`object-position: ${roundCss(posX)}% ${roundCss(posY)}%;`);
+    }
     const emittedPerSide = node.style.borderSides
       ? emitBorderSidesCss(node.style.borderSides, declarations)
       : false;
@@ -2012,17 +2020,85 @@ export function compilePageHtmlCss(
     const isRootAutoLayoutContainer =
       !parent && !isInstanceChild && Boolean(node.layout && node.layout.mode !== 'none');
 
+    const appendResponsiveDecls = (
+      ov: NonNullable<DesignNode['responsive']>['tablet'],
+      priorOv: NonNullable<DesignNode['responsive']>['tablet'] | undefined,
+      out: string[],
+    ) => {
+      if (!ov) return;
+      if (ov.visible === false) out.push('display: none;');
+      else if (ov.visible === true && (!node.visible || priorOv?.visible === false)) {
+        out.push(`display: ${restoreDisplay};`);
+      }
+      if (ov.width !== undefined) out.push(`width: ${roundCss(ov.width)}px;`);
+      if (ov.height !== undefined) out.push(`min-height: ${roundCss(ov.height)}px;`);
+      if (ov.layoutDirection) out.push(`flex-direction: ${ov.layoutDirection};`);
+      if (ov.layoutWrap) out.push(`flex-wrap: ${ov.layoutWrap};`);
+      if (ov.justifyContent) out.push(`justify-content: ${mapJustifyContent(ov.justifyContent)};`);
+      if (ov.alignItems) out.push(`align-items: ${mapAlignItems(ov.alignItems)};`);
+      if (ov.gridColumns !== undefined) {
+        out.push(`grid-template-columns: repeat(${Math.max(1, Math.round(ov.gridColumns))}, minmax(0, 1fr));`);
+      }
+      if (ov.gap !== undefined) out.push(`gap: ${roundCss(ov.gap)}px;`);
+      if (ov.padding) out.push(`padding: ${formatPadding(ov.padding)};`);
+      if (ov.widthMode) {
+        if (ov.widthMode === 'fill') out.push('width: 100%;');
+        else if (ov.widthMode === 'hug') out.push('width: fit-content;');
+        else if (ov.widthMode === 'fixed' && ov.width === undefined) {
+          out.push(`width: ${roundCss(node.width)}px;`);
+        }
+      }
+      if (ov.heightMode) {
+        if (ov.heightMode === 'fill') out.push('height: 100%;');
+        else if (ov.heightMode === 'hug') out.push('height: fit-content;');
+        else if (ov.heightMode === 'fixed' && ov.height === undefined) {
+          out.push(`min-height: ${roundCss(node.height)}px;`);
+        }
+      }
+      if (ov.alignSelf) {
+        out.push(`align-self: ${ov.alignSelf === 'auto' ? 'auto' : mapAlignItems(ov.alignSelf)};`);
+      }
+      if (ov.flexGrow !== undefined) out.push(`flex-grow: ${roundCss(ov.flexGrow)};`);
+      if (ov.gridColumnSpan !== undefined) {
+        out.push(`grid-column: span ${Math.max(1, Math.round(ov.gridColumnSpan))};`);
+      }
+      if (ov.gridRowSpan !== undefined) {
+        out.push(`grid-row: span ${Math.max(1, Math.round(ov.gridRowSpan))};`);
+      }
+      if (node.type === 'text') {
+        if (ov.fontSize !== undefined) {
+          out.push(`font-size: ${roundCss(ov.fontSize)}${node.style.fontSizeUnit ?? 'px'};`);
+        }
+        if (ov.lineHeight !== undefined) {
+          out.push(`line-height: ${roundCss(ov.lineHeight)}${node.style.lineHeightUnit ?? ''};`);
+        }
+        if (ov.letterSpacing !== undefined) {
+          out.push(`letter-spacing: ${roundCss(ov.letterSpacing)}${node.style.letterSpacingUnit ?? 'px'};`);
+        }
+        if (ov.textAlign !== undefined) out.push(`text-align: ${ov.textAlign};`);
+        if (ov.textWrap !== undefined) {
+          out.push(`white-space: ${ov.textWrap === 'nowrap' ? 'nowrap' : 'pre-wrap'};`);
+        }
+      }
+      if (node.type === 'image') {
+        if (ov.objectFit !== undefined) out.push(`object-fit: ${ov.objectFit};`);
+        if (ov.objectPositionX !== undefined || ov.objectPositionY !== undefined) {
+          const posX = Math.max(
+            0,
+            Math.min(100, ov.objectPositionX ?? priorOv?.objectPositionX ?? node.style.objectPositionX ?? 50),
+          );
+          const posY = Math.max(
+            0,
+            Math.min(100, ov.objectPositionY ?? priorOv?.objectPositionY ?? node.style.objectPositionY ?? 50),
+          );
+          out.push(`object-position: ${roundCss(posX)}% ${roundCss(posY)}%;`);
+        }
+      }
+    };
+
     const tDecls: string[] = [];
     if (node.responsive?.tablet) {
-      const t = node.responsive.tablet;
-      if (t.visible === false) tDecls.push('display: none;');
-      else if (t.visible === true && !node.visible) tDecls.push(`display: ${restoreDisplay};`);
-      if (t.width !== undefined) tDecls.push(`width: ${roundCss(t.width)}px;`);
-      if (t.height !== undefined) tDecls.push(`min-height: ${roundCss(t.height)}px;`);
-      if (t.layoutDirection) tDecls.push(`flex-direction: ${t.layoutDirection};`);
-      if (t.gridColumns !== undefined) tDecls.push(`grid-template-columns: repeat(${Math.max(1, Math.round(t.gridColumns))}, minmax(0, 1fr));`);
-      if (t.gap !== undefined) tDecls.push(`gap: ${roundCss(t.gap)}px;`);
-      if (t.padding) tDecls.push(`padding: ${formatPadding(t.padding)};`);
+      appendResponsiveDecls(node.responsive.tablet, undefined, tDecls);
     }
     if (
       isRootAutoLayoutContainer
@@ -2042,17 +2118,7 @@ export function compilePageHtmlCss(
 
     const mDecls: string[] = [];
     if (node.responsive?.mobile) {
-      const m = node.responsive.mobile;
-      if (m.visible === false) mDecls.push('display: none;');
-      else if (m.visible === true && (!node.visible || node.responsive?.tablet?.visible === false)) {
-        mDecls.push(`display: ${restoreDisplay};`);
-      }
-      if (m.width !== undefined) mDecls.push(`width: ${roundCss(m.width)}px;`);
-      if (m.height !== undefined) mDecls.push(`min-height: ${roundCss(m.height)}px;`);
-      if (m.layoutDirection) mDecls.push(`flex-direction: ${m.layoutDirection};`);
-      if (m.gridColumns !== undefined) mDecls.push(`grid-template-columns: repeat(${Math.max(1, Math.round(m.gridColumns))}, minmax(0, 1fr));`);
-      if (m.gap !== undefined) mDecls.push(`gap: ${roundCss(m.gap)}px;`);
-      if (m.padding) mDecls.push(`padding: ${formatPadding(m.padding)};`);
+      appendResponsiveDecls(node.responsive.mobile, node.responsive.tablet, mDecls);
     }
     if (
       isRootAutoLayoutContainer

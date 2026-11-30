@@ -101,10 +101,22 @@ function getAssetById(
   return new Map(assets.map((asset) => [asset.id, asset]));
 }
 
-function imageFitToPreserveAspectRatio(fit: ImageFitMode): string {
-  if (fit === 'contain') return 'xMidYMid meet';
+function imageFitToPreserveAspectRatio(
+  fit: ImageFitMode,
+  posX = 50,
+  posY = 50,
+): string {
   if (fit === 'fill') return 'none';
-  return 'xMidYMid slice';
+  const xAlign = posX < 33 ? 'xMin' : posX > 66 ? 'xMax' : 'xMid';
+  const yAlign = posY < 33 ? 'YMin' : posY > 66 ? 'YMax' : 'YMid';
+  return `${xAlign}${yAlign} ${fit === 'contain' ? 'meet' : 'slice'}`;
+}
+
+function hasCustomImageFocalPosition(node: ImageNode): boolean {
+  return (
+    (node.style.objectPositionX !== undefined && Math.abs(node.style.objectPositionX - 50) > 0.01) ||
+    (node.style.objectPositionY !== undefined && Math.abs(node.style.objectPositionY - 50) > 0.01)
+  );
 }
 
 function buildArrowheadPolygon(
@@ -239,6 +251,7 @@ function NodeStyleDefs({
     if (
       node.type === 'image' &&
       ((node.style.radius ?? 0) > 0 ||
+        hasCustomImageFocalPosition(node) ||
         Boolean(
           node.style.cornerRadii &&
             (node.style.cornerRadii.topLeft > 0 ||
@@ -1014,19 +1027,49 @@ export function NodeShape({
         const href = activeOverride?.imageUrl !== undefined
           ? activeOverride.imageUrl
           : resolveAssetDisplayUrl(asset);
-        const clipAttr = hasRadius ? `url(#${buildImageClipElementId(maskPrefix, imgNode.id)})` : undefined;
+        const posX = Math.max(0, Math.min(100, imgNode.style.objectPositionX ?? 50));
+        const posY = Math.max(0, Math.min(100, imgNode.style.objectPositionY ?? 50));
+        const customFocal = hasCustomImageFocalPosition(imgNode);
+        const clipAttr =
+          hasRadius || customFocal
+            ? `url(#${buildImageClipElementId(maskPrefix, imgNode.id)})`
+            : undefined;
         const strokeColor = imgNode.style.stroke && imgNode.style.stroke !== 'none' ? imgNode.style.stroke : undefined;
         const strokeWidth = imgNode.style.strokeWidth ?? 0;
+        const natW = imgNode.naturalWidth ?? asset?.width;
+        const natH = imgNode.naturalHeight ?? asset?.height;
+        const usePreciseFocalRect =
+          customFocal && imgNode.style.fit !== 'fill' && Boolean(natW && natH && natW > 0 && natH > 0);
+        let drawX = imgNode.x;
+        let drawY = imgNode.y;
+        let drawW = imgNode.width;
+        let drawH = imgNode.height;
+        if (usePreciseFocalRect && natW && natH) {
+          const nw = Math.max(1, imgNode.width);
+          const nh = Math.max(1, imgNode.height);
+          const scale =
+            imgNode.style.fit === 'contain'
+              ? Math.min(nw / natW, nh / natH)
+              : Math.max(nw / natW, nh / natH);
+          drawW = natW * scale;
+          drawH = natH * scale;
+          drawX = imgNode.x + (nw - drawW) * (posX / 100);
+          drawY = imgNode.y + (nh - drawH) * (posY / 100);
+        }
         return (
           <g>
             {href ? (
               <image
                 href={href}
-                x={imgNode.x}
-                y={imgNode.y}
-                width={imgNode.width}
-                height={imgNode.height}
-                preserveAspectRatio={imageFitToPreserveAspectRatio(imgNode.style.fit)}
+                x={drawX}
+                y={drawY}
+                width={drawW}
+                height={drawH}
+                preserveAspectRatio={
+                  usePreciseFocalRect
+                    ? 'none'
+                    : imageFitToPreserveAspectRatio(imgNode.style.fit, posX, posY)
+                }
                 clip-path={clipAttr}
               />
             ) : (

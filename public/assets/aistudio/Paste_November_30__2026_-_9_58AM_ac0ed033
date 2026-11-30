@@ -1,0 +1,937 @@
+FOLIO STUDIO — COMPLETE INSPECTOR AUDIT & IMPROVEMENT
+Contextual Inspector, Responsive Design, Accessibility, Image Controls & UX Refinement
+0. IDENTITAS PEKERJAAN
+Repository:
+budapesservices-dotcom/folio-studio
+Branch:
+codex/pr1-main-reconciliation-20261122
+Audit baseline:
+d2e4e72aa1da9ca5d78cd5ff65886a5f669ea2f6
+Tujuan:
+Menyelesaikan dan meningkatkan Inspector FOLIO Studio agar menjadi Inspector profesional yang kontekstual, lengkap, mudah dipahami pemula, efisien, dan konsisten dengan seluruh mesin FOLIO.
+PERATURAN:
+
+Periksa HEAD terbaru sebelum memulai.
+Jangan mengasumsikan baseline masih sama.
+Kerjakan pada branch PR #17 atau branch kerja turunannya.
+Jangan merge ke main.
+Jangan menghapus pekerjaan yang sudah ada.
+Jangan melakukan redesign workspace secara keseluruhan.
+Jangan membuat mesin baru jika mesin yang ada bisa diperbaiki.
+Jangan mengganti arsitektur project atau format .flop tanpa alasan kuat.
+Pertahankan Native Engine First, Unified Project Model, command history, dan prinsip low-spec.
+Jangan mengorbankan fitur Node Logic, Component System, Animation, Geometry, dan Codegen.
+
+Ini bukan tugas kosmetik. Kerjakan audit, implementasi, dan validasi secara nyata.
+
+1. KONDISI AWAL YANG HARUS DIPERTAHANKAN
+Contextual Inspector sudah diimplementasikan.
+File penting:
+
+src/app/InspectorPanel.tsx
+src/app/workspace/inspectorContext.ts
+src/app/workspace/inspectorPanelTypes.ts
+src/app/workspace/InspectorSizePositionSection.tsx
+src/app/workspace/InspectorFrameLayoutSection.tsx
+src/app/workspace/InspectorAppearanceSection.tsx
+src/app/workspace/InspectorTypographySection.tsx
+src/app/workspace/InspectorResponsiveSemanticSection.tsx
+src/app/workspace/inspectorResponsiveHelpers.ts
+src/app/workspace/InspectorAdvancedSection.tsx
+src/app/workspace/InspectorComponentLogicSection.tsx
+src/app/workspace/InspectorModernEffectsSection.tsx
+src/engines/layout/autoLayout.ts
+src/engines/codegen/a11yAudit.ts
+src/core/document/types.ts
+tests/contextualInspector.test.tsx
+
+Kemampuan yang sudah ada dan harus dipertahankan:
+
+Contextual Inspector untuk tujuh kategori objek.
+Image Fit dan Image Alt Text.
+Text Wrapping.
+Typography.
+Flex dan Grid.
+Responsive Desktop, Tablet, Mobile.
+Inheritance dan Reset Override.
+Basic dan Advanced.
+Accessibility audit.
+Design Token Bindings.
+Component Variant, Slot, Overrides.
+Vector Controls, Trim Path, Masking.
+Interactive States.
+Node Logic.
+Reset properti dan Undo/Redo.
+
+Jangan mengimplementasikan ulang kemampuan tersebut secara terpisah.
+
+2. PRIORITAS A — ACCESSIBILITY HARUS JUJUR DAN DAPAT DIPERCAYA
+Temuan audit:
+InspectorAdvancedSection.tsx menampilkan:
+"WCAG AA & Semantic checks passed"
+ketika nodeA11yIssues.length === 0.
+Hal ini bisa menyesatkan karena:
+
+Data project atau halaman tidak tersedia.
+Pemeriksaan hanya memfilter masalah berdasarkan node yang dipilih.
+Masalah tingkat halaman tidak terlihat pada Inspector objek.
+Pemeriksaan Alt Text belum masuk ke daftar audit.
+Tidak semua aspek WCAG sudah diperiksa.
+
+2.1 Buat status audit yang benar
+Gunakan status yang jelas:
+
+
+Not Checked / Belum Diperiksa
+Jika project atau halaman tidak tersedia.
+
+
+Passed / Lulus
+Jika seluruh pemeriksaan yang relevan telah dilakukan dan tidak menemukan masalah.
+
+
+Issues Found / Ada Masalah
+Jika ditemukan error atau warning.
+
+
+Partial / Pemeriksaan Sebagian
+Jika hanya sebagian aspek dapat diperiksa secara statis.
+
+
+Jangan pernah menyebut pemeriksaan terbatas sebagai "Full WCAG Compliance".
+Gunakan label yang akurat:
+"Automated Accessibility Checks"
+bukan klaim bahwa seluruh website sudah pasti memenuhi WCAG.
+2.2 Tambahkan pemeriksaan Image Alt Text
+Audit setiap ImageNode:
+
+alt === undefined: warning, teks alternatif belum ditentukan.
+alt === '': valid untuk gambar dekoratif.
+alt berisi deskripsi: valid untuk gambar informatif.
+ariaLabel tidak boleh dianggap otomatis menggantikan alt pada elemen <img>.
+
+Jangan memaksa semua gambar memiliki teks alternatif karena gambar dekoratif memang boleh mempunyai alt kosong.
+Tambahkan quick fix yang aman:
+
+Set as Decorative (alt="").
+Edit Alt Text.
+Fokuskan Inspector pada node bermasalah.
+
+Jangan membuat deskripsi gambar otomatis yang tidak memiliki dasar.
+2.3 Pemeriksaan halaman
+Tambahkan halaman Accessibility Overview yang dapat menampilkan:
+
+Total error.
+Total warning.
+Total informasi.
+Pemeriksaan yang berhasil.
+Daftar node bermasalah.
+Masalah struktur halaman.
+Heading hierarchy.
+Link tanpa tujuan.
+Interactive element tanpa nama.
+Text contrast.
+
+Masalah seperti Missing H1 dan Multiple H1 harus muncul pada Page Overview, bukan hilang hanya karena Inspector sedang memilih satu objek.
+2.4 Koreksi status contrast
+Periksa kalkulasi contrast:
+
+Warna foreground.
+Background efektif.
+Alpha/transparency.
+Large text vs normal text.
+Design Token yang aktif.
+Nested container.
+Background gradient.
+
+Jika background tidak bisa diketahui secara akurat, tunjukkan "Unable to determine" atau "Partial", bukan Passed.
+Jangan mengarang nilai contrast.
+2.5 Performa audit
+Audit halaman tidak boleh menghitung seluruh elemen berulang kali pada setiap perubahan kecil tanpa kebutuhan.
+Gunakan pendekatan:
+
+Memoization dengan dependency yang tepat.
+Audit hanya saat project/page/node relevan berubah.
+Hindari pekerjaan berat pada setiap input keystroke.
+Gunakan debounce hanya bila diperlukan dan tidak membuat status basi.
+Jangan membuat Worker khusus tanpa bukti kebutuhan.
+
+Pastikan hasil audit tidak tertinggal dari perubahan pengguna.
+
+3. PRIORITAS B — RESPONSIVE INSPECTOR PROFESIONAL
+Temuan audit:
+ResponsiveNodeOverride sekarang hanya menyediakan:
+
+visible
+width
+height
+layoutDirection
+gridColumns
+gap
+padding
+
+Sistem pewarisan Desktop → Tablet → Mobile sudah ada dan harus dipertahankan.
+Jangan merusak:
+
+Tablet mewarisi Desktop.
+Mobile mewarisi Tablet, lalu Desktop.
+Reset satu properti.
+Reset satu breakpoint.
+Reset semua override.
+Undo/Redo.
+CSS media query export.
+Preview.
+React export.
+
+3.1 Lengkapi responsive layout
+Tambahkan override yang benar-benar dibutuhkan:
+Untuk container:
+
+Flex direction.
+Flex wrap.
+Justify Content.
+Align Items.
+Gap / Row Gap / Column Gap jika model mendukung.
+Padding.
+Grid Columns.
+Grid Template / konfigurasi Grid jika aman.
+Overflow hanya apabila didukung dengan jelas.
+
+Untuk child:
+
+Width.
+Height.
+Width Sizing Mode (Fixed / Fill / Hug / Relative jika tersedia).
+Height Sizing Mode.
+Align Self.
+Flex Grow.
+Grid Column Span.
+Grid Row Span.
+Aspect Ratio bila relevan.
+
+PENTING:
+Jangan menambahkan kontrol yang hanya mengubah model tetapi tidak diterapkan pada Canvas dan Export.
+3.2 Responsive Typography
+Tambahkan override breakpoint untuk TextNode:
+
+Font Size.
+Line Height.
+Letter Spacing.
+Text Alignment.
+Vertical Alignment jika secara semantik relevan.
+Text Wrapping.
+Text Transform hanya jika ada kebutuhan nyata.
+
+Contoh:
+Desktop:
+
+Font 48px.
+Alignment left.
+
+Tablet:
+
+Font 36px.
+
+Mobile:
+
+Font 28px.
+Alignment center.
+
+Jangan mengubah nilai Desktop ketika pengguna mengedit Mobile.
+3.3 Responsive Image
+Tambahkan bila didukung:
+
+Object Fit (Cover / Contain / Fill).
+Object Position / focal point X-Y.
+Width dan Height.
+Visibility.
+
+Contoh:
+Desktop menampilkan gambar penuh.
+Mobile mengubah crop/focal point agar subjek tetap terlihat.
+Jangan menambahkan kontrol Crop yang hanya memindahkan gambar secara visual tetapi hasil export tidak mengikuti.
+3.4 Responsive State & Inheritance UI
+Setiap property harus memperlihatkan:
+
+Nilai efektif saat ini.
+Sumber nilai: Desktop, Tablet, atau Mobile.
+Apakah nilai merupakan override lokal atau inheritance.
+Tombol Reset/Inherit per property.
+
+Tambahkan indikator yang mudah dipahami:
+
+Inherited from Desktop.
+Inherited from Tablet.
+Custom override.
+
+Reset harus hanya menghapus properti yang dipilih pada breakpoint tersebut.
+Jangan menghapus override properti lainnya.
+3.5 Breakpoint Preview
+Pastikan ketika pengguna memilih Desktop, Tablet, atau Mobile:
+
+Canvas menampilkan ukuran breakpoint yang benar.
+Layout dihitung ulang.
+Inspector menampilkan nilai efektif.
+Perubahan dapat diuji tanpa mengubah breakpoint lain.
+Preview dan export menggunakan nilai yang sama.
+
+Jika ada fitur breakpoint yang belum didukung mesin, dokumentasikan dengan jelas dan jangan membuat UI palsu.
+
+4. PRIORITAS C — IMAGE INSPECTOR
+Saat Image dipilih, Inspector harus menjadi alat pengaturan gambar yang lengkap.
+4.1 Pertahankan fungsi yang sudah ada
+
+Image Fit: Cover, Contain, Fill.
+Alt Text.
+Decorative Image (alt="").
+Alt Text Reset.
+Border.
+Radius.
+Opacity.
+Effects.
+Responsive.
+
+4.2 Tambahkan Replace Image
+Pengguna dapat mengganti sumber gambar pada ImageNode yang sudah ada tanpa harus menghapus objek dan membuat objek baru.
+Persyaratan:
+
+Pertahankan node ID.
+Pertahankan posisi.
+Pertahankan ukuran dan rotasi.
+Pertahankan parent/hierarchy.
+Pertahankan styling jika masih relevan.
+Update assetId.
+Perbarui naturalWidth dan naturalHeight.
+Berikan pilihan mempertahankan atau memperbarui Alt Text.
+Jangan merusak project asset reference.
+Periksa penyimpanan .flop.
+
+4.3 Tambahkan Crop & Focal Position
+Jika model gambar memungkinkan, tambahkan:
+
+Crop mode.
+Object Position X.
+Object Position Y.
+Focal point visual control.
+
+Contoh:
+Gambar portrait dengan wajah di sisi kiri harus tetap memperlihatkan wajah ketika digunakan pada kartu kecil.
+Pastikan hasilnya sama pada:
+
+Canvas.
+Live Preview.
+HTML/CSS Export.
+React TSX Export.
+
+Jangan membuat crop editor yang hanya dekoratif atau tidak menghasilkan CSS/HTML yang benar.
+4.4 Image Accessibility
+Tampilkan:
+
+Alt Text.
+Decorative toggle.
+Status alt.
+Aria Label secara terpisah di Advanced bila memang relevan.
+
+Jangan menggabungkan alt dengan aria-label.
+
+5. PRIORITAS D — IDENTITAS FRAME DAN SECTION
+Temuan:
+Frame dengan isSection masih dapat dikenali sebagai FRAME biasa pada resolveInspectorTypeTag.
+Perbaiki identitas objek agar jelas.
+Contoh:
+
+FRAME
+SECTION
+SHAPE CONTAINER
+GROUP
+TEXT
+IMAGE
+PATH
+COMPONENT
+
+Jika Frame mempunyai isSection === true, tampilkan SECTION atau FRAME · SECTION.
+Section Inspector sebaiknya menampilkan:
+
+Semantic HTML Tag = <section>.
+Nama section.
+Size & Position.
+Layout.
+Appearance.
+Overflow.
+Responsive.
+Accessibility.
+Section ID / Anchor bila tersedia.
+
+Bedakan:
+
+Tool Section di kanvas.
+Semantic HTML <section> saat export.
+
+Jangan menganggap keduanya selalu sama.
+Pastikan ekspor tetap benar:
+
+Frame biasa: semantic tag sesuai pilihan/default.
+Section khusus: <section> jika memang kontrak model menyatakan demikian.
+
+Jangan mengubah semantic tag pengguna secara diam-diam.
+
+6. PRIORITAS E — CONTEXTUAL LAYOUT DAN CHILD CONTROLS
+Saat memilih Frame/Container:
+Tampilkan pengaturan container:
+
+Freeform.
+Flex.
+Grid.
+Direction.
+Wrap.
+Gap.
+Padding.
+Justify.
+Align.
+Grid columns.
+Grid rows.
+Auto-fit.
+Custom tracks jika tersedia.
+Overflow.
+Scroll behavior yang didukung.
+
+Saat memilih child di dalam Flex:
+Tampilkan hanya pengaturan child yang relevan:
+
+Fixed.
+Fill.
+Hug.
+Relative jika ada.
+Flex Grow.
+Align Self.
+Min/Max.
+Aspect Ratio.
+
+Saat memilih child di dalam Grid:
+Tampilkan:
+
+Grid Column Span.
+Grid Row Span.
+Full-width.
+Child sizing.
+Alignment.
+
+Pengaturan child harus mudah ditemukan ketika child berada di dalam parent Flex/Grid.
+Jangan menampilkan Container Layout seolah-olah child biasa adalah parent.
+Perjelas label:
+
+Container Layout.
+Flex Child.
+Grid Item.
+
+Default accordion harus mempertimbangkan konteks parent. Jika pengguna memilih child dalam Flex/Grid, buka pengaturan child yang paling relevan secara otomatis bila bermanfaat.
+Jangan membuka semua accordion sekaligus.
+
+7. PRIORITAS F — COMPONENT INSPECTOR
+Pertahankan semua kemampuan yang sudah berjalan:
+
+Component Contract.
+Variant Axes.
+Named Slots.
+Component Overrides.
+Node Logic enable/disable.
+Detach Instance.
+Reset Overrides.
+
+Audit kemampuan override yang sekarang terbatas pada teks dan fill.
+Kembangkan secara bertahap bila model dan codegen mendukung:
+
+Text.
+Fill.
+Stroke.
+Radius.
+Visibility.
+Image asset.
+Properti komponen lain yang aman.
+
+Pastikan:
+
+Master Component tidak ikut berubah ketika Instance Override diedit.
+Instance lain tidak terpengaruh.
+Reset satu override tidak menghapus override lain.
+Variant tidak menimpa override tanpa aturan eksplisit.
+Slot tetap bekerja.
+Node Logic tetap bekerja.
+Undo/Redo benar.
+Export HTML dan React konsisten.
+
+Jangan membuka semua properti sebagai override secara otomatis. Gunakan kontrak komponen yang jelas.
+
+8. PRIORITAS G — CONTEXTUAL INSPECTOR UX
+Tujuan utama:
+Inspector tidak boleh menampilkan menu yang tidak relevan hanya karena fiturnya tersedia.
+Gunakan satu Inspector dan satu sumber kebenaran pengaturan.
+Pertahankan resolveInspectorContext sebagai pusat keputusan konteks atau tingkatkan secara terstruktur.
+Hindari conditional yang tersebar di banyak file tanpa aturan yang jelas.
+8.1 Susunan umum yang direkomendasikan
+
+Object Header.
+Size & Position.
+Typography / Appearance / Layout sesuai objek.
+Responsive.
+Effects bila relevan.
+Component / Logic bila relevan.
+Advanced.
+
+Tidak semua kategori harus muncul untuk semua objek.
+8.2 Basic vs Advanced
+Basic berisi:
+
+Ukuran.
+Posisi.
+Warna.
+Typography.
+Layout.
+Image Fit.
+Border/Radius sesuai objek.
+Responsive yang sering dipakai.
+
+Advanced berisi:
+
+HTML semantic.
+HTML ID.
+CSS Class.
+ARIA.
+Constraints.
+CSS positioning.
+Z-index.
+Cursor.
+Pointer Events.
+User Select.
+Design Token Binding.
+Pengaturan teknis lanjutan.
+
+Pengaturan aktif harus tetap terlihat melalui badge/count walaupun berada di Advanced.
+Jangan memindahkan pengaturan ke tempat yang sulit ditemukan tanpa penanda.
+8.3 Perbaiki default accordion
+Saat objek berubah, status accordion harus:
+
+Mengikuti objek baru.
+Tidak membawa keadaan salah dari objek sebelumnya.
+Membuka bagian yang benar-benar relevan.
+Menjaga pilihan pengguna ketika perubahan hanya terjadi pada nilai objek yang sama.
+
+Pastikan pergantian selection tidak membuat input draft menampilkan nilai objek sebelumnya.
+8.4 Label dan penjelasan
+Gunakan bahasa sederhana dan konsisten.
+Contoh:
+
+Width → Lebar.
+Height → Tinggi.
+Gap → Jarak antar elemen.
+Padding → Jarak bagian dalam.
+Align Self → Posisi elemen di dalam parent.
+Object Fit → Cara gambar memenuhi kotak.
+Inherit → Ikuti pengaturan induk.
+Override → Pengaturan khusus untuk ukuran layar ini.
+
+Boleh tetap menampilkan istilah teknis Inggris kecil sebagai pendamping agar pengguna profesional tetap familiar.
+8.5 Inspector sempit
+Pastikan Inspector nyaman pada lebar 248px dan lebih lebar.
+Persyaratan:
+
+Tidak ada horizontal overflow.
+Input tidak terpotong.
+Label tidak bertumpuk.
+Tombol masih dapat digunakan.
+Accordion tidak memakan ruang secara berlebihan.
+Advanced tetap bisa diakses.
+Tidak membuat render berat.
+
+
+9. PRIORITAS H — RESET, INHERIT, DAN UNDO/REDO
+Audit semua reset controls.
+Setiap reset harus:
+
+Hanya mengubah property yang dipilih.
+Tidak menghapus property lain.
+Mengembalikan nilai yang benar.
+Memanggil commit edit yang benar.
+Bisa di-Undo.
+Bisa di-Redo.
+Tidak menyisakan draft UI yang stale.
+
+Cakupan:
+
+Rotation.
+Opacity.
+Effects.
+Alt Text.
+Text Wrap.
+Border.
+Radius.
+Responsive Field.
+Responsive Breakpoint.
+Component Override.
+Design Token Binding.
+Positioning.
+Constraints.
+
+Bedakan:
+
+Reset to Default.
+Inherit from Parent.
+Reset Override.
+Unbind Design Token.
+
+Jangan menyamakan empat operasi tersebut.
+
+10. PRIORITAS I — DESIGN TOKENS DAN SOURCE OF TRUTH
+Audit Design Token Binding:
+
+Fill.
+Stroke.
+Radius.
+Gap.
+Padding.
+Font Size.
+
+Pastikan:
+
+Token hanya muncul untuk objek yang mendukungnya.
+Nilai efektif terlihat.
+Pengguna mengerti ketika nilai berasal dari token.
+Mengganti token memperbarui hasil visual.
+Menghapus binding mengembalikan custom value dengan aturan yang jelas.
+Tidak terjadi konflik antara token, pseudo state, dan breakpoint override.
+
+Jangan tampilkan pilihan token yang tidak memiliki jenis kompatibel.
+
+11. PRIORITAS J — MODERN EFFECTS DAN INTERACTIVE STATES
+Audit efek:
+
+Drop Shadow.
+Blur.
+Filters.
+Blend Mode.
+Masking.
+Hover.
+Active.
+Focus.
+Disabled.
+Transition.
+
+Pastikan setiap pengaturan hanya tampil ketika objek mendukungnya.
+Jangan menganggap semua object group, path, image, dan component instance memiliki kemampuan rendering yang sama.
+Periksa:
+
+Canvas.
+Live Preview.
+HTML/CSS.
+React export.
+Animation.
+Node Logic.
+
+Pastikan reset efek tidak menghapus state override yang tidak terkait.
+Jangan merusak Motion Engine dan keyframe properties.
+
+12. PRIORITAS K — HILANGKAN SUMBER DUPLIKASI DAN KODE TIDAK AKTIF
+Audit:
+InspectorWebLayoutSection.tsx
+File ini berpotensi menjadi implementasi lama/alternatif karena InspectorPanel utama menggunakan InspectorFrameLayoutSection dan InspectorResponsiveSemanticSection.
+Lakukan:
+
+Cari seluruh pemakai InspectorWebLayoutSection.
+Identifikasi apakah masih digunakan oleh editor lain, Component Canvas, atau mode lain.
+Bandingkan fungsi yang tumpang tindih.
+Tentukan satu sumber kebenaran untuk setiap pengaturan.
+Jika benar-benar tidak digunakan, pindahkan atau hapus hanya setelah bukti lengkap.
+Jangan menghapus fungsi unik yang masih diperlukan.
+Tambahkan dokumentasi singkat mengenai pembagian tanggung jawab Inspector.
+
+Jangan membuat dua sistem yang mengedit properti layout/responsive dengan cara berbeda.
+
+13. KUALITAS ARSITEKTUR DAN PERFORMA
+Prinsip:
+
+Single source of truth.
+Context resolver bersifat pure bila memungkinkan.
+Pisahkan UI dari transformasi data.
+Hindari prop drilling yang semakin rumit tanpa manfaat.
+Pertahankan modul kecil dan mudah diuji.
+Hindari duplikasi state.
+Hindari perhitungan layout yang tidak diperlukan.
+Hindari efek samping saat render.
+Tidak menambah dependency baru tanpa kebutuhan kuat.
+Utamakan solusi ringan untuk laptop low-spec.
+
+Periksa memoization comparator secara teliti.
+Jangan sampai memo menyebabkan:
+
+UI tidak memperbarui nilai.
+Alt Text tertinggal.
+Breakpoint lama tampil setelah selection berubah.
+Component override tidak terlihat.
+Typography tidak memperbarui.
+Responsive source tag salah.
+
+Jangan menambahkan caching yang membuat data project tidak konsisten.
+
+14. PENGUJIAN WAJIB
+Tambahkan atau perbarui pengujian berikut.
+A. Contextual Visibility
+
+Text tidak menampilkan Image Fit, Border, dan Radius.
+Image tidak menampilkan Typography.
+Shape tidak menampilkan Image Fit.
+Frame menampilkan Container Layout.
+Section diberi identitas yang tepat.
+Group tidak menampilkan properti Shape yang tidak dimiliki.
+Path menampilkan Vector dan Trim Path.
+Component Instance menampilkan Overrides.
+Child Flex/Grid menampilkan pengaturan child yang sesuai.
+
+B. Accessibility
+
+Missing Alt Text menghasilkan warning.
+Empty Alt Text untuk decorative image dinilai valid.
+Aria Label tetap terpisah dari Alt Text.
+Missing H1 muncul di Page Overview.
+Multiple H1 muncul di Page Overview.
+Contrast tidak dinilai Passed bila backdrop tidak diketahui.
+No Project/No Page tidak menampilkan status Passed.
+Quick Fix tidak menghapus informasi lain.
+
+C. Responsive
+
+Desktop base tetap tidak berubah ketika Tablet diedit.
+Tablet tidak mengubah Mobile secara langsung.
+Mobile mewarisi Tablet lalu Desktop.
+Reset satu property mempertahankan property lain.
+Reset breakpoint tidak menghapus breakpoint lain.
+Reset All benar-benar menghapus override.
+Typography override berfungsi bila diimplementasikan.
+Image focal override berfungsi bila diimplementasikan.
+Flex/Grid responsive diterapkan ke Auto Layout.
+Breakpoint Preview dan Export konsisten.
+
+D. Image
+
+Replace Image mempertahankan node ID.
+Asset reference valid.
+Natural dimensions diperbarui.
+Alt Text dipertahankan atau diubah sesuai pilihan pengguna.
+Crop/focal position tampil konsisten di Canvas, Preview, HTML/CSS, React.
+
+E. Context and UX
+
+Default accordion sesuai object type.
+Default accordion sesuai parent layout.
+Selection change membersihkan draft lama.
+Narrow Inspector tidak overflow.
+Tidak ada menu kosong.
+Tidak ada kontrol duplikat.
+Kontrol aktif tetap terlihat di Advanced badge.
+
+F. Component
+
+Master tidak berubah ketika instance di-override.
+Instance lain tidak berubah.
+Reset satu override aman.
+Variant tetap bekerja.
+Named Slot tetap bekerja.
+Node Logic tetap bekerja.
+Detach Instance tetap bekerja.
+Undo/Redo tetap benar.
+
+G. Regression
+
+Canvas layout.
+Component Canvas.
+Main Canvas.
+Node Logic.
+Live Preview.
+Export HTML/CSS.
+Export React.
+.flop save/load.
+Animation/keyframes.
+Design Tokens.
+Selection multi-object.
+
+Jangan mengubah test agar sekadar lulus. Perbaiki implementation atau perbaiki asumsi test jika test terbukti tidak mencerminkan perilaku yang benar.
+
+15. QUALITY GATES DAN CI
+Jalankan sesuai package scripts yang tersedia:
+
+npm ci
+npm run check
+npm run test:unit
+npm run test:browser
+npm run build
+npm run lint
+
+Jangan mengklaim lulus jika belum dijalankan.
+Catat:
+
+Jumlah test file.
+Jumlah test passed.
+Jumlah failed.
+Browser result.
+Type-check.
+Build.
+Lint.
+Waktu penting bila tersedia.
+
+Jika ada kegagalan di luar area Inspector, pisahkan dari regresi Inspector. Namun jangan mengabaikannya.
+Periksa juga CI GitHub terbaru dan pastikan build dilakukan pada commit yang benar.
+Khusus browser test componentRecovery.browser.test.mjs:
+Audit baseline d2e4e72 memiliki kegagalan:
+expected [0, 1] to deeply equal [1, 0]
+pada pemeriksaan urutan event fase pemulihan/penghapusan.
+Cari akar masalah sebenarnya:
+
+Jangan mengganti urutan ekspektasi hanya untuk meluluskan test.
+Verifikasi event runtime yang sesungguhnya.
+Jangan mengubah komponen recovery kecuali terbukti terkait.
+Pastikan test stabil dan tidak flaky.
+
+
+16. URUTAN EKSEKUSI
+Kerjakan dalam urutan ini:
+PHASE 0 — RE-AUDIT
+
+Ambil HEAD terbaru.
+Petakan file dan alur Inspector.
+Catat baseline test.
+Pastikan tidak ada pekerjaan baru yang belum commit.
+
+PHASE 1 — ACCESSIBILITY CORRECTNESS
+
+Status audit jujur.
+Image Alt audit.
+Page-level overview.
+Contrast uncertainty.
+Audit performance.
+
+PHASE 2 — RESPONSIVE EXPANSION
+
+Lengkapi model yang diperlukan.
+Typography override.
+Layout child/container override.
+Image fit/focal override.
+Preview/Canvas/Export parity.
+Undo/Redo.
+
+PHASE 3 — IMAGE AND SECTION UX
+
+Replace Image.
+Crop/focal controls.
+Section identity.
+Semantic consistency.
+
+PHASE 4 — CONTEXTUAL INSPECTOR UX
+
+Child layout context.
+Better accordion defaults.
+Basic/Advanced cleanup.
+Responsive labels.
+Component Inspector refinements.
+
+PHASE 5 — CONSOLIDATION AND REGRESSION
+
+Audit duplicate/legacy Inspector.
+Check memoization.
+Run full quality gates.
+Test all editor targets.
+Confirm no regressions.
+
+Jangan berhenti setelah Phase 0 dan hanya menyerahkan laporan. Lanjutkan implementasi.
+Jika satu fitur membutuhkan perubahan arsitektur yang terlalu besar atau belum aman, jangan paksakan implementasi setengah jadi. Dokumentasikan alasan, pertahankan kontrak saat ini, dan selesaikan bagian lain yang independen.
+
+17. BATASAN PENTING
+Jangan:
+
+Mengubah seluruh UI workspace.
+Mengubah theme/font/logo.
+Membongkar Canvas Engine.
+Mengganti Auto-Layout Engine secara total.
+Mengganti struktur .flop.
+Menghapus Node Logic.
+Menghapus Component Contract.
+Mengubah Animation Engine.
+Mengubah export format tanpa kebutuhan.
+Menambah library besar.
+Membuat fitur palsu yang hanya mengubah tampilan Inspector.
+Menyembunyikan fitur profesional secara permanen.
+Menghapus menu penting demi membuat Inspector terlihat sederhana.
+
+Fokus pada Inspector dan integrasi yang memang dibutuhkan oleh fungsi Inspector.
+
+18. DEFINITION OF DONE
+Pekerjaan dianggap selesai jika:
+
+Inspector menyesuaikan objek yang dipilih.
+Tidak ada pengaturan yang tidak relevan atau duplikat.
+Accessibility tidak memberikan klaim kelulusan palsu.
+Image Alt Text terintegrasi dari model sampai export.
+Responsive memiliki kontrol yang berguna dan benar-benar bekerja.
+Reset dan Inherit aman.
+Image controls berguna secara nyata.
+Section dan Frame teridentifikasi dengan jelas.
+Child Flex/Grid mudah diatur.
+Component Contract dan Node Logic tetap bekerja.
+Basic/Advanced rapi.
+Inspector tetap ringan dan nyaman pada panel sempit.
+Canvas, Preview, Export, .flop, Undo/Redo konsisten.
+Quality gates lulus, atau seluruh pengecualian dilaporkan secara jujur.
+
+
+19. LAPORAN AKHIR
+Berikan laporan ringkas dan faktual:
+A. Baseline
+
+HEAD sebelum pekerjaan.
+Branch.
+Kondisi CI.
+
+B. Implementasi
+
+File yang berubah.
+Fitur yang diperbaiki.
+Fitur yang ditambahkan.
+Fitur yang tidak jadi ditambahkan dan alasannya.
+
+C. Audit hasil
+
+Object Inspector mana yang sudah selesai.
+Accessibility.
+Responsive.
+Image.
+Section.
+Flex/Grid Child.
+Component.
+Advanced.
+
+D. Pengujian
+
+Type-check.
+Unit tests.
+Browser tests.
+Build.
+Lint.
+Manual visual acceptance jika dilakukan.
+
+E. Risiko yang tersisa
+
+Bug.
+Fitur belum terhubung.
+Batasan model.
+Perlu pemeriksaan manual.
+
+F. Git
+
+Commit SHA.
+Branch.
+PR.
+Preview URL jika tersedia.
+
+JANGAN mengarang hasil test, commit, preview, atau manual acceptance.
+TUJUAN AKHIR:
+FOLIO Inspector harus terasa seperti asisten profesional yang memahami objek yang sedang dipilih. Pengguna pemula hanya melihat pengaturan yang mereka butuhkan, sedangkan pengguna profesional tetap memiliki kendali penuh melalui Advanced.
+Inspector harus membantu pengguna membuat website sungguhan, bukan sekadar menjadi panel berisi angka dan warna.
+Selesaikan implementasi secara aman, teruji, ringan, dan konsisten dengan arsitektur FOLIO Studio.

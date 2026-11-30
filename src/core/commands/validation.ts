@@ -649,9 +649,11 @@ function isDesignNodeData(value: unknown): value is DesignNode {
     if (value.naturalWidth !== undefined && (!isFiniteNumber(value.naturalWidth) || value.naturalWidth <= 0)) return false;
     if (value.naturalHeight !== undefined && (!isFiniteNumber(value.naturalHeight) || value.naturalHeight <= 0)) return false;
     const style = value.style;
-    if (!hasOnlyKeys(style, ['fit', 'radius', 'radiusUnit', 'cornerRadii', 'stroke', 'strokeWidth', 'strokeWidthUnit', 'strokeStyle', 'borderSides'])) return false;
+    if (!hasOnlyKeys(style, ['fit', 'objectPositionX', 'objectPositionY', 'radius', 'radiusUnit', 'cornerRadii', 'stroke', 'strokeWidth', 'strokeWidthUnit', 'strokeStyle', 'borderSides'])) return false;
     return (
       IMAGE_FIT_VALUES.has(String(style.fit)) &&
+      (style.objectPositionX === undefined || (isFiniteNumber(style.objectPositionX) && style.objectPositionX >= 0 && style.objectPositionX <= 100)) &&
+      (style.objectPositionY === undefined || (isFiniteNumber(style.objectPositionY) && style.objectPositionY >= 0 && style.objectPositionY <= 100)) &&
       (style.radius === undefined || (isFiniteNumber(style.radius) && style.radius >= 0)) &&
       (style.radiusUnit === undefined || isCssLengthUnit(style.radiusUnit)) &&
       (style.cornerRadii === undefined || isCornerRadiiConfig(style.cornerRadii)) &&
@@ -670,9 +672,11 @@ function isDesignNodeData(value: unknown): value is DesignNode {
     const validOverrides = Object.entries(value.overrides).every(([childId, override]) =>
       isNonEmptyString(childId) &&
       isRecord(override) &&
-      hasOnlyKeys(override, ['fill', 'text']) &&
+      hasOnlyKeys(override, ['fill', 'stroke', 'text', 'visible']) &&
       (override.fill === undefined || (typeof override.fill === 'string' && override.fill.length <= 128)) &&
-      (override.text === undefined || (typeof override.text === 'string' && override.text.length <= 10000)),
+      (override.stroke === undefined || (typeof override.stroke === 'string' && override.stroke.length <= 128)) &&
+      (override.text === undefined || (typeof override.text === 'string' && override.text.length <= 10000)) &&
+      (override.visible === undefined || typeof override.visible === 'boolean'),
     );
     if (!validOverrides) return false;
     if (value.variantSelection !== undefined) {

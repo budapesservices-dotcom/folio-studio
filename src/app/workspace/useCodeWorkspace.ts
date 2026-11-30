@@ -368,12 +368,15 @@ export function useCodeWorkspace({
       asyncA11yReport ?? {
         pageId: previewPage.id,
         pageName: previewPage.name,
+        status: 'not-checked',
         score: 100,
         passedChecks: 0,
         errorCount: 0,
         warningCount: 0,
         infoCount: 0,
+        undeterminedCount: 0,
         issues: [],
+        undeterminedChecks: [],
       },
     [syncA11yReport, asyncA11yReport, previewPage.id, previewPage.name],
   );

@@ -749,8 +749,10 @@ function renderImageNode(
           : Math.max(nw / iw, nh / ih);
       const dw = iw * scale;
       const dh = ih * scale;
-      const dx = node.x + (nw - dw) * 0.5;
-      const dy = node.y + (nh - dh) * 0.5;
+      const posX = Math.max(0, Math.min(100, node.style.objectPositionX ?? 50)) / 100;
+      const posY = Math.max(0, Math.min(100, node.style.objectPositionY ?? 50)) / 100;
+      const dx = node.x + (nw - dw) * posX;
+      const dy = node.y + (nh - dh) * posY;
       ctx.drawImage(img, dx, dy, dw, dh);
     }
   } else {

@@ -47,6 +47,8 @@ export interface InspectorAdvancedSectionProps {
   activePageId?: string;
   onUpdateSelected: (patch: Partial<DesignNode>) => void;
   onApplyAutoLayout: (containerId: string) => void;
+  onSelectNode?: (nodeId: string) => void;
+  onFocusImageAlt?: () => void;
   onCommitEdit: () => void;
 }
 
@@ -135,6 +137,8 @@ export function InspectorAdvancedSection({
   activePageId,
   onUpdateSelected,
   onApplyAutoLayout,
+  onSelectNode,
+  onFocusImageAlt,
   onCommitEdit,
 }: InspectorAdvancedSectionProps) {
   const [idDraft, setIdDraft] = useState<string | null>(null);
@@ -142,6 +146,7 @@ export function InspectorAdvancedSection({
   const [hrefDraft, setHrefDraft] = useState<string | null>(null);
   const [ariaDraft, setAriaDraft] = useState<string | null>(null);
   const [showMinMax, setShowMinMax] = useState(false);
+  const [pageOverviewOpen, setPageOverviewOpen] = useState(false);
 
   useEffect(() => {
     setIdDraft(null);
@@ -153,6 +158,7 @@ export function InspectorAdvancedSection({
   const effectiveTag = selectedNode.semanticTag ?? resolveSemanticTag(selectedNode);
   const isImage = selectedNode.type === 'image';
   const isText = selectedNode.type === 'text';
+  const isSection = selectedNode.type === 'frame' && selectedNode.isSection === true;
   const isGroup = selectedNode.type === 'group';
   const isInstance = selectedNode.type === 'component-instance';
   const isContainer =
@@ -160,13 +166,35 @@ export function InspectorAdvancedSection({
   const parentLayout = parentNode?.layout;
   const isInsideAutoLayout = Boolean(parentLayout && parentLayout.mode !== 'none');
 
-  const nodeA11yIssues = useMemo(() => {
-    if (!project || !activePageId) return [];
+  const pageA11yReport = useMemo(() => {
+    if (!project || !activePageId) return null;
     const page = project.pages.find((p) => p.id === activePageId);
-    if (!page) return [];
-    const report = auditPageAccessibility(project, page);
-    return report.issues.filter((issue) => issue.nodeId === selectedNode.id);
-  }, [project, activePageId, selectedNode]);
+    if (!page) return null;
+    return auditPageAccessibility(project, page);
+  }, [project, activePageId]);
+
+  const nodeA11yIssues = useMemo(
+    () => (pageA11yReport ? pageA11yReport.issues.filter((issue) => issue.nodeId === selectedNode.id) : []),
+    [pageA11yReport, selectedNode.id],
+  );
+
+  const nodeUndeterminedChecks = useMemo(
+    () =>
+      pageA11yReport
+        ? pageA11yReport.undeterminedChecks.filter((entry) => entry.nodeId === selectedNode.id)
+        : [],
+    [pageA11yReport, selectedNode.id],
+  );
+
+  const nodeA11yStatus: 'not-checked' | 'issues' | 'partial' | 'passed' = !pageA11yReport
+    ? 'not-checked'
+    : nodeA11yIssues.some((issue) => issue.severity === 'error' || issue.severity === 'warning')
+      ? 'issues'
+      : nodeUndeterminedChecks.length > 0 || nodeA11yIssues.length > 0
+        ? 'partial'
+        : isText || isImage || effectiveTag === 'button' || effectiveTag === 'a' || /^h[1-6]$/.test(effectiveTag)
+          ? 'passed'
+          : 'partial';
 
   const layoutChild: NodeLayoutChildConfig = {
     widthMode: 'fixed',
@@ -323,13 +351,34 @@ export function InspectorAdvancedSection({
             if (e.key === 'Enter') e.currentTarget.blur();
           }}
         />
-        <div class="folio-a11y-status-box" aria-label="Accessibility audit status">
-          {nodeA11yIssues.length === 0 ? (
-            <div class="folio-a11y-pass">
-              <span class="folio-a11y-dot is-pass" aria-hidden="true" />
-              <span>WCAG AA &amp; Semantic checks passed</span>
+        <div
+          class="folio-a11y-status-box"
+          aria-label="Automated Accessibility Checks"
+          data-testid="inspector-a11y-status-box"
+          data-a11y-status={nodeA11yStatus}
+        >
+          <div class="folio-prop-header-row" style={{ marginBottom: '4px' }}>
+            <span class="framer-mini-kicker">Automated Accessibility Checks</span>
+            <span
+              class={`folio-context-pill folio-a11y-pill is-${nodeA11yStatus}`}
+              data-testid="inspector-a11y-status-badge"
+            >
+              {nodeA11yStatus === 'not-checked'
+                ? 'Not Checked'
+                : nodeA11yStatus === 'issues'
+                  ? 'Issues Found'
+                  : nodeA11yStatus === 'partial'
+                    ? 'Partial'
+                    : 'Passed'}
+            </span>
+          </div>
+
+          {nodeA11yStatus === 'not-checked' ? (
+            <div class="folio-a11y-pass" data-testid="inspector-a11y-not-checked">
+              <span class="folio-a11y-dot is-neutral" aria-hidden="true" />
+              <span>Not checked — page context unavailable.</span>
             </div>
-          ) : (
+          ) : nodeA11yIssues.length > 0 || nodeUndeterminedChecks.length > 0 ? (
             <div class="folio-a11y-issues-list">
               {nodeA11yIssues.map((issue) => (
                 <div key={issue.id} class={`folio-a11y-issue-row is-${issue.severity}`}>
@@ -337,21 +386,142 @@ export function InspectorAdvancedSection({
                     <strong>{issue.title}</strong>
                     <span>{issue.message}</span>
                   </div>
-                  {issue.fix && (
-                    <button
-                      type="button"
-                      class="folio-chip-btn is-accent"
-                      onClick={() => {
-                        const fixed = applyA11yQuickFixToNode(selectedNode, issue.fix!);
-                        onUpdateSelected(fixed);
-                        onCommitEdit();
-                      }}
-                    >
-                      {issue.fix.label}
-                    </button>
-                  )}
+                  <div class="folio-inline-actions">
+                    {issue.code === 'IMAGE_MISSING_ALT' && onFocusImageAlt && (
+                      <button
+                        type="button"
+                        class="folio-chip-btn"
+                        data-testid="inspector-a11y-edit-alt-btn"
+                        onClick={onFocusImageAlt}
+                      >
+                        Edit Alt Text
+                      </button>
+                    )}
+                    {issue.fix && (
+                      <button
+                        type="button"
+                        class="folio-chip-btn is-accent"
+                        data-testid={`inspector-a11y-fix-${issue.code}`}
+                        onClick={() => {
+                          const fixed = applyA11yQuickFixToNode(selectedNode, issue.fix!);
+                          onUpdateSelected(fixed);
+                          onCommitEdit();
+                        }}
+                      >
+                        {issue.fix.label}
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
+              {nodeUndeterminedChecks.map((check) => (
+                <div
+                  key={check.id}
+                  class="folio-a11y-issue-row is-info"
+                  data-testid="inspector-a11y-undetermined-row"
+                >
+                  <div class="folio-a11y-issue-text">
+                    <strong>Contrast unable to determine</strong>
+                    <span>{check.message}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : nodeA11yStatus === 'partial' ? (
+            <div class="folio-a11y-pass" data-testid="inspector-a11y-partial">
+              <span class="folio-a11y-dot is-partial" aria-hidden="true" />
+              <span>No automated rules apply to this layer — review semantics manually.</span>
+            </div>
+          ) : (
+            <div class="folio-a11y-pass" data-testid="inspector-a11y-passed">
+              <span class="folio-a11y-dot is-pass" aria-hidden="true" />
+              <span>Automated checks passed (static checks only; manual review recommended).</span>
+            </div>
+          )}
+
+          {/* PAGE ACCESSIBILITY OVERVIEW */}
+          {pageA11yReport && (
+            <div
+              class="folio-a11y-page-overview"
+              data-testid="inspector-a11y-page-overview"
+              style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle, rgba(255,255,255,0.08))' }}
+            >
+              <div class="folio-prop-header-row">
+                <span class="framer-mini-kicker">
+                  Page Overview ({pageA11yReport.errorCount}E · {pageA11yReport.warningCount}W ·{' '}
+                  {pageA11yReport.undeterminedCount}P · {pageA11yReport.passedChecks}✓)
+                </span>
+                <button
+                  type="button"
+                  class="folio-chip-btn"
+                  data-testid="inspector-a11y-page-overview-toggle"
+                  aria-expanded={pageOverviewOpen}
+                  onClick={() => setPageOverviewOpen((prev) => !prev)}
+                >
+                  {pageOverviewOpen
+                    ? 'Hide'
+                    : pageA11yReport.issues.length + pageA11yReport.undeterminedCount > 0
+                      ? `Inspect (${pageA11yReport.issues.length + pageA11yReport.undeterminedCount})`
+                      : 'Details'}
+                </button>
+              </div>
+              {pageOverviewOpen && (
+                <div
+                  class="folio-a11y-issues-list"
+                  data-testid="inspector-a11y-page-issues-list"
+                  style={{ marginTop: '6px' }}
+                >
+                  {pageA11yReport.issues.length === 0 && pageA11yReport.undeterminedCount === 0 ? (
+                    <span class="folio-field-hint">
+                      {pageA11yReport.passedChecks > 0
+                        ? `${pageA11yReport.passedChecks} automated page checks passed.`
+                        : 'No automated page issues detected.'}
+                    </span>
+                  ) : (
+                    <>
+                      {pageA11yReport.issues.map((issue) => (
+                        <div key={`page-${issue.id}`} class={`folio-a11y-issue-row is-${issue.severity}`}>
+                          <div class="folio-a11y-issue-text">
+                            <strong>
+                              {issue.nodeName ? `${issue.nodeName}: ` : 'Page: '}
+                              {issue.title}
+                            </strong>
+                            <span>{issue.message}</span>
+                          </div>
+                          {issue.nodeId && onSelectNode && issue.nodeId !== selectedNode.id && (
+                            <button
+                              type="button"
+                              class="folio-chip-btn"
+                              data-testid={`inspector-a11y-jump-${issue.nodeId}`}
+                              onClick={() => onSelectNode(issue.nodeId!)}
+                            >
+                              Focus
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {pageA11yReport.undeterminedChecks.map((check) => (
+                        <div key={`page-${check.id}`} class="folio-a11y-issue-row is-info">
+                          <div class="folio-a11y-issue-text">
+                            <strong>{check.nodeName}: Contrast Partial</strong>
+                            <span>{check.message}</span>
+                          </div>
+                          {onSelectNode && check.nodeId !== selectedNode.id && (
+                            <button
+                              type="button"
+                              class="folio-chip-btn"
+                              data-testid={`inspector-a11y-jump-${check.nodeId}`}
+                              onClick={() => onSelectNode(check.nodeId)}
+                            >
+                              Focus
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -432,7 +602,7 @@ export function InspectorAdvancedSection({
       {/* 3. HTML ATTRIBUTES: id, className */}
       <div class="folio-prop-group">
         <div class="folio-prop-header-row">
-          <span class="folio-prop-label">HTML Attributes</span>
+          <span class="folio-prop-label">{isSection ? 'Section Anchor & HTML Attributes' : 'HTML Attributes'}</span>
           {(selectedNode.htmlId || selectedNode.className) && (
             <button
               type="button"
@@ -450,8 +620,8 @@ export function InspectorAdvancedSection({
           <input
             class="folio-web-attr-input"
             type="text"
-            aria-label="HTML id attribute"
-            placeholder="id (e.g. hero-cta)"
+            aria-label={isSection ? 'Section anchor ID' : 'HTML id attribute'}
+            placeholder={isSection ? 'anchor id (e.g. pricing)' : 'id (e.g. hero-cta)'}
             value={idDraft ?? selectedNode.htmlId ?? ''}
             onFocus={(e) => setIdDraft(e.currentTarget.value)}
             onInput={(e) => setIdDraft(e.currentTarget.value)}
@@ -488,6 +658,13 @@ export function InspectorAdvancedSection({
             }}
           />
         </div>
+        {isSection && (
+          <span class="folio-field-hint" data-testid="inspector-section-anchor-hint">
+            {selectedNode.htmlId
+              ? `Link to this section with #${selectedNode.htmlId}`
+              : 'Add a section ID to enable #anchor navigation.'}
+          </span>
+        )}
       </div>
 
       {/* 4. WEB INTERACTION (CURSOR, POINTER EVENTS, USER SELECT) */}

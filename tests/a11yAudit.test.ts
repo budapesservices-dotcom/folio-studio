@@ -6,7 +6,7 @@ import {
   createTextNode,
 } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
-import type { FrameNode, RectNode, TextNode } from '../src/core/document/types';
+import type { FrameNode, ImageNode, RectNode, TextNode } from '../src/core/document/types';
 import {
   applyA11yQuickFixToNode,
   auditPageAccessibility,
@@ -206,5 +206,160 @@ describe('P1-3 — WCAG 2.1 AA Accessibility & Semantic Audit Engine', () => {
     const warmAfter = auditPageAccessibility(warmProject, warmPage);
     expect(warmAfter.score).toBe(100);
     expect(warmAfter.issues).toHaveLength(0);
+    expect(warmAfter.status).toBe('passed');
+  });
+
+  it('audits ImageNode alt text honestly (missing, whitespace, ariaLabel non-substitution, decorative alt="", informative alt)', () => {
+    const project = createInitialProject('Image Alt Audit');
+    const page = getActivePage(project);
+    page.document.background = '#FFFFFF';
+
+    const makeImg = (id: string, name: string, extra: Partial<ImageNode> = {}): ImageNode => ({
+      id,
+      type: 'image',
+      name,
+      x: 40,
+      y: 40,
+      width: 240,
+      height: 160,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      assetId: 'asset-hero',
+      style: { fit: 'cover', stroke: '#00000000', strokeWidth: 0, radius: 0 },
+      ...extra,
+    });
+
+    const h1: TextNode = {
+      ...createTextNode(0),
+      id: 'h1-img-page',
+      name: 'Title',
+      text: 'Gallery',
+      semanticTag: 'h1',
+      style: { ...createTextNode(0).style, fontSize: 36, fontWeight: 700, fill: '#111827' },
+    };
+    const missingAlt = makeImg('img-missing', 'Hero Photo', { ariaLabel: 'Should not satisfy alt' });
+    const whitespaceAlt = makeImg('img-ws', 'Whitespace Photo', { alt: '   ' });
+    const decorativeImg = makeImg('img-deco', 'Divider Pattern', { alt: '' });
+    const informativeImg = makeImg('img-ok', 'Team Photo', { alt: 'Engineering team collaborating' });
+
+    page.document.nodes = [h1, missingAlt, whitespaceAlt, decorativeImg, informativeImg];
+    const report = auditPageAccessibility(project, page);
+
+    const altIssues = report.issues.filter((i) => i.code === 'IMAGE_MISSING_ALT');
+    expect(altIssues.map((i) => i.nodeId)).toEqual(['img-missing', 'img-ws']);
+    expect(report.status).toBe('issues');
+    expect(altIssues[0].fix?.imageAlt).toBe('');
+
+    // Applying Set as Decorative quick fix sets alt="" and clears the warning
+    const fixedMissing = applyA11yQuickFixToNode(missingAlt, altIssues[0].fix!);
+    expect((fixedMissing as ImageNode).alt).toBe('');
+
+    page.document.nodes = [h1, fixedMissing, { ...whitespaceAlt, alt: 'Product preview' }, decorativeImg, informativeImg];
+    const cleanReport = auditPageAccessibility(project, page);
+    expect(cleanReport.issues.filter((i) => i.code === 'IMAGE_MISSING_ALT')).toHaveLength(0);
+    expect(cleanReport.status).toBe('passed');
+  });
+
+  it('reports contrast over gradient, image, and transparent backdrops as undetermined (Partial) instead of false pass', () => {
+    const project = createInitialProject('Undetermined Contrast');
+    const page = getActivePage(project);
+    page.document.background = '#FFFFFF';
+
+    const gradCard: FrameNode = {
+      ...createFrameNode(0),
+      id: 'grad-card',
+      name: 'Gradient Banner',
+      x: 20,
+      y: 20,
+      width: 480,
+      height: 220,
+      style: {
+        ...createFrameNode(0).style,
+        fill: '#1E3A8A',
+        fills: [
+          {
+            id: 'fill-grad',
+            type: 'linear-gradient',
+            angle: 135,
+            opacity: 1,
+            visible: true,
+            stops: [
+              { offset: 0, color: '#0F172A', opacity: 1 },
+              { offset: 1, color: '#38BDF8', opacity: 1 },
+            ],
+          },
+        ],
+      },
+    };
+    const gradText: TextNode = {
+      ...createTextNode(1),
+      id: 'txt-grad',
+      parentId: 'grad-card',
+      name: 'Gradient Title',
+      text: 'Hero Headline',
+      semanticTag: 'h1',
+      x: 40,
+      y: 40,
+      width: 300,
+      height: 50,
+      style: { ...createTextNode(1).style, fontSize: 32, fontWeight: 700, fill: '#FFFFFF' },
+    };
+
+    const photoBg: ImageNode = {
+      id: 'bg-photo',
+      type: 'image',
+      name: 'Backdrop Photo',
+      x: 20,
+      y: 260,
+      width: 480,
+      height: 220,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      assetId: 'asset-bg',
+      alt: '',
+      style: { fit: 'cover', stroke: '#00000000', strokeWidth: 0, radius: 0 },
+    };
+    const photoOverlayText: TextNode = {
+      ...createTextNode(2),
+      id: 'txt-photo',
+      name: 'Overlay Caption',
+      text: 'Text over photo',
+      semanticTag: 'p',
+      x: 40,
+      y: 290,
+      width: 240,
+      height: 36,
+      style: { ...createTextNode(2).style, fontSize: 16, fill: '#FFFFFF' },
+    };
+
+    page.document.nodes = [gradCard, gradText, photoBg, photoOverlayText];
+    const report = auditPageAccessibility(project, page);
+
+    expect(report.status).toBe('partial');
+    expect(report.undeterminedCount).toBe(2);
+    expect(report.undeterminedChecks.find((c) => c.nodeId === 'txt-grad')?.reason).toBe('gradient-backdrop');
+    expect(report.undeterminedChecks.find((c) => c.nodeId === 'txt-photo')?.reason).toBe('image-backdrop');
+
+    // Transparent page background also yields transparent-backdrop undetermined check
+    page.document.background = 'transparent';
+    page.document.nodes = [
+      {
+        ...createTextNode(3),
+        id: 'txt-trans',
+        name: 'Floating Heading',
+        text: 'Transparent BG',
+        semanticTag: 'h1',
+        x: 40,
+        y: 40,
+        style: { ...createTextNode(3).style, fontSize: 32, fill: '#111827' },
+      },
+    ];
+    const transparentReport = auditPageAccessibility(project, page);
+    expect(transparentReport.status).toBe('partial');
+    expect(transparentReport.undeterminedChecks[0]?.reason).toBe('transparent-backdrop');
   });
 });

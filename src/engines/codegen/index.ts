@@ -35,9 +35,12 @@ import {
   suggestAccessibleForegroundColor,
   type A11yAuditIssue,
   type A11yAuditReport,
+  type A11yAuditStatus,
   type A11yIssueCode,
   type A11yIssueSeverity,
   type A11yQuickFix,
+  type A11yUndeterminedCheck,
+  type A11yUndeterminedReason,
 } from './a11yAudit';
 import {
   buildCompiledProjectBundle,
@@ -58,9 +61,12 @@ import {
 export type {
   A11yAuditIssue,
   A11yAuditReport,
+  A11yAuditStatus,
   A11yIssueCode,
   A11yIssueSeverity,
   A11yQuickFix,
+  A11yUndeterminedCheck,
+  A11yUndeterminedReason,
   BundleOptimizationSummary,
   CodegenOptions,
   CodeMappingEntry,

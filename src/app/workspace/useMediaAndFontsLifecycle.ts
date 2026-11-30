@@ -13,10 +13,31 @@ import {
   ingestImageFile,
   subscribeAssetCacheUpdates,
 } from '../../core/persistence/assetStore';
-import type { FolioProject } from '../../core/document/types';
+import type { AssetReference, FolioProject, ImageNode } from '../../core/document/types';
 import type { EditorTarget } from '../editorContext';
 import type { CanonicalEditorStore } from '../editorStore';
 import type { MainCanvasCommandClient, WorkspaceCommandClient } from '../mainCanvasCommandClient';
+
+/**
+ * Pure helper that replaces an ImageNode's source asset while strictly preserving
+ * its node ID, position, dimensions, hierarchy, styling, responsive overrides,
+ * and accessibility metadata (unless `keepAlt: false` is explicitly requested).
+ */
+export function buildReplacedImageNode(
+  existing: ImageNode,
+  asset: AssetReference,
+  options?: { keepAlt?: boolean },
+): ImageNode {
+  const keepAlt = options?.keepAlt !== false;
+  const fallbackAlt = asset.name.replace(/\.[^.]+$/, '').trim() || existing.name;
+  return {
+    ...existing,
+    assetId: asset.id,
+    naturalWidth: asset.width ?? existing.naturalWidth,
+    naturalHeight: asset.height ?? existing.naturalHeight,
+    alt: keepAlt ? existing.alt : fallbackAlt,
+  };
+}
 
 export interface UseMediaAndFontsLifecycleOptions {
   project: FolioProject;
@@ -224,8 +245,62 @@ export function useMediaAndFontsLifecycle({
     setNotice,
   ]);
 
+  const handleReplaceImageFile = useCallback(async (
+    nodeId: string,
+    file: File,
+    options?: { keepAlt?: boolean },
+    targetEditor: EditorTarget = activeEditorId,
+  ) => {
+    if (isHydrating || !file) return;
+    const targetStore = targetEditor === 'component' ? componentStore : canonicalStore;
+    const targetClient = targetEditor === 'component' ? componentCommandClient : mainCommandClient;
+    const targetDoc = getActiveDocument(targetStore.getSnapshot().editorState.project);
+    const existing = targetDoc.nodes.find((node) => node.id === nodeId);
+    if (!existing || existing.type !== 'image') {
+      setNotice('Select an image layer to replace its source.');
+      return;
+    }
+
+    try {
+      const existingAssets = canonicalStore.getSnapshot().editorState.project.assets;
+      const ingested = await ingestImageFile(file, existingAssets);
+
+      if (targetEditor === 'component') {
+        componentCommandClient.upsertAsset(ingested.asset, `Register asset "${ingested.asset.name}"`);
+        mainCommandClient.upsertAsset(ingested.asset, `Register asset "${ingested.asset.name}"`);
+      } else {
+        mainCommandClient.upsertAsset(ingested.asset, `Register asset "${ingested.asset.name}"`);
+      }
+
+      const updated = buildReplacedImageNode(existing, ingested.asset, options);
+      const res = targetClient.transformNodes([updated], `Replace image "${existing.name}"`);
+      if (res.status === 'applied') {
+        const details: string[] = [];
+        if (ingested.deduplicated) details.push('deduplicated');
+        if (ingested.asset.mimeType === 'image/svg+xml') details.push('SVG sanitized');
+        const suffix = details.length > 0 ? ` (${details.join(', ')})` : '';
+        const baseNotice = `Replaced image "${existing.name}" with "${ingested.asset.name}"${suffix}.`;
+        setNotice(
+          ingested.portabilityWarning ? `${baseNotice} Warning: ${ingested.portabilityWarning}` : baseNotice,
+        );
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unsupported image file.';
+      setNotice(`${file.name}: ${msg}`);
+    }
+  }, [
+    activeEditorId,
+    canonicalStore,
+    componentCommandClient,
+    componentStore,
+    isHydrating,
+    mainCommandClient,
+    setNotice,
+  ]);
+
   return {
     handleInsertImageFiles,
+    handleReplaceImageFile,
     handleImportFontFiles,
   };
 }

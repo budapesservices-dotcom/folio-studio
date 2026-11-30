@@ -20,7 +20,24 @@ export type A11yIssueCode =
   | 'SKIPPED_HEADING_LEVEL'
   | 'INTERACTIVE_MISSING_NAME'
   | 'LINK_MISSING_OR_UNSAFE_HREF'
-  | 'EMPTY_TEXT_NODE';
+  | 'EMPTY_TEXT_NODE'
+  | 'IMAGE_MISSING_ALT';
+
+export type A11yAuditStatus = 'not-checked' | 'passed' | 'issues' | 'partial';
+
+export type A11yUndeterminedReason =
+  | 'gradient-backdrop'
+  | 'image-backdrop'
+  | 'transparent-backdrop'
+  | 'unparseable-color';
+
+export interface A11yUndeterminedCheck {
+  readonly id: string;
+  readonly nodeId: string;
+  readonly nodeName: string;
+  readonly reason: A11yUndeterminedReason;
+  readonly message: string;
+}
 
 export interface A11yQuickFix {
   readonly label: string;
@@ -29,6 +46,7 @@ export interface A11yQuickFix {
   readonly textFill?: string;
   readonly semanticTag?: SemanticHtmlTag;
   readonly ariaLabel?: string;
+  readonly imageAlt?: string;
 }
 
 export interface A11yAuditIssue {
@@ -46,11 +64,14 @@ export interface A11yAuditIssue {
 export interface A11yAuditReport {
   readonly pageId: string;
   readonly pageName: string;
+  readonly status: A11yAuditStatus;
   readonly score: number;
   readonly errorCount: number;
   readonly warningCount: number;
   readonly infoCount: number;
   readonly passedChecks: number;
+  readonly undeterminedCount: number;
+  readonly undeterminedChecks: readonly A11yUndeterminedCheck[];
   readonly issues: readonly A11yAuditIssue[];
 }
 
@@ -264,6 +285,13 @@ export function applyA11yQuickFixToNode(node: DesignNode, fix: A11yQuickFix): De
     };
   }
 
+  if (fix.imageAlt !== undefined && next.type === 'image') {
+    next = {
+      ...next,
+      alt: fix.imageAlt,
+    };
+  }
+
   return next;
 }
 
@@ -278,24 +306,57 @@ function nodeContainsCenter(container: DesignNode, target: DesignNode): boolean 
   );
 }
 
-function getOpaqueFill(node: DesignNode): string | null {
+type ResolvedBackdropSurface =
+  | { readonly kind: 'solid'; readonly color: string }
+  | { readonly kind: 'undetermined'; readonly reason: A11yUndeterminedReason; readonly message: string }
+  | { readonly kind: 'none' };
+
+function inspectNodeBackdropSurface(node: DesignNode): ResolvedBackdropSurface {
+  if (node.opacity <= 0.05) return { kind: 'none' };
+  if (node.type === 'image') {
+    return {
+      kind: 'undetermined',
+      reason: 'image-backdrop',
+      message: `Text sits over image layer "${node.name}" — contrast cannot be verified automatically.`,
+    };
+  }
   if (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') {
     const fills = getVisibleFillPaints(node);
     for (let i = fills.length - 1; i >= 0; i -= 1) {
       const paint = fills[i];
+      if ((paint.opacity ?? 1) <= 0.05) continue;
+      if (paint.type === 'linear-gradient' || paint.type === 'radial-gradient') {
+        return {
+          kind: 'undetermined',
+          reason: 'gradient-backdrop',
+          message: `Text sits over a gradient background on "${node.name}" — verify contrast manually.`,
+        };
+      }
       if (paint.type !== 'solid') continue;
       const parsed = parseCssColorToRgba(paint.color);
-      if (!parsed) continue;
+      if (!parsed) {
+        if (paint.color.trim() && paint.color.trim().toLowerCase() !== 'none') {
+          return {
+            kind: 'undetermined',
+            reason: 'unparseable-color',
+            message: `Backdrop color "${paint.color}" on "${node.name}" cannot be evaluated statically.`,
+          };
+        }
+        continue;
+      }
       const effectiveAlpha = parsed.a * (paint.opacity ?? 1);
       if (effectiveAlpha > 0.05) {
         if (paint.opacity !== undefined && paint.opacity < 1) {
-          return `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${Math.round(effectiveAlpha * 1000) / 1000})`;
+          return {
+            kind: 'solid',
+            color: `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${Math.round(effectiveAlpha * 1000) / 1000})`,
+          };
         }
-        return paint.color;
+        return { kind: 'solid', color: paint.color };
       }
     }
   }
-  return null;
+  return { kind: 'none' };
 }
 
 function resolveEffectiveBackdrop(
@@ -304,7 +365,7 @@ function resolveEffectiveBackdrop(
   resolvedNodes: readonly DesignNode[],
   nodeById: ReadonlyMap<string, DesignNode>,
   pageBackground: string,
-): string {
+): Exclude<ResolvedBackdropSurface, { kind: 'none' }> {
   // 1. Walk explicit parent container chain first
   let parentId = node.parentId;
   let guard = 0;
@@ -312,22 +373,36 @@ function resolveEffectiveBackdrop(
     guard += 1;
     const parent = nodeById.get(parentId);
     if (!parent) break;
-    const parentFill = getOpaqueFill(parent);
-    if (parentFill) return parentFill;
+    const surface = inspectNodeBackdropSurface(parent);
+    if (surface.kind !== 'none') return surface;
     parentId = parent.parentId;
   }
 
-  // 2. Fall back to the nearest earlier painted shape covering this node's center
+  // 2. Fall back to the nearest earlier painted shape or image covering this node's center
   for (let i = nodeIndex - 1; i >= 0; i -= 1) {
     const candidate = resolvedNodes[i];
     if (!candidate.visible || candidate.onCanvas === false) continue;
-    const fill = getOpaqueFill(candidate);
-    if (fill && nodeContainsCenter(candidate, node)) {
-      return fill;
-    }
+    if (!nodeContainsCenter(candidate, node)) continue;
+    const surface = inspectNodeBackdropSurface(candidate);
+    if (surface.kind !== 'none') return surface;
   }
 
-  return pageBackground;
+  const parsedPageBg = parseCssColorToRgba(pageBackground);
+  if (!parsedPageBg) {
+    return {
+      kind: 'undetermined',
+      reason: 'unparseable-color',
+      message: `Page background "${pageBackground}" cannot be evaluated statically.`,
+    };
+  }
+  if (parsedPageBg.a <= 0.05) {
+    return {
+      kind: 'undetermined',
+      reason: 'transparent-backdrop',
+      message: 'Page background is transparent — contrast depends on the embedding surface.',
+    };
+  }
+  return { kind: 'solid', color: pageBackground };
 }
 
 function hasVisibleDescendantText(
@@ -376,6 +451,7 @@ export function auditPageAccessibility(
   const pageBg = page.document.background || '#FFFFFF';
 
   const issues: A11yAuditIssue[] = [];
+  const undeterminedChecks: A11yUndeterminedCheck[] = [];
   let passedChecks = 0;
 
   const headings: Array<{ level: number; node: DesignNode }> = [];
@@ -405,40 +481,83 @@ export function auditPageAccessibility(
           detail: 'Add meaningful copy or hide decorative placeholder text.',
         });
       } else {
-        const backdrop = resolveEffectiveBackdrop(node, i, resolvedNodes, nodeById, pageBg);
-        const ratio = computeContrastRatio(node.style.fill, backdrop);
-        if (ratio !== null) {
-          const isLargeText =
-            node.style.fontSize >= 24 || (node.style.fontSize >= 18.67 && node.style.fontWeight >= 700);
-          const minRatio = isLargeText ? 3.0 : 4.5;
-          if (ratio < minRatio) {
-            const suggestedFill = suggestAccessibleForegroundColor(node.style.fill, backdrop, minRatio);
-            issues.push({
-              id: `contrast:${node.id}`,
-              code: 'CONTRAST_TOO_LOW',
-              severity: ratio < 3.0 ? 'error' : 'warning',
+        const backdropSurface = resolveEffectiveBackdrop(node, i, resolvedNodes, nodeById, pageBg);
+        if (backdropSurface.kind === 'undetermined') {
+          undeterminedChecks.push({
+            id: `contrast-undetermined:${node.id}`,
+            nodeId: node.id,
+            nodeName: node.name,
+            reason: backdropSurface.reason,
+            message: backdropSurface.message,
+          });
+        } else {
+          const ratio = computeContrastRatio(node.style.fill, backdropSurface.color);
+          if (ratio === null) {
+            undeterminedChecks.push({
+              id: `contrast-undetermined:${node.id}`,
               nodeId: node.id,
               nodeName: node.name,
-              title: 'Low WCAG color contrast',
-              message: `"${node.name}" contrast is ${ratio.toFixed(2)}:1 (minimum ${minRatio.toFixed(1)}:1 for ${isLargeText ? 'large' : 'normal'} text).`,
-              detail: suggestedFill
-                ? `Foreground ${node.style.fill} on ${backdrop} · Suggested ${suggestedFill}.`
-                : `Foreground ${node.style.fill} on ${backdrop}.`,
-              ...(suggestedFill
-                ? {
-                    fix: {
-                      label: `Fix (${suggestedFill})`,
-                      nodeId: node.id,
-                      description: `Auto-fix WCAG contrast on ${node.name}`,
-                      textFill: suggestedFill,
-                    },
-                  }
-                : {}),
+              reason: 'unparseable-color',
+              message: `Text color "${node.style.fill}" on "${node.name}" cannot be evaluated statically.`,
             });
           } else {
-            passedChecks += 1;
+            const isLargeText =
+              node.style.fontSize >= 24 || (node.style.fontSize >= 18.67 && node.style.fontWeight >= 700);
+            const minRatio = isLargeText ? 3.0 : 4.5;
+            if (ratio < minRatio) {
+              const suggestedFill = suggestAccessibleForegroundColor(node.style.fill, backdropSurface.color, minRatio);
+              issues.push({
+                id: `contrast:${node.id}`,
+                code: 'CONTRAST_TOO_LOW',
+                severity: ratio < 3.0 ? 'error' : 'warning',
+                nodeId: node.id,
+                nodeName: node.name,
+                title: 'Low color contrast',
+                message: `"${node.name}" contrast is ${ratio.toFixed(2)}:1 (minimum ${minRatio.toFixed(1)}:1 for ${isLargeText ? 'large' : 'normal'} text).`,
+                detail: suggestedFill
+                  ? `Foreground ${node.style.fill} on ${backdropSurface.color} · Suggested ${suggestedFill}.`
+                  : `Foreground ${node.style.fill} on ${backdropSurface.color}.`,
+                ...(suggestedFill
+                  ? {
+                      fix: {
+                        label: `Fix (${suggestedFill})`,
+                        nodeId: node.id,
+                        description: `Auto-fix contrast on ${node.name}`,
+                        textFill: suggestedFill,
+                      },
+                    }
+                  : {}),
+              });
+            } else {
+              passedChecks += 1;
+            }
           }
         }
+      }
+    }
+
+    // 2b. Image alt text check (aria-label never substitutes for <img> alt)
+    if (node.type === 'image') {
+      const isMissingAlt = node.alt === undefined || (node.alt.length > 0 && node.alt.trim().length === 0);
+      if (isMissingAlt) {
+        issues.push({
+          id: `image-missing-alt:${node.id}`,
+          code: 'IMAGE_MISSING_ALT',
+          severity: 'warning',
+          nodeId: node.id,
+          nodeName: node.name,
+          title: 'Image missing alt text',
+          message: `"${node.name}" has no explicit alt text.`,
+          detail: 'Describe informative images in Appearance → Alt Text, or mark decorative images with alt="". Note: aria-label does not replace <img> alt.',
+          fix: {
+            label: 'Set as Decorative (alt="")',
+            nodeId: node.id,
+            description: `Mark "${node.name}" as decorative (alt="")`,
+            imageAlt: '',
+          },
+        });
+      } else {
+        passedChecks += 1;
       }
     }
 
@@ -570,15 +689,24 @@ export function auditPageAccessibility(
 
   const penalty = errorCount * 20 + warningCount * 8 + infoCount * 3;
   const score = Math.max(0, Math.min(100, 100 - penalty));
+  const status: A11yAuditStatus =
+    errorCount > 0 || warningCount > 0
+      ? 'issues'
+      : undeterminedChecks.length > 0 || (passedChecks === 0 && infoCount === 0)
+        ? 'partial'
+        : 'passed';
 
   return {
     pageId: page.id,
     pageName: page.name,
+    status,
     score,
     errorCount,
     warningCount,
     infoCount,
     passedChecks,
+    undeterminedCount: undeterminedChecks.length,
+    undeterminedChecks,
     issues,
   };
 }

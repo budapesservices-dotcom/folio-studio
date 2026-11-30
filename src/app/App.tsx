@@ -339,7 +339,7 @@ export function App() {
     setNotice,
   });
 
-  const { handleInsertImageFiles, handleImportFontFiles } = useMediaAndFontsLifecycle({
+  const { handleInsertImageFiles, handleReplaceImageFile, handleImportFontFiles } = useMediaAndFontsLifecycle({
     project: state.project,
     activeEditorId,
     isHydrating,
@@ -837,6 +837,7 @@ export function App() {
         onUpdateToolOptions={toolShell.updateToolOptions}
         onUpdateToolbarHint={toolShell.updateToolbarHint}
         onInsertImageFiles={handleInsertImageFiles}
+        onReplaceImageFile={handleReplaceImageFile}
         onImportFontFiles={handleImportFontFiles}
         runtimeNodeOverrides={
           activeEditorId === 'component'

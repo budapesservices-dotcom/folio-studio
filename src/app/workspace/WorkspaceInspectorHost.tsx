@@ -53,6 +53,7 @@ export interface WorkspaceInspectorHostProps {
   onUpdateToolOptions: (patch: Partial<CanvasToolOptions>) => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
   onInsertImageFiles: (files: readonly File[], targetEditor?: EditorTarget, dropPoint?: { x: number; y: number }) => Promise<void>;
+  onReplaceImageFile?: (nodeId: string, file: File, options?: { keepAlt?: boolean }, targetEditor?: EditorTarget) => Promise<void>;
   onImportFontFiles: (files: readonly File[], targetEditor?: EditorTarget) => Promise<void>;
   runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
@@ -88,6 +89,7 @@ export function WorkspaceInspectorHost({
   onUpdateToolOptions,
   onUpdateToolbarHint,
   onInsertImageFiles,
+  onReplaceImageFile,
   onImportFontFiles,
   runtimeNodeOverrides,
   runtimeExplicitNodeOverrides,
@@ -149,6 +151,14 @@ export function WorkspaceInspectorHost({
       onChooseTool={onChooseTool}
       onQuickAdd={pageActions.addNode}
       onInsertImageFiles={(files) => { void onInsertImageFiles(files, activeEditorId); }}
+      onReplaceImageFile={
+        onReplaceImageFile
+          ? (nodeId, file, options) => { void onReplaceImageFile(nodeId, file, options, activeEditorId); }
+          : undefined
+      }
+      onSelectNode={(nodeId) => {
+        focusedCommandClient.selectNodes([nodeId], 'Focus layer from Accessibility Overview');
+      }}
       onImportFontFiles={(files) => { void onImportFontFiles(files, activeEditorId); }}
       onDuplicateSelection={() => selectionActions.duplicateSelection(activeEditorId)}
       onCopySelection={() => selectionActions.copySelection(activeEditorId)}

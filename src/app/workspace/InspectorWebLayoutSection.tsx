@@ -1,3 +1,14 @@
+/**
+ * @deprecated Legacy Web Layout Inspector module kept for backwards compatibility
+ * with existing workspace module boundary tests (`tests/workspaceModules.test.ts`).
+ *
+ * Active Inspector workflows use the unified Contextual Inspector modules:
+ * - `InspectorFrameLayoutSection.tsx` (Container Auto-Layout & Child Sizing)
+ * - `InspectorResponsiveSemanticSection.tsx` (Desktop / Tablet / Mobile Overrides)
+ * - `InspectorAdvancedSection.tsx` (Semantic HTML, Accessibility Audit, Tokens & HTML Attrs)
+ *
+ * `SEMANTIC_TAG_OPTIONS` remains actively re-used by `InspectorAdvancedSection.tsx`.
+ */
 import type {
   BreakpointId,
   DesignNode,

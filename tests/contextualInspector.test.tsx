@@ -35,13 +35,18 @@ import type {
   RectNode,
   TextNode,
 } from '../src/core/document/types';
-import { validateProject } from '../src/core/document/validation';
+import { isResponsiveOverrides, validateProject } from '../src/core/document/validation';
 import { createStarPathPoints } from '../src/core/document/vector';
 import { createEditorState } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
-import { InspectorPanel, type InspectorPanelProps } from '../src/app/InspectorPanel';
-import { resolveInspectorContext } from '../src/app/workspace/inspectorContext';
+import {
+  InspectorPanel,
+  getDefaultInspectorOpenSections,
+  type InspectorPanelProps,
+} from '../src/app/InspectorPanel';
+import { resolveInspectorContext, resolveInspectorTypeTag } from '../src/app/workspace/inspectorContext';
+import { buildReplacedImageNode } from '../src/app/workspace/useMediaAndFontsLifecycle';
 import {
   countBreakpointOverrides,
   countTotalResponsiveOverrides,
@@ -1307,4 +1312,357 @@ describe('Path Trim Path Codegen Parity & Undo/Redo Integration', () => {
     expect(sourceTags.filter((t) => t === 'From Desktop').length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('Inspector Complete Audit — Honest A11y, Responsive Expansion, Image Focal/Replace, Section & Overrides', () => {
+  it('renders honest 4-state Automated Accessibility Checks (Not Checked, Issues Found, Partial, Passed) and Page Overview', () => {
+    const imgNoAlt = makeImageNode('img-a11y', 'asset-1', 'Hero Shot', 320, 200);
+    const onFocusImageAlt = vi.fn();
+    const onSelectNode = vi.fn();
+
+    // 1. Not Checked when project/page context is absent (never false pass!)
+    const notCheckedVnode = InspectorAdvancedSection({
+      selectedNode: imgNoAlt,
+      parentNode: null,
+      designTokens: createDefaultDesignTokens(),
+      onUpdateSelected: vi.fn(),
+      onApplyAutoLayout: vi.fn(),
+      onCommitEdit: vi.fn(),
+    });
+    const notCheckedText = collectText(notCheckedVnode);
+    expect(notCheckedText).toContain('Automated Accessibility Checks');
+    expect(notCheckedText).toContain('Not Checked');
+    expect(notCheckedText).not.toContain('WCAG AA & Semantic checks passed');
+
+    // 2. Issues Found on ImageNode without alt + Edit Alt Text jump action
+    const project = createInitialProject('A11y UI Test');
+    const page = getActivePage(project);
+    page.document.background = '#FFFFFF';
+    page.document.nodes = [imgNoAlt];
+
+    const issuesVnode = InspectorAdvancedSection({
+      selectedNode: imgNoAlt,
+      parentNode: null,
+      designTokens: createDefaultDesignTokens(),
+      project,
+      activePageId: page.id,
+      onUpdateSelected: vi.fn(),
+      onApplyAutoLayout: vi.fn(),
+      onFocusImageAlt,
+      onSelectNode,
+      onCommitEdit: vi.fn(),
+    });
+    expect(collectText(issuesVnode)).toContain('Issues Found');
+    const editAltBtn = collectElements(
+      issuesVnode,
+      (el) => el.props?.['data-testid'] === 'inspector-a11y-edit-alt-btn',
+    )[0];
+    expect(editAltBtn).toBeDefined();
+    (editAltBtn.props?.onClick as () => void)();
+    expect(onFocusImageAlt).toHaveBeenCalledTimes(1);
+
+    // 3. Passed state with clean H1 + informative alt
+    const h1: TextNode = {
+      ...createTextNode(0),
+      id: 'clean-h1',
+      name: 'Title',
+      text: 'Accessible Headline',
+      semanticTag: 'h1',
+      style: { ...createTextNode(0).style, fontSize: 36, fontWeight: 700, fill: '#111827' },
+    };
+    const imgWithAlt: ImageNode = { ...imgNoAlt, alt: 'Product showcase' };
+    page.document.nodes = [h1, imgWithAlt];
+    const passedVnode = InspectorAdvancedSection({
+      selectedNode: imgWithAlt,
+      parentNode: null,
+      designTokens: createDefaultDesignTokens(),
+      project,
+      activePageId: page.id,
+      onUpdateSelected: vi.fn(),
+      onApplyAutoLayout: vi.fn(),
+      onCommitEdit: vi.fn(),
+    });
+    const passedText = collectText(passedVnode);
+    expect(passedText).toContain('Passed');
+    expect(passedText).not.toContain('WCAG AA & Semantic checks passed');
+    expect(
+      collectElements(
+        passedVnode,
+        (el) => el.props?.['data-testid'] === 'inspector-a11y-page-overview',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('validates, resolves, snapshots, and exports expanded Responsive Overrides with 100% Canvas + HTML/CSS + React parity', () => {
+    const project = createInitialProject('Responsive Expansion Parity');
+    const page = getActivePage(project);
+    project.assets = [
+      {
+        id: 'asset-resp',
+        name: 'banner.png',
+        kind: 'image',
+        mimeType: 'image/png',
+        source: 'data:image/png;base64,iVBORw0KGgo=',
+        createdAt: new Date().toISOString(),
+        width: 800,
+        height: 400,
+      },
+    ];
+
+    const container: FrameNode = {
+      ...makeFlexParent(),
+      id: 'resp-container',
+      responsive: {
+        tablet: {
+          layoutDirection: 'column',
+          layoutWrap: 'wrap',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 16,
+        },
+        mobile: {
+          justifyContent: 'start',
+        },
+      },
+    };
+    const textChild: TextNode = {
+      ...createTextNode(1),
+      id: 'resp-heading',
+      parentId: 'resp-container',
+      name: 'Hero Heading',
+      text: 'Responsive Typography',
+      layoutChild: { widthMode: 'fixed', heightMode: 'hug', alignSelf: 'auto', flexGrow: 0 },
+      responsive: {
+        tablet: {
+          fontSize: 28,
+          lineHeight: 1.25,
+          letterSpacing: 0.5,
+          textAlign: 'center',
+          textWrap: 'nowrap',
+          widthMode: 'fill',
+          alignSelf: 'center',
+          flexGrow: 1,
+        },
+        mobile: {
+          fontSize: 22,
+          textWrap: 'wrap',
+        },
+      },
+    };
+    const imageChild: ImageNode = {
+      ...makeImageNode('resp-img', 'asset-resp', 'Hero Visual', 480, 300),
+      parentId: 'resp-container',
+      alt: 'Responsive banner',
+      style: { fit: 'cover', objectPositionX: 50, objectPositionY: 25, stroke: '#00000000', strokeWidth: 0, radius: 12 },
+      responsive: {
+        tablet: { objectFit: 'contain', objectPositionX: 20, objectPositionY: 80 },
+      },
+    };
+
+    expect(isResponsiveOverrides(container.responsive)).toBe(true);
+    expect(isResponsiveOverrides(textChild.responsive)).toBe(true);
+    expect(isResponsiveOverrides(imageChild.responsive)).toBe(true);
+    expect(isResponsiveOverrides({ mobile: { objectPositionX: 150 } })).toBe(false);
+
+    // Canvas effective node resolution
+    const mobileText = resolveEffectiveNodeForBreakpoint(textChild, 'mobile') as TextNode;
+    expect(mobileText.style.fontSize).toBe(22);
+    expect(mobileText.style.lineHeight).toBe(1.25); // inherited from tablet
+    expect(mobileText.style.textAlign).toBe('center'); // inherited from tablet
+    expect(mobileText.style.textWrap).toBe('wrap'); // overridden on mobile
+    expect(mobileText.layoutChild?.widthMode).toBe('fill');
+    expect(mobileText.layoutChild?.alignSelf).toBe('center');
+
+    const tabletImg = resolveEffectiveNodeForBreakpoint(imageChild, 'tablet') as ImageNode;
+    expect(tabletImg.style.fit).toBe('contain');
+    expect(tabletImg.style.objectPositionX).toBe(20);
+    expect(tabletImg.style.objectPositionY).toBe(80);
+
+    // Inspector snapshot inheritance chain + per-field reset
+    const mobileSnap = getEffectiveResponsiveSnapshot(textChild, 'mobile');
+    expect(mobileSnap.fontSize.value).toBe(22);
+    expect(mobileSnap.fontSize.source).toBe('overridden');
+    expect(mobileSnap.textAlign.value).toBe('center');
+    expect(mobileSnap.textAlign.source).toBe('inherited-tablet');
+
+    const afterReset = resetBreakpointField(textChild.responsive, 'mobile', 'fontSize');
+    expect(afterReset?.mobile?.fontSize).toBeUndefined();
+    expect(afterReset?.mobile?.textWrap).toBe('wrap');
+    expect(afterReset?.tablet?.fontSize).toBe(28);
+
+    // .flop validation + HTML/CSS + React CSS parity
+    page.document.nodes = [container, textChild, imageChild];
+    expect(validateProject(project).ok).toBe(true);
+
+    const htmlCompiled = compilePageHtmlCss(project, page);
+    const htmlCss = htmlCompiled.cssFile.content;
+    const reactExport = compileFolioProject(project, { target: 'react', pageId: page.id });
+    const reactCss = reactExport.files
+      .filter((f) => f.path.endsWith('.css'))
+      .map((f) => f.content)
+      .join('\n');
+    expect(reactCss.length).toBeGreaterThan(0);
+    for (const css of [htmlCss, reactCss]) {
+      expect(css).toContain('object-position: 50% 25%;');
+      expect(css).toContain('flex-wrap: wrap;');
+      expect(css).toContain('justify-content: center;');
+      expect(css).toContain('font-size: 28px;');
+      expect(css).toContain('font-size: 22px;');
+      expect(css).toContain('text-align: center;');
+      expect(css).toContain('object-fit: contain;');
+      expect(css).toContain('object-position: 20% 80%;');
+      expect(css).toContain('align-self: center;');
+    }
+  });
+
+  it('supports Image Focal Position UI and Replace Image asset preservation helper', () => {
+    const img: ImageNode = {
+      ...makeImageNode('img-focal', 'asset-old', 'Product Photo', 400, 260),
+      x: 44,
+      y: 88,
+      rotation: 12,
+      opacity: 0.9,
+      alt: 'Existing accessible description',
+      naturalWidth: 800,
+      naturalHeight: 520,
+      style: { fit: 'cover', objectPositionX: 25, objectPositionY: 75, stroke: '#111827', strokeWidth: 2, radius: 16 },
+    };
+    const onUpdateSelectedStyle = vi.fn();
+    const vnode = InspectorAppearanceSection({
+      selectedNode: img,
+      activeState: 'default',
+      designTokens: createDefaultDesignTokens(),
+      assets: [
+        {
+          id: 'asset-old',
+          name: 'old-photo.png',
+          kind: 'image',
+          mimeType: 'image/png',
+          source: 'data:image/png;base64,AAAA',
+          createdAt: new Date().toISOString(),
+          width: 800,
+          height: 520,
+        },
+      ],
+      defaultFillColor: '#00E5FF',
+      onUpdateSelected: vi.fn(),
+      onUpdateSelectedStyle,
+      onReplaceImageFile: vi.fn(),
+      onCommitEdit: vi.fn(),
+    });
+
+    expect(collectElements(vnode, (el) => el.props?.['data-testid'] === 'inspector-image-replace-btn')).toHaveLength(1);
+    const topLeftFocal = collectElements(
+      vnode,
+      (el) => el.props?.['data-testid'] === 'inspector-focal-0-0',
+    )[0];
+    expect(topLeftFocal).toBeDefined();
+    (topLeftFocal.props?.onClick as () => void)();
+    expect(onUpdateSelectedStyle).toHaveBeenCalledWith({ objectPositionX: 0, objectPositionY: 0 });
+
+    // Pure Replace Image helper preserves node ID, geometry, styles, and alt (when keepAlt !== false)
+    const newAsset = {
+      id: 'asset-new',
+      name: 'new-hero.webp',
+      kind: 'image' as const,
+      mimeType: 'image/webp',
+      source: 'data:image/webp;base64,BBBB',
+      createdAt: new Date().toISOString(),
+      width: 1600,
+      height: 900,
+    };
+    const replacedKeepAlt = buildReplacedImageNode(img, newAsset, { keepAlt: true });
+    expect(replacedKeepAlt.id).toBe('img-focal');
+    expect(replacedKeepAlt.x).toBe(44);
+    expect(replacedKeepAlt.y).toBe(88);
+    expect(replacedKeepAlt.width).toBe(400);
+    expect(replacedKeepAlt.height).toBe(260);
+    expect(replacedKeepAlt.style).toEqual(img.style);
+    expect(replacedKeepAlt.assetId).toBe('asset-new');
+    expect(replacedKeepAlt.naturalWidth).toBe(1600);
+    expect(replacedKeepAlt.alt).toBe('Existing accessible description');
+
+    const replacedNewAlt = buildReplacedImageNode(img, newAsset, { keepAlt: false });
+    expect(replacedNewAlt.alt).toBe('new-hero');
+  });
+
+  it('distinguishes Section Identity, opens layout accordion for Flex/Grid children by default, and supports stroke & visibility component overrides', () => {
+    const sectionFrame: FrameNode = {
+      ...createFrameNode(0),
+      id: 'sec-hero',
+      name: 'Hero Section',
+      isSection: true,
+      semanticTag: 'section',
+      htmlId: 'hero',
+    };
+    expect(resolveInspectorTypeTag(sectionFrame)).toBe('SECTION');
+    const secCtx = resolveInspectorContext({ selectedNode: sectionFrame, parentNode: null });
+    expect(secCtx.sectionMeta['layout-frame'].title).toBe('Section Layout');
+
+    const advSec = InspectorAdvancedSection({
+      selectedNode: sectionFrame,
+      parentNode: null,
+      designTokens: createDefaultDesignTokens(),
+      onUpdateSelected: vi.fn(),
+      onApplyAutoLayout: vi.fn(),
+      onCommitEdit: vi.fn(),
+    });
+    const advSecText = collectText(advSec);
+    expect(advSecText).toContain('Section Anchor & HTML Attributes');
+    expect(advSecText).toContain('Link to this section with #hero');
+
+    // Smart defaults: Text outside Flex has layout-frame closed; inside Flex/Grid has layout-frame open
+    expect(getDefaultInspectorOpenSections('text')['layout-frame']).toBe(false);
+    expect(getDefaultInspectorOpenSections('text', { parentLayoutMode: 'flex' })['layout-frame']).toBe(true);
+    expect(getDefaultInspectorOpenSections('image', { parentLayoutMode: 'grid' })['layout-frame']).toBe(true);
+    expect(getDefaultInspectorOpenSections('text', { parentLayoutMode: 'flex' }).advanced).toBe(false);
+
+    // Component Instance stroke & visibility overrides
+    const fillNode = createRectNode(0);
+    fillNode.id = 'comp-bg';
+    const textNode = createTextNode(1);
+    textNode.id = 'comp-txt';
+    const instance = makeInstanceNode('comp-card', 'Card Instance');
+    const onUpdateInstanceOverride = vi.fn();
+
+    const compVnode = InspectorComponentLogicSection({
+      activeEditorId: 'main',
+      selectedNode: instance,
+      scopedNodes: [instance],
+      selectedInstanceComponent: null,
+      editingMasterComponent: null,
+      instanceOverrideTargets: { fillNode, textNode },
+      onUpdateInstanceOverride,
+      onUpdateInstanceVariant: vi.fn(),
+      onUpdateInstanceSlot: vi.fn(),
+      onUpdateMasterContract: vi.fn(),
+      onResetInstanceOverrides: vi.fn(),
+      onDetachInstance: vi.fn(),
+      onCommitEdit: vi.fn(),
+      onConvertToPath: vi.fn(),
+      onTogglePathClosed: vi.fn(),
+      onSimplifyPath: vi.fn(),
+      onChooseTool: vi.fn(),
+    });
+
+    const strokeInput = collectElements(
+      compVnode,
+      (el) => el.props?.['data-testid'] === 'instance-override-stroke-input',
+    )[0];
+    expect(strokeInput).toBeDefined();
+    const fireStroke = (strokeInput.props?.onInput ?? strokeInput.props?.oninput) as (e: {
+      currentTarget: { value: string };
+    }) => void;
+    fireStroke({ currentTarget: { value: '#EF4444' } });
+    expect(onUpdateInstanceOverride).toHaveBeenCalledWith('comp-bg', { stroke: '#EF4444' });
+
+    const toggleVisBtn = collectElements(
+      compVnode,
+      (el) => el.props?.['data-testid'] === 'instance-override-toggle-text-visible',
+    )[0];
+    expect(toggleVisBtn).toBeDefined();
+    (toggleVisBtn.props?.onClick as () => void)();
+    expect(onUpdateInstanceOverride).toHaveBeenCalledWith('comp-txt', { visible: false });
+  });
+});
+
 

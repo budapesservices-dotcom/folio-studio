@@ -3,9 +3,15 @@ import type {
   BreakpointId,
   DesignNode,
   FolioProject,
+  ImageFitMode,
+  LayoutAlignItems,
   LayoutDirection,
+  LayoutJustifyContent,
+  LayoutSizingMode,
   NodePadding,
   ResponsiveNodeOverride,
+  TextAlign,
+  TextWrapMode,
 } from '../../core/document/types';
 import {
   countBreakpointOverrides,
@@ -22,6 +28,7 @@ import { NumericUnitInput, type NumericUnitPreset } from './NumericUnitInput';
 
 export interface InspectorResponsiveSemanticSectionProps {
   selectedNode: DesignNode;
+  parentNode?: DesignNode | null;
   activeBreakpoint: BreakpointId;
   project?: FolioProject;
   activePageId?: string;
@@ -63,6 +70,7 @@ function formatSourceTag(source: ResponsiveFieldSource): string {
 
 export function InspectorResponsiveSemanticSection({
   selectedNode,
+  parentNode = null,
   activeBreakpoint,
   onSwitchBreakpoint,
   onUpdateSelected,
@@ -83,6 +91,10 @@ export function InspectorResponsiveSemanticSection({
   const isContainerLayout = Boolean(selectedNode.layout && selectedNode.layout.mode !== 'none');
   const isFlexContainer = selectedNode.layout?.mode === 'flex';
   const isGridContainer = selectedNode.layout?.mode === 'grid';
+  const parentLayoutMode = parentNode?.layout?.mode ?? 'none';
+  const isAutoLayoutChild = parentLayoutMode === 'flex' || parentLayoutMode === 'grid';
+  const isTextNode = selectedNode.type === 'text';
+  const isImageNode = selectedNode.type === 'image';
 
   const commitResponsive = (nextResponsive: DesignNode['responsive'], commit = true) => {
     onUpdateSelected({ responsive: nextResponsive });
@@ -622,7 +634,662 @@ export function InspectorResponsiveSemanticSection({
                   </div>
                 )}
               </div>
+
+              {/* CONTAINER WRAP (FLEX) & ALIGNMENT */}
+              {isFlexContainer && (
+                <div class="folio-bp-field-block">
+                  <div class="folio-bp-field-header">
+                    <span class="framer-mini-kicker">
+                      {snapshot.layoutWrap.isOverriddenHere && (
+                        <span class="folio-override-dot" aria-hidden="true" />
+                      )}
+                      Wrap
+                    </span>
+                    <div class="folio-bp-field-actions">
+                      <span class="folio-bp-source-tag">
+                        {formatSourceTag(snapshot.layoutWrap.source)}
+                      </span>
+                      {snapshot.layoutWrap.isOverriddenHere && (
+                        <button
+                          type="button"
+                          class="folio-bp-reset-btn"
+                          data-testid={`responsive-reset-wrap-${editableBp}`}
+                          title="Reset Wrap override to inherit"
+                          onClick={() => resetField(editableBp, 'layoutWrap')}
+                        >
+                          ↺
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div class="framer-seg-row cols-2" role="group" aria-label={`${editableBp} flex wrap`}>
+                    <button
+                      type="button"
+                      class={`framer-seg-btn${snapshot.layoutWrap.value === 'nowrap' ? ' is-active' : ''}`}
+                      aria-pressed={snapshot.layoutWrap.value === 'nowrap'}
+                      data-testid={`responsive-wrap-off-${editableBp}`}
+                      onClick={() => applyFieldOverride(editableBp, { layoutWrap: 'nowrap' }, true)}
+                    >
+                      No Wrap
+                    </button>
+                    <button
+                      type="button"
+                      class={`framer-seg-btn${snapshot.layoutWrap.value === 'wrap' ? ' is-active' : ''}`}
+                      aria-pressed={snapshot.layoutWrap.value === 'wrap'}
+                      data-testid={`responsive-wrap-on-${editableBp}`}
+                      onClick={() => applyFieldOverride(editableBp, { layoutWrap: 'wrap' }, true)}
+                    >
+                      Wrap
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div class="folio-bp-field-block">
+                <div class="folio-bp-field-header">
+                  <span class="framer-mini-kicker">
+                    {(snapshot.justifyContent.isOverriddenHere ||
+                      snapshot.alignItems.isOverriddenHere) && (
+                      <span class="folio-override-dot" aria-hidden="true" />
+                    )}
+                    Justify &amp; Align
+                  </span>
+                  <div class="folio-bp-field-actions">
+                    <span class="folio-bp-source-tag">
+                      {formatSourceTag(
+                        snapshot.justifyContent.isOverriddenHere ||
+                          snapshot.alignItems.isOverriddenHere
+                          ? 'overridden'
+                          : snapshot.justifyContent.source === 'inherited-tablet' ||
+                              snapshot.alignItems.source === 'inherited-tablet'
+                            ? 'inherited-tablet'
+                            : snapshot.justifyContent.source,
+                      )}
+                    </span>
+                    {snapshot.justifyContent.isOverriddenHere && (
+                      <button
+                        type="button"
+                        class="folio-bp-reset-btn"
+                        data-testid={`responsive-reset-justify-${editableBp}`}
+                        title="Reset Justify override to inherit"
+                        onClick={() => resetField(editableBp, 'justifyContent')}
+                      >
+                        ↺ J
+                      </button>
+                    )}
+                    {snapshot.alignItems.isOverriddenHere && (
+                      <button
+                        type="button"
+                        class="folio-bp-reset-btn"
+                        data-testid={`responsive-reset-align-${editableBp}`}
+                        title="Reset Align override to inherit"
+                        onClick={() => resetField(editableBp, 'alignItems')}
+                      >
+                        ↺ A
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div class="folio-dual-grid">
+                  <select
+                    class="select-field"
+                    aria-label={`${editableBp} justify content`}
+                    data-testid={`responsive-justify-${editableBp}`}
+                    value={snapshot.justifyContent.value}
+                    onChange={(event) =>
+                      applyFieldOverride(
+                        editableBp,
+                        { justifyContent: event.currentTarget.value as LayoutJustifyContent },
+                        true,
+                      )
+                    }
+                  >
+                    <option value="start">Justify: Start</option>
+                    <option value="center">Justify: Center</option>
+                    <option value="end">Justify: End</option>
+                    <option value="space-between">Justify: Between</option>
+                  </select>
+                  <select
+                    class="select-field"
+                    aria-label={`${editableBp} align items`}
+                    data-testid={`responsive-align-${editableBp}`}
+                    value={snapshot.alignItems.value}
+                    onChange={(event) =>
+                      applyFieldOverride(
+                        editableBp,
+                        { alignItems: event.currentTarget.value as LayoutAlignItems },
+                        true,
+                      )
+                    }
+                  >
+                    <option value="start">Align: Start</option>
+                    <option value="center">Align: Center</option>
+                    <option value="end">Align: End</option>
+                    <option value="stretch">Align: Stretch</option>
+                  </select>
+                </div>
+              </div>
             </>
+          )}
+
+          {/* 4. AUTO-LAYOUT CHILD OVERRIDES (FLEX / GRID PARENT) */}
+          {isAutoLayoutChild && (
+            <div class="folio-bp-field-block" data-testid={`responsive-child-block-${editableBp}`}>
+              <div class="folio-bp-field-header">
+                <span class="framer-mini-kicker">
+                  {(snapshot.widthMode.isOverriddenHere ||
+                    snapshot.heightMode.isOverriddenHere ||
+                    snapshot.alignSelf.isOverriddenHere ||
+                    snapshot.flexGrow.isOverriddenHere ||
+                    snapshot.gridColumnSpan.isOverriddenHere ||
+                    snapshot.gridRowSpan.isOverriddenHere) && (
+                    <span class="folio-override-dot" aria-hidden="true" />
+                  )}
+                  {parentLayoutMode === 'grid' ? 'Grid Item' : 'Flex Child'}
+                </span>
+                <div class="folio-bp-field-actions">
+                  <span class="folio-bp-source-tag">
+                    {formatSourceTag(
+                      snapshot.widthMode.isOverriddenHere ||
+                        snapshot.heightMode.isOverriddenHere ||
+                        snapshot.alignSelf.isOverriddenHere ||
+                        snapshot.flexGrow.isOverriddenHere ||
+                        snapshot.gridColumnSpan.isOverriddenHere ||
+                        snapshot.gridRowSpan.isOverriddenHere
+                        ? 'overridden'
+                        : snapshot.widthMode.source === 'inherited-tablet' ||
+                            snapshot.heightMode.source === 'inherited-tablet' ||
+                            snapshot.alignSelf.source === 'inherited-tablet'
+                          ? 'inherited-tablet'
+                          : 'inherited-desktop',
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              <div class="folio-dual-grid">
+                <select
+                  class="select-field"
+                  aria-label={`${editableBp} width mode`}
+                  data-testid={`responsive-width-mode-${editableBp}`}
+                  value={snapshot.widthMode.value}
+                  onChange={(event) =>
+                    applyFieldOverride(
+                      editableBp,
+                      { widthMode: event.currentTarget.value as LayoutSizingMode },
+                      true,
+                    )
+                  }
+                >
+                  <option value="fixed">W: Fixed</option>
+                  <option value="hug">W: Hug</option>
+                  <option value="fill">W: Fill</option>
+                </select>
+                <select
+                  class="select-field"
+                  aria-label={`${editableBp} height mode`}
+                  data-testid={`responsive-height-mode-${editableBp}`}
+                  value={snapshot.heightMode.value}
+                  onChange={(event) =>
+                    applyFieldOverride(
+                      editableBp,
+                      { heightMode: event.currentTarget.value as LayoutSizingMode },
+                      true,
+                    )
+                  }
+                >
+                  <option value="fixed">H: Fixed</option>
+                  <option value="hug">H: Hug</option>
+                  <option value="fill">H: Fill</option>
+                </select>
+              </div>
+
+              <div class="folio-dual-grid">
+                <select
+                  class="select-field"
+                  aria-label={`${editableBp} align self`}
+                  data-testid={`responsive-align-self-${editableBp}`}
+                  value={snapshot.alignSelf.value}
+                  onChange={(event) =>
+                    applyFieldOverride(
+                      editableBp,
+                      { alignSelf: event.currentTarget.value as 'auto' | LayoutAlignItems },
+                      true,
+                    )
+                  }
+                >
+                  <option value="auto">Self: Auto</option>
+                  <option value="start">Self: Start</option>
+                  <option value="center">Self: Center</option>
+                  <option value="end">Self: End</option>
+                  <option value="stretch">Self: Stretch</option>
+                </select>
+                {parentLayoutMode === 'flex' ? (
+                  <NumericUnitInput
+                    label="Grow"
+                    ariaLabel={`${editableBp} flex grow override`}
+                    value={snapshot.flexGrow.value}
+                    unit=""
+                    units={['']}
+                    min={0}
+                    max={12}
+                    step={1}
+                    precision={0}
+                    onChange={(p) =>
+                      applyFieldOverride(editableBp, { flexGrow: Math.max(0, p.value) }, true)
+                    }
+                  />
+                ) : (
+                  <NumericUnitInput
+                    label="Col"
+                    ariaLabel={`${editableBp} grid column span override`}
+                    value={snapshot.gridColumnSpan.value}
+                    unit=""
+                    units={['']}
+                    min={1}
+                    max={12}
+                    step={1}
+                    precision={0}
+                    onChange={(p) =>
+                      applyFieldOverride(
+                        editableBp,
+                        { gridColumnSpan: Math.max(1, Math.round(p.value)) },
+                        true,
+                      )
+                    }
+                  />
+                )}
+              </div>
+
+              {parentLayoutMode === 'grid' && (
+                <NumericUnitInput
+                  label="Row Span"
+                  ariaLabel={`${editableBp} grid row span override`}
+                  value={snapshot.gridRowSpan.value}
+                  unit=""
+                  units={['']}
+                  min={1}
+                  max={12}
+                  step={1}
+                  precision={0}
+                  onChange={(p) =>
+                    applyFieldOverride(
+                      editableBp,
+                      { gridRowSpan: Math.max(1, Math.round(p.value)) },
+                      true,
+                    )
+                  }
+                />
+              )}
+
+              {(snapshot.widthMode.isOverriddenHere ||
+                snapshot.heightMode.isOverriddenHere ||
+                snapshot.alignSelf.isOverriddenHere ||
+                snapshot.flexGrow.isOverriddenHere ||
+                snapshot.gridColumnSpan.isOverriddenHere ||
+                snapshot.gridRowSpan.isOverriddenHere) && (
+                <div class="folio-bp-field-actions">
+                  {snapshot.widthMode.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-widthMode-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'widthMode')}
+                    >
+                      ↺ W Mode
+                    </button>
+                  )}
+                  {snapshot.heightMode.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-heightMode-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'heightMode')}
+                    >
+                      ↺ H Mode
+                    </button>
+                  )}
+                  {snapshot.alignSelf.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-alignSelf-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'alignSelf')}
+                    >
+                      ↺ Self
+                    </button>
+                  )}
+                  {snapshot.flexGrow.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-flexGrow-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'flexGrow')}
+                    >
+                      ↺ Grow
+                    </button>
+                  )}
+                  {snapshot.gridColumnSpan.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-gridColumnSpan-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'gridColumnSpan')}
+                    >
+                      ↺ Col
+                    </button>
+                  )}
+                  {snapshot.gridRowSpan.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-gridRowSpan-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'gridRowSpan')}
+                    >
+                      ↺ Row
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 5. TYPOGRAPHY OVERRIDES (TEXT NODES ONLY) */}
+          {isTextNode && (
+            <div class="folio-bp-field-block" data-testid={`responsive-typography-block-${editableBp}`}>
+              <div class="folio-bp-field-header">
+                <span class="framer-mini-kicker">
+                  {(snapshot.fontSize.isOverriddenHere ||
+                    snapshot.lineHeight.isOverriddenHere ||
+                    snapshot.letterSpacing.isOverriddenHere ||
+                    snapshot.textAlign.isOverriddenHere ||
+                    snapshot.textWrap.isOverriddenHere) && (
+                    <span class="folio-override-dot" aria-hidden="true" />
+                  )}
+                  Typography
+                </span>
+                <div class="folio-bp-field-actions">
+                  <span class="folio-bp-source-tag">
+                    {formatSourceTag(
+                      snapshot.fontSize.isOverriddenHere ||
+                        snapshot.lineHeight.isOverriddenHere ||
+                        snapshot.letterSpacing.isOverriddenHere ||
+                        snapshot.textAlign.isOverriddenHere ||
+                        snapshot.textWrap.isOverriddenHere
+                        ? 'overridden'
+                        : snapshot.fontSize.source === 'inherited-tablet' ||
+                            snapshot.textAlign.source === 'inherited-tablet'
+                          ? 'inherited-tablet'
+                          : 'inherited-desktop',
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              <div class="folio-dual-grid">
+                <NumericUnitInput
+                  label="Size"
+                  ariaLabel={`${editableBp} font size override`}
+                  value={snapshot.fontSize.value}
+                  unit="px"
+                  units={['px']}
+                  min={8}
+                  max={256}
+                  step={1}
+                  onPreview={(p) => applyFieldOverride(editableBp, { fontSize: p.value }, false)}
+                  onChange={(p) => applyFieldOverride(editableBp, { fontSize: p.value }, true)}
+                />
+                <NumericUnitInput
+                  label="LH"
+                  ariaLabel={`${editableBp} line height override`}
+                  value={snapshot.lineHeight.value}
+                  unit=""
+                  units={['']}
+                  min={0.8}
+                  max={4}
+                  step={0.05}
+                  precision={2}
+                  onPreview={(p) => applyFieldOverride(editableBp, { lineHeight: p.value }, false)}
+                  onChange={(p) => applyFieldOverride(editableBp, { lineHeight: p.value }, true)}
+                />
+              </div>
+
+              <div class="folio-dual-grid">
+                <NumericUnitInput
+                  label="Track"
+                  ariaLabel={`${editableBp} letter spacing override`}
+                  value={snapshot.letterSpacing.value}
+                  unit="px"
+                  units={['px']}
+                  min={-10}
+                  max={40}
+                  step={0.5}
+                  precision={1}
+                  allowNegative
+                  onPreview={(p) =>
+                    applyFieldOverride(editableBp, { letterSpacing: p.value }, false)
+                  }
+                  onChange={(p) =>
+                    applyFieldOverride(editableBp, { letterSpacing: p.value }, true)
+                  }
+                />
+                <select
+                  class="select-field"
+                  aria-label={`${editableBp} text wrap`}
+                  data-testid={`responsive-text-wrap-${editableBp}`}
+                  value={snapshot.textWrap.value}
+                  onChange={(event) =>
+                    applyFieldOverride(
+                      editableBp,
+                      { textWrap: event.currentTarget.value as TextWrapMode },
+                      true,
+                    )
+                  }
+                >
+                  <option value="wrap">Wrap</option>
+                  <option value="nowrap">No Wrap</option>
+                </select>
+              </div>
+
+              <div
+                class="framer-seg-row cols-3"
+                role="group"
+                aria-label={`${editableBp} text align override`}
+              >
+                {(['left', 'center', 'right'] as TextAlign[]).map((align) => (
+                  <button
+                    key={align}
+                    type="button"
+                    class={`framer-seg-btn${snapshot.textAlign.value === align ? ' is-active' : ''}`}
+                    aria-pressed={snapshot.textAlign.value === align}
+                    data-testid={`responsive-text-align-${align}-${editableBp}`}
+                    onClick={() => applyFieldOverride(editableBp, { textAlign: align }, true)}
+                  >
+                    {align === 'left' ? 'Left' : align === 'center' ? 'Center' : 'Right'}
+                  </button>
+                ))}
+              </div>
+
+              {(snapshot.fontSize.isOverriddenHere ||
+                snapshot.lineHeight.isOverriddenHere ||
+                snapshot.letterSpacing.isOverriddenHere ||
+                snapshot.textAlign.isOverriddenHere ||
+                snapshot.textWrap.isOverriddenHere) && (
+                <div class="folio-bp-field-actions">
+                  {snapshot.fontSize.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-fontSize-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'fontSize')}
+                    >
+                      ↺ Size
+                    </button>
+                  )}
+                  {snapshot.lineHeight.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-lineHeight-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'lineHeight')}
+                    >
+                      ↺ LH
+                    </button>
+                  )}
+                  {snapshot.letterSpacing.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-letterSpacing-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'letterSpacing')}
+                    >
+                      ↺ Track
+                    </button>
+                  )}
+                  {snapshot.textAlign.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-textAlign-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'textAlign')}
+                    >
+                      ↺ Align
+                    </button>
+                  )}
+                  {snapshot.textWrap.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-textWrap-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'textWrap')}
+                    >
+                      ↺ Wrap
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 6. IMAGE FIT & FOCAL POSITION OVERRIDES (IMAGE NODES ONLY) */}
+          {isImageNode && (
+            <div class="folio-bp-field-block" data-testid={`responsive-image-block-${editableBp}`}>
+              <div class="folio-bp-field-header">
+                <span class="framer-mini-kicker">
+                  {(snapshot.objectFit.isOverriddenHere ||
+                    snapshot.objectPositionX.isOverriddenHere ||
+                    snapshot.objectPositionY.isOverriddenHere) && (
+                    <span class="folio-override-dot" aria-hidden="true" />
+                  )}
+                  Image Fit &amp; Focal Point
+                </span>
+                <div class="folio-bp-field-actions">
+                  <span class="folio-bp-source-tag">
+                    {formatSourceTag(
+                      snapshot.objectFit.isOverriddenHere ||
+                        snapshot.objectPositionX.isOverriddenHere ||
+                        snapshot.objectPositionY.isOverriddenHere
+                        ? 'overridden'
+                        : snapshot.objectFit.source === 'inherited-tablet' ||
+                            snapshot.objectPositionX.source === 'inherited-tablet'
+                          ? 'inherited-tablet'
+                          : 'inherited-desktop',
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                class="framer-seg-row cols-3"
+                role="group"
+                aria-label={`${editableBp} image fit override`}
+              >
+                {(['cover', 'contain', 'fill'] as ImageFitMode[]).map((fit) => (
+                  <button
+                    key={fit}
+                    type="button"
+                    class={`framer-seg-btn${snapshot.objectFit.value === fit ? ' is-active' : ''}`}
+                    aria-pressed={snapshot.objectFit.value === fit}
+                    data-testid={`responsive-object-fit-${fit}-${editableBp}`}
+                    onClick={() => applyFieldOverride(editableBp, { objectFit: fit }, true)}
+                  >
+                    {fit === 'cover' ? 'Cover' : fit === 'contain' ? 'Contain' : 'Fill'}
+                  </button>
+                ))}
+              </div>
+
+              <div class="folio-dual-grid">
+                <NumericUnitInput
+                  label="Focal X"
+                  ariaLabel={`${editableBp} image focal X override`}
+                  value={snapshot.objectPositionX.value}
+                  unit="%"
+                  units={['%']}
+                  min={0}
+                  max={100}
+                  step={5}
+                  onPreview={(p) =>
+                    applyFieldOverride(editableBp, { objectPositionX: p.value }, false)
+                  }
+                  onChange={(p) =>
+                    applyFieldOverride(editableBp, { objectPositionX: p.value }, true)
+                  }
+                />
+                <NumericUnitInput
+                  label="Focal Y"
+                  ariaLabel={`${editableBp} image focal Y override`}
+                  value={snapshot.objectPositionY.value}
+                  unit="%"
+                  units={['%']}
+                  min={0}
+                  max={100}
+                  step={5}
+                  onPreview={(p) =>
+                    applyFieldOverride(editableBp, { objectPositionY: p.value }, false)
+                  }
+                  onChange={(p) =>
+                    applyFieldOverride(editableBp, { objectPositionY: p.value }, true)
+                  }
+                />
+              </div>
+
+              {(snapshot.objectFit.isOverriddenHere ||
+                snapshot.objectPositionX.isOverriddenHere ||
+                snapshot.objectPositionY.isOverriddenHere) && (
+                <div class="folio-bp-field-actions">
+                  {snapshot.objectFit.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-objectFit-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'objectFit')}
+                    >
+                      ↺ Fit
+                    </button>
+                  )}
+                  {snapshot.objectPositionX.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-objectPositionX-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'objectPositionX')}
+                    >
+                      ↺ X
+                    </button>
+                  )}
+                  {snapshot.objectPositionY.isOverriddenHere && (
+                    <button
+                      type="button"
+                      class="folio-bp-reset-btn"
+                      data-testid={`responsive-reset-objectPositionY-${editableBp}`}
+                      onClick={() => resetField(editableBp, 'objectPositionY')}
+                    >
+                      ↺ Y
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

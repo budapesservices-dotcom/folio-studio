@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { isShapeContainerNode } from '../core/document/layers';
 import type { DesignNode, InteractiveStateId } from '../core/document/types';
 import { PANEL_RESIZE_CONSTRAINTS } from './panelResize';
 import {
@@ -98,14 +99,22 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     onDeleteQuickInteraction,
     onOpenInteractionInNodeGraph,
     onImportFontFiles,
+    onReplaceImageFile,
+    onSelectNode,
     onPromoteSelectionToComponent,
     studioActions,
     runtimeNodeOverrides,
     runtimeExplicitNodeOverrides,
   } = panel;
 
+  const parentNode = selectedNode.parentId
+    ? scopedNodes.find((node) => node.id === selectedNode.parentId) ?? null
+    : null;
+  const parentLayoutMode = parentNode?.layout?.mode;
+  const isShapeContainer = isShapeContainerNode(selectedNode);
+
   const [openSections, setOpenSections] = useState<Record<InspectorAccordionSectionId, boolean>>(
-    () => getDefaultInspectorOpenSections(selectedNode.type),
+    () => getDefaultInspectorOpenSections(selectedNode.type, { parentLayoutMode, isShapeContainer }),
   );
   const [activeState, setActiveState] = useState<InteractiveStateId>('default');
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
@@ -115,12 +124,10 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
   }, [selectedNode.id]);
 
   useEffect(() => {
-    setOpenSections(getDefaultInspectorOpenSections(selectedNode.type));
-  }, [selectedNode.type]);
-
-  const parentNode = selectedNode.parentId
-    ? scopedNodes.find((node) => node.id === selectedNode.parentId) ?? null
-    : null;
+    setOpenSections(
+      getDefaultInspectorOpenSections(selectedNode.type, { parentLayoutMode, isShapeContainer }),
+    );
+  }, [selectedNode.type, parentLayoutMode, isShapeContainer]);
 
   const hasQuickInteractions = Boolean(
     project &&
@@ -268,9 +275,11 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
             selectedNode={selectedNode}
             activeState={activeState}
             designTokens={designTokens}
+            assets={panel.assets ?? project?.assets}
             defaultFillColor={defaultFillColor}
             onUpdateSelected={onUpdateSelected}
             onUpdateSelectedStyle={handleUpdateExtendedStyle}
+            onReplaceImageFile={onReplaceImageFile}
             onConvertToPath={() => onConvertToPath(activeEditorId)}
             onCommitEdit={onCommitEdit}
           />
@@ -326,6 +335,7 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
         return (
           <InspectorResponsiveSemanticSection
             selectedNode={selectedNode}
+            parentNode={parentNode}
             activeBreakpoint={activeBreakpoint}
             project={project}
             activePageId={activePageId}
@@ -345,6 +355,19 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
             activePageId={activePageId}
             onUpdateSelected={onUpdateSelected}
             onApplyAutoLayout={onApplyAutoLayout}
+            onSelectNode={onSelectNode}
+            onFocusImageAlt={() => {
+              setOpenSections((prev) => ({ ...prev, appearance: true }));
+              if (typeof document !== 'undefined') {
+                setTimeout(() => {
+                  const altInput = document.querySelector<HTMLInputElement>(
+                    '[data-testid="inspector-image-alt-input"]',
+                  );
+                  altInput?.focus();
+                  altInput?.select();
+                }, 0);
+              }
+            }}
             onCommitEdit={onCommitEdit}
           />
         );

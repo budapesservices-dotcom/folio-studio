@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   isSafeCssColorString,
   type CssLengthUnit,
@@ -16,6 +16,7 @@ import {
   parseColorWithAlpha,
 } from '../../core/document/styling';
 import type {
+  AssetReference,
   BorderLineStyle,
   BorderSidesConfig,
   BorderSideStyle,
@@ -40,9 +41,11 @@ export interface InspectorAppearanceSectionProps {
   selectedNode: DesignNode;
   activeState: InteractiveStateId;
   designTokens: DesignTokenCollection;
+  assets?: readonly AssetReference[];
   defaultFillColor: string;
   onUpdateSelected: (patch: Partial<DesignNode>) => void;
   onUpdateSelectedStyle: (patch: Record<string, unknown>) => void;
+  onReplaceImageFile?: (nodeId: string, file: File, options?: { keepAlt?: boolean }) => void;
   onConvertToPath?: () => void;
   onCommitEdit: () => void;
 }
@@ -75,13 +78,27 @@ const BORDER_SIDES: ReadonlyArray<{ key: BorderSideKey; label: string }> = [
   { key: 'left', label: 'L' },
 ];
 
+const FOCAL_PRESETS: ReadonlyArray<{ x: number; y: number; label: string }> = [
+  { x: 0, y: 0, label: 'Top Left' },
+  { x: 50, y: 0, label: 'Top Center' },
+  { x: 100, y: 0, label: 'Top Right' },
+  { x: 0, y: 50, label: 'Center Left' },
+  { x: 50, y: 50, label: 'Center' },
+  { x: 100, y: 50, label: 'Center Right' },
+  { x: 0, y: 100, label: 'Bottom Left' },
+  { x: 50, y: 100, label: 'Bottom Center' },
+  { x: 100, y: 100, label: 'Bottom Right' },
+];
+
 export function InspectorAppearanceSection({
   selectedNode,
   activeState,
   designTokens: _designTokens,
+  assets,
   defaultFillColor,
   onUpdateSelected,
   onUpdateSelectedStyle,
+  onReplaceImageFile,
   onConvertToPath,
   onCommitEdit,
 }: InspectorAppearanceSectionProps) {
@@ -101,6 +118,8 @@ export function InspectorAppearanceSection({
   const [radiusMode, setRadiusMode] = useState<'uniform' | 'per-corner'>(hasPerCornerRadii ? 'per-corner' : 'uniform');
   const [fillPasteDraft, setFillPasteDraft] = useState<string | null>(null);
   const [strokePasteDraft, setStrokePasteDraft] = useState<string | null>(null);
+  const [keepAltOnReplace, setKeepAltOnReplace] = useState(true);
+  const replaceImageInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setFillPasteDraft(null);
@@ -278,9 +297,71 @@ export function InspectorAppearanceSection({
 
   return (
     <div class="folio-appearance-stack">
-      {/* IMAGE FIT & ALT TEXT */}
-      {isImage && !isPseudoState && (
+      {/* IMAGE SOURCE, FIT, FOCAL POSITION & ALT TEXT */}
+      {isImage && !isPseudoState && (() => {
+        const linkedAsset = assets?.find((a) => a.id === selectedNode.assetId);
+        const focalX = selectedNode.style.objectPositionX ?? 50;
+        const focalY = selectedNode.style.objectPositionY ?? 50;
+        const hasCustomFocal =
+          selectedNode.style.objectPositionX !== undefined ||
+          selectedNode.style.objectPositionY !== undefined;
+
+        return (
         <>
+          <div class="folio-prop-group" data-testid="inspector-image-source-group">
+            <div class="folio-prop-header-row">
+              <span class="folio-prop-label">Image Source</span>
+              {onReplaceImageFile && (
+                <button
+                  type="button"
+                  class="folio-chip-btn"
+                  data-testid="inspector-image-replace-btn"
+                  title="Replace image asset while preserving position, size, and styles"
+                  onClick={() => replaceImageInputRef.current?.click()}
+                >
+                  Replace Image
+                </button>
+              )}
+            </div>
+            <div class="folio-image-source-meta">
+              <span class="folio-image-source-name" title={linkedAsset?.name ?? selectedNode.assetId}>
+                {linkedAsset?.name ?? selectedNode.assetId}
+              </span>
+              {selectedNode.naturalWidth && selectedNode.naturalHeight ? (
+                <span class="folio-bp-source-tag">
+                  {Math.round(selectedNode.naturalWidth)}×{Math.round(selectedNode.naturalHeight)}
+                </span>
+              ) : null}
+            </div>
+            {onReplaceImageFile && (
+              <>
+                <input
+                  ref={replaceImageInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  data-testid="inspector-image-replace-input"
+                  style={{ display: 'none' }}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    if (file) {
+                      onReplaceImageFile(selectedNode.id, file, { keepAlt: keepAltOnReplace });
+                    }
+                    event.currentTarget.value = '';
+                  }}
+                />
+                <label class="folio-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={keepAltOnReplace}
+                    data-testid="inspector-image-keep-alt-checkbox"
+                    onChange={(event) => setKeepAltOnReplace(event.currentTarget.checked)}
+                  />
+                  <span>Keep current alt text on replace</span>
+                </label>
+              </>
+            )}
+          </div>
+
           <div class="folio-prop-group">
             <span class="folio-prop-label">Image Fit</span>
             <div class="folio-seg-3" role="group" aria-label="Image object-fit mode">
@@ -299,6 +380,88 @@ export function InspectorAppearanceSection({
                   {fit === 'cover' ? 'Cover' : fit === 'contain' ? 'Contain' : 'Fill'}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div class="folio-prop-group" data-testid="inspector-image-focal-group">
+            <div class="folio-prop-header-row">
+              <span class="folio-prop-label">Focal Position</span>
+              {hasCustomFocal && (
+                <button
+                  type="button"
+                  class="folio-chip-btn"
+                  data-testid="inspector-image-focal-reset-btn"
+                  title="Reset focal position to center (50% 50%)"
+                  onClick={() => {
+                    onUpdateSelectedStyle({
+                      objectPositionX: undefined,
+                      objectPositionY: undefined,
+                    });
+                    onCommitEdit();
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            <div class="folio-focal-row">
+              <div class="folio-focal-grid" role="group" aria-label="Image focal position presets">
+                {FOCAL_PRESETS.map((preset) => {
+                  const isActive = Math.round(focalX) === preset.x && Math.round(focalY) === preset.y;
+                  return (
+                    <button
+                      key={`${preset.x}-${preset.y}`}
+                      type="button"
+                      class={`folio-focal-cell${isActive ? ' is-active' : ''}`}
+                      data-testid={`inspector-focal-${preset.x}-${preset.y}`}
+                      title={`${preset.label} (${preset.x}% ${preset.y}%)`}
+                      aria-label={`Focal point ${preset.label}`}
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        onUpdateSelectedStyle({
+                          objectPositionX: preset.x,
+                          objectPositionY: preset.y,
+                        });
+                        onCommitEdit();
+                      }}
+                    >
+                      <span class="folio-focal-dot" aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+              <div class="folio-focal-inputs">
+                <NumericUnitInput
+                  label="X"
+                  ariaLabel="Image focal position X"
+                  value={Math.round(focalX)}
+                  unit="%"
+                  units={['%']}
+                  min={0}
+                  max={100}
+                  step={5}
+                  onPreview={(res) => onUpdateSelectedStyle({ objectPositionX: res.value })}
+                  onChange={(res) => {
+                    onUpdateSelectedStyle({ objectPositionX: res.value });
+                    onCommitEdit();
+                  }}
+                />
+                <NumericUnitInput
+                  label="Y"
+                  ariaLabel="Image focal position Y"
+                  value={Math.round(focalY)}
+                  unit="%"
+                  units={['%']}
+                  min={0}
+                  max={100}
+                  step={5}
+                  onPreview={(res) => onUpdateSelectedStyle({ objectPositionY: res.value })}
+                  onChange={(res) => {
+                    onUpdateSelectedStyle({ objectPositionY: res.value });
+                    onCommitEdit();
+                  }}
+                />
+              </div>
             </div>
           </div>
 
@@ -363,7 +526,8 @@ export function InspectorAppearanceSection({
             </span>
           </div>
         </>
-      )}
+        );
+      })()}
 
       {/* FILL */}
       {!isImage && (

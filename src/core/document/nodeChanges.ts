@@ -223,6 +223,8 @@ function hasTypeSpecificExtendedChange(before: DesignNode, after: DesignNode): b
         before.naturalWidth !== after.naturalWidth ||
         before.naturalHeight !== after.naturalHeight ||
         before.style.fit !== after.style.fit ||
+        before.style.objectPositionX !== after.style.objectPositionX ||
+        before.style.objectPositionY !== after.style.objectPositionY ||
         before.style.radius !== after.style.radius ||
         before.style.radiusUnit !== after.style.radiusUnit ||
         before.style.stroke !== after.style.stroke ||

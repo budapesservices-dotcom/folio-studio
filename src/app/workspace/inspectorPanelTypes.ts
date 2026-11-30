@@ -67,7 +67,10 @@ export interface InspectorPanelProps {
   onApplyAutoLayout: (containerId: string) => void;
   onConvertFrameLayoutMode?: (containerId: string, mode: LayoutMode) => void;
   onSwitchBreakpoint?: (bp: BreakpointId) => void;
-  onUpdateInstanceOverride: (childNodeId: string, patch: { fill?: string; text?: string }) => void;
+  onUpdateInstanceOverride: (
+    childNodeId: string,
+    patch: { fill?: string; stroke?: string; text?: string; visible?: boolean },
+  ) => void;
   onUpdateInstanceVariant: (axisId: string, optionId: string) => void;
   onUpdateInstanceSlot: (slotId: string, patch: { text?: string; visible?: boolean }) => void;
   onUpdateMasterContract: (
@@ -87,6 +90,8 @@ export interface InspectorPanelProps {
   onChooseTool: (toolId: CanvasToolId, target: EditorTarget) => void;
   onQuickAdd: (type: 'rect' | 'text') => void;
   onInsertImageFiles?: (files: readonly File[]) => void;
+  onReplaceImageFile?: (nodeId: string, file: File, options?: { keepAlt?: boolean }) => void;
+  onSelectNode?: (nodeId: string) => void;
   onImportFontFiles?: (files: readonly File[]) => void;
   onDuplicateSelection: () => void;
   onCopySelection: () => void;
@@ -122,14 +127,26 @@ export type InspectorAccordionSectionId =
   | 'advanced'
   | 'component-logic';
 
+export interface DefaultInspectorOpenOptions {
+  readonly parentLayoutMode?: LayoutMode;
+  readonly isShapeContainer?: boolean;
+}
+
 export function getDefaultInspectorOpenSections(
   nodeType: DesignNode['type'],
+  options?: DefaultInspectorOpenOptions,
 ): Record<InspectorAccordionSectionId, boolean> {
+  const isAutoLayoutChild =
+    options?.parentLayoutMode === 'flex' || options?.parentLayoutMode === 'grid';
   return {
     'size-position': true,
     appearance: nodeType !== 'text' && nodeType !== 'group' && nodeType !== 'component-instance',
     text: nodeType === 'text',
-    'layout-frame': nodeType === 'frame' || nodeType === 'group',
+    'layout-frame':
+      nodeType === 'frame' ||
+      nodeType === 'group' ||
+      Boolean(options?.isShapeContainer) ||
+      isAutoLayoutChild,
     'modern-effects': false,
     'responsive-semantic': false,
     advanced: false,
@@ -194,7 +211,12 @@ export function buildInspectorContextEntries(
       kind: 'header',
       id: 'hdr-node',
       label: selectedNode.name,
-      meta: isShapeContainer ? 'SHAPE CONTAINER' : selectedNode.type.toUpperCase(),
+      meta:
+        selectedNode.type === 'frame' && selectedNode.isSection
+          ? 'SECTION'
+          : isShapeContainer
+            ? 'SHAPE CONTAINER'
+            : selectedNode.type.toUpperCase(),
     },
     {
       kind: 'item',

@@ -82,7 +82,10 @@ export interface InspectorComponentLogicSectionProps {
   instanceOverrideTargets?: InspectorOverrideTargets | null;
   project?: FolioProject;
   activePageId?: string;
-  onUpdateInstanceOverride?: (childNodeId: string, patch: { fill?: string; text?: string }) => void;
+  onUpdateInstanceOverride?: (
+    childNodeId: string,
+    patch: { fill?: string; stroke?: string; text?: string; visible?: boolean },
+  ) => void;
   onUpdateInstanceVariant: (axisId: string, optionId: string) => void;
   onUpdateInstanceSlot: (slotId: string, patch: { text?: string; visible?: boolean }) => void;
   onUpdateMasterContract: (
@@ -162,10 +165,26 @@ export function InspectorComponentLogicSection({
     isComponentInstance && overrideTextNode
       ? selectedNode.overrides[overrideTextNode.id]?.text
       : undefined;
+  const textVisibleOverrideVal =
+    isComponentInstance && overrideTextNode
+      ? selectedNode.overrides[overrideTextNode.id]?.visible
+      : undefined;
   const fillOverrideVal =
     isComponentInstance && overrideFillNode
       ? selectedNode.overrides[overrideFillNode.id]?.fill
       : undefined;
+  const strokeOverrideVal =
+    isComponentInstance && overrideFillNode
+      ? selectedNode.overrides[overrideFillNode.id]?.stroke
+      : undefined;
+  const fillVisibleOverrideVal =
+    isComponentInstance && overrideFillNode
+      ? selectedNode.overrides[overrideFillNode.id]?.visible
+      : undefined;
+  const fillNodeSupportsStroke =
+    overrideFillNode !== undefined &&
+    overrideFillNode !== null &&
+    overrideFillNode.type !== 'text';
 
   return (
     <div class="inspector-acc-group">
@@ -280,6 +299,119 @@ export function InspectorComponentLogicSection({
                 <span class="folio-field-hint">
                   {fillOverrideVal ?? overrideFillNode.style.fill}
                 </span>
+              </div>
+            </div>
+          )}
+          {overrideFillNode && fillNodeSupportsStroke && (
+            <div class="folio-bp-field-block">
+              <div class="folio-bp-field-header">
+                <span class="framer-mini-kicker">
+                  {strokeOverrideVal !== undefined && (
+                    <span class="folio-override-dot" aria-hidden="true" />
+                  )}
+                  {overrideFillNode.name} (Stroke)
+                </span>
+                {strokeOverrideVal !== undefined && (
+                  <button
+                    type="button"
+                    class="folio-bp-reset-btn"
+                    data-testid="instance-override-reset-stroke"
+                    title="Reset stroke override to master"
+                    onClick={() => {
+                      onUpdateInstanceOverride(overrideFillNode.id, { stroke: undefined });
+                      onCommitEdit?.();
+                    }}
+                  >
+                    ↺
+                  </button>
+                )}
+              </div>
+              <div class="folio-color-row">
+                <input
+                  type="color"
+                  class="color-swatch"
+                  data-testid="instance-override-stroke-input"
+                  aria-label={`Override ${overrideFillNode.name} stroke`}
+                  value={
+                    parseColorWithAlpha(
+                      strokeOverrideVal ?? overrideFillNode.style.stroke,
+                      '#4A5568',
+                    ).hex
+                  }
+                  onInput={(event) =>
+                    onUpdateInstanceOverride(overrideFillNode.id, {
+                      stroke: event.currentTarget.value,
+                    })
+                  }
+                  onPointerUp={() => onCommitEdit?.()}
+                  onBlur={() => onCommitEdit?.()}
+                />
+                <span class="folio-field-hint">
+                  {strokeOverrideVal ?? overrideFillNode.style.stroke}
+                </span>
+              </div>
+            </div>
+          )}
+          {(overrideTextNode || overrideFillNode) && (
+            <div class="folio-bp-field-block">
+              <div class="folio-bp-field-header">
+                <span class="framer-mini-kicker">
+                  {(textVisibleOverrideVal !== undefined ||
+                    fillVisibleOverrideVal !== undefined) && (
+                    <span class="folio-override-dot" aria-hidden="true" />
+                  )}
+                  Layer Visibility
+                </span>
+                {(textVisibleOverrideVal !== undefined ||
+                  fillVisibleOverrideVal !== undefined) && (
+                  <button
+                    type="button"
+                    class="folio-bp-reset-btn"
+                    data-testid="instance-override-reset-visible"
+                    title="Reset visibility overrides to master"
+                    onClick={() => {
+                      if (overrideTextNode && textVisibleOverrideVal !== undefined) {
+                        onUpdateInstanceOverride(overrideTextNode.id, { visible: undefined });
+                      }
+                      if (overrideFillNode && fillVisibleOverrideVal !== undefined) {
+                        onUpdateInstanceOverride(overrideFillNode.id, { visible: undefined });
+                      }
+                      onCommitEdit?.();
+                    }}
+                  >
+                    ↺
+                  </button>
+                )}
+              </div>
+              <div class="inspector-quick-row cols-2">
+                {overrideTextNode && (
+                  <button
+                    type="button"
+                    class="inspector-mini-btn"
+                    data-testid="instance-override-toggle-text-visible"
+                    onClick={() => {
+                      const effectiveVis = textVisibleOverrideVal ?? overrideTextNode.visible;
+                      onUpdateInstanceOverride(overrideTextNode.id, { visible: !effectiveVis });
+                      onCommitEdit?.();
+                    }}
+                  >
+                    {(textVisibleOverrideVal ?? overrideTextNode.visible) ? 'Hide Text' : 'Show Text'}
+                  </button>
+                )}
+                {overrideFillNode && (
+                  <button
+                    type="button"
+                    class="inspector-mini-btn"
+                    data-testid="instance-override-toggle-fill-visible"
+                    onClick={() => {
+                      const effectiveVis = fillVisibleOverrideVal ?? overrideFillNode.visible;
+                      onUpdateInstanceOverride(overrideFillNode.id, { visible: !effectiveVis });
+                      onCommitEdit?.();
+                    }}
+                  >
+                    {(fillVisibleOverrideVal ?? overrideFillNode.visible) ? 'Hide Surface' : 'Show Surface'}
+                  </button>
+                )}
               </div>
             </div>
           )}

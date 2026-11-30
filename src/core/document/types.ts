@@ -159,9 +159,29 @@ export interface ResponsiveNodeOverride {
   width?: number;
   height?: number;
   layoutDirection?: LayoutDirection;
+  layoutWrap?: LayoutWrap;
+  justifyContent?: LayoutJustifyContent;
+  alignItems?: LayoutAlignItems;
   gridColumns?: number;
   gap?: number;
   padding?: NodePadding;
+  /** Child responsive overrides inside Flex/Grid parents. */
+  widthMode?: LayoutSizingMode;
+  heightMode?: LayoutSizingMode;
+  alignSelf?: 'auto' | 'start' | 'center' | 'end' | 'stretch';
+  flexGrow?: number;
+  gridColumnSpan?: number;
+  gridRowSpan?: number;
+  /** TextNode responsive typography overrides. */
+  fontSize?: number;
+  lineHeight?: number;
+  letterSpacing?: number;
+  textAlign?: TextAlign;
+  textWrap?: TextWrapMode;
+  /** ImageNode responsive fit & focal point overrides. */
+  objectFit?: ImageFitMode;
+  objectPositionX?: number;
+  objectPositionY?: number;
 }
 
 export type InteractiveStateId = 'default' | 'hover' | 'active' | 'focus' | 'disabled';
@@ -550,6 +570,10 @@ export type ImageFitMode = 'cover' | 'contain' | 'fill';
 
 export interface ImageStyle {
   fit: ImageFitMode;
+  /** Horizontal focal position percentage (0..100, default 50). */
+  objectPositionX?: number;
+  /** Vertical focal position percentage (0..100, default 50). */
+  objectPositionY?: number;
   radius?: number;
   radiusUnit?: CssLengthUnit;
   cornerRadii?: CornerRadiiConfig;
@@ -573,7 +597,9 @@ export interface ImageNode extends NodeBase {
 
 export interface ComponentNodeOverride {
   fill?: string;
+  stroke?: string;
   text?: string;
+  visible?: boolean;
 }
 
 export type ComponentInstanceOverrides = Record<string, ComponentNodeOverride>;

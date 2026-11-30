@@ -76,6 +76,7 @@ export function resolveInspectorObjectCategory(node: DesignNode): InspectorObjec
 
 export function resolveInspectorTypeTag(node: DesignNode): string {
   if (node.type === 'component-instance') return 'COMPONENT';
+  if (node.type === 'frame' && node.isSection) return 'SECTION';
   if (isShapeContainerNode(node)) return 'SHAPE CONTAINER';
   return node.type.toUpperCase();
 }
@@ -138,7 +139,9 @@ export function resolveInspectorContext(input: InspectorContextInput): ResolvedI
 
   const layoutTitle = isContainer
     ? selectedNode.type === 'frame'
-      ? 'Auto-Layout & Frame'
+      ? selectedNode.isSection
+        ? 'Section Layout'
+        : 'Auto-Layout & Frame'
       : 'Container Layout'
     : parentLayoutMode === 'grid'
       ? 'Grid Item'

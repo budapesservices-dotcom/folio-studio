@@ -471,6 +471,8 @@ const TEXT_STYLE_KEYS = [
 ] as const;
 const IMAGE_STYLE_KEYS = [
   'fit',
+  'objectPositionX',
+  'objectPositionY',
   'radius',
   'radiusUnit',
   'cornerRadii',
@@ -484,7 +486,7 @@ const ANCHOR_POINT_KEYS = ['id', 'x', 'y', 'handleIn', 'handleOut', 'pointType',
 const CORNER_RADII_KEYS = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'] as const;
 const POINT_2D_KEYS = ['x', 'y'] as const;
 const SUBPATH_KEYS = ['points', 'closed'] as const;
-const INSTANCE_OVERRIDE_KEYS = ['fill', 'text'] as const;
+const INSTANCE_OVERRIDE_KEYS = ['fill', 'stroke', 'text', 'visible'] as const;
 const SLOT_ASSIGNMENT_KEYS = ['text', 'fill', 'visible'] as const;
 
 const VALID_PATH_KINDS = new Set([
@@ -1054,6 +1056,12 @@ export function validateDesignNodePayload(
       if (typeof style.fit !== 'string' || !VALID_IMAGE_FITS.has(style.fit)) {
         return fail('INVALID_NODE', `${path}.style.fit must be "cover", "contain", or "fill".`, `${path}.style.fit`);
       }
+      if (style.objectPositionX !== undefined && (!isFiniteNumber(style.objectPositionX) || style.objectPositionX < 0 || style.objectPositionX > 100)) {
+        return fail('INVALID_GEOMETRY', `${path}.style.objectPositionX must be between 0 and 100.`, `${path}.style.objectPositionX`);
+      }
+      if (style.objectPositionY !== undefined && (!isFiniteNumber(style.objectPositionY) || style.objectPositionY < 0 || style.objectPositionY > 100)) {
+        return fail('INVALID_GEOMETRY', `${path}.style.objectPositionY must be between 0 and 100.`, `${path}.style.objectPositionY`);
+      }
       if (style.radius !== undefined && (!isFiniteNumber(style.radius) || style.radius < 0)) {
         return fail('INVALID_GEOMETRY', `${path}.style.radius must be a finite number >= 0.`, `${path}.style.radius`);
       }
@@ -1257,10 +1265,19 @@ export function validateDesignNodePayload(
           return fail('INVALID_NODE', `${overridePath}.fill must be a string.`, `${overridePath}.fill`);
         }
         if (
+          override.stroke !== undefined &&
+          (typeof override.stroke !== 'string' || override.stroke.length > TOOL_OPERATION_LIMITS.maxColorLength)
+        ) {
+          return fail('INVALID_NODE', `${overridePath}.stroke must be a string.`, `${overridePath}.stroke`);
+        }
+        if (
           override.text !== undefined &&
           (typeof override.text !== 'string' || override.text.length > TOOL_OPERATION_LIMITS.maxTextLength)
         ) {
           return fail('INVALID_NODE', `${overridePath}.text must be a string.`, `${overridePath}.text`);
+        }
+        if (override.visible !== undefined && typeof override.visible !== 'boolean') {
+          return fail('INVALID_NODE', `${overridePath}.visible must be a boolean.`, `${overridePath}.visible`);
         }
       }
       if (value.variantSelection !== undefined) {

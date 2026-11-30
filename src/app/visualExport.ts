@@ -152,10 +152,15 @@ function buildCssFilterStyleAttr(node: DesignNode, mask: boolean): string {
   return ` style="${escapeXml(`filter:${cssFilterStr}`)}"`;
 }
 
-function imageFitToPreserveAspectRatio(fit: ImageFitMode): string {
-  if (fit === 'contain') return 'xMidYMid meet';
+function imageFitToPreserveAspectRatio(
+  fit: ImageFitMode,
+  posX = 50,
+  posY = 50,
+): string {
   if (fit === 'fill') return 'none';
-  return 'xMidYMid slice';
+  const xAlign = posX < 33 ? 'xMin' : posX > 66 ? 'xMax' : 'xMid';
+  const yAlign = posY < 33 ? 'YMin' : posY > 66 ? 'YMax' : 'YMid';
+  return `${xAlign}${yAlign} ${fit === 'contain' ? 'meet' : 'slice'}`;
 }
 
 function parseInlineSvgImage(
@@ -543,7 +548,11 @@ function serializePrimitiveNode(
         : null;
       const href = inlineSvg ? null : resolvePortableAssetUrl(asset);
       const clipAttr = hasRadiusClip ? ` clip-path="url(#${imageClipId(prefix, imgNode.id)})"` : '';
-      const preserveRatio = imageFitToPreserveAspectRatio(imgNode.style.fit);
+      const preserveRatio = imageFitToPreserveAspectRatio(
+        imgNode.style.fit,
+        imgNode.style.objectPositionX ?? 50,
+        imgNode.style.objectPositionY ?? 50,
+      );
       const imgMarkup = inlineSvg
         ? `<svg x="${imgNode.x}" y="${imgNode.y}" width="${imgNode.width}" height="${imgNode.height}" viewBox="${escapeXml(inlineSvg.viewBox)}" preserveAspectRatio="${preserveRatio}"${clipAttr}>${inlineSvg.innerMarkup}</svg>`
         : href

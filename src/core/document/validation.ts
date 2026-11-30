@@ -321,9 +321,26 @@ export function isResponsiveOverrides(value: unknown): boolean {
       (override.width === undefined || (isFiniteNumber(override.width) && override.width > 0)) &&
       (override.height === undefined || (isFiniteNumber(override.height) && override.height > 0)) &&
       (override.layoutDirection === undefined || LAYOUT_DIRECTIONS.has(String(override.layoutDirection))) &&
+      (override.layoutWrap === undefined || LAYOUT_WRAPS.has(String(override.layoutWrap))) &&
+      (override.justifyContent === undefined || LAYOUT_JUSTIFY.has(String(override.justifyContent))) &&
+      (override.alignItems === undefined || LAYOUT_ALIGN.has(String(override.alignItems))) &&
       (override.gridColumns === undefined || (isFiniteNumber(override.gridColumns) && override.gridColumns >= 1 && override.gridColumns <= 24)) &&
       (override.gap === undefined || (isFiniteNumber(override.gap) && override.gap >= 0)) &&
-      (override.padding === undefined || isNodePadding(override.padding))
+      (override.padding === undefined || isNodePadding(override.padding)) &&
+      (override.widthMode === undefined || LAYOUT_SIZING_MODES.has(String(override.widthMode))) &&
+      (override.heightMode === undefined || LAYOUT_SIZING_MODES.has(String(override.heightMode))) &&
+      (override.alignSelf === undefined || ALIGN_SELF_VALUES.has(String(override.alignSelf))) &&
+      (override.flexGrow === undefined || (isFiniteNumber(override.flexGrow) && override.flexGrow >= 0 && override.flexGrow <= 24)) &&
+      (override.gridColumnSpan === undefined || (isFiniteNumber(override.gridColumnSpan) && override.gridColumnSpan >= 1 && override.gridColumnSpan <= 24)) &&
+      (override.gridRowSpan === undefined || (isFiniteNumber(override.gridRowSpan) && override.gridRowSpan >= 1 && override.gridRowSpan <= 12)) &&
+      (override.fontSize === undefined || (isFiniteNumber(override.fontSize) && override.fontSize > 0 && override.fontSize <= 1000)) &&
+      (override.lineHeight === undefined || (isFiniteNumber(override.lineHeight) && override.lineHeight > 0 && override.lineHeight <= 1000)) &&
+      (override.letterSpacing === undefined || (isFiniteNumber(override.letterSpacing) && override.letterSpacing >= -200 && override.letterSpacing <= 200)) &&
+      (override.textAlign === undefined || TEXT_ALIGN_VALUES.has(String(override.textAlign))) &&
+      (override.textWrap === undefined || TEXT_WRAP_VALUES.has(String(override.textWrap))) &&
+      (override.objectFit === undefined || IMAGE_FIT_VALUES.has(String(override.objectFit))) &&
+      (override.objectPositionX === undefined || (isFiniteNumber(override.objectPositionX) && override.objectPositionX >= 0 && override.objectPositionX <= 100)) &&
+      (override.objectPositionY === undefined || (isFiniteNumber(override.objectPositionY) && override.objectPositionY >= 0 && override.objectPositionY <= 100))
     );
   });
 }
@@ -683,6 +700,8 @@ function isDesignNode(value: unknown): value is DesignNode {
     const style = value.style;
     return (
       IMAGE_FIT_VALUES.has(String(style.fit)) &&
+      (style.objectPositionX === undefined || (isFiniteNumber(style.objectPositionX) && style.objectPositionX >= 0 && style.objectPositionX <= 100)) &&
+      (style.objectPositionY === undefined || (isFiniteNumber(style.objectPositionY) && style.objectPositionY >= 0 && style.objectPositionY <= 100)) &&
       (style.radius === undefined || (isFiniteNumber(style.radius) && style.radius >= 0)) &&
       (style.radiusUnit === undefined || isCssLengthUnit(style.radiusUnit)) &&
       (style.cornerRadii === undefined || isCornerRadiiConfig(style.cornerRadii)) &&
@@ -701,7 +720,9 @@ function isDesignNode(value: unknown): value is DesignNode {
     const validOverrides = Object.values(value.overrides).every((override) =>
       isRecord(override) &&
       (override.fill === undefined || isString(override.fill)) &&
-      (override.text === undefined || isString(override.text)),
+      (override.stroke === undefined || isString(override.stroke)) &&
+      (override.text === undefined || isString(override.text)) &&
+      (override.visible === undefined || typeof override.visible === 'boolean'),
     );
     if (!validOverrides) return false;
     if (value.variantSelection !== undefined) {

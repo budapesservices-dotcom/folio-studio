@@ -136,15 +136,20 @@ export function useSelectionAndVectorActions({
     );
   };
 
-  const updateInstanceOverride = (childNodeId: string, patch: { fill?: string; text?: string }) => {
+  const updateInstanceOverride = (
+    childNodeId: string,
+    patch: { fill?: string; stroke?: string; text?: string; visible?: boolean },
+  ) => {
     if (!selectedNode || selectedNode.type !== 'component-instance') return;
     const instance = selectedNode as ComponentInstanceNode;
-    const nextEntry: { fill?: string; text?: string } = {
+    const nextEntry: { fill?: string; stroke?: string; text?: string; visible?: boolean } = {
       ...instance.overrides[childNodeId],
       ...patch,
     };
     if (nextEntry.fill === undefined) delete nextEntry.fill;
+    if (nextEntry.stroke === undefined) delete nextEntry.stroke;
     if (nextEntry.text === undefined) delete nextEntry.text;
+    if (nextEntry.visible === undefined) delete nextEntry.visible;
     const overrides = { ...instance.overrides };
     if (Object.keys(nextEntry).length === 0) {
       delete overrides[childNodeId];

@@ -526,6 +526,8 @@ export function computeTileSignature(
     } else if (node.type === 'image') {
       mixStr(node.assetId);
       mixStr(node.style.fit);
+      mixInt(Math.round((node.style.objectPositionX ?? 50) * 10));
+      mixInt(Math.round((node.style.objectPositionY ?? 50) * 10));
       mixInt(Math.round((node.style.radius ?? 0) * 10));
     } else if (node.type === 'component-instance') {
       mixStr(node.componentId);

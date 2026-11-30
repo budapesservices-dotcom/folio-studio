@@ -66,19 +66,91 @@ export function resolveEffectiveNodeForBreakpoint<T extends DesignNode>(
     ? {
         ...node.layout,
         ...(merged.layoutDirection !== undefined ? { direction: merged.layoutDirection } : {}),
+        ...(merged.layoutWrap !== undefined ? { wrap: merged.layoutWrap } : {}),
+        ...(merged.justifyContent !== undefined ? { justifyContent: merged.justifyContent } : {}),
+        ...(merged.alignItems !== undefined ? { alignItems: merged.alignItems } : {}),
         ...(merged.gridColumns !== undefined ? { gridColumns: Math.max(1, Math.round(merged.gridColumns)) } : {}),
         ...(merged.gap !== undefined ? { gap: Math.max(0, merged.gap) } : {}),
         ...(merged.padding !== undefined ? { padding: { ...merged.padding } } : {}),
       }
     : undefined;
 
-  return {
+  const hasChildOverrides =
+    merged.widthMode !== undefined ||
+    merged.heightMode !== undefined ||
+    merged.alignSelf !== undefined ||
+    merged.flexGrow !== undefined ||
+    merged.gridColumnSpan !== undefined ||
+    merged.gridRowSpan !== undefined;
+
+  const nextLayoutChild = hasChildOverrides
+    ? {
+        ...(node.layoutChild ?? {}),
+        ...(merged.widthMode !== undefined ? { widthMode: merged.widthMode } : {}),
+        ...(merged.heightMode !== undefined ? { heightMode: merged.heightMode } : {}),
+        ...(merged.alignSelf !== undefined ? { alignSelf: merged.alignSelf } : {}),
+        ...(merged.flexGrow !== undefined ? { flexGrow: Math.max(0, merged.flexGrow) } : {}),
+        ...(merged.gridColumnSpan !== undefined
+          ? { gridColumnSpan: Math.max(1, Math.round(merged.gridColumnSpan)) }
+          : {}),
+        ...(merged.gridRowSpan !== undefined
+          ? { gridRowSpan: Math.max(1, Math.round(merged.gridRowSpan)) }
+          : {}),
+      }
+    : node.layoutChild;
+
+  const baseResult: DesignNode = {
     ...node,
     ...(merged.visible !== undefined ? { visible: merged.visible } : {}),
     ...(merged.width !== undefined ? { width: Math.max(1, merged.width) } : {}),
     ...(merged.height !== undefined ? { height: Math.max(1, merged.height) } : {}),
     ...(nextLayout ? { layout: nextLayout } : {}),
+    ...(hasChildOverrides ? { layoutChild: nextLayoutChild } : {}),
   };
+
+  if (
+    baseResult.type === 'text' &&
+    (merged.fontSize !== undefined ||
+      merged.lineHeight !== undefined ||
+      merged.letterSpacing !== undefined ||
+      merged.textAlign !== undefined ||
+      merged.textWrap !== undefined)
+  ) {
+    return {
+      ...baseResult,
+      style: {
+        ...baseResult.style,
+        ...(merged.fontSize !== undefined ? { fontSize: Math.max(1, merged.fontSize) } : {}),
+        ...(merged.lineHeight !== undefined ? { lineHeight: Math.max(0.1, merged.lineHeight) } : {}),
+        ...(merged.letterSpacing !== undefined ? { letterSpacing: merged.letterSpacing } : {}),
+        ...(merged.textAlign !== undefined ? { textAlign: merged.textAlign } : {}),
+        ...(merged.textWrap !== undefined ? { textWrap: merged.textWrap } : {}),
+      },
+    } as T;
+  }
+
+  if (
+    baseResult.type === 'image' &&
+    (merged.objectFit !== undefined ||
+      merged.objectPositionX !== undefined ||
+      merged.objectPositionY !== undefined)
+  ) {
+    return {
+      ...baseResult,
+      style: {
+        ...baseResult.style,
+        ...(merged.objectFit !== undefined ? { fit: merged.objectFit } : {}),
+        ...(merged.objectPositionX !== undefined
+          ? { objectPositionX: Math.max(0, Math.min(100, merged.objectPositionX)) }
+          : {}),
+        ...(merged.objectPositionY !== undefined
+          ? { objectPositionY: Math.max(0, Math.min(100, merged.objectPositionY)) }
+          : {}),
+      },
+    } as T;
+  }
+
+  return baseResult as T;
 }
 
 export interface AutoLayoutComputeOptions {
