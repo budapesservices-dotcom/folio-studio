@@ -6,6 +6,7 @@ import type { CanvasToolId } from '../../core/tools/operationContract';
 import { ToolbarHintBar, type ToolbarHintStore } from '../ToolbarHintBar';
 import type { WorkspacePreferencesLoadResult } from '../workspacePreferences';
 import { GlobalToolbarPanelToggles } from './GlobalToolbarPanelToggles';
+import { GlobalToolbarProjectName } from './GlobalToolbarProjectName';
 import { StudioIcon } from './StudioIcon';
 import type { ProjectImportOutcome } from './useProjectFileLifecycle';
 
@@ -719,36 +720,15 @@ function GlobalToolbarBody({
           </div>
         </div>
 
-        <div class="global-project-name" title={`${projectName}.flop`}>
-          {projectNameEditing ? (
-            <input
-              class="global-project-rename-input"
-              autoFocus
-              value={projectNameDraft}
-              aria-label="Project name"
-              onInput={(event) => onProjectNameDraftChange(event.currentTarget.value)}
-              onBlur={onCommitProjectRename}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') (event.currentTarget as HTMLInputElement).blur();
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  onCancelProjectRename();
-                }
-              }}
-            />
-          ) : (
-            <button
-              type="button"
-              class="global-project-rename-button"
-              title="Rename project"
-              onClick={onStartProjectRename}
-            >
-              <span class="global-project-label">{projectName}</span>
-              <span class="global-project-extension">.flop</span>
-              <StudioIcon name="edit" />
-            </button>
-          )}
-        </div>
+        <GlobalToolbarProjectName
+          projectName={projectName}
+          projectNameEditing={projectNameEditing}
+          projectNameDraft={projectNameDraft}
+          onStartProjectRename={onStartProjectRename}
+          onProjectNameDraftChange={onProjectNameDraftChange}
+          onCommitProjectRename={onCommitProjectRename}
+          onCancelProjectRename={onCancelProjectRename}
+        />
 
         <div class="global-panel-toggles" aria-label="Workspace panels">
           <GlobalToolbarPanelToggles
