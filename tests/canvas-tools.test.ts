@@ -82,7 +82,7 @@ describe('FOLIO Canvas Tool Engine · Wave 1', () => {
     expect(() => new ToolRegistry([handler, handler])).toThrow('Duplicate Canvas tool registration');
   });
 
-  it('Select chooses a complete group hierarchy while Direct Selection targets the clicked child only', () => {
+  it('Select chooses the Group container alone (transforming its subtree) while Direct Selection targets the clicked child only', () => {
     const parent = group('group-a');
     const child = { ...rect('child-a', 20, 25), parentId: parent.id };
     const sibling = { ...rect('child-b', 70, 25), parentId: parent.id };
@@ -93,7 +93,11 @@ describe('FOLIO Canvas Tool Engine · Wave 1', () => {
     const regular = selectTool.onPointerDown(input, ctx);
     const direct = directSelectionTool.onPointerDown(input, ctx);
 
-    expect(regular.selection).toEqual([parent.id, child.id, sibling.id]);
+    expect(regular.selection).toEqual([parent.id]);
+    expect(regular.session?.kind).toBe('select-transform');
+    if (regular.session?.kind === 'select-transform') {
+      expect(regular.session.ids).toEqual([parent.id, child.id, sibling.id]);
+    }
     expect(direct.selection).toEqual([child.id]);
     expect(direct.session?.kind).toBe('select-transform');
   });

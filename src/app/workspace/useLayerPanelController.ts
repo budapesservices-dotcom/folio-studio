@@ -373,7 +373,7 @@ export function useLayerPanelController({
     const currentSelection = focusedSelectedNodeIds.filter((id) => layerSourceIds.has(id));
     const menuNodeIds = currentSelection.includes(nodeId)
       ? currentSelection
-      : expandSelectedLayerIds(layerSourceNodes, [nodeId]);
+      : [nodeId];
     if (!currentSelection.includes(nodeId)) {
       layerSelectionAnchorRef.current[activeEditorId] = nodeId;
       focusedCommandClient.selectNodes(menuNodeIds, 'Select layer for context menu');

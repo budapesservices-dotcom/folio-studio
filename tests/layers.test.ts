@@ -148,24 +148,27 @@ describe('layer hierarchy and panel operations', () => {
     expect(expandSelectedLayerIds(nodes, ['child-a'])).toEqual(['child-a', 'leaf']);
   });
 
-  it('selects the entire component when any nested layer is clicked on canvas', () => {
+  it('selects clicked parent or child directly without expanding subtrees, and resolves Group children to the outermost Group ID', () => {
     const nodes = [
       layer('parent'),
       layer('child-a', 'parent'),
       layer('leaf', 'child-a'),
       layer('child-b', 'parent'),
+      layer('grp', undefined, { type: 'group' }),
+      layer('grp-child', 'grp'),
       layer('other'),
     ];
-    const componentIds = ['parent', 'child-a', 'leaf', 'child-b'];
 
-    expect(getCanvasClickSelectionIds(nodes, 'parent')).toEqual(componentIds);
-    expect(getCanvasClickSelectionIds(nodes, 'child-a')).toEqual(componentIds);
-    expect(getCanvasClickSelectionIds(nodes, 'leaf')).toEqual(componentIds);
-    expect(getCanvasClickSelectionIds(nodes, 'child-b')).toEqual(componentIds);
+    expect(getCanvasClickSelectionIds(nodes, 'parent')).toEqual(['parent']);
+    expect(getCanvasClickSelectionIds(nodes, 'child-a')).toEqual(['child-a']);
+    expect(getCanvasClickSelectionIds(nodes, 'leaf')).toEqual(['leaf']);
+    expect(getCanvasClickSelectionIds(nodes, 'child-b')).toEqual(['child-b']);
+    expect(getCanvasClickSelectionIds(nodes, 'grp')).toEqual(['grp']);
+    expect(getCanvasClickSelectionIds(nodes, 'grp-child')).toEqual(['grp']);
   });
 
-  it('lets Shift-click select the exact nested layer on canvas', () => {
-    const nodes = [layer('parent'), layer('child', 'parent'), layer('leaf', 'child')];
+  it('lets exactLayer mode select the exact nested layer even inside a Group', () => {
+    const nodes = [layer('grp', undefined, { type: 'group' }), layer('child', 'grp'), layer('leaf', 'child')];
     expect(getCanvasClickSelectionIds(nodes, 'child', true)).toEqual(['child']);
     expect(getCanvasClickSelectionIds(nodes, 'leaf', true)).toEqual(['leaf']);
   });

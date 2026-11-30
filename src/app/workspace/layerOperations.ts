@@ -1,7 +1,5 @@
 import {
-  expandSelectedLayerIds,
   getClippingMaskBaseId,
-  getLayerAncestorIds,
   getLayerAncestorIdsFromMap,
   getLayerPanelRows,
   getSelectedLayerRootIds,
@@ -228,8 +226,9 @@ export function getLayerContextMenuCapabilities(
 
 /**
  * Pure selection resolver for clicks/Enter/Space in the Layers panel.
- * Preserves subtree selection invariants, Shift-range selection, Cmd/Ctrl
- * toggling, and click-selected-to-rename interactions.
+ * Keeps selection strictly to explicitly selected layers (never expanding
+ * descendants into selection state), while preserving Shift-range selection,
+ * Cmd/Ctrl toggling, and click-selected-to-rename interactions.
  */
 export function computeLayerSelection(params: {
   nodeId: string;
@@ -241,21 +240,18 @@ export function computeLayerSelection(params: {
 }): LayerSelectionResult {
   const { nodeId, modifiers, nodes, rows, selectedNodeIds, currentAnchorId } = params;
   const additive = Boolean(modifiers.ctrlKey || modifiers.metaKey);
-  const subtreeIds = expandSelectedLayerIds(nodes, [nodeId]);
-  const subtreeIsSelected = subtreeIds.length === selectedNodeIds.length
-    && subtreeIds.every((id) => selectedNodeIds.includes(id));
+  const exactSingleSelected = selectedNodeIds.length === 1 && selectedNodeIds[0] === nodeId;
 
   if (
     modifiers.shiftKey
     && selectedNodeIds.length > 1
     && selectedNodeIds.includes(nodeId)
-    && !subtreeIsSelected
     && getSelectedLayerRootIds(nodes, selectedNodeIds).length > 1
   ) {
     return { action: 'rename-batch' };
   }
 
-  if (!modifiers.shiftKey && !additive && subtreeIsSelected) {
+  if (!modifiers.shiftKey && !additive && exactSingleSelected) {
     return { action: 'rename-single' };
   }
 
@@ -268,10 +264,10 @@ export function computeLayerSelection(params: {
     const end = orderedIds.indexOf(nodeId);
     if (start >= 0 && end >= 0) {
       const range = orderedIds.slice(Math.min(start, end), Math.max(start, end) + 1);
-      const requested = additive ? [...new Set([...selectedNodeIds, ...range])] : range;
+      const requested = new Set(additive ? [...selectedNodeIds, ...range] : range);
       return {
         action: 'select',
-        nodeIds: expandSelectedLayerIds(nodes, requested),
+        nodeIds: nodes.filter((node) => requested.has(node.id)).map((node) => node.id),
         nextAnchorId: currentAnchorId,
         description: 'Select layer range',
       };
@@ -279,15 +275,12 @@ export function computeLayerSelection(params: {
   }
 
   if (additive) {
-    const groupIsSelected = subtreeIds.every((id) => selectedNodeIds.includes(id));
     let next: string[];
-    if (groupIsSelected) {
-      // A child cannot stay implicitly selected through an ancestor after
-      // its own subtree is toggled off.
-      const removed = new Set([...subtreeIds, ...getLayerAncestorIds(nodes, nodeId)]);
-      next = selectedNodeIds.filter((id) => !removed.has(id));
+    if (selectedNodeIds.includes(nodeId)) {
+      next = selectedNodeIds.filter((id) => id !== nodeId);
     } else {
-      next = expandSelectedLayerIds(nodes, [...selectedNodeIds, ...subtreeIds]);
+      const nextSet = new Set([...selectedNodeIds, nodeId]);
+      next = nodes.filter((node) => nextSet.has(node.id)).map((node) => node.id);
     }
     const nextAnchorId = (!currentAnchorId || !selectedNodeIds.includes(currentAnchorId))
       ? nodeId
@@ -302,7 +295,7 @@ export function computeLayerSelection(params: {
 
   return {
     action: 'select',
-    nodeIds: subtreeIds,
+    nodeIds: [nodeId],
     nextAnchorId: nodeId,
     description: 'Select layer',
   };

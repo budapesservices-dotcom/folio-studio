@@ -8,8 +8,8 @@ export interface ToolbarHint {
 
 export const DEFAULT_TOOLBAR_HINT: ToolbarHint = {
   panel: 'WORKSPACE',
-  description: 'Click a parent to select its full hierarchy; click a nested layer to select only that object.',
-  shortcuts: ['SHIFT + CLICK: EXACT LAYER', 'CTRL/CMD + CLICK: GROUP TOGGLE'],
+  description: 'Click a Frame or child directly to select only that layer; double-click a Group to drill into its child.',
+  shortcuts: ['SHIFT / CTRL / CMD + CLICK: MULTI-SELECT', 'DOUBLE-CLICK: DRILL INTO GROUP'],
 };
 
 export interface ToolbarHintStore {

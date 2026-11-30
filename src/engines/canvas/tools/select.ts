@@ -1,4 +1,4 @@
-import { expandSelectedLayerIds, getCanvasClickSelectionIds, getLayerAncestorIds } from '../../../core/document/layers';
+import { expandSelectedLayerIds, getCanvasClickSelectionIds } from '../../../core/document/layers';
 import { classifyNodeChange } from '../../../core/document/nodeChanges';
 import type { DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
 import {
@@ -106,6 +106,57 @@ function computeStarInnerRatioFromLocal(
 function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = false): CanvasToolHandler {
   const label = uniformScale ? 'Scale' : exactLayer ? 'Direct Selection' : 'Select';
   const shortcut = uniformScale ? 'K' : exactLayer ? 'A' : 'V';
+  const resolveTransformScopeNodes = (
+    selectedIds: readonly string[],
+    canvasNodes: readonly DesignNode[],
+    selectableNodes: readonly DesignNode[],
+    skipExpansion: boolean,
+  ): DesignNode[] => {
+    const selectedSet = new Set(selectedIds);
+    if (skipExpansion) {
+      return selectableNodes.filter((node) => selectedSet.has(node.id));
+    }
+    const expandedSet = new Set(expandSelectedLayerIds(canvasNodes, selectedIds));
+    const selectableIdSet = new Set(selectableNodes.map((node) => node.id));
+    return canvasNodes.filter(
+      (node) =>
+        expandedSet.has(node.id)
+        && (selectedSet.has(node.id) ? selectableIdSet.has(node.id) : !node.locked),
+    );
+  };
+
+  const resolveResizeScopeNodes = (
+    selectedIds: readonly string[],
+    canvasNodes: readonly DesignNode[],
+    selectableNodes: readonly DesignNode[],
+    skipExpansion: boolean,
+    isUniformScale: boolean,
+  ): DesignNode[] => {
+    const selectedSet = new Set(selectedIds);
+    if (skipExpansion) {
+      return selectableNodes.filter((node) => selectedSet.has(node.id));
+    }
+    const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
+    const scopeIds = new Set<string>(selectedIds);
+    for (const id of selectedIds) {
+      const node = nodeById.get(id);
+      if (!node) continue;
+      // Scale tool (K) and logical Group containers scale their entire hierarchy together.
+      // Regular and Auto-Layout Frames resize their own container bounds without warping child typography/shapes.
+      if (isUniformScale || node.type === 'group') {
+        for (const descendantId of expandSelectedLayerIds(canvasNodes, [id])) {
+          scopeIds.add(descendantId);
+        }
+      }
+    }
+    const selectableIdSet = new Set(selectableNodes.map((node) => node.id));
+    return canvasNodes.filter(
+      (node) =>
+        scopeIds.has(node.id)
+        && (selectedSet.has(node.id) ? selectableIdSet.has(node.id) : !node.locked),
+    );
+  };
+
   return {
     id,
     label,
@@ -342,15 +393,22 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           y: context.selectionBounds.y + context.selectionBounds.height / 2,
         };
         const startAngle = computeAngleDeg(pivot, event.point);
+        const rotatingNodes = resolveTransformScopeNodes(
+          context.selectedNodeIds,
+          context.canvasNodes,
+          context.selectableNodes,
+          exactLayer,
+        );
         return {
           session: {
             kind: 'select-transform',
             pointerId: event.pointerId,
             mode: 'rotate',
             start: event.point,
-            nodes: context.selectedNodes,
+            nodes: rotatingNodes.length > 0 ? rotatingNodes : context.selectedNodes,
             bounds: context.selectionBounds,
-            ids: context.selectedNodes.map((n) => n.id),
+            ids: (rotatingNodes.length > 0 ? rotatingNodes : context.selectedNodes).map((n) => n.id),
+            selectionIds: [...context.selectedNodeIds],
             pivot,
             startAngle,
             currentAngle: 0,
@@ -361,15 +419,24 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       if (event.resizeHandle && context.selectionBounds && context.selectedNodes.length) {
+        const resizingNodes = resolveResizeScopeNodes(
+          context.selectedNodeIds,
+          context.canvasNodes,
+          context.selectableNodes,
+          exactLayer,
+          uniformScale,
+        );
+        const targetNodes = resizingNodes.length > 0 ? resizingNodes : context.selectedNodes;
         return {
           session: {
             kind: 'select-transform',
             pointerId: event.pointerId,
             mode: 'resize',
             start: event.point,
-            nodes: context.selectedNodes,
+            nodes: targetNodes,
             bounds: context.selectionBounds,
-            ids: context.selectedNodes.map((n) => n.id),
+            ids: targetNodes.map((n) => n.id),
+            selectionIds: [...context.selectedNodeIds],
             handle: event.resizeHandle,
             uniformScale,
           },
@@ -397,56 +464,46 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
       const hit = context.selectableNodes.find((node) => node.id === event.targetNodeId);
       if (!hit) return {};
-      const modifier = event.ctrlKey || event.metaKey;
-      const hasAncestors = getLayerAncestorIds(context.canvasNodes, hit.id).size > 0;
-      const deepSelectSingle = !exactLayer && event.shiftKey && hasAncestors && !modifier;
-      const toggleMulti = modifier || (event.shiftKey && !deepSelectSingle);
-      const scope = exactLayer || deepSelectSingle ? [hit.id] : getCanvasClickSelectionIds(context.canvasNodes, hit.id);
-      const groupSelected = scope.every((id) => context.selectedNodeIds.includes(id));
+      const toggleMulti = Boolean(event.ctrlKey || event.metaKey || event.shiftKey);
+      const scope = exactLayer ? [hit.id] : getCanvasClickSelectionIds(context.canvasNodes, hit.id);
+      const scopeSelected = scope.every((id) => context.selectedNodeIds.includes(id));
 
-      // Double-clicking a non-text child inside a selected Auto-Layout container drills down into that child
-      // so designers can immediately drag-reorder or arrow-reorder it on canvas.
-      const hitParent = hit.parentId
-        ? context.canvasNodes.find((node) => node.id === hit.parentId) ?? null
-        : null;
-      const doubleClickDrillIntoFlowChild =
+      // Double-clicking a layer drills directly into the exact child (e.g. inside a Group or Auto-Layout container).
+      const doubleClickDrillIn =
         !exactLayer &&
         !toggleMulti &&
         (event.detail ?? 0) >= 2 &&
-        hit.type !== 'text' &&
-        isAutoLayoutContainer(hitParent) &&
-        context.selectedNodeIds.includes(hitParent.id);
+        (scope.length !== 1 || scope[0] !== hit.id || hit.type !== 'text');
 
-      // Clicking an already-selected single nested child keeps that child selected instead of popping back up to its parent.
+      // Clicking an already-selected single nested child keeps that child selected instead of popping back up to its Group.
       const alreadySingleSelected =
         !toggleMulti &&
         context.selectedNodeIds.length === 1 &&
         context.selectedNodeIds[0] === hit.id;
 
       let nextIds: string[];
-      if (toggleMulti && groupSelected) {
-        const removed = new Set(
-          exactLayer ? scope : [...scope, ...getLayerAncestorIds(context.canvasNodes, hit.id)],
-        );
+      if (toggleMulti && scopeSelected) {
+        const removed = new Set(scope);
         nextIds = context.selectedNodeIds.filter((id) => !removed.has(id));
         return { selection: nextIds, activeAnchor: null, preventDefault: true };
       } else if (toggleMulti) {
         nextIds = [...new Set([...context.selectedNodeIds, ...scope])];
-      } else if (deepSelectSingle || doubleClickDrillIntoFlowChild || alreadySingleSelected) {
+      } else if (doubleClickDrillIn || alreadySingleSelected) {
         nextIds = [hit.id];
-      } else if (groupSelected && context.selectedNodeIds.length > 1) {
+      } else if (scopeSelected && context.selectedNodeIds.length > 1) {
         // Clicking an already-selected member of a multi-selection keeps the multi-selection intact for dragging!
         nextIds = context.selectedNodeIds;
       } else {
         nextIds = scope;
       }
 
-      // If dragging a single selected root whose parent is an Auto-Layout container, expand its own subtree for visual ghost preview
-      // while preserving `nextIds` selection.
-      const expandedMovingIds = nextIds.length === 1 && !exactLayer
-        ? expandSelectedLayerIds(context.canvasNodes, nextIds)
-        : nextIds;
-      const moving = context.selectableNodes.filter((node) => expandedMovingIds.includes(node.id));
+      // Selection state stays strictly `nextIds`; transform scope expands descendants so Frames and Groups move intact.
+      const moving = resolveTransformScopeNodes(
+        nextIds,
+        context.canvasNodes,
+        context.selectableNodes,
+        exactLayer,
+      );
       const bounds = getBounds(moving);
       if (!moving.length || !bounds) return { selection: nextIds, preventDefault: true };
 
@@ -486,6 +543,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           nodes: moving,
           bounds,
           ids: moving.map((n) => n.id),
+          selectionIds: nextIds,
           uniformScale,
           cloneMode: event.altKey,
           ...(autoLayoutReorder ? { autoLayoutReorder } : {}),
@@ -1020,18 +1078,26 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               node.y + node.height >= box.y,
           )
           .map((node) => node.id);
-        const expanded = exactLayer ? ids : expandSelectedLayerIds(context.canvasNodes, ids);
+        let resolved: string[];
+        if (exactLayer) {
+          resolved = ids;
+        } else {
+          const resolvedSet = new Set<string>();
+          for (const id of ids) {
+            for (const targetId of getCanvasClickSelectionIds(context.canvasNodes, id)) {
+              resolvedSet.add(targetId);
+            }
+          }
+          resolved = context.canvasNodes.filter((node) => resolvedSet.has(node.id)).map((node) => node.id);
+        }
         let selection: string[];
         if (session.subtractive) {
-          const removed = new Set(expanded);
-          if (!exactLayer) {
-            ids.forEach((id) => getLayerAncestorIds(context.canvasNodes, id).forEach((ancestor) => removed.add(ancestor)));
-          }
+          const removed = new Set(resolved);
           selection = session.initialIds.filter((id) => !removed.has(id));
         } else if (session.additive) {
-          selection = [...new Set([...session.initialIds, ...expanded])];
+          selection = [...new Set([...session.initialIds, ...resolved])];
         } else {
-          selection = expanded;
+          selection = resolved;
         }
         return { selection, session: null, previewNodes: null, previewCreateNodes: null, guides: [], preventDefault: true };
       }
@@ -1044,9 +1110,17 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           if (!moved) {
             return { session: null, previewNodes: null, previewCreateNodes: null, guides: [], preventDefault: true };
           }
+          const clonedIdSet = new Set(session.previewNodes.map((n) => n.id));
+          const clonedSelectionIds = session.selectionIds && session.cloneIdMap
+            ? session.selectionIds
+                .map((id) => session.cloneIdMap?.[id])
+                .filter((id): id is string => Boolean(id && clonedIdSet.has(id)))
+            : session.previewNodes
+                .filter((n) => !n.parentId || !clonedIdSet.has(n.parentId))
+                .map((n) => n.id);
           return {
             createNodes: session.previewNodes,
-            selection: session.previewNodes.map((n) => n.id),
+            selection: clonedSelectionIds.length > 0 ? clonedSelectionIds : session.previewNodes.map((n) => n.id),
             session: null,
             previewNodes: null,
             previewCreateNodes: null,
@@ -1216,7 +1290,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             }
           }
 
-          const nudged = context.selectedNodes.map((node) => ({
+          const nudgeTargets = resolveTransformScopeNodes(
+            context.selectedNodeIds,
+            context.canvasNodes,
+            context.selectableNodes,
+            exactLayer,
+          );
+          const nudged = (nudgeTargets.length > 0 ? nudgeTargets : context.selectedNodes).map((node) => ({
             ...node,
             x: Math.round((node.x + dx) * 100) / 100,
             y: Math.round((node.y + dy) * 100) / 100,

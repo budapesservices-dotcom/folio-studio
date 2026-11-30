@@ -6,7 +6,7 @@
  * `getEffectiveLayerStates`, and expands group subtrees consistently.
  */
 
-import { expandSelectedLayerIds, getEffectiveLayerStates } from './layers';
+import { getEffectiveLayerStates } from './layers';
 import { isTransparentColor, parseColorWithAlpha } from './styling';
 import type { DesignNode } from './types';
 
@@ -84,10 +84,7 @@ export function computeInvertedSelectionIds(
     invertedRoots.push(node.id);
   }
 
-  return expandSelectedLayerIds([...nodes], invertedRoots).filter((id) => {
-    const node = nodes.find((item) => item.id === id);
-    return Boolean(node && isNodeSelectable(node, effectiveStates));
-  });
+  return invertedRoots;
 }
 
 /**
@@ -105,13 +102,9 @@ export function computeSimilarSelectionIds(
   if (!primary) return [];
 
   if (criterion === 'type') {
-    const matched = nodes
+    return nodes
       .filter((node) => node.type === primary.type && isNodeSelectable(node, effectiveStates))
       .map((node) => node.id);
-    return expandSelectedLayerIds([...nodes], matched).filter((id) => {
-      const node = nodes.find((item) => item.id === id);
-      return Boolean(node && isNodeSelectable(node, effectiveStates));
-    });
   }
 
   if (criterion === 'fill') {

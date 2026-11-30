@@ -134,7 +134,7 @@ describe('workspace/layerOperations', () => {
     const rows = getLayerPanelRows(nodes, []);
     const rowIds = rows.map((row) => row.node.id);
 
-    // Single click on group selects group + descendant
+    // Single click on group selects only the group row (not its descendants)
     const singleGroup = computeLayerSelection({
       nodeId: 'g',
       modifiers: {},
@@ -144,7 +144,7 @@ describe('workspace/layerOperations', () => {
       currentAnchorId: null,
     });
     expect(singleGroup.action).toBe('select');
-    expect(singleGroup.nodeIds).toEqual(['g', 'c1']);
+    expect(singleGroup.nodeIds).toEqual(['g']);
     expect(singleGroup.nextAnchorId).toBe('g');
 
     // Re-clicking already selected single root triggers inline rename

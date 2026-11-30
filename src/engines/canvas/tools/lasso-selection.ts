@@ -1,18 +1,19 @@
-import { expandSelectedLayerIds, getCanvasClickSelectionIds, getLayerAncestorIds } from '../../../core/document/layers';
+import { getCanvasClickSelectionIds } from '../../../core/document/layers';
 import { getBounds } from '../geometry';
 import { getCanvasUnitsPerPixel, polygonIntersectsBounds } from './geometry';
 import type { CanvasToolContext, CanvasToolHandler, LassoSelectionSession } from './types';
 
 function mergeSelection(session: LassoSelectionSession, hits: string[], nodes: CanvasToolContext['canvasNodes']): string[] {
-  const roots = new Set<string>();
-  for (const id of hits) getCanvasClickSelectionIds(nodes, id).forEach((selectedId) => roots.add(selectedId));
-  const expanded = expandSelectedLayerIds(nodes, [...roots]);
+  const hitSet = new Set<string>();
+  for (const id of hits) {
+    getCanvasClickSelectionIds(nodes, id).forEach((selectedId) => hitSet.add(selectedId));
+  }
+  const resolved = nodes.filter((node) => hitSet.has(node.id)).map((node) => node.id);
   if (session.subtractive) {
-    const removed = new Set(expanded);
-    hits.forEach((id) => getLayerAncestorIds(nodes, id).forEach((ancestor) => removed.add(ancestor)));
+    const removed = new Set(resolved);
     return session.initialIds.filter((id) => !removed.has(id));
   }
-  return session.additive ? [...new Set([...session.initialIds, ...expanded])] : expanded;
+  return session.additive ? [...new Set([...session.initialIds, ...resolved])] : resolved;
 }
 export const lassoSelectionTool: CanvasToolHandler = {
   id: 'lasso-selection', label: 'Lasso Selection',

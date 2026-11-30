@@ -165,12 +165,19 @@ describe('P0.1 Studio Tools Stabilization', () => {
       expect(removeB.selection).toEqual(['a']);
       expect(removeB.session).toBeUndefined();
 
-      // Shift+Click nested child preserves deep-select of the exact nested layer
-      const deepChild = select.onPointerDown(
+      // Shift+Click on a Group child consistently adds the Group to multi-selection
+      const shiftAddGroup = select.onPointerDown(
         makePointer({ targetNodeId: 'child', point: { x: 320, y: 60 }, shiftKey: true }),
         makeContext(nodes, ['a']),
       );
-      expect(deepChild.selection).toEqual(['child']);
+      expect(shiftAddGroup.selection).toEqual(['a', 'grp']);
+
+      // Double-click drills directly into the Group child
+      const doubleClickChild = select.onPointerDown(
+        makePointer({ targetNodeId: 'child', point: { x: 320, y: 60 }, detail: 2 }),
+        makeContext(nodes, ['grp']),
+      );
+      expect(doubleClickChild.selection).toEqual(['child']);
 
       // Direct Selection Ctrl+Click adds nested child into multi-selection
       const directMulti = direct.onPointerDown(

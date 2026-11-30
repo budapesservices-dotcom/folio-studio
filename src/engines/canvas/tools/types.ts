@@ -80,6 +80,7 @@ export interface SelectTransformSession {
   nodes: DesignNode[];
   bounds: Bounds;
   ids: string[];
+  selectionIds?: string[];
   handle?: ResizeHandle;
   uniformScale?: boolean;
   pivot?: { x: number; y: number };

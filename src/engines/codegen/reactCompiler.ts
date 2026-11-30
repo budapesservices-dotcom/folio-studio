@@ -28,6 +28,7 @@ import { isSafeHtmlClassName, isSafeHtmlId } from '../../core/document/cssUnits'
 import { serializePathPointsToSvgD } from '../../core/document/vector';
 import { getAssetBundlePath } from '../../core/persistence/assetStore';
 import {
+  collectPageComponentInstanceAnimations,
   collectPageInitialMorphSnapshots,
   collectPageMorphNodeIds,
   collectPageTrimNodeIds,
@@ -44,6 +45,7 @@ import {
   collectSvgMaskIdsByNodeId,
   buildClipHostCssDeclarations,
   getNodeBorderInset,
+  isMaskBaseDynamicallyTransformed,
   isVoidHtmlTag,
   needsClipHostWrapper,
   resolveSemanticTag,
@@ -654,9 +656,26 @@ function buildComponentStylesheet(
     const selector = `.${rootClass} .${cls}`;
     const usesClipHost = needsClipHostWrapper(node, nodeById, { dynamicTransformTargets });
     if (usesClipHost) {
+      const clipBase = node.clipMaskBaseId ? nodeById.get(node.clipMaskBaseId) : undefined;
+      const isMaskBaseDynamic = Boolean(
+        clipBase
+        && isMaskBaseDynamicallyTransformed(
+          node,
+          clipBase,
+          nodeById,
+          component.document.nodes,
+          '',
+          dynamicTransformTargets,
+        ),
+      );
       const clipHostDecls = buildClipHostCssDeclarations(node, nodeById, {
         isInstanceChild: true,
         omitVectorMaskCss: true,
+        containerSize: {
+          width: Math.max(1, component.document.width),
+          height: Math.max(1, component.document.height),
+        },
+        isMaskBaseDynamic,
       });
       if (clipHostDecls.length > 0) {
         lines.push(`.${rootClass} .${cls}__clip-host {`);
@@ -1071,6 +1090,8 @@ function buildComponentFiles(
     {
       isInstanceChild: true,
       dynamicTransformTargets,
+      componentsById,
+      tokens,
       jsxMaskIdExpr: needsUniqueSvgIdScope
         ? (baseMaskId) => `\`${baseMaskId}-\${svgScopeId}\``
         : undefined,
@@ -1757,13 +1778,16 @@ function buildPageReactFile(
   const pageAnimations = (project.animations ?? []).filter(
     (clip) => !clip.pageId || clip.pageId === page.id,
   );
+  const { scopedClips: pageComponentScopedClips } = collectPageComponentInstanceAnimations(project, page);
   const pageDynamicTransformTargets = collectDynamicTransformTargets(
     getApplicableGraphsForPage(project, page.id),
-    pageAnimations,
+    [...pageAnimations, ...pageComponentScopedClips],
   );
   let pageUsesMaskTransformHelper = false;
   const pageMaskDefs = buildVectorMaskDefsLines(solvedPageNodes, slug, true, '      ', {
     dynamicTransformTargets: pageDynamicTransformTargets,
+    componentsById,
+    tokens,
     jsxTransformExpr: logicPlan.hasLogic
       ? ({ localNodeId, cx, cy, width, height, staticTransform }) => {
           const isTargeted = Boolean(
@@ -2877,9 +2901,13 @@ export function compileReactProjectFiles(
     const pageAnimations = (project.animations ?? []).filter(
       (clip) => !clip.pageId || clip.pageId === page.id,
     );
+    const { scopedClips: pageCompScopedClips } = collectPageComponentInstanceAnimations(project, page);
     pageDynamicTargetsByPageId.set(
       page.id,
-      collectDynamicTransformTargets(getApplicableGraphsForPage(project, page.id), pageAnimations),
+      collectDynamicTransformTargets(getApplicableGraphsForPage(project, page.id), [
+        ...pageAnimations,
+        ...pageCompScopedClips,
+      ]),
     );
   }
   for (const component of project.components) {

@@ -1,4 +1,5 @@
 import { resolveComponentInstanceNodes } from '../../core/document/components';
+import { getEffectiveLayerStates } from '../../core/document/layers';
 import {
   buildCustomFontFaceCss,
   buildGoogleFontsStylesheetUrl,
@@ -47,7 +48,7 @@ import type {
   PseudoStateKey,
   SemanticHtmlTag,
 } from '../../core/document/types';
-import { serializePathPointsToSvgD } from '../../core/document/vector';
+import { buildRoundedRectSvgPath, serializePathPointsToSvgD } from '../../core/document/vector';
 import {
   applyMorphGeometryToDesignNode,
   extractMorphSnapshotFromNode,
@@ -78,6 +79,7 @@ import { buildLivePreviewLogicScript } from '../prototype/codegen';
 import { getApplicableGraphsForPage } from '../prototype/runtime';
 import {
   buildLivePreviewMorphScript,
+  collectPageComponentInstanceAnimations,
   collectPageInitialMorphSnapshots,
   collectPageMorphNodeIds,
   collectPageTrimNodeIds,
@@ -460,7 +462,7 @@ export interface DynamicTransformTargets {
   readonly hasWildcard: boolean;
 }
 
-const TRANSFORM_ANIMATION_PROPERTIES = new Set(['x', 'y', 'rotation', 'scaleX', 'scaleY']);
+const TRANSFORM_ANIMATION_PROPERTIES = new Set(['x', 'y', 'rotation', 'scale', 'scaleX', 'scaleY']);
 
 export function collectDynamicTransformTargets(
   graphs: readonly LogicGraph[],
@@ -602,6 +604,8 @@ export function buildClipHostCssDeclarations(
     readonly maskId?: string;
     readonly isInstanceChild?: boolean;
     readonly omitVectorMaskCss?: boolean;
+    readonly containerSize?: { readonly width: number; readonly height: number };
+    readonly isMaskBaseDynamic?: boolean;
   } = {},
 ): string[] {
   const mode = resolveClipHostMode(node, nodeById, options.isInstanceChild === true);
@@ -656,7 +660,48 @@ export function buildClipHostCssDeclarations(
     }
   }
   declarations.push('pointer-events: none;');
-  declarations.push('overflow: visible;');
+
+  // In Chromium's GPU compositor, a composited child (`animation: transform` or
+  // `will-change: transform`) overflowing an `overflow: visible` SVG-masked host
+  // escapes the rasterized mask surface outside the host's border-box. Clipping
+  // host overflow to `hidden` whenever an `inside` mask base fits within the host
+  // bounds eliminates compositor bleed while preserving full mask geometry inside.
+  let canClipHostOverflow = false;
+  if (mode === 'absolute-overlay' && node.clipMaskMode !== 'outside' && !options.isMaskBaseDynamic) {
+    const base = node.clipMaskBaseId ? nodeById.get(node.clipMaskBaseId) : undefined;
+    const parent = node.parentId ? nodeById.get(node.parentId) : undefined;
+    if (base) {
+      const anchor = resolveClipHostAnchor(node, nodeById, options.isInstanceChild === true);
+      let hostW: number | null = null;
+      let hostH: number | null = null;
+      if (parent && parent.type !== 'group') {
+        const inset = getNodeBorderInset(parent);
+        hostW = Math.max(0, parent.width - inset.left * 2);
+        hostH = Math.max(0, parent.height - inset.top * 2);
+      } else if (!parent && options.containerSize) {
+        hostW = options.containerSize.width;
+        hostH = options.containerSize.height;
+      }
+      if (hostW !== null && hostH !== null) {
+        const rad = ((base.rotation || 0) * Math.PI) / 180;
+        const absCos = Math.abs(Math.cos(rad));
+        const absSin = Math.abs(Math.sin(rad));
+        const rotW = base.width * absCos + base.height * absSin;
+        const rotH = base.width * absSin + base.height * absCos;
+        const bcx = base.x + base.width / 2 - anchor.x;
+        const bcy = base.y + base.height / 2 - anchor.y;
+        const minX = bcx - rotW / 2;
+        const maxX = bcx + rotW / 2;
+        const minY = bcy - rotH / 2;
+        const maxY = bcy + rotH / 2;
+        const eps = 0.5;
+        canClipHostOverflow =
+          minX >= -eps && minY >= -eps && maxX <= hostW + eps && maxY <= hostH + eps;
+      }
+    }
+  }
+  declarations.push(canClipHostOverflow ? 'overflow: hidden;' : 'overflow: visible;');
+
   if (node.layoutChild?.zIndex !== undefined) {
     declarations.push(`z-index: ${Math.round(node.layoutChild.zIndex)};`);
   }
@@ -698,6 +743,57 @@ function getNonSharedContainerAncestors(
   return chain;
 }
 
+interface ClipMaskChainEntry {
+  readonly base: DesignNode;
+  readonly mode: 'inside' | 'outside';
+}
+
+function resolveNodeClipMaskChain(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): ClipMaskChainEntry[] {
+  const chain: ClipMaskChainEntry[] = [];
+  const visited = new Set<string>([node.id]);
+  let cur: DesignNode = node;
+  while (cur.clipMaskBaseId && !visited.has(cur.clipMaskBaseId)) {
+    const base = nodeById.get(cur.clipMaskBaseId);
+    if (!base) break;
+    visited.add(base.id);
+    chain.push({
+      base,
+      mode: cur.clipMaskMode === 'outside' ? 'outside' : 'inside',
+    });
+    cur = base;
+  }
+  return chain;
+}
+
+function isAnyClipMaskBaseHidden(
+  chain: readonly ClipMaskChainEntry[],
+  allNodes?: readonly DesignNode[],
+  nodeById?: ReadonlyMap<string, DesignNode>,
+  effectiveStates?: ReadonlyMap<string, { visible: boolean; locked: boolean }>,
+): boolean {
+  if (chain.length === 0) return false;
+  if (effectiveStates) {
+    return chain.some((entry) => !effectiveStates.get(entry.base.id)?.visible);
+  }
+  if (allNodes) {
+    const states = getEffectiveLayerStates(allNodes);
+    return chain.some((entry) => !states.get(entry.base.id)?.visible);
+  }
+  return chain.some((entry) => {
+    let cur: DesignNode | undefined = entry.base;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      if (!cur.visible) return true;
+      cur = cur.parentId ? nodeById?.get(cur.parentId) : undefined;
+    }
+    return false;
+  });
+}
+
 export function isMaskBaseDynamicallyTransformed(
   node: DesignNode,
   base: DesignNode,
@@ -715,23 +811,28 @@ export function isMaskBaseDynamicallyTransformed(
     return dynamicTargets.ids.has(emitted) || dynamicTargets.ids.has(id);
   };
 
-  if (matchesId(base.id)) return true;
+  const chain = resolveNodeClipMaskChain(node, nodeById);
+  const basesToCheck = chain.length > 0 ? chain.map((entry) => entry.base) : [base];
 
-  for (const anc of getNonSharedContainerAncestors(node, base, nodeById)) {
-    if (matchesId(anc.id)) return true;
-  }
+  for (const candidateBase of basesToCheck) {
+    if (matchesId(candidateBase.id)) return true;
 
-  if (base.type === 'group' && allNodes) {
-    const queue: string[] = [base.id];
-    const seen = new Set<string>([base.id]);
-    while (queue.length > 0) {
-      const parentId = queue.shift()!;
-      for (const candidate of allNodes) {
-        if (candidate.parentId !== parentId || seen.has(candidate.id) || candidate.onCanvas === false) continue;
-        seen.add(candidate.id);
-        if (matchesId(candidate.id)) return true;
-        if (candidate.type === 'group') {
-          queue.push(candidate.id);
+    for (const anc of getNonSharedContainerAncestors(node, candidateBase, nodeById)) {
+      if (matchesId(anc.id)) return true;
+    }
+
+    if (candidateBase.type === 'group' && allNodes) {
+      const queue: string[] = [candidateBase.id];
+      const seen = new Set<string>([candidateBase.id]);
+      while (queue.length > 0) {
+        const parentId = queue.shift()!;
+        for (const candidate of allNodes) {
+          if (candidate.parentId !== parentId || seen.has(candidate.id) || candidate.onCanvas === false) continue;
+          seen.add(candidate.id);
+          if (matchesId(candidate.id)) return true;
+          if (candidate.type === 'group') {
+            queue.push(candidate.id);
+          }
         }
       }
     }
@@ -743,11 +844,23 @@ export function isMaskBaseDynamicallyTransformed(
 export function needsSvgMaskForClip(
   node: DesignNode,
   base: DesignNode,
-  options?: { readonly isDynamicTransform?: boolean; readonly usesClipHost?: boolean },
+  options?: { readonly isDynamicTransform?: boolean; readonly usesClipHost?: boolean; readonly chainLength?: number },
 ): boolean {
   if (options?.usesClipHost) return true;
+  if ((options?.chainLength ?? 1) > 1) return true;
   if (node.clipMaskMode === 'outside') return true;
-  if (base.type === 'path' || base.type === 'group') return true;
+  if (base.type === 'path' || base.type === 'group' || base.type === 'component-instance') return true;
+  if (node.type === 'text' || node.type === 'group') return true;
+  if (
+    node.layoutChild?.widthMode === 'hug'
+    || node.layoutChild?.widthMode === 'fill'
+    || node.layoutChild?.widthMode === 'relative'
+    || node.layoutChild?.heightMode === 'hug'
+    || node.layoutChild?.heightMode === 'fill'
+    || node.layoutChild?.heightMode === 'relative'
+  ) {
+    return true;
+  }
   if (Math.abs(base.rotation) > 0.01) return true;
   if (Math.abs(node.rotation) > 0.01) return true;
   if (options?.isDynamicTransform) return true;
@@ -764,6 +877,8 @@ export interface VectorMaskDefsOptions {
   readonly idPrefix?: string;
   readonly isInstanceChild?: boolean;
   readonly dynamicTransformTargets?: DynamicTransformTargets;
+  readonly componentsById?: ReadonlyMap<string, ComponentDefinition>;
+  readonly tokens?: DesignTokenCollection;
   readonly jsxTransformExpr?: (params: {
     readonly localNodeId: string;
     readonly emittedNodeId: string;
@@ -787,11 +902,14 @@ export function collectSvgMaskIdsByNodeId(
   for (const item of nodes) {
     nodeById.set(item.id, item);
   }
+  const effectiveStates = getEffectiveLayerStates(nodes);
   const result = new Map<string, string>();
   for (const node of nodes) {
     if (!node.clipMaskBaseId || node.onCanvas === false) continue;
-    const base = nodeById.get(node.clipMaskBaseId);
-    if (!base) continue;
+    const chain = resolveNodeClipMaskChain(node, nodeById);
+    if (chain.length === 0) continue;
+    if (isAnyClipMaskBaseHidden(chain, nodes, nodeById, effectiveStates)) continue;
+    const base = chain[0].base;
     const isDynamicTransform = isMaskBaseDynamicallyTransformed(
       node,
       base,
@@ -801,7 +919,7 @@ export function collectSvgMaskIdsByNodeId(
       dynamicTransformTargets,
     );
     const usesClipHost = needsClipHostWrapper(node, nodeById, { idPrefix, dynamicTransformTargets });
-    if (!needsSvgMaskForClip(node, base, { isDynamicTransform, usesClipHost })) continue;
+    if (!needsSvgMaskForClip(node, base, { isDynamicTransform, usesClipHost, chainLength: chain.length })) continue;
     const mode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
     result.set(node.id, buildVectorMaskId(prefix, node.id, mode));
   }
@@ -819,6 +937,8 @@ export function buildVectorMaskDefsLines(
     idPrefix = '',
     isInstanceChild = false,
     dynamicTransformTargets,
+    componentsById,
+    tokens,
     jsxTransformExpr,
     jsxMaskBaseIdExpr,
     jsxMaskIdExpr,
@@ -833,14 +953,17 @@ export function buildVectorMaskDefsLines(
       childrenByParent.set(item.parentId, list);
     }
   }
+  const effectiveStates = getEffectiveLayerStates(nodes);
 
   const wrapMaskTransformGroup = (
     targetNode: DesignNode,
     anchor: { readonly x: number; readonly y: number },
     innerMarkup: string,
     includeStaticRotation: boolean,
+    targetIdPrefix = idPrefix,
+    allowJsxTransformExpr = true,
   ): string => {
-    const emittedTargetId = idPrefix ? `${idPrefix}${targetNode.id}` : targetNode.id;
+    const emittedTargetId = targetIdPrefix ? `${targetIdPrefix}${targetNode.id}` : targetNode.id;
     const dx = roundCss(targetNode.x - anchor.x);
     const dy = roundCss(targetNode.y - anchor.y);
     const w = roundCss(Math.max(1, targetNode.width));
@@ -853,7 +976,7 @@ export function buildVectorMaskDefsLines(
         : '';
 
     const attrs: string[] = [];
-    if (jsxMode && jsxMaskBaseIdExpr) {
+    if (jsxMode && jsxMaskBaseIdExpr && allowJsxTransformExpr) {
       attrs.push(`data-folio-mask-base={${jsxMaskBaseIdExpr(targetNode.id)}}`);
     } else {
       attrs.push(`data-folio-mask-base="${escapeAttr(emittedTargetId)}"`);
@@ -868,7 +991,7 @@ export function buildVectorMaskDefsLines(
       attrs.push(`data-folio-mask-static-transform="${escapeAttr(staticTransform)}"`);
     }
 
-    if (jsxMode && jsxTransformExpr) {
+    if (jsxMode && jsxTransformExpr && allowJsxTransformExpr) {
       const dynExpr = jsxTransformExpr({
         localNodeId: targetNode.id,
         emittedNodeId: emittedTargetId,
@@ -895,6 +1018,11 @@ export function buildVectorMaskDefsLines(
     anchor: { readonly x: number; readonly y: number },
     baseFill: string,
     visited: Set<string>,
+    activeChildrenByParent: ReadonlyMap<string, DesignNode[]> = childrenByParent,
+    targetIdPrefix = idPrefix,
+    allowJsxTransformExpr = true,
+    visitedComponentIds: ReadonlySet<string> = new Set<string>(),
+    componentDepth = 0,
   ): string => {
     if (visited.has(targetNode.id)) return '';
     visited.add(targetNode.id);
@@ -907,15 +1035,86 @@ export function buildVectorMaskDefsLines(
     const cy = roundCss(dy + targetNode.height / 2);
 
     if (targetNode.type === 'group') {
-      const directChildren = (childrenByParent.get(targetNode.id) ?? []).filter((child) => child.visible);
+      const directChildren = (activeChildrenByParent.get(targetNode.id) ?? []).filter((child) => child.visible);
       const renderedChildren = directChildren
-        .map((child) => renderMaskTargetShape(child, anchor, baseFill, visited))
+        .map((child) =>
+          renderMaskTargetShape(
+            child,
+            anchor,
+            baseFill,
+            visited,
+            activeChildrenByParent,
+            targetIdPrefix,
+            allowJsxTransformExpr,
+            visitedComponentIds,
+            componentDepth,
+          ),
+        )
         .filter(Boolean);
       if (renderedChildren.length > 0) {
-        return wrapMaskTransformGroup(targetNode, anchor, renderedChildren.join(''), false);
+        return wrapMaskTransformGroup(targetNode, anchor, renderedChildren.join(''), false, targetIdPrefix, allowJsxTransformExpr);
       }
       const fallbackRect = `<rect x="${dx}" y="${dy}" width="${w}" height="${h}" fill="${baseFill}" />`;
-      return wrapMaskTransformGroup(targetNode, anchor, fallbackRect, false);
+      return wrapMaskTransformGroup(targetNode, anchor, fallbackRect, false, targetIdPrefix, allowJsxTransformExpr);
+    }
+
+    if (
+      targetNode.type === 'component-instance'
+      && componentsById
+      && !visitedComponentIds.has(targetNode.componentId)
+      && componentDepth < MAX_COMPONENT_RENDER_DEPTH
+    ) {
+      const master = componentsById.get(targetNode.componentId);
+      if (master) {
+        const nextVisitedComponents = new Set(visitedComponentIds);
+        nextVisitedComponents.add(master.id);
+        const resolvedRaw = resolveComponentInstanceNodes(targetNode, master, tokens);
+        const resolvedChildren = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')
+          ? applyAutoLayoutToNodes(resolvedRaw, undefined, tokens)
+          : resolvedRaw;
+        const onCanvasChildren = resolvedChildren.filter((child) => child.onCanvas !== false);
+        const childStates = getEffectiveLayerStates(onCanvasChildren);
+        const childChildrenByParent = new Map<string, DesignNode[]>();
+        const childRoots: DesignNode[] = [];
+        const childById = new Map(onCanvasChildren.map((child) => [child.id, child]));
+        for (const child of onCanvasChildren) {
+          if (child.parentId && childById.has(child.parentId)) {
+            const list = childChildrenByParent.get(child.parentId) ?? [];
+            list.push(child);
+            childChildrenByParent.set(child.parentId, list);
+          } else {
+            childRoots.push(child);
+          }
+        }
+        const scaleX = roundCss(targetNode.width / Math.max(1, master.document.width));
+        const scaleY = roundCss(targetNode.height / Math.max(1, master.document.height));
+        const nestedPrefix = `${targetIdPrefix ? `${targetIdPrefix}${targetNode.id}` : targetNode.id}__`;
+        const childVisited = new Set<string>();
+        const renderedInstChildren = childRoots
+          .filter((child) => childStates.get(child.id)?.visible)
+          .map((child) =>
+            renderMaskTargetShape(
+              child,
+              { x: 0, y: 0 },
+              baseFill,
+              childVisited,
+              childChildrenByParent,
+              nestedPrefix,
+              false,
+              nextVisitedComponents,
+              componentDepth + 1,
+            ),
+          )
+          .filter(Boolean);
+        if (renderedInstChildren.length > 0) {
+          const innerTransform =
+            Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001
+              ? `translate(${dx} ${dy}) scale(${scaleX} ${scaleY})`
+              : `translate(${dx} ${dy})`;
+          const innerGroup = `<g transform="${escapeAttr(innerTransform)}">${renderedInstChildren.join('')}</g>`;
+          return wrapMaskTransformGroup(targetNode, anchor, innerGroup, true, targetIdPrefix, allowJsxTransformExpr);
+        }
+      }
     }
 
     let primitiveEl = '';
@@ -932,6 +1131,12 @@ export function buildVectorMaskDefsLines(
             : ' fill-rule="evenodd"'
           : '';
       primitiveEl = `<path d="${escapeAttr(d)}" transform="${escapeAttr(`translate(${dx} ${dy})`)}" fill="${baseFill}"${fillRuleAttr} />`;
+    } else if (
+      (targetNode.type === 'rect' || targetNode.type === 'frame' || targetNode.type === 'image')
+      && targetNode.style.cornerRadii
+    ) {
+      const d = buildRoundedRectSvgPath(dx, dy, w, h, targetNode.style.cornerRadii);
+      primitiveEl = `<path d="${escapeAttr(d)}" fill="${baseFill}" />`;
     } else {
       const radius =
         (targetNode.type === 'rect' || targetNode.type === 'frame' || targetNode.type === 'image') && targetNode.style.radius
@@ -941,14 +1146,16 @@ export function buildVectorMaskDefsLines(
       primitiveEl = `<rect x="${dx}" y="${dy}" width="${w}" height="${h}"${rxAttr} fill="${baseFill}" />`;
     }
 
-    return wrapMaskTransformGroup(targetNode, anchor, primitiveEl, true);
+    return wrapMaskTransformGroup(targetNode, anchor, primitiveEl, true, targetIdPrefix, allowJsxTransformExpr);
   };
 
   const maskBlocks: string[] = [];
   for (const node of nodes) {
     if (!node.clipMaskBaseId || node.onCanvas === false) continue;
-    const base = nodeById.get(node.clipMaskBaseId);
-    if (!base) continue;
+    const chain = resolveNodeClipMaskChain(node, nodeById);
+    if (chain.length === 0) continue;
+    if (isAnyClipMaskBaseHidden(chain, nodes, nodeById, effectiveStates)) continue;
+    const base = chain[0].base;
     const isDynamicTransform = isMaskBaseDynamicallyTransformed(
       node,
       base,
@@ -958,39 +1165,79 @@ export function buildVectorMaskDefsLines(
       dynamicTransformTargets,
     );
     const usesClipHost = needsClipHostWrapper(node, nodeById, { idPrefix, dynamicTransformTargets });
-    if (!needsSvgMaskForClip(node, base, { isDynamicTransform, usesClipHost })) continue;
+    if (!needsSvgMaskForClip(node, base, { isDynamicTransform, usesClipHost, chainLength: chain.length })) continue;
 
-    const mode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
+    const mode: 'inside' | 'outside' = chain[0].mode;
     const maskId = buildVectorMaskId(prefix, node.id, mode);
-    const baseFill = mode === 'outside' ? '#000000' : '#ffffff';
-    const bgFill = mode === 'outside' ? '#ffffff' : '#000000';
 
     const maskAnchor = usesClipHost
       ? resolveClipHostAnchor(node, nodeById, isInstanceChild)
       : { x: node.x, y: node.y };
 
-    let shapeEl = renderMaskTargetShape(base, maskAnchor, baseFill, new Set<string>());
-    const nonSharedAncestors = getNonSharedContainerAncestors(node, base, nodeById);
-    for (let i = nonSharedAncestors.length - 1; i >= 0; i -= 1) {
-      shapeEl = wrapMaskTransformGroup(nonSharedAncestors[i], maskAnchor, shapeEl, false);
+    const wrapForTargetRotation = (rawShapeEl: string): string => {
+      if (usesClipHost) {
+        const parent = node.parentId ? nodeById.get(node.parentId) : undefined;
+        if (parent && parent.type !== 'group' && Math.abs(parent.rotation) > 0.01) {
+          const borderInset = getNodeBorderInset(parent);
+          const pcxLocal = roundCss(parent.width / 2 - borderInset.left);
+          const pcyLocal = roundCss(parent.height / 2 - borderInset.top);
+          return `<g transform="${escapeAttr(`rotate(${roundCss(-parent.rotation)} ${pcxLocal} ${pcyLocal})`)}">${rawShapeEl}</g>`;
+        }
+        return rawShapeEl;
+      }
+      const nodeRot = node.type === 'group' ? 0 : (node.rotation || 0);
+      return Math.abs(nodeRot) > 0.01
+        ? `<g transform="${escapeAttr(`rotate(${roundCss(-nodeRot)} ${roundCss(node.width / 2)} ${roundCss(node.height / 2)})`)}">${rawShapeEl}</g>`
+        : rawShapeEl;
+    };
+
+    // Emit masks from outermost ancestor base down to direct base so chained masks
+    // (`C -> B -> A`) intersect cleanly in the exact same `userSpaceOnUse` space.
+    for (let chainIdx = chain.length - 1; chainIdx >= 0; chainIdx -= 1) {
+      const entry = chain[chainIdx];
+      const entryBaseFill = entry.mode === 'outside' ? '#000000' : '#ffffff';
+      const entryBgFill = entry.mode === 'outside' ? '#ffffff' : '#000000';
+
+      let shapeEl = renderMaskTargetShape(entry.base, maskAnchor, entryBaseFill, new Set<string>());
+      const nonSharedAncestors = getNonSharedContainerAncestors(node, entry.base, nodeById);
+      for (let i = nonSharedAncestors.length - 1; i >= 0; i -= 1) {
+        shapeEl = wrapMaskTransformGroup(nonSharedAncestors[i], maskAnchor, shapeEl, false);
+      }
+      const wrappedShapeEl = wrapForTargetRotation(shapeEl);
+
+      const isFinalMask = chainIdx === 0;
+      const currentStaticMaskId = isFinalMask ? maskId : `${maskId}__chain-${chainIdx}`;
+      const parentChainStaticMaskId = chainIdx < chain.length - 1 ? `${maskId}__chain-${chainIdx + 1}` : null;
+
+      const maskIdAttr =
+        jsxMode && jsxMaskIdExpr
+          ? isFinalMask
+            ? `id={${jsxMaskIdExpr(maskId, node.id, mode)}}`
+            : `id={\`\${${jsxMaskIdExpr(maskId, node.id, mode)}}__chain-${chainIdx}\`}`
+          : `id="${escapeAttr(currentStaticMaskId)}"`;
+
+      if (parentChainStaticMaskId) {
+        const parentMaskAttr =
+          jsxMode && jsxMaskIdExpr
+            ? `mask={\`url(#\${${jsxMaskIdExpr(maskId, node.id, mode)}}__chain-${chainIdx + 1})\`}`
+            : `mask="url(#${escapeAttr(parentChainStaticMaskId)})"`;
+        maskBlocks.push(
+          `${indent}    <mask ${maskIdAttr} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000">`,
+          `${indent}      <g ${parentMaskAttr}>`,
+          `${indent}        <rect x="-10000" y="-10000" width="20000" height="20000" fill="${entryBgFill}" />`,
+          `${indent}        ${wrappedShapeEl}`,
+          `${indent}      </g>`,
+          `${indent}    </mask>`,
+        );
+      } else {
+        maskBlocks.push(
+          `${indent}    <mask ${maskIdAttr} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000">`,
+          `${indent}      <rect x="-10000" y="-10000" width="20000" height="20000" fill="${entryBgFill}" />`,
+          `${indent}      ${wrappedShapeEl}`,
+          `${indent}    </mask>`,
+        );
+      }
     }
-
-    const nodeRot = usesClipHost || node.type === 'group' ? 0 : (node.rotation || 0);
-    const wrappedShapeEl = Math.abs(nodeRot) > 0.01
-      ? `<g transform="${escapeAttr(`rotate(${roundCss(-nodeRot)} ${roundCss(node.width / 2)} ${roundCss(node.height / 2)})`)}">${shapeEl}</g>`
-      : shapeEl;
-
-    const maskIdAttr =
-      jsxMode && jsxMaskIdExpr
-        ? `id={${jsxMaskIdExpr(maskId, node.id, mode)}}`
-        : `id="${escapeAttr(maskId)}"`;
-
-    maskBlocks.push(
-      `${indent}    <mask ${maskIdAttr} maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000">`,
-      `${indent}      <rect x="-10000" y="-10000" width="20000" height="20000" fill="${bgFill}" />`,
-      `${indent}      ${wrappedShapeEl}`,
-      `${indent}    </mask>`,
-    );
   }
 
   if (maskBlocks.length === 0) return [];
@@ -1264,7 +1511,10 @@ export function buildNodeCssDeclarations(
   } = options;
   const declarations: string[] = [];
 
-  if (!node.visible) {
+  const clipMaskChain = node.clipMaskBaseId && nodeById ? resolveNodeClipMaskChain(node, nodeById) : [];
+  const hiddenByMaskBase = isAnyClipMaskBaseHidden(clipMaskChain, allNodes, nodeById);
+
+  if (!node.visible || hiddenByMaskBase) {
     declarations.push('display: none;');
   } else if (node.layout && node.layout.mode === 'flex') {
     declarations.push('display: flex;');
@@ -1749,54 +1999,57 @@ export function buildNodeCssDeclarations(
     declarations.push('overflow: visible;');
   }
 
-  if (node.clipMaskBaseId && nodeById) {
-    const base = nodeById.get(node.clipMaskBaseId);
-    if (base) {
-      const mode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
-      const usesClipHost = needsClipHostWrapper(node, nodeById, {
-        idPrefix: idPrefix ?? '',
+  if (clipMaskChain.length > 0 && !hiddenByMaskBase && nodeById) {
+    const base = clipMaskChain[0].base;
+    const mode: 'inside' | 'outside' = clipMaskChain[0].mode;
+    const usesClipHost = needsClipHostWrapper(node, nodeById, {
+      idPrefix: idPrefix ?? '',
+      dynamicTransformTargets,
+    });
+    if (usesClipHost) {
+      // Mask lives on the stationary `.className__clip-host` wrapper so runtime
+      // CSS transforms on `node` move freely inside the fixed clip mask boundary.
+      // Restore pointer events on `node` since the clip-host uses `pointer-events: none`.
+      if (node.pointerEvents !== 'none' && !declarations.includes('pointer-events: auto;')) {
+        declarations.push('pointer-events: auto;');
+      }
+    } else {
+      const isDynamicTransform = isMaskBaseDynamicallyTransformed(
+        node,
+        base,
+        nodeById,
+        allNodes,
+        idPrefix ?? '',
         dynamicTransformTargets,
-      });
-      if (usesClipHost) {
-        // Mask lives on the stationary `.className__clip-host` wrapper so runtime
-        // CSS transforms on `node` move freely inside the fixed clip mask boundary.
-        // Restore pointer events on `node` since the clip-host uses `pointer-events: none`.
-        if (node.pointerEvents !== 'none' && !declarations.includes('pointer-events: auto;')) {
-          declarations.push('pointer-events: auto;');
+      );
+      if (needsSvgMaskForClip(node, base, { isDynamicTransform, chainLength: clipMaskChain.length })) {
+        if (!omitVectorMaskCss) {
+          const maskId = buildVectorMaskId(maskPrefix ?? 'page', node.id, mode);
+          declarations.push(`mask: url(#${maskId});`);
+          declarations.push(`-webkit-mask: url(#${maskId});`);
+          declarations.push('mask-clip: no-clip;');
+          declarations.push('-webkit-mask-clip: no-clip;');
         }
+      } else if (base.type === 'ellipse') {
+        const rx = roundCss(Math.max(0.5, base.width / 2));
+        const ry = roundCss(Math.max(0.5, base.height / 2));
+        const cx = roundCss(base.x - node.x + base.width / 2);
+        const cy = roundCss(base.y - node.y + base.height / 2);
+        declarations.push(`clip-path: ellipse(${rx}px ${ry}px at ${cx}px ${cy}px);`);
       } else {
-        const isDynamicTransform = isMaskBaseDynamicallyTransformed(
-          node,
-          base,
-          nodeById,
-          allNodes,
-          idPrefix ?? '',
-          dynamicTransformTargets,
-        );
-        if (needsSvgMaskForClip(node, base, { isDynamicTransform })) {
-          if (!omitVectorMaskCss) {
-            const maskId = buildVectorMaskId(maskPrefix ?? 'page', node.id, mode);
-            declarations.push(`mask: url(#${maskId});`);
-            declarations.push(`-webkit-mask: url(#${maskId});`);
+        const top = roundCss(base.y - node.y);
+        const left = roundCss(base.x - node.x);
+        const right = roundCss(node.x + node.width - (base.x + base.width));
+        const bottom = roundCss(node.y + node.height - (base.y + base.height));
+        let roundPart = '';
+        if (base.type === 'rect' || base.type === 'frame' || base.type === 'image') {
+          if (base.style.cornerRadii) {
+            roundPart = ` round ${formatCornerRadiiCss(base.style.cornerRadii, base.style.radiusUnit ?? 'px')}`;
+          } else if (base.style.radius && base.style.radius > 0) {
+            roundPart = ` round ${roundCss(Math.max(0, base.style.radius))}${base.style.radiusUnit ?? 'px'}`;
           }
-        } else if (base.type === 'ellipse') {
-          const rx = roundCss(Math.max(0.5, base.width / 2));
-          const ry = roundCss(Math.max(0.5, base.height / 2));
-          const cx = roundCss(base.x - node.x + base.width / 2);
-          const cy = roundCss(base.y - node.y + base.height / 2);
-          declarations.push(`clip-path: ellipse(${rx}px ${ry}px at ${cx}px ${cy}px);`);
-        } else {
-          const top = roundCss(base.y - node.y);
-          const left = roundCss(base.x - node.x);
-          const right = roundCss(node.x + node.width - (base.x + base.width));
-          const bottom = roundCss(node.y + node.height - (base.y + base.height));
-          const radius =
-            (base.type === 'rect' || base.type === 'frame' || base.type === 'image') && base.style.radius
-              ? roundCss(Math.max(0, base.style.radius))
-              : 0;
-          const roundPart = radius > 0 ? ` round ${radius}px` : '';
-          declarations.push(`clip-path: inset(${top}px ${right}px ${bottom}px ${left}px${roundPart});`);
         }
+        declarations.push(`clip-path: inset(${top}px ${right}px ${bottom}px ${left}px${roundPart});`);
       }
     }
   }
@@ -1874,9 +2127,10 @@ export function compilePageHtmlCss(
   const pageAnimations = (project.animations ?? []).filter(
     (clip) => !clip.pageId || clip.pageId === page.id,
   );
+  const { scopedClips: componentScopedClips } = collectPageComponentInstanceAnimations(project, page);
   const dynamicTransformTargets = collectDynamicTransformTargets(
     getApplicableGraphsForPage(project, page.id),
-    pageAnimations,
+    [...pageAnimations, ...componentScopedClips],
   );
   const slug = toPageFileSlug(page.route, page.name);
   const componentsById = new Map<string, ComponentDefinition>(
@@ -1977,9 +2231,32 @@ export function compilePageHtmlCss(
     if (usesClipHost) {
       const clipMode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
       const clipMaskId = buildVectorMaskId(maskPrefix, node.id, clipMode);
+      const clipBase = node.clipMaskBaseId ? activeNodeById.get(node.clipMaskBaseId) : undefined;
+      const isMaskBaseDynamic = Boolean(
+        clipBase
+        && isMaskBaseDynamicallyTransformed(
+          node,
+          clipBase,
+          activeNodeById,
+          activeAllNodes,
+          idPrefix,
+          dynamicTransformTargets,
+        ),
+      );
+      let containerSize: { width: number; height: number } | undefined;
+      if (isInstanceChild && parent?.type === 'component-instance') {
+        const master = componentsById.get(parent.componentId);
+        containerSize = master
+          ? { width: Math.max(1, master.document.width), height: Math.max(1, master.document.height) }
+          : { width: Math.max(1, parent.width), height: Math.max(1, parent.height) };
+      } else if (!parent) {
+        containerSize = { width: docWidth, height: docHeight };
+      }
       const clipHostDecls = buildClipHostCssDeclarations(node, activeNodeById, {
         maskId: clipMaskId,
         isInstanceChild,
+        containerSize,
+        isMaskBaseDynamic,
       });
       pushCssRule(cssLines, `.${className}__clip-host`, clipHostDecls);
     }
@@ -2363,6 +2640,8 @@ export function compilePageHtmlCss(
             idPrefix: childPrefix,
             isInstanceChild: true,
             dynamicTransformTargets,
+            componentsById,
+            tokens,
           },
         );
         htmlBodyLines.push(`${indent}<${wrapperTag} ${attrs.join(' ')}>`);
@@ -2526,6 +2805,8 @@ export function compilePageHtmlCss(
   const htmlLineOffset = htmlPreambleLines.length;
   const pageMaskDefs = buildVectorMaskDefsLines(solvedNodes, slug, false, '    ', {
     dynamicTransformTargets,
+    componentsById,
+    tokens,
   });
   if (pageMaskDefs.length > 0) {
     htmlBodyLines.push(...pageMaskDefs);

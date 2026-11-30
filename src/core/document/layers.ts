@@ -469,21 +469,30 @@ export function collapseLegacyCanvasInstances(nodes: readonly DesignNode[]): Des
 }
 
 /**
- * Canvas treats every nested layer as part of its top-level component.
- * A normal click anywhere in that hierarchy selects the whole component;
- * Shift-click is the precision override for selecting the exact child.
+ * Resolves the explicit user selection for a single canvas click.
+ * Never expands descendants into selection state:
+ * - Exact mode (Direct Selection) always selects `[nodeId]`.
+ * - Clicking a Frame or a direct child of a Frame selects `[nodeId]` alone.
+ * - Clicking a layer nested inside one or more non-visual `group` containers
+ *   selects only the outermost enclosing `group` ID (not its children).
  */
 export function getCanvasClickSelectionIds(
   nodes: readonly DesignNode[],
   nodeId: string,
   exactLayer = false,
 ): string[] {
-  if (!nodes.some((node) => node.id === nodeId)) return [];
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  if (!nodeById.has(nodeId)) return [];
   if (exactLayer) return [nodeId];
 
-  const ancestors = getLayerAncestorIds(nodes, nodeId);
-  const componentRootId = [...ancestors].at(-1) ?? nodeId;
-  return expandSelectedLayerIds(nodes, [componentRootId]);
+  let outermostGroupId: string | null = null;
+  for (const ancestorId of getLayerAncestorIdsFromMap(nodeById, nodeId)) {
+    const ancestor = nodeById.get(ancestorId);
+    if (ancestor?.type === 'group') {
+      outermostGroupId = ancestor.id;
+    }
+  }
+  return [outermostGroupId ?? nodeId];
 }
 
 /** Selecting a parent layer also transforms its descendants as one visual hierarchy. */

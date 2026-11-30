@@ -272,7 +272,7 @@ const MAX_COMPONENT_ANIM_DEPTH = 8;
  * each child's `targetNodeId` to the exact `data-folio-id` emitted by `htmlCssCompiler`
  * (`${instanceId}__${childNodeId}`).
  */
-function collectPageComponentInstanceAnimations(
+export function collectPageComponentInstanceAnimations(
   project: FolioProject,
   page: FolioPage,
 ): { scopedClips: AnimationClip[]; scopedNodesById: Map<string, DesignNode> } {
@@ -466,9 +466,53 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
     return p && p.onCanvas !== false ? p : null;
   };
 
+  // Collect node IDs that act as SVG clip mask bases (or group descendants / container
+  // ancestors of a mask base) so Motion Timeline transform animations also move the
+  // corresponding `<g data-folio-mask-base="...">` inside `<mask>` in lockstep.
+  const maskBaseTargetIds = new Set<string>();
+  const childrenByParentForMask = new Map<string, DesignNode[]>();
+  for (const candidate of nodesById.values()) {
+    if (candidate.parentId) {
+      const list = childrenByParentForMask.get(candidate.parentId) ?? [];
+      list.push(candidate);
+      childrenByParentForMask.set(candidate.parentId, list);
+    }
+  }
+  const registerMaskBaseHierarchy = (baseId: string) => {
+    const queue = [baseId];
+    while (queue.length > 0) {
+      const curId = queue.shift()!;
+      if (maskBaseTargetIds.has(curId)) continue;
+      const curNode = nodesById.get(curId);
+      if (!curNode) continue;
+      maskBaseTargetIds.add(curId);
+      if (curNode.type === 'group') {
+        for (const child of childrenByParentForMask.get(curId) ?? []) {
+          if (child.onCanvas !== false) queue.push(child.id);
+        }
+      }
+      if (curNode.parentId && !maskBaseTargetIds.has(curNode.parentId)) {
+        const parentNode = nodesById.get(curNode.parentId);
+        if (parentNode && (parentNode.type === 'group' || parentNode.type === 'frame')) {
+          queue.push(parentNode.id);
+        }
+      }
+    }
+  };
+  for (const candidate of nodesById.values()) {
+    let cur: DesignNode | undefined = candidate;
+    const seen = new Set<string>([candidate.id]);
+    while (cur?.clipMaskBaseId && !seen.has(cur.clipMaskBaseId)) {
+      seen.add(cur.clipMaskBaseId);
+      registerMaskBaseHierarchy(cur.clipMaskBaseId);
+      cur = nodesById.get(cur.clipMaskBaseId);
+    }
+  }
+
   // Aggregate autoplay animations per node so multiple autoplay clips targeting the
   // same node compose via comma-separated CSS `animation:` instead of overwriting each other.
   const autoplayWrapperSpecs = new Map<string, string[]>();
+  const autoplayMaskBaseSpecs = new Map<string, string[]>();
   const autoplaySvgPathSpecs = new Map<string, string[]>();
   const autoplaySvgPolySpecs = new Map<string, string[]>();
   const autoplayTrimSpecs = new Map<string, string[]>();
@@ -750,6 +794,9 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
           return '';
         })
         .filter(Boolean);
+
+      const shouldEmitMaskBaseSync = maskBaseTargetIds.has(nodeId);
+      const maskBaseKeyframeLines: string[] = [];
 
       lines.push(`@keyframes ${kfName} {`);
       for (let stopIdx = 0; stopIdx < stops.length; stopIdx += 1) {
@@ -1055,16 +1102,29 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
           effectiveLocalRot = staticLocalRot;
         }
 
+        let maskTransformDecl: string | null = null;
         if (hasTransform) {
           const parts: string[] = [];
+          const maskParts: string[] = [];
           if (constraints?.horizontal === 'center') parts.push('translateX(-50%)');
           if (constraints?.vertical === 'center') parts.push('translateY(-50%)');
-          if (dx !== 0 || dy !== 0) parts.push(`translate(${dx}px, ${dy}px)`);
-          if (effectiveLocalRot !== undefined) parts.push(`rotate(${effectiveLocalRot}deg)`);
+          if (dx !== 0 || dy !== 0) {
+            parts.push(`translate(${dx}px, ${dy}px)`);
+            maskParts.push(`translate(${dx}px, ${dy}px)`);
+          }
+          if (effectiveLocalRot !== undefined) {
+            parts.push(`rotate(${effectiveLocalRot}deg)`);
+            maskParts.push(`rotate(${effectiveLocalRot}deg)`);
+          }
           if (scaleX !== undefined && scaleY !== undefined) {
-            parts.push(Math.abs(scaleX - scaleY) < 0.001 ? `scale(${scaleX})` : `scale(${scaleX}, ${scaleY})`);
+            const scToken = Math.abs(scaleX - scaleY) < 0.001 ? `scale(${scaleX})` : `scale(${scaleX}, ${scaleY})`;
+            parts.push(scToken);
+            maskParts.push(scToken);
           }
           declarations.push(`transform: ${parts.length > 0 ? parts.join(' ') : 'none'};`);
+          if (shouldEmitMaskBaseSync) {
+            maskTransformDecl = `transform: ${maskParts.length > 0 ? maskParts.join(' ') : 'none'};`;
+          }
         }
 
         if (hasMixedEasings && stopIdx < stops.length - 1 && segmentEasings[stopIdx]) {
@@ -1073,6 +1133,14 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
 
         if (declarations.length > 0) {
           lines.push(`  ${formatPct(stopMs, clip.durationMs)} { ${declarations.join(' ')} }`);
+        }
+
+        if (shouldEmitMaskBaseSync && maskTransformDecl) {
+          const maskStopDecls = [maskTransformDecl];
+          if (hasMixedEasings && stopIdx < stops.length - 1 && segmentEasings[stopIdx]) {
+            maskStopDecls.push(`animation-timing-function: ${segmentEasings[stopIdx]};`);
+          }
+          maskBaseKeyframeLines.push(`  ${formatPct(stopMs, clip.durationMs)} { ${maskStopDecls.join(' ')} }`);
         }
       }
       lines.push('}');
@@ -1099,6 +1167,26 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
       lines.push(
         `.${playClass}--stopped ${attrSelector}, ${attrSelector}.${playClass}--stopped { animation: none; }`,
       );
+
+      if (shouldEmitMaskBaseSync && maskBaseKeyframeLines.length > 0) {
+        const maskKfName = `${kfName}--maskbase`;
+        const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
+        const maskAnimSpec = `${maskKfName} ${clip.durationMs}ms ${dominantEasing} ${iteration} ${fillMode}`;
+        if (clip.autoplay) {
+          const list = autoplayMaskBaseSpecs.get(nodeId) ?? [];
+          list.push(maskAnimSpec);
+          autoplayMaskBaseSpecs.set(nodeId, list);
+        }
+        lines.push(`@keyframes ${maskKfName} {`);
+        lines.push(...maskBaseKeyframeLines);
+        lines.push('}');
+        lines.push(
+          `.${playClass} ${maskSel} { transform-box: fill-box; transform-origin: center; animation: ${maskAnimSpec}; }`,
+        );
+        lines.push(`.${playClass}--reverse ${maskSel} { animation-direction: reverse; }`);
+        lines.push(`.${playClass}--paused ${maskSel} { animation-play-state: paused; }`);
+        lines.push(`.${playClass}--stopped ${maskSel} { animation: none; }`);
+      }
 
       // Build independent SVG path & arrowhead polygon @keyframes with their own accurate timing!
       if (svgTracks.length > 0) {
@@ -1291,6 +1379,10 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
     const attrSelector = `[data-folio-id="${escapeAttrValue(nodeId)}"]`;
     lines.push(`${attrSelector} { animation: ${specs.join(', ')}; will-change: transform, opacity; }`);
   }
+  for (const [nodeId, specs] of autoplayMaskBaseSpecs.entries()) {
+    const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
+    lines.push(`${maskSel} { transform-box: fill-box; transform-origin: center; animation: ${specs.join(', ')}; }`);
+  }
   for (const [nodeId, specs] of autoplaySvgPathSpecs.entries()) {
     const attrSelector = `[data-folio-id="${escapeAttrValue(nodeId)}"]`;
     lines.push(`${attrSelector} > svg path { animation: ${specs.join(', ')}; }`);
@@ -1308,7 +1400,7 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
   }
 
   lines.push('@media (prefers-reduced-motion: reduce) {');
-  lines.push('  [data-folio-id], [data-folio-id] > svg path, [data-folio-id] > svg polygon, [data-folio-id] [data-folio-trim-contour] { animation: none !important; transition: none !important; }');
+  lines.push('  [data-folio-id], [data-folio-mask-base], [data-folio-id] > svg path, [data-folio-id] > svg polygon, [data-folio-id] [data-folio-trim-contour] { animation: none !important; transition: none !important; }');
   lines.push('}');
 
   return lines.join('\n');

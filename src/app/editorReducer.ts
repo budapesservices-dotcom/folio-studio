@@ -27,7 +27,7 @@ import {
   pruneComponentInstanceContractsInDocument,
   replaceComponentInstancesInDocument,
 } from '../core/document/components';
-import { moveLayer, moveLayers, removeLayersAndPromoteChildren, groupLayers, ungroupLayers, expandSelectedLayerIds, createClippingMask, removeClippingMask, collapseLegacyCanvasInstances, type LayerDropPosition } from '../core/document/layers';
+import { moveLayer, moveLayers, removeLayersAndPromoteChildren, groupLayers, ungroupLayers, createClippingMask, removeClippingMask, collapseLegacyCanvasInstances, type LayerDropPosition } from '../core/document/layers';
 import { cleanupDeletedNodeReferences } from '../core/document/nodeReferenceCleanup';
 import {
   applyProjectDelta,
@@ -241,7 +241,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         nodes: [...document.nodes, ...action.nodes],
       };
       const next = touch(updateActiveDocument(state.project, nextDocument));
-      const ids = action.nodes.map((node) => node.id);
+      const addedIdSet = new Set(action.nodes.map((node) => node.id));
+      const rootIds = action.nodes
+        .filter((node) => !node.parentId || !addedIdSet.has(node.parentId))
+        .map((node) => node.id);
+      const ids = rootIds.length > 0 ? rootIds : action.nodes.map((node) => node.id);
       return withSnapshot(state, next, ids.length === 1 ? ids[0] : null, ids);
     }
 
@@ -430,7 +434,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       if (nodes === document.nodes) return state;
       const group = nodes.find((node) => node.type === 'group' && !document.nodes.some((old) => old.id === node.id));
       const next = touch(updateActiveDocument(state.project, { ...document, nodes }));
-      const selectedIds = group ? expandSelectedLayerIds(nodes, [group.id]) : [];
+      const selectedIds = group ? [group.id] : [];
       return withSnapshot(state, next, selectedIds.length === 1 ? selectedIds[0] : null, selectedIds);
     }
 

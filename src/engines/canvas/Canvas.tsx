@@ -26,6 +26,7 @@ import {
   buildFrameClipAncestorMap,
   buildLayerClipMaskMap,
   doesNodeClipChildren,
+  expandSelectedLayerIds,
   getEffectiveLayerStates,
   getLayerRenderOrder,
   isShapeContainerCapable,
@@ -889,11 +890,19 @@ export function Canvas({
       const effective = layerStates.get(node.id);
       return effective?.visible && !effective.locked;
     });
+    const boundsNodes = activeSelection.flatMap((node) => {
+      if (node.type !== 'group') return [node];
+      const descendants = expandSelectedLayerIds(canvasNodes, [node.id])
+        .filter((id) => id !== node.id)
+        .map((id) => nodeById.get(id))
+        .filter((child): child is DesignNode => Boolean(child && layerStates.get(child.id)?.visible));
+      return descendants.length > 0 ? descendants : [node];
+    });
     return {
       selectedNodes: activeSelection,
-      selectionBounds: getBounds(activeSelection),
+      selectionBounds: getBounds(boundsNodes),
     };
-  }, [canvasNodes, layerStates, selectedNodeIds]);
+  }, [canvasNodes, layerStates, nodeById, selectedNodeIds]);
 
   const selectedPathNodes = useMemo(
     () => selectedNodes.filter((node): node is PathNode => node.type === 'path'),
