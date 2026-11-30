@@ -42,6 +42,7 @@ export {
   enableTrimPathInClip,
   evaluateClipAtTime,
   evaluateComponentDocumentAtTime,
+  evaluateComponentPosesAtTime,
   evaluateTrackAtTime,
   getAnimatablePropertiesForNode,
   getCoreAnimatablePropertiesForNode,
@@ -66,6 +67,7 @@ export {
   upsertKeyframeInClip,
   upsertMotionPathInClip,
   type AnimatedNodePose,
+  type EvaluateComponentMotionOptions,
   type GroupedAnimationLayer,
   type MotionPresetDefinition,
 } from './evaluator';
@@ -92,6 +94,7 @@ export {
 
 export {
   buildNodeSvgSmilAnimations,
+  buildNodeSvgSmilAnimationsForClips,
   buildSvgPathMorphSmil,
   documentHasAnyAnimations,
   getEffectivePageAnimationDurationMs,
@@ -135,14 +138,18 @@ export {
   clipHasPlayableData,
   collectScopedComponentAnimationsFromNodes,
   resolveAnimationClipInContext,
+  resolveClipSampleTimeMs,
+  resolveComponentClipsPlaybackPolicy,
   resolveComponentMasterMotionClips,
   resolvePageMotionClipIndex,
   rewriteComponentClipIdForInstance,
   slugifyMotionId,
   type ClipResolutionOutcome,
   type ClipResolutionRequest,
+  type ComponentClipPlaybackPolicyOptions,
   type ComponentMasterMotionClipIndex,
   type PageMotionClipIndex,
+  type ResolvedComponentClipPlayback,
   type ScopedComponentInstanceAnimationsResult,
 } from './clipResolver';
 

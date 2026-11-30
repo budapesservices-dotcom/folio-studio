@@ -27,10 +27,15 @@ import type {
  *   3. Re-allocating `motionPathNodeIds` Set and filtering tracks on every frame.
  *   4. Re-building string keys and re-parsing endpoint snapshots on Shape Morph frames.
  *
- * Invalidation Guarantee:
- *   - Keyed by immutable AST object references (`AnimationTrack`, `AnimationClip`).
- *   - Automatically invalidated whenever edits or Undo/Redo produce new AST objects.
- *   - Guarded by cheap structural stamps against accidental in-place mutation.
+ * Cache Invalidation Contract:
+ *   - Primary guarantee is FOLIO's immutable AST invariant: every edit through Native
+ *     Command Engine, Undo/Redo, or document switch creates new `AnimationClip`,
+ *     `AnimationTrack`, and `keyframes` array references, guaranteeing an instant O(1)
+ *     `WeakMap` cache miss with zero cross-project retention.
+ *   - `morphCacheEpoch` invalidates cached morph pairs whenever `clearMorphPairCache()` runs.
+ *   - Boundary stamps (`length`, first/last element metadata) are a cheap O(1) sanity check
+ *     for head/tail mutations only; they do NOT scan or hash middle array elements, so
+ *     unsupported in-place mutations of middle keyframes/tracks are intentionally not scanned.
  */
 export interface PreparedMorphSegment {
   readonly fromStr: string;

@@ -39,8 +39,9 @@ import {
   getLayerRenderOrder,
 } from '../core/document/layers';
 import { computeAutoLayoutNodes, getBreakpointCanvasWidth } from '../engines/layout/autoLayout';
-import { applyAnimatedPosesToDocument, evaluateClipAtTime } from '../engines/animation/evaluator';
-import { buildNodeSvgSmilAnimations } from '../engines/animation/svgExport';
+import { evaluateComponentDocumentAtTime } from '../engines/animation/evaluator';
+import { resolveComponentClipsPlaybackPolicy } from '../engines/animation/clipResolver';
+import { buildNodeSvgSmilAnimationsForClips } from '../engines/animation/svgExport';
 
 type PrimitiveNode = Exclude<DesignNode, ComponentInstanceNode>;
 
@@ -294,9 +295,18 @@ function injectSvgSmilInsideElement(markup: string, smilMarkup: string): string 
   return markup;
 }
 
-function getComponentPrimaryAnimatedClip(component: ComponentDefinition): AnimationClip | null {
-  if (!component.animations || component.animations.length === 0) return null;
-  return component.animations.find((clip) => clip.tracks.length > 0) ?? null;
+function getComponentActiveAutoplayClipsForSmil(component: ComponentDefinition): AnimationClip[] {
+  if (!component.animations || component.animations.length === 0) return [];
+  const resolved = resolveComponentClipsPlaybackPolicy(component.animations, {
+    hasLogicControl: Boolean(component.nodeLogicEnabled),
+  });
+  return resolved
+    .filter((entry) => entry.effectiveAutoplay)
+    .map((entry) =>
+      entry.clip.loop === entry.effectiveLoop && entry.clip.autoplay === entry.effectiveAutoplay
+        ? entry.clip
+        : { ...entry.clip, autoplay: entry.effectiveAutoplay, loop: entry.effectiveLoop },
+    );
 }
 
 function evaluateComponentNodesAtTime(
@@ -304,17 +314,13 @@ function evaluateComponentNodesAtTime(
   nodes: readonly DesignNode[],
   timeMs: number,
 ): DesignNode[] {
-  const clip = getComponentPrimaryAnimatedClip(component);
-  if (!clip || clip.durationMs <= 0) return [...nodes];
-  const sampleTimeMs = clip.loop
-    ? ((timeMs % clip.durationMs) + clip.durationMs) % clip.durationMs
-    : Math.max(0, Math.min(clip.durationMs, timeMs));
-  const poses = evaluateClipAtTime(clip, sampleTimeMs);
-  const tempDoc: FolioDocument = {
-    ...component.document,
-    nodes: [...nodes],
-  };
-  return applyAnimatedPosesToDocument(tempDoc, poses).nodes;
+  if (!component.animations || component.animations.length === 0) return [...nodes];
+  return evaluateComponentDocumentAtTime(
+    { ...component.document, nodes: [...nodes] },
+    component.animations,
+    timeMs,
+    { hasLogicControl: Boolean(component.nodeLogicEnabled) },
+  ).nodes;
 }
 
 function serializePrimitiveNode(
@@ -325,7 +331,7 @@ function serializePrimitiveNode(
   rasterizeSafe = false,
   maskFill = '#fff',
   embedAnimations = false,
-  activeClip: AnimationClip | null = null,
+  activeClips: readonly AnimationClip[] = [],
   allNodes?: readonly DesignNode[],
 ): string {
   if (node.type === 'group') return '';
@@ -336,8 +342,8 @@ function serializePrimitiveNode(
     : '';
   const blendStyleAttr = buildBlendStyleAttr(node, mask);
   const cssFilterStyleAttr = buildCssFilterStyleAttr(node, mask);
-  const smil = embedAnimations && !mask && !rasterizeSafe && activeClip
-    ? buildNodeSvgSmilAnimations(node, activeClip, allNodes)
+  const smil = embedAnimations && !mask && !rasterizeSafe && activeClips.length > 0
+    ? buildNodeSvgSmilAnimationsForClips(node, activeClips, allNodes)
     : null;
 
   let inner = '';
@@ -640,7 +646,7 @@ function serializeClipMaskArtwork(
       maskFill,
       animationTimeMs,
       false,
-      null,
+      [],
     );
     return `<g${formatRotationTransform(node)} opacity="${node.opacity}"><g transform="translate(${node.x} ${node.y}) scale(${scaleX} ${scaleY})">${content}</g></g>`;
   }
@@ -770,7 +776,7 @@ function serializeNodesBlock(
   maskFill = '#fff',
   animationTimeMs?: number,
   embedAnimations = false,
-  activeClip: AnimationClip | null = null,
+  activeClips: readonly AnimationClip[] = [],
   maskOriginX = 0,
   maskOriginY = 0,
   renderOnlyNodeIds?: ReadonlySet<string>,
@@ -826,8 +832,8 @@ function serializeNodesBlock(
             tokens,
             canvasWidth: component.document.width,
           });
-          const compActiveClip = getComponentPrimaryAnimatedClip(component);
-          const evaluatedChildren = animationTimeMs !== undefined && !embedAnimations && compActiveClip
+          const compActiveClips = getComponentActiveAutoplayClipsForSmil(component);
+          const evaluatedChildren = animationTimeMs !== undefined && !embedAnimations && component.animations && component.animations.length > 0
             ? evaluateComponentNodesAtTime(component, laidOut, animationTimeMs)
             : laidOut;
           const resolvedChildren = evaluatedChildren.filter((child) => child.onCanvas !== false);
@@ -849,7 +855,7 @@ function serializeNodesBlock(
             maskFill,
             animationTimeMs,
             embedAnimations,
-            embedAnimations ? compActiveClip : null,
+            embedAnimations ? compActiveClips : [],
           );
           const opacityAttr = node.opacity < 1 ? ` opacity="${node.opacity}"` : '';
           const filterAttr = !mask && hasSvgFilterEffects(node)
@@ -858,8 +864,8 @@ function serializeNodesBlock(
           const blendStyleAttr = buildBlendStyleAttr(node, mask);
           const cssFilterStyleAttr = buildCssFilterStyleAttr(node, mask);
           const innerWithCss = cssFilterStyleAttr ? `<g${cssFilterStyleAttr}>${inner}</g>` : inner;
-          const instanceSmilBundle = embedAnimations && !mask && !rasterizeSafe && activeClip
-            ? buildNodeSvgSmilAnimations(node, activeClip, canvasNodes)
+          const instanceSmilBundle = embedAnimations && !mask && !rasterizeSafe && activeClips.length > 0
+            ? buildNodeSvgSmilAnimationsForClips(node, activeClips, canvasNodes)
             : null;
           const instanceSmil = instanceSmilBundle?.wrapperSmilMarkup ?? '';
           const instTransformAttr = formatRotationTransform(node);
@@ -881,7 +887,7 @@ function serializeNodesBlock(
           rasterizeSafe,
           maskFill,
           embedAnimations,
-          activeClip,
+          activeClips,
           canvasNodes,
         );
       }
@@ -964,7 +970,7 @@ export function serializeDocumentToSvgString(
     '#fff',
     options.animationTimeMs,
     Boolean(options.embedAnimations),
-    options.activeClip ?? null,
+    options.activeClip ? [options.activeClip] : [],
     vbX,
     vbY,
     options.renderOnlyNodeIds,

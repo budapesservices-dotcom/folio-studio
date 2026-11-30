@@ -34,14 +34,20 @@ import {
   evaluateMotionPathBindingAtTime,
 } from '../../core/document/pathStudio';
 import { evaluateEasing } from './easing';
-import type { AnimatedNodePose } from './runtimeContracts';
+import type { AnimatedNodePose, MotionPoseLayer, MotionPoseMap } from './runtimeContracts';
 import {
+  composeMotionPoseLayers,
   evaluatePreparedMorphTrackAtSegment,
   findKeyframeSegmentIndex,
   getPreparedAnimationClip,
   getPreparedTrack,
   type PreparedTrack,
 } from './preparedClip';
+import {
+  resolveClipSampleTimeMs,
+  resolveComponentClipsPlaybackPolicy,
+  type ComponentClipPlaybackPolicyOptions,
+} from './clipResolver';
 import {
   collectAffectedNodeIndices,
   getPreparedTransformHierarchy,
@@ -2628,27 +2634,74 @@ export function createStarterHeroEntranceClip(page: FolioPage): AnimationClip {
   );
 }
 
+export interface EvaluateComponentMotionOptions extends ComponentClipPlaybackPolicyOptions {
+  /**
+   * Optional explicit subset of clip IDs to evaluate (in canonical `animations` order),
+   * overriding `effectiveAutoplay` filtering when explicitly previewing triggered clips.
+   */
+  readonly clipIds?: ReadonlySet<string>;
+}
+
 /**
- * Evaluates a saved ComponentDefinition's embedded animation clip at `timeMs`
- * (wrapping seamlessly for looping playback so animated components play as
- * 1 unified animated object when placed on any page).
+ * Evaluates all active animation clips owned by a `ComponentDefinition` at `timeMs`
+ * using the canonical multi-clip playback policy and `composeMotionPoseLayers`:
+ *   - Respects each clip's effective `autoplay` and `loop` flags (`resolveComponentClipsPlaybackPolicy`).
+ *   - Evaluates each active clip independently at its own wrapped/clamped local timestamp.
+ *   - Composes multiple active clips in canonical `ComponentDefinition.animations` order
+ *     (`blendMode: 'override', weight: 1`), so non-conflicting nodes and properties combine
+ *     cleanly while later clips deterministically override conflicting properties.
+ */
+export function evaluateComponentPosesAtTime(
+  animations: readonly AnimationClip[] | undefined,
+  timeMs: number,
+  options?: EvaluateComponentMotionOptions,
+): MotionPoseMap {
+  const policyEntries = resolveComponentClipsPlaybackPolicy(animations, options);
+  if (policyEntries.length === 0) return {};
+
+  const activeEntries = options?.clipIds
+    ? policyEntries.filter((entry) => options.clipIds!.has(entry.clip.id))
+    : policyEntries.filter((entry) => entry.effectiveAutoplay);
+
+  if (activeEntries.length === 0) return {};
+
+  // Fast path: single active clip avoids intermediate layer array & composition overhead
+  if (activeEntries.length === 1) {
+    const { clip, effectiveLoop } = activeEntries[0];
+    const sampleTime = resolveClipSampleTimeMs(clip.durationMs, timeMs, effectiveLoop);
+    return evaluateClipAtTime(clip, sampleTime);
+  }
+
+  const layers: MotionPoseLayer[] = [];
+  for (let i = 0; i < activeEntries.length; i += 1) {
+    const { clip, effectiveLoop } = activeEntries[i];
+    const sampleTime = resolveClipSampleTimeMs(clip.durationMs, timeMs, effectiveLoop);
+    const poses = evaluateClipAtTime(clip, sampleTime);
+    if (Object.keys(poses).length === 0) continue;
+    layers.push({
+      id: clip.id,
+      source: 'keyframe-clip',
+      blendMode: 'override',
+      weight: 1,
+      poses,
+    });
+  }
+
+  return composeMotionPoseLayers(layers);
+}
+
+/**
+ * Evaluates ALL active animation clips of a `ComponentDefinition` at `timeMs` and applies
+ * the composed `MotionPoseMap` to `document` without mutating the canonical AST.
  */
 export function evaluateComponentDocumentAtTime(
   document: FolioDocument,
   animations: readonly AnimationClip[] | undefined,
   timeMs: number,
+  options?: EvaluateComponentMotionOptions,
 ): FolioDocument {
-  if (!animations || animations.length === 0) return document;
-  const clip =
-    animations.find(
-      (c) => c.tracks.length > 0 || (c.motionPaths !== undefined && c.motionPaths.length > 0),
-    ) ?? animations[0];
-  const hasAnim =
-    clip &&
-    (clip.tracks.length > 0 || (clip.motionPaths !== undefined && clip.motionPaths.length > 0));
-  if (!clip || !hasAnim || clip.durationMs <= 0) return document;
-  const effectiveTime = clip.loop ? timeMs % clip.durationMs : timeMs % clip.durationMs;
-  const poses = evaluateClipAtTime(clip, effectiveTime);
+  const poses = evaluateComponentPosesAtTime(animations, timeMs, options);
+  if (Object.keys(poses).length === 0) return document;
   return applyAnimatedPosesToDocument(document, poses);
 }
 

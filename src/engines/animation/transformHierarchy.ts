@@ -6,13 +6,15 @@ import type { AnimatedNodePose } from './runtimeContracts';
  * array. Eliminates per-frame `new Map(...)`, ancestor Set/Array allocations, and
  * full-document scans during `applyAnimatedPosesToDocument`.
  *
- * Cache Lifetime & Invalidation:
- *   - Stored in a `WeakMap<readonly DesignNode[], PreparedTransformHierarchy>`.
- *   - Automatically garbage-collected when a document/project is closed or replaced.
- *   - Immutable AST edits and Undo/Redo produce new `nodes` arrays, guaranteeing
- *     instant cache invalidation with zero cross-project leakage.
- *   - Includes a cheap structural stamp check (`length`, first/last node refs & parentIds)
- *     as defense-in-depth against accidental in-place mutation.
+ * Cache Lifetime & Invalidation Contract:
+ *   - Stored in a `WeakMap<readonly DesignNode[], PreparedTransformHierarchy>`, so entries
+ *     are automatically garbage-collected when a document/project is closed or replaced.
+ *   - Primary invalidation guarantee is FOLIO's immutable AST invariant: edits through Native
+ *     Command Engine, Undo/Redo, and document switches always allocate a new `nodes` array
+ *     reference, causing an instant O(1) cache miss.
+ *   - Boundary stamps (`length`, first/last node reference & `parentId`) are an O(1) sanity
+ *     guard for head/tail mutations only; they do NOT scan or hash middle nodes in place,
+ *     so unsupported in-place mutation of middle array elements is intentionally not scanned.
  */
 export interface PreparedTransformHierarchy {
   readonly nodesRef: readonly DesignNode[];

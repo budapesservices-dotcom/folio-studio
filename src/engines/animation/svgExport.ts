@@ -48,6 +48,7 @@ import {
   evaluateTrackAtTime,
   sortKeyframes,
 } from './evaluator';
+import { resolveComponentClipsPlaybackPolicy } from './clipResolver';
 
 const MORPH_STRIDE = 7;
 const FLAG_HI = 1;
@@ -1188,9 +1189,117 @@ export function buildNodeSvgSmilAnimations(
 }
 
 /**
+ * Compiles one or more simultaneously active animation clips targeting `node`
+ * (and any animated ancestors) into native SVG SMIL markup using the same
+ * deterministic canonical ordering & last-clip-wins property conflict rule as
+ * `composeMotionPoseLayers`:
+ *   - Non-conflicting nodes and non-conflicting properties across clips compose
+ *     simultaneously with each clip's own duration and loop setting.
+ *   - When multiple clips animate the same `(targetNodeId, property)` channel
+ *     (or multiple clips bind a `motionPath` on the same node), the later clip
+ *     in canonical array order deterministically owns that channel.
+ */
+export function buildNodeSvgSmilAnimationsForClips(
+  node: DesignNode,
+  clips: readonly (AnimationClip | null | undefined)[] | AnimationClip | null | undefined,
+  allNodes?: readonly DesignNode[],
+): NodeSvgAnimationBundle | null {
+  if (!clips) return null;
+  const rawList: readonly (AnimationClip | null | undefined)[] = Array.isArray(clips)
+    ? clips
+    : [clips as AnimationClip];
+  const clipList: AnimationClip[] = rawList.filter((c): c is AnimationClip => Boolean(c && c.durationMs > 0));
+  if (clipList.length === 0) return null;
+  if (clipList.length === 1) {
+    return buildNodeSvgSmilAnimations(node, clipList[0], allNodes);
+  }
+
+  const ancestors = collectAncestorChain(node, allNodes);
+  const relevantNodeIds = new Set<string>([node.id, ...ancestors.map((a) => a.id)]);
+
+  // Filter to clips that actually touch this node or one of its ancestors
+  const touchingClips = clipList.filter((clip) =>
+    clip.tracks.some((t) => relevantNodeIds.has(t.targetNodeId) && t.keyframes.length > 0) ||
+    (clip.motionPaths ?? []).some((mp) => relevantNodeIds.has(mp.targetNodeId) && mp.points.length >= 2),
+  );
+  if (touchingClips.length === 0) return null;
+  if (touchingClips.length === 1) {
+    return buildNodeSvgSmilAnimations(node, touchingClips[0], allNodes);
+  }
+
+  // Resolve last-clip-wins ownership per (targetNodeId, property) and per motionPath target
+  const trackOwnerByKey = new Map<string, number>();
+  const motionPathOwnerByNode = new Map<string, number>();
+  touchingClips.forEach((clip, idx) => {
+    for (const tr of clip.tracks) {
+      if (!relevantNodeIds.has(tr.targetNodeId) || tr.keyframes.length === 0) continue;
+      trackOwnerByKey.set(`${tr.targetNodeId}::${tr.property}`, idx);
+    }
+    for (const mp of clip.motionPaths ?? []) {
+      if (!relevantNodeIds.has(mp.targetNodeId) || mp.points.length < 2) continue;
+      motionPathOwnerByNode.set(mp.targetNodeId, idx);
+    }
+  });
+
+  const wrapperParts: string[] = [];
+  const shapeParts: string[] = [];
+  let morphSmil: SvgMorphTrackSmilResult | null = null;
+  let replacesStaticTransform = false;
+  let overridesStaticFill = false;
+  let initialSolidFill: string | undefined;
+
+  touchingClips.forEach((clip, idx) => {
+    const winningTracks = clip.tracks.filter((tr) => {
+      if (!relevantNodeIds.has(tr.targetNodeId) || tr.keyframes.length === 0) return false;
+      if (trackOwnerByKey.get(`${tr.targetNodeId}::${tr.property}`) !== idx) return false;
+      // If a later (or same) clip owns a motionPath on this target, suppress x/y tracks
+      const mpOwner = motionPathOwnerByNode.get(tr.targetNodeId);
+      if (mpOwner !== undefined && mpOwner >= idx && (tr.property === 'x' || tr.property === 'y')) {
+        return false;
+      }
+      return true;
+    });
+    const winningMotionPaths = (clip.motionPaths ?? []).filter(
+      (mp) =>
+        relevantNodeIds.has(mp.targetNodeId) &&
+        mp.points.length >= 2 &&
+        motionPathOwnerByNode.get(mp.targetNodeId) === idx,
+    );
+    if (winningTracks.length === 0 && winningMotionPaths.length === 0) return;
+
+    const filteredClip: AnimationClip = {
+      ...clip,
+      tracks: winningTracks,
+      motionPaths: winningMotionPaths.length > 0 ? winningMotionPaths : undefined,
+    };
+    const bundle = buildNodeSvgSmilAnimations(node, filteredClip, allNodes);
+    if (!bundle) return;
+    if (bundle.wrapperSmilMarkup) wrapperParts.push(bundle.wrapperSmilMarkup);
+    if (bundle.shapeSmilMarkup) shapeParts.push(bundle.shapeSmilMarkup);
+    if (bundle.morphSmil) morphSmil = bundle.morphSmil;
+    if (bundle.replacesStaticTransform) replacesStaticTransform = true;
+    if (bundle.overridesStaticFill) {
+      overridesStaticFill = true;
+      initialSolidFill = bundle.initialSolidFill;
+    }
+  });
+
+  if (wrapperParts.length === 0 && shapeParts.length === 0 && !morphSmil) return null;
+
+  return {
+    wrapperSmilMarkup: wrapperParts.join(''),
+    shapeSmilMarkup: shapeParts.join(''),
+    morphSmil,
+    replacesStaticTransform,
+    overridesStaticFill,
+    initialSolidFill,
+  };
+}
+
+/**
  * Computes the effective animation duration (ms) for a page, considering BOTH
- * the selected page clip AND any animated Component Instances placed on the page
- * (including nested animated components).
+ * the selected page clip AND any auto-playing animated Component Instances
+ * placed on the page (including multi-clip and nested animated components).
  */
 export function getEffectivePageAnimationDurationMs(
   project: FolioProject,
@@ -1212,9 +1321,12 @@ export function getEffectivePageAnimationDurationMs(
       const comp = componentById.get(node.componentId);
       if (!comp) continue;
       if (comp.animations && comp.animations.length > 0) {
-        for (const cClip of comp.animations) {
-          if (clipHasAnim(cClip) && cClip.durationMs > maxDuration) {
-            maxDuration = cClip.durationMs;
+        const resolved = resolveComponentClipsPlaybackPolicy(comp.animations, {
+          hasLogicControl: Boolean(comp.nodeLogicEnabled),
+        });
+        for (const entry of resolved) {
+          if (entry.effectiveAutoplay && entry.clip.durationMs > maxDuration) {
+            maxDuration = entry.clip.durationMs;
           }
         }
       }
@@ -1230,7 +1342,7 @@ export function getEffectivePageAnimationDurationMs(
 
 /**
  * Checks whether a document (or any nested Component Instance inside it) has
- * active animations.
+ * active auto-playing animations under the canonical component playback policy.
  */
 export function documentHasAnyAnimations(
   nodes: readonly DesignNode[],
@@ -1252,8 +1364,13 @@ export function documentHasAnyAnimations(
       if (visited.has(node.componentId)) continue;
       const comp = componentById.get(node.componentId);
       if (!comp) continue;
-      if (comp.animations?.some((clip) => clipIsAnimated(clip))) {
-        return true;
+      if (comp.animations && comp.animations.length > 0) {
+        const resolved = resolveComponentClipsPlaybackPolicy(comp.animations, {
+          hasLogicControl: Boolean(comp.nodeLogicEnabled),
+        });
+        if (resolved.some((entry) => entry.effectiveAutoplay)) {
+          return true;
+        }
       }
       const next = new Set(visited);
       next.add(node.componentId);

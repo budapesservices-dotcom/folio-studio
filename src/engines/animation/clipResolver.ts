@@ -58,6 +58,96 @@ function clipHasPlayableData(clip: AnimationClip): boolean {
   );
 }
 
+export interface ResolvedComponentClipPlayback {
+  readonly clip: AnimationClip;
+  readonly effectiveAutoplay: boolean;
+  readonly effectiveLoop: boolean;
+  readonly usesLegacySingleClipFallback: boolean;
+}
+
+export interface ComponentClipPlaybackPolicyOptions {
+  /**
+   * True when the owning Component has Node Logic enabled (`component.nodeLogicEnabled`).
+   * Logic-controlled components ALWAYS respect stored `clip.autoplay` and `clip.loop`.
+   */
+  readonly hasLogicControl?: boolean;
+  /**
+   * When true, strictly respects stored `clip.autoplay` and `clip.loop` even for
+   * legacy passive single-clip components.
+   */
+  readonly preserveAuthorFlags?: boolean;
+}
+
+/**
+ * Maps an external playback timestamp `timeMs` into a clip's local `[0, durationMs]`
+ * range using deterministic loop/clamp semantics shared across Canvas, Video, SVG,
+ * Live Preview, and React exports:
+ *   - `loop === true`:  negative-safe modulo wrap `((t % d) + d) % d` (matches CSS `infinite`).
+ *   - `loop === false`: clamp to `[0, durationMs]` (matches CSS `1 both` & SMIL `fill="freeze"`).
+ */
+export function resolveClipSampleTimeMs(
+  durationMs: number,
+  timeMs: number,
+  loop: boolean,
+): number {
+  const safeDuration = Math.max(1, durationMs);
+  if (loop) {
+    return ((timeMs % safeDuration) + safeDuration) % safeDuration;
+  }
+  return Math.max(0, Math.min(safeDuration, timeMs));
+}
+
+/**
+ * Canonical Component multi-clip playback policy shared by Canvas (`artwork.tsx`),
+ * Video/SVG Export (`visualExport.ts` / `svgExport.ts`), Live Preview (`codegen.ts`),
+ * React TSX Export (`reactCompiler.ts`), and `useAnimatedComponentsClock.ts`.
+ *
+ * Rules:
+ *   1. Playable clips (`durationMs > 0` with >=1 non-empty track or >=2-point motion path)
+ *      are returned in their exact canonical array order in `ComponentDefinition.animations`.
+ *   2. Standard Author-Intent Rule (applies to ALL multi-clip components, ALL Logic-controlled
+ *      components, and ALL components where any clip explicitly sets `autoplay: true`):
+ *        - `effectiveAutoplay = clip.autoplay`
+ *        - `effectiveLoop = clip.loop`
+ *      Stored flags are NEVER silently mutated to `autoplay: true` or `loop: true`.
+ *   3. Narrow Legacy Single-Clip Ambient Contract (explicit backwards-compatibility rule):
+ *        - ONLY when a passive component (`!hasLogicControl && !preserveAuthorFlags`) has
+ *          EXACTLY ONE playable clip whose stored `autoplay` is `false` (matching legacy
+ *          `createAnimationClip` defaults from pre-Animation-Workspace components), that
+ *          single clip defaults to ambient playback (`effectiveAutoplay: true, effectiveLoop: true`).
+ *   4. Multi-Clip Conflict Resolution:
+ *        - Active clips compose in canonical `ComponentDefinition.animations` order via
+ *          `composeMotionPoseLayers` (`blendMode: 'override', weight: 1`).
+ *        - Non-conflicting nodes and non-conflicting properties compose together.
+ *        - When two active clips modify the same property on the same node, the LATER clip
+ *          in `ComponentDefinition.animations` deterministically wins (matching CSS
+ *          comma-separated `animation:` list precedence).
+ */
+export function resolveComponentClipsPlaybackPolicy(
+  animations: readonly AnimationClip[] | undefined,
+  options?: ComponentClipPlaybackPolicyOptions,
+): readonly ResolvedComponentClipPlayback[] {
+  if (!animations || animations.length === 0) return [];
+  const playable = animations.filter(
+    (clip) => clip.durationMs > 0 && clipHasPlayableData(clip),
+  );
+  if (playable.length === 0) return [];
+
+  const hasAnyExplicitAutoplay = playable.some((clip) => clip.autoplay);
+  const useLegacySingleClipFallback =
+    !options?.preserveAuthorFlags &&
+    !options?.hasLogicControl &&
+    playable.length === 1 &&
+    !hasAnyExplicitAutoplay;
+
+  return playable.map((clip) => ({
+    clip,
+    effectiveAutoplay: useLegacySingleClipFallback ? true : clip.autoplay,
+    effectiveLoop: useLegacySingleClipFallback ? true : clip.loop,
+    usesLegacySingleClipFallback: useLegacySingleClipFallback,
+  }));
+}
+
 export interface ScopedComponentInstanceAnimationsResult {
   readonly scopedClips: AnimationClip[];
   readonly scopedNodesById: Map<string, DesignNode>;
@@ -132,7 +222,11 @@ export function collectScopedComponentAnimationsFromNodes(
       }
 
       if (master.animations && master.animations.length > 0) {
-        for (const clip of master.animations) {
+        const policyEntries = resolveComponentClipsPlaybackPolicy(master.animations, {
+          hasLogicControl: Boolean(master.nodeLogicEnabled),
+          preserveAuthorFlags: preserveAuthorAutoplay,
+        });
+        for (const { clip, effectiveAutoplay, effectiveLoop } of policyEntries) {
           const mappedTracks = clip.tracks
             .filter((track) => track.keyframes.length > 0 && childIdSet.has(track.targetNodeId))
             .map((track) => ({
@@ -153,10 +247,8 @@ export function collectScopedComponentAnimationsFromNodes(
               ...clip,
               id: scopedClipId,
               pageId: ownerPageId,
-              // Embedded component animations play continuously in Live Preview / HTML5 export,
-              // matching `evaluateComponentDocumentAtTime` on the Studio Canvas.
-              autoplay: preserveAuthorAutoplay ? clip.autoplay : true,
-              loop: preserveAuthorAutoplay ? clip.loop : true,
+              autoplay: effectiveAutoplay,
+              loop: effectiveLoop,
               tracks: mappedTracks,
               ...(mappedMotionPaths.length > 0 ? { motionPaths: mappedMotionPaths } : {}),
             };
@@ -210,10 +302,16 @@ export interface PageMotionClipIndex {
 const pageClipIndexCache = new WeakMap<FolioProject, WeakMap<FolioPage, PageMotionClipIndex>>();
 
 /**
- * Builds (and caches per immutable `(project, page)` reference pair) the complete
+ * Builds (and caches per immutable `(project, page)` object reference pair) the complete
  * scope-aware motion clip index for a page:
  *   - Page-owned clips from `project.animations` matching `page.id`
  *   - Component-instance clips from every `component-instance` on `page` (including nested instances)
+ *
+ * Cache Invalidation Contract:
+ *   Relies on FOLIO's immutable AST invariant — any edit via Native Command Engine,
+ *   Undo/Redo, or document switch creates a new `FolioProject` reference, yielding an
+ *   instant O(1) WeakMap cache miss without per-frame deep scanning. In-place mutation
+ *   of a cached `FolioProject` object is unsupported by design.
  */
 export function resolvePageMotionClipIndex(
   project: FolioProject,

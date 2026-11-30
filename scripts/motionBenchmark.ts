@@ -325,6 +325,45 @@ function buildAnimatedComponentsScenario(): ComponentDefinition[] {
   return components;
 }
 
+function buildMultiClipAnimatedComponentsScenario(): ComponentDefinition[] {
+  return buildAnimatedComponentsScenario().map((comp, c) => {
+    const [localFrame, localDot, localBadge] = comp.document.nodes;
+    const primaryClip = comp.animations![0];
+    const secondaryClip = createAnimationClip({
+      id: `comp-clip-secondary-${c}`,
+      name: `Comp Overlay ${c}`,
+      pageId: 'component-master',
+      durationMs: 900,
+      loop: true,
+      autoplay: true,
+      tracks: [
+        {
+          id: `ctr-sec-${c}-1`,
+          targetNodeId: localDot.id,
+          property: 'y',
+          keyframes: buildKeyframes(c * 3 + 101, 6, 900, localDot.y, 28),
+        },
+        {
+          id: `ctr-sec-${c}-2`,
+          targetNodeId: localBadge.id,
+          property: 'rotation',
+          keyframes: buildKeyframes(c * 3 + 102, 6, 900, 0, 45),
+        },
+        {
+          id: `ctr-sec-${c}-3`,
+          targetNodeId: localFrame.id,
+          property: 'opacity',
+          keyframes: buildKeyframes(c * 3 + 103, 6, 900, 1, -0.2),
+        },
+      ],
+    });
+    return {
+      ...comp,
+      animations: [primaryClip, secondaryClip],
+    };
+  });
+}
+
 function runClipScenario(
   name: string,
   doc: FolioDocument,
@@ -397,6 +436,8 @@ function runClipScenario(
 function runComponentsScenario(
   components: readonly ComponentDefinition[],
   frames: number,
+  name = 'Component Instances (20x)',
+  includeMultiClipChannels = false,
 ): MotionScenarioMetrics {
   // Warm up
   for (let w = 0; w < 3; w += 1) {
@@ -412,19 +453,24 @@ function runComponentsScenario(
     for (const comp of components) {
       const evaluated = evaluateComponentDocumentAtTime(comp.document, comp.animations, t);
       const first = evaluated.nodes[0];
-      if (first) checksum += first.x + first.y + first.rotation;
+      if (first) {
+        checksum += first.x + first.y + first.rotation;
+        if (includeMultiClipChannels) {
+          checksum += first.opacity + (evaluated.nodes[1]?.y ?? 0) + (evaluated.nodes[2]?.rotation ?? 0);
+        }
+      }
     }
   }
   const fullFrameTotalMs = performance.now() - start;
   const fullFrameAvgMs = fullFrameTotalMs / frames;
   const totalNodes = components.reduce((acc, c) => acc + c.document.nodes.length, 0);
   const totalTracks = components.reduce(
-    (acc, c) => acc + (c.animations?.[0]?.tracks.length ?? 0),
+    (acc, c) => acc + (c.animations ?? []).reduce((sum, clip) => sum + clip.tracks.length, 0),
     0,
   );
 
   return {
-    name: 'Component Instances (20x)',
+    name,
     nodeCount: totalNodes,
     trackCount: totalTracks,
     keyframesPerTrack: 8,
@@ -456,13 +502,15 @@ export function runMotionBenchmark(): MotionBenchmarkReport {
 
   const morphScenario = buildMorphAndMotionPathScenario();
   const components = buildAnimatedComponentsScenario();
+  const multiClipComponents = buildMultiClipAnimatedComponentsScenario();
 
   const scenarios: MotionScenarioMetrics[] = [
     runClipScenario('Small (20 nodes, 4 kf)', smallDoc, smallClip, 180, 4),
     runClipScenario('Medium (120 nodes, 12 kf)', mediumDoc, mediumClip, 180, 12),
     runClipScenario('Large (500 nodes, 24 kf)', largeDoc, largeClip, 180, 24),
     runClipScenario('Morph + MotionPath (30 shapes)', morphScenario.doc, morphScenario.clip, 120, 4),
-    runComponentsScenario(components, 120),
+    runComponentsScenario(components, 120, 'Component Instances (20x, 1 clip)'),
+    runComponentsScenario(multiClipComponents, 120, 'Component Multi-Clip (20x, 2 clips)', true),
   ];
 
   const runtimeProcess = (globalThis as { process?: { version?: string } }).process;

@@ -316,7 +316,6 @@ export function collectPageInitialMorphSnapshots(
     if (!clip.autoplay) continue;
     for (const track of clip.tracks) {
       if (track.property !== 'pathMorph' || track.keyframes.length === 0) continue;
-      if (result.has(track.targetNodeId)) continue;
       const sorted = sortKeyframes(track.keyframes);
       if (typeof sorted[0]?.value === 'string') {
         result.set(track.targetNodeId, sorted[0].value);

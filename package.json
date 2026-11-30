@@ -18,7 +18,8 @@
     "test:unit": "vitest run --exclude '**/*.browser.test.mjs' --exclude '**/*.perf.test.ts'",
     "test:perf": "vitest run --fileParallelism=false .perf.test.ts",
     "test:browser": "vitest run --fileParallelism=false .browser.test.mjs",
-    "benchmark": "node scripts/run-benchmark.mjs"
+    "benchmark": "node scripts/run-benchmark.mjs",
+    "benchmark:motion": "node scripts/run-motion-benchmark.mjs"
   },
   "dependencies": {
     "preact": "10.29.8"

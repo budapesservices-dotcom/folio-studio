@@ -1264,7 +1264,12 @@ export function ClipMaskArtwork({
     );
     const resolvedBase = resolveComponentInstanceNodes(effectiveInstanceNode, component, tokens);
     const animatedDoc = animationTimeMs !== undefined && component.animations && component.animations.length > 0
-      ? evaluateComponentDocumentAtTime({ ...component.document, nodes: resolvedBase }, component.animations, animationTimeMs)
+      ? evaluateComponentDocumentAtTime(
+          { ...component.document, nodes: resolvedBase },
+          component.animations,
+          animationTimeMs,
+          { hasLogicControl: Boolean(component.nodeLogicEnabled) },
+        )
       : null;
     const resolvedRaw = animatedDoc ? animatedDoc.nodes : resolvedBase;
     const resolved = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')
@@ -1734,7 +1739,12 @@ export function NodeArtwork({
       ? (() => {
           const resolvedBase = resolveComponentInstanceNodes(effectiveInstanceNode, component, tokens);
           const animatedDoc = animationTimeMs !== undefined && component.animations && component.animations.length > 0
-            ? evaluateComponentDocumentAtTime({ ...component.document, nodes: resolvedBase }, component.animations, animationTimeMs)
+            ? evaluateComponentDocumentAtTime(
+                { ...component.document, nodes: resolvedBase },
+                component.animations,
+                animationTimeMs,
+                { hasLogicControl: Boolean(component.nodeLogicEnabled) },
+              )
             : null;
           const resolvedRaw = animatedDoc ? animatedDoc.nodes : resolvedBase;
           const laidOut = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')

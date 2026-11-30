@@ -696,6 +696,7 @@ export function AnimationWorkspaceWindow({
                         morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
                         onPickMorphStartVertex={onPickMorphStartVertex}
                         nodeOverrides={nodeOverrides}
+                        animationTimeMs={motion.isPlaying || motion.previewActive ? motion.playheadMs : undefined}
                       />
                     ) : (
                       <div class="component-canvas-empty" role="status">

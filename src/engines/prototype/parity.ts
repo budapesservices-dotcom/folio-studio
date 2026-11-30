@@ -21,6 +21,7 @@ import {
 } from '../../core/document/networkSecrets';
 import { getProjectDesignTokens, toDesignTokenThemeSlug } from '../../core/document/tokens';
 import type {
+  AnimationClip,
   DesignNode,
   FolioPage,
   FolioProject,
@@ -666,6 +667,7 @@ function resolvePossibleActionTargetIds(
   astNodesById: ReadonlyMap<string, DesignNode>,
   componentsById: ReadonlyMap<string, FolioProject['components'][number]>,
   project: FolioProject,
+  scopedAnimations: readonly AnimationClip[],
   selectorOverride?: SetLayerTargetSelector,
 ): string[] {
   const mode = selectorOverride ? selectorOverride.targetMode : getNodeTargetMode(node);
@@ -677,7 +679,7 @@ function resolvePossibleActionTargetIds(
       node.id,
       astNodesById,
       componentsById,
-      project.animations,
+      scopedAnimations,
       tokens,
     );
     const childId = selectorOverride
@@ -750,6 +752,7 @@ export function discoverDynamicReactTargets(
   const astNodesById = new Map(page.document.nodes.map((node) => [node.id, node]));
   const componentsById = new Map(project.components.map((comp) => [comp.id, comp]));
   const { expandedInstances } = collectPageComponentInstances(project, page);
+  const scopedPageAnimations = resolvePageMotionClipIndex(project, page).allClips;
 
   for (const graph of graphs) {
     for (const node of graph.nodes) {
@@ -828,15 +831,15 @@ export function discoverDynamicReactTargets(
       }
 
       if (node.type === 'action.set-visible') {
-        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project)) {
+        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project, scopedPageAnimations)) {
           visibleTargets.add(tid);
         }
       } else if (node.type === 'action.set-text') {
-        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project)) {
+        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project, scopedPageAnimations)) {
           textTargets.add(tid);
         }
       } else if (node.type === 'action.set-fill') {
-        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project)) {
+        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project, scopedPageAnimations)) {
           fillTargets.add(tid);
         }
       } else if (node.type === 'action.set-layer') {
@@ -849,6 +852,7 @@ export function discoverDynamicReactTargets(
               astNodesById,
               componentsById,
               project,
+              scopedPageAnimations,
               group.target,
             );
             for (const propItem of group.properties) {
@@ -869,7 +873,7 @@ export function discoverDynamicReactTargets(
         } else if (parsedMulti.mode === 'legacy') {
           const prop = String(node.data.property ?? 'text');
           const hasTransition = typeof node.data.transitionMs === 'number' && node.data.transitionMs > 0;
-          for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project)) {
+          for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project, scopedPageAnimations)) {
             if (prop === 'visible') visibleTargets.add(tid);
             else if (prop === 'fill') fillTargets.add(tid);
             else if (prop === 'text') textTargets.add(tid);
@@ -882,7 +886,7 @@ export function discoverDynamicReactTargets(
         }
       } else if (node.type === 'action.set-variant') {
         const axisId = typeof node.data.axisId === 'string' ? node.data.axisId : '';
-        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project)) {
+        for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project, scopedPageAnimations)) {
           const set = variantTargets.get(tid) ?? new Set<string>();
           if (axisId) set.add(axisId);
           variantTargets.set(tid, set);
@@ -892,7 +896,7 @@ export function discoverDynamicReactTargets(
         if (mode === 'show-toast') {
           hasToastAction = true;
         } else {
-          for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project)) {
+          for (const tid of resolvePossibleActionTargetIds(graph, node, astNodesById, componentsById, project, scopedPageAnimations)) {
             visibleTargets.add(tid);
           }
         }

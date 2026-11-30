@@ -4,6 +4,7 @@ import {
   createMotionRuntimeClock,
   documentHasAnyAnimations,
   prefersReducedMotion,
+  resolveComponentClipsPlaybackPolicy,
 } from '../../engines/animation';
 import type { EditorTarget } from '../editorContext';
 
@@ -35,11 +36,10 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
     () =>
       components.some((comp) =>
         Boolean(
-          comp.animations?.some(
-            (clip) =>
-              clip.tracks.some((t) => t.keyframes.length >= 2) ||
-              (clip.motionPaths !== undefined && clip.motionPaths.some((mp) => mp.points.length >= 2)),
-          ),
+          comp.animations &&
+            resolveComponentClipsPlaybackPolicy(comp.animations, {
+              hasLogicControl: Boolean(comp.nodeLogicEnabled),
+            }).some((entry) => entry.effectiveAutoplay),
         ),
       ),
     [components],
