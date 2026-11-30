@@ -1,4 +1,3 @@
-import { createPortal } from 'preact/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import {
@@ -35,16 +34,13 @@ import {
   type MorphShapePresetId,
 } from '../../core/document/pathMorph';
 import {
-  ANIMATABLE_PROPERTIES,
   ANIMATABLE_PROPERTY_META,
-  MOTION_PRESETS,
   addTrackToClip,
   captureNodeKeyframeSnapshot,
   deleteKeyframeFromClip,
   deleteLayerKeyframesAtTimeInClip,
   evaluateEasing,
   evaluateTrackAtTime,
-  formatEasingLabel,
   getDefaultNodePropertyValue,
   groupClipTracksByNode,
   hasActiveMotionPathForNode,
@@ -59,17 +55,18 @@ import {
   upsertMotionPathInClip,
   type MotionPresetDefinition,
 } from '../../engines/animation';
-import { EasingCurveMiniSvg, MotionGraphEditor, type MotionGraphViewMode } from './MotionGraphEditor';
-import { MotionTimelineMorphInspector } from './MotionTimelineMorphInspector';
-import {
-  MotionTimelineTrackLanes,
-  type MotionTimelineContextMenuState,
-  type MotionTimelineSelectionTarget,
+import type { MotionGraphEditorProps, MotionGraphViewMode } from './MotionGraphEditor';
+import type { MotionTimelineMorphInspectorProps } from './MotionTimelineMorphInspector';
+import type {
+  MotionTimelineContextMenuState,
+  MotionTimelineSelectionTarget,
 } from './MotionTimelineTrackLanes';
-import { PathStudioControls } from './PathStudioControls';
+import {
+  MotionTimelineView,
+  type MotionTimelineInspectorState,
+} from './MotionTimelineView';
 import type { MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
-import { StudioContextMenu, clampContextMenuPosition, type StudioContextMenuEntry } from './StudioContextMenu';
-import { StudioIcon } from './StudioIcon';
+import { clampContextMenuPosition, type StudioContextMenuEntry } from './StudioContextMenu';
 
 export interface MotionTimelinePanelProps {
   workspaceScope?: 'main' | 'component';
@@ -1241,388 +1238,355 @@ export function MotionTimelinePanel({
     }
   };
 
-  return (
-    <section
-      class={`motion-timeline-dock${pathStudioOpen ? ' has-path-studio' : ''}`}
-      aria-label="Motion Timeline Studio"
-      data-testid="motion-timeline"
-      tabIndex={-1}
-      onKeyDown={handleDockKeyDown}
-      onPointerDown={() => onFocusStudio?.()}
-      onFocus={() => onFocusStudio?.()}
-      onContextMenu={(event) => {
-        const target = event.target as HTMLElement | null;
-        if (target?.matches('input, textarea, select')) return;
-        if (event.defaultPrevented) return;
-        event.preventDefault();
-        setContextMenu({ x: event.clientX, y: event.clientY, target: { kind: 'stage' } });
-      }}
-    >
-      <header class="mt-header">
-        <div class="mt-header-group mt-clip-controls">
-          <span class="mt-brand-label">
-            <StudioIcon name="motion" />
-            <span>Motion</span>
-            {workspaceScope === 'component' && (
-              <span class="mt-scope-badge" data-testid="motion-component-badge" title="Component Master Animation">
-                COMP
-              </span>
-            )}
-          </span>
+  const handleDockContextMenu = (event: JSX.TargetedMouseEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.matches('input, textarea, select')) return;
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    setContextMenu({ x: event.clientX, y: event.clientY, target: { kind: 'stage' } });
+  };
 
-          <select
-            class="mt-select mt-clip-select"
-            aria-label="Active animation clip"
-            value={activeClip?.id ?? ''}
-            disabled={pageClips.length === 0}
-            onChange={(event) => onSelectClip(event.currentTarget.value)}
-          >
-            {pageClips.length === 0 ? (
-              <option value="">No clips on {activePage.name}</option>
-            ) : (
-              pageClips.map((clip) => (
-                <option key={clip.id} value={clip.id}>
-                  {clip.name} ({clip.tracks.length})
-                </option>
-              ))
-            )}
-          </select>
+  const handleRulerContextMenu = (event: JSX.TargetedMouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setContextMenu({ x: event.clientX, y: event.clientY, target: { kind: 'stage' } });
+  };
 
-          <button type="button" class="mt-btn" onClick={onCreateClip} title="Create a new empty animation clip">
-            + Clip
-          </button>
+  const handleRulerKeyDown = (event: JSX.TargetedKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      event.stopPropagation();
+      onSeek(Math.min(durationMs, playheadMs + (event.shiftKey ? 100 : 20)));
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      event.stopPropagation();
+      onSeek(Math.max(0, playheadMs - (event.shiftKey ? 100 : 20)));
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      event.stopPropagation();
+      onSeek(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      onSeek(durationMs);
+    } else if (event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      onTogglePlay();
+    }
+  };
 
-          <div class="mt-presets-anchor" ref={presetsAnchorRef}>
-            <button
-              type="button"
-              class={`mt-btn ${presetsOpen ? 'active' : ''}`}
-              aria-haspopup="menu"
-              aria-expanded={presetsOpen}
-              data-testid="motion-presets-btn"
-              onClick={() => {
-                setMoreOpen(false);
-                setPresetsOpen((open) => !open);
-              }}
-              title="Create a clip from a built-in motion preset"
-            >
-              Presets ▾
-            </button>
-            {presetsOpen && (() => {
-              const menu = (
-                <div
-                  ref={presetsMenuRef}
-                  class="mt-presets-menu"
-                  role="menu"
-                  aria-label="Motion presets"
-                  data-testid="motion-presets-menu"
-                  style={
-                    presetsCoords
-                      ? { position: 'fixed', left: `${presetsCoords.x}px`, top: `${presetsCoords.y}px` }
-                      : { position: 'fixed', left: '-9999px', top: '-9999px' }
-                  }
-                >
-                  {MOTION_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      role="menuitem"
-                      class="mt-preset-item"
-                      onClick={() => {
-                        setPresetsOpen(false);
-                        onApplyPreset(preset.id);
-                      }}
-                    >
-                      <strong>{preset.name}</strong>
-                      <span>{preset.description}</span>
-                    </button>
-                  ))}
-                </div>
-              );
-              return typeof document !== 'undefined' ? createPortal(menu, document.body) : menu;
-            })()}
-          </div>
-        </div>
+  const hasPathStudioContent = Boolean(
+    activeClip &&
+      ((activeClip.motionPaths && activeClip.motionPaths.length > 0) ||
+        activeClip.tracks.some(
+          (t) =>
+            t.property === 'pathMorph' ||
+            t.property === 'trimStart' ||
+            t.property === 'trimEnd' ||
+            t.property === 'trimOffset',
+        )),
+  );
 
-        <div class="mt-header-group mt-transport" role="group" aria-label="Playback transport">
-          <button
-            type="button"
-            class={`mt-toggle-btn mt-autokey-btn ${autoKeyEnabled ? 'is-recording' : ''}`}
-            aria-pressed={autoKeyEnabled}
-            data-testid="motion-autokey-toggle"
-            title={
-              autoKeyEnabled
-                ? 'Auto-Key ON: Scrub the playhead, then move, resize, rotate, or recolor objects directly on Canvas or Inspector to automatically add keyframes.'
-                : 'Auto-Key OFF: Enable to automatically record keyframes when editing objects on Canvas or Inspector.'
-            }
-            onClick={onToggleAutoKey}
-          >
-            <span class="mt-autokey-dot" aria-hidden="true" />
-            <span>Auto-Key</span>
-          </button>
+  const buildInspectorState = (): MotionTimelineInspectorState => {
+    if (activeTrackSelection) {
+      const meta = ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property];
+      let morphInspectorProps: MotionTimelineMorphInspectorProps | null = null;
 
-          <button
-            type="button"
-            class={`mt-icon-btn mt-play-btn ${isPlaying ? 'playing' : ''}`}
-            disabled={!activeClip}
-            aria-label={isPlaying ? 'Pause animation' : 'Play animation'}
-            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-            onClick={onTogglePlay}
-          >
-            <StudioIcon name={isPlaying ? 'pause' : 'play'} />
-          </button>
-          <button
-            type="button"
-            class="mt-icon-btn"
-            disabled={!activeClip}
-            aria-label="Stop and rewind"
-            title="Stop & reset canvas pose (Home)"
-            onClick={onStop}
-          >
-            <StudioIcon name="stop" />
-          </button>
-          <button
-            type="button"
-            class={`mt-icon-btn ${activeClip?.loop ? 'active' : ''}`}
-            disabled={!activeClip}
-            aria-pressed={Boolean(activeClip?.loop)}
-            aria-label="Toggle loop playback"
-            title="Loop playback"
-            onClick={handleToggleLoop}
-          >
-            <StudioIcon name="loop" />
-          </button>
+      if (meta.kind === 'morph') {
+        const rawVal = typeof activeTrackSelection.keyframe.value === 'string'
+          ? activeTrackSelection.keyframe.value
+          : '';
+        const snap = rawVal ? parsePathMorphSnapshot(rawVal) : null;
+        const targetNode = nodeById.get(activeTrackSelection.track.targetNodeId);
+        const targetSupport = checkNodeMorphSupport(targetNode);
+        const matchMode = snap?.morph?.matchMode ?? 'auto';
+        const isReversed = Boolean(snap?.morph?.reverse);
+        const startOffset = snap?.morph?.startOffset ?? 0;
 
-          <span class="mt-timecode" data-testid="motion-timecode">
-            {formatSeconds(playheadMs)} / {formatSeconds(durationMs)}
-          </span>
+        const applyMorphOptionPatch = (patch: {
+          matchMode?: 'auto' | 'index';
+          reverse?: boolean;
+          startOffset?: number;
+        }) => {
+          if (!rawVal) return;
+          const updated = updateMorphSnapshotOptions(rawVal, patch);
+          if (updated) {
+            handleInspectorPatch({ value: updated });
+          }
+        };
 
-          {activeClip && (
-            <label class="mt-duration-field" title="Clip duration in milliseconds">
-              <span>Dur</span>
-              <input
-                type="number"
-                min={100}
-                max={60000}
-                step={100}
-                aria-label="Clip duration (ms)"
-                value={activeClip.durationMs}
-                onChange={(event) => handleDurationChange(event.currentTarget.value)}
-              />
-              <span>ms</span>
-            </label>
-          )}
-        </div>
-
-        <div class="mt-header-group mt-header-actions">
-          <button
-            type="button"
-            class={`mt-btn mt-path-studio-btn${pathStudioOpen ? ' active' : ''}`}
-            aria-pressed={pathStudioOpen}
-            data-testid="timeline-path-studio-btn"
-            title="Open FOLIO Path Studio (Motion Path, Shape Morph, Trim Path)"
-            onClick={() => setPathStudioOpen((open) => !open)}
-          >
-            Path Studio
-            {Boolean(
-              activeClip &&
-                ((activeClip.motionPaths && activeClip.motionPaths.length > 0) ||
-                  activeClip.tracks.some(
-                    (t) =>
-                      t.property === 'pathMorph' ||
-                      t.property === 'trimStart' ||
-                      t.property === 'trimEnd' ||
-                      t.property === 'trimOffset',
-                  )),
-            ) && <span class="ps-header-dot" aria-hidden="true" />}
-          </button>
-          {onKeyframePathMorph && (
-            <button
-              type="button"
-              class="mt-btn mt-morph-btn"
-              data-testid="timeline-keyframe-morph-btn"
-              disabled={!selectedMorphInfo.supported}
-              title={selectedMorphInfo.message}
-              onClick={() => {
-                pendingMorphAutoSelectRef.current = { nodeIds: selectedNodeIds, timeMs: playheadMs };
-                onKeyframePathMorph();
-              }}
-            >
-              + Morph
-            </button>
-          )}
-          {onImportMorphFromComponent && componentMorphOptions.length > 0 && (
-            <select
-              class="mt-select mt-morph-component-select"
-              aria-label="Add Shape Morph from Component"
-              data-testid="timeline-morph-from-component-select"
-              value=""
-              disabled={!selectedMorphInfo.supported}
-              title={
-                selectedMorphInfo.supported
-                  ? 'Import a static shape or animated SVG morph sequence from a saved component into the selected object (same node ID preserved)'
-                  : selectedMorphInfo.message
+        morphInspectorProps = {
+          summaryLabel: snap ? `${snap.label ?? 'Shape'} · ${snap.points.length} pts` : 'Shape Morph',
+          canImportFromComponent: Boolean(onImportMorphFromComponent),
+          componentMorphOptions,
+          canEditPoints: Boolean(onEditMorphPoints && targetNode),
+          canRecapture: Boolean(targetNode && targetSupport.supported),
+          matchMode,
+          isReversed,
+          startOffset,
+          onSelectMorphChoice: (rawChoice) => {
+            if (rawChoice.startsWith('component:')) {
+              const componentId = rawChoice.slice('component:'.length);
+              const component = componentById.get(componentId);
+              if (component && onImportMorphFromComponent) {
+                onImportMorphFromComponent(component, {
+                  targetNodeId: activeTrackSelection.track.targetNodeId,
+                  atTimeMs: activeTrackSelection.keyframe.timeMs,
+                });
               }
-              onChange={(event) => {
-                const componentId = event.currentTarget.value;
-                event.currentTarget.value = '';
-                if (!componentId) return;
-                const component = componentById.get(componentId);
-                if (!component) return;
-                pendingMorphAutoSelectRef.current = { nodeIds: selectedNodeIds, timeMs: playheadMs };
-                onImportMorphFromComponent(component);
-              }}
-            >
-              <option value="">From Comp…</option>
-              {componentMorphOptions.map(({ component, info }) => (
-                <option
-                  key={component.id}
-                  value={component.id}
-                  disabled={!info.supported}
-                  title={info.reason}
-                >
-                  {!info.supported
-                    ? `${component.name} (no vector shape)`
-                    : info.isAnimated
-                      ? `✦ ${component.name} (Anim SVG · ${info.keyframeCount} kf)`
-                      : `◇ ${component.name}`}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            type="button"
-            class="mt-btn"
-            disabled={selectedNodeIds.length === 0}
-            title={
-              selectedNodeIds.length > 0
-                ? 'Keyframe all properties of selected layers at the current playhead (K)'
-                : 'Select a layer on the canvas first'
+              return;
             }
-            onClick={onKeyframeSelected}
-          >
-            + Key
-          </button>
-          {onOpenMotionExport && (
-            <button
-              type="button"
-              class="mt-btn mt-export-btn"
-              data-testid="motion-export-btn"
-              onClick={() => {
-                setPresetsOpen(false);
-                setMoreOpen(false);
-                onOpenMotionExport();
-              }}
-              title="Export animation as MP4, MOV (H.264 / Alpha), WebM, GIF, PNG Sequence ZIP, Animated SVG, HTML5, CSS, or JSON"
-            >
-              Export…
-            </button>
-          )}
-          <div class="mt-more-anchor" ref={moreRef}>
-            <button
-              type="button"
-              class={`mt-btn${moreOpen ? ' active' : ''}`}
-              aria-haspopup="menu"
-              aria-expanded={moreOpen}
-              data-testid="motion-more-btn"
-              title="More clip actions (Autoplay, Live Preview, Delete Clip)"
-              onClick={() => {
-                setPresetsOpen(false);
-                setMoreOpen((open) => !open);
-              }}
-            >
-              More ▾
-            </button>
-            {moreOpen && (() => {
-              const menu = (
-                <div
-                  ref={moreMenuRef}
-                  class="mt-more-menu"
-                  role="menu"
-                  aria-label="More motion clip actions"
-                  data-testid="motion-more-menu"
-                  style={
-                    moreCoords
-                      ? { position: 'fixed', left: `${moreCoords.x}px`, top: `${moreCoords.y}px`, right: 'auto', bottom: 'auto' }
-                      : { position: 'fixed', left: '-9999px', top: '-9999px', right: 'auto', bottom: 'auto' }
+            const preset = rawChoice as MorphShapePresetId;
+            const w = targetNode?.width ?? snap?.w ?? 120;
+            const h = targetNode?.height ?? snap?.h ?? 120;
+            const nextSnap = createMorphPresetSnapshot(preset, w, h, snap?.morph);
+            handleInspectorPatch({ value: nextSnap });
+          },
+          onEditPoints: onEditMorphPoints && targetNode ? () => onEditMorphPoints(targetNode.id) : undefined,
+          onRecapture:
+            targetNode && targetSupport.supported
+              ? () => {
+                  const freshValue = extractMorphSnapshotFromNode(targetNode);
+                  if (freshValue) {
+                    handleInspectorPatch({ value: freshValue });
                   }
-                >
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={Boolean(activeClip?.autoplay)}
-                    disabled={!activeClip}
-                    class={`studio-opt-popover-item${activeClip?.autoplay ? ' is-active' : ''}`}
-                    onClick={() => {
-                      handleToggleAutoplay();
-                      setMoreOpen(false);
-                    }}
-                  >
-                    <span>Autoplay on Page Load</span>
-                    {activeClip?.autoplay && <span aria-hidden="true">✓</span>}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="studio-opt-popover-item"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      onOpenLivePreview(activePage.id);
-                    }}
-                  >
-                    <span>Test in Live Preview</span>
-                  </button>
-                  {activeClip && (
-                    <>
-                      <div class="studio-opt-popover-divider" role="separator" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class="studio-opt-popover-item is-danger"
-                        onClick={() => {
-                          setMoreOpen(false);
-                          onDeleteClip();
-                        }}
-                      >
-                        <span>Delete Active Clip</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              );
-              return typeof document !== 'undefined' ? createPortal(menu, document.body) : menu;
-            })()}
-          </div>
-          <button
-            type="button"
-            class="mt-icon-btn"
-            aria-label="Close Motion Timeline"
-            title="Close Motion Timeline"
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
-      </header>
+                }
+              : undefined,
+          onToggleMatchMode: () =>
+            applyMorphOptionPatch({ matchMode: matchMode === 'auto' ? 'index' : 'auto' }),
+          onToggleReverse: () => applyMorphOptionPatch({ reverse: !isReversed }),
+          onShiftStartPrev: () => applyMorphOptionPatch({ startOffset: startOffset - 1 }),
+          onShiftStartNext: () => applyMorphOptionPatch({ startOffset: startOffset + 1 }),
+        };
+      }
 
-      {pathStudioOpen && (
-        <PathStudioControls
-          workspaceScope={workspaceScope}
-          activePage={activePage}
-          activeClip={activeClip}
-          pageClipsCount={pageClips.length}
-          selectedNodeIds={selectedNodeIds}
-          playheadMs={playheadMs}
-          components={components}
-          designTokens={designTokens}
-          selectedMotionPathPoint={selectedMotionPathPoint}
-          onSelectMotionPathPoint={onSelectMotionPathPoint}
-          onUpdateClip={onUpdateClip}
-          onKeyframePathMorph={onKeyframePathMorph}
-          onImportMorphFromComponent={onImportMorphFromComponent}
-          onEditMorphPoints={onEditMorphPoints}
-          showMorphCorrespondence={showMorphCorrespondence}
-          onToggleMorphCorrespondence={onToggleMorphCorrespondence}
-          onOpenSpeedCurve={(nodeId, preferredProp = 'motionPathProgress', preferredView = 'speed') => {
+      return {
+        kind: 'track',
+        targetName: nodeById.get(activeTrackSelection.track.targetNodeId)?.name ?? 'Layer',
+        propertyLabel: meta.label,
+        propertyKind: meta.kind,
+        propertyMeta: {
+          step: meta.step,
+          min: meta.min,
+          max: meta.max,
+          unit: meta.unit,
+        },
+        keyframeTimeMs: activeTrackSelection.keyframe.timeMs,
+        keyframeValue: activeTrackSelection.keyframe.value,
+        keyframeEasing: activeTrackSelection.keyframe.easing,
+        morphInspectorProps,
+        onTimeChange: (val) => handleInspectorPatch({ timeMs: val }),
+        onColorInput: (val) => handleInspectorPatch({ value: val }),
+        onColorTextChange: (val) => handleInspectorPatch({ value: val }),
+        onNumberValueChange: (val) => handleInspectorPatch({ value: val }),
+      };
+    }
+
+    if (activeLayerSelection && activeClip) {
+      return {
+        kind: 'layer',
+        targetName: nodeById.get(activeLayerSelection.targetNodeId)?.name ?? 'Layer',
+        trackCount: activeLayerSelection.trackCount,
+        timeMs: activeLayerSelection.timeMs,
+        easing: activeLayerSelection.easing,
+        onTimeChange: (val) => {
+          const nextClip = moveLayerKeyframesInClip(
+            activeClip,
+            activeLayerSelection.targetNodeId,
+            activeLayerSelection.timeMs,
+            val,
+          );
+          onUpdateClip(nextClip, 'Re-time layer keyframe pose');
+          setSelection({ kind: 'layer', targetNodeId: activeLayerSelection.targetNodeId, timeMs: val });
+          onSeek(val);
+        },
+      };
+    }
+
+    if (activePathShapeSelection && activeClip) {
+      return {
+        kind: 'path-shape',
+        targetName: nodeById.get(activePathShapeSelection.binding.targetNodeId)?.name ?? 'Layer',
+        pointCount: activePathShapeSelection.keyframe.points.length,
+        timeMs: activePathShapeSelection.keyframe.timeMs,
+        easing: activePathShapeSelection.keyframe.easing ?? 'ease-in-out',
+        onTimeChange: (val) => {
+          const nextBinding = updateMotionPathShapeKeyframe(
+            activePathShapeSelection.binding,
+            activePathShapeSelection.keyframe.id,
+            { timeMs: val },
+            durationMs,
+          );
+          onUpdateClip(
+            upsertMotionPathInClip(activeClip, nextBinding, { ensureProgressTrack: false }),
+            'Re-time Motion Path shape keyframe',
+          );
+          onSeek(Math.max(0, Math.min(durationMs, val)));
+        },
+      };
+    }
+
+    return { kind: 'empty' };
+  };
+
+  const graphEditorProps: MotionGraphEditorProps | null =
+    graphEditorOpen && activeClip && (activeTrackSelection || activeLayerSelection || activePathShapeSelection)
+      ? {
+          value: activeTrackSelection
+            ? activeTrackSelection.keyframe.easing
+            : activePathShapeSelection
+              ? (activePathShapeSelection.keyframe.easing ?? 'ease-in-out')
+              : (activeLayerSelection?.easing ?? 'ease-out'),
+          title: activeTrackSelection
+            ? `${nodeById.get(activeTrackSelection.track.targetNodeId)?.name ?? 'Layer'} · ${ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].label}`
+            : activePathShapeSelection
+              ? `${nodeById.get(activePathShapeSelection.binding.targetNodeId)?.name ?? 'Layer'} · Path Shape @ ${activePathShapeSelection.keyframe.timeMs}ms`
+              : `${nodeById.get(activeLayerSelection?.targetNodeId ?? '')?.name ?? 'Layer'} · Pose @ ${activeLayerSelection?.timeMs ?? 0}ms`,
+          customEasings,
+          track: activeTrackSelection?.track,
+          selectedKeyframeId: activeTrackSelection?.keyframe.id,
+          clipDurationMs: activeClip.durationMs,
+          playheadMs,
+          propertyUnit: activeTrackSelection
+            ? ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property]?.unit
+            : undefined,
+          initialGraphView: graphEditorView,
+          onChange: handleGraphEasingChange,
+          onUpdateTrack: (nextTrack, description, coalesceKey) => {
+            const nextClip: AnimationClip = {
+              ...activeClip,
+              tracks: activeClip.tracks.map((tr) => (tr.id === nextTrack.id ? nextTrack : tr)),
+              updatedAt: new Date().toISOString(),
+            };
+            onUpdateClip(nextClip, description ?? 'Edit track in Graph Editor', coalesceKey);
+          },
+          onSelectKeyframe: (kfId) => {
+            if (activeTrackSelection) {
+              setSelection({
+                kind: 'track',
+                trackId: activeTrackSelection.track.id,
+                keyframeId: kfId,
+              });
+            }
+          },
+          onUpdateCustomEasings: (next, desc) => onUpdateCustomEasings?.(next, desc),
+          onClose: () => {
+            setGraphEditorOpen(false);
+            setGraphEditorView('easing');
+          },
+        }
+      : null;
+
+  return (
+    <MotionTimelineView
+      dock={{
+        pathStudioOpen,
+        onKeyDown: handleDockKeyDown,
+        onFocusStudio,
+        onContextMenu: handleDockContextMenu,
+      }}
+      header={{
+        workspaceScope,
+        activePageName: activePage.name,
+        pageClips,
+        activeClip,
+        presetsAnchorRef,
+        presetsMenuRef,
+        presetsOpen,
+        presetsCoords,
+        autoKeyEnabled,
+        isPlaying,
+        formattedPlayhead: formatSeconds(playheadMs),
+        formattedDuration: formatSeconds(durationMs),
+        pathStudioOpen,
+        hasPathStudioContent,
+        canKeyframePathMorph: Boolean(onKeyframePathMorph),
+        selectedMorphInfo,
+        canImportMorphFromComponent: Boolean(onImportMorphFromComponent),
+        componentMorphOptions,
+        hasSelectedNodes: selectedNodeIds.length > 0,
+        canOpenMotionExport: Boolean(onOpenMotionExport),
+        moreAnchorRef: moreRef,
+        moreMenuRef,
+        moreOpen,
+        moreCoords,
+        onSelectClip,
+        onCreateClip,
+        onTogglePresets: () => {
+          setMoreOpen(false);
+          setPresetsOpen((open) => !open);
+        },
+        onApplyPreset: (presetId) => {
+          setPresetsOpen(false);
+          onApplyPreset(presetId);
+        },
+        onToggleAutoKey,
+        onTogglePlay,
+        onStop,
+        onToggleLoop: handleToggleLoop,
+        onDurationChange: handleDurationChange,
+        onTogglePathStudio: () => setPathStudioOpen((open) => !open),
+        onKeyframePathMorph: onKeyframePathMorph
+          ? () => {
+              pendingMorphAutoSelectRef.current = { nodeIds: selectedNodeIds, timeMs: playheadMs };
+              onKeyframePathMorph();
+            }
+          : undefined,
+        onImportMorphFromComponentById: onImportMorphFromComponent
+          ? (componentId) => {
+              const component = componentById.get(componentId);
+              if (!component) return;
+              pendingMorphAutoSelectRef.current = { nodeIds: selectedNodeIds, timeMs: playheadMs };
+              onImportMorphFromComponent(component);
+            }
+          : undefined,
+        onKeyframeSelected,
+        onOpenMotionExport: onOpenMotionExport
+          ? () => {
+              setPresetsOpen(false);
+              setMoreOpen(false);
+              onOpenMotionExport();
+            }
+          : undefined,
+        onToggleMore: () => {
+          setPresetsOpen(false);
+          setMoreOpen((open) => !open);
+        },
+        onToggleAutoplay: () => {
+          handleToggleAutoplay();
+          setMoreOpen(false);
+        },
+        onOpenLivePreview: () => {
+          setMoreOpen(false);
+          onOpenLivePreview(activePage.id);
+        },
+        onDeleteClip: () => {
+          setMoreOpen(false);
+          onDeleteClip();
+        },
+        onClose,
+      }}
+      pathStudio={{
+        open: pathStudioOpen,
+        props: {
+          workspaceScope,
+          activePage,
+          activeClip,
+          pageClipsCount: pageClips.length,
+          selectedNodeIds,
+          playheadMs,
+          components,
+          designTokens,
+          selectedMotionPathPoint,
+          onSelectMotionPathPoint,
+          onUpdateClip,
+          onKeyframePathMorph,
+          onImportMorphFromComponent,
+          onEditMorphPoints,
+          showMorphCorrespondence,
+          onToggleMorphCorrespondence,
+          onOpenSpeedCurve: (nodeId, preferredProp = 'motionPathProgress', preferredView = 'speed') => {
             if (!activeClip) return;
             const targetTrack =
               activeClip.tracks.find(
@@ -1640,498 +1604,91 @@ export function MotionTimelinePanel({
               setGraphEditorView(preferredView);
               setGraphEditorOpen(true);
             }
-          }}
-          onPathShapeKeyAdded={(nodeId) => {
+          },
+          onPathShapeKeyAdded: (nodeId) => {
             if (!activeClip) return;
             setExpandedOverrides((prev) => ({
               ...prev,
               [`${activeClip.id}:${nodeId}`]: true,
             }));
-          }}
-          onSeek={onSeek}
-        />
-      )}
-
-      <div class="mt-body">
-        <div class="mt-grid-header">
-          <div class="mt-add-track-bar">
-            <select
-              class="mt-select mt-node-select"
-              aria-label="Target layer for new track"
-              value={newTrackNodeId}
-              disabled={!activeClip || nodes.length === 0}
-              onChange={(event) => setNewTrackNodeId(event.currentTarget.value)}
-            >
-              {nodes.map((node) => (
-                <option key={node.id} value={node.id}>
-                  {node.name}
-                </option>
-              ))}
-            </select>
-            <select
-              class="mt-select mt-prop-select"
-              aria-label="Animatable property"
-              value={newTrackProperty}
-              disabled={!activeClip}
-              onChange={(event) => setNewTrackProperty(event.currentTarget.value as AnimatableProperty)}
-            >
-              {ANIMATABLE_PROPERTIES.map((prop) => {
-                const lockedByPath = newTrackNodeHasMotionPath && (prop === 'x' || prop === 'y');
-                return (
-                  <option key={prop} value={prop} disabled={lockedByPath}>
-                    {lockedByPath
-                      ? `${ANIMATABLE_PROPERTY_META[prop].label} (Motion Path)`
-                      : ANIMATABLE_PROPERTY_META[prop].label}
-                  </option>
-                );
-              })}
-            </select>
-            <button
-              type="button"
-              class="mt-btn mt-add-track-btn"
-              disabled={!activeClip || !newTrackNodeId || (newTrackNodeHasMotionPath && (newTrackProperty === 'x' || newTrackProperty === 'y'))}
-              onClick={handleAddTrack}
-              title="Add property animation track"
-            >
-              + Track
-            </button>
-          </div>
-
-          <div
-            ref={rulerRef}
-            class="mt-ruler"
-            role="slider"
-            aria-label="Timeline playhead"
-            aria-valuemin={0}
-            aria-valuemax={durationMs}
-            aria-valuenow={playheadMs}
-            tabIndex={0}
-            onPointerDown={handleRulerPointerDown}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setContextMenu({ x: event.clientX, y: event.clientY, target: { kind: 'stage' } });
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowRight') {
-                event.preventDefault();
-                event.stopPropagation();
-                onSeek(Math.min(durationMs, playheadMs + (event.shiftKey ? 100 : 20)));
-              } else if (event.key === 'ArrowLeft') {
-                event.preventDefault();
-                event.stopPropagation();
-                onSeek(Math.max(0, playheadMs - (event.shiftKey ? 100 : 20)));
-              } else if (event.key === 'Home') {
-                event.preventDefault();
-                event.stopPropagation();
-                onSeek(0);
-              } else if (event.key === 'End') {
-                event.preventDefault();
-                event.stopPropagation();
-                onSeek(durationMs);
-              } else if (event.key === ' ') {
-                event.preventDefault();
-                event.stopPropagation();
-                onTogglePlay();
-              }
-            }}
-          >
-            <div ref={rulerTrackRef} class="mt-ruler-track">
-              {tickMarks.map((tick, idx) => (
-                <div key={tick.ms} class={`mt-ruler-tick ${idx === tickMarks.length - 1 ? 'is-end' : ''}`} style={{ left: `${tick.pct}%` }}>
-                  <span>{tick.label}</span>
-                </div>
-              ))}
-              <div class="mt-playhead-cap" style={{ left: `${playheadPct}%` }} />
-            </div>
-          </div>
-        </div>
-
-        <MotionTimelineTrackLanes
-          lanesContainerRef={lanesContainerRef}
-          hasActiveClip={Boolean(activeClip)}
-          autoKeyEnabled={autoKeyEnabled}
-          groupedLayers={groupedLayers}
-          nodeById={nodeById}
-          selectedNodeIds={selectedNodeIds}
-          durationMs={durationMs}
-          playheadPct={playheadPct}
-          formattedPlayhead={formatSeconds(playheadMs)}
-          isPlaying={isPlaying}
-          previewActive={previewActive}
-          graphEditorOpen={graphEditorOpen}
-          activeLayerSelection={activeLayerSelection}
-          activeTrackSelection={activeTrackSelection}
-          activePathShapeSelection={activePathShapeSelection}
-          isLayerGroupExpanded={isLayerGroupExpanded}
-          hasActiveMotionPath={(targetNodeId) => Boolean(activeClip && hasActiveMotionPathForNode(activeClip, targetNodeId))}
-          getTrackDisplayValue={(track) => formatTrackValue(track.property, evaluateTrackAtTime(track, playheadMs))}
-          onToggleExpandLayer={toggleExpandLayer}
-          onSelectCanvasNode={onSelectCanvasNode}
-          onQuickKeyframeLayer={handleQuickKeyframeLayer}
-          onRemoveLayerTracks={handleRemoveLayerTracks}
-          onMasterLaneDoubleClick={handleMasterLaneDoubleClick}
-          onMasterKeyframePointerDown={handleMasterKeyframePointerDown}
-          onQuickKeyframeTrack={handleQuickKeyframeTrack}
-          onRemoveTrack={handleRemoveTrack}
-          onLaneDoubleClick={handleLaneDoubleClick}
-          onKeyframePointerDown={handleKeyframePointerDown}
-          onQuickKeyframePathShape={handleQuickKeyframePathShape}
-          onClearPathShapeKeyframes={handleClearPathShapeKeyframes}
-          onPathShapeLaneDoubleClick={handlePathShapeLaneDoubleClick}
-          onPathShapeKeyframePointerDown={handlePathShapeKeyframePointerDown}
-          onOpenGraphEditor={(target) => {
-            setSelection(target);
-            setGraphEditorOpen(true);
-          }}
-          onOpenContextMenu={handleOpenTrackLaneContextMenu}
-        />
-      </div>
-
-      <footer class="mt-inspector-strip" aria-label="Selected keyframe inspector">
-        {activeTrackSelection ? (
-          <>
-            <span class="mt-inspector-target">
-              <strong>{nodeById.get(activeTrackSelection.track.targetNodeId)?.name ?? 'Layer'}</strong>
-              <span>· {ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].label}</span>
-            </span>
-
-            <label class="mt-inspector-field">
-              <span>Time</span>
-              <input
-                type="number"
-                min={0}
-                max={durationMs}
-                step={10}
-                aria-label="Keyframe time (ms)"
-                value={activeTrackSelection.keyframe.timeMs}
-                onChange={(event) => {
-                  const val = Number.parseInt(event.currentTarget.value, 10);
-                  if (Number.isFinite(val)) handleInspectorPatch({ timeMs: val });
-                }}
-              />
-              <span>ms</span>
-            </label>
-
-            {ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].kind === 'morph' ? (() => {
-              const rawVal = typeof activeTrackSelection.keyframe.value === 'string'
-                ? activeTrackSelection.keyframe.value
-                : '';
-              const snap = rawVal ? parsePathMorphSnapshot(rawVal) : null;
-              const targetNode = nodeById.get(activeTrackSelection.track.targetNodeId);
-              const targetSupport = checkNodeMorphSupport(targetNode);
-              const matchMode = snap?.morph?.matchMode ?? 'auto';
-              const isReversed = Boolean(snap?.morph?.reverse);
-              const startOffset = snap?.morph?.startOffset ?? 0;
-
-              const applyMorphOptionPatch = (patch: {
-                matchMode?: 'auto' | 'index';
-                reverse?: boolean;
-                startOffset?: number;
-              }) => {
-                if (!rawVal) return;
-                const updated = updateMorphSnapshotOptions(rawVal, patch);
-                if (updated) {
-                  handleInspectorPatch({ value: updated });
-                }
-              };
-
-              return (
-                <MotionTimelineMorphInspector
-                  summaryLabel={snap ? `${snap.label ?? 'Shape'} · ${snap.points.length} pts` : 'Shape Morph'}
-                  canImportFromComponent={Boolean(onImportMorphFromComponent)}
-                  componentMorphOptions={componentMorphOptions}
-                  canEditPoints={Boolean(onEditMorphPoints && targetNode)}
-                  canRecapture={Boolean(targetNode && targetSupport.supported)}
-                  matchMode={matchMode}
-                  isReversed={isReversed}
-                  startOffset={startOffset}
-                  onSelectMorphChoice={(rawChoice) => {
-                    if (rawChoice.startsWith('component:')) {
-                      const componentId = rawChoice.slice('component:'.length);
-                      const component = componentById.get(componentId);
-                      if (component && onImportMorphFromComponent) {
-                        onImportMorphFromComponent(component, {
-                          targetNodeId: activeTrackSelection.track.targetNodeId,
-                          atTimeMs: activeTrackSelection.keyframe.timeMs,
-                        });
-                      }
-                      return;
-                    }
-                    const preset = rawChoice as MorphShapePresetId;
-                    const w = targetNode?.width ?? snap?.w ?? 120;
-                    const h = targetNode?.height ?? snap?.h ?? 120;
-                    const nextSnap = createMorphPresetSnapshot(preset, w, h, snap?.morph);
-                    handleInspectorPatch({ value: nextSnap });
-                  }}
-                  onEditPoints={onEditMorphPoints && targetNode ? () => onEditMorphPoints(targetNode.id) : undefined}
-                  onRecapture={
-                    targetNode && targetSupport.supported
-                      ? () => {
-                          const freshValue = extractMorphSnapshotFromNode(targetNode);
-                          if (freshValue) {
-                            handleInspectorPatch({ value: freshValue });
-                          }
-                        }
-                      : undefined
-                  }
-                  onToggleMatchMode={() =>
-                    applyMorphOptionPatch({ matchMode: matchMode === 'auto' ? 'index' : 'auto' })
-                  }
-                  onToggleReverse={() => applyMorphOptionPatch({ reverse: !isReversed })}
-                  onShiftStartPrev={() => applyMorphOptionPatch({ startOffset: startOffset - 1 })}
-                  onShiftStartNext={() => applyMorphOptionPatch({ startOffset: startOffset + 1 })}
-                />
-              );
-            })() : ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].kind === 'color' ? (
-              <label class="mt-inspector-field">
-                <span>{ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].label}</span>
-                <input
-                  type="color"
-                  aria-label="Keyframe color"
-                  value={typeof activeTrackSelection.keyframe.value === 'string' && /^#[0-9a-fA-F]{6}$/.test(activeTrackSelection.keyframe.value)
-                    ? activeTrackSelection.keyframe.value
-                    : '#7c6ff7'}
-                  onInput={(event) => handleInspectorPatch({ value: event.currentTarget.value })}
-                />
-                <input
-                  type="text"
-                  class="mt-hex-input"
-                  aria-label="Keyframe hex color"
-                  value={String(activeTrackSelection.keyframe.value)}
-                  onChange={(event) => handleInspectorPatch({ value: event.currentTarget.value.trim() })}
-                />
-              </label>
-            ) : (
-              <label class="mt-inspector-field">
-                <span>Value</span>
-                <input
-                  type="number"
-                  step={ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].step}
-                  min={ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].min}
-                  max={ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].max}
-                  aria-label="Keyframe value"
-                  value={Number(activeTrackSelection.keyframe.value)}
-                  onChange={(event) => {
-                    const val = Number.parseFloat(event.currentTarget.value);
-                    if (Number.isFinite(val)) handleInspectorPatch({ value: val });
-                  }}
-                />
-                {ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].unit && (
-                  <span>{ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].unit}</span>
-                )}
-              </label>
-            )}
-
-            <div class="mt-inspector-field">
-              <span>Easing</span>
-              <button
-                type="button"
-                class={`mt-easing-curve-btn${graphEditorOpen ? ' is-active' : ''}`}
-                aria-label="Keyframe easing curve"
-                title="Open Easing Graph Editor (Bezier & Multi-Point)"
-                aria-expanded={graphEditorOpen}
-                data-testid="motion-easing-curve-btn"
-                onClick={() => setGraphEditorOpen((open) => !open)}
-              >
-                <EasingCurveMiniSvg easing={activeTrackSelection.keyframe.easing} width={28} height={18} />
-                <span>{formatEasingLabel(activeTrackSelection.keyframe.easing)}</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              class="mt-btn mt-danger-btn mt-inspector-delete"
-              onClick={handleDeleteSelectedKeyframe}
-            >
-              Delete Keyframe
-            </button>
-          </>
-        ) : activeLayerSelection && activeClip ? (
-          <>
-            <span class="mt-inspector-target">
-              <strong>{nodeById.get(activeLayerSelection.targetNodeId)?.name ?? 'Layer'}</strong>
-              <span>· Full Pose ({activeLayerSelection.trackCount} props)</span>
-            </span>
-
-            <label class="mt-inspector-field">
-              <span>Time</span>
-              <input
-                type="number"
-                min={0}
-                max={durationMs}
-                step={10}
-                aria-label="Layer keyframe time (ms)"
-                value={activeLayerSelection.timeMs}
-                onChange={(event) => {
-                  const val = Number.parseInt(event.currentTarget.value, 10);
-                  if (!Number.isFinite(val)) return;
-                  const nextClip = moveLayerKeyframesInClip(
-                    activeClip,
-                    activeLayerSelection.targetNodeId,
-                    activeLayerSelection.timeMs,
-                    val,
-                  );
-                  onUpdateClip(nextClip, 'Re-time layer keyframe pose');
-                  setSelection({ kind: 'layer', targetNodeId: activeLayerSelection.targetNodeId, timeMs: val });
-                  onSeek(val);
-                }}
-              />
-              <span>ms</span>
-            </label>
-
-            <div class="mt-inspector-field">
-              <span>Easing</span>
-              <button
-                type="button"
-                class={`mt-easing-curve-btn${graphEditorOpen ? ' is-active' : ''}`}
-                aria-label="Keyframe easing curve"
-                title="Open Easing Graph Editor (Bezier & Multi-Point)"
-                aria-expanded={graphEditorOpen}
-                data-testid="motion-easing-curve-btn"
-                onClick={() => setGraphEditorOpen((open) => !open)}
-              >
-                <EasingCurveMiniSvg easing={activeLayerSelection.easing} width={28} height={18} />
-                <span>{formatEasingLabel(activeLayerSelection.easing)}</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              class="mt-btn mt-danger-btn mt-inspector-delete"
-              onClick={handleDeleteSelectedKeyframe}
-            >
-              Delete Pose
-            </button>
-          </>
-        ) : activePathShapeSelection && activeClip ? (
-          <>
-            <span class="mt-inspector-target">
-              <strong>{nodeById.get(activePathShapeSelection.binding.targetNodeId)?.name ?? 'Layer'}</strong>
-              <span>· Path Shape ({activePathShapeSelection.keyframe.points.length} pts)</span>
-            </span>
-
-            <label class="mt-inspector-field">
-              <span>Time</span>
-              <input
-                type="number"
-                min={0}
-                max={durationMs}
-                step={10}
-                aria-label="Path Shape keyframe time (ms)"
-                value={activePathShapeSelection.keyframe.timeMs}
-                onChange={(event) => {
-                  const val = Number.parseInt(event.currentTarget.value, 10);
-                  if (!Number.isFinite(val)) return;
-                  const nextBinding = updateMotionPathShapeKeyframe(
-                    activePathShapeSelection.binding,
-                    activePathShapeSelection.keyframe.id,
-                    { timeMs: val },
-                    durationMs,
-                  );
-                  onUpdateClip(
-                    upsertMotionPathInClip(activeClip, nextBinding, { ensureProgressTrack: false }),
-                    'Re-time Motion Path shape keyframe',
-                  );
-                  onSeek(Math.max(0, Math.min(durationMs, val)));
-                }}
-              />
-              <span>ms</span>
-            </label>
-
-            <div class="mt-inspector-field">
-              <span>Easing</span>
-              <button
-                type="button"
-                class={`mt-easing-curve-btn${graphEditorOpen ? ' is-active' : ''}`}
-                aria-label="Path Shape keyframe easing curve"
-                title="Open Easing Graph Editor"
-                aria-expanded={graphEditorOpen}
-                data-testid="motion-easing-curve-btn"
-                onClick={() => setGraphEditorOpen((open) => !open)}
-              >
-                <EasingCurveMiniSvg easing={activePathShapeSelection.keyframe.easing ?? 'ease-in-out'} width={28} height={18} />
-                <span>{formatEasingLabel(activePathShapeSelection.keyframe.easing ?? 'ease-in-out')}</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              class="mt-btn mt-danger-btn mt-inspector-delete"
-              onClick={handleDeleteSelectedKeyframe}
-            >
-              Delete Path Key
-            </button>
-          </>
-        ) : (
-          <span class="mt-inspector-hint">
-            {autoKeyEnabled
-              ? 'Auto-Key ON · Scrub the ruler, edit any object or Modern Effect, or click a segment bar between keyframes to shape its Easing Curve.'
-              : 'Scrub the ruler to preview · Click ◆ or any segment bar between keyframes to open the Easing Graph Editor'}
-          </span>
-        )}
-      </footer>
-
-      {graphEditorOpen && activeClip && (activeTrackSelection || activeLayerSelection || activePathShapeSelection) && (
-        <MotionGraphEditor
-          value={
-            activeTrackSelection
-              ? activeTrackSelection.keyframe.easing
-              : activePathShapeSelection
-                ? (activePathShapeSelection.keyframe.easing ?? 'ease-in-out')
-                : (activeLayerSelection?.easing ?? 'ease-out')
-          }
-          title={
-            activeTrackSelection
-              ? `${nodeById.get(activeTrackSelection.track.targetNodeId)?.name ?? 'Layer'} · ${ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property].label}`
-              : activePathShapeSelection
-                ? `${nodeById.get(activePathShapeSelection.binding.targetNodeId)?.name ?? 'Layer'} · Path Shape @ ${activePathShapeSelection.keyframe.timeMs}ms`
-                : `${nodeById.get(activeLayerSelection?.targetNodeId ?? '')?.name ?? 'Layer'} · Pose @ ${activeLayerSelection?.timeMs ?? 0}ms`
-          }
-          customEasings={customEasings}
-          track={activeTrackSelection?.track}
-          selectedKeyframeId={activeTrackSelection?.keyframe.id}
-          clipDurationMs={activeClip.durationMs}
-          playheadMs={playheadMs}
-          propertyUnit={
-            activeTrackSelection
-              ? ANIMATABLE_PROPERTY_META[activeTrackSelection.track.property]?.unit
-              : undefined
-          }
-          initialGraphView={graphEditorView}
-          onChange={handleGraphEasingChange}
-          onUpdateTrack={(nextTrack, description, coalesceKey) => {
-            const nextClip: AnimationClip = {
-              ...activeClip,
-              tracks: activeClip.tracks.map((tr) => (tr.id === nextTrack.id ? nextTrack : tr)),
-              updatedAt: new Date().toISOString(),
-            };
-            onUpdateClip(nextClip, description ?? 'Edit track in Graph Editor', coalesceKey);
-          }}
-          onSelectKeyframe={(kfId) => {
-            if (activeTrackSelection) {
-              setSelection({
-                kind: 'track',
-                trackId: activeTrackSelection.track.id,
-                keyframeId: kfId,
-              });
-            }
-          }}
-          onUpdateCustomEasings={(next, desc) => onUpdateCustomEasings?.(next, desc)}
-          onClose={() => {
-            setGraphEditorOpen(false);
-            setGraphEditorView('easing');
-          }}
-        />
-      )}
-
-      <StudioContextMenu
-        position={contextMenu ? { x: contextMenu.x, y: contextMenu.y } : null}
-        ariaLabel="Motion timeline actions"
-        entries={buildMotionContextEntries()}
-        testId="motion-context-menu"
-        onClose={() => setContextMenu(null)}
-      />
-    </section>
+          },
+          onSeek,
+        },
+      }}
+      addTrack={{
+        nodes,
+        hasActiveClip: Boolean(activeClip),
+        selectedNodeId: newTrackNodeId,
+        selectedProperty: newTrackProperty,
+        nodeHasMotionPath: newTrackNodeHasMotionPath,
+        onSelectNodeId: setNewTrackNodeId,
+        onSelectProperty: setNewTrackProperty,
+        onAddTrack: handleAddTrack,
+      }}
+      ruler={{
+        rulerRef,
+        rulerTrackRef,
+        durationMs,
+        playheadMs,
+        playheadPct,
+        tickMarks,
+        onPointerDown: handleRulerPointerDown,
+        onContextMenu: handleRulerContextMenu,
+        onKeyDown: handleRulerKeyDown,
+      }}
+      trackLanes={{
+        lanesContainerRef,
+        hasActiveClip: Boolean(activeClip),
+        autoKeyEnabled,
+        groupedLayers,
+        nodeById,
+        selectedNodeIds,
+        durationMs,
+        playheadPct,
+        formattedPlayhead: formatSeconds(playheadMs),
+        isPlaying,
+        previewActive,
+        graphEditorOpen,
+        activeLayerSelection,
+        activeTrackSelection,
+        activePathShapeSelection,
+        isLayerGroupExpanded,
+        hasActiveMotionPath: (targetNodeId) => Boolean(activeClip && hasActiveMotionPathForNode(activeClip, targetNodeId)),
+        getTrackDisplayValue: (track) => formatTrackValue(track.property, evaluateTrackAtTime(track, playheadMs)),
+        onToggleExpandLayer: toggleExpandLayer,
+        onSelectCanvasNode,
+        onQuickKeyframeLayer: handleQuickKeyframeLayer,
+        onRemoveLayerTracks: handleRemoveLayerTracks,
+        onMasterLaneDoubleClick: handleMasterLaneDoubleClick,
+        onMasterKeyframePointerDown: handleMasterKeyframePointerDown,
+        onQuickKeyframeTrack: handleQuickKeyframeTrack,
+        onRemoveTrack: handleRemoveTrack,
+        onLaneDoubleClick: handleLaneDoubleClick,
+        onKeyframePointerDown: handleKeyframePointerDown,
+        onQuickKeyframePathShape: handleQuickKeyframePathShape,
+        onClearPathShapeKeyframes: handleClearPathShapeKeyframes,
+        onPathShapeLaneDoubleClick: handlePathShapeLaneDoubleClick,
+        onPathShapeKeyframePointerDown: handlePathShapeKeyframePointerDown,
+        onOpenGraphEditor: (target) => {
+          setSelection(target);
+          setGraphEditorOpen(true);
+        },
+        onOpenContextMenu: handleOpenTrackLaneContextMenu,
+      }}
+      inspector={{
+        state: buildInspectorState(),
+        durationMs,
+        autoKeyEnabled,
+        graphEditorOpen,
+        onToggleGraphEditor: () => setGraphEditorOpen((open) => !open),
+        onDeleteSelectedKeyframe: handleDeleteSelectedKeyframe,
+      }}
+      graphEditor={graphEditorProps}
+      contextMenu={{
+        position: contextMenu ? { x: contextMenu.x, y: contextMenu.y } : null,
+        entries: buildMotionContextEntries(),
+        onClose: () => setContextMenu(null),
+      }}
+    />
   );
 }

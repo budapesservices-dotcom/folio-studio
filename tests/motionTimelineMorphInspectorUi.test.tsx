@@ -74,6 +74,7 @@ import type {
 import { createAnimationClip } from '../src/engines/animation';
 import morphInspectorSource from '../src/app/workspace/MotionTimelineMorphInspector.tsx?raw';
 import timelinePanelSource from '../src/app/workspace/MotionTimelinePanel.tsx?raw';
+import timelineViewSource from '../src/app/workspace/MotionTimelineView.tsx?raw';
 
 interface VNodeLike {
   type?: unknown;
@@ -281,8 +282,11 @@ describe('MotionTimelineMorphInspector — Phase 4A extraction', () => {
     expect(morphInspectorSource).not.toContain('extractMorphSnapshotFromNode');
     expect(morphInspectorSource).not.toContain('updateMorphSnapshotOptions');
 
-    expect(timelinePanelSource).toContain("import { MotionTimelineMorphInspector } from './MotionTimelineMorphInspector'");
-    expect(timelinePanelSource).toContain('<MotionTimelineMorphInspector');
+    expect(timelineViewSource).toContain("MotionTimelineMorphInspector");
+    expect(timelineViewSource).toContain("from './MotionTimelineMorphInspector'");
+    expect(timelineViewSource).toContain('<MotionTimelineMorphInspector');
+    expect(timelinePanelSource).toContain("from './MotionTimelineView'");
+    expect(timelinePanelSource).toContain('<MotionTimelineView');
 
     const callsBefore =
       hookMocks.useState.mock.calls.length +

@@ -71,6 +71,7 @@ import {
 } from '../src/engines/animation';
 import trackLanesSource from '../src/app/workspace/MotionTimelineTrackLanes.tsx?raw';
 import timelinePanelSource from '../src/app/workspace/MotionTimelinePanel.tsx?raw';
+import timelineViewSource from '../src/app/workspace/MotionTimelineView.tsx?raw';
 
 interface VNodeLike {
   type?: unknown;
@@ -318,8 +319,10 @@ describe('MotionTimelineTrackLanes — Phase 4B extraction', () => {
       /\buse(State|Effect|LayoutEffect|Memo|Ref|Callback|Reducer|Context)\b/,
     );
     expect(trackLanesSource).not.toContain('MotionTimelinePanel');
-    expect(timelinePanelSource).toContain("from './MotionTimelineTrackLanes'");
-    expect(timelinePanelSource).toContain('<MotionTimelineTrackLanes');
+    expect(timelineViewSource).toContain("from './MotionTimelineTrackLanes'");
+    expect(timelineViewSource).toContain('<MotionTimelineTrackLanes');
+    expect(timelinePanelSource).toContain("from './MotionTimelineView'");
+    expect(timelinePanelSource).toContain('<MotionTimelineView');
 
     const { props } = buildTrackLanesProps();
     MotionTimelineTrackLanes(props);
