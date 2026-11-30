@@ -1,0 +1,509 @@
+import type {
+  AnimationClip,
+  AnimationKeyframe,
+  AnimationTrack,
+  MotionPathBinding,
+} from '../../core/document/types';
+import {
+  evaluateMorphSnapshotsToAnchors,
+  evaluatePreparedMorphPairToGeometry,
+  getMorphCacheEpoch,
+  prepareMorphPair,
+  recordMorphPreparedHit,
+  type EvaluatedMorphGeometry,
+  type PreparedMorphPair,
+} from '../../core/document/pathMorph';
+import type {
+  MotionPoseLayer,
+  MotionPoseMap,
+} from './runtimeContracts';
+
+/**
+ * Immutable-safe prepared animation track and clip caches (`WeakMap`-backed).
+ *
+ * Eliminates the primary per-frame evaluation bottlenecks:
+ *   1. Copying and re-sorting `track.keyframes` on every frame.
+ *   2. Linearly scanning all keyframes per track per frame (replaced by binary search).
+ *   3. Re-allocating `motionPathNodeIds` Set and filtering tracks on every frame.
+ *   4. Re-building string keys and re-parsing endpoint snapshots on Shape Morph frames.
+ *
+ * Invalidation Guarantee:
+ *   - Keyed by immutable AST object references (`AnimationTrack`, `AnimationClip`).
+ *   - Automatically invalidated whenever edits or Undo/Redo produce new AST objects.
+ *   - Guarded by cheap structural stamps against accidental in-place mutation.
+ */
+export interface PreparedMorphSegment {
+  readonly fromStr: string;
+  readonly toStr: string;
+  readonly pair: PreparedMorphPair | null;
+}
+
+export interface PreparedTrack {
+  readonly track: AnimationTrack;
+  readonly keyframesRef: readonly AnimationKeyframe[];
+  readonly keyframeCount: number;
+  readonly firstKfId: string | undefined;
+  readonly lastKfId: string | undefined;
+  readonly firstKfTimeMs: number;
+  readonly lastKfTimeMs: number;
+  readonly firstKfValue: number | string | undefined;
+  readonly lastKfValue: number | string | undefined;
+  readonly sortedKeyframes: readonly AnimationKeyframe[];
+  readonly times: Float64Array;
+  readonly morphSegments?: readonly (PreparedMorphSegment | null)[];
+  readonly morphEndpointCache?: Map<number, EvaluatedMorphGeometry | null>;
+  readonly morphCacheEpoch?: number;
+}
+
+export interface PreparedAnimationClip {
+  readonly clip: AnimationClip;
+  readonly tracksRef: readonly AnimationTrack[];
+  readonly tracksLength: number;
+  readonly firstTrackRef: AnimationTrack | undefined;
+  readonly lastTrackRef: AnimationTrack | undefined;
+  readonly motionPathsRef: readonly MotionPathBinding[] | undefined;
+  readonly motionPathsLength: number;
+  readonly updatedAt: string;
+  readonly durationMs: number;
+  readonly loop: boolean;
+  readonly motionPathNodeIds: ReadonlySet<string>;
+  readonly activeMotionPaths: readonly MotionPathBinding[];
+  /** Tracks filtered to non-empty and excluding X/Y tracks overridden by an active Motion Path. */
+  readonly activeTracks: readonly PreparedTrack[];
+  readonly morphCacheEpoch?: number;
+}
+
+const preparedTrackCache = new WeakMap<AnimationTrack, PreparedTrack>();
+const preparedClipCache = new WeakMap<AnimationClip, PreparedAnimationClip>();
+
+function isPreparedTrackValid(cached: PreparedTrack, track: AnimationTrack): boolean {
+  const kfs = track.keyframes;
+  const len = kfs.length;
+  if (cached.keyframesRef !== kfs || cached.keyframeCount !== len) return false;
+  if (cached.morphCacheEpoch !== undefined && cached.morphCacheEpoch !== getMorphCacheEpoch()) {
+    return false;
+  }
+  if (len === 0) return true;
+  const first = kfs[0];
+  const last = kfs[len - 1];
+  return (
+    cached.firstKfId === first.id &&
+    cached.lastKfId === last.id &&
+    cached.firstKfTimeMs === first.timeMs &&
+    cached.lastKfTimeMs === last.timeMs &&
+    cached.firstKfValue === first.value &&
+    cached.lastKfValue === last.value
+  );
+}
+
+function buildPreparedTrack(track: AnimationTrack): PreparedTrack {
+  const kfs = track.keyframes;
+  const len = kfs.length;
+
+  // Check if already sorted (common case) to avoid unnecessary sort allocation when possible,
+  // while still matching `[...kfs].sort((a, b) => a.timeMs - b.timeMs)` stable ordering.
+  let alreadySorted = true;
+  for (let i = 1; i < len; i += 1) {
+    if (kfs[i - 1].timeMs > kfs[i].timeMs) {
+      alreadySorted = false;
+      break;
+    }
+  }
+  const sortedKeyframes: readonly AnimationKeyframe[] = alreadySorted
+    ? kfs
+    : [...kfs].sort((a, b) => a.timeMs - b.timeMs);
+
+  const times = new Float64Array(len);
+  for (let i = 0; i < len; i += 1) {
+    times[i] = sortedKeyframes[i].timeMs;
+  }
+
+  const first = kfs[0];
+  const last = len > 0 ? kfs[len - 1] : undefined;
+
+  let morphSegments: (PreparedMorphSegment | null)[] | undefined;
+  let morphEndpointCache: Map<number, EvaluatedMorphGeometry | null> | undefined;
+  let morphCacheEpoch: number | undefined;
+  if (track.property === 'pathMorph' && len > 0) {
+    morphCacheEpoch = getMorphCacheEpoch();
+    morphEndpointCache = new Map<number, EvaluatedMorphGeometry | null>();
+    if (len >= 2) {
+      morphSegments = new Array<PreparedMorphSegment | null>(len - 1);
+      for (let i = 0; i < len - 1; i += 1) {
+        const fromStr = String(sortedKeyframes[i].value);
+        const toStr = String(sortedKeyframes[i + 1].value);
+        morphSegments[i] = {
+          fromStr,
+          toStr,
+          pair: fromStr === toStr ? null : prepareMorphPair(fromStr, toStr),
+        };
+      }
+    }
+  }
+
+  return {
+    track,
+    keyframesRef: kfs,
+    keyframeCount: len,
+    firstKfId: first?.id,
+    lastKfId: last?.id,
+    firstKfTimeMs: first?.timeMs ?? 0,
+    lastKfTimeMs: last?.timeMs ?? 0,
+    firstKfValue: first?.value,
+    lastKfValue: last?.value,
+    sortedKeyframes,
+    times,
+    ...(morphSegments ? { morphSegments } : {}),
+    ...(morphEndpointCache ? { morphEndpointCache } : {}),
+    ...(morphCacheEpoch !== undefined ? { morphCacheEpoch } : {}),
+  };
+}
+
+/**
+ * Returns a WeakMap-cached `PreparedTrack` with pre-sorted keyframes, Float64Array
+ * timestamps, and pre-prepared Shape Morph segment pairs.
+ */
+export function getPreparedTrack(track: AnimationTrack): PreparedTrack {
+  const cached = preparedTrackCache.get(track);
+  if (cached && isPreparedTrackValid(cached, track)) {
+    return cached;
+  }
+  const prepared = buildPreparedTrack(track);
+  preparedTrackCache.set(track, prepared);
+  return prepared;
+}
+
+/**
+ * Evaluates a Shape Morph segment using the `PreparedTrack`'s cached `PreparedMorphPair`
+ * and endpoint cache, avoiding per-frame keyframe sorting and JSON/string-key lookups.
+ */
+export function evaluatePreparedMorphTrackAtSegment(
+  prepared: PreparedTrack,
+  segmentIndex: number,
+  easedT: number,
+  idPrefix: string,
+): EvaluatedMorphGeometry | null {
+  const sorted = prepared.sortedKeyframes;
+  if (sorted.length === 0) return null;
+
+  if (segmentIndex < 0) {
+    return getCachedMorphEndpoint(prepared, 0, idPrefix);
+  }
+  if (segmentIndex >= sorted.length - 1) {
+    return getCachedMorphEndpoint(prepared, sorted.length - 1, idPrefix);
+  }
+
+  if (easedT <= 0) {
+    return getCachedMorphEndpoint(prepared, segmentIndex, idPrefix);
+  }
+  if (easedT >= 1) {
+    return getCachedMorphEndpoint(prepared, segmentIndex + 1, idPrefix);
+  }
+
+  const seg = prepared.morphSegments?.[segmentIndex];
+  if (seg) {
+    if (seg.fromStr === seg.toStr) {
+      return getCachedMorphEndpoint(prepared, segmentIndex, idPrefix);
+    }
+    if (seg.pair) {
+      recordMorphPreparedHit();
+      return evaluatePreparedMorphPairToGeometry(seg.pair, easedT, undefined, idPrefix);
+    }
+  }
+
+  return evaluateMorphSnapshotsToAnchors(
+    String(sorted[segmentIndex].value),
+    String(sorted[segmentIndex + 1].value),
+    easedT,
+    undefined,
+    idPrefix,
+  );
+}
+
+function getCachedMorphEndpoint(
+  prepared: PreparedTrack,
+  index: number,
+  idPrefix: string,
+): EvaluatedMorphGeometry | null {
+  const cache = prepared.morphEndpointCache;
+  if (cache && cache.has(index)) {
+    return cache.get(index) ?? null;
+  }
+  const snapStr = String(prepared.sortedKeyframes[index].value);
+  const geom = evaluateMorphSnapshotsToAnchors(snapStr, snapStr, 0, undefined, idPrefix);
+  if (cache) {
+    cache.set(index, geom);
+  }
+  return geom;
+}
+
+/**
+ * Finds the segment index `i` such that `times[i] <= timeMs <= times[i + 1]`, matching
+ * the exact first-match semantics of a forward linear scan (including duplicate timestamps).
+ * Assumes `times.length >= 2` and `times[0] < timeMs < times[times.length - 1]`.
+ */
+export function findKeyframeSegmentIndex(times: Float64Array, timeMs: number): number {
+  const n = times.length;
+  // For tiny keyframe counts (<= 6), direct scan avoids branch overhead; for larger tracks, binary search.
+  if (n <= 6) {
+    for (let i = 0; i < n - 1; i += 1) {
+      if (timeMs >= times[i] && timeMs <= times[i + 1]) {
+        return i;
+      }
+    }
+    return n - 2;
+  }
+
+  // Binary search for the smallest index `lo` where `times[lo + 1] >= timeMs`
+  let lo = 0;
+  let hi = n - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (times[mid + 1] < timeMs) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+function isPreparedClipValid(cached: PreparedAnimationClip, clip: AnimationClip): boolean {
+  const len = clip.tracks.length;
+  if (cached.morphCacheEpoch !== undefined && cached.morphCacheEpoch !== getMorphCacheEpoch()) {
+    return false;
+  }
+  return (
+    cached.tracksRef === clip.tracks &&
+    cached.tracksLength === len &&
+    cached.firstTrackRef === (len > 0 ? clip.tracks[0] : undefined) &&
+    cached.lastTrackRef === (len > 0 ? clip.tracks[len - 1] : undefined) &&
+    cached.motionPathsRef === clip.motionPaths &&
+    cached.motionPathsLength === (clip.motionPaths?.length ?? 0) &&
+    cached.updatedAt === clip.updatedAt &&
+    cached.durationMs === clip.durationMs &&
+    cached.loop === clip.loop
+  );
+}
+
+function buildPreparedAnimationClip(clip: AnimationClip): PreparedAnimationClip {
+  const motionPathNodeIds = new Set<string>();
+  const activeMotionPaths: MotionPathBinding[] = [];
+  if (clip.motionPaths && clip.motionPaths.length > 0) {
+    for (let i = 0; i < clip.motionPaths.length; i += 1) {
+      const mp = clip.motionPaths[i];
+      if (mp.points.length >= 2) {
+        motionPathNodeIds.add(mp.targetNodeId);
+        activeMotionPaths.push(mp);
+      }
+    }
+  }
+
+  const activeTracks: PreparedTrack[] = [];
+  let morphCacheEpoch: number | undefined;
+  for (let i = 0; i < clip.tracks.length; i += 1) {
+    const track = clip.tracks[i];
+    if (track.keyframes.length === 0) continue;
+    if (
+      (track.property === 'x' || track.property === 'y') &&
+      motionPathNodeIds.has(track.targetNodeId)
+    ) {
+      continue;
+    }
+    const preparedTrack = getPreparedTrack(track);
+    if (preparedTrack.morphCacheEpoch !== undefined) {
+      morphCacheEpoch = preparedTrack.morphCacheEpoch;
+    }
+    activeTracks.push(preparedTrack);
+  }
+
+  const len = clip.tracks.length;
+  return {
+    clip,
+    tracksRef: clip.tracks,
+    tracksLength: len,
+    firstTrackRef: len > 0 ? clip.tracks[0] : undefined,
+    lastTrackRef: len > 0 ? clip.tracks[len - 1] : undefined,
+    motionPathsRef: clip.motionPaths,
+    motionPathsLength: clip.motionPaths?.length ?? 0,
+    updatedAt: clip.updatedAt,
+    durationMs: clip.durationMs,
+    loop: clip.loop,
+    motionPathNodeIds,
+    activeMotionPaths,
+    activeTracks,
+    ...(morphCacheEpoch !== undefined ? { morphCacheEpoch } : {}),
+  };
+}
+
+/**
+ * Returns a WeakMap-cached `PreparedAnimationClip` ready for fast per-frame evaluation.
+ */
+export function getPreparedAnimationClip(clip: AnimationClip): PreparedAnimationClip {
+  const cached = preparedClipCache.get(clip);
+  if (cached && isPreparedClipValid(cached, clip)) {
+    return cached;
+  }
+  const prepared = buildPreparedAnimationClip(clip);
+  preparedClipCache.set(clip, prepared);
+  return prepared;
+}
+
+type NumericPoseKey =
+  | 'x'
+  | 'y'
+  | 'width'
+  | 'height'
+  | 'rotation'
+  | 'opacity'
+  | 'scale'
+  | 'radius'
+  | 'strokeWidth'
+  | 'motionPathProgress'
+  | 'motionPathStart'
+  | 'motionPathEnd'
+  | 'motionPathOffset'
+  | 'trimStart'
+  | 'trimEnd'
+  | 'trimOffset'
+  | 'layerBlur'
+  | 'backdropBlur'
+  | 'shadowOffsetX'
+  | 'shadowOffsetY'
+  | 'shadowBlur'
+  | 'shadowSpread'
+  | 'shadowOpacity'
+  | 'brightness'
+  | 'contrast'
+  | 'saturate'
+  | 'grayscale';
+
+const NUMERIC_POSE_KEYS: readonly NumericPoseKey[] = [
+  'x',
+  'y',
+  'width',
+  'height',
+  'rotation',
+  'opacity',
+  'scale',
+  'radius',
+  'strokeWidth',
+  'motionPathProgress',
+  'motionPathStart',
+  'motionPathEnd',
+  'motionPathOffset',
+  'trimStart',
+  'trimEnd',
+  'trimOffset',
+  'layerBlur',
+  'backdropBlur',
+  'shadowOffsetX',
+  'shadowOffsetY',
+  'shadowBlur',
+  'shadowSpread',
+  'shadowOpacity',
+  'brightness',
+  'contrast',
+  'saturate',
+  'grayscale',
+];
+
+function round3(value: number): number {
+  const r = Math.round(value * 1000) / 1000;
+  return Object.is(r, -0) ? 0 : r;
+}
+
+/**
+ * Composes multiple ordered `MotionPoseLayer`s into a single `MotionPoseMap`
+ * supporting both `'override'` (weighted lerp / full replacement at weight 1) and
+ * `'additive'` (delta accumulation scaled by weight) blending.
+ *
+ * Phase 1 uses this as the composable pose foundation so Phase 2+ Rig FK/IK,
+ * Spring Physics, and State Machine transitions blend cleanly without rewriting
+ * the rendering pipeline.
+ */
+export function composeMotionPoseLayers(
+  layers: readonly MotionPoseLayer[],
+): MotionPoseMap {
+  if (layers.length === 0) return {};
+  if (layers.length === 1 && layers[0].weight >= 1 && layers[0].blendMode === 'override') {
+    const out: MotionPoseMap = {};
+    const src = layers[0].poses;
+    for (const nodeId in src) {
+      out[nodeId] = { ...src[nodeId] };
+    }
+    return out;
+  }
+
+  const result: MotionPoseMap = {};
+  for (let l = 0; l < layers.length; l += 1) {
+    const layer = layers[l];
+    const weight = Math.max(0, Math.min(1, layer.weight));
+    if (weight <= 0) continue;
+
+    for (const nodeId in layer.poses) {
+      const incoming = layer.poses[nodeId];
+      if (!incoming) continue;
+      const target = result[nodeId] ?? (result[nodeId] = {});
+
+      for (let k = 0; k < NUMERIC_POSE_KEYS.length; k += 1) {
+        const key = NUMERIC_POSE_KEYS[k];
+        const nextVal: number | undefined = incoming[key];
+        if (nextVal === undefined) continue;
+        const prevVal: number | undefined = target[key];
+
+        if (layer.blendMode === 'additive') {
+          const base = prevVal ?? (key === 'scale' ? 1 : 0);
+          const delta = key === 'scale' ? (nextVal - 1) * weight : nextVal * weight;
+          target[key] = round3(base + delta);
+        } else if (prevVal === undefined || weight >= 1) {
+          target[key] = nextVal;
+        } else {
+          target[key] = round3(prevVal + (nextVal - prevVal) * weight);
+        }
+      }
+
+      // Non-numeric / discrete pose channels follow weight threshold for override
+      if (weight >= 0.5 || target.fill === undefined) {
+        if (incoming.fill !== undefined) target.fill = incoming.fill;
+      }
+      if (weight >= 0.5 || target.stroke === undefined) {
+        if (incoming.stroke !== undefined) target.stroke = incoming.stroke;
+      }
+      if (weight >= 0.5 || target.pathMorph === undefined) {
+        if (incoming.pathMorph !== undefined) target.pathMorph = incoming.pathMorph;
+      }
+      if (weight >= 0.5 || target.pathMorphGeometry === undefined) {
+        if (incoming.pathMorphGeometry !== undefined) {
+          target.pathMorphGeometry = incoming.pathMorphGeometry;
+        }
+      }
+      if (weight >= 0.5 || target.trimMode === undefined) {
+        if (incoming.trimMode !== undefined) target.trimMode = incoming.trimMode;
+      }
+      if (incoming.motionPathCenterX !== undefined) {
+        target.motionPathCenterX =
+          target.motionPathCenterX !== undefined && weight < 1
+            ? round3(target.motionPathCenterX + (incoming.motionPathCenterX - target.motionPathCenterX) * weight)
+            : incoming.motionPathCenterX;
+      }
+      if (incoming.motionPathCenterY !== undefined) {
+        target.motionPathCenterY =
+          target.motionPathCenterY !== undefined && weight < 1
+            ? round3(target.motionPathCenterY + (incoming.motionPathCenterY - target.motionPathCenterY) * weight)
+            : incoming.motionPathCenterY;
+      }
+      if (incoming.motionPathAutoOrient !== undefined && (weight >= 0.5 || target.motionPathAutoOrient === undefined)) {
+        target.motionPathAutoOrient = incoming.motionPathAutoOrient;
+      }
+      if (incoming.motionPathRotationDeg !== undefined) {
+        target.motionPathRotationDeg =
+          target.motionPathRotationDeg !== undefined && weight < 1
+            ? round3(target.motionPathRotationDeg + (incoming.motionPathRotationDeg - target.motionPathRotationDeg) * weight)
+            : incoming.motionPathRotationDeg;
+      }
+    }
+  }
+
+  return result;
+}

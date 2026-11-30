@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ComponentDefinition, DesignNode } from '../../core/document/types';
-import { documentHasAnyAnimations } from '../../engines/animation/svgExport';
+import {
+  createMotionRuntimeClock,
+  documentHasAnyAnimations,
+  prefersReducedMotion,
+} from '../../engines/animation';
 import type { EditorTarget } from '../editorContext';
 
 export interface UseAnimatedComponentsClockOptions {
   nodes: readonly DesignNode[];
   components: readonly ComponentDefinition[];
   activeEditorId: EditorTarget;
+  /** True when the dedicated Animation Workspace overlay is open (suspends main-canvas background rAF loop). */
+  animationWorkspaceOpen?: boolean;
   motionOpen: boolean;
   motionPlaying: boolean;
   motionPreviewActive: boolean;
@@ -18,6 +24,7 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
     nodes,
     components,
     activeEditorId,
+    animationWorkspaceOpen = false,
     motionOpen,
     motionPlaying,
     motionPreviewActive,
@@ -46,20 +53,33 @@ export function useAnimatedComponentsClock(options: UseAnimatedComponentsClockOp
   const [componentAnimPlaying, setComponentAnimPlaying] = useState(true);
   const [componentAnimTimeMs, setComponentAnimTimeMs] = useState(0);
 
+  // Suspend main-canvas component clock whenever Main Canvas is hidden behind
+  // Animation Workspace, Component Editor, an active main timeline playback, or reduced motion.
+  const isMainCanvasClockSuppressed =
+    animationWorkspaceOpen ||
+    activeEditorId !== 'main' ||
+    (motionOpen && (motionPlaying || motionPreviewActive)) ||
+    prefersReducedMotion();
+
   useEffect(() => {
-    if (!hasAnimatedComponentsOnMain || !componentAnimPlaying) return;
-    if (typeof requestAnimationFrame !== 'function') return;
-    let rafId = 0;
-    let lastStamp = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(100, Math.max(0, now - lastStamp));
-      lastStamp = now;
-      setComponentAnimTimeMs((prev) => prev + dt);
-      rafId = requestAnimationFrame(tick);
+    if (!hasAnimatedComponentsOnMain || !componentAnimPlaying || isMainCanvasClockSuppressed) {
+      return;
+    }
+    const clock = createMotionRuntimeClock({
+      maxDeltaMs: 100,
+      pauseWhenHidden: true,
+      onTick: (dt) => {
+        if (dt > 0) {
+          setComponentAnimTimeMs((prev) => prev + dt);
+        }
+        return true;
+      },
+    });
+    clock.start();
+    return () => {
+      clock.dispose();
     };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [hasAnimatedComponentsOnMain, componentAnimPlaying]);
+  }, [hasAnimatedComponentsOnMain, componentAnimPlaying, isMainCanvasClockSuppressed]);
 
   const effectiveMainAnimationTimeMs = hasAnimatedComponentsOnMain
     ? (activeEditorId === 'main' && motionOpen && (motionPlaying || motionPreviewActive)

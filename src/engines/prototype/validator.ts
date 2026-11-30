@@ -9,12 +9,18 @@
 
 import { isSafeCssColorValue } from '../../core/document/tokens';
 import type {
+  AnimationClip,
   ComponentDefinition,
   DesignNode,
   FolioProject,
   LogicGraph,
   LogicVariableDefinition,
 } from '../../core/document/types';
+import {
+  resolveAnimationClipInContext,
+  resolveComponentMasterMotionClips,
+  resolvePageMotionClipIndex,
+} from '../animation/clipResolver';
 import { analyzeRegexPattern, sanitizeCssTransformValue, sanitizeHref, sanitizeImageUrl } from '../codegen/sanitize';
 import {
   LOGIC_COMPARE_OPERATORS,
@@ -211,7 +217,31 @@ export function validateLogicGraphSemantics(
   const pagesById = new Map(project.pages.map((page) => [page.id, page]));
   const pageRoutes = new Set(project.pages.map((page) => page.route));
   const themeIds = new Set((project.designTokens?.themes ?? []).map((theme) => theme.id));
-  const animationClipIds = new Set((project.animations ?? []).map((clip) => clip.id));
+  const targetPage = graph.scope === 'page' && graph.targetId ? pagesById.get(graph.targetId) : undefined;
+  const scopedAnimations: readonly AnimationClip[] = (() => {
+    if (graph.scope === 'component' && graph.targetId) {
+      return resolveComponentMasterMotionClips(project, graph.targetId).allClips;
+    }
+    if (graph.scope === 'page' && targetPage) {
+      return resolvePageMotionClipIndex(project, targetPage).allClips;
+    }
+    const dedup = new Map<string, AnimationClip>();
+    for (const page of project.pages) {
+      for (const clip of resolvePageMotionClipIndex(project, page).allClips) {
+        dedup.set(clip.id, clip);
+      }
+    }
+    return Array.from(dedup.values());
+  })();
+  const isClipResolvable = (clipId: string, nodeTargetId?: string): boolean => {
+    if (!clipId) return false;
+    return resolveAnimationClipInContext(project, clipId, {
+      scope: graph.scope,
+      pageId: targetPage?.id,
+      componentId: graph.scope === 'component' ? (graph.targetId ?? undefined) : undefined,
+      targetNodeId: nodeTargetId || undefined,
+    }).resolved !== null;
+  };
   const logicNodesById = new Map(graph.nodes.map((node) => [node.id, node]));
   const seenSourcePageIds = new Set<string>();
   const seenSourceComponentIds = new Set<string>();
@@ -373,7 +403,7 @@ export function validateLogicGraphSemantics(
           node.id,
           astNodesById,
           componentsById,
-          project.animations,
+          scopedAnimations,
         );
       }
       return cachedUpstreamOrigins;
@@ -671,7 +701,7 @@ export function validateLogicGraphSemantics(
         const trigger = String(node.data.trigger ?? 'page-load');
         if (trigger === 'animation-end') {
           const clipId = typeof node.data.clipId === 'string' ? node.data.clipId.trim() : '';
-          if (clipId && !animationClipIds.has(clipId)) {
+          if (clipId && !isClipResolvable(clipId, targetNodeId)) {
             push('error', 'MISSING_ANIMATION_CLIP', `On Lifecycle node "${node.id}" references missing animation clip "${clipId}".`, { nodeId: node.id });
           }
         }
@@ -1119,7 +1149,7 @@ export function validateLogicGraphSemantics(
               ? (ensureUpstreamOrigins()[0]?.animationIds[0] ?? '')
               : '';
           const effectiveClipId = clipId || inheritedClipId;
-          if (!effectiveClipId || !animationClipIds.has(effectiveClipId)) {
+          if (!effectiveClipId || !isClipResolvable(effectiveClipId, targetNodeId)) {
             push(
               'error',
               'MISSING_ANIMATION_CLIP',
@@ -1140,7 +1170,7 @@ export function validateLogicGraphSemantics(
             ? (ensureUpstreamOrigins()[0]?.animationIds[0] ?? '')
             : '';
         const effectiveClipId = clipId || inheritedClipId;
-        if (!effectiveClipId || !animationClipIds.has(effectiveClipId)) {
+        if (!effectiveClipId || !isClipResolvable(effectiveClipId, targetNodeId)) {
           push(
             'error',
             'MISSING_ANIMATION_CLIP',

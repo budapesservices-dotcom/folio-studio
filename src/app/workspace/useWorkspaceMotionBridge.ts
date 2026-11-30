@@ -113,21 +113,42 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     : selectedNodes;
 
   const canonicalNodes = (effectiveMotionScope === 'component' ? componentDocument : activeDocument).nodes;
+  const canonicalNodesById = useMemo(
+    () => new Map(canonicalNodes.map((node) => [node.id, node])),
+    [canonicalNodes],
+  );
 
-  const motionAutoKeyBridge = createMotionAutoKeyBridge({
-    activeEditorId: effectiveMotionScope,
-    motion,
-    inspectorSelectedNode,
-    inspectorSelectedNodes,
-    mainToolOperationExecutor,
-    componentToolOperationExecutor,
-    onUpdateSelectedFallback,
-    onUpdateSelectedStyleFallback,
-    onSampledColorOption,
-    onCanvasInteraction,
-    onNotice,
-    getCanonicalNodeById: (nodeId) => canonicalNodes.find((node) => node.id === nodeId),
-  });
+  const motionAutoKeyBridge = useMemo(
+    () =>
+      createMotionAutoKeyBridge({
+        activeEditorId: effectiveMotionScope,
+        motion,
+        inspectorSelectedNode,
+        inspectorSelectedNodes,
+        mainToolOperationExecutor,
+        componentToolOperationExecutor,
+        onUpdateSelectedFallback,
+        onUpdateSelectedStyleFallback,
+        onSampledColorOption,
+        onCanvasInteraction,
+        onNotice,
+        getCanonicalNodeById: (nodeId) => canonicalNodesById.get(nodeId),
+      }),
+    [
+      effectiveMotionScope,
+      motion,
+      inspectorSelectedNode,
+      inspectorSelectedNodes,
+      mainToolOperationExecutor,
+      componentToolOperationExecutor,
+      onUpdateSelectedFallback,
+      onUpdateSelectedStyleFallback,
+      onSampledColorOption,
+      onCanvasInteraction,
+      onNotice,
+      canonicalNodesById,
+    ],
+  );
 
   const {
     hasAnimatedComponentsOnMain,
@@ -138,6 +159,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     nodes: activeDocument.nodes,
     components: mainProject.components,
     activeEditorId,
+    animationWorkspaceOpen,
     motionOpen: false,
     motionPlaying: motion.isPlaying,
     motionPreviewActive: motion.previewActive,

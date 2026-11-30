@@ -14,6 +14,7 @@ import {
 import { getActivePage } from '../../core/document/project';
 import { getProjectDesignTokens, isSafeCssColorValue } from '../../core/document/tokens';
 import type {
+  AnimationClip,
   ComponentDefinition,
   DesignNode,
   FolioPage,
@@ -26,6 +27,11 @@ import type {
   LogicValueType,
   LogicVariableValue,
 } from '../../core/document/types';
+import {
+  resolveAnimationClipInContext,
+  resolveComponentMasterMotionClips,
+  resolvePageMotionClipIndex,
+} from '../animation/clipResolver';
 import { safeRegexTest, sanitizeCssTransformValue, sanitizeHref, sanitizeImageUrl } from '../codegen/sanitize';
 import { isBuiltInLogicNodeType, type LogicCompareOperator } from './catalog';
 import {
@@ -497,9 +503,10 @@ export function createPrototypeRuntime(
     project.pages.map((page) => [page.route, page]),
   );
   const themeIds = new Set(tokens.themes.map((theme) => theme.id));
-  const animationsById = new Map((project.animations ?? []).map((clip) => [clip.id, clip]));
 
   let activePageId = initialPage.id;
+  let activeScopeKind: 'page' | 'component' = 'page';
+  let activeScopedAnimations: readonly AnimationClip[] = resolvePageMotionClipIndex(project, initialPage).allClips;
   let activeRoute = initialPage.route;
   let activeThemeId = tokens.activeThemeId;
   let mounted = false;
@@ -610,6 +617,8 @@ export function createPrototypeRuntime(
 
   const loadPageContext = (page: FolioPage, preserveVariables: boolean) => {
     activePageId = page.id;
+    activeScopeKind = 'page';
+    activeScopedAnimations = resolvePageMotionClipIndex(project, page).allClips;
     activeRoute = page.route;
     astNodesById = new Map(page.document.nodes.map((node) => [node.id, node]));
     const applicable = getApplicableGraphsForPage(project, page.id);
@@ -659,6 +668,8 @@ export function createPrototypeRuntime(
 
   const loadComponentContext = (component: ComponentDefinition, preserveVariables: boolean) => {
     activePageId = component.id;
+    activeScopeKind = 'component';
+    activeScopedAnimations = resolveComponentMasterMotionClips(project, component.id).allClips;
     activeRoute = initialPage.route;
     astNodesById = new Map(component.document.nodes.map((node) => [node.id, node]));
     const applicable = project.logicGraphs.filter(
@@ -1315,7 +1326,7 @@ export function createPrototypeRuntime(
                   candidateGraph.instanceId,
                   astNodesById,
                   componentsById,
-                  project.animations,
+                  activeScopedAnimations,
                   tokens,
                 )
               : null;
@@ -2492,17 +2503,31 @@ export function createPrototypeRuntime(
           const clipId =
             explicitClipId
             || (getNodeTargetMode(node) === 'pipeline' ? (ctx.origin?.animationIds[0] ?? '') : '');
-          const clip = clipId ? animationsById.get(clipId) : undefined;
+          const targetId = resolvePipelineTargetLayerId(node, ctx);
+          const resolvedClip = clipId
+            ? resolveAnimationClipInContext(
+                project,
+                clipId,
+                activeScopeKind === 'component'
+                  ? { scope: 'component', componentId: activePageId }
+                  : {
+                      scope: 'page',
+                      pageId: activePageId,
+                      instanceId: next.indexed.instanceId,
+                      targetNodeId: targetId || undefined,
+                    },
+              ).resolved
+            : null;
+          const clip = resolvedClip?.clip;
           if (clip && (command === 'play' || command === 'reverse')) {
-            playedAnimations.push(clip.id);
+            playedAnimations.push(resolvedClip.scopedClipId);
           } else if (node.type === 'action.play-animation' && !clip) {
             warnings.push(`Play Animation "${node.id}" references unknown clip "${clipId}".`);
             break;
           }
-          const targetId = resolvePipelineTargetLayerId(node, ctx);
           const stepPayload: PipelineStepOutput = {
             command,
-            ...(clip ? { clipId: clip.id, clipName: clip.name } : { targetNodeId: targetId }),
+            ...(clip ? { clipId: resolvedClip.scopedClipId, clipName: clip.name } : { targetNodeId: targetId }),
           };
           const nextCtx = clonePipelineContextWithStep(ctx, node.id, stepPayload);
           trace.push({
@@ -2921,7 +2946,7 @@ export function createPrototypeRuntime(
             indexed.instanceId,
             astNodesById,
             componentsById,
-            project.animations,
+            activeScopedAnimations,
             tokens,
           )
         : null;
@@ -2983,7 +3008,7 @@ export function createPrototypeRuntime(
       nodeId,
       astNodesById,
       componentsById,
-      project.animations,
+      activeScopedAnimations,
       tokens,
     );
     const starters: ExecutionQueueItem[] = [];
@@ -3171,7 +3196,7 @@ export function createPrototypeRuntime(
                       indexed.instanceId,
                       astNodesById,
                       componentsById,
-                      project.animations,
+                      activeScopedAnimations,
                       tokens,
                     )
                   : null;

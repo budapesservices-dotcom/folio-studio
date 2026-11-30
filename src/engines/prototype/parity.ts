@@ -31,6 +31,10 @@ import type {
 } from '../../core/document/types';
 import { toKebabCase } from '../codegen/sanitize';
 import { buildLivePreviewAnimationPayload } from '../animation/codegen';
+import {
+  resolveAnimationClipInContext,
+  resolvePageMotionClipIndex,
+} from '../animation/clipResolver';
 import { isBuiltInLogicNodeType, type BuiltInLogicNodeType } from './catalog';
 import {
   COMPONENT_INSTANCE_NODE_SEP,
@@ -377,6 +381,7 @@ export function compilePageLogicRuntimeConfig(
   const astNodesById = new Map(page.document.nodes.map((node) => [node.id, node]));
   const componentsById = new Map(project.components.map((comp) => [comp.id, comp]));
   const { expandedInstances } = collectPageComponentInstances(project, page);
+  const pageClipIndex = resolvePageMotionClipIndex(project, page);
 
   const nodeMeta: Record<string, CompiledRuntimeNodeMeta> = {};
   for (const node of page.document.nodes) {
@@ -384,7 +389,7 @@ export function compilePageLogicRuntimeConfig(
       node.id,
       astNodesById,
       componentsById,
-      project.animations,
+      pageClipIndex.allClips,
       tokens,
     );
     const fill = extractNodeFill(node);
@@ -425,7 +430,7 @@ export function compilePageLogicRuntimeConfig(
         scopedId,
         astNodesById,
         componentsById,
-        project.animations,
+        pageClipIndex.allClips,
         tokens,
       );
       const childFill = extractNodeFill(resolvedChild);
@@ -544,11 +549,40 @@ export function compilePageLogicRuntimeConfig(
       ...(instanceId ? { instanceId } : {}),
       nodes: graph.nodes
         .filter((node) => isBuiltInLogicNodeType(node.type))
-        .map((node) => ({
-          id: node.id,
-          type: node.type,
-          data: sanitizeNodeDataForRuntime(node),
-        })),
+        .map((node) => {
+          const sanitized = sanitizeNodeDataForRuntime(node);
+          if (
+            (node.type === 'action.play-animation' ||
+              node.type === 'action.media-animation' ||
+              (node.type === 'event.on-lifecycle' && sanitized.trigger === 'animation-end')) &&
+            typeof sanitized.clipId === 'string' &&
+            sanitized.clipId.trim().length > 0
+          ) {
+            const rawClipId = sanitized.clipId.trim();
+            const rawTargetId = typeof sanitized.targetNodeId === 'string' ? sanitized.targetNodeId.trim() : '';
+            const resolved = resolveAnimationClipInContext(project, rawClipId, {
+              scope: 'page',
+              pageId: page.id,
+              instanceId,
+              targetNodeId: rawTargetId || undefined,
+            }).resolved;
+            if (resolved && resolved.scopedClipId !== rawClipId) {
+              return {
+                id: node.id,
+                type: node.type,
+                data: {
+                  ...sanitized,
+                  clipId: resolved.scopedClipId,
+                },
+              };
+            }
+          }
+          return {
+            id: node.id,
+            type: node.type,
+            data: sanitized,
+          };
+        }),
       connections: graph.connections.map((conn) => ({
         sourceNodeId: conn.sourceNodeId,
         sourcePortId: conn.sourcePortId,

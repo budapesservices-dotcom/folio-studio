@@ -39,6 +39,7 @@ import {
   SET_LAYER_ACTIONS_FIELD,
   rewriteSetLayerActionsForComponentInstance,
 } from './setLayerActions';
+import { rewriteComponentClipIdForInstance } from '../animation/clipResolver';
 
 export const COMPONENT_INSTANCE_NODE_SEP = '__';
 export const COMPONENT_INSTANCE_VAR_SEP = '::';
@@ -171,6 +172,7 @@ function rewriteTemplateLocalVariables(
 }
 
 function expandComponentGraphForInstance(
+  project: FolioProject,
   graph: LogicGraph,
   instance: ExpandedComponentInstance,
 ): {
@@ -264,6 +266,26 @@ function expandComponentGraphForInstance(
       }
     }
 
+    // 7. Rewrite Component-owned animation clip references (`clip-1` -> `${instanceId}__clip-1`,
+    //    nested `child__clip-1` -> `${instanceId}__child__clip-1`) without touching `project.animations`
+    if (
+      (node.type === 'action.play-animation' ||
+        node.type === 'action.media-animation' ||
+        (node.type === 'event.on-lifecycle' && node.data.trigger === 'animation-end')) &&
+      typeof nextData.clipId === 'string' &&
+      nextData.clipId.trim().length > 0
+    ) {
+      const rewrittenClipId = rewriteComponentClipIdForInstance(
+        project,
+        instance.master,
+        instanceId,
+        nextData.clipId.trim(),
+      );
+      if (rewrittenClipId) {
+        nextData.clipId = rewrittenClipId;
+      }
+    }
+
     return {
       ...node,
       data: nextData,
@@ -321,7 +343,7 @@ export function resolveApplicableGraphsForPage(
     const compGraphs = componentGraphsByCompId.get(instance.componentId);
     if (!compGraphs || compGraphs.length === 0) continue;
     for (const compGraph of compGraphs) {
-      const expanded = expandComponentGraphForInstance(compGraph, instance);
+      const expanded = expandComponentGraphForInstance(project, compGraph, instance);
       expandedComponentGraphs.push(expanded.graph);
       instanceMetaByGraphId.set(expanded.graph.id, expanded.meta);
     }

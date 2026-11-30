@@ -99,4 +99,60 @@ export {
   type SvgMorphTrackSmilResult,
 } from './svgExport';
 
+export type {
+  BoneBehaviorCapabilities,
+  MotionBlendMode,
+  MotionClipOwnerContext,
+  MotionClipScope,
+  MotionEvaluationContext,
+  MotionEvaluationResult,
+  MotionEvaluationStage,
+  MotionPoseLayer,
+  MotionPoseMap,
+  MotionRenderingAdapter,
+  MotionSourceKind,
+  ResolvedMotionClip,
+} from './runtimeContracts';
+
+export {
+  collectAffectedNodeIndices,
+  getPreparedTransformHierarchy,
+  type PreparedTransformHierarchy,
+} from './transformHierarchy';
+
+export {
+  composeMotionPoseLayers,
+  findKeyframeSegmentIndex,
+  getPreparedAnimationClip,
+  getPreparedTrack,
+  type PreparedAnimationClip,
+  type PreparedMorphSegment,
+  type PreparedTrack,
+} from './preparedClip';
+
+export {
+  buildScopedComponentClipId,
+  clipHasPlayableData,
+  collectScopedComponentAnimationsFromNodes,
+  resolveAnimationClipInContext,
+  resolveComponentMasterMotionClips,
+  resolvePageMotionClipIndex,
+  rewriteComponentClipIdForInstance,
+  slugifyMotionId,
+  type ClipResolutionOutcome,
+  type ClipResolutionRequest,
+  type ComponentMasterMotionClipIndex,
+  type PageMotionClipIndex,
+  type ScopedComponentInstanceAnimationsResult,
+} from './clipResolver';
+
+export {
+  createMotionRuntimeClock,
+  prefersReducedMotion,
+  type MotionClockHost,
+  type MotionRuntimeClock,
+  type MotionRuntimeClockOptions,
+} from './runtimeClock';
+
+
 

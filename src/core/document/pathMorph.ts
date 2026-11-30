@@ -1397,6 +1397,7 @@ function packMatchedContours(
 const preparedPairCache = new Map<string, PreparedMorphPair>();
 let cacheHits = 0;
 let cacheMisses = 0;
+let morphCacheEpoch = 0;
 
 export function getMorphCacheStats(): MorphCacheStats {
   return {
@@ -1407,10 +1408,19 @@ export function getMorphCacheStats(): MorphCacheStats {
   };
 }
 
+export function getMorphCacheEpoch(): number {
+  return morphCacheEpoch;
+}
+
+export function recordMorphPreparedHit(): void {
+  cacheHits += 1;
+}
+
 export function clearMorphPairCache(): void {
   preparedPairCache.clear();
   cacheHits = 0;
   cacheMisses = 0;
+  morphCacheEpoch += 1;
 }
 
 function computeContourCentroid(points: readonly PathMorphPoint[]): { x: number; y: number } {

@@ -22,7 +22,6 @@ import { scalePathNodeGeometry } from '../../core/document/vector';
 import {
   applyMorphGeometryToDesignNode,
   createMorphPresetSnapshot,
-  evaluateMorphSnapshotsToAnchors,
   extractMorphSnapshotFromNode,
   interpolatePathMorph,
   type EvaluatedMorphGeometry,
@@ -35,6 +34,20 @@ import {
   evaluateMotionPathBindingAtTime,
 } from '../../core/document/pathStudio';
 import { evaluateEasing } from './easing';
+import type { AnimatedNodePose } from './runtimeContracts';
+import {
+  evaluatePreparedMorphTrackAtSegment,
+  findKeyframeSegmentIndex,
+  getPreparedAnimationClip,
+  getPreparedTrack,
+  type PreparedTrack,
+} from './preparedClip';
+import {
+  collectAffectedNodeIndices,
+  getPreparedTransformHierarchy,
+} from './transformHierarchy';
+
+export type { AnimatedNodePose } from './runtimeContracts';
 
 export const MODERN_EFFECT_ANIMATABLE_PROPERTIES: readonly AnimatableProperty[] = Object.freeze([
   'layerBlur',
@@ -113,45 +126,7 @@ export const ANIMATABLE_PROPERTY_META: Readonly<Record<AnimatableProperty, {
   grayscale: { label: 'Grayscale', unit: '%', step: 1, min: 0, max: 100, kind: 'number' },
 });
 
-export interface AnimatedNodePose {
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  opacity?: number;
-  rotation?: number;
-  scale?: number;
-  radius?: number;
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-  pathMorph?: string;
-  /** Pre-evaluated morph geometry produced directly from cached PreparedMorphPair (zero JSON overhead). */
-  pathMorphGeometry?: EvaluatedMorphGeometry;
-  motionPathProgress?: number;
-  motionPathStart?: number;
-  motionPathEnd?: number;
-  motionPathOffset?: number;
-  motionPathCenterX?: number;
-  motionPathCenterY?: number;
-  motionPathAutoOrient?: boolean;
-  motionPathRotationDeg?: number;
-  trimStart?: number;
-  trimEnd?: number;
-  trimOffset?: number;
-  trimMode?: TrimPathMode;
-  layerBlur?: number;
-  backdropBlur?: number;
-  shadowOffsetX?: number;
-  shadowOffsetY?: number;
-  shadowBlur?: number;
-  shadowSpread?: number;
-  shadowOpacity?: number;
-  brightness?: number;
-  contrast?: number;
-  saturate?: number;
-  grayscale?: number;
-}
+// AnimatedNodePose is canonically defined in ./runtimeContracts and re-exported above.
 
 export interface MotionPresetDefinition {
   id: 'hero-entrance' | 'orbit-float' | 'pulse-glow' | 'motion-path-cruise' | 'trim-logo-reveal';
@@ -278,143 +253,147 @@ export function sortKeyframes(keyframes: readonly AnimationKeyframe[]): Animatio
  * Evaluates a single animation track at `timeMs`.
  * Returns `undefined` if the track has no keyframes.
  */
+function clampEndpointPropertyValue(
+  property: AnimatableProperty,
+  val: number | string,
+): number | string {
+  if (property === 'opacity' || property === 'shadowOpacity') {
+    return roundTo3(clamp(Number(val), 0, 1));
+  }
+  if (
+    property === 'trimStart' ||
+    property === 'trimEnd' ||
+    property === 'motionPathStart' ||
+    property === 'motionPathEnd'
+  ) {
+    return roundTo2(clamp(Number(val), 0, 100));
+  }
+  if (property === 'trimOffset' || property === 'motionPathProgress') {
+    return roundTo2(clamp(Number(val), -1000, 1000));
+  }
+  if (property === 'motionPathOffset') {
+    return roundTo2(clamp(Number(val), -4000, 4000));
+  }
+  return val;
+}
+
+function evaluatePreparedTrackAtTime(
+  prepared: PreparedTrack,
+  timeMs: number,
+): number | string | undefined {
+  const sorted = prepared.sortedKeyframes;
+  const len = sorted.length;
+  if (len === 0) return undefined;
+  const property = prepared.track.property;
+  const times = prepared.times;
+
+  if (len === 1 || timeMs <= times[0]) {
+    return clampEndpointPropertyValue(property, sorted[0].value);
+  }
+  const lastIdx = len - 1;
+  if (timeMs >= times[lastIdx]) {
+    return clampEndpointPropertyValue(property, sorted[lastIdx].value);
+  }
+
+  const segIdx = findKeyframeSegmentIndex(times, timeMs);
+  const start = sorted[segIdx];
+  const end = sorted[segIdx + 1];
+  const span = end.timeMs - start.timeMs;
+  if (span <= 0) return end.value;
+  const rawT = (timeMs - start.timeMs) / span;
+  const easedT = evaluateEasing(end.easing, rawT);
+
+  if (property === 'fill' || property === 'stroke') {
+    return interpolateColor(String(start.value), String(end.value), easedT);
+  }
+  if (property === 'pathMorph') {
+    return interpolatePathMorph(String(start.value), String(end.value), easedT);
+  }
+
+  const startNum = Number(start.value);
+  const endNum = Number(end.value);
+  const interpolated = startNum + (endNum - startNum) * easedT;
+  if (property === 'opacity' || property === 'shadowOpacity') {
+    return roundTo3(clamp(interpolated, 0, 1));
+  }
+  if (property === 'scale') return roundTo3(clamp(interpolated, 0.05, 10));
+  if (property === 'width' || property === 'height') return roundTo2(clamp(interpolated, 1, 20000));
+  if (property === 'radius' || property === 'strokeWidth') return roundTo2(clamp(interpolated, 0, 2000));
+  if (
+    property === 'trimStart' ||
+    property === 'trimEnd' ||
+    property === 'motionPathStart' ||
+    property === 'motionPathEnd'
+  ) {
+    return roundTo2(clamp(interpolated, 0, 100));
+  }
+  if (property === 'trimOffset' || property === 'motionPathProgress') {
+    return roundTo2(clamp(interpolated, -1000, 1000));
+  }
+  if (property === 'motionPathOffset') {
+    return roundTo2(clamp(interpolated, -4000, 4000));
+  }
+  if (property === 'layerBlur' || property === 'backdropBlur' || property === 'shadowBlur') {
+    return roundTo2(clamp(interpolated, 0, 200));
+  }
+  if (property === 'shadowOffsetX' || property === 'shadowOffsetY') {
+    return roundTo2(clamp(interpolated, -500, 500));
+  }
+  if (property === 'shadowSpread') {
+    return roundTo2(clamp(interpolated, -100, 100));
+  }
+  if (property === 'brightness' || property === 'contrast' || property === 'saturate') {
+    return roundTo2(clamp(interpolated, 0, 300));
+  }
+  if (property === 'grayscale') {
+    return roundTo2(clamp(interpolated, 0, 100));
+  }
+  return roundTo2(interpolated);
+}
+
+/**
+ * Evaluates a single animation track at `timeMs`.
+ * Returns `undefined` if the track has no keyframes.
+ */
 export function evaluateTrackAtTime(
   track: AnimationTrack,
   timeMs: number,
 ): number | string | undefined {
   if (track.keyframes.length === 0) return undefined;
-  const sorted = sortKeyframes(track.keyframes);
-  if (sorted.length === 1 || timeMs <= sorted[0].timeMs) {
-    const val = sorted[0].value;
-    if (track.property === 'opacity' || track.property === 'shadowOpacity') {
-      return roundTo3(clamp(Number(val), 0, 1));
-    }
-    if (track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'motionPathStart' || track.property === 'motionPathEnd') {
-      return roundTo2(clamp(Number(val), 0, 100));
-    }
-    if (track.property === 'trimOffset' || track.property === 'motionPathProgress') {
-      return roundTo2(clamp(Number(val), -1000, 1000));
-    }
-    if (track.property === 'motionPathOffset') {
-      return roundTo2(clamp(Number(val), -4000, 4000));
-    }
-    return val;
-  }
-  const last = sorted[sorted.length - 1];
-  if (timeMs >= last.timeMs) {
-    const val = last.value;
-    if (track.property === 'opacity' || track.property === 'shadowOpacity') {
-      return roundTo3(clamp(Number(val), 0, 1));
-    }
-    if (track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'motionPathStart' || track.property === 'motionPathEnd') {
-      return roundTo2(clamp(Number(val), 0, 100));
-    }
-    if (track.property === 'trimOffset' || track.property === 'motionPathProgress') {
-      return roundTo2(clamp(Number(val), -1000, 1000));
-    }
-    if (track.property === 'motionPathOffset') {
-      return roundTo2(clamp(Number(val), -4000, 4000));
-    }
-    return val;
-  }
-
-  for (let i = 0; i < sorted.length - 1; i += 1) {
-    const start = sorted[i];
-    const end = sorted[i + 1];
-    if (timeMs >= start.timeMs && timeMs <= end.timeMs) {
-      const span = end.timeMs - start.timeMs;
-      if (span <= 0) return end.value;
-      const rawT = (timeMs - start.timeMs) / span;
-      const easedT = evaluateEasing(end.easing, rawT);
-
-      if (track.property === 'fill' || track.property === 'stroke') {
-        return interpolateColor(String(start.value), String(end.value), easedT);
-      }
-      if (track.property === 'pathMorph') {
-        return interpolatePathMorph(String(start.value), String(end.value), easedT);
-      }
-
-      const startNum = Number(start.value);
-      const endNum = Number(end.value);
-      const interpolated = startNum + (endNum - startNum) * easedT;
-      if (track.property === 'opacity' || track.property === 'shadowOpacity') {
-        return roundTo3(clamp(interpolated, 0, 1));
-      }
-      if (track.property === 'scale') return roundTo3(clamp(interpolated, 0.05, 10));
-      if (track.property === 'width' || track.property === 'height') return roundTo2(clamp(interpolated, 1, 20000));
-      if (track.property === 'radius' || track.property === 'strokeWidth') return roundTo2(clamp(interpolated, 0, 2000));
-      if (track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'motionPathStart' || track.property === 'motionPathEnd') {
-        return roundTo2(clamp(interpolated, 0, 100));
-      }
-      if (track.property === 'trimOffset' || track.property === 'motionPathProgress') {
-        return roundTo2(clamp(interpolated, -1000, 1000));
-      }
-      if (track.property === 'motionPathOffset') {
-        return roundTo2(clamp(interpolated, -4000, 4000));
-      }
-      if (track.property === 'layerBlur' || track.property === 'backdropBlur' || track.property === 'shadowBlur') {
-        return roundTo2(clamp(interpolated, 0, 200));
-      }
-      if (track.property === 'shadowOffsetX' || track.property === 'shadowOffsetY') {
-        return roundTo2(clamp(interpolated, -500, 500));
-      }
-      if (track.property === 'shadowSpread') {
-        return roundTo2(clamp(interpolated, -100, 100));
-      }
-      if (track.property === 'brightness' || track.property === 'contrast' || track.property === 'saturate') {
-        return roundTo2(clamp(interpolated, 0, 300));
-      }
-      if (track.property === 'grayscale') {
-        return roundTo2(clamp(interpolated, 0, 100));
-      }
-      return roundTo2(interpolated);
-    }
-  }
-  return last.value;
+  return evaluatePreparedTrackAtTime(getPreparedTrack(track), timeMs);
 }
 
 /**
  * Hot-path evaluator for `pathMorph` tracks that reads directly from cached
- * `PreparedMorphPair` Float64Array buffers without per-frame JSON.stringify/parse.
+ * `PreparedTrack` morph segments (`PreparedMorphPair` Float64Array buffers)
+ * without per-frame keyframe sorting or JSON.stringify/parse.
  */
-function evaluateMorphTrackToGeometry(
-  track: AnimationTrack,
+function evaluatePreparedMorphTrackToGeometry(
+  prepared: PreparedTrack,
   timeMs: number,
 ): EvaluatedMorphGeometry | null {
-  if (track.keyframes.length === 0) return null;
-  const sorted = sortKeyframes(track.keyframes);
-  const idPrefix = `${track.targetNodeId}-pt`;
-  if (sorted.length === 1 || timeMs <= sorted[0].timeMs) {
-    const snapStr = String(sorted[0].value);
-    return evaluateMorphSnapshotsToAnchors(snapStr, snapStr, 0, undefined, idPrefix);
+  const sorted = prepared.sortedKeyframes;
+  const len = sorted.length;
+  if (len === 0) return null;
+  const idPrefix = `${prepared.track.targetNodeId}-pt`;
+  const times = prepared.times;
+
+  if (len === 1 || timeMs <= times[0]) {
+    return evaluatePreparedMorphTrackAtSegment(prepared, -1, 0, idPrefix);
   }
-  const last = sorted[sorted.length - 1];
-  if (timeMs >= last.timeMs) {
-    const snapStr = String(last.value);
-    return evaluateMorphSnapshotsToAnchors(snapStr, snapStr, 1, undefined, idPrefix);
+  if (timeMs >= times[len - 1]) {
+    return evaluatePreparedMorphTrackAtSegment(prepared, len - 1, 1, idPrefix);
   }
-  for (let i = 0; i < sorted.length - 1; i += 1) {
-    const start = sorted[i];
-    const end = sorted[i + 1];
-    if (timeMs >= start.timeMs && timeMs <= end.timeMs) {
-      const span = end.timeMs - start.timeMs;
-      if (span <= 0) {
-        const endStr = String(end.value);
-        return evaluateMorphSnapshotsToAnchors(endStr, endStr, 1, undefined, idPrefix);
-      }
-      const rawT = (timeMs - start.timeMs) / span;
-      const easedT = evaluateEasing(end.easing, rawT);
-      return evaluateMorphSnapshotsToAnchors(
-        String(start.value),
-        String(end.value),
-        easedT,
-        undefined,
-        idPrefix,
-      );
-    }
+  const segIdx = findKeyframeSegmentIndex(times, timeMs);
+  const start = sorted[segIdx];
+  const end = sorted[segIdx + 1];
+  const span = end.timeMs - start.timeMs;
+  if (span <= 0) {
+    return evaluatePreparedMorphTrackAtSegment(prepared, segIdx, 1, idPrefix);
   }
-  const endStr = String(last.value);
-  return evaluateMorphSnapshotsToAnchors(endStr, endStr, 1, undefined, idPrefix);
+  const rawT = (timeMs - start.timeMs) / span;
+  const easedT = evaluateEasing(end.easing, rawT);
+  return evaluatePreparedMorphTrackAtSegment(prepared, segIdx, easedT, idPrefix);
 }
 
 /**
@@ -436,7 +415,7 @@ export function hasActiveMotionPathForNode(
   nodeId: string,
 ): boolean {
   if (!clip?.motionPaths || clip.motionPaths.length === 0) return false;
-  return clip.motionPaths.some((mp) => mp.targetNodeId === nodeId && mp.points.length >= 2);
+  return getPreparedAnimationClip(clip).motionPathNodeIds.has(nodeId);
 }
 
 /**
@@ -455,36 +434,27 @@ export function evaluateClipAtTime(
   clip: AnimationClip,
   timeMs: number,
 ): Record<string, AnimatedNodePose> {
-  const effectiveTime = clip.durationMs <= 0
+  const preparedClip = getPreparedAnimationClip(clip);
+  const effectiveTime = preparedClip.durationMs <= 0
     ? 0
-    : clip.loop && timeMs > clip.durationMs
-      ? timeMs % clip.durationMs
-      : clamp(timeMs, 0, clip.durationMs);
-
-  const motionPathNodeIds = new Set<string>(
-    (clip.motionPaths ?? [])
-      .filter((mp) => mp.points.length >= 2)
-      .map((mp) => mp.targetNodeId),
-  );
+    : preparedClip.loop && timeMs > preparedClip.durationMs
+      ? timeMs % preparedClip.durationMs
+      : clamp(timeMs, 0, preparedClip.durationMs);
 
   const poses: Record<string, AnimatedNodePose> = {};
-  for (const track of clip.tracks) {
-    // Defense-in-depth: Motion Path owns X/Y positioning; ignore any legacy X/Y tracks to prevent collision.
-    if (
-      (track.property === 'x' || track.property === 'y') &&
-      motionPathNodeIds.has(track.targetNodeId)
-    ) {
-      continue;
-    }
+  const activeTracks = preparedClip.activeTracks;
+  for (let i = 0; i < activeTracks.length; i += 1) {
+    const preparedTrack = activeTracks[i];
+    const track = preparedTrack.track;
     if (track.property === 'pathMorph') {
-      const morphGeom = evaluateMorphTrackToGeometry(track, effectiveTime);
+      const morphGeom = evaluatePreparedMorphTrackToGeometry(preparedTrack, effectiveTime);
       if (morphGeom) {
         const pose = poses[track.targetNodeId] ?? (poses[track.targetNodeId] = {});
         pose.pathMorphGeometry = morphGeom;
       }
       continue;
     }
-    const value = evaluateTrackAtTime(track, effectiveTime);
+    const value = evaluatePreparedTrackAtTime(preparedTrack, effectiveTime);
     if (value === undefined) continue;
     const pose = poses[track.targetNodeId] ?? (poses[track.targetNodeId] = {});
     if (track.property === 'fill') {
@@ -503,10 +473,12 @@ export function evaluateClipAtTime(
   }
 
   // Evaluate Motion Path bindings (with keyframed path geometry + independent Start/End/Offset channels)
-  if (clip.motionPaths && clip.motionPaths.length > 0) {
-    const defaultProgressPct = clip.durationMs > 0 ? (effectiveTime / clip.durationMs) * 100 : 0;
-    for (const binding of clip.motionPaths) {
-      if (binding.points.length < 2) continue;
+  const activeMotionPaths = preparedClip.activeMotionPaths;
+  if (activeMotionPaths.length > 0) {
+    const defaultProgressPct =
+      preparedClip.durationMs > 0 ? (effectiveTime / preparedClip.durationMs) * 100 : 0;
+    for (let i = 0; i < activeMotionPaths.length; i += 1) {
+      const binding = activeMotionPaths[i];
       const pose = poses[binding.targetNodeId] ?? (poses[binding.targetNodeId] = {});
       const progressPct = pose.motionPathProgress !== undefined
         ? pose.motionPathProgress
@@ -540,33 +512,31 @@ export function evaluateClipAtTime(
 /**
  * Applies evaluated poses as a pure non-destructive visual overlay onto a FolioDocument
  * for live Main Canvas playback and scrubbing without mutating canonical AST state.
+ *
+ * Uses WeakMap-cached `PreparedTransformHierarchy` so static subtrees are skipped
+ * in O(1) without per-frame map/ancestor allocations.
  */
 export function applyAnimatedPosesToDocument(
   document: FolioDocument,
   poses: Readonly<Record<string, AnimatedNodePose>>,
 ): FolioDocument {
-  const poseKeys = Object.keys(poses);
-  if (poseKeys.length === 0) return document;
+  let hasAnyPose = false;
+  for (const _key in poses) {
+    hasAnyPose = true;
+    break;
+  }
+  if (!hasAnyPose) return document;
 
-  const nodeById = new Map<string, DesignNode>(document.nodes.map((n) => [n.id, n]));
-  const getAncestorChain = (node: DesignNode): DesignNode[] => {
-    const chain: DesignNode[] = [];
-    let curParentId = node.parentId;
-    const visited = new Set<string>([node.id]);
-    while (curParentId && !visited.has(curParentId)) {
-      visited.add(curParentId);
-      const anc = nodeById.get(curParentId);
-      if (!anc) break;
-      chain.push(anc);
-      curParentId = anc.parentId;
-    }
-    return chain;
-  };
+  const hierarchy = getPreparedTransformHierarchy(document.nodes);
+  const affectedIndices = collectAffectedNodeIndices(hierarchy, poses);
+  if (affectedIndices.length === 0) return document;
 
-  let changed = false;
-  const nextNodes = document.nodes.map((node) => {
+  let nextNodes: DesignNode[] | null = null;
+  for (let idxPos = 0; idxPos < affectedIndices.length; idxPos += 1) {
+    const nodeIndex = affectedIndices[idxPos];
+    const node = document.nodes[nodeIndex];
     const pose = poses[node.id];
-    const ancestors = getAncestorChain(node);
+    const ancestors = hierarchy.ancestorsByNodeId.get(node.id);
 
     // Nearest animated ancestor provides inherited world displacement & frame rotation/opacity
     let inheritedDx = 0;
@@ -577,45 +547,47 @@ export function applyAnimatedPosesToDocument(
     let orbitOriginY = 0;
     let hasOrbit = false;
 
-    for (const anc of ancestors) {
-      const ancPose = poses[anc.id];
-      if (!ancPose) continue;
-      const ancW = ancPose.width !== undefined ? Math.max(1, roundTo2(ancPose.width)) : anc.width;
-      const ancH = ancPose.height !== undefined ? Math.max(1, roundTo2(ancPose.height)) : anc.height;
-      const ancX = ancPose.motionPathCenterX !== undefined
-        ? roundTo2(ancPose.motionPathCenterX - ancW / 2)
-        : ancPose.x;
-      const ancY = ancPose.motionPathCenterY !== undefined
-        ? roundTo2(ancPose.motionPathCenterY - ancH / 2)
-        : ancPose.y;
-      if (inheritedDx === 0 && ancX !== undefined) {
-        inheritedDx = ancX - anc.x;
-      }
-      if (inheritedDy === 0 && ancY !== undefined) {
-        inheritedDy = ancY - anc.y;
-      }
-      const ancEffectiveRot = ancPose.motionPathAutoOrient && ancPose.motionPathRotationDeg !== undefined
-        ? roundTo2(ancPose.motionPathRotationDeg + (ancPose.rotation !== undefined ? ancPose.rotation - (anc.rotation || 0) : 0))
-        : ancPose.rotation;
-      if (!hasOrbit && anc.type !== 'group' && ancEffectiveRot !== undefined) {
-        const dRot = ancEffectiveRot - (anc.rotation || 0);
-        if (Math.abs(dRot) > 0.001) {
-          inheritedRotDelta = dRot;
-          orbitOriginX = (ancX ?? anc.x) + ancW / 2;
-          orbitOriginY = (ancY ?? anc.y) + ancH / 2;
-          hasOrbit = true;
+    if (ancestors) {
+      for (let a = 0; a < ancestors.length; a += 1) {
+        const anc = ancestors[a];
+        const ancPose = poses[anc.id];
+        if (!ancPose) continue;
+        const ancW = ancPose.width !== undefined ? Math.max(1, roundTo2(ancPose.width)) : anc.width;
+        const ancH = ancPose.height !== undefined ? Math.max(1, roundTo2(ancPose.height)) : anc.height;
+        const ancX = ancPose.motionPathCenterX !== undefined
+          ? roundTo2(ancPose.motionPathCenterX - ancW / 2)
+          : ancPose.x;
+        const ancY = ancPose.motionPathCenterY !== undefined
+          ? roundTo2(ancPose.motionPathCenterY - ancH / 2)
+          : ancPose.y;
+        if (inheritedDx === 0 && ancX !== undefined) {
+          inheritedDx = ancX - anc.x;
         }
-      }
-      if (ancPose.opacity !== undefined) {
-        const baseAncOp = anc.opacity > 0.001 ? anc.opacity : 1;
-        inheritedOpacityMul *= clamp(ancPose.opacity, 0, 1) / baseAncOp;
+        if (inheritedDy === 0 && ancY !== undefined) {
+          inheritedDy = ancY - anc.y;
+        }
+        const ancEffectiveRot = ancPose.motionPathAutoOrient && ancPose.motionPathRotationDeg !== undefined
+          ? roundTo2(ancPose.motionPathRotationDeg + (ancPose.rotation !== undefined ? ancPose.rotation - (anc.rotation || 0) : 0))
+          : ancPose.rotation;
+        if (!hasOrbit && anc.type !== 'group' && ancEffectiveRot !== undefined) {
+          const dRot = ancEffectiveRot - (anc.rotation || 0);
+          if (Math.abs(dRot) > 0.001) {
+            inheritedRotDelta = dRot;
+            orbitOriginX = (ancX ?? anc.x) + ancW / 2;
+            orbitOriginY = (ancY ?? anc.y) + ancH / 2;
+            hasOrbit = true;
+          }
+        }
+        if (ancPose.opacity !== undefined) {
+          const baseAncOp = anc.opacity > 0.001 ? anc.opacity : 1;
+          inheritedOpacityMul *= clamp(ancPose.opacity, 0, 1) / baseAncOp;
+        }
       }
     }
 
     const hasInheritedTransform =
       inheritedDx !== 0 || inheritedDy !== 0 || hasOrbit || Math.abs(inheritedOpacityMul - 1) > 0.001;
-    if (!pose && !hasInheritedTransform) return node;
-    changed = true;
+    if (!pose && !hasInheritedTransform) continue;
 
     const baseWidth = pose?.width !== undefined ? Math.max(1, roundTo2(pose.width)) : node.width;
     const baseHeight = pose?.height !== undefined ? Math.max(1, roundTo2(pose.height)) : node.height;
@@ -870,10 +842,13 @@ export function applyAnimatedPosesToDocument(
       } as DesignNode;
     }
 
-    return nextNode;
-  });
+    if (!nextNodes) {
+      nextNodes = document.nodes.slice();
+    }
+    nextNodes[nodeIndex] = nextNode;
+  }
 
-  if (!changed) return document;
+  if (!nextNodes) return document;
   return {
     ...document,
     nodes: nextNodes,
@@ -1069,6 +1044,7 @@ export function createAnimationClip(args: {
   loop?: boolean;
   autoplay?: boolean;
   tracks?: AnimationTrack[];
+  motionPaths?: MotionPathBinding[];
 }): AnimationClip {
   const now = new Date().toISOString();
   return {
@@ -1079,6 +1055,7 @@ export function createAnimationClip(args: {
     loop: args.loop ?? false,
     autoplay: args.autoplay ?? false,
     tracks: args.tracks ?? [],
+    ...(args.motionPaths && args.motionPaths.length > 0 ? { motionPaths: args.motionPaths } : {}),
     createdAt: now,
     updatedAt: now,
   };

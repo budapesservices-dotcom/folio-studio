@@ -536,7 +536,10 @@ export async function renderAnimatedFrameToCanvas(
   }
 
   let frameDoc: FolioDocument = page.document;
-  if (clip && clip.tracks.length > 0) {
+  if (
+    clip &&
+    (clip.tracks.length > 0 || (clip.motionPaths !== undefined && clip.motionPaths.length > 0))
+  ) {
     const poses = evaluateClipAtTime(clip, timeMs);
     frameDoc = applyAnimatedPosesToDocument(page.document, poses);
   }

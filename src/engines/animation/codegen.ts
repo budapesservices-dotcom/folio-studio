@@ -2,7 +2,6 @@ import type {
   AnimationClip,
   AnimationEasing,
   AnimationTrack,
-  ComponentDefinition,
   DesignNode,
   FolioPage,
   FolioProject,
@@ -10,14 +9,13 @@ import type {
   TrimPathMode,
   VisualEffect,
 } from '../../core/document/types';
-import { resolveComponentInstanceNodes } from '../../core/document/components';
 import { getProjectDesignTokens } from '../../core/document/tokens';
+import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import {
   formatColorWithAlpha,
   getVisibleEffects,
   parseColorWithAlpha,
 } from '../../core/document/styling';
-import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import { evaluateTrackAtTime, sortKeyframes } from './evaluator';
 import { easingToCubicBezier, evaluateEasing, isMultiPointEasing, toCssTimingFunction } from './easing';
 import { sanitizeCssValue } from '../codegen/sanitize';
@@ -32,18 +30,15 @@ import {
   getNodeContourLengths,
   intervalsToSvgStrokeDash,
 } from '../../core/document/pathStudio';
+import {
+  collectScopedComponentAnimationsFromNodes,
+  getClipCssClassName,
+  resolvePageMotionClipIndex,
+  slugifyMotionId,
+} from './clipResolver';
+import type { MotionClipScope } from './runtimeContracts';
 
-function slugifyMotionId(input: string): string {
-  const slug = input
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return slug || 'clip';
-}
-
-export function getClipCssClassName(clip: Pick<AnimationClip, 'id' | 'name'>): string {
-  return `folio-anim-play-${slugifyMotionId(clip.id)}`;
-}
+export { getClipCssClassName };
 
 function getKeyframesName(clipId: string, nodeId: string): string {
   return `folio-kf-${slugifyMotionId(clipId)}-${slugifyMotionId(nodeId)}`;
@@ -264,101 +259,23 @@ function pickDominantEasing(tracks: readonly AnimationTrack[]): string {
  * - Vector `path` nodes (animating SVG `<path>` fill/stroke/stroke-width instead of wrapper box)
  * - Per-segment keyframe easing curves & border-style activation
  */
-const MAX_COMPONENT_ANIM_DEPTH = 8;
-
 /**
  * Recursively collects all embedded `ComponentDefinition.animations` for every
  * `component-instance` placed on `page` (including nested instances), rewriting
  * each child's `targetNodeId` to the exact `data-folio-id` emitted by `htmlCssCompiler`
  * (`${instanceId}__${childNodeId}`).
+ *
+ * Delegates to the unified `clipResolver` to keep one canonical implementation.
  */
 export function collectPageComponentInstanceAnimations(
   project: FolioProject,
   page: FolioPage,
 ): { scopedClips: AnimationClip[]; scopedNodesById: Map<string, DesignNode> } {
-  const scopedClips: AnimationClip[] = [];
-  const scopedNodesById = new Map<string, DesignNode>();
-  if (!project.components || project.components.length === 0) {
-    return { scopedClips, scopedNodesById };
-  }
-
-  const componentsById = new Map<string, ComponentDefinition>(
-    project.components.map((component) => [component.id, component]),
+  const { scopedClips, scopedNodesById } = collectScopedComponentAnimationsFromNodes(
+    project,
+    page.document.nodes,
+    page.id,
   );
-  const tokens = getProjectDesignTokens(project);
-
-  const visitNodes = (
-    nodes: readonly DesignNode[],
-    idPrefix: string,
-    visitedComponentIds: ReadonlySet<string>,
-    depth: number,
-  ) => {
-    if (depth >= MAX_COMPONENT_ANIM_DEPTH) return;
-    for (const node of nodes) {
-      if (node.type !== 'component-instance' || node.onCanvas === false) continue;
-      const master = componentsById.get(node.componentId);
-      if (!master || visitedComponentIds.has(master.id)) continue;
-
-      const emittedInstanceId = idPrefix ? `${idPrefix}${node.id}` : node.id;
-      const childPrefix = `${emittedInstanceId}__`;
-      const resolvedRaw = resolveComponentInstanceNodes(node, master, tokens);
-      const resolvedChildren = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')
-        ? applyAutoLayoutToNodes(resolvedRaw, undefined, tokens)
-        : resolvedRaw;
-
-      const childIdSet = new Set(resolvedChildren.map((child) => child.id));
-      for (const child of resolvedChildren) {
-        const scopedId = `${childPrefix}${child.id}`;
-        const scopedParentId =
-          child.parentId && childIdSet.has(child.parentId)
-            ? `${childPrefix}${child.parentId}`
-            : undefined;
-        scopedNodesById.set(scopedId, {
-          ...child,
-          id: scopedId,
-          ...(scopedParentId ? { parentId: scopedParentId } : { parentId: undefined }),
-        });
-      }
-
-      if (master.animations && master.animations.length > 0) {
-        for (const clip of master.animations) {
-          const mappedTracks = clip.tracks
-            .filter((track) => track.keyframes.length > 0 && childIdSet.has(track.targetNodeId))
-            .map((track) => ({
-              ...track,
-              id: `${childPrefix}${track.id}`,
-              targetNodeId: `${childPrefix}${track.targetNodeId}`,
-            }));
-          const mappedMotionPaths = (clip.motionPaths ?? [])
-            .filter((mp) => mp.points.length >= 2 && childIdSet.has(mp.targetNodeId))
-            .map((mp) => ({
-              ...mp,
-              id: `${childPrefix}${mp.id}`,
-              targetNodeId: `${childPrefix}${mp.targetNodeId}`,
-            }));
-          if (mappedTracks.length > 0 || mappedMotionPaths.length > 0) {
-            scopedClips.push({
-              ...clip,
-              id: `${emittedInstanceId}__${clip.id}`,
-              pageId: page.id,
-              // Embedded component animations play continuously in Live Preview / HTML5 export,
-              // matching `evaluateComponentDocumentAtTime` on the Studio Canvas.
-              autoplay: true,
-              loop: true,
-              tracks: mappedTracks,
-              ...(mappedMotionPaths.length > 0 ? { motionPaths: mappedMotionPaths } : {}),
-            });
-          }
-        }
-      }
-
-      const nextVisited = new Set(visitedComponentIds);
-      nextVisited.add(master.id);
-      visitNodes(resolvedChildren, childPrefix, nextVisited, depth + 1);
-    }
-  };
-
-  visitNodes(page.document.nodes, '', new Set<string>(), 0);
   return { scopedClips, scopedNodesById };
 }
 
@@ -1414,28 +1331,30 @@ export interface LivePreviewAnimationClipDescriptor {
   loop: boolean;
   autoplay: boolean;
   targetNodeIds: string[];
+  scope?: MotionClipScope;
+  componentId?: string;
+  instanceId?: string;
+  sourceClipId?: string;
 }
 
 export function buildLivePreviewAnimationPayload(
   project: FolioProject,
   page: FolioPage,
 ): LivePreviewAnimationClipDescriptor[] {
-  return (project.animations ?? [])
-    .filter((clip) => clip.pageId === page.id)
-    .map((clip) => ({
-      id: clip.id,
-      name: clip.name,
-      className: getClipCssClassName(clip),
-      durationMs: clip.durationMs,
-      loop: clip.loop,
-      autoplay: clip.autoplay,
-      targetNodeIds: [
-        ...new Set([
-          ...clip.tracks.map((track) => track.targetNodeId),
-          ...(clip.motionPaths ?? []).map((mp) => mp.targetNodeId),
-        ]),
-      ],
-    }));
+  const index = resolvePageMotionClipIndex(project, page);
+  return index.allResolved.map((entry) => ({
+    id: entry.scopedClipId,
+    name: entry.clip.name,
+    className: entry.cssClassName,
+    durationMs: entry.clip.durationMs,
+    loop: entry.clip.loop,
+    autoplay: entry.clip.autoplay,
+    targetNodeIds: [...entry.targetNodeIds],
+    scope: entry.owner.scope,
+    ...(entry.owner.componentId ? { componentId: entry.owner.componentId } : {}),
+    ...(entry.owner.instanceId ? { instanceId: entry.owner.instanceId } : {}),
+    sourceClipId: entry.owner.sourceClipId,
+  }));
 }
 
 export type CompiledMorphEasing =

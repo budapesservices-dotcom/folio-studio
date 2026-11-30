@@ -16,6 +16,7 @@ import {
   buildPresetClipForPage,
   captureNodeKeyframeSnapshot,
   createAnimationClip,
+  createMotionRuntimeClock,
   evaluateClipAtTime,
   extractMorphSequenceFromComponent,
   hasKeyframeAtTime,
@@ -164,12 +165,9 @@ export function useMotionPlayback({
     }
   }, [isMotionSurfaceActive]);
 
-  // Frame-accurate requestAnimationFrame playback loop
+  // Frame-accurate unified MotionRuntimeClock playback loop (visibility-aware, leak-free cleanup)
   useEffect(() => {
     if (!isMotionSurfaceActive || !isPlaying || !activeClip) return;
-    let rafId = 0;
-    let cancelled = false;
-    let lastTs: number | null = null;
     const duration = Math.max(100, activeClip.durationMs);
     const loop = activeClip.loop;
     let currentMs = playheadRef.current >= duration ? 0 : playheadRef.current;
@@ -178,42 +176,34 @@ export function useMotionPlayback({
       setPlayheadMs(currentMs);
     }
 
-    const tick = (ts: number) => {
-      if (cancelled) return;
-      if (lastTs === null) {
-        lastTs = ts;
-        rafId = window.requestAnimationFrame(tick);
-        return;
-      }
-      const delta = Math.max(0, Math.min(100, ts - lastTs));
-      lastTs = ts;
-
-      const next = currentMs + delta;
-      if (next >= duration) {
-        if (loop) {
-          currentMs = Math.round(next % duration);
-          playheadRef.current = currentMs;
-          setPlayheadMs(currentMs);
-          rafId = window.requestAnimationFrame(tick);
-        } else {
+    const clock = createMotionRuntimeClock({
+      maxDeltaMs: 100,
+      pauseWhenHidden: true,
+      onTick: (delta) => {
+        const next = currentMs + delta;
+        if (next >= duration) {
+          if (loop) {
+            currentMs = Math.round(next % duration);
+            playheadRef.current = currentMs;
+            setPlayheadMs(currentMs);
+            return true;
+          }
           currentMs = duration;
           playheadRef.current = duration;
           setPlayheadMs(duration);
           setIsPlaying(false);
+          return false;
         }
-        return;
-      }
+        currentMs = Math.round(next);
+        playheadRef.current = currentMs;
+        setPlayheadMs(currentMs);
+        return true;
+      },
+    });
 
-      currentMs = Math.round(next);
-      playheadRef.current = currentMs;
-      setPlayheadMs(currentMs);
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
+    clock.start();
     return () => {
-      cancelled = true;
-      window.cancelAnimationFrame(rafId);
+      clock.dispose();
     };
   }, [isMotionSurfaceActive, isPlaying, activeClip?.id, activeClip?.durationMs, activeClip?.loop]);
 

@@ -356,13 +356,17 @@ export function buildPipelineOriginRef(
 
   const animationIds: string[] = [];
   if (animations && animations.length > 0) {
+    const instancePrefix = root.type === 'component-instance' ? `${layerId}__` : null;
     for (const clip of animations) {
-      const matchesOrigin = clip.tracks.some(
-        (track) =>
-          track.targetNodeId === layerId
-          || track.targetNodeId === root.id
-          || childIdSet.has(track.targetNodeId),
-      );
+      const matchesTarget = (targetId: string): boolean =>
+        targetId === layerId ||
+        targetId === root.id ||
+        childIdSet.has(targetId) ||
+        (instancePrefix !== null && targetId.startsWith(instancePrefix));
+      const matchesOrigin =
+        (instancePrefix !== null && clip.id.startsWith(instancePrefix)) ||
+        clip.tracks.some((track) => matchesTarget(track.targetNodeId)) ||
+        Boolean(clip.motionPaths?.some((mp) => mp.points.length >= 2 && matchesTarget(mp.targetNodeId)));
       if (matchesOrigin) {
         animationIds.push(clip.id);
       }
