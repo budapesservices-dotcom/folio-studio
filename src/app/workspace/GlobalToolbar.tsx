@@ -5,6 +5,7 @@ import type { PathfinderOperation } from '../../core/document/vector';
 import type { CanvasToolId } from '../../core/tools/operationContract';
 import { ToolbarHintBar, type ToolbarHintStore } from '../ToolbarHintBar';
 import type { WorkspacePreferencesLoadResult } from '../workspacePreferences';
+import { GlobalToolbarMenus } from './GlobalToolbarMenus';
 import { GlobalToolbarPanelToggles } from './GlobalToolbarPanelToggles';
 import { GlobalToolbarProjectName } from './GlobalToolbarProjectName';
 import { StudioIcon } from './StudioIcon';
@@ -111,19 +112,6 @@ export interface GlobalToolbarProps {
   onEnterFullscreen: () => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
 }
-
-const TOOLS_MENU_ITEMS: ReadonlyArray<{ id: CanvasToolId; label: string; shortcut: string }> = [
-  { id: 'select', label: 'Select', shortcut: 'V' },
-  { id: 'direct-selection', label: 'Direct Selection', shortcut: 'A' },
-  { id: 'frame', label: 'Frame', shortcut: 'F' },
-  { id: 'draw-rect', label: 'Rectangle', shortcut: 'R' },
-  { id: 'draw-ellipse', label: 'Ellipse', shortcut: 'O' },
-  { id: 'draw-text', label: 'Text', shortcut: 'T' },
-  { id: 'pen', label: 'Pen', shortcut: 'P' },
-  { id: 'curvature', label: 'Curvature', shortcut: 'U' },
-  { id: 'shape-builder', label: 'Shape Builder', shortcut: 'Shift+M' },
-  { id: 'hand', label: 'Hand', shortcut: 'H' },
-];
 
 interface GlobalToolbarInnerProps {
   projectName: string;
@@ -304,6 +292,13 @@ function GlobalToolbarBody({
     }
   };
 
+  const handleRequestNewProject = onRequestNewProject
+    ? () => {
+        setImportError(null);
+        onRequestNewProject();
+      }
+    : undefined;
+
   const runMenuAction = (action: () => void) => {
     onCloseMenus();
     action();
@@ -319,405 +314,45 @@ function GlobalToolbarBody({
           <div class="global-brand-mark" aria-hidden="true" title="Folio Studio">
             <span class="global-brand-glyph">F</span>
           </div>
-          <div class="global-menu-items" ref={menuBarRef}>
-            <div class="global-menu-entry">
-              <button
-                type="button"
-                class="global-menu-item menu-trigger"
-                aria-haspopup="menu"
-                aria-expanded={openMenu === 'file'}
-                onClick={() => onToggleMenu('file')}
-                onMouseEnter={() => {
-                  if (openMenu !== null && openMenu !== 'file') onToggleMenu('file');
-                  onUpdateToolbarHint('FILE', 'Create, open, or export native .flop projects.');
-                }}
-              >
-                File
-              </button>
-              {openMenu === 'file' && (
-                <div class="global-menu-dropdown" role="menu" aria-label="File menu">
-                  {onRequestNewProject && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-testid="file-new-project-btn"
-                      onClick={() => runMenuAction(() => {
-                        setImportError(null);
-                        onRequestNewProject();
-                      })}
-                      disabled={isHydrating}
-                    >
-                      New Project…
-                    </button>
-                  )}
-                  <button type="button" role="menuitem" onClick={handleOpenProjectPickerClick} disabled={isHydrating}>
-                    Open Project…
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => runMenuAction(onExportCurrentProject)} disabled={isHydrating}>
-                    Export Project (.flop)
-                  </button>
-                  {onExportCurrentProjectArchive && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-testid="file-export-archive-btn"
-                      onClick={() => runMenuAction(onExportCurrentProjectArchive)}
-                      disabled={isHydrating}
-                    >
-                      Export Archive (.flop ZIP)
-                    </button>
-                  )}
-                  {onOpenProjectLibrary && (
-                    <>
-                      <div class="global-menu-divider" role="separator" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="file-project-library-btn"
-                        onClick={() => runMenuAction(onOpenProjectLibrary)}
-                        disabled={isHydrating}
-                      >
-                        Local Project Library…
-                      </button>
-                    </>
-                  )}
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" onClick={() => runMenuAction(onExportActiveCanvasSvg)} disabled={isHydrating}>
-                    Export SVG
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => runMenuAction(onExportActiveCanvasPng)} disabled={isHydrating}>
-                    Export PNG (2×)
-                  </button>
-                  {onOpenMotionExport && (
-                    <>
-                      <div class="global-menu-divider" role="separator" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="file-export-animation-btn"
-                        onClick={() => runMenuAction(onOpenMotionExport)}
-                        disabled={isHydrating}
-                      >
-                        Export Animation (MP4, MOV, GIF)…
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-              <input
-                ref={projectFileInputRef}
-                type="file"
-                accept=".flop,application/vnd.folio.project+json,application/zip"
-                aria-label="Choose a FOLIO project file"
-                hidden
-                onChange={handleFileInputChange}
-              />
-            </div>
-
-            <span class="global-menu-separator" aria-hidden="true">|</span>
-
-            <div class="global-menu-entry">
-              <button
-                type="button"
-                class="global-menu-item menu-trigger"
-                aria-haspopup="menu"
-                aria-expanded={openMenu === 'edit'}
-                onClick={() => onToggleMenu('edit')}
-                onMouseEnter={() => {
-                  if (openMenu !== null && openMenu !== 'edit') onToggleMenu('edit');
-                  onUpdateToolbarHint('EDIT', 'History, clipboard, grouping, masking, and selection commands.');
-                }}
-              >
-                Edit
-              </button>
-              {openMenu === 'edit' && (
-                <div class="global-menu-dropdown" role="menu" aria-label="Edit menu">
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.canUndo} onClick={() => runMenuAction(menuActions.onUndo)}>
-                    <span>Undo</span>
-                    <kbd class="global-menu-shortcut">Ctrl+Z</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.canRedo} onClick={() => runMenuAction(menuActions.onRedo)}>
-                    <span>Redo</span>
-                    <kbd class="global-menu-shortcut">Ctrl+Shift+Z</kbd>
-                  </button>
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.hasSelection} onClick={() => runMenuAction(menuActions.onCut)}>
-                    <span>Cut</span>
-                    <kbd class="global-menu-shortcut">Ctrl+X</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.hasSelection} onClick={() => runMenuAction(menuActions.onCopy)}>
-                    <span>Copy</span>
-                    <kbd class="global-menu-shortcut">Ctrl+C</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.hasClipboard} onClick={() => runMenuAction(menuActions.onPaste)}>
-                    <span>Paste</span>
-                    <kbd class="global-menu-shortcut">Ctrl+V</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.hasSelection} onClick={() => runMenuAction(menuActions.onDuplicate)}>
-                    <span>Duplicate</span>
-                    <kbd class="global-menu-shortcut">Ctrl+D</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating} onClick={() => runMenuAction(menuActions.onSelectAll)}>
-                    <span>Select All</span>
-                    <kbd class="global-menu-shortcut">Ctrl+A</kbd>
-                  </button>
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.canGroup} onClick={() => runMenuAction(menuActions.onGroup)}>
-                    <span>Group Layers</span>
-                    <kbd class="global-menu-shortcut">Ctrl+G</kbd>
-                  </button>
-                  {menuActions.onCombine && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-testid="edit-combine-objects-btn"
-                      disabled={isHydrating || !menuActions.canCombine}
-                      onClick={() => runMenuAction(menuActions.onCombine!)}
-                    >
-                      Render to SVG
-                    </button>
-                  )}
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.canUngroup} onClick={() => runMenuAction(menuActions.onUngroup)}>
-                    <span>Ungroup Layers</span>
-                    <kbd class="global-menu-shortcut">Ctrl+Shift+G</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.canMask} onClick={() => runMenuAction(menuActions.onCreateMask)}>
-                    <span>Create Clipping Mask</span>
-                    <kbd class="global-menu-shortcut">Ctrl+M</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.canUnmask} onClick={() => runMenuAction(menuActions.onRemoveMask)}>
-                    <span>Remove Clipping Mask</span>
-                    <kbd class="global-menu-shortcut">Ctrl+Shift+M</kbd>
-                  </button>
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" disabled={isHydrating || !menuActions.hasSelection} onClick={() => runMenuAction(menuActions.onDelete)}>
-                    <span>Delete</span>
-                    <kbd class="global-menu-shortcut">Del</kbd>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <span class="global-menu-separator" aria-hidden="true">|</span>
-
-            <div class="global-menu-entry">
-              <button
-                type="button"
-                class="global-menu-item menu-trigger"
-                aria-haspopup="menu"
-                aria-expanded={openMenu === 'view'}
-                onClick={() => onToggleMenu('view')}
-                onMouseEnter={() => {
-                  if (openMenu !== null && openMenu !== 'view') onToggleMenu('view');
-                  onUpdateToolbarHint('VIEW', 'Workspace display, panels, zoom and window layout controls.');
-                }}
-              >
-                View
-              </button>
-              {openMenu === 'view' && (
-                <div class="global-menu-dropdown" role="menu" aria-label="View menu">
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => runMenuAction(menuActions.onZoomIn)}>
-                    <span>Zoom In</span>
-                    <kbd class="global-menu-shortcut">+</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => runMenuAction(menuActions.onZoomOut)}>
-                    <span>Zoom Out</span>
-                    <kbd class="global-menu-shortcut">−</kbd>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => runMenuAction(menuActions.onZoomReset)}>
-                    <span>Reset Zoom (100%)</span>
-                    <kbd class="global-menu-shortcut">100%</kbd>
-                  </button>
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => runMenuAction(onToggleLayersVisible)}>
-                    <span><span class="global-menu-check">{layersVisible ? '✓' : ''}</span>Layers Sidebar</span>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => runMenuAction(onToggleInspectorVisible)}>
-                    <span><span class="global-menu-check">{inspectorVisible ? '✓' : ''}</span>Inspector Panel</span>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => runMenuAction(onToggleNodeLogic)}>
-                    <span><span class="global-menu-check">{nodeLogicOpen ? '✓' : ''}</span>Node Logic Workspace</span>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => runMenuAction(onToggleCodeWorkspace)}>
-                    <span><span class="global-menu-check">{codeWorkspaceOpen ? '✓' : ''}</span>Code &amp; Preview Studio</span>
-                  </button>
-                  <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => runMenuAction(onToggleMotionTimeline)}>
-                    <span><span class="global-menu-check">{motionTimelineOpen ? '✓' : ''}</span>Motion Timeline</span>
-                  </button>
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" onClick={() => runMenuAction(onResetWindowLayout)}>
-                    Reset Window Layout
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <span class="global-menu-separator" aria-hidden="true">|</span>
-
-            <div class="global-menu-entry">
-              <button
-                type="button"
-                class="global-menu-item menu-trigger"
-                aria-haspopup="menu"
-                aria-expanded={openMenu === 'tools'}
-                onClick={() => onToggleMenu('tools')}
-                onMouseEnter={() => {
-                  if (openMenu !== null && openMenu !== 'tools') onToggleMenu('tools');
-                  onUpdateToolbarHint('TOOLS', 'Switch canvas tools and invoke vector pathfinder or transform operations.');
-                }}
-              >
-                Tools
-              </button>
-              {openMenu === 'tools' && (
-                <div class="global-menu-dropdown" role="menu" aria-label="Tools menu">
-                  {TOOLS_MENU_ITEMS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="menuitem"
-                      class="global-menu-item-with-shortcut"
-                      disabled={isHydrating}
-                      onClick={() => runMenuAction(() => menuActions.onSelectTool(item.id))}
-                    >
-                      <span>
-                        <span class="global-menu-check">{menuActions.activeToolId === item.id ? '✓' : ''}</span>
-                        {item.label}
-                      </span>
-                      <kbd class="global-menu-shortcut">{item.shortcut}</kbd>
-                    </button>
-                  ))}
-                  <div class="global-menu-divider" role="separator" />
-                  {menuActions.onCombine && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-testid="tools-combine-objects-btn"
-                      disabled={isHydrating || !menuActions.canCombine}
-                      onClick={() => runMenuAction(menuActions.onCombine!)}
-                    >
-                      Render to SVG
-                    </button>
-                  )}
-                  <button type="button" role="menuitem" disabled={isHydrating || !menuActions.canPathfinder} onClick={() => runMenuAction(() => menuActions.onPathfinder('unite'))}>
-                    Pathfinder: Unite
-                  </button>
-                  <button type="button" role="menuitem" disabled={isHydrating || !menuActions.canPathfinder} onClick={() => runMenuAction(() => menuActions.onPathfinder('subtract'))}>
-                    Pathfinder: Subtract
-                  </button>
-                  <button type="button" role="menuitem" disabled={isHydrating || !menuActions.canPathfinder} onClick={() => runMenuAction(() => menuActions.onPathfinder('intersect'))}>
-                    Pathfinder: Intersect
-                  </button>
-                  <button type="button" role="menuitem" disabled={isHydrating || !menuActions.canPathfinder} onClick={() => runMenuAction(() => menuActions.onPathfinder('exclude'))}>
-                    Pathfinder: Exclude
-                  </button>
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" disabled={isHydrating || !menuActions.canConvertToPath} onClick={() => runMenuAction(menuActions.onConvertToPath)}>
-                    Convert to Path
-                  </button>
-                  <button type="button" role="menuitem" disabled={isHydrating || !menuActions.hasSelection} onClick={() => runMenuAction(menuActions.onRotate90)}>
-                    Rotate +90°
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <span class="global-menu-separator" aria-hidden="true">|</span>
-
-            <div class="global-menu-entry">
-              <button
-                type="button"
-                class="global-menu-item menu-trigger"
-                aria-haspopup="menu"
-                aria-expanded={openMenu === 'option'}
-                onClick={() => onToggleMenu('option')}
-                onMouseEnter={() => {
-                  if (openMenu !== null && openMenu !== 'option') onToggleMenu('option');
-                  onUpdateToolbarHint('OPTION', 'Design token themes, workspace racks, and layout preferences.');
-                }}
-              >
-                Option
-              </button>
-              {openMenu === 'option' && (
-                <div class="global-menu-dropdown" role="menu" aria-label="Option menu">
-                  <div class="global-menu-section-label">Design Token Theme</div>
-                  {menuActions.themes.map((theme) => (
-                    <button
-                      key={theme.id}
-                      type="button"
-                      role="menuitem"
-                      disabled={isHydrating}
-                      onClick={() => runMenuAction(() => menuActions.onSelectTheme(theme.id))}
-                    >
-                      <span class="global-menu-check">{menuActions.activeThemeId === theme.id ? '✓' : ''}</span>
-                      {theme.name}
-                    </button>
-                  ))}
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" onClick={() => runMenuAction(onToggleTokensRack)}>
-                    <span class="global-menu-check">{tokensRackOpen ? '✓' : ''}</span>
-                    Design Tokens Rack
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => runMenuAction(onTogglePagesRack)}>
-                    <span class="global-menu-check">{pagesRackOpen ? '✓' : ''}</span>
-                    Pages Rack
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => runMenuAction(onToggleComponentRack)}>
-                    <span class="global-menu-check">{componentRackOpen ? '✓' : ''}</span>
-                    Component Rack
-                  </button>
-                  <div class="global-menu-divider" role="separator" />
-                  <button type="button" role="menuitem" onClick={() => runMenuAction(onResetWindowLayout)}>
-                    Reset Window Layout
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <span class="global-menu-separator" aria-hidden="true">|</span>
-
-            <div class="global-menu-entry">
-              <button
-                type="button"
-                class="global-menu-item menu-trigger"
-                aria-haspopup="menu"
-                aria-expanded={openMenu === 'help'}
-                onClick={() => onToggleMenu('help')}
-                onMouseEnter={() => {
-                  if (openMenu !== null && openMenu !== 'help') onToggleMenu('help');
-                  onUpdateToolbarHint('HELP', 'Open the categorized Keyboard Shortcuts cheat sheet.', ['KEY: ?', 'CTRL/CMD + /']);
-                }}
-              >
-                Help
-              </button>
-              {openMenu === 'help' && (
-                <div class="global-menu-dropdown" role="menu" aria-label="Help menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="global-menu-item-with-shortcut"
-                    onClick={onOpenShortcutsModal}
-                    disabled={isHydrating}
-                  >
-                    <span>Keyboard Shortcuts</span>
-                    <kbd class="global-menu-shortcut">?</kbd>
-                  </button>
-                  {onOpenDiagnosticsModal && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onCloseMenus();
-                        onOpenDiagnosticsModal();
-                      }}
-                      disabled={isHydrating}
-                    >
-                      Scene Profiler &amp; Health
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <GlobalToolbarMenus
+            isHydrating={isHydrating}
+            openMenu={openMenu}
+            menuActions={menuActions}
+            menuBarRef={menuBarRef}
+            projectFileInputRef={projectFileInputRef}
+            pagesRackOpen={pagesRackOpen}
+            componentRackOpen={componentRackOpen}
+            tokensRackOpen={tokensRackOpen}
+            layersVisible={layersVisible}
+            inspectorVisible={inspectorVisible}
+            nodeLogicOpen={nodeLogicOpen}
+            codeWorkspaceOpen={codeWorkspaceOpen}
+            motionTimelineOpen={motionTimelineOpen}
+            onToggleMenu={onToggleMenu}
+            onCloseMenus={onCloseMenus}
+            onRunMenuAction={runMenuAction}
+            onRequestNewProject={handleRequestNewProject}
+            onOpenProjectPicker={handleOpenProjectPickerClick}
+            onProjectFileInputChange={handleFileInputChange}
+            onExportCurrentProject={onExportCurrentProject}
+            onExportCurrentProjectArchive={onExportCurrentProjectArchive}
+            onOpenProjectLibrary={onOpenProjectLibrary}
+            onExportActiveCanvasSvg={onExportActiveCanvasSvg}
+            onExportActiveCanvasPng={onExportActiveCanvasPng}
+            onOpenMotionExport={onOpenMotionExport}
+            onResetWindowLayout={onResetWindowLayout}
+            onOpenShortcutsModal={onOpenShortcutsModal}
+            onOpenDiagnosticsModal={onOpenDiagnosticsModal}
+            onTogglePagesRack={onTogglePagesRack}
+            onToggleComponentRack={onToggleComponentRack}
+            onToggleTokensRack={onToggleTokensRack}
+            onToggleLayersVisible={onToggleLayersVisible}
+            onToggleInspectorVisible={onToggleInspectorVisible}
+            onToggleNodeLogic={onToggleNodeLogic}
+            onToggleCodeWorkspace={onToggleCodeWorkspace}
+            onToggleMotionTimeline={onToggleMotionTimeline}
+            onUpdateToolbarHint={onUpdateToolbarHint}
+          />
         </div>
 
         <GlobalToolbarProjectName

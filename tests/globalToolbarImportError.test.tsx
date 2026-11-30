@@ -32,6 +32,7 @@ import {
   type GlobalToolbarMenuActions,
   type GlobalToolbarProps,
 } from '../src/app/workspace/GlobalToolbar';
+import { GlobalToolbarMenus } from '../src/app/workspace/GlobalToolbarMenus';
 import type { ProjectImportOutcome } from '../src/app/workspace/useProjectFileLifecycle';
 
 interface InspectableVNode {
@@ -50,6 +51,10 @@ function walkVNodes(node: unknown, visit: (vnode: InspectableVNode) => void): vo
   }
   if (!isVNode(node)) return;
   visit(node);
+  if (node.type === GlobalToolbarMenus) {
+    walkVNodes(GlobalToolbarMenus(node.props as unknown as Parameters<typeof GlobalToolbarMenus>[0]), visit);
+    return;
+  }
   walkVNodes(node.props.children, visit);
 }
 
