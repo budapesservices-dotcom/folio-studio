@@ -25,7 +25,6 @@ import {
   upsertMotionPathShapeKeyframe,
 } from '../../core/document/pathStudio';
 import {
-  MORPH_SHAPE_PRESETS,
   checkNodeMorphSupport,
   extractMorphSnapshotFromNode,
   parsePathMorphSnapshot,
@@ -54,6 +53,7 @@ import {
   upsertMotionPathInClip,
 } from '../../engines/animation';
 import type { MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
+import { PathStudioMorphTab, PathStudioTrimTab } from './PathStudioMorphTrimTabs';
 import { PathStudioMotionTab, type PathStudioLabelScrubOptions } from './PathStudioMotionTab';
 
 export type PathStudioTab = 'motion-path' | 'shape-morph' | 'trim-path';
@@ -841,507 +841,55 @@ export function PathStudioControls({
             onApplyMotionPathStagger={handleApplyMotionPathStagger}
           />
         ) : activeTab === 'shape-morph' ? (
-          <div class="ps-groups" data-testid="path-studio-morph-content">
-            {/* Group 1: Keyframes & Direct Point Editing */}
-            <div class="ps-group">
-              <span class="ps-group-label">Shape Keys</span>
-              <span class="ps-target-label" title={targetNode.name}>
-                {targetNode.name}
-              </span>
-              <span class="ps-status-tag" data-testid="ps-morph-topology">
-                {morphTopologyBadge}
-              </span>
-
-              {!morphSupport.supported ? (
-                <span class="ps-hint">{morphSupport.message}</span>
-              ) : (
-                <>
-                  {onKeyframePathMorph && (
-                    <button
-                      type="button"
-                      class="ps-btn ps-btn-accent"
-                      data-testid="ps-morph-add-key-btn"
-                      onClick={onKeyframePathMorph}
-                      title="Add a Shape Path geometry keyframe at the current playhead"
-                    >
-                      + Morph Key
-                    </button>
-                  )}
-
-                  {onEditMorphPoints && (
-                    <button
-                      type="button"
-                      class="ps-btn"
-                      data-testid="ps-morph-edit-points-btn"
-                      onClick={() => onEditMorphPoints(targetNode.id)}
-                      title="Switch to Direct Selection to animate individual anchor points and handles"
-                    >
-                      Edit Points
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-
-            {morphSupport.supported && (
-              <>
-                {/* Group 2: Target Presets & Component Import */}
-                <div class="ps-group">
-                  <span class="ps-group-label">Morph Target</span>
-                  <div class="ps-seg" role="group" aria-label="Shape morph target presets">
-                    {MORPH_SHAPE_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        class="ps-seg-btn"
-                        data-testid={`ps-morph-preset-${preset.id}`}
-                        title={`Morph into ${preset.label} at playhead`}
-                        onClick={() => handleApplyMorphPreset(preset.id)}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {onImportMorphFromComponent && componentMorphOptions.length > 0 && (
-                    <select
-                      class="ps-select"
-                      aria-label="Morph from saved component"
-                      value=""
-                      onChange={(event) => {
-                        const compId = event.currentTarget.value;
-                        event.currentTarget.value = '';
-                        const entry = componentMorphOptions.find((c) => c.component.id === compId);
-                        if (entry && entry.info.supported) {
-                          onImportMorphFromComponent(entry.component, {
-                            targetNodeId: targetNode.id,
-                            atTimeMs: playheadMs,
-                          });
-                        }
-                      }}
-                    >
-                      <option value="">From Comp…</option>
-                      {componentMorphOptions.map(({ component, info }) => (
-                        <option key={component.id} value={component.id} disabled={!info.supported}>
-                          {component.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-
-                {/* Group 3: Correspondence & Winding */}
-                <div class="ps-group">
-                  <span class="ps-group-label">Correspondence</span>
-
-                  {onToggleMorphCorrespondence && (
-                    <button
-                      type="button"
-                      class={`ps-toggle${showMorphCorrespondence ? ' is-active' : ''}`}
-                      aria-pressed={showMorphCorrespondence}
-                      data-testid="ps-morph-correspondence-toggle"
-                      title="Show numbered vertex indices (#1 green Start Vertex + winding direction arrow) on Canvas"
-                      onClick={onToggleMorphCorrespondence}
-                    >
-                      Vertex #
-                    </button>
-                  )}
-
-                  {activeMorphSnap ? (
-                    <>
-                      <div class="ps-seg" role="group" aria-label="Vertex matching mode">
-                        <button
-                          type="button"
-                          class={`ps-seg-btn${(activeMorphSnap.morph?.matchMode ?? 'auto') === 'auto' ? ' is-active' : ''}`}
-                          data-testid="ps-morph-match-auto"
-                          onClick={() => handleUpdateMorphOptions({ matchMode: 'auto' })}
-                        >
-                          Auto Match
-                        </button>
-                        <button
-                          type="button"
-                          class={`ps-seg-btn${activeMorphSnap.morph?.matchMode === 'index' ? ' is-active' : ''}`}
-                          data-testid="ps-morph-match-index"
-                          onClick={() => handleUpdateMorphOptions({ matchMode: 'index' })}
-                        >
-                          Index
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        class={`ps-toggle${activeMorphSnap.morph?.reverse ? ' is-active' : ''}`}
-                        aria-pressed={Boolean(activeMorphSnap.morph?.reverse)}
-                        data-testid="ps-morph-reverse-btn"
-                        title="Flip contour winding order (CW ↔ CCW) to prevent twist during morph"
-                        onClick={() => handleUpdateMorphOptions({ reverse: !activeMorphSnap.morph?.reverse })}
-                      >
-                        Reverse
-                      </button>
-                      <div class="ps-seg" role="group" aria-label="Start vertex offset">
-                        <button
-                          type="button"
-                          class="ps-seg-btn"
-                          data-testid="ps-morph-start-prev"
-                          title="Shift morph start vertex (#1) backward"
-                          onClick={() => handleUpdateMorphOptions({ startOffsetDelta: -1 })}
-                        >
-                          Start −
-                        </button>
-                        <button
-                          type="button"
-                          class="ps-seg-btn"
-                          data-testid="ps-morph-start-next"
-                          title="Shift morph start vertex (#1) forward"
-                          onClick={() => handleUpdateMorphOptions({ startOffsetDelta: 1 })}
-                        >
-                          Start +
-                        </button>
-                      </div>
-                      {startOffsetVal !== 0 && (
-                        <span class="ps-status-tag" data-testid="ps-morph-offset-badge">
-                          Shift {startOffsetVal > 0 ? `+${startOffsetVal}` : startOffsetVal}
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <span class="ps-hint">Add a morph preset or keyframe to align start vertex &amp; winding.</span>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+          <PathStudioMorphTab
+            targetNodeId={targetNode.id}
+            targetNodeName={targetNode.name}
+            playheadMs={playheadMs}
+            morphTopologyBadge={morphTopologyBadge}
+            morphSupported={morphSupport.supported}
+            morphSupportMessage={morphSupport.message}
+            componentMorphOptions={componentMorphOptions}
+            showMorphCorrespondence={showMorphCorrespondence}
+            hasActiveMorphKeyframe={Boolean(activeMorphSnap)}
+            activeMorphMatchMode={activeMorphSnap?.morph?.matchMode ?? 'auto'}
+            activeMorphReverse={Boolean(activeMorphSnap?.morph?.reverse)}
+            startOffsetVal={startOffsetVal}
+            onKeyframePathMorph={onKeyframePathMorph}
+            onEditMorphPoints={onEditMorphPoints}
+            onApplyMorphPreset={handleApplyMorphPreset}
+            onImportMorphFromComponent={onImportMorphFromComponent}
+            onToggleMorphCorrespondence={onToggleMorphCorrespondence}
+            onUpdateMorphOptions={handleUpdateMorphOptions}
+          />
         ) : (
-          <div class="ps-groups" data-testid="path-studio-trim-content">
-            {/* Group 1: Trim Presets & Multi-Contour Mode */}
-            <div class="ps-group">
-              <span class="ps-group-label">Trim Presets</span>
-              <span class="ps-target-label" title={targetNode.name}>
-                {targetNode.name}
-              </span>
-
-              {!trimSupported ? (
-                <span class="ps-hint">
-                  Select a Path, Rectangle, Frame, or Ellipse layer to animate Trim Path strokes.
-                </span>
-              ) : (
-                <>
-                  <div class="ps-seg" role="group" aria-label="Trim Path presets">
-                    <button
-                      type="button"
-                      class="ps-seg-btn"
-                      data-testid="ps-trim-preset-draw-in"
-                      title="Progressively draw stroke from 0% to 100%"
-                      onClick={() => handleApplyTrimPreset('draw-in')}
-                    >
-                      Draw In
-                    </button>
-                    <button
-                      type="button"
-                      class="ps-seg-btn"
-                      data-testid="ps-trim-preset-draw-out"
-                      title="Progressively erase stroke from 0% to 100%"
-                      onClick={() => handleApplyTrimPreset('draw-out')}
-                    >
-                      Draw Out
-                    </button>
-                    <button
-                      type="button"
-                      class="ps-seg-btn"
-                      data-testid="ps-trim-preset-traveling-dash"
-                      title="Animate a 25% stroke segment gliding along the contour"
-                      onClick={() => handleApplyTrimPreset('traveling-dash')}
-                    >
-                      Traveling Dash
-                    </button>
-                  </div>
-
-                  <div class="ps-seg" role="group" aria-label="Multi-contour trim mode">
-                    <button
-                      type="button"
-                      class={`ps-seg-btn${activeTrimMode === 'simultaneous' ? ' is-active' : ''}`}
-                      data-testid="ps-trim-mode-simultaneous"
-                      aria-pressed={activeTrimMode === 'simultaneous'}
-                      title="Trim all contours at the same time"
-                      onClick={() => handleChangeTrimMode('simultaneous')}
-                    >
-                      Simultaneous
-                    </button>
-                    <button
-                      type="button"
-                      class={`ps-seg-btn${activeTrimMode === 'sequential' ? ' is-active' : ''}`}
-                      data-testid="ps-trim-mode-sequential"
-                      aria-pressed={activeTrimMode === 'sequential'}
-                      title="Trim compound subpaths one after another proportionally by length"
-                      onClick={() => handleChangeTrimMode('sequential')}
-                    >
-                      Sequential
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {trimSupported && (
-              <>
-                {/* Group 2: Animatable Trim Channels + Graph Editor */}
-                <div class="ps-group">
-                  <span class="ps-group-label">Trim Channels</span>
-
-                  <label class="ps-field" title="Trim Start percentage (0–100%). Drag label to scrub.">
-                    <span
-                      class="ps-scrub-label"
-                      data-testid="ps-scrub-trim-start"
-                      onPointerDown={(event) =>
-                        startLabelScrub(event, {
-                          value: trimStartVal,
-                          min: 0,
-                          max: 100,
-                          step: 1,
-                          pixelsPerStep: 3,
-                          onValue: (val) => handleSetTrimValue('trimStart', val, `trim-start:${targetNode.id}`),
-                        })
-                      }
-                    >
-                      Start
-                    </span>
-                    <input
-                      type="number"
-                      class="ps-num"
-                      min={0}
-                      max={100}
-                      step={5}
-                      aria-label="Trim Start percent"
-                      data-testid="ps-trim-start-input"
-                      value={trimStartVal}
-                      onInput={(event) => {
-                        const val = Number(event.currentTarget.value);
-                        if (Number.isFinite(val)) {
-                          handleSetTrimValue('trimStart', val, `trim-start:${targetNode.id}`);
-                        }
-                      }}
-                    />
-                    <span>%</span>
-                    <button
-                      type="button"
-                      class={`ps-kf-btn${activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimStart', playheadMs) ? ' is-keyed' : ''}`}
-                      aria-label="Toggle Trim Start keyframe"
-                      title="Toggle Trim Start keyframe at playhead"
-                      onClick={() => handleToggleTrimKeyframe('trimStart')}
-                    >
-                      ◆
-                    </button>
-                  </label>
-
-                  <label class="ps-field" title="Trim End percentage (0–100%). Drag label to scrub.">
-                    <span
-                      class="ps-scrub-label"
-                      data-testid="ps-scrub-trim-end"
-                      onPointerDown={(event) =>
-                        startLabelScrub(event, {
-                          value: trimEndVal,
-                          min: 0,
-                          max: 100,
-                          step: 1,
-                          pixelsPerStep: 3,
-                          onValue: (val) => handleSetTrimValue('trimEnd', val, `trim-end:${targetNode.id}`),
-                        })
-                      }
-                    >
-                      End
-                    </span>
-                    <input
-                      type="number"
-                      class="ps-num"
-                      min={0}
-                      max={100}
-                      step={5}
-                      aria-label="Trim End percent"
-                      data-testid="ps-trim-end-input"
-                      value={trimEndVal}
-                      onInput={(event) => {
-                        const val = Number(event.currentTarget.value);
-                        if (Number.isFinite(val)) {
-                          handleSetTrimValue('trimEnd', val, `trim-end:${targetNode.id}`);
-                        }
-                      }}
-                    />
-                    <span>%</span>
-                    <button
-                      type="button"
-                      class={`ps-kf-btn${activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimEnd', playheadMs) ? ' is-keyed' : ''}`}
-                      aria-label="Toggle Trim End keyframe"
-                      title="Toggle Trim End keyframe at playhead"
-                      onClick={() => handleToggleTrimKeyframe('trimEnd')}
-                    >
-                      ◆
-                    </button>
-                  </label>
-
-                  <label class="ps-field" title="Trim Offset shift (-1000% to 1000%). Drag label to scrub.">
-                    <span
-                      class="ps-scrub-label"
-                      data-testid="ps-scrub-trim-offset"
-                      onPointerDown={(event) =>
-                        startLabelScrub(event, {
-                          value: trimOffsetVal,
-                          min: -1000,
-                          max: 1000,
-                          step: 5,
-                          pixelsPerStep: 3,
-                          onValue: (val) => handleSetTrimValue('trimOffset', val, `trim-offset:${targetNode.id}`),
-                        })
-                      }
-                    >
-                      Offset
-                    </span>
-                    <input
-                      type="number"
-                      class="ps-num"
-                      min={-1000}
-                      max={1000}
-                      step={10}
-                      aria-label="Trim Offset percent"
-                      data-testid="ps-trim-offset-input"
-                      value={trimOffsetVal}
-                      onInput={(event) => {
-                        const val = Number(event.currentTarget.value);
-                        if (Number.isFinite(val)) {
-                          handleSetTrimValue('trimOffset', val, `trim-offset:${targetNode.id}`);
-                        }
-                      }}
-                    />
-                    <span>%</span>
-                    <button
-                      type="button"
-                      class={`ps-kf-btn${activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimOffset', playheadMs) ? ' is-keyed' : ''}`}
-                      aria-label="Toggle Trim Offset keyframe"
-                      title="Toggle Trim Offset keyframe at playhead"
-                      onClick={() => handleToggleTrimKeyframe('trimOffset')}
-                    >
-                      ◆
-                    </button>
-                  </label>
-
-                  {onOpenSpeedCurve && hasTrimTracks && (
-                    <div class="ps-seg" role="group" aria-label="Trim Path Graph Editor">
-                      <button
-                        type="button"
-                        class="ps-seg-btn"
-                        data-testid="ps-trim-speed-graph-btn"
-                        title="Open Speed Graph for Trim Path velocity"
-                        onClick={() => onOpenSpeedCurve(targetNode.id, preferredTrimGraphProp, 'speed')}
-                      >
-                        Speed Graph
-                      </button>
-                      <button
-                        type="button"
-                        class="ps-seg-btn"
-                        data-testid="ps-trim-value-graph-btn"
-                        title="Open Value Graph for Trim Path keyframes"
-                        onClick={() => onOpenSpeedCurve(targetNode.id, preferredTrimGraphProp, 'value')}
-                      >
-                        Value Graph
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Group 3: Stroke Styling Keys */}
-                <div class="ps-group">
-                  <span class="ps-group-label">Stroke Style</span>
-                  <button
-                    type="button"
-                    class={`ps-btn${activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'strokeWidth', playheadMs) ? ' is-active' : ''}`}
-                    data-testid="ps-trim-stroke-width-kf-btn"
-                    title="Toggle Stroke Width keyframe at playhead"
-                    onClick={() => handleToggleTrimKeyframe('strokeWidth')}
-                  >
-                    ◆ Stroke W
-                  </button>
-                  <button
-                    type="button"
-                    class={`ps-btn${activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'opacity', playheadMs) ? ' is-active' : ''}`}
-                    data-testid="ps-trim-opacity-kf-btn"
-                    title="Toggle Opacity keyframe at playhead"
-                    onClick={() => handleToggleTrimKeyframe('opacity')}
-                  >
-                    ◆ Opacity
-                  </button>
-                </div>
-              </>
-            )}
-
-            {/* Group 4: Multi-Object Trim Stagger */}
-            {trimCapableSelection.length >= 2 && (
-              <div class="ps-group ps-group-stagger" data-testid="ps-trim-stagger-group">
-                <span class="ps-group-label">Multi-Object Stagger</span>
-                <span class="ps-status-tag" data-testid="ps-trim-stagger-count">
-                  {trimCapableSelection.length} shapes
-                </span>
-                <label class="ps-field" title="Sequential delay between each shape in milliseconds (drag label to scrub)">
-                  <span
-                    class="ps-scrub-label"
-                    data-testid="ps-scrub-trim-stagger"
-                    onPointerDown={(event) =>
-                      startLabelScrub(event, {
-                        value: staggerMs,
-                        min: 0,
-                        max: 5000,
-                        step: 20,
-                        pixelsPerStep: 5,
-                        onValue: (v) => setStaggerMs(Math.round(v)),
-                      })
-                    }
-                  >
-                    Step
-                  </span>
-                  <input
-                    type="number"
-                    class="ps-num"
-                    min={0}
-                    max={5000}
-                    step={20}
-                    aria-label="Trim Path stagger step (ms)"
-                    data-testid="ps-trim-stagger-ms-input"
-                    value={staggerMs}
-                    onInput={(event) => {
-                      const v = Number(event.currentTarget.value);
-                      if (Number.isFinite(v)) setStaggerMs(Math.max(0, Math.min(5000, v)));
-                    }}
-                  />
-                  <span>ms</span>
-                </label>
-                <button
-                  type="button"
-                  class={`ps-toggle${staggerOrder === 'reverse' ? ' is-active' : ''}`}
-                  data-testid="ps-trim-stagger-order-btn"
-                  aria-pressed={staggerOrder === 'reverse'}
-                  title="Toggle stagger order between Selection order and Reverse order"
-                  onClick={() => setStaggerOrder((o) => (o === 'selection' ? 'reverse' : 'selection'))}
-                >
-                  {staggerOrder === 'selection' ? 'Forward' : 'Reverse'}
-                </button>
-                <button
-                  type="button"
-                  class="ps-btn ps-btn-accent"
-                  data-testid="ps-trim-stagger-draw-in-btn"
-                  title="Stagger Draw In across all selected shapes"
-                  onClick={() => handleApplyTrimStagger('draw-in')}
-                >
-                  Stagger Draw In
-                </button>
-                <button
-                  type="button"
-                  class="ps-btn"
-                  data-testid="ps-trim-stagger-dash-btn"
-                  title="Stagger Traveling Dash across all selected shapes"
-                  onClick={() => handleApplyTrimStagger('traveling-dash')}
-                >
-                  Stagger Dash
-                </button>
-              </div>
-            )}
-          </div>
+          <PathStudioTrimTab
+            targetNodeId={targetNode.id}
+            targetNodeName={targetNode.name}
+            trimSupported={trimSupported}
+            activeTrimMode={activeTrimMode}
+            trimStartVal={trimStartVal}
+            trimEndVal={trimEndVal}
+            trimOffsetVal={trimOffsetVal}
+            hasTrimTracks={hasTrimTracks}
+            preferredTrimGraphProp={preferredTrimGraphProp}
+            hasTrimStartKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimStart', playheadMs))}
+            hasTrimEndKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimEnd', playheadMs))}
+            hasTrimOffsetKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimOffset', playheadMs))}
+            hasStrokeWidthKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'strokeWidth', playheadMs))}
+            hasOpacityKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'opacity', playheadMs))}
+            trimCapableCount={trimCapableSelection.length}
+            staggerMs={staggerMs}
+            staggerOrder={staggerOrder}
+            onStartLabelScrub={startLabelScrub}
+            onApplyTrimPreset={handleApplyTrimPreset}
+            onChangeTrimMode={handleChangeTrimMode}
+            onSetTrimValue={handleSetTrimValue}
+            onToggleTrimKeyframe={handleToggleTrimKeyframe}
+            onOpenSpeedCurve={onOpenSpeedCurve}
+            onChangeStaggerMs={setStaggerMs}
+            onToggleStaggerOrder={() => setStaggerOrder((o) => (o === 'selection' ? 'reverse' : 'selection'))}
+            onApplyTrimStagger={handleApplyTrimStagger}
+          />
         )}
       </div>
     </section>

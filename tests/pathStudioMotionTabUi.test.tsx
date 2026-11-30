@@ -201,8 +201,9 @@ describe('PathStudioControls — Phase 2 PathStudioMotionTab extraction', () => 
   it('keeps PathStudioMotionTab strictly presentational (zero hooks) while preserving Shape Morph & Trim Path in PathStudioControls', () => {
     expect(pathStudioControlsSource).toContain("from './PathStudioMotionTab'");
     expect(pathStudioControlsSource).toContain('<PathStudioMotionTab');
-    expect(pathStudioControlsSource).toContain('data-testid="path-studio-morph-content"');
-    expect(pathStudioControlsSource).toContain('data-testid="path-studio-trim-content"');
+    expect(pathStudioControlsSource).toContain("from './PathStudioMorphTrimTabs'");
+    expect(pathStudioControlsSource).toContain('<PathStudioMorphTab');
+    expect(pathStudioControlsSource).toContain('<PathStudioTrimTab');
 
     expect(pathStudioMotionTabSource).not.toMatch(/from\s+['"]preact\/hooks['"]/);
     expect(pathStudioMotionTabSource).not.toMatch(/\buse(State|Effect|Memo|Ref|Callback|LayoutEffect)\s*\(/);
