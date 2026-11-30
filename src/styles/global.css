@@ -10450,6 +10450,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .renderer-mode-compact-btn {

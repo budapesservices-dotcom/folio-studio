@@ -161,30 +161,60 @@ function RendererModeMenu({ rendererMode, gpuMetrics, onChangeMode }: RendererMo
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<{ x: number; y: number } | null>(null);
   const anchorRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
+  const computeMenuCoords = useCallback((): { x: number; y: number } | null => {
+    const anchorEl = anchorRef.current ?? triggerRef.current;
+    if (!anchorEl) return null;
+    const rect = anchorEl.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    const menuW = popoverRef.current?.offsetWidth || 232;
+    const menuH = popoverRef.current?.offsetHeight || 180;
+    return clampContextMenuPosition(rect.left, rect.bottom + 6, menuW, menuH, vw, vh);
+  }, []);
+
+  const openMenu = useCallback(() => {
+    setCoords(computeMenuCoords());
+    setOpen(true);
+  }, [computeMenuCoords]);
+
+  const closeMenu = useCallback(() => {
+    setOpen(false);
+    setCoords(null);
+  }, []);
+
+  const toggleMenu = useCallback(() => {
+    setOpen((prev) => {
+      if (prev) {
+        setCoords(null);
+        return false;
+      }
+      setCoords(computeMenuCoords());
+      return true;
+    });
+  }, [computeMenuCoords]);
+
   useLayoutEffect(() => {
-    if (!open || !anchorRef.current) {
+    if (!open) {
       setCoords(null);
       return;
     }
     const updatePosition = () => {
-      if (!anchorRef.current) return;
-      const rect = anchorRef.current.getBoundingClientRect();
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-      const menuW = popoverRef.current?.offsetWidth || 232;
-      const menuH = popoverRef.current?.offsetHeight || 180;
-      setCoords(clampContextMenuPosition(rect.left, rect.bottom + 6, menuW, menuH, vw, vh));
+      const next = computeMenuCoords();
+      if (next) setCoords(next);
     };
     updatePosition();
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
+    document.addEventListener('fullscreenchange', updatePosition);
     return () => {
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
+      document.removeEventListener('fullscreenchange', updatePosition);
     };
-  }, [open]);
+  }, [open, computeMenuCoords]);
 
   useEffect(() => {
     if (!open) return;
@@ -194,10 +224,13 @@ function RendererModeMenu({ rendererMode, gpuMetrics, onChangeMode }: RendererMo
         if (anchorRef.current?.contains(target)) return;
         if (popoverRef.current?.contains(target)) return;
       }
-      setOpen(false);
+      closeMenu();
     };
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        closeMenu();
+        triggerRef.current?.focus();
+      }
     };
     window.addEventListener('pointerdown', handleOutside, true);
     window.addEventListener('keydown', handleKey);
@@ -205,9 +238,10 @@ function RendererModeMenu({ rendererMode, gpuMetrics, onChangeMode }: RendererMo
       window.removeEventListener('pointerdown', handleOutside, true);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [open]);
+  }, [open, closeMenu]);
 
   const currentLabel = rendererMode === 'gpu-hybrid' ? 'GPU' : rendererMode === 'svg-dom' ? 'SVG' : 'Auto';
+  const resolvedCoords = coords ?? (open ? computeMenuCoords() : null);
 
   const menuEl = open ? (
     <div
@@ -217,9 +251,9 @@ function RendererModeMenu({ rendererMode, gpuMetrics, onChangeMode }: RendererMo
       aria-label="Canvas viewport renderer"
       data-testid="canvas-renderer-menu"
       style={
-        coords
-          ? { position: 'fixed', left: `${coords.x}px`, top: `${coords.y}px`, right: 'auto' }
-          : { position: 'fixed', left: '-9999px', top: '-9999px', right: 'auto' }
+        resolvedCoords
+          ? { position: 'fixed', left: `${resolvedCoords.x}px`, top: `${resolvedCoords.y}px`, right: 'auto', zIndex: 4000 }
+          : { position: 'fixed', left: '12px', top: '48px', right: 'auto', zIndex: 4000 }
       }
     >
       <div class="studio-opt-popover-title">Viewport Renderer</div>
@@ -236,7 +270,7 @@ function RendererModeMenu({ rendererMode, gpuMetrics, onChangeMode }: RendererMo
           class={`studio-opt-popover-item${rendererMode === item.id ? ' is-active' : ''}`}
           onClick={() => {
             onChangeMode(item.id);
-            setOpen(false);
+            closeMenu();
           }}
         >
           <span class="renderer-menu-copy">
@@ -257,25 +291,41 @@ function RendererModeMenu({ rendererMode, gpuMetrics, onChangeMode }: RendererMo
     </div>
   ) : null;
 
+  const portalHost =
+    typeof document !== 'undefined'
+      ? ((document.fullscreenElement as HTMLElement | null) ?? document.body)
+      : null;
+
   return (
-    <div class="canvas-renderer-popover" ref={anchorRef}>
+    <div class="canvas-renderer-popover" ref={anchorRef} data-window-no-drag="true">
       <button
+        ref={triggerRef}
         type="button"
         class={`renderer-mode-compact-btn${open ? ' is-open' : ''}${gpuMetrics ? ' is-gpu-active' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
         data-testid="canvas-renderer-menu-btn"
+        data-window-no-drag="true"
         title={
           gpuMetrics
             ? `Hybrid GPU (${gpuMetrics.backend}) · ${gpuMetrics.instancedPrimitives} instanced · ${gpuMetrics.lastFrameMs.toFixed(1)} ms`
             : 'Canvas viewport renderer (Auto switches to Hybrid GPU at 250+ layers)'
         }
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleMenu();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' && !open) {
+            event.preventDefault();
+            openMenu();
+          }
+        }}
       >
         <span>{currentLabel}</span>
         <span class="renderer-mode-caret" aria-hidden="true">▾</span>
       </button>
-      {menuEl && (typeof document !== 'undefined' ? createPortal(menuEl, document.body) : menuEl)}
+      {menuEl && (portalHost ? createPortal(menuEl, portalHost) : menuEl)}
     </div>
   );
 }
