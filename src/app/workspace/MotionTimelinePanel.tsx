@@ -61,6 +61,11 @@ import {
 } from '../../engines/animation';
 import { EasingCurveMiniSvg, MotionGraphEditor, type MotionGraphViewMode } from './MotionGraphEditor';
 import { MotionTimelineMorphInspector } from './MotionTimelineMorphInspector';
+import {
+  MotionTimelineTrackLanes,
+  type MotionTimelineContextMenuState,
+  type MotionTimelineSelectionTarget,
+} from './MotionTimelineTrackLanes';
 import { PathStudioControls } from './PathStudioControls';
 import type { MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
 import { StudioContextMenu, clampContextMenuPosition, type StudioContextMenuEntry } from './StudioContextMenu';
@@ -107,10 +112,7 @@ export interface MotionTimelinePanelProps {
   onClose: () => void;
 }
 
-type TimelineSelection =
-  | { kind: 'track'; trackId: string; keyframeId: string }
-  | { kind: 'layer'; targetNodeId: string; timeMs: number }
-  | { kind: 'path-shape'; targetNodeId: string; keyframeId: string };
+type TimelineSelection = MotionTimelineSelectionTarget;
 
 function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(2)}s`;
@@ -227,17 +229,7 @@ export function MotionTimelinePanel({
       setNewTrackProperty('rotation');
     }
   }, [newTrackNodeHasMotionPath, newTrackProperty]);
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-    target:
-      | { kind: 'stage' }
-      | { kind: 'layer'; targetNodeId: string }
-      | { kind: 'track'; track: AnimationTrack }
-      | { kind: 'keyframe'; track: AnimationTrack; keyframe: AnimationKeyframe }
-      | { kind: 'master-keyframe'; targetNodeId: string; timeMs: number }
-      | { kind: 'path-shape-keyframe'; binding: MotionPathBinding; keyframe: MotionPathShapeKeyframe };
-  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<MotionTimelineContextMenuState | null>(null);
 
   const rulerRef = useRef<HTMLDivElement | null>(null);
   const rulerTrackRef = useRef<HTMLDivElement | null>(null);
@@ -655,6 +647,39 @@ export function MotionTimelinePanel({
       setSelection(null);
     }
     onUpdateClip(nextClip, 'Clear Motion Path shape keyframes');
+  };
+
+  const handlePathShapeLaneDoubleClick = (
+    event: JSX.TargetedMouseEvent<HTMLDivElement>,
+    binding: MotionPathBinding,
+  ) => {
+    const laneTrackEl = event.currentTarget.querySelector<HTMLElement>('.mt-lane-track');
+    const clickedMs = computeTimeForElement(event.clientX, event.currentTarget, laneTrackEl);
+    handleQuickKeyframePathShape(binding, clickedMs);
+    onSeek(clickedMs);
+  };
+
+  const handleOpenTrackLaneContextMenu = (menu: MotionTimelineContextMenuState) => {
+    if (menu.target.kind === 'master-keyframe') {
+      setSelection({
+        kind: 'layer',
+        targetNodeId: menu.target.targetNodeId,
+        timeMs: menu.target.timeMs,
+      });
+    } else if (menu.target.kind === 'keyframe') {
+      setSelection({
+        kind: 'track',
+        trackId: menu.target.track.id,
+        keyframeId: menu.target.keyframe.id,
+      });
+    } else if (menu.target.kind === 'path-shape-keyframe') {
+      setSelection({
+        kind: 'path-shape',
+        targetNodeId: menu.target.binding.targetNodeId,
+        keyframeId: menu.target.keyframe.id,
+      });
+    }
+    setContextMenu(menu);
   };
 
   const handleLaneDoubleClick = (
@@ -1722,419 +1747,45 @@ export function MotionTimelinePanel({
           </div>
         </div>
 
-        <div
-          ref={lanesContainerRef}
-          class="mt-tracks-scroll"
-          role="list"
-          aria-label="Animation tracks"
-          onContextMenu={(event) => {
-            event.preventDefault();
-            setContextMenu({ x: event.clientX, y: event.clientY, target: { kind: 'stage' } });
+        <MotionTimelineTrackLanes
+          lanesContainerRef={lanesContainerRef}
+          hasActiveClip={Boolean(activeClip)}
+          autoKeyEnabled={autoKeyEnabled}
+          groupedLayers={groupedLayers}
+          nodeById={nodeById}
+          selectedNodeIds={selectedNodeIds}
+          durationMs={durationMs}
+          playheadPct={playheadPct}
+          formattedPlayhead={formatSeconds(playheadMs)}
+          isPlaying={isPlaying}
+          previewActive={previewActive}
+          graphEditorOpen={graphEditorOpen}
+          activeLayerSelection={activeLayerSelection}
+          activeTrackSelection={activeTrackSelection}
+          activePathShapeSelection={activePathShapeSelection}
+          isLayerGroupExpanded={isLayerGroupExpanded}
+          hasActiveMotionPath={(targetNodeId) => Boolean(activeClip && hasActiveMotionPathForNode(activeClip, targetNodeId))}
+          getTrackDisplayValue={(track) => formatTrackValue(track.property, evaluateTrackAtTime(track, playheadMs))}
+          onToggleExpandLayer={toggleExpandLayer}
+          onSelectCanvasNode={onSelectCanvasNode}
+          onQuickKeyframeLayer={handleQuickKeyframeLayer}
+          onRemoveLayerTracks={handleRemoveLayerTracks}
+          onMasterLaneDoubleClick={handleMasterLaneDoubleClick}
+          onMasterKeyframePointerDown={handleMasterKeyframePointerDown}
+          onQuickKeyframeTrack={handleQuickKeyframeTrack}
+          onRemoveTrack={handleRemoveTrack}
+          onLaneDoubleClick={handleLaneDoubleClick}
+          onKeyframePointerDown={handleKeyframePointerDown}
+          onQuickKeyframePathShape={handleQuickKeyframePathShape}
+          onClearPathShapeKeyframes={handleClearPathShapeKeyframes}
+          onPathShapeLaneDoubleClick={handlePathShapeLaneDoubleClick}
+          onPathShapeKeyframePointerDown={handlePathShapeKeyframePointerDown}
+          onOpenGraphEditor={(target) => {
+            setSelection(target);
+            setGraphEditorOpen(true);
           }}
-        >
-          {!activeClip || groupedLayers.length === 0 ? (
-            <div class="mt-empty-tracks">
-              {autoKeyEnabled
-                ? 'Scrub the ruler to any time, then move, resize, or recolor any object on Canvas or Inspector — keyframes record automatically!'
-                : activeClip
-                  ? 'No tracks yet. Turn on Auto-Key, click + Keyframe All, or pick a layer and property above.'
-                  : 'Scrub the ruler and edit an object on Canvas (Auto-Key), or create a clip / preset.'}
-            </div>
-          ) : (
-            <div class="mt-tracks-inner">
-              <div class="mt-playhead-overlay" aria-hidden="true">
-                <div class="mt-playhead-track">
-                  <div
-                    class={`mt-playhead-line ${isPlaying || previewActive ? 'active' : ''}`}
-                    style={{ left: `${playheadPct}%` }}
-                  />
-                </div>
-              </div>
-              {groupedLayers.map((group) => {
-                const targetNode = nodeById.get(group.targetNodeId);
-                const pathShapeKeyframes = group.motionPath?.pathKeyframes ?? [];
-                const totalSubRowCount = group.tracks.length + (pathShapeKeyframes.length > 0 ? 1 : 0);
-                const isExpanded = isLayerGroupExpanded(group.targetNodeId, totalSubRowCount);
-                const isLayerSelected =
-                  activeLayerSelection?.targetNodeId === group.targetNodeId
-                  || activePathShapeSelection?.binding.targetNodeId === group.targetNodeId
-                  || selectedNodeIds.includes(group.targetNodeId);
-
-                return (
-                  <div key={group.targetNodeId} class="mt-layer-group">
-                    <div
-                      role="listitem"
-                      class={`mt-track-grid-row mt-layer-master-row ${isLayerSelected ? 'selected' : ''}`}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setContextMenu({
-                          x: event.clientX,
-                          y: event.clientY,
-                          target: { kind: 'layer', targetNodeId: group.targetNodeId },
-                        });
-                      }}
-                    >
-                      <div class="mt-track-row">
-                        <button
-                          type="button"
-                          class="mt-mini-btn mt-layer-expand-btn"
-                          aria-expanded={isExpanded}
-                          aria-label={`${isExpanded ? 'Collapse' : 'Expand'} property tracks for ${targetNode?.name ?? group.targetNodeId}`}
-                          title={isExpanded ? 'Collapse property tracks' : 'Expand individual property tracks'}
-                          onClick={() => toggleExpandLayer(group.targetNodeId, totalSubRowCount)}
-                        >
-                          {isExpanded ? '▾' : '▸'}
-                        </button>
-                        <button
-                          type="button"
-                          class="mt-track-target"
-                          onClick={() => targetNode && onSelectCanvasNode(targetNode.id)}
-                          title={targetNode ? `Select "${targetNode.name}" on canvas` : 'Missing layer'}
-                        >
-                          <span class="mt-track-node-name">{targetNode?.name ?? 'Missing layer'}</span>
-                          {hasActiveMotionPathForNode(activeClip, group.targetNodeId) && (
-                            <span
-                              class="mt-layer-path-tag"
-                              data-testid="mt-layer-path-badge"
-                              title="Position (X/Y) is controlled by Motion Path — rotation, size, color, and effects remain freely keyframeable"
-                            >
-                              PATH
-                            </span>
-                          )}
-                          <span class="mt-layer-prop-count" title="Animated properties in this layer">
-                            {totalSubRowCount} {totalSubRowCount === 1 ? 'prop' : 'props'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          class="mt-mini-btn"
-                          aria-label={`Insert full keyframe for ${targetNode?.name ?? group.targetNodeId}`}
-                          title={`Keyframe all properties at ${formatSeconds(playheadMs)}`}
-                          onClick={() => handleQuickKeyframeLayer(group.targetNodeId)}
-                        >
-                          ◆
-                        </button>
-                        <button
-                          type="button"
-                          class="mt-mini-btn mt-danger-btn"
-                          aria-label={`Remove all tracks for ${targetNode?.name ?? group.targetNodeId}`}
-                          title="Remove all tracks for this layer"
-                          onClick={() => handleRemoveLayerTracks(group.targetNodeId)}
-                        >
-                          ×
-                        </button>
-                      </div>
-
-                      <div
-                        class="mt-lane"
-                        onDblClick={(event) => handleMasterLaneDoubleClick(event, group.targetNodeId)}
-                        title="Double-click to insert a full object keyframe"
-                      >
-                        <div class="mt-lane-track">
-                          {group.keyframeTimes.length >= 2 &&
-                            group.keyframeTimes.slice(0, -1).map((startMs, segIdx) => {
-                              const endMs = group.keyframeTimes[segIdx + 1];
-                              const segLeft = (startMs / Math.max(1, durationMs)) * 100;
-                              const segWidth = ((endMs - startMs) / Math.max(1, durationMs)) * 100;
-                              const isSegSelected =
-                                graphEditorOpen &&
-                                activeLayerSelection?.targetNodeId === group.targetNodeId &&
-                                Math.abs(activeLayerSelection.timeMs - endMs) <= 1;
-                              return (
-                                <button
-                                  key={`mseg-${startMs}-${endMs}`}
-                                  type="button"
-                                  class={`mt-lane-segment mt-lane-segment-master${isSegSelected ? ' is-active' : ''}`}
-                                  style={{ left: `${segLeft}%`, width: `${segWidth}%` }}
-                                  aria-label={`Edit easing curve for ${targetNode?.name ?? group.targetNodeId} segment ${startMs}ms to ${endMs}ms`}
-                                  title={`Click to open Easing Graph Editor (${startMs}ms → ${endMs}ms)`}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    setSelection({ kind: 'layer', targetNodeId: group.targetNodeId, timeMs: endMs });
-                                    setGraphEditorOpen(true);
-                                  }}
-                                />
-                              );
-                            })}
-                          {group.keyframeTimes.map((timeMs) => {
-                            const leftPct = (timeMs / Math.max(1, durationMs)) * 100;
-                            const isSelected =
-                              activeLayerSelection?.targetNodeId === group.targetNodeId
-                              && Math.abs(activeLayerSelection.timeMs - timeMs) <= 1;
-                            return (
-                              <button
-                                key={timeMs}
-                                type="button"
-                                class={`mt-keyframe mt-keyframe-master ${isSelected ? 'selected' : ''}`}
-                                style={{ left: `${leftPct}%` }}
-                                aria-label={`Layer keyframe ${targetNode?.name ?? group.targetNodeId} at ${timeMs}ms (${group.tracks.length} properties)`}
-                                title={`${targetNode?.name ?? 'Layer'} · All ${group.tracks.length} properties @ ${timeMs}ms — drag to re-time`}
-                                onPointerDown={(event) => handleMasterKeyframePointerDown(event, group.targetNodeId, timeMs)}
-                                onContextMenu={(event) => {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                  setSelection({ kind: 'layer', targetNodeId: group.targetNodeId, timeMs });
-                                  setContextMenu({
-                                    x: event.clientX,
-                                    y: event.clientY,
-                                    target: { kind: 'master-keyframe', targetNodeId: group.targetNodeId, timeMs },
-                                  });
-                                }}
-                              />
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-
-                    {isExpanded && group.tracks.map((track) => {
-                      const liveValue = evaluateTrackAtTime(track, playheadMs);
-                      const isSelectedTrack = activeTrackSelection?.track.id === track.id;
-                      return (
-                        <div
-                          key={track.id}
-                          role="listitem"
-                          class={`mt-track-grid-row mt-subtrack-row ${isSelectedTrack ? 'selected' : ''}`}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            setContextMenu({
-                              x: event.clientX,
-                              y: event.clientY,
-                              target: { kind: 'track', track },
-                            });
-                          }}
-                        >
-                          <div class="mt-track-row mt-subtrack-label-cell">
-                            <button
-                              type="button"
-                              class="mt-track-target"
-                              onClick={() => targetNode && onSelectCanvasNode(targetNode.id)}
-                              title={targetNode ? `Select "${targetNode.name}" on canvas` : 'Missing layer'}
-                            >
-                              <span class="mt-track-prop-code">{ANIMATABLE_PROPERTY_META[track.property].label}</span>
-                              {track.property === 'rotation' && group.motionPath?.autoOrient && (
-                                <span
-                                  class="mt-rot-auto-orient-tag"
-                                  data-testid="mt-rot-auto-orient-badge"
-                                  title="Additive offset on top of Motion Path Auto-Orient angle"
-                                >
-                                  +Auto
-                                </span>
-                              )}
-                            </button>
-                            <span class="mt-track-value" title="Evaluated value at playhead">
-                              {formatTrackValue(track.property, liveValue)}
-                            </span>
-                            <button
-                              type="button"
-                              class="mt-mini-btn"
-                              aria-label={`Insert keyframe on ${targetNode?.name ?? track.targetNodeId} ${track.property}`}
-                              title={`Insert ${track.property} keyframe at ${formatSeconds(playheadMs)}`}
-                              onClick={() => handleQuickKeyframeTrack(track)}
-                            >
-                              ◆
-                            </button>
-                            <button
-                              type="button"
-                              class="mt-mini-btn mt-danger-btn"
-                              aria-label={`Remove ${track.property} track`}
-                              title="Remove property track"
-                              onClick={() => handleRemoveTrack(track)}
-                            >
-                              ×
-                            </button>
-                          </div>
-
-                          <div
-                            class="mt-lane"
-                            onDblClick={(event) => handleLaneDoubleClick(event, track)}
-                            title="Double-click to insert a keyframe"
-                          >
-                            <div class="mt-lane-track">
-                              {track.keyframes.length >= 2 &&
-                                track.keyframes.slice(0, -1).map((startKf, segIdx) => {
-                                  const endKf = track.keyframes[segIdx + 1];
-                                  const segLeft = (startKf.timeMs / Math.max(1, durationMs)) * 100;
-                                  const segWidth = ((endKf.timeMs - startKf.timeMs) / Math.max(1, durationMs)) * 100;
-                                  const isSegSelected =
-                                    graphEditorOpen &&
-                                    activeTrackSelection?.track.id === track.id &&
-                                    activeTrackSelection.keyframe.id === endKf.id;
-                                  return (
-                                    <button
-                                      key={`seg-${startKf.id}-${endKf.id}`}
-                                      type="button"
-                                      class={`mt-lane-segment${isSegSelected ? ' is-active' : ''}`}
-                                      style={{ left: `${segLeft}%`, width: `${segWidth}%` }}
-                                      aria-label={`Edit ${track.property} easing curve from ${startKf.timeMs}ms to ${endKf.timeMs}ms (${formatEasingLabel(endKf.easing)})`}
-                                      title={`${track.property} easing: ${formatEasingLabel(endKf.easing)} — click to open Graph Editor`}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setSelection({ kind: 'track', trackId: track.id, keyframeId: endKf.id });
-                                        setGraphEditorOpen(true);
-                                      }}
-                                    />
-                                  );
-                                })}
-                              {track.keyframes.map((kf) => {
-                                const leftPct = (kf.timeMs / Math.max(1, durationMs)) * 100;
-                                const isSelected = activeTrackSelection?.track.id === track.id
-                                  && activeTrackSelection.keyframe.id === kf.id;
-                                return (
-                                  <button
-                                    key={kf.id}
-                                    type="button"
-                                    class={`mt-keyframe ${isSelected ? 'selected' : ''}`}
-                                    style={{ left: `${leftPct}%` }}
-                                    aria-label={`Keyframe ${targetNode?.name ?? track.targetNodeId} ${track.property} at ${kf.timeMs}ms (${kf.value})`}
-                                    title={`${track.property}: ${kf.value} @ ${kf.timeMs}ms (${formatEasingLabel(kf.easing)}) — drag to re-time`}
-                                    onPointerDown={(event) => handleKeyframePointerDown(event, track, kf)}
-                                    onContextMenu={(event) => {
-                                      event.preventDefault();
-                                      event.stopPropagation();
-                                      setSelection({ kind: 'track', trackId: track.id, keyframeId: kf.id });
-                                      setContextMenu({
-                                        x: event.clientX,
-                                        y: event.clientY,
-                                        target: { kind: 'keyframe', track, keyframe: kf },
-                                      });
-                                    }}
-                                  />
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {isExpanded && group.motionPath && pathShapeKeyframes.length > 0 && (() => {
-                      const mpBinding = group.motionPath!;
-                      const isSelectedPathShape =
-                        activePathShapeSelection?.binding.targetNodeId === mpBinding.targetNodeId;
-                      return (
-                        <div
-                          key={`path-shape-${mpBinding.id}`}
-                          role="listitem"
-                          class={`mt-track-grid-row mt-subtrack-row mt-path-shape-subtrack ${isSelectedPathShape ? 'selected' : ''}`}
-                          data-testid="mt-path-shape-subtrack"
-                        >
-                          <div class="mt-track-row mt-subtrack-label-cell">
-                            <button
-                              type="button"
-                              class="mt-track-target"
-                              onClick={() => targetNode && onSelectCanvasNode(targetNode.id)}
-                              title="Animated Motion Path geometry keyframes"
-                            >
-                              <span class="mt-track-prop-code mt-path-shape-prop-label">Path Shape</span>
-                            </button>
-                            <span class="mt-track-value" title="Number of Motion Path shape keyframes">
-                              {pathShapeKeyframes.length} {pathShapeKeyframes.length === 1 ? 'key' : 'keys'}
-                            </span>
-                            <button
-                              type="button"
-                              class="mt-mini-btn"
-                              aria-label={`Insert Motion Path shape keyframe for ${targetNode?.name ?? group.targetNodeId}`}
-                              title={`Capture Motion Path shape key at ${formatSeconds(playheadMs)}`}
-                              onClick={() => handleQuickKeyframePathShape(mpBinding)}
-                            >
-                              ◆
-                            </button>
-                            <button
-                              type="button"
-                              class="mt-mini-btn mt-danger-btn"
-                              aria-label={`Clear Motion Path shape keyframes for ${targetNode?.name ?? group.targetNodeId}`}
-                              title="Clear all Motion Path shape keyframes"
-                              onClick={() => handleClearPathShapeKeyframes(mpBinding)}
-                            >
-                              ×
-                            </button>
-                          </div>
-
-                          <div
-                            class="mt-lane"
-                            onDblClick={(event) => {
-                              const laneTrackEl = event.currentTarget.querySelector<HTMLElement>('.mt-lane-track');
-                              const clickedMs = computeTimeForElement(event.clientX, event.currentTarget, laneTrackEl);
-                              handleQuickKeyframePathShape(mpBinding, clickedMs);
-                              onSeek(clickedMs);
-                            }}
-                            title="Double-click to insert a Motion Path shape keyframe"
-                          >
-                            <div class="mt-lane-track">
-                              {pathShapeKeyframes.length >= 2 &&
-                                pathShapeKeyframes.slice(0, -1).map((startKf, segIdx) => {
-                                  const endKf = pathShapeKeyframes[segIdx + 1];
-                                  const segLeft = (startKf.timeMs / Math.max(1, durationMs)) * 100;
-                                  const segWidth = ((endKf.timeMs - startKf.timeMs) / Math.max(1, durationMs)) * 100;
-                                  const isSegSelected =
-                                    graphEditorOpen &&
-                                    activePathShapeSelection?.binding.targetNodeId === mpBinding.targetNodeId &&
-                                    activePathShapeSelection.keyframe.id === endKf.id;
-                                  return (
-                                    <button
-                                      key={`pseg-${startKf.id}-${endKf.id}`}
-                                      type="button"
-                                      class={`mt-lane-segment mt-lane-segment-path-shape${isSegSelected ? ' is-active' : ''}`}
-                                      style={{ left: `${segLeft}%`, width: `${segWidth}%` }}
-                                      aria-label={`Edit Path Shape easing curve from ${startKf.timeMs}ms to ${endKf.timeMs}ms (${formatEasingLabel(endKf.easing ?? 'ease-in-out')})`}
-                                      title={`Path Shape easing: ${formatEasingLabel(endKf.easing ?? 'ease-in-out')} — click to open Graph Editor`}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setSelection({
-                                          kind: 'path-shape',
-                                          targetNodeId: mpBinding.targetNodeId,
-                                          keyframeId: endKf.id,
-                                        });
-                                        setGraphEditorOpen(true);
-                                      }}
-                                    />
-                                  );
-                                })}
-                              {pathShapeKeyframes.map((pkf) => {
-                                const leftPct = (pkf.timeMs / Math.max(1, durationMs)) * 100;
-                                const isSelected =
-                                  activePathShapeSelection?.binding.targetNodeId === mpBinding.targetNodeId &&
-                                  activePathShapeSelection.keyframe.id === pkf.id;
-                                return (
-                                  <button
-                                    key={pkf.id}
-                                    type="button"
-                                    class={`mt-keyframe mt-keyframe-path-shape ${isSelected ? 'selected' : ''}`}
-                                    data-testid="mt-path-shape-keyframe"
-                                    style={{ left: `${leftPct}%` }}
-                                    aria-label={`Path Shape keyframe ${targetNode?.name ?? mpBinding.targetNodeId} at ${pkf.timeMs}ms (${pkf.points.length} anchors)`}
-                                    title={`Path Shape (${pkf.points.length} pts) @ ${pkf.timeMs}ms (${formatEasingLabel(pkf.easing ?? 'ease-in-out')}) — drag to re-time`}
-                                    onPointerDown={(event) => handlePathShapeKeyframePointerDown(event, mpBinding, pkf)}
-                                    onContextMenu={(event) => {
-                                      event.preventDefault();
-                                      event.stopPropagation();
-                                      setSelection({
-                                        kind: 'path-shape',
-                                        targetNodeId: mpBinding.targetNodeId,
-                                        keyframeId: pkf.id,
-                                      });
-                                      setContextMenu({
-                                        x: event.clientX,
-                                        y: event.clientY,
-                                        target: { kind: 'path-shape-keyframe', binding: mpBinding, keyframe: pkf },
-                                      });
-                                    }}
-                                  />
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+          onOpenContextMenu={handleOpenTrackLaneContextMenu}
+        />
       </div>
 
       <footer class="mt-inspector-strip" aria-label="Selected keyframe inspector">
