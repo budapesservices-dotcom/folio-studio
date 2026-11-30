@@ -15,7 +15,7 @@ import type {
   PipelineTargetMode,
   UpstreamOutputOption,
 } from '../../../../engines/prototype';
-import type { NodeLogicInspectorTab } from '../../NodeLogicInspector';
+import type { NodeLogicInspectorTab } from '../../nodeLogicTypes';
 
 export interface NodeLogicNodeFieldsProps {
   node: LogicNode;

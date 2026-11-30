@@ -35,9 +35,10 @@ import {
 import { getDefaultInitialValueForType } from './nodeLogicGraphHelpers';
 import { NodeLogicFrameInspector } from './NodeLogicFrameInspector';
 import { NodeLogicNodeFields } from './NodeLogicNodeFields';
+import type { NodeLogicInspectorTab } from './nodeLogicTypes';
 import { StudioIcon } from './StudioIcon';
 
-export type NodeLogicInspectorTab = 'node' | 'variables' | 'simulate' | 'network';
+export type { NodeLogicInspectorTab } from './nodeLogicTypes';
 
 export interface NodeLogicInspectorProps {
   activeTab: NodeLogicInspectorTab;

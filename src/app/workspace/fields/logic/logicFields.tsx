@@ -1,8 +1,16 @@
 import type { JSX } from 'preact';
 import { analyzeRegexPattern } from '../../../../engines/codegen/sanitize';
 import { LOGIC_COMPARE_OPERATORS } from '../../../../engines/prototype';
-import { parseLooseValue, renderScopedDataPicker } from '../shared/sharedControls';
+import { renderScopedDataPicker } from '../shared/sharedControls';
 import type { NodeLogicFieldContext } from '../shared/types';
+
+function parseLooseValue(raw: string): string | number {
+  const trimmed = raw.trim();
+  if (trimmed !== '' && Number.isFinite(Number(trimmed))) {
+    return Number(trimmed);
+  }
+  return raw;
+}
 
 export function renderLogicNodeFields(ctx: NodeLogicFieldContext): JSX.Element | null {
   const { node, onUpdateNodeData } = ctx;

@@ -10,8 +10,8 @@ import { renderActionNodeFields } from './fields/action/actionFields';
 import { renderEventNodeFields } from './fields/event/eventFields';
 import { renderFlowNodeFields } from './fields/flow/flowFields';
 import { renderLogicNodeFields } from './fields/logic/logicFields';
+import { executeLiveProxyTest } from './fields/network/liveProxyTest';
 import { renderNetworkNodeFields } from './fields/network/networkFields';
-import { executeLiveProxyTest } from './fields/shared/sharedControls';
 import type {
   LiveProxyTestState,
   NodeLogicFieldContext,

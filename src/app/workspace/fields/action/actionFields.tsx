@@ -1,11 +1,128 @@
 import type { JSX } from 'preact';
-import { resolveAstNodeById } from '../../../../engines/prototype';
+import type { DesignNode } from '../../../../core/document/types';
 import {
-  renderPipelineTargetField,
-  renderScopedDataPicker,
-} from '../shared/sharedControls';
+  resolveAstNodeById,
+  type PipelineOriginChildRef,
+} from '../../../../engines/prototype';
+import { renderScopedDataPicker } from '../shared/sharedControls';
 import type { NodeLogicFieldContext } from '../shared/types';
 import { renderSetLayerActionFields } from './setLayerActionFields';
+
+/**
+ * Scoped Pipeline target selector: defaults to `Inherit from Pipeline`
+ * (allowing Origin or any direct/nested Child of an upstream Group/Component)
+ * with an explicit `Override Target` toggle for manual layer selection.
+ */
+function renderPipelineTargetField(
+  ctx: NodeLogicFieldContext,
+  label: string,
+  overrideCandidates: readonly DesignNode[],
+): JSX.Element {
+  const { node, targetNodeId, targetMode, pipelineChildId, upstreamOrigins, onUpdateNodeData } = ctx;
+  const primaryOrigin = upstreamOrigins[0] ?? null;
+  const allChildren: PipelineOriginChildRef[] = [];
+  const seenChildIds = new Set<string>();
+  for (const origin of upstreamOrigins) {
+    for (const child of origin.children ?? []) {
+      if (seenChildIds.has(child.id)) continue;
+      seenChildIds.add(child.id);
+      allChildren.push(child);
+    }
+  }
+  const missingSavedChild =
+    pipelineChildId !== '' && !seenChildIds.has(pipelineChildId);
+
+  return (
+    <div class="nl-pipeline-target-box" data-testid="nl-pipeline-target-box">
+      <div class="nl-field">
+        <span>Target resolution</span>
+        <div class="nl-target-mode-toggle" role="group" aria-label="Target resolution mode">
+          <button
+            type="button"
+            class={`nl-target-mode-btn ${targetMode === 'pipeline' ? 'is-active' : ''}`}
+            aria-pressed={targetMode === 'pipeline'}
+            title="Inherit from Pipeline"
+            onClick={() => onUpdateNodeData(node.id, { targetMode: 'pipeline' })}
+          >
+            Inherit Pipeline
+          </button>
+          <button
+            type="button"
+            class={`nl-target-mode-btn ${targetMode === 'override' ? 'is-active' : ''}`}
+            aria-pressed={targetMode === 'override'}
+            title="Override Target"
+            onClick={() => onUpdateNodeData(node.id, { targetMode: 'override' })}
+          >
+            Override Target
+          </button>
+        </div>
+      </div>
+
+      {targetMode === 'pipeline' ? (
+        primaryOrigin ? (
+          <>
+            <div class="nl-pipeline-origin-chip">
+              <strong>Origin: {primaryOrigin.name}</strong>
+              <span>
+                {primaryOrigin.type}
+                {allChildren.length > 0 ? ` · ${allChildren.length} children` : ''}
+                {upstreamOrigins.length > 1 ? ` · +${upstreamOrigins.length - 1} more` : ''}
+              </span>
+            </div>
+            <label class="nl-field">
+              <span>Pipeline layer (Origin or Child)</span>
+              <select
+                class={`select-field ${missingSavedChild ? 'is-disconnected' : ''}`}
+                aria-label="Pipeline target layer"
+                value={pipelineChildId}
+                onChange={(event) =>
+                  onUpdateNodeData(node.id, { pipelineChildId: event.currentTarget.value })
+                }
+              >
+                <option value="">
+                  Origin · {primaryOrigin.name} ({primaryOrigin.type})
+                </option>
+                {allChildren.map((child) => (
+                  <option key={child.id} value={child.id}>
+                    Child · {child.name} ({child.type})
+                  </option>
+                ))}
+                {missingSavedChild && (
+                  <option value={pipelineChildId}>
+                    ⚠ Missing child ({pipelineChildId})
+                  </option>
+                )}
+              </select>
+            </label>
+          </>
+        ) : (
+          <div class="nl-pipeline-origin-chip is-disconnected">
+            <strong>No upstream pipeline origin</strong>
+            <span>
+              Connect an upstream Event (e.g. On Click) or switch to Override Target.
+            </span>
+          </div>
+        )
+      ) : (
+        <label class="nl-field">
+          <span>{label}</span>
+          <select
+            class="select-field"
+            value={targetNodeId}
+            onChange={(event) => onUpdateNodeData(node.id, { targetNodeId: event.currentTarget.value })}
+          >
+            <option value="">Select layer…</option>
+            {overrideCandidates.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} ({item.type})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
 
 export function renderActionNodeFields(ctx: NodeLogicFieldContext): JSX.Element | null {
   const {

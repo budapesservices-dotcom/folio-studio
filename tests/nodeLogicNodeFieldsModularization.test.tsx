@@ -17,7 +17,11 @@ import type {
   LogicNode,
   LogicVariableDefinition,
 } from '../src/core/document/types';
-import { createLogicGraph } from '../src/engines/prototype';
+import {
+  BUILT_IN_LOGIC_NODE_TYPES,
+  createLogicGraph,
+  type BuiltInLogicNodeType,
+} from '../src/engines/prototype';
 import { NodeLogicNodeFields } from '../src/app/workspace/NodeLogicNodeFields';
 
 interface MockVNode {
@@ -113,77 +117,98 @@ function renderForType(type: string, data: Record<string, string | number | bool
   return { tree, text: collectText(tree), elements: collectElements(tree), updates };
 }
 
-describe('NodeLogicNodeFields modularization parity across all node categories', () => {
-  const categorySamples: ReadonlyArray<{ type: string; expectedText: string }> = [
-    // Sources + legacy
-    { type: 'source.element', expectedText: 'Target layer / form element' },
-    { type: 'source.context', expectedText: 'App context' },
-    { type: 'source.external', expectedText: 'Data provider' },
-    { type: 'source.page', expectedText: 'Project page (Legacy)' },
-    { type: 'source.component', expectedText: 'Component (Legacy)' },
-    { type: 'source.theme', expectedText: 'Theme (Legacy)' },
-    // Events + legacy
-    { type: 'event.on-click', expectedText: 'Click mode' },
-    { type: 'event.on-hover', expectedText: 'Hover phase' },
-    { type: 'event.on-input', expectedText: 'Input event' },
-    { type: 'event.on-key-press', expectedText: 'Key / Shortcut combo' },
-    { type: 'event.on-drag', expectedText: 'Drag phase' },
-    { type: 'event.on-scroll-view', expectedText: 'Scroll trigger' },
-    { type: 'event.on-lifecycle', expectedText: 'Lifecycle trigger' },
-    { type: 'event.on-state-change', expectedText: 'Event Controls' },
-    { type: 'event.on-page-load', expectedText: 'Legacy Page Load trigger' },
-    // State + legacy
-    { type: 'state.get', expectedText: 'Variable' },
-    { type: 'state.toggle', expectedText: 'Private Node Memory (Boolean)' },
-    { type: 'state.update', expectedText: 'Operation' },
-    { type: 'state.set', expectedText: 'Fallback value' },
-    { type: 'state.increment', expectedText: 'Step' },
-    // Logic + legacy
-    { type: 'logic.branch', expectedText: 'Branch mode' },
-    { type: 'logic.condition', expectedText: 'Evaluation mode' },
-    { type: 'logic.math', expectedText: 'Operation' },
-    { type: 'logic.text', expectedText: 'Text mode' },
-    { type: 'logic.list', expectedText: 'List operation' },
-    { type: 'logic.compare', expectedText: 'Operator' },
-    { type: 'logic.template', expectedText: 'Template' },
-    // Actions + legacy
-    { type: 'action.set-layer', expectedText: '+ Add Target' },
-    { type: 'action.set-variant', expectedText: 'Variant target (Component Instance)' },
-    { type: 'action.media-animation', expectedText: 'Playback command' },
-    { type: 'action.navigate', expectedText: 'Navigation mode' },
-    { type: 'action.overlay-toast', expectedText: 'Overlay / Toast mode' },
-    { type: 'action.system-form', expectedText: 'System / Form action' },
-    { type: 'action.set-visible', expectedText: 'Mode' },
-    { type: 'action.set-text', expectedText: 'Fallback text' },
-    { type: 'action.set-fill', expectedText: 'Fill color' },
-    { type: 'action.set-theme', expectedText: 'Theme' },
-    { type: 'action.play-animation', expectedText: 'Animation clip' },
-    // Flow
-    { type: 'flow.delay', expectedText: 'Duration' },
-    { type: 'flow.loop-timer', expectedText: 'Max iterations safety cap' },
-    { type: 'flow.control', expectedText: 'Execution strategy' },
-    // Network
-    { type: 'network.http', expectedText: 'Test Live Request' },
-    { type: 'network.json', expectedText: 'JSON operation' },
-    { type: 'network.socket', expectedText: 'Socket action' },
-    // Custom fallback
-    { type: 'custom.plugin-node', expectedText: 'Custom node type' },
-  ];
+const BUILT_IN_FIELD_EXPECTATIONS: Record<BuiltInLogicNodeType, string> = {
+  // Sources + legacy
+  'source.element': 'Target layer / form element',
+  'source.context': 'App context',
+  'source.external': 'Data provider',
+  'source.page': 'Project page (Legacy)',
+  'source.component': 'Component (Legacy)',
+  'source.theme': 'Theme (Legacy)',
+  // Events + legacy
+  'event.on-click': 'Click mode',
+  'event.on-hover': 'Hover phase',
+  'event.on-input': 'Input event',
+  'event.on-key-press': 'Key / Shortcut combo',
+  'event.on-drag': 'Drag phase',
+  'event.on-scroll-view': 'Scroll trigger',
+  'event.on-lifecycle': 'Lifecycle trigger',
+  'event.on-state-change': 'Event Controls',
+  'event.on-page-load': 'Legacy Page Load trigger',
+  // State + legacy
+  'state.get': 'Variable',
+  'state.toggle': 'Private Node Memory (Boolean)',
+  'state.update': 'Operation',
+  'state.set': 'Fallback value',
+  'state.increment': 'Step',
+  // Logic + legacy
+  'logic.branch': 'Branch mode',
+  'logic.condition': 'Evaluation mode',
+  'logic.math': 'Operation',
+  'logic.text': 'Text mode',
+  'logic.list': 'List operation',
+  'logic.compare': 'Operator',
+  'logic.template': 'Template',
+  // Actions + legacy
+  'action.set-layer': '+ Add Target',
+  'action.set-variant': 'Variant target (Component Instance)',
+  'action.media-animation': 'Playback command',
+  'action.navigate': 'Navigation mode',
+  'action.overlay-toast': 'Overlay / Toast mode',
+  'action.system-form': 'System / Form action',
+  'action.set-visible': 'Mode',
+  'action.set-text': 'Fallback text',
+  'action.set-fill': 'Fill color',
+  'action.set-theme': 'Theme',
+  'action.play-animation': 'Animation clip',
+  // Flow
+  'flow.delay': 'Duration',
+  'flow.loop-timer': 'Max iterations safety cap',
+  'flow.control': 'Execution strategy',
+  // Network
+  'network.http': 'Test Live Request',
+  'network.json': 'JSON operation',
+  'network.socket': 'Socket action',
+};
 
-  it.each(categorySamples)('renders expected controls for $type', ({ type, expectedText }) => {
+describe('NodeLogicNodeFields modularization parity across all node categories', () => {
+  it('stays strictly synchronized with BUILT_IN_LOGIC_NODE_TYPES from the Node Catalog', () => {
+    const testedTypes = Object.keys(BUILT_IN_FIELD_EXPECTATIONS).sort();
+    const catalogTypes = [...BUILT_IN_LOGIC_NODE_TYPES].sort();
+    expect(testedTypes).toEqual(catalogTypes);
+  });
+
+  it.each(
+    BUILT_IN_LOGIC_NODE_TYPES.map((type) => ({
+      type,
+      expectedText: BUILT_IN_FIELD_EXPECTATIONS[type],
+    })),
+  )('renders expected controls for built-in $type', ({ type, expectedText }) => {
     const { text } = renderForType(type);
     expect(text).toContain(expectedText);
   });
 
-  it('propagates onUpdateNodeData callbacks across extracted domain modules', () => {
-    const flowRes = renderForType('flow.delay', { duration: 300, unit: 'ms' });
-    const durationInput = flowRes.elements.find((el) => el.type === 'input' && el.props?.type === 'number');
-    expect(typeof durationInput?.props?.onInput).toBe('function');
-    (durationInput?.props?.onInput as (ev: { currentTarget: { value: string } }) => void)({
-      currentTarget: { value: '750' },
-    });
-    expect(flowRes.updates).toEqual([{ nodeId: 'node-flow-delay', patch: { duration: 750 } }]);
+  it('renders safe fallback hint for unknown custom node types', () => {
+    const { text } = renderForType('custom.plugin-node');
+    expect(text).toContain('Custom node type');
+    expect(text).toContain('custom.plugin-node');
+  });
 
+  it('propagates onUpdateNodeData callbacks across Source, Event, State, Logic, Action, Flow, and Network modules', () => {
+    // 1. Source: change target layer
+    const sourceRes = renderForType('source.element', { targetNodeId: '' });
+    const sourceSelect = sourceRes.elements.find(
+      (el) => el.type === 'select' && el.props?.['aria-label'] === 'Source canvas layer',
+    );
+    expect(typeof sourceSelect?.props?.onChange).toBe('function');
+    (sourceSelect?.props?.onChange as (ev: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: 'layer-rect' },
+    });
+    expect(sourceRes.updates).toEqual([
+      { nodeId: 'node-source-element', patch: { targetNodeId: 'layer-rect' } },
+    ]);
+
+    // 2. Event: change click mode
     const eventRes = renderForType('event.on-click', { mode: 'click' });
     const modeSelect = eventRes.elements.find(
       (el) => el.type === 'select' && el.props?.value === 'click',
@@ -192,6 +217,87 @@ describe('NodeLogicNodeFields modularization parity across all node categories',
     (modeSelect?.props?.onChange as (ev: { currentTarget: { value: string } }) => void)({
       currentTarget: { value: 'double-click' },
     });
-    expect(eventRes.updates).toEqual([{ nodeId: 'node-event-on-click', patch: { mode: 'double-click' } }]);
+    expect(eventRes.updates).toEqual([
+      { nodeId: 'node-event-on-click', patch: { mode: 'double-click' } },
+    ]);
+
+    // 3. State: change state.update operation
+    const stateRes = renderForType('state.update', { variableId: 'var-count', operation: 'set' });
+    const stateOpSelect = stateRes.elements.find(
+      (el) => el.type === 'select' && el.props?.['aria-label'] === 'Update operation',
+    );
+    expect(typeof stateOpSelect?.props?.onChange).toBe('function');
+    (stateOpSelect?.props?.onChange as (ev: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: 'increment' },
+    });
+    expect(stateRes.updates).toEqual([
+      { nodeId: 'node-state-update', patch: { operation: 'increment' } },
+    ]);
+
+    // 4. Logic: change math operation and numeric fallback value
+    const logicRes = renderForType('logic.math', { operation: '+', a: 10, b: 2 });
+    const mathOpSelect = logicRes.elements.find(
+      (el) => el.type === 'select' && el.props?.value === '+',
+    );
+    expect(typeof mathOpSelect?.props?.onChange).toBe('function');
+    (mathOpSelect?.props?.onChange as (ev: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: 'clamp' },
+    });
+    const mathAInput = logicRes.elements.find(
+      (el) => el.type === 'input' && el.props?.type === 'number' && el.props?.value === 10,
+    );
+    expect(typeof mathAInput?.props?.onInput).toBe('function');
+    (mathAInput?.props?.onInput as (ev: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: '42' },
+    });
+    expect(logicRes.updates).toEqual([
+      { nodeId: 'node-logic-math', patch: { operation: 'clamp' } },
+      { nodeId: 'node-logic-math', patch: { a: 42 } },
+    ]);
+
+    // 5. Action: change navigation mode
+    const actionRes = renderForType('action.navigate', { mode: 'internal', route: '/' });
+    const navModeSelect = actionRes.elements.find(
+      (el) => el.type === 'select' && el.props?.value === 'internal',
+    );
+    expect(typeof navModeSelect?.props?.onChange).toBe('function');
+    (navModeSelect?.props?.onChange as (ev: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: 'external' },
+    });
+    expect(actionRes.updates).toEqual([
+      { nodeId: 'node-action-navigate', patch: { mode: 'external' } },
+    ]);
+
+    // 6. Flow: change delay duration
+    const flowRes = renderForType('flow.delay', { duration: 300, unit: 'ms' });
+    const durationInput = flowRes.elements.find((el) => el.type === 'input' && el.props?.type === 'number');
+    expect(typeof durationInput?.props?.onInput).toBe('function');
+    (durationInput?.props?.onInput as (ev: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: '750' },
+    });
+    expect(flowRes.updates).toEqual([
+      { nodeId: 'node-flow-delay', patch: { duration: 750 } },
+    ]);
+
+    // 7. Network: change HTTP method and endpoint
+    const networkRes = renderForType('network.http', { method: 'GET', url: '/api/items' });
+    const methodSelect = networkRes.elements.find(
+      (el) => el.type === 'select' && el.props?.value === 'GET',
+    );
+    expect(typeof methodSelect?.props?.onChange).toBe('function');
+    (methodSelect?.props?.onChange as (ev: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: 'POST' },
+    });
+    const endpointInput = networkRes.elements.find(
+      (el) => el.type === 'input' && el.props?.value === '/api/items',
+    );
+    expect(typeof endpointInput?.props?.onInput).toBe('function');
+    (endpointInput?.props?.onInput as (ev: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: '/api/orders' },
+    });
+    expect(networkRes.updates).toEqual([
+      { nodeId: 'node-network-http', patch: { method: 'POST' } },
+      { nodeId: 'node-network-http', patch: { url: '/api/orders' } },
+    ]);
   });
 });

@@ -1,10 +1,82 @@
 import type { JSX } from 'preact';
-import {
-  renderAstTargetPicker,
-  renderEventControls,
-  renderVariablePicker,
-} from '../shared/sharedControls';
+import type { DesignNode } from '../../../../core/document/types';
+import { renderVariablePicker } from '../shared/sharedControls';
 import type { NodeLogicFieldContext } from '../shared/types';
+
+function renderAstTargetPicker(
+  ctx: NodeLogicFieldContext,
+  label: string,
+  candidates: readonly DesignNode[],
+): JSX.Element {
+  const { node, targetNodeId, onUpdateNodeData } = ctx;
+  return (
+    <label class="nl-field">
+      <span>{label}</span>
+      <select
+        class="select-field"
+        value={targetNodeId}
+        onChange={(event) => onUpdateNodeData(node.id, { targetNodeId: event.currentTarget.value })}
+      >
+        <option value="">Select layer…</option>
+        {candidates.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.name} ({item.type})
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Built-in controls shared across all 8 Event nodes (+ legacy On Page Load): Once, Debounce (ms), Throttle (ms). */
+function renderEventControls(ctx: NodeLogicFieldContext): JSX.Element {
+  const { node, onUpdateNodeData } = ctx;
+  return (
+    <div class="nl-event-common-box" data-testid="nl-event-common-controls">
+      <div class="nl-section-label">Event Controls</div>
+      <label class="nl-checkbox-row">
+        <input
+          type="checkbox"
+          checked={Boolean(node.data.once)}
+          onChange={(event) => onUpdateNodeData(node.id, { once: event.currentTarget.checked })}
+        />
+        <span>Once (fire only on first trigger)</span>
+      </label>
+      <div class="nl-field-grid nl-field-grid-2">
+        <label class="nl-field">
+          <span>Debounce (ms)</span>
+          <input
+            class="nl-input nl-tabular"
+            type="number"
+            min={0}
+            step={50}
+            aria-label="Debounce milliseconds"
+            value={typeof node.data.debounceMs === 'number' ? node.data.debounceMs : 0}
+            onInput={(event) => {
+              const next = Math.max(0, Number(event.currentTarget.value));
+              onUpdateNodeData(node.id, { debounceMs: Number.isFinite(next) ? next : 0 });
+            }}
+          />
+        </label>
+        <label class="nl-field">
+          <span>Throttle (ms)</span>
+          <input
+            class="nl-input nl-tabular"
+            type="number"
+            min={0}
+            step={50}
+            aria-label="Throttle milliseconds"
+            value={typeof node.data.throttleMs === 'number' ? node.data.throttleMs : 0}
+            onInput={(event) => {
+              const next = Math.max(0, Number(event.currentTarget.value));
+              onUpdateNodeData(node.id, { throttleMs: Number.isFinite(next) ? next : 0 });
+            }}
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
 
 export function renderEventNodeFields(ctx: NodeLogicFieldContext): JSX.Element | null {
   const { node, scopedAstNodes, animations, onUpdateNodeData } = ctx;
