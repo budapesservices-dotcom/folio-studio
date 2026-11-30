@@ -255,7 +255,8 @@ describe('GlobalToolbarPanelToggles — Phase 3A extraction', () => {
     expect(globalToolbarSource).toContain('const GlobalToolbarInner = memo(GlobalToolbarBody);');
     expect(globalToolbarSource).toContain('function buildGlobalToolbarInnerProps(');
     expect(globalToolbarSource).toContain('export function MemoGlobalToolbar(props: GlobalToolbarProps)');
-    expect(globalToolbarSource).toContain('aria-label="Utilities"');
+    expect(globalToolbarSource).toContain('<GlobalToolbarUtilities');
+    expect(panelTogglesSource).not.toContain('aria-label="Utilities"');
 
     const hookCallsBefore =
       hookMocks.useState.mock.calls.length +
