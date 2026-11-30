@@ -5,6 +5,7 @@ import type { PathfinderOperation } from '../../core/document/vector';
 import type { CanvasToolId } from '../../core/tools/operationContract';
 import { ToolbarHintBar, type ToolbarHintStore } from '../ToolbarHintBar';
 import type { WorkspacePreferencesLoadResult } from '../workspacePreferences';
+import { GlobalToolbarPanelToggles } from './GlobalToolbarPanelToggles';
 import { StudioIcon } from './StudioIcon';
 import type { ProjectImportOutcome } from './useProjectFileLifecycle';
 
@@ -750,132 +751,37 @@ function GlobalToolbarBody({
         </div>
 
         <div class="global-panel-toggles" aria-label="Workspace panels">
-          <div class="global-panel-group" role="group" aria-label="Racks">
-            <button
-              ref={pagesRackToggleRef}
-              class={`global-panel-toggle pages-rack-header-toggle ${pagesRackOpen ? 'active' : ''}`}
-              type="button"
-              title={pagesRackOpen ? 'Close Pages Rack' : 'Open Pages Rack'}
-              aria-label={pagesRackOpen ? 'Close Pages Rack' : 'Open Pages Rack'}
-              aria-pressed={pagesRackOpen}
-              onClick={onTogglePagesRack}
-              onMouseEnter={() => onUpdateToolbarHint('PAGES RACK', 'Manage the pages in this project.')}
-            >
-              <StudioIcon name="pages" />
-            </button>
-            <button
-              ref={componentRackToggleRef}
-              class={`global-panel-toggle component-rack-header-toggle ${componentRackOpen ? 'active' : ''}`}
-              type="button"
-              title={componentRackOpen ? 'Close Component Rack' : 'Open Component Rack'}
-              aria-label={componentRackOpen ? 'Close Component Rack' : 'Open Component Rack'}
-              aria-pressed={componentRackOpen}
-              onClick={onToggleComponentRack}
-              onMouseEnter={() => onUpdateToolbarHint('COMPONENT RACK', 'Browse and reuse components saved to your personal library.')}
-            >
-              <StudioIcon name="rack" />
-            </button>
-            <button
-              ref={tokensRackToggleRef}
-              class={`global-panel-toggle tokens-rack-header-toggle ${tokensRackOpen ? 'active' : ''}`}
-              type="button"
-              title={tokensRackOpen ? 'Close Design Tokens' : 'Open Design Tokens'}
-              aria-label={tokensRackOpen ? 'Close Design Tokens' : 'Open Design Tokens'}
-              aria-pressed={tokensRackOpen}
-              onClick={onToggleTokensRack}
-              onMouseEnter={() => onUpdateToolbarHint('DESIGN TOKENS', 'Manage semantic tokens, Light/Dark themes, and CSS custom properties.')}
-            >
-              <StudioIcon name="tokens" />
-            </button>
-          </div>
-          <span class="global-panel-group-divider" aria-hidden="true" />
-          <div class="global-panel-group" role="group" aria-label="Side panels">
-            <button
-              class={`global-panel-toggle ${layersVisible ? 'active' : ''}`}
-              type="button"
-              title="Show / hide Layers sidebar"
-              aria-label="Show or hide Layers sidebar"
-              aria-pressed={layersVisible}
-              onClick={onToggleLayersVisible}
-              onMouseEnter={() => onUpdateToolbarHint('LAYERS SIDEBAR', 'Show or hide the document Layers dock.')}
-            >
-              <StudioIcon name="sidebar" />
-            </button>
-            <button
-              class={`global-panel-toggle inspector-header-toggle ${inspectorVisible ? 'active' : ''}`}
-              type="button"
-              title={inspectorVisible ? 'Hide Inspector' : 'Show Inspector'}
-              aria-label={inspectorVisible ? 'Hide Inspector' : 'Show Inspector'}
-              aria-pressed={inspectorVisible}
-              onClick={onToggleInspectorVisible}
-              onMouseEnter={() => onUpdateToolbarHint(
-                'INSPECTOR',
-                inspectorVisible
-                  ? 'Hide the properties Inspector. Selecting an object opens it automatically.'
-                  : 'Show the properties Inspector. Selecting an object also opens it automatically.',
-              )}
-            >
-              <StudioIcon name="inspector" />
-            </button>
-          </div>
-          <span class="global-panel-group-divider" aria-hidden="true" />
-          <div class="global-panel-group" role="group" aria-label="Workspace windows">
-            <button
-              class={`global-panel-toggle canvas-header-toggle ${!canvasClosed && !canvasMinimized ? 'active' : ''}`}
-              type="button"
-              title={canvasClosed || canvasMinimized ? 'Open Canvas' : 'Close Canvas'}
-              aria-label={canvasClosed || canvasMinimized ? 'Open Canvas' : 'Close Canvas'}
-              aria-pressed={!canvasClosed && !canvasMinimized}
-              onClick={onToggleMainCanvas}
-              onMouseEnter={() => onUpdateToolbarHint('CANVAS WINDOW', canvasClosed || canvasMinimized ? 'Open the Canvas dock.' : 'Close the Canvas workspace.')}
-            >
-              <StudioIcon name="canvas" />
-            </button>
-            <button
-              class={`global-panel-toggle component-canvas-header-toggle ${componentCanvasOpen ? 'active' : ''}`}
-              type="button"
-              title={componentCanvasClosed || componentCanvasMinimized ? 'Open Component Canvas' : 'Close Component Canvas'}
-              aria-label={componentCanvasClosed || componentCanvasMinimized ? 'Open Component Canvas' : 'Close Component Canvas'}
-              aria-pressed={componentCanvasOpen}
-              onClick={onToggleComponentCanvas}
-              onMouseEnter={() => onUpdateToolbarHint('COMPONENT CANVAS', componentCanvasClosed || componentCanvasMinimized ? 'Open the Component Canvas window.' : 'Close the Component Canvas window.')}
-            >
-              <StudioIcon name="componentCanvas" />
-            </button>
-            <button
-              class={`global-panel-toggle node-logic-header-toggle ${nodeLogicOpen ? 'active' : ''}`}
-              type="button"
-              title={nodeLogicClosed || nodeLogicMinimized ? 'Open Node Logic' : 'Close Node Logic'}
-              aria-label={nodeLogicClosed || nodeLogicMinimized ? 'Open Node Logic' : 'Close Node Logic'}
-              aria-pressed={nodeLogicOpen}
-              onClick={onToggleNodeLogic}
-              onMouseEnter={() => onUpdateToolbarHint('NODE LOGIC', nodeLogicClosed || nodeLogicMinimized ? 'Open the Node Logic workspace.' : 'Close the Node Logic workspace.')}
-            >
-              <StudioIcon name="logicNodes" />
-            </button>
-            <button
-              class={`global-panel-toggle code-studio-header-toggle ${codeWorkspaceOpen ? 'active' : ''}`}
-              type="button"
-              title={codeWorkspaceOpen ? 'Close Code & Preview Studio' : 'Open Code & Preview Studio'}
-              aria-label={codeWorkspaceOpen ? 'Close Code & Preview Studio' : 'Open Code & Preview Studio'}
-              aria-pressed={codeWorkspaceOpen}
-              onClick={onToggleCodeWorkspace}
-              onMouseEnter={() => onUpdateToolbarHint('CODE & PREVIEW', 'Inspect compiled HTML/CSS & React TSX, sync mapped AST changes, author Custom/Extension code, and test Live Preview.')}
-            >
-              <StudioIcon name="code" />
-            </button>
-            <button
-              class={`global-panel-toggle motion-timeline-header-toggle ${motionTimelineOpen ? 'active' : ''}`}
-              type="button"
-              title={motionTimelineOpen ? 'Close Motion Timeline' : 'Open Motion Timeline'}
-              aria-label={motionTimelineOpen ? 'Close Motion Timeline' : 'Open Motion Timeline'}
-              aria-pressed={motionTimelineOpen}
-              onClick={onToggleMotionTimeline}
-              onMouseEnter={() => onUpdateToolbarHint('MOTION TIMELINE', 'Author keyframe animations, scrub live poses on Canvas, apply presets, and compile CSS @keyframes.')}
-            >
-              <StudioIcon name="motion" />
-            </button>
-          </div>
+          <GlobalToolbarPanelToggles
+            pagesRackToggleRef={pagesRackToggleRef}
+            componentRackToggleRef={componentRackToggleRef}
+            tokensRackToggleRef={tokensRackToggleRef}
+            pagesRackOpen={pagesRackOpen}
+            componentRackOpen={componentRackOpen}
+            tokensRackOpen={tokensRackOpen}
+            layersVisible={layersVisible}
+            inspectorVisible={inspectorVisible}
+            canvasClosed={canvasClosed}
+            canvasMinimized={canvasMinimized}
+            componentCanvasOpen={componentCanvasOpen}
+            componentCanvasClosed={componentCanvasClosed}
+            componentCanvasMinimized={componentCanvasMinimized}
+            nodeLogicOpen={nodeLogicOpen}
+            nodeLogicClosed={nodeLogicClosed}
+            nodeLogicMinimized={nodeLogicMinimized}
+            codeWorkspaceOpen={codeWorkspaceOpen}
+            motionTimelineOpen={motionTimelineOpen}
+            onTogglePagesRack={onTogglePagesRack}
+            onToggleComponentRack={onToggleComponentRack}
+            onToggleTokensRack={onToggleTokensRack}
+            onToggleLayersVisible={onToggleLayersVisible}
+            onToggleInspectorVisible={onToggleInspectorVisible}
+            onToggleMainCanvas={onToggleMainCanvas}
+            onToggleComponentCanvas={onToggleComponentCanvas}
+            onToggleNodeLogic={onToggleNodeLogic}
+            onToggleCodeWorkspace={onToggleCodeWorkspace}
+            onToggleMotionTimeline={onToggleMotionTimeline}
+            onUpdateToolbarHint={onUpdateToolbarHint}
+          />
           <span class="global-panel-group-divider" aria-hidden="true" />
           <div class="global-panel-group" role="group" aria-label="Utilities">
             {onOpenProjectLibrary && (
