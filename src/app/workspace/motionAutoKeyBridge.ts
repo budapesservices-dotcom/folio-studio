@@ -64,8 +64,10 @@ export function createMotionAutoKeyBridge(options: MotionAutoKeyBridgeOptions) {
     getCanonicalNodeById,
   } = options;
 
+  const motionActive = () => Boolean(motion.isMotionSurfaceActive ?? motion.motionOpen);
+
   const isNodePositionLockedByMotionPath = (nodeId: string): boolean =>
-    Boolean(motion.motionOpen && hasActiveMotionPathForNode(motion.activeClip, nodeId));
+    Boolean(motionActive() && hasActiveMotionPathForNode(motion.activeClip, nodeId));
 
   const notifyMotionPathPositionLock = () => {
     onNotice?.(
@@ -163,9 +165,9 @@ export function createMotionAutoKeyBridge(options: MotionAutoKeyBridgeOptions) {
     targetScope: 'main' | 'component',
     executor: ToolOperationExecutor,
   ) => (operations: readonly ValidatedToolOperation[]) => {
-    const autoKeyActiveHere = activeEditorId === targetScope && motion.motionOpen && motion.autoKeyEnabled;
+    const autoKeyActiveHere = activeEditorId === targetScope && motionActive() && motion.autoKeyEnabled;
     if (!autoKeyActiveHere) {
-      if (activeEditorId === targetScope && motion.motionOpen) {
+      if (activeEditorId === targetScope && motionActive()) {
         const { sanitized, blockedPositionOnly, blockedAnyPosition } = sanitizeMotionPathTransformOperations(operations);
         if (blockedPositionOnly || blockedAnyPosition) {
           notifyMotionPathPositionLock();
@@ -276,14 +278,14 @@ export function createMotionAutoKeyBridge(options: MotionAutoKeyBridgeOptions) {
       effectivePatch = rest;
     }
     if (
-      motion.motionOpen
+      motionActive()
       && !motion.autoKeyEnabled
       && (motion.previewActive || motion.isPlaying)
     ) {
       motion.exitPreview?.();
     }
     if (
-      motion.motionOpen
+      motionActive()
       && motion.autoKeyEnabled
       && inspectorSelectedNode
     ) {
@@ -326,14 +328,14 @@ export function createMotionAutoKeyBridge(options: MotionAutoKeyBridgeOptions) {
     coalesceKey?: string,
   ) => {
     if (
-      motion.motionOpen
+      motionActive()
       && !motion.autoKeyEnabled
       && (motion.previewActive || motion.isPlaying)
     ) {
       motion.exitPreview?.();
     }
     if (
-      motion.motionOpen
+      motionActive()
       && motion.autoKeyEnabled
       && inspectorSelectedNode
       && inspectorSelectedNode.type !== 'component-instance'

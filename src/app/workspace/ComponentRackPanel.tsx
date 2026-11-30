@@ -31,6 +31,7 @@ export interface ComponentRackPanelProps {
   onClose: () => void;
   onInsertComponent: (component: ComponentDefinition) => void;
   onEditMaster: (component: ComponentDefinition) => void;
+  onAnimateComponent?: (component: ComponentDefinition) => void;
   onStartRename: (component: ComponentDefinition) => void;
   onRenameDraftChange: (value: string) => void;
   onCommitRename: (componentId: string) => void;
@@ -55,6 +56,7 @@ interface ComponentRackInnerProps {
   componentNameDraft: string;
   activeApplicationId?: string;
   activeApplicationName?: string;
+  hasAnimateComponent: boolean;
   hasToggleNodeLogic: boolean;
   hasSetComponentScope: boolean;
   propsRef: { current: ComponentRackPanelProps };
@@ -72,6 +74,7 @@ function ComponentRackPanelBody({
   componentNameDraft,
   activeApplicationId,
   activeApplicationName,
+  hasAnimateComponent,
   hasToggleNodeLogic,
   hasSetComponentScope,
   propsRef,
@@ -82,6 +85,9 @@ function ComponentRackPanelBody({
   const onClose = () => propsRef.current.onClose();
   const onInsertComponent = (component: ComponentDefinition) => propsRef.current.onInsertComponent(component);
   const onEditMaster = (component: ComponentDefinition) => propsRef.current.onEditMaster(component);
+  const onAnimateComponent = hasAnimateComponent
+    ? (component: ComponentDefinition) => propsRef.current.onAnimateComponent?.(component)
+    : undefined;
   const onStartRename = (component: ComponentDefinition) => propsRef.current.onStartRename(component);
   const onRenameDraftChange = (value: string) => propsRef.current.onRenameDraftChange(value);
   const onCommitRename = (componentId: string) => propsRef.current.onCommitRename(componentId);
@@ -233,6 +239,7 @@ function ComponentRackPanelBody({
               </span>
               <span class="component-rack-card-meta">
                 {component.document.nodes.length} layer{component.document.nodes.length === 1 ? '' : 's'}
+                {(component.animations?.length ?? 0) > 0 ? ` · ${component.animations!.length} anim` : ''}
                 {(component.variants?.length ?? 0) > 0 ? ` · ${component.variants!.length} var` : ''}
                 {(component.slots?.length ?? 0) > 0 ? ` · ${component.slots!.length} slot` : ''}
                 {component.nodeLogicEnabled ? ' · In Node Logic' : ''}
@@ -275,6 +282,17 @@ function ComponentRackPanelBody({
               <button type="button" title={`Edit ${component.name} master`} onClick={() => onEditMaster(component)}>
                 Edit Master
               </button>
+              {onAnimateComponent && (
+                <button
+                  type="button"
+                  class="component-rack-animate-btn"
+                  data-testid={`component-rack-animate-${component.id}`}
+                  title={`Open Animation workspace for ${component.name}`}
+                  onClick={() => onAnimateComponent(component)}
+                >
+                  Animate
+                </button>
+              )}
               {renamingComponentId === component.id ? (
                 <form
                   onSubmit={(event) => {
@@ -354,7 +372,10 @@ function ComponentRackPanelBody({
             const items: StudioContextMenuItem[] = [
               { kind: 'header', id: 'hdr', label: comp.name, meta: `${comp.document.nodes.length} layers` },
               { kind: 'item', id: 'insert', label: 'Insert Linked Instance', accent: true, onSelect: () => onInsertComponent(comp) },
-              { kind: 'item', id: 'edit', label: 'Edit Master', onSelect: () => onEditMaster(comp) },
+              { kind: 'item', id: 'edit', label: 'Edit Master (Design)', onSelect: () => onEditMaster(comp) },
+              ...(onAnimateComponent
+                ? [{ kind: 'item' as const, id: 'animate', label: 'Open Animation Workspace', onSelect: () => onAnimateComponent(comp) }]
+                : []),
               { kind: 'divider', id: 'div-1' },
               { kind: 'item', id: 'rename', label: 'Rename', onSelect: () => onStartRename(comp) },
               { kind: 'item', id: 'duplicate', label: 'Duplicate Component', onSelect: () => onDuplicateComponent(comp) },
@@ -411,6 +432,7 @@ function buildComponentRackInnerProps(
     componentNameDraft: props.componentNameDraft,
     activeApplicationId: props.activeApplicationId,
     activeApplicationName: props.activeApplicationName,
+    hasAnimateComponent: Boolean(props.onAnimateComponent),
     hasToggleNodeLogic: Boolean(props.onToggleNodeLogic),
     hasSetComponentScope: Boolean(props.onSetComponentScope),
     propsRef,

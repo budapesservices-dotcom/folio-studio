@@ -153,6 +153,8 @@ export function App() {
     closePagesRack: toolShell.closePagesRack,
     closeComponentRack: toolShell.closeComponentRack,
     onCenterComponentCanvas: windows.centerComponentCanvasView,
+    onOpenAnimationWorkspace: windows.openAnimationWorkspace,
+    onCloseAnimationWorkspace: windows.closeAnimationWorkspace,
     setNotice,
   });
   editingComponentIdRef.current = componentMaster.editingComponentId;
@@ -213,6 +215,7 @@ export function App() {
     toolShell.setCodeWorkspaceOpen(false);
     toolShell.setMotionExportOpen(false);
     setProjectNameEditingRef.current(false);
+    windows.closeAnimationWorkspace();
     windows.openMainCanvas();
   }, [toolShell.setCodeWorkspaceOpen, toolShell.setMotionExportOpen, windows]);
 
@@ -427,10 +430,10 @@ export function App() {
   });
 
   // Motion Timeline, Auto-Key bridge & Path Studio canvas bridge
-  const activeMotionSelectedNodeIds = focusedEditor.state.selectedNodeIds;
   const {
     activeMotionProject,
     activeMotionPage,
+    activeMotionSelectedNodeIds,
     motionExportProject,
     motion,
     inspectorSelectedNode,
@@ -444,6 +447,8 @@ export function App() {
     componentCanvasDocument,
   } = useWorkspaceMotionBridge({
     activeEditorId,
+    animationWorkspaceOpen: windows.animationWorkspaceOpen,
+    editingComponentId: componentMaster.editingComponentId,
     mainProject: state.project,
     componentProject: componentState.project,
     activeDocument,
@@ -451,8 +456,10 @@ export function App() {
     editingComponentName: componentMaster.editingComponent?.name,
     selectedNode,
     selectedNodes: focusedEditor.selectedNodes,
-    selectedNodeIds: activeMotionSelectedNodeIds,
+    selectedNodeIds: focusedEditor.state.selectedNodeIds,
+    componentSelectedNodeIds: componentState.selectedNodeIds,
     focusedCommandClient,
+    componentCommandClient,
     mainToolOperationExecutor,
     componentToolOperationExecutor,
     onUpdateSelectedFallback: selectionActions.updateSelected,
@@ -463,6 +470,38 @@ export function App() {
   });
 
   const pathStudio = useCanvasPathStudioBridge({ motion, inspectorSelectedNode, setNotice });
+
+  const openComponentAnimationSurface = useCallback(() => {
+    if (motion.motionOpen) {
+      motion.closeMotion();
+    }
+    windows.openAnimationWorkspace({
+      activateComponentEditor: Boolean(componentMaster.editingComponent),
+    });
+    if (componentMaster.editingComponent) {
+      windows.centerComponentCanvasView(
+        componentMaster.editingComponent.document.width,
+        componentMaster.editingComponent.document.height,
+      );
+    }
+  }, [motion, windows, componentMaster.editingComponent]);
+
+  const closeComponentAnimationSurface = useCallback(() => {
+    motion.pause();
+    motion.exitPreview();
+    windows.closeAnimationWorkspace();
+  }, [motion, windows]);
+
+  const switchAnimationToComponentDesign = useCallback(() => {
+    motion.pause();
+    motion.exitPreview();
+    windows.closeAnimationWorkspace();
+    if (componentMaster.editingComponent) {
+      componentMaster.openMasterComponent(componentMaster.editingComponent);
+    } else {
+      windows.openComponentCanvas();
+    }
+  }, [motion, windows, componentMaster]);
 
   const chromeActions = useWorkspaceChromeActions({
     projectName: state.project.metadata.name,
@@ -481,6 +520,8 @@ export function App() {
     setCodeWorkspaceOpen: toolShell.setCodeWorkspaceOpen,
     onResetComponentView: () => windows.centerComponentCanvasView(componentDocument?.width ?? 420, componentDocument?.height ?? 280),
     onOpenNodeLogic: () => openNodeLogicForContext(),
+    onOpenAnimationWorkspace: openComponentAnimationSurface,
+    onCloseAnimationWorkspace: closeComponentAnimationSurface,
     onCommitProjectName: pageActions.commitProjectName,
     setNotice,
   });
@@ -488,13 +529,23 @@ export function App() {
   setProjectNameEditingRef.current = chromeActions.setProjectNameEditing;
 
   // Window visibility computation
+  const animationWorkspaceCoversDocked = windows.animationWorkspaceOpen && !windows.animationWorkspaceFloating;
   const mainCanvasVisible = !windows.canvasClosed && !windows.canvasMinimized
     && !(windows.componentCanvasOpen && !windows.componentCanvasFloating && !windows.canvasFloating)
-    && !(windows.nodeLogicOpen && !windows.nodeLogicFloating && !windows.canvasFloating);
+    && !(windows.nodeLogicOpen && !windows.nodeLogicFloating && !windows.canvasFloating)
+    && !(animationWorkspaceCoversDocked && !windows.canvasFloating);
   const nodeLogicCoversDockedComponent = windows.nodeLogicOpen && !windows.nodeLogicFloating
     && !windows.componentCanvasFloating
     && getWindowZIndex(windows.windowOrder, 'node-logic') > getWindowZIndex(windows.windowOrder, 'component-canvas');
-  const componentCanvasVisible = !windows.componentCanvasClosed && !windows.componentCanvasMinimized && !nodeLogicCoversDockedComponent;
+  const componentCanvasVisible = !windows.componentCanvasClosed
+    && !windows.componentCanvasMinimized
+    && !nodeLogicCoversDockedComponent
+    && !(animationWorkspaceCoversDocked && !windows.componentCanvasFloating);
+  const nodeLogicVisible = !windows.nodeLogicClosed
+    && !windows.nodeLogicMinimized
+    && !(animationWorkspaceCoversDocked && !windows.nodeLogicFloating);
+  const animationWorkspaceVisible = windows.animationWorkspaceOpen;
+  const legacyMotionDockVisible = motion.motionOpen && !windows.animationWorkspaceOpen;
   const pendingOpenComponentName = componentMaster.pendingComponentOpenId
     ? (state.project.components.find((item) => item.id === componentMaster.pendingComponentOpenId)?.name ?? 'another master')
     : null;
@@ -502,7 +553,7 @@ export function App() {
   return (
     <div
       ref={appShellRef}
-      class={`app-shell ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${motion.motionOpen ? 'has-motion-timeline' : ''} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
+      class={`app-shell ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${legacyMotionDockVisible ? 'has-motion-timeline' : ''} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
       style={{
         '--layers-panel-width': `${panelResize.panelWidthsRef.current.layers}px`,
         '--inspector-panel-width': `${panelResize.panelWidthsRef.current.inspector}px`,
@@ -545,7 +596,8 @@ export function App() {
         nodeLogicClosed={windows.nodeLogicClosed}
         nodeLogicMinimized={windows.nodeLogicMinimized}
         codeWorkspaceOpen={toolShell.codeWorkspaceOpen}
-        motionTimelineOpen={motion.motionOpen}
+        animationWorkspaceOpen={windows.animationWorkspaceOpen}
+        motionTimelineOpen={legacyMotionDockVisible}
         shortcutsModalOpen={dialogs.shortcutsModalOpen}
         projectLibraryOpen={dialogs.projectLibraryOpen}
         toolbarHintStore={toolShell.toolbarHintStore}
@@ -576,6 +628,7 @@ export function App() {
         onToggleComponentCanvas={chromeActions.toggleComponentCanvas}
         onToggleNodeLogic={chromeActions.toggleNodeLogic}
         onToggleCodeWorkspace={() => toolShell.setCodeWorkspaceOpen((open) => { if (!open) setActiveEditorId('main'); return !open; })}
+        onToggleAnimationWorkspace={chromeActions.toggleAnimationWorkspace}
         onToggleMotionTimeline={chromeActions.toggleMotionTimeline}
         onEnterFullscreen={chromeActions.enterFullscreen}
         onUpdateToolbarHint={toolShell.updateToolbarHint}
@@ -730,9 +783,9 @@ export function App() {
         selectedMotionPathPoint={activeEditorId === 'main' ? pathStudio.selectedMotionPathPoint : null}
         onSelectMotionPathPoint={pathStudio.setSelectedMotionPathPoint}
         onUpdateMotionPath={activeEditorId === 'main' ? pathStudio.handleUpdateCanvasMotionPath : undefined}
-        showMorphCorrespondence={activeEditorId === 'main' && motion.motionOpen && pathStudio.showMorphCorrespondence}
+        showMorphCorrespondence={activeEditorId === 'main' && legacyMotionDockVisible && pathStudio.showMorphCorrespondence}
         morphCorrespondenceMetaByNodeId={activeEditorId === 'main' ? pathStudio.morphCorrespondenceMetaByNodeId : undefined}
-        onPickMorphStartVertex={activeEditorId === 'main' && motion.motionOpen ? pathStudio.handlePickMorphStartVertex : undefined}
+        onPickMorphStartVertex={activeEditorId === 'main' && legacyMotionDockVisible ? pathStudio.handlePickMorphStartVertex : undefined}
         nodeOverrides={
           logicRuntimeState &&
           (logicRuntimeState.scope === 'project' ||
@@ -772,12 +825,16 @@ export function App() {
           }
           windows.openMainCanvas();
         }}
+        componentProject={componentState.project}
+        componentPage={getActivePage(componentState.project)}
         componentDocument={componentDocument}
         componentCanvasDocument={componentCanvasDocument}
         componentSelectedNodeIds={componentState.selectedNodeIds}
         componentCanUndo={componentState.past.length > 0}
         componentCanRedo={componentState.future.length > 0}
         componentCanvasVisible={componentCanvasVisible}
+        nodeLogicVisible={nodeLogicVisible}
+        animationWorkspaceVisible={animationWorkspaceVisible}
         pendingOpenComponentName={pendingOpenComponentName}
         mainCommandClient={mainCommandClient}
         componentCommandClient={componentCommandClient}
@@ -795,6 +852,13 @@ export function App() {
         componentCanvasContextMenuExtras={componentCanvasContextMenuExtras}
         onSetActiveEditorId={setActiveEditorId}
         onInsertImageFiles={handleInsertImageFiles}
+        onOpenAnimationWorkspace={openComponentAnimationSurface}
+        onSwitchToComponentDesign={switchAnimationToComponentDesign}
+        onOpenComponentRack={() => {
+          windows.setComponentRackOpen(true);
+          windows.focusWindow('component-rack');
+        }}
+        onOpenMotionExport={() => toolShell.setMotionExportOpen(true)}
         onNotice={setNotice}
         componentNodeOverrides={
           logicRuntimeState &&
@@ -891,6 +955,7 @@ export function App() {
         onSaveSelection={() => componentMaster.saveNodesAsComponent(focusedEditor.selectedNodes, focusedDocument.nodes)}
         onClose={toolShell.closeComponentRack} onInsertComponent={pageActions.insertOwnedComponent}
         onEditMaster={componentMaster.openMasterComponent}
+        onAnimateComponent={componentMaster.openComponentAnimation}
         onStartRename={(c) => { componentMaster.setRenamingComponentId(c.id); componentMaster.setComponentNameDraft(c.name); }}
         onRenameDraftChange={componentMaster.setComponentNameDraft} onCommitRename={componentMaster.renameComponent}
         onCancelRename={() => componentMaster.setRenamingComponentId(null)} onDuplicateComponent={componentMaster.duplicateComponent}
@@ -944,6 +1009,7 @@ export function App() {
         fileLifecycle={fileLifecycle}
         motion={motion}
         pathStudio={pathStudio}
+        animationWorkspaceOpen={windows.animationWorkspaceOpen}
         onSetActiveEditorId={setActiveEditorId}
         onDeleteLayersSafely={deleteLayersSafely}
         onNotice={setNotice}

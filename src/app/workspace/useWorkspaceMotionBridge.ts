@@ -4,12 +4,15 @@ import type { DesignNode, FolioDocument, FolioProject } from '../../core/documen
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { ToolOperationExecutor } from '../toolOperationExecutor';
+import { isComponentAnimationContextActive } from './animationWorkspaceModel';
 import { createMotionAutoKeyBridge } from './motionAutoKeyBridge';
 import { useAnimatedComponentsClock } from './useAnimatedComponentsClock';
 import { useMotionPlayback } from './useMotionPlayback';
 
 export interface UseWorkspaceMotionBridgeOptions {
   activeEditorId: EditorTarget;
+  animationWorkspaceOpen?: boolean;
+  editingComponentId?: string | null;
   mainProject: FolioProject;
   componentProject: FolioProject;
   activeDocument: FolioDocument;
@@ -18,7 +21,9 @@ export interface UseWorkspaceMotionBridgeOptions {
   selectedNode: DesignNode | null;
   selectedNodes: readonly DesignNode[];
   selectedNodeIds: readonly string[];
+  componentSelectedNodeIds?: readonly string[];
   focusedCommandClient: MainCanvasCommandClient;
+  componentCommandClient?: MainCanvasCommandClient;
   mainToolOperationExecutor: ToolOperationExecutor;
   componentToolOperationExecutor: ToolOperationExecutor;
   onUpdateSelectedFallback: (patch: Partial<DesignNode>, coalesceKey?: string) => void;
@@ -31,6 +36,8 @@ export interface UseWorkspaceMotionBridgeOptions {
 export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOptions) {
   const {
     activeEditorId,
+    animationWorkspaceOpen = false,
+    editingComponentId = null,
     mainProject,
     componentProject,
     activeDocument,
@@ -39,7 +46,9 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     selectedNode,
     selectedNodes,
     selectedNodeIds,
+    componentSelectedNodeIds,
     focusedCommandClient,
+    componentCommandClient,
     mainToolOperationExecutor,
     componentToolOperationExecutor,
     onUpdateSelectedFallback,
@@ -49,11 +58,21 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     onNotice,
   } = options;
 
-  const activeMotionProject = activeEditorId === 'component' ? componentProject : mainProject;
+  const effectiveMotionScope: EditorTarget = animationWorkspaceOpen ? 'component' : activeEditorId;
+  const externalSurfaceOpen = isComponentAnimationContextActive(animationWorkspaceOpen, editingComponentId);
+  const activeMotionProject = effectiveMotionScope === 'component' ? componentProject : mainProject;
   const activeMotionPage = getActivePage(activeMotionProject);
+  const activeMotionCommandClient =
+    effectiveMotionScope === 'component' && componentCommandClient
+      ? componentCommandClient
+      : focusedCommandClient;
+  const activeMotionSelectedNodeIds =
+    effectiveMotionScope === 'component' && componentSelectedNodeIds
+      ? componentSelectedNodeIds
+      : selectedNodeIds;
 
   const motionExportProject = useMemo(() => {
-    if (activeEditorId !== 'component') return mainProject;
+    if (effectiveMotionScope !== 'component') return mainProject;
     return {
       ...activeMotionProject,
       metadata: {
@@ -64,18 +83,20 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
       assets: mainProject.assets,
       designTokens: mainProject.designTokens,
     };
-  }, [activeEditorId, mainProject, activeMotionProject, editingComponentName]);
+  }, [effectiveMotionScope, mainProject, activeMotionProject, editingComponentName]);
 
   const motion = useMotionPlayback({
-    workspaceScope: activeEditorId,
+    workspaceScope: effectiveMotionScope,
+    scopeContextId: effectiveMotionScope === 'component' ? editingComponentId : activeMotionPage.id,
+    externalSurfaceOpen,
     project: activeMotionProject,
     activePage: activeMotionPage,
-    selectedNodeIds,
-    commandClient: focusedCommandClient,
+    selectedNodeIds: activeMotionSelectedNodeIds,
+    commandClient: activeMotionCommandClient,
     onNotice,
   });
 
-  const isActiveMotionPose = motion.motionOpen && (motion.previewActive || motion.isPlaying);
+  const isActiveMotionPose = motion.isMotionSurfaceActive && (motion.previewActive || motion.isPlaying);
   const animatedActiveNodesById = useMemo(
     () => (
       isActiveMotionPose
@@ -91,10 +112,10 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     ? selectedNodes.map((node) => animatedActiveNodesById.get(node.id) ?? node)
     : selectedNodes;
 
-  const canonicalNodes = (activeEditorId === 'component' ? componentDocument : activeDocument).nodes;
+  const canonicalNodes = (effectiveMotionScope === 'component' ? componentDocument : activeDocument).nodes;
 
   const motionAutoKeyBridge = createMotionAutoKeyBridge({
-    activeEditorId,
+    activeEditorId: effectiveMotionScope,
     motion,
     inspectorSelectedNode,
     inspectorSelectedNodes,
@@ -117,18 +138,20 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     nodes: activeDocument.nodes,
     components: mainProject.components,
     activeEditorId,
-    motionOpen: motion.motionOpen,
+    motionOpen: motion.motionOpen && !animationWorkspaceOpen,
     motionPlaying: motion.isPlaying,
     motionPreviewActive: motion.previewActive,
     motionPlayheadMs: motion.playheadMs,
   });
 
-  const mainCanvasDocument = activeEditorId === 'main' ? motion.animatedMainDocument : activeDocument;
-  const componentCanvasDocument = activeEditorId === 'component' ? motion.animatedMainDocument : componentDocument;
+  const mainCanvasDocument = effectiveMotionScope === 'main' ? motion.animatedMainDocument : activeDocument;
+  const componentCanvasDocument = effectiveMotionScope === 'component' ? motion.animatedMainDocument : componentDocument;
 
   return {
+    effectiveMotionScope,
     activeMotionProject,
     activeMotionPage,
+    activeMotionSelectedNodeIds,
     motionExportProject,
     motion,
     inspectorSelectedNode,

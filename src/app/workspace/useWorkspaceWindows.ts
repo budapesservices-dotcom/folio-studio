@@ -117,9 +117,12 @@ export function useWorkspaceWindows({
       let vpW = 900;
       let vpH = 560;
       if (typeof document !== 'undefined') {
+        const animStage = document.querySelector<HTMLElement>('.animation-workspace-stage .canvas-scroll-area');
         const compStage = document.querySelector<HTMLElement>('.component-canvas-window .canvas-scroll-area');
         const fallbackStage = document.querySelector<HTMLElement>('.workspace-center');
-        const rect = compStage?.getBoundingClientRect() ?? fallbackStage?.getBoundingClientRect();
+        const rect = animStage?.getBoundingClientRect()
+          ?? compStage?.getBoundingClientRect()
+          ?? fallbackStage?.getBoundingClientRect();
         if (rect && rect.width > 160 && rect.height > 140) {
           vpW = rect.width;
           vpH = rect.height;
@@ -194,6 +197,21 @@ export function useWorkspaceWindows({
   const [nodeLogicPosition, setNodeLogicPosition] = useState(() => ({
     x: initialNodeLogicWindow.geometry.x,
     y: initialNodeLogicWindow.geometry.y,
+  }));
+
+  const [animationWorkspaceClosed, setAnimationWorkspaceClosed] = useState(true);
+  const [animationWorkspaceMinimized, setAnimationWorkspaceMinimized] = useState(false);
+  const [animationWorkspaceWindowMode, setAnimationWorkspaceWindowMode] =
+    useState<'docked' | 'floating'>('docked');
+  const animationWorkspaceFloating = animationWorkspaceWindowMode === 'floating';
+  const animationWorkspaceOpen = !animationWorkspaceClosed && !animationWorkspaceMinimized;
+  const [animationWorkspaceSize, setAnimationWorkspaceSize] = useState(() => ({
+    width: Math.max(760, initialNodeLogicWindow.geometry.width),
+    height: Math.max(580, initialNodeLogicWindow.geometry.height),
+  }));
+  const [animationWorkspacePosition, setAnimationWorkspacePosition] = useState(() => ({
+    x: Math.max(32, initialNodeLogicWindow.geometry.x),
+    y: Math.max(64, initialNodeLogicWindow.geometry.y),
   }));
 
   // Debounced Canvas view persistence
@@ -457,27 +475,85 @@ export function useWorkspaceWindows({
     recoverWindow('main-canvas');
     setCanvasClosed(false);
     setCanvasMinimized(false);
+    if (!animationWorkspaceFloating) {
+      setAnimationWorkspaceClosed(true);
+      setAnimationWorkspaceMinimized(false);
+    }
     setActiveEditorId('main');
     focusWindow('main-canvas');
-  }, [recoverWindow, setActiveEditorId, focusWindow]);
+  }, [recoverWindow, setActiveEditorId, focusWindow, animationWorkspaceFloating]);
 
   const openComponentCanvas = useCallback(() => {
     recoverWindow('component-canvas');
     setComponentCanvasClosed(false);
     setComponentCanvasMinimized(false);
+    if (!animationWorkspaceFloating) {
+      setAnimationWorkspaceClosed(true);
+      setAnimationWorkspaceMinimized(false);
+    }
     setActiveEditorId('component');
     focusWindow('component-canvas');
-  }, [recoverWindow, setActiveEditorId, focusWindow]);
+  }, [recoverWindow, setActiveEditorId, focusWindow, animationWorkspaceFloating]);
 
   const openNodeLogic = useCallback((options?: { preserveEditor?: boolean }) => {
     recoverWindow('node-logic');
     setNodeLogicClosed(false);
     setNodeLogicMinimized(false);
+    if (!animationWorkspaceFloating) {
+      setAnimationWorkspaceClosed(true);
+      setAnimationWorkspaceMinimized(false);
+    }
     if (!options?.preserveEditor) {
       setActiveEditorId('main');
     }
     focusWindow('node-logic');
-  }, [recoverWindow, setActiveEditorId, focusWindow]);
+  }, [recoverWindow, setActiveEditorId, focusWindow, animationWorkspaceFloating]);
+
+  const openAnimationWorkspace = useCallback((options?: { activateComponentEditor?: boolean }) => {
+    const layout = recoverWindowLayout(
+      { position: animationWorkspacePosition, size: animationWorkspaceSize },
+      getViewport(),
+      560,
+      420,
+    );
+    setAnimationWorkspacePosition(layout.position);
+    setAnimationWorkspaceSize(layout.size);
+    setAnimationWorkspaceClosed(false);
+    setAnimationWorkspaceMinimized(false);
+    if (!animationWorkspaceFloating) {
+      setComponentCanvasClosed(true);
+      setComponentCanvasMinimized(false);
+    }
+    if (options?.activateComponentEditor !== false) {
+      setActiveEditorId('component');
+    }
+  }, [
+    animationWorkspacePosition,
+    animationWorkspaceSize,
+    animationWorkspaceFloating,
+    componentCanvasFloating,
+    getViewport,
+    setActiveEditorId,
+  ]);
+
+  const closeAnimationWorkspace = useCallback(() => {
+    setAnimationWorkspaceClosed(true);
+    setAnimationWorkspaceMinimized(false);
+    setAnimationWorkspaceWindowMode('docked');
+    if (componentCanvasClosed || componentCanvasMinimized) {
+      setActiveEditorId('main');
+      if (!canvasClosed && !canvasMinimized) {
+        focusWindow('main-canvas');
+      }
+    }
+  }, [
+    componentCanvasClosed,
+    componentCanvasMinimized,
+    canvasClosed,
+    canvasMinimized,
+    setActiveEditorId,
+    focusWindow,
+  ]);
 
   const approveWorkspacePreferencesReview = useCallback(() => {
     setWorkspacePreferencesReviewRequired(false);
@@ -498,6 +574,9 @@ export function useWorkspaceWindows({
     setComponentCanvasLocked(false);
     setNodeLogicPosition(layouts['node-logic'].position);
     setNodeLogicSize(layouts['node-logic'].size);
+    setAnimationWorkspacePosition(layouts['node-logic'].position);
+    setAnimationWorkspaceSize(layouts['node-logic'].size);
+    setAnimationWorkspaceWindowMode('docked');
     setWindowOrder(['node-logic', 'component-canvas', 'pages', 'main-canvas']);
     setActiveWindowId('main-canvas');
   }, [getViewport]);
@@ -521,6 +600,8 @@ export function useWorkspaceWindows({
     openMainCanvas,
     openComponentCanvas,
     openNodeLogic,
+    openAnimationWorkspace,
+    closeAnimationWorkspace,
     resetAllWindowLayouts,
     mainView,
     zoom: mainView.zoom,
@@ -569,5 +650,17 @@ export function useWorkspaceWindows({
     setNodeLogicSize,
     nodeLogicPosition,
     setNodeLogicPosition,
+    animationWorkspaceClosed,
+    setAnimationWorkspaceClosed,
+    animationWorkspaceMinimized,
+    setAnimationWorkspaceMinimized,
+    animationWorkspaceWindowMode,
+    setAnimationWorkspaceWindowMode,
+    animationWorkspaceFloating,
+    animationWorkspaceOpen,
+    animationWorkspaceSize,
+    setAnimationWorkspaceSize,
+    animationWorkspacePosition,
+    setAnimationWorkspacePosition,
   };
 }

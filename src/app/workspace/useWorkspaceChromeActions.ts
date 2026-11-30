@@ -23,6 +23,10 @@ export interface WorkspaceChromeWindowsSlice {
   setNodeLogicClosed: (value: boolean) => void;
   nodeLogicMinimized: boolean;
   setNodeLogicMinimized: (value: boolean) => void;
+  animationWorkspaceClosed?: boolean;
+  animationWorkspaceMinimized?: boolean;
+  openAnimationWorkspace?: () => void;
+  closeAnimationWorkspace?: () => void;
   zoom: number;
   setZoom: (value: number) => void;
   resetMainView: () => void;
@@ -52,6 +56,8 @@ export interface UseWorkspaceChromeActionsOptions {
   setCodeWorkspaceOpen: (value: boolean | ((prev: boolean) => boolean)) => void;
   onResetComponentView?: () => void;
   onOpenNodeLogic?: () => void;
+  onOpenAnimationWorkspace?: () => void;
+  onCloseAnimationWorkspace?: () => void;
   onCommitProjectName: (draft: string) => void;
   setNotice: (message: string) => void;
 }
@@ -74,6 +80,8 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
     setCodeWorkspaceOpen,
     onResetComponentView,
     onOpenNodeLogic,
+    onOpenAnimationWorkspace,
+    onCloseAnimationWorkspace,
     onCommitProjectName,
     setNotice,
   } = options;
@@ -230,6 +238,21 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
     }
   };
 
+  const toggleAnimationWorkspace = () => {
+    const isClosedOrMin = Boolean(windows.animationWorkspaceClosed || windows.animationWorkspaceMinimized);
+    if (isClosedOrMin) {
+      closePagesRack();
+      closeComponentRack();
+      closeTokensRack();
+      if (onOpenAnimationWorkspace) onOpenAnimationWorkspace();
+      else windows.openAnimationWorkspace?.();
+    } else if (onCloseAnimationWorkspace) {
+      onCloseAnimationWorkspace();
+    } else {
+      windows.closeAnimationWorkspace?.();
+    }
+  };
+
   return {
     projectNameEditing,
     setProjectNameEditing,
@@ -249,6 +272,7 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
     toggleMainCanvas,
     toggleComponentCanvas,
     toggleNodeLogic,
+    toggleAnimationWorkspace,
     toggleMotionTimeline,
   };
 }

@@ -68,6 +68,7 @@ export const STUDIO_ICON_PATHS: Record<string, string> = {
   code: 'm8 8-4 4 4 4m8-8 4 4-4 4m-5-11-2 14',
   preview: 'M4 5h16v14H4zM4 9h16M10 14l4-2-4-2v4z',
   motion: 'M3 7h18M3 12h18M3 17h18M9 7l2-2 2 2-2 2-2-2zm6 5l2-2 2 2-2 2-2-2zm-8 5l2-2 2 2-2 2-2-2z',
+  animationWorkspace: 'M3 5h18v11H3zM9.5 8.5l5 2.5-5 2.5v-5zM3 19h18M8 19l2-2 2 2-2 2-2-2z',
   play: 'M7 5l12 7-12 7V5z',
   pause: 'M7 5h3v14H7V5zm7 0h3v14h-3V5z',
   stop: 'M6 6h12v12H6V6z',

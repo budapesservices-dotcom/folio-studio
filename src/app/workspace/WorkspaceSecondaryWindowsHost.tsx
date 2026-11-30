@@ -1,8 +1,9 @@
-import type { AssetReference, FolioDocument, FolioProject } from '../../core/document/types';
+import type { AssetReference, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
 import type { CanvasContextMenuActions } from '../../engines/canvas/Canvas';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
-import { getWindowZIndex } from '../windowManager';
+import { getWindowZIndex, WINDOW_LAYERING } from '../windowManager';
+import { AnimationWorkspaceWindow } from './AnimationWorkspace';
 import { ComponentCanvasWindow, NodeLogicWindow } from './CanvasWindows';
 import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
 import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
@@ -25,12 +26,16 @@ export interface WorkspaceSecondaryWindowsHostProps {
   nodeLogicOwnerContext?: NodeLogicOwnerContext | null;
   onNodeLogicOwnerContextChange?: (next: NodeLogicOwnerContext) => void;
   onOpenNodeLogicOwner?: (owner: NodeLogicOwnerContext) => void;
+  componentProject: FolioProject;
+  componentPage: FolioPage;
   componentDocument: FolioDocument | null;
   componentCanvasDocument: FolioDocument;
   componentSelectedNodeIds: string[];
   componentCanUndo: boolean;
   componentCanRedo: boolean;
   componentCanvasVisible: boolean;
+  nodeLogicVisible?: boolean;
+  animationWorkspaceVisible: boolean;
   pendingOpenComponentName: string | null;
   mainCommandClient: MainCanvasCommandClient;
   componentCommandClient: MainCanvasCommandClient;
@@ -52,6 +57,10 @@ export interface WorkspaceSecondaryWindowsHostProps {
     targetEditor?: EditorTarget,
     dropPoint?: { x: number; y: number },
   ) => Promise<void>;
+  onOpenAnimationWorkspace: () => void;
+  onSwitchToComponentDesign: () => void;
+  onOpenComponentRack: () => void;
+  onOpenMotionExport: () => void;
   onNotice: (message: string) => void;
   componentNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   onRuntimeSnapshotChange?: (
@@ -69,12 +78,16 @@ export function WorkspaceSecondaryWindowsHost({
   nodeLogicOwnerContext = null,
   onNodeLogicOwnerContextChange,
   onOpenNodeLogicOwner,
+  componentProject,
+  componentPage,
   componentDocument,
   componentCanvasDocument,
   componentSelectedNodeIds,
   componentCanUndo,
   componentCanRedo,
   componentCanvasVisible,
+  nodeLogicVisible,
+  animationWorkspaceVisible,
   pendingOpenComponentName,
   mainCommandClient,
   componentCommandClient,
@@ -92,6 +105,10 @@ export function WorkspaceSecondaryWindowsHost({
   componentCanvasContextMenuExtras,
   onSetActiveEditorId,
   onInsertImageFiles,
+  onOpenAnimationWorkspace,
+  onSwitchToComponentDesign,
+  onOpenComponentRack,
+  onOpenMotionExport,
   onNotice,
   componentNodeOverrides,
   onRuntimeSnapshotChange,
@@ -112,6 +129,8 @@ export function WorkspaceSecondaryWindowsHost({
         designTokens={designSystem.designTokens}
         assets={componentAssets ?? project.assets}
         editingComponent={componentMaster.editingComponent}
+        animationClipCount={componentMaster.editingComponent?.animations?.length ?? 0}
+        onOpenAnimationWorkspace={onOpenAnimationWorkspace}
         selectedNodeIds={componentSelectedNodeIds}
         selectedComponentNodes={componentMaster.selectedComponentNodes}
         toolId={toolShell.workspaceTools.component}
@@ -213,14 +232,14 @@ export function WorkspaceSecondaryWindowsHost({
         selectedMotionPathPoint={activeEditorId === 'component' ? pathStudio.selectedMotionPathPoint : null}
         onSelectMotionPathPoint={pathStudio.setSelectedMotionPathPoint}
         onUpdateMotionPath={activeEditorId === 'component' ? pathStudio.handleUpdateCanvasMotionPath : undefined}
-        showMorphCorrespondence={activeEditorId === 'component' && motion.motionOpen && pathStudio.showMorphCorrespondence}
+        showMorphCorrespondence={activeEditorId === 'component' && motion.isMotionSurfaceActive && pathStudio.showMorphCorrespondence}
         morphCorrespondenceMetaByNodeId={activeEditorId === 'component' ? pathStudio.morphCorrespondenceMetaByNodeId : undefined}
-        onPickMorphStartVertex={activeEditorId === 'component' && motion.motionOpen ? pathStudio.handlePickMorphStartVertex : undefined}
+        onPickMorphStartVertex={activeEditorId === 'component' && motion.isMotionSurfaceActive ? pathStudio.handlePickMorphStartVertex : undefined}
         nodeOverrides={componentNodeOverrides}
       />
 
       <NodeLogicWindow
-        visible={!windows.nodeLogicClosed && !windows.nodeLogicMinimized}
+        visible={nodeLogicVisible ?? (!windows.nodeLogicClosed && !windows.nodeLogicMinimized)}
         minimized={windows.nodeLogicMinimized}
         closed={windows.nodeLogicClosed}
         floating={windows.nodeLogicFloating}
@@ -272,6 +291,125 @@ export function WorkspaceSecondaryWindowsHost({
           windows.setNodeLogicMinimized(false);
         }}
         onRuntimeSnapshotChange={onRuntimeSnapshotChange}
+      />
+
+      <AnimationWorkspaceWindow
+        visible={animationWorkspaceVisible}
+        minimized={windows.animationWorkspaceMinimized}
+        closed={windows.animationWorkspaceClosed}
+        floating={windows.animationWorkspaceFloating}
+        position={windows.animationWorkspacePosition}
+        size={windows.animationWorkspaceSize}
+        zIndex={
+          windows.animationWorkspaceFloating
+            ? WINDOW_LAYERING.floatingWindowBase + windows.windowOrder.length + 1
+            : WINDOW_LAYERING.dockedWorkspace
+        }
+        components={project.components}
+        editingComponent={componentMaster.editingComponent}
+        componentProject={componentProject}
+        componentPage={componentPage}
+        componentCanvasDocument={componentCanvasDocument}
+        designTokens={designSystem.designTokens}
+        assets={componentAssets ?? project.assets}
+        selectedNodeIds={componentSelectedNodeIds}
+        selectedComponentNodes={componentMaster.selectedComponentNodes}
+        toolId={toolShell.workspaceTools.component}
+        toolOptions={toolShell.toolOptions}
+        zoom={windows.componentCanvasZoom}
+        pan={windows.componentView.pan}
+        canUndo={componentCanUndo}
+        canRedo={componentCanRedo}
+        recoveryStatus={componentMaster.componentRecoveryStatus}
+        pendingOpenComponentName={pendingOpenComponentName}
+        hasPendingDeletion={Boolean(componentMaster.pendingComponentDeletion)}
+        showRetryCleanupButton={Boolean(
+          componentMaster.pendingComponentDeletion
+          && componentMaster.componentCleanupPending
+          && !componentMaster.componentDeletionDialogOpen,
+        )}
+        motion={motion}
+        componentCommandClient={componentCommandClient}
+        motionPaths={pathStudio.activeCanvasMotionPaths}
+        motionPathSpacingDotsByNodeId={pathStudio.motionPathSpacingDotsByNodeId}
+        selectedMotionPathPoint={pathStudio.selectedMotionPathPoint}
+        onSelectMotionPathPoint={pathStudio.setSelectedMotionPathPoint}
+        onUpdateMotionPath={pathStudio.handleUpdateCanvasMotionPath}
+        showMorphCorrespondence={motion.isMotionSurfaceActive && pathStudio.showMorphCorrespondence}
+        onToggleMorphCorrespondence={pathStudio.toggleMorphCorrespondence}
+        morphCorrespondenceMetaByNodeId={pathStudio.morphCorrespondenceMetaByNodeId}
+        onPickMorphStartVertex={motion.isMotionSurfaceActive ? pathStudio.handlePickMorphStartVertex : undefined}
+        nodeOverrides={componentNodeOverrides}
+        studioActions={selectionActions.createStudioActionsForTarget('component')}
+        canvasContextMenuExtras={componentCanvasContextMenuExtras}
+        onSelectComponent={(component) => {
+          componentMaster.openComponentAnimation(component);
+        }}
+        onCreateNewComponent={() => {
+          componentMaster.createNewMasterComponent({ targetSurface: 'animation' });
+        }}
+        onOpenComponentRack={onOpenComponentRack}
+        onSwitchToDesign={onSwitchToComponentDesign}
+        onSaveMaster={componentMaster.saveComponentCanvasMaster}
+        onReloadRecoveredMaster={componentMaster.reloadRecoveredComponentMaster}
+        onKeepCurrentBuffer={componentMaster.keepCurrentComponentBuffer}
+        onDiscardAndOpenPending={componentMaster.discardBufferAndOpenPendingMaster}
+        onOpenCleanupDialog={() => componentMaster.setComponentDeletionDialogOpen(true)}
+        onUndo={() => componentCommandClient.undo()}
+        onRedo={() => componentCommandClient.redo()}
+        onZoomChange={windows.setComponentCanvasZoom}
+        onResetView={() =>
+          windows.centerComponentCanvasView(componentDocument?.width ?? 420, componentDocument?.height ?? 280)
+        }
+        onSelectTool={(nextTool) => toolShell.chooseCanvasTool(nextTool, 'component')}
+        onToolOperation={(operation) => motionAutoKeyBridge.executeComponentToolOperations([operation])}
+        onToolOperationBatch={(operations) => motionAutoKeyBridge.executeComponentToolOperations(operations)}
+        onLayerDrop={(nodeIds) => layers.dropLayersOnCanvas(nodeIds, 'component')}
+        onDropImageFiles={(files, point) => { void onInsertImageFiles(files, 'component', point); }}
+        onChangeBackground={(background) => { componentCommandClient.setDocumentBackground(background); }}
+        onOpenLivePreview={toolShell.openLivePreviewForPage}
+        onOpenMotionExport={onOpenMotionExport}
+        onPositionChange={windows.setAnimationWorkspacePosition}
+        onSizeChange={windows.setAnimationWorkspaceSize}
+        onFocus={() => {
+          if (componentMaster.editingComponent) {
+            onSetActiveEditorId('component');
+          }
+          selectionSourceRef.current = 'canvas';
+        }}
+        onHoverHint={() =>
+          toolShell.updateToolbarHint(
+            'COMPONENT ANIMATION',
+            'Animate the active Component directly. Every clip is stored inside its Component definition.',
+            ['SPACE: PLAY / PAUSE', 'K: KEYFRAME SELECTED', 'SWITCH DESIGN ↔ ANIMATION'],
+          )
+        }
+        onMinimize={() => {
+          motion.pause();
+          windows.setAnimationWorkspaceMinimized(true);
+          onSetActiveEditorId('main');
+          if (!windows.canvasClosed && !windows.canvasMinimized) windows.focusWindow('main-canvas');
+        }}
+        onRestore={() => {
+          windows.setAnimationWorkspaceMinimized(false);
+          if (componentMaster.editingComponent) {
+            onSetActiveEditorId('component');
+          }
+        }}
+        onToggleFloating={() =>
+          windows.setAnimationWorkspaceWindowMode(windows.animationWorkspaceFloating ? 'docked' : 'floating')
+        }
+        onClose={() => {
+          motion.pause();
+          motion.exitPreview();
+          windows.closeAnimationWorkspace();
+        }}
+        onCloseMinimized={() => {
+          motion.pause();
+          motion.exitPreview();
+          windows.closeAnimationWorkspace();
+        }}
+        onNotice={onNotice}
       />
     </>
   );

@@ -27,6 +27,7 @@ export interface GlobalToolbarMenusProps {
   layersVisible: boolean;
   inspectorVisible: boolean;
   nodeLogicOpen: boolean;
+  animationWorkspaceOpen?: boolean;
   codeWorkspaceOpen: boolean;
   motionTimelineOpen: boolean;
   onToggleMenu: (menu: TopMenuId) => void;
@@ -50,6 +51,7 @@ export interface GlobalToolbarMenusProps {
   onToggleLayersVisible: () => void;
   onToggleInspectorVisible: () => void;
   onToggleNodeLogic: () => void;
+  onToggleAnimationWorkspace?: () => void;
   onToggleCodeWorkspace: () => void;
   onToggleMotionTimeline: () => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
@@ -67,6 +69,7 @@ export function GlobalToolbarMenus({
   layersVisible,
   inspectorVisible,
   nodeLogicOpen,
+  animationWorkspaceOpen = false,
   codeWorkspaceOpen,
   motionTimelineOpen,
   onToggleMenu,
@@ -90,6 +93,7 @@ export function GlobalToolbarMenus({
   onToggleLayersVisible,
   onToggleInspectorVisible,
   onToggleNodeLogic,
+  onToggleAnimationWorkspace,
   onToggleCodeWorkspace,
   onToggleMotionTimeline,
   onUpdateToolbarHint,
@@ -311,6 +315,17 @@ export function GlobalToolbarMenus({
             <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => onRunMenuAction(onToggleNodeLogic)}>
               <span><span class="global-menu-check">{nodeLogicOpen ? '✓' : ''}</span>Node Logic Workspace</span>
             </button>
+            {onToggleAnimationWorkspace && (
+              <button
+                type="button"
+                role="menuitem"
+                class="global-menu-item-with-shortcut"
+                data-testid="view-animation-workspace-btn"
+                onClick={() => onRunMenuAction(onToggleAnimationWorkspace)}
+              >
+                <span><span class="global-menu-check">{animationWorkspaceOpen ? '✓' : ''}</span>Component Animation Workspace</span>
+              </button>
+            )}
             <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => onRunMenuAction(onToggleCodeWorkspace)}>
               <span><span class="global-menu-check">{codeWorkspaceOpen ? '✓' : ''}</span>Code &amp; Preview Studio</span>
             </button>

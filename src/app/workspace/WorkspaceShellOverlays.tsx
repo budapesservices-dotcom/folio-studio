@@ -48,6 +48,7 @@ export interface WorkspaceShellOverlaysProps {
   fileLifecycle: ReturnType<typeof useProjectFileLifecycle>;
   motion: MotionPlaybackController;
   pathStudio: CanvasPathStudioBridge;
+  animationWorkspaceOpen?: boolean;
   onSetActiveEditorId: (target: EditorTarget) => void;
   onDeleteLayersSafely: (editorId: EditorTarget, nodeIds: string[]) => void;
   onNotice: (message: string) => void;
@@ -86,10 +87,12 @@ export function WorkspaceShellOverlays({
   fileLifecycle,
   motion,
   pathStudio,
+  animationWorkspaceOpen = false,
   onSetActiveEditorId,
   onDeleteLayersSafely,
   onNotice,
 }: WorkspaceShellOverlaysProps) {
+  const showLegacyMotionDock = motion.motionOpen && !animationWorkspaceOpen;
   const {
     projectFileInputRef,
     codeWorkspaceOpen,
@@ -158,7 +161,7 @@ export function WorkspaceShellOverlays({
         onMarkLayerSelectionSource={() => {
           selectionSourceRef.current = 'layers';
         }}
-        motionOpen={motion.motionOpen}
+        motionOpen={showLegacyMotionDock}
         activeMotionPage={activeMotionPage}
         activeMotionProject={activeMotionProject}
         pageClips={motion.pageClips}
@@ -255,7 +258,7 @@ export function WorkspaceShellOverlays({
 
       <ProjectHydrationOverlay visible={isHydrating} />
       {notice && (
-        <div class={`toast${motion.motionOpen ? ' is-above-timeline' : ''}`} role="status">
+        <div class={`toast${showLegacyMotionDock ? ' is-above-timeline' : ''}`} role="status">
           {notice}
         </div>
       )}

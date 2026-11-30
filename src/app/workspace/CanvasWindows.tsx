@@ -853,6 +853,8 @@ export interface ComponentCanvasWindowProps {
   morphCorrespondenceMetaByNodeId?: Readonly<Record<string, MorphCorrespondenceMeta>>;
   onPickMorphStartVertex?: (nodeId: string, shiftDelta: number, vertexCount: number) => void;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  animationClipCount?: number;
+  onOpenAnimationWorkspace?: () => void;
 }
 
 export function ComponentCanvasWindow({
@@ -929,6 +931,8 @@ export function ComponentCanvasWindow({
   morphCorrespondenceMetaByNodeId,
   onPickMorphStartVertex,
   nodeOverrides,
+  animationClipCount = 0,
+  onOpenAnimationWorkspace,
 }: ComponentCanvasWindowProps) {
   const safeDocument = normalizeCanvasDocument(document);
   const safeNodes = safeDocument?.nodes ?? [];
@@ -1003,6 +1007,43 @@ export function ComponentCanvasWindow({
               </button>
             )}
             <div class="canvas-window-tools">
+              {onOpenAnimationWorkspace && (
+                <div
+                  class="component-surface-switch"
+                  role="group"
+                  aria-label="Component workspace mode"
+                  data-testid="component-surface-switch"
+                >
+                  <button
+                    type="button"
+                    class="component-surface-switch-btn is-active"
+                    data-testid="component-switch-design-btn"
+                    aria-pressed={true}
+                    title="Active Component Design workspace"
+                  >
+                    <StudioIcon name="componentCanvas" />
+                    <span>Design</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="component-surface-switch-btn"
+                    data-testid="component-switch-animation-btn"
+                    aria-pressed={false}
+                    title={
+                      editingComponent
+                        ? `Switch to Animation workspace for “${editingComponent.name}”`
+                        : 'Open Component Animation workspace'
+                    }
+                    onClick={onOpenAnimationWorkspace}
+                  >
+                    <StudioIcon name="motion" />
+                    <span>Animation</span>
+                    {animationClipCount > 0 && (
+                      <span class="component-surface-count">{animationClipCount}</span>
+                    )}
+                  </button>
+                </div>
+              )}
               <div class="workspace-tools component-canvas-create-tools" aria-label="Component actions">
                 <button
                   type="button"

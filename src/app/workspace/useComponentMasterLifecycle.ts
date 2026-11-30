@@ -63,6 +63,8 @@ export interface UseComponentMasterLifecycleOptions {
   setComponentRackOpen: (open: boolean) => void;
   closePagesRack: () => void;
   closeComponentRack: () => void;
+  onOpenAnimationWorkspace?: () => void;
+  onCloseAnimationWorkspace?: () => void;
   onCenterComponentCanvas?: (docWidth: number, docHeight: number) => void;
   setNotice: (message: string) => void;
 }
@@ -84,6 +86,8 @@ export function useComponentMasterLifecycle({
   setComponentRackOpen,
   closePagesRack,
   closeComponentRack,
+  onOpenAnimationWorkspace,
+  onCloseAnimationWorkspace,
   onCenterComponentCanvas,
   setNotice,
 }: UseComponentMasterLifecycleOptions) {
@@ -94,6 +98,7 @@ export function useComponentMasterLifecycle({
   const [componentNameDraft, setComponentNameDraft] = useState('');
   const [componentRecoveryStatus, setComponentRecoveryStatus] = useState<ComponentRecoveryStatus>('none');
   const [pendingComponentOpenId, setPendingComponentOpenId] = useState<string | null>(null);
+  const pendingComponentTargetSurfaceRef = useRef<'design' | 'animation'>('design');
   const [pendingComponentDeletion, setPendingComponentDeletion] = useState<ComponentDefinition | null>(null);
   const [componentDeletionDialogOpen, setComponentDeletionDialogOpen] = useState(false);
   const [componentDeletionMode, setComponentDeletionMode] = useState<ComponentDeletionMode>('recovery');
@@ -312,11 +317,15 @@ export function useComponentMasterLifecycle({
     );
   };
 
-  const loadMasterComponent = (component: ComponentDefinition) => {
+  const loadMasterComponent = (
+    component: ComponentDefinition,
+    options?: { targetSurface?: 'design' | 'animation' },
+  ) => {
     if (pendingComponentDeletionRef.current) {
       setNotice('Resolve the active component deletion recovery decision before replacing the Component Canvas buffer.');
       return;
     }
+    const targetSurface = options?.targetSurface ?? 'design';
     componentSyncPauseAfterCancelRef.current = null;
     componentSyncSessionRef.current = createComponentCanvasSyncSession(component);
     setPendingComponentOpenId(null);
@@ -331,21 +340,56 @@ export function useComponentMasterLifecycle({
       'Load master component into Component Canvas',
     );
     setEditingComponentId(component.id);
-    setComponentCanvasClosed(false);
-    setComponentCanvasMinimized(false);
-    setActiveEditorId('component');
-    focusWindow('component-canvas');
+    if (targetSurface === 'animation' && onOpenAnimationWorkspace) {
+      onOpenAnimationWorkspace();
+    } else {
+      onCloseAnimationWorkspace?.();
+      setComponentCanvasClosed(false);
+      setComponentCanvasMinimized(false);
+      setActiveEditorId('component');
+      focusWindow('component-canvas');
+    }
     setInspectorVisible(true);
     closeComponentRack();
     onCenterComponentCanvas?.(component.document.width, component.document.height);
-    setNotice(`Editing master: ${component.name}.`);
+    setNotice(
+      targetSurface === 'animation'
+        ? `Animating component: ${component.name}.`
+        : `Editing master: ${component.name}.`,
+    );
   };
 
-  const openMasterComponent = (component: ComponentDefinition) => {
+  const openMasterComponent = (
+    component: ComponentDefinition,
+    options?: { targetSurface?: 'design' | 'animation' },
+  ) => {
     if (pendingComponentDeletionRef.current) {
       setNotice('Resolve the active component deletion recovery decision before opening another master.');
       return;
     }
+    const targetSurface = options?.targetSurface ?? 'design';
+
+    // Seamless Design <-> Animation switching on the same active Component without discarding local edits.
+    if (
+      editingComponentId === component.id &&
+      componentRecoveryStatus === 'none' &&
+      pendingComponentOpenId === null
+    ) {
+      if (targetSurface === 'animation' && onOpenAnimationWorkspace) {
+        onOpenAnimationWorkspace();
+      } else {
+        onCloseAnimationWorkspace?.();
+        setComponentCanvasClosed(false);
+        setComponentCanvasMinimized(false);
+        setActiveEditorId('component');
+        focusWindow('component-canvas');
+      }
+      setInspectorVisible(true);
+      closeComponentRack();
+      onCenterComponentCanvas?.(component.document.width, component.document.height);
+      return;
+    }
+
     const session = componentSyncSessionRef.current;
     const bufferDocument = getActiveDocument(componentState.project);
     const hasActiveBuffer = editingComponentId !== null;
@@ -353,18 +397,27 @@ export function useComponentMasterLifecycle({
       !session || shouldProtectComponentCanvasBuffer(session, bufferDocument, componentState.project.animations)
     );
     if (mustProtectBuffer) {
+      pendingComponentTargetSurfaceRef.current = targetSurface;
       setPendingComponentOpenId(component.id);
-      setComponentCanvasClosed(false);
-      setComponentCanvasMinimized(false);
-      setActiveEditorId('component');
-      focusWindow('component-canvas');
+      if (targetSurface === 'animation' && onOpenAnimationWorkspace) {
+        onOpenAnimationWorkspace();
+      } else {
+        setComponentCanvasClosed(false);
+        setComponentCanvasMinimized(false);
+        setActiveEditorId('component');
+        focusWindow('component-canvas');
+      }
       setComponentRecoveryStatus('switch-pending');
       setNotice(
         'The current Component Canvas has local edits or a recovery conflict. Keep editing, or explicitly discard its buffer before opening another master.',
       );
       return;
     }
-    loadMasterComponent(component);
+    loadMasterComponent(component, options);
+  };
+
+  const openComponentAnimation = (component: ComponentDefinition) => {
+    openMasterComponent(component, { targetSurface: 'animation' });
   };
 
   const keepCurrentComponentBuffer = () => {
@@ -392,10 +445,10 @@ export function useComponentMasterLifecycle({
       setNotice('The requested master is no longer available. The current Component Canvas buffer was kept.');
       return;
     }
-    loadMasterComponent(pending);
+    loadMasterComponent(pending, { targetSurface: pendingComponentTargetSurfaceRef.current });
   };
 
-  const createNewMasterComponent = () => {
+  const createNewMasterComponent = (options?: { targetSurface?: 'design' | 'animation' }) => {
     if (isHydrating) return;
     const now = new Date().toISOString();
     const name = `Component ${ownedComponents.length + 1}`;
@@ -409,7 +462,7 @@ export function useComponentMasterLifecycle({
     mainCommandClient.createComponent(component, 'Create new master component');
     const committedMaster = canonicalStore.getSnapshot().editorState.project.components
       .find((item) => item.id === component.id) ?? component;
-    openMasterComponent(committedMaster);
+    openMasterComponent(committedMaster, options);
   };
 
   const renameComponent = (componentId: string) => {
@@ -939,6 +992,7 @@ export function useComponentMasterLifecycle({
     saveNodesAsComponent,
     saveComponentCanvasMaster,
     openMasterComponent,
+    openComponentAnimation,
     keepCurrentComponentBuffer,
     discardBufferAndOpenPendingMaster,
     createNewMasterComponent,

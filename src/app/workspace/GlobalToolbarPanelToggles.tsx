@@ -18,6 +18,7 @@ export interface GlobalToolbarPanelTogglesProps {
   nodeLogicOpen: boolean;
   nodeLogicClosed: boolean;
   nodeLogicMinimized: boolean;
+  animationWorkspaceOpen?: boolean;
   codeWorkspaceOpen: boolean;
   motionTimelineOpen: boolean;
   onTogglePagesRack: () => void;
@@ -28,6 +29,7 @@ export interface GlobalToolbarPanelTogglesProps {
   onToggleMainCanvas: () => void;
   onToggleComponentCanvas: () => void;
   onToggleNodeLogic: () => void;
+  onToggleAnimationWorkspace?: () => void;
   onToggleCodeWorkspace: () => void;
   onToggleMotionTimeline: () => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
@@ -50,6 +52,7 @@ export function GlobalToolbarPanelToggles({
   nodeLogicOpen,
   nodeLogicClosed,
   nodeLogicMinimized,
+  animationWorkspaceOpen = false,
   codeWorkspaceOpen,
   motionTimelineOpen,
   onTogglePagesRack,
@@ -60,6 +63,7 @@ export function GlobalToolbarPanelToggles({
   onToggleMainCanvas,
   onToggleComponentCanvas,
   onToggleNodeLogic,
+  onToggleAnimationWorkspace,
   onToggleCodeWorkspace,
   onToggleMotionTimeline,
   onUpdateToolbarHint,
@@ -169,6 +173,25 @@ export function GlobalToolbarPanelToggles({
         >
           <StudioIcon name="logicNodes" />
         </button>
+        {onToggleAnimationWorkspace && (
+          <button
+            class={`global-panel-toggle animation-workspace-header-toggle ${animationWorkspaceOpen ? 'active' : ''}`}
+            type="button"
+            data-testid="animation-workspace-header-toggle"
+            title={animationWorkspaceOpen ? 'Close Component Animation Workspace' : 'Open Component Animation Workspace'}
+            aria-label={animationWorkspaceOpen ? 'Close Component Animation Workspace' : 'Open Component Animation Workspace'}
+            aria-pressed={animationWorkspaceOpen}
+            onClick={onToggleAnimationWorkspace}
+            onMouseEnter={() => onUpdateToolbarHint(
+              'ANIMATION WORKSPACE',
+              animationWorkspaceOpen
+                ? 'Close the dedicated Component Animation workspace.'
+                : 'Open the dedicated Component-based Animation workspace with stage preview and Motion Timeline.',
+            )}
+          >
+            <StudioIcon name="animationWorkspace" />
+          </button>
+        )}
         <button
           class={`global-panel-toggle code-studio-header-toggle ${codeWorkspaceOpen ? 'active' : ''}`}
           type="button"

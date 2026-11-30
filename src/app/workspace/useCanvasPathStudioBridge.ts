@@ -35,20 +35,22 @@ export function useCanvasPathStudioBridge({
     setShowMorphCorrespondence((v) => !v);
   }, []);
 
+  const motionActive = motion.isMotionSurfaceActive ?? motion.motionOpen;
+
   const activeCanvasMotionPaths = useMemo(
     () =>
-      motion.motionOpen && motion.activeClip?.motionPaths && motion.activeClip.motionPaths.length > 0
+      motionActive && motion.activeClip?.motionPaths && motion.activeClip.motionPaths.length > 0
         ? motion.activeClip.motionPaths.map((mp) =>
             evaluateMotionPathBindingAtTime(mp, motion.playheadMs, evaluateEasing),
           )
         : undefined,
-    [motion.motionOpen, motion.activeClip?.motionPaths, motion.playheadMs],
+    [motionActive, motion.activeClip?.motionPaths, motion.playheadMs],
   );
 
   const motionPathSpacingDotsByNodeId = useMemo<
     Readonly<Record<string, readonly MotionPathSpacingDot[]>> | undefined
   >(() => {
-    if (!motion.motionOpen || !motion.activeClip || !activeCanvasMotionPaths || activeCanvasMotionPaths.length === 0) {
+    if (!motionActive || !motion.activeClip || !activeCanvasMotionPaths || activeCanvasMotionPaths.length === 0) {
       return undefined;
     }
     const clip = motion.activeClip;
@@ -71,12 +73,12 @@ export function useCanvasPathStudioBridge({
       });
     }
     return result;
-  }, [motion.motionOpen, motion.activeClip, activeCanvasMotionPaths]);
+  }, [motionActive, motion.activeClip, activeCanvasMotionPaths]);
 
   const morphCorrespondenceMetaByNodeId = useMemo<
     Readonly<Record<string, MorphCorrespondenceMeta>> | undefined
   >(() => {
-    if (!motion.motionOpen || !showMorphCorrespondence || !motion.activeClip) return undefined;
+    if (!motionActive || !showMorphCorrespondence || !motion.activeClip) return undefined;
     const result: Record<string, MorphCorrespondenceMeta> = {};
     for (const track of motion.activeClip.tracks) {
       if (track.property !== 'pathMorph' || track.keyframes.length === 0) continue;
@@ -97,7 +99,7 @@ export function useCanvasPathStudioBridge({
       }
     }
     return result;
-  }, [motion.motionOpen, showMorphCorrespondence, motion.activeClip, motion.playheadMs]);
+  }, [motionActive, showMorphCorrespondence, motion.activeClip, motion.playheadMs]);
 
   const handlePickMorphStartVertex = useCallback(
     (nodeId: string, shiftDelta: number, vertexCount: number) => {
@@ -160,13 +162,13 @@ export function useCanvasPathStudioBridge({
   );
 
   const positionLockedByMotionPath = Boolean(
-    motion.motionOpen &&
+    motionActive &&
       inspectorSelectedNode &&
       hasActiveMotionPathForNode(motion.activeClip, inspectorSelectedNode.id),
   );
 
   const autoOrientByMotionPath = Boolean(
-    motion.motionOpen &&
+    motionActive &&
       inspectorSelectedNode &&
       motion.activeClip?.motionPaths?.some(
         (mp) =>

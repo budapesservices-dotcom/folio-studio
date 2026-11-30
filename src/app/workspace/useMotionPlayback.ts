@@ -33,6 +33,10 @@ import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 
 export interface UseMotionPlaybackOptions {
   workspaceScope?: 'main' | 'component';
+  /** Stable identifier for the active scope owner (e.g. active Component ID) to isolate clip state on switch. */
+  scopeContextId?: string | null;
+  /** External full-workspace animation surface (e.g. Component Animation Workspace) that activates playback without opening the bottom dock. */
+  externalSurfaceOpen?: boolean;
   project: FolioProjectV2;
   activePage: FolioPage;
   selectedNodeIds: readonly string[];
@@ -49,6 +53,8 @@ export interface AutoKeyCaptureResult {
 
 export interface MotionPlaybackController {
   motionOpen: boolean;
+  /** True whenever either the bottom Motion Timeline dock OR a dedicated Animation Workspace is active. */
+  isMotionSurfaceActive?: boolean;
   autoKeyEnabled: boolean;
   pageClips: readonly AnimationClip[];
   activeClip: AnimationClip | null;
@@ -89,6 +95,8 @@ export interface MotionPlaybackController {
 
 export function useMotionPlayback({
   workspaceScope = 'main',
+  scopeContextId = null,
+  externalSurfaceOpen = false,
   project,
   activePage,
   selectedNodeIds,
@@ -98,6 +106,7 @@ export function useMotionPlayback({
 }: UseMotionPlaybackOptions): MotionPlaybackController {
   const commandClient = explicitCommandClient ?? mainCommandClient!;
   const [motionOpen, setMotionOpen] = useState(false);
+  const isMotionSurfaceActive = motionOpen || externalSurfaceOpen;
   const [autoKeyEnabled, setAutoKeyEnabled] = useState(true);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [playheadMs, setPlayheadMs] = useState(0);
@@ -121,17 +130,18 @@ export function useMotionPlayback({
   }, [pageClips, activeClipId]);
 
   // Keep activeClipId aligned with page clips & reset playback cleanly on page, component master, or workspace switch.
-  const prevScopePageRef = useRef(`${workspaceScope}:${activePage.id}:${activePage.document.id}`);
+  const prevScopePageRef = useRef(`${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`);
   useEffect(() => {
-    const key = `${workspaceScope}:${activePage.id}:${activePage.document.id}`;
+    const key = `${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`;
     if (prevScopePageRef.current !== key) {
       prevScopePageRef.current = key;
+      setActiveClipId(null);
       setIsPlaying(false);
       setPreviewActive(false);
       setPlayheadMs(0);
       playheadRef.current = 0;
     }
-  }, [workspaceScope, activePage.id, activePage.document.id]);
+  }, [workspaceScope, scopeContextId, activePage.id, activePage.document.id]);
 
   useEffect(() => {
     if (!activeClip) {
@@ -146,9 +156,17 @@ export function useMotionPlayback({
     setPlayheadMs((current) => Math.min(current, activeClip.durationMs));
   }, [activeClip, activeClipId]);
 
+  // Stop playback cleanly if all motion surfaces are closed
+  useEffect(() => {
+    if (!isMotionSurfaceActive) {
+      setIsPlaying(false);
+      setPreviewActive(false);
+    }
+  }, [isMotionSurfaceActive]);
+
   // Frame-accurate requestAnimationFrame playback loop
   useEffect(() => {
-    if (!motionOpen || !isPlaying || !activeClip) return;
+    if (!isMotionSurfaceActive || !isPlaying || !activeClip) return;
     let rafId = 0;
     let cancelled = false;
     let lastTs: number | null = null;
@@ -197,16 +215,16 @@ export function useMotionPlayback({
       cancelled = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [motionOpen, isPlaying, activeClip?.id, activeClip?.durationMs, activeClip?.loop]);
+  }, [isMotionSurfaceActive, isPlaying, activeClip?.id, activeClip?.durationMs, activeClip?.loop]);
 
   const animatedMainDocument = useMemo(() => {
-    if (!motionOpen || !activeClip || (!isPlaying && !previewActive)) {
+    if (!isMotionSurfaceActive || !activeClip || (!isPlaying && !previewActive)) {
       return activePage.document;
     }
     const poses = evaluateClipAtTime(activeClip, playheadMs);
     if (Object.keys(poses).length === 0) return activePage.document;
     return applyAnimatedPosesToDocument(activePage.document, poses);
-  }, [motionOpen, activeClip, isPlaying, previewActive, playheadMs, activePage.document]);
+  }, [isMotionSurfaceActive, activeClip, isPlaying, previewActive, playheadMs, activePage.document]);
 
   const toggleMotionOpen = useCallback(() => {
     setMotionOpen((open) => {
@@ -404,12 +422,12 @@ export function useMotionPlayback({
 
       if (result.status === 'applied') {
         if (isNewClip) setActiveClipId(toggled.clip.id);
-        setMotionOpen(true);
+        if (!externalSurfaceOpen) setMotionOpen(true);
         setPreviewActive(true);
         onNotice(`${toggled.action === 'added' ? 'Keyframed' : 'Removed keyframe for'} ${property} at ${(playheadMs / 1000).toFixed(2)}s.`);
       }
     },
-    [animatedMainDocument.nodes, activePage, activeClip, pageClips.length, playheadMs, commandClient, onNotice, workspaceScope],
+    [animatedMainDocument.nodes, activePage, activeClip, pageClips.length, playheadMs, commandClient, onNotice, workspaceScope, externalSurfaceOpen],
   );
 
   const keyframeSelectedLayers = useCallback((properties?: readonly AnimatableProperty[]) => {
@@ -733,7 +751,7 @@ export function useMotionPlayback({
     description = 'Auto-keyframe layer change',
     coalesceKey?: string,
   ): AutoKeyCaptureResult => {
-    if (!motionOpen || !autoKeyEnabled || afterNodes.length === 0) {
+    if (!isMotionSurfaceActive || !autoKeyEnabled || afterNodes.length === 0) {
       return { captured: false, keepCanonicalUnchanged: false };
     }
     if (isPlaying) {
@@ -828,7 +846,7 @@ export function useMotionPlayback({
 
     return { captured: false, keepCanonicalUnchanged: false };
   }, [
-    motionOpen,
+    isMotionSurfaceActive,
     autoKeyEnabled,
     isPlaying,
     playheadMs,
@@ -843,6 +861,7 @@ export function useMotionPlayback({
 
   return {
     motionOpen,
+    isMotionSurfaceActive,
     autoKeyEnabled,
     pageClips,
     activeClip,

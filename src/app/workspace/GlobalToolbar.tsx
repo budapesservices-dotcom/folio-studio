@@ -76,6 +76,7 @@ export interface GlobalToolbarProps {
   nodeLogicOpen: boolean;
   nodeLogicClosed: boolean;
   nodeLogicMinimized: boolean;
+  animationWorkspaceOpen?: boolean;
   codeWorkspaceOpen: boolean;
   motionTimelineOpen: boolean;
   shortcutsModalOpen: boolean;
@@ -107,6 +108,7 @@ export interface GlobalToolbarProps {
   onToggleMainCanvas: () => void;
   onToggleComponentCanvas: () => void;
   onToggleNodeLogic: () => void;
+  onToggleAnimationWorkspace?: () => void;
   onToggleCodeWorkspace: () => void;
   onToggleMotionTimeline: () => void;
   onEnterFullscreen: () => void;
@@ -152,6 +154,7 @@ interface GlobalToolbarInnerProps {
   nodeLogicOpen: boolean;
   nodeLogicClosed: boolean;
   nodeLogicMinimized: boolean;
+  animationWorkspaceOpen: boolean;
   codeWorkspaceOpen: boolean;
   motionTimelineOpen: boolean;
   shortcutsModalOpen: boolean;
@@ -162,6 +165,7 @@ interface GlobalToolbarInnerProps {
   hasOpenProjectLibrary: boolean;
   hasOpenMotionExport: boolean;
   hasOpenDiagnosticsModal: boolean;
+  hasToggleAnimationWorkspace: boolean;
   propsRef: { current: GlobalToolbarProps };
 }
 
@@ -189,6 +193,7 @@ function GlobalToolbarBody({
   nodeLogicOpen,
   nodeLogicClosed,
   nodeLogicMinimized,
+  animationWorkspaceOpen,
   codeWorkspaceOpen,
   motionTimelineOpen,
   shortcutsModalOpen,
@@ -199,6 +204,7 @@ function GlobalToolbarBody({
   hasOpenProjectLibrary,
   hasOpenMotionExport,
   hasOpenDiagnosticsModal,
+  hasToggleAnimationWorkspace,
   propsRef,
 }: GlobalToolbarInnerProps) {
   const menuActions = propsRef.current.menuActions;
@@ -234,6 +240,9 @@ function GlobalToolbarBody({
   const onToggleMainCanvas = () => propsRef.current.onToggleMainCanvas();
   const onToggleComponentCanvas = () => propsRef.current.onToggleComponentCanvas();
   const onToggleNodeLogic = () => propsRef.current.onToggleNodeLogic();
+  const onToggleAnimationWorkspace = hasToggleAnimationWorkspace
+    ? () => propsRef.current.onToggleAnimationWorkspace?.()
+    : undefined;
   const onToggleCodeWorkspace = () => propsRef.current.onToggleCodeWorkspace();
   const onToggleMotionTimeline = () => propsRef.current.onToggleMotionTimeline();
   const onEnterFullscreen = () => propsRef.current.onEnterFullscreen();
@@ -326,6 +335,7 @@ function GlobalToolbarBody({
             layersVisible={layersVisible}
             inspectorVisible={inspectorVisible}
             nodeLogicOpen={nodeLogicOpen}
+            animationWorkspaceOpen={animationWorkspaceOpen}
             codeWorkspaceOpen={codeWorkspaceOpen}
             motionTimelineOpen={motionTimelineOpen}
             onToggleMenu={onToggleMenu}
@@ -349,6 +359,7 @@ function GlobalToolbarBody({
             onToggleLayersVisible={onToggleLayersVisible}
             onToggleInspectorVisible={onToggleInspectorVisible}
             onToggleNodeLogic={onToggleNodeLogic}
+            onToggleAnimationWorkspace={onToggleAnimationWorkspace}
             onToggleCodeWorkspace={onToggleCodeWorkspace}
             onToggleMotionTimeline={onToggleMotionTimeline}
             onUpdateToolbarHint={onUpdateToolbarHint}
@@ -383,6 +394,7 @@ function GlobalToolbarBody({
             nodeLogicOpen={nodeLogicOpen}
             nodeLogicClosed={nodeLogicClosed}
             nodeLogicMinimized={nodeLogicMinimized}
+            animationWorkspaceOpen={animationWorkspaceOpen}
             codeWorkspaceOpen={codeWorkspaceOpen}
             motionTimelineOpen={motionTimelineOpen}
             onTogglePagesRack={onTogglePagesRack}
@@ -393,6 +405,7 @@ function GlobalToolbarBody({
             onToggleMainCanvas={onToggleMainCanvas}
             onToggleComponentCanvas={onToggleComponentCanvas}
             onToggleNodeLogic={onToggleNodeLogic}
+            onToggleAnimationWorkspace={onToggleAnimationWorkspace}
             onToggleCodeWorkspace={onToggleCodeWorkspace}
             onToggleMotionTimeline={onToggleMotionTimeline}
             onUpdateToolbarHint={onUpdateToolbarHint}
@@ -478,6 +491,7 @@ function buildGlobalToolbarInnerProps(
     nodeLogicOpen: props.nodeLogicOpen,
     nodeLogicClosed: props.nodeLogicClosed,
     nodeLogicMinimized: props.nodeLogicMinimized,
+    animationWorkspaceOpen: props.animationWorkspaceOpen ?? false,
     codeWorkspaceOpen: props.codeWorkspaceOpen,
     motionTimelineOpen: props.motionTimelineOpen,
     shortcutsModalOpen: props.shortcutsModalOpen,
@@ -488,6 +502,7 @@ function buildGlobalToolbarInnerProps(
     hasOpenProjectLibrary: Boolean(props.onOpenProjectLibrary),
     hasOpenMotionExport: Boolean(props.onOpenMotionExport),
     hasOpenDiagnosticsModal: Boolean(props.onOpenDiagnosticsModal),
+    hasToggleAnimationWorkspace: Boolean(props.onToggleAnimationWorkspace),
     propsRef,
   };
 }
