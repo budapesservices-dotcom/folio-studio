@@ -27,9 +27,8 @@ export interface GlobalToolbarMenusProps {
   layersVisible: boolean;
   inspectorVisible: boolean;
   nodeLogicOpen: boolean;
-  animationWorkspaceOpen?: boolean;
+  animationWorkspaceOpen: boolean;
   codeWorkspaceOpen: boolean;
-  motionTimelineOpen: boolean;
   onToggleMenu: (menu: TopMenuId) => void;
   onCloseMenus: () => void;
   onRunMenuAction: (action: () => void) => void;
@@ -51,9 +50,8 @@ export interface GlobalToolbarMenusProps {
   onToggleLayersVisible: () => void;
   onToggleInspectorVisible: () => void;
   onToggleNodeLogic: () => void;
-  onToggleAnimationWorkspace?: () => void;
+  onToggleAnimationWorkspace: () => void;
   onToggleCodeWorkspace: () => void;
-  onToggleMotionTimeline: () => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
 }
 
@@ -69,9 +67,8 @@ export function GlobalToolbarMenus({
   layersVisible,
   inspectorVisible,
   nodeLogicOpen,
-  animationWorkspaceOpen = false,
+  animationWorkspaceOpen,
   codeWorkspaceOpen,
-  motionTimelineOpen,
   onToggleMenu,
   onCloseMenus,
   onRunMenuAction,
@@ -95,7 +92,6 @@ export function GlobalToolbarMenus({
   onToggleNodeLogic,
   onToggleAnimationWorkspace,
   onToggleCodeWorkspace,
-  onToggleMotionTimeline,
   onUpdateToolbarHint,
 }: GlobalToolbarMenusProps) {
   return (
@@ -315,22 +311,17 @@ export function GlobalToolbarMenus({
             <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => onRunMenuAction(onToggleNodeLogic)}>
               <span><span class="global-menu-check">{nodeLogicOpen ? '✓' : ''}</span>Node Logic Workspace</span>
             </button>
-            {onToggleAnimationWorkspace && (
-              <button
-                type="button"
-                role="menuitem"
-                class="global-menu-item-with-shortcut"
-                data-testid="view-animation-workspace-btn"
-                onClick={() => onRunMenuAction(onToggleAnimationWorkspace)}
-              >
-                <span><span class="global-menu-check">{animationWorkspaceOpen ? '✓' : ''}</span>Component Animation Workspace</span>
-              </button>
-            )}
+            <button
+              type="button"
+              role="menuitem"
+              class="global-menu-item-with-shortcut"
+              data-testid="view-animation-workspace-btn"
+              onClick={() => onRunMenuAction(onToggleAnimationWorkspace)}
+            >
+              <span><span class="global-menu-check">{animationWorkspaceOpen ? '✓' : ''}</span>Animation Workspace</span>
+            </button>
             <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => onRunMenuAction(onToggleCodeWorkspace)}>
               <span><span class="global-menu-check">{codeWorkspaceOpen ? '✓' : ''}</span>Code &amp; Preview Studio</span>
-            </button>
-            <button type="button" role="menuitem" class="global-menu-item-with-shortcut" onClick={() => onRunMenuAction(onToggleMotionTimeline)}>
-              <span><span class="global-menu-check">{motionTimelineOpen ? '✓' : ''}</span>Motion Timeline</span>
             </button>
             <div class="global-menu-divider" role="separator" />
             <button type="button" role="menuitem" onClick={() => onRunMenuAction(onResetWindowLayout)}>

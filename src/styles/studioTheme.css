@@ -8891,7 +8891,7 @@ textarea:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* State C & State D: Dedicated Split Workspace (Visual Stage + Comfortable Timeline) */
+/* State C & State D: Unified 90:10 Split Workspace (Component Stage + Resizable Timeline) */
 .animation-workspace-split {
   display: flex;
   flex-direction: column;
@@ -8901,16 +8901,20 @@ textarea:focus-visible {
   overflow: hidden;
 }
 
+.animation-workspace-split.is-resizing-split {
+  user-select: none;
+  cursor: ns-resize;
+}
+
 .animation-workspace-stage {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1.05 1 46%;
-  min-height: 210px;
+  flex: 1 1 0%;
+  min-height: 160px;
   min-width: 0;
   overflow: hidden;
   background: var(--bg-stage);
-  border-bottom: 1px solid var(--line-strong);
 }
 
 .animation-stage-meta-bar {
@@ -9033,12 +9037,50 @@ textarea:focus-visible {
   overflow: hidden;
 }
 
+.animation-split-resizer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 6px;
+  flex: 0 0 6px;
+  background: var(--chrome);
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-subtle);
+  cursor: ns-resize;
+  touch-action: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.animation-split-resizer-grip {
+  width: 36px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background-color 120ms ease, width 120ms ease;
+}
+
+.animation-split-resizer:hover,
+.animation-split-resizer:focus-visible,
+.animation-split-resizer.is-dragging {
+  background: var(--studio-amber-soft);
+  border-top-color: var(--studio-amber-border);
+  outline: none;
+}
+
+.animation-split-resizer:hover .animation-split-resizer-grip,
+.animation-split-resizer:focus-visible .animation-split-resizer-grip,
+.animation-split-resizer.is-dragging .animation-split-resizer-grip {
+  width: 52px;
+  background: var(--studio-amber);
+}
+
 .animation-workspace-timeline {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1 1 54%;
-  min-height: 260px;
+  flex: 0 0 10%;
+  min-height: 68px;
   min-width: 0;
   overflow: hidden;
   background: var(--panel);
@@ -9056,18 +9098,25 @@ textarea:focus-visible {
 }
 
 .animation-workspace-timeline .mt-header {
-  flex-wrap: wrap;
-  height: auto;
-  min-height: 36px;
-  flex: 0 0 auto;
-  padding: 5px 10px;
-  row-gap: 5px;
-  column-gap: 8px;
+  flex-wrap: nowrap;
+  height: 32px;
+  min-height: 32px;
+  flex: 0 0 32px;
+  padding: 0 8px;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.animation-workspace-timeline .mt-header::-webkit-scrollbar {
+  display: none;
 }
 
 .animation-workspace-timeline .mt-header-group {
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 4px;
 }
 
 .animation-workspace-timeline .mt-clip-select {

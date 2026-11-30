@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { VNode } from 'preact';
 
@@ -34,16 +36,26 @@ import {
 } from '../src/engines/animation/evaluator';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
 import { createEditorState } from '../src/app/editorReducer';
-import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+import {
+  createComponentCanvasCommandClient,
+  createMainCanvasCommandClient,
+} from '../src/app/mainCanvasCommandClient';
 import {
   createComponentCanvasBufferProject,
   createComponentCanvasSyncAction,
 } from '../src/app/componentCanvasSync';
 import {
+  DEFAULT_ANIMATION_TIMELINE_RATIO,
+  MAX_ANIMATION_TIMELINE_RATIO,
+  MIN_ANIMATION_TIMELINE_HEIGHT_PX,
+  MIN_ANIMATION_TIMELINE_RATIO,
+  clampAnimationTimelineRatio,
+  computeAnimationSplitHeights,
   formatAnimationWorkspaceBreadcrumb,
   getComponentAnimationSummary,
   isComponentAnimationContextActive,
   resolveAnimationWorkspaceState,
+  stepAnimationTimelineRatio,
 } from '../src/app/workspace/animationWorkspaceModel';
 import {
   AnimationWorkspaceWindow,
@@ -56,6 +68,11 @@ import {
   type GlobalToolbarPanelTogglesProps,
 } from '../src/app/workspace/GlobalToolbarPanelToggles';
 import type { MotionPlaybackController } from '../src/app/workspace/useMotionPlayback';
+import appSource from '../src/app/App.tsx?raw';
+import workspaceOverlaysSource from '../src/app/workspace/WorkspaceStudioOverlays.tsx?raw';
+
+const studioThemeSource = readFileSync(resolve('src/styles/studioTheme.css'), 'utf8');
+const globalCssSource = readFileSync(resolve('src/styles/global.css'), 'utf8');
 
 function isVNode(value: unknown): value is VNode<Record<string, unknown>> {
   return Boolean(value && typeof value === 'object' && 'type' in value && 'props' in value);
@@ -324,6 +341,30 @@ describe('animationWorkspaceModel pure logic', () => {
     expect(isComponentAnimationContextActive(true, '')).toBe(false);
     expect(isComponentAnimationContextActive(true, 'c1')).toBe(true);
   });
+
+  it('enforces 90:10 default Stage:Timeline split ratio, clamps resize range, and guarantees usable minimum height', () => {
+    expect(DEFAULT_ANIMATION_TIMELINE_RATIO).toBe(0.1);
+    expect(clampAnimationTimelineRatio(0.01)).toBe(MIN_ANIMATION_TIMELINE_RATIO);
+    expect(clampAnimationTimelineRatio(0.95)).toBe(MAX_ANIMATION_TIMELINE_RATIO);
+    expect(clampAnimationTimelineRatio(Number.NaN)).toBe(DEFAULT_ANIMATION_TIMELINE_RATIO);
+
+    const expanded = stepAnimationTimelineRatio(DEFAULT_ANIMATION_TIMELINE_RATIO, 'expand');
+    expect(expanded).toBeGreaterThan(DEFAULT_ANIMATION_TIMELINE_RATIO);
+    const shrunk = stepAnimationTimelineRatio(expanded, 'shrink');
+    expect(shrunk).toBeCloseTo(DEFAULT_ANIMATION_TIMELINE_RATIO, 4);
+    expect(stepAnimationTimelineRatio(0.45, 'reset')).toBe(DEFAULT_ANIMATION_TIMELINE_RATIO);
+
+    // Desktop workspace height (780px minus 6px splitter = 774px): 90% Stage (~697px), 10% Timeline (~77px)
+    const desktopSplit = computeAnimationSplitHeights(780, DEFAULT_ANIMATION_TIMELINE_RATIO);
+    expect(desktopSplit.timelineHeightPx).toBe(77);
+    expect(desktopSplit.stageHeightPx).toBe(697);
+    expect(desktopSplit.effectiveTimelineRatio).toBeCloseTo(0.1, 2);
+
+    // Compact height still honors usable Timeline floor without collapsing Stage
+    const compactSplit = computeAnimationSplitHeights(420, DEFAULT_ANIMATION_TIMELINE_RATIO);
+    expect(compactSplit.timelineHeightPx).toBeGreaterThanOrEqual(MIN_ANIMATION_TIMELINE_HEIGHT_PX);
+    expect(compactSplit.stageHeightPx).toBeGreaterThanOrEqual(160);
+  });
 });
 
 describe('AnimationWorkspaceWindow states and navigation UI', () => {
@@ -462,6 +503,18 @@ describe('AnimationWorkspaceWindow states and navigation UI', () => {
       currentTarget: { value: 'comp-b' },
     });
     expect(onSelectComponent).toHaveBeenCalledWith(compB);
+
+    // Unified 90:10 split + resizable splitter handle
+    const split = findByTestId(tree, 'animation-workspace-active');
+    expect(split?.props['data-timeline-ratio']).toBe('0.10');
+    const timelineSection = findByTestId(tree, 'animation-workspace-timeline');
+    expect((timelineSection?.props.style as { flex?: string } | undefined)?.flex).toBe('0 0 10%');
+
+    const resizer = findByTestId(tree, 'animation-split-resizer');
+    expect(resizer).not.toBeNull();
+    expect(resizer?.props.role).toBe('separator');
+    expect(resizer?.props['aria-orientation']).toBe('horizontal');
+    expect(resizer?.props['aria-valuenow']).toBe(10);
   });
 
   it('exposes Design <-> Animation switch in ComponentCanvasWindow, Animate button in ComponentRackPanel, and Animation button in GlobalToolbarPanelToggles', () => {
@@ -584,9 +637,8 @@ describe('AnimationWorkspaceWindow states and navigation UI', () => {
       nodeLogicOpen: false,
       nodeLogicClosed: true,
       nodeLogicMinimized: false,
-      codeWorkspaceOpen: false,
       animationWorkspaceOpen: true,
-      motionTimelineOpen: false,
+      codeWorkspaceOpen: false,
       pagesRackToggleRef: { current: null },
       componentRackToggleRef: { current: null },
       tokensRackToggleRef: { current: null },
@@ -598,9 +650,8 @@ describe('AnimationWorkspaceWindow states and navigation UI', () => {
       onToggleMainCanvas: vi.fn(),
       onToggleComponentCanvas: vi.fn(),
       onToggleNodeLogic: vi.fn(),
-      onToggleCodeWorkspace: vi.fn(),
       onToggleAnimationWorkspace,
-      onToggleMotionTimeline: vi.fn(),
+      onToggleCodeWorkspace: vi.fn(),
       onUpdateToolbarHint: vi.fn(),
     };
     const togglesTree = GlobalToolbarPanelToggles(toggleProps);
@@ -609,6 +660,25 @@ describe('AnimationWorkspaceWindow states and navigation UI', () => {
     expect(animToggleBtn!.props['aria-pressed']).toBe(true);
     (animToggleBtn!.props.onClick as () => void)();
     expect(onToggleAnimationWorkspace).toHaveBeenCalledTimes(1);
+
+    // Legacy global Motion Timeline toggle button must no longer exist
+    let foundLegacyMotionBtn = false;
+    walkVNodes(togglesTree, (vnode) => {
+      if (String(vnode.props?.class ?? '').includes('motion-timeline-header-toggle')) {
+        foundLegacyMotionBtn = true;
+      }
+    });
+    expect(foundLegacyMotionBtn).toBe(false);
+  });
+
+  it('removes legacy global Motion Timeline dock and .has-motion-timeline layout across App, Overlays, and CSS', () => {
+    expect(workspaceOverlaysSource).not.toContain('LazyMotionTimelinePanel');
+    expect(workspaceOverlaysSource).not.toContain('MotionTimelinePanel');
+    expect(appSource).not.toContain('has-motion-timeline');
+    expect(appSource).not.toContain('onToggleMotionTimeline');
+    expect(globalCssSource).not.toContain('.has-motion-timeline');
+    expect(studioThemeSource).not.toContain('min-height: 260px');
+    expect(studioThemeSource).toContain('.animation-split-resizer');
   });
 });
 
@@ -711,5 +781,49 @@ describe('Component Animation single-source-of-truth persistence & isolation', (
     expect(extracted).toHaveLength(1);
     expect(extracted[0]!.tracks).toHaveLength(1);
     expect(extracted[0]!.tracks[0]!.targetNodeId).toBe(node.id);
+  });
+
+  it('shares the exact same live Component buffer across Design and Animation without losing unsaved edits', () => {
+    const node = makeSampleNode('shared-rect', 'Shared Card', 24, 24);
+    const comp = makeSampleComponent('comp-shared', 'Shared Card', [node]);
+    const sharedBufferProject = createComponentCanvasBufferProject(comp);
+    const sharedStore = createCanonicalEditorStore(createEditorState(sharedBufferProject), {
+      workspace: 'component',
+    });
+    const sharedClient = createComponentCanvasCommandClient(sharedStore);
+
+    // Unsaved visual edit performed while in Component Design
+    expect(
+      sharedClient.transformNodes([{ ...node, x: 96, y: 64, width: 150, height: 90 }], 'Move Shared Card').status,
+    ).toBe('applied');
+
+    // Switching to Animation reads the exact same sharedStore document — unsaved edit is immediately visible
+    const docInAnimation = getActiveDocument(sharedStore.getSnapshot().editorState.project);
+    const editedNodeInAnimation = docInAnimation.nodes.find((n) => n.id === node.id)!;
+    expect(editedNodeInAnimation.x).toBe(96);
+    expect(editedNodeInAnimation.y).toBe(64);
+    expect(editedNodeInAnimation.width).toBe(150);
+
+    // Adding an animation clip on the shared buffer and switching back to Design preserves both edits
+    const pageInAnimation = getActivePage(sharedStore.getSnapshot().editorState.project);
+    const clip = makeSampleClip(pageInAnimation.id, node.id, 'Shared Hover');
+    expect(sharedClient.createAnimationClip(clip, 'Create Shared Hover clip').status).toBe('applied');
+
+    const snapshotBackInDesign = sharedStore.getSnapshot().editorState.project;
+    expect(getActiveDocument(snapshotBackInDesign).nodes.find((n) => n.id === node.id)!.x).toBe(96);
+    expect(snapshotBackInDesign.animations).toHaveLength(1);
+    expect(snapshotBackInDesign.animations![0]!.name).toBe('Shared Hover');
+
+    // Syncing back to ComponentDefinition persists both the Design edit and Animation clip together
+    const syncAction = createComponentCanvasSyncAction(
+      comp,
+      getActiveDocument(snapshotBackInDesign),
+      undefined,
+      snapshotBackInDesign.animations,
+    );
+    expect(syncAction).not.toBeNull();
+    expect(syncAction!.document.nodes.find((n) => n.id === node.id)!.x).toBe(96);
+    expect(syncAction!.animations).toHaveLength(1);
+    expect(syncAction!.animations![0]!.name).toBe('Shared Hover');
   });
 });

@@ -125,8 +125,8 @@ function buildToggleProps(
     nodeLogicOpen: false,
     nodeLogicClosed: true,
     nodeLogicMinimized: false,
+    animationWorkspaceOpen: false,
     codeWorkspaceOpen: false,
-    motionTimelineOpen: false,
     onTogglePagesRack: vi.fn(),
     onToggleComponentRack: vi.fn(),
     onToggleTokensRack: vi.fn(),
@@ -135,8 +135,8 @@ function buildToggleProps(
     onToggleMainCanvas: vi.fn(),
     onToggleComponentCanvas: vi.fn(),
     onToggleNodeLogic: vi.fn(),
+    onToggleAnimationWorkspace: vi.fn(),
     onToggleCodeWorkspace: vi.fn(),
-    onToggleMotionTimeline: vi.fn(),
     onUpdateToolbarHint: vi.fn(),
     ...overrides,
   };
@@ -206,8 +206,8 @@ function buildToolbarProps(overrides: Partial<GlobalToolbarProps> = {}): GlobalT
     nodeLogicOpen: false,
     nodeLogicClosed: true,
     nodeLogicMinimized: false,
+    animationWorkspaceOpen: false,
     codeWorkspaceOpen: false,
-    motionTimelineOpen: false,
     shortcutsModalOpen: false,
     toolbarHintStore: createToolbarHintStore(),
     onToggleMenu: vi.fn(),
@@ -231,8 +231,8 @@ function buildToolbarProps(overrides: Partial<GlobalToolbarProps> = {}): GlobalT
     onToggleMainCanvas: vi.fn(),
     onToggleComponentCanvas: vi.fn(),
     onToggleNodeLogic: vi.fn(),
+    onToggleAnimationWorkspace: vi.fn(),
     onToggleCodeWorkspace: vi.fn(),
-    onToggleMotionTimeline: vi.fn(),
     onEnterFullscreen: vi.fn(),
     onUpdateToolbarHint: vi.fn(),
     ...overrides,
@@ -298,6 +298,12 @@ describe('GlobalToolbarPanelToggles — Phase 3A extraction', () => {
 
     const buttons = findAll(tree, (v) => v.type === 'button');
     expect(buttons).toHaveLength(10);
+    expect(
+      buttons.some((btn) => String(btn.props.class ?? '').includes('motion-timeline-header-toggle')),
+    ).toBe(false);
+    expect(
+      buttons.filter((btn) => btn.props['data-testid'] === 'animation-workspace-header-toggle'),
+    ).toHaveLength(1);
     for (const btn of buttons) {
       expect(btn.props.type).toBe('button');
       expect(typeof btn.props['aria-label']).toBe('string');
@@ -334,8 +340,8 @@ describe('GlobalToolbarPanelToggles — Phase 3A extraction', () => {
       { label: 'Open Canvas', title: 'Open Canvas', hint: ['CANVAS WINDOW', 'Open the Canvas dock.'] },
       { label: 'Open Component Canvas', title: 'Open Component Canvas', hint: ['COMPONENT CANVAS', 'Open the Component Canvas window.'] },
       { label: 'Open Node Logic', title: 'Open Node Logic', hint: ['NODE LOGIC', 'Open the Node Logic workspace.'] },
+      { label: 'Open Animation Workspace', title: 'Open Animation Workspace', hint: ['ANIMATION WORKSPACE', 'Open the dedicated Component Animation workspace with stage preview and integrated Motion Timeline.'] },
       { label: 'Open Code & Preview Studio', title: 'Open Code & Preview Studio', hint: ['CODE & PREVIEW', 'Inspect compiled HTML/CSS & React TSX, sync mapped AST changes, author Custom/Extension code, and test Live Preview.'] },
-      { label: 'Open Motion Timeline', title: 'Open Motion Timeline', hint: ['MOTION TIMELINE', 'Author keyframe animations, scrub live poses on Canvas, apply presets, and compile CSS @keyframes.'] },
     ];
 
     const callbackSpies = [
@@ -347,8 +353,8 @@ describe('GlobalToolbarPanelToggles — Phase 3A extraction', () => {
       inactiveProps.onToggleMainCanvas,
       inactiveProps.onToggleComponentCanvas,
       inactiveProps.onToggleNodeLogic,
+      inactiveProps.onToggleAnimationWorkspace,
       inactiveProps.onToggleCodeWorkspace,
-      inactiveProps.onToggleMotionTimeline,
     ];
 
     inactiveButtons.forEach((btn, idx) => {
@@ -380,8 +386,8 @@ describe('GlobalToolbarPanelToggles — Phase 3A extraction', () => {
       nodeLogicOpen: true,
       nodeLogicClosed: false,
       nodeLogicMinimized: false,
+      animationWorkspaceOpen: true,
       codeWorkspaceOpen: true,
-      motionTimelineOpen: true,
     });
     const activeTree = GlobalToolbarPanelToggles(activeProps);
     const activeButtons = findAll(activeTree, (v) => v.type === 'button');
@@ -395,8 +401,8 @@ describe('GlobalToolbarPanelToggles — Phase 3A extraction', () => {
       'Close Canvas',
       'Close Component Canvas',
       'Close Node Logic',
+      'Close Animation Workspace',
       'Close Code & Preview Studio',
-      'Close Motion Timeline',
     ];
 
     activeButtons.forEach((btn, idx) => {
@@ -431,7 +437,7 @@ describe('GlobalToolbarPanelToggles — Phase 3A extraction', () => {
   it('integrates cleanly into GlobalToolbar without altering menus, Utilities, project rename, or panel toggles', () => {
     const props = buildToolbarProps({
       pagesRackOpen: true,
-      motionTimelineOpen: true,
+      animationWorkspaceOpen: true,
     });
 
     hookState.beginRender();
@@ -481,17 +487,17 @@ describe('GlobalToolbarPanelToggles — Phase 3A extraction', () => {
     (pagesBtn!.props.onClick as () => void)();
     expect(props.onTogglePagesRack).toHaveBeenCalledTimes(1);
 
-    const motionBtn = findOne(
+    const animationBtn = findOne(
       panelContainer,
-      (v) => v.type === 'button' && v.props['aria-label'] === 'Close Motion Timeline',
+      (v) => v.type === 'button' && v.props['aria-label'] === 'Close Animation Workspace',
     );
-    expect(motionBtn).not.toBeNull();
-    (motionBtn!.props.onClick as () => void)();
-    expect(props.onToggleMotionTimeline).toHaveBeenCalledTimes(1);
-    (motionBtn!.props.onMouseEnter as () => void)();
+    expect(animationBtn).not.toBeNull();
+    (animationBtn!.props.onClick as () => void)();
+    expect(props.onToggleAnimationWorkspace).toHaveBeenCalledTimes(1);
+    (animationBtn!.props.onMouseEnter as () => void)();
     expect(props.onUpdateToolbarHint).toHaveBeenCalledWith(
-      'MOTION TIMELINE',
-      'Author keyframe animations, scrub live poses on Canvas, apply presets, and compile CSS @keyframes.',
+      'ANIMATION WORKSPACE',
+      'Close the Component Animation workspace.',
       undefined,
     );
 

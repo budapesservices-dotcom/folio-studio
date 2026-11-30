@@ -48,8 +48,6 @@ export interface UseWorkspaceChromeActionsOptions {
   closePagesRack: () => void;
   closeComponentRack: () => void;
   resetAllPanelWidths: () => void;
-  motionOpen: boolean;
-  toggleMotionOpen: () => void;
   setOpenMenu: (value: TopMenuId | null) => void;
   setToolRackOpen: (value: string | null) => void;
   setActiveEditorId: (target: EditorTarget) => void;
@@ -72,8 +70,6 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
     closePagesRack,
     closeComponentRack,
     resetAllPanelWidths,
-    motionOpen,
-    toggleMotionOpen,
     setOpenMenu,
     setToolRackOpen,
     setActiveEditorId,
@@ -182,15 +178,6 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
     }
   };
 
-  const toggleMotionTimeline = () => {
-    if (!motionOpen) {
-      closePagesRack();
-      closeComponentRack();
-      closeTokensRack();
-    }
-    toggleMotionOpen();
-  };
-
   const toggleStudioPanel = (panel: 'layers' | 'inspector' | 'pages' | 'components' | 'motion' | 'code') => {
     if (panel === 'layers') {
       windows.setLayersVisible(!windows.layersVisible);
@@ -201,7 +188,7 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
     } else if (panel === 'components') {
       toggleComponentRack();
     } else if (panel === 'motion') {
-      toggleMotionTimeline();
+      toggleAnimationWorkspace();
     } else if (panel === 'code') {
       setCodeWorkspaceOpen((prev) => {
         if (!prev) setActiveEditorId('main');
@@ -273,6 +260,5 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
     toggleComponentCanvas,
     toggleNodeLogic,
     toggleAnimationWorkspace,
-    toggleMotionTimeline,
   };
 }

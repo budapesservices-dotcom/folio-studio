@@ -1,7 +1,6 @@
 import type { FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
-import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
 import type { MotionPlaybackController } from './useMotionPlayback';
 import type { useComponentMasterLifecycle } from './useComponentMasterLifecycle';
 import type { useDesignSystemActions } from './useDesignSystemActions';
@@ -31,13 +30,10 @@ export interface WorkspaceShellOverlaysProps {
   canPaste: boolean;
   notice: string;
   mainCommandClient: MainCanvasCommandClient;
-  focusedCommandClient: MainCanvasCommandClient;
   getCommandClient: (target: EditorTarget) => MainCanvasCommandClient;
   selectionSourceRef: { current: 'layers' | 'canvas' };
   activeMotionPage: FolioPage;
-  activeMotionProject: FolioProject;
   motionExportProject: FolioProject;
-  activeMotionSelectedNodeIds: readonly string[];
   windows: ReturnType<typeof useWorkspaceWindows>;
   toolShell: ReturnType<typeof useWorkspaceToolState>;
   designSystem: ReturnType<typeof useDesignSystemActions>;
@@ -47,8 +43,6 @@ export interface WorkspaceShellOverlaysProps {
   dialogs: ReturnType<typeof useWorkspaceDialogs>;
   fileLifecycle: ReturnType<typeof useProjectFileLifecycle>;
   motion: MotionPlaybackController;
-  pathStudio: CanvasPathStudioBridge;
-  animationWorkspaceOpen?: boolean;
   onSetActiveEditorId: (target: EditorTarget) => void;
   onDeleteLayersSafely: (editorId: EditorTarget, nodeIds: string[]) => void;
   onNotice: (message: string) => void;
@@ -70,13 +64,10 @@ export function WorkspaceShellOverlays({
   canPaste,
   notice,
   mainCommandClient,
-  focusedCommandClient,
   getCommandClient,
   selectionSourceRef,
   activeMotionPage,
-  activeMotionProject,
   motionExportProject,
-  activeMotionSelectedNodeIds,
   windows,
   toolShell,
   designSystem,
@@ -86,13 +77,10 @@ export function WorkspaceShellOverlays({
   dialogs,
   fileLifecycle,
   motion,
-  pathStudio,
-  animationWorkspaceOpen = false,
   onSetActiveEditorId,
   onDeleteLayersSafely,
   onNotice,
 }: WorkspaceShellOverlaysProps) {
-  const showLegacyMotionDock = motion.motionOpen && !animationWorkspaceOpen;
   const {
     projectFileInputRef,
     codeWorkspaceOpen,
@@ -100,8 +88,6 @@ export function WorkspaceShellOverlays({
     codeWorkspaceLaunch,
     motionExportOpen,
     setMotionExportOpen: onSetMotionExportOpen,
-    chooseCanvasTool: onChooseTool,
-    openLivePreviewForPage: onOpenLivePreview,
   } = toolShell;
   return (
     <>
@@ -114,7 +100,6 @@ export function WorkspaceShellOverlays({
         activeBreakpoint={designSystem.activeBreakpoint}
         designTokens={designSystem.designTokens}
         mainCommandClient={mainCommandClient}
-        focusedCommandClient={focusedCommandClient}
         getCommandClient={getCommandClient}
         tokensRackOpen={designSystem.tokensRackOpen}
         tokensRackRef={designSystem.tokensRackRef}
@@ -161,39 +146,6 @@ export function WorkspaceShellOverlays({
         onMarkLayerSelectionSource={() => {
           selectionSourceRef.current = 'layers';
         }}
-        motionOpen={showLegacyMotionDock}
-        activeMotionPage={activeMotionPage}
-        activeMotionProject={activeMotionProject}
-        pageClips={motion.pageClips}
-        activeClip={motion.activeClip}
-        activeMotionSelectedNodeIds={activeMotionSelectedNodeIds}
-        playheadMs={motion.playheadMs}
-        isPlaying={motion.isPlaying}
-        previewActive={motion.previewActive}
-        autoKeyEnabled={motion.autoKeyEnabled}
-        onToggleAutoKey={motion.toggleAutoKey}
-        onSelectClip={motion.selectClip}
-        onCreateClip={motion.createNewClip}
-        onApplyPreset={motion.applyPreset}
-        onDeleteClip={motion.deleteActiveClip}
-        onUpdateClip={motion.updateClip}
-        onUpdateCustomEasings={motion.updateCustomEasings}
-        onTogglePlay={motion.togglePlay}
-        onStop={motion.stop}
-        onSeek={motion.seek}
-        onKeyframeSelected={() => motion.keyframeSelectedLayers()}
-        onKeyframePathMorph={() => motion.keyframeShapeMorph()}
-        onImportMorphFromComponent={(component, options) =>
-          motion.importShapeMorphFromComponent(component, designSystem.designTokens, options)
-        }
-        onChooseTool={onChooseTool}
-        onOpenLivePreview={onOpenLivePreview}
-        onOpenMotionExport={() => onSetMotionExportOpen(true)}
-        selectedMotionPathPoint={pathStudio.selectedMotionPathPoint}
-        onSelectMotionPathPoint={pathStudio.setSelectedMotionPathPoint}
-        showMorphCorrespondence={pathStudio.showMorphCorrespondence}
-        onToggleMorphCorrespondence={pathStudio.toggleMorphCorrespondence}
-        onCloseMotion={motion.closeMotion}
         onNotice={onNotice}
       />
 
@@ -258,7 +210,7 @@ export function WorkspaceShellOverlays({
 
       <ProjectHydrationOverlay visible={isHydrating} />
       {notice && (
-        <div class={`toast${showLegacyMotionDock ? ' is-above-timeline' : ''}`} role="status">
+        <div class="toast" role="status">
           {notice}
         </div>
       )}

@@ -64,6 +64,6 @@ describe('Audit fixes regression suite', () => {
 
     expect(chromeSource).toContain("} else if (panel === 'pages') {\n      togglePagesRack();");
     expect(chromeSource).toContain("} else if (panel === 'components') {\n      toggleComponentRack();");
-    expect(chromeSource).toContain("} else if (panel === 'motion') {\n      toggleMotionTimeline();");
+    expect(chromeSource).toContain("} else if (panel === 'motion') {\n      toggleAnimationWorkspace();");
   });
 });

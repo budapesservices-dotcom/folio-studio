@@ -372,7 +372,6 @@ export function useComponentMasterLifecycle({
     // Seamless Design <-> Animation switching on the same active Component without discarding local edits.
     if (
       editingComponentId === component.id &&
-      componentRecoveryStatus === 'none' &&
       pendingComponentOpenId === null
     ) {
       if (targetSurface === 'animation' && onOpenAnimationWorkspace) {

@@ -202,8 +202,8 @@ function buildMenusProps(
     layersVisible: true,
     inspectorVisible: true,
     nodeLogicOpen: false,
+    animationWorkspaceOpen: false,
     codeWorkspaceOpen: false,
-    motionTimelineOpen: false,
     onToggleMenu: vi.fn(),
     onCloseMenus,
     onRunMenuAction,
@@ -225,8 +225,8 @@ function buildMenusProps(
     onToggleLayersVisible: vi.fn(),
     onToggleInspectorVisible: vi.fn(),
     onToggleNodeLogic: vi.fn(),
+    onToggleAnimationWorkspace: vi.fn(),
     onToggleCodeWorkspace: vi.fn(),
-    onToggleMotionTimeline: vi.fn(),
     onUpdateToolbarHint: vi.fn(),
     ...overrides,
   };
@@ -260,8 +260,8 @@ function buildToolbarProps(
     nodeLogicOpen: false,
     nodeLogicClosed: true,
     nodeLogicMinimized: false,
+    animationWorkspaceOpen: false,
     codeWorkspaceOpen: false,
-    motionTimelineOpen: false,
     shortcutsModalOpen: false,
     projectLibraryOpen: false,
     toolbarHintStore: createToolbarHintStore(),
@@ -291,8 +291,8 @@ function buildToolbarProps(
     onToggleMainCanvas: vi.fn(),
     onToggleComponentCanvas: vi.fn(),
     onToggleNodeLogic: vi.fn(),
+    onToggleAnimationWorkspace: vi.fn(),
     onToggleCodeWorkspace: vi.fn(),
-    onToggleMotionTimeline: vi.fn(),
     onEnterFullscreen: vi.fn(),
     onUpdateToolbarHint: vi.fn(),
     ...overrides,
@@ -576,8 +576,8 @@ describe('GlobalToolbarMenus — Phase 3C extraction', () => {
       layersVisible: true,
       inspectorVisible: false,
       nodeLogicOpen: true,
+      animationWorkspaceOpen: true,
       codeWorkspaceOpen: false,
-      motionTimelineOpen: true,
     });
     const tree = expandVNode(GlobalToolbarMenus(props));
     const menu = findOne(tree, (v) => v.props.role === 'menu' && v.props['aria-label'] === 'View menu');
@@ -585,12 +585,14 @@ describe('GlobalToolbarMenus — Phase 3C extraction', () => {
 
     const items = findAll(menu, (v) => v.type === 'button' && v.props.role === 'menuitem');
     expect(items).toHaveLength(9);
+    expect(items.some((item) => extractText(item).includes('Motion Timeline'))).toBe(false);
+    expect(items[6].props['data-testid']).toBe('view-animation-workspace-btn');
 
     const shortcuts = findAll(menu, (v) => v.type === 'kbd' && v.props.class === 'global-menu-shortcut');
     expect(shortcuts.map(extractText)).toEqual(['+', '−', '100%']);
 
     const checks = findAll(menu, (v) => v.type === 'span' && v.props.class === 'global-menu-check');
-    expect(checks.map(extractText)).toEqual(['✓', '', '✓', '', '✓']);
+    expect(checks.map(extractText)).toEqual(['✓', '', '✓', '✓', '']);
 
     const callbacks = [
       props.menuActions.onZoomIn,
@@ -599,8 +601,8 @@ describe('GlobalToolbarMenus — Phase 3C extraction', () => {
       props.onToggleLayersVisible,
       props.onToggleInspectorVisible,
       props.onToggleNodeLogic,
+      props.onToggleAnimationWorkspace,
       props.onToggleCodeWorkspace,
-      props.onToggleMotionTimeline,
       props.onResetWindowLayout,
     ];
     items.forEach((item, index) => {

@@ -531,16 +531,15 @@ export function useWorkspaceWindows({
     animationWorkspacePosition,
     animationWorkspaceSize,
     animationWorkspaceFloating,
-    componentCanvasFloating,
     getViewport,
     setActiveEditorId,
   ]);
 
-  const closeAnimationWorkspace = useCallback(() => {
+  const closeAnimationWorkspace = useCallback((options?: { preserveEditor?: boolean }) => {
     setAnimationWorkspaceClosed(true);
     setAnimationWorkspaceMinimized(false);
     setAnimationWorkspaceWindowMode('docked');
-    if (componentCanvasClosed || componentCanvasMinimized) {
+    if (!options?.preserveEditor && (componentCanvasClosed || componentCanvasMinimized)) {
       setActiveEditorId('main');
       if (!canvasClosed && !canvasMinimized) {
         focusWindow('main-canvas');

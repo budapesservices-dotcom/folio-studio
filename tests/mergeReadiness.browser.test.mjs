@@ -1179,7 +1179,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         while (Date.now() < mountDeadline) {
           try {
             const ready = await browser.evalJs(`
-              return Boolean(document.querySelector('.motion-timeline-header-toggle') && !document.querySelector('.project-hydration-overlay'));
+              return Boolean(document.querySelector('[data-testid="animation-workspace-header-toggle"]') && !document.querySelector('.project-hydration-overlay'));
             `);
             if (ready) break;
           } catch (err) {
@@ -1188,14 +1188,84 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           await new Promise((r) => setTimeout(r, 80));
         }
         const motionResult = await browser.evalJs(`
-          const toggleBtn = document.querySelector('.motion-timeline-header-toggle');
-          toggleBtn.click();
-          const dockDeadline = Date.now() + 5000;
-          while (Date.now() < dockDeadline && !document.querySelector('[data-testid="motion-timeline"]')) {
+          const legacyToggleExists = Boolean(document.querySelector('.motion-timeline-header-toggle'));
+          const animToggleExists = Boolean(document.querySelector('[data-testid="animation-workspace-header-toggle"]'));
+          const timelineInDesignMode = Boolean(document.querySelector('[data-testid="motion-timeline"]'));
+          const shellHasLegacyClassInitial = Boolean(document.querySelector('.app-shell')?.classList.contains('has-motion-timeline'));
+
+          // Select all starter layers on Main Canvas via Edit -> Select All
+          const editTrigger = Array.from(document.querySelectorAll('.menu-trigger')).find((el) => el.textContent?.trim() === 'Edit');
+          editTrigger?.click();
+          await new Promise((r) => setTimeout(r, 40));
+          const selectAllItem = Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) => el.textContent?.includes('Select All'));
+          selectAllItem?.click();
+          await new Promise((r) => setTimeout(r, 60));
+
+          // Open Component Rack and save selection as a Component (carries starter Hero Entrance animation)
+          const rackToggle = document.querySelector('[aria-label="Open Component Rack"]');
+          rackToggle?.click();
+          const saveBtnDeadline = Date.now() + 3000;
+          while (Date.now() < saveBtnDeadline && !document.querySelector('.component-rack-save:not(:disabled)')) {
             await new Promise((r) => setTimeout(r, 40));
           }
-          const dock = document.querySelector('[data-testid="motion-timeline"]');
-          const shellHasClass = document.querySelector('.app-shell')?.classList.contains('has-motion-timeline');
+          document.querySelector('.component-rack-save')?.click();
+          const animateBtnDeadline = Date.now() + 4000;
+          while (Date.now() < animateBtnDeadline && !document.querySelector('[data-testid^="component-rack-animate-"]')) {
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          document.querySelector('[data-testid^="component-rack-animate-"]')?.click();
+
+          const dockDeadline = Date.now() + 6000;
+          while (Date.now() < dockDeadline && !document.querySelector('[data-testid="animation-workspace-timeline"] [data-testid="motion-timeline"]')) {
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          await new Promise((r) => setTimeout(r, 80));
+
+          const timelineContainer = document.querySelector('[data-testid="animation-workspace-timeline"]');
+          const stageContainer = document.querySelector('[data-testid="animation-workspace-stage"]');
+          const splitContainer = document.querySelector('[data-testid="animation-workspace-active"]');
+          const dock = timelineContainer?.querySelector('[data-testid="motion-timeline"]') ?? null;
+          const totalTimelineInstances = document.querySelectorAll('[data-testid="motion-timeline"]').length;
+          const shellHasLegacyClassInAnim = Boolean(document.querySelector('.app-shell')?.classList.contains('has-motion-timeline'));
+
+          // Verify default ~90:10 Stage:Timeline split ratio
+          const splitRect = splitContainer.getBoundingClientRect();
+          const stageRectBefore = stageContainer.getBoundingClientRect();
+          const timelineRectBefore = timelineContainer.getBoundingClientRect();
+          const defaultStageShare = stageRectBefore.height / splitRect.height;
+          const defaultTimelineShare = timelineRectBefore.height / splitRect.height;
+
+          // Drag the splitter upward to expand Timeline to ~45% for comfortable keyframe inspection
+          const resizer = document.querySelector('[data-testid="animation-split-resizer"]');
+          const resizerRect = resizer.getBoundingClientRect();
+          const targetClientY = splitRect.bottom - splitRect.height * 0.45;
+          resizer.dispatchEvent(new PointerEvent('pointerdown', {
+            bubbles: true,
+            button: 0,
+            clientX: resizerRect.left + resizerRect.width / 2,
+            clientY: resizerRect.top + resizerRect.height / 2,
+            pointerId: 11,
+          }));
+          window.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true,
+            clientX: resizerRect.left + resizerRect.width / 2,
+            clientY: targetClientY,
+            pointerId: 11,
+          }));
+          window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 11 }));
+          await new Promise((r) => setTimeout(r, 80));
+          const timelineHeightAfterDrag = timelineContainer.getBoundingClientRect().height;
+
+          // If the saved Component starts without clips (State C), apply the Entrance preset right from the stage banner
+          const emptyPresetBtn = document.querySelector('[data-testid="animation-empty-preset-btn"]');
+          if (emptyPresetBtn) {
+            emptyPresetBtn.click();
+            const presetDeadline = Date.now() + 4000;
+            while (Date.now() < presetDeadline && document.querySelectorAll('.mt-track-grid-row').length < 4) {
+              await new Promise((r) => setTimeout(r, 40));
+            }
+          }
+
           const trackCount = document.querySelectorAll('.mt-track-grid-row').length;
           const initialKeyframes = document.querySelectorAll('.mt-keyframe').length;
           const clipLabel = document.querySelector('.mt-clip-select')?.selectedOptions?.[0]?.textContent?.trim() ?? '';
@@ -1276,8 +1346,17 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           const srcdoc = document.querySelector('.live-preview-iframe')?.getAttribute('srcdoc') ?? '';
 
           return {
-            docked: Boolean(dock),
-            shellHasClass,
+            legacyToggleExists,
+            animToggleExists,
+            timelineInDesignMode,
+            shellHasLegacyClassInitial,
+            shellHasLegacyClassInAnim,
+            dockedInsideAnimationWorkspace: Boolean(dock),
+            totalTimelineInstances,
+            defaultStageShare,
+            defaultTimelineShare,
+            timelineHeightBefore: timelineRectBefore.height,
+            timelineHeightAfterDrag,
             trackCount,
             initialKeyframes,
             clipLabel,
@@ -1294,8 +1373,18 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           };
         `);
 
-        expect(motionResult.docked).toBe(true);
-        expect(motionResult.shellHasClass).toBe(true);
+        expect(motionResult.legacyToggleExists).toBe(false);
+        expect(motionResult.animToggleExists).toBe(true);
+        expect(motionResult.timelineInDesignMode).toBe(false);
+        expect(motionResult.shellHasLegacyClassInitial).toBe(false);
+        expect(motionResult.shellHasLegacyClassInAnim).toBe(false);
+        expect(motionResult.dockedInsideAnimationWorkspace).toBe(true);
+        expect(motionResult.totalTimelineInstances).toBe(1);
+        expect(motionResult.defaultStageShare).toBeGreaterThanOrEqual(0.80);
+        expect(motionResult.defaultStageShare).toBeLessThanOrEqual(0.94);
+        expect(motionResult.defaultTimelineShare).toBeGreaterThanOrEqual(0.06);
+        expect(motionResult.defaultTimelineShare).toBeLessThanOrEqual(0.18);
+        expect(motionResult.timelineHeightAfterDrag).toBeGreaterThan(motionResult.timelineHeightBefore * 2);
         expect(motionResult.trackCount).toBeGreaterThanOrEqual(4);
         expect(motionResult.initialKeyframes).toBeGreaterThanOrEqual(8);
         expect(motionResult.clipLabel).toContain('Hero Entrance');

@@ -1093,7 +1093,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 .layer-row-mask-base .layer-type { color: #b6aaff; }
 .toast { position: fixed; right: calc(var(--inspector-panel-width) + 3px); bottom: 43px; z-index: 1500; max-width: 420px; padding: 11px 14px; border: 1px solid #46405f; border-radius: 7px; color: #e7e2ff; background: #28243d; box-shadow: 0 8px 30px #0005; font-size: 11px; pointer-events: none; }
-.toast.is-above-timeline { top: 96px; bottom: auto; right: calc(var(--inspector-panel-width) + 14px); }
 
 @media (max-width: 1120px) {
   .app-shell { grid-template-columns: 54px min(var(--layers-panel-width), 340px) minmax(300px, 1fr) min(var(--inspector-panel-width), 360px); }
@@ -1108,14 +1107,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
     grid-template-columns: 54px min(var(--layers-panel-width), 280px) minmax(280px, 1fr);
     grid-template-rows: 56px minmax(0, 1fr) 27px;
     grid-template-areas: "toolbar toolbar toolbar" "tools layers workspace" "footer footer footer";
-  }
-  .app-shell.has-motion-timeline {
-    grid-template-rows: 56px minmax(0, 1fr) 236px 27px;
-    grid-template-areas:
-      "toolbar toolbar toolbar"
-      "tools layers workspace"
-      "tools motion motion"
-      "footer footer footer";
   }
   .inspector-panel { position: absolute; top: 56px; right: 0; bottom: 27px; z-index: 75; display: flex; flex-direction: column; width: min(var(--inspector-panel-width), 80vw); min-height: 0; border-left: 1px solid var(--line); box-shadow: -14px 0 34px #0005; }
   .app-shell.layers-hidden { grid-template-columns: 54px 0 minmax(280px, 1fr); }
@@ -1132,14 +1123,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
     grid-template-columns: 48px minmax(0, 1fr);
     grid-template-rows: 56px minmax(0, 1fr) 27px;
     grid-template-areas: "toolbar toolbar" "tools workspace" "footer footer";
-  }
-  .app-shell.has-motion-timeline {
-    grid-template-rows: 56px minmax(0, 1fr) 220px 27px;
-    grid-template-areas:
-      "toolbar toolbar"
-      "tools workspace"
-      "tools motion"
-      "footer footer";
   }
   .layers-panel { display: none; }
   .app-shell.layers-hidden,
@@ -7311,20 +7294,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   font-size: 10px;
 }
 
-/* ── Stage 8: Motion Timeline Studio (Dockable Bottom Drawer) ─────────────── */
-.app-shell.has-motion-timeline {
-  grid-template-rows: 56px minmax(0, 1fr) 236px 27px;
-  grid-template-areas:
-    "toolbar toolbar toolbar toolbar"
-    "tools layers workspace inspector"
-    "tools motion motion motion"
-    "footer footer footer footer";
-}
-
-.app-shell.has-motion-timeline:has(.motion-timeline-dock.has-path-studio) {
-  grid-template-rows: 56px minmax(0, 1fr) 338px 27px;
-}
-
+/* ── Stage 8: Motion Timeline Studio (Integrated inside Animation Workspace) ── */
 .motion-timeline-dock {
   grid-area: motion;
   position: relative;

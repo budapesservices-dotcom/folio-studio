@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'preact/compat';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type {
   AssetReference,
   ComponentDefinition,
@@ -21,9 +22,14 @@ import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { stepCanvasZoom } from './canvasViewState';
 import { normalizeCanvasDocument } from './CanvasWindows';
 import {
+  DEFAULT_ANIMATION_TIMELINE_RATIO,
+  MAX_ANIMATION_TIMELINE_RATIO,
+  MIN_ANIMATION_TIMELINE_RATIO,
+  clampAnimationTimelineRatio,
   formatAnimationWorkspaceBreadcrumb,
   getComponentAnimationSummary,
   resolveAnimationWorkspaceState,
+  stepAnimationTimelineRatio,
 } from './animationWorkspaceModel';
 import type { StudioVectorActions } from './inspectorVectorHelpers';
 import { StudioIcon } from './StudioIcon';
@@ -184,6 +190,62 @@ export function AnimationWorkspaceWindow({
   onCloseMinimized,
   onNotice,
 }: AnimationWorkspaceWindowProps) {
+  const [timelineRatio, setTimelineRatio] = useState<number>(DEFAULT_ANIMATION_TIMELINE_RATIO);
+  const [isResizingSplit, setIsResizingSplit] = useState<boolean>(false);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+
+  // Always reset to the unified 90:10 Stage:Timeline default whenever Animation Workspace opens.
+  useEffect(() => {
+    if (visible) {
+      setTimelineRatio(DEFAULT_ANIMATION_TIMELINE_RATIO);
+    }
+  }, [visible]);
+
+  const handleSplitPointerDown = (event: PointerEvent) => {
+    if (event.button !== 0) return;
+    const container = splitContainerRef.current;
+    if (!container) return;
+    event.preventDefault();
+    setIsResizingSplit(true);
+
+    const updateRatioFromClientY = (clientY: number) => {
+      const rect = container.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const rawRatio = (rect.bottom - clientY) / rect.height;
+      setTimelineRatio(clampAnimationTimelineRatio(rawRatio));
+    };
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      updateRatioFromClientY(moveEvent.clientY);
+    };
+
+    const handlePointerUp = () => {
+      setIsResizingSplit(false);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+  };
+
+  const handleSplitKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setTimelineRatio((current) => stepAnimationTimelineRatio(current, 'expand'));
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setTimelineRatio((current) => stepAnimationTimelineRatio(current, 'shrink'));
+    } else if (event.key === 'Home' || event.key === '0') {
+      event.preventDefault();
+      setTimelineRatio((current) => stepAnimationTimelineRatio(current, 'reset'));
+    }
+  };
+
+  const timelinePercent = Math.round(timelineRatio * 1000) / 10;
+
   const viewModel = resolveAnimationWorkspaceState(components, editingComponent, motion.pageClips);
   const breadcrumb = formatAnimationWorkspaceBreadcrumb(editingComponent);
   const safeDocument = normalizeCanvasDocument(componentCanvasDocument);
@@ -522,8 +584,17 @@ export function AnimationWorkspaceWindow({
             )}
 
             {viewModel.canAnimate && editingComponent && (
-              <div class="animation-workspace-split" data-testid="animation-workspace-active">
-                <section class="animation-workspace-stage" aria-label={`Animation stage for ${editingComponent.name}`}>
+              <div
+                ref={splitContainerRef}
+                class={`animation-workspace-split${isResizingSplit ? ' is-resizing-split' : ''}`}
+                data-testid="animation-workspace-active"
+                data-timeline-ratio={timelineRatio.toFixed(2)}
+              >
+                <section
+                  class="animation-workspace-stage"
+                  data-testid="animation-workspace-stage"
+                  aria-label={`Animation stage for ${editingComponent.name}`}
+                >
                   <div class="animation-stage-meta-bar">
                     <div class="animation-stage-meta-left">
                       <span class="animation-stage-badge">COMPONENT STAGE</span>
@@ -627,10 +698,29 @@ export function AnimationWorkspaceWindow({
                   </div>
                 </section>
 
+                <div
+                  class={`animation-split-resizer${isResizingSplit ? ' is-dragging' : ''}`}
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Resize Animation Timeline"
+                  aria-valuemin={Math.round(MIN_ANIMATION_TIMELINE_RATIO * 100)}
+                  aria-valuemax={Math.round(MAX_ANIMATION_TIMELINE_RATIO * 100)}
+                  aria-valuenow={Math.round(timelineRatio * 100)}
+                  tabIndex={0}
+                  title="Drag to resize Timeline (double-click or press Home to reset to 90:10)"
+                  data-testid="animation-split-resizer"
+                  onPointerDown={handleSplitPointerDown}
+                  onKeyDown={handleSplitKeyDown}
+                  onDblClick={() => setTimelineRatio(DEFAULT_ANIMATION_TIMELINE_RATIO)}
+                >
+                  <span class="animation-split-resizer-grip" aria-hidden="true" />
+                </div>
+
                 <section
                   class="animation-workspace-timeline"
                   data-testid="animation-workspace-timeline"
                   aria-label={`Animation timeline for ${editingComponent.name}`}
+                  style={{ flex: `0 0 ${timelinePercent}%` }}
                 >
                   <Suspense
                     fallback={(

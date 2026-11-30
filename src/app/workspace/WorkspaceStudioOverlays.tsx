@@ -1,29 +1,22 @@
 import { lazy, Suspense } from 'preact/compat';
 import type { RefObject } from 'preact';
 import type {
-  AnimationClip,
   BreakpointId,
-  ComponentDefinition,
-  CustomEasingPreset,
   DesignNode,
   DesignTokenCollection,
   FolioPage,
   FolioProject,
 } from '../../core/document/types';
 import { findCrossStudioNodeReferences } from '../../core/document/nodeReferenceCleanup';
-import type { MotionPresetDefinition } from '../../engines/animation/index';
-import type { CanvasToolId } from '../../engines/canvas/tools/types';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { CodeWorkspaceViewMode } from './useCodeWorkspace';
 import { LayerColorPalette, LayerContextMenu } from './LayerPopovers';
 import type { LayerContextMenuCapabilities, LayerContextMenuState } from './layerOperations';
-import type { MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
 
 // Lazy-loaded feature bundles kept outside Folio's critical startup chunk.
 const LazyCodeWorkspace = lazy(() => import('./LazyCodeWorkspace'));
 const LazyTokensPanel = lazy(() => import('./TokensPanel').then((m) => ({ default: m.TokensPanel })));
-const LazyMotionTimelinePanel = lazy(() => import('./MotionTimelinePanel').then((m) => ({ default: m.MotionTimelinePanel })));
 
 export interface WorkspaceStudioOverlaysProps {
   project: FolioProject;
@@ -34,7 +27,6 @@ export interface WorkspaceStudioOverlaysProps {
   activeBreakpoint: BreakpointId;
   designTokens: DesignTokenCollection;
   mainCommandClient: MainCanvasCommandClient;
-  focusedCommandClient: MainCanvasCommandClient;
   getCommandClient: (target: EditorTarget) => MainCanvasCommandClient;
   tokensRackOpen: boolean;
   tokensRackRef: RefObject<HTMLElement>;
@@ -69,40 +61,6 @@ export interface WorkspaceStudioOverlaysProps {
   onUnpackComponent: (editorId: EditorTarget, nodeId: string) => void;
   onDeleteLayers: (editorId: EditorTarget, nodeIds: string[]) => void;
   onMarkLayerSelectionSource: () => void;
-  motionOpen: boolean;
-  activeMotionPage: FolioPage;
-  activeMotionProject: FolioProject;
-  pageClips: readonly AnimationClip[];
-  activeClip: AnimationClip | null;
-  activeMotionSelectedNodeIds: readonly string[];
-  playheadMs: number;
-  isPlaying: boolean;
-  previewActive: boolean;
-  autoKeyEnabled: boolean;
-  onToggleAutoKey: () => void;
-  onSelectClip: (clipId: string) => void;
-  onCreateClip: () => void;
-  onApplyPreset: (presetId: MotionPresetDefinition['id']) => void;
-  onDeleteClip: () => void;
-  onUpdateClip: (clip: AnimationClip, description?: string, coalesceKey?: string) => void;
-  onUpdateCustomEasings: (easings: readonly CustomEasingPreset[], description?: string) => void;
-  onTogglePlay: () => void;
-  onStop: () => void;
-  onSeek: (timeMs: number) => void;
-  onKeyframeSelected: () => void;
-  onKeyframePathMorph: () => void;
-  onImportMorphFromComponent: (
-    component: ComponentDefinition,
-    options?: { targetNodeId?: string; atTimeMs?: number },
-  ) => void;
-  onChooseTool: (toolId: CanvasToolId, target: EditorTarget) => void;
-  onOpenLivePreview: (pageId?: string) => void;
-  onOpenMotionExport: () => void;
-  selectedMotionPathPoint?: MotionPathPointSelection | null;
-  onSelectMotionPathPoint?: (selection: MotionPathPointSelection | null) => void;
-  showMorphCorrespondence?: boolean;
-  onToggleMorphCorrespondence?: () => void;
-  onCloseMotion: () => void;
   onNotice: (message: string) => void;
 }
 
@@ -116,7 +74,6 @@ export function WorkspaceStudioOverlays(props: WorkspaceStudioOverlaysProps) {
     activeBreakpoint,
     designTokens,
     mainCommandClient,
-    focusedCommandClient,
     getCommandClient,
     tokensRackOpen,
     tokensRackRef,
@@ -151,37 +108,6 @@ export function WorkspaceStudioOverlays(props: WorkspaceStudioOverlaysProps) {
     onUnpackComponent,
     onDeleteLayers,
     onMarkLayerSelectionSource,
-    motionOpen,
-    activeMotionPage,
-    activeMotionProject,
-    pageClips,
-    activeClip,
-    activeMotionSelectedNodeIds,
-    playheadMs,
-    isPlaying,
-    previewActive,
-    autoKeyEnabled,
-    onToggleAutoKey,
-    onSelectClip,
-    onCreateClip,
-    onApplyPreset,
-    onDeleteClip,
-    onUpdateClip,
-    onUpdateCustomEasings,
-    onTogglePlay,
-    onStop,
-    onSeek,
-    onKeyframeSelected,
-    onKeyframePathMorph,
-    onImportMorphFromComponent,
-    onChooseTool,
-    onOpenLivePreview,
-    onOpenMotionExport,
-    selectedMotionPathPoint,
-    onSelectMotionPathPoint,
-    showMorphCorrespondence,
-    onToggleMorphCorrespondence,
-    onCloseMotion,
     onNotice,
   } = props;
 
@@ -281,50 +207,6 @@ export function WorkspaceStudioOverlays(props: WorkspaceStudioOverlaysProps) {
         onUnpackComponent={(editorId, nodeId) => { onDismissLayerContextMenu(); onUnpackComponent(editorId, nodeId); }}
         onDelete={(editorId, nodeIds) => { onDismissLayerContextMenu(); onMarkLayerSelectionSource(); onDeleteLayers(editorId, nodeIds); }}
       />
-
-      {motionOpen && (
-        <Suspense fallback={null}>
-          <LazyMotionTimelinePanel
-            workspaceScope={activeEditorId}
-            activePage={activeMotionPage}
-            pageClips={pageClips}
-            activeClip={activeClip}
-            components={project.components}
-            designTokens={designTokens}
-            customEasings={activeMotionProject.customEasings ?? []}
-            selectedNodeIds={activeMotionSelectedNodeIds}
-            playheadMs={playheadMs}
-            isPlaying={isPlaying}
-            previewActive={previewActive}
-            autoKeyEnabled={autoKeyEnabled}
-            onToggleAutoKey={onToggleAutoKey}
-            onSelectClip={onSelectClip}
-            onCreateClip={onCreateClip}
-            onApplyPreset={onApplyPreset}
-            onDeleteClip={onDeleteClip}
-            onUpdateClip={onUpdateClip}
-            onUpdateCustomEasings={onUpdateCustomEasings}
-            onTogglePlay={onTogglePlay}
-            onStop={onStop}
-            onSeek={onSeek}
-            onKeyframeSelected={onKeyframeSelected}
-            onKeyframePathMorph={onKeyframePathMorph}
-            onImportMorphFromComponent={onImportMorphFromComponent}
-            onEditMorphPoints={(nodeId) => {
-              focusedCommandClient.selectNodes([nodeId], 'Select morph layer for point editing');
-              onChooseTool('direct-selection', activeEditorId);
-            }}
-            onOpenLivePreview={onOpenLivePreview}
-            onOpenMotionExport={onOpenMotionExport}
-            onSelectCanvasNode={(nodeId) => { focusedCommandClient.selectNodes([nodeId], 'Select animated layer'); }}
-            selectedMotionPathPoint={selectedMotionPathPoint}
-            onSelectMotionPathPoint={onSelectMotionPathPoint}
-            showMorphCorrespondence={showMorphCorrespondence}
-            onToggleMorphCorrespondence={onToggleMorphCorrespondence}
-            onClose={onCloseMotion}
-          />
-        </Suspense>
-      )}
     </>
   );
 }

@@ -138,7 +138,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     nodes: activeDocument.nodes,
     components: mainProject.components,
     activeEditorId,
-    motionOpen: motion.motionOpen && !animationWorkspaceOpen,
+    motionOpen: false,
     motionPlaying: motion.isPlaying,
     motionPreviewActive: motion.previewActive,
     motionPlayheadMs: motion.playheadMs,

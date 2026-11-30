@@ -431,9 +431,7 @@ export function App() {
 
   // Motion Timeline, Auto-Key bridge & Path Studio canvas bridge
   const {
-    activeMotionProject,
     activeMotionPage,
-    activeMotionSelectedNodeIds,
     motionExportProject,
     motion,
     inspectorSelectedNode,
@@ -495,7 +493,7 @@ export function App() {
   const switchAnimationToComponentDesign = useCallback(() => {
     motion.pause();
     motion.exitPreview();
-    windows.closeAnimationWorkspace();
+    windows.closeAnimationWorkspace({ preserveEditor: true });
     if (componentMaster.editingComponent) {
       componentMaster.openMasterComponent(componentMaster.editingComponent);
     } else {
@@ -512,8 +510,6 @@ export function App() {
     closePagesRack: toolShell.closePagesRack,
     closeComponentRack: toolShell.closeComponentRack,
     resetAllPanelWidths: panelResize.resetAllPanelWidths,
-    motionOpen: motion.motionOpen,
-    toggleMotionOpen: motion.toggleMotionOpen,
     setOpenMenu: toolShell.setOpenMenu,
     setToolRackOpen: toolShell.setToolRackOpen,
     setActiveEditorId,
@@ -545,7 +541,6 @@ export function App() {
     && !windows.nodeLogicMinimized
     && !(animationWorkspaceCoversDocked && !windows.nodeLogicFloating);
   const animationWorkspaceVisible = windows.animationWorkspaceOpen;
-  const legacyMotionDockVisible = motion.motionOpen && !windows.animationWorkspaceOpen;
   const pendingOpenComponentName = componentMaster.pendingComponentOpenId
     ? (state.project.components.find((item) => item.id === componentMaster.pendingComponentOpenId)?.name ?? 'another master')
     : null;
@@ -553,7 +548,7 @@ export function App() {
   return (
     <div
       ref={appShellRef}
-      class={`app-shell ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${legacyMotionDockVisible ? 'has-motion-timeline' : ''} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
+      class={`app-shell ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
       style={{
         '--layers-panel-width': `${panelResize.panelWidthsRef.current.layers}px`,
         '--inspector-panel-width': `${panelResize.panelWidthsRef.current.inspector}px`,
@@ -597,7 +592,6 @@ export function App() {
         nodeLogicMinimized={windows.nodeLogicMinimized}
         codeWorkspaceOpen={toolShell.codeWorkspaceOpen}
         animationWorkspaceOpen={windows.animationWorkspaceOpen}
-        motionTimelineOpen={legacyMotionDockVisible}
         shortcutsModalOpen={dialogs.shortcutsModalOpen}
         projectLibraryOpen={dialogs.projectLibraryOpen}
         toolbarHintStore={toolShell.toolbarHintStore}
@@ -629,7 +623,6 @@ export function App() {
         onToggleNodeLogic={chromeActions.toggleNodeLogic}
         onToggleCodeWorkspace={() => toolShell.setCodeWorkspaceOpen((open) => { if (!open) setActiveEditorId('main'); return !open; })}
         onToggleAnimationWorkspace={chromeActions.toggleAnimationWorkspace}
-        onToggleMotionTimeline={chromeActions.toggleMotionTimeline}
         onEnterFullscreen={chromeActions.enterFullscreen}
         onUpdateToolbarHint={toolShell.updateToolbarHint}
       />
@@ -783,9 +776,9 @@ export function App() {
         selectedMotionPathPoint={activeEditorId === 'main' ? pathStudio.selectedMotionPathPoint : null}
         onSelectMotionPathPoint={pathStudio.setSelectedMotionPathPoint}
         onUpdateMotionPath={activeEditorId === 'main' ? pathStudio.handleUpdateCanvasMotionPath : undefined}
-        showMorphCorrespondence={activeEditorId === 'main' && legacyMotionDockVisible && pathStudio.showMorphCorrespondence}
+        showMorphCorrespondence={false}
         morphCorrespondenceMetaByNodeId={activeEditorId === 'main' ? pathStudio.morphCorrespondenceMetaByNodeId : undefined}
-        onPickMorphStartVertex={activeEditorId === 'main' && legacyMotionDockVisible ? pathStudio.handlePickMorphStartVertex : undefined}
+        onPickMorphStartVertex={undefined}
         nodeOverrides={
           logicRuntimeState &&
           (logicRuntimeState.scope === 'project' ||
@@ -992,13 +985,10 @@ export function App() {
         canPaste={clipboardRef.current !== null}
         notice={notice}
         mainCommandClient={mainCommandClient}
-        focusedCommandClient={focusedCommandClient}
         getCommandClient={getCommandClient}
         selectionSourceRef={selectionSourceRef}
         activeMotionPage={activeMotionPage}
-        activeMotionProject={activeMotionProject}
         motionExportProject={motionExportProject}
-        activeMotionSelectedNodeIds={activeMotionSelectedNodeIds}
         windows={windows}
         toolShell={toolShell}
         designSystem={designSystem}
@@ -1008,8 +998,6 @@ export function App() {
         dialogs={dialogs}
         fileLifecycle={fileLifecycle}
         motion={motion}
-        pathStudio={pathStudio}
-        animationWorkspaceOpen={windows.animationWorkspaceOpen}
         onSetActiveEditorId={setActiveEditorId}
         onDeleteLayersSafely={deleteLayersSafely}
         onNotice={setNotice}

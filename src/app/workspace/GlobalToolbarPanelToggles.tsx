@@ -18,9 +18,8 @@ export interface GlobalToolbarPanelTogglesProps {
   nodeLogicOpen: boolean;
   nodeLogicClosed: boolean;
   nodeLogicMinimized: boolean;
-  animationWorkspaceOpen?: boolean;
+  animationWorkspaceOpen: boolean;
   codeWorkspaceOpen: boolean;
-  motionTimelineOpen: boolean;
   onTogglePagesRack: () => void;
   onToggleComponentRack: () => void;
   onToggleTokensRack: () => void;
@@ -29,9 +28,8 @@ export interface GlobalToolbarPanelTogglesProps {
   onToggleMainCanvas: () => void;
   onToggleComponentCanvas: () => void;
   onToggleNodeLogic: () => void;
-  onToggleAnimationWorkspace?: () => void;
+  onToggleAnimationWorkspace: () => void;
   onToggleCodeWorkspace: () => void;
-  onToggleMotionTimeline: () => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
 }
 
@@ -52,9 +50,8 @@ export function GlobalToolbarPanelToggles({
   nodeLogicOpen,
   nodeLogicClosed,
   nodeLogicMinimized,
-  animationWorkspaceOpen = false,
+  animationWorkspaceOpen,
   codeWorkspaceOpen,
-  motionTimelineOpen,
   onTogglePagesRack,
   onToggleComponentRack,
   onToggleTokensRack,
@@ -65,7 +62,6 @@ export function GlobalToolbarPanelToggles({
   onToggleNodeLogic,
   onToggleAnimationWorkspace,
   onToggleCodeWorkspace,
-  onToggleMotionTimeline,
   onUpdateToolbarHint,
 }: GlobalToolbarPanelTogglesProps) {
   return (
@@ -173,25 +169,23 @@ export function GlobalToolbarPanelToggles({
         >
           <StudioIcon name="logicNodes" />
         </button>
-        {onToggleAnimationWorkspace && (
-          <button
-            class={`global-panel-toggle animation-workspace-header-toggle ${animationWorkspaceOpen ? 'active' : ''}`}
-            type="button"
-            data-testid="animation-workspace-header-toggle"
-            title={animationWorkspaceOpen ? 'Close Component Animation Workspace' : 'Open Component Animation Workspace'}
-            aria-label={animationWorkspaceOpen ? 'Close Component Animation Workspace' : 'Open Component Animation Workspace'}
-            aria-pressed={animationWorkspaceOpen}
-            onClick={onToggleAnimationWorkspace}
-            onMouseEnter={() => onUpdateToolbarHint(
-              'ANIMATION WORKSPACE',
-              animationWorkspaceOpen
-                ? 'Close the dedicated Component Animation workspace.'
-                : 'Open the dedicated Component-based Animation workspace with stage preview and Motion Timeline.',
-            )}
-          >
-            <StudioIcon name="animationWorkspace" />
-          </button>
-        )}
+        <button
+          class={`global-panel-toggle animation-workspace-header-toggle ${animationWorkspaceOpen ? 'active' : ''}`}
+          type="button"
+          data-testid="animation-workspace-header-toggle"
+          title={animationWorkspaceOpen ? 'Close Animation Workspace' : 'Open Animation Workspace'}
+          aria-label={animationWorkspaceOpen ? 'Close Animation Workspace' : 'Open Animation Workspace'}
+          aria-pressed={animationWorkspaceOpen}
+          onClick={onToggleAnimationWorkspace}
+          onMouseEnter={() => onUpdateToolbarHint(
+            'ANIMATION WORKSPACE',
+            animationWorkspaceOpen
+              ? 'Close the Component Animation workspace.'
+              : 'Open the dedicated Component Animation workspace with stage preview and integrated Motion Timeline.',
+          )}
+        >
+          <StudioIcon name="animationWorkspace" />
+        </button>
         <button
           class={`global-panel-toggle code-studio-header-toggle ${codeWorkspaceOpen ? 'active' : ''}`}
           type="button"
@@ -202,17 +196,6 @@ export function GlobalToolbarPanelToggles({
           onMouseEnter={() => onUpdateToolbarHint('CODE & PREVIEW', 'Inspect compiled HTML/CSS & React TSX, sync mapped AST changes, author Custom/Extension code, and test Live Preview.')}
         >
           <StudioIcon name="code" />
-        </button>
-        <button
-          class={`global-panel-toggle motion-timeline-header-toggle ${motionTimelineOpen ? 'active' : ''}`}
-          type="button"
-          title={motionTimelineOpen ? 'Close Motion Timeline' : 'Open Motion Timeline'}
-          aria-label={motionTimelineOpen ? 'Close Motion Timeline' : 'Open Motion Timeline'}
-          aria-pressed={motionTimelineOpen}
-          onClick={onToggleMotionTimeline}
-          onMouseEnter={() => onUpdateToolbarHint('MOTION TIMELINE', 'Author keyframe animations, scrub live poses on Canvas, apply presets, and compile CSS @keyframes.')}
-        >
-          <StudioIcon name="motion" />
         </button>
       </div>
     </>
