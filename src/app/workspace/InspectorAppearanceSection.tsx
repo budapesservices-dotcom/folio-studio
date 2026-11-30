@@ -90,10 +90,11 @@ export function InspectorAppearanceSection({
   const isImage = selectedNode.type === 'image';
   const isText = selectedNode.type === 'text';
 
+  const supportsPerSideBorder = selectedNode.type === 'rect' || selectedNode.type === 'frame' || isImage;
   const hasPerSideBorders = Boolean(
-    (isShape || isImage) && selectedNode.style.borderSides && Object.keys(selectedNode.style.borderSides).length > 0,
+    supportsPerSideBorder && selectedNode.style.borderSides && Object.keys(selectedNode.style.borderSides).length > 0,
   );
-  const hasPerCornerRadii = Boolean((isShape || isImage) && selectedNode.style.cornerRadii);
+  const hasPerCornerRadii = Boolean(supportsPerSideBorder && selectedNode.style.cornerRadii);
 
   const [borderMode, setBorderMode] = useState<'all' | 'per-side'>(hasPerSideBorders ? 'per-side' : 'all');
   const [activeSide, setActiveSide] = useState<BorderSideKey>('top');
@@ -104,6 +105,8 @@ export function InspectorAppearanceSection({
   useEffect(() => {
     setFillPasteDraft(null);
     setStrokePasteDraft(null);
+    setBorderMode(hasPerSideBorders ? 'per-side' : 'all');
+    setRadiusMode(hasPerCornerRadii ? 'per-corner' : 'uniform');
   }, [selectedNode.id]);
 
   if (selectedNode.type === 'group' || selectedNode.type === 'component-instance') {
@@ -595,7 +598,7 @@ export function InspectorAppearanceSection({
               Border &amp; Stroke
             </span>
             <div class="folio-inline-actions">
-              {(isShape || isImage) && !isPseudoState && (
+              {supportsPerSideBorder && !isPseudoState && (
                 <div class="folio-mini-seg" role="group" aria-label="Border side mode">
                   <button
                     type="button"
@@ -636,7 +639,7 @@ export function InspectorAppearanceSection({
             </div>
           </div>
 
-          {borderMode === 'per-side' && (isShape || isImage) && !isPseudoState ? (
+          {borderMode === 'per-side' && supportsPerSideBorder && !isPseudoState ? (
             <div class="folio-perside-box">
               <div class="folio-seg-4" role="group" aria-label="Select border side">
                 {BORDER_SIDES.map((s) => {

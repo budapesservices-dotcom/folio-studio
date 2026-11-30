@@ -302,6 +302,16 @@ export function InspectorResponsiveSemanticSection({
                 Dimensions
               </span>
               <div class="folio-bp-field-actions">
+                <span class="folio-bp-source-tag">
+                  {formatSourceTag(
+                    snapshot.width.isOverriddenHere || snapshot.height.isOverriddenHere
+                      ? 'overridden'
+                      : snapshot.width.source === 'inherited-tablet' ||
+                          snapshot.height.source === 'inherited-tablet'
+                        ? 'inherited-tablet'
+                        : snapshot.width.source,
+                  )}
+                </span>
                 {snapshot.width.isOverriddenHere && (
                   <button
                     type="button"
@@ -523,6 +533,9 @@ export function InspectorResponsiveSemanticSection({
                     Padding
                   </span>
                   <div class="folio-bp-field-actions">
+                    <span class="folio-bp-source-tag">
+                      {formatSourceTag(snapshot.padding.source)}
+                    </span>
                     <button
                       type="button"
                       class="folio-bp-reset-btn"

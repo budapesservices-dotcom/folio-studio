@@ -1248,4 +1248,63 @@ describe('Path Trim Path Codegen Parity & Undo/Redo Integration', () => {
     );
     expect(duplicateToggle).toHaveLength(0);
   });
+
+  it('excludes per-side box border toggle on Ellipse while preserving it on Rectangle', () => {
+    const ellipse = createEllipseNode(0);
+    const rect = createRectNode(1);
+
+    const emptyTokens = { activeThemeId: 'default', themes: [], tokens: [] };
+    const ellipseVnode = InspectorAppearanceSection({
+      selectedNode: ellipse,
+      activeState: 'default',
+      designTokens: emptyTokens,
+      defaultFillColor: '#3B82F6',
+      onUpdateSelected: vi.fn(),
+      onUpdateSelectedStyle: vi.fn(),
+      onConvertToPath: vi.fn(),
+      onCommitEdit: vi.fn(),
+    });
+    const rectVnode = InspectorAppearanceSection({
+      selectedNode: rect,
+      activeState: 'default',
+      designTokens: emptyTokens,
+      defaultFillColor: '#3B82F6',
+      onUpdateSelected: vi.fn(),
+      onUpdateSelectedStyle: vi.fn(),
+      onConvertToPath: vi.fn(),
+      onCommitEdit: vi.fn(),
+    });
+
+    expect(
+      collectElements(ellipseVnode, (el) => el.props?.['aria-label'] === 'Border side mode'),
+    ).toHaveLength(0);
+    expect(
+      collectElements(rectVnode, (el) => el.props?.['aria-label'] === 'Border side mode'),
+    ).toHaveLength(1);
+  });
+
+  it('shows consistent inheritance source tags on Responsive Dimensions and Padding', () => {
+    const frame = makeFlexParent();
+    frame.responsive = {
+      tablet: { width: 640, padding: { top: 12, right: 12, bottom: 12, left: 12 } },
+    };
+
+    const mobileVnode = InspectorResponsiveSemanticSection({
+      selectedNode: frame,
+      activeBreakpoint: 'mobile',
+      onUpdateSelected: vi.fn(),
+      onApplyAutoLayout: vi.fn(),
+      onCommitEdit: vi.fn(),
+    });
+
+    const sourceTags = collectElements(
+      mobileVnode,
+      (el) => typeof el.props?.class === 'string' && el.props.class.includes('folio-bp-source-tag'),
+    ).map((el) => String(el.props?.children ?? ''));
+
+    // Mobile inherits width and padding from Tablet, while Visibility/Direction/Gap inherit from Desktop
+    expect(sourceTags.filter((t) => t === 'From Tablet').length).toBeGreaterThanOrEqual(2);
+    expect(sourceTags.filter((t) => t === 'From Desktop').length).toBeGreaterThanOrEqual(2);
+  });
 });
+

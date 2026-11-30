@@ -1,5 +1,5 @@
 import { memo } from 'preact/compat';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   isSafeCssGridTemplate,
   type CssLengthUnit,
@@ -163,6 +163,13 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionProp
   const [customColsInvalid, setCustomColsInvalid] = useState(false);
   const [customRowsDraft, setCustomRowsDraft] = useState<string | null>(null);
   const [customRowsInvalid, setCustomRowsInvalid] = useState(false);
+
+  useEffect(() => {
+    setCustomColsDraft(null);
+    setCustomColsInvalid(false);
+    setCustomRowsDraft(null);
+    setCustomRowsInvalid(false);
+  }, [selectedNode.id]);
 
   const isShapeContainer = isShapeContainerNode(selectedNode);
   const isContainer = selectedNode.type === 'frame' || selectedNode.type === 'group' || isShapeContainer;
