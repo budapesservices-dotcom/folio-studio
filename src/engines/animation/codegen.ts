@@ -425,13 +425,105 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
     }
   }
 
+  // Pre-scan clips to identify nodes targeted by 2+ clips driving transform channels.
+  // Single-transform-clip nodes keep the direct `transform:` fast path (compositor-only,
+  // 100% backwards-compatible), while multi-transform-clip nodes compose channels via
+  // typed CSS `@property` custom properties (`--folio-tx`, `--folio-ty`, `--folio-rot`,
+  // `--folio-sx`, `--folio-sy`) so independent clips animate simultaneously without clobbering.
+  const transformClipCountByNode = new Map<string, number>();
+  for (const clip of clips) {
+    const clipNodeIds = new Set<string>();
+    const clipTracksByNode = new Map<string, AnimationTrack[]>();
+    for (const track of clip.tracks) {
+      if (track.keyframes.length === 0 || !nodesById.has(track.targetNodeId)) continue;
+      clipNodeIds.add(track.targetNodeId);
+      const list = clipTracksByNode.get(track.targetNodeId) ?? [];
+      list.push(track);
+      clipTracksByNode.set(track.targetNodeId, list);
+    }
+    const clipMotionPathByNode = new Map<string, MotionPathBinding>();
+    for (const mp of clip.motionPaths ?? []) {
+      if (mp.points.length < 2 || !nodesById.has(mp.targetNodeId)) continue;
+      clipNodeIds.add(mp.targetNodeId);
+      clipMotionPathByNode.set(mp.targetNodeId, mp);
+    }
+    const clipHasAnimatedDesc = new Set<string>();
+    for (const nid of clipNodeIds) {
+      let cur = nodesById.get(nid);
+      const seen = new Set<string>([nid]);
+      while (cur) {
+        const parent = getValidParent(cur);
+        if (!parent || seen.has(parent.id)) break;
+        seen.add(parent.id);
+        clipHasAnimatedDesc.add(parent.id);
+        cur = parent;
+      }
+    }
+    for (const nid of clipNodeIds) {
+      const targetNode = nodesById.get(nid)!;
+      const nTracks = clipTracksByNode.get(nid) ?? [];
+      const nMp = clipMotionPathByNode.get(nid);
+      const drivesTransform =
+        Boolean(nMp) ||
+        nTracks.some((t) => {
+          if (t.property === 'x' || t.property === 'y' || t.property === 'scale') return true;
+          if (t.property === 'rotation') {
+            return !(targetNode.type === 'group' && clipHasAnimatedDesc.has(targetNode.id));
+          }
+          if (targetNode.type === 'component-instance' && (t.property === 'width' || t.property === 'height')) {
+            return true;
+          }
+          return false;
+        });
+      if (drivesTransform) {
+        transformClipCountByNode.set(nid, (transformClipCountByNode.get(nid) ?? 0) + 1);
+      }
+    }
+  }
+
+  const multiTransformNodeIds = new Set<string>();
+  for (const [nid, count] of transformClipCountByNode.entries()) {
+    if (count >= 2) {
+      multiTransformNodeIds.add(nid);
+    }
+  }
+
+  if (multiTransformNodeIds.size > 0) {
+    lines.push('@property --folio-tx { syntax: "<length>"; inherits: false; initial-value: 0px; }');
+    lines.push('@property --folio-ty { syntax: "<length>"; inherits: false; initial-value: 0px; }');
+    lines.push('@property --folio-rot { syntax: "<angle>"; inherits: false; initial-value: 0deg; }');
+    lines.push('@property --folio-sx { syntax: "<number>"; inherits: false; initial-value: 1; }');
+    lines.push('@property --folio-sy { syntax: "<number>"; inherits: false; initial-value: 1; }');
+  }
+
+  const multiTransformBaseConfigs = new Map<
+    string,
+    { staticLocalRot: number; centerH: boolean; centerV: boolean; isMaskBase: boolean }
+  >();
+
   // Aggregate autoplay animations per node so multiple autoplay clips targeting the
   // same node compose via comma-separated CSS `animation:` instead of overwriting each other.
-  const autoplayWrapperSpecs = new Map<string, string[]>();
-  const autoplayMaskBaseSpecs = new Map<string, string[]>();
+  const autoplayWrapperSpecEntries = new Map<string, Array<{ clipId: string; spec: string }>>();
+  const autoplayMaskBaseSpecEntries = new Map<string, Array<{ clipId: string; spec: string }>>();
   const autoplaySvgPathSpecs = new Map<string, string[]>();
   const autoplaySvgPolySpecs = new Map<string, string[]>();
   const autoplayTrimSpecs = new Map<string, string[]>();
+
+  const deferredTriggeredWrapperRules: Array<{
+    nodeId: string;
+    clipId: string;
+    playClass: string;
+    attrSelector: string;
+    animSpec: string;
+    willChangeParts: string[];
+  }> = [];
+  const deferredTriggeredMaskBaseRules: Array<{
+    nodeId: string;
+    clipId: string;
+    playClass: string;
+    maskSel: string;
+    maskAnimSpec: string;
+  }> = [];
 
   for (const clip of clips) {
     const tracksByNode = new Map<string, AnimationTrack[]>();
@@ -713,6 +805,38 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
 
       const shouldEmitMaskBaseSync = maskBaseTargetIds.has(nodeId);
       const maskBaseKeyframeLines: string[] = [];
+
+      const useComposedTransformProps = multiTransformNodeIds.has(nodeId);
+      const parentHasStaticOrAnimRot =
+        Math.abs(parentStaticWorldRot) > 0.01 || directParentHasAnimRot;
+      const clipHasXChannel =
+        Boolean(nodeMotionPath) ||
+        trackedProps.has('x') ||
+        (node.type === 'component-instance' && trackedProps.has('width'));
+      const clipHasYChannel =
+        Boolean(nodeMotionPath) ||
+        trackedProps.has('y') ||
+        (node.type === 'component-instance' && trackedProps.has('height'));
+      const clipDrivesTx = clipHasXChannel || (parentHasStaticOrAnimRot && clipHasYChannel);
+      const clipDrivesTy = clipHasYChannel || (parentHasStaticOrAnimRot && clipHasXChannel);
+      const clipDrivesRot =
+        Boolean(nodeMotionPath?.autoOrient) ||
+        (trackedProps.has('rotation') && !(node.type === 'group' && hasAnimatedDescendant.has(node.id)));
+      const clipDrivesSx =
+        trackedProps.has('scale') ||
+        (node.type === 'component-instance' && trackedProps.has('width'));
+      const clipDrivesSy =
+        trackedProps.has('scale') ||
+        (node.type === 'component-instance' && trackedProps.has('height'));
+
+      if (useComposedTransformProps && !multiTransformBaseConfigs.has(nodeId)) {
+        multiTransformBaseConfigs.set(nodeId, {
+          staticLocalRot,
+          centerH: constraints?.horizontal === 'center',
+          centerV: constraints?.vertical === 'center',
+          isMaskBase: shouldEmitMaskBaseSync,
+        });
+      }
 
       lines.push(`@keyframes ${kfName} {`);
       for (let stopIdx = 0; stopIdx < stops.length; stopIdx += 1) {
@@ -1020,26 +1144,41 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
 
         let maskTransformDecl: string | null = null;
         if (hasTransform) {
-          const parts: string[] = [];
-          const maskParts: string[] = [];
-          if (constraints?.horizontal === 'center') parts.push('translateX(-50%)');
-          if (constraints?.vertical === 'center') parts.push('translateY(-50%)');
-          if (dx !== 0 || dy !== 0) {
-            parts.push(`translate(${dx}px, ${dy}px)`);
-            maskParts.push(`translate(${dx}px, ${dy}px)`);
-          }
-          if (effectiveLocalRot !== undefined) {
-            parts.push(`rotate(${effectiveLocalRot}deg)`);
-            maskParts.push(`rotate(${effectiveLocalRot}deg)`);
-          }
-          if (scaleX !== undefined && scaleY !== undefined) {
-            const scToken = Math.abs(scaleX - scaleY) < 0.001 ? `scale(${scaleX})` : `scale(${scaleX}, ${scaleY})`;
-            parts.push(scToken);
-            maskParts.push(scToken);
-          }
-          declarations.push(`transform: ${parts.length > 0 ? parts.join(' ') : 'none'};`);
-          if (shouldEmitMaskBaseSync) {
-            maskTransformDecl = `transform: ${maskParts.length > 0 ? maskParts.join(' ') : 'none'};`;
+          if (useComposedTransformProps) {
+            const propDecls: string[] = [];
+            if (clipDrivesTx) propDecls.push(`--folio-tx: ${dx}px;`);
+            if (clipDrivesTy) propDecls.push(`--folio-ty: ${dy}px;`);
+            if (clipDrivesRot) propDecls.push(`--folio-rot: ${effectiveLocalRot ?? staticLocalRot}deg;`);
+            if (clipDrivesSx) propDecls.push(`--folio-sx: ${scaleX ?? 1};`);
+            if (clipDrivesSy) propDecls.push(`--folio-sy: ${scaleY ?? 1};`);
+            if (propDecls.length > 0) {
+              declarations.push(...propDecls);
+              if (shouldEmitMaskBaseSync) {
+                maskTransformDecl = propDecls.join(' ');
+              }
+            }
+          } else {
+            const parts: string[] = [];
+            const maskParts: string[] = [];
+            if (constraints?.horizontal === 'center') parts.push('translateX(-50%)');
+            if (constraints?.vertical === 'center') parts.push('translateY(-50%)');
+            if (dx !== 0 || dy !== 0) {
+              parts.push(`translate(${dx}px, ${dy}px)`);
+              maskParts.push(`translate(${dx}px, ${dy}px)`);
+            }
+            if (effectiveLocalRot !== undefined) {
+              parts.push(`rotate(${effectiveLocalRot}deg)`);
+              maskParts.push(`rotate(${effectiveLocalRot}deg)`);
+            }
+            if (scaleX !== undefined && scaleY !== undefined) {
+              const scToken = Math.abs(scaleX - scaleY) < 0.001 ? `scale(${scaleX})` : `scale(${scaleX}, ${scaleY})`;
+              parts.push(scToken);
+              maskParts.push(scToken);
+            }
+            declarations.push(`transform: ${parts.length > 0 ? parts.join(' ') : 'none'};`);
+            if (shouldEmitMaskBaseSync) {
+              maskTransformDecl = `transform: ${maskParts.length > 0 ? maskParts.join(' ') : 'none'};`;
+            }
           }
         }
 
@@ -1064,44 +1203,65 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
       const attrSelector = `[data-folio-id="${escapeAttrValue(nodeId)}"]`;
       const animSpec = `${kfName} ${clip.durationMs}ms ${dominantEasing} ${iteration} ${fillMode}`;
       if (clip.autoplay) {
-        const list = autoplayWrapperSpecs.get(nodeId) ?? [];
-        list.push(animSpec);
-        autoplayWrapperSpecs.set(nodeId, list);
+        const list = autoplayWrapperSpecEntries.get(nodeId) ?? [];
+        list.push({ clipId: clip.id, spec: animSpec });
+        autoplayWrapperSpecEntries.set(nodeId, list);
       }
       const willChangeParts = ['transform', 'opacity'];
       if (hasFilterTracks) willChangeParts.push('filter');
       if (hasBackdropBlurTrack) willChangeParts.push('backdrop-filter');
-      lines.push(
-        `.${playClass} ${attrSelector}, ${attrSelector}.${playClass} { animation: ${animSpec}; will-change: ${willChangeParts.join(', ')}; }`,
-      );
-      lines.push(
-        `.${playClass}--reverse ${attrSelector}, ${attrSelector}.${playClass}--reverse { animation-direction: reverse; }`,
-      );
-      lines.push(
-        `.${playClass}--paused ${attrSelector}, ${attrSelector}.${playClass}--paused { animation-play-state: paused; }`,
-      );
-      lines.push(
-        `.${playClass}--stopped ${attrSelector}, ${attrSelector}.${playClass}--stopped { animation: none; }`,
-      );
+      if (useComposedTransformProps) {
+        deferredTriggeredWrapperRules.push({
+          nodeId,
+          clipId: clip.id,
+          playClass,
+          attrSelector,
+          animSpec,
+          willChangeParts,
+        });
+      } else {
+        lines.push(
+          `.${playClass} ${attrSelector}, ${attrSelector}.${playClass} { animation: ${animSpec}; will-change: ${willChangeParts.join(', ')}; }`,
+        );
+        lines.push(
+          `.${playClass}--reverse ${attrSelector}, ${attrSelector}.${playClass}--reverse { animation-direction: reverse; }`,
+        );
+        lines.push(
+          `.${playClass}--paused ${attrSelector}, ${attrSelector}.${playClass}--paused { animation-play-state: paused; }`,
+        );
+        lines.push(
+          `.${playClass}--stopped ${attrSelector}, ${attrSelector}.${playClass}--stopped { animation: none; }`,
+        );
+      }
 
       if (shouldEmitMaskBaseSync && maskBaseKeyframeLines.length > 0) {
         const maskKfName = `${kfName}--maskbase`;
         const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
         const maskAnimSpec = `${maskKfName} ${clip.durationMs}ms ${dominantEasing} ${iteration} ${fillMode}`;
         if (clip.autoplay) {
-          const list = autoplayMaskBaseSpecs.get(nodeId) ?? [];
-          list.push(maskAnimSpec);
-          autoplayMaskBaseSpecs.set(nodeId, list);
+          const list = autoplayMaskBaseSpecEntries.get(nodeId) ?? [];
+          list.push({ clipId: clip.id, spec: maskAnimSpec });
+          autoplayMaskBaseSpecEntries.set(nodeId, list);
         }
         lines.push(`@keyframes ${maskKfName} {`);
         lines.push(...maskBaseKeyframeLines);
         lines.push('}');
-        lines.push(
-          `.${playClass} ${maskSel} { transform-box: fill-box; transform-origin: center; animation: ${maskAnimSpec}; }`,
-        );
-        lines.push(`.${playClass}--reverse ${maskSel} { animation-direction: reverse; }`);
-        lines.push(`.${playClass}--paused ${maskSel} { animation-play-state: paused; }`);
-        lines.push(`.${playClass}--stopped ${maskSel} { animation: none; }`);
+        if (useComposedTransformProps) {
+          deferredTriggeredMaskBaseRules.push({
+            nodeId,
+            clipId: clip.id,
+            playClass,
+            maskSel,
+            maskAnimSpec,
+          });
+        } else {
+          lines.push(
+            `.${playClass} ${maskSel} { transform-box: fill-box; transform-origin: center; animation: ${maskAnimSpec}; }`,
+          );
+          lines.push(`.${playClass}--reverse ${maskSel} { animation-direction: reverse; }`);
+          lines.push(`.${playClass}--paused ${maskSel} { animation-play-state: paused; }`);
+          lines.push(`.${playClass}--stopped ${maskSel} { animation: none; }`);
+        }
       }
 
       // Build independent SVG path & arrowhead polygon @keyframes with their own accurate timing!
@@ -1289,16 +1449,75 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
     }
   }
 
+  // Emit composed base transform formulas for multi-transform-clip nodes so independent
+  // `@keyframes` writing `--folio-tx`/`--folio-ty`/`--folio-rot`/`--folio-sx`/`--folio-sy`
+  // compose in exact FOLIO TRS order: [constraint centering] -> translate -> rotate -> scale.
+  for (const [nodeId, cfg] of multiTransformBaseConfigs.entries()) {
+    const attrSelector = `[data-folio-id="${escapeAttrValue(nodeId)}"]`;
+    const baseRot = Math.abs(cfg.staticLocalRot) > 0.01 ? cfg.staticLocalRot : 0;
+    const transformTokens: string[] = [];
+    if (cfg.centerH) transformTokens.push('translateX(-50%)');
+    if (cfg.centerV) transformTokens.push('translateY(-50%)');
+    transformTokens.push(
+      'translate(var(--folio-tx), var(--folio-ty)) rotate(var(--folio-rot)) scale(var(--folio-sx), var(--folio-sy))',
+    );
+    lines.push(
+      `${attrSelector} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform: ${transformTokens.join(' ')}; }`,
+    );
+    if (cfg.isMaskBase) {
+      const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
+      lines.push(
+        `${maskSel} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform-box: fill-box; transform-origin: center; transform: translate(var(--folio-tx), var(--folio-ty)) rotate(var(--folio-rot)) scale(var(--folio-sx), var(--folio-sy)); }`,
+      );
+    }
+  }
+
   // Emit composed autoplay rules before media queries so explicit `.folio-anim-play-*`
   // trigger classes (higher specificity) still override cleanly when triggered by Node Logic.
-  for (const [nodeId, specs] of autoplayWrapperSpecs.entries()) {
+  for (const [nodeId, entries] of autoplayWrapperSpecEntries.entries()) {
     const attrSelector = `[data-folio-id="${escapeAttrValue(nodeId)}"]`;
+    const specs = entries.map((entry) => entry.spec);
     lines.push(`${attrSelector} { animation: ${specs.join(', ')}; will-change: transform, opacity; }`);
   }
-  for (const [nodeId, specs] of autoplayMaskBaseSpecs.entries()) {
+  for (const [nodeId, entries] of autoplayMaskBaseSpecEntries.entries()) {
     const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
+    const specs = entries.map((entry) => entry.spec);
     lines.push(`${maskSel} { transform-box: fill-box; transform-origin: center; animation: ${specs.join(', ')}; }`);
   }
+
+  // Emit deferred triggered rules for multi-transform-clip nodes so triggering a clip via
+  // Node Logic layers cleanly on top of active autoplay clips targeting other transform channels.
+  for (const rule of deferredTriggeredWrapperRules) {
+    const otherAutoplaySpecs = (autoplayWrapperSpecEntries.get(rule.nodeId) ?? [])
+      .filter((entry) => entry.clipId !== rule.clipId)
+      .map((entry) => entry.spec);
+    const layeredSpecs = [...otherAutoplaySpecs, rule.animSpec];
+    lines.push(
+      `.${rule.playClass} ${rule.attrSelector}, ${rule.attrSelector}.${rule.playClass} { animation: ${layeredSpecs.join(', ')}; will-change: ${rule.willChangeParts.join(', ')}; }`,
+    );
+    lines.push(
+      `.${rule.playClass}--reverse ${rule.attrSelector}, ${rule.attrSelector}.${rule.playClass}--reverse { animation-direction: reverse; }`,
+    );
+    lines.push(
+      `.${rule.playClass}--paused ${rule.attrSelector}, ${rule.attrSelector}.${rule.playClass}--paused { animation-play-state: paused; }`,
+    );
+    lines.push(
+      `.${rule.playClass}--stopped ${rule.attrSelector}, ${rule.attrSelector}.${rule.playClass}--stopped { animation: none; }`,
+    );
+  }
+  for (const rule of deferredTriggeredMaskBaseRules) {
+    const otherAutoplaySpecs = (autoplayMaskBaseSpecEntries.get(rule.nodeId) ?? [])
+      .filter((entry) => entry.clipId !== rule.clipId)
+      .map((entry) => entry.spec);
+    const layeredSpecs = [...otherAutoplaySpecs, rule.maskAnimSpec];
+    lines.push(
+      `.${rule.playClass} ${rule.maskSel} { transform-box: fill-box; transform-origin: center; animation: ${layeredSpecs.join(', ')}; }`,
+    );
+    lines.push(`.${rule.playClass}--reverse ${rule.maskSel} { animation-direction: reverse; }`);
+    lines.push(`.${rule.playClass}--paused ${rule.maskSel} { animation-play-state: paused; }`);
+    lines.push(`.${rule.playClass}--stopped ${rule.maskSel} { animation: none; }`);
+  }
+
   for (const [nodeId, specs] of autoplaySvgPathSpecs.entries()) {
     const attrSelector = `[data-folio-id="${escapeAttrValue(nodeId)}"]`;
     lines.push(`${attrSelector} > svg path { animation: ${specs.join(', ')}; }`);

@@ -2705,3 +2705,68 @@ export function evaluateComponentDocumentAtTime(
   return applyAnimatedPosesToDocument(document, poses);
 }
 
+export interface EvaluateClipsOptions {
+  /** When true, only evaluates clips with `autoplay: true` (default: false). */
+  readonly autoplayOnly?: boolean;
+}
+
+/**
+ * Evaluates one or more `AnimationClip`s at `timeMs` using canonical clip order,
+ * independent per-clip duration/loop sampling (`resolveClipSampleTimeMs`), and
+ * deterministic last-clip-wins composition (`composeMotionPoseLayers`).
+ */
+export function evaluateClipsAtTime(
+  clips: readonly AnimationClip[] | undefined,
+  timeMs: number,
+  options?: EvaluateClipsOptions,
+): MotionPoseMap {
+  if (!clips || clips.length === 0) return {};
+  const activeClips = options?.autoplayOnly
+    ? clips.filter(
+        (clip) =>
+          clip.autoplay &&
+          (clip.tracks.length > 0 || (clip.motionPaths !== undefined && clip.motionPaths.length > 0)),
+      )
+    : clips.filter(
+        (clip) =>
+          clip.tracks.length > 0 || (clip.motionPaths !== undefined && clip.motionPaths.length > 0),
+      );
+  if (activeClips.length === 0) return {};
+  if (activeClips.length === 1) {
+    const clip = activeClips[0];
+    const sampleTime = resolveClipSampleTimeMs(clip.durationMs, timeMs, clip.loop);
+    return evaluateClipAtTime(clip, sampleTime);
+  }
+  const layers: MotionPoseLayer[] = [];
+  for (let i = 0; i < activeClips.length; i += 1) {
+    const clip = activeClips[i];
+    const sampleTime = resolveClipSampleTimeMs(clip.durationMs, timeMs, clip.loop);
+    const poses = evaluateClipAtTime(clip, sampleTime);
+    if (Object.keys(poses).length === 0) continue;
+    layers.push({
+      id: clip.id,
+      source: 'keyframe-clip',
+      blendMode: 'override',
+      weight: 1,
+      poses,
+    });
+  }
+  return composeMotionPoseLayers(layers);
+}
+
+/**
+ * Evaluates multiple `AnimationClip`s at `timeMs` and applies the composed `MotionPoseMap`
+ * to `document` without mutating canonical AST state.
+ */
+export function evaluateDocumentClipsAtTime(
+  document: FolioDocument,
+  clips: readonly AnimationClip[] | undefined,
+  timeMs: number,
+  options?: EvaluateClipsOptions,
+): FolioDocument {
+  const poses = evaluateClipsAtTime(clips, timeMs, options);
+  if (Object.keys(poses).length === 0) return document;
+  return applyAnimatedPosesToDocument(document, poses);
+}
+
+

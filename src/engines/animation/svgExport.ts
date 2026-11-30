@@ -806,6 +806,7 @@ export function buildNodeSvgSmilAnimations(
   node: DesignNode,
   clip: AnimationClip | null | undefined,
   allNodes?: readonly DesignNode[],
+  options?: { suppressStaticRotation?: boolean },
 ): NodeSvgAnimationBundle | null {
   if (!clip || (clip.tracks.length === 0 && (!clip.motionPaths || clip.motionPaths.length === 0))) return null;
   const nodeTracks = clip.tracks.filter((t) => t.targetNodeId === node.id && t.keyframes.length > 0);
@@ -868,7 +869,7 @@ export function buildNodeSvgSmilAnimations(
   );
 
   const hasNonRectResize = Boolean(widthTrack || heightTrack) && !hasDirectBoxResize;
-  const hasStaticRotation = Math.abs(node.rotation || 0) > 0.01;
+  const hasStaticRotation = !options?.suppressStaticRotation && Math.abs(node.rotation || 0) > 0.01;
   const hasTransformTracks = Boolean(xTrack || yTrack || rotTrack || scaleTrack || hasNonRectResize);
 
   // Use exact evaluator-driven world transform sampling whenever:
@@ -955,9 +956,11 @@ export function buildNodeSvgSmilAnimations(
     const hasTranslate =
       seriesHasVariation(translateVals) || translateVals[0] !== '0 0';
     const hasRotate =
-      seriesHasVariation(rotateVals) ||
-      Math.abs((node.rotation || 0)) > 0.01 ||
-      !rotateVals[0].startsWith('0 ');
+      !options?.suppressStaticRotation
+        ? seriesHasVariation(rotateVals) ||
+          Math.abs(node.rotation || 0) > 0.01 ||
+          !rotateVals[0].startsWith('0 ')
+        : seriesHasVariation(rotateVals);
     const hasScale =
       seriesHasVariation(scaleVals) || scaleVals[0] !== '1 1';
     const hasOpacity =
@@ -1241,12 +1244,59 @@ export function buildNodeSvgSmilAnimationsForClips(
     }
   });
 
-  const wrapperParts: string[] = [];
+  const translateTags: string[] = [];
+  const rotateTags: string[] = [];
+  const scaleTags: string[] = [];
+  const otherWrapperTags: string[] = [];
   const shapeParts: string[] = [];
   let morphSmil: SvgMorphTrackSmilResult | null = null;
   let replacesStaticTransform = false;
   let overridesStaticFill = false;
   let initialSolidFill: string | undefined;
+
+  // Check if any clip owns rotation on this node (via rotation track or autoOrient motionPath)
+  // so non-rotation clips do not redundantly re-emit the node's static rotation under additive="sum".
+  const nodeMpOwnerIdx = motionPathOwnerByNode.get(node.id);
+  const nodeMpAutoOrient =
+    nodeMpOwnerIdx !== undefined &&
+    Boolean(
+      (touchingClips[nodeMpOwnerIdx].motionPaths ?? []).find(
+        (mp) => mp.targetNodeId === node.id && mp.points.length >= 2,
+      )?.autoOrient,
+    );
+  const rotationOwnerIdx = trackOwnerByKey.get(`${node.id}::rotation`) ?? (nodeMpAutoOrient ? nodeMpOwnerIdx : undefined);
+
+  const partitionWrapperMarkupIntoTrsBuckets = (markup: string) => {
+    const tagRegex = /<(?:animateTransform|animate)\b[^>]*\/>/g;
+    const tags = markup.match(tagRegex);
+    if (!tags || tags.length === 0) {
+      otherWrapperTags.push(markup);
+      return;
+    }
+    for (let i = 0; i < tags.length; i += 1) {
+      const tag = tags[i];
+      if (tag.startsWith('<animateTransform')) {
+        if (tag.includes('type="rotate"')) {
+          rotateTags.push(tag);
+        } else if (tag.includes('type="scale"')) {
+          scaleTags.push(tag);
+        } else if (tag.includes('type="translate"')) {
+          // A translate tag immediately followed by a scale tag is the scale-origin compensation pair
+          const nextTag = tags[i + 1];
+          if (nextTag && nextTag.startsWith('<animateTransform') && nextTag.includes('type="scale"')) {
+            scaleTags.push(tag, nextTag);
+            i += 1;
+          } else {
+            translateTags.push(tag);
+          }
+        } else {
+          otherWrapperTags.push(tag);
+        }
+      } else {
+        otherWrapperTags.push(tag);
+      }
+    }
+  };
 
   touchingClips.forEach((clip, idx) => {
     const winningTracks = clip.tracks.filter((tr) => {
@@ -1272,9 +1322,14 @@ export function buildNodeSvgSmilAnimationsForClips(
       tracks: winningTracks,
       motionPaths: winningMotionPaths.length > 0 ? winningMotionPaths : undefined,
     };
-    const bundle = buildNodeSvgSmilAnimations(node, filteredClip, allNodes);
+    const clipOwnsNodeRotation = rotationOwnerIdx === idx;
+    const bundle = buildNodeSvgSmilAnimations(node, filteredClip, allNodes, {
+      suppressStaticRotation: rotationOwnerIdx !== undefined && !clipOwnsNodeRotation,
+    });
     if (!bundle) return;
-    if (bundle.wrapperSmilMarkup) wrapperParts.push(bundle.wrapperSmilMarkup);
+    if (bundle.wrapperSmilMarkup) {
+      partitionWrapperMarkupIntoTrsBuckets(bundle.wrapperSmilMarkup);
+    }
     if (bundle.shapeSmilMarkup) shapeParts.push(bundle.shapeSmilMarkup);
     if (bundle.morphSmil) morphSmil = bundle.morphSmil;
     if (bundle.replacesStaticTransform) replacesStaticTransform = true;
@@ -1284,10 +1339,12 @@ export function buildNodeSvgSmilAnimationsForClips(
     }
   });
 
-  if (wrapperParts.length === 0 && shapeParts.length === 0 && !morphSmil) return null;
+  // Canonical FOLIO TRS order: translate(world) -> rotate(about center) -> scale(about center) -> opacity/other
+  const orderedWrapperParts = [...translateTags, ...rotateTags, ...scaleTags, ...otherWrapperTags];
+  if (orderedWrapperParts.length === 0 && shapeParts.length === 0 && !morphSmil) return null;
 
   return {
-    wrapperSmilMarkup: wrapperParts.join(''),
+    wrapperSmilMarkup: orderedWrapperParts.join(''),
     shapeSmilMarkup: shapeParts.join(''),
     morphSmil,
     replacesStaticTransform,
@@ -1298,8 +1355,9 @@ export function buildNodeSvgSmilAnimationsForClips(
 
 /**
  * Computes the effective animation duration (ms) for a page, considering BOTH
- * the selected page clip AND any auto-playing animated Component Instances
- * placed on the page (including multi-clip and nested animated components).
+ * the selected page clip (plus any other auto-playing clips on the same page) AND
+ * any auto-playing animated Component Instances placed on the page (including
+ * multi-clip and nested animated components).
  */
 export function getEffectivePageAnimationDurationMs(
   project: FolioProject,
@@ -1309,6 +1367,13 @@ export function getEffectivePageAnimationDurationMs(
   const clipHasAnim = (c: AnimationClip | null) =>
     Boolean(c && (c.tracks.length > 0 || (c.motionPaths !== undefined && c.motionPaths.length > 0)));
   let maxDuration = clipHasAnim(selectedClip) ? selectedClip!.durationMs : 0;
+  for (const pageClip of project.animations ?? []) {
+    if (pageClip.pageId === page.id && pageClip.autoplay && clipHasAnim(pageClip)) {
+      if (pageClip.durationMs > maxDuration) {
+        maxDuration = pageClip.durationMs;
+      }
+    }
+  }
   const componentById = new Map<string, ComponentDefinition>(
     project.components.map((c) => [c.id, c]),
   );

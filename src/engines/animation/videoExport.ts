@@ -10,7 +10,7 @@ import { serializeDocumentToSvgString } from '../../app/visualExport';
 import { buildLivePreviewHtml } from '../codegen/htmlCssCompiler';
 import { buildZipArchive, type ZipArchiveEntry } from '../codegen/zipArchive';
 import { compilePageAnimationsCss } from './codegen';
-import { applyAnimatedPosesToDocument, evaluateClipAtTime } from './evaluator';
+import { applyAnimatedPosesToDocument, evaluateClipsAtTime } from './evaluator';
 import { encodeAnimatedGif, type GifFrameInput } from './gifEncoder';
 import { muxIsoBmffVideo, muxWebmVideo, type MuxedVideoSample } from './videoMuxer';
 import { getEffectivePageAnimationDurationMs } from './svgExport';
@@ -516,6 +516,33 @@ export function resolveOpaqueExportBackground(doc: FolioDocument): string {
 }
 
 /**
+ * Resolves the canonical ordered list of active page clips for export:
+ * includes all playable `autoplay` clips on `page` plus the explicitly selected `clip`
+ * (deduplicated by ID, preserving `project.animations` order).
+ */
+export function resolveActiveExportPageClips(
+  project: FolioProject,
+  page: FolioPage,
+  selectedClip: AnimationClip | null,
+): AnimationClip[] {
+  const isPlayable = (c: AnimationClip | null | undefined): c is AnimationClip =>
+    Boolean(c && (c.tracks.length > 0 || (c.motionPaths !== undefined && c.motionPaths.length > 0)));
+  const result: AnimationClip[] = [];
+  const seen = new Set<string>();
+  for (const candidate of project.animations ?? []) {
+    if (candidate.pageId !== page.id || !isPlayable(candidate)) continue;
+    if (candidate.autoplay || (selectedClip && candidate.id === selectedClip.id)) {
+      seen.add(candidate.id);
+      result.push(candidate);
+    }
+  }
+  if (isPlayable(selectedClip) && !seen.has(selectedClip.id)) {
+    result.push(selectedClip);
+  }
+  return result;
+}
+
+/**
  * Renders a single evaluated animation frame onto `canvas` with exact aspect-ratio fit.
  */
 export async function renderAnimatedFrameToCanvas(
@@ -536,11 +563,9 @@ export async function renderAnimatedFrameToCanvas(
   }
 
   let frameDoc: FolioDocument = page.document;
-  if (
-    clip &&
-    (clip.tracks.length > 0 || (clip.motionPaths !== undefined && clip.motionPaths.length > 0))
-  ) {
-    const poses = evaluateClipAtTime(clip, timeMs);
+  const activePageClips = resolveActiveExportPageClips(project, page, clip);
+  if (activePageClips.length > 0) {
+    const poses = evaluateClipsAtTime(activePageClips, timeMs);
     frameDoc = applyAnimatedPosesToDocument(page.document, poses);
   }
   if (options.transparentBackground) {
@@ -844,6 +869,7 @@ export async function exportMotionAnimation(
     const svgDoc = options.transparentBackground
       ? { ...page.document, background: 'transparent' }
       : page.document;
+    const activePageClips = resolveActiveExportPageClips(project, page, clip);
     const svg = serializeDocumentToSvgString(svgDoc, project.components, {
       title: `${project.metadata.name} - ${clipName}`,
       designTokens: getProjectDesignTokens(project),
@@ -851,6 +877,7 @@ export async function exportMotionAnimation(
       breakpoint: options.breakpoint ?? 'desktop',
       embedAnimations: true,
       activeClip: clip,
+      activeClips: activePageClips,
     });
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     options.onProgress?.({ phase: 'complete', frame: 1, totalFrames: 1, percent: 100, message: 'Animated SVG ready.' });

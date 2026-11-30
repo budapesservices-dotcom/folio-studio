@@ -60,6 +60,8 @@ export interface VisualExportOptions {
   embedAnimations?: boolean;
   /** Optional active animation clip for the root document when `embedAnimations` is true. */
   activeClip?: AnimationClip | null;
+  /** Optional list of simultaneously active animation clips for the root document when `embedAnimations` is true. */
+  activeClips?: readonly AnimationClip[] | null;
   /** Optional custom SVG viewBox (used for cropped selection rendering with exact coordinates). */
   viewBox?: { x: number; y: number; width: number; height: number };
   /**
@@ -970,7 +972,11 @@ export function serializeDocumentToSvgString(
     '#fff',
     options.animationTimeMs,
     Boolean(options.embedAnimations),
-    options.activeClip ? [options.activeClip] : [],
+    options.activeClips && options.activeClips.length > 0
+      ? options.activeClips
+      : options.activeClip
+        ? [options.activeClip]
+        : [],
     vbX,
     vbY,
     options.renderOnlyNodeIds,
