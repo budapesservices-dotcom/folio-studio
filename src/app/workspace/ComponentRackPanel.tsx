@@ -172,6 +172,7 @@ function ComponentRackPanelBody({
           <button
             type="button"
             class="component-rack-save"
+            data-testid="component-rack-new-btn"
             onClick={onCreateNewMaster}
             title="Create a new master component"
           >
@@ -180,6 +181,7 @@ function ComponentRackPanelBody({
           <button
             type="button"
             class="component-rack-save"
+            data-testid="component-rack-save-selection-btn"
             disabled={!canSaveSelection}
             onClick={onSaveSelection}
             title="Save selected layers as a reusable component"

@@ -9119,12 +9119,20 @@ textarea:focus-visible {
   gap: 4px;
 }
 
+.animation-workspace-timeline .mt-brand-label > span:not(.mt-scope-badge) {
+  display: none;
+}
+
 .animation-workspace-timeline .mt-clip-select {
-  max-width: 148px;
+  max-width: 128px;
 }
 
 .animation-workspace-timeline .mt-comp-import-select {
   max-width: 112px;
+}
+
+.animation-workspace-timeline.is-compact-timeline .mt-inspector-strip:has(.mt-inspector-hint) {
+  display: none;
 }
 
 .animation-timeline-loading {

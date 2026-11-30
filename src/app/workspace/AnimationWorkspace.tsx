@@ -246,9 +246,14 @@ export function AnimationWorkspaceWindow({
 
   const timelinePercent = Math.round(timelineRatio * 1000) / 10;
 
-  const viewModel = resolveAnimationWorkspaceState(components, editingComponent, motion.pageClips);
-  const breadcrumb = formatAnimationWorkspaceBreadcrumb(editingComponent);
   const safeDocument = normalizeCanvasDocument(componentCanvasDocument);
+  const viewModel = resolveAnimationWorkspaceState(
+    components,
+    editingComponent,
+    motion.pageClips,
+    safeDocument?.nodes.length,
+  );
+  const breadcrumb = formatAnimationWorkspaceBreadcrumb(editingComponent);
   const safeSelectedNodeIds = Array.isArray(selectedNodeIds) ? [...selectedNodeIds] : [];
   const mergedContextMenuActions: CanvasContextMenuActions | undefined = studioActions
     ? {
@@ -338,7 +343,9 @@ export function AnimationWorkspaceWindow({
                     <option value="">Choose a Component…</option>
                   )}
                   {components.map((component) => {
-                    const count = component.animations?.length ?? 0;
+                    const count = component.id === editingComponent?.id
+                      ? motion.pageClips.length
+                      : (component.animations?.length ?? 0);
                     return (
                       <option key={component.id} value={component.id}>
                         {component.name} ({count} {count === 1 ? 'clip' : 'clips'})
@@ -717,7 +724,7 @@ export function AnimationWorkspaceWindow({
                 </div>
 
                 <section
-                  class="animation-workspace-timeline"
+                  class={`animation-workspace-timeline${timelineRatio <= 0.14 ? ' is-compact-timeline' : ''}`}
                   data-testid="animation-workspace-timeline"
                   aria-label={`Animation timeline for ${editingComponent.name}`}
                   style={{ flex: `0 0 ${timelinePercent}%` }}

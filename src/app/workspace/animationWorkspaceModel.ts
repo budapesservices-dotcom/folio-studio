@@ -42,6 +42,7 @@ export function resolveAnimationWorkspaceState(
   components: readonly ComponentDefinition[],
   editingComponent: ComponentDefinition | null,
   activeComponentClips: readonly AnimationClip[],
+  liveLayerCount?: number,
 ): AnimationWorkspaceViewModel {
   if (components.length === 0) {
     return {
@@ -69,9 +70,12 @@ export function resolveAnimationWorkspaceState(
     };
   }
 
-  const layerCount = Array.isArray(editingComponent.document?.nodes)
+  const savedLayerCount = Array.isArray(editingComponent.document?.nodes)
     ? editingComponent.document.nodes.length
     : 0;
+  const layerCount = typeof liveLayerCount === 'number' && Number.isFinite(liveLayerCount)
+    ? Math.max(0, liveLayerCount)
+    : savedLayerCount;
   const clipCount = activeComponentClips.length;
 
   return {

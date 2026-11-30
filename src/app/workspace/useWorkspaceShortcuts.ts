@@ -156,7 +156,7 @@ export function useWorkspaceShortcuts({
         }
       }
 
-      // Alt+1..6 toggles primary studio panels consistently across tabs
+      // Alt+1..6 toggles primary studio panels and Animation Workspace (Alt+5) consistently across tabs & platforms
       if (event.altKey && !modifier && !event.shiftKey && onToggleStudioPanel) {
         const panelByDigit: Record<string, StudioPanelShortcutTarget> = {
           '1': 'layers',
@@ -166,7 +166,15 @@ export function useWorkspaceShortcuts({
           '5': 'motion',
           '6': 'code',
         };
-        const targetPanel = panelByDigit[event.key];
+        const panelByCode: Record<string, StudioPanelShortcutTarget> = {
+          Digit1: 'layers',
+          Digit2: 'inspector',
+          Digit3: 'pages',
+          Digit4: 'components',
+          Digit5: 'motion',
+          Digit6: 'code',
+        };
+        const targetPanel = panelByDigit[event.key] ?? panelByCode[event.code];
         if (targetPanel) {
           event.preventDefault();
           onToggleStudioPanel(targetPanel);

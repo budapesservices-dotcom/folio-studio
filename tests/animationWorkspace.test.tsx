@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { VNode } from 'preact';
 
@@ -68,11 +66,12 @@ import {
   type GlobalToolbarPanelTogglesProps,
 } from '../src/app/workspace/GlobalToolbarPanelToggles';
 import type { MotionPlaybackController } from '../src/app/workspace/useMotionPlayback';
+import { STUDIO_KEYBOARD_SHORTCUTS } from '../src/app/keyboardShortcuts';
 import appSource from '../src/app/App.tsx?raw';
 import workspaceOverlaysSource from '../src/app/workspace/WorkspaceStudioOverlays.tsx?raw';
-
-const studioThemeSource = readFileSync(resolve('src/styles/studioTheme.css'), 'utf8');
-const globalCssSource = readFileSync(resolve('src/styles/global.css'), 'utf8');
+import workspaceShortcutsSource from '../src/app/workspace/useWorkspaceShortcuts.ts?raw';
+import workspaceChromeActionsSource from '../src/app/workspace/useWorkspaceChromeActions.ts?raw';
+import secondaryWindowsHostSource from '../src/app/workspace/WorkspaceSecondaryWindowsHost.tsx?raw';
 
 function isVNode(value: unknown): value is VNode<Record<string, unknown>> {
   return Boolean(value && typeof value === 'object' && 'type' in value && 'props' in value);
@@ -671,7 +670,16 @@ describe('AnimationWorkspaceWindow states and navigation UI', () => {
     expect(foundLegacyMotionBtn).toBe(false);
   });
 
-  it('removes legacy global Motion Timeline dock and .has-motion-timeline layout across App, Overlays, and CSS', () => {
+  it('removes legacy global Motion Timeline dock and .has-motion-timeline layout across App, Overlays, and CSS', async () => {
+    const fsSpec = 'node:fs/promises';
+    const { readFile } = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFile: (path: URL, encoding: 'utf8') => Promise<string>;
+    };
+    const [studioThemeSource, globalCssSource] = await Promise.all([
+      readFile(new URL('../src/styles/studioTheme.css', import.meta.url), 'utf8'),
+      readFile(new URL('../src/styles/global.css', import.meta.url), 'utf8'),
+    ]);
+
     expect(workspaceOverlaysSource).not.toContain('LazyMotionTimelinePanel');
     expect(workspaceOverlaysSource).not.toContain('MotionTimelinePanel');
     expect(appSource).not.toContain('has-motion-timeline');
@@ -825,5 +833,60 @@ describe('Component Animation single-source-of-truth persistence & isolation', (
     expect(syncAction!.document.nodes.find((n) => n.id === node.id)!.x).toBe(96);
     expect(syncAction!.animations).toHaveLength(1);
     expect(syncAction!.animations![0]!.name).toBe('Shared Hover');
+  });
+
+  it('reflects unsaved live buffer layers and clips immediately in Animation Workspace and Design switch badge', () => {
+    // Master starts saved with 0 layers and 0 animations
+    const emptyMaster = makeSampleComponent('comp-live-sync', 'Live Badge', []);
+    const liveNode = makeSampleNode('unsaved-pill', 'Unsaved Shape', 40, 30);
+    const liveDoc = { ...emptyMaster.document, nodes: [liveNode] };
+
+    // resolveAnimationWorkspaceState uses liveLayerCount when supplied
+    const vmWithUnsaved = resolveAnimationWorkspaceState([emptyMaster], emptyMaster, [], liveDoc.nodes.length);
+    expect(vmWithUnsaved.layerCount).toBe(1);
+    expect(vmWithUnsaved.hasLayers).toBe(true);
+    expect(vmWithUnsaved.stateKind).toBe('active-no-animations');
+
+    // AnimationWorkspaceWindow renders live unsaved layer count & enables Entrance Preset
+    const baseProps = buildAnimationWorkspaceProps({
+      components: [emptyMaster],
+      editingComponent: emptyMaster,
+      componentCanvasDocument: liveDoc,
+      motion: buildMotionStub([]),
+    });
+    const tree = AnimationWorkspaceWindow(baseProps);
+    const stage = findByTestId(tree, 'animation-workspace-stage');
+    expect(collectText(stage)).toContain('1 layer');
+    expect(findByTestId(tree, 'animation-empty-preset-btn')).not.toBeNull();
+    expect(findByTestId(tree, 'animation-stage-go-design-btn')).toBeNull();
+
+    // When an unsaved clip is added in Animation, switcher dropdown reflects live clip count
+    const unsavedClip = makeSampleClip(baseProps.componentPage.id, liveNode.id, 'Unsaved Pulse');
+    const treeWithClip = AnimationWorkspaceWindow(
+      buildAnimationWorkspaceProps({
+        components: [emptyMaster],
+        editingComponent: emptyMaster,
+        componentCanvasDocument: liveDoc,
+        motion: buildMotionStub([unsavedClip]),
+      }),
+    );
+    const switcher = findByTestId(treeWithClip, 'animation-component-switcher');
+    expect(collectText(switcher)).toContain('Live Badge (1 clip)');
+
+    // ComponentCanvasWindow receives live buffer clip count via WorkspaceSecondaryWindowsHost
+    expect(secondaryWindowsHostSource).toContain('componentProject.animations?.length ?? 0');
+  });
+
+  it('routes Alt+5 shortcut to Animation Workspace across key/code handlers and shortcut catalog', () => {
+    expect(workspaceShortcutsSource).toContain("'5': 'motion'");
+    expect(workspaceShortcutsSource).toContain("Digit5: 'motion'");
+    expect(workspaceChromeActionsSource).toContain("} else if (panel === 'motion') {");
+    expect(workspaceChromeActionsSource).toContain('toggleAnimationWorkspace();');
+    expect(workspaceChromeActionsSource).not.toContain('toggleMotionTimeline');
+
+    const panelToggleShortcut = STUDIO_KEYBOARD_SHORTCUTS.find((entry) => entry.id === 'global-panel-toggles');
+    expect(panelToggleShortcut).toBeDefined();
+    expect(panelToggleShortcut!.action).toContain('Animation');
+    expect(panelToggleShortcut!.description).toContain('Alt+5 toggles Animation Workspace');
   });
 });

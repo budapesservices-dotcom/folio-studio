@@ -1205,10 +1205,10 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           const rackToggle = document.querySelector('[aria-label="Open Component Rack"]');
           rackToggle?.click();
           const saveBtnDeadline = Date.now() + 3000;
-          while (Date.now() < saveBtnDeadline && !document.querySelector('.component-rack-save:not(:disabled)')) {
+          while (Date.now() < saveBtnDeadline && !document.querySelector('[data-testid="component-rack-save-selection-btn"]:not(:disabled)')) {
             await new Promise((r) => setTimeout(r, 40));
           }
-          document.querySelector('.component-rack-save')?.click();
+          document.querySelector('[data-testid="component-rack-save-selection-btn"]')?.click();
           const animateBtnDeadline = Date.now() + 4000;
           while (Date.now() < animateBtnDeadline && !document.querySelector('[data-testid^="component-rack-animate-"]')) {
             await new Promise((r) => setTimeout(r, 40));

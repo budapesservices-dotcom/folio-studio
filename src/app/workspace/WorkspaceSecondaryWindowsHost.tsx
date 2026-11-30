@@ -129,7 +129,11 @@ export function WorkspaceSecondaryWindowsHost({
         designTokens={designSystem.designTokens}
         assets={componentAssets ?? project.assets}
         editingComponent={componentMaster.editingComponent}
-        animationClipCount={componentMaster.editingComponent?.animations?.length ?? 0}
+        animationClipCount={
+          componentMaster.editingComponent
+            ? (componentProject.animations?.length ?? 0)
+            : 0
+        }
         onOpenAnimationWorkspace={onOpenAnimationWorkspace}
         selectedNodeIds={componentSelectedNodeIds}
         selectedComponentNodes={componentMaster.selectedComponentNodes}
