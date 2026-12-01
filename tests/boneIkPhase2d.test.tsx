@@ -574,6 +574,18 @@ describe('Phase 2D — Native 2D Constrained CCD IK Solver (Unit Tests)', () => 
     expect(result.poses.s0.squashStrength).toBe(0.7);
     expect(result.poses.s1.stretch).toBe(1.2);
     expect(rig.bones.map((b) => b.restPose)).toEqual(restBefore);
+
+    // Rigid capability overrides stretch in FK; IK reach classification must match FK
+    const rigidOverrideRig = makeChainRig([
+      makeHingeBone('r0', null, 100, undefined, { rigid: true, stretch: true }),
+    ]);
+    const rigidRes = solveRigIk(rigidOverrideRig, {
+      endEffectorBoneId: 'r0',
+      target: { x: 240, y: 100 }, // 140px from root; rigid locks length at 100px -> unreachable
+      initialPoses: { r0: { stretch: 2.0 } },
+    });
+    expect(rigidRes.status).toBe('unreachable');
+    expect(rigidRes.errorPx).toBeCloseTo(40, 1);
   });
 
   it('12. handles corrupted, cyclic, or missing-end-effector rigs safely without throwing', () => {

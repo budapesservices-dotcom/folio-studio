@@ -11,6 +11,8 @@ import {
 } from './fkEvaluator';
 import {
   CAP_ANCHOR,
+  CAP_RIGID,
+  CAP_SQUASH_STRETCH,
   CAP_STRETCH,
   getPreparedRig,
   JOINT_FIXED,
@@ -253,14 +255,16 @@ function estimateChainReachBudget(
       (prepared.rootAnchorPinned && boneId === prepared.rootBoneId);
 
     const pose = workingPoses[boneId];
-    const stretch =
-      (flags & CAP_STRETCH) !== 0
-        ? clampNumber(
-            sanitizeFiniteNumber(pose?.stretch, 1),
-            prepared.minStretch[bIdx],
-            prepared.maxStretch[bIdx],
-          )
-        : 1;
+    const isRigidLocked = (flags & CAP_RIGID) !== 0;
+    const canStretch =
+      !isRigidLocked && ((flags & CAP_STRETCH) !== 0 || (flags & CAP_SQUASH_STRETCH) !== 0);
+    const stretch = canStretch
+      ? clampNumber(
+          sanitizeFiniteNumber(pose?.stretch, 1),
+          prepared.minStretch[bIdx],
+          prepared.maxStretch[bIdx],
+        )
+      : 1;
     const effectiveLength = Math.abs(
       prepared.restLength[bIdx] * stretch * prepared.restScaleX[bIdx],
     );
