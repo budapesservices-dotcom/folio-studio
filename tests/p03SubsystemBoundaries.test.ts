@@ -101,9 +101,9 @@ function readImportsForSrc(relativeFromSrc: string): string[] {
 describe('P0.3 Subsystem Boundaries — Tool Operation Contract', () => {
   it('defines strict versioned envelopes for all studio tool categories', () => {
     expect(DESIGN_CANVAS_TOOL_IDS).toHaveLength(30);
-    expect(ANIMATION_CANVAS_TOOL_IDS).toHaveLength(9);
-    expect(CANVAS_TOOL_IDS).toHaveLength(39);
-    expect(new Set(CANVAS_TOOL_IDS).size).toBe(39);
+    expect(ANIMATION_CANVAS_TOOL_IDS).toHaveLength(10);
+    expect(CANVAS_TOOL_IDS).toHaveLength(40);
+    expect(new Set(CANVAS_TOOL_IDS).size).toBe(40);
 
     const project = createInitialProject('Contract Test');
     const doc = getActiveDocument(project);

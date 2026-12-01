@@ -5,6 +5,7 @@ import type {
   DocumentRigPoseInput,
   FolioDocument,
   RigDefinition,
+  RigPoseMap,
 } from '../../core/document/types';
 import {
   addBoneToHierarchy,
@@ -20,12 +21,16 @@ import {
   unbindNodeFromRig,
   updateBoneProperties,
   updateRigRootAnchor,
+  validateRigHierarchy,
   type BonePropertiesPatch,
   type DocumentRigsEvaluationResult,
   type Point2D,
 } from '../../engines/rig';
 import type { InstanceRigPoseMap } from '../../engines/canvas/artwork';
-import type { CanvasRigEditorProps } from '../../engines/canvas/BoneCanvasOverlay';
+import type {
+  CanvasRigEditorProps,
+  CanvasRigIkFeedback,
+} from '../../engines/canvas/BoneCanvasOverlay';
 import type { CanvasToolId, WorkspaceToolMode } from '../../engines/canvas/tools/types';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -95,6 +100,12 @@ export function useRigEditorController({
   });
   const [reparentSourceBoneId, setReparentSourceBoneId] = useState<string | null>(null);
   const [instanceRigPosesByPath, setInstanceRigPosesByPath] = useState<InstanceRigPoseMap>({});
+  const [ikFeedbackByScope, setIkFeedbackByScope] = useState<
+    Record<EditorTarget, CanvasRigIkFeedback | null>
+  >({
+    main: null,
+    component: null,
+  });
 
   const activeScope: EditorTarget = animationWorkspaceOpen ? 'component' : activeEditorId;
   const isComponentRigContext = Boolean(animationWorkspaceOpen && editingComponentId);
@@ -623,6 +634,26 @@ export function useRigEditorController({
     [activeScope],
   );
 
+  const updateLiveRigPose = useCallback(
+    (rigId: string, poses: RigPoseMap, scope: EditorTarget = activeScope) => {
+      const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      setter((prev) => ({
+        ...prev,
+        [rigId]: { ...poses },
+      }));
+    },
+    [activeScope],
+  );
+
+  const updateIkFeedback = useCallback(
+    (feedback: CanvasRigIkFeedback | null, scope: EditorTarget = activeScope) => {
+      setIkFeedbackByScope((prev) =>
+        prev[scope] === feedback ? prev : { ...prev, [scope]: feedback },
+      );
+    },
+    [activeScope],
+  );
+
   const resetBonePose = useCallback(
     (rigId: string, boneId: string, scope: EditorTarget = activeScope) => {
       const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
@@ -703,6 +734,9 @@ export function useRigEditorController({
           [rigId]: neutralOverrides,
         };
       });
+      setIkFeedbackByScope((prev) =>
+        prev[scope]?.rigId === rigId ? { ...prev, [scope]: null } : prev,
+      );
       onNotice('Reset rig to rest pose.');
     },
     [activeScope, evaluatedMainRigs, evaluatedComponentRigs, onNotice],
@@ -712,6 +746,7 @@ export function useRigEditorController({
     (scope: EditorTarget = activeScope) => {
       const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
       setter({});
+      setIkFeedbackByScope((prev) => (prev[scope] === null ? prev : { ...prev, [scope]: null }));
       onNotice('Reset all rigs to rest pose.');
     },
     [activeScope, onNotice],
@@ -721,6 +756,7 @@ export function useRigEditorController({
     (scope: EditorTarget = activeScope) => {
       const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
       setter({});
+      setIkFeedbackByScope((prev) => (prev[scope] === null ? prev : { ...prev, [scope]: null }));
     },
     [activeScope],
   );
@@ -735,6 +771,19 @@ export function useRigEditorController({
             ...(prev[instancePath]?.[rigId] ?? {}),
             [boneId]: pose,
           },
+        },
+      }));
+    },
+    [],
+  );
+
+  const updateInstanceRigPoseMap = useCallback(
+    (instancePath: string, rigId: string, poses: RigPoseMap) => {
+      setInstanceRigPosesByPath((prev) => ({
+        ...prev,
+        [instancePath]: {
+          ...(prev[instancePath] ?? {}),
+          [rigId]: { ...poses },
         },
       }));
     },
@@ -758,6 +807,32 @@ export function useRigEditorController({
     () => Boolean(activeRig && hasNonRestPose(activePosesByRigId, activeRig.id)),
     [activeRig, activePosesByRigId],
   );
+
+  const canUseIkTool = useMemo(() => {
+    if (!activeRig || !activeBone) return false;
+    return validateRigHierarchy(activeRig).valid;
+  }, [activeRig, activeBone]);
+
+  const activeIkFeedback = ikFeedbackByScope[activeScope];
+
+  useEffect(() => {
+    if (activeCanvasToolId !== 'bone-ik') {
+      setIkFeedbackByScope((prev) =>
+        prev.main === null && prev.component === null ? prev : { main: null, component: null },
+      );
+    }
+  }, [activeCanvasToolId]);
+
+  useEffect(() => {
+    setIkFeedbackByScope((prev) => {
+      const current = prev[activeScope];
+      if (!current) return prev;
+      if (current.rigId !== activeSelectedRigId || current.endEffectorBoneId !== activeSelectedBoneId) {
+        return { ...prev, [activeScope]: null };
+      }
+      return prev;
+    });
+  }, [activeScope, activeSelectedRigId, activeSelectedBoneId]);
 
   const buildCanvasRigEditorProps = useCallback(
     (scope: EditorTarget): CanvasRigEditorProps => {
@@ -783,6 +858,9 @@ export function useRigEditorController({
         onBindNodeToSelectedBone: (nodeId) => bindNodeToSelectedBone(nodeId, scope),
         onUnbindNodeOrBone: (target) => unbindNodeOrBone(target, scope),
         onUpdateLiveBonePose: (rigId, boneId, pose) => updateLiveBonePose(rigId, boneId, pose, scope),
+        onUpdateLiveRigPose: (rigId, rigPoses) => updateLiveRigPose(rigId, rigPoses, scope),
+        ikFeedback: ikFeedbackByScope[scope],
+        onUpdateIkFeedback: (feedback) => updateIkFeedback(feedback, scope),
         onToggleRootAnchorPinned: (rigId) => toggleRootAnchorPinned(rigId, scope),
         onCommitRigEdit: () => commitRigEdit(scope),
         onNotice,
@@ -809,6 +887,9 @@ export function useRigEditorController({
       bindNodeToSelectedBone,
       unbindNodeOrBone,
       updateLiveBonePose,
+      updateLiveRigPose,
+      ikFeedbackByScope,
+      updateIkFeedback,
       toggleRootAnchorPinned,
       commitRigEdit,
       onNotice,
@@ -822,6 +903,21 @@ export function useRigEditorController({
   const componentCanvasRigEditorProps = useMemo(
     () => buildCanvasRigEditorProps('component'),
     [buildCanvasRigEditorProps],
+  );
+
+  const disabledAnimationToolIds = useMemo(
+    () =>
+      workspaceToolMode === 'animation' && !canUseIkTool
+        ? new Set<CanvasToolId>(['bone-ik'])
+        : undefined,
+    [workspaceToolMode, canUseIkTool],
+  );
+  const disabledAnimationToolReasons = useMemo(
+    () =>
+      disabledAnimationToolIds
+        ? ({ 'bone-ik': 'Select a bone in a valid rig to enable IK.' } as const)
+        : undefined,
+    [disabledAnimationToolIds],
   );
 
   return {
@@ -843,6 +939,10 @@ export function useRigEditorController({
     activeSelectedNodeIds,
     activePosesByRigId,
     activeRigHasLivePose,
+    canUseIkTool,
+    disabledAnimationToolIds,
+    disabledAnimationToolReasons,
+    activeIkFeedback,
     mainRigPosesByRigId,
     componentRigPosesByRigId,
     instanceRigPosesByPath,
@@ -866,11 +966,14 @@ export function useRigEditorController({
     unbindNode,
     unbindNodeOrBone,
     updateLiveBonePose,
+    updateLiveRigPose,
+    updateIkFeedback,
     resetBonePose,
     resetRigPose,
     resetAllPoses,
     clearManualPoses,
     updateInstanceRigPose,
+    updateInstanceRigPoseMap,
     resetInstanceRigPoses,
     mainCanvasRigEditorProps,
     componentCanvasRigEditorProps,

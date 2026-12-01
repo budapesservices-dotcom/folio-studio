@@ -48,6 +48,7 @@ export type AnimationCanvasToolId =
   | 'bone-bind'
   | 'bone-unbind'
   | 'bone-pose'
+  | 'bone-ik'
   | 'bone-anchor';
 
 export type StudioCanvasToolId =
@@ -97,6 +98,7 @@ export type CanvasToolGroupId =
   | 'rig-bind'
   | 'rig-unbind'
   | 'rig-pose'
+  | 'rig-ik'
   | 'rig-anchor';
 
 export const DESIGN_CANVAS_TOOL_IDS: readonly CanvasToolId[] = Object.freeze([
@@ -141,6 +143,7 @@ export const ANIMATION_CANVAS_TOOL_IDS: readonly AnimationCanvasToolId[] = Objec
   'bone-bind',
   'bone-unbind',
   'bone-pose',
+  'bone-ik',
   'bone-anchor',
 ]);
 

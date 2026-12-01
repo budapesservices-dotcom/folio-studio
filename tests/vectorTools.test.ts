@@ -277,7 +277,7 @@ describe('Core Vector Math & Illustrator Pathfinder Engine', () => {
 });
 
 describe('Studio Tool Registry & Workspace Scoping', () => {
-  it('preserves Wave 1 canvasToolRegistry intact while exposing 30 design tools + 9 animation tools in studioToolRegistry', () => {
+  it('preserves Wave 1 canvasToolRegistry intact while exposing 30 design tools + 10 animation tools in studioToolRegistry', () => {
     expect(canvasToolRegistry.list().map((t) => t.id)).toEqual([
       'select',
       'direct-selection',
@@ -290,9 +290,9 @@ describe('Studio Tool Registry & Workspace Scoping', () => {
     const designTools = studioTools.filter((t) => !t.id.startsWith('bone-'));
     const animationTools = studioTools.filter((t) => t.id.startsWith('bone-'));
     expect(designTools.length).toBe(30);
-    expect(animationTools.length).toBe(9);
-    expect(studioTools.length).toBe(39);
-    expect(new Set(studioTools.map((t) => t.id)).size).toBe(39);
+    expect(animationTools.length).toBe(10);
+    expect(studioTools.length).toBe(40);
+    expect(new Set(studioTools.map((t) => t.id)).size).toBe(40);
   });
 
   it('scopes Figma layout tools to Main Canvas and Adobe Illustrator vector craft tools to Component Canvas', () => {

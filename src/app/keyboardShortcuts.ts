@@ -183,6 +183,7 @@ export const STUDIO_TOOL_KEYBINDINGS: Readonly<Record<CanvasToolId, readonly str
   'bone-bind': ['G'],
   'bone-unbind': ['U'],
   'bone-pose': ['P'],
+  'bone-ik': ['I'],
   'bone-anchor': ['A'],
 };
 
@@ -225,6 +226,7 @@ const TOOL_CATEGORY_MAP: Readonly<Record<CanvasToolId, ShortcutActionCategoryId>
   'bone-bind': 'layers-masking',
   'bone-unbind': 'layers-masking',
   'bone-pose': 'arrange-transform',
+  'bone-ik': 'arrange-transform',
   'bone-anchor': 'arrange-transform',
 };
 

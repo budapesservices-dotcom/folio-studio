@@ -291,6 +291,14 @@ export const ANIMATION_TOOL_GROUPS: readonly StudioToolGroup[] = [
     workspaces: ['main', 'component'],
   },
   {
+    id: 'rig-ik',
+    label: 'IK',
+    description: 'Drag an IK Target handle on a selected end effector to solve the bone chain (I).',
+    icon: 'boneIk',
+    tools: ['bone-ik'],
+    workspaces: ['main', 'component'],
+  },
+  {
     id: 'rig-anchor',
     label: 'Anchor',
     description: 'Position or pin/unpin the Rig Root Anchor on Canvas (A).',
@@ -348,6 +356,7 @@ export function findStudioToolByShortcut(
       g: 'bone-bind',
       u: 'bone-unbind',
       p: 'bone-pose',
+      i: 'bone-ik',
       a: 'bone-anchor',
       h: 'hand',
       z: 'scrubby-zoom',

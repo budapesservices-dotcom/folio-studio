@@ -5,6 +5,7 @@ import type {
   DocumentRigPoseInput,
   RigBone,
   RigDefinition,
+  RigPoseMap,
 } from '../../core/document/types';
 import {
   canReparentBone,
@@ -14,6 +15,7 @@ import {
   type EvaluatedBoneState,
   type Point2D,
   type RigEvaluationResult,
+  type RigIkStatus,
 } from '../rig';
 import type { CanvasToolId } from './tools/types';
 
@@ -21,6 +23,17 @@ export interface DraftCreateBonePreview {
   readonly start: Point2D;
   readonly end: Point2D;
   readonly parentBoneId: string | null;
+}
+
+export interface CanvasRigIkFeedback {
+  readonly rigId: string;
+  readonly endEffectorBoneId: string;
+  readonly target: Point2D;
+  readonly status: RigIkStatus;
+  readonly errorPx: number;
+  readonly iterations: number;
+  readonly chainBoneIds: readonly string[];
+  readonly clampedBoneIds: readonly string[];
 }
 
 export interface CanvasRigEditorProps {
@@ -47,6 +60,9 @@ export interface CanvasRigEditorProps {
   readonly onBindNodeToSelectedBone: (nodeId: string) => void;
   readonly onUnbindNodeOrBone: (target: { nodeId?: string; rigId?: string; boneId?: string }) => void;
   readonly onUpdateLiveBonePose: (rigId: string, boneId: string, pose: BonePose) => void;
+  readonly onUpdateLiveRigPose?: (rigId: string, poses: RigPoseMap) => void;
+  readonly ikFeedback?: CanvasRigIkFeedback | null;
+  readonly onUpdateIkFeedback?: (feedback: CanvasRigIkFeedback | null) => void;
   readonly onToggleRootAnchorPinned: (rigId: string) => void;
   readonly onCommitRigEdit?: () => void;
   readonly onNotice?: (message: string) => void;
@@ -64,6 +80,7 @@ export interface BoneCanvasOverlayProps {
   readonly draftCreateBone: DraftCreateBonePreview | null;
   readonly hoveredBoneId: string | null;
   readonly hoveredNodeId: string | null;
+  readonly ikFeedback?: CanvasRigIkFeedback | null;
   readonly invZoom: number;
   readonly interactive: boolean;
 }
@@ -151,6 +168,7 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
   draftCreateBone,
   hoveredBoneId,
   hoveredNodeId,
+  ikFeedback = null,
   invZoom,
   interactive,
 }: BoneCanvasOverlayProps) {
@@ -159,6 +177,7 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
   const isUnbindTool = toolId === 'bone-unbind';
   const isEditTool = toolId === 'bone-edit';
   const isPoseTool = toolId === 'bone-pose';
+  const isIkTool = toolId === 'bone-ik';
   const isAnchorTool = toolId === 'bone-anchor';
   const isJointTool = toolId === 'bone-joint';
   const isReparentTool = toolId === 'bone-reparent';
@@ -321,6 +340,36 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
         const restEvalRig = rigHasLivePose ? evaluateRigFk(rig) : null;
         const isRigSelected = rig.id === selectedRigId;
 
+        const activeIkEndEffector =
+          isIkTool && isRigSelected && selectedBoneId && evalRig.valid
+            ? (rig.bones.find((entry) => entry.id === selectedBoneId) ?? null)
+            : null;
+        const activeIkEvalEndEffector = activeIkEndEffector
+          ? (evalRig.bonesById[activeIkEndEffector.id] ?? null)
+          : null;
+        const matchingIkFeedback =
+          activeIkEndEffector &&
+          ikFeedback &&
+          ikFeedback.rigId === rig.id &&
+          ikFeedback.endEffectorBoneId === activeIkEndEffector.id
+            ? ikFeedback
+            : null;
+        const activeIkChainSet = new Set<string>();
+        if (activeIkEndEffector) {
+          if (matchingIkFeedback && matchingIkFeedback.chainBoneIds.length > 0) {
+            for (const id of matchingIkFeedback.chainBoneIds) activeIkChainSet.add(id);
+          } else {
+            const boneById = new Map(rig.bones.map((entry) => [entry.id, entry]));
+            let cursor: RigBone | undefined = activeIkEndEffector;
+            let guard = 0;
+            while (cursor && guard <= rig.bones.length) {
+              activeIkChainSet.add(cursor.id);
+              cursor = cursor.parentBoneId ? boneById.get(cursor.parentBoneId) : undefined;
+              guard += 1;
+            }
+          }
+        }
+
         return (
           <g
             key={rig.id}
@@ -477,12 +526,21 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                 (isEditTool ||
                   (isPoseTool && (bone.joint.type === 'slider' || bone.joint.type === 'free')));
 
+              const isInIkChain = isIkTool && activeIkChainSet.has(bone.id);
+              const isIkEndEffector = isIkTool && activeIkEndEffector?.id === bone.id;
+              const isIkClamped = Boolean(
+                matchingIkFeedback?.clampedBoneIds.includes(bone.id),
+              );
+
               const boneClasses = [
                 'canvas-bone-item',
                 `is-joint-${bone.joint.type}`,
                 isSelected ? 'is-selected' : '',
                 isHovered ? 'is-hovered' : '',
                 isPosed ? 'is-posed' : '',
+                isInIkChain ? 'is-ik-chain' : '',
+                isIkEndEffector ? 'is-ik-end-effector' : '',
+                isIkClamped ? 'is-ik-clamped' : '',
                 isReparentSource ? 'is-reparent-source' : '',
                 reparentCandidate?.ok ? 'is-reparent-valid' : '',
                 reparentCandidate && !reparentCandidate.ok ? 'is-reparent-invalid' : '',
@@ -674,6 +732,82 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                 <circle class="canvas-bone-root-pin-dot" r={rootSize * 0.34} />
               )}
             </g>
+
+            {/* Interactive IK Target Handle & Status Indicator (IK Tool only) */}
+            {activeIkEndEffector && activeIkEvalEndEffector && (() => {
+              const targetPt: Point2D = matchingIkFeedback
+                ? matchingIkFeedback.target
+                : { x: activeIkEvalEndEffector.tailX, y: activeIkEvalEndEffector.tailY };
+              const ikStatus: RigIkStatus = matchingIkFeedback?.status ?? 'reached';
+              const ikErrorPx = matchingIkFeedback?.errorPx ?? 0;
+              const tetherDist = Math.hypot(
+                targetPt.x - activeIkEvalEndEffector.tailX,
+                targetPt.y - activeIkEvalEndEffector.tailY,
+              );
+              const reticleR = 8.5 * invZoom;
+              const crosshairGap = 4 * invZoom;
+              const crosshairOut = 12 * invZoom;
+              const statusLabel =
+                ikStatus === 'reached'
+                  ? 'IK · Reached'
+                  : ikStatus === 'constrained'
+                    ? `IK · Constrained (${Math.round(ikErrorPx)}px)`
+                    : ikStatus === 'unreachable'
+                      ? `IK · Unreachable (${Math.round(ikErrorPx)}px)`
+                      : 'IK · Invalid';
+              return (
+                <g
+                  class={`canvas-bone-ik-layer is-ik-${ikStatus}`}
+                  data-testid="bone-ik-overlay-layer"
+                >
+                  {tetherDist > 1 && (
+                    <line
+                      class="canvas-bone-ik-tether"
+                      x1={activeIkEvalEndEffector.tailX}
+                      y1={activeIkEvalEndEffector.tailY}
+                      x2={targetPt.x}
+                      y2={targetPt.y}
+                      stroke-width={sw * 1.1}
+                      stroke-dasharray={`${4 * invZoom} ${3 * invZoom}`}
+                      pointer-events="none"
+                    />
+                  )}
+                  <g
+                    class={`canvas-bone-ik-target is-ik-${ikStatus}`}
+                    transform={`translate(${targetPt.x}, ${targetPt.y})`}
+                    data-bone-handle="ik-target"
+                    data-rig-id={rig.id}
+                    data-bone-id={activeIkEndEffector.id}
+                    data-ik-status={ikStatus}
+                    data-testid={`bone-ik-target-${activeIkEndEffector.id}`}
+                    pointer-events={interactive ? 'all' : 'none'}
+                  >
+                    <circle r={hitR * 1.7} fill="transparent" />
+                    <circle
+                      class="canvas-bone-ik-ring"
+                      r={reticleR}
+                      stroke-width={sw * 1.35}
+                    />
+                    <line x1={-crosshairOut} y1={0} x2={-crosshairGap} y2={0} stroke-width={sw} />
+                    <line x1={crosshairGap} y1={0} x2={crosshairOut} y2={0} stroke-width={sw} />
+                    <line x1={0} y1={-crosshairOut} x2={0} y2={-crosshairGap} stroke-width={sw} />
+                    <line x1={0} y1={crosshairGap} x2={0} y2={crosshairOut} stroke-width={sw} />
+                    <circle class="canvas-bone-ik-core" r={handleR * 0.55} />
+                  </g>
+                  <g
+                    class={`canvas-bone-ik-status-badge is-ik-${ikStatus}`}
+                    transform={`translate(${targetPt.x + 15 * invZoom}, ${targetPt.y - 12 * invZoom})`}
+                    data-testid="bone-ik-status-badge"
+                    data-ik-status={ikStatus}
+                    pointer-events="none"
+                  >
+                    <text font-size={9.5 * invZoom} dominant-baseline="central">
+                      {statusLabel}
+                    </text>
+                  </g>
+                </g>
+              );
+            })()}
           </g>
         );
       })}

@@ -11189,6 +11189,106 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   font-size: 10.5px;
 }
 
+/* Phase 2D: Native IK Overlay & Contextual Disabled Tool State */
+.tool-rack-group-trigger.is-disabled,
+.tool-rack-group-trigger:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+
+.canvas-bone-item.is-ik-chain .canvas-bone-polygon {
+  stroke: #38bdf8;
+  fill: rgba(56, 189, 248, 0.22);
+}
+
+.canvas-bone-item.is-ik-end-effector .canvas-bone-polygon {
+  stroke: #34d399;
+  fill: rgba(52, 211, 153, 0.28);
+}
+
+.canvas-bone-item.is-ik-clamped .canvas-bone-polygon {
+  stroke: #f59e0b;
+  fill: rgba(245, 158, 11, 0.24);
+}
+
+.canvas-bone-ik-tether {
+  stroke: #38bdf8;
+  opacity: 0.85;
+}
+
+.canvas-bone-ik-layer.is-ik-constrained .canvas-bone-ik-tether {
+  stroke: #f59e0b;
+}
+
+.canvas-bone-ik-layer.is-ik-unreachable .canvas-bone-ik-tether,
+.canvas-bone-ik-layer.is-ik-invalid .canvas-bone-ik-tether {
+  stroke: #f87171;
+}
+
+.canvas-bone-ik-target {
+  cursor: grab;
+  stroke: #34d399;
+}
+
+.canvas-bone-ik-target:active {
+  cursor: grabbing;
+}
+
+.canvas-bone-ik-target .canvas-bone-ik-ring {
+  fill: rgba(16, 185, 129, 0.14);
+}
+
+.canvas-bone-ik-target .canvas-bone-ik-core {
+  fill: #34d399;
+  stroke: none;
+}
+
+.canvas-bone-ik-target.is-ik-constrained {
+  stroke: #f59e0b;
+}
+
+.canvas-bone-ik-target.is-ik-constrained .canvas-bone-ik-ring {
+  fill: rgba(245, 158, 11, 0.16);
+}
+
+.canvas-bone-ik-target.is-ik-constrained .canvas-bone-ik-core {
+  fill: #f59e0b;
+}
+
+.canvas-bone-ik-target.is-ik-unreachable,
+.canvas-bone-ik-target.is-ik-invalid {
+  stroke: #f87171;
+}
+
+.canvas-bone-ik-target.is-ik-unreachable .canvas-bone-ik-ring,
+.canvas-bone-ik-target.is-ik-invalid .canvas-bone-ik-ring {
+  fill: rgba(248, 113, 113, 0.16);
+}
+
+.canvas-bone-ik-target.is-ik-unreachable .canvas-bone-ik-core,
+.canvas-bone-ik-target.is-ik-invalid .canvas-bone-ik-core {
+  fill: #f87171;
+}
+
+.canvas-bone-ik-status-badge text {
+  font-weight: 700;
+  fill: #a7f3d0;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.92);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.canvas-bone-ik-status-badge.is-ik-constrained text {
+  fill: #fde68a;
+}
+
+.canvas-bone-ik-status-badge.is-ik-unreachable text,
+.canvas-bone-ik-status-badge.is-ik-invalid text {
+  fill: #fecaca;
+}
+
 /* Light Studio Theme Overrides for Phase 2B */
 [data-studio-theme="light"] .tool-rail.is-animation-studio {
   background: linear-gradient(180deg, rgba(217, 119, 6, 0.08) 0%, transparent 120px), #f8fafc;

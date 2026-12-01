@@ -87,6 +87,7 @@ export const STUDIO_ICON_PATHS: Record<string, string> = {
   boneBind: 'M10 13a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7L11 6.3M14 11a4 4 0 0 0-5.7 0L5.5 13.8a4 4 0 0 0 5.7 5.7l1.8-1.8',
   boneUnbind: 'M9 15l-2 2a3.5 3.5 0 0 1-5-5l2-2m11-1 2-2a3.5 3.5 0 0 1 5 5l-2 2M4 4l16 16',
   bonePose: 'M12 5a2 2 0 1 0 0 .01M12 7v6l-4 5m4-5 4 5M7 10l5 1 5-2',
+  boneIk: 'M4 18a2 2 0 1 0 0 .01M5.5 16.5L11 11m0 0a2 2 0 1 0 0 .01M12.5 11.5L16 14m2-9a3 3 0 1 0 0 6a3 3 0 1 0 0-6m0-2v2m0 6v2m-5-5h2m6 0h2',
   boneAnchor: 'M12 5a2 2 0 1 0 0 .01M12 7v12M7 11h10M5 15a7 7 0 0 0 14 0',
   rigReset: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5',
 };

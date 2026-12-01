@@ -98,6 +98,14 @@ export const ANIMATION_TOOL_DISPATCH_SPECS: Readonly<
     usesTransientPose: true,
     intent: 'Drives transient live FK pose preview respecting Joint Types & limits without mutating Rest Pose.',
   },
+  'bone-ik': {
+    id: 'bone-ik',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['transient-pose'],
+    usesTransientPose: true,
+    intent: 'Solves 2D Constrained CCD Inverse Kinematics on a selected end effector into transient live pose preview without mutating Rest Pose.',
+  },
   'bone-anchor': {
     id: 'bone-anchor',
     interactionSurface: 'bone-canvas-overlay',
@@ -222,6 +230,16 @@ export const bonePoseTool = createAnimationToolHandler({
   cursor: 'grab',
 });
 
+export const boneIkTool = createAnimationToolHandler({
+  id: 'bone-ik',
+  label: 'IK',
+  description: 'Drag the IK Target handle to pose the selected end effector chain via Constrained CCD without mutating Rest Pose.',
+  group: 'rig-ik',
+  icon: 'boneIk',
+  shortcut: 'I',
+  cursor: 'crosshair',
+});
+
 export const boneAnchorTool = createAnimationToolHandler({
   id: 'bone-anchor',
   label: 'Anchor',
@@ -241,5 +259,6 @@ export const ALL_ANIMATION_TOOLS: readonly CanvasToolHandler[] = [
   boneBindTool,
   boneUnbindTool,
   bonePoseTool,
+  boneIkTool,
   boneAnchorTool,
 ];

@@ -383,8 +383,17 @@ Execute on the target desktop browser (Chrome/Edge on Windows 10) against a fres
 - [ ] Test on the target Windows 10 laptop (or Chrome DevTools **4× CPU throttle** + **Slow 3G / cache disabled** cold load): confirm shell boots cleanly with zero uncaught errors and interactive lag stays acceptable during pan/zoom/drag.
 - [ ] Open `Help -> Scene Profiler & Health`, click **`Run Live Profile`**, and verify all 8 engine stages report healthy timings without freezing the UI; optionally run `npm run benchmark -- --scale=medium` locally to record baseline numbers.
 
+### Phase 2D — Native Inverse Kinematics (IK)
 
-
-
-
-
+- **Implementation status:** **Implemented** and **Verified locally** (2026-12-01).
+- **Implemented scope:**
+  1. **Pure 2D Constrained CCD IK Solver (`src/engines/rig/ikSolver.ts`, `src/engines/rig/index.ts`):** Deterministic, non-mutating Constrained CCD solver using FOLIO's cached `PreparedRig` and `evaluatePreparedRigFkIntoBuffer` FK kernel with exact $O(I \cdot N)$ upward-sweep propagation. Enforces `hinge`, `slider`, `free`, `fixed`, `anchor` capability, and `rootAnchor.pinned`; preserves `stretch`/`squashStretch` and off-chain sibling poses; reports `reached | constrained | unreachable | invalid`, `errorPx`, `iterations`, `clampedBoneIds`, `chainBoneIds`, and structured diagnostics.
+  2. **Contextual Animation IK Tool & Interactive Canvas Target (`src/core/tools/operationContract.ts`, `src/engines/canvas/tools/animation-tools.ts`, `studioRegistry.ts`, `BoneCanvasOverlay.tsx`, `Canvas.tsx`, `useRigEditorController.ts`, `ToolRail.tsx`, `ToolOptionsBar.tsx`, `App.tsx`, `global.css`):** Added `bone-ik` (shortcut `I` in Animation Mode only; Design Mode stays strictly at 30 tools where `I` remains Eyedropper). Disabled when no valid rig/end-effector is selected with automatic fallback to `bone-select`. Dragging the Canvas IK Target reticle updates transient `DocumentRigPoseInput` live without mutating Rest Pose or design geometry, and records directly into `AnimationClip.boneTracks` via existing `Record Rig Pose` and Native Commands.
+  3. **Benchmark (`scripts/rigIkBenchmark.ts`, `scripts/run-rig-ik-benchmark.mjs`, `npm run benchmark:rig:ik`):** Covers short (2–3), medium (8–10), and long (24–48) bone chains (`short-2-bone` 0.087ms, `medium-8-bone` 0.088ms, `long-24-bone` 0.596ms, `long-48-bone-mixed` 0.978ms, `Det: OK`).
+- **Local Automated Gate (2026-12-01):**
+  - `npm run check` (`tsc --noEmit`): **PASS** (0 errors).
+  - Unit & integration suites: `tests/boneIkPhase2d.test.tsx` (15/15), `tests/boneEditorPhase2b.test.tsx` (19/19), `tests/boneAnimationTimelinePhase2c.test.tsx` (5/5), `tests/vectorTools.test.ts` (13/13), `tests/workspaceModules.test.ts` (13/13), `tests/precisionTools.test.ts` (27/27), `tests/p03SubsystemBoundaries.test.ts` (23/23) — all **PASS**. Full `npm run test:unit`: 138/139 files passed after fixing `vectorTools.test.ts` and `App.tsx` line budget (sole remaining failure is pre-existing `tests/p12QualityFoundation.test.ts` checking for absent `package-lock.json` in this container).
+  - Real Chromium E2E suites (`npx vitest run --fileParallelism=false tests/boneIkPhase2d.browser.test.mjs tests/boneEditorPhase2b.browser.test.mjs`): **PASS** (2 files / 3 tests, including disabled-IK guard, 2-bone IK drag, status badge `reached`, untouched Rest Pose, keyframe recording, playback, Undo/Redo, and IndexedDB reload persistence with 0 console/page errors).
+  - Benchmarks: `npm run benchmark:rig:ik` and `npm run benchmark:rig` both **PASS** (`Det: OK`).
+- **Pending / Not Claimed:**
+  - Windows 10 manual browser acceptance, external GitHub Actions CI on pushed commit, and PR #17 merge remain **pending**.

@@ -73,12 +73,15 @@ import {
 } from './BoneCanvasOverlay';
 import {
   computeLiveBonePoseFromDrag,
+  createRigFkScratchBuffer,
   evaluateRigFk,
+  solveRigIk,
   updateBoneFromEndpointDrag,
   updateBoneFromHeadDrag,
   updateBoneFromRotationDrag,
   updateRigRootAnchor,
   type BonePoseDragMode,
+  type RigFkScratchBuffer,
 } from '../rig';
 import { isAutoLayoutContainer } from './autoLayoutHandles';
 import { CanvasSceneLayer, type LiveEraserPreview } from './CanvasSceneLayer';
@@ -330,8 +333,16 @@ export function Canvas({
         initialPose: BonePose | undefined;
         pointerId: number;
       }
+    | {
+        kind: 'ik-target';
+        rigId: string;
+        endEffectorBoneId: string;
+        basePoses: Record<string, BonePose>;
+        pointerId: number;
+      }
     | null
   >(null);
+  const ikScratchRef = useRef<RigFkScratchBuffer | null>(null);
   const [draftCreateBone, setDraftCreateBone] = useState<DraftCreateBonePreview | null>(null);
   const [hoveredBoneId, setHoveredBoneId] = useState<string | null>(null);
   const [hoveredRigNodeId, setHoveredRigNodeId] = useState<string | null>(null);
@@ -1741,6 +1752,89 @@ export function Canvas({
         return;
       }
 
+      if (toolId === 'bone-ik') {
+        const solveAndApplyIk = (
+          rigId: string,
+          endEffectorBoneId: string,
+          targetPoint: { x: number; y: number },
+          basePoses: Record<string, BonePose>,
+        ) => {
+          const rig = rigEditor.rigs.find((entry) => entry.id === rigId);
+          if (!rig) return false;
+          if (!ikScratchRef.current || ikScratchRef.current.capacity < rig.bones.length) {
+            ikScratchRef.current = createRigFkScratchBuffer(Math.max(16, rig.bones.length));
+          }
+          const result = solveRigIk(rig, {
+            endEffectorBoneId,
+            target: targetPoint,
+            initialPoses: basePoses,
+            scratch: ikScratchRef.current,
+          });
+          if (!result.valid) {
+            rigEditor.onNotice?.(result.diagnostics[0]?.message ?? 'Unable to solve IK for this rig.');
+            return false;
+          }
+          if (rigEditor.onUpdateLiveRigPose) {
+            rigEditor.onUpdateLiveRigPose(rig.id, result.poses);
+          } else {
+            for (const boneId of result.chainBoneIds) {
+              const pose = result.poses[boneId];
+              if (pose) rigEditor.onUpdateLiveBonePose(rig.id, boneId, pose);
+            }
+          }
+          rigEditor.onUpdateIkFeedback?.({
+            rigId: rig.id,
+            endEffectorBoneId,
+            target: result.target,
+            status: result.status,
+            errorPx: result.errorPx,
+            iterations: result.iterations,
+            chainBoneIds: result.chainBoneIds,
+            clampedBoneIds: result.clampedBoneIds,
+          });
+          return true;
+        };
+
+        if (handleKind === 'ik-target' && hitRigId && hitBoneId) {
+          rigEditor.onSelectBone(hitRigId, hitBoneId);
+          const basePoses = { ...(rigEditor.activePosesByRigId[hitRigId] ?? {}) };
+          rigDragRef.current = {
+            kind: 'ik-target',
+            rigId: hitRigId,
+            endEffectorBoneId: hitBoneId,
+            basePoses,
+            pointerId: event.pointerId,
+          };
+          captureRigPointer();
+        } else if (
+          hitRigId &&
+          hitBoneId &&
+          (hitRigId !== rigEditor.selectedRigId || hitBoneId !== rigEditor.selectedBoneId)
+        ) {
+          rigEditor.onSelectBone(hitRigId, hitBoneId);
+          rigEditor.onUpdateIkFeedback?.(null);
+        } else if (rigEditor.selectedRigId && rigEditor.selectedBoneId) {
+          const rigId = rigEditor.selectedRigId;
+          const endEffectorBoneId = rigEditor.selectedBoneId;
+          const basePoses = { ...(rigEditor.activePosesByRigId[rigId] ?? {}) };
+          if (solveAndApplyIk(rigId, endEffectorBoneId, canvasPt, basePoses)) {
+            rigDragRef.current = {
+              kind: 'ik-target',
+              rigId,
+              endEffectorBoneId,
+              basePoses,
+              pointerId: event.pointerId,
+            };
+            captureRigPointer();
+          }
+        } else {
+          rigEditor.onNotice?.('Select a bone in a valid rig to use IK.');
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
       if (toolId === 'bone-joint') {
         if (hitRigId && hitBoneId) {
           rigEditor.onCycleBoneJoint(hitRigId, hitBoneId);
@@ -1954,6 +2048,40 @@ export function Canvas({
           );
           if (nextPose) {
             rigEditor.onUpdateLiveBonePose(rig.id, drag.boneId, nextPose);
+          }
+        }
+      } else if (drag.kind === 'ik-target') {
+        const rig = rigEditor.rigs.find((entry) => entry.id === drag.rigId);
+        if (rig) {
+          if (!ikScratchRef.current || ikScratchRef.current.capacity < rig.bones.length) {
+            ikScratchRef.current = createRigFkScratchBuffer(Math.max(16, rig.bones.length));
+          }
+          const currentPoses = rigEditor.activePosesByRigId[rig.id] ?? drag.basePoses;
+          const result = solveRigIk(rig, {
+            endEffectorBoneId: drag.endEffectorBoneId,
+            target: canvasPt,
+            initialPoses: currentPoses,
+            scratch: ikScratchRef.current,
+          });
+          if (result.valid) {
+            if (rigEditor.onUpdateLiveRigPose) {
+              rigEditor.onUpdateLiveRigPose(rig.id, result.poses);
+            } else {
+              for (const boneId of result.chainBoneIds) {
+                const pose = result.poses[boneId];
+                if (pose) rigEditor.onUpdateLiveBonePose(rig.id, boneId, pose);
+              }
+            }
+            rigEditor.onUpdateIkFeedback?.({
+              rigId: rig.id,
+              endEffectorBoneId: drag.endEffectorBoneId,
+              target: result.target,
+              status: result.status,
+              errorPx: result.errorPx,
+              iterations: result.iterations,
+              chainBoneIds: result.chainBoneIds,
+              clampedBoneIds: result.clampedBoneIds,
+            });
           }
         }
       }
@@ -2605,6 +2733,7 @@ export function Canvas({
               draftCreateBone={draftCreateBone}
               hoveredBoneId={hoveredBoneId}
               hoveredNodeId={hoveredRigNodeId}
+              ikFeedback={rigEditor.ikFeedback ?? null}
               invZoom={invZoom}
               interactive={isAnimationCanvasToolId(toolId)}
             />

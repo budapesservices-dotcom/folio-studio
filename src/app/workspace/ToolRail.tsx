@@ -47,6 +47,8 @@ export interface ToolRailProps {
   templateInsertMode: TemplateInsertMode;
   canUndo: boolean;
   canRedo: boolean;
+  disabledToolIds?: ReadonlySet<CanvasToolId>;
+  disabledToolReasons?: Readonly<Partial<Record<CanvasToolId, string>>>;
   colorSwatch?: ToolRailColorSwatchProps;
   onCloseTopMenus: () => void;
   onToggleToolRack: (groupId: string | null) => void;
@@ -68,6 +70,7 @@ interface ToolRailInnerProps {
   templateInsertMode: TemplateInsertMode;
   canUndo: boolean;
   canRedo: boolean;
+  disabledToolKey: string;
   hasColorSwatch: boolean;
   swatchFillColor: string;
   swatchStrokeColor: string;
@@ -85,6 +88,7 @@ const ToolRailInner = memo(function ToolRailInner({
   templateInsertMode,
   canUndo,
   canRedo,
+  disabledToolKey: _disabledToolKey,
   hasColorSwatch,
   swatchFillColor,
   swatchStrokeColor,
@@ -92,6 +96,8 @@ const ToolRailInner = memo(function ToolRailInner({
   propsRef,
 }: ToolRailInnerProps) {
   const isAnimationMode = workspaceMode === 'animation';
+  const disabledToolIds = propsRef.current.disabledToolIds;
+  const disabledToolReasons = propsRef.current.disabledToolReasons;
   const resolveTool = (toolId: CanvasToolId) => propsRef.current.resolveTool(toolId);
   const onCloseTopMenus = () => propsRef.current.onCloseTopMenus();
   const onToggleToolRack = (groupId: string | null) => propsRef.current.onToggleToolRack(groupId);
@@ -133,7 +139,7 @@ const ToolRailInner = memo(function ToolRailInner({
             ? 'VECTOR STUDIO'
             : 'TOOL RACK',
         isAnimationMode
-          ? 'Native Rig & Animation Tool Rack: Create bones, edit rest skeleton, configure joints, reparent hierarchy, bind objects, and pose live.'
+          ? 'Native Rig & Animation Tool Rack: Create bones, edit rest skeleton, configure joints, reparent hierarchy, bind objects, pose FK, and solve IK.'
           : activeEditorId === 'component'
             ? 'Adobe Illustrator-grade Vector Craft Studio for Component Canvas: Pen, Curvature, Anchor Point, Pencil, Smooth, Scissors, Shapes, and Pathfinder.'
             : 'Figma-grade Layout & Design Studio for Main Canvas: Selection, Frame, Shapes, Pen, Text, Eyedropper, Measure, and Navigation.',
@@ -153,19 +159,35 @@ const ToolRailInner = memo(function ToolRailInner({
         const activeTool = activeInGroup ? resolveTool(activeCanvasToolId) : null;
         const isSingleTool = group.tools.length === 1;
         const primaryTool = resolveTool(group.tools[0]);
+        const isPrimaryDisabled = isSingleTool && Boolean(disabledToolIds?.has(group.tools[0]));
+        const disabledReason = isPrimaryDisabled ? disabledToolReasons?.[group.tools[0]] : undefined;
         return (
           <div class="tool-rack-group" key={group.id}>
             <button
               type="button"
-              class={'tool-rack-group-trigger ' + (activeInGroup ? 'active' : '') + (toolRackOpen === group.id ? ' open' : '')}
+              class={
+                'tool-rack-group-trigger '
+                + (activeInGroup ? 'active' : '')
+                + (toolRackOpen === group.id ? ' open' : '')
+                + (isPrimaryDisabled ? ' is-disabled' : '')
+              }
+              disabled={isPrimaryDisabled}
+              aria-disabled={isPrimaryDisabled ? 'true' : undefined}
               data-testid={`tool-rack-btn-${group.tools[0]}`}
               data-tool-id={group.tools[0]}
               data-tool-group={group.id}
-              title={isAnimationMode && isSingleTool ? `${primaryTool.label}${primaryTool.shortcut ? ` (${primaryTool.shortcut})` : ''}` : group.label + ' tools'}
+              title={
+                disabledReason
+                  ? `${primaryTool.label} — ${disabledReason}`
+                  : isAnimationMode && isSingleTool
+                    ? `${primaryTool.label}${primaryTool.shortcut ? ` (${primaryTool.shortcut})` : ''}`
+                    : group.label + ' tools'
+              }
               aria-label={isAnimationMode && isSingleTool ? primaryTool.label : group.label + ' tools'}
               aria-pressed={isSingleTool ? activeInGroup : undefined}
               aria-expanded={isSingleTool ? undefined : toolRackOpen === group.id}
               onClick={() => {
+                if (isPrimaryDisabled) return;
                 onCloseTopMenus();
                 if (isSingleTool) {
                   onChooseTool(group.tools[0]);
@@ -175,7 +197,7 @@ const ToolRailInner = memo(function ToolRailInner({
               }}
               onMouseEnter={() => onUpdateToolbarHint(
                 (activeTool ?? primaryTool ?? group).label.toUpperCase(),
-                activeTool ? activeTool.description : isSingleTool ? primaryTool.description : group.description,
+                disabledReason ?? (activeTool ? activeTool.description : isSingleTool ? primaryTool.description : group.description),
                 (activeTool ?? (isSingleTool ? primaryTool : null))?.shortcut
                   ? [`KEY: ${(activeTool ?? primaryTool).shortcut!.toUpperCase()}`]
                   : [],
@@ -341,6 +363,7 @@ const ToolRailInner = memo(function ToolRailInner({
 export function ToolRail(props: ToolRailProps) {
   const propsRef = useRef(props);
   propsRef.current = props;
+  const disabledToolKey = props.disabledToolIds ? Array.from(props.disabledToolIds).sort().join(',') : '';
   return (
     <ToolRailInner
       toolRailRef={props.toolRailRef}
@@ -352,6 +375,7 @@ export function ToolRail(props: ToolRailProps) {
       templateInsertMode={props.templateInsertMode}
       canUndo={props.canUndo}
       canRedo={props.canRedo}
+      disabledToolKey={disabledToolKey}
       hasColorSwatch={Boolean(props.colorSwatch)}
       swatchFillColor={props.colorSwatch?.fillColor ?? ''}
       swatchStrokeColor={props.colorSwatch?.strokeColor ?? ''}

@@ -193,7 +193,7 @@ describe('Phase 2B — Contextual Tool Rack & Mode Isolation', () => {
     const animToolIds = new Set(animationGroups.flatMap((g) => g.tools));
 
     expect(animationGroups).toBe(ANIMATION_TOOL_GROUPS);
-    expect(ANIMATION_CANVAS_TOOL_IDS).toHaveLength(9);
+    expect(ANIMATION_CANVAS_TOOL_IDS).toHaveLength(10);
     expect(DESIGN_CANVAS_TOOL_IDS).toHaveLength(30);
 
     // Every required Animation tool + shared Pan/Zoom is present
@@ -206,6 +206,7 @@ describe('Phase 2B — Contextual Tool Rack & Mode Isolation', () => {
       'bone-bind',
       'bone-unbind',
       'bone-pose',
+      'bone-ik',
       'bone-anchor',
       'hand',
       'scrubby-zoom',
@@ -264,6 +265,9 @@ describe('Phase 2B — Contextual Tool Rack & Mode Isolation', () => {
     expect(findStudioToolByShortcut('p', false, 'main', 'design')).toBe('pen');
     expect(findStudioToolByShortcut('p', false, 'main', 'animation')).toBe('bone-pose');
 
+    expect(findStudioToolByShortcut('i', false, 'main', 'design')).toBe('eyedropper');
+    expect(findStudioToolByShortcut('i', false, 'main', 'animation')).toBe('bone-ik');
+
     expect(findStudioToolByShortcut('a', false, 'main', 'design')).toBe('direct-selection');
     expect(findStudioToolByShortcut('a', false, 'main', 'animation')).toBe('bone-anchor');
 
@@ -279,7 +283,7 @@ describe('Phase 2B — Contextual Tool Rack & Mode Isolation', () => {
   });
 
   it('guarantees animation tool handlers are pure no-ops on design geometry', () => {
-    expect(ALL_ANIMATION_TOOLS).toHaveLength(9);
+    expect(ALL_ANIMATION_TOOLS).toHaveLength(10);
     const dummyInput = {} as never;
     const dummyCtx = {} as never;
     for (const tool of ALL_ANIMATION_TOOLS) {

@@ -93,3 +93,17 @@ export {
   type ReparentBoneResult,
   type SafeDeleteBoneResult,
 } from './rigAuthoring';
+
+export {
+  DEFAULT_IK_DAMPING,
+  DEFAULT_IK_MAX_ITERATIONS,
+  DEFAULT_IK_TOLERANCE_PX,
+  solvePreparedRigIk,
+  solveRigIk,
+  type RigIkDiagnostic,
+  type RigIkDiagnosticCode,
+  type RigIkSolveOptions,
+  type RigIkSolveResult,
+  type RigIkStatus,
+} from './ikSolver';
+

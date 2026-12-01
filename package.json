@@ -20,7 +20,8 @@
     "test:browser": "vitest run --fileParallelism=false .browser.test.mjs",
     "benchmark": "node scripts/run-benchmark.mjs",
     "benchmark:motion": "node scripts/run-motion-benchmark.mjs",
-    "benchmark:rig": "node scripts/run-rig-benchmark.mjs"
+    "benchmark:rig": "node scripts/run-rig-benchmark.mjs",
+    "benchmark:rig:ik": "node scripts/run-rig-ik-benchmark.mjs"
   },
   "dependencies": {
     "preact": "10.29.8"

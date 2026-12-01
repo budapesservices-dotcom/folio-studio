@@ -325,6 +325,7 @@ export function ToolOptionsBar({
       'bone-bind': 'Click a Canvas object to bind it to the selected bone',
       'bone-unbind': 'Click a bound Canvas object to unbind it from its bone',
       'bone-pose': 'Drag a bone or handle to preview Live Pose (non-destructive; Reset Pose restores Rest Pose)',
+      'bone-ik': 'Drag the IK Target handle to pose the end effector chain (transient live pose; Record Rig Pose saves keyframes)',
       'bone-anchor': 'Drag the Root Anchor pin to reposition or anchor the skeleton root',
     };
     return (

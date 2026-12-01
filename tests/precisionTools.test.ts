@@ -477,14 +477,14 @@ describe('On-Canvas Smart Handles, Alt-Hover Redlines & Smart Measure (Breakthro
 });
 
 describe('Existing Tool Quality, Precision & Efficiency Polish (Zero New Tools)', () => {
-  it('strictly preserves exact tool counts (30 design tools, 9 animation tools, 6 Wave 1 tools)', () => {
+  it('strictly preserves exact tool counts (30 design tools, 10 animation tools, 6 Wave 1 tools)', () => {
     const studioTools = studioToolRegistry.list();
     const designTools = studioTools.filter((tool) => !tool.id.startsWith('bone-'));
     const animationTools = studioTools.filter((tool) => tool.id.startsWith('bone-'));
     expect(designTools).toHaveLength(30);
-    expect(animationTools).toHaveLength(9);
-    expect(studioTools).toHaveLength(39);
-    expect(new Set(studioTools.map((tool) => tool.id)).size).toBe(39);
+    expect(animationTools).toHaveLength(10);
+    expect(studioTools).toHaveLength(40);
+    expect(new Set(studioTools.map((tool) => tool.id)).size).toBe(40);
     expect(canvasToolRegistry.list()).toHaveLength(6);
   });
 

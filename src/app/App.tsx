@@ -385,7 +385,14 @@ export function App() {
     openShortcutsModal: dialogs.openShortcutsModal,
     copySelection: selectionActions.copySelection, cutSelection: selectionActions.cutSelection,
     pasteSelection: selectionActions.pasteSelection, duplicateSelection: selectionActions.duplicateSelection,
-    chooseCanvasTool: toolShell.chooseCanvasTool, setNotice,
+    chooseCanvasTool: (toolId, target) => {
+      if (toolId === 'bone-ik' && !canUseIkToolRef.current) {
+        setNotice('Select a bone in a valid rig to enable IK.');
+        return;
+      }
+      toolShell.chooseCanvasTool(toolId, target);
+    },
+    setNotice,
     onZoomStep: (target, action) => chromeActionsRef.current?.stepWorkspaceZoom(target, action),
     onArrangeOrder: (target, action) => selectionActions.handleArrangeOrder(target, action),
     onToggleSelectedProperty: (target, property) => {
@@ -550,11 +557,19 @@ export function App() {
     onNotice: setNotice,
   });
 
+  const canUseIkToolRef = useRef(false);
+  canUseIkToolRef.current = rigEditor.canUseIkTool;
   hasSelectedBoneRef.current = Boolean(rigEditor.activeRig && rigEditor.activeBone);
   deleteSelectedBoneRef.current =
     rigEditor.activeRig && rigEditor.activeBone
       ? () => rigEditor.deleteBone(rigEditor.activeRig!.id, rigEditor.activeBone!.id)
       : null;
+
+  useEffect(() => {
+    if (workspaceToolMode === 'animation' && toolShell.activeCanvasToolId === 'bone-ik' && !rigEditor.canUseIkTool) {
+      toolShell.chooseCanvasTool('bone-select', effectiveToolEditorId);
+    }
+  }, [workspaceToolMode, toolShell.activeCanvasToolId, rigEditor.canUseIkTool, effectiveToolEditorId, toolShell.chooseCanvasTool]);
 
   const pathStudio = useCanvasPathStudioBridge({ motion, inspectorSelectedNode, setNotice });
 
@@ -733,6 +748,8 @@ export function App() {
         templateInsertMode={pageActions.templateInsertMode}
         canUndo={focusedEditor.state.past.length > 0}
         canRedo={focusedEditor.state.future.length > 0}
+        disabledToolIds={rigEditor.disabledAnimationToolIds}
+        disabledToolReasons={rigEditor.disabledAnimationToolReasons}
         colorSwatch={{
           fillColor: toolShell.toolOptions.fillColor,
           strokeColor: toolShell.toolOptions.strokeColor,
@@ -744,7 +761,13 @@ export function App() {
         }}
         onCloseTopMenus={() => toolShell.setOpenMenu(null)}
         onToggleToolRack={toolShell.setToolRackOpen}
-        onChooseTool={(toolId) => toolShell.chooseCanvasTool(toolId, effectiveToolEditorId)}
+        onChooseTool={(toolId) => {
+          if (toolId === 'bone-ik' && !rigEditor.canUseIkTool) {
+            setNotice('Select a bone in a valid rig to enable IK.');
+            return;
+          }
+          toolShell.chooseCanvasTool(toolId, effectiveToolEditorId);
+        }}
         onTemplateInsertModeChange={pageActions.setTemplateInsertMode}
         onInsertTemplate={pageActions.insertTemplate}
         onUndo={() => focusedCommandClient.undo()}
