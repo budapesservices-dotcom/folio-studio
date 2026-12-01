@@ -1461,8 +1461,11 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
     transformTokens.push(
       'translate(var(--folio-tx), var(--folio-ty)) rotate(var(--folio-rot)) scale(var(--folio-sx), var(--folio-sy))',
     );
+    const baseSelector = nodeId.includes('__')
+      ? `[data-folio-component] ${attrSelector}${attrSelector}, ${attrSelector}`
+      : attrSelector;
     lines.push(
-      `${attrSelector} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform: ${transformTokens.join(' ')}; }`,
+      `${baseSelector} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform: ${transformTokens.join(' ')}; }`,
     );
     if (cfg.isMaskBase) {
       const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;

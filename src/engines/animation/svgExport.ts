@@ -1323,8 +1323,10 @@ export function buildNodeSvgSmilAnimationsForClips(
       motionPaths: winningMotionPaths.length > 0 ? winningMotionPaths : undefined,
     };
     const clipOwnsNodeRotation = rotationOwnerIdx === idx;
+    const suppressStaticRotation =
+      rotationOwnerIdx !== undefined ? !clipOwnsNodeRotation : rotateTags.length > 0;
     const bundle = buildNodeSvgSmilAnimations(node, filteredClip, allNodes, {
-      suppressStaticRotation: rotationOwnerIdx !== undefined && !clipOwnsNodeRotation,
+      suppressStaticRotation,
     });
     if (!bundle) return;
     if (bundle.wrapperSmilMarkup) {

@@ -1,6 +1,7 @@
 export {
   DEFAULT_DELTA_HISTORY_LIMIT,
   applyProjectDelta,
+  mergeCoalescedProjectDelta,
   commitDeltaCoalesceGroup,
   computeProjectDelta,
   countDeltaTouchedNodes,

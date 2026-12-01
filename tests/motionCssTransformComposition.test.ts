@@ -620,7 +620,7 @@ describe('Phase 1 Final Parity — CSS Transform Composition & Cross-Runtime Con
           offsetPx: 0,
           reverse: false,
           constantSpeed: true,
-          loopMode: 'clamp',
+          loopMode: 'none',
         },
       ],
     };
@@ -693,5 +693,69 @@ describe('Phase 1 Final Parity — CSS Transform Composition & Cross-Runtime Con
     expect(staticRotSmil).not.toBeNull();
     const rotateTagCount = (staticRotSmil!.wrapperSmilMarkup.match(/type="rotate"/g) ?? []).length;
     expect(rotateTagCount).toBe(1);
+
+    // SVG SMIL does NOT double static rotation when TWO non-rotation clips (x + y) target a statically rotated node
+    const twoNonRotSmil = buildNodeSvgSmilAnimationsForClips(
+      centeredRotatedBox,
+      [cX, cY],
+      complex.page.document.nodes,
+    );
+    expect(twoNonRotSmil).not.toBeNull();
+    expect(twoNonRotSmil!.replacesStaticTransform).toBe(true);
+    const twoNonRotRotateCount = (twoNonRotSmil!.wrapperSmilMarkup.match(/type="rotate"/g) ?? []).length;
+    expect(twoNonRotRotateCount).toBe(1);
+
+    // React TSX specificity guard: Component child with static rotation + 2 transform clips emits
+    // (0, 3, 0) selector `[data-folio-component] [data-folio-id="..."][data-folio-id="..."]`
+    // so Component.css `.fc-comp .fc-child { transform: rotate(30deg); }` (0, 2, 0) cannot override composition.
+    const rotCompChild: RectNode = {
+      ...createRectNode(20),
+      id: 'rot-child',
+      name: 'Rotated Child',
+      x: 10,
+      y: 10,
+      width: 50,
+      height: 50,
+      rotation: 30,
+    };
+    const rawRotComp = {
+      ...buildComponentDefinitionFromNodes([rotCompChild], [rotCompChild.id], 'Rotated Badge')!,
+      id: 'comp-rot-badge',
+    };
+    const rotChildId = rawRotComp.document.nodes[0].id;
+    let rcMove = makeClip('rc-move', rawRotComp.id, 'RC Move', 1000, true, true);
+    rcMove = addKeyframes(rcMove, rotChildId, 'x', [
+      { timeMs: 0, value: rawRotComp.document.nodes[0].x, easing: 'linear' },
+      { timeMs: 1000, value: rawRotComp.document.nodes[0].x + 60, easing: 'linear' },
+    ]);
+    let rcScale = makeClip('rc-scale', rawRotComp.id, 'RC Scale', 1000, true, true);
+    rcScale = addKeyframes(rcScale, rotChildId, 'scale', [
+      { timeMs: 0, value: 1, easing: 'linear' },
+      { timeMs: 1000, value: 1.5, easing: 'linear' },
+    ]);
+    const rotComp = { ...rawRotComp, animations: [rcMove, rcScale] };
+    const rotInst = { ...createComponentInstance(rotComp, 100, 100), id: 'rot-inst' };
+    const reactSpecProj = makeBaseProject([rotInst]);
+    reactSpecProj.project.components = [rotComp];
+
+    const reactSpecFiles = compileFolioProject(reactSpecProj.project, { target: 'react' }).files;
+    const compCssFile = reactSpecFiles.find(
+      (f) => f.path.startsWith('src/components/') && f.path.endsWith('.css'),
+    );
+    const pageCssFile = reactSpecFiles.find(
+      (f) =>
+        f.path.startsWith('src/styles/') &&
+        f.path.endsWith('.css') &&
+        !f.path.endsWith('tokens.css') &&
+        !f.path.endsWith('global.css'),
+    );
+    expect(compCssFile).toBeTruthy();
+    expect(pageCssFile).toBeTruthy();
+    expect(compCssFile!.content).toContain('rotate(30deg)');
+    const scopedRotChild = `rot-inst__${rotChildId}`;
+    expect(pageCssFile!.content).toContain(
+      `[data-folio-component] [data-folio-id="${scopedRotChild}"][data-folio-id="${scopedRotChild}"]`,
+    );
+    expect(pageCssFile!.content).toContain('--folio-rot: 30deg;');
   });
 });

@@ -371,7 +371,7 @@ describe('Real Chromium Verification — CSS @property Multi-Clip Transform Comp
             offsetPx: 0,
             reverse: false,
             constantSpeed: true,
-            loopMode: 'clamp',
+            loopMode: 'none',
           },
         ],
       };
@@ -423,6 +423,8 @@ describe('Real Chromium Verification — CSS @property Multi-Clip Transform Comp
       try {
         // --- Sample 1: t = 500ms ---
         const sample500 = await sampleDomNodesAtTime(browser, trackedIds, 500);
+        expect(sample500.userAgent).toContain('Chrome');
+        console.info('[motion-browser-test] Chromium UA:', sample500.userAgent);
         const canvas500 = evaluateDocumentClipsAtTime(page.document, project.animations, 500);
         const canvasById500 = new Map(canvas500.nodes.map((n) => [n.id, n]));
 
@@ -506,6 +508,22 @@ describe('Real Chromium Verification — CSS @property Multi-Clip Transform Comp
         expect(Math.abs(domB2500.rotDeg)).toBeCloseTo(180, 1);
         expect(domB2500.scaleX).toBeCloseTo(1.5, 2);
         expect(domB2500.scaleY).toBeCloseTo(1.5, 2);
+
+        // --- Sample 2b: Verify React TSX Component.css specificity (0,2,0) cannot override composed component child transform ---
+        await browser.evalJs(`
+          const style = document.createElement('style');
+          style.textContent = '.react-sim-comp .react-sim-child { transform: rotate(30deg); }';
+          // Insert BEFORE the compiled page animation stylesheet just like React TSX imports Component.css before page.css
+          document.head.insertBefore(style, document.head.firstChild);
+          const compWrap = document.querySelector('[data-folio-component="comp-multi"]');
+          const compChild = document.querySelector('[data-folio-id="${scopedChild1}"]');
+          if (compWrap) compWrap.classList.add('react-sim-comp');
+          if (compChild) compChild.classList.add('react-sim-child');
+        `);
+        const reactCascade500 = await sampleDomNodesAtTime(browser, [scopedChild1], 500);
+        expect(reactCascade500.nodes[scopedChild1].tx).toBeCloseTo(30, 1);
+        expect(reactCascade500.nodes[scopedChild1].rotDeg).toBeCloseTo(45, 1);
+        expect(reactCascade500.nodes[scopedChild1].scaleX).toBeCloseTo(1.25, 2);
 
         // --- Sample 3: Verify `prefers-reduced-motion: reduce` disables animations cleanly in Chromium ---
         await browser.send('Emulation.setEmulatedMedia', {
