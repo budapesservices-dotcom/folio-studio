@@ -1,3 +1,4 @@
+import { recoverLegacyBoneTracksOnRawClips } from './boneAnimationModel';
 import {
   sanitizeLogicNodeDataRecord,
   sanitizeNetworkSettingsForPersistence,
@@ -151,6 +152,77 @@ function normalizeLegacyNetworkSettingsOnGraphs(
   };
 }
 
+function recoverLegacyBoneAnimations(
+  candidate: Record<string, unknown>,
+): Record<string, unknown> {
+  let mutated = false;
+
+  const pageRigsById = new Map<string, unknown>();
+  if (Array.isArray(candidate.pages)) {
+    for (const rawPage of candidate.pages) {
+      if (typeof rawPage !== 'object' || rawPage === null || Array.isArray(rawPage)) continue;
+      const pageRecord = rawPage as Record<string, unknown>;
+      if (typeof pageRecord.id !== 'string') continue;
+      const doc = pageRecord.document;
+      if (typeof doc === 'object' && doc !== null && !Array.isArray(doc)) {
+        pageRigsById.set(pageRecord.id, (doc as Record<string, unknown>).rigs);
+      } else {
+        pageRigsById.set(pageRecord.id, undefined);
+      }
+    }
+  }
+
+  let nextAnimations = candidate.animations;
+  if (Array.isArray(candidate.animations)) {
+    const recoveredPageClips = recoverLegacyBoneTracksOnRawClips(
+      candidate.animations,
+      (clip) => (typeof clip.pageId === 'string' ? pageRigsById.get(clip.pageId) : undefined),
+    );
+    if (recoveredPageClips.mutated) {
+      nextAnimations = recoveredPageClips.clips;
+      mutated = true;
+    }
+  }
+
+  let nextComponents = candidate.components;
+  if (Array.isArray(candidate.components)) {
+    let componentsMutated = false;
+    const mappedComponents = candidate.components.map((rawComp) => {
+      if (typeof rawComp !== 'object' || rawComp === null || Array.isArray(rawComp)) {
+        return rawComp;
+      }
+      const compRecord = rawComp as Record<string, unknown>;
+      if (!Array.isArray(compRecord.animations)) return rawComp;
+      const doc = compRecord.document;
+      const compRigs =
+        typeof doc === 'object' && doc !== null && !Array.isArray(doc)
+          ? (doc as Record<string, unknown>).rigs
+          : undefined;
+      const recoveredCompClips = recoverLegacyBoneTracksOnRawClips(
+        compRecord.animations,
+        () => compRigs,
+      );
+      if (!recoveredCompClips.mutated) return rawComp;
+      componentsMutated = true;
+      return {
+        ...compRecord,
+        animations: recoveredCompClips.clips,
+      };
+    });
+    if (componentsMutated) {
+      nextComponents = mappedComponents;
+      mutated = true;
+    }
+  }
+
+  if (!mutated) return candidate;
+  return {
+    ...candidate,
+    ...(nextAnimations !== candidate.animations ? { animations: nextAnimations } : {}),
+    ...(nextComponents !== candidate.components ? { components: nextComponents } : {}),
+  };
+}
+
 /** Normalize any supported native project version to the current v2 schema. */
 export function migrateProjectToV2(input: unknown): FolioProject {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
@@ -161,6 +233,7 @@ export function migrateProjectToV2(input: unknown): FolioProject {
   if (version === 1) return migrateProjectV1ToV2(input as FolioProjectV1);
   if (version === FOLIO_FORMAT_VERSION) {
     let candidate = normalizeLegacyNetworkSettingsOnGraphs(input as Record<string, unknown>);
+    candidate = recoverLegacyBoneAnimations(candidate);
     if (Array.isArray(candidate.pages) && candidate.pages.length > 0) {
       const activePageExists = candidate.pages.some(
         (page) => typeof page === 'object' && page !== null &&

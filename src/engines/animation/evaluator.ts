@@ -58,6 +58,7 @@ import {
 } from './clipResolver';
 import {
   clampBoneTracksToDuration,
+  evaluateClipBonePosesAtTime,
   evaluateClipsBonePosesAtTime,
   mergeDocumentRigPoses,
 } from './boneAnimation';
@@ -2863,11 +2864,10 @@ export function evaluateDocumentWithRigsAtTime(
 
   const clipBonePoses =
     clips && clips.length > 0
-      ? evaluateClipsBonePosesAtTime(
-          options.autoplayOnly ? clips.filter((clip) => clip.autoplay) : clips,
-          timeMs,
-          { exactTime: options.exactTime },
-        )
+      ? evaluateClipsBonePosesAtTime(clips, timeMs, {
+          exactTime: options.exactTime,
+          autoplayOnly: options.autoplayOnly,
+        })
       : {};
   const effectiveRigPoses = mergeDocumentRigPoses(clipBonePoses, rigPosesByRigId);
 
@@ -3027,13 +3027,19 @@ export function evaluateComponentInstanceWithRigsAtTime(
   let componentClipBonePoses: DocumentRigPoseInput = {};
   if (options.evaluateAnimations !== false && component.animations && component.animations.length > 0) {
     const resolvedEntries = resolveComponentClipsPlaybackPolicy(component.animations, options);
-    const activeClips = resolvedEntries
-      .filter((entry) => entry.effectiveAutoplay)
-      .map((entry) => entry.clip);
-    if (activeClips.length > 0) {
-      componentClipBonePoses = evaluateClipsBonePosesAtTime(activeClips, timeMs, {
-        exactTime: options.exactTime,
-      });
+    const activeEntries = options.clipIds
+      ? resolvedEntries.filter((entry) => options.clipIds!.has(entry.clip.id))
+      : resolvedEntries.filter((entry) => entry.effectiveAutoplay);
+    for (let i = 0; i < activeEntries.length; i += 1) {
+      const { clip, effectiveLoop } = activeEntries[i];
+      if (!clip.boneTracks || clip.boneTracks.length === 0) continue;
+      const sampleTime = options.exactTime
+        ? clamp(timeMs, 0, Math.max(1, clip.durationMs))
+        : resolveClipSampleTimeMs(clip.durationMs, timeMs, effectiveLoop);
+      const nextPoses = evaluateClipBonePosesAtTime(clip, sampleTime, { exactTime: true });
+      if (Object.keys(nextPoses).length > 0) {
+        componentClipBonePoses = mergeDocumentRigPoses(componentClipBonePoses, nextPoses);
+      }
     }
   }
   const effectiveComponentRigPoses = mergeDocumentRigPoses(componentClipBonePoses, rigPosesByRigId);

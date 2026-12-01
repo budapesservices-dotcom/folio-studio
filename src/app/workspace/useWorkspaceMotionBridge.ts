@@ -190,7 +190,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     components: mainProject.components,
     activeEditorId,
     animationWorkspaceOpen,
-    motionOpen: false,
+    motionOpen: Boolean(motion.isMotionSurfaceActive),
     motionPlaying: motion.isPlaying,
     motionPreviewActive: motion.previewActive,
     motionPlayheadMs: motion.playheadMs,

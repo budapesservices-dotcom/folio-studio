@@ -1367,7 +1367,12 @@ export function getEffectivePageAnimationDurationMs(
   selectedClip: AnimationClip | null,
 ): number {
   const clipHasAnim = (c: AnimationClip | null) =>
-    Boolean(c && (c.tracks.length > 0 || (c.motionPaths !== undefined && c.motionPaths.length > 0)));
+    Boolean(
+      c &&
+        (c.tracks.length > 0 ||
+          (c.motionPaths !== undefined && c.motionPaths.length > 0) ||
+          (c.boneTracks !== undefined && c.boneTracks.some((bt) => bt.keyframes.length > 0))),
+    );
   let maxDuration = clipHasAnim(selectedClip) ? selectedClip!.durationMs : 0;
   for (const pageClip of project.animations ?? []) {
     if (pageClip.pageId === page.id && pageClip.autoplay && clipHasAnim(pageClip)) {

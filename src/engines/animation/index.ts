@@ -174,7 +174,11 @@ export {
 } from './runtimeClock';
 
 export {
+  BONE_KEYFRAME_TIME_PRECISION_MS,
   clampBoneTracksToDuration,
+  cleanupBoneTracksForDeletedRig,
+  cleanupBoneTracksForDocumentRigs,
+  cleanupBoneTracksForUpdatedRig,
   clipHasBoneKeyframes,
   deleteBoneKeyframeFromClip,
   evaluateBoneTrackAtTime,
@@ -183,14 +187,21 @@ export {
   interpolateBonePose,
   mergeDocumentRigPoses,
   moveBoneKeyframeInClip,
+  normalizeBoneKeyframeTimeMs,
+  normalizeBoneTrackKeyframes,
+  pasteBoneKeyframesInClip,
   recordRigPoseSnapshotInClip,
   removeBoneTrackFromClip,
   sanitizeBonePose,
   sortBoneKeyframes,
   updateBoneKeyframeInClip,
   upsertBoneKeyframeInClip,
+  type BoneKeyframeCollisionPolicy,
+  type BoneTrackCleanupOptions,
   type EvaluateBoneClipsOptions,
+  type NormalizeBoneKeyframesOptions,
 } from './boneAnimation';
+
 
 
 

@@ -32,9 +32,10 @@ import {
 import { moveLayer, moveLayers, removeLayersAndPromoteChildren, groupLayers, ungroupLayers, createClippingMask, removeClippingMask, collapseLegacyCanvasInstances, type LayerDropPosition } from '../core/document/layers';
 import { cleanupDeletedNodeReferences, cleanupDocumentDanglingRigBindings } from '../core/document/nodeReferenceCleanup';
 import {
-  cleanupRigTracksForDeletedBones,
-  cleanupRigTracksForDeletedRig,
-} from '../engines/animation/boneTimeline';
+  cleanupBoneTracksForDeletedRig,
+  cleanupBoneTracksForDocumentRigs,
+  cleanupBoneTracksForUpdatedRig,
+} from '../core/document/boneAnimationModel';
 import {
   applyProjectDelta,
   computeProjectDelta,
@@ -740,9 +741,33 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         }
       }
       const docsEqual = areDocumentsStructurallyEqual(currentComponent.document, cleanedDocument);
-      const nextAnimations = action.animations !== undefined
+      const baseNextAnimations = action.animations !== undefined
         ? (action.animations.length > 0 ? action.animations : undefined)
         : currentComponent.animations;
+      const cleanedBoneAnimations = cleanupBoneTracksForDocumentRigs(
+        baseNextAnimations,
+        cleanedDocument.rigs,
+        { now: action.updatedAt },
+      );
+      let nextAnimations = cleanedBoneAnimations ?? baseNextAnimations;
+      if (cleanedBoneAnimations && currentComponent.animations) {
+        const prevClipById = new Map(currentComponent.animations.map((clip) => [clip.id, clip]));
+        let stabilizedClips = false;
+        const nextStabilized = cleanedBoneAnimations.map((clip) => {
+          if (clip.updatedAt !== action.updatedAt) return clip;
+          const prevClip = prevClipById.get(clip.id);
+          if (!prevClip) return clip;
+          const candidate = { ...clip, updatedAt: prevClip.updatedAt };
+          if (JSON.stringify(candidate) === JSON.stringify(prevClip)) {
+            stabilizedClips = true;
+            return prevClip;
+          }
+          return clip;
+        });
+        if (stabilizedClips) {
+          nextAnimations = nextStabilized;
+        }
+      }
       const animationsEqual = JSON.stringify(currentComponent.animations ?? []) === JSON.stringify(nextAnimations ?? []);
       if (docsEqual && animationsEqual) return state;
       const prunedBase = pruneComponentContractForDocument(currentComponent, cleanedDocument);
@@ -1168,13 +1193,15 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       });
       if (!nextProject) return state;
       if (action.address.owner.kind === 'page') {
-        const cleanedAnimations = cleanupRigTracksForDeletedBones(nextProject.animations, action.rig);
+        const cleanedAnimations = cleanupBoneTracksForUpdatedRig(nextProject.animations, action.rig, {
+          pageId: action.address.owner.id,
+        });
         if (cleanedAnimations) {
           nextProject = { ...nextProject, animations: cleanedAnimations };
         }
       } else if (action.address.owner.kind === 'component') {
         const targetComp = nextProject.components.find((c) => c.id === action.address.owner.id);
-        const cleanedAnimations = cleanupRigTracksForDeletedBones(targetComp?.animations, action.rig);
+        const cleanedAnimations = cleanupBoneTracksForUpdatedRig(targetComp?.animations, action.rig);
         if (targetComp && cleanedAnimations) {
           nextProject = {
             ...nextProject,
@@ -1209,13 +1236,15 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       });
       if (!nextProject) return state;
       if (action.address.owner.kind === 'page') {
-        const cleanedAnimations = cleanupRigTracksForDeletedRig(nextProject.animations, action.rigId);
+        const cleanedAnimations = cleanupBoneTracksForDeletedRig(nextProject.animations, action.rigId, {
+          pageId: action.address.owner.id,
+        });
         if (cleanedAnimations) {
           nextProject = { ...nextProject, animations: cleanedAnimations };
         }
       } else if (action.address.owner.kind === 'component') {
         const targetComp = nextProject.components.find((c) => c.id === action.address.owner.id);
-        const cleanedAnimations = cleanupRigTracksForDeletedRig(targetComp?.animations, action.rigId);
+        const cleanedAnimations = cleanupBoneTracksForDeletedRig(targetComp?.animations, action.rigId);
         if (targetComp && cleanedAnimations) {
           nextProject = {
             ...nextProject,

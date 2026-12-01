@@ -626,29 +626,82 @@ export function useRigEditorController({
   const resetBonePose = useCallback(
     (rigId: string, boneId: string, scope: EditorTarget = activeScope) => {
       const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      const evaluated = scope === 'component' ? evaluatedComponentRigs : evaluatedMainRigs;
+      const evalBone = evaluated?.resultsByRigId[rigId]?.bonesById[boneId];
+      const hasEvaluatedNonRest = Boolean(
+        evalBone &&
+          (Math.abs(evalBone.clampedLocalPose.rotationDeg) > 1e-4 ||
+            Math.abs(evalBone.clampedLocalPose.translateX) > 1e-4 ||
+            Math.abs(evalBone.clampedLocalPose.translateY) > 1e-4 ||
+            Math.abs(evalBone.clampedLocalPose.stretch - 1) > 1e-4),
+      );
       setter((prev) => {
         const rigPoses = prev[rigId];
-        if (!rigPoses || !(boneId in rigPoses)) return prev;
-        const nextRigPoses = { ...rigPoses };
-        delete nextRigPoses[boneId];
-        return { ...prev, [rigId]: nextRigPoses };
+        if (!hasEvaluatedNonRest) {
+          if (!rigPoses || !(boneId in rigPoses)) return prev;
+          const nextRigPoses = { ...rigPoses };
+          delete nextRigPoses[boneId];
+          return { ...prev, [rigId]: nextRigPoses };
+        }
+        return {
+          ...prev,
+          [rigId]: {
+            ...(rigPoses ?? {}),
+            [boneId]: {
+              rotationDeg: 0,
+              translateX: 0,
+              translateY: 0,
+              slide: 0,
+              stretch: 1,
+            },
+          },
+        };
       });
     },
-    [activeScope],
+    [activeScope, evaluatedMainRigs, evaluatedComponentRigs],
   );
 
   const resetRigPose = useCallback(
     (rigId: string, scope: EditorTarget = activeScope) => {
       const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      const evaluated = scope === 'component' ? evaluatedComponentRigs : evaluatedMainRigs;
+      const evalRig = evaluated?.resultsByRigId[rigId];
+      const neutralOverrides: Record<string, BonePose> = {};
+      if (evalRig) {
+        for (const boneState of Object.values(evalRig.bonesById)) {
+          const p = boneState.clampedLocalPose;
+          if (
+            Math.abs(p.rotationDeg) > 1e-4 ||
+            Math.abs(p.translateX) > 1e-4 ||
+            Math.abs(p.translateY) > 1e-4 ||
+            Math.abs(p.stretch - 1) > 1e-4
+          ) {
+            neutralOverrides[boneState.boneId] = {
+              rotationDeg: 0,
+              translateX: 0,
+              translateY: 0,
+              slide: 0,
+              stretch: 1,
+            };
+          }
+        }
+      }
+      const hasClipOverrides = Object.keys(neutralOverrides).length > 0;
       setter((prev) => {
-        if (!(rigId in prev)) return prev;
-        const next = { ...prev };
-        delete next[rigId];
-        return next;
+        if (!hasClipOverrides) {
+          if (!(rigId in prev)) return prev;
+          const next = { ...prev };
+          delete next[rigId];
+          return next;
+        }
+        return {
+          ...prev,
+          [rigId]: neutralOverrides,
+        };
       });
       onNotice('Reset rig to rest pose.');
     },
-    [activeScope, onNotice],
+    [activeScope, evaluatedMainRigs, evaluatedComponentRigs, onNotice],
   );
 
   const resetAllPoses = useCallback(

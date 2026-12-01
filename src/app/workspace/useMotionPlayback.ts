@@ -541,7 +541,9 @@ export function useMotionPlayback({
         isNewClip = true;
       }
 
-      const clipPosesAtPlayhead = activeClip ? evaluateClipBonePosesAtTime(activeClip, playheadMs) : {};
+      const clipPosesAtPlayhead = activeClip
+        ? evaluateClipBonePosesAtTime(activeClip, playheadMs, { exactTime: true })
+        : {};
       const mergedPoses = mergeDocumentRigPoses(clipPosesAtPlayhead, rigPosesByRigId);
       const effectivePose: BonePose = poseOverride ?? mergedPoses[rigId]?.[boneId] ?? {};
 
@@ -606,7 +608,9 @@ export function useMotionPlayback({
         isNewClip = true;
       }
 
-      const clipPosesAtPlayhead = activeClip ? evaluateClipBonePosesAtTime(activeClip, playheadMs) : {};
+      const clipPosesAtPlayhead = activeClip
+        ? evaluateClipBonePosesAtTime(activeClip, playheadMs, { exactTime: true })
+        : {};
       const mergedPoses = mergeDocumentRigPoses(clipPosesAtPlayhead, rigPosesByRigId);
 
       const nextClip = recordRigPoseSnapshotInClip(

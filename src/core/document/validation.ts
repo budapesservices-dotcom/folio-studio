@@ -1836,20 +1836,37 @@ export function isAnimationClip(value: unknown): value is import('./types').Anim
       boneTrackKeys.add(pairKey);
 
       const boneKfIds = new Set<string>();
+      const boneKfTimes = new Set<number>();
       for (const bkf of bt.keyframes) {
         if (
           !isRecord(bkf) ||
           !isString(bkf.id) || bkf.id.trim().length === 0 || bkf.id.length > 128 ||
-          !isFiniteNumber(bkf.timeMs) || bkf.timeMs < 0 || bkf.timeMs > value.durationMs ||
+          !isFiniteNumber(bkf.timeMs) ||
+          Math.round(bkf.timeMs) !== bkf.timeMs ||
+          bkf.timeMs < 0 || bkf.timeMs > value.durationMs ||
           !isAnimationEasing(bkf.easing) ||
           !isRecord(bkf.pose)
         ) {
           return false;
         }
         if (boneKfIds.has(bkf.id)) return false;
+        if (boneKfTimes.has(bkf.timeMs)) return false;
         boneKfIds.add(bkf.id);
+        boneKfTimes.add(bkf.timeMs);
 
         const pose = bkf.pose;
+        for (const poseKey of Object.keys(pose)) {
+          if (
+            poseKey !== 'translateX' &&
+            poseKey !== 'translateY' &&
+            poseKey !== 'slide' &&
+            poseKey !== 'rotationDeg' &&
+            poseKey !== 'stretch' &&
+            poseKey !== 'squashStrength'
+          ) {
+            return false;
+          }
+        }
         if (pose.translateX !== undefined && (!isFiniteNumber(pose.translateX) || pose.translateX < -20000 || pose.translateX > 20000)) return false;
         if (pose.translateY !== undefined && (!isFiniteNumber(pose.translateY) || pose.translateY < -20000 || pose.translateY > 20000)) return false;
         if (pose.slide !== undefined && (!isFiniteNumber(pose.slide) || pose.slide < -20000 || pose.slide > 20000)) return false;
@@ -1860,6 +1877,35 @@ export function isAnimationClip(value: unknown): value is import('./types').Anim
     }
   }
   return true;
+}
+
+function validateClipBoneTracksReferences(
+  clips: readonly import('./types').AnimationClip[],
+  rigs: readonly import('./types').RigDefinition[] | undefined,
+  scopeLabel: string,
+): string | null {
+  let bonesByRigId: Map<string, Set<string>> | null = null;
+  for (const clip of clips) {
+    if (!clip.boneTracks || clip.boneTracks.length === 0) continue;
+    if (!bonesByRigId) {
+      bonesByRigId = new Map<string, Set<string>>();
+      if (rigs) {
+        for (const rig of rigs) {
+          bonesByRigId.set(rig.id, new Set(rig.bones.map((bone) => bone.id)));
+        }
+      }
+    }
+    for (const bt of clip.boneTracks) {
+      const boneIds = bonesByRigId.get(bt.rigId);
+      if (!boneIds) {
+        return `Animation clip "${clip.name}" in ${scopeLabel} references missing or out-of-scope rig "${bt.rigId}".`;
+      }
+      if (!boneIds.has(bt.boneId)) {
+        return `Animation clip "${clip.name}" in ${scopeLabel} references missing bone "${bt.boneId}" in rig "${bt.rigId}".`;
+      }
+    }
+  }
+  return null;
 }
 
 export function isAnimationClipList(value: unknown): value is import('./types').AnimationClip[] {
@@ -2153,6 +2199,7 @@ export function validateProject(input: unknown): ValidationResult {
   }
 
   const pageIds = new Set<string>();
+  const pageById = new Map<string, { id: string; name: string; document: FolioDocument }>();
   const routes = new Set<string>();
   for (let i = 0; i < input.pages.length; i += 1) {
     const page = input.pages[i];
@@ -2169,6 +2216,7 @@ export function validateProject(input: unknown): ValidationResult {
     if (pageIds.has(page.id)) return { ok: false, error: 'Page IDs must be unique within a project.' };
     if (routes.has(page.route)) return { ok: false, error: 'Page routes must be unique within a project.' };
     pageIds.add(page.id);
+    pageById.set(page.id, page as { id: string; name: string; document: FolioDocument });
     routes.add(page.route);
   }
 
@@ -2216,8 +2264,18 @@ export function validateProject(input: unknown): ValidationResult {
       if (component.nodeLogicEnabled !== undefined && typeof component.nodeLogicEnabled !== 'boolean') {
         return { ok: false, error: `Component "${component.name}" contains an invalid nodeLogicEnabled flag.` };
       }
-      if (component.animations !== undefined && !isAnimationClipList(component.animations)) {
-        return { ok: false, error: `Component "${component.name}" contains invalid animation clips.` };
+      if (component.animations !== undefined) {
+        if (!isAnimationClipList(component.animations)) {
+          return { ok: false, error: `Component "${component.name}" contains invalid animation clips.` };
+        }
+        const compBoneRefError = validateClipBoneTracksReferences(
+          component.animations,
+          (component.document as FolioDocument).rigs,
+          `component "${component.name}"`,
+        );
+        if (compBoneRefError) {
+          return { ok: false, error: compBoneRefError };
+        }
       }
       if (component.scope !== undefined && component.scope !== 'global' && component.scope !== 'local') {
         return { ok: false, error: `Component "${component.name}" contains an invalid scope.` };
@@ -2313,8 +2371,17 @@ export function validateProject(input: unknown): ValidationResult {
         return { ok: false, error: 'Project animations contain invalid clip timing, tracks, keyframes, or duplicate IDs.' };
       }
       for (const clip of input.animations) {
-        if (!pageIds.has(clip.pageId)) {
+        const ownerPage = pageById.get(clip.pageId);
+        if (!ownerPage) {
           return { ok: false, error: `Animation clip "${clip.name}" references missing page "${clip.pageId}".` };
+        }
+        const pageBoneRefError = validateClipBoneTracksReferences(
+          [clip],
+          ownerPage.document.rigs,
+          `page "${ownerPage.name}"`,
+        );
+        if (pageBoneRefError) {
+          return { ok: false, error: pageBoneRefError };
         }
       }
       if (animFrozen && pagesFrozen) {

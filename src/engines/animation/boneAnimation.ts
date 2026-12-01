@@ -8,8 +8,37 @@ import type {
   RigDefinition,
   RigPoseMap,
 } from '../../core/document/types';
+import {
+  BONE_KEYFRAME_TIME_PRECISION_MS,
+  clampBoneTracksToDuration,
+  cleanupBoneTracksForDeletedRig,
+  cleanupBoneTracksForDocumentRigs,
+  cleanupBoneTracksForUpdatedRig,
+  normalizeBoneKeyframeTimeMs,
+  normalizeBoneTrackKeyframes,
+  sanitizeBonePose,
+  sortBoneKeyframes,
+  type BoneKeyframeCollisionPolicy,
+  type BoneTrackCleanupOptions,
+  type NormalizeBoneKeyframesOptions,
+} from '../../core/document/boneAnimationModel';
 import { resolveClipSampleTimeMs } from './clipResolver';
 import { evaluateEasing } from './easing';
+
+export {
+  BONE_KEYFRAME_TIME_PRECISION_MS,
+  clampBoneTracksToDuration,
+  cleanupBoneTracksForDeletedRig,
+  cleanupBoneTracksForDocumentRigs,
+  cleanupBoneTracksForUpdatedRig,
+  normalizeBoneKeyframeTimeMs,
+  normalizeBoneTrackKeyframes,
+  sanitizeBonePose,
+  sortBoneKeyframes,
+  type BoneKeyframeCollisionPolicy,
+  type BoneTrackCleanupOptions,
+  type NormalizeBoneKeyframesOptions,
+};
 
 const DEFAULT_BONE_EASING: AnimationEasing = 'ease-in-out';
 
@@ -28,44 +57,6 @@ function createBoneAnimId(prefix: string): string {
   const rand = globalThis.crypto?.randomUUID?.()?.slice(0, 8)
     ?? Math.random().toString(36).slice(2, 10);
   return `${prefix}-${rand}`;
-}
-
-/**
- * Normalizes a `BonePose` delta to finite, clean numeric values without mutating input.
- * Omits undefined channels so recorded keyframes remain minimal and deterministic.
- */
-export function sanitizeBonePose(pose: Readonly<BonePose> | null | undefined): BonePose {
-  if (!pose) return { rotationDeg: 0 };
-  const clean: BonePose = {};
-  if (typeof pose.rotationDeg === 'number' && Number.isFinite(pose.rotationDeg)) {
-    clean.rotationDeg = roundPoseNum(clampNum(pose.rotationDeg, -36000, 36000));
-  }
-  if (typeof pose.translateX === 'number' && Number.isFinite(pose.translateX)) {
-    clean.translateX = roundPoseNum(clampNum(pose.translateX, -20000, 20000));
-  }
-  if (typeof pose.translateY === 'number' && Number.isFinite(pose.translateY)) {
-    clean.translateY = roundPoseNum(clampNum(pose.translateY, -20000, 20000));
-  }
-  if (typeof pose.slide === 'number' && Number.isFinite(pose.slide)) {
-    clean.slide = roundPoseNum(clampNum(pose.slide, -20000, 20000));
-  }
-  if (typeof pose.stretch === 'number' && Number.isFinite(pose.stretch)) {
-    clean.stretch = roundPoseNum(clampNum(pose.stretch, 0.05, 20));
-  }
-  if (typeof pose.squashStrength === 'number' && Number.isFinite(pose.squashStrength)) {
-    clean.squashStrength = roundPoseNum(clampNum(pose.squashStrength, 0, 2));
-  }
-  // Always keep at least an explicit zero rotation so rest-pose keyframes are valid & visible.
-  if (Object.keys(clean).length === 0) {
-    clean.rotationDeg = 0;
-  }
-  return clean;
-}
-
-export function sortBoneKeyframes(
-  keyframes: readonly BoneAnimationKeyframe[],
-): BoneAnimationKeyframe[] {
-  return [...keyframes].sort((a, b) => a.timeMs - b.timeMs);
 }
 
 /**
@@ -135,7 +126,10 @@ export function evaluateBoneTrackAtTime(
 }
 
 export interface EvaluateBoneClipsOptions {
+  /** When true, clamps `timeMs` to `[0, clip.durationMs]` without modulo looping. */
   readonly exactTime?: boolean;
+  /** When true, skips clips with `clip.autoplay === false`. */
+  readonly autoplayOnly?: boolean;
 }
 
 /**
@@ -147,6 +141,7 @@ export function evaluateClipBonePosesAtTime(
   timeMs: number,
   options: EvaluateBoneClipsOptions = {},
 ): DocumentRigPoseInput {
+  if (options.autoplayOnly && !clip.autoplay) return {};
   if (!clip.boneTracks || clip.boneTracks.length === 0) return {};
   const sampleTimeMs = options.exactTime
     ? clampNum(timeMs, 0, Math.max(1, clip.durationMs))
@@ -205,8 +200,30 @@ export function mergeDocumentRigPoses(
   const hasBase = Boolean(base && Object.keys(base).length > 0);
   const hasOverride = Boolean(override && Object.keys(override).length > 0);
   if (!hasBase && !hasOverride) return {};
-  if (!hasOverride) return { ...(base as DocumentRigPoseInput) };
-  if (!hasBase) return { ...(override as DocumentRigPoseInput) };
+  if (!hasOverride) {
+    const copy: DocumentRigPoseInput = {};
+    for (const rigId in base) {
+      const rigMap = base[rigId];
+      const nextMap: RigPoseMap = {};
+      for (const boneId in rigMap) {
+        nextMap[boneId] = { ...rigMap[boneId] };
+      }
+      copy[rigId] = nextMap;
+    }
+    return copy;
+  }
+  if (!hasBase) {
+    const copy: DocumentRigPoseInput = {};
+    for (const rigId in override) {
+      const rigMap = override[rigId];
+      const nextMap: RigPoseMap = {};
+      for (const boneId in rigMap) {
+        nextMap[boneId] = { ...rigMap[boneId] };
+      }
+      copy[rigId] = nextMap;
+    }
+    return copy;
+  }
 
   const merged: DocumentRigPoseInput = {};
   for (const rigId in base) {
@@ -240,7 +257,8 @@ export function clipHasBoneKeyframes(clip: AnimationClip | null | undefined): bo
 }
 
 /**
- * Inserts or updates a bone pose keyframe at `timeMs` inside `clip.boneTracks`.
+ * Inserts or updates a bone pose keyframe at `timeMs` inside `clip.boneTracks`
+ * using the canonical timestamp normalizer (`normalizeBoneTrackKeyframes`).
  * Creates the `BoneAnimationTrack` for `(rigId, boneId)` if it does not yet exist.
  * Pure & immutable — intended to be committed via Native Command Engine (`animation.update-clip`).
  */
@@ -253,7 +271,7 @@ export function upsertBoneKeyframeInClip(
   easing: AnimationEasing = DEFAULT_BONE_EASING,
   options?: { keyframeId?: string; trackId?: string },
 ): { clip: AnimationClip; trackId: string; keyframeId: string } {
-  const clampedTime = clampNum(Math.round(timeMs), 0, clip.durationMs);
+  const normalizedTime = normalizeBoneKeyframeTimeMs(timeMs, clip.durationMs);
   const cleanPose = sanitizeBonePose(pose);
   const existingTracks = clip.boneTracks ?? [];
   const trackIndex = existingTracks.findIndex(
@@ -267,27 +285,27 @@ export function upsertBoneKeyframeInClip(
   if (trackIndex >= 0) {
     const track = existingTracks[trackIndex];
     resolvedTrackId = track.id;
-    const existingKfIndex = track.keyframes.findIndex(
-      (kf) => Math.abs(kf.timeMs - clampedTime) <= 1,
+    const existingKf = track.keyframes.find(
+      (kf) => normalizeBoneKeyframeTimeMs(kf.timeMs, clip.durationMs) === normalizedTime,
     );
-    let nextKeyframes: BoneAnimationKeyframe[];
-    if (existingKfIndex >= 0) {
-      const existingKf = track.keyframes[existingKfIndex];
-      resolvedKeyframeId = existingKf.id;
-      nextKeyframes = track.keyframes.map((kf, idx) =>
-        idx === existingKfIndex
-          ? { ...kf, timeMs: clampedTime, pose: cleanPose, easing }
-          : kf,
-      );
-    } else {
-      resolvedKeyframeId = options?.keyframeId ?? createBoneAnimId('bkf');
-      nextKeyframes = sortBoneKeyframes([
-        ...track.keyframes,
-        { id: resolvedKeyframeId, timeMs: clampedTime, pose: cleanPose, easing },
-      ]);
-    }
+    resolvedKeyframeId = existingKf?.id ?? options?.keyframeId ?? createBoneAnimId('bkf');
+    const candidateKeyframes: BoneAnimationKeyframe[] = existingKf
+      ? track.keyframes.map((kf) =>
+          kf.id === existingKf.id
+            ? { ...kf, timeMs: normalizedTime, pose: cleanPose, easing }
+            : kf,
+        )
+      : [
+          ...track.keyframes,
+          { id: resolvedKeyframeId, timeMs: normalizedTime, pose: cleanPose, easing },
+        ];
+    const normalizedKeyframes = normalizeBoneTrackKeyframes(candidateKeyframes, {
+      durationMs: clip.durationMs,
+      collisionPolicy: 'prefer-id',
+      preferredKeyframeId: resolvedKeyframeId,
+    });
     nextBoneTracks = existingTracks.map((item, idx) =>
-      idx === trackIndex ? { ...item, keyframes: nextKeyframes } : item,
+      idx === trackIndex ? { ...item, keyframes: normalizedKeyframes } : item,
     );
   } else {
     resolvedTrackId = options?.trackId ?? createBoneAnimId('btrk');
@@ -296,7 +314,14 @@ export function upsertBoneKeyframeInClip(
       id: resolvedTrackId,
       rigId,
       boneId,
-      keyframes: [{ id: resolvedKeyframeId, timeMs: clampedTime, pose: cleanPose, easing }],
+      keyframes: normalizeBoneTrackKeyframes(
+        [{ id: resolvedKeyframeId, timeMs: normalizedTime, pose: cleanPose, easing }],
+        {
+          durationMs: clip.durationMs,
+          collisionPolicy: 'prefer-id',
+          preferredKeyframeId: resolvedKeyframeId,
+        },
+      ),
     };
     nextBoneTracks = [...existingTracks, newTrack];
   }
@@ -349,8 +374,9 @@ export function recordRigPoseSnapshotInClip(
 }
 
 /**
- * Moves an existing bone keyframe to `nextTimeMs` (clamped to `[0, clip.durationMs]`)
- * and re-sorts the track's keyframes deterministically.
+ * Moves an existing bone keyframe to `nextTimeMs` (normalized to `[0, clip.durationMs]`).
+ * If another keyframe already exists at the target timestamp, the moved keyframe wins
+ * and retains its `keyframeId` (no duplicate timestamps ever exist on the track).
  */
 export function moveBoneKeyframeInClip(
   clip: AnimationClip,
@@ -359,19 +385,30 @@ export function moveBoneKeyframeInClip(
   nextTimeMs: number,
 ): AnimationClip {
   if (!clip.boneTracks) return clip;
-  const clampedTime = clampNum(Math.round(nextTimeMs), 0, clip.durationMs);
+  const targetTime = normalizeBoneKeyframeTimeMs(nextTimeMs, clip.durationMs);
   let changed = false;
 
   const nextBoneTracks = clip.boneTracks.map((track) => {
     if (track.id !== trackId) return track;
     const kfIndex = track.keyframes.findIndex((kf) => kf.id === keyframeId);
     if (kfIndex < 0) return track;
-    if (track.keyframes[kfIndex].timeMs === clampedTime) return track;
+    const current = track.keyframes[kfIndex];
+    const hasCollision = track.keyframes.some(
+      (kf) =>
+        kf.id !== keyframeId &&
+        normalizeBoneKeyframeTimeMs(kf.timeMs, clip.durationMs) === targetTime,
+    );
+    if (current.timeMs === targetTime && !hasCollision) return track;
     changed = true;
-    const updatedKeyframes = sortBoneKeyframes(
+    const updatedKeyframes = normalizeBoneTrackKeyframes(
       track.keyframes.map((kf) =>
-        kf.id === keyframeId ? { ...kf, timeMs: clampedTime } : kf,
+        kf.id === keyframeId ? { ...kf, timeMs: targetTime } : kf,
       ),
+      {
+        durationMs: clip.durationMs,
+        collisionPolicy: 'prefer-id',
+        preferredKeyframeId: keyframeId,
+      },
     );
     return { ...track, keyframes: updatedKeyframes };
   });
@@ -385,7 +422,9 @@ export function moveBoneKeyframeInClip(
 }
 
 /**
- * Updates a bone keyframe's pose and/or easing curve without touching `RigBone.restPose`.
+ * Updates a bone keyframe's timestamp, pose, and/or easing curve without touching
+ * `RigBone.restPose`. When `patch.timeMs` collides with another keyframe, the updated
+ * keyframe deterministically wins and retains its `keyframeId`.
  */
 export function updateBoneKeyframeInClip(
   clip: AnimationClip,
@@ -401,19 +440,24 @@ export function updateBoneKeyframeInClip(
     const kfIndex = track.keyframes.findIndex((kf) => kf.id === keyframeId);
     if (kfIndex < 0) return track;
     changed = true;
-    const nextKeyframes = sortBoneKeyframes(
+    const nextKeyframes = normalizeBoneTrackKeyframes(
       track.keyframes.map((kf) => {
         if (kf.id !== keyframeId) return kf;
         return {
           ...kf,
           timeMs:
             patch.timeMs !== undefined
-              ? clampNum(Math.round(patch.timeMs), 0, clip.durationMs)
+              ? normalizeBoneKeyframeTimeMs(patch.timeMs, clip.durationMs)
               : kf.timeMs,
           pose: patch.pose !== undefined ? sanitizeBonePose(patch.pose) : kf.pose,
           easing: patch.easing !== undefined ? patch.easing : kf.easing,
         };
       }),
+      {
+        durationMs: clip.durationMs,
+        collisionPolicy: 'prefer-id',
+        preferredKeyframeId: keyframeId,
+      },
     );
     return { ...track, keyframes: nextKeyframes };
   });
@@ -423,6 +467,95 @@ export function updateBoneKeyframeInClip(
     ...clip,
     boneTracks: nextBoneTracks,
     updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Pastes one or more bone keyframes onto `(rigId, boneId)` starting at `targetStartTimeMs`,
+ * preserving relative timing offsets, clamping to `[0, clip.durationMs]`, and resolving
+ * timestamp collisions deterministically (pasted keyframes win, preserving unique IDs).
+ */
+export function pasteBoneKeyframesInClip(
+  clip: AnimationClip,
+  rigId: string,
+  boneId: string,
+  sourceKeyframes: readonly BoneAnimationKeyframe[],
+  targetStartTimeMs: number,
+  options?: { trackId?: string; idFactory?: (index: number) => string },
+): { clip: AnimationClip; trackId: string; pastedKeyframeIds: string[] } {
+  if (sourceKeyframes.length === 0) {
+    const existingTrack = (clip.boneTracks ?? []).find(
+      (t) => t.rigId === rigId && t.boneId === boneId,
+    );
+    return { clip, trackId: existingTrack?.id ?? '', pastedKeyframeIds: [] };
+  }
+
+  const orderedSource = sortBoneKeyframes(sourceKeyframes);
+  const anchorTime = orderedSource[0].timeMs;
+  const existingTracks = clip.boneTracks ?? [];
+  const trackIndex = existingTracks.findIndex(
+    (track) => track.rigId === rigId && track.boneId === boneId,
+  );
+  const existingTrack = trackIndex >= 0 ? existingTracks[trackIndex] : undefined;
+  const resolvedTrackId = existingTrack?.id ?? options?.trackId ?? createBoneAnimId('btrk');
+
+  const existingIdSet = new Set((existingTrack?.keyframes ?? []).map((kf) => kf.id));
+  const pastedEntries: BoneAnimationKeyframe[] = [];
+  for (let i = 0; i < orderedSource.length; i += 1) {
+    const src = orderedSource[i];
+    const offset = src.timeMs - anchorTime;
+    const targetTime = normalizeBoneKeyframeTimeMs(targetStartTimeMs + offset, clip.durationMs);
+    let nextId = options?.idFactory ? options.idFactory(i) : createBoneAnimId('bkf');
+    while (existingIdSet.has(nextId)) {
+      nextId = createBoneAnimId('bkf');
+    }
+    existingIdSet.add(nextId);
+    pastedEntries.push({
+      id: nextId,
+      timeMs: targetTime,
+      pose: sanitizeBonePose(src.pose),
+      easing: src.easing,
+    });
+  }
+
+  // First normalize pasted batch itself (if multiple pasted keyframes clamp onto durationMs,
+  // latest original timestamp wins), then merge onto existing track where pasted entries win.
+  const originalTimeById = new Map<string, number>();
+  for (let i = 0; i < pastedEntries.length; i += 1) {
+    const src = orderedSource[i];
+    originalTimeById.set(pastedEntries[i].id, targetStartTimeMs + (src.timeMs - anchorTime));
+  }
+  const normalizedPasted = normalizeBoneTrackKeyframes(pastedEntries, {
+    durationMs: clip.durationMs,
+    collisionPolicy: 'prefer-latest-original',
+    originalTimeById,
+  });
+
+  const combined = [...(existingTrack?.keyframes ?? []), ...normalizedPasted];
+  // Since pasted entries come AFTER existing entries, 'prefer-last' guarantees pasted
+  // keyframes always win collisions over existing keyframes while keeping pasted IDs!
+  const finalKeyframes = normalizeBoneTrackKeyframes(combined, {
+    durationMs: clip.durationMs,
+    collisionPolicy: 'prefer-last',
+  });
+
+  const nextBoneTracks: BoneAnimationTrack[] = existingTrack
+    ? existingTracks.map((item, idx) =>
+        idx === trackIndex ? { ...item, keyframes: finalKeyframes } : item,
+      )
+    : [
+        ...existingTracks,
+        { id: resolvedTrackId, rigId, boneId, keyframes: finalKeyframes },
+      ];
+
+  return {
+    clip: {
+      ...clip,
+      boneTracks: nextBoneTracks,
+      updatedAt: new Date().toISOString(),
+    },
+    trackId: resolvedTrackId,
+    pastedKeyframeIds: normalizedPasted.map((kf) => kf.id),
   };
 }
 
@@ -487,23 +620,4 @@ export function removeBoneTrackFromClip(
     delete nextClip.boneTracks;
   }
   return nextClip;
-}
-
-/**
- * Clamps all bone keyframe timestamps to `[0, nextDurationMs]` when clip duration shrinks.
- */
-export function clampBoneTracksToDuration(
-  boneTracks: readonly BoneAnimationTrack[] | undefined,
-  nextDurationMs: number,
-): BoneAnimationTrack[] | undefined {
-  if (!boneTracks || boneTracks.length === 0) return undefined;
-  return boneTracks.map((track) => ({
-    ...track,
-    keyframes: sortBoneKeyframes(
-      track.keyframes.map((kf) => ({
-        ...kf,
-        timeMs: clampNum(kf.timeMs, 0, nextDurationMs),
-      })),
-    ),
-  }));
 }

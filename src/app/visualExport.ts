@@ -39,7 +39,10 @@ import {
   getLayerRenderOrder,
 } from '../core/document/layers';
 import { computeAutoLayoutNodes, getBreakpointCanvasWidth } from '../engines/layout/autoLayout';
-import { evaluateComponentDocumentAtTime } from '../engines/animation/evaluator';
+import {
+  evaluateComponentDocumentAtTime,
+  evaluateComponentInstanceWithRigsAtTime,
+} from '../engines/animation/evaluator';
 import { resolveComponentClipsPlaybackPolicy } from '../engines/animation/clipResolver';
 import { buildNodeSvgSmilAnimationsForClips } from '../engines/animation/svgExport';
 
@@ -317,6 +320,16 @@ function evaluateComponentNodesAtTime(
   timeMs: number,
 ): DesignNode[] {
   if (!component.animations || component.animations.length === 0) return [...nodes];
+  const hasRigs = Boolean(component.document.rigs && component.document.rigs.length > 0);
+  if (hasRigs) {
+    return evaluateComponentInstanceWithRigsAtTime(
+      { ...component, document: { ...component.document, nodes: [...nodes] } },
+      `export:${component.id}`,
+      timeMs,
+      {},
+      { hasLogicControl: Boolean(component.nodeLogicEnabled) },
+    ).document.nodes;
+  }
   return evaluateComponentDocumentAtTime(
     { ...component.document, nodes: [...nodes] },
     component.animations,

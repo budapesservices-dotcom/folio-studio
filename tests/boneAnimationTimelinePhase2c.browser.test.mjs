@@ -442,8 +442,83 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         const errorsBeforeReload = await browser.evaluate(`window.__folioPhase2cErrors || []`);
         expect(errorsBeforeReload).toEqual([]);
 
-        // 13. Wait for IndexedDB autosave to settle and reload to confirm boneTracks survive reload
-        await delay(900);
+        // 13. Wait for confirmed IndexedDB autosave completion (UI saved state + direct IndexedDB inspection)
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('.status-right.save-saved'))`,
+          'Autosave UI indicator reached saved state for Page Rig',
+        );
+        const persistedPageDb = await browser.evaluate(`(async () => {
+          const readDb = () => new Promise((resolve, reject) => {
+            const req = indexedDB.open('folio-studio');
+            req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction(['projects', 'app-state'], 'readonly');
+              const stateReq = tx.objectStore('app-state').get('active-project');
+              const allReq = tx.objectStore('projects').getAll();
+              tx.oncomplete = () => {
+                const activeId = stateReq.result?.projectId;
+                const projects = (allReq.result || []).filter(
+                  (p) => p?.metadata?.id && p.metadata.id !== 'folio-component-canvas',
+                );
+                const active =
+                  projects.find((p) => p.metadata.id === activeId) ||
+                  projects.sort((a, b) =>
+                    String(b.metadata?.updatedAt || '').localeCompare(String(a.metadata?.updatedAt || '')),
+                  )[0] ||
+                  null;
+                db.close();
+                resolve(active);
+              };
+              tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB read failed')); };
+            };
+          });
+          const deadline = Date.now() + 8000;
+          let lastProj = null;
+          while (Date.now() < deadline) {
+            const proj = await readDb();
+            lastProj = proj;
+            const page = proj?.pages?.find((p) => p.id === proj.activePageId);
+            const clip = (proj?.animations || []).find((c) => c.pageId === page?.id && (c.boneTracks || []).length > 0);
+            const kfs = clip?.boneTracks?.[0]?.keyframes || [];
+            if ((page?.document?.rigs || []).length >= 1 && clip?.durationMs === 1600 && kfs.length === 2) {
+              return {
+                ok: true,
+                rigCount: page.document.rigs.length,
+                rigId: page.document.rigs[0].id,
+                clipId: clip.id,
+                durationMs: clip.durationMs,
+                kfTimes: kfs.map((k) => k.timeMs),
+                kfIds: kfs.map((k) => k.id),
+                kfPoses: kfs.map((k) => k.pose),
+              };
+            }
+            await new Promise((r) => setTimeout(r, 80));
+          }
+          return {
+            ok: false,
+            statusClass: document.querySelector('.status-right')?.className ?? null,
+            statusText: document.querySelector('.status-right')?.textContent ?? null,
+            activeId: lastProj?.metadata?.id ?? null,
+            pageRigs: lastProj?.pages?.find((p) => p.id === lastProj?.activePageId)?.document?.rigs?.length ?? null,
+            animations: (lastProj?.animations || []).map((a) => ({
+              id: a.id,
+              pageId: a.pageId,
+              durationMs: a.durationMs,
+              boneTrackCount: (a.boneTracks || []).length,
+              kfTimes: (a.boneTracks?.[0]?.keyframes || []).map((k) => k.timeMs),
+            })),
+          };
+        })()`);
+        if (!persistedPageDb?.ok) {
+          throw new Error(`Page Rig IndexedDB persistence check failed: ${JSON.stringify(persistedPageDb)}`);
+        }
+        expect(persistedPageDb.rigCount).toBe(1);
+        expect(persistedPageDb.durationMs).toBe(1600);
+        expect(persistedPageDb.kfTimes).toEqual([0, 1000]);
+        expect(new Set(persistedPageDb.kfTimes).size).toBe(2);
+
         await browser.evaluate(`(() => {
           window.__folioPhase2cPreReload = true;
           window.location.reload();
@@ -451,14 +526,32 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         await waitForApp(
           browser,
           `!window.__folioPhase2cPreReload && document.querySelector('[data-testid="main-canvas-rig-mode-btn"]') && document.querySelector('svg.artboard [data-node-id]')`,
-          'Studio reloaded after autosave',
+          'Studio reloaded after Page Rig autosave',
         );
         await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
         await waitForApp(
           browser,
           `document.querySelectorAll('[data-testid^="bone-kf-"]').length === 2 && Number(document.querySelector('[data-testid="bone-timeline-ruler"]')?.getAttribute('aria-valuemax')) === 1600`,
-          'Bone keyframes and duration persisted across full page reload',
+          'Page bone keyframes and duration persisted across full browser reload',
         );
+
+        // Verify restored keyframes & playback still animate after reload
+        const restoredKfTestIds = await browser.evaluate(`(() => {
+          return Array.from(document.querySelectorAll('[data-testid^="bone-kf-"]')).map((el) =>
+            el.getAttribute('data-testid'),
+          );
+        })()`);
+        expect(restoredKfTestIds).toEqual(
+          persistedPageDb.kfIds.map((id) => `bone-kf-${rigIds.boneId}-${id}`),
+        );
+
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-play-btn"]').click()`);
+        await delay(200);
+        const postReloadPlayMs = await browser.evaluate(
+          `Number(document.querySelector('[data-testid="bone-timeline-ruler"]').getAttribute('aria-valuenow'))`,
+        );
+        expect(postReloadPlayMs).toBeGreaterThan(30);
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-stop-btn"]').click()`);
       } finally {
         if (browser) await browser.close();
         await appServer.close();
@@ -468,7 +561,7 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
   );
 
   it(
-    'integrates Bone Animation Timeline into Component Master Animation Workspace (90:10 split, Bones tab, scope isolation from Page)',
+    'integrates Bone Animation Timeline into Component Master Animation Workspace with multi-keyframe recording, real IndexedDB reload persistence, and strict Page isolation',
     async () => {
       if (!chromium) {
         throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium.');
@@ -494,6 +587,12 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
           `document.querySelector('[data-testid="studio-tool-rail"]') && document.querySelector('[data-testid="animation-workspace-header-toggle"]')`,
           'Folio Studio initial shell and Animation Workspace button',
         );
+
+        await browser.evaluate(`(() => {
+          window.__folioPhase2cCompErrors = [];
+          window.addEventListener('error', (e) => window.__folioPhase2cCompErrors.push(String(e.message || e.error || e)));
+          window.addEventListener('unhandledrejection', (e) => window.__folioPhase2cCompErrors.push(String(e.reason || e)));
+        })()`);
 
         // 1. Open Component Animation Workspace -> create a new Component
         await browser.evaluate(`document.querySelector('[data-testid="animation-workspace-header-toggle"]').click()`);
@@ -533,34 +632,235 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         );
         expect(scopeBadge).toBe('COMP RIG');
 
-        // 4. Create Component Rig and record full-rig keyframe at 0ms
+        // 4. Create Component Rig and record keyframe #1 at 0ms
         await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-create-rig-btn"]').click()`);
         await waitForApp(
           browser,
-          `document.querySelector('[data-testid="bone-timeline-record-rig-btn"]') && document.querySelector('[data-testid^="bone-track-lane-"]')`,
-          'Component Rig bone tracks created',
+          `document.querySelector('[data-testid="bone-timeline-record-rig-btn"]') && document.querySelector('[data-testid^="bone-track-lane-"]') && document.querySelector('[data-testid^="bone-shape-"][data-bone-id]')`,
+          'Component Rig bone tracks and Canvas bone created',
         );
+
+        const compBoneId = await browser.evaluate(`(() => {
+          const el = document.querySelector('[data-testid="animation-workspace-stage"] [data-testid^="bone-shape-"][data-bone-id]')
+            || document.querySelector('[data-testid^="bone-shape-"][data-bone-id]');
+          return el ? el.getAttribute('data-bone-id') : null;
+        })()`);
+        expect(compBoneId).toBeTruthy();
 
         await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-record-rig-btn"]').click()`);
         await waitForApp(
           browser,
           `document.querySelectorAll('[data-testid^="bone-kf-"]').length === 1`,
-          'Component rig keyframe recorded',
+          'Component rig keyframe #1 recorded at 0ms',
         );
 
-        // 5. Close Animation Workspace and enter Page Rig Mode -> verify Page has 0 rigs & 0 keyframes (strict scope isolation!)
+        // 5. Scrub playhead to ~50% (~600ms), pose bone via Pose Tool, and record keyframe #2
+        const compRulerRect = await browser.evaluate(`(() => {
+          const r = document.querySelector('.bone-timeline-ruler-track').getBoundingClientRect();
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        })()`);
+        await clickAt(
+          browser,
+          compRulerRect.left + compRulerRect.width * 0.5,
+          compRulerRect.top + compRulerRect.height / 2,
+        );
+        await waitForApp(
+          browser,
+          `Number(document.querySelector('[data-testid="bone-timeline-ruler"]').getAttribute('aria-valuenow')) >= 500`,
+          'Component playhead scrubbed to ~600ms',
+        );
+
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-pose"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-rotate-${compBoneId}"]')`,
+          'Component Pose tool rotation handle visible',
+        );
+        const compRotHandle = await browser.evaluate(`(() => {
+          const h = document.querySelector('[data-testid="bone-rotate-${compBoneId}"]');
+          const r = h.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+        await dragMouse(browser, compRotHandle.x, compRotHandle.y, compRotHandle.x - 45, compRotHandle.y + 85, 10);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="rig-pose-status"]')?.textContent?.trim() === 'Live Preview'`,
+          'Component Pose Tool entered Live Preview',
+        );
+
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-record-bone-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="bone-kf-"]').length === 2`,
+          'Component bone keyframe #2 recorded at ~600ms',
+        );
+
+        // 6. Wait for confirmed autosave completion AND verify Component Master animation data in real IndexedDB
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('.status-right.save-saved'))`,
+          'Autosave UI indicator reached saved state for Component Master',
+        );
+        const persistedCompDb = await browser.evaluate(`(async () => {
+          const readDb = () => new Promise((resolve, reject) => {
+            const req = indexedDB.open('folio-studio');
+            req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction(['projects', 'app-state'], 'readonly');
+              const stateReq = tx.objectStore('app-state').get('active-project');
+              const allReq = tx.objectStore('projects').getAll();
+              tx.oncomplete = () => {
+                const activeId = stateReq.result?.projectId;
+                const projects = (allReq.result || []).filter(
+                  (p) => p?.metadata?.id && p.metadata.id !== 'folio-component-canvas',
+                );
+                const active =
+                  projects.find((p) => p.metadata.id === activeId) ||
+                  projects.sort((a, b) =>
+                    String(b.metadata?.updatedAt || '').localeCompare(String(a.metadata?.updatedAt || '')),
+                  )[0] ||
+                  null;
+                db.close();
+                resolve(active);
+              };
+              tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB read failed')); };
+            };
+          });
+          const deadline = Date.now() + 8000;
+          let lastProj = null;
+          while (Date.now() < deadline) {
+            const proj = await readDb();
+            lastProj = proj;
+            const comp = (proj?.components || []).find(
+              (c) => (c?.document?.rigs || []).length > 0 && (c?.animations || []).some((a) => (a.boneTracks || []).length > 0),
+            );
+            const clip = comp?.animations?.find((a) => (a.boneTracks || []).length > 0);
+            const kfs = clip?.boneTracks?.[0]?.keyframes || [];
+            if (comp && clip && kfs.length === 2) {
+              const activePage = proj.pages.find((p) => p.id === proj.activePageId);
+              return {
+                ok: true,
+                componentId: comp.id,
+                componentName: comp.name,
+                compRigCount: comp.document.rigs.length,
+                compRigId: comp.document.rigs[0].id,
+                compBoneId: comp.document.rigs[0].bones[0].id,
+                clipId: clip.id,
+                kfIds: kfs.map((k) => k.id),
+                kfTimes: kfs.map((k) => k.timeMs),
+                kfRotations: kfs.map((k) => Number(k.pose?.rotationDeg ?? 0)),
+                pageRigCount: (activePage?.document?.rigs || []).length,
+                pageBoneClipCount: (proj.animations || []).filter((a) => (a.boneTracks || []).length > 0).length,
+              };
+            }
+            await new Promise((r) => setTimeout(r, 80));
+          }
+          return {
+            ok: false,
+            statusClass: document.querySelector('.status-right')?.className ?? null,
+            statusText: document.querySelector('.status-right')?.textContent ?? null,
+            activeId: lastProj?.metadata?.id ?? null,
+            components: (lastProj?.components || []).map((c) => ({
+              id: c.id,
+              rigs: (c.document?.rigs || []).length,
+              anims: (c.animations || []).map((a) => ({
+                id: a.id,
+                boneTracks: (a.boneTracks || []).length,
+                kfs: (a.boneTracks?.[0]?.keyframes || []).length,
+              })),
+            })),
+          };
+        })()`);
+
+        if (!persistedCompDb?.ok) {
+          throw new Error(`Component Master IndexedDB persistence check failed: ${JSON.stringify(persistedCompDb)}`);
+        }
+        expect(persistedCompDb.compRigCount).toBe(1);
+        expect(persistedCompDb.kfTimes.length).toBe(2);
+        expect(persistedCompDb.kfTimes[0]).toBe(0);
+        expect(persistedCompDb.kfTimes[1]).toBeGreaterThanOrEqual(500);
+        expect(Math.abs(persistedCompDb.kfRotations[1] - persistedCompDb.kfRotations[0])).toBeGreaterThan(5);
+        // Verify zero leakage into Page inside persisted IndexedDB record
+        expect(persistedCompDb.pageRigCount).toBe(0);
+        expect(persistedCompDb.pageBoneClipCount).toBe(0);
+
+        const compErrorsBeforeReload = await browser.evaluate(`window.__folioPhase2cCompErrors || []`);
+        expect(compErrorsBeforeReload).toEqual([]);
+
+        // 7. Full browser reload -> reopen Component Master in Animation Workspace -> verify ALL animation data survived!
+        await browser.evaluate(`(() => {
+          window.__folioPhase2cCompPreReload = true;
+          window.location.reload();
+        })()`);
+        await waitForApp(
+          browser,
+          `!window.__folioPhase2cCompPreReload && document.querySelector('[data-testid="animation-workspace-header-toggle"]')`,
+          'Studio reloaded after Component Master autosave',
+        );
+
+        await browser.evaluate(`document.querySelector('[data-testid="animation-workspace-header-toggle"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="animation-pick-component-${persistedCompDb.componentId}"]') || document.querySelector('[data-testid="animation-workspace-timeline"]')`,
+          'Animation Workspace reopened after reload',
+        );
+        await browser.evaluate(`(() => {
+          const pick = document.querySelector('[data-testid="animation-pick-component-${persistedCompDb.componentId}"]');
+          if (pick) pick.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-timeline-ruler"]') || document.querySelector('[data-testid="timeline-tab-bones"]')`,
+          'Persisted Component Master opened in Animation Workspace',
+        );
+        await browser.evaluate(`(() => {
+          const tab = document.querySelector('[data-testid="timeline-tab-bones"]');
+          if (tab && !document.querySelector('[data-testid="bone-timeline-ruler"]')) tab.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-timeline-ruler"]') && document.querySelectorAll('[data-testid^="bone-kf-"]').length === 2`,
+          'Component Master bone rig, clip, and both keyframes restored after full browser reload',
+        );
+
+        const restoredCompState = await browser.evaluate(`(() => {
+          const badge = document.querySelector('[data-testid="bone-timeline-scope-badge"]')?.textContent?.trim();
+          const kfs = Array.from(document.querySelectorAll('[data-testid^="bone-kf-"]'));
+          return {
+            badge,
+            kfTestIds: kfs.map((el) => el.getAttribute('data-testid')),
+            kfTitles: kfs.map((el) => el.getAttribute('title') || ''),
+          };
+        })()`);
+        expect(restoredCompState.badge).toBe('COMP RIG');
+        expect(restoredCompState.kfTestIds).toEqual(
+          persistedCompDb.kfIds.map((id) => `bone-kf-${persistedCompDb.compBoneId}-${id}`),
+        );
+        expect(restoredCompState.kfTitles[1]).not.toContain('rot 0.0°');
+
+        // Verify Component playback runs cleanly after reload
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-play-btn"]').click()`);
+        await delay(200);
+        const compPostReloadPlayMs = await browser.evaluate(
+          `Number(document.querySelector('[data-testid="bone-timeline-ruler"]').getAttribute('aria-valuenow'))`,
+        );
+        expect(compPostReloadPlayMs).toBeGreaterThan(30);
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-stop-btn"]').click()`);
+
+        // 8. Exit Animation Workspace and enter Page Rig Mode -> verify Page remains strictly isolated (0 rigs & 0 keyframes)
         await browser.evaluate(`document.querySelector('[data-testid="animation-workspace-header-toggle"]').click()`);
         await waitForApp(
           browser,
           `!document.querySelector('[data-testid="animation-workspace-timeline"]') && document.querySelector('[data-testid="main-canvas-rig-mode-btn"]')`,
-          'Returned to Main Canvas',
+          'Returned to Main Canvas after Component persistence check',
         );
 
         await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
         await waitForApp(
           browser,
           `document.querySelector('[data-testid="bone-timeline-empty-no-rig"]')`,
-          'Page Rig Mode remains completely isolated with 0 rigs',
+          'Page Rig Mode remains completely isolated with 0 rigs after reload',
         );
         const pageBadge = await browser.evaluate(
           `document.querySelector('[data-testid="bone-timeline-scope-badge"]').textContent.trim()`,
@@ -571,6 +871,6 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         await appServer.close();
       }
     },
-    90_000,
+    120_000,
   );
 });

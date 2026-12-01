@@ -291,10 +291,11 @@ export function BoneAnimationTimeline({
     const rect = laneEl.getBoundingClientRect();
     const startX = event.clientX;
     const origTimeMs = kf.timeMs;
+    const dragBaseClip = activeClipRef.current;
     let moved = false;
 
     const handleMove = (moveEvent: PointerEvent) => {
-      const currentClip = activeClipRef.current;
+      const currentClip = dragBaseClip ?? activeClipRef.current;
       if (!currentClip || rect.width <= 0) return;
       const dx = moveEvent.clientX - startX;
       if (!moved && Math.abs(dx) < 3) return;

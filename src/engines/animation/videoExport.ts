@@ -10,7 +10,7 @@ import { serializeDocumentToSvgString } from '../../app/visualExport';
 import { buildLivePreviewHtml } from '../codegen/htmlCssCompiler';
 import { buildZipArchive, type ZipArchiveEntry } from '../codegen/zipArchive';
 import { compilePageAnimationsCss } from './codegen';
-import { applyAnimatedPosesToDocument, evaluateClipsAtTime } from './evaluator';
+import { evaluateDocumentWithRigsAtTime } from './evaluator';
 import { encodeAnimatedGif, type GifFrameInput } from './gifEncoder';
 import { muxIsoBmffVideo, muxWebmVideo, type MuxedVideoSample } from './videoMuxer';
 import { getEffectivePageAnimationDurationMs } from './svgExport';
@@ -526,7 +526,12 @@ export function resolveActiveExportPageClips(
   selectedClip: AnimationClip | null,
 ): AnimationClip[] {
   const isPlayable = (c: AnimationClip | null | undefined): c is AnimationClip =>
-    Boolean(c && (c.tracks.length > 0 || (c.motionPaths !== undefined && c.motionPaths.length > 0)));
+    Boolean(
+      c &&
+        (c.tracks.length > 0 ||
+          (c.motionPaths !== undefined && c.motionPaths.length > 0) ||
+          (c.boneTracks !== undefined && c.boneTracks.some((bt) => bt.keyframes.length > 0))),
+    );
   const result: AnimationClip[] = [];
   const seen = new Set<string>();
   for (const candidate of project.animations ?? []) {
@@ -565,8 +570,7 @@ export async function renderAnimatedFrameToCanvas(
   let frameDoc: FolioDocument = page.document;
   const activePageClips = resolveActiveExportPageClips(project, page, clip);
   if (activePageClips.length > 0) {
-    const poses = evaluateClipsAtTime(activePageClips, timeMs);
-    frameDoc = applyAnimatedPosesToDocument(page.document, poses);
+    frameDoc = evaluateDocumentWithRigsAtTime(page.document, activePageClips, timeMs).document;
   }
   if (options.transparentBackground) {
     frameDoc = { ...frameDoc, background: 'transparent' };
