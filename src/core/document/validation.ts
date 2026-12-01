@@ -1702,7 +1702,10 @@ export function isAnimationClip(value: unknown): value is import('./types').Anim
     !isString(value.id) || value.id.trim().length === 0 || value.id.length > 128 ||
     !isString(value.name) || value.name.trim().length === 0 || value.name.length > 128 ||
     !isString(value.pageId) || value.pageId.trim().length === 0 || value.pageId.length > 128 ||
-    !isFiniteNumber(value.durationMs) || value.durationMs < 100 || value.durationMs > 60_000 ||
+    !isFiniteNumber(value.durationMs) ||
+    Math.round(value.durationMs) !== value.durationMs ||
+    value.durationMs < 100 ||
+    value.durationMs > 60_000 ||
     typeof value.loop !== 'boolean' ||
     typeof value.autoplay !== 'boolean' ||
     !Array.isArray(value.tracks) || value.tracks.length > 256 ||
@@ -1819,7 +1822,7 @@ export function isAnimationClip(value: unknown): value is import('./types').Anim
   if (value.boneTracks !== undefined) {
     if (!Array.isArray(value.boneTracks) || value.boneTracks.length > 256) return false;
     const boneTrackIds = new Set<string>();
-    const boneTrackKeys = new Set<string>();
+    const boneIdsByRig = new Map<string, Set<string>>();
     for (const bt of value.boneTracks) {
       if (
         !isRecord(bt) ||
@@ -1830,10 +1833,14 @@ export function isAnimationClip(value: unknown): value is import('./types').Anim
       ) {
         return false;
       }
-      const pairKey = `${bt.rigId}:${bt.boneId}`;
-      if (boneTrackIds.has(bt.id) || boneTrackKeys.has(pairKey)) return false;
+      let seenBonesForRig = boneIdsByRig.get(bt.rigId);
+      if (!seenBonesForRig) {
+        seenBonesForRig = new Set<string>();
+        boneIdsByRig.set(bt.rigId, seenBonesForRig);
+      }
+      if (boneTrackIds.has(bt.id) || seenBonesForRig.has(bt.boneId)) return false;
       boneTrackIds.add(bt.id);
-      boneTrackKeys.add(pairKey);
+      seenBonesForRig.add(bt.boneId);
 
       const boneKfIds = new Set<string>();
       const boneKfTimes = new Set<number>();

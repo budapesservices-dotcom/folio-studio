@@ -12,6 +12,11 @@ import {
   type ComponentProjectWriteLock,
 } from '../src/app/componentDeletion';
 import {
+  clearProjectRecoveryReport,
+  getProjectRecoveryReport,
+} from '../src/core/document/migrations';
+import {
+  listSavedProjects,
   loadMostRecentProject,
   loadProjectById,
   saveProject,
@@ -19,6 +24,9 @@ import {
   saveProjectAndActivate,
   withProjectWriteLock,
 } from '../src/core/persistence/indexedDb';
+import { createAnimationClip, upsertBoneKeyframeInClip } from '../src/engines/animation';
+import { analyzeProjectHealth } from '../src/engines/diagnostics/studioProfiler';
+import { createRigFromDrag } from '../src/engines/rig';
 
 type FakeRequest<T> = {
   result: T;
@@ -1322,5 +1330,82 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
     expect(durableMain?.components).toHaveLength(1);
     expect(durableMain?.components[0].id).toBe(result.recoveryComponent?.id);
     expect(durableBuffer?.pages[0].document.nodes).toEqual([]);
+  });
+});
+
+describe('Phase 2C.1 Repair Round 2 — Permanent IndexedDB persistence after bone animation recovery', () => {
+  it('persists recovered projects back to IndexedDB on loadMostRecentProject and loadProjectById and updates Diagnostics persistence status', async () => {
+    const base = projectWithId('project-bone-recovery-idb', 'Bone Recovery IDB', '2026-11-28T10:00:00.000Z');
+    const pageId = base.pages[0].id;
+    const { rig, rootBoneId: validBoneId } = createRigFromDrag(
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { name: 'Hero Rig', rootBoneName: 'Root', jointType: 'hinge' },
+    );
+    base.pages[0].document.rigs = [rig];
+
+    let clip = createAnimationClip({ pageId, name: 'Rig Wave', durationMs: 1200 });
+    clip = upsertBoneKeyframeInClip(clip, rig.id, validBoneId, 0, { rotationDeg: 0 }, 'linear').clip;
+    clip = upsertBoneKeyframeInClip(clip, rig.id, validBoneId, 600, { rotationDeg: 45 }, 'ease-out').clip;
+    base.animations = [clip];
+
+    // Seed a dirty stored v2 record directly into IndexedDB with an orphan bone track & fractional durationMs
+    await saveProjectAndActivate(base);
+    const dirtyStored = structuredClone(base) as unknown as Record<string, unknown>;
+    const dirtyAnims = dirtyStored.animations as Array<Record<string, unknown>>;
+    dirtyAnims[0].durationMs = 1200.4;
+    (dirtyAnims[0].boneTracks as Array<Record<string, unknown>>).push({
+      id: 'bt-corrupt-orphan',
+      rigId: 'rig-ghost-missing',
+      boneId: 'bone-ghost',
+      keyframes: [{ id: 'kf-ghost', timeMs: 0, pose: { rotationDeg: 90 }, easing: 'linear' }],
+    });
+    fakeIndexedDB.database!.stores.get('projects')!.set(base.metadata.id, dirtyStored);
+    clearProjectRecoveryReport(base.metadata.id);
+
+    // Passive listSavedProjects must NOT pollute recovery diagnostics or mutate storage
+    const summaries = await listSavedProjects();
+    expect(summaries.some((s) => s.id === base.metadata.id)).toBe(true);
+    expect(getProjectRecoveryReport(base.metadata.id)).toBeNull();
+
+    // Hydrate via loadMostRecentProject -> recovers AND writes cleaned project back to IndexedDB permanently
+    const recovered = await loadMostRecentProject();
+    expect(recovered).not.toBeNull();
+    expect(recovered!.animations?.[0].durationMs).toBe(1200);
+    expect(recovered!.animations?.[0].boneTracks).toHaveLength(1);
+    expect(recovered!.animations?.[0].boneTracks?.[0].boneId).toBe(validBoneId);
+
+    // Inspect RAW stored record in IndexedDB directly to verify permanent persistence
+    const rawPersisted = fakeIndexedDB.database!.stores.get('projects')!.get(base.metadata.id) as FolioProject;
+    expect(rawPersisted.animations?.[0].durationMs).toBe(1200);
+    expect(rawPersisted.animations?.[0].boneTracks).toHaveLength(1);
+    expect(rawPersisted.animations?.[0].boneTracks?.[0].rigId).toBe(rig.id);
+
+    // Recovery diagnostics report marks persistedToStorage=true and surfaces in Studio Profiler
+    const report = getProjectRecoveryReport(base.metadata.id);
+    expect(report?.discardedTrackCount).toBe(1);
+    expect(report?.preservedValidTrackCount).toBe(1);
+    expect(report?.persistedToStorage).toBe(true);
+
+    const health = analyzeProjectHealth(recovered!);
+    const check = health.checks.find((c) => c.id === 'bone-animation-recovery');
+    expect(check?.status).toBe('warning');
+    expect(check?.summary).toContain('Recovered project persisted to IndexedDB.');
+
+    // Also verify loadProjectById permanently persists recovered dirty records
+    const byIdDirty = structuredClone(dirtyStored) as Record<string, unknown>;
+    (byIdDirty.metadata as Record<string, unknown>).id = 'project-bone-recovery-by-id';
+    fakeIndexedDB.database!.stores.get('projects')!.set('project-bone-recovery-by-id', byIdDirty);
+    clearProjectRecoveryReport('project-bone-recovery-by-id');
+
+    const loadedById = await loadProjectById('project-bone-recovery-by-id');
+    expect(loadedById?.animations?.[0].boneTracks).toHaveLength(1);
+    const rawById = fakeIndexedDB.database!.stores.get('projects')!.get('project-bone-recovery-by-id') as FolioProject;
+    expect(rawById.animations?.[0].boneTracks).toHaveLength(1);
+    expect(rawById.animations?.[0].durationMs).toBe(1200);
+    expect(getProjectRecoveryReport('project-bone-recovery-by-id')?.persistedToStorage).toBe(true);
+
+    clearProjectRecoveryReport(base.metadata.id);
+    clearProjectRecoveryReport('project-bone-recovery-by-id');
   });
 });

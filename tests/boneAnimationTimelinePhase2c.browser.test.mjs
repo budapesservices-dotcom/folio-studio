@@ -1,10 +1,12 @@
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer as createViteServer } from 'vite';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
 
 const chromium = findChromium();
+const HYDRATED_SHELL_EXPR =
+  `!document.querySelector('.project-hydration-overlay') && !document.querySelector('.app-shell.is-hydrating')`;
 
 async function startViteApp() {
   const server = await createViteServer({
@@ -73,9 +75,26 @@ async function waitForApp(browser, expression, description, timeout = 15000) {
       throw new Error(`Browser wait failed (${description}): ${message}`);
     }
   }
+  let diag = '';
+  try {
+    const snapshot = await browser.evaluate(`(() => ({
+      isHydrating: Boolean(document.querySelector('.app-shell.is-hydrating')),
+      hasOverlay: Boolean(document.querySelector('.project-hydration-overlay')),
+      hasAnimWorkspace: Boolean(document.querySelector('[data-testid="animation-workspace-active"], [data-testid="animation-create-component-btn"]')),
+      hasCreateCompBtn: Boolean(document.querySelector('[data-testid="animation-create-component-btn"]')),
+      hasAnimTimeline: Boolean(document.querySelector('[data-testid="animation-workspace-timeline"]')),
+      hasBonesTab: Boolean(document.querySelector('[data-testid="timeline-tab-bones"]')),
+      hasBoneRuler: Boolean(document.querySelector('[data-testid="bone-timeline-ruler"]')),
+      pageErrors: (window.__folioPhase2cErrors || []).concat(window.__folioPhase2cCompErrors || []),
+    }))()`);
+    diag = `; domState=${JSON.stringify(snapshot)}`;
+  } catch {
+    // Best-effort diagnostic snapshot only
+  }
   throw new Error(
     `Browser wait failed (${description}): timed out after ${timeout}ms` +
-      (lastNavigationError ? `; last transient navigation error: ${lastNavigationError}` : ''),
+      (lastNavigationError ? `; last transient navigation error: ${lastNavigationError}` : '') +
+      diag,
   );
 }
 
@@ -103,23 +122,38 @@ async function dragMouse(browser, x1, y1, x2, y2, steps = 10) {
 }
 
 describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
+  let sharedServer = null;
+
+  beforeAll(async () => {
+    if (!chromium) {
+      throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium.');
+    }
+    if (typeof WebSocket === 'undefined') {
+      throw new Error('Node WebSocket API is unavailable.');
+    }
+    sharedServer = await startViteApp();
+  }, 30_000);
+
+  afterAll(async () => {
+    if (sharedServer) {
+      await sharedServer.close();
+      sharedServer = null;
+    }
+  });
+
   it(
     'creates a rig, binds an object, records keyframes without mutating restPose, interpolates & plays back smoothly, moves/deletes keyframes with Undo/Redo, and persists across reload',
     async () => {
-      if (!chromium) {
-        throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium.');
-      }
-      if (typeof WebSocket === 'undefined') {
-        throw new Error('Node WebSocket API is unavailable.');
+      if (!sharedServer) {
+        throw new Error('Shared Vite test server was not initialized.');
       }
 
-      const appServer = await startViteApp();
       let browser;
       try {
-        browser = await launchChromiumSession(appServer.url, {
+        browser = await launchChromiumSession(sharedServer.url, {
           chromiumBin: chromium,
           profilePrefix: 'folio-bone-timeline-2c-page-',
-          matchUrlPrefix: appServer.url,
+          matchUrlPrefix: sharedServer.url,
           waitForComplete: true,
           commandTimeoutMs: 25000,
           initialViewport: { width: 1440, height: 900 },
@@ -127,8 +161,8 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
 
         await waitForApp(
           browser,
-          `document.querySelector('[data-testid="main-canvas-rig-mode-btn"]') && document.querySelector('svg.artboard [data-node-id]')`,
-          'Folio Studio initial shell and artwork',
+          `${HYDRATED_SHELL_EXPR} && document.querySelector('[data-testid="main-canvas-rig-mode-btn"]') && document.querySelector('svg.artboard [data-node-id]')`,
+          'Folio Studio initial shell hydrated with artwork',
         );
 
         await browser.evaluate(`(() => {
@@ -525,8 +559,8 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         })()`);
         await waitForApp(
           browser,
-          `!window.__folioPhase2cPreReload && document.querySelector('[data-testid="main-canvas-rig-mode-btn"]') && document.querySelector('svg.artboard [data-node-id]')`,
-          'Studio reloaded after Page Rig autosave',
+          `!window.__folioPhase2cPreReload && ${HYDRATED_SHELL_EXPR} && document.querySelector('[data-testid="main-canvas-rig-mode-btn"]') && document.querySelector('svg.artboard [data-node-id]')`,
+          'Studio reloaded and hydrated after Page Rig autosave',
         );
         await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
         await waitForApp(
@@ -554,7 +588,6 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-stop-btn"]').click()`);
       } finally {
         if (browser) await browser.close();
-        await appServer.close();
       }
     },
     90_000,
@@ -563,20 +596,16 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
   it(
     'integrates Bone Animation Timeline into Component Master Animation Workspace with multi-keyframe recording, real IndexedDB reload persistence, and strict Page isolation',
     async () => {
-      if (!chromium) {
-        throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium.');
-      }
-      if (typeof WebSocket === 'undefined') {
-        throw new Error('Node WebSocket API is unavailable.');
+      if (!sharedServer) {
+        throw new Error('Shared Vite test server was not initialized.');
       }
 
-      const appServer = await startViteApp();
       let browser;
       try {
-        browser = await launchChromiumSession(appServer.url, {
+        browser = await launchChromiumSession(sharedServer.url, {
           chromiumBin: chromium,
           profilePrefix: 'folio-bone-timeline-2c-comp-',
-          matchUrlPrefix: appServer.url,
+          matchUrlPrefix: sharedServer.url,
           waitForComplete: true,
           commandTimeoutMs: 25000,
           initialViewport: { width: 1440, height: 900 },
@@ -584,8 +613,8 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
 
         await waitForApp(
           browser,
-          `document.querySelector('[data-testid="studio-tool-rail"]') && document.querySelector('[data-testid="animation-workspace-header-toggle"]')`,
-          'Folio Studio initial shell and Animation Workspace button',
+          `${HYDRATED_SHELL_EXPR} && document.querySelector('[data-testid="studio-tool-rail"]') && document.querySelector('[data-testid="animation-workspace-header-toggle"]')`,
+          'Folio Studio initial shell hydrated with Animation Workspace button',
         );
 
         await browser.evaluate(`(() => {
@@ -795,8 +824,8 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         })()`);
         await waitForApp(
           browser,
-          `!window.__folioPhase2cCompPreReload && document.querySelector('[data-testid="animation-workspace-header-toggle"]')`,
-          'Studio reloaded after Component Master autosave',
+          `!window.__folioPhase2cCompPreReload && ${HYDRATED_SHELL_EXPR} && document.querySelector('[data-testid="animation-workspace-header-toggle"]')`,
+          'Studio reloaded and hydrated after Component Master autosave',
         );
 
         await browser.evaluate(`document.querySelector('[data-testid="animation-workspace-header-toggle"]').click()`);
@@ -868,7 +897,6 @@ describe('Phase 2C — Bone Animation Timeline (Chromium E2E)', () => {
         expect(pageBadge).toBe('PAGE RIG');
       } finally {
         if (browser) await browser.close();
-        await appServer.close();
       }
     },
     120_000,

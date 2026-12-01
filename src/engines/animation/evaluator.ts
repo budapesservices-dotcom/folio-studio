@@ -61,6 +61,7 @@ import {
   evaluateClipBonePosesAtTime,
   evaluateClipsBonePosesAtTime,
   mergeDocumentRigPoses,
+  normalizeClipDurationMs,
 } from './boneAnimation';
 import {
   collectAffectedNodeIndices,
@@ -1080,7 +1081,7 @@ export function createAnimationClip(args: {
     id: args.id ?? createMotionId('clip'),
     name: args.name.trim() || 'Untitled Motion',
     pageId: args.pageId,
-    durationMs: clamp(Math.round(args.durationMs ?? 1200), 100, 60_000),
+    durationMs: normalizeClipDurationMs(args.durationMs ?? 1200),
     loop: args.loop ?? false,
     autoplay: args.autoplay ?? false,
     tracks: args.tracks ?? [],
@@ -1094,11 +1095,12 @@ export function updateClipSettings(
   clip: AnimationClip,
   patch: Partial<Pick<AnimationClip, 'name' | 'durationMs' | 'loop' | 'autoplay'>>,
 ): AnimationClip {
-  const nextDuration = patch.durationMs !== undefined
-    ? clamp(Math.round(patch.durationMs), 100, 60_000)
-    : clip.durationMs;
+  const nextDuration = normalizeClipDurationMs(
+    patch.durationMs !== undefined ? patch.durationMs : clip.durationMs,
+  );
+  const needsClamp = nextDuration < clip.durationMs || nextDuration !== clip.durationMs;
 
-  const clampedTracks = nextDuration < clip.durationMs
+  const clampedTracks = needsClamp
     ? clip.tracks.map((track) => ({
         ...track,
         keyframes: sortKeyframes(
@@ -1111,7 +1113,7 @@ export function updateClipSettings(
     : clip.tracks;
 
   const clampedMotionPaths =
-    nextDuration < clip.durationMs && clip.motionPaths
+    needsClamp && clip.motionPaths
       ? clip.motionPaths.map((mp) =>
           mp.pathKeyframes && mp.pathKeyframes.length > 0
             ? {
@@ -1125,7 +1127,7 @@ export function updateClipSettings(
       : clip.motionPaths;
 
   const clampedBoneTracks =
-    nextDuration < clip.durationMs && clip.boneTracks
+    needsClamp && clip.boneTracks
       ? clampBoneTracksToDuration(clip.boneTracks, nextDuration)
       : clip.boneTracks;
 

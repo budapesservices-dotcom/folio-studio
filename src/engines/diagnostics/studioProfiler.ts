@@ -1,5 +1,7 @@
 import { createDocumentAstView } from '../../core/document/ast';
+import type { BoneAnimationRecoveryReport } from '../../core/document/boneAnimationModel';
 import { getLayerPanelRows } from '../../core/document/layers';
+import { getProjectRecoveryReport } from '../../core/document/migrations';
 import { getActivePage } from '../../core/document/project';
 import { getProjectDesignTokens } from '../../core/document/tokens';
 import type { DesignNode, FolioProject } from '../../core/document/types';
@@ -60,6 +62,7 @@ export interface ProjectHealthSnapshot {
   readonly a11yScore: number;
   readonly computeKernels: ComputeKernelRuntimeStatus;
   readonly nodeBreakdown: NodeTypeBreakdown;
+  readonly boneAnimationRecovery: BoneAnimationRecoveryReport | null;
   readonly checks: readonly ProjectHealthCheck[];
 }
 
@@ -182,12 +185,19 @@ export function analyzeProjectHealth(
 
   const a11y = auditPageAccessibility(project, activePage);
 
-  // Check orphan animation target nodes across all pages
+  // Check orphan animation target nodes and bone tracks across all pages and components
   const nodeIdsByPage = new Map<string, Set<string>>();
+  const boneIdsByPageRig = new Map<string, Map<string, Set<string>>>();
   for (const page of project.pages) {
     nodeIdsByPage.set(page.id, new Set(page.document.nodes.map((node) => node.id)));
+    const rigMap = new Map<string, Set<string>>();
+    for (const rig of page.document.rigs ?? []) {
+      rigMap.set(rig.id, new Set(rig.bones.map((bone) => bone.id)));
+    }
+    boneIdsByPageRig.set(page.id, rigMap);
   }
   let orphanAnimationTracks = 0;
+  let orphanBoneTracks = 0;
   for (const clip of project.animations ?? []) {
     const validIds = nodeIdsByPage.get(clip.pageId);
     for (const track of clip.tracks) {
@@ -195,8 +205,35 @@ export function analyzeProjectHealth(
         orphanAnimationTracks += 1;
       }
     }
+    const pageRigMap = boneIdsByPageRig.get(clip.pageId);
+    for (const bt of clip.boneTracks ?? []) {
+      if (!pageRigMap?.get(bt.rigId)?.has(bt.boneId)) {
+        orphanBoneTracks += 1;
+      }
+    }
+  }
+  for (const comp of project.components) {
+    const compNodeIds = new Set(comp.document.nodes.map((node) => node.id));
+    const compRigMap = new Map<string, Set<string>>();
+    for (const rig of comp.document.rigs ?? []) {
+      compRigMap.set(rig.id, new Set(rig.bones.map((bone) => bone.id)));
+    }
+    for (const clip of comp.animations ?? []) {
+      for (const track of clip.tracks) {
+        if (!compNodeIds.has(track.targetNodeId)) {
+          orphanAnimationTracks += 1;
+        }
+      }
+      for (const bt of clip.boneTracks ?? []) {
+        if (!compRigMap.get(bt.rigId)?.has(bt.boneId)) {
+          orphanBoneTracks += 1;
+        }
+      }
+    }
   }
 
+  const totalOrphanMotionTracks = orphanAnimationTracks + orphanBoneTracks;
+  const boneAnimationRecovery = getProjectRecoveryReport(project.metadata.id);
   const computeKernels = getComputeKernelRuntimeStatus();
 
   const checks: ProjectHealthCheck[] = [
@@ -231,13 +268,14 @@ export function analyzeProjectHealth(
     {
       id: 'motion-health',
       label: 'Motion & Keyframe Targets',
-      status: orphanAnimationTracks > 0 ? 'warning' : 'healthy',
+      status: totalOrphanMotionTracks > 0 ? 'warning' : 'healthy',
       summary:
-        (project.animations?.length ?? 0) === 0
+        (project.animations?.length ?? 0) === 0 &&
+        !project.components.some((comp) => (comp.animations?.length ?? 0) > 0)
           ? 'No animation clips authored yet.'
-          : orphanAnimationTracks === 0
-            ? `${project.animations!.length} clip(s) cleanly bound to existing AST nodes.`
-            : `${orphanAnimationTracks} animation track(s) reference missing layer IDs.`,
+          : totalOrphanMotionTracks === 0
+            ? `${(project.animations?.length ?? 0) + project.components.reduce((sum, c) => sum + (c.animations?.length ?? 0), 0)} clip(s) cleanly bound to existing AST nodes and rigs.`
+            : `${orphanAnimationTracks} node track(s) and ${orphanBoneTracks} bone track(s) reference missing targets.`,
     },
     {
       id: 'spatial-culling',
@@ -255,6 +293,22 @@ export function analyzeProjectHealth(
       summary: `Spatial: ${computeKernels.spatialBackend.toUpperCase()} · Worker: ${computeKernels.workerActive ? 'Active' : computeKernels.workerSupported ? 'Standby' : 'Sync Fallback'} · WASM: ${computeKernels.wasmSupported ? 'Supported' : 'Fallback'}.`,
     },
   ];
+
+  if (boneAnimationRecovery && boneAnimationRecovery.entries.length > 0) {
+    const reasonSet = [...new Set(boneAnimationRecovery.entries.map((entry) => entry.reason))];
+    const persistenceText = boneAnimationRecovery.persistedToStorage
+      ? 'Recovered project persisted to IndexedDB.'
+      : 'Recovered in memory (save or autosave will persist).';
+    checks.push({
+      id: 'bone-animation-recovery',
+      label: 'Bone Animation Recovery & Migration',
+      status: boneAnimationRecovery.discardedTrackCount > 0 ? 'warning' : 'healthy',
+      summary:
+        boneAnimationRecovery.discardedTrackCount > 0
+          ? `Discarded ${boneAnimationRecovery.discardedTrackCount} invalid bone track(s) (${reasonSet.join(', ')}); preserved ${boneAnimationRecovery.preservedValidTrackCount} valid track(s). ${persistenceText}`
+          : `Normalized/migrated ${boneAnimationRecovery.preservedValidTrackCount} valid bone track(s) (${reasonSet.join(', ')}). ${persistenceText}`,
+    });
+  }
 
   return {
     projectName: project.metadata.name,
@@ -278,6 +332,7 @@ export function analyzeProjectHealth(
     a11yScore: a11y.score,
     computeKernels,
     nodeBreakdown,
+    boneAnimationRecovery,
     checks,
   };
 }

@@ -1,7 +1,10 @@
 import type { ComponentDefinition, FolioPage, FolioProject } from '../document/types';
 import { createEmptyDocument } from '../document/factory';
 import { getActiveDocument } from '../document/project';
-import { migrateProjectToV2 } from '../document/migrations';
+import {
+  markProjectRecoveryPersisted,
+  migrateProjectToV2WithReport,
+} from '../document/migrations';
 import { sanitizeProjectNetworkSecrets } from '../document/networkSecrets';
 import { requireValidProject, validateProject } from '../document/validation';
 
@@ -366,9 +369,16 @@ export async function loadProjectById(projectId: string): Promise<FolioProject |
   }
 
   if (stored === null) return null;
-  const project = migrateProjectToV2(stored);
-  if ((stored as { formatVersion?: unknown }).formatVersion !== project.formatVersion) {
+  const migration = migrateProjectToV2WithReport(stored);
+  const project = migration.project;
+  const needsPersist =
+    migration.mutated ||
+    (stored as { formatVersion?: unknown }).formatVersion !== project.formatVersion;
+  if (needsPersist) {
     await saveProject(project);
+    if (migration.boneAnimationRecovery.entries.length > 0) {
+      markProjectRecoveryPersisted(project.metadata.id);
+    }
   }
   return project;
 }
@@ -434,7 +444,7 @@ function migrateLegacyWorkspace(
     const snapshot = readLegacyPageSnapshot(legacyPage.id);
     let sourceProject: FolioProject | null = null;
     if (snapshot) {
-      try { sourceProject = migrateProjectToV2(snapshot); } catch { sourceProject = null; }
+      try { sourceProject = migrateProjectToV2WithReport(snapshot, { recordDiagnostics: false }).project; } catch { sourceProject = null; }
     }
     sourceProject ??= pageById.get(`folio-page-${legacyPage.id}`) ?? null;
 
@@ -611,12 +621,17 @@ export async function loadMostRecentProject(): Promise<FolioProject | null> {
   // recovery of an older valid autosave.
   let baseStored: unknown | undefined;
   let project: FolioProject | null = null;
+  let baseMigrationMutated = false;
+  let baseHadBoneRecovery = false;
   const orderedCandidates = pointedProject
     ? [pointedProject, ...candidates.filter((item) => item !== pointedProject)]
     : candidates;
   for (const candidate of orderedCandidates) {
     try {
-      project = migrateProjectToV2(candidate);
+      const migration = migrateProjectToV2WithReport(candidate);
+      project = migration.project;
+      baseMigrationMutated = migration.mutated;
+      baseHadBoneRecovery = migration.boneAnimationRecovery.entries.length > 0;
       baseStored = candidate;
       break;
     } catch {
@@ -633,7 +648,11 @@ export async function loadMostRecentProject(): Promise<FolioProject | null> {
     .flatMap((stored) => {
       const id = (stored as { metadata: { id: string } }).metadata.id;
       try {
-        return [{ id, metadata: (stored as { metadata: { id: string } }).metadata, project: migrateProjectToV2(stored) }];
+        return [{
+          id,
+          metadata: (stored as { metadata: { id: string } }).metadata,
+          project: migrateProjectToV2WithReport(stored, { recordDiagnostics: false }).project,
+        }];
       } catch {
         return [];
       }
@@ -655,6 +674,9 @@ export async function loadMostRecentProject(): Promise<FolioProject | null> {
     ])];
     project = migrateLegacyWorkspace(project, legacyPageRecords);
     await saveProject(project);
+    if (baseHadBoneRecovery) {
+      markProjectRecoveryPersisted(project.metadata.id);
+    }
     try {
       await deleteLegacyPageProjects(legacyPageRecords.map((record) => record.id));
     } catch (error) {
@@ -662,8 +684,11 @@ export async function loadMostRecentProject(): Promise<FolioProject | null> {
       console.warn('Folio could not remove stale legacy page records:', error);
     }
     clearLegacyWorkspaceStorage(oldPageIds.length > 0 ? oldPageIds : ['main', '404']);
-  } else if ((baseStored as { formatVersion?: unknown }).formatVersion !== 2) {
+  } else if (baseMigrationMutated || (baseStored as { formatVersion?: unknown }).formatVersion !== 2) {
     await saveProject(project);
+    if (baseHadBoneRecovery) {
+      markProjectRecoveryPersisted(project.metadata.id);
+    }
   }
 
   return project;
@@ -727,7 +752,7 @@ export async function listSavedProjects(): Promise<LocalProjectSummary[]> {
       continue;
     }
     try {
-      const normalized = migrateProjectToV2(record);
+      const normalized = migrateProjectToV2WithReport(record, { recordDiagnostics: false }).project;
       summaries.push(summarizeLocalProject(normalized));
     } catch {
       // Skip malformed records so one corrupt entry never hides valid projects.

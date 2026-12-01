@@ -1188,7 +1188,8 @@ export function hasNonRestPose(posesByRigId: Readonly<DocumentRigPoseInput> | un
         (pose.translateX !== undefined && Math.abs(pose.translateX) > 1e-4) ||
         (pose.translateY !== undefined && Math.abs(pose.translateY) > 1e-4) ||
         (pose.slide !== undefined && Math.abs(pose.slide) > 1e-4) ||
-        (pose.stretch !== undefined && Math.abs(pose.stretch - 1) > 1e-4)
+        (pose.stretch !== undefined && Math.abs(pose.stretch - 1) > 1e-4) ||
+        (pose.squashStrength !== undefined && Math.abs(pose.squashStrength - 1) > 1e-4)
       ) {
         return true;
       }

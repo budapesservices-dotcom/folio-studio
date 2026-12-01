@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import {
+  getProjectRecoveryReport,
+  markProjectRecoveryPersisted,
+} from '../../core/document/migrations';
 import type { AssetReference, BreakpointId, FolioDocument, FolioProject } from '../../core/document/types';
 import {
   deleteProjectById,
@@ -611,6 +615,12 @@ export function useProjectFileLifecycle({
           { ...loadedProject, activePageId: activePage.id },
           'Restore project from IndexedDB',
         );
+        const recovery = getProjectRecoveryReport(loadedProject.metadata.id);
+        if (recovery && recovery.discardedTrackCount > 0) {
+          setNotice(
+            `Recovered "${loadedProject.metadata.name}": removed ${recovery.discardedTrackCount} invalid bone track(s) while preserving ${recovery.preservedValidTrackCount} valid track(s). See Diagnostics for details.`,
+          );
+        }
         void hydrateProjectAssetsToStore(loadedProject);
       })
       .catch((error: unknown) => {
@@ -747,6 +757,7 @@ export function useProjectFileLifecycle({
         }
         preImportWarning = validation.warningMessage;
         await saveProjectAndActivate(loadedProject);
+        markProjectRecoveryPersisted(loadedProject.metadata.id);
         mainCommandClient.replaceProject(loadedProject, 'Open .flop project');
         void hydrateProjectAssetsToStore(loadedProject);
       });
@@ -757,7 +768,12 @@ export function useProjectFileLifecycle({
       onResetEditingComponent();
       setComponentCanvasClosed(true);
       setComponentCanvasMinimized(false);
-      const baseNotice = 'Opened "' + loaded.metadata.name + '".';
+      const recovery = getProjectRecoveryReport(loaded.metadata.id);
+      const recoverySuffix =
+        recovery && recovery.discardedTrackCount > 0
+          ? ` Recovered ${recovery.discardedTrackCount} invalid bone track(s) (see Diagnostics).`
+          : '';
+      const baseNotice = 'Opened "' + loaded.metadata.name + '".' + recoverySuffix;
       setNotice(preImportWarning ? `${baseNotice} Warning: ${preImportWarning}` : baseNotice);
       return { ok: true, project: loaded, warningMessage: preImportWarning };
     } catch (error) {
@@ -883,10 +899,18 @@ export function useProjectFileLifecycle({
         getEditingComponentId(),
       );
       const exportBreakpoint = activeEditorId === 'main' ? (getActiveBreakpoint?.() ?? 'desktop') : 'desktop';
+      const clipHasMotionData = (clip: {
+        tracks: readonly unknown[];
+        motionPaths?: readonly unknown[];
+        boneTracks?: readonly unknown[];
+      }) =>
+        clip.tracks.length > 0 ||
+        (clip.motionPaths?.length ?? 0) > 0 ||
+        (clip.boneTracks?.length ?? 0) > 0;
       const activeClip = activeEditorId === 'component'
-        ? (componentProject.animations?.find((clip) => clip.tracks.length > 0) ?? null)
+        ? (componentProject.animations?.find(clipHasMotionData) ?? null)
         : (portableProject.animations?.find(
-            (clip) => clip.pageId === portableProject.activePageId && clip.tracks.length > 0,
+            (clip) => clip.pageId === portableProject.activePageId && clipHasMotionData(clip),
           ) ?? null);
       const hasAnimations = documentHasAnyAnimations(
         target.document.nodes,

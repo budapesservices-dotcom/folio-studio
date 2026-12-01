@@ -184,12 +184,17 @@ export function BoneAnimationTimeline({
     return orderedBones;
   }, [filterMode, activeBone, orderedBones]);
 
-  const tracksByBoneKey = useMemo(() => {
-    const map = new Map<string, BoneAnimationTrack>();
+  const tracksByRigAndBone = useMemo(() => {
+    const byRig = new Map<string, Map<string, BoneAnimationTrack>>();
     for (const track of activeClip?.boneTracks ?? []) {
-      map.set(`${track.rigId}:${track.boneId}`, track);
+      let byBone = byRig.get(track.rigId);
+      if (!byBone) {
+        byBone = new Map<string, BoneAnimationTrack>();
+        byRig.set(track.rigId, byBone);
+      }
+      byBone.set(track.boneId, track);
     }
-    return map;
+    return byRig;
   }, [activeClip?.boneTracks]);
 
   const selectedKeyframeContext = useMemo<{
@@ -764,7 +769,7 @@ export function BoneAnimationTimeline({
               <div class="bone-timeline-tracks" data-testid="bone-timeline-tracks">
                 {visibleBones.map(({ bone, depth }) => {
                   if (!activeRig) return null;
-                  const track = tracksByBoneKey.get(`${activeRig.id}:${bone.id}`);
+                  const track = tracksByRigAndBone.get(activeRig.id)?.get(bone.id);
                   const isSelectedBone = activeBone?.id === bone.id;
                   const hasKeyAtPlayhead = Boolean(
                     track?.keyframes.some((kf) => Math.abs(kf.timeMs - playheadMs) <= 10),

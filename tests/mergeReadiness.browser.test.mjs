@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer as createViteServer } from 'vite';
 import {
   buildComponentDefinitionFromNodes,
@@ -23,43 +25,113 @@ import {
 
 const chromium = findChromium();
 
+async function startSharedViteServer() {
+  const server = await createViteServer({
+    configFile: resolve(process.cwd(), 'vite.config.ts'),
+    mode: 'test',
+    logLevel: 'silent',
+    clearScreen: false,
+    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, open: false },
+  });
+  await server.listen();
+  const address = server.httpServer?.address();
+  if (!address || typeof address === 'string') {
+    await server.close();
+    throw new Error('Failed to bind Vite test server');
+  }
+  const url = `http://127.0.0.1:${address.port}/folio-studio/`;
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      try {
+        const res = await fetch(url);
+        if (res.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // Vite still booting
+      }
+      await delay(50);
+    }
+    if (!ready) throw new Error('Shared Vite test server did not become ready.');
+    return { url, close: () => server.close() };
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
+}
+
 async function launchChromium(url) {
   return launchChromiumSession(url, {
     chromiumBin: chromium,
     profilePrefix: 'folio-merge-readiness-profile-',
+    matchUrlPrefix: url,
+    waitForComplete: true,
+    commandTimeoutMs: 30000,
     initialViewport: { width: 1440, height: 900 },
   });
 }
 
+async function waitForStudioHydrated(browser, requiredSelector = '.app-shell', timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastTransientError = null;
+  while (Date.now() < deadline) {
+    try {
+      const ready = await browser.evalJs(`
+        return Boolean(
+          document.querySelector(${JSON.stringify(requiredSelector)}) &&
+          !document.querySelector('.project-hydration-overlay') &&
+          !document.querySelector('.app-shell.is-hydrating')
+        );
+      `);
+      if (ready) return;
+    } catch (error) {
+      const message = String(error);
+      if (
+        /Execution context was destroyed|Inspected target navigated or closed|Cannot find context with specified id|No frame with given id/i.test(
+          message,
+        )
+      ) {
+        lastTransientError = message;
+      } else {
+        throw error;
+      }
+    }
+    await delay(60);
+  }
+  throw new Error(
+    `App shell (${requiredSelector}) did not finish hydrating within ${timeoutMs}ms` +
+      (lastTransientError ? `; last transient navigation error: ${lastTransientError}` : ''),
+  );
+}
+
 describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', () => {
+  let sharedServer = null;
+
+  beforeAll(async () => {
+    expect(chromium, 'Chromium binary is required to run browser acceptance tests').toBeTruthy();
+    sharedServer = await startSharedViteServer();
+  }, 30000);
+
+  afterAll(async () => {
+    if (sharedServer) {
+      await sharedServer.close();
+      sharedServer = null;
+    }
+  });
+
   it(
     'verifies stacking, menus, tool rack, SVG typography, component workflow, thumbnails, masks, and zero console errors',
     async () => {
       expect(chromium, 'Chromium binary is required to run browser acceptance tests').toBeTruthy();
+      expect(sharedServer, 'Shared Vite server must be running').toBeTruthy();
 
-      const server = await createViteServer({
-        logLevel: 'silent',
-        server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
-      });
-      await server.listen();
-      const address = server.httpServer?.address();
-      if (!address || typeof address === 'string') {
-        await server.close();
-        throw new Error('Failed to bind Vite test server');
-      }
-      const url = `http://127.0.0.1:${address.port}/folio-studio/`;
-      const browser = await launchChromium(url);
+      const browser = await launchChromium(sharedServer.url);
 
       try {
-        // Wait for initial app hydration
-        await browser.evalJs(`
-          const deadline = Date.now() + 15000;
-          while (Date.now() < deadline) {
-            if (document.querySelector('.app-shell') && !document.querySelector('.project-hydration-overlay')) break;
-            await new Promise((r) => setTimeout(r, 40));
-          }
-          if (!document.querySelector('.app-shell')) throw new Error('App shell did not mount');
-        `);
+        // Wait for initial app hydration (resilient to Vite optimizeDeps context resets)
+        await waitForStudioHydrated(browser, '.app-shell');
 
         // 1. Preact SVG Typography & Multiline Text + WEB-05 dark surround + WEB-08 no canvas-hint + WEB-06 grouped right toolbar
         const baseline = await browser.evalJs(`
@@ -168,7 +240,10 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           pagesToggle.click();
           await new Promise((r) => setTimeout(r, 80));
           const rack = document.querySelector('.pages-rack-panel');
-          await Promise.all(rack.getAnimations().map((a) => a.finished.catch(() => {})));
+          await Promise.race([
+            Promise.all(rack.getAnimations().map((a) => a.finished.catch(() => {}))),
+            new Promise((r) => setTimeout(r, 400)),
+          ]);
           await new Promise((r) => setTimeout(r, 40));
 
           const mainToolbar = document.querySelector('[data-window-id="main-canvas"] .workspace-toolbar');
@@ -314,7 +389,10 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           await new Promise((r) => setTimeout(r, 80));
 
           const rack = document.querySelector('.component-rack-panel');
-          await Promise.all(rack.getAnimations().map((a) => a.finished.catch(() => {})));
+          await Promise.race([
+            Promise.all(rack.getAnimations().map((a) => a.finished.catch(() => {}))),
+            new Promise((r) => setTimeout(r, 400)),
+          ]);
           await new Promise((r) => setTimeout(r, 40));
           const searchInput = rack.querySelector('.component-rack-search');
           const newBtn = Array.from(rack.querySelectorAll('.component-rack-save')).find((b) => b.textContent?.includes('New component'));
@@ -796,7 +874,6 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(browser.pageErrors).toEqual([]);
       } finally {
         await browser.cleanup();
-        await server.close();
       }
     },
     45000,
@@ -1011,32 +1088,11 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
     'Visual Node Logic Editor renders starter graph, simulates interactions, and launches interactive Live Preview',
     async () => {
       expect(chromium, 'Chromium binary is required to run browser acceptance tests').toBeTruthy();
+      expect(sharedServer, 'Shared Vite server must be running').toBeTruthy();
 
-      const server = await createViteServer({
-        logLevel: 'silent',
-        server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
-      });
-      await server.listen();
-      const address = server.httpServer?.address();
-      if (!address || typeof address === 'string') {
-        await server.close();
-        throw new Error('Failed to bind Vite test server');
-      }
-      const url = `http://127.0.0.1:${address.port}/folio-studio/`;
-      const browser = await launchChromium(url);
+      const browser = await launchChromium(sharedServer.url);
       try {
-        const mountDeadline = Date.now() + 15000;
-        while (Date.now() < mountDeadline) {
-          try {
-            const ready = await browser.evalJs(`
-              return Boolean(document.querySelector('.app-shell') && !document.querySelector('.project-hydration-overlay'));
-            `);
-            if (ready) break;
-          } catch (err) {
-            if (!String(err).includes('Execution context was destroyed')) throw err;
-          }
-          await new Promise((r) => setTimeout(r, 80));
-        }
+        await waitForStudioHydrated(browser, '.app-shell');
 
         const result = await browser.evalJs(`
           // 1. Open Edit, Tools, and Option menus to verify live interactive dropdowns
@@ -1151,7 +1207,6 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         }
       } finally {
         await browser.cleanup();
-        await server.close();
       }
     },
     30000,
@@ -1161,32 +1216,11 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
     'docks Stage 8 Motion Timeline Studio, scrubs live canvas poses, inspects keyframes, and compiles @keyframes into Live Preview',
     async () => {
       expect(chromium, 'Chromium binary is required to run browser acceptance tests').toBeTruthy();
+      expect(sharedServer, 'Shared Vite server must be running').toBeTruthy();
 
-      const server = await createViteServer({
-        logLevel: 'silent',
-        server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
-      });
-      await server.listen();
-      const address = server.httpServer?.address();
-      if (!address || typeof address === 'string') {
-        await server.close();
-        throw new Error('Failed to bind Vite test server');
-      }
-      const url = `http://127.0.0.1:${address.port}/folio-studio/`;
-      const browser = await launchChromium(url);
+      const browser = await launchChromium(sharedServer.url);
       try {
-        const mountDeadline = Date.now() + 15000;
-        while (Date.now() < mountDeadline) {
-          try {
-            const ready = await browser.evalJs(`
-              return Boolean(document.querySelector('[data-testid="animation-workspace-header-toggle"]') && !document.querySelector('.project-hydration-overlay'));
-            `);
-            if (ready) break;
-          } catch (err) {
-            if (!String(err).includes('Execution context was destroyed')) throw err;
-          }
-          await new Promise((r) => setTimeout(r, 80));
-        }
+        await waitForStudioHydrated(browser, '[data-testid="animation-workspace-header-toggle"]');
         const motionResult = await browser.evalJs(`
           const legacyToggleExists = Boolean(document.querySelector('.motion-timeline-header-toggle'));
           const animToggleExists = Boolean(document.querySelector('[data-testid="animation-workspace-header-toggle"]'));
@@ -1407,7 +1441,6 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(browser.pageErrors).toEqual([]);
       } finally {
         await browser.cleanup();
-        await server.close();
       }
     },
     30000,

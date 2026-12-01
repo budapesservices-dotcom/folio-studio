@@ -13,11 +13,45 @@ import type {
  * validation, import, and legacy recovery.
  */
 export const BONE_KEYFRAME_TIME_PRECISION_MS = 1;
+export const MIN_CLIP_DURATION_MS = 100;
+export const MAX_CLIP_DURATION_MS = 60_000;
 
 export type BoneKeyframeCollisionPolicy =
   | 'prefer-id'
   | 'prefer-latest-original'
   | 'prefer-last';
+
+export type BoneAnimationRecoveryReason =
+  | 'legacy-rig-tracks-migrated'
+  | 'invalid-track-entry'
+  | 'missing-rig-or-bone-id'
+  | 'missing-or-out-of-scope-rig'
+  | 'missing-bone'
+  | 'duplicate-track-merged'
+  | 'empty-track-pruned'
+  | 'duration-normalized'
+  | 'keyframes-normalized';
+
+export interface BoneAnimationRecoveryEntry {
+  readonly scope: 'page' | 'component';
+  readonly ownerId: string;
+  readonly clipId: string;
+  readonly clipName?: string;
+  readonly trackId?: string;
+  readonly rigId?: string;
+  readonly boneId?: string;
+  readonly reason: BoneAnimationRecoveryReason;
+  readonly detail: string;
+}
+
+export interface BoneAnimationRecoveryReport {
+  readonly entries: readonly BoneAnimationRecoveryEntry[];
+  readonly discardedTrackCount: number;
+  readonly preservedValidTrackCount: number;
+  readonly mutated: boolean;
+  readonly persistedToStorage?: boolean;
+  readonly recordedAtIso?: string;
+}
 
 export interface NormalizeBoneKeyframesOptions {
   /** Clip duration upper bound in milliseconds (all timestamps clamp into `[0, durationMs]`). */
@@ -81,18 +115,39 @@ function roundPoseNum(value: number): number {
 }
 
 /**
+ * Canonical integer-millisecond normalizer for `AnimationClip.durationMs`.
+ * Guarantees clip duration shares the exact same precision rule as bone keyframe timestamps.
+ */
+export function normalizeClipDurationMs(durationMs: number, fallbackMs = 1200): number {
+  const raw = Number.isFinite(durationMs) ? durationMs : fallbackMs;
+  const snapped =
+    BONE_KEYFRAME_TIME_PRECISION_MS === 1
+      ? Math.round(raw)
+      : Math.round(raw / BONE_KEYFRAME_TIME_PRECISION_MS) * BONE_KEYFRAME_TIME_PRECISION_MS;
+  const clamped = Math.min(MAX_CLIP_DURATION_MS, Math.max(MIN_CLIP_DURATION_MS, snapped));
+  return Object.is(clamped, -0) ? MIN_CLIP_DURATION_MS : clamped;
+}
+
+/**
  * Normalizes any keyframe timestamp to canonical integer millisecond precision
- * clamped within `[0, safeDurationMs]`. Used universally across all bone animation
- * authoring, clamping, validation, and recovery operations.
+ * clamped within `[0, floor(durationMs)]`. Using `Math.floor` on the upper bound
+ * guarantees a normalized integer keyframe timestamp can never exceed `durationMs`
+ * even if an unnormalized fractional duration is passed.
  */
 export function normalizeBoneKeyframeTimeMs(timeMs: number, durationMs: number): number {
-  const safeDuration = Math.max(0, Math.round(Number.isFinite(durationMs) ? durationMs : 0));
+  const safeDuration =
+    Number.isFinite(durationMs) && durationMs > 0
+      ? BONE_KEYFRAME_TIME_PRECISION_MS === 1
+        ? Math.floor(durationMs)
+        : Math.floor(durationMs / BONE_KEYFRAME_TIME_PRECISION_MS) * BONE_KEYFRAME_TIME_PRECISION_MS
+      : 0;
   if (!Number.isFinite(timeMs)) return 0;
   const snapped =
     BONE_KEYFRAME_TIME_PRECISION_MS === 1
       ? Math.round(timeMs)
       : Math.round(timeMs / BONE_KEYFRAME_TIME_PRECISION_MS) * BONE_KEYFRAME_TIME_PRECISION_MS;
-  return Math.min(safeDuration, Math.max(0, snapped));
+  const clamped = Math.min(safeDuration, Math.max(0, snapped));
+  return Object.is(clamped, -0) ? 0 : clamped;
 }
 
 /**
@@ -407,84 +462,311 @@ function buildValidBonesByRigMap(rawRigs: unknown): Map<string, Set<string>> {
   return map;
 }
 
+export interface RecoverBoneTracksOptions {
+  readonly scope?: 'page' | 'component';
+  readonly resolveOwnerId?: (rawClip: Record<string, unknown>) => string;
+}
+
 export interface RecoverBoneTracksResult {
   readonly clips: unknown;
   readonly mutated: boolean;
+  readonly entries: readonly BoneAnimationRecoveryEntry[];
+  readonly discardedTrackCount: number;
+  readonly preservedValidTrackCount: number;
+}
+
+interface MergedBoneTrackBucket {
+  readonly id: string;
+  readonly rigId: string;
+  readonly boneId: string;
+  readonly keyframes: BoneAnimationKeyframe[];
+  readonly usedKeyframeIds: Set<string>;
 }
 
 /**
- * Deterministic legacy migration & recovery for `boneTracks` (and pre-2C.1 `rigTracks`)
- * during `.flop` import or IndexedDB hydration:
- *   1. Migrates legacy `clip.rigTracks` -> `clip.boneTracks` (preserving IDs and data).
- *   2. Prunes tracks referencing non-existent or out-of-scope `(rigId, boneId)`.
- *   3. Merges duplicate `(rigId, boneId)` tracks deterministically into the first track.
- *   4. Normalizes timestamps, resolves collisions via `normalizeBoneTrackKeyframes`
- *      (`prefer-latest-original`), deduplicates keyframe IDs, and sanitizes poses.
- *   5. Never alters valid tracks or non-bone tracks/motionPaths.
+ * Deterministic legacy migration & recovery for clip durations, `boneTracks`, and pre-2C.1
+ * `rigTracks` during `.flop` import or IndexedDB hydration:
+ *   1. Aligns fractional or out-of-range `clip.durationMs` to canonical integer milliseconds
+ *      and clamps track / motionPath / boneTrack timestamps into `[0, normalizedDuration]`.
+ *   2. Migrates legacy `clip.rigTracks` -> `clip.boneTracks` (preserving IDs and data).
+ *   3. Prunes tracks referencing non-existent or out-of-scope `(rigId, boneId)` and records
+ *      explicit recovery entries with reasons while preserving all valid tracks.
+ *   4. Uses collision-safe nested `(rigId -> boneId)` maps (never concatenated string keys)
+ *      to merge duplicate tracks, normalize timestamps, and deduplicate keyframe IDs.
  */
 export function recoverLegacyBoneTracksOnRawClips(
   rawClips: unknown,
   resolveScopeRigs: (rawClip: Record<string, unknown>) => unknown,
+  options: RecoverBoneTracksOptions = {},
 ): RecoverBoneTracksResult {
   if (!Array.isArray(rawClips)) {
-    return { clips: rawClips, mutated: false };
+    return {
+      clips: rawClips,
+      mutated: false,
+      entries: [],
+      discardedTrackCount: 0,
+      preservedValidTrackCount: 0,
+    };
   }
 
   let anyClipMutated = false;
-  const recoveredClips = rawClips.map((entry) => {
+  const scope = options.scope ?? 'page';
+  const recoveryEntries: BoneAnimationRecoveryEntry[] = [];
+  let discardedTrackCount = 0;
+  let preservedValidTrackCount = 0;
+
+  const recoveredClips = rawClips.map((entry, clipIndex) => {
     if (!isPlainRecord(entry)) return entry;
+
+    const clipId =
+      typeof entry.id === 'string' && entry.id.trim().length > 0
+        ? entry.id
+        : `clip-${clipIndex + 1}`;
+    const clipName =
+      typeof entry.name === 'string' && entry.name.trim().length > 0 ? entry.name : undefined;
+    const ownerId =
+      options.resolveOwnerId?.(entry)
+      ?? (typeof entry.pageId === 'string' ? entry.pageId : 'unknown');
 
     const hasLegacyRigTracks = 'rigTracks' in entry;
     const hasBoneTracks = entry.boneTracks !== undefined;
-    if (!hasLegacyRigTracks && !hasBoneTracks) return entry;
 
-    const rawDuration =
-      typeof entry.durationMs === 'number' && Number.isFinite(entry.durationMs)
-        ? Math.min(60_000, Math.max(100, Math.round(entry.durationMs)))
-        : 1200;
+    const rawDurationValue = entry.durationMs;
+    const hasNumericDuration =
+      typeof rawDurationValue === 'number' && Number.isFinite(rawDurationValue);
+    const normalizedDuration = hasNumericDuration
+      ? normalizeClipDurationMs(rawDurationValue)
+      : 1200;
+    const durationNeedsNormalization =
+      hasNumericDuration && rawDurationValue !== normalizedDuration;
+
+    if (!hasLegacyRigTracks && !hasBoneTracks && !durationNeedsNormalization) {
+      return entry;
+    }
+
+    let clipMutated = false;
+    let nextTracks = entry.tracks;
+    let nextMotionPaths = entry.motionPaths;
+
+    if (durationNeedsNormalization) {
+      clipMutated = true;
+      recoveryEntries.push({
+        scope,
+        ownerId,
+        clipId,
+        clipName,
+        reason: 'duration-normalized',
+        detail: `Aligned clip durationMs from ${rawDurationValue}ms to ${normalizedDuration}ms.`,
+      });
+
+      if (Array.isArray(entry.tracks)) {
+        let tracksChanged = false;
+        const clampedTracks = entry.tracks.map((rawTrack) => {
+          if (!isPlainRecord(rawTrack) || !Array.isArray(rawTrack.keyframes)) return rawTrack;
+          let kfsChanged = false;
+          const clampedKfs = rawTrack.keyframes.map((rawKf) => {
+            if (!isPlainRecord(rawKf)) return rawKf;
+            if (typeof rawKf.timeMs !== 'number' || !Number.isFinite(rawKf.timeMs)) return rawKf;
+            const clampedTime = Math.min(normalizedDuration, Math.max(0, rawKf.timeMs));
+            if (clampedTime === rawKf.timeMs) return rawKf;
+            kfsChanged = true;
+            return { ...rawKf, timeMs: clampedTime };
+          });
+          if (!kfsChanged) return rawTrack;
+          tracksChanged = true;
+          return { ...rawTrack, keyframes: clampedKfs };
+        });
+        if (tracksChanged) {
+          nextTracks = clampedTracks;
+        }
+      }
+
+      if (Array.isArray(entry.motionPaths)) {
+        let pathsChanged = false;
+        const clampedPaths = entry.motionPaths.map((rawMp) => {
+          if (!isPlainRecord(rawMp) || !Array.isArray(rawMp.pathKeyframes)) return rawMp;
+          let pkfsChanged = false;
+          const clampedPkfs = rawMp.pathKeyframes.map((rawPkf) => {
+            if (!isPlainRecord(rawPkf)) return rawPkf;
+            if (typeof rawPkf.timeMs !== 'number' || !Number.isFinite(rawPkf.timeMs)) return rawPkf;
+            const clampedTime = Math.min(normalizedDuration, Math.max(0, rawPkf.timeMs));
+            if (clampedTime === rawPkf.timeMs) return rawPkf;
+            pkfsChanged = true;
+            return { ...rawPkf, timeMs: clampedTime };
+          });
+          if (!pkfsChanged) return rawMp;
+          pathsChanged = true;
+          return { ...rawMp, pathKeyframes: clampedPkfs };
+        });
+        if (pathsChanged) {
+          nextMotionPaths = clampedPaths;
+        }
+      }
+    }
+
+    if (!hasLegacyRigTracks && !hasBoneTracks) {
+      anyClipMutated = true;
+      return {
+        ...entry,
+        durationMs: normalizedDuration,
+        ...(nextTracks !== entry.tracks ? { tracks: nextTracks } : {}),
+        ...(nextMotionPaths !== entry.motionPaths ? { motionPaths: nextMotionPaths } : {}),
+      };
+    }
 
     const rawList: unknown[] = [];
     if (Array.isArray(entry.boneTracks)) {
       rawList.push(...entry.boneTracks);
+    } else if (hasBoneTracks) {
+      clipMutated = true;
+      discardedTrackCount += 1;
+      recoveryEntries.push({
+        scope,
+        ownerId,
+        clipId,
+        clipName,
+        reason: 'invalid-track-entry',
+        detail: 'Replaced non-array boneTracks field during recovery.',
+      });
     }
-    if (Array.isArray(entry.rigTracks)) {
-      rawList.push(...entry.rigTracks);
+    if (hasLegacyRigTracks) {
+      clipMutated = true;
+      if (Array.isArray(entry.rigTracks)) {
+        rawList.push(...entry.rigTracks);
+        recoveryEntries.push({
+          scope,
+          ownerId,
+          clipId,
+          clipName,
+          reason: 'legacy-rig-tracks-migrated',
+          detail: `Migrated ${entry.rigTracks.length} legacy rigTracks entry(s) into canonical boneTracks.`,
+        });
+      } else {
+        recoveryEntries.push({
+          scope,
+          ownerId,
+          clipId,
+          clipName,
+          reason: 'legacy-rig-tracks-migrated',
+          detail: 'Removed malformed legacy rigTracks field.',
+        });
+      }
     }
 
     const validBonesByRig = buildValidBonesByRigMap(resolveScopeRigs(entry));
-    const mergedByPair = new Map<string, { id: string; rigId: string; boneId: string; keyframes: BoneAnimationKeyframe[] }>();
+    // Collision-safe nested lookup: rigId -> (boneId -> bucket)
+    const bucketsByRigAndBone = new Map<string, Map<string, MergedBoneTrackBucket>>();
+    const orderedBuckets: MergedBoneTrackBucket[] = [];
     const usedTrackIds = new Set<string>();
-    const usedKeyframeIdsByTrack = new Map<string, Set<string>>();
 
     for (let tIdx = 0; tIdx < rawList.length; tIdx += 1) {
       const rawTrack = rawList[tIdx];
-      if (!isPlainRecord(rawTrack)) continue;
+      if (!isPlainRecord(rawTrack)) {
+        discardedTrackCount += 1;
+        clipMutated = true;
+        recoveryEntries.push({
+          scope,
+          ownerId,
+          clipId,
+          clipName,
+          reason: 'invalid-track-entry',
+          detail: `Discarded non-object bone track at index ${tIdx}.`,
+        });
+        continue;
+      }
+      const rawTrackId =
+        typeof rawTrack.id === 'string' && rawTrack.id.trim().length > 0 ? rawTrack.id : undefined;
       const rigId = typeof rawTrack.rigId === 'string' ? rawTrack.rigId.trim() : '';
       const boneId = typeof rawTrack.boneId === 'string' ? rawTrack.boneId.trim() : '';
-      if (!rigId || !boneId) continue;
-
-      const validBones = validBonesByRig.get(rigId);
-      if (!validBones || !validBones.has(boneId)) {
+      if (!rigId || !boneId) {
+        discardedTrackCount += 1;
+        clipMutated = true;
+        recoveryEntries.push({
+          scope,
+          ownerId,
+          clipId,
+          clipName,
+          trackId: rawTrackId,
+          rigId: rigId || undefined,
+          boneId: boneId || undefined,
+          reason: 'missing-rig-or-bone-id',
+          detail: 'Discarded bone track missing a valid rigId or boneId.',
+        });
         continue;
       }
 
-      const pairKey = `${rigId}:${boneId}`;
-      let bucket = mergedByPair.get(pairKey);
+      const validBones = validBonesByRig.get(rigId);
+      if (!validBones) {
+        discardedTrackCount += 1;
+        clipMutated = true;
+        recoveryEntries.push({
+          scope,
+          ownerId,
+          clipId,
+          clipName,
+          trackId: rawTrackId,
+          rigId,
+          boneId,
+          reason: 'missing-or-out-of-scope-rig',
+          detail: `Discarded bone track targeting rig "${rigId}" not present in this ${scope} document.`,
+        });
+        continue;
+      }
+      if (!validBones.has(boneId)) {
+        discardedTrackCount += 1;
+        clipMutated = true;
+        recoveryEntries.push({
+          scope,
+          ownerId,
+          clipId,
+          clipName,
+          trackId: rawTrackId,
+          rigId,
+          boneId,
+          reason: 'missing-bone',
+          detail: `Discarded bone track targeting missing bone "${boneId}" on rig "${rigId}".`,
+        });
+        continue;
+      }
+
+      let byBone = bucketsByRigAndBone.get(rigId);
+      if (!byBone) {
+        byBone = new Map<string, MergedBoneTrackBucket>();
+        bucketsByRigAndBone.set(rigId, byBone);
+      }
+
+      let bucket = byBone.get(boneId);
       if (!bucket) {
         let trackId =
-          typeof rawTrack.id === 'string' && rawTrack.id.trim().length > 0 && rawTrack.id.length <= 128
-            ? rawTrack.id
-            : `btrk-rec-${tIdx + 1}`;
+          rawTrackId && rawTrackId.length <= 128 ? rawTrackId : `btrk-rec-${tIdx + 1}`;
         while (usedTrackIds.has(trackId)) {
           trackId = `${trackId}-${usedTrackIds.size + 1}`;
         }
         usedTrackIds.add(trackId);
-        bucket = { id: trackId, rigId, boneId, keyframes: [] };
-        mergedByPair.set(pairKey, bucket);
-        usedKeyframeIdsByTrack.set(pairKey, new Set<string>());
+        bucket = {
+          id: trackId,
+          rigId,
+          boneId,
+          keyframes: [],
+          usedKeyframeIds: new Set<string>(),
+        };
+        byBone.set(boneId, bucket);
+        orderedBuckets.push(bucket);
+      } else {
+        clipMutated = true;
+        recoveryEntries.push({
+          scope,
+          ownerId,
+          clipId,
+          clipName,
+          trackId: rawTrackId ?? bucket.id,
+          rigId,
+          boneId,
+          reason: 'duplicate-track-merged',
+          detail: `Merged duplicate bone track for (${rigId}, ${boneId}) into track "${bucket.id}".`,
+        });
       }
 
-      const kfIdSet = usedKeyframeIdsByTrack.get(pairKey)!;
       const rawKfs = Array.isArray(rawTrack.keyframes) ? rawTrack.keyframes : [];
       for (let kIdx = 0; kIdx < rawKfs.length; kIdx += 1) {
         const rawKf = rawKfs[kIdx];
@@ -495,10 +777,10 @@ export function recoverLegacyBoneTracksOnRawClips(
           typeof rawKf.id === 'string' && rawKf.id.trim().length > 0 && rawKf.id.length <= 128
             ? rawKf.id
             : `bkf-rec-${tIdx + 1}-${kIdx + 1}`;
-        while (kfIdSet.has(kfId)) {
-          kfId = `${kfId}-${kfIdSet.size + 1}`;
+        while (bucket.usedKeyframeIds.has(kfId)) {
+          kfId = `${kfId}-${bucket.usedKeyframeIds.size + 1}`;
         }
-        kfIdSet.add(kfId);
+        bucket.usedKeyframeIds.add(kfId);
 
         const rawPose = isPlainRecord(rawKf.pose) ? (rawKf.pose as BonePose) : undefined;
         bucket.keyframes.push({
@@ -511,13 +793,13 @@ export function recoverLegacyBoneTracksOnRawClips(
     }
 
     const nextBoneTracks: BoneAnimationTrack[] = [];
-    for (const bucket of mergedByPair.values()) {
+    for (const bucket of orderedBuckets) {
       const originalTimeById = new Map<string, number>();
       for (const kf of bucket.keyframes) {
         originalTimeById.set(kf.id, kf.timeMs);
       }
       const normalizedKfs = normalizeBoneTrackKeyframes(bucket.keyframes, {
-        durationMs: rawDuration,
+        durationMs: normalizedDuration,
         collisionPolicy: 'prefer-latest-original',
         originalTimeById,
       });
@@ -528,17 +810,48 @@ export function recoverLegacyBoneTracksOnRawClips(
           boneId: bucket.boneId,
           keyframes: normalizedKfs,
         });
+        preservedValidTrackCount += 1;
+      } else {
+        discardedTrackCount += 1;
+        clipMutated = true;
+        recoveryEntries.push({
+          scope,
+          ownerId,
+          clipId,
+          clipName,
+          trackId: bucket.id,
+          rigId: bucket.rigId,
+          boneId: bucket.boneId,
+          reason: 'empty-track-pruned',
+          detail: `Pruned bone track "${bucket.id}" on (${bucket.rigId}, ${bucket.boneId}) with no valid keyframes.`,
+        });
       }
     }
 
     const prevJson = JSON.stringify(entry.boneTracks ?? null);
     const nextJson = JSON.stringify(nextBoneTracks.length > 0 ? nextBoneTracks : null);
-    if (!hasLegacyRigTracks && prevJson === nextJson) {
+    const tracksNormalized = prevJson !== nextJson;
+    if (tracksNormalized && !clipMutated) {
+      recoveryEntries.push({
+        scope,
+        ownerId,
+        clipId,
+        clipName,
+        reason: 'keyframes-normalized',
+        detail: `Normalized bone track keyframe timestamps, ordering, or pose channels on clip "${clipName ?? clipId}".`,
+      });
+    }
+    if (!clipMutated && !tracksNormalized) {
       return entry;
     }
 
     anyClipMutated = true;
-    const nextEntry: Record<string, unknown> = { ...entry };
+    const nextEntry: Record<string, unknown> = {
+      ...entry,
+      ...(durationNeedsNormalization ? { durationMs: normalizedDuration } : {}),
+      ...(nextTracks !== entry.tracks ? { tracks: nextTracks } : {}),
+      ...(nextMotionPaths !== entry.motionPaths ? { motionPaths: nextMotionPaths } : {}),
+    };
     delete nextEntry.rigTracks;
     if (nextBoneTracks.length > 0) {
       nextEntry.boneTracks = nextBoneTracks;
@@ -548,5 +861,11 @@ export function recoverLegacyBoneTracksOnRawClips(
     return nextEntry;
   });
 
-  return anyClipMutated ? { clips: recoveredClips, mutated: true } : { clips: rawClips, mutated: false };
+  return {
+    clips: anyClipMutated ? recoveredClips : rawClips,
+    mutated: anyClipMutated,
+    entries: recoveryEntries,
+    discardedTrackCount,
+    preservedValidTrackCount,
+  };
 }

@@ -1,4 +1,8 @@
-import { recoverLegacyBoneTracksOnRawClips } from './boneAnimationModel';
+import {
+  recoverLegacyBoneTracksOnRawClips,
+  type BoneAnimationRecoveryEntry,
+  type BoneAnimationRecoveryReport,
+} from './boneAnimationModel';
 import {
   sanitizeLogicNodeDataRecord,
   sanitizeNetworkSettingsForPersistence,
@@ -152,10 +156,79 @@ function normalizeLegacyNetworkSettingsOnGraphs(
   };
 }
 
+export interface ProjectMigrationOptions {
+  /** When false (e.g. passive Project Library listing), avoids recording into the active diagnostics registry. Defaults to true. */
+  readonly recordDiagnostics?: boolean;
+}
+
+export interface ProjectMigrationResult {
+  readonly project: FolioProject;
+  readonly mutated: boolean;
+  readonly boneAnimationRecovery: BoneAnimationRecoveryReport;
+}
+
+const EMPTY_BONE_RECOVERY_REPORT: BoneAnimationRecoveryReport = Object.freeze({
+  entries: Object.freeze([]),
+  discardedTrackCount: 0,
+  preservedValidTrackCount: 0,
+  mutated: false,
+});
+
+const MAX_RECORDED_RECOVERY_PROJECTS = 32;
+const projectRecoveryReportsByProjectId = new Map<string, BoneAnimationRecoveryReport>();
+
+/** Records a project's latest migration/recovery report so Folio's existing Diagnostics system can surface it. */
+export function recordProjectRecoveryReport(
+  projectId: string,
+  report: BoneAnimationRecoveryReport,
+): void {
+  if (!projectId) return;
+  if (report.entries.length === 0 && !report.mutated) {
+    return;
+  }
+  if (projectRecoveryReportsByProjectId.size >= MAX_RECORDED_RECOVERY_PROJECTS) {
+    const oldestKey = projectRecoveryReportsByProjectId.keys().next().value;
+    if (oldestKey !== undefined) {
+      projectRecoveryReportsByProjectId.delete(oldestKey);
+    }
+  }
+  projectRecoveryReportsByProjectId.set(projectId, {
+    ...report,
+    recordedAtIso: report.recordedAtIso ?? new Date().toISOString(),
+  });
+}
+
+/** Reads the latest recorded bone animation recovery report for `projectId` (used by `studioProfiler`). */
+export function getProjectRecoveryReport(projectId: string): BoneAnimationRecoveryReport | null {
+  return projectRecoveryReportsByProjectId.get(projectId) ?? null;
+}
+
+/** Marks a previously recorded recovery report as durably persisted back to local storage. */
+export function markProjectRecoveryPersisted(projectId: string): void {
+  const existing = projectRecoveryReportsByProjectId.get(projectId);
+  if (!existing) return;
+  projectRecoveryReportsByProjectId.set(projectId, {
+    ...existing,
+    persistedToStorage: true,
+  });
+}
+
+/** Clears recorded recovery diagnostics for `projectId` (or all projects when omitted). */
+export function clearProjectRecoveryReport(projectId?: string): void {
+  if (projectId === undefined) {
+    projectRecoveryReportsByProjectId.clear();
+  } else {
+    projectRecoveryReportsByProjectId.delete(projectId);
+  }
+}
+
 function recoverLegacyBoneAnimations(
   candidate: Record<string, unknown>,
-): Record<string, unknown> {
+): { readonly candidate: Record<string, unknown>; readonly report: BoneAnimationRecoveryReport } {
   let mutated = false;
+  const entries: BoneAnimationRecoveryEntry[] = [];
+  let discardedTrackCount = 0;
+  let preservedValidTrackCount = 0;
 
   const pageRigsById = new Map<string, unknown>();
   if (Array.isArray(candidate.pages)) {
@@ -177,7 +250,14 @@ function recoverLegacyBoneAnimations(
     const recoveredPageClips = recoverLegacyBoneTracksOnRawClips(
       candidate.animations,
       (clip) => (typeof clip.pageId === 'string' ? pageRigsById.get(clip.pageId) : undefined),
+      {
+        scope: 'page',
+        resolveOwnerId: (clip) => (typeof clip.pageId === 'string' ? clip.pageId : 'unknown-page'),
+      },
     );
+    entries.push(...recoveredPageClips.entries);
+    discardedTrackCount += recoveredPageClips.discardedTrackCount;
+    preservedValidTrackCount += recoveredPageClips.preservedValidTrackCount;
     if (recoveredPageClips.mutated) {
       nextAnimations = recoveredPageClips.clips;
       mutated = true;
@@ -187,12 +267,16 @@ function recoverLegacyBoneAnimations(
   let nextComponents = candidate.components;
   if (Array.isArray(candidate.components)) {
     let componentsMutated = false;
-    const mappedComponents = candidate.components.map((rawComp) => {
+    const mappedComponents = candidate.components.map((rawComp, compIndex) => {
       if (typeof rawComp !== 'object' || rawComp === null || Array.isArray(rawComp)) {
         return rawComp;
       }
       const compRecord = rawComp as Record<string, unknown>;
       if (!Array.isArray(compRecord.animations)) return rawComp;
+      const compId =
+        typeof compRecord.id === 'string' && compRecord.id.trim().length > 0
+          ? compRecord.id
+          : `component-${compIndex + 1}`;
       const doc = compRecord.document;
       const compRigs =
         typeof doc === 'object' && doc !== null && !Array.isArray(doc)
@@ -201,7 +285,14 @@ function recoverLegacyBoneAnimations(
       const recoveredCompClips = recoverLegacyBoneTracksOnRawClips(
         compRecord.animations,
         () => compRigs,
+        {
+          scope: 'component',
+          resolveOwnerId: () => compId,
+        },
       );
+      entries.push(...recoveredCompClips.entries);
+      discardedTrackCount += recoveredCompClips.discardedTrackCount;
+      preservedValidTrackCount += recoveredCompClips.preservedValidTrackCount;
       if (!recoveredCompClips.mutated) return rawComp;
       componentsMutated = true;
       return {
@@ -215,25 +306,59 @@ function recoverLegacyBoneAnimations(
     }
   }
 
-  if (!mutated) return candidate;
+  const report: BoneAnimationRecoveryReport =
+    mutated || entries.length > 0
+      ? {
+          entries,
+          discardedTrackCount,
+          preservedValidTrackCount,
+          mutated,
+          recordedAtIso: new Date().toISOString(),
+        }
+      : EMPTY_BONE_RECOVERY_REPORT;
+
+  if (!mutated) {
+    return { candidate, report };
+  }
   return {
-    ...candidate,
-    ...(nextAnimations !== candidate.animations ? { animations: nextAnimations } : {}),
-    ...(nextComponents !== candidate.components ? { components: nextComponents } : {}),
+    candidate: {
+      ...candidate,
+      ...(nextAnimations !== candidate.animations ? { animations: nextAnimations } : {}),
+      ...(nextComponents !== candidate.components ? { components: nextComponents } : {}),
+    },
+    report,
   };
 }
 
-/** Normalize any supported native project version to the current v2 schema. */
-export function migrateProjectToV2(input: unknown): FolioProject {
+/**
+ * Normalize any supported native project version to the current v2 schema and return
+ * a structured migration & bone-animation recovery report for durability and diagnostics.
+ */
+export function migrateProjectToV2WithReport(
+  input: unknown,
+  options: ProjectMigrationOptions = {},
+): ProjectMigrationResult {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new Error('The file does not contain a Folio project object.');
   }
 
   const version = (input as { formatVersion?: unknown }).formatVersion;
-  if (version === 1) return migrateProjectV1ToV2(input as FolioProjectV1);
+  if (version === 1) {
+    return {
+      project: migrateProjectV1ToV2(input as FolioProjectV1),
+      mutated: true,
+      boneAnimationRecovery: EMPTY_BONE_RECOVERY_REPORT,
+    };
+  }
   if (version === FOLIO_FORMAT_VERSION) {
-    let candidate = normalizeLegacyNetworkSettingsOnGraphs(input as Record<string, unknown>);
-    candidate = recoverLegacyBoneAnimations(candidate);
+    const rawRecord = input as Record<string, unknown>;
+    const afterNetwork = normalizeLegacyNetworkSettingsOnGraphs(rawRecord);
+    let mutated = afterNetwork !== rawRecord;
+    const boneRecovery = recoverLegacyBoneAnimations(afterNetwork);
+    let candidate = boneRecovery.candidate;
+    if (boneRecovery.report.mutated) {
+      mutated = true;
+    }
     if (Array.isArray(candidate.pages) && candidate.pages.length > 0) {
       const activePageExists = candidate.pages.some(
         (page) => typeof page === 'object' && page !== null &&
@@ -243,11 +368,25 @@ export function migrateProjectToV2(input: unknown): FolioProject {
         const firstPage = candidate.pages[0] as { id?: unknown };
         if (typeof firstPage?.id === 'string') {
           candidate = { ...candidate, activePageId: firstPage.id };
+          mutated = true;
         }
       }
     }
-    return requireValidProject(candidate);
+    const project = requireValidProject(candidate);
+    if (options.recordDiagnostics !== false && boneRecovery.report.entries.length > 0) {
+      recordProjectRecoveryReport(project.metadata.id, boneRecovery.report);
+    }
+    return {
+      project,
+      mutated,
+      boneAnimationRecovery: boneRecovery.report,
+    };
   }
 
   throw new Error(`Unsupported .flop format version: ${String(version)}.`);
+}
+
+/** Normalize any supported native project version to the current v2 schema. */
+export function migrateProjectToV2(input: unknown): FolioProject {
+  return migrateProjectToV2WithReport(input).project;
 }

@@ -13,10 +13,16 @@ import {
   cleanupBoneTracksForUpdatedRig,
   normalizeBoneKeyframeTimeMs,
   normalizeBoneTrackKeyframes,
+  normalizeClipDurationMs,
   recoverLegacyBoneTracksOnRawClips,
 } from '../src/core/document/boneAnimationModel';
 import { createInitialProject } from '../src/core/document/factory';
-import { migrateProjectToV2 } from '../src/core/document/migrations';
+import {
+  clearProjectRecoveryReport,
+  getProjectRecoveryReport,
+  migrateProjectToV2,
+  migrateProjectToV2WithReport,
+} from '../src/core/document/migrations';
 import { getActivePage } from '../src/core/document/project';
 import type {
   AnimationClip,
@@ -42,13 +48,18 @@ import {
   updateClipSettings,
   upsertBoneKeyframeInClip,
 } from '../src/engines/animation';
-import { getEffectivePageAnimationDurationMs } from '../src/engines/animation/svgExport';
+import {
+  documentHasAnyAnimations,
+  getEffectivePageAnimationDurationMs,
+} from '../src/engines/animation/svgExport';
 import { resolveActiveExportPageClips } from '../src/engines/animation/videoExport';
+import { analyzeProjectHealth } from '../src/engines/diagnostics/studioProfiler';
 import {
   addBoneToHierarchy,
   bindNodeToBone,
   createRigFromDrag,
   deleteBoneSafely,
+  hasNonRestPose,
   updateBoneProperties,
 } from '../src/engines/rig';
 
@@ -838,6 +849,177 @@ describe('Phase 2C.1 — Stabilization & Integrity Program Regression Suite', ()
         { [fx.page1Rig.rig.id]: { [fx.page1Rig.rootId]: { rotationDeg: 22 } } },
       );
       expect(snapClip.boneTracks?.every((t) => t.keyframes[0].timeMs === 334)).toBe(true);
+    });
+  });
+
+  describe('Stage 6 — Repair Round 2: Precision Alignment, Collision-Safe Keys, Diagnostics & Runtime Regressions', () => {
+    it('aligns clip durationMs and bone keyframe timeMs to a single integer-ms precision rule across creation, updates, validation, and migration', () => {
+      // 1. Canonical duration normalization
+      expect(normalizeClipDurationMs(999.6)).toBe(1000);
+      expect(normalizeClipDurationMs(1200.4)).toBe(1200);
+      expect(normalizeClipDurationMs(25)).toBe(100);
+      expect(normalizeClipDurationMs(90_000)).toBe(60_000);
+
+      // 2. normalizeBoneKeyframeTimeMs never exceeds raw fractional durationMs
+      expect(normalizeBoneKeyframeTimeMs(999.6, 999.6)).toBe(999);
+      expect(normalizeBoneKeyframeTimeMs(999.6, 1000)).toBe(1000);
+
+      // 3. createAnimationClip & updateClipSettings enforce integer durationMs
+      const created = createAnimationClip({ pageId: 'page-1', name: 'Fractional', durationMs: 999.6 });
+      expect(created.durationMs).toBe(1000);
+      const updated = updateClipSettings(created, { durationMs: 1499.4 });
+      expect(updated.durationMs).toBe(1499);
+
+      // 4. validateProject rejects fractional clip durationMs
+      const fx = buildMultiScopeFixture();
+      const fractionalProject: FolioProject = {
+        ...fx.project,
+        animations: fx.project.animations!.map((clip) => ({
+          ...clip,
+          durationMs: 999.6,
+        })),
+      };
+      const val = validateProject(fractionalProject);
+      expect(val.ok).toBe(false);
+      if (!val.ok) expect(val.error).toMatch(/clip timing/i);
+
+      // 5. migrateProjectToV2WithReport normalizes fractional durationMs & clamps keyframes cleanly without losing valid tracks
+      const migrated = migrateProjectToV2WithReport(fractionalProject, { recordDiagnostics: false });
+      expect(migrated.mutated).toBe(true);
+      expect(migrated.project.animations?.[0].durationMs).toBe(1000);
+      expect(migrated.project.animations?.[0].boneTracks?.length).toBe(fx.page1Clip.boneTracks?.length);
+      expect(
+        migrated.boneAnimationRecovery.entries.some((entry) => entry.reason === 'duration-normalized'),
+      ).toBe(true);
+      expect(validateProject(migrated.project).ok).toBe(true);
+    });
+
+    it('keeps (rigId, boneId) pairs strictly collision-free when IDs contain colons (a:b + c vs a + b:c)', () => {
+      const fx = buildMultiScopeFixture();
+      const baseRigA = createThreeBoneChainRig('Rig Colon A').rig;
+      const baseRigB = createThreeBoneChainRig('Rig Colon B').rig;
+      const rigAB: RigDefinition = {
+        ...baseRigA,
+        id: 'a:b',
+        rootBoneId: 'c',
+        bones: [{ ...baseRigA.bones[0], id: 'c', parentBoneId: null }],
+        bindings: [],
+      };
+      const rigA: RigDefinition = {
+        ...baseRigB,
+        id: 'a',
+        rootBoneId: 'b:c',
+        bones: [{ ...baseRigB.bones[0], id: 'b:c', parentBoneId: null }],
+        bindings: [],
+      };
+
+      let clip = createAnimationClip({ pageId: fx.page1Id, name: 'Colon Safe', durationMs: 1000 });
+      clip = upsertBoneKeyframeInClip(clip, 'a:b', 'c', 0, { rotationDeg: 10 }, 'linear').clip;
+      clip = upsertBoneKeyframeInClip(clip, 'a:b', 'c', 1000, { rotationDeg: 50 }, 'linear').clip;
+      clip = upsertBoneKeyframeInClip(clip, 'a', 'b:c', 0, { rotationDeg: -20 }, 'linear').clip;
+      clip = upsertBoneKeyframeInClip(clip, 'a', 'b:c', 1000, { rotationDeg: -60 }, 'linear').clip;
+
+      const collisionProject: FolioProject = {
+        ...fx.project,
+        pages: fx.project.pages.map((p, idx) =>
+          idx === 0
+            ? {
+                ...p,
+                document: {
+                  ...p.document,
+                  rigs: [rigAB, rigA],
+                },
+              }
+            : p,
+        ),
+        animations: [clip],
+      };
+
+      // Validation must NOT falsely flag ("a:b", "c") and ("a", "b:c") as duplicates
+      expect(validateProject(collisionProject).ok).toBe(true);
+
+      // Recovery must preserve BOTH tracks without merging them into one bucket
+      const recovered = recoverLegacyBoneTracksOnRawClips(
+        collisionProject.animations,
+        () => [rigAB, rigA],
+        {
+          scope: 'page',
+          resolveOwnerId: () => fx.page1Id,
+        },
+      );
+      expect(recovered.preservedValidTrackCount).toBe(2);
+      expect(recovered.discardedTrackCount).toBe(0);
+      expect((recovered.clips as AnimationClip[])[0].boneTracks).toHaveLength(2);
+
+      // Evaluator must resolve distinct poses for both rigs at 500ms
+      const poses = evaluateClipBonePosesAtTime(clip, 500);
+      expect(poses['a:b']?.['c']?.rotationDeg).toBeCloseTo(30, 3);
+      expect(poses['a']?.['b:c']?.rotationDeg).toBeCloseTo(-40, 3);
+    });
+
+    it('surfaces explicit recovery reasons and preserved counts in Folio existing Diagnostics (studioProfiler)', () => {
+      const fx = buildMultiScopeFixture();
+      const projId = fx.project.metadata.id;
+      clearProjectRecoveryReport(projId);
+
+      const rawDirty = structuredClone(fx.project) as unknown as Record<string, unknown>;
+      const rawAnims = rawDirty.animations as Array<Record<string, unknown>>;
+      const pageClip = rawAnims[0];
+      const existingTracks = pageClip.boneTracks as Array<Record<string, unknown>>;
+      pageClip.boneTracks = [
+        ...existingTracks,
+        {
+          id: 'bt-orphan-rig',
+          rigId: 'rig-does-not-exist',
+          boneId: 'bone-x',
+          keyframes: [{ id: 'kf-x', timeMs: 0, pose: { rotationDeg: 15 }, easing: 'linear' }],
+        },
+        {
+          id: 'bt-orphan-bone',
+          rigId: fx.page1Rig.rig.id,
+          boneId: 'bone-deleted',
+          keyframes: [{ id: 'kf-y', timeMs: 0, pose: { rotationDeg: 25 }, easing: 'linear' }],
+        },
+      ];
+
+      const migration = migrateProjectToV2WithReport(rawDirty);
+      expect(migration.mutated).toBe(true);
+      expect(migration.boneAnimationRecovery.discardedTrackCount).toBe(2);
+      expect(migration.boneAnimationRecovery.preservedValidTrackCount).toBeGreaterThanOrEqual(2);
+      expect(migration.boneAnimationRecovery.entries.map((e) => e.reason)).toEqual(
+        expect.arrayContaining(['missing-or-out-of-scope-rig', 'missing-bone']),
+      );
+      expect(getProjectRecoveryReport(projId)?.discardedTrackCount).toBe(2);
+
+      // Existing Studio Profiler surfaces recovery diagnostics directly in ProjectHealthSnapshot & checks
+      const health = analyzeProjectHealth(migration.project);
+      expect(health.boneAnimationRecovery?.discardedTrackCount).toBe(2);
+      const recoveryCheck = health.checks.find((c) => c.id === 'bone-animation-recovery');
+      expect(recoveryCheck).toBeDefined();
+      expect(recoveryCheck?.status).toBe('warning');
+      expect(recoveryCheck?.summary).toContain('Discarded 2 invalid bone track(s)');
+      expect(recoveryCheck?.summary).toContain('missing-or-out-of-scope-rig');
+      expect(recoveryCheck?.summary).toContain('missing-bone');
+
+      clearProjectRecoveryReport(projId);
+    });
+
+    it('detects bone-only clips in standalone SVG export helper and checks squashStrength in hasNonRestPose', () => {
+      const fx = buildMultiScopeFixture();
+      // page1Clip has boneTracks and 0 node tracks -> documentHasAnyAnimations must return true
+      expect(fx.page1Clip.tracks).toHaveLength(0);
+      expect((fx.page1Clip.boneTracks ?? []).length).toBeGreaterThan(0);
+      expect(
+        documentHasAnyAnimations(
+          fx.project.pages[0].document.nodes,
+          fx.project.components,
+          fx.page1Clip,
+        ),
+      ).toBe(true);
+
+      // hasNonRestPose recognizes non-default squashStrength (default = 1)
+      expect(hasNonRestPose({ 'rig-1': { 'bone-1': { squashStrength: 1 } } })).toBe(false);
+      expect(hasNonRestPose({ 'rig-1': { 'bone-1': { squashStrength: 1.6 } } })).toBe(true);
     });
   });
 });

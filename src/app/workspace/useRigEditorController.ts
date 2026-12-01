@@ -633,7 +633,8 @@ export function useRigEditorController({
           (Math.abs(evalBone.clampedLocalPose.rotationDeg) > 1e-4 ||
             Math.abs(evalBone.clampedLocalPose.translateX) > 1e-4 ||
             Math.abs(evalBone.clampedLocalPose.translateY) > 1e-4 ||
-            Math.abs(evalBone.clampedLocalPose.stretch - 1) > 1e-4),
+            Math.abs(evalBone.clampedLocalPose.stretch - 1) > 1e-4 ||
+            Math.abs(evalBone.clampedLocalPose.squashScaleY - 1) > 1e-4),
       );
       setter((prev) => {
         const rigPoses = prev[rigId];
@@ -653,6 +654,7 @@ export function useRigEditorController({
               translateY: 0,
               slide: 0,
               stretch: 1,
+              squashStrength: 1,
             },
           },
         };
@@ -674,7 +676,8 @@ export function useRigEditorController({
             Math.abs(p.rotationDeg) > 1e-4 ||
             Math.abs(p.translateX) > 1e-4 ||
             Math.abs(p.translateY) > 1e-4 ||
-            Math.abs(p.stretch - 1) > 1e-4
+            Math.abs(p.stretch - 1) > 1e-4 ||
+            Math.abs(p.squashScaleY - 1) > 1e-4
           ) {
             neutralOverrides[boneState.boneId] = {
               rotationDeg: 0,
@@ -682,6 +685,7 @@ export function useRigEditorController({
               translateY: 0,
               slide: 0,
               stretch: 1,
+              squashStrength: 1,
             };
           }
         }
