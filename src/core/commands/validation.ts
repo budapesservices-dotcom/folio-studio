@@ -36,6 +36,7 @@ import {
   isNodeTransitionConfig,
   isResponsiveOverrides,
   isRigDefinition,
+  isRigList,
   validateProject,
 } from '../document/validation';
 import type {
@@ -983,7 +984,7 @@ export function validateLayerClippingMaskPayload(
 }
 
 function isFolioDocumentData(value: unknown): value is FolioDocument {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'width', 'height', 'background', 'nodes'])) {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'width', 'height', 'background', 'nodes', 'rigs'])) {
     return false;
   }
   if (
@@ -994,6 +995,9 @@ function isFolioDocumentData(value: unknown): value is FolioDocument {
     typeof value.background !== 'string' || value.background.length > 128 ||
     !Array.isArray(value.nodes)
   ) {
+    return false;
+  }
+  if (value.rigs !== undefined && !isRigList(value.rigs)) {
     return false;
   }
   const seenIds = new Set<string>();

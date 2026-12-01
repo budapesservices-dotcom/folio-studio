@@ -1,4 +1,56 @@
-import type { AnimationClip, CodeModuleRecord, FolioProject, LogicGraph } from './types';
+import type { AnimationClip, CodeModuleRecord, FolioDocument, FolioProject, LogicGraph } from './types';
+
+export interface DocumentRigCleanupResult {
+  readonly document: FolioDocument;
+  readonly removedBindingCount: number;
+}
+
+/**
+ * Removes any rig bindings on `document.rigs` whose `targetNodeId` does not exist
+ * in `validNodeIds` (defaults to the IDs currently present in `document.nodes`).
+ * Preserves every rig, all bones, and all still-valid bindings; only updates
+ * `rig.updatedAt` on rigs whose bindings actually changed. Returns the exact
+ * input `document` reference when no bindings were removed.
+ */
+export function cleanupDocumentDanglingRigBindings(
+  document: FolioDocument,
+  validNodeIds?: ReadonlySet<string>,
+  updatedAt: string = new Date().toISOString(),
+): DocumentRigCleanupResult {
+  const rigs = document.rigs;
+  if (!rigs || rigs.length === 0) {
+    return { document, removedBindingCount: 0 };
+  }
+
+  const nodeIdSet = validNodeIds ?? new Set(document.nodes.map((node) => node.id));
+  let removedBindingCount = 0;
+  let mutated = false;
+
+  const nextRigs = rigs.map((rig) => {
+    const filteredBindings = rig.bindings.filter((binding) => nodeIdSet.has(binding.targetNodeId));
+    const delta = rig.bindings.length - filteredBindings.length;
+    if (delta === 0) return rig;
+    removedBindingCount += delta;
+    mutated = true;
+    return {
+      ...rig,
+      bindings: filteredBindings,
+      updatedAt,
+    };
+  });
+
+  if (!mutated) {
+    return { document, removedBindingCount: 0 };
+  }
+
+  return {
+    document: {
+      ...document,
+      rigs: nextRigs,
+    },
+    removedBindingCount,
+  };
+}
 
 export interface CrossStudioLogicReference {
   readonly graphId: string;

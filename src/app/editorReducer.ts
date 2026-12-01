@@ -30,7 +30,7 @@ import {
   replaceComponentInstancesInDocument,
 } from '../core/document/components';
 import { moveLayer, moveLayers, removeLayersAndPromoteChildren, groupLayers, ungroupLayers, createClippingMask, removeClippingMask, collapseLegacyCanvasInstances, type LayerDropPosition } from '../core/document/layers';
-import { cleanupDeletedNodeReferences } from '../core/document/nodeReferenceCleanup';
+import { cleanupDeletedNodeReferences, cleanupDocumentDanglingRigBindings } from '../core/document/nodeReferenceCleanup';
 import {
   applyProjectDelta,
   computeProjectDelta,
@@ -704,12 +704,6 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const currentComponent = state.project.components.find((component) => component.id === action.componentId);
       if (!currentComponent || currentComponent.document !== action.expectedMasterDocument ||
           currentComponent.updatedAt !== action.expectedUpdatedAt) return state;
-      const docsEqual = areDocumentsStructurallyEqual(currentComponent.document, action.document);
-      const nextAnimations = action.animations !== undefined
-        ? (action.animations.length > 0 ? action.animations : undefined)
-        : currentComponent.animations;
-      const animationsEqual = JSON.stringify(currentComponent.animations ?? []) === JSON.stringify(nextAnimations ?? []);
-      if (docsEqual && animationsEqual) return state;
       const nextNodeIds = new Set(action.document.nodes.map((node) => node.id));
       const removedMasterNodeIds = new Set<string>();
       for (const prevNode of currentComponent.document.nodes) {
@@ -717,10 +711,40 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
           removedMasterNodeIds.add(prevNode.id);
         }
       }
-      const prunedBase = pruneComponentContractForDocument(currentComponent, action.document);
+      const cleanedResult = cleanupDocumentDanglingRigBindings(
+        action.document,
+        nextNodeIds,
+        action.updatedAt,
+      );
+      let cleanedDocument = cleanedResult.document;
+      if (cleanedResult.removedBindingCount > 0 && cleanedDocument.rigs && currentComponent.document.rigs) {
+        const prevRigById = new Map(currentComponent.document.rigs.map((rig) => [rig.id, rig]));
+        let stabilized = false;
+        const stabilizedRigs = cleanedDocument.rigs.map((rig) => {
+          if (rig.updatedAt !== action.updatedAt) return rig;
+          const prevRig = prevRigById.get(rig.id);
+          if (!prevRig) return rig;
+          const candidate = { ...rig, updatedAt: prevRig.updatedAt };
+          if (JSON.stringify(candidate) === JSON.stringify(prevRig)) {
+            stabilized = true;
+            return prevRig;
+          }
+          return rig;
+        });
+        if (stabilized) {
+          cleanedDocument = { ...cleanedDocument, rigs: stabilizedRigs };
+        }
+      }
+      const docsEqual = areDocumentsStructurallyEqual(currentComponent.document, cleanedDocument);
+      const nextAnimations = action.animations !== undefined
+        ? (action.animations.length > 0 ? action.animations : undefined)
+        : currentComponent.animations;
+      const animationsEqual = JSON.stringify(currentComponent.animations ?? []) === JSON.stringify(nextAnimations ?? []);
+      if (docsEqual && animationsEqual) return state;
+      const prunedBase = pruneComponentContractForDocument(currentComponent, cleanedDocument);
       const prunedComponent: ComponentDefinition = {
         ...prunedBase,
-        document: action.document,
+        document: cleanedDocument,
         updatedAt: action.updatedAt,
       };
       if (nextAnimations && nextAnimations.length > 0) {
@@ -833,7 +857,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         .filter((component) => component.id !== action.componentId)
         .map((component) => {
           const nextDoc = replaceComponentInstancesInDocument(component.document, target, state.project.designTokens);
-          return nextDoc === component.document ? component : { ...component, document: nextDoc };
+          if (nextDoc === component.document) return component;
+          const cleanedDoc = cleanupDocumentDanglingRigBindings(nextDoc).document;
+          return { ...component, document: cleanedDoc };
         });
       let logicGraphs = pruneLogicGraphsForDeletedComponent(state.project.logicGraphs, action.componentId);
       if (removedInstanceIdsByComponent.size > 0) {

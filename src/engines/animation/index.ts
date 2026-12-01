@@ -73,6 +73,7 @@ export {
   type AnimatedNodePose,
   type ComponentInstanceRigEvaluationResult,
   type EvaluateClipsOptions,
+  type EvaluateComponentInstanceWithRigsOptions,
   type EvaluateComponentMotionOptions,
   type EvaluateDocumentWithRigsOptions,
   type GroupedAnimationLayer,

@@ -62,8 +62,12 @@ import {
 } from './transformHierarchy';
 import {
   evaluateDocumentRigsFk,
+  scopeBoneId,
   scopeNodeId,
+  scopeRigId,
   type DocumentRigsEvaluationResult,
+  type EvaluatedBoneState,
+  type RigEvaluationResult,
 } from '../rig/fkEvaluator';
 
 export type { AnimatedNodePose } from './runtimeContracts';
@@ -2721,6 +2725,11 @@ export function evaluateComponentDocumentAtTime(
 export interface EvaluateClipsOptions {
   /** When true, only evaluates clips with `autoplay: true` (default: false). */
   readonly autoplayOnly?: boolean;
+  /**
+   * When true, samples clips directly at `Math.max(0, timeMs)` without modulo-wrapping
+   * looping clips at `timeMs === durationMs` (used by timeline playhead scrubbing).
+   */
+  readonly exactTime?: boolean;
 }
 
 /**
@@ -2745,15 +2754,20 @@ export function evaluateClipsAtTime(
           clip.tracks.length > 0 || (clip.motionPaths !== undefined && clip.motionPaths.length > 0),
       );
   if (activeClips.length === 0) return {};
+  const exactTime = options?.exactTime === true;
   if (activeClips.length === 1) {
     const clip = activeClips[0];
-    const sampleTime = resolveClipSampleTimeMs(clip.durationMs, timeMs, clip.loop);
+    const sampleTime = exactTime
+      ? Math.max(0, timeMs)
+      : resolveClipSampleTimeMs(clip.durationMs, timeMs, clip.loop);
     return evaluateClipAtTime(clip, sampleTime);
   }
   const layers: MotionPoseLayer[] = [];
   for (let i = 0; i < activeClips.length; i += 1) {
     const clip = activeClips[i];
-    const sampleTime = resolveClipSampleTimeMs(clip.durationMs, timeMs, clip.loop);
+    const sampleTime = exactTime
+      ? Math.max(0, timeMs)
+      : resolveClipSampleTimeMs(clip.durationMs, timeMs, clip.loop);
     const poses = evaluateClipAtTime(clip, sampleTime);
     if (Object.keys(poses).length === 0) continue;
     layers.push({
@@ -2871,50 +2885,166 @@ export function evaluateDocumentWithRigsAtTime(
   };
 }
 
+export interface EvaluateComponentInstanceWithRigsOptions
+  extends EvaluateDocumentWithRigsOptions,
+    EvaluateComponentMotionOptions {
+  /**
+   * When false, skips evaluating `component.animations` while still evaluating
+   * `component.document.rigs` (used when a canvas instance has rigs but no active
+   * animation playback clock). Defaults to `true`.
+   */
+  readonly evaluateAnimations?: boolean;
+}
+
 export interface ComponentInstanceRigEvaluationResult extends UnifiedMotionRigEvaluationResult {
   readonly instancePath: string;
   /** Identical poses keyed by instance-scoped runtime IDs (`${instancePath}__${nodeId}`). */
   readonly scopedPoses: MotionPoseMap;
 }
 
+function scopeDocumentRigsEvaluationResult(
+  baseRigs: DocumentRigsEvaluationResult,
+  instancePath: string,
+): DocumentRigsEvaluationResult {
+  if (baseRigs.results.length === 0) {
+    return baseRigs;
+  }
+
+  const results: RigEvaluationResult[] = [];
+  const resultsByRigId: Record<string, RigEvaluationResult> = {};
+  const poseLayers: MotionPoseLayer[] = [];
+
+  for (let i = 0; i < baseRigs.results.length; i += 1) {
+    const src = baseRigs.results[i];
+    const scopedRig = scopeRigId(instancePath, src.rigId);
+
+    const scopedBonesById: Record<string, EvaluatedBoneState> = {};
+    for (const boneId in src.bonesById) {
+      const boneState = src.bonesById[boneId];
+      scopedBonesById[boneId] = {
+        ...boneState,
+        scopedBoneId: scopeBoneId(instancePath, boneState.boneId),
+      };
+    }
+
+    const scopedBoundPoses: MotionPoseMap = {};
+    for (const nodeId in src.boundNodePoses) {
+      scopedBoundPoses[scopeNodeId(instancePath, nodeId)] = { ...src.boundNodePoses[nodeId] };
+    }
+
+    const scopedLayer: MotionPoseLayer = {
+      ...src.poseLayer,
+      id: `rig-fk:${scopedRig}`,
+      poses: scopedBoundPoses,
+    };
+
+    const scopedResult: RigEvaluationResult = {
+      ...src,
+      scopedRigId: scopedRig,
+      instancePath,
+      bonesById: scopedBonesById,
+      boundNodePoses: scopedBoundPoses,
+      poseLayer: scopedLayer,
+    };
+
+    results.push(scopedResult);
+    resultsByRigId[src.rigId] = scopedResult;
+    if (scopedResult.valid) {
+      poseLayers.push(scopedLayer);
+    }
+  }
+
+  return {
+    results,
+    resultsByRigId,
+    poseLayers,
+    diagnostics: baseRigs.diagnostics,
+  };
+}
+
 /**
  * Evaluates a `ComponentDefinition`'s animations + native rigs strictly isolated for a
- * single Component Instance path (`inst-1` or nested `outer__inner`), without mutating
- * the master component document or leaking state into sibling instances.
+ * single Component Instance path (`inst-1` or nested `outer__inner`) in ONE unified pass:
+ *   1. Base Component AST (`component.document`)
+ *   2. Component Keyframe Motion Clips (using canonical `evaluateComponentPosesAtTime` policy)
+ *   3. Native Rig FK (single evaluation pass, zero duplicate FK work)
+ *   4. Priority-ordered pose composition (`composeMotionPoseLayers`)
+ *   5. Non-destructive application onto the instance document + instance-scoped runtime IDs
+ *
+ * Never mutates `component.document` or leaks state into sibling instances.
  */
 export function evaluateComponentInstanceWithRigsAtTime(
   component: ComponentDefinition,
   instancePath: string,
   timeMs: number,
   rigPosesByRigId: Readonly<DocumentRigPoseInput> = {},
-  options: EvaluateDocumentWithRigsOptions = {},
+  options: EvaluateComponentInstanceWithRigsOptions = {},
 ): ComponentInstanceRigEvaluationResult {
   if (!instancePath.trim()) {
     throw new Error('evaluateComponentInstanceWithRigsAtTime requires a non-empty instancePath.');
   }
-  const baseEval = evaluateDocumentWithRigsAtTime(
-    component.document,
-    component.animations,
-    timeMs,
-    rigPosesByRigId,
-    options,
-  );
-  const scopedRigs = evaluateDocumentRigsFk(component.document, rigPosesByRigId, {
-    instancePath,
+
+  const clipPriority = options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
+  const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
+  const layers: MotionPoseLayer[] = [];
+
+  if (options.evaluateAnimations !== false && component.animations && component.animations.length > 0) {
+    const clipPoses = evaluateComponentPosesAtTime(component.animations, timeMs, options);
+    if (Object.keys(clipPoses).length > 0) {
+      layers.push({
+        id: 'keyframe-clips',
+        source: 'keyframe-clip',
+        blendMode: 'override',
+        weight: 1,
+        coordinateSpace: 'absolute',
+        priority: clipPriority,
+        poses: clipPoses,
+      });
+    }
+  }
+
+  const canonicalRigs = evaluateDocumentRigsFk(component.document, rigPosesByRigId, {
     blendMode: options.rigBlendMode ?? 'override',
     weight: options.rigWeight ?? 1,
-    priority: options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'],
+    priority: rigPriority,
   });
 
+  for (let i = 0; i < canonicalRigs.poseLayers.length; i += 1) {
+    layers.push(canonicalRigs.poseLayers[i]);
+  }
+
+  const scopedRigs = scopeDocumentRigsEvaluationResult(canonicalRigs, instancePath);
+
+  if (layers.length === 0) {
+    return {
+      timeMs,
+      document: component.document,
+      poses: {},
+      layers: [],
+      rigs: scopedRigs,
+      instancePath,
+      scopedPoses: {},
+    };
+  }
+
+  const hierarchy = getPreparedTransformHierarchy(component.document.nodes);
+  const poses = composeMotionPoseLayers(layers, {
+    baseNodesById: hierarchy.nodeById,
+  });
+  const evaluatedDoc = applyAnimatedPosesToDocument(component.document, poses);
+
   const scopedPoses: MotionPoseMap = {};
-  for (const nodeId in baseEval.poses) {
-    scopedPoses[scopeNodeId(instancePath, nodeId)] = { ...baseEval.poses[nodeId] };
+  for (const nodeId in poses) {
+    scopedPoses[scopeNodeId(instancePath, nodeId)] = { ...poses[nodeId] };
   }
 
   return {
-    ...baseEval,
-    instancePath,
+    timeMs,
+    document: evaluatedDoc,
+    poses,
+    layers,
     rigs: scopedRigs,
+    instancePath,
     scopedPoses,
   };
 }

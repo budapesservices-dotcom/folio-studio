@@ -1,6 +1,7 @@
 import { useMemo } from 'preact/hooks';
 import { getActivePage } from '../../core/document/project';
-import type { DesignNode, FolioDocument, FolioProject } from '../../core/document/types';
+import type { DesignNode, DocumentRigPoseInput, FolioDocument, FolioProject } from '../../core/document/types';
+import { evaluateDocumentWithRigsAtTime } from '../../engines/animation';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import type { ToolOperationExecutor } from '../toolOperationExecutor';
@@ -8,6 +9,8 @@ import { isComponentAnimationContextActive } from './animationWorkspaceModel';
 import { createMotionAutoKeyBridge } from './motionAutoKeyBridge';
 import { useAnimatedComponentsClock } from './useAnimatedComponentsClock';
 import { useMotionPlayback } from './useMotionPlayback';
+
+const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
 
 export interface UseWorkspaceMotionBridgeOptions {
   activeEditorId: EditorTarget;
@@ -31,6 +34,10 @@ export interface UseWorkspaceMotionBridgeOptions {
   onSampledColorOption: (color: string, colorTarget: 'fill' | 'stroke') => void;
   onCanvasInteraction: () => void;
   onNotice: (message: string) => void;
+  /** Optional runtime rig pose input for Main Canvas page rigs. */
+  mainRigPosesByRigId?: Readonly<DocumentRigPoseInput>;
+  /** Optional runtime rig pose input for Component Master canvas rigs. */
+  componentRigPosesByRigId?: Readonly<DocumentRigPoseInput>;
 }
 
 export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOptions) {
@@ -56,6 +63,8 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     onSampledColorOption,
     onCanvasInteraction,
     onNotice,
+    mainRigPosesByRigId = EMPTY_RIG_POSES,
+    componentRigPosesByRigId = EMPTY_RIG_POSES,
   } = options;
 
   const effectiveMotionScope: EditorTarget = animationWorkspaceOpen ? 'component' : activeEditorId;
@@ -85,6 +94,9 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     };
   }, [effectiveMotionScope, mainProject, activeMotionProject, editingComponentName]);
 
+  const activeRigPosesByRigId =
+    effectiveMotionScope === 'component' ? componentRigPosesByRigId : mainRigPosesByRigId;
+
   const motion = useMotionPlayback({
     workspaceScope: effectiveMotionScope,
     scopeContextId: effectiveMotionScope === 'component' ? editingComponentId : activeMotionPage.id,
@@ -92,6 +104,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     project: activeMotionProject,
     activePage: activeMotionPage,
     selectedNodeIds: activeMotionSelectedNodeIds,
+    rigPosesByRigId: activeRigPosesByRigId,
     commandClient: activeMotionCommandClient,
     onNotice,
   });
@@ -166,8 +179,27 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     motionPlayheadMs: motion.playheadMs,
   });
 
-  const mainCanvasDocument = effectiveMotionScope === 'main' ? motion.animatedMainDocument : activeDocument;
-  const componentCanvasDocument = effectiveMotionScope === 'component' ? motion.animatedMainDocument : componentDocument;
+  const inactiveMainRigDocument = useMemo(() => {
+    if (effectiveMotionScope === 'main' || !activeDocument.rigs || activeDocument.rigs.length === 0) {
+      return activeDocument;
+    }
+    return evaluateDocumentWithRigsAtTime(activeDocument, undefined, 0, mainRigPosesByRigId).document;
+  }, [effectiveMotionScope, activeDocument, mainRigPosesByRigId]);
+
+  const inactiveComponentRigDocument = useMemo(() => {
+    if (
+      effectiveMotionScope === 'component' ||
+      !componentDocument.rigs ||
+      componentDocument.rigs.length === 0
+    ) {
+      return componentDocument;
+    }
+    return evaluateDocumentWithRigsAtTime(componentDocument, undefined, 0, componentRigPosesByRigId).document;
+  }, [effectiveMotionScope, componentDocument, componentRigPosesByRigId]);
+
+  const mainCanvasDocument = effectiveMotionScope === 'main' ? motion.animatedMainDocument : inactiveMainRigDocument;
+  const componentCanvasDocument =
+    effectiveMotionScope === 'component' ? motion.animatedMainDocument : inactiveComponentRigDocument;
 
   return {
     effectiveMotionScope,

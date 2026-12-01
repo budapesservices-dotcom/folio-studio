@@ -6,18 +6,18 @@ import type {
   CustomEasingPreset,
   DesignNode,
   DesignTokenCollection,
+  DocumentRigPoseInput,
   FolioDocument,
   FolioPage,
   FolioProjectV2,
 } from '../../core/document/types';
 import {
-  applyAnimatedPosesToDocument,
   applyAutoKeyFromNodeChange,
   buildPresetClipForPage,
   captureNodeKeyframeSnapshot,
   createAnimationClip,
   createMotionRuntimeClock,
-  evaluateClipAtTime,
+  evaluateDocumentWithRigsAtTime,
   extractMorphSequenceFromComponent,
   hasKeyframeAtTime,
   togglePropertyKeyframeInClip,
@@ -41,10 +41,54 @@ export interface UseMotionPlaybackOptions {
   project: FolioProjectV2;
   activePage: FolioPage;
   selectedNodeIds: readonly string[];
+  /** Optional runtime bone pose overrides keyed by rigId -> boneId -> BonePose. */
+  rigPosesByRigId?: Readonly<DocumentRigPoseInput>;
   commandClient?: WorkspaceCommandClient;
   /** @deprecated Use `commandClient`. Kept for backward compatibility with older call sites. */
   mainCommandClient?: WorkspaceCommandClient;
   onNotice: (message: string) => void;
+}
+
+const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
+
+export interface EvaluateWorkspacePlaybackDocumentParams {
+  readonly document: FolioDocument;
+  readonly activeClip: AnimationClip | null;
+  readonly playheadMs: number;
+  readonly isMotionSurfaceActive: boolean;
+  readonly isPlaying: boolean;
+  readonly previewActive: boolean;
+  readonly rigPosesByRigId?: Readonly<DocumentRigPoseInput>;
+}
+
+/**
+ * Unified playback evaluation bridge for Main Canvas, Component Master Canvas,
+ * and Animation Workspace. Evaluates Base AST -> Keyframe Clip -> Native Rig FK ->
+ * Pose Composition in a single non-destructive pass via `evaluateDocumentWithRigsAtTime`.
+ *
+ * When a document has no rigs and playback/preview is inactive, returns the exact
+ * input `document` reference (100% Phase 1 parity, zero overhead).
+ */
+export function evaluateWorkspacePlaybackDocument({
+  document,
+  activeClip,
+  playheadMs,
+  isMotionSurfaceActive,
+  isPlaying,
+  previewActive,
+  rigPosesByRigId = EMPTY_RIG_POSES,
+}: EvaluateWorkspacePlaybackDocumentParams): FolioDocument {
+  const shouldEvaluateClips = Boolean(
+    isMotionSurfaceActive && activeClip && (isPlaying || previewActive),
+  );
+  const hasDocumentRigs = Boolean(document.rigs && document.rigs.length > 0);
+  if (!shouldEvaluateClips && !hasDocumentRigs) {
+    return document;
+  }
+  const clips = shouldEvaluateClips && activeClip ? [activeClip] : undefined;
+  return evaluateDocumentWithRigsAtTime(document, clips, playheadMs, rigPosesByRigId, {
+    exactTime: true,
+  }).document;
 }
 
 export interface AutoKeyCaptureResult {
@@ -101,6 +145,7 @@ export function useMotionPlayback({
   project,
   activePage,
   selectedNodeIds,
+  rigPosesByRigId = EMPTY_RIG_POSES,
   commandClient: explicitCommandClient,
   mainCommandClient,
   onNotice,
@@ -207,14 +252,27 @@ export function useMotionPlayback({
     };
   }, [isMotionSurfaceActive, isPlaying, activeClip?.id, activeClip?.durationMs, activeClip?.loop]);
 
-  const animatedMainDocument = useMemo(() => {
-    if (!isMotionSurfaceActive || !activeClip || (!isPlaying && !previewActive)) {
-      return activePage.document;
-    }
-    const poses = evaluateClipAtTime(activeClip, playheadMs);
-    if (Object.keys(poses).length === 0) return activePage.document;
-    return applyAnimatedPosesToDocument(activePage.document, poses);
-  }, [isMotionSurfaceActive, activeClip, isPlaying, previewActive, playheadMs, activePage.document]);
+  const animatedMainDocument = useMemo(
+    () =>
+      evaluateWorkspacePlaybackDocument({
+        document: activePage.document,
+        activeClip,
+        playheadMs,
+        isMotionSurfaceActive,
+        isPlaying,
+        previewActive,
+        rigPosesByRigId,
+      }),
+    [
+      activePage.document,
+      activeClip,
+      playheadMs,
+      isMotionSurfaceActive,
+      isPlaying,
+      previewActive,
+      rigPosesByRigId,
+    ],
+  );
 
   const toggleMotionOpen = useCallback(() => {
     setMotionOpen((open) => {

@@ -6,7 +6,7 @@ import type {
   DesignNode,
   DesignTokenCollection,
 } from '../../core/document/types';
-import { MaskedNodeArtwork, MemoDocumentMaskDefs } from './artwork';
+import { MaskedNodeArtwork, MemoDocumentMaskDefs, type InstanceRigPoseMap } from './artwork';
 import { buildSmoothSvgTrailPath } from './canvasHelpers';
 import { getAncestorGroupSvgTransforms } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
@@ -29,6 +29,7 @@ interface MemoCanvasLayerItemProps {
   readonly tokens?: DesignTokenCollection;
   readonly animationTimeMs?: number;
   readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  readonly instanceRigPosesByPath?: InstanceRigPoseMap;
   readonly eraserMode: 'none' | 'slice' | 'object';
   readonly liveEraserMaskId?: string;
 }
@@ -46,6 +47,7 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
   tokens,
   animationTimeMs,
   nodeOverrides,
+  instanceRigPosesByPath,
   eraserMode,
   liveEraserMaskId,
 }: MemoCanvasLayerItemProps) {
@@ -67,6 +69,7 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
       tokens={tokens}
       animationTimeMs={animationTimeMs}
       nodeOverrides={nodeOverrides}
+      instanceRigPosesByPath={instanceRigPosesByPath}
     />
   );
   if (eraserMode === 'slice' && liveEraserMaskId) {
@@ -111,6 +114,8 @@ export interface CanvasSceneLayerProps {
   readonly animationTimeMs?: number;
   /** Active Node Logic runtime node overrides (e.g. transform) for real-time Canvas & clip-mask sync. */
   readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  /** Optional per-instance-path runtime rig bone poses for embedded Component Instances. */
+  readonly instanceRigPosesByPath?: InstanceRigPoseMap;
 }
 
 /**
@@ -138,6 +143,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   liveEraserPreview,
   animationTimeMs,
   nodeOverrides,
+  instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
   const artboardClipId = `${maskPrefix}--artboard-clip`;
   const checkerboardId = `${maskPrefix}--checkerboard`;
@@ -215,6 +221,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
           tokens={tokens}
           animationTimeMs={animationTimeMs}
           nodeOverrides={nodeOverrides}
+          instanceRigPosesByPath={instanceRigPosesByPath}
         />
       </defs>
       <rect
@@ -264,6 +271,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
               tokens={isComponentInstance ? tokens : undefined}
               animationTimeMs={isComponentInstance ? animationTimeMs : undefined}
               nodeOverrides={relevantOverrides}
+              instanceRigPosesByPath={isComponentInstance ? instanceRigPosesByPath : undefined}
               eraserMode={eraserMode}
               liveEraserMaskId={eraserMode === 'slice' ? liveEraserMaskId : undefined}
             />

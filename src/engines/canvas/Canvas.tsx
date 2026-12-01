@@ -46,7 +46,7 @@ import {
   extractToolOperationsFromTransition,
   type ToolOperation,
 } from '../../core/tools/operationContract';
-import { sanitizeMaskIdSegment } from './artwork';
+import { sanitizeMaskIdSegment, type InstanceRigPoseMap } from './artwork';
 import { findVisualStyleOnlyChangedIndices } from './sceneDiff';
 import { hasActiveNodeOverrides } from './transformUtils';
 import { applyPrototypeOverridesToNodes } from '../prototype/overrideResolution';
@@ -176,6 +176,7 @@ interface CanvasProps {
   morphCorrespondenceMetaByNodeId?: Readonly<Record<string, MorphCorrespondenceMeta>>;
   onPickMorphStartVertex?: (nodeId: string, shiftDelta: number, vertexCount: number) => void;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  instanceRigPosesByPath?: InstanceRigPoseMap;
 }
 
 interface PanSession {
@@ -240,6 +241,7 @@ export function Canvas({
   morphCorrespondenceMetaByNodeId,
   onPickMorphStartVertex,
   nodeOverrides,
+  instanceRigPosesByPath,
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
@@ -834,11 +836,14 @@ export function Canvas({
 
   const hasAnimatedComponentInstance = useMemo(
     () =>
-      animationTimeMs !== undefined &&
       sceneCanvasNodes.some((node) => {
         if (node.type !== 'component-instance') return false;
         const master = components.find((component) => component.id === node.componentId);
-        return Boolean(master?.animations?.some((clip) => clip.tracks.length > 0));
+        const hasPlayingAnim =
+          animationTimeMs !== undefined &&
+          Boolean(master?.animations?.some((clip) => clip.tracks.length > 0));
+        const hasRigs = Boolean(master?.document.rigs && master.document.rigs.length > 0);
+        return hasPlayingAnim || hasRigs;
       }),
     [animationTimeMs, sceneCanvasNodes, components],
   );
@@ -2121,6 +2126,7 @@ export function Canvas({
                 assetCacheRevision={assetCacheRevision}
                 animationTimeMs={animationTimeMs}
                 nodeOverrides={nodeOverrides}
+                instanceRigPosesByPath={instanceRigPosesByPath}
               />
             )}
 

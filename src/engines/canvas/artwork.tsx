@@ -9,6 +9,7 @@ import type {
   CornerRadiiConfig,
   DesignNode,
   DesignTokenCollection,
+  DocumentRigPoseInput,
   FillPaint,
   FolioDocument,
   ImageFitMode,
@@ -38,7 +39,7 @@ import {
   intervalsToSvgStrokeDash,
 } from '../../core/document/pathStudio';
 import { resolveAssetDisplayUrl } from '../../core/persistence/assetStore';
-import { evaluateComponentDocumentAtTime } from '../animation/evaluator';
+import { evaluateComponentInstanceWithRigsAtTime } from '../animation/evaluator';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
 import {
   buildFrameClipAncestorMap,
@@ -61,8 +62,40 @@ import {
 } from './transformUtils';
 
 export type PrimitiveNode = Exclude<DesignNode, ComponentInstanceNode>;
+export type InstanceRigPoseMap = Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
 
+const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
 const MAX_COMPONENT_RECURSION_DEPTH = 16;
+
+function evaluateCanvasComponentInstanceNodes(
+  component: ComponentDefinition,
+  resolvedBaseNodes: DesignNode[],
+  instancePath: string,
+  animationTimeMs: number | undefined,
+  instanceRigPosesByPath?: InstanceRigPoseMap,
+): DesignNode[] {
+  const hasAnimations = Boolean(component.animations && component.animations.length > 0);
+  const hasRigs = Boolean(component.document.rigs && component.document.rigs.length > 0);
+  const evaluateAnimations = animationTimeMs !== undefined && hasAnimations;
+  if (!evaluateAnimations && !hasRigs) {
+    return resolvedBaseNodes;
+  }
+  const rigPoses = instanceRigPosesByPath?.[instancePath] ?? EMPTY_RIG_POSES;
+  const instanceComponent: ComponentDefinition = {
+    ...component,
+    document: { ...component.document, nodes: resolvedBaseNodes },
+  };
+  return evaluateComponentInstanceWithRigsAtTime(
+    instanceComponent,
+    instancePath,
+    animationTimeMs ?? 0,
+    rigPoses,
+    {
+      hasLogicControl: Boolean(component.nodeLogicEnabled),
+      evaluateAnimations,
+    },
+  ).document.nodes;
+}
 
 export function sanitizeMaskIdSegment(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1153,6 +1186,7 @@ export function ClipMaskArtwork({
   depth = 0,
   animationTimeMs,
   nodeOverrides,
+  instanceRigPosesByPath,
   overrideIdPrefix = '',
 }: {
   node: DesignNode;
@@ -1168,6 +1202,7 @@ export function ClipMaskArtwork({
   depth?: number;
   animationTimeMs?: number;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
 }) {
   const scopedMaskBaseId = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
@@ -1224,6 +1259,7 @@ export function ClipMaskArtwork({
             depth={depth}
             animationTimeMs={animationTimeMs}
             nodeOverrides={nodeOverrides}
+            instanceRigPosesByPath={instanceRigPosesByPath}
             overrideIdPrefix={overrideIdPrefix}
           />
         ))}
@@ -1263,15 +1299,13 @@ export function ClipMaskArtwork({
       nodeOverrides?.[scopedMaskBaseId],
     );
     const resolvedBase = resolveComponentInstanceNodes(effectiveInstanceNode, component, tokens);
-    const animatedDoc = animationTimeMs !== undefined && component.animations && component.animations.length > 0
-      ? evaluateComponentDocumentAtTime(
-          { ...component.document, nodes: resolvedBase },
-          component.animations,
-          animationTimeMs,
-          { hasLogicControl: Boolean(component.nodeLogicEnabled) },
-        )
-      : null;
-    const resolvedRaw = animatedDoc ? animatedDoc.nodes : resolvedBase;
+    const resolvedRaw = evaluateCanvasComponentInstanceNodes(
+      component,
+      resolvedBase,
+      scopedMaskBaseId,
+      animationTimeMs,
+      instanceRigPosesByPath,
+    );
     const resolved = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')
       ? computeAutoLayoutNodes(resolvedRaw, { breakpoint: 'desktop', tokens, canvasWidth: component.document.width })
       : resolvedRaw;
@@ -1306,6 +1340,7 @@ export function ClipMaskArtwork({
               depth={depth + 1}
               animationTimeMs={animationTimeMs}
               nodeOverrides={nodeOverrides}
+              instanceRigPosesByPath={instanceRigPosesByPath}
               overrideIdPrefix={childOverridePrefix}
             />
           </defs>
@@ -1341,6 +1376,7 @@ export function ClipMaskArtwork({
                     depth={depth + 1}
                     animationTimeMs={animationTimeMs}
                     nodeOverrides={nodeOverrides}
+                    instanceRigPosesByPath={instanceRigPosesByPath}
                     overrideIdPrefix={childOverridePrefix}
                   />
                 )
@@ -1403,6 +1439,7 @@ export interface DocumentMaskDefsProps {
   depth?: number;
   animationTimeMs?: number;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
 }
 
@@ -1422,6 +1459,7 @@ function areDocumentMaskDefsPropsEqual(
     prev.depth !== next.depth ||
     prev.animationTimeMs !== next.animationTimeMs ||
     prev.nodeOverrides !== next.nodeOverrides ||
+    prev.instanceRigPosesByPath !== next.instanceRigPosesByPath ||
     prev.overrideIdPrefix !== next.overrideIdPrefix ||
     prev.clipMaskMap !== next.clipMaskMap ||
     prev.frameClipMap !== next.frameClipMap
@@ -1477,6 +1515,7 @@ export function DocumentMaskDefs({
   depth = 0,
   animationTimeMs,
   nodeOverrides,
+  instanceRigPosesByPath,
   overrideIdPrefix = '',
 }: DocumentMaskDefsProps) {
   const resolvedNodeById = nodeById ?? new Map(nodes.map((node) => [node.id, node]));
@@ -1531,6 +1570,7 @@ export function DocumentMaskDefs({
               depth={depth}
               animationTimeMs={animationTimeMs}
               nodeOverrides={nodeOverrides}
+              instanceRigPosesByPath={instanceRigPosesByPath}
               overrideIdPrefix={overrideIdPrefix}
             />
           ),
@@ -1577,6 +1617,7 @@ export function DocumentMaskDefs({
               depth={depth}
               animationTimeMs={animationTimeMs}
               nodeOverrides={nodeOverrides}
+              instanceRigPosesByPath={instanceRigPosesByPath}
               overrideIdPrefix={overrideIdPrefix}
             />
           ),
@@ -1691,6 +1732,7 @@ export function NodeArtwork({
   depth = 0,
   animationTimeMs,
   nodeOverrides,
+  instanceRigPosesByPath,
   overrideIdPrefix = '',
 }: {
   node: DesignNode;
@@ -1705,6 +1747,7 @@ export function NodeArtwork({
   depth?: number;
   animationTimeMs?: number;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
 }) {
   const resolvedAssets = getAssetById(assets, assetById);
@@ -1738,15 +1781,13 @@ export function NodeArtwork({
     const resolvedChildren = component && !blockedByCycle
       ? (() => {
           const resolvedBase = resolveComponentInstanceNodes(effectiveInstanceNode, component, tokens);
-          const animatedDoc = animationTimeMs !== undefined && component.animations && component.animations.length > 0
-            ? evaluateComponentDocumentAtTime(
-                { ...component.document, nodes: resolvedBase },
-                component.animations,
-                animationTimeMs,
-                { hasLogicControl: Boolean(component.nodeLogicEnabled) },
-              )
-            : null;
-          const resolvedRaw = animatedDoc ? animatedDoc.nodes : resolvedBase;
+          const resolvedRaw = evaluateCanvasComponentInstanceNodes(
+            component,
+            resolvedBase,
+            scopedInstanceId,
+            animationTimeMs,
+            instanceRigPosesByPath,
+          );
           const laidOut = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')
             ? computeAutoLayoutNodes(resolvedRaw, { breakpoint: 'desktop', tokens, canvasWidth: component.document.width })
             : resolvedRaw;
@@ -1792,6 +1833,7 @@ export function NodeArtwork({
                 depth={depth + 1}
                 animationTimeMs={animationTimeMs}
                 nodeOverrides={nodeOverrides}
+                instanceRigPosesByPath={instanceRigPosesByPath}
                 overrideIdPrefix={childOverridePrefix}
               />
             </defs>
@@ -1828,6 +1870,7 @@ export function NodeArtwork({
                   depth={depth + 1}
                   animationTimeMs={animationTimeMs}
                   nodeOverrides={nodeOverrides}
+                  instanceRigPosesByPath={instanceRigPosesByPath}
                   overrideIdPrefix={childOverridePrefix}
                 />
               ))}
@@ -1882,6 +1925,7 @@ export function MaskedNodeArtwork({
   depth = 0,
   animationTimeMs,
   nodeOverrides,
+  instanceRigPosesByPath,
   overrideIdPrefix = '',
 }: {
   node: DesignNode;
@@ -1903,6 +1947,7 @@ export function MaskedNodeArtwork({
   depth?: number;
   animationTimeMs?: number;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
 }) {
   const resolvedNodeById =
@@ -1937,6 +1982,7 @@ export function MaskedNodeArtwork({
       depth={depth}
       animationTimeMs={animationTimeMs}
       nodeOverrides={nodeOverrides}
+      instanceRigPosesByPath={instanceRigPosesByPath}
       overrideIdPrefix={overrideIdPrefix}
     />
   );
@@ -1966,14 +2012,18 @@ export function DocumentArtworkContent({
   assets = [],
   maskPrefix,
   tokens,
+  animationTimeMs,
   nodeOverrides,
+  instanceRigPosesByPath,
 }: {
   document: FolioDocument;
   components?: ComponentDefinition[];
   assets?: readonly AssetReference[];
   maskPrefix: string;
   tokens?: DesignTokenCollection;
+  animationTimeMs?: number;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  instanceRigPosesByPath?: InstanceRigPoseMap;
 }) {
   const resolvedNodes = computeAutoLayoutNodes(document.nodes, {
     breakpoint: 'desktop',
@@ -2005,7 +2055,9 @@ export function DocumentArtworkContent({
           componentById={componentById}
           assetById={assetById}
           tokens={tokens}
+          animationTimeMs={animationTimeMs}
           nodeOverrides={nodeOverrides}
+          instanceRigPosesByPath={instanceRigPosesByPath}
         />
       </defs>
       {document.background !== '#00000000' && document.background !== 'transparent' && (
@@ -2032,7 +2084,9 @@ export function DocumentArtworkContent({
             componentById={componentById}
             assetById={assetById}
             tokens={tokens}
+            animationTimeMs={animationTimeMs}
             nodeOverrides={nodeOverrides}
+            instanceRigPosesByPath={instanceRigPosesByPath}
           />
         ))}
     </>

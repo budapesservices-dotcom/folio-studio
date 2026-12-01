@@ -21,6 +21,7 @@ import type {
   FolioProject,
   ImageNode,
   LogicGraph,
+  RigDefinition,
 } from '../core/document/types';
 import type {
   NativeCommandContext,
@@ -225,6 +226,22 @@ export interface MainCanvasCommandClient {
   updateCustomEasings(
     customEasings: readonly CustomEasingPreset[],
     description?: string,
+  ): NativeCommandResult;
+  createRig(
+    rig: RigDefinition,
+    description?: string,
+    address?: DocumentAddress,
+  ): NativeCommandResult;
+  updateRig(
+    rig: RigDefinition,
+    description?: string,
+    coalesceKey?: string,
+    address?: DocumentAddress,
+  ): NativeCommandResult;
+  deleteRig(
+    rigId: string,
+    description?: string,
+    address?: DocumentAddress,
   ): NativeCommandResult;
   upsertAsset(asset: AssetReference, description?: string): NativeCommandResult;
   insertImageWithAsset(
@@ -757,6 +774,39 @@ export function createWorkspaceCommandClient(
         'animation.update-custom-easings',
         { kind: 'project', projectId },
         stripUndefinedEntries({ customEasings: [...customEasings] }),
+        description,
+      );
+    },
+
+    createRig(rig, description = 'Create bone rig', address) {
+      const targetAddress = address ?? getActiveAstView().address;
+      return submit(
+        'rig.create',
+        { kind: 'document', address: targetAddress },
+        stripUndefinedEntries({ rig }),
+        description,
+      );
+    },
+
+    updateRig(rig, description = 'Update bone rig', coalesceKey, address) {
+      const targetAddress = address ?? getActiveAstView().address;
+      return submit(
+        'rig.update',
+        { kind: 'document', address: targetAddress },
+        stripUndefinedEntries({
+          rig,
+          ...(coalesceKey ? { coalesceKey } : {}),
+        }),
+        description,
+      );
+    },
+
+    deleteRig(rigId, description = 'Delete bone rig', address) {
+      const targetAddress = address ?? getActiveAstView().address;
+      return submit(
+        'rig.delete',
+        { kind: 'document', address: targetAddress },
+        { rigId },
         description,
       );
     },
