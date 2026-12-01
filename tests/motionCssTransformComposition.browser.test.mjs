@@ -79,7 +79,11 @@ async function sampleDomNodesAtTime(browser, nodeIds, timeMs) {
     document.body.getBoundingClientRect();
 
     const canvas = document.querySelector('[data-folio-canvas], main') || document.body;
+    const canvasStyle = getComputedStyle(canvas);
     const canvasRect = canvas.getBoundingClientRect();
+    const canvasZoom = Number.parseFloat(canvasStyle.zoom || '1') || 1;
+    const canvasOffsetWidth = canvas.offsetWidth || canvasRect.width;
+    const canvasScaleX = canvasOffsetWidth > 0 ? canvasRect.width / canvasOffsetWidth : 1;
     const out = {};
     for (const id of ids) {
       const el = document.querySelector('[data-folio-id="' + CSS.escape(id) + '"]');
@@ -110,6 +114,19 @@ async function sampleDomNodesAtTime(browser, nodeIds, timeMs) {
     }
     return {
       userAgent: navigator.userAgent,
+      viewport: {
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        clientWidth: document.documentElement.clientWidth,
+        devicePixelRatio: window.devicePixelRatio,
+      },
+      canvasMetrics: {
+        zoom: canvasZoom,
+        transform: canvasStyle.transform,
+        offsetWidth: canvasOffsetWidth,
+        rectWidth: canvasRect.width,
+        scaleX: canvasScaleX,
+      },
       nodes: out,
     };
   `);
@@ -419,12 +436,25 @@ describe('Real Chromium Verification — CSS @property Multi-Clip Transform Comp
         scopedChild2,
       ];
 
-      const browser = await launchChromiumHtml(html, { width: 900, height: 640 });
+      const browser = await launchChromiumHtml(html, {
+        initialViewport: { width: 800, height: 640 },
+      });
       try {
         // --- Sample 1: t = 500ms ---
         const sample500 = await sampleDomNodesAtTime(browser, trackedIds, 500);
         expect(sample500.userAgent).toContain('Chrome');
         console.info('[motion-browser-test] Chromium UA:', sample500.userAgent);
+
+        // Diagnostic assertions: viewport matches 800x640 design scale (1:1, no responsive zoom distortion)
+        expect(sample500.viewport.innerWidth).toBe(800);
+        expect(sample500.viewport.innerHeight).toBe(640);
+        expect(sample500.viewport.clientWidth).toBe(800);
+        expect(sample500.canvasMetrics.zoom).toBeCloseTo(1, 4);
+        expect(sample500.canvasMetrics.transform).toBe('none');
+        expect(sample500.canvasMetrics.offsetWidth).toBeCloseTo(page.document.width, 1);
+        expect(sample500.canvasMetrics.rectWidth).toBeCloseTo(page.document.width, 1);
+        expect(sample500.canvasMetrics.scaleX).toBeCloseTo(1, 4);
+
         const canvas500 = evaluateDocumentClipsAtTime(page.document, project.animations, 500);
         const canvasById500 = new Map(canvas500.nodes.map((n) => [n.id, n]));
 
