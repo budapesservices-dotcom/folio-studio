@@ -1,3 +1,5 @@
+import type { JSX } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import type {
   BoneJointLimits,
   BoneJointType,
@@ -910,5 +912,79 @@ export function InstanceRigPreviewSection({
         </div>
       ))}
     </div>
+  );
+}
+
+export interface RigAwareInspectorInnerProps {
+  rigInspector: BoneInspectorSectionProps & { active: boolean };
+  activeEditorId: 'main' | 'component';
+  selectedNode: DesignNode | null;
+  canRemoveFromCanvas: boolean;
+  onRemoveFromCanvas: (nodeId: string) => void;
+  renderIcon: (name: 'cursor' | 'layers' | 'trash') => JSX.Element;
+  designBody: JSX.Element;
+}
+
+export function RigAwareInspectorInner({
+  rigInspector,
+  activeEditorId,
+  selectedNode,
+  canRemoveFromCanvas,
+  onRemoveFromCanvas,
+  renderIcon,
+  designBody,
+}: RigAwareInspectorInnerProps) {
+  const [preferLayerInRigMode, setPreferLayerInRigMode] = useState(false);
+  const rigBoneId = rigInspector.bone.id;
+
+  useEffect(() => {
+    setPreferLayerInRigMode(false);
+  }, [rigBoneId]);
+
+  const showBoneInspector = !preferLayerInRigMode || !selectedNode;
+
+  return (
+    <>
+      <div class="panel-heading inspector-heading">
+        <div>
+          <span class="panel-kicker">{showBoneInspector ? 'RIG PROPERTIES' : 'PROPERTIES'}</span>
+          <h2>Inspector</h2>
+          <span
+            class={`panel-context-indicator${showBoneInspector ? ' is-animation' : activeEditorId === 'component' ? ' is-component' : ''}`}
+          >
+            {showBoneInspector ? 'BONE RIG' : activeEditorId === 'component' ? 'COMPONENT CANVAS' : 'MAIN PAGE'}
+          </span>
+        </div>
+        {!showBoneInspector && (
+          <button
+            type="button"
+            class="bone-mini-btn is-accent"
+            title="Switch back to selected Bone properties"
+            onClick={() => setPreferLayerInRigMode(false)}
+          >
+            Bone
+          </button>
+        )}
+        {!showBoneInspector && selectedNode && canRemoveFromCanvas && (
+          <button
+            class="icon-button danger"
+            title="Remove from Canvas only"
+            aria-label="Remove from Canvas only"
+            onClick={() => onRemoveFromCanvas(selectedNode.id)}
+          >
+            {renderIcon('trash')}
+          </button>
+        )}
+      </div>
+
+      {showBoneInspector ? (
+        <BoneInspectorSection
+          {...rigInspector}
+          onSwitchToLayerInspector={selectedNode ? () => setPreferLayerInRigMode(true) : undefined}
+        />
+      ) : (
+        designBody
+      )}
+    </>
   );
 }

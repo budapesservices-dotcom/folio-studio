@@ -32,6 +32,10 @@ import {
 import { moveLayer, moveLayers, removeLayersAndPromoteChildren, groupLayers, ungroupLayers, createClippingMask, removeClippingMask, collapseLegacyCanvasInstances, type LayerDropPosition } from '../core/document/layers';
 import { cleanupDeletedNodeReferences, cleanupDocumentDanglingRigBindings } from '../core/document/nodeReferenceCleanup';
 import {
+  cleanupRigTracksForDeletedBones,
+  cleanupRigTracksForDeletedRig,
+} from '../engines/animation/boneTimeline';
+import {
   applyProjectDelta,
   computeProjectDelta,
   DEFAULT_DELTA_HISTORY_LIMIT,
@@ -1156,13 +1160,30 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     }
 
     case 'update-rig': {
-      const nextProject = updateAddressedDocumentRigs(state.project, action.address, (currentRigs) => {
+      let nextProject = updateAddressedDocumentRigs(state.project, action.address, (currentRigs) => {
         const existing = currentRigs.find((rig) => rig.id === action.rig.id);
         if (!existing) return null;
         if (JSON.stringify(existing) === JSON.stringify(action.rig)) return null;
         return currentRigs.map((rig) => (rig.id === action.rig.id ? action.rig : rig));
       });
       if (!nextProject) return state;
+      if (action.address.owner.kind === 'page') {
+        const cleanedAnimations = cleanupRigTracksForDeletedBones(nextProject.animations, action.rig);
+        if (cleanedAnimations) {
+          nextProject = { ...nextProject, animations: cleanedAnimations };
+        }
+      } else if (action.address.owner.kind === 'component') {
+        const targetComp = nextProject.components.find((c) => c.id === action.address.owner.id);
+        const cleanedAnimations = cleanupRigTracksForDeletedBones(targetComp?.animations, action.rig);
+        if (targetComp && cleanedAnimations) {
+          nextProject = {
+            ...nextProject,
+            components: nextProject.components.map((c) =>
+              c.id === targetComp.id ? { ...c, animations: cleanedAnimations } : c,
+            ),
+          };
+        }
+      }
       const touched = touch(nextProject);
       if (action.coalesceKey) {
         const past = pushDeltaToPast(state, touched, action.coalesceKey);
@@ -1182,11 +1203,28 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     }
 
     case 'delete-rig': {
-      const nextProject = updateAddressedDocumentRigs(state.project, action.address, (currentRigs) => {
+      let nextProject = updateAddressedDocumentRigs(state.project, action.address, (currentRigs) => {
         if (!currentRigs.some((rig) => rig.id === action.rigId)) return null;
         return currentRigs.filter((rig) => rig.id !== action.rigId);
       });
       if (!nextProject) return state;
+      if (action.address.owner.kind === 'page') {
+        const cleanedAnimations = cleanupRigTracksForDeletedRig(nextProject.animations, action.rigId);
+        if (cleanedAnimations) {
+          nextProject = { ...nextProject, animations: cleanedAnimations };
+        }
+      } else if (action.address.owner.kind === 'component') {
+        const targetComp = nextProject.components.find((c) => c.id === action.address.owner.id);
+        const cleanedAnimations = cleanupRigTracksForDeletedRig(targetComp?.animations, action.rigId);
+        if (targetComp && cleanedAnimations) {
+          nextProject = {
+            ...nextProject,
+            components: nextProject.components.map((c) =>
+              c.id === targetComp.id ? { ...c, animations: cleanedAnimations } : c,
+            ),
+          };
+        }
+      }
       return withSnapshot(state, touch(nextProject));
     }
 

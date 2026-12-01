@@ -55,6 +55,9 @@ export interface UseRigEditorControllerOptions {
   setComponentRigPosesByRigId: (
     next: DocumentRigPoseInput | ((prev: DocumentRigPoseInput) => DocumentRigPoseInput),
   ) => void;
+  /** Effective poses combining evaluated clip bone tracks + manual live drags. */
+  effectiveMainRigPosesByRigId?: Readonly<DocumentRigPoseInput>;
+  effectiveComponentRigPosesByRigId?: Readonly<DocumentRigPoseInput>;
   onNotice: (message: string) => void;
 }
 
@@ -77,6 +80,8 @@ export function useRigEditorController({
   setMainRigPosesByRigId,
   componentRigPosesByRigId,
   setComponentRigPosesByRigId,
+  effectiveMainRigPosesByRigId,
+  effectiveComponentRigPosesByRigId,
   onNotice,
 }: UseRigEditorControllerOptions) {
   const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'rig'>('layers');
@@ -101,8 +106,10 @@ export function useRigEditorController({
   const componentRigs = componentDocument.rigs ?? [];
   const activeDocument = activeScope === 'component' ? componentDocument : mainDocument;
   const activeRigs = activeScope === 'component' ? componentRigs : mainRigs;
+  const resolvedMainPoses = effectiveMainRigPosesByRigId ?? mainRigPosesByRigId;
+  const resolvedComponentPoses = effectiveComponentRigPosesByRigId ?? componentRigPosesByRigId;
   const activePosesByRigId =
-    activeScope === 'component' ? componentRigPosesByRigId : mainRigPosesByRigId;
+    activeScope === 'component' ? resolvedComponentPoses : resolvedMainPoses;
   const activeSelectedNodeIds =
     activeScope === 'component' ? componentSelectedNodeIds : mainSelectedNodeIds;
 
@@ -128,6 +135,12 @@ export function useRigEditorController({
     setComponentRigPosesByRigId({});
     setReparentSourceBoneId(null);
   }, [editingComponentId]);
+
+  // Reset transient page rig poses when switching Pages or leaving Page Rig Mode.
+  useEffect(() => {
+    setMainRigPosesByRigId({});
+    setReparentSourceBoneId(null);
+  }, [mainDocument.id, pageRigModeActive]);
 
   // Reconcile selected rig/bone IDs against actual documents (handles Undo/Redo, page switches, deletes).
   const resolvedMainSelection = useMemo(() => {
@@ -647,6 +660,14 @@ export function useRigEditorController({
     [activeScope, onNotice],
   );
 
+  const clearManualPoses = useCallback(
+    (scope: EditorTarget = activeScope) => {
+      const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      setter({});
+    },
+    [activeScope],
+  );
+
   const updateInstanceRigPose = useCallback(
     (instancePath: string, rigId: string, boneId: string, pose: BonePose) => {
       setInstanceRigPosesByPath((prev) => ({
@@ -688,7 +709,7 @@ export function useRigEditorController({
       const evaluatedRigs = isMain ? evaluatedMainRigs : evaluatedComponentRigs;
       const selection = isMain ? resolvedMainSelection : resolvedComponentSelection;
       const active = isMain ? isPageRigContext : isComponentRigContext;
-      const poses = isMain ? mainRigPosesByRigId : componentRigPosesByRigId;
+      const poses = isMain ? resolvedMainPoses : resolvedComponentPoses;
       return {
         active,
         rigs,
@@ -719,8 +740,8 @@ export function useRigEditorController({
       resolvedComponentSelection,
       isPageRigContext,
       isComponentRigContext,
-      mainRigPosesByRigId,
-      componentRigPosesByRigId,
+      resolvedMainPoses,
+      resolvedComponentPoses,
       activeScope,
       reparentSourceBoneId,
       selectRigAndBone,
@@ -791,6 +812,7 @@ export function useRigEditorController({
     resetBonePose,
     resetRigPose,
     resetAllPoses,
+    clearManualPoses,
     updateInstanceRigPose,
     resetInstanceRigPoses,
     mainCanvasRigEditorProps,
