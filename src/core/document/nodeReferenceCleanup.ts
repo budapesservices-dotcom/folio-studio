@@ -232,13 +232,39 @@ export function cleanupDeletedNodeReferences(
     })
     : undefined;
 
-  if (!logicChanged && !animationsChanged && !codeModulesChanged) {
+  let rigsChanged = false;
+  const nextPages = project.pages.map((page) => {
+    if (page.id !== pageId || !page.document.rigs || page.document.rigs.length === 0) return page;
+    let pageRigsMutated = false;
+    const nextRigs = page.document.rigs.map((rig) => {
+      const filteredBindings = rig.bindings.filter((b) => !removedNodeIds.has(b.targetNodeId));
+      if (filteredBindings.length === rig.bindings.length) return rig;
+      pageRigsMutated = true;
+      return {
+        ...rig,
+        bindings: filteredBindings,
+        updatedAt: now,
+      };
+    });
+    if (!pageRigsMutated) return page;
+    rigsChanged = true;
+    return {
+      ...page,
+      document: {
+        ...page.document,
+        rigs: nextRigs,
+      },
+    };
+  });
+
+  if (!logicChanged && !animationsChanged && !codeModulesChanged && !rigsChanged) {
     return { project, unboundLogicCount: 0, removedTrackCount: 0, unboundCodeExtensionCount: 0 };
   }
 
   return {
     project: {
       ...project,
+      ...(rigsChanged ? { pages: nextPages } : {}),
       logicGraphs: logicChanged ? nextLogicGraphs : project.logicGraphs,
       ...(animationsChanged && nextAnimations ? { animations: nextAnimations } : {}),
       ...(codeModulesChanged && nextCodeModules ? { codeModules: nextCodeModules } : {}),

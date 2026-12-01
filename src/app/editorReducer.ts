@@ -15,7 +15,9 @@ import type {
   FolioProject,
   LogicGraph,
   NodeTokenBindings,
+  RigDefinition,
 } from '../core/document/types';
+import type { DocumentAddress } from '../core/document/ast';
 import { getPageApplicationId, getProjectApplications } from '../core/document/applications';
 import { pruneLogicGraphsForDeletedComponent } from '../engines/prototype/validator';
 import { getActiveDocument, updateActiveDocument } from '../core/document/project';
@@ -94,6 +96,9 @@ export type EditorAction =
   | { type: 'update-animation-clip'; clip: AnimationClip; coalesceKey?: string }
   | { type: 'delete-animation-clip'; clipId: string }
   | { type: 'update-custom-easings'; customEasings: CustomEasingPreset[] }
+  | { type: 'create-rig'; address: DocumentAddress; rig: RigDefinition }
+  | { type: 'update-rig'; address: DocumentAddress; rig: RigDefinition; coalesceKey?: string }
+  | { type: 'delete-rig'; address: DocumentAddress; rigId: string }
   | { type: 'upsert-asset'; asset: AssetReference }
   | { type: 'replace-project'; project: FolioProject }
   | { type: 'undo' }
@@ -203,6 +208,53 @@ function existingSelection(project: FolioProject, ids: string[]): string[] {
 
 export function normalizePositiveDimension(value: number, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function updateAddressedDocumentRigs(
+  project: FolioProject,
+  address: DocumentAddress,
+  updater: (currentRigs: RigDefinition[]) => RigDefinition[] | null,
+): FolioProject | null {
+  if (address.owner.kind === 'page') {
+    const pageIndex = project.pages.findIndex(
+      (page) => page.id === address.owner.id && page.document.id === address.documentId,
+    );
+    if (pageIndex < 0) return null;
+    const targetPage = project.pages[pageIndex];
+    const nextRigs = updater(targetPage.document.rigs ?? []);
+    if (nextRigs === null) return null;
+    const nextDocument: FolioDocument = { ...targetPage.document };
+    if (nextRigs.length > 0) {
+      nextDocument.rigs = nextRigs;
+    } else {
+      delete nextDocument.rigs;
+    }
+    const nextPages = project.pages.map((page, index) =>
+      index === pageIndex ? { ...page, document: nextDocument } : page,
+    );
+    return { ...project, pages: nextPages };
+  }
+
+  const componentIndex = project.components.findIndex(
+    (component) => component.id === address.owner.id && component.document.id === address.documentId,
+  );
+  if (componentIndex < 0) return null;
+  const targetComponent = project.components[componentIndex];
+  const nextRigs = updater(targetComponent.document.rigs ?? []);
+  if (nextRigs === null) return null;
+  const nextDocument: FolioDocument = { ...targetComponent.document };
+  if (nextRigs.length > 0) {
+    nextDocument.rigs = nextRigs;
+  } else {
+    delete nextDocument.rigs;
+  }
+  const updatedAt = new Date().toISOString();
+  const nextComponents = project.components.map((component, index) =>
+    index === componentIndex
+      ? { ...component, document: nextDocument, updatedAt }
+      : component,
+  );
+  return { ...project, components: nextComponents };
 }
 
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
@@ -1065,6 +1117,50 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       } else {
         delete nextProject.customEasings;
       }
+      return withSnapshot(state, touch(nextProject));
+    }
+
+    case 'create-rig': {
+      const nextProject = updateAddressedDocumentRigs(state.project, action.address, (currentRigs) => {
+        if (currentRigs.some((rig) => rig.id === action.rig.id)) return null;
+        return [...currentRigs, action.rig];
+      });
+      if (!nextProject) return state;
+      return withSnapshot(state, touch(nextProject));
+    }
+
+    case 'update-rig': {
+      const nextProject = updateAddressedDocumentRigs(state.project, action.address, (currentRigs) => {
+        const existing = currentRigs.find((rig) => rig.id === action.rig.id);
+        if (!existing) return null;
+        if (JSON.stringify(existing) === JSON.stringify(action.rig)) return null;
+        return currentRigs.map((rig) => (rig.id === action.rig.id ? action.rig : rig));
+      });
+      if (!nextProject) return state;
+      const touched = touch(nextProject);
+      if (action.coalesceKey) {
+        const past = pushDeltaToPast(state, touched, action.coalesceKey);
+        const nextHistoryGroup =
+          past.length > 0 && past[past.length - 1].coalesceKey === action.coalesceKey
+            ? action.coalesceKey
+            : null;
+        return {
+          ...state,
+          project: touched,
+          past,
+          future: [],
+          historyGroup: nextHistoryGroup,
+        };
+      }
+      return withSnapshot(state, touched);
+    }
+
+    case 'delete-rig': {
+      const nextProject = updateAddressedDocumentRigs(state.project, action.address, (currentRigs) => {
+        if (!currentRigs.some((rig) => rig.id === action.rigId)) return null;
+        return currentRigs.filter((rig) => rig.id !== action.rigId);
+      });
+      if (!nextProject) return state;
       return withSnapshot(state, touch(nextProject));
     }
 

@@ -4,7 +4,9 @@ import type {
   AnimationEasing,
   AnimationKeyframe,
   AnimationTrack,
+  ComponentDefinition,
   DesignNode,
+  DocumentRigPoseInput,
   FolioDocument,
   FolioPage,
   MotionPathBinding,
@@ -34,7 +36,13 @@ import {
   evaluateMotionPathBindingAtTime,
 } from '../../core/document/pathStudio';
 import { evaluateEasing } from './easing';
-import type { AnimatedNodePose, MotionPoseLayer, MotionPoseMap } from './runtimeContracts';
+import {
+  MOTION_SOURCE_DEFAULT_PRIORITY,
+  type AnimatedNodePose,
+  type MotionBlendMode,
+  type MotionPoseLayer,
+  type MotionPoseMap,
+} from './runtimeContracts';
 import {
   composeMotionPoseLayers,
   evaluatePreparedMorphTrackAtSegment,
@@ -52,6 +60,11 @@ import {
   collectAffectedNodeIndices,
   getPreparedTransformHierarchy,
 } from './transformHierarchy';
+import {
+  evaluateDocumentRigsFk,
+  scopeNodeId,
+  type DocumentRigsEvaluationResult,
+} from '../rig/fkEvaluator';
 
 export type { AnimatedNodePose } from './runtimeContracts';
 
@@ -2768,5 +2781,143 @@ export function evaluateDocumentClipsAtTime(
   if (Object.keys(poses).length === 0) return document;
   return applyAnimatedPosesToDocument(document, poses);
 }
+
+export interface EvaluateDocumentWithRigsOptions extends EvaluateClipsOptions {
+  /** Blend mode for `rig-fk` pose layers (default `'override'`). */
+  readonly rigBlendMode?: MotionBlendMode;
+  /** Normalized weight for `rig-fk` pose layers in `[0, 1]` (default `1`). */
+  readonly rigWeight?: number;
+  /** Explicit priority for `rig-fk` layers (default `MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk']` = 200). */
+  readonly rigPriority?: number;
+  /** Explicit priority for `keyframe-clip` layers (default `MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip']` = 100). */
+  readonly clipPriority?: number;
+}
+
+export interface UnifiedMotionRigEvaluationResult {
+  readonly timeMs: number;
+  readonly document: FolioDocument;
+  readonly poses: MotionPoseMap;
+  readonly layers: readonly MotionPoseLayer[];
+  readonly rigs: DocumentRigsEvaluationResult;
+}
+
+/**
+ * Evaluates a `FolioDocument` through the Unified Motion Runtime combining:
+ *   1. Base AST transforms (`document.nodes`)
+ *   2. Keyframe clips (`source: 'keyframe-clip'`, default priority 100)
+ *   3. Native Rig FK (`source: 'rig-fk'`, default priority 200)
+ *
+ * Non-destructive: never mutates `document` or `document.rigs`.
+ */
+export function evaluateDocumentWithRigsAtTime(
+  document: FolioDocument,
+  clips: readonly AnimationClip[] | undefined,
+  timeMs: number,
+  rigPosesByRigId: Readonly<DocumentRigPoseInput> = {},
+  options: EvaluateDocumentWithRigsOptions = {},
+): UnifiedMotionRigEvaluationResult {
+  const clipPriority = options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
+  const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
+
+  const layers: MotionPoseLayer[] = [];
+
+  if (clips && clips.length > 0) {
+    const clipPoses = evaluateClipsAtTime(clips, timeMs, options);
+    if (Object.keys(clipPoses).length > 0) {
+      layers.push({
+        id: 'keyframe-clips',
+        source: 'keyframe-clip',
+        blendMode: 'override',
+        weight: 1,
+        coordinateSpace: 'absolute',
+        priority: clipPriority,
+        poses: clipPoses,
+      });
+    }
+  }
+
+  const rigs = evaluateDocumentRigsFk(document, rigPosesByRigId, {
+    blendMode: options.rigBlendMode ?? 'override',
+    weight: options.rigWeight ?? 1,
+    priority: rigPriority,
+  });
+
+  for (let i = 0; i < rigs.poseLayers.length; i += 1) {
+    layers.push(rigs.poseLayers[i]);
+  }
+
+  if (layers.length === 0) {
+    return {
+      timeMs,
+      document,
+      poses: {},
+      layers: [],
+      rigs,
+    };
+  }
+
+  const hierarchy = getPreparedTransformHierarchy(document.nodes);
+  const poses = composeMotionPoseLayers(layers, {
+    baseNodesById: hierarchy.nodeById,
+  });
+  const evaluatedDoc = applyAnimatedPosesToDocument(document, poses);
+
+  return {
+    timeMs,
+    document: evaluatedDoc,
+    poses,
+    layers,
+    rigs,
+  };
+}
+
+export interface ComponentInstanceRigEvaluationResult extends UnifiedMotionRigEvaluationResult {
+  readonly instancePath: string;
+  /** Identical poses keyed by instance-scoped runtime IDs (`${instancePath}__${nodeId}`). */
+  readonly scopedPoses: MotionPoseMap;
+}
+
+/**
+ * Evaluates a `ComponentDefinition`'s animations + native rigs strictly isolated for a
+ * single Component Instance path (`inst-1` or nested `outer__inner`), without mutating
+ * the master component document or leaking state into sibling instances.
+ */
+export function evaluateComponentInstanceWithRigsAtTime(
+  component: ComponentDefinition,
+  instancePath: string,
+  timeMs: number,
+  rigPosesByRigId: Readonly<DocumentRigPoseInput> = {},
+  options: EvaluateDocumentWithRigsOptions = {},
+): ComponentInstanceRigEvaluationResult {
+  if (!instancePath.trim()) {
+    throw new Error('evaluateComponentInstanceWithRigsAtTime requires a non-empty instancePath.');
+  }
+  const baseEval = evaluateDocumentWithRigsAtTime(
+    component.document,
+    component.animations,
+    timeMs,
+    rigPosesByRigId,
+    options,
+  );
+  const scopedRigs = evaluateDocumentRigsFk(component.document, rigPosesByRigId, {
+    instancePath,
+    blendMode: options.rigBlendMode ?? 'override',
+    weight: options.rigWeight ?? 1,
+    priority: options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'],
+  });
+
+  const scopedPoses: MotionPoseMap = {};
+  for (const nodeId in baseEval.poses) {
+    scopedPoses[scopeNodeId(instancePath, nodeId)] = { ...baseEval.poses[nodeId] };
+  }
+
+  return {
+    ...baseEval,
+    instancePath,
+    rigs: scopedRigs,
+    scopedPoses,
+  };
+}
+
 
 

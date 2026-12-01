@@ -59,6 +59,7 @@ const KNOWN_NATIVE_PERMISSIONS = new Set([
   'code.update',
   'logic.update',
   'animation.update',
+  'rig.update',
   'asset.update',
   'selection.update',
   'history.execute',
@@ -231,13 +232,37 @@ function resolveDocumentAddress(
   snapshot: CanonicalEditorStoreSnapshot,
   address: DocumentAddress,
   context: NativeCommandContext,
+  options?: { allowComponentDocument?: boolean },
 ): ValidationOutcome<{ address: DocumentAddress; document: FolioDocument; astView: NativeAstDocumentView }> {
   const project = snapshot.editorState.project;
   if (address.projectId !== context.projectId || address.projectId !== project.metadata.id) {
     return { ok: false, code: 'PROJECT_NOT_FOUND', message: 'The addressed project is not the current workspace project.' };
   }
+  if (address.owner.kind === 'component') {
+    if (!options?.allowComponentDocument) {
+      return { ok: false, code: 'TARGET_SCOPE_MISMATCH', message: 'Document commands only support active workspace page documents.' };
+    }
+    if (context.workspace !== 'component') {
+      return { ok: false, code: 'TARGET_SCOPE_MISMATCH', message: 'Component rig commands can only be executed from the Component Canvas workspace.' };
+    }
+    if (!context.capabilities.includes('component.update')) {
+      return { ok: false, code: 'PERMISSION_DENIED', message: 'Updating component rigs requires component.update permission.' };
+    }
+    const component = project.components.find((item) => item.id === address.owner.id);
+    if (!component) {
+      return { ok: false, code: 'TARGET_NOT_FOUND', message: 'The addressed component does not exist in this project.' };
+    }
+    if (component.document.id !== address.documentId) {
+      return { ok: false, code: 'TARGET_SCOPE_MISMATCH', message: 'The document ID does not match the addressed component.' };
+    }
+    const astView = createDocumentAstView(component.document, address);
+    return { ok: true, value: { address: astView.address, document: component.document, astView } };
+  }
   if (address.owner.kind !== 'page') {
     return { ok: false, code: 'TARGET_SCOPE_MISMATCH', message: 'Document commands only support active workspace page documents.' };
+  }
+  if (options?.allowComponentDocument && context.workspace === 'component') {
+    return { ok: false, code: 'TARGET_SCOPE_MISMATCH', message: 'Page rig commands cannot be executed from the Component Canvas workspace.' };
   }
   const page = project.pages.find((item) => item.id === address.owner.id);
   if (!page) {
@@ -262,6 +287,7 @@ function resolveCommandTarget(
   snapshot: CanonicalEditorStoreSnapshot,
   target: NativeCommandEnvelope<string, unknown>['target'],
   context: NativeCommandContext,
+  options?: { allowComponentDocument?: boolean },
 ): ValidationOutcome<ResolvedCommandTarget> {
   const project = snapshot.editorState.project;
   if (target.kind === 'project') {
@@ -271,11 +297,11 @@ function resolveCommandTarget(
     return { ok: true, value: { kind: 'project', projectId: target.projectId } };
   }
   if (target.kind === 'document') {
-    const resolved = resolveDocumentAddress(snapshot, target.address, context);
+    const resolved = resolveDocumentAddress(snapshot, target.address, context, options);
     if (!resolved.ok) return resolved;
     return { ok: true, value: { kind: 'document', ...resolved.value } };
   }
-  const resolved = resolveDocumentAddress(snapshot, target.ref.document, context);
+  const resolved = resolveDocumentAddress(snapshot, target.ref.document, context, options);
   if (!resolved.ok) return resolved;
   return { ok: true, value: { kind: 'node', ...resolved.value, targetRef: target.ref } };
 }
@@ -306,6 +332,9 @@ function getPayloadNodeRefs(command: NativeCommand): NativeNodeRef[] {
     case 'animation.update-clip':
     case 'animation.delete-clip':
     case 'animation.update-custom-easings':
+    case 'rig.create':
+    case 'rig.update':
+    case 'rig.delete':
     case 'asset.upsert':
     case 'node.create':
     case 'node.replace-many':
@@ -372,6 +401,9 @@ function getLockCheckedNodeIds(command: NativeCommand): string[] {
     case 'animation.update-clip':
     case 'animation.delete-clip':
     case 'animation.update-custom-easings':
+    case 'rig.create':
+    case 'rig.update':
+    case 'rig.delete':
     case 'asset.upsert':
     case 'node.create':
     case 'node.set-properties':
@@ -552,7 +584,12 @@ function computeProjectChangeDraft(
       beforePage &&
       (beforePage.document.width !== afterPage.document.width || beforePage.document.height !== afterPage.document.height),
     );
-    const hasChanges = diff.added.length > 0 || diff.updated.length > 0 || diff.removed.length > 0 || !beforePage || backgroundChanged || sizeChanged;
+    const rigsChanged = Boolean(
+      beforePage &&
+      beforePage.document.rigs !== afterPage.document.rigs &&
+      JSON.stringify(beforePage.document.rigs ?? []) !== JSON.stringify(afterPage.document.rigs ?? []),
+    );
+    const hasChanges = diff.added.length > 0 || diff.updated.length > 0 || diff.removed.length > 0 || !beforePage || backgroundChanged || sizeChanged || rigsChanged;
     if (hasChanges || isPrimary) {
       const key = `${address.owner.id}:${address.documentId}`;
       seenDocumentKeys.add(key);
@@ -771,7 +808,9 @@ function prepareCommandStep(
     };
   }
 
-  const resolvedTarget = resolveCommandTarget(snapshot, command.target, context);
+  const allowComponentDocument =
+    command.type === 'rig.create' || command.type === 'rig.update' || command.type === 'rig.delete';
+  const resolvedTarget = resolveCommandTarget(snapshot, command.target, context, { allowComponentDocument });
   if (!resolvedTarget.ok) {
     return {
       status: 'rejected',
@@ -947,6 +986,47 @@ function prepareCommandStep(
         return {
           status: 'rejected',
           result: createResult(snapshot, command, 'rejected', 'PRECONDITION_FAILED', 'No layer directly below to use as a clipping mask.'),
+        };
+      }
+    }
+
+    if (command.type === 'rig.create') {
+      const rig = command.payload.rig;
+      if ((document.rigs ?? []).some((item) => item.id === rig.id)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'PRECONDITION_FAILED', `A rig with ID "${rig.id}" already exists in this document.`),
+        };
+      }
+      for (const binding of rig.bindings) {
+        if (!astView.getNode(binding.targetNodeId)) {
+          return {
+            status: 'rejected',
+            result: createResult(snapshot, command, 'rejected', 'INVALID_REFERENCE', `Bound node "${binding.targetNodeId}" does not exist in this document.`),
+          };
+        }
+      }
+    } else if (command.type === 'rig.update') {
+      const rig = command.payload.rig;
+      if (!(document.rigs ?? []).some((item) => item.id === rig.id)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'TARGET_NOT_FOUND', `Rig "${rig.id}" does not exist in this document.`),
+        };
+      }
+      for (const binding of rig.bindings) {
+        if (!astView.getNode(binding.targetNodeId)) {
+          return {
+            status: 'rejected',
+            result: createResult(snapshot, command, 'rejected', 'INVALID_REFERENCE', `Bound node "${binding.targetNodeId}" does not exist in this document.`),
+          };
+        }
+      }
+    } else if (command.type === 'rig.delete') {
+      if (!(document.rigs ?? []).some((item) => item.id === command.payload.rigId)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'TARGET_NOT_FOUND', `Rig "${command.payload.rigId}" does not exist in this document.`),
         };
       }
     }

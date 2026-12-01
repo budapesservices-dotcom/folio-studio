@@ -43,6 +43,9 @@ import {
   validatePageSetActivePayload,
   validateProjectRenamePayload,
   validateProjectReplacePayload,
+  validateRigCreatePayload,
+  validateRigDeletePayload,
+  validateRigUpdatePayload,
   validateSelectionSelectSimilarPayload,
   validateSelectionSetPayload,
   validateTokensUpdatePayload,
@@ -595,6 +598,52 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
       return [{
         type: 'update-custom-easings',
         customEasings: [...command.payload.customEasings],
+      }];
+    },
+  }),
+  'rig.create': Object.freeze({
+    type: 'rig.create' as const,
+    commandVersion: 1 as const,
+    allowedTargets: Object.freeze(['document'] as const),
+    requiredPermission: 'rig.update',
+    validatePayload: validateRigCreatePayload,
+    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+      if (command.type !== 'rig.create' || command.target.kind !== 'document') return [];
+      return [{
+        type: 'create-rig',
+        address: command.target.address,
+        rig: command.payload.rig,
+      }];
+    },
+  }),
+  'rig.update': Object.freeze({
+    type: 'rig.update' as const,
+    commandVersion: 1 as const,
+    allowedTargets: Object.freeze(['document'] as const),
+    requiredPermission: 'rig.update',
+    validatePayload: validateRigUpdatePayload,
+    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+      if (command.type !== 'rig.update' || command.target.kind !== 'document') return [];
+      return [{
+        type: 'update-rig',
+        address: command.target.address,
+        rig: command.payload.rig,
+        ...(command.payload.coalesceKey !== undefined ? { coalesceKey: command.payload.coalesceKey } : {}),
+      }];
+    },
+  }),
+  'rig.delete': Object.freeze({
+    type: 'rig.delete' as const,
+    commandVersion: 1 as const,
+    allowedTargets: Object.freeze(['document'] as const),
+    requiredPermission: 'rig.update',
+    validatePayload: validateRigDeletePayload,
+    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+      if (command.type !== 'rig.delete' || command.target.kind !== 'document') return [];
+      return [{
+        type: 'delete-rig',
+        address: command.target.address,
+        rigId: command.payload.rigId,
       }];
     },
   }),

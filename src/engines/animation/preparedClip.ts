@@ -2,6 +2,7 @@ import type {
   AnimationClip,
   AnimationKeyframe,
   AnimationTrack,
+  DesignNode,
   MotionPathBinding,
 } from '../../core/document/types';
 import {
@@ -13,9 +14,10 @@ import {
   type EvaluatedMorphGeometry,
   type PreparedMorphPair,
 } from '../../core/document/pathMorph';
-import type {
-  MotionPoseLayer,
-  MotionPoseMap,
+import {
+  MOTION_SOURCE_DEFAULT_PRIORITY,
+  type MotionPoseLayer,
+  type MotionPoseMap,
 } from './runtimeContracts';
 
 /**
@@ -418,20 +420,62 @@ function round3(value: number): number {
   return Object.is(r, -0) ? 0 : r;
 }
 
+export interface ComposeMotionPoseLayersOptions {
+  /**
+   * Optional lookup of base AST `DesignNode`s by ID (or instance-scoped ID).
+   * When provided:
+   * - Weighted `'override'` (`coordinateSpace: 'absolute'`, `0 < weight < 1`) layers with no prior
+   *   layer interpolate smoothly from the node's base AST transform instead of snapping.
+   * - `'additive'` (`coordinateSpace: 'delta'`) layers add onto the node's base AST transform
+   *   instead of assuming `0`.
+   */
+  readonly baseNodesById?: ReadonlyMap<string, DesignNode>;
+}
+
+function getBaseNumericPoseValue(node: DesignNode | undefined, key: NumericPoseKey): number | undefined {
+  if (!node) return undefined;
+  switch (key) {
+    case 'x':
+      return node.x;
+    case 'y':
+      return node.y;
+    case 'width':
+      return node.width;
+    case 'height':
+      return node.height;
+    case 'rotation':
+      return node.rotation || 0;
+    case 'opacity':
+      return node.opacity;
+    case 'scale':
+      return 1;
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Composes multiple ordered `MotionPoseLayer`s into a single `MotionPoseMap`
- * supporting both `'override'` (weighted lerp / full replacement at weight 1) and
- * `'additive'` (delta accumulation scaled by weight) blending.
+ * with explicit priority ordering and explicit coordinate-space handling:
+ * - `'override'` (`coordinateSpace: 'absolute'`) replaces or blends absolute values.
+ * - `'additive'` (`coordinateSpace: 'delta'`) accumulates relative deltas on top of
+ *   the prior composed absolute pose or base node AST transform.
  *
- * Phase 1 uses this as the composable pose foundation so Phase 2+ Rig FK/IK,
- * Spring Physics, and State Machine transitions blend cleanly without rewriting
- * the rendering pipeline.
+ * When `priority` and `options.baseNodesById` are omitted, preserves 100% Phase 1 behavior.
  */
 export function composeMotionPoseLayers(
   layers: readonly MotionPoseLayer[],
+  options?: ComposeMotionPoseLayersOptions,
 ): MotionPoseMap {
   if (layers.length === 0) return {};
-  if (layers.length === 1 && layers[0].weight >= 1 && layers[0].blendMode === 'override') {
+  const baseNodesById = options?.baseNodesById;
+
+  if (
+    layers.length === 1 &&
+    layers[0].weight >= 1 &&
+    layers[0].blendMode === 'override' &&
+    layers[0].coordinateSpace !== 'delta'
+  ) {
     const out: MotionPoseMap = {};
     const src = layers[0].poses;
     for (const nodeId in src) {
@@ -440,16 +484,40 @@ export function composeMotionPoseLayers(
     return out;
   }
 
+  // Only sort when at least one layer declares an explicit `priority`, keeping Phase 1 array order intact.
+  let orderedLayers: readonly MotionPoseLayer[] = layers;
+  let hasExplicitPriority = false;
+  for (let i = 0; i < layers.length; i += 1) {
+    if (layers[i].priority !== undefined) {
+      hasExplicitPriority = true;
+      break;
+    }
+  }
+  if (hasExplicitPriority && layers.length > 1) {
+    orderedLayers = layers
+      .map((layer, index) => ({
+        layer,
+        index,
+        prio: layer.priority ?? MOTION_SOURCE_DEFAULT_PRIORITY[layer.source] ?? 100,
+      }))
+      .sort((a, b) => (a.prio !== b.prio ? a.prio - b.prio : a.index - b.index))
+      .map((entry) => entry.layer);
+  }
+
   const result: MotionPoseMap = {};
-  for (let l = 0; l < layers.length; l += 1) {
-    const layer = layers[l];
+  for (let l = 0; l < orderedLayers.length; l += 1) {
+    const layer = orderedLayers[l];
     const weight = Math.max(0, Math.min(1, layer.weight));
     if (weight <= 0) continue;
+    const isDeltaLayer =
+      layer.coordinateSpace === 'delta' ||
+      (layer.coordinateSpace === undefined && layer.blendMode === 'additive');
 
     for (const nodeId in layer.poses) {
       const incoming = layer.poses[nodeId];
       if (!incoming) continue;
       const target = result[nodeId] ?? (result[nodeId] = {});
+      const baseNode = baseNodesById?.get(nodeId);
 
       for (let k = 0; k < NUMERIC_POSE_KEYS.length; k += 1) {
         const key = NUMERIC_POSE_KEYS[k];
@@ -457,14 +525,22 @@ export function composeMotionPoseLayers(
         if (nextVal === undefined) continue;
         const prevVal: number | undefined = target[key];
 
-        if (layer.blendMode === 'additive') {
-          const base = prevVal ?? (key === 'scale' ? 1 : 0);
+        if (isDeltaLayer) {
+          const base =
+            prevVal ??
+            getBaseNumericPoseValue(baseNode, key) ??
+            (key === 'scale' ? 1 : 0);
           const delta = key === 'scale' ? (nextVal - 1) * weight : nextVal * weight;
           target[key] = round3(base + delta);
-        } else if (prevVal === undefined || weight >= 1) {
+        } else if (weight >= 1) {
           target[key] = nextVal;
         } else {
-          target[key] = round3(prevVal + (nextVal - prevVal) * weight);
+          const anchorVal = prevVal ?? getBaseNumericPoseValue(baseNode, key);
+          if (anchorVal === undefined) {
+            target[key] = nextVal;
+          } else {
+            target[key] = round3(anchorVal + (nextVal - anchorVal) * weight);
+          }
         }
       }
 

@@ -43,8 +43,10 @@ export {
   evaluateClipAtTime,
   evaluateClipsAtTime,
   evaluateComponentDocumentAtTime,
+  evaluateComponentInstanceWithRigsAtTime,
   evaluateComponentPosesAtTime,
   evaluateDocumentClipsAtTime,
+  evaluateDocumentWithRigsAtTime,
   evaluateTrackAtTime,
   getAnimatablePropertiesForNode,
   getCoreAnimatablePropertiesForNode,
@@ -69,10 +71,13 @@ export {
   upsertKeyframeInClip,
   upsertMotionPathInClip,
   type AnimatedNodePose,
+  type ComponentInstanceRigEvaluationResult,
   type EvaluateClipsOptions,
   type EvaluateComponentMotionOptions,
+  type EvaluateDocumentWithRigsOptions,
   type GroupedAnimationLayer,
   type MotionPresetDefinition,
+  type UnifiedMotionRigEvaluationResult,
 } from './evaluator';
 
 export {
@@ -105,19 +110,21 @@ export {
   type SvgMorphTrackSmilResult,
 } from './svgExport';
 
-export type {
-  BoneBehaviorCapabilities,
-  MotionBlendMode,
-  MotionClipOwnerContext,
-  MotionClipScope,
-  MotionEvaluationContext,
-  MotionEvaluationResult,
-  MotionEvaluationStage,
-  MotionPoseLayer,
-  MotionPoseMap,
-  MotionRenderingAdapter,
-  MotionSourceKind,
-  ResolvedMotionClip,
+export {
+  MOTION_SOURCE_DEFAULT_PRIORITY,
+  type BoneBehaviorCapabilities,
+  type MotionBlendMode,
+  type MotionClipOwnerContext,
+  type MotionClipScope,
+  type MotionEvaluationContext,
+  type MotionEvaluationResult,
+  type MotionEvaluationStage,
+  type MotionPoseCoordinateSpace,
+  type MotionPoseLayer,
+  type MotionPoseMap,
+  type MotionRenderingAdapter,
+  type MotionSourceKind,
+  type ResolvedMotionClip,
 } from './runtimeContracts';
 
 export {
@@ -131,6 +138,7 @@ export {
   findKeyframeSegmentIndex,
   getPreparedAnimationClip,
   getPreparedTrack,
+  type ComposeMotionPoseLayersOptions,
   type PreparedAnimationClip,
   type PreparedMorphSegment,
   type PreparedTrack,

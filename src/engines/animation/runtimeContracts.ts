@@ -1,21 +1,23 @@
 import type {
   AnimationClip,
+  BoneBehaviorCapabilities,
   FolioDocument,
   TrimPathMode,
 } from '../../core/document/types';
 import type { EvaluatedMorphGeometry } from '../../core/document/pathMorph';
 
+export type { BoneBehaviorCapabilities };
+
 /**
- * FOLIO Unified Motion Runtime — Core Data Contracts (Phase 1 Foundation)
+ * FOLIO Unified Motion Runtime — Core Data Contracts (Phase 1 + Phase 2A)
  *
  * Explicitly separates:
- *   1. AST Source (`AnimationClip` in `project.animations` or `ComponentDefinition.animations`)
+ *   1. AST Source (`AnimationClip`, `RigDefinition` on `FolioDocument`)
  *   2. Scope & Ownership (`MotionClipScope`, `MotionClipOwnerContext`, `ResolvedMotionClip`)
  *   3. Motion Pose & Composable Layers (`AnimatedNodePose`, `MotionPoseMap`, `MotionPoseLayer`)
  *   4. Evaluation Pipeline (`MotionEvaluationContext`, `MotionEvaluationResult`)
  *   5. Rendering Adapter Boundary (`MotionRenderingAdapter`)
- *   6. Phase 2+ Composable Rig/Bone Capability Descriptors (pure runtime contracts;
- *      NOT persisted in `.flop` AST until Phase 2 evaluators exist)
+ *   6. Composable Bone Behavior Capabilities (canonical AST contract in `core/document/types.ts`)
  */
 
 export interface AnimatedNodePose {
@@ -95,8 +97,8 @@ export interface ResolvedMotionClip {
 
 /**
  * Identifies the motion producer contributing a pose layer into the Unified Motion Pipeline.
- * Phase 1 evaluates `keyframe-clip`; future phases plug in `rig-fk`, `rig-ik`, `spring-physics`,
- * and `state-machine` into the exact same pose composition stage.
+ * Phase 1 evaluates `keyframe-clip` and `component-instance`; Phase 2A activates `rig-fk`;
+ * future phases plug in `rig-ik`, `spring-physics`, and `state-machine`.
  */
 export type MotionSourceKind =
   | 'keyframe-clip'
@@ -108,18 +110,49 @@ export type MotionSourceKind =
 
 export type MotionBlendMode = 'override' | 'additive';
 
+/**
+ * Explicit coordinate space of numeric transform values in a `MotionPoseLayer`:
+ * - `'absolute'`: document-space absolute values (e.g. `x: 240`, `rotation: 45`).
+ * - `'delta'`: additive offsets relative to the prior composed pose or base node AST
+ *   (e.g. `x: +20`, `rotation: +15`, `scale: 1.2` adding `+0.2`).
+ */
+export type MotionPoseCoordinateSpace = 'absolute' | 'delta';
+
+/**
+ * Canonical default evaluation priority per motion source (lower applies first,
+ * higher layers on top when `priority` is explicitly used in composition).
+ */
+export const MOTION_SOURCE_DEFAULT_PRIORITY: Readonly<Record<MotionSourceKind, number>> = Object.freeze({
+  'keyframe-clip': 100,
+  'component-instance': 150,
+  'rig-fk': 200,
+  'rig-ik': 300,
+  'spring-physics': 400,
+  'state-machine': 500,
+});
+
 export interface MotionPoseLayer {
   readonly id: string;
   readonly source: MotionSourceKind;
   readonly blendMode: MotionBlendMode;
   /** Normalized layer influence in `[0, 1]`. */
   readonly weight: number;
+  /**
+   * Explicit coordinate space of pose values. Defaults to `'delta'` when `blendMode === 'additive'`
+   * and `'absolute'` when `blendMode === 'override'`.
+   */
+  readonly coordinateSpace?: MotionPoseCoordinateSpace;
+  /**
+   * Optional explicit composition priority (lower applies first, higher wins on override).
+   * When omitted on all layers, exact input array order is preserved (100% Phase 1 compatible).
+   */
+  readonly priority?: number;
   readonly poses: Readonly<MotionPoseMap>;
 }
 
 /**
  * Ordered stages of the Unified Motion Evaluation Pipeline:
- *   1. `clip-sample`     — timeline tracks, motion paths, shape morph
+ *   1. `clip-sample`     — timeline tracks, motion paths, shape morph, rig FK
  *   2. `pose-blend`      — weighted override/additive pose layer composition
  *   3. `hierarchy-apply` — parent-child transform & opacity inheritance
  *   4. `render-adapter`  — projection to Canvas DOM/SVG, CSS, SVG SMIL, Video, or React TSX
@@ -150,29 +183,4 @@ export interface MotionEvaluationResult {
 export interface MotionRenderingAdapter<TTarget, TOutput> {
   readonly id: string;
   apply(target: TTarget, poses: Readonly<MotionPoseMap>, context: MotionEvaluationContext): TOutput;
-}
-
-/**
- * Phase 2+ Forward-Compatible Composable Bone Behavior Contract.
- *
- * Architectural invariant: Bone behaviors are COMPOSABLE CAPABILITIES, NOT mutually exclusive
- * bone types. A single bone can combine e.g. `stretch` + `squashStretch` + `elasticSpring`
- * without duplicating AST types or breaking kinematics solvers.
- *
- * NOTE: Intentionally NOT added to `.flop` AST (`src/core/document/types.ts`) in Phase 1
- * because Phase 1 does not yet implement Rig/Bone editors or solvers.
- */
-export interface BoneBehaviorCapabilities {
-  /** Pinned root or target anchor constraint. */
-  readonly anchor?: boolean;
-  /** Rigid length-preserving bone segment (default FK/IK behavior). */
-  readonly rigid?: boolean;
-  /** Longitudinal length stretching along bone axis. */
-  readonly stretch?: boolean;
-  /** Volume-preserving squash & stretch coupling perpendicular scale to stretch factor. */
-  readonly squashStretch?: boolean;
-  /** Secondary spring/damping overshoot driven by parent velocity. */
-  readonly elasticSpring?: boolean;
-  /** Subdivided bendable / segmented spline chain. */
-  readonly segmentedChain?: boolean;
 }

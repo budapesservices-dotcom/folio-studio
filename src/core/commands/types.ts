@@ -17,6 +17,7 @@ import type {
   FolioPage,
   FolioProject,
   LogicGraph,
+  RigDefinition,
 } from '../document/types';
 
 export type NativeWorkspace =
@@ -61,6 +62,7 @@ export type NativePermission =
   | 'code.update'
   | 'logic.update'
   | 'animation.update'
+  | 'rig.update'
   | 'asset.update'
   | 'selection.update'
   | 'history.execute';
@@ -225,6 +227,20 @@ export interface AnimationUpdateCustomEasingsPayload {
   customEasings: CustomEasingPreset[];
 }
 
+export interface RigCreatePayload {
+  rig: RigDefinition;
+}
+
+export interface RigUpdatePayload {
+  rig: RigDefinition;
+  /** Optional coalesce key so continuous rig pose/bone edits merge into a single Undo/Redo step. */
+  coalesceKey?: string;
+}
+
+export interface RigDeletePayload {
+  rigId: string;
+}
+
 export interface AssetUpsertPayload {
   asset: AssetReference;
 }
@@ -361,6 +377,9 @@ export type AnimationCreateClipCommand = NativeCommandEnvelope<'animation.create
 export type AnimationUpdateClipCommand = NativeCommandEnvelope<'animation.update-clip', AnimationUpdateClipPayload>;
 export type AnimationDeleteClipCommand = NativeCommandEnvelope<'animation.delete-clip', AnimationDeleteClipPayload>;
 export type AnimationUpdateCustomEasingsCommand = NativeCommandEnvelope<'animation.update-custom-easings', AnimationUpdateCustomEasingsPayload>;
+export type RigCreateCommand = NativeCommandEnvelope<'rig.create', RigCreatePayload>;
+export type RigUpdateCommand = NativeCommandEnvelope<'rig.update', RigUpdatePayload>;
+export type RigDeleteCommand = NativeCommandEnvelope<'rig.delete', RigDeletePayload>;
 export type AssetUpsertCommand = NativeCommandEnvelope<'asset.upsert', AssetUpsertPayload>;
 export type NodeCreateCommand = NativeCommandEnvelope<'node.create', NodeCreatePayload>;
 export type NodeReplaceCommand = NativeCommandEnvelope<'node.replace', NodeReplacePayload>;
@@ -427,6 +446,9 @@ export type ExtendedNativeCommand =
   | AnimationUpdateClipCommand
   | AnimationDeleteClipCommand
   | AnimationUpdateCustomEasingsCommand
+  | RigCreateCommand
+  | RigUpdateCommand
+  | RigDeleteCommand
   | AssetUpsertCommand
   | NodeReplaceManyCommand
   | NodeSplitCommand
@@ -465,6 +487,9 @@ export type NativeCommandPayload =
   | AnimationUpdateClipPayload
   | AnimationDeleteClipPayload
   | AnimationUpdateCustomEasingsPayload
+  | RigCreatePayload
+  | RigUpdatePayload
+  | RigDeletePayload
   | AssetUpsertPayload
   | NodeCreatePayload
   | NodeReplacePayload

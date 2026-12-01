@@ -11,6 +11,7 @@ import type {
   FolioProject,
   LogicFramePreset,
   LogicGraph,
+  RigDefinition,
 } from '../../core/document/types';
 
 export const DEFAULT_DELTA_HISTORY_LIMIT = 200;
@@ -32,6 +33,9 @@ export interface DocumentNodesDelta {
   readonly removedOrPreviousNodes: ReadonlyArray<readonly [string, DesignNode]>;
   /** Nodes added or modified (post-change reference). */
   readonly addedOrNextNodes: ReadonlyArray<readonly [string, DesignNode]>;
+  readonly rigsChanged?: boolean;
+  readonly rigsBefore?: readonly RigDefinition[];
+  readonly rigsAfter?: readonly RigDefinition[];
 }
 
 export interface PageDeltaEntry {
@@ -140,6 +144,7 @@ function isDocumentNodesDeltaEmpty(delta: DocumentNodesDelta): boolean {
     delta.widthBefore !== delta.widthAfter ||
     delta.heightBefore !== delta.heightAfter ||
     delta.backgroundBefore !== delta.backgroundAfter ||
+    delta.rigsChanged ||
     delta.beforeOrder.length !== delta.afterOrder.length
   ) {
     return false;
@@ -156,6 +161,9 @@ function computeDocumentNodesDelta(
 ): DocumentNodesDelta {
   const beforeNodes = beforeDoc.nodes;
   const afterNodes = afterDoc.nodes;
+
+  const rigsChanged =
+    beforeDoc.rigs !== afterDoc.rigs && !areValuesDeepEqual(beforeDoc.rigs, afterDoc.rigs);
 
   // Fast path: identical node count and identical ID order (e.g. color/style/transform edits).
   // Avoids allocating two O(N) Maps and shares a single order array reference.
@@ -194,6 +202,7 @@ function computeDocumentNodesDelta(
         afterOrder: order,
         removedOrPreviousNodes,
         addedOrNextNodes,
+        ...(rigsChanged ? { rigsChanged: true, rigsBefore: beforeDoc.rigs, rigsAfter: afterDoc.rigs } : {}),
       };
     }
   }
@@ -245,6 +254,7 @@ function computeDocumentNodesDelta(
     afterOrder,
     removedOrPreviousNodes,
     addedOrNextNodes,
+    ...(rigsChanged ? { rigsChanged: true, rigsBefore: beforeDoc.rigs, rigsAfter: afterDoc.rigs } : {}),
   };
 }
 
@@ -280,7 +290,7 @@ function applyDocumentNodesDelta(
           }
         }
       }
-      return {
+      const nextDoc: FolioPage['document'] = {
         ...baseDoc,
         id: delta.documentId,
         name: direction === 'forward' ? delta.documentNameAfter : delta.documentNameBefore,
@@ -289,6 +299,15 @@ function applyDocumentNodesDelta(
         background: direction === 'forward' ? delta.backgroundAfter : delta.backgroundBefore,
         nodes: nextNodes,
       };
+      if (delta.rigsChanged) {
+        const nextRigs = direction === 'forward' ? delta.rigsAfter : delta.rigsBefore;
+        if (nextRigs !== undefined) {
+          nextDoc.rigs = [...nextRigs];
+        } else {
+          delete nextDoc.rigs;
+        }
+      }
+      return nextDoc;
     }
   }
 
@@ -312,7 +331,7 @@ function applyDocumentNodesDelta(
     nextNodes[i] = node;
   }
 
-  return {
+  const nextDoc: FolioPage['document'] = {
     ...baseDoc,
     id: delta.documentId,
     name: direction === 'forward' ? delta.documentNameAfter : delta.documentNameBefore,
@@ -321,6 +340,15 @@ function applyDocumentNodesDelta(
     background: direction === 'forward' ? delta.backgroundAfter : delta.backgroundBefore,
     nodes: nextNodes,
   };
+  if (delta.rigsChanged) {
+    const nextRigs = direction === 'forward' ? delta.rigsAfter : delta.rigsBefore;
+    if (nextRigs !== undefined) {
+      nextDoc.rigs = [...nextRigs];
+    } else {
+      delete nextDoc.rigs;
+    }
+  }
+  return nextDoc;
 }
 
 export function isProjectDeltaEmpty(delta: ProjectDelta): boolean {
@@ -819,6 +847,10 @@ export function mergeCoalescedProjectDelta(
             }
           }
 
+          const baselineRigs = prevDocDelta.rigsChanged ? prevDocDelta.rigsBefore : curDoc.rigs;
+          const mergedRigsChanged =
+            baselineRigs !== nextDoc.rigs && !areValuesDeepEqual(baselineRigs, nextDoc.rigs);
+
           const mergedDocDelta: DocumentNodesDelta = {
             documentId: nextDoc.id,
             documentNameBefore: prevDocDelta.documentNameBefore,
@@ -833,6 +865,9 @@ export function mergeCoalescedProjectDelta(
             afterOrder: prevDocDelta.afterOrder,
             removedOrPreviousNodes: Array.from(prevBeforeMap.entries()),
             addedOrNextNodes: Array.from(nextAfterMap.entries()),
+            ...(mergedRigsChanged
+              ? { rigsChanged: true, rigsBefore: baselineRigs, rigsAfter: nextDoc.rigs }
+              : {}),
           };
 
           const docChanged = !isDocumentNodesDeltaEmpty(mergedDocDelta);

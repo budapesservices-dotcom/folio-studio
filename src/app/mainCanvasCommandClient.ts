@@ -54,6 +54,7 @@ export const WORKSPACE_USER_CAPABILITIES: readonly NativePermission[] = Object.f
   'code.update',
   'logic.update',
   'animation.update',
+  'rig.update',
   'asset.update',
   'selection.update',
   'history.execute',

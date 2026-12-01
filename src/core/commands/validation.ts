@@ -35,6 +35,7 @@ import {
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,
+  isRigDefinition,
   validateProject,
 } from '../document/validation';
 import type {
@@ -84,6 +85,9 @@ import type {
   PageSetActivePayload,
   ProjectRenamePayload,
   ProjectReplacePayload,
+  RigCreatePayload,
+  RigDeletePayload,
+  RigUpdatePayload,
   SelectionDeselectPayload,
   SelectionInvertPayload,
   SelectionSelectSimilarPayload,
@@ -1704,6 +1708,61 @@ export function validateAnimationUpdateCustomEasingsPayload(
     ok: true,
     value: {
       customEasings: data.customEasings,
+    },
+  };
+}
+
+export function validateRigCreatePayload(
+  value: unknown,
+): ValidationOutcome<RigCreatePayload> {
+  const normalized = cloneRuntimeData(value);
+  if (!normalized.ok) return invalid('INVALID_PAYLOAD', 'The payload must contain only plain own data properties.');
+  const data = normalized.value;
+  if (!isRecord(data) || !hasOnlyKeys(data, ['rig']) || !isRigDefinition(data.rig)) {
+    return invalid('INVALID_PAYLOAD', 'Creating a rig requires a valid Folio RigDefinition object.');
+  }
+  return {
+    ok: true,
+    value: {
+      rig: data.rig,
+    },
+  };
+}
+
+export function validateRigUpdatePayload(
+  value: unknown,
+): ValidationOutcome<RigUpdatePayload> {
+  const normalized = cloneRuntimeData(value);
+  if (!normalized.ok) return invalid('INVALID_PAYLOAD', 'The payload must contain only plain own data properties.');
+  const data = normalized.value;
+  if (!isRecord(data) || !hasOnlyKeys(data, ['rig', 'coalesceKey']) || !isRigDefinition(data.rig)) {
+    return invalid('INVALID_PAYLOAD', 'Updating a rig requires a valid Folio RigDefinition object.');
+  }
+  if (data.coalesceKey !== undefined && !isNonEmptyString(data.coalesceKey, 256)) {
+    return invalid('INVALID_PAYLOAD', 'Rig coalesceKey must be a non-empty string when provided.');
+  }
+  return {
+    ok: true,
+    value: {
+      rig: data.rig,
+      ...(data.coalesceKey !== undefined ? { coalesceKey: data.coalesceKey } : {}),
+    },
+  };
+}
+
+export function validateRigDeletePayload(
+  value: unknown,
+): ValidationOutcome<RigDeletePayload> {
+  const normalized = cloneRuntimeData(value);
+  if (!normalized.ok) return invalid('INVALID_PAYLOAD', 'The payload must contain only plain own data properties.');
+  const data = normalized.value;
+  if (!isRecord(data) || !hasOnlyKeys(data, ['rigId']) || !isNonEmptyString(data.rigId, 128)) {
+    return invalid('INVALID_PAYLOAD', 'Deleting a rig requires a valid non-empty rigId.');
+  }
+  return {
+    ok: true,
+    value: {
+      rigId: data.rigId,
     },
   };
 }
