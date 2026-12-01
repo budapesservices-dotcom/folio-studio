@@ -1,6 +1,119 @@
 import type { AnimationCanvasToolId, CanvasToolGroupId } from '../../../core/tools/operationContract';
 import type { CanvasToolHandler, CanvasToolTransition } from './types';
 
+/**
+ * Native dispatch target for Contextual Animation / Rig tools.
+ *
+ * Architectural boundary (Native Engine First — Phase 2B / 2B.1):
+ * - Design tools emit `ToolOperation` mutations through `CanvasToolHandler` ->
+ *   `GeometryEngine` -> `WorkspaceCommandClient` (node geometry commands).
+ * - Animation / Rig tools MUST NOT emit design-geometry `ToolOperation`s; their
+ *   `CanvasToolHandler` pointer hooks intentionally return empty transitions (`{}`).
+ * - Instead, `Canvas.tsx` + `BoneCanvasOverlay.tsx` intercept active animation
+ *   tools and route permanent skeleton mutations exclusively through the Native
+ *   Command Engine (`rig.create`, `rig.update`, `rig.delete`), while live pose
+ *   preview updates transient `DocumentRigPoseInput` state without mutating
+ *   saved Rest Pose or canonical design geometry.
+ */
+export type AnimationToolCommandTarget =
+  | 'rig.create'
+  | 'rig.update'
+  | 'rig.delete'
+  | 'transient-pose'
+  | 'selection';
+
+export interface AnimationToolDispatchSpec {
+  readonly id: AnimationCanvasToolId;
+  readonly interactionSurface: 'bone-canvas-overlay';
+  readonly mutatesDesignGeometry: false;
+  readonly commandTargets: readonly AnimationToolCommandTarget[];
+  readonly usesTransientPose: boolean;
+  readonly intent: string;
+}
+
+export const ANIMATION_TOOL_DISPATCH_SPECS: Readonly<
+  Record<AnimationCanvasToolId, AnimationToolDispatchSpec>
+> = {
+  'bone-select': {
+    id: 'bone-select',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['selection'],
+    usesTransientPose: false,
+    intent: 'Selects rigs, bones, root anchors, or Canvas objects without mutating geometry.',
+  },
+  'bone-create': {
+    id: 'bone-create',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['rig.create', 'rig.update'],
+    usesTransientPose: false,
+    intent: 'Draws a new root rig (rig.create) or child bone (rig.update) directly on Canvas.',
+  },
+  'bone-edit': {
+    id: 'bone-edit',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['rig.update'],
+    usesTransientPose: false,
+    intent: 'Adjusts bone rest length, head position, rest rotation, or root anchor via coalesced rig.update.',
+  },
+  'bone-joint': {
+    id: 'bone-joint',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['rig.update'],
+    usesTransientPose: false,
+    intent: 'Cycles or updates bone Joint Type (Fixed, Hinge, Slider, Free) via rig.update.',
+  },
+  'bone-reparent': {
+    id: 'bone-reparent',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['rig.update'],
+    usesTransientPose: false,
+    intent: 'Reparents bones in two clicks while preserving world Rest Pose via rig.update.',
+  },
+  'bone-bind': {
+    id: 'bone-bind',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['rig.update'],
+    usesTransientPose: false,
+    intent: 'Binds a clicked Canvas object to the selected bone at rest pose via rig.update.',
+  },
+  'bone-unbind': {
+    id: 'bone-unbind',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['rig.update'],
+    usesTransientPose: false,
+    intent: 'Removes rigid bone binding from a clicked bound object or bone via rig.update.',
+  },
+  'bone-pose': {
+    id: 'bone-pose',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['transient-pose'],
+    usesTransientPose: true,
+    intent: 'Drives transient live FK pose preview respecting Joint Types & limits without mutating Rest Pose.',
+  },
+  'bone-anchor': {
+    id: 'bone-anchor',
+    interactionSurface: 'bone-canvas-overlay',
+    mutatesDesignGeometry: false,
+    commandTargets: ['rig.update'],
+    usesTransientPose: false,
+    intent: 'Moves or toggles pinned lock on Rig Root Anchor via rig.update.',
+  },
+};
+
+export function getAnimationToolDispatchSpec(
+  toolId: AnimationCanvasToolId,
+): AnimationToolDispatchSpec {
+  return ANIMATION_TOOL_DISPATCH_SPECS[toolId];
+}
+
 function createAnimationToolHandler(spec: {
   id: AnimationCanvasToolId;
   label: string;
@@ -18,8 +131,7 @@ function createAnimationToolHandler(spec: {
     group: spec.group,
     icon: spec.icon,
     shortcut: spec.shortcut,
-    // Animation/Rig tools operate strictly through the Bone Canvas Overlay & Native Rig commands
-    // so they never accidentally move, resize, or mutate design artwork on Canvas.
+    // Intentionally emits zero design-geometry ToolOperations; see ANIMATION_TOOL_DISPATCH_SPECS.
     onPointerDown: noOp,
     onPointerMove: noOp,
     onPointerUp: noOp,

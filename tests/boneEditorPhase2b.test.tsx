@@ -17,7 +17,12 @@ vi.mock('preact/hooks', () => hookMocks);
 
 import { createEditorState } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
-import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+import {
+  createComponentCanvasCommandClient,
+  createMainCanvasCommandClient,
+  stripUndefinedEntries,
+} from '../src/app/mainCanvasCommandClient';
+import { executeNativeCommand } from '../src/app/nativeCommandExecutor';
 import { ToolOptionsBar } from '../src/app/ToolOptionsBar';
 import { BoneHierarchyPanel } from '../src/app/workspace/BoneHierarchyPanel';
 import {
@@ -47,7 +52,18 @@ import {
 } from '../src/core/tools/operationContract';
 import { evaluateComponentInstanceWithRigsAtTime } from '../src/engines/animation';
 import { BoneCanvasOverlay } from '../src/engines/canvas/BoneCanvasOverlay';
-import { ALL_ANIMATION_TOOLS } from '../src/engines/canvas/tools/animation-tools';
+import {
+  createComponentCanvasBufferProject,
+  createComponentCanvasSyncAction,
+  createComponentCanvasSyncSession,
+} from '../src/app/componentCanvasSync';
+import { migrateProjectToV2 } from '../src/core/document/migrations';
+import { parseProjectJsonSafe, serializeProjectToFlopJson } from '../src/core/persistence/projectFile';
+import {
+  ALL_ANIMATION_TOOLS,
+  ANIMATION_TOOL_DISPATCH_SPECS,
+  getAnimationToolDispatchSpec,
+} from '../src/engines/canvas/tools/animation-tools';
 import {
   ANIMATION_TOOL_GROUPS,
   findStudioToolByShortcut,
@@ -981,3 +997,416 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
     expect(findByTestId(overlayVNode, 'bone-create-preview')).toBeDefined();
   });
 });
+
+describe('Phase 2B.1 — Tool Architecture Contract, Full 6-Operation History & Component Rig Sync', () => {
+  it('enforces explicit Animation Tool Dispatch Contract with zero design-geometry ToolOperations', () => {
+    expect(Object.keys(ANIMATION_TOOL_DISPATCH_SPECS).sort()).toEqual(
+      [...ANIMATION_CANVAS_TOOL_IDS].sort(),
+    );
+
+    const dummyPointerInput = {
+      point: { x: 100, y: 100 },
+      clientX: 100,
+      clientY: 100,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      button: 0,
+      buttons: 1,
+      pointerId: 1,
+      targetNodeId: null,
+      resizeHandle: null,
+      rotateHandle: false,
+      smartHandleHit: null,
+      anchorHit: null,
+    } as never;
+    const dummyCtx = {} as never;
+
+    for (const toolId of ANIMATION_CANVAS_TOOL_IDS) {
+      const spec = getAnimationToolDispatchSpec(toolId);
+      expect(spec.id).toBe(toolId);
+      expect(spec.interactionSurface).toBe('bone-canvas-overlay');
+      expect(spec.mutatesDesignGeometry).toBe(false);
+      expect(spec.commandTargets.length).toBeGreaterThan(0);
+      expect(spec.intent.length).toBeGreaterThan(10);
+
+      const handler = ALL_ANIMATION_TOOLS.find((entry) => entry.id === toolId);
+      expect(handler).toBeDefined();
+      expect(handler!.onPointerDown(dummyPointerInput, dummyCtx)).toEqual({});
+      expect(handler!.onPointerMove(dummyPointerInput, dummyCtx)).toEqual({});
+      expect(handler!.onPointerUp(dummyPointerInput, dummyCtx)).toEqual({});
+      expect(handler!.onPointerCancel(dummyPointerInput, dummyCtx)).toEqual({});
+    }
+
+    expect(getAnimationToolDispatchSpec('bone-pose').usesTransientPose).toBe(true);
+    expect(getAnimationToolDispatchSpec('bone-pose').commandTargets).toEqual(['transient-pose']);
+    expect(getAnimationToolDispatchSpec('bone-create').commandTargets).toEqual([
+      'rig.create',
+      'rig.update',
+    ]);
+    expect(getAnimationToolDispatchSpec('bone-select').commandTargets).toEqual(['selection']);
+  });
+
+  it('supports clean Undo/Redo through Native Commands for all 6 rig operations and preserves .flop v2 JSON + ZIP round-trip', () => {
+    const project = createInitialProject();
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+
+    const torso = makeRect('torso-node', 90, 90, 60, 40);
+    const arm = makeRect('arm-node', 210, 95, 50, 24);
+    client.createNodes([torso, arm]);
+
+    const getRig = () => getActivePage(store.getSnapshot().editorState.project).document.rigs?.[0];
+
+    // 1. Create Bone (Root rig via rig.create + two child bones via rig.update)
+    const created = createRigFromDrag(
+      { x: 100, y: 110 },
+      { x: 180, y: 110 },
+      { rigId: 'rig-full', rootBoneId: 'b-root', name: 'Hero Rig' },
+    );
+    expect(client.createRig(created.rig, 'Create Hero Rig').status).toBe('applied');
+    const stepChild1 = addBoneToRigFromDrag(
+      getRig()!,
+      { x: 180, y: 110 },
+      { x: 250, y: 110 },
+      { parentBoneId: 'b-root', boneId: 'b-child-1', name: 'Upper Arm' },
+    );
+    expect(client.updateRig(stepChild1.rig, 'Add Upper Arm').status).toBe('applied');
+    const stepChild2 = addBoneToRigFromDrag(
+      getRig()!,
+      { x: 180, y: 110 },
+      { x: 230, y: 170 },
+      { parentBoneId: 'b-root', boneId: 'b-child-2', name: 'Forearm' },
+    );
+    expect(client.updateRig(stepChild2.rig, 'Add Forearm').status).toBe('applied');
+    expect(getRig()!.bones).toHaveLength(3);
+
+    // 2. Bone Rest-Pose & Root Anchor edits (coalesced into single Undo steps)
+    const editTail1 = updateBoneFromEndpointDrag(getRig()!, 'b-child-1', { x: 265, y: 110 });
+    const editTail2 = updateBoneFromEndpointDrag(editTail1, 'b-child-1', { x: 280, y: 110 });
+    client.updateRig(editTail1, 'Resize Upper Arm', 'drag:tail:b-child-1');
+    client.updateRig(editTail2, 'Resize Upper Arm', 'drag:tail:b-child-1');
+    client.commitEdit('Finish resize Upper Arm');
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-1')?.restPose.length).toBeCloseTo(100, 1);
+
+    const editRot = updateBoneFromRotationDrag(getRig()!, 'b-child-1', { x: 280, y: 160 });
+    client.updateRig(editRot, 'Rotate Upper Arm', 'drag:rot:b-child-1');
+    client.commitEdit('Finish rotate Upper Arm');
+
+    const editHead = updateBoneFromHeadDrag(getRig()!, 'b-child-2', { x: 195, y: 125 });
+    client.updateRig(editHead, 'Move Forearm head', 'drag:head:b-child-2');
+    client.commitEdit('Finish move Forearm head');
+
+    const moveAnchor = updateRigRootAnchor(getRig()!, { x: 115, y: 120, pinned: false });
+    client.updateRig(moveAnchor, 'Move & unpin root anchor', 'drag:anchor:rig-full');
+    client.commitEdit('Finish anchor edit');
+    expect(getRig()!.rootAnchor.x).toBeCloseTo(115, 1);
+    expect(getRig()!.rootAnchor.pinned).toBe(false);
+
+    // 3. Joint Type & limits change
+    const jointChanged = updateBoneProperties(getRig()!, 'b-child-1', {
+      jointType: 'slider',
+      limits: { minTranslate: -40, maxTranslate: 40 },
+    });
+    client.updateRig(jointChanged, 'Switch Upper Arm to Slider');
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-1')?.joint.type).toBe('slider');
+
+    // 4. Reparent preserving world Rest Pose
+    const beforeReparentEval = evaluateRigFk(getRig()!).bonesById['b-child-2'];
+    const reparented = reparentBonePreserveRestPose(getRig()!, 'b-child-2', 'b-child-1');
+    expect(reparented.ok).toBe(true);
+    client.updateRig(reparented.rig, 'Reparent Forearm under Upper Arm');
+    const afterReparentEval = evaluateRigFk(getRig()!).bonesById['b-child-2'];
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-2')?.parentBoneId).toBe('b-child-1');
+    expect(afterReparentEval.headX).toBeCloseTo(beforeReparentEval.headX, 1);
+    expect(afterReparentEval.headY).toBeCloseTo(beforeReparentEval.headY, 1);
+    expect(afterReparentEval.tailX).toBeCloseTo(beforeReparentEval.tailX, 1);
+    expect(afterReparentEval.tailY).toBeCloseTo(beforeReparentEval.tailY, 1);
+
+    // 5. Bind & Unbind
+    const bound = bindNodeToBone(getRig()!, 'b-child-2', arm).rig;
+    client.updateRig(bound, 'Bind arm-node');
+    expect(getRig()!.bindings).toHaveLength(1);
+
+    // 6. Delete Bone (middle bone promotion + binding preservation on child)
+    const deletedMid = deleteBoneSafely(getRig()!, 'b-child-1', 'reparent-children');
+    expect(deletedMid.deleteRig).toBe(false);
+    expect(deletedMid.nextRig).not.toBeNull();
+    client.updateRig(deletedMid.nextRig!, 'Delete Upper Arm');
+    expect(getRig()!.bones).toHaveLength(2);
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-2')?.parentBoneId).toBe('b-root');
+
+    // Undo Delete Bone -> restores b-child-1 & reparented hierarchy
+    client.undo();
+    expect(getRig()!.bones).toHaveLength(3);
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-2')?.parentBoneId).toBe('b-child-1');
+    expect(getRig()!.bindings).toHaveLength(1);
+
+    // Undo Bind -> removes binding
+    client.undo();
+    expect(getRig()!.bindings).toHaveLength(0);
+
+    // Undo Reparent -> restores parent to b-root with world Rest Pose intact
+    client.undo();
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-2')?.parentBoneId).toBe('b-root');
+    const afterUndoReparentEval = evaluateRigFk(getRig()!).bonesById['b-child-2'];
+    expect(afterUndoReparentEval.headX).toBeCloseTo(beforeReparentEval.headX, 1);
+    expect(afterUndoReparentEval.headY).toBeCloseTo(beforeReparentEval.headY, 1);
+
+    // Undo Joint change -> restores hinge
+    client.undo();
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-1')?.joint.type).toBe('hinge');
+
+    // Undo Anchor -> restores default pinned (100, 110)
+    client.undo();
+    expect(getRig()!.rootAnchor.x).toBeCloseTo(100, 1);
+    expect(getRig()!.rootAnchor.pinned).toBe(true);
+
+    // Undo Head drag, Rotation drag, Tail drag -> single step each!
+    client.undo();
+    client.undo();
+    client.undo();
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-1')?.restPose.length).toBeCloseTo(70, 1);
+
+    // Redo back through Tail, Rotation, Head, Anchor, Joint, Reparent, Bind (7 redos)
+    for (let i = 0; i < 7; i += 1) {
+      client.redo();
+    }
+    expect(getRig()!.bones).toHaveLength(3);
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-1')?.joint.type).toBe('slider');
+    expect(getRig()!.bones.find((b) => b.id === 'b-child-2')?.parentBoneId).toBe('b-child-1');
+    expect(getRig()!.bindings).toHaveLength(1);
+
+    // Transient live pose MUST NOT mutate canonical Rest Pose or source document
+    const prePoseSnapshot = JSON.stringify(getActivePage(store.getSnapshot().editorState.project).document);
+    const liveEval = evaluateWorkspacePlaybackDocumentWithRigs({
+      document: getActivePage(store.getSnapshot().editorState.project).document,
+      activeClip: null,
+      playheadMs: 0,
+      isMotionSurfaceActive: false,
+      isPlaying: false,
+      previewActive: false,
+      rigPosesByRigId: { 'rig-full': { 'b-child-1': { slide: 25 }, 'b-child-2': { rotationDeg: 40 } } },
+    });
+    expect(liveEval.rigs?.results[0]?.bonesById['b-child-2']).toBeDefined();
+    expect(JSON.stringify(getActivePage(store.getSnapshot().editorState.project).document)).toBe(
+      prePoseSnapshot,
+    );
+
+    // Delete entire rig via rig.delete -> Undo restores rig -> Redo deletes -> Undo restores for persistence check
+    expect(client.deleteRig('rig-full', 'Delete Hero Rig').status).toBe('applied');
+    expect(getActivePage(store.getSnapshot().editorState.project).document.rigs ?? []).toHaveLength(0);
+    client.undo();
+    expect(getActivePage(store.getSnapshot().editorState.project).document.rigs).toHaveLength(1);
+
+    // Round-trip via BOTH .flop v2 JSON and .flop v2 ZIP preserving Page & Component rigs
+    const compRect = makeRect('comp-part', 40, 40, 50, 30);
+    const compRig = bindNodeToBone(
+      createRigFromDrag({ x: 30, y: 55 }, { x: 110, y: 55 }, { rigId: 'comp-rig-1', rootBoneId: 'cb-root' }).rig,
+      'cb-root',
+      compRect,
+    ).rig;
+    const compDef: ComponentDefinition = {
+      id: 'comp-mech',
+      name: 'Mech Limb',
+      scope: 'global',
+      createdAt: '2026-11-30T00:00:00.000Z',
+      updatedAt: '2026-11-30T00:00:00.000Z',
+      document: {
+        id: 'doc-comp-mech',
+        name: 'Mech Limb',
+        width: 240,
+        height: 160,
+        background: '#00000000',
+        nodes: [compRect],
+        rigs: [compRig],
+      },
+    };
+    client.createComponent(compDef, 'Create rigged Mech Limb component');
+
+    const projectToSave = store.getSnapshot().editorState.project;
+    const jsonString = serializeProjectToFlopJson(projectToSave);
+    const parsedFromJson = migrateProjectToV2(parseProjectJsonSafe(jsonString));
+    expect(getActivePage(parsedFromJson).document.rigs?.[0].id).toBe('rig-full');
+    expect(getActivePage(parsedFromJson).document.rigs?.[0].bindings).toHaveLength(1);
+    expect(parsedFromJson.components[0].document.rigs?.[0].id).toBe('comp-rig-1');
+    expect(parsedFromJson.components[0].document.rigs?.[0].bindings).toHaveLength(1);
+
+    const zipBytes = serializeProjectToFlopZip(projectToSave);
+    const parsedFromZip = parseFlopZipArchive(zipBytes);
+    expect(getActivePage(parsedFromZip).document.rigs?.[0].id).toBe('rig-full');
+    expect(parsedFromZip.components[0].document.rigs?.[0].id).toBe('comp-rig-1');
+  });
+
+  it('deep-clones and synchronizes Component Master rigs cleanly without mutating canonical master or Page rigs', () => {
+    const part = makeRect('comp-wing', 60, 50, 80, 24);
+    const masterRig = bindNodeToBone(
+      createRigFromDrag({ x: 50, y: 62 }, { x: 130, y: 62 }, { rigId: 'wing-rig', rootBoneId: 'wing-root' }).rig,
+      'wing-root',
+      part,
+    ).rig;
+    const master: ComponentDefinition = {
+      id: 'comp-bird',
+      name: 'Bird Wing',
+      scope: 'global',
+      createdAt: '2026-11-30T00:00:00.000Z',
+      updatedAt: '2026-11-30T00:00:00.000Z',
+      document: {
+        id: 'doc-bird',
+        name: 'Bird Wing',
+        width: 260,
+        height: 180,
+        background: '#00000000',
+        nodes: [part],
+        rigs: [masterRig],
+      },
+    };
+
+    const bufferProject = createComponentCanvasBufferProject(master);
+    const bufferDoc = bufferProject.pages[0].document;
+    expect(bufferDoc.rigs).toHaveLength(1);
+    // Must be deep-cloned (distinct object/array identity from canonical master)
+    expect(bufferDoc.rigs).not.toBe(master.document.rigs);
+    expect(bufferDoc.rigs?.[0]).not.toBe(master.document.rigs?.[0]);
+
+    // Sync session detects a rig edit (adding a child bone) as a dirty document diff
+    const session = createComponentCanvasSyncSession(master);
+    expect(createComponentCanvasSyncAction(master, bufferDoc, session)).toBeNull();
+
+    const editedRig = addBoneToHierarchy(bufferDoc.rigs![0], 'wing-root', 'child', {
+      name: 'Wing Tip',
+    }).rig;
+    const editedDoc: FolioDocument = { ...bufferDoc, rigs: [editedRig] };
+    const syncAction = createComponentCanvasSyncAction(master, editedDoc, session);
+    expect(syncAction).not.toBeNull();
+    expect(syncAction?.document.rigs?.[0].bones).toHaveLength(2);
+    // Original master remains untouched until applied through Native Command Engine
+    expect(master.document.rigs?.[0].bones).toHaveLength(1);
+  });
+
+  it('executes rig.create, rig.update, rig.delete and Undo/Redo on Component Canvas buffer while preserving Main Project page isolation', () => {
+    const part = makeRect('comp-arm-part', 40, 40, 90, 24);
+    const master: ComponentDefinition = {
+      id: 'comp-hero-arm',
+      name: 'Hero Arm',
+      scope: 'global',
+      createdAt: '2026-11-30T00:00:00.000Z',
+      updatedAt: '2026-11-30T00:00:00.000Z',
+      document: {
+        id: 'doc-hero-arm',
+        name: 'Hero Arm',
+        width: 240,
+        height: 160,
+        background: '#00000000',
+        nodes: [part],
+      },
+    };
+
+    const bufferProject = createComponentCanvasBufferProject(master);
+    const compStore = createCanonicalEditorStore(createEditorState(bufferProject), {
+      workspace: 'component',
+    });
+    const compClient = createComponentCanvasCommandClient(compStore);
+
+    // 1. Create rig in Component Canvas buffer via Native Command Engine
+    const { rig: rig1, rootBoneId } = createRigFromDrag(
+      { x: 30, y: 52 },
+      { x: 110, y: 52 },
+      { rigId: 'comp-buf-rig', rootBoneId: 'comp-buf-root', name: 'Arm Rig' },
+    );
+    const createRes = compClient.createRig(rig1, 'Create Component Rig');
+    expect(createRes.status).toBe('applied');
+    expect(getActivePage(compStore.getSnapshot().editorState.project).document.rigs).toHaveLength(1);
+
+    // 2. Update rig (bind component node) + Undo/Redo cleanly
+    const boundRig = bindNodeToBone(rig1, rootBoneId, part).rig;
+    const updateRes = compClient.updateRig(boundRig, 'Bind Component Arm');
+    expect(updateRes.status).toBe('applied');
+    expect(getActivePage(compStore.getSnapshot().editorState.project).document.rigs?.[0].bindings).toHaveLength(1);
+
+    expect(compClient.undo().status).toBe('applied');
+    expect(getActivePage(compStore.getSnapshot().editorState.project).document.rigs?.[0].bindings).toHaveLength(0);
+    expect(compClient.redo().status).toBe('applied');
+    expect(getActivePage(compStore.getSnapshot().editorState.project).document.rigs?.[0].bindings).toHaveLength(1);
+
+    // 3. Delete rig + Undo restores it
+    const deleteRes = compClient.deleteRig(rig1.id, 'Delete Component Rig');
+    expect(deleteRes.status).toBe('applied');
+    expect(getActivePage(compStore.getSnapshot().editorState.project).document.rigs ?? []).toHaveLength(0);
+    expect(compClient.undo().status).toBe('applied');
+    expect(getActivePage(compStore.getSnapshot().editorState.project).document.rigs).toHaveLength(1);
+
+    // 4. Component workspace WITHOUT component.update permission is still rejected on buffer
+    const bufSnap = compStore.getSnapshot().editorState.project;
+    const bufPage = getActivePage(bufSnap);
+    const missingPermRes = executeNativeCommand(
+      compStore,
+      {
+        protocol: 'folio.native-command',
+        protocolVersion: 1,
+        commandId: '00000000-0000-4000-8000-000000000901',
+        type: 'rig.create',
+        commandVersion: 1,
+        issuedAt: '2026-11-30T00:00:00.000Z',
+        source: { workspace: 'component', actor: { kind: 'user', actorId: 'test' } },
+        target: {
+          kind: 'document',
+          address: {
+            projectId: bufSnap.metadata.id,
+            owner: { kind: 'page', id: bufPage.id },
+            documentId: bufPage.document.id,
+          },
+        },
+        payload: stripUndefinedEntries({
+          rig: createRigFromDrag({ x: 10, y: 10 }, { x: 60, y: 10 }, { rigId: 'comp-buf-rig-2' }).rig,
+        }),
+      },
+      {
+        projectId: bufSnap.metadata.id,
+        workspace: 'component',
+        principal: { id: 'test', kind: 'user' },
+        capabilities: ['rig.update'],
+      },
+    );
+    expect(missingPermRes.status).toBe('rejected');
+    expect(missingPermRes.code).toBe('PERMISSION_DENIED');
+
+    // 5. Component workspace CANNOT target a real Main Project page (non-buffer project ID)
+    const realMainProject = createInitialProject('Real Main Project');
+    const mainPage = getActivePage(realMainProject);
+    const misroutedStore = createCanonicalEditorStore(createEditorState(realMainProject), {
+      workspace: 'component',
+    });
+    const crossScopeRes = executeNativeCommand(
+      misroutedStore,
+      {
+        protocol: 'folio.native-command',
+        protocolVersion: 1,
+        commandId: '00000000-0000-4000-8000-000000000902',
+        type: 'rig.create',
+        commandVersion: 1,
+        issuedAt: '2026-11-30T00:00:00.000Z',
+        source: { workspace: 'component', actor: { kind: 'user', actorId: 'test' } },
+        target: {
+          kind: 'document',
+          address: {
+            projectId: realMainProject.metadata.id,
+            owner: { kind: 'page', id: mainPage.id },
+            documentId: mainPage.document.id,
+          },
+        },
+        payload: stripUndefinedEntries({ rig: rig1 }),
+      },
+      {
+        projectId: realMainProject.metadata.id,
+        workspace: 'component',
+        principal: { id: 'test', kind: 'user' },
+        capabilities: ['rig.update', 'component.update'],
+      },
+    );
+    expect(crossScopeRes.status).toBe('rejected');
+    expect(crossScopeRes.code).toBe('TARGET_SCOPE_MISMATCH');
+  });
+});
+

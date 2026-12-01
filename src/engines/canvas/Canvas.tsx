@@ -1626,7 +1626,13 @@ export function Canvas({
 
       if (toolId === 'bone-anchor') {
         if (handleKind === 'root-anchor' && hitRigId) {
-          rigEditor.onSelectBone(hitRigId, rigEditor.selectedBoneId);
+          const hitRig = rigEditor.rigs.find((entry) => entry.id === hitRigId);
+          rigEditor.onSelectBone(
+            hitRigId,
+            rigEditor.selectedRigId === hitRigId
+              ? rigEditor.selectedBoneId
+              : (hitRig?.rootBoneId ?? null),
+          );
           rigDragRef.current = {
             kind: 'edit-root-anchor',
             rigId: hitRigId,
@@ -1755,8 +1761,11 @@ export function Canvas({
         return;
       }
 
+      const domHitNodeId =
+        targetEl?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null;
+
       if (toolId === 'bone-bind') {
-        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt);
+        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt) ?? domHitNodeId;
         if (hitNodeId) {
           rigEditor.onBindNodeToSelectedBone(hitNodeId);
         } else if (hitRigId && hitBoneId) {
@@ -1768,11 +1777,19 @@ export function Canvas({
       }
 
       if (toolId === 'bone-unbind') {
-        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt);
-        if (hitNodeId) {
+        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt) ?? domHitNodeId;
+        const isHitNodeBound = Boolean(
+          hitNodeId &&
+            rigEditor.rigs.some((rig) =>
+              rig.bindings.some((binding) => binding.targetNodeId === hitNodeId),
+            ),
+        );
+        if (hitNodeId && isHitNodeBound) {
           rigEditor.onUnbindNodeOrBone({ nodeId: hitNodeId });
         } else if (hitRigId && hitBoneId) {
           rigEditor.onUnbindNodeOrBone({ rigId: hitRigId, boneId: hitBoneId });
+        } else if (hitNodeId) {
+          rigEditor.onUnbindNodeOrBone({ nodeId: hitNodeId });
         }
         event.preventDefault();
         event.stopPropagation();
@@ -1782,8 +1799,11 @@ export function Canvas({
       // Default animation tool: 'bone-select'
       if (hitRigId && hitBoneId) {
         rigEditor.onSelectBone(hitRigId, hitBoneId);
+      } else if (handleKind === 'root-anchor' && hitRigId) {
+        const hitRig = rigEditor.rigs.find((entry) => entry.id === hitRigId);
+        rigEditor.onSelectBone(hitRigId, hitRig?.rootBoneId ?? null);
       } else {
-        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt);
+        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt) ?? domHitNodeId;
         if (hitNodeId) {
           onSelectionChange?.([hitNodeId]);
         } else {

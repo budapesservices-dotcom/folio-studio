@@ -500,6 +500,7 @@ export function useComponentMasterLifecycle({
         id: globalThis.crypto?.randomUUID?.() ?? `document-${Date.now()}`,
         name: `${component.name} copy`,
         nodes: component.document.nodes.map((node) => ({ ...node })),
+        ...(component.document.rigs ? { rigs: structuredClone(component.document.rigs) } : {}),
       },
       createdAt: now,
       updatedAt: now,

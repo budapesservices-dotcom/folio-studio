@@ -39,6 +39,8 @@ import {
 import { EDITOR_HISTORY_LIMIT, editorReducer, type EditorAction, type EditorState } from './editorReducer';
 import { computeProjectDelta, isProjectDeltaEmpty } from '../engines/history/deltaHistory';
 
+const RESERVED_COMPONENT_CANVAS_ID = 'folio-component-canvas';
+
 const KNOWN_NATIVE_PERMISSIONS = new Set([
   'project.read',
   'project.rename',
@@ -262,7 +264,12 @@ function resolveDocumentAddress(
     return { ok: false, code: 'TARGET_SCOPE_MISMATCH', message: 'Document commands only support active workspace page documents.' };
   }
   if (options?.allowComponentDocument && context.workspace === 'component') {
-    return { ok: false, code: 'TARGET_SCOPE_MISMATCH', message: 'Page rig commands cannot be executed from the Component Canvas workspace.' };
+    if (project.metadata.id !== RESERVED_COMPONENT_CANVAS_ID) {
+      return { ok: false, code: 'TARGET_SCOPE_MISMATCH', message: 'Page rig commands cannot be executed from the Component Canvas workspace.' };
+    }
+    if (!context.capabilities.includes('component.update')) {
+      return { ok: false, code: 'PERMISSION_DENIED', message: 'Updating component rigs requires component.update permission.' };
+    }
   }
   const page = project.pages.find((item) => item.id === address.owner.id);
   if (!page) {

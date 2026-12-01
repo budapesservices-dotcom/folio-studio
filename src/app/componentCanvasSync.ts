@@ -144,7 +144,12 @@ export function createComponentCanvasBufferProject(
   project.metadata.name = master.name;
   project.pages[0].name = master.name;
   project.pages[0].route = '/';
-  project.pages[0].document = { ...master.document, name: master.name, nodes: master.document.nodes.map((node) => ({ ...node })) };
+  project.pages[0].document = {
+    ...master.document,
+    name: master.name,
+    nodes: master.document.nodes.map((node) => ({ ...node })),
+    ...(master.document.rigs ? { rigs: structuredClone(master.document.rigs) } : {}),
+  };
   if (master.animations && master.animations.length > 0) {
     const bufferPageId = project.pages[0].id;
     project.animations = master.animations.map((clip) => ({
