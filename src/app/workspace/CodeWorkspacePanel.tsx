@@ -16,6 +16,7 @@ import type {
   CompiledProjectOutput,
   MappedNodeEditPatch,
 } from '../../engines/codegen';
+import type { BoneAnimationExportWarning } from '../../engines/animation/videoExport';
 import { LivePreviewPane } from './LivePreviewPane';
 import { StudioIcon } from './StudioIcon';
 import { StudioContextMenu, type StudioContextMenuItem } from './StudioContextMenu';
@@ -41,6 +42,7 @@ export interface CodeWorkspacePanelProps {
   previewPageNodes: readonly DesignNode[];
   mappedFeedback: MappedSyncFeedback | null;
   a11yReport?: A11yAuditReport;
+  boneExportWarning?: BoneAnimationExportWarning | null;
   onClose: () => void;
   onChangeViewMode: (mode: CodeWorkspaceViewMode) => void;
   onChangeOutputTarget: (target: CodeOutputTarget) => void;
@@ -99,6 +101,7 @@ export function CodeWorkspacePanel({
   previewPageNodes,
   mappedFeedback,
   a11yReport,
+  boneExportWarning,
   onClose,
   onChangeViewMode,
   onChangeOutputTarget,
@@ -301,6 +304,17 @@ export function CodeWorkspacePanel({
           </button>
         </div>
       </header>
+      )}
+
+      {!previewFullscreen && boneExportWarning && (
+        <div
+          class="mex-error-box"
+          role="note"
+          data-testid="code-workspace-bone-capability-note"
+          data-bone-support={boneExportWarning.support}
+        >
+          {boneExportWarning.message}
+        </div>
       )}
 
       {!previewFullscreen && auditOpen && a11yReport && (
@@ -759,6 +773,7 @@ export function CodeWorkspaceView({
       previewPageNodes={workspace.previewPageNodes}
       mappedFeedback={workspace.mappedFeedback}
       a11yReport={workspace.a11yReport}
+      boneExportWarning={workspace.boneExportWarning}
       onClose={workspace.close}
       onChangeViewMode={workspace.setViewMode}
       onChangeOutputTarget={workspace.setOutputTarget}

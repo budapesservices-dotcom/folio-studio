@@ -173,6 +173,8 @@ export function collectScopedComponentAnimationsFromNodes(
     initialVisitedComponentIds?: ReadonlySet<string>;
     /** Preserve source autoplay/loop flags instead of defaulting embedded instances to continuous autoplay. */
     preserveAuthorAutoplay?: boolean;
+    /** Include playable component clips whose only animation data is `boneTracks` (used by export capability inspection). */
+    includeBoneOnlyClips?: boolean;
   },
 ): ScopedComponentInstanceAnimationsResult {
   const scopedClips: AnimationClip[] = [];
@@ -188,6 +190,7 @@ export function collectScopedComponentAnimationsFromNodes(
   );
   const tokens = getProjectDesignTokens(project);
   const preserveAuthorAutoplay = options?.preserveAuthorAutoplay ?? false;
+  const includeBoneOnlyClips = options?.includeBoneOnlyClips ?? false;
 
   const visitNodes = (
     nodes: readonly DesignNode[],
@@ -196,8 +199,20 @@ export function collectScopedComponentAnimationsFromNodes(
     depth: number,
   ) => {
     if (depth >= MAX_COMPONENT_ANIM_DEPTH) return;
+    const nodeById = new Map<string, DesignNode>(nodes.map((item) => [item.id, item]));
+    const isEffectivelyOnCanvas = (item: DesignNode): boolean => {
+      let cursor: DesignNode | undefined = item;
+      const seen = new Set<string>();
+      while (cursor) {
+        if (cursor.onCanvas === false) return false;
+        if (!cursor.parentId || seen.has(cursor.parentId)) break;
+        seen.add(cursor.parentId);
+        cursor = nodeById.get(cursor.parentId);
+      }
+      return true;
+    };
     for (const node of nodes) {
-      if (node.type !== 'component-instance' || node.onCanvas === false) continue;
+      if (node.type !== 'component-instance' || !isEffectivelyOnCanvas(node)) continue;
       const master = componentsById.get(node.componentId);
       if (!master || visitedComponentIds.has(master.id)) continue;
 
@@ -242,7 +257,12 @@ export function collectScopedComponentAnimationsFromNodes(
               id: `${childPrefix}${mp.id}`,
               targetNodeId: `${childPrefix}${mp.targetNodeId}`,
             }));
-          if (mappedTracks.length > 0 || mappedMotionPaths.length > 0) {
+          const activeBoneTracks = (clip.boneTracks ?? []).filter((bt) => bt.keyframes.length > 0);
+          if (
+            mappedTracks.length > 0 ||
+            mappedMotionPaths.length > 0 ||
+            (includeBoneOnlyClips && activeBoneTracks.length > 0)
+          ) {
             const scopedClipId = buildScopedComponentClipId(emittedInstanceId, clip.id);
             const scopedClip: AnimationClip = {
               ...clip,
@@ -252,6 +272,7 @@ export function collectScopedComponentAnimationsFromNodes(
               loop: effectiveLoop,
               tracks: mappedTracks,
               ...(mappedMotionPaths.length > 0 ? { motionPaths: mappedMotionPaths } : {}),
+              ...(activeBoneTracks.length > 0 ? { boneTracks: activeBoneTracks } : {}),
             };
             scopedClips.push(scopedClip);
             resolvedClips.push({

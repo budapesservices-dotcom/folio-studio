@@ -918,5 +918,146 @@ describe('Phase 2D — Native Inverse Kinematics (Chromium E2E)', () => {
     },
     120_000,
   );
+
+  it(
+    'rolls back IK drag cleanly on window blur, clears IK feedback, restores browser focus, and leaves zero dangling drag state',
+    async () => {
+      if (!sharedServer) {
+        throw new Error('Shared Vite test server was not initialized.');
+      }
+
+      let browser;
+      try {
+        browser = await launchChromiumSession(sharedServer.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-bone-ik-2d1-blur-',
+          matchUrlPrefix: sharedServer.url,
+          waitForComplete: true,
+          commandTimeoutMs: 25000,
+          initialViewport: { width: 1440, height: 900 },
+        });
+
+        await waitForApp(
+          browser,
+          `${HYDRATED_SHELL_EXPR} && document.querySelector('[data-testid="main-canvas-rig-mode-btn"]') && document.querySelector('svg.artboard [data-node-id]')`,
+          'Folio Studio hydrated for IK window blur E2E',
+        );
+
+        await browser.evaluate(`(() => {
+          window.__folioPhase2dBlurErrors = [];
+          window.addEventListener('error', (e) => window.__folioPhase2dBlurErrors.push(String(e.message || e.error || e)));
+          window.addEventListener('unhandledrejection', (e) => window.__folioPhase2dBlurErrors.push(String(e.reason || e)));
+        })()`);
+
+        // 1. Enter Page Rig Mode and create a 2-bone chain
+        await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="tool-rack-btn-bone-create"]')`,
+          'Page Rig Mode active for blur test',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-create"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="rig-tool-options-bar"]')`,
+          'Bone Create active for blur test',
+        );
+
+        const stageCenter = await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          const box = svg.getBoundingClientRect();
+          return { x: box.left + box.width * 0.28, y: box.top + box.height * 0.44 };
+        })()`);
+
+        await dragMouse(browser, stageCenter.x, stageCenter.y, stageCenter.x + 85, stageCenter.y, 6);
+        await waitForApp(browser, `document.querySelectorAll('[data-testid^="bone-shape-"]').length === 1`, 'Blur test bone 0 created');
+        await dragMouse(browser, stageCenter.x + 85, stageCenter.y, stageCenter.x + 170, stageCenter.y, 6);
+        await waitForApp(browser, `document.querySelectorAll('[data-testid^="bone-shape-"]').length === 2`, 'Blur test bone 1 created');
+
+        const readState = () =>
+          browser.evaluate(`(() => {
+            const shapes = Array.from(document.querySelectorAll('[data-testid^="bone-shape-"][data-bone-id]'));
+            const restRotInput = document.querySelector('[data-testid="bone-rest-rot"]');
+            const badge = document.querySelector('[data-testid="bone-ik-status-badge"]');
+            const poseStatus = document.querySelector('[data-testid="rig-pose-status"]')?.textContent?.trim() ?? null;
+            return {
+              bones: shapes.map((el) => ({
+                id: el.getAttribute('data-bone-id'),
+                points: el.getAttribute('points'),
+              })),
+              endEffectorRestRot: restRotInput ? Number(restRotInput.value) : null,
+              hasBadge: Boolean(badge),
+              badgeStatus: badge?.getAttribute('data-ik-status') ?? null,
+              feedbackActive: badge?.getAttribute('data-ik-feedback-active') ?? null,
+              poseStatus,
+            };
+          })()`);
+
+        const restSnap = await readState();
+        expect(restSnap.bones).toHaveLength(2);
+        const endEffectorId = restSnap.bones[1].id;
+
+        // 2. Activate IK tool and verify initial snapshot before dragging
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-ik"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-ik-target-${endEffectorId}"]')`,
+          'IK target visible for window blur test',
+        );
+
+        const handlePos = await browser.evaluate(`(() => {
+          const el = document.querySelector('[data-testid="bone-ik-target-${endEffectorId}"]');
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+
+        // 3. Begin IK Target drag WITHOUT releasing pointer -> verify pose changed & IK feedback is active
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handlePos.x, y: handlePos.y, button: 'none', buttons: 0 });
+        await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handlePos.x, y: handlePos.y, button: 'left', buttons: 1, clickCount: 1 });
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handlePos.x + 180, y: handlePos.y + 140, button: 'left', buttons: 1 });
+        await delay(80);
+
+        const midDragSnap = await readState();
+        expect(midDragSnap.bones[0].points).not.toBe(restSnap.bones[0].points);
+        expect(midDragSnap.bones[1].points).not.toBe(restSnap.bones[1].points);
+        expect(midDragSnap.poseStatus).toBe('Live Preview');
+        expect(midDragSnap.feedbackActive).toBe('true');
+        expect(midDragSnap.badgeStatus).toBe('unreachable');
+
+        // 4. Trigger window blur while drag is unfinished -> MUST roll back to initial rest snapshot & clear IK feedback
+        await browser.evaluate(`window.dispatchEvent(new Event('blur'))`);
+        await delay(80);
+
+        const afterBlurSnap = await readState();
+        expect(afterBlurSnap.bones).toEqual(restSnap.bones);
+        expect(afterBlurSnap.endEffectorRestRot).toBe(restSnap.endEffectorRestRot);
+        expect(afterBlurSnap.poseStatus).not.toBe('Live Preview');
+        expect(afterBlurSnap.feedbackActive).toBe('false');
+        expect(afterBlurSnap.badgeStatus).not.toBe('unreachable');
+
+        // 5. Restore browser focus & move pointer again -> MUST NOT move bones (zero dangling drag state)
+        await browser.evaluate(`window.dispatchEvent(new Event('focus'))`);
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handlePos.x - 75, y: handlePos.y - 95, button: 'left', buttons: 1 });
+        await delay(60);
+        expect((await readState()).bones).toEqual(restSnap.bones);
+
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handlePos.x - 75, y: handlePos.y - 95, button: 'left', buttons: 0, clickCount: 1 });
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handlePos.x + 55, y: handlePos.y + 70, button: 'none', buttons: 0 });
+        await delay(60);
+        const finalSnap = await readState();
+        expect(finalSnap.bones).toEqual(restSnap.bones);
+        expect(finalSnap.endEffectorRestRot).toBe(restSnap.endEffectorRestRot);
+
+        const blurErrors = await browser.evaluate(`window.__folioPhase2dBlurErrors || []`);
+        expect(blurErrors).toEqual([]);
+      } finally {
+        if (browser) {
+          await browser.close();
+        }
+      }
+    },
+    90_000,
+  );
 });
+
 

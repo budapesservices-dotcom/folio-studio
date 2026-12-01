@@ -29,6 +29,10 @@ import {
   type CompiledProjectOutput,
   type MappedNodeEditPatch,
 } from '../../engines/codegen';
+import {
+  resolveBoneAnimationExportWarning,
+  type BoneAnimationExportWarning,
+} from '../../engines/animation/videoExport';
 import { toPageFileSlug } from '../../engines/codegen/sanitize';
 import { stripUndefinedEntries, type MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import {
@@ -75,6 +79,7 @@ export interface UseCodeWorkspaceResult {
   previewPageNodes: readonly DesignNode[];
   mappedFeedback: MappedSyncFeedback | null;
   a11yReport: A11yAuditReport;
+  boneExportWarning: BoneAnimationExportWarning | null;
   toggleOpen: () => void;
   close: () => void;
   setViewMode: (mode: CodeWorkspaceViewMode) => void;
@@ -178,6 +183,23 @@ export function useCodeWorkspace({
   }, [selectedNodeId, previewPageNodes, mappedTargetNodeId]);
 
   const shouldRenderPreview = open && viewMode !== 'code';
+
+  const boneExportWarning = useMemo(
+    () =>
+      open
+        ? resolveBoneAnimationExportWarning(
+            project,
+            previewPage,
+            null,
+            outputTarget === 'react'
+              ? 'react-tsx'
+              : viewMode === 'preview'
+                ? 'live-preview'
+                : 'html5',
+          )
+        : null,
+    [open, project, previewPage, outputTarget, viewMode],
+  );
 
   const compileProjectSnapshot = (
     proj: FolioProject,
@@ -689,6 +711,7 @@ export function useCodeWorkspace({
     previewPageNodes,
     mappedFeedback,
     a11yReport,
+    boneExportWarning,
     toggleOpen: () => {
       if (controlledOpen !== undefined) {
         if (controlledOpen) onControlledClose?.();

@@ -23,6 +23,8 @@ import {
 import { createEditorState } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+import { CodeWorkspacePanel } from '../src/app/workspace/CodeWorkspacePanel';
+import { MotionExportModal } from '../src/app/workspace/MotionExportModal';
 import { ToolRail } from '../src/app/workspace/ToolRail';
 import { createInitialProject } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
@@ -30,6 +32,7 @@ import type {
   ComponentDefinition,
   ComponentInstanceNode,
   DocumentRigPoseInput,
+  GroupNode,
   RectNode,
   RigBone,
   RigDefinition,
@@ -47,7 +50,9 @@ import {
   evaluateClipBonePosesAtTime,
   evaluateComponentInstanceWithRigsAtTime,
   evaluateDocumentWithRigsAtTime,
+  exportScopeContainsBoneAnimation,
   recordRigPoseSnapshotInClip,
+  resolveBoneAnimationExportWarning,
 } from '../src/engines/animation';
 import {
   MOTION_EXPORT_FORMATS,
@@ -1462,6 +1467,365 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     const reactFiles = compileReactProjectFiles(project);
     expect(reactFiles.length).toBeGreaterThan(0);
     expect(reactFiles.every((f) => !f.content.includes('boneTracks'))).toBe(true);
+  });
+
+  it('24. accurately detects export bone animation scope across autoplay clips, top-level/Group/nested Component Instances, unused components, onCanvas, and playback rules', () => {
+    const base = createInitialProject('Bone Export Scope Closure');
+    const page = getActivePage(base);
+
+    const makeBoneRigClip = (ownerId: string, name: string, autoplay: boolean) => {
+      const rigBuilt = createRigFromDrag({ x: 20, y: 20 }, { x: 100, y: 20 });
+      const child = addBoneToHierarchy(rigBuilt.rig, rigBuilt.rootBoneId, 'child');
+      let clip = createAnimationClip({ pageId: ownerId, name, durationMs: 1000, autoplay });
+      clip = recordRigPoseSnapshotInClip(clip, child.rig, 0, {});
+      clip = recordRigPoseSnapshotInClip(clip, child.rig, 500, {
+        [child.rig.id]: { [child.rig.rootBoneId]: { rotationDeg: 35 } },
+      } as DocumentRigPoseInput);
+      return { rig: child.rig, clip };
+    };
+
+    // Case A: Selected clip has NO boneTracks, while another autoplay page clip DOES have boneTracks
+    const selectedNonBoneClip = createAnimationClip({
+      pageId: page.id,
+      name: 'Opacity Only',
+      durationMs: 800,
+      autoplay: false,
+    });
+    const autoplayBone = makeBoneRigClip(page.id, 'Autoplay Page Bones', true);
+    const nonAutoplayBone = makeBoneRigClip(page.id, 'Manual Only Page Bones', false);
+
+    const projAutoplayPage = {
+      ...base,
+      animations: [selectedNonBoneClip, autoplayBone.clip],
+      pages: base.pages.map((p) =>
+        p.id === page.id ? { ...p, document: { ...p.document, rigs: [autoplayBone.rig] } } : p,
+      ),
+    };
+    const activeAutoplayPage = getActivePage(projAutoplayPage);
+    // Video formats MUST NOT show unsupported warning
+    for (const videoFmt of ['mp4', 'mov', 'webm', 'gif', 'png-sequence'] as const) {
+      expect(resolveBoneAnimationExportWarning(projAutoplayPage, activeAutoplayPage, selectedNonBoneClip, videoFmt)).toBeNull();
+    }
+    // SVG / HTML5 / CSS / React TSX / Live Preview MUST show unsupported warning
+    for (const unsupportedFmt of ['svg', 'html5', 'css', 'react-tsx', 'live-preview'] as const) {
+      const warn = resolveBoneAnimationExportWarning(projAutoplayPage, activeAutoplayPage, selectedNonBoneClip, unsupportedFmt);
+      expect(warn).not.toBeNull();
+      expect(warn?.support).toBe('unsupported');
+      expect(warn?.scope.pageClipIds).toEqual([autoplayBone.clip.id]);
+    }
+    // JSON exports ONLY selectedClip (which has no boneTracks) -> no warning
+    expect(resolveBoneAnimationExportWarning(projAutoplayPage, activeAutoplayPage, selectedNonBoneClip, 'json')).toBeNull();
+    // JSON with selected bone clip -> partial warning
+    expect(resolveBoneAnimationExportWarning(projAutoplayPage, activeAutoplayPage, autoplayBone.clip, 'json')?.support).toBe('partial');
+
+    // Non-autoplay unselected page bone clip does NOT enter export -> no warning
+    const projManualOnly = {
+      ...base,
+      animations: [selectedNonBoneClip, nonAutoplayBone.clip],
+      pages: base.pages.map((p) =>
+        p.id === page.id ? { ...p, document: { ...p.document, rigs: [nonAutoplayBone.rig] } } : p,
+      ),
+    };
+    expect(resolveBoneAnimationExportWarning(projManualOnly, getActivePage(projManualOnly), selectedNonBoneClip, 'svg')).toBeNull();
+
+    // Shared inner bone component (passive single clip -> effectiveAutoplay = true)
+    const innerBone = makeBoneRigClip('comp-doc-inner', 'Inner Rig Wave', false);
+    const innerComp: ComponentDefinition = {
+      id: 'comp-inner-bone',
+      name: 'Inner Bone Comp',
+      document: {
+        id: 'comp-doc-inner',
+        name: 'Inner Bone Comp',
+        width: 160,
+        height: 120,
+        background: '#111827',
+        nodes: [],
+        rigs: [innerBone.rig],
+      },
+      animations: [innerBone.clip],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    // Unused component with bone animation MUST NOT trigger any warning
+    const projUnusedComp = { ...base, components: [innerComp] };
+    expect(exportScopeContainsBoneAnimation(projUnusedComp, getActivePage(projUnusedComp), null, 'svg').hasBoneAnimation).toBe(false);
+    expect(resolveBoneAnimationExportWarning(projUnusedComp, getActivePage(projUnusedComp), null, 'react-tsx')).toBeNull();
+
+    // Case B: Top-level Component Instance with bone animation
+    const topInst: ComponentInstanceNode = {
+      id: 'inst-top',
+      type: 'component-instance',
+      name: 'Top Instance',
+      parentId: null,
+      componentId: innerComp.id,
+      x: 40,
+      y: 40,
+      width: 160,
+      height: 120,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      overrides: {},
+    };
+    const projTopInst = {
+      ...base,
+      components: [innerComp],
+      pages: base.pages.map((p) =>
+        p.id === page.id ? { ...p, document: { ...p.document, nodes: [topInst] } } : p,
+      ),
+    };
+    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'svg')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'html5')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'css')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'react-tsx')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'mp4')).toBeNull();
+
+    // Respects onCanvas === false on instance
+    const projOffCanvasInst = {
+      ...base,
+      components: [innerComp],
+      pages: base.pages.map((p) =>
+        p.id === page.id
+          ? { ...p, document: { ...p.document, nodes: [{ ...topInst, onCanvas: false }] } }
+          : p,
+      ),
+    };
+    expect(resolveBoneAnimationExportWarning(projOffCanvasInst, getActivePage(projOffCanvasInst), null, 'svg')).toBeNull();
+
+    // Respects logic-controlled component playback policy (nodeLogicEnabled + autoplay: false -> not auto-playing)
+    const logicComp: ComponentDefinition = { ...innerComp, id: 'comp-logic-bone', nodeLogicEnabled: true };
+    const projLogicNonAutoplay = {
+      ...base,
+      components: [logicComp],
+      pages: base.pages.map((p) =>
+        p.id === page.id
+          ? { ...p, document: { ...p.document, nodes: [{ ...topInst, componentId: logicComp.id }] } }
+          : p,
+      ),
+    };
+    expect(resolveBoneAnimationExportWarning(projLogicNonAutoplay, getActivePage(projLogicNonAutoplay), null, 'svg')).toBeNull();
+
+    // Case C: Component Instance inside a Group (on-canvas Group triggers; off-canvas Group does NOT trigger)
+    const groupNode: GroupNode = {
+      id: 'grp-bone-holder',
+      type: 'group',
+      name: 'Character Group',
+      parentId: null,
+      x: 20,
+      y: 20,
+      width: 240,
+      height: 200,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+    };
+    const groupedInst: ComponentInstanceNode = { ...topInst, id: 'inst-in-group', parentId: groupNode.id };
+    const projGrouped = {
+      ...base,
+      components: [innerComp],
+      pages: base.pages.map((p) =>
+        p.id === page.id ? { ...p, document: { ...p.document, nodes: [groupNode, groupedInst] } } : p,
+      ),
+    };
+    expect(resolveBoneAnimationExportWarning(projGrouped, getActivePage(projGrouped), null, 'svg')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projGrouped, getActivePage(projGrouped), null, 'react-tsx')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projGrouped, getActivePage(projGrouped), null, 'mp4')).toBeNull();
+
+    const projOffCanvasGroup = {
+      ...base,
+      components: [innerComp],
+      pages: base.pages.map((p) =>
+        p.id === page.id
+          ? { ...p, document: { ...p.document, nodes: [{ ...groupNode, onCanvas: false }, groupedInst] } }
+          : p,
+      ),
+    };
+    expect(resolveBoneAnimationExportWarning(projOffCanvasGroup, getActivePage(projOffCanvasGroup), null, 'svg')).toBeNull();
+
+    // Case D: Nested Component Instance (Outer Component -> Group -> Inner Component with boneTracks) + anti-cycle safety
+    const nestedInnerInst: ComponentInstanceNode = {
+      ...topInst,
+      id: 'inst-nested-inner',
+      parentId: 'outer-inner-grp',
+    };
+    const outerInnerGrp: GroupNode = { ...groupNode, id: 'outer-inner-grp', parentId: null };
+    const outerComp: ComponentDefinition = {
+      id: 'comp-outer-wrapper',
+      name: 'Outer Wrapper',
+      document: {
+        id: 'comp-doc-outer',
+        name: 'Outer Wrapper',
+        width: 320,
+        height: 240,
+        background: '#111827',
+        nodes: [outerInnerGrp, nestedInnerInst],
+      },
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const outerInstOnPage: ComponentInstanceNode = {
+      ...topInst,
+      id: 'inst-outer-on-page',
+      componentId: outerComp.id,
+      parentId: groupNode.id,
+    };
+    const projNested = {
+      ...base,
+      components: [outerComp, innerComp],
+      pages: base.pages.map((p) =>
+        p.id === page.id ? { ...p, document: { ...p.document, nodes: [groupNode, outerInstOnPage] } } : p,
+      ),
+    };
+    const nestedScope = exportScopeContainsBoneAnimation(projNested, getActivePage(projNested), null, 'svg');
+    expect(nestedScope.hasBoneAnimation).toBe(true);
+    expect(nestedScope.componentInstanceClipIds.length).toBe(1);
+    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'svg')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'html5')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'css')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'react-tsx')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'mp4')).toBeNull();
+
+    // Anti-cycle safety: cyclic Component A -> Component B -> Component A terminates cleanly without throwing
+    const cyclicA: ComponentDefinition = {
+      id: 'comp-cyc-a',
+      name: 'Cyclic A',
+      document: {
+        id: 'doc-cyc-a',
+        name: 'Cyclic A',
+        width: 100,
+        height: 100,
+        background: '#000',
+        nodes: [{ ...topInst, id: 'ref-b', componentId: 'comp-cyc-b' }],
+      },
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const cyclicB: ComponentDefinition = {
+      id: 'comp-cyc-b',
+      name: 'Cyclic B',
+      document: {
+        id: 'doc-cyc-b',
+        name: 'Cyclic B',
+        width: 100,
+        height: 100,
+        background: '#000',
+        nodes: [{ ...topInst, id: 'ref-a', componentId: 'comp-cyc-a' }],
+      },
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const projCyclic = {
+      ...base,
+      components: [cyclicA, cyclicB],
+      pages: base.pages.map((p) =>
+        p.id === page.id ? { ...p, document: { ...p.document, nodes: [{ ...topInst, componentId: 'comp-cyc-a' }] } } : p,
+      ),
+    };
+    expect(exportScopeContainsBoneAnimation(projCyclic, getActivePage(projCyclic), null, 'svg').hasBoneAnimation).toBe(false);
+  });
+
+  it('25. renders bone capability notice in MotionExportModal & CodeWorkspacePanel only for unsupported/partial formats with active bone content', () => {
+    const base = createInitialProject('Modal Warning UI Check');
+    const page = getActivePage(base);
+    const rigBuilt = createRigFromDrag({ x: 20, y: 20 }, { x: 100, y: 20 });
+    const child = addBoneToHierarchy(rigBuilt.rig, rigBuilt.rootBoneId, 'child');
+    let boneClip = createAnimationClip({ pageId: page.id, name: 'Autoplay Bones', durationMs: 1000, autoplay: true });
+    boneClip = recordRigPoseSnapshotInClip(boneClip, child.rig, 0, {});
+    boneClip = recordRigPoseSnapshotInClip(boneClip, child.rig, 500, {
+      [child.rig.id]: { [child.rig.rootBoneId]: { rotationDeg: 40 } },
+    } as DocumentRigPoseInput);
+    const nonBoneClip = createAnimationClip({ pageId: page.id, name: 'Selected Plain', durationMs: 800, autoplay: false });
+
+    const proj = {
+      ...base,
+      animations: [nonBoneClip, boneClip],
+      pages: base.pages.map((p) =>
+        p.id === page.id ? { ...p, document: { ...p.document, rigs: [child.rig] } } : p,
+      ),
+    };
+    const activePage = getActivePage(proj);
+
+    // Default MotionExportModal format is 'mp4' (full support) -> NO warning rendered
+    const modalMp4 = MotionExportModal({
+      project: proj,
+      activePage,
+      pageClips: [nonBoneClip, boneClip],
+      activeClip: nonBoneClip,
+      onClose: vi.fn(),
+    });
+    expect(findByTestId(modalMp4, 'motion-export-bone-capability-note')).toBeUndefined();
+
+    // Mock useState to select format = 'svg' while activeClip is nonBoneClip (autoplay boneClip still enters export!)
+    let stateCall = 0;
+    hookMocks.useState.mockImplementationOnce((init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, vi.fn()])
+      .mockImplementationOnce(() => ['svg', vi.fn()]);
+    stateCall += 1;
+    expect(stateCall).toBe(1);
+    const modalSvg = MotionExportModal({
+      project: proj,
+      activePage,
+      pageClips: [nonBoneClip, boneClip],
+      activeClip: nonBoneClip,
+      onClose: vi.fn(),
+    });
+    const svgNote = findByTestId(modalSvg, 'motion-export-bone-capability-note');
+    expect(svgNote).toBeDefined();
+    expect(svgNote?.props['data-bone-support']).toBe('unsupported');
+
+    // CodeWorkspacePanel with React TSX warning renders code-workspace-bone-capability-note
+    const reactWarning = resolveBoneAnimationExportWarning(proj, activePage, null, 'react-tsx');
+    expect(reactWarning?.support).toBe('unsupported');
+    const codePanel = CodeWorkspacePanel({
+      open: true,
+      projectName: proj.metadata.name,
+      pages: proj.pages,
+      themes: [],
+      viewMode: 'code',
+      outputTarget: 'react',
+      compiled: {
+        target: 'react',
+        activePageId: activePage.id,
+        activeThemeId: 'default',
+        files: [],
+        summary: { totalFiles: 0, generatedCount: 0, mappedCount: 0, customCount: 0, extensionCount: 0, mappedNodeCount: 0 },
+      },
+      selectedFile: null,
+      previewHtml: '',
+      previewPageId: activePage.id,
+      previewThemeId: 'default',
+      previewBreakpoint: 'desktop',
+      includeCustomScripts: false,
+      refreshNonce: 0,
+      mappedTargetNodeId: null,
+      mappedTargetNode: null,
+      previewPageNodes: activePage.document.nodes,
+      mappedFeedback: null,
+      boneExportWarning: reactWarning,
+      onClose: vi.fn(),
+      onChangeViewMode: vi.fn(),
+      onChangeOutputTarget: vi.fn(),
+      onSelectFile: vi.fn(),
+      onSelectPreviewPage: vi.fn(),
+      onSelectPreviewTheme: vi.fn(),
+      onSelectPreviewBreakpoint: vi.fn(),
+      onToggleCustomScripts: vi.fn(),
+      onSelectMappedNode: vi.fn(),
+      onRefreshPreview: vi.fn(),
+      onApplyMappedPatch: vi.fn(),
+      onAddCustomModule: vi.fn(),
+      onAddNodeExtension: vi.fn(),
+      onUpdateModuleContent: vi.fn(),
+      onDeleteModule: vi.fn(),
+      onFocusNodeInCanvas: vi.fn(),
+      onCopySelectedFile: vi.fn(),
+      onDownloadPreviewHtml: vi.fn(),
+    });
+    const reactNote = findByTestId(codePanel, 'code-workspace-bone-capability-note');
+    expect(reactNote).toBeDefined();
+    expect(reactNote?.props['data-bone-support']).toBe('unsupported');
   });
 });
 

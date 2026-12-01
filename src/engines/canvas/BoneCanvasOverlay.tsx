@@ -799,6 +799,7 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
                     transform={`translate(${targetPt.x + 15 * invZoom}, ${targetPt.y - 12 * invZoom})`}
                     data-testid="bone-ik-status-badge"
                     data-ik-status={ikStatus}
+                    data-ik-feedback-active={matchingIkFeedback ? 'true' : 'false'}
                     pointer-events="none"
                   >
                     <text font-size={9.5 * invZoom} dominant-baseline="central">

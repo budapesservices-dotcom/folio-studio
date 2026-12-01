@@ -9,6 +9,8 @@ import { getProjectDesignTokens } from '../../core/document/tokens';
 import { serializeDocumentToSvgString } from '../../app/visualExport';
 import { buildLivePreviewHtml } from '../codegen/htmlCssCompiler';
 import { buildZipArchive, type ZipArchiveEntry } from '../codegen/zipArchive';
+import { clipHasBoneKeyframes } from './boneAnimation';
+import { collectScopedComponentAnimationsFromNodes } from './clipResolver';
 import { compilePageAnimationsCss } from './codegen';
 import { evaluateDocumentWithRigsAtTime } from './evaluator';
 import { encodeAnimatedGif, type GifFrameInput } from './gifEncoder';
@@ -623,6 +625,102 @@ export function resolveActiveExportPageClips(
     result.push(selectedClip);
   }
   return result;
+}
+
+export type BoneAnimationExportCheckFormat = MotionExportFormatId | 'react-tsx' | 'live-preview';
+
+export interface BoneAnimationExportScopeResult {
+  readonly hasBoneAnimation: boolean;
+  readonly pageClipIds: readonly string[];
+  readonly componentInstanceClipIds: readonly string[];
+}
+
+export interface BoneAnimationExportWarning {
+  readonly support: BoneAnimationExportSupportLevel;
+  readonly message: string;
+  readonly scope: BoneAnimationExportScopeResult;
+}
+
+/**
+ * Resolves whether the actual export payload for `(project, page, selectedClip, format)`
+ * includes playable bone animation (`boneTracks` with >=1 keyframe), using the exact same
+ * canonical resolvers as playback/export:
+ *   - Page clips: `resolveActiveExportPageClips` (selected clip + all autoplay clips on `page`;
+ *     for `'json'`, strictly `selectedClip` because `buildMotionClipJson` exports only `clip`).
+ *   - Component instances (top-level, inside Groups, and nested Component Instances):
+ *     `collectScopedComponentAnimationsFromNodes` (honors ancestor `onCanvas !== false`,
+ *     `resolveComponentClipsPlaybackPolicy` effectiveAutoplay, `MAX_COMPONENT_ANIM_DEPTH`,
+ *     and anti-cycle visited tracking; never inspects unused components).
+ */
+export function exportScopeContainsBoneAnimation(
+  project: FolioProject,
+  page: FolioPage,
+  selectedClip: AnimationClip | null,
+  format?: BoneAnimationExportCheckFormat,
+): BoneAnimationExportScopeResult {
+  if (format === 'json') {
+    const hasSelected = Boolean(selectedClip && clipHasBoneKeyframes(selectedClip));
+    return {
+      hasBoneAnimation: hasSelected,
+      pageClipIds: hasSelected && selectedClip ? [selectedClip.id] : [],
+      componentInstanceClipIds: [],
+    };
+  }
+
+  const activePageClips = resolveActiveExportPageClips(project, page, selectedClip);
+  const pageClipIds = activePageClips
+    .filter((candidate) => clipHasBoneKeyframes(candidate))
+    .map((candidate) => candidate.id);
+
+  const { scopedClips } = collectScopedComponentAnimationsFromNodes(
+    project,
+    page.document.nodes,
+    page.id,
+    { includeBoneOnlyClips: true },
+  );
+  const componentInstanceClipIds = scopedClips
+    .filter((candidate) => candidate.autoplay && clipHasBoneKeyframes(candidate))
+    .map((candidate) => candidate.id);
+
+  return {
+    hasBoneAnimation: pageClipIds.length > 0 || componentInstanceClipIds.length > 0,
+    pageClipIds,
+    componentInstanceClipIds,
+  };
+}
+
+/**
+ * Returns the canonical bone-animation export capability warning for `format` when
+ * the actual exported scope contains bone animation AND `format` does not have `'full'`
+ * bone-animation support. Returns `null` when no bone animation enters export or when
+ * `format` fully supports bone animation (`mp4`, `mov`, `webm`, `gif`, `png-sequence`).
+ */
+export function resolveBoneAnimationExportWarning(
+  project: FolioProject,
+  page: FolioPage,
+  selectedClip: AnimationClip | null,
+  format: BoneAnimationExportCheckFormat,
+): BoneAnimationExportWarning | null {
+  const scope = exportScopeContainsBoneAnimation(project, page, selectedClip, format);
+  if (!scope.hasBoneAnimation) return null;
+
+  if (format === 'react-tsx' || format === 'live-preview') {
+    const cap = BONE_ANIMATION_EXPORT_CAPABILITIES.find((entry) => entry.target === format);
+    if (!cap || cap.support === 'full') return null;
+    return {
+      support: cap.support,
+      message: cap.notes,
+      scope,
+    };
+  }
+
+  const formatSpec = MOTION_EXPORT_FORMATS.find((entry) => entry.id === format);
+  if (!formatSpec || formatSpec.boneAnimationSupport === 'full') return null;
+  return {
+    support: formatSpec.boneAnimationSupport,
+    message: formatSpec.boneAnimationNote,
+    scope,
+  };
 }
 
 /**

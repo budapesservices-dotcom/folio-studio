@@ -11,6 +11,7 @@ import {
   exportMotionAnimation,
   formatFileSize,
   renderAnimatedFrameToCanvas,
+  resolveBoneAnimationExportWarning,
   triggerMotionBlobDownload,
   type MotionExportFormatId,
   type MotionExportProgress,
@@ -85,23 +86,10 @@ export function MotionExportModal({
     () => Boolean(selectedClip?.tracks.some((t) => t.property === 'pathMorph' && t.keyframes.length > 0)),
     [selectedClip],
   );
-  const hasBoneTracks = useMemo(() => {
-    const selectedHasBones = Boolean(selectedClip?.boneTracks?.some((t) => t.keyframes.length > 0));
-    if (selectedHasBones) return true;
-    const anyPageClipHasBones =
-      !selectedClip && pageClips.some((c) => (c.boneTracks ?? []).some((t) => t.keyframes.length > 0));
-    if (anyPageClipHasBones) return true;
-    const usedCompIds = new Set(
-      activePage.document.nodes
-        .filter((n): n is Extract<typeof n, { type: 'component-instance' }> => n.type === 'component-instance')
-        .map((n) => n.componentId),
-    );
-    return (project.components ?? []).some(
-      (comp) =>
-        usedCompIds.has(comp.id) &&
-        (comp.animations ?? []).some((c) => (c.boneTracks ?? []).some((t) => t.keyframes.length > 0)),
-    );
-  }, [selectedClip, pageClips, activePage.document.nodes, project.components]);
+  const boneExportWarning = useMemo(
+    () => resolveBoneAnimationExportWarning(project, activePage, selectedClip, format),
+    [project, activePage, selectedClip, format],
+  );
 
   useEffect(() => {
     setStartMs(0);
@@ -576,14 +564,14 @@ export function MotionExportModal({
               </div>
             )}
 
-            {hasBoneTracks && formatSpec.boneAnimationSupport !== 'full' && (
+            {boneExportWarning && (
               <div
                 class="mex-error-box"
                 role="note"
                 data-testid="motion-export-bone-capability-note"
-                data-bone-support={formatSpec.boneAnimationSupport}
+                data-bone-support={boneExportWarning.support}
               >
-                {formatSpec.boneAnimationNote}
+                {boneExportWarning.message}
               </div>
             )}
 

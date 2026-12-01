@@ -204,8 +204,13 @@ export {
 
 export {
   BONE_ANIMATION_EXPORT_CAPABILITIES,
+  exportScopeContainsBoneAnimation,
+  resolveBoneAnimationExportWarning,
   type BoneAnimationExportCapabilityEntry,
+  type BoneAnimationExportCheckFormat,
+  type BoneAnimationExportScopeResult,
   type BoneAnimationExportSupportLevel,
+  type BoneAnimationExportWarning,
 } from './videoExport';
 
 
