@@ -161,8 +161,8 @@ const ToolRailInner = memo(function ToolRailInner({
               data-testid={`tool-rack-btn-${group.tools[0]}`}
               data-tool-id={group.tools[0]}
               data-tool-group={group.id}
-              title={isSingleTool ? `${primaryTool.label}${primaryTool.shortcut ? ` (${primaryTool.shortcut})` : ''}` : group.label + ' tools'}
-              aria-label={isSingleTool ? primaryTool.label : group.label + ' tools'}
+              title={isAnimationMode && isSingleTool ? `${primaryTool.label}${primaryTool.shortcut ? ` (${primaryTool.shortcut})` : ''}` : group.label + ' tools'}
+              aria-label={isAnimationMode && isSingleTool ? primaryTool.label : group.label + ' tools'}
               aria-pressed={isSingleTool ? activeInGroup : undefined}
               aria-expanded={isSingleTool ? undefined : toolRackOpen === group.id}
               onClick={() => {

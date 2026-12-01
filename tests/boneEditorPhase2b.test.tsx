@@ -36,7 +36,6 @@ import type {
   DocumentRigPoseInput,
   FolioDocument,
   RectNode,
-  RigDefinition,
 } from '../src/core/document/types';
 import { validateProject } from '../src/core/document/validation';
 import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
@@ -265,14 +264,13 @@ describe('Phase 2B — Contextual Tool Rack & Mode Isolation', () => {
 
   it('guarantees animation tool handlers are pure no-ops on design geometry', () => {
     expect(ALL_ANIMATION_TOOLS).toHaveLength(9);
+    const dummyInput = {} as never;
     const dummyCtx = {} as never;
-    const dummyPt = { x: 10, y: 20 };
-    const dummyEvt = {} as never;
     for (const tool of ALL_ANIMATION_TOOLS) {
-      expect(tool.onPointerDown(dummyCtx, dummyPt, dummyEvt)).toEqual({});
-      expect(tool.onPointerMove(dummyCtx, dummyPt, dummyEvt)).toEqual({});
-      expect(tool.onPointerUp(dummyCtx, dummyPt, dummyEvt)).toEqual({});
-      expect(tool.onPointerCancel(dummyCtx)).toEqual({});
+      expect(tool.onPointerDown(dummyInput, dummyCtx)).toEqual({});
+      expect(tool.onPointerMove(dummyInput, dummyCtx)).toEqual({});
+      expect(tool.onPointerUp(dummyInput, dummyCtx)).toEqual({});
+      expect(tool.onPointerCancel(dummyInput, dummyCtx)).toEqual({});
       expect(tool.renderOverlay(dummyCtx)).toBeNull();
     }
   });
@@ -280,13 +278,13 @@ describe('Phase 2B — Contextual Tool Rack & Mode Isolation', () => {
   it('ToolRail hides Templates & Color Swatches in Animation Mode and ToolOptionsBar hides Design Vector Craft', () => {
     const toolRailAnim = ToolRail({
       toolRailRef: { current: null },
-      activeEditorId: 'main-canvas',
+      activeEditorId: 'main',
       workspaceMode: 'animation',
       activeCanvasToolId: 'bone-create',
       toolGroups: ANIMATION_TOOL_GROUPS,
       resolveTool: getStudioTool,
       toolRackOpen: null,
-      templateInsertMode: 'append',
+      templateInsertMode: 'nodes',
       canUndo: true,
       canRedo: false,
       colorSwatch: {
@@ -584,6 +582,8 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
 
     // Single-pass playback bridge returns both composed document & evaluated rigs without mutating AST
     const doc: FolioDocument = {
+      id: 'doc-rig-test',
+      name: 'Rig Test Doc',
       width: 800,
       height: 600,
       background: '#ffffff',
@@ -610,7 +610,14 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
     expect(doc.nodes[0].rotation).toBe(0);
 
     // No-rig document with inactive playback returns exact reference (zero regression)
-    const plainDoc: FolioDocument = { width: 800, height: 600, background: '#fff', nodes: [rectA] };
+    const plainDoc: FolioDocument = {
+      id: 'doc-plain',
+      name: 'Plain Doc',
+      width: 800,
+      height: 600,
+      background: '#fff',
+      nodes: [rectA],
+    };
     const plainResult = evaluateWorkspacePlaybackDocumentWithRigs({
       document: plainDoc,
       activeClip: null,
@@ -621,6 +628,90 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
     });
     expect(plainResult.document).toBe(plainDoc);
     expect(plainResult.rigs).toBeNull();
+  });
+
+  it('aligns rotated slider drag projection, FK evaluation, and SVG rail/free-bounds guides in parent-local space', () => {
+    // Parent bone rotated +30°; slider child has restPose.rotationDeg = 90° and parent-local sliderAxis = (1, 0)
+    let { rig } = createRigFromDrag({ x: 0, y: 0 }, { x: 100, y: 0 }, { rigId: 'rot-rig', rootBoneId: 'root' });
+    rig = updateBoneProperties(rig, 'root', { restPose: { rotationDeg: 30 } });
+    rig = addBoneToRigFromDrag(
+      rig,
+      { x: 86.6, y: 50 },
+      { x: 86.6, y: 130 },
+      { parentBoneId: 'root', boneId: 'piston', jointType: 'slider', name: 'Rotated Piston' },
+    ).rig;
+    rig = updateBoneProperties(rig, 'piston', {
+      joint: { type: 'slider', sliderAxis: { x: 1, y: 0 } },
+      restPose: { rotationDeg: 90 },
+      limits: { minTranslate: -50, maxTranslate: 50 },
+    });
+    rig = addBoneToRigFromDrag(
+      rig,
+      { x: 86.6, y: 50 },
+      { x: 146.6, y: 50 },
+      { parentBoneId: 'root', boneId: 'floater', jointType: 'free', name: 'Free Child' },
+    ).rig;
+    rig = updateBoneProperties(rig, 'floater', {
+      limits: { minTranslateX: -20, maxTranslateX: 30, minTranslateY: -15, maxTranslateY: 25 },
+    });
+
+    const restEval = evaluateRigFk(rig);
+    const parentRad = (30 * Math.PI) / 180;
+    // Drag 40px strictly along parent-local +X axis (world angle 30°)
+    const startPt = { x: restEval.bonesById['piston'].headX, y: restEval.bonesById['piston'].headY };
+    const endPt = { x: startPt.x + 40 * Math.cos(parentRad), y: startPt.y + 40 * Math.sin(parentRad) };
+    const draggedPose = computeLiveBonePoseFromDrag(rig, restEval, 'piston', 'translate', endPt, startPt, undefined);
+    expect(draggedPose.slide).toBeCloseTo(40, 1);
+
+    const posedEval = evaluateRigFk(rig, { piston: draggedPose });
+    // Evaluated head must land exactly at endPt (collinear with drag!)
+    expect(posedEval.bonesById['piston'].headX).toBeCloseTo(endPt.x, 1);
+    expect(posedEval.bonesById['piston'].headY).toBeCloseTo(endPt.y, 1);
+
+    // SVG overlay slider rail must lie along parentWorldRotDeg (30°) and pass through startPt -> endPt
+    const overlaySlider = BoneCanvasOverlay({
+      rigs: [rig],
+      evaluatedRigs: null,
+      canvasNodes: [],
+      toolId: 'bone-pose',
+      selectedRigId: rig.id,
+      selectedBoneId: 'piston',
+      reparentSourceBoneId: null,
+      activePosesByRigId: { 'rot-rig': { piston: draggedPose } },
+      draftCreateBone: null,
+      hoveredBoneId: null,
+      hoveredNodeId: null,
+      invZoom: 1,
+      interactive: true,
+    });
+    const railGroup = findByTestId(overlaySlider, 'bone-slider-rail-piston');
+    expect(railGroup).toBeDefined();
+    const railLines = collectVNodes(railGroup).filter((v) => v.type === 'line');
+    const mainRail = railLines[0];
+    const railDx = Number(mainRail.props.x2) - Number(mainRail.props.x1);
+    const railDy = Number(mainRail.props.y2) - Number(mainRail.props.y1);
+    const railAngleDeg = (Math.atan2(railDy, railDx) * 180) / Math.PI;
+    expect(railAngleDeg).toBeCloseTo(30, 1);
+
+    // SVG overlay free-joint bounds box must rotate with parentWorldRotDeg (30°)
+    const overlayFree = BoneCanvasOverlay({
+      rigs: [rig],
+      evaluatedRigs: null,
+      canvasNodes: [],
+      toolId: 'bone-pose',
+      selectedRigId: rig.id,
+      selectedBoneId: 'floater',
+      reparentSourceBoneId: null,
+      activePosesByRigId: {},
+      draftCreateBone: null,
+      hoveredBoneId: null,
+      hoveredNodeId: null,
+      invZoom: 1,
+      interactive: true,
+    });
+    const freeBounds = findByTestId(overlayFree, 'bone-free-bounds-floater');
+    expect(freeBounds).toBeDefined();
+    expect(String(freeBounds?.props.transform)).toContain('rotate(30 ');
   });
 });
 
@@ -688,10 +779,11 @@ describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flo
       id: 'comp-bot',
       name: 'Bot Arm',
       scope: 'global',
-      category: 'custom',
       createdAt: '2026-11-30T00:00:00.000Z',
       updatedAt: '2026-11-30T00:00:00.000Z',
       document: {
+        id: 'doc-comp-bot',
+        name: 'Bot Arm',
         width: 300,
         height: 200,
         background: 'transparent',
@@ -699,8 +791,8 @@ describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flo
         rigs: [boundRig],
       },
     };
-    const instA = createComponentInstance(comp, { x: 20, y: 20 });
-    const instB = createComponentInstance(comp, { x: 360, y: 20 });
+    const instA = createComponentInstance(comp, 20, 20);
+    const instB = createComponentInstance(comp, 360, 20);
 
     const evalA = evaluateComponentInstanceWithRigsAtTime(
       comp,
@@ -717,6 +809,46 @@ describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flo
     expect(evalA.document.nodes[0].rotation).toBeCloseTo(45, 2);
     expect(evalB.document.nodes[0].rotation).toBeCloseTo(0, 2);
     expect(comp.document.nodes[0].rotation).toBe(0);
+  });
+
+  it('supports multiple rigs on one document without collisions and preserves legacy documents without rigs', () => {
+    const project = createInitialProject();
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+
+    // Legacy no-rig project validates and round-trips through .flop cleanly
+    const legacyBytes = serializeProjectToFlopZip(store.getSnapshot().editorState.project);
+    const legacyRestored = parseFlopZipArchive(legacyBytes);
+    expect(validateProject(legacyRestored).ok).toBe(true);
+    expect(getActivePage(legacyRestored).document.rigs ?? []).toHaveLength(0);
+
+    // Create two independent rigs bound to two separate nodes on the same page
+    const nodeA = makeRect('multi-a', 100, 100);
+    const nodeB = makeRect('multi-b', 340, 100);
+    client.createNodes([nodeA, nodeB]);
+
+    const rigA = createRigFromDrag({ x: 80, y: 115 }, { x: 160, y: 115 }, { rigId: 'rig-alpha', rootBoneId: 'a-root', name: 'Rig Alpha' }).rig;
+    const rigB = createRigFromDrag({ x: 320, y: 115 }, { x: 400, y: 115 }, { rigId: 'rig-beta', rootBoneId: 'b-root', name: 'Rig Beta' }).rig;
+    client.createRig(bindNodeToBone(rigA, 'a-root', nodeA).rig);
+    client.createRig(bindNodeToBone(rigB, 'b-root', nodeB).rig);
+
+    const doc = getActivePage(store.getSnapshot().editorState.project).document;
+    expect(doc.rigs).toHaveLength(2);
+    const evaluated = evaluateWorkspacePlaybackDocumentWithRigs({
+      document: doc,
+      activeClip: null,
+      playheadMs: 0,
+      isMotionSurfaceActive: false,
+      isPlaying: false,
+      previewActive: false,
+      rigPosesByRigId: {
+        'rig-alpha': { 'a-root': { rotationDeg: 35 } },
+        'rig-beta': { 'b-root': { rotationDeg: -20 } },
+      },
+    });
+    expect(evaluated.rigs?.results).toHaveLength(2);
+    expect(evaluated.document.nodes.find((n) => n.id === 'multi-a')?.rotation).toBeCloseTo(35, 2);
+    expect(evaluated.document.nodes.find((n) => n.id === 'multi-b')?.rotation).toBeCloseTo(-20, 2);
   });
 });
 
@@ -806,10 +938,17 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
       id: 'comp-ui',
       name: 'Rigged Comp',
       scope: 'global',
-      category: 'custom',
       createdAt: '2026-11-30T00:00:00.000Z',
       updatedAt: '2026-11-30T00:00:00.000Z',
-      document: { width: 300, height: 200, background: 'transparent', nodes: [rect], rigs: [rig] },
+      document: {
+        id: 'doc-comp-ui',
+        name: 'Rigged Comp',
+        width: 300,
+        height: 200,
+        background: 'transparent',
+        nodes: [rect],
+        rigs: [rig],
+      },
     };
     const instancePanel = InstanceRigPreviewSection({
       instanceNodeId: 'inst-1',

@@ -43,10 +43,7 @@ import {
   type InspectorOverrideTargets,
   type InspectorPanelProps,
 } from './workspace/inspectorPanelTypes';
-import {
-  BoneInspectorSection,
-  InstanceRigPreviewSection,
-} from './workspace/BoneInspectorSection';
+import { BoneInspectorSection, InstanceRigPreviewSection } from './workspace/BoneInspectorSection';
 
 export {
   INSPECTOR_FONT_FAMILIES,
@@ -507,52 +504,22 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
  */
 export function InspectorPanel(props: InspectorPanelProps) {
   const {
-    visible,
-    width,
-    isResizing,
-    resizeHandleRef,
-    activeEditorId,
-    selectedNode,
-    selectedNodes,
-    selectedCount,
-    canRemoveFromCanvas,
-    editingMasterComponent = null,
-    renderIcon,
-    onStartResize,
-    onResizeDoubleClick,
-    onResizeKeyDown,
-    onCommitEdit,
-    onHoverHint,
-    onRemoveFromCanvas,
-    onToggleComponentNodeLogic,
-    onConvertToPath,
-    onSimplifyPath,
-    onQuickAdd,
-    onInsertImageFiles,
-    onDuplicateSelection,
-    onCopySelection,
-    studioActions,
+    visible, width, isResizing, resizeHandleRef, activeEditorId,
+    selectedNode, selectedNodes, selectedCount, canRemoveFromCanvas,
+    editingMasterComponent = null, renderIcon, onStartResize,
+    onResizeDoubleClick, onResizeKeyDown, onCommitEdit, onHoverHint,
+    onRemoveFromCanvas, onToggleComponentNodeLogic, onConvertToPath,
+    onSimplifyPath, onQuickAdd, onInsertImageFiles, onDuplicateSelection,
+    onCopySelection, studioActions, rigInspector, instanceRigPreview,
   } = props;
 
   const triggerImagePicker = () => {
     if (typeof document === 'undefined') return;
-    const input = document.getElementById('folio-inspector-image-input') as HTMLInputElement | null;
-    input?.click();
+    (document.getElementById('folio-inspector-image-input') as HTMLInputElement | null)?.click();
   };
   const safeSelectedNodes = Array.isArray(selectedNodes) ? selectedNodes : [];
   const effectiveSelectedCount = Math.min(selectedCount, safeSelectedNodes.length);
-
-  const [preferLayerInRigMode, setPreferLayerInRigMode] = useState(false);
-  const rigInspectorActive = Boolean(props.rigInspector?.active);
-  const rigBoneId = props.rigInspector?.bone.id ?? null;
-
-  useEffect(() => {
-    setPreferLayerInRigMode(false);
-  }, [rigInspectorActive, rigBoneId]);
-
-  const showBoneInspector = Boolean(
-    props.rigInspector?.active && (!preferLayerInRigMode || !selectedNode),
-  );
+  const showBoneInspector = Boolean(rigInspector?.active && (rigInspector.showBoneInspector ?? true));
 
   return (
     <aside
@@ -616,12 +583,12 @@ export function InspectorPanel(props: InspectorPanelProps) {
             {showBoneInspector ? 'BONE RIG' : activeEditorId === 'component' ? 'COMPONENT CANVAS' : 'MAIN PAGE'}
           </span>
         </div>
-        {!showBoneInspector && props.rigInspector?.active && (
+        {!showBoneInspector && rigInspector?.active && rigInspector.onSwitchToBoneInspector && (
           <button
             type="button"
             class="bone-mini-btn is-accent"
             title="Switch back to selected Bone properties"
-            onClick={() => setPreferLayerInRigMode(false)}
+            onClick={rigInspector.onSwitchToBoneInspector}
           >
             Bone
           </button>
@@ -638,18 +605,11 @@ export function InspectorPanel(props: InspectorPanelProps) {
         )}
       </div>
 
-      {showBoneInspector && props.rigInspector ? (
-        <BoneInspectorSection
-          {...props.rigInspector}
-          onSwitchToLayerInspector={
-            selectedNode ? () => setPreferLayerInRigMode(true) : undefined
-          }
-        />
+      {showBoneInspector && rigInspector ? (
+        <BoneInspectorSection {...rigInspector} />
       ) : selectedNode ? (
         <>
-          {props.instanceRigPreview && (
-            <InstanceRigPreviewSection {...props.instanceRigPreview} />
-          )}
+          {instanceRigPreview && <InstanceRigPreviewSection {...instanceRigPreview} />}
           <InspectorSelectedNodeBody panel={props} selectedNode={selectedNode} />
         </>
       ) : effectiveSelectedCount > 1 ? (

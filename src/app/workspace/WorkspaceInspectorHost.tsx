@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'preact/hooks';
 import type {
   AssetReference,
   ComponentDefinition,
@@ -97,13 +98,32 @@ export function WorkspaceInspectorHost({
   runtimeExplicitNodeOverrides,
   rigEditor,
 }: WorkspaceInspectorHostProps) {
-  const rigInspectorProps =
+  const [preferLayerInRigMode, setPreferLayerInRigMode] = useState(false);
+  const rigInspectorActive = Boolean(
     rigEditor &&
     rigEditor.workspaceToolMode === 'animation' &&
     rigEditor.activeRig &&
-    rigEditor.activeBone
+    rigEditor.activeBone,
+  );
+  const rigBoneId = rigEditor?.activeBone?.id ?? null;
+
+  useEffect(() => {
+    setPreferLayerInRigMode(false);
+  }, [rigInspectorActive, rigBoneId]);
+
+  const showBoneInspector = Boolean(
+    rigInspectorActive && (!preferLayerInRigMode || !inspectorSelectedNode),
+  );
+
+  const rigInspectorProps =
+    rigInspectorActive && rigEditor && rigEditor.activeRig && rigEditor.activeBone
       ? {
           active: true,
+          showBoneInspector,
+          onSwitchToBoneInspector: () => setPreferLayerInRigMode(false),
+          onSwitchToLayerInspector: inspectorSelectedNode
+            ? () => setPreferLayerInRigMode(true)
+            : undefined,
           rig: rigEditor.activeRig,
           bone: rigEditor.activeBone,
           canvasNodes: rigEditor.activeDocument.nodes,

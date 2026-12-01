@@ -27,6 +27,7 @@ export interface UseWorkspaceShortcutsOptions {
   activeEditorId: EditorTarget;
   workspaceToolMode?: WorkspaceToolMode;
   hasSelectedBone?: boolean;
+  hasSelectedBoneRef?: RefObject<boolean>;
   editingComponentId: string | null;
   state: EditorState;
   componentState: EditorState;
@@ -60,6 +61,7 @@ export function useWorkspaceShortcuts({
   activeEditorId,
   workspaceToolMode = 'design',
   hasSelectedBone = false,
+  hasSelectedBoneRef,
   editingComponentId,
   state,
   componentState,
@@ -213,129 +215,136 @@ export function useWorkspaceShortcuts({
         }
       }
 
-      // F2 renames the currently selected layer cleanly across Canvas & Layers
-      if (event.key === 'F2' && !modifier && !event.altKey && ids.length > 0 && onBeginLayerRename) {
-        event.preventDefault();
-        onBeginLayerRename(ids[0]);
-        return;
-      }
-
-      // Toggle Hide / Lock selected layers (industry standard Ctrl/Cmd+Shift+H & Ctrl/Cmd+Shift+L)
-      if (modifier && event.shiftKey && !event.altKey && key === 'h' && ids.length > 0 && onToggleSelectedProperty) {
-        event.preventDefault();
-        onToggleSelectedProperty(activeEditorId, 'visible');
-        return;
-      }
-      if (modifier && event.shiftKey && !event.altKey && key === 'l' && ids.length > 0 && onToggleSelectedProperty) {
-        event.preventDefault();
-        onToggleSelectedProperty(activeEditorId, 'locked');
-        return;
-      }
-
-      // Layer Z-order arrange shortcuts: ] Forward, [ Backward, Mod+] Front, Mod+[ Back
-      if ((event.key === ']' || event.key === '[') && !event.altKey && ids.length > 0 && onArrangeOrder) {
-        event.preventDefault();
-        if (modifier) {
-          onArrangeOrder(activeEditorId, event.key === ']' ? 'front' : 'back');
-        } else {
-          onArrangeOrder(activeEditorId, event.key === ']' ? 'forward' : 'backward');
-        }
-        return;
-      }
-
-      if (modifier && !event.shiftKey && key === 'a') {
-        event.preventDefault();
-        activeClient.selectNodes(context.document.nodes.map((node) => node.id), 'Select all layers');
-        return;
-      }
-      if (modifier && event.shiftKey && key === 'a') {
-        event.preventDefault();
-        if (ids.length > 0) {
-          activeClient.deselectAll('Deselect layers');
-        }
-        return;
-      }
-      if (modifier && event.shiftKey && key === 'g') {
-        if (ids.length > 0) {
+      // Design-only layer mutation shortcuts stay disabled in Animation Mode so users
+      // never accidentally edit design geometry while rigging or posing bones.
+      if (workspaceToolMode !== 'animation') {
+        // F2 renames the currently selected layer cleanly across Canvas & Layers
+        if (event.key === 'F2' && !modifier && !event.altKey && ids.length > 0 && onBeginLayerRename) {
           event.preventDefault();
-          activeClient.ungroupLayers(ids);
+          onBeginLayerRename(ids[0]);
+          return;
         }
-        return;
-      }
-      if (modifier && !event.shiftKey && key === 'g') {
-        if (ids.length > 0) {
+
+        // Toggle Hide / Lock selected layers (industry standard Ctrl/Cmd+Shift+H & Ctrl/Cmd+Shift+L)
+        if (modifier && event.shiftKey && !event.altKey && key === 'h' && ids.length > 0 && onToggleSelectedProperty) {
           event.preventDefault();
-          activeClient.groupLayers(ids);
-        }
-        return;
-      }
-      if (modifier && event.shiftKey && key === 'm') {
-        event.preventDefault();
-        const roots = getSelectedLayerRootIds(context.document.nodes, ids);
-        if (roots.length !== 1) {
-          setNotice('Select one layer or Group to unmask.');
+          onToggleSelectedProperty(activeEditorId, 'visible');
           return;
         }
-        const maskedTarget = context.document.nodes.find((node) => node.id === roots[0]);
-        if (!maskedTarget?.clipMaskBaseId) {
-          setNotice('The selected layer is not masked.');
+        if (modifier && event.shiftKey && !event.altKey && key === 'l' && ids.length > 0 && onToggleSelectedProperty) {
+          event.preventDefault();
+          onToggleSelectedProperty(activeEditorId, 'locked');
           return;
         }
-        activeClient.removeClippingMask(maskedTarget.id);
-        return;
-      }
-      if (modifier && !event.shiftKey && key === 'm') {
-        event.preventDefault();
-        const roots = getSelectedLayerRootIds(context.document.nodes, ids);
-        if (roots.length !== 1) {
-          setNotice('Multiple layers cannot be masked. Group them first.');
+
+        // Layer Z-order arrange shortcuts: ] Forward, [ Backward, Mod+] Front, Mod+[ Back
+        if ((event.key === ']' || event.key === '[') && !event.altKey && ids.length > 0 && onArrangeOrder) {
+          event.preventDefault();
+          if (modifier) {
+            onArrangeOrder(activeEditorId, event.key === ']' ? 'front' : 'back');
+          } else {
+            onArrangeOrder(activeEditorId, event.key === ']' ? 'forward' : 'backward');
+          }
           return;
         }
-        const baseId = getClippingMaskBaseId(context.document.nodes, roots[0]);
-        if (!baseId) {
-          setNotice('No layer directly below to use as a clipping mask.');
+
+        if (modifier && !event.shiftKey && key === 'a') {
+          event.preventDefault();
+          activeClient.selectNodes(context.document.nodes.map((node) => node.id), 'Select all layers');
           return;
         }
-        activeClient.createClippingMask(roots[0]);
-        return;
+        if (modifier && event.shiftKey && key === 'a') {
+          event.preventDefault();
+          if (ids.length > 0) {
+            activeClient.deselectAll('Deselect layers');
+          }
+          return;
+        }
+        if (modifier && event.shiftKey && key === 'g') {
+          if (ids.length > 0) {
+            event.preventDefault();
+            activeClient.ungroupLayers(ids);
+          }
+          return;
+        }
+        if (modifier && !event.shiftKey && key === 'g') {
+          if (ids.length > 0) {
+            event.preventDefault();
+            activeClient.groupLayers(ids);
+          }
+          return;
+        }
+        if (modifier && event.shiftKey && key === 'm') {
+          event.preventDefault();
+          const roots = getSelectedLayerRootIds(context.document.nodes, ids);
+          if (roots.length !== 1) {
+            setNotice('Select one layer or Group to unmask.');
+            return;
+          }
+          const maskedTarget = context.document.nodes.find((node) => node.id === roots[0]);
+          if (!maskedTarget?.clipMaskBaseId) {
+            setNotice('The selected layer is not masked.');
+            return;
+          }
+          activeClient.removeClippingMask(maskedTarget.id);
+          return;
+        }
+        if (modifier && !event.shiftKey && key === 'm') {
+          event.preventDefault();
+          const roots = getSelectedLayerRootIds(context.document.nodes, ids);
+          if (roots.length !== 1) {
+            setNotice('Multiple layers cannot be masked. Group them first.');
+            return;
+          }
+          const baseId = getClippingMaskBaseId(context.document.nodes, roots[0]);
+          if (!baseId) {
+            setNotice('No layer directly below to use as a clipping mask.');
+            return;
+          }
+          activeClient.createClippingMask(roots[0]);
+          return;
+        }
+        if (modifier && !event.shiftKey && key === 'c' && ids.length > 0) {
+          event.preventDefault();
+          copySelection(activeEditorId);
+          return;
+        }
+        if (modifier && !event.shiftKey && key === 'x' && ids.length > 0) {
+          event.preventDefault();
+          cutSelection(activeEditorId);
+          return;
+        }
+        if (modifier && !event.shiftKey && key === 'v' && clipboardRef.current) {
+          event.preventDefault();
+          pasteSelection(activeEditorId);
+          return;
+        }
+        // Industry-standard Ctrl/Cmd+D = Duplicate (matches keyboardShortcuts.ts & Figma/Illustrator)
+        // Keep Ctrl/Cmd+Shift+D as a backward-compatible alias.
+        if (modifier && key === 'd') {
+          event.preventDefault();
+          if (ids.length > 0) {
+            duplicateSelection(activeEditorId);
+          }
+          return;
+        }
+        if (modifier && event.shiftKey && key === 'i') {
+          event.preventDefault();
+          activeClient.invertSelection('Invert selection');
+          return;
+        }
       }
-      if (modifier && !event.shiftKey && key === 'c' && ids.length > 0) {
-        event.preventDefault();
-        copySelection(activeEditorId);
-        return;
-      }
-      if (modifier && !event.shiftKey && key === 'x' && ids.length > 0) {
-        event.preventDefault();
-        cutSelection(activeEditorId);
-        return;
-      }
-      if (modifier && !event.shiftKey && key === 'v' && clipboardRef.current) {
-        event.preventDefault();
-        pasteSelection(activeEditorId);
-        return;
-      }
+
       if (event.key === 'Escape' && !event.defaultPrevented && ids.length > 0) {
         event.preventDefault();
         activeClient.deselectAll('Deselect layers');
         return;
       }
-      // Industry-standard Ctrl/Cmd+D = Duplicate (matches keyboardShortcuts.ts & Figma/Illustrator)
-      // Keep Ctrl/Cmd+Shift+D as a backward-compatible alias.
-      if (modifier && key === 'd') {
-        event.preventDefault();
-        if (ids.length > 0) {
-          duplicateSelection(activeEditorId);
-        }
-        return;
-      }
-      if (modifier && event.shiftKey && key === 'i') {
-        event.preventDefault();
-        activeClient.invertSelection('Invert selection');
-        return;
-      }
+
       if (event.key === 'Delete' || event.key === 'Backspace') {
         if (event.defaultPrevented) return;
-        if (workspaceToolMode === 'animation' && hasSelectedBone && onDeleteSelectedBone) {
+        const boneSelected = hasSelectedBoneRef ? hasSelectedBoneRef.current : hasSelectedBone;
+        if (workspaceToolMode === 'animation' && boneSelected && onDeleteSelectedBone) {
           event.preventDefault();
           onDeleteSelectedBone();
           return;
@@ -391,6 +400,7 @@ export function useWorkspaceShortcuts({
     activeEditorId,
     workspaceToolMode,
     hasSelectedBone,
+    hasSelectedBoneRef,
     editingComponentId,
     state,
     componentState,

@@ -1144,13 +1144,9 @@ export function computeLiveBonePoseFromDrag(
     const axisLen = Math.hypot(rawAxisX, rawAxisY);
     const ax = axisLen > 1e-6 ? rawAxisX / axisLen : 1;
     const ay = axisLen > 1e-6 ? rawAxisY / axisLen : 0;
-    // Project local drag delta onto bone's local slider axis (rotated by bone rest rotation)
-    const restRad = -sanitizeFinite(bone.restPose.rotationDeg, 0) * DEG_TO_RAD;
-    const rCos = Math.cos(restRad);
-    const rSin = Math.sin(restRad);
-    const boneLocalDx = localDx * rCos - localDy * rSin;
-    const boneLocalDy = localDx * rSin + localDy * rCos;
-    const projectedDelta = boneLocalDx * ax + boneLocalDy * ay;
+    // Canonical FK evaluator applies sliderAxis directly in parent-local space
+    // (before bone rest rotation), matching restPose.x/y and free translateX/Y.
+    const projectedDelta = localDx * ax + localDy * ay;
     const baseSlide = sanitizeFinite(initialPose?.slide, 0);
     const minT = limits?.minTranslate !== undefined ? limits.minTranslate : -10000;
     const maxT = limits?.maxTranslate !== undefined ? limits.maxTranslate : 10000;

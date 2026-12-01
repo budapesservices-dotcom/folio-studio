@@ -108,13 +108,14 @@ export function App() {
     windows.animationWorkspaceOpen || (activeEditorId === 'main' && pageRigModeActive)
       ? 'animation'
       : 'design';
+  const effectiveToolEditorId: EditorTarget = windows.animationWorkspaceOpen ? 'component' : activeEditorId;
   const panelResize = usePanelResizeController({
     appShellRef,
     layersVisible: windows.layersVisible,
     inspectorVisible: windows.inspectorVisible,
   });
   const toolShell = useWorkspaceToolState({
-    activeEditorId,
+    activeEditorId: effectiveToolEditorId,
     workspaceToolMode,
     resizingPanelRef: panelResize.resizingPanelRef,
     setActiveEditorId,
@@ -373,9 +374,9 @@ export function App() {
   });
 
   useWorkspaceShortcuts({
-    activeEditorId,
+    activeEditorId: effectiveToolEditorId,
     workspaceToolMode,
-    hasSelectedBone: hasSelectedBoneRef.current,
+    hasSelectedBoneRef,
     editingComponentId: componentMaster.editingComponentId, state, componentState, isHydrating,
     componentDeletionDialogOpen: componentMaster.componentDeletionDialogOpen,
     shortcutsModalOpen: dialogs.shortcutsModalOpen, newProjectDialogOpen: dialogs.newProjectDialogOpen,
@@ -688,7 +689,7 @@ export function App() {
 
       <ToolRail
         toolRailRef={toolShell.toolRailRef}
-        activeEditorId={activeEditorId}
+        activeEditorId={effectiveToolEditorId}
         workspaceMode={workspaceToolMode}
         activeCanvasToolId={toolShell.activeCanvasToolId}
         toolGroups={toolShell.activeToolGroups}
@@ -708,7 +709,7 @@ export function App() {
         }}
         onCloseTopMenus={() => toolShell.setOpenMenu(null)}
         onToggleToolRack={toolShell.setToolRackOpen}
-        onChooseTool={(toolId) => toolShell.chooseCanvasTool(toolId, activeEditorId)}
+        onChooseTool={(toolId) => toolShell.chooseCanvasTool(toolId, effectiveToolEditorId)}
         onTemplateInsertModeChange={pageActions.setTemplateInsertMode}
         onInsertTemplate={pageActions.insertTemplate}
         onUndo={() => focusedCommandClient.undo()}

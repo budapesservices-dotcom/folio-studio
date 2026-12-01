@@ -208,18 +208,15 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
       const axisLen = Math.hypot(axis.x, axis.y) || 1;
       const ax = axis.x / axisLen;
       const ay = axis.y / axisLen;
-      const boneWorldRad = baseRotDeg * DEG_TO_RAD;
-      const cos = Math.cos(boneWorldRad);
-      const sin = Math.sin(boneWorldRad);
-      const wx = ax * cos - ay * sin;
-      const wy = ax * sin + ay * cos;
+      const parentRad = parentWorldRotDeg * DEG_TO_RAD;
+      const pCos = Math.cos(parentRad);
+      const pSin = Math.sin(parentRad);
+      const wx = ax * pCos - ay * pSin;
+      const wy = ax * pSin + ay * pCos;
       const minT = limits?.minTranslate ?? -48;
       const maxT = limits?.maxTranslate ?? 48;
       const clampedDx = evalBone.clampedLocalPose.translateX;
       const clampedDy = evalBone.clampedLocalPose.translateY;
-      const parentRad = parentWorldRotDeg * DEG_TO_RAD;
-      const pCos = Math.cos(parentRad);
-      const pSin = Math.sin(parentRad);
       const originX = headX - (clampedDx * pCos - clampedDy * pSin);
       const originY = headY - (clampedDx * pSin + clampedDy * pCos);
       const x1 = originX + wx * minT;
@@ -229,7 +226,7 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
       const tickX = -wy * 4.5 * invZoom;
       const tickY = wx * 4.5 * invZoom;
       return (
-        <g class="canvas-bone-slider-rail" pointer-events="none">
+        <g class="canvas-bone-slider-rail" data-testid={`bone-slider-rail-${bone.id}`} pointer-events="none">
           <line
             x1={x1}
             y1={y1}
@@ -259,17 +256,24 @@ export const BoneCanvasOverlay = memo(function BoneCanvasOverlay({
       const by = minY ?? -40;
       const bw = (maxX ?? 40) - bx;
       const bh = (maxY ?? 40) - by;
-      const originX = headX - evalBone.clampedLocalPose.translateX;
-      const originY = headY - evalBone.clampedLocalPose.translateY;
+      const parentRad = parentWorldRotDeg * DEG_TO_RAD;
+      const pCos = Math.cos(parentRad);
+      const pSin = Math.sin(parentRad);
+      const clampedDx = evalBone.clampedLocalPose.translateX;
+      const clampedDy = evalBone.clampedLocalPose.translateY;
+      const originX = headX - (clampedDx * pCos - clampedDy * pSin);
+      const originY = headY - (clampedDx * pSin + clampedDy * pCos);
       return (
         <g pointer-events="none">
           {hasBox && (
             <rect
               class="canvas-bone-free-bounds"
+              data-testid={`bone-free-bounds-${bone.id}`}
               x={originX + bx}
               y={originY + by}
               width={Math.max(4, bw)}
               height={Math.max(4, bh)}
+              transform={Math.abs(parentWorldRotDeg) > 1e-4 ? `rotate(${parentWorldRotDeg} ${originX} ${originY})` : undefined}
               stroke-width={swThin}
               stroke-dasharray={`${3 * invZoom} ${3 * invZoom}`}
             />

@@ -119,7 +119,11 @@ export interface InspectorPanelProps {
   studioActions?: StudioVectorActions;
   runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
-  rigInspector?: (BoneInspectorSectionProps & { readonly active: boolean }) | null;
+  rigInspector?: (BoneInspectorSectionProps & {
+    readonly active: boolean;
+    readonly showBoneInspector?: boolean;
+    readonly onSwitchToBoneInspector?: () => void;
+  }) | null;
   instanceRigPreview?: InstanceRigPreviewSectionProps | null;
 }
 
