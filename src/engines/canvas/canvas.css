@@ -1156,3 +1156,233 @@
   stroke: rgba(6, 182, 212, 0.75);
 }
 
+/* FOLIO Native Bone & Rig Visual Editor SVG Overlay (Phase 2B) */
+.canvas-bone-rig-overlay {
+  user-select: none;
+}
+
+.canvas-bone-rest-ghost polygon {
+  fill: rgba(148, 163, 184, 0.08);
+  stroke: rgba(148, 163, 184, 0.45);
+}
+
+.canvas-bone-parent-connector {
+  stroke: rgba(148, 163, 184, 0.65);
+  fill: none;
+}
+
+.canvas-bone-polygon {
+  fill: rgba(245, 158, 11, 0.16);
+  stroke: #f59e0b;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill 80ms ease, stroke 80ms ease;
+}
+
+.canvas-bone-item.is-hovered .canvas-bone-polygon {
+  fill: rgba(251, 191, 36, 0.28);
+  stroke: #fbbf24;
+}
+
+.canvas-bone-item.is-selected .canvas-bone-polygon {
+  fill: rgba(56, 189, 248, 0.24);
+  stroke: #38bdf8;
+}
+
+.canvas-bone-item.is-posed .canvas-bone-polygon {
+  fill: rgba(16, 185, 129, 0.22);
+  stroke: #10b981;
+}
+
+.canvas-bone-item.is-selected.is-posed .canvas-bone-polygon {
+  fill: rgba(16, 185, 129, 0.3);
+  stroke: #34d399;
+}
+
+.canvas-bone-item.is-reparent-source .canvas-bone-polygon {
+  fill: rgba(168, 85, 247, 0.28);
+  stroke: #c084fc;
+}
+
+.canvas-bone-item.is-reparent-valid .canvas-bone-polygon {
+  fill: rgba(16, 185, 129, 0.24);
+  stroke: #34d399;
+}
+
+.canvas-bone-item.is-reparent-invalid .canvas-bone-polygon {
+  fill: rgba(244, 63, 94, 0.18);
+  stroke: #fb7185;
+  cursor: not-allowed;
+}
+
+.canvas-bone-spine {
+  stroke: rgba(255, 255, 255, 0.48);
+  stroke-linecap: round;
+}
+
+.canvas-bone-joint-glyph {
+  cursor: move;
+}
+
+.canvas-bone-joint-glyph circle,
+.canvas-bone-joint-glyph rect,
+.canvas-bone-joint-glyph polygon {
+  fill: #0f172a;
+  stroke: #f59e0b;
+}
+
+.canvas-bone-joint-glyph line {
+  stroke: #f59e0b;
+}
+
+.canvas-bone-item.is-selected .canvas-bone-joint-glyph circle,
+.canvas-bone-item.is-selected .canvas-bone-joint-glyph rect,
+.canvas-bone-item.is-selected .canvas-bone-joint-glyph polygon {
+  fill: #0c4a6e;
+  stroke: #38bdf8;
+}
+
+.canvas-bone-item.is-joint-fixed .canvas-bone-joint-glyph rect,
+.canvas-bone-item.is-joint-fixed .canvas-bone-joint-glyph line {
+  stroke: #94a3b8;
+}
+
+.canvas-bone-item.is-joint-slider .canvas-bone-joint-glyph rect {
+  stroke: #a78bfa;
+}
+
+.canvas-bone-item.is-joint-free .canvas-bone-joint-glyph polygon {
+  stroke: #34d399;
+}
+
+.canvas-bone-joint-core {
+  fill: #ffffff !important;
+  stroke: none !important;
+}
+
+.canvas-bone-tail-handle circle {
+  fill: #0f172a;
+  stroke: #fbbf24;
+}
+
+.canvas-bone-tail-handle.is-interactive {
+  cursor: crosshair;
+}
+
+.canvas-bone-tail-handle.is-interactive circle:last-child {
+  fill: #ffffff;
+  stroke: #38bdf8;
+}
+
+.canvas-bone-rotate-handle {
+  cursor: grab;
+}
+
+.canvas-bone-rotate-handle line {
+  stroke: rgba(56, 189, 248, 0.72);
+}
+
+.canvas-bone-rotate-knob {
+  fill: #0ea5e9;
+  stroke: #ffffff;
+}
+
+.canvas-bone-limit-arc {
+  fill: rgba(56, 189, 248, 0.14);
+  stroke: rgba(56, 189, 248, 0.75);
+}
+
+.canvas-bone-slider-rail line {
+  stroke: #a78bfa;
+  stroke-linecap: round;
+}
+
+.canvas-bone-free-bounds {
+  fill: rgba(52, 211, 153, 0.08);
+  stroke: rgba(52, 211, 153, 0.78);
+}
+
+.canvas-bone-root-anchor {
+  cursor: move;
+}
+
+.canvas-bone-root-anchor polygon {
+  fill: #1e293b;
+  stroke: #f59e0b;
+}
+
+.canvas-bone-root-anchor.is-pinned polygon {
+  fill: #f59e0b;
+  stroke: #ffffff;
+}
+
+.canvas-bone-root-pin-dot {
+  fill: #0f172a;
+  stroke: none;
+}
+
+.canvas-bone-binding-tether line {
+  stroke: rgba(45, 212, 191, 0.45);
+}
+
+.canvas-bone-binding-tether circle {
+  fill: #0f172a;
+  stroke: rgba(45, 212, 191, 0.75);
+}
+
+.canvas-bone-binding-tether.is-selected line {
+  stroke: #2dd4bf;
+}
+
+.canvas-bone-binding-tether.is-selected circle {
+  fill: #2dd4bf;
+  stroke: #0f172a;
+}
+
+.canvas-bone-binding-tether.is-unbind-hover line,
+.canvas-bone-binding-tether.is-unbind-hover circle {
+  stroke: #fb7185;
+}
+
+.canvas-bone-binding-missing circle {
+  fill: #ef4444;
+  stroke: #ffffff;
+}
+
+.canvas-bone-binding-missing text {
+  fill: #ffffff;
+  font-weight: 700;
+}
+
+.canvas-bone-bind-target {
+  fill: rgba(16, 185, 129, 0.12);
+  stroke: #10b981;
+}
+
+.canvas-bone-bind-target.is-unbind {
+  fill: rgba(244, 63, 94, 0.12);
+  stroke: #f43f5e;
+}
+
+.canvas-bone-draft-preview polygon {
+  fill: rgba(56, 189, 248, 0.18);
+  stroke: #38bdf8;
+}
+
+.canvas-bone-draft-preview circle {
+  fill: #ffffff;
+  stroke: #38bdf8;
+}
+
+.canvas-bone-draft-preview text,
+.canvas-bone-label text {
+  fill: #f8fafc;
+  font-family: var(--font-mono, ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.88);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+

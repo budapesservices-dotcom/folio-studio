@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   getStudioTool,
   getStudioToolGroupsForWorkspace,
@@ -8,6 +8,7 @@ import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
   type CanvasToolId,
   type CanvasToolOptions,
+  type WorkspaceToolMode,
 } from '../../engines/canvas/tools/types';
 import type { EditorTarget } from '../editorContext';
 import { createToolbarHintStore } from '../ToolbarHintBar';
@@ -16,6 +17,7 @@ import type { CodeWorkspaceViewMode } from './useCodeWorkspace';
 
 export interface UseWorkspaceToolStateOptions {
   activeEditorId: EditorTarget;
+  workspaceToolMode?: WorkspaceToolMode;
   resizingPanelRef: { current: 'layers' | 'inspector' | null };
   setActiveEditorId: (target: EditorTarget) => void;
   setPagesRackOpen: (open: boolean) => void;
@@ -24,6 +26,7 @@ export interface UseWorkspaceToolStateOptions {
 
 export function useWorkspaceToolState({
   activeEditorId,
+  workspaceToolMode = 'design',
   resizingPanelRef,
   setActiveEditorId,
   setPagesRackOpen,
@@ -51,8 +54,17 @@ export function useWorkspaceToolState({
     main: 'select',
     component: 'select',
   });
+  const [animationTools, setAnimationTools] = useState<Record<EditorTarget, CanvasToolId>>({
+    main: 'bone-select',
+    component: 'bone-select',
+  });
   const [toolOptions, setToolOptions] = useState<CanvasToolOptions>(DEFAULT_CANVAS_TOOL_OPTIONS);
   const [componentRackSearch, setComponentRackSearch] = useState('');
+
+  // Close any open tool popover cleanly whenever switching between Design and Animation modes.
+  useEffect(() => {
+    setToolRackOpen(null);
+  }, [workspaceToolMode]);
 
   const closePagesRack = useCallback(() => {
     if (pagesRackRef.current?.contains(document.activeElement)) {
@@ -76,15 +88,34 @@ export function useWorkspaceToolState({
     [toolbarHintStore, resizingPanelRef],
   );
 
-  const activeCanvasToolId = workspaceTools[activeEditorId];
-  const activeToolGroups = getStudioToolGroupsForWorkspace(activeEditorId);
+  const activeCanvasToolId =
+    workspaceToolMode === 'animation'
+      ? animationTools[activeEditorId]
+      : workspaceTools[activeEditorId];
+  const activeToolGroups = useMemo(
+    () => getStudioToolGroupsForWorkspace(activeEditorId, workspaceToolMode),
+    [activeEditorId, workspaceToolMode],
+  );
 
-  const setWorkspaceToolId = useCallback((target: EditorTarget, toolId: CanvasToolId) => {
-    const resolvedToolId = isToolAvailableInWorkspace(toolId, target) ? toolId : 'select';
-    setWorkspaceTools((current) =>
-      current[target] === resolvedToolId ? current : { ...current, [target]: resolvedToolId },
-    );
-  }, []);
+  const setWorkspaceToolId = useCallback(
+    (target: EditorTarget, toolId: CanvasToolId, modeOverride?: WorkspaceToolMode) => {
+      const resolvedMode = modeOverride ?? workspaceToolMode;
+      const fallbackTool: CanvasToolId = resolvedMode === 'animation' ? 'bone-select' : 'select';
+      const resolvedToolId = isToolAvailableInWorkspace(toolId, target, resolvedMode)
+        ? toolId
+        : fallbackTool;
+      if (resolvedMode === 'animation') {
+        setAnimationTools((current) =>
+          current[target] === resolvedToolId ? current : { ...current, [target]: resolvedToolId },
+        );
+      } else {
+        setWorkspaceTools((current) =>
+          current[target] === resolvedToolId ? current : { ...current, [target]: resolvedToolId },
+        );
+      }
+    },
+    [workspaceToolMode],
+  );
 
   const updateToolOptions = useCallback((patch: Partial<CanvasToolOptions>) => {
     setToolOptions((current) => ({ ...current, ...patch }));
@@ -102,10 +133,14 @@ export function useWorkspaceToolState({
   }, []);
 
   const chooseCanvasTool = useCallback(
-    (toolId: CanvasToolId, target: EditorTarget = activeEditorId) => {
-      const resolvedToolId = isToolAvailableInWorkspace(toolId, target) ? toolId : 'select';
+    (toolId: CanvasToolId, target: EditorTarget = activeEditorId, modeOverride?: WorkspaceToolMode) => {
+      const resolvedMode = modeOverride ?? workspaceToolMode;
+      const fallbackTool: CanvasToolId = resolvedMode === 'animation' ? 'bone-select' : 'select';
+      const resolvedToolId = isToolAvailableInWorkspace(toolId, target, resolvedMode)
+        ? toolId
+        : fallbackTool;
       const tool = getStudioTool(resolvedToolId);
-      setWorkspaceToolId(target, resolvedToolId);
+      setWorkspaceToolId(target, resolvedToolId, resolvedMode);
       setToolRackOpen(null);
       updateToolbarHint(
         tool.label.toUpperCase(),
@@ -113,7 +148,7 @@ export function useWorkspaceToolState({
         tool.shortcut ? [`KEY: ${tool.shortcut.toUpperCase()}`] : [],
       );
     },
-    [activeEditorId, setWorkspaceToolId, updateToolbarHint],
+    [activeEditorId, workspaceToolMode, setWorkspaceToolId, updateToolbarHint],
   );
 
   const openLivePreviewForPage = useCallback(
@@ -143,8 +178,11 @@ export function useWorkspaceToolState({
     motionExportOpen,
     setMotionExportOpen,
     codeWorkspaceLaunch,
+    workspaceToolMode,
     workspaceTools,
     setWorkspaceTools,
+    animationTools,
+    setAnimationTools,
     toolOptions,
     componentRackSearch,
     setComponentRackSearch,

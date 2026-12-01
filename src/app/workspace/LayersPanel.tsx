@@ -19,6 +19,15 @@ import {
 import { tokenizeLayerSearchQuery, type LayerRenameSession } from './layerOperations';
 import { LayerTypeIcon, StudioIcon } from './StudioIcon';
 import { StudioContextMenu, type StudioContextMenuItem } from './StudioContextMenu';
+import { BoneHierarchyPanel, type BoneHierarchyPanelProps } from './BoneHierarchyPanel';
+
+export interface LayersPanelRigTabConfig {
+  readonly available: boolean;
+  readonly activeTab: 'layers' | 'rig';
+  readonly onChangeTab: (tab: 'layers' | 'rig') => void;
+  readonly rigCount: number;
+  readonly boneHierarchyProps: BoneHierarchyPanelProps;
+}
 
 export interface LayersPanelProps {
   visible: boolean;
@@ -66,6 +75,7 @@ export interface LayersPanelProps {
   onPasteLayers?: () => void;
   onSelectAllLayers?: () => void;
   onQuickAddLayer?: (kind: 'rect' | 'ellipse' | 'triangle' | 'text' | 'frame') => void;
+  rigPanel?: LayersPanelRigTabConfig;
 }
 
 interface LayersPanelInnerProps {
@@ -98,6 +108,7 @@ interface LayersPanelInnerProps {
   hasPasteLayers: boolean;
   hasSelectAllLayers: boolean;
   hasQuickAddLayer: boolean;
+  rigPanel?: LayersPanelRigTabConfig;
   propsRef: { current: LayersPanelProps };
 }
 
@@ -142,6 +153,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
   hasPasteLayers,
   hasSelectAllLayers,
   hasQuickAddLayer,
+  rigPanel,
   propsRef,
 }: LayersPanelInnerProps) {
   const onSearchQueryChange = hasSearchQueryChange
@@ -348,6 +360,39 @@ const LayersPanelInner = memo(function LayersPanelInner({
       <div class="panel-heading">
         <h2>Layers</h2>
       </div>
+      {rigPanel?.available && (
+        <div
+          class="layers-panel-mode-tabs"
+          role="tablist"
+          aria-label="Hierarchy panel view"
+          data-testid="layers-rig-tabs"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rigPanel.activeTab === 'layers'}
+            data-testid="left-tab-layers"
+            class={'layers-mode-tab ' + (rigPanel.activeTab === 'layers' ? 'is-active' : '')}
+            onClick={() => rigPanel.onChangeTab('layers')}
+          >
+            Layers ({layerSourceNodes.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rigPanel.activeTab === 'rig'}
+            data-testid="left-tab-rig"
+            class={'layers-mode-tab ' + (rigPanel.activeTab === 'rig' ? 'is-active' : '')}
+            onClick={() => rigPanel.onChangeTab('rig')}
+          >
+            Rig ({rigPanel.rigCount})
+          </button>
+        </div>
+      )}
+      {rigPanel?.available && rigPanel.activeTab === 'rig' ? (
+        <BoneHierarchyPanel {...rigPanel.boneHierarchyProps} />
+      ) : (
+        <>
       {onSearchQueryChange && (
         <div class="layer-search-bar">
           <div class="layer-search-wrap">
@@ -814,6 +859,8 @@ const LayersPanelInner = memo(function LayersPanelInner({
           })()}
         />
       )}
+        </>
+      )}
     </aside>
   );
 }, (prev, next) => (
@@ -845,7 +892,8 @@ const LayersPanelInner = memo(function LayersPanelInner({
   prev.hasUnpackComponentInstance === next.hasUnpackComponentInstance &&
   prev.hasPasteLayers === next.hasPasteLayers &&
   prev.hasSelectAllLayers === next.hasSelectAllLayers &&
-  prev.hasQuickAddLayer === next.hasQuickAddLayer
+  prev.hasQuickAddLayer === next.hasQuickAddLayer &&
+  prev.rigPanel === next.rigPanel
 ));
 
 export function LayersPanel(props: LayersPanelProps) {
@@ -882,6 +930,7 @@ export function LayersPanel(props: LayersPanelProps) {
       hasPasteLayers={Boolean(props.onPasteLayers)}
       hasSelectAllLayers={Boolean(props.onSelectAllLayers)}
       hasQuickAddLayer={Boolean(props.onQuickAddLayer)}
+      rigPanel={props.rigPanel}
       propsRef={propsRef}
     />
   );

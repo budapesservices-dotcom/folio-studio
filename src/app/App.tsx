@@ -39,6 +39,9 @@ import { StatusBar } from './workspace/StatusBar';
 import { WorkspaceInspectorHost } from './workspace/WorkspaceInspectorHost';
 import { WorkspaceSecondaryWindowsHost } from './workspace/WorkspaceSecondaryWindowsHost';
 import { WorkspaceShellOverlays } from './workspace/WorkspaceShellOverlays';
+import { useRigEditorController } from './workspace/useRigEditorController';
+import type { DocumentRigPoseInput } from '../core/document/types';
+import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
 import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../engines/prototype/runtime';
 
 export function App() {
@@ -94,7 +97,17 @@ export function App() {
   } = useWorkspaceStores({ onRejectedNotice: setNotice });
 
   // Workspace windows, panel resize & shell tool/menu/rack state
+  const [pageRigModeActive, setPageRigModeActive] = useState(false);
+  const [mainRigPosesByRigId, setMainRigPosesByRigId] = useState<DocumentRigPoseInput>({});
+  const [componentRigPosesByRigId, setComponentRigPosesByRigId] = useState<DocumentRigPoseInput>({});
+  const deleteSelectedBoneRef = useRef<(() => void) | null>(null);
+  const hasSelectedBoneRef = useRef(false);
+
   const windows = useWorkspaceWindows({ setActiveEditorId, setNotice });
+  const workspaceToolMode: WorkspaceToolMode =
+    windows.animationWorkspaceOpen || (activeEditorId === 'main' && pageRigModeActive)
+      ? 'animation'
+      : 'design';
   const panelResize = usePanelResizeController({
     appShellRef,
     layersVisible: windows.layersVisible,
@@ -102,6 +115,7 @@ export function App() {
   });
   const toolShell = useWorkspaceToolState({
     activeEditorId,
+    workspaceToolMode,
     resizingPanelRef: panelResize.resizingPanelRef,
     setActiveEditorId,
     setPagesRackOpen: windows.setPagesRackOpen,
@@ -214,6 +228,9 @@ export function App() {
   const handleAfterNewProjectReset = useCallback(() => {
     toolShell.setCodeWorkspaceOpen(false);
     toolShell.setMotionExportOpen(false);
+    setPageRigModeActive(false);
+    setMainRigPosesByRigId({});
+    setComponentRigPosesByRigId({});
     setProjectNameEditingRef.current(false);
     windows.closeAnimationWorkspace();
     windows.openMainCanvas();
@@ -356,7 +373,10 @@ export function App() {
   });
 
   useWorkspaceShortcuts({
-    activeEditorId, editingComponentId: componentMaster.editingComponentId, state, componentState, isHydrating,
+    activeEditorId,
+    workspaceToolMode,
+    hasSelectedBone: hasSelectedBoneRef.current,
+    editingComponentId: componentMaster.editingComponentId, state, componentState, isHydrating,
     componentDeletionDialogOpen: componentMaster.componentDeletionDialogOpen,
     shortcutsModalOpen: dialogs.shortcutsModalOpen, newProjectDialogOpen: dialogs.newProjectDialogOpen,
     diagnosticsModalOpen: dialogs.diagnosticsModalOpen, projectLibraryOpen: dialogs.projectLibraryOpen,
@@ -372,6 +392,7 @@ export function App() {
       if (primaryId) layers.toggleLayerPropertyFromRow(primaryId, property);
     },
     onBeginLayerRename: (nodeId) => { if (!windows.layersVisible) windows.setLayersVisible(true); layers.beginLayerRename(nodeId); },
+    onDeleteSelectedBone: () => deleteSelectedBoneRef.current?.(),
     onToggleFocusCanvas: () => chromeActionsRef.current?.toggleFocusCanvas(),
     onToggleStudioPanel: (panel) => chromeActionsRef.current?.toggleStudioPanel(panel),
   });
@@ -443,6 +464,8 @@ export function App() {
     effectiveMainAnimationTimeMs,
     mainCanvasDocument,
     componentCanvasDocument,
+    evaluatedMainRigs,
+    evaluatedComponentRigs,
   } = useWorkspaceMotionBridge({
     activeEditorId,
     animationWorkspaceOpen: windows.animationWorkspaceOpen,
@@ -465,7 +488,37 @@ export function App() {
     onSampledColorOption: toolShell.applySampledColorOption,
     onCanvasInteraction: () => { selectionSourceRef.current = 'canvas'; },
     onNotice: setNotice,
+    mainRigPosesByRigId,
+    componentRigPosesByRigId,
   });
+
+  const rigEditor = useRigEditorController({
+    activeEditorId,
+    animationWorkspaceOpen: windows.animationWorkspaceOpen,
+    editingComponentId: componentMaster.editingComponentId,
+    activeCanvasToolId: toolShell.activeCanvasToolId,
+    mainDocument: activeDocument,
+    componentDocument,
+    mainSelectedNodeIds: state.selectedNodeIds,
+    componentSelectedNodeIds: componentState.selectedNodeIds,
+    mainCommandClient,
+    componentCommandClient,
+    evaluatedMainRigs: evaluatedMainRigs ?? null,
+    evaluatedComponentRigs: evaluatedComponentRigs ?? null,
+    pageRigModeActive,
+    setPageRigModeActive,
+    mainRigPosesByRigId,
+    setMainRigPosesByRigId,
+    componentRigPosesByRigId,
+    setComponentRigPosesByRigId,
+    onNotice: setNotice,
+  });
+
+  hasSelectedBoneRef.current = Boolean(rigEditor.activeRig && rigEditor.activeBone);
+  deleteSelectedBoneRef.current =
+    rigEditor.activeRig && rigEditor.activeBone
+      ? () => rigEditor.deleteBone(rigEditor.activeRig!.id, rigEditor.activeBone!.id)
+      : null;
 
   const pathStudio = useCanvasPathStudioBridge({ motion, inspectorSelectedNode, setNotice });
 
@@ -636,6 +689,7 @@ export function App() {
       <ToolRail
         toolRailRef={toolShell.toolRailRef}
         activeEditorId={activeEditorId}
+        workspaceMode={workspaceToolMode}
         activeCanvasToolId={toolShell.activeCanvasToolId}
         toolGroups={toolShell.activeToolGroups}
         resolveTool={getStudioTool}
@@ -712,6 +766,34 @@ export function App() {
         onPasteLayers={() => selectionActions.pasteSelection(activeEditorId)}
         onSelectAllLayers={() => focusedCommandClient.selectNodes(focusedDocument.nodes.map((node) => node.id), 'Select all layers')}
         onQuickAddLayer={(kind) => pageActions.addNode(kind)}
+        rigPanel={{
+          available: rigEditor.rigPanelAvailable,
+          activeTab: rigEditor.leftPanelTab,
+          onChangeTab: rigEditor.setLeftPanelTab,
+          rigCount: rigEditor.activeRigs.length,
+          boneHierarchyProps: {
+            rigs: rigEditor.activeRigs,
+            activeRig: rigEditor.activeRig,
+            selectedBoneId: rigEditor.activeSelectedBoneId,
+            canvasNodes: rigEditor.activeDocument.nodes,
+            selectedNodeIds: rigEditor.activeSelectedNodeIds,
+            activePosesByRigId: rigEditor.activePosesByRigId,
+            onSelectRigAndBone: (rigId, boneId) => rigEditor.selectRigAndBone(rigId, boneId),
+            onCreateNewRig: () => rigEditor.createNewRig(),
+            onDeleteRig: (rigId) => rigEditor.deleteRig(rigId),
+            onAddChildBone: (rigId, parentBoneId) => rigEditor.addChildBone(rigId, parentBoneId),
+            onAddSiblingBone: (rigId, refBoneId) => rigEditor.addSiblingBone(rigId, refBoneId),
+            onRenameBone: (rigId, boneId, name) =>
+              rigEditor.updateBoneProps(rigId, boneId, { name }, `Rename bone to "${name}"`),
+            onReparentBone: (rigId, boneId, nextParentId) =>
+              rigEditor.reparentBone(rigId, boneId, nextParentId),
+            onDeleteBone: (rigId, boneId, strategy) =>
+              rigEditor.deleteBone(rigId, boneId, strategy),
+            onBindNode: (rigId, boneId, nodeId) => rigEditor.bindNode(rigId, boneId, nodeId),
+            onUnbindNode: (rigId, nodeId) => rigEditor.unbindNode(rigId, nodeId),
+            onResetRigPose: (rigId) => rigEditor.resetRigPose(rigId),
+          },
+        }}
       />
 
       <MainCanvasWindow
@@ -730,7 +812,7 @@ export function App() {
         onChangeBreakpoint={designSystem.setActiveBreakpoint}
         selectedNodeIds={state.selectedNodeIds}
         selectedNodes={activeDocument.nodes.filter((node) => state.selectedNodeIds.includes(node.id))}
-        toolId={toolShell.workspaceTools.main}
+        toolId={pageRigModeActive ? toolShell.animationTools.main : toolShell.workspaceTools.main}
         toolOptions={toolShell.toolOptions}
         zoom={windows.zoom}
         pan={windows.mainView.pan}
@@ -787,6 +869,10 @@ export function App() {
             ? logicRuntimeState.nodeOverrides
             : undefined
         }
+        instanceRigPosesByPath={rigEditor.instanceRigPosesByPath}
+        rigEditor={rigEditor.mainCanvasRigEditorProps}
+        pageRigModeActive={pageRigModeActive}
+        onTogglePageRigMode={rigEditor.togglePageRigMode}
       />
 
       <WorkspaceSecondaryWindowsHost
@@ -862,6 +948,7 @@ export function App() {
             : undefined
         }
         onRuntimeSnapshotChange={handleLogicRuntimeSnapshotChange}
+        rigEditor={rigEditor}
       />
 
       <WorkspaceInspectorHost
@@ -926,6 +1013,7 @@ export function App() {
                 ? logicRuntimeState.explicitNodeOverrides
                 : undefined)
         }
+        rigEditor={rigEditor}
       />
 
       <PagesRackPanel

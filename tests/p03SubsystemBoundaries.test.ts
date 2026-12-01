@@ -3,7 +3,9 @@ import { createInitialProject, createNodeForDocument } from '../src/core/documen
 import { getActiveDocument } from '../src/core/document/project';
 import type { DesignNode, PathNode, RectNode, TextNode } from '../src/core/document/types';
 import {
+  ANIMATION_CANVAS_TOOL_IDS,
   CANVAS_TOOL_IDS,
+  DESIGN_CANVAS_TOOL_IDS,
   createToolOperation,
   extractToolOperationsFromTransition,
   isDocumentMutationOperation,
@@ -98,8 +100,10 @@ function readImportsForSrc(relativeFromSrc: string): string[] {
 
 describe('P0.3 Subsystem Boundaries — Tool Operation Contract', () => {
   it('defines strict versioned envelopes for all studio tool categories', () => {
-    expect(CANVAS_TOOL_IDS).toHaveLength(30);
-    expect(new Set(CANVAS_TOOL_IDS).size).toBe(30);
+    expect(DESIGN_CANVAS_TOOL_IDS).toHaveLength(30);
+    expect(ANIMATION_CANVAS_TOOL_IDS).toHaveLength(9);
+    expect(CANVAS_TOOL_IDS).toHaveLength(39);
+    expect(new Set(CANVAS_TOOL_IDS).size).toBe(39);
 
     const project = createInitialProject('Contract Test');
     const doc = getActiveDocument(project);

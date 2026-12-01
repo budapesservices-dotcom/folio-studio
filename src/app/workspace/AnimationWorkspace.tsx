@@ -13,6 +13,7 @@ import type {
 import type { MotionPathSpacingDot } from '../../core/document/pathStudio';
 import type { CanvasToolId, CanvasToolOptions } from '../../core/tools/operationContract';
 import { Canvas, type CanvasContextMenuActions } from '../../engines/canvas/Canvas';
+import type { CanvasRigEditorProps } from '../../engines/canvas/BoneCanvasOverlay';
 import type { MorphCorrespondenceMeta, MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
 import type { ValidatedToolOperation } from '../../engines/canvas/geometryEngine';
 import type { PrototypeNodeOverride } from '../../engines/prototype/runtime';
@@ -83,6 +84,7 @@ export interface AnimationWorkspaceWindowProps {
   morphCorrespondenceMetaByNodeId?: Readonly<Record<string, MorphCorrespondenceMeta>>;
   onPickMorphStartVertex?: (nodeId: string, shiftDelta: number, vertexCount: number) => void;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  rigEditor?: CanvasRigEditorProps;
   studioActions?: StudioVectorActions;
   canvasContextMenuExtras?: Partial<CanvasContextMenuActions>;
   onSelectComponent: (component: ComponentDefinition) => void;
@@ -156,6 +158,7 @@ export function AnimationWorkspaceWindow({
   morphCorrespondenceMetaByNodeId,
   onPickMorphStartVertex,
   nodeOverrides,
+  rigEditor,
   studioActions,
   canvasContextMenuExtras,
   onSelectComponent,
@@ -696,6 +699,7 @@ export function AnimationWorkspaceWindow({
                         morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
                         onPickMorphStartVertex={onPickMorphStartVertex}
                         nodeOverrides={nodeOverrides}
+                        rigEditor={rigEditor}
                         animationTimeMs={motion.isPlaying || motion.previewActive ? motion.playheadMs : undefined}
                       />
                     ) : (

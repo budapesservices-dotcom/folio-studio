@@ -28,6 +28,9 @@ export type ToolOperationVersion = typeof TOOL_OPERATION_VERSION;
 
 export type ToolWorkspaceScope = 'main' | 'component';
 
+/** Active studio authoring mode controlling which Contextual Tool Rack is presented. */
+export type WorkspaceToolMode = 'design' | 'animation';
+
 export type Wave1CanvasToolId =
   | 'select'
   | 'direct-selection'
@@ -35,6 +38,17 @@ export type Wave1CanvasToolId =
   | 'magic-wand'
   | 'hand'
   | 'scrubby-zoom';
+
+export type AnimationCanvasToolId =
+  | 'bone-select'
+  | 'bone-create'
+  | 'bone-edit'
+  | 'bone-joint'
+  | 'bone-reparent'
+  | 'bone-bind'
+  | 'bone-unbind'
+  | 'bone-pose'
+  | 'bone-anchor';
 
 export type StudioCanvasToolId =
   | Wave1CanvasToolId
@@ -61,7 +75,8 @@ export type StudioCanvasToolId =
   | 'draw-text'
   | 'rotate'
   | 'eyedropper'
-  | 'measure';
+  | 'measure'
+  | AnimationCanvasToolId;
 
 export type CanvasToolId = StudioCanvasToolId;
 
@@ -73,9 +88,18 @@ export type CanvasToolGroupId =
   | 'type'
   | 'transform'
   | 'inspect'
-  | 'navigation';
+  | 'navigation'
+  | 'rig-select'
+  | 'rig-create'
+  | 'rig-edit'
+  | 'rig-joint'
+  | 'rig-reparent'
+  | 'rig-bind'
+  | 'rig-unbind'
+  | 'rig-pose'
+  | 'rig-anchor';
 
-export const CANVAS_TOOL_IDS: readonly CanvasToolId[] = Object.freeze([
+export const DESIGN_CANVAS_TOOL_IDS: readonly CanvasToolId[] = Object.freeze([
   'select',
   'direct-selection',
   'lasso-selection',
@@ -108,10 +132,32 @@ export const CANVAS_TOOL_IDS: readonly CanvasToolId[] = Object.freeze([
   'measure',
 ]);
 
+export const ANIMATION_CANVAS_TOOL_IDS: readonly AnimationCanvasToolId[] = Object.freeze([
+  'bone-select',
+  'bone-create',
+  'bone-edit',
+  'bone-joint',
+  'bone-reparent',
+  'bone-bind',
+  'bone-unbind',
+  'bone-pose',
+  'bone-anchor',
+]);
+
+export const CANVAS_TOOL_IDS: readonly CanvasToolId[] = Object.freeze([
+  ...DESIGN_CANVAS_TOOL_IDS,
+  ...ANIMATION_CANVAS_TOOL_IDS,
+]);
+
 const CANVAS_TOOL_ID_SET: ReadonlySet<string> = new Set(CANVAS_TOOL_IDS);
+const ANIMATION_TOOL_ID_SET: ReadonlySet<string> = new Set(ANIMATION_CANVAS_TOOL_IDS);
 
 export function isCanvasToolId(value: unknown): value is CanvasToolId {
   return typeof value === 'string' && CANVAS_TOOL_ID_SET.has(value);
+}
+
+export function isAnimationCanvasToolId(value: unknown): value is AnimationCanvasToolId {
+  return typeof value === 'string' && ANIMATION_TOOL_ID_SET.has(value);
 }
 
 export type VectorBrushPreset = 'round' | 'calligraphy' | 'tapered' | 'marker';

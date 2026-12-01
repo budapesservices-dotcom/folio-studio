@@ -1,10 +1,12 @@
 import { createPortal, lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AssetReference, BreakpointId, ComponentDefinition, DesignNode, DesignTokenCollection, FolioDocument, FolioProject, MotionPathBinding } from '../../core/document/types';
+import type { InstanceRigPoseMap } from '../../engines/canvas/artwork';
 import type { MotionPathSpacingDot } from '../../core/document/pathStudio';
 import type { PathfinderOperation } from '../../core/document/vector';
 import type { CanvasToolId, CanvasToolOptions } from '../../core/tools/operationContract';
 import { Canvas, type CanvasContextMenuActions } from '../../engines/canvas/Canvas';
+import type { CanvasRigEditorProps } from '../../engines/canvas/BoneCanvasOverlay';
 import type { MorphCorrespondenceMeta, MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
 import type { GpuSceneMetrics, ViewportRendererMode } from '../../engines/canvas/gpu/types';
 import type { Alignment, DistributionAxis } from '../../engines/canvas/geometry';
@@ -480,6 +482,10 @@ export interface MainCanvasWindowProps {
   morphCorrespondenceMetaByNodeId?: Readonly<Record<string, MorphCorrespondenceMeta>>;
   onPickMorphStartVertex?: (nodeId: string, shiftDelta: number, vertexCount: number) => void;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  instanceRigPosesByPath?: InstanceRigPoseMap;
+  rigEditor?: CanvasRigEditorProps;
+  pageRigModeActive?: boolean;
+  onTogglePageRigMode?: () => void;
 }
 
 export function MainCanvasWindow({
@@ -548,6 +554,10 @@ export function MainCanvasWindow({
   morphCorrespondenceMetaByNodeId,
   onPickMorphStartVertex,
   nodeOverrides,
+  instanceRigPosesByPath,
+  rigEditor,
+  pageRigModeActive = false,
+  onTogglePageRigMode,
 }: MainCanvasWindowProps) {
   const [rendererMode, setRendererMode] = useState<ViewportRendererMode>('auto');
   const [gpuMetrics, setGpuMetrics] = useState<GpuSceneMetrics | null>(null);
@@ -632,6 +642,23 @@ export function MainCanvasWindow({
                 onAlign={onAlign}
                 onDistribute={onDistribute}
               />
+              {onTogglePageRigMode && (
+                <button
+                  type="button"
+                  class={`page-rig-mode-btn${pageRigModeActive ? ' is-active' : ''}`}
+                  data-testid="main-canvas-rig-mode-btn"
+                  aria-pressed={pageRigModeActive}
+                  title={
+                    pageRigModeActive
+                      ? 'Exit Page Rig Mode and return to Design Tools'
+                      : 'Enter Page Rig Mode (Animation & Bone Tools for this Page)'
+                  }
+                  onClick={onTogglePageRigMode}
+                >
+                  <StudioIcon name="bone" />
+                  <span>{pageRigModeActive ? 'Rig Mode' : 'Rig'}</span>
+                </button>
+              )}
               {hasAnimatedComponents && onToggleComponentAnimPlaying && (
                 <button
                   type="button"
@@ -739,6 +766,8 @@ export function MainCanvasWindow({
               morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
               onPickMorphStartVertex={onPickMorphStartVertex}
               nodeOverrides={nodeOverrides}
+              instanceRigPosesByPath={instanceRigPosesByPath}
+              rigEditor={rigEditor}
             />
           </div>
         </FloatingWindow>

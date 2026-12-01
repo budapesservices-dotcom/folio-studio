@@ -5,17 +5,18 @@ import type { DesignNode, DesignTokenCollection, PathNode } from '../core/docume
 import { formatColorWithAlpha, isTransparentColor, parseColorWithAlpha } from '../core/document/styling';
 import { resolveDesignTokenValue } from '../core/document/tokens';
 import type { PathfinderOperation } from '../core/document/vector';
-import type {
-  CanvasToolId,
-  CanvasToolOptions,
-  PaintBucketGapTolerance,
-  PaintBucketTarget,
-  ShapeColorBlendMode,
-  ToolWorkspaceScope,
-  VectorBrushCap,
-  VectorBrushPreset,
-  VectorEraserMode,
-  VectorEraserTarget,
+import {
+  isAnimationCanvasToolId,
+  type CanvasToolId,
+  type CanvasToolOptions,
+  type PaintBucketGapTolerance,
+  type PaintBucketTarget,
+  type ShapeColorBlendMode,
+  type ToolWorkspaceScope,
+  type VectorBrushCap,
+  type VectorBrushPreset,
+  type VectorEraserMode,
+  type VectorEraserTarget,
 } from '../core/tools/operationContract';
 import type { StudioVectorActions } from './workspace/inspectorVectorHelpers';
 import { clampContextMenuPosition } from './workspace/StudioContextMenu';
@@ -313,6 +314,33 @@ export function ToolOptionsBar({
   const activeColorBlendMode: ShapeColorBlendMode = toolOptions.colorBlendMode ?? 'linear';
   const colorBlendLabel =
     activeColorBlendMode === 'linear' ? 'Linear' : activeColorBlendMode === 'hard' ? 'Sharp' : 'Solid';
+
+  if (isAnimationCanvasToolId(toolId)) {
+    const rigHintByTool: Record<string, string> = {
+      'bone-select': 'Click a bone to select · Drag bone handles in Edit or Pose mode',
+      'bone-create': 'Drag on Canvas to create a root bone or extend a child from the selected bone',
+      'bone-edit': 'Drag bone head, tail, rotation handle, or root anchor to edit Rest Pose',
+      'bone-joint': 'Click a bone pivot to cycle Joint Type (Fixed · Hinge · Slider · Free)',
+      'bone-reparent': 'Click a child bone, then click a new parent bone (preserves world Rest Pose)',
+      'bone-bind': 'Click a Canvas object to bind it to the selected bone',
+      'bone-unbind': 'Click a bound Canvas object to unbind it from its bone',
+      'bone-pose': 'Drag a bone or handle to preview Live Pose (non-destructive; Reset Pose restores Rest Pose)',
+      'bone-anchor': 'Drag the Root Anchor pin to reposition or anchor the skeleton root',
+    };
+    return (
+      <div
+        ref={barRef}
+        class="studio-options-bar is-rig-bar"
+        role="toolbar"
+        aria-label="Animation and rig tool guidance"
+        data-testid="rig-tool-options-bar"
+      >
+        <span class="studio-options-label is-rig">Rig Tool</span>
+        <span class="studio-opt-hint">{rigHintByTool[toolId] ?? 'Rig & Bone authoring active'}</span>
+        {trailingSlot && <div class="studio-options-trailing">{trailingSlot}</div>}
+      </div>
+    );
+  }
 
   const showBar =
     workspace === 'component' ||

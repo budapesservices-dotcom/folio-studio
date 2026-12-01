@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'preact/compat';
 import type { JSX } from 'preact';
 import type {
   AssetReference,
+  BonePose,
   BreakpointId,
   ComponentDefinition,
   DesignNode,
@@ -65,6 +66,20 @@ import {
   type MorphCorrespondenceMeta,
   type MotionPathPointSelection,
 } from './MotionPathOverlay';
+import {
+  BoneCanvasOverlay,
+  type CanvasRigEditorProps,
+  type DraftCreateBonePreview,
+} from './BoneCanvasOverlay';
+import {
+  computeLiveBonePoseFromDrag,
+  evaluateRigFk,
+  updateBoneFromEndpointDrag,
+  updateBoneFromHeadDrag,
+  updateBoneFromRotationDrag,
+  updateRigRootAnchor,
+  type BonePoseDragMode,
+} from '../rig';
 import { isAutoLayoutContainer } from './autoLayoutHandles';
 import { CanvasSceneLayer, type LiveEraserPreview } from './CanvasSceneLayer';
 import {
@@ -87,6 +102,7 @@ import { extractSampledColor } from './tools/utility-tools';
 import { getLoadedVectorDrawingEngine, preloadVectorDrawingEngine } from './tools/vectorDrawingLoader';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
+  isAnimationCanvasToolId,
   type CanvasToolContext,
   type CanvasToolId,
   type CanvasToolOptions,
@@ -177,6 +193,7 @@ interface CanvasProps {
   onPickMorphStartVertex?: (nodeId: string, shiftDelta: number, vertexCount: number) => void;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   instanceRigPosesByPath?: InstanceRigPoseMap;
+  rigEditor?: CanvasRigEditorProps;
 }
 
 interface PanSession {
@@ -242,6 +259,7 @@ export function Canvas({
   onPickMorphStartVertex,
   nodeOverrides,
   instanceRigPosesByPath,
+  rigEditor,
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
@@ -280,6 +298,43 @@ export function Canvas({
     coalesceKey: string;
     pointerId: number;
   } | null>(null);
+  const rigDragRef = useRef<
+    | {
+        kind: 'create';
+        start: { x: number; y: number };
+        rigId: string | null;
+        parentBoneId: string | null;
+        pointerId: number;
+      }
+    | {
+        kind: 'edit-tail' | 'edit-rotate' | 'edit-head';
+        rigId: string;
+        boneId: string;
+        coalesceKey: string;
+        pointerId: number;
+      }
+    | {
+        kind: 'edit-root-anchor';
+        rigId: string;
+        startPoint: { x: number; y: number };
+        moved: boolean;
+        coalesceKey: string;
+        pointerId: number;
+      }
+    | {
+        kind: 'pose';
+        rigId: string;
+        boneId: string;
+        mode: BonePoseDragMode;
+        startPoint: { x: number; y: number };
+        initialPose: BonePose | undefined;
+        pointerId: number;
+      }
+    | null
+  >(null);
+  const [draftCreateBone, setDraftCreateBone] = useState<DraftCreateBonePreview | null>(null);
+  const [hoveredBoneId, setHoveredBoneId] = useState<string | null>(null);
+  const [hoveredRigNodeId, setHoveredRigNodeId] = useState<string | null>(null);
   const pendingInlineEditRef = useRef<InlineTextEditState | null>(null);
   const prevDocumentIdRef = useRef<string>(document.id);
   const [renderedSvgWidth, setRenderedSvgWidth] = useState<number>(0);
@@ -1526,6 +1581,220 @@ export function Canvas({
       }
     }
 
+    // Native Visual Bone & Rig Editor interaction handling (Animation / Rig Mode)
+    // Intercepts all Animation tools so design geometry is never accidentally mutated.
+    if (event.button === 0 && rigEditor?.active && isAnimationCanvasToolId(toolId)) {
+      const targetEl = event.target as Element | null;
+      const canvasPt = toCanvasPoint(event.currentTarget, event.clientX, event.clientY);
+      const handleEl = targetEl?.closest('[data-bone-handle]');
+      const bodyEl = targetEl?.closest('[data-bone-body]');
+      const handleKind = handleEl?.getAttribute('data-bone-handle') ?? null;
+      const hitRigId =
+        handleEl?.getAttribute('data-rig-id') ??
+        bodyEl?.getAttribute('data-rig-id') ??
+        null;
+      const hitBoneId =
+        handleEl?.getAttribute('data-bone-id') ??
+        bodyEl?.getAttribute('data-bone-id') ??
+        null;
+
+      const captureRigPointer = () => {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          capturedPointerRef.current = { svg: event.currentTarget, pointerId: event.pointerId };
+        } catch {
+          // Pointer capture optional in headless environments.
+        }
+      };
+
+      if (toolId === 'bone-create') {
+        const parentRigId = hitRigId ?? rigEditor.selectedRigId;
+        const parentBoneId = hitBoneId ?? rigEditor.selectedBoneId;
+        rigDragRef.current = {
+          kind: 'create',
+          start: canvasPt,
+          rigId: parentRigId,
+          parentBoneId,
+          pointerId: event.pointerId,
+        };
+        setDraftCreateBone({ start: canvasPt, end: canvasPt, parentBoneId });
+        captureRigPointer();
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (toolId === 'bone-anchor') {
+        if (handleKind === 'root-anchor' && hitRigId) {
+          rigEditor.onSelectBone(hitRigId, rigEditor.selectedBoneId);
+          rigDragRef.current = {
+            kind: 'edit-root-anchor',
+            rigId: hitRigId,
+            startPoint: canvasPt,
+            moved: false,
+            coalesceKey: `rig-root-anchor:${hitRigId}:${Date.now()}`,
+            pointerId: event.pointerId,
+          };
+          captureRigPointer();
+        } else if (hitRigId && hitBoneId) {
+          rigEditor.onSelectBone(hitRigId, hitBoneId);
+        } else if (rigEditor.selectedRigId) {
+          const rig = rigEditor.rigs.find((entry) => entry.id === rigEditor.selectedRigId);
+          if (rig) {
+            rigEditor.onUpdateRig(
+              updateRigRootAnchor(rig, canvasPt),
+              `Move root anchor for "${rig.name}"`,
+            );
+          }
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (toolId === 'bone-edit') {
+        if (handleKind === 'root-anchor' && hitRigId) {
+          rigDragRef.current = {
+            kind: 'edit-root-anchor',
+            rigId: hitRigId,
+            startPoint: canvasPt,
+            moved: false,
+            coalesceKey: `rig-root-anchor:${hitRigId}:${Date.now()}`,
+            pointerId: event.pointerId,
+          };
+          captureRigPointer();
+        } else if (
+          (handleKind === 'tail' || handleKind === 'rotate' || handleKind === 'head') &&
+          hitRigId &&
+          hitBoneId
+        ) {
+          rigEditor.onSelectBone(hitRigId, hitBoneId);
+          rigDragRef.current = {
+            kind:
+              handleKind === 'tail'
+                ? 'edit-tail'
+                : handleKind === 'rotate'
+                  ? 'edit-rotate'
+                  : 'edit-head',
+            rigId: hitRigId,
+            boneId: hitBoneId,
+            coalesceKey: `rig-edit-${handleKind}:${hitRigId}:${hitBoneId}:${Date.now()}`,
+            pointerId: event.pointerId,
+          };
+          captureRigPointer();
+        } else if (hitRigId && hitBoneId) {
+          rigEditor.onSelectBone(hitRigId, hitBoneId);
+          rigDragRef.current = {
+            kind: 'edit-head',
+            rigId: hitRigId,
+            boneId: hitBoneId,
+            coalesceKey: `rig-edit-head:${hitRigId}:${hitBoneId}:${Date.now()}`,
+            pointerId: event.pointerId,
+          };
+          captureRigPointer();
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (toolId === 'bone-pose') {
+        if (hitRigId && hitBoneId) {
+          rigEditor.onSelectBone(hitRigId, hitBoneId);
+          const rig = rigEditor.rigs.find((entry) => entry.id === hitRigId);
+          const bone = rig?.bones.find((entry) => entry.id === hitBoneId);
+          if (bone) {
+            if (bone.joint.type === 'fixed' && handleKind !== 'tail') {
+              rigEditor.onNotice?.(`"${bone.name}" uses a Fixed joint and inherits parent motion only.`);
+            } else {
+              const dragMode: BonePoseDragMode =
+                handleKind === 'tail'
+                  ? 'stretch'
+                  : handleKind === 'rotate'
+                    ? 'rotate'
+                    : handleKind === 'head'
+                      ? 'translate'
+                      : bone.joint.type === 'slider' || bone.joint.type === 'free'
+                        ? 'translate'
+                        : 'rotate';
+              rigDragRef.current = {
+                kind: 'pose',
+                rigId: hitRigId,
+                boneId: hitBoneId,
+                mode: dragMode,
+                startPoint: canvasPt,
+                initialPose: rigEditor.activePosesByRigId[hitRigId]?.[hitBoneId],
+                pointerId: event.pointerId,
+              };
+              captureRigPointer();
+            }
+          }
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (toolId === 'bone-joint') {
+        if (hitRigId && hitBoneId) {
+          rigEditor.onCycleBoneJoint(hitRigId, hitBoneId);
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (toolId === 'bone-reparent') {
+        if (hitRigId && hitBoneId) {
+          rigEditor.onReparentBoneClick(hitRigId, hitBoneId);
+        } else if (rigEditor.selectedRigId && rigEditor.reparentSourceBoneId) {
+          rigEditor.onReparentBoneClick(rigEditor.selectedRigId, null);
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (toolId === 'bone-bind') {
+        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt);
+        if (hitNodeId) {
+          rigEditor.onBindNodeToSelectedBone(hitNodeId);
+        } else if (hitRigId && hitBoneId) {
+          rigEditor.onSelectBone(hitRigId, hitBoneId);
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      if (toolId === 'bone-unbind') {
+        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt);
+        if (hitNodeId) {
+          rigEditor.onUnbindNodeOrBone({ nodeId: hitNodeId });
+        } else if (hitRigId && hitBoneId) {
+          rigEditor.onUnbindNodeOrBone({ rigId: hitRigId, boneId: hitBoneId });
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      // Default animation tool: 'bone-select'
+      if (hitRigId && hitBoneId) {
+        rigEditor.onSelectBone(hitRigId, hitBoneId);
+      } else {
+        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt);
+        if (hitNodeId) {
+          onSelectionChange?.([hitNodeId]);
+        } else {
+          rigEditor.onSelectBone(rigEditor.selectedRigId, null);
+        }
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
     const input = createPointerInput(event);
     if (needsHoverTracking) {
       setHoverPoint(input.point);
@@ -1605,6 +1874,88 @@ export function Canvas({
       return;
     }
 
+    if (rigDragRef.current && rigEditor?.active) {
+      const drag = rigDragRef.current;
+      const canvasPt = toCanvasPoint(svg, event.clientX, event.clientY);
+      if (drag.kind === 'create') {
+        setDraftCreateBone({ start: drag.start, end: canvasPt, parentBoneId: drag.parentBoneId });
+      } else if (drag.kind === 'edit-root-anchor') {
+        const rig = rigEditor.rigs.find((entry) => entry.id === drag.rigId);
+        if (rig) {
+          if (Math.hypot(canvasPt.x - drag.startPoint.x, canvasPt.y - drag.startPoint.y) > 2) {
+            drag.moved = true;
+          }
+          if (drag.moved) {
+            rigEditor.onUpdateRig(
+              updateRigRootAnchor(rig, canvasPt),
+              `Move root anchor for "${rig.name}"`,
+              drag.coalesceKey,
+            );
+          }
+        }
+      } else if (
+        drag.kind === 'edit-tail' ||
+        drag.kind === 'edit-rotate' ||
+        drag.kind === 'edit-head'
+      ) {
+        const rig = rigEditor.rigs.find((entry) => entry.id === drag.rigId);
+        if (rig) {
+          const nextRig =
+            drag.kind === 'edit-tail'
+              ? updateBoneFromEndpointDrag(rig, drag.boneId, canvasPt)
+              : drag.kind === 'edit-rotate'
+                ? updateBoneFromRotationDrag(rig, drag.boneId, canvasPt)
+                : updateBoneFromHeadDrag(rig, drag.boneId, canvasPt);
+          rigEditor.onUpdateRig(
+            nextRig,
+            drag.kind === 'edit-tail'
+              ? 'Resize & orient bone'
+              : drag.kind === 'edit-rotate'
+                ? 'Rotate rest bone'
+                : 'Move rest bone head',
+            drag.coalesceKey,
+          );
+        }
+      } else if (drag.kind === 'pose') {
+        const rig = rigEditor.rigs.find((entry) => entry.id === drag.rigId);
+        if (rig) {
+          const rigPoses = rigEditor.activePosesByRigId[rig.id];
+          const evaluatedRig =
+            rigEditor.evaluatedRigs?.results.find((entry) => entry.rigId === rig.id) ??
+            evaluateRigFk(rig, rigPoses);
+          const nextPose = computeLiveBonePoseFromDrag(
+            rig,
+            evaluatedRig,
+            drag.boneId,
+            drag.mode,
+            canvasPt,
+            drag.startPoint,
+            drag.initialPose,
+          );
+          if (nextPose) {
+            rigEditor.onUpdateLiveBonePose(rig.id, drag.boneId, nextPose);
+          }
+        }
+      }
+      event.preventDefault();
+      return;
+    }
+
+    if (rigEditor?.active && isAnimationCanvasToolId(toolId)) {
+      const targetEl = event.target as Element | null;
+      const bodyOrHandle = targetEl?.closest('[data-bone-id]');
+      const nextHoveredBoneId = bodyOrHandle?.getAttribute('data-bone-id') ?? null;
+      setHoveredBoneId((prev) => (prev === nextHoveredBoneId ? prev : nextHoveredBoneId));
+      if (toolId === 'bone-bind' || toolId === 'bone-unbind') {
+        const canvasPt = toCanvasPoint(svg, event.clientX, event.clientY);
+        const hitNodeId = resolveShapeAwareHitNodeId(canvasPt);
+        setHoveredRigNodeId((prev) => (prev === hitNodeId ? prev : hitNodeId));
+      } else {
+        setHoveredRigNodeId((prev) => (prev === null ? prev : null));
+      }
+      return;
+    }
+
     const isFreehandActive = toolSessionRef.current?.kind === 'freehand';
     if (toolSessionRef.current) {
       event.preventDefault();
@@ -1661,9 +2012,37 @@ export function Canvas({
     lastPointerRef.current = { point: null, nodeId: null };
     setHoverPoint((prev) => (prev === null ? prev : null));
     setHoverNodeId((prev) => (prev === null ? prev : null));
+    setHoveredBoneId((prev) => (prev === null ? prev : null));
+    setHoveredRigNodeId((prev) => (prev === null ? prev : null));
   };
 
   const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (rigDragRef.current) {
+      const drag = rigDragRef.current;
+      rigDragRef.current = null;
+      releaseCapturedPointer();
+      if (drag.kind === 'create' && rigEditor?.active) {
+        const endPt = toCanvasPoint(event.currentTarget, event.clientX, event.clientY);
+        setDraftCreateBone(null);
+        rigEditor.onCreateBoneFromDrag(drag.start, endPt, {
+          rigId: drag.rigId,
+          parentBoneId: drag.parentBoneId,
+        });
+      } else if (drag.kind === 'edit-root-anchor' && rigEditor?.active) {
+        if (!drag.moved && toolId === 'bone-anchor') {
+          rigEditor.onToggleRootAnchorPinned(drag.rigId);
+        } else if (drag.moved) {
+          rigEditor.onCommitRigEdit?.();
+        }
+      } else if (
+        drag.kind === 'edit-tail' ||
+        drag.kind === 'edit-rotate' ||
+        drag.kind === 'edit-head'
+      ) {
+        rigEditor?.onCommitRigEdit?.();
+      }
+      return;
+    }
     if (motionPathDragRef.current) {
       motionPathDragRef.current = null;
       releaseCapturedPointer();
@@ -1680,6 +2059,12 @@ export function Canvas({
   };
 
   const cancelPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (rigDragRef.current) {
+      rigDragRef.current = null;
+      setDraftCreateBone(null);
+      releaseCapturedPointer();
+      return;
+    }
     if (motionPathDragRef.current) {
       motionPathDragRef.current = null;
       releaseCapturedPointer();
@@ -2186,6 +2571,24 @@ export function Canvas({
             morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
             morphVertexInteractive={Boolean(onPickMorphStartVertex)}
           />
+
+          {rigEditor?.active && (
+            <BoneCanvasOverlay
+              rigs={rigEditor.rigs}
+              evaluatedRigs={rigEditor.evaluatedRigs}
+              canvasNodes={canvasNodes}
+              toolId={toolId}
+              selectedRigId={rigEditor.selectedRigId}
+              selectedBoneId={rigEditor.selectedBoneId}
+              reparentSourceBoneId={rigEditor.reparentSourceBoneId}
+              activePosesByRigId={rigEditor.activePosesByRigId}
+              draftCreateBone={draftCreateBone}
+              hoveredBoneId={hoveredBoneId}
+              hoveredNodeId={hoveredRigNodeId}
+              invZoom={invZoom}
+              interactive={isAnimationCanvasToolId(toolId)}
+            />
+          )}
 
           {inlineEditNode && inlineTextEdit && (
             <foreignObject

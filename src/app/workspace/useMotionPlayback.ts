@@ -24,6 +24,7 @@ import {
   upsertKeyframeInClip,
   type MotionPresetDefinition,
 } from '../../engines/animation';
+import type { DocumentRigsEvaluationResult } from '../../engines/rig';
 import {
   checkNodeMorphSupport,
   createMorphPresetSnapshot,
@@ -61,6 +62,42 @@ export interface EvaluateWorkspacePlaybackDocumentParams {
   readonly rigPosesByRigId?: Readonly<DocumentRigPoseInput>;
 }
 
+export interface EvaluatedWorkspacePlaybackResult {
+  readonly document: FolioDocument;
+  readonly rigs: DocumentRigsEvaluationResult | null;
+}
+
+/**
+ * Single-pass playback + Native Rig FK evaluator returning both the composed
+ * document AND the evaluated rig bone world coordinates so visual overlays can
+ * reuse the exact same FK evaluation without recomputing per frame.
+ */
+export function evaluateWorkspacePlaybackDocumentWithRigs({
+  document,
+  activeClip,
+  playheadMs,
+  isMotionSurfaceActive,
+  isPlaying,
+  previewActive,
+  rigPosesByRigId = EMPTY_RIG_POSES,
+}: EvaluateWorkspacePlaybackDocumentParams): EvaluatedWorkspacePlaybackResult {
+  const shouldEvaluateClips = Boolean(
+    isMotionSurfaceActive && activeClip && (isPlaying || previewActive),
+  );
+  const hasDocumentRigs = Boolean(document.rigs && document.rigs.length > 0);
+  if (!shouldEvaluateClips && !hasDocumentRigs) {
+    return { document, rigs: null };
+  }
+  const clips = shouldEvaluateClips && activeClip ? [activeClip] : undefined;
+  const evaluated = evaluateDocumentWithRigsAtTime(document, clips, playheadMs, rigPosesByRigId, {
+    exactTime: true,
+  });
+  return {
+    document: evaluated.document,
+    rigs: evaluated.rigs,
+  };
+}
+
 /**
  * Unified playback evaluation bridge for Main Canvas, Component Master Canvas,
  * and Animation Workspace. Evaluates Base AST -> Keyframe Clip -> Native Rig FK ->
@@ -69,26 +106,10 @@ export interface EvaluateWorkspacePlaybackDocumentParams {
  * When a document has no rigs and playback/preview is inactive, returns the exact
  * input `document` reference (100% Phase 1 parity, zero overhead).
  */
-export function evaluateWorkspacePlaybackDocument({
-  document,
-  activeClip,
-  playheadMs,
-  isMotionSurfaceActive,
-  isPlaying,
-  previewActive,
-  rigPosesByRigId = EMPTY_RIG_POSES,
-}: EvaluateWorkspacePlaybackDocumentParams): FolioDocument {
-  const shouldEvaluateClips = Boolean(
-    isMotionSurfaceActive && activeClip && (isPlaying || previewActive),
-  );
-  const hasDocumentRigs = Boolean(document.rigs && document.rigs.length > 0);
-  if (!shouldEvaluateClips && !hasDocumentRigs) {
-    return document;
-  }
-  const clips = shouldEvaluateClips && activeClip ? [activeClip] : undefined;
-  return evaluateDocumentWithRigsAtTime(document, clips, playheadMs, rigPosesByRigId, {
-    exactTime: true,
-  }).document;
+export function evaluateWorkspacePlaybackDocument(
+  params: EvaluateWorkspacePlaybackDocumentParams,
+): FolioDocument {
+  return evaluateWorkspacePlaybackDocumentWithRigs(params).document;
 }
 
 export interface AutoKeyCaptureResult {
@@ -107,6 +128,7 @@ export interface MotionPlaybackController {
   isPlaying: boolean;
   previewActive: boolean;
   animatedMainDocument: FolioDocument;
+  evaluatedRigs?: DocumentRigsEvaluationResult | null;
   toggleMotionOpen: () => void;
   toggleAutoKey: () => void;
   closeMotion: () => void;
@@ -252,9 +274,9 @@ export function useMotionPlayback({
     };
   }, [isMotionSurfaceActive, isPlaying, activeClip?.id, activeClip?.durationMs, activeClip?.loop]);
 
-  const animatedMainDocument = useMemo(
+  const playbackEvaluation = useMemo(
     () =>
-      evaluateWorkspacePlaybackDocument({
+      evaluateWorkspacePlaybackDocumentWithRigs({
         document: activePage.document,
         activeClip,
         playheadMs,
@@ -273,6 +295,8 @@ export function useMotionPlayback({
       rigPosesByRigId,
     ],
   );
+  const animatedMainDocument = playbackEvaluation.document;
+  const evaluatedRigs = playbackEvaluation.rigs;
 
   const toggleMotionOpen = useCallback(() => {
     setMotionOpen((open) => {
@@ -917,6 +941,7 @@ export function useMotionPlayback({
     isPlaying,
     previewActive,
     animatedMainDocument,
+    evaluatedRigs,
     toggleMotionOpen,
     toggleAutoKey,
     closeMotion,

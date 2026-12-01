@@ -175,6 +175,15 @@ export const STUDIO_TOOL_KEYBINDINGS: Readonly<Record<CanvasToolId, readonly str
   measure: ['M'],
   hand: ['H'],
   'scrubby-zoom': ['Z'],
+  'bone-select': ['V'],
+  'bone-create': ['B'],
+  'bone-edit': ['E'],
+  'bone-joint': ['J'],
+  'bone-reparent': ['R'],
+  'bone-bind': ['G'],
+  'bone-unbind': ['U'],
+  'bone-pose': ['P'],
+  'bone-anchor': ['A'],
 };
 
 const TOOL_CATEGORY_MAP: Readonly<Record<CanvasToolId, ShortcutActionCategoryId>> = {
@@ -208,6 +217,15 @@ const TOOL_CATEGORY_MAP: Readonly<Record<CanvasToolId, ShortcutActionCategoryId>
   measure: 'drawing-shapes',
   hand: 'selection-navigation',
   'scrubby-zoom': 'selection-navigation',
+  'bone-select': 'selection-navigation',
+  'bone-create': 'arrange-transform',
+  'bone-edit': 'arrange-transform',
+  'bone-joint': 'arrange-transform',
+  'bone-reparent': 'arrange-transform',
+  'bone-bind': 'layers-masking',
+  'bone-unbind': 'layers-masking',
+  'bone-pose': 'arrange-transform',
+  'bone-anchor': 'arrange-transform',
 };
 
 function buildToolShortcutsForWorkspace(workspace: 'main' | 'component'): KeyboardShortcutEntry[] {

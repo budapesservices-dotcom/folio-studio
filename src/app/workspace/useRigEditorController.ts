@@ -1,0 +1,801 @@
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import type {
+  BoneJointType,
+  BonePose,
+  DocumentRigPoseInput,
+  FolioDocument,
+  RigDefinition,
+} from '../../core/document/types';
+import {
+  addBoneToHierarchy,
+  addBoneToRigFromDrag,
+  bindNodeToBone,
+  buildDefaultJointConfig,
+  createRigFromDrag,
+  deleteBoneSafely,
+  getBoneDeletionImpact,
+  hasNonRestPose,
+  reparentBonePreserveRestPose,
+  unbindAllNodesFromBone,
+  unbindNodeFromRig,
+  updateBoneProperties,
+  updateRigRootAnchor,
+  type BonePropertiesPatch,
+  type DocumentRigsEvaluationResult,
+  type Point2D,
+} from '../../engines/rig';
+import type { InstanceRigPoseMap } from '../../engines/canvas/artwork';
+import type { CanvasRigEditorProps } from '../../engines/canvas/BoneCanvasOverlay';
+import type { CanvasToolId, WorkspaceToolMode } from '../../engines/canvas/tools/types';
+import type { EditorTarget } from '../editorContext';
+import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
+
+const JOINT_CYCLE: readonly BoneJointType[] = ['hinge', 'slider', 'free', 'fixed'];
+
+export interface UseRigEditorControllerOptions {
+  activeEditorId: EditorTarget;
+  animationWorkspaceOpen: boolean;
+  editingComponentId: string | null;
+  activeCanvasToolId: CanvasToolId;
+  mainDocument: FolioDocument;
+  componentDocument: FolioDocument;
+  mainSelectedNodeIds: readonly string[];
+  componentSelectedNodeIds: readonly string[];
+  mainCommandClient: MainCanvasCommandClient;
+  componentCommandClient: MainCanvasCommandClient;
+  evaluatedMainRigs: DocumentRigsEvaluationResult | null;
+  evaluatedComponentRigs: DocumentRigsEvaluationResult | null;
+  pageRigModeActive: boolean;
+  setPageRigModeActive: (next: boolean | ((prev: boolean) => boolean)) => void;
+  mainRigPosesByRigId: DocumentRigPoseInput;
+  setMainRigPosesByRigId: (
+    next: DocumentRigPoseInput | ((prev: DocumentRigPoseInput) => DocumentRigPoseInput),
+  ) => void;
+  componentRigPosesByRigId: DocumentRigPoseInput;
+  setComponentRigPosesByRigId: (
+    next: DocumentRigPoseInput | ((prev: DocumentRigPoseInput) => DocumentRigPoseInput),
+  ) => void;
+  onNotice: (message: string) => void;
+}
+
+export function useRigEditorController({
+  activeEditorId,
+  animationWorkspaceOpen,
+  editingComponentId,
+  activeCanvasToolId,
+  mainDocument,
+  componentDocument,
+  mainSelectedNodeIds,
+  componentSelectedNodeIds,
+  mainCommandClient,
+  componentCommandClient,
+  evaluatedMainRigs,
+  evaluatedComponentRigs,
+  pageRigModeActive,
+  setPageRigModeActive,
+  mainRigPosesByRigId,
+  setMainRigPosesByRigId,
+  componentRigPosesByRigId,
+  setComponentRigPosesByRigId,
+  onNotice,
+}: UseRigEditorControllerOptions) {
+  const [leftPanelTab, setLeftPanelTab] = useState<'layers' | 'rig'>('layers');
+  const [selectedRigIdByScope, setSelectedRigIdByScope] = useState<Record<EditorTarget, string | null>>({
+    main: null,
+    component: null,
+  });
+  const [selectedBoneIdByScope, setSelectedBoneIdByScope] = useState<Record<EditorTarget, string | null>>({
+    main: null,
+    component: null,
+  });
+  const [reparentSourceBoneId, setReparentSourceBoneId] = useState<string | null>(null);
+  const [instanceRigPosesByPath, setInstanceRigPosesByPath] = useState<InstanceRigPoseMap>({});
+
+  const activeScope: EditorTarget = animationWorkspaceOpen ? 'component' : activeEditorId;
+  const isComponentRigContext = Boolean(animationWorkspaceOpen && editingComponentId);
+  const isPageRigContext = activeEditorId === 'main' && pageRigModeActive && !animationWorkspaceOpen;
+  const workspaceToolMode: WorkspaceToolMode =
+    isComponentRigContext || isPageRigContext ? 'animation' : 'design';
+
+  const mainRigs = mainDocument.rigs ?? [];
+  const componentRigs = componentDocument.rigs ?? [];
+  const activeDocument = activeScope === 'component' ? componentDocument : mainDocument;
+  const activeRigs = activeScope === 'component' ? componentRigs : mainRigs;
+  const activePosesByRigId =
+    activeScope === 'component' ? componentRigPosesByRigId : mainRigPosesByRigId;
+  const activeSelectedNodeIds =
+    activeScope === 'component' ? componentSelectedNodeIds : mainSelectedNodeIds;
+
+  // Auto-switch left panel tab contextually when entering/leaving Animation / Rig Mode.
+  useEffect(() => {
+    if (workspaceToolMode === 'animation') {
+      setLeftPanelTab('rig');
+    } else {
+      setLeftPanelTab('layers');
+      setReparentSourceBoneId(null);
+    }
+  }, [workspaceToolMode]);
+
+  // Clear pending reparent source if tool changes away from reparent.
+  useEffect(() => {
+    if (activeCanvasToolId !== 'bone-reparent' && reparentSourceBoneId !== null) {
+      setReparentSourceBoneId(null);
+    }
+  }, [activeCanvasToolId, reparentSourceBoneId]);
+
+  // Reset transient component rig poses when switching Component Master.
+  useEffect(() => {
+    setComponentRigPosesByRigId({});
+    setReparentSourceBoneId(null);
+  }, [editingComponentId]);
+
+  // Reconcile selected rig/bone IDs against actual documents (handles Undo/Redo, page switches, deletes).
+  const resolvedMainSelection = useMemo(() => {
+    if (mainRigs.length === 0) return { rigId: null, boneId: null };
+    const rig =
+      mainRigs.find((entry) => entry.id === selectedRigIdByScope.main) ?? mainRigs[0];
+    const bone =
+      selectedBoneIdByScope.main && rig.bones.some((b) => b.id === selectedBoneIdByScope.main)
+        ? selectedBoneIdByScope.main
+        : rig.bones[0]?.id ?? null;
+    return { rigId: rig.id, boneId: bone };
+  }, [mainRigs, selectedRigIdByScope.main, selectedBoneIdByScope.main]);
+
+  const resolvedComponentSelection = useMemo(() => {
+    if (componentRigs.length === 0) return { rigId: null, boneId: null };
+    const rig =
+      componentRigs.find((entry) => entry.id === selectedRigIdByScope.component) ?? componentRigs[0];
+    const bone =
+      selectedBoneIdByScope.component &&
+      rig.bones.some((b) => b.id === selectedBoneIdByScope.component)
+        ? selectedBoneIdByScope.component
+        : rig.bones[0]?.id ?? null;
+    return { rigId: rig.id, boneId: bone };
+  }, [componentRigs, selectedRigIdByScope.component, selectedBoneIdByScope.component]);
+
+  const activeSelectedRigId =
+    activeScope === 'component' ? resolvedComponentSelection.rigId : resolvedMainSelection.rigId;
+  const activeSelectedBoneId =
+    activeScope === 'component' ? resolvedComponentSelection.boneId : resolvedMainSelection.boneId;
+
+  const activeRig = useMemo(
+    () => activeRigs.find((entry) => entry.id === activeSelectedRigId) ?? null,
+    [activeRigs, activeSelectedRigId],
+  );
+  const activeBone = useMemo(
+    () => activeRig?.bones.find((entry) => entry.id === activeSelectedBoneId) ?? null,
+    [activeRig, activeSelectedBoneId],
+  );
+
+  const getScopeContext = useCallback(
+    (scope: EditorTarget = activeScope) => ({
+      scope,
+      document: scope === 'component' ? componentDocument : mainDocument,
+      rigs: scope === 'component' ? componentRigs : mainRigs,
+      client: scope === 'component' ? componentCommandClient : mainCommandClient,
+      selectedRigId:
+        scope === 'component' ? resolvedComponentSelection.rigId : resolvedMainSelection.rigId,
+      selectedBoneId:
+        scope === 'component' ? resolvedComponentSelection.boneId : resolvedMainSelection.boneId,
+      selectedNodeIds: scope === 'component' ? componentSelectedNodeIds : mainSelectedNodeIds,
+      setPoses:
+        scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId,
+    }),
+    [
+      activeScope,
+      componentDocument,
+      mainDocument,
+      componentRigs,
+      mainRigs,
+      componentCommandClient,
+      mainCommandClient,
+      resolvedComponentSelection,
+      resolvedMainSelection,
+      componentSelectedNodeIds,
+      mainSelectedNodeIds,
+    ],
+  );
+
+  const selectRigAndBone = useCallback(
+    (rigId: string | null, boneId: string | null, scope: EditorTarget = activeScope) => {
+      setSelectedRigIdByScope((prev) => (prev[scope] === rigId ? prev : { ...prev, [scope]: rigId }));
+      setSelectedBoneIdByScope((prev) =>
+        prev[scope] === boneId ? prev : { ...prev, [scope]: boneId },
+      );
+    },
+    [activeScope],
+  );
+
+  const createNewRig = useCallback(
+    (scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const centerX = Math.round(ctx.document.width * 0.5);
+      const centerY = Math.round(ctx.document.height * 0.5);
+      const { rig, rootBoneId } = createRigFromDrag(
+        { x: centerX - 40, y: centerY },
+        { x: centerX + 50, y: centerY },
+        {
+          name: `Rig ${ctx.rigs.length + 1}`,
+          rootBoneName: 'Root Bone',
+        },
+      );
+      const result = ctx.client.createRig(rig, `Create rig "${rig.name}"`);
+      if (result.status === 'applied') {
+        selectRigAndBone(rig.id, rootBoneId, scope);
+        onNotice(`Created "${rig.name}" with Root Bone.`);
+      }
+    },
+    [activeScope, getScopeContext, selectRigAndBone, onNotice],
+  );
+
+  const deleteRig = useCallback(
+    (rigId: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return;
+      const result = ctx.client.deleteRig(rigId, `Delete rig "${rig.name}"`);
+      if (result.status === 'applied') {
+        ctx.setPoses((prev) => {
+          if (!(rigId in prev)) return prev;
+          const next = { ...prev };
+          delete next[rigId];
+          return next;
+        });
+        onNotice(`Deleted rig "${rig.name}".`);
+      }
+    },
+    [activeScope, getScopeContext, onNotice],
+  );
+
+  const updateRig = useCallback(
+    (rig: RigDefinition, description: string, coalesceKey?: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      ctx.client.updateRig(rig, description, coalesceKey);
+    },
+    [activeScope, getScopeContext],
+  );
+
+  const commitRigEdit = useCallback(
+    (scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      ctx.client.commitEdit('Commit rig edit');
+    },
+    [activeScope, getScopeContext],
+  );
+
+  const createBoneFromDrag = useCallback(
+    (
+      start: Point2D,
+      end: Point2D,
+      options?: { rigId?: string | null; parentBoneId?: string | null },
+      scope: EditorTarget = activeScope,
+    ) => {
+      const ctx = getScopeContext(scope);
+      const targetRigId = options?.rigId ?? ctx.selectedRigId;
+      const existingRig = targetRigId ? ctx.rigs.find((entry) => entry.id === targetRigId) : null;
+      if (!existingRig) {
+        const { rig, rootBoneId } = createRigFromDrag(start, end, {
+          name: `Rig ${ctx.rigs.length + 1}`,
+          rootBoneName: 'Root Bone',
+        });
+        const rootBone = rig.bones.find((b) => b.id === rootBoneId);
+        const result = ctx.client.createRig(rig, `Create rig "${rig.name}"`);
+        if (result.status === 'applied') {
+          selectRigAndBone(rig.id, rootBoneId, scope);
+          onNotice(`Created "${rig.name}" with "${rootBone?.name ?? 'Root Bone'}".`);
+        }
+        return;
+      }
+
+      const parentBoneId =
+        options?.parentBoneId && existingRig.bones.some((b) => b.id === options.parentBoneId)
+          ? options.parentBoneId
+          : ctx.selectedBoneId && existingRig.bones.some((b) => b.id === ctx.selectedBoneId)
+            ? ctx.selectedBoneId
+            : existingRig.rootBoneId;
+
+      const { rig: nextRig, boneId } = addBoneToRigFromDrag(existingRig, start, end, { parentBoneId });
+      const createdBone = nextRig.bones.find((b) => b.id === boneId);
+      const result = ctx.client.updateRig(nextRig, `Create bone "${createdBone?.name ?? 'Bone'}"`);
+      if (result.status === 'applied') {
+        selectRigAndBone(nextRig.id, boneId, scope);
+        onNotice(`Added "${createdBone?.name ?? 'Bone'}" to "${nextRig.name}".`);
+      }
+    },
+    [activeScope, getScopeContext, selectRigAndBone, onNotice],
+  );
+
+  const addChildBone = useCallback(
+    (rigId: string, parentBoneId: string | null, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return;
+      const { rig: nextRig, boneId } = addBoneToHierarchy(rig, parentBoneId, 'child');
+      const createdBone = nextRig.bones.find((b) => b.id === boneId);
+      const result = ctx.client.updateRig(nextRig, `Add child bone "${createdBone?.name ?? 'Bone'}"`);
+      if (result.status === 'applied') {
+        selectRigAndBone(nextRig.id, boneId, scope);
+      }
+    },
+    [activeScope, getScopeContext, selectRigAndBone],
+  );
+
+  const addSiblingBone = useCallback(
+    (rigId: string, referenceBoneId: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      const refBone = rig?.bones.find((entry) => entry.id === referenceBoneId);
+      if (!rig || !refBone) return;
+      const { rig: nextRig, boneId } = addBoneToHierarchy(rig, referenceBoneId, 'sibling');
+      const createdBone = nextRig.bones.find((b) => b.id === boneId);
+      const result = ctx.client.updateRig(nextRig, `Add sibling bone "${createdBone?.name ?? 'Bone'}"`);
+      if (result.status === 'applied') {
+        selectRigAndBone(nextRig.id, boneId, scope);
+      }
+    },
+    [activeScope, getScopeContext, selectRigAndBone],
+  );
+
+  const updateBoneProps = useCallback(
+    (
+      rigId: string,
+      boneId: string,
+      patch: BonePropertiesPatch,
+      description = 'Update bone properties',
+      coalesceKey?: string,
+      scope: EditorTarget = activeScope,
+    ) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return;
+      const nextRig = updateBoneProperties(rig, boneId, patch);
+      ctx.client.updateRig(nextRig, description, coalesceKey);
+    },
+    [activeScope, getScopeContext],
+  );
+
+  const cycleBoneJoint = useCallback(
+    (rigId: string, boneId: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      const bone = rig?.bones.find((entry) => entry.id === boneId);
+      if (!rig || !bone) return;
+      selectRigAndBone(rigId, boneId, scope);
+      const currentIdx = JOINT_CYCLE.indexOf(bone.joint.type);
+      const nextType = JOINT_CYCLE[(currentIdx + 1) % JOINT_CYCLE.length];
+      const nextRig = updateBoneProperties(rig, boneId, {
+        joint: buildDefaultJointConfig(nextType),
+      });
+      ctx.client.updateRig(nextRig, `Change "${bone.name}" joint to ${nextType}`);
+      onNotice(`"${bone.name}" joint set to ${nextType}.`);
+    },
+    [activeScope, getScopeContext, selectRigAndBone, onNotice],
+  );
+
+  const reparentBone = useCallback(
+    (
+      rigId: string,
+      boneId: string,
+      newParentBoneId: string | null,
+      scope: EditorTarget = activeScope,
+    ): boolean => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return false;
+      const result = reparentBonePreserveRestPose(rig, boneId, newParentBoneId);
+      if (!result.ok) {
+        onNotice(result.reason ?? 'Unable to reparent bone.');
+        return false;
+      }
+      const cmd = ctx.client.updateRig(result.rig, 'Reparent bone');
+      if (cmd.status === 'applied') {
+        const boneName = rig.bones.find((b) => b.id === boneId)?.name ?? 'Bone';
+        const parentName = newParentBoneId
+          ? rig.bones.find((b) => b.id === newParentBoneId)?.name ?? 'Parent'
+          : 'Root';
+        onNotice(`Reparented "${boneName}" under ${parentName}.`);
+        return true;
+      }
+      return false;
+    },
+    [activeScope, getScopeContext, onNotice],
+  );
+
+  const handleReparentBoneClick = useCallback(
+    (rigId: string, targetBoneId: string | null, scope: EditorTarget = activeScope) => {
+      if (!reparentSourceBoneId) {
+        if (!targetBoneId) return;
+        selectRigAndBone(rigId, targetBoneId, scope);
+        setReparentSourceBoneId(targetBoneId);
+        onNotice('Select a target parent bone (or click empty canvas to detach to root).');
+        return;
+      }
+      if (targetBoneId === reparentSourceBoneId) {
+        setReparentSourceBoneId(null);
+        onNotice('Cancelled bone reparenting.');
+        return;
+      }
+      reparentBone(rigId, reparentSourceBoneId, targetBoneId, scope);
+      setReparentSourceBoneId(null);
+    },
+    [activeScope, reparentSourceBoneId, selectRigAndBone, reparentBone, onNotice],
+  );
+
+  const deleteBone = useCallback(
+    (
+      rigId: string,
+      boneId: string,
+      strategy: 'reparent-children' | 'delete-subtree' = 'reparent-children',
+      scope: EditorTarget = activeScope,
+    ) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return;
+      const bone = rig.bones.find((entry) => entry.id === boneId);
+      if (!bone) return;
+      const impact = getBoneDeletionImpact(rig, boneId, strategy);
+      const deleted = deleteBoneSafely(rig, boneId, strategy);
+      if (deleted.deleteRig) {
+        const res = ctx.client.deleteRig(rigId, `Delete rig "${rig.name}" (last bone removed)`);
+        if (res.status === 'applied') {
+          ctx.setPoses((prev) => {
+            if (!(rigId in prev)) return prev;
+            const next = { ...prev };
+            delete next[rigId];
+            return next;
+          });
+          onNotice(`Removed last bone and deleted rig "${rig.name}".`);
+        }
+        return;
+      }
+      if (!deleted.nextRig) return;
+      const res = ctx.client.updateRig(deleted.nextRig, `Delete bone "${bone.name}"`);
+      if (res.status === 'applied') {
+        ctx.setPoses((prev) => {
+          const rigPoses = prev[rigId];
+          if (!rigPoses) return prev;
+          const nextRigPoses = { ...rigPoses };
+          let changed = false;
+          for (const removedId of deleted.deletedBoneIds) {
+            if (removedId in nextRigPoses) {
+              delete nextRigPoses[removedId];
+              changed = true;
+            }
+          }
+          if (!changed) return prev;
+          return { ...prev, [rigId]: nextRigPoses };
+        });
+        const nextSelectedId =
+          bone.parentBoneId && deleted.nextRig.bones.some((b) => b.id === bone.parentBoneId)
+            ? bone.parentBoneId
+            : deleted.nextRig.rootBoneId;
+        selectRigAndBone(rigId, nextSelectedId, scope);
+        if (impact.affectedBindingCount > 0) {
+          onNotice(
+            `Deleted "${bone.name}" and detached ${impact.affectedBindingCount} object binding${impact.affectedBindingCount === 1 ? '' : 's'}.`,
+          );
+        } else {
+          onNotice(`Deleted bone "${bone.name}".`);
+        }
+      }
+    },
+    [activeScope, getScopeContext, selectRigAndBone, onNotice],
+  );
+
+  const updateRootAnchor = useCallback(
+    (
+      rigId: string,
+      patch: Partial<{ x: number; y: number; rotationDeg: number; pinned: boolean }>,
+      coalesceKey?: string,
+      scope: EditorTarget = activeScope,
+    ) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return;
+      const nextRig = updateRigRootAnchor(rig, patch);
+      ctx.client.updateRig(nextRig, `Update root anchor for "${rig.name}"`, coalesceKey);
+    },
+    [activeScope, getScopeContext],
+  );
+
+  const toggleRootAnchorPinned = useCallback(
+    (rigId: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return;
+      const nextPinned = !rig.rootAnchor.pinned;
+      updateRootAnchor(rigId, { pinned: nextPinned }, undefined, scope);
+      onNotice(nextPinned ? `Pinned root anchor on "${rig.name}".` : `Unpinned root anchor on "${rig.name}".`);
+    },
+    [activeScope, getScopeContext, updateRootAnchor, onNotice],
+  );
+
+  const bindNode = useCallback(
+    (rigId: string, boneId: string, nodeId: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      const bone = rig?.bones.find((entry) => entry.id === boneId);
+      const node = ctx.document.nodes.find((entry) => entry.id === nodeId);
+      if (!rig || !bone || !node) {
+        onNotice('Select a bone and a valid Canvas layer to bind.');
+        return;
+      }
+      const bindResult = bindNodeToBone(rig, boneId, node);
+      if (!bindResult.ok) {
+        if (bindResult.reason) onNotice(bindResult.reason);
+        return;
+      }
+      const res = ctx.client.updateRig(bindResult.rig, `Bind "${node.name}" to "${bone.name}"`);
+      if (res.status === 'applied') {
+        onNotice(`Bound "${node.name}" to "${bone.name}".`);
+      }
+    },
+    [activeScope, getScopeContext, onNotice],
+  );
+
+  const bindNodeToSelectedBone = useCallback(
+    (nodeId: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      if (!ctx.selectedRigId || !ctx.selectedBoneId) {
+        onNotice('Select a bone first before binding an object.');
+        return;
+      }
+      bindNode(ctx.selectedRigId, ctx.selectedBoneId, nodeId, scope);
+    },
+    [activeScope, getScopeContext, bindNode, onNotice],
+  );
+
+  const unbindNode = useCallback(
+    (rigId: string, nodeId: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return;
+      const unbindResult = unbindNodeFromRig(rig, nodeId);
+      if (!unbindResult.removed) {
+        onNotice('Object is not bound to this rig.');
+        return;
+      }
+      const nodeName = ctx.document.nodes.find((n) => n.id === nodeId)?.name ?? nodeId;
+      const res = ctx.client.updateRig(unbindResult.rig, `Unbind "${nodeName}"`);
+      if (res.status === 'applied') {
+        onNotice(`Unbound "${nodeName}" from "${rig.name}".`);
+      }
+    },
+    [activeScope, getScopeContext, onNotice],
+  );
+
+  const unbindNodeOrBone = useCallback(
+    (target: { nodeId?: string; rigId?: string; boneId?: string }, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      if (target.nodeId) {
+        const ownerRig = ctx.rigs.find((rig) =>
+          rig.bindings.some((binding) => binding.targetNodeId === target.nodeId),
+        );
+        if (!ownerRig) {
+          onNotice('Clicked object has no bone binding.');
+          return;
+        }
+        unbindNode(ownerRig.id, target.nodeId, scope);
+        return;
+      }
+      if (target.rigId && target.boneId) {
+        const rig = ctx.rigs.find((entry) => entry.id === target.rigId);
+        if (!rig) return;
+        const unbindAll = unbindAllNodesFromBone(rig, target.boneId);
+        if (unbindAll.removedCount === 0) {
+          onNotice('Selected bone has no bound objects.');
+          return;
+        }
+        const boneName = rig.bones.find((b) => b.id === target.boneId)?.name ?? 'Bone';
+        const res = ctx.client.updateRig(unbindAll.rig, `Unbind all objects from "${boneName}"`);
+        if (res.status === 'applied') {
+          onNotice(`Unbound all objects from "${boneName}".`);
+        }
+      }
+    },
+    [activeScope, getScopeContext, unbindNode, onNotice],
+  );
+
+  const updateLiveBonePose = useCallback(
+    (rigId: string, boneId: string, pose: BonePose, scope: EditorTarget = activeScope) => {
+      const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      setter((prev) => ({
+        ...prev,
+        [rigId]: {
+          ...(prev[rigId] ?? {}),
+          [boneId]: pose,
+        },
+      }));
+    },
+    [activeScope],
+  );
+
+  const resetBonePose = useCallback(
+    (rigId: string, boneId: string, scope: EditorTarget = activeScope) => {
+      const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      setter((prev) => {
+        const rigPoses = prev[rigId];
+        if (!rigPoses || !(boneId in rigPoses)) return prev;
+        const nextRigPoses = { ...rigPoses };
+        delete nextRigPoses[boneId];
+        return { ...prev, [rigId]: nextRigPoses };
+      });
+    },
+    [activeScope],
+  );
+
+  const resetRigPose = useCallback(
+    (rigId: string, scope: EditorTarget = activeScope) => {
+      const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      setter((prev) => {
+        if (!(rigId in prev)) return prev;
+        const next = { ...prev };
+        delete next[rigId];
+        return next;
+      });
+      onNotice('Reset rig to rest pose.');
+    },
+    [activeScope, onNotice],
+  );
+
+  const resetAllPoses = useCallback(
+    (scope: EditorTarget = activeScope) => {
+      const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      setter({});
+      onNotice('Reset all rigs to rest pose.');
+    },
+    [activeScope, onNotice],
+  );
+
+  const updateInstanceRigPose = useCallback(
+    (instancePath: string, rigId: string, boneId: string, pose: BonePose) => {
+      setInstanceRigPosesByPath((prev) => ({
+        ...prev,
+        [instancePath]: {
+          ...(prev[instancePath] ?? {}),
+          [rigId]: {
+            ...(prev[instancePath]?.[rigId] ?? {}),
+            [boneId]: pose,
+          },
+        },
+      }));
+    },
+    [],
+  );
+
+  const resetInstanceRigPoses = useCallback(
+    (instancePath: string) => {
+      setInstanceRigPosesByPath((prev) => {
+        if (!(instancePath in prev)) return prev;
+        const next = { ...prev };
+        delete next[instancePath];
+        return next;
+      });
+      onNotice('Reset component instance rig pose.');
+    },
+    [onNotice],
+  );
+
+  const activeRigHasLivePose = useMemo(
+    () => Boolean(activeRig && hasNonRestPose(activePosesByRigId, activeRig.id)),
+    [activeRig, activePosesByRigId],
+  );
+
+  const buildCanvasRigEditorProps = useCallback(
+    (scope: EditorTarget): CanvasRigEditorProps => {
+      const isMain = scope === 'main';
+      const rigs = isMain ? mainRigs : componentRigs;
+      const evaluatedRigs = isMain ? evaluatedMainRigs : evaluatedComponentRigs;
+      const selection = isMain ? resolvedMainSelection : resolvedComponentSelection;
+      const active = isMain ? isPageRigContext : isComponentRigContext;
+      const poses = isMain ? mainRigPosesByRigId : componentRigPosesByRigId;
+      return {
+        active,
+        rigs,
+        evaluatedRigs,
+        selectedRigId: selection.rigId,
+        selectedBoneId: selection.boneId,
+        reparentSourceBoneId: activeScope === scope ? reparentSourceBoneId : null,
+        activePosesByRigId: poses,
+        onSelectBone: (rigId, boneId) => selectRigAndBone(rigId, boneId, scope),
+        onCreateBoneFromDrag: (start, end, opts) => createBoneFromDrag(start, end, opts, scope),
+        onUpdateRig: (rig, desc, coalesceKey) => updateRig(rig, desc, coalesceKey, scope),
+        onCycleBoneJoint: (rigId, boneId) => cycleBoneJoint(rigId, boneId, scope),
+        onReparentBoneClick: (rigId, targetBoneId) => handleReparentBoneClick(rigId, targetBoneId, scope),
+        onBindNodeToSelectedBone: (nodeId) => bindNodeToSelectedBone(nodeId, scope),
+        onUnbindNodeOrBone: (target) => unbindNodeOrBone(target, scope),
+        onUpdateLiveBonePose: (rigId, boneId, pose) => updateLiveBonePose(rigId, boneId, pose, scope),
+        onToggleRootAnchorPinned: (rigId) => toggleRootAnchorPinned(rigId, scope),
+        onCommitRigEdit: () => commitRigEdit(scope),
+        onNotice,
+      };
+    },
+    [
+      mainRigs,
+      componentRigs,
+      evaluatedMainRigs,
+      evaluatedComponentRigs,
+      resolvedMainSelection,
+      resolvedComponentSelection,
+      isPageRigContext,
+      isComponentRigContext,
+      mainRigPosesByRigId,
+      componentRigPosesByRigId,
+      activeScope,
+      reparentSourceBoneId,
+      selectRigAndBone,
+      createBoneFromDrag,
+      updateRig,
+      cycleBoneJoint,
+      handleReparentBoneClick,
+      bindNodeToSelectedBone,
+      unbindNodeOrBone,
+      updateLiveBonePose,
+      toggleRootAnchorPinned,
+      commitRigEdit,
+      onNotice,
+    ],
+  );
+
+  const mainCanvasRigEditorProps = useMemo(
+    () => buildCanvasRigEditorProps('main'),
+    [buildCanvasRigEditorProps],
+  );
+  const componentCanvasRigEditorProps = useMemo(
+    () => buildCanvasRigEditorProps('component'),
+    [buildCanvasRigEditorProps],
+  );
+
+  return {
+    activeScope,
+    workspaceToolMode,
+    pageRigModeActive,
+    setPageRigModeActive,
+    togglePageRigMode: useCallback(() => setPageRigModeActive((open) => !open), []),
+    leftPanelTab,
+    setLeftPanelTab,
+    rigPanelAvailable:
+      workspaceToolMode === 'animation' || activeRigs.length > 0,
+    activeDocument,
+    activeRigs,
+    activeRig,
+    activeBone,
+    activeSelectedRigId,
+    activeSelectedBoneId,
+    activeSelectedNodeIds,
+    activePosesByRigId,
+    activeRigHasLivePose,
+    mainRigPosesByRigId,
+    componentRigPosesByRigId,
+    instanceRigPosesByPath,
+    reparentSourceBoneId,
+    selectRigAndBone,
+    createNewRig,
+    deleteRig,
+    updateRig,
+    commitRigEdit,
+    createBoneFromDrag,
+    addChildBone,
+    addSiblingBone,
+    updateBoneProps,
+    cycleBoneJoint,
+    reparentBone,
+    deleteBone,
+    updateRootAnchor,
+    toggleRootAnchorPinned,
+    bindNode,
+    bindNodeToSelectedBone,
+    unbindNode,
+    unbindNodeOrBone,
+    updateLiveBonePose,
+    resetBonePose,
+    resetRigPose,
+    resetAllPoses,
+    updateInstanceRigPose,
+    resetInstanceRigPoses,
+    mainCanvasRigEditorProps,
+    componentCanvasRigEditorProps,
+  };
+}
+
+export type RigEditorController = ReturnType<typeof useRigEditorController>;

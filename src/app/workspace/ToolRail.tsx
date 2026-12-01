@@ -1,7 +1,7 @@
 import type { RefObject } from 'preact';
 import { lazy, memo, Suspense } from 'preact/compat';
 import { useRef } from 'preact/hooks';
-import type { CanvasToolId } from '../../core/tools/operationContract';
+import type { CanvasToolId, WorkspaceToolMode } from '../../core/tools/operationContract';
 import type { StudioTemplateDefinition, TemplateInsertMode } from '../../core/document/templates';
 import type { EditorTarget } from '../editorContext';
 import { StudioIcon } from './StudioIcon';
@@ -39,6 +39,7 @@ export interface ToolRailColorSwatchProps {
 export interface ToolRailProps {
   toolRailRef: RefObject<HTMLElement>;
   activeEditorId: EditorTarget;
+  workspaceMode?: WorkspaceToolMode;
   activeCanvasToolId: CanvasToolId;
   toolGroups: readonly ToolRailGroupDescriptor[];
   resolveTool: (toolId: CanvasToolId) => ToolRailToolDescriptor;
@@ -60,6 +61,7 @@ export interface ToolRailProps {
 interface ToolRailInnerProps {
   toolRailRef: RefObject<HTMLElement>;
   activeEditorId: EditorTarget;
+  workspaceMode: WorkspaceToolMode;
   activeCanvasToolId: CanvasToolId;
   toolGroups: readonly ToolRailGroupDescriptor[];
   toolRackOpen: string | null;
@@ -76,6 +78,7 @@ interface ToolRailInnerProps {
 const ToolRailInner = memo(function ToolRailInner({
   toolRailRef,
   activeEditorId,
+  workspaceMode,
   activeCanvasToolId,
   toolGroups,
   toolRackOpen,
@@ -88,6 +91,7 @@ const ToolRailInner = memo(function ToolRailInner({
   swatchStrokeWidth,
   propsRef,
 }: ToolRailInnerProps) {
+  const isAnimationMode = workspaceMode === 'animation';
   const resolveTool = (toolId: CanvasToolId) => propsRef.current.resolveTool(toolId);
   const onCloseTopMenus = () => propsRef.current.onCloseTopMenus();
   const onToggleToolRack = (groupId: string | null) => propsRef.current.onToggleToolRack(groupId);
@@ -99,7 +103,7 @@ const ToolRailInner = memo(function ToolRailInner({
   const onRedo = () => propsRef.current.onRedo();
   const onUpdateToolbarHint = (panel: string, description: string, shortcuts?: string[]) =>
     propsRef.current.onUpdateToolbarHint(panel, description, shortcuts);
-  const colorSwatch = hasColorSwatch
+  const colorSwatch = !isAnimationMode && hasColorSwatch
     ? {
         fillColor: swatchFillColor,
         strokeColor: swatchStrokeColor,
@@ -114,18 +118,35 @@ const ToolRailInner = memo(function ToolRailInner({
   return (
     <nav
       ref={toolRailRef}
-      class={'tool-rail' + (activeEditorId === 'component' ? ' is-component-studio' : '')}
+      class={
+        'tool-rail'
+        + (isAnimationMode ? ' is-animation-studio' : activeEditorId === 'component' ? ' is-component-studio' : '')
+      }
       data-workspace={activeEditorId}
-      aria-label="Tool Rack"
+      data-tool-mode={workspaceMode}
+      data-testid="studio-tool-rail"
+      aria-label={isAnimationMode ? 'Animation Tool Rack' : 'Tool Rack'}
       onMouseEnter={() => onUpdateToolbarHint(
-        activeEditorId === 'component' ? 'VECTOR STUDIO' : 'TOOL RACK',
-        activeEditorId === 'component'
-          ? 'Adobe Illustrator-grade Vector Craft Studio for Component Canvas: Pen, Curvature, Anchor Point, Pencil, Smooth, Scissors, Shapes, and Pathfinder.'
-          : 'Figma-grade Layout & Design Studio for Main Canvas: Selection, Frame, Shapes, Pen, Text, Eyedropper, Measure, and Navigation.',
+        isAnimationMode
+          ? 'ANIMATION & RIG TOOLS'
+          : activeEditorId === 'component'
+            ? 'VECTOR STUDIO'
+            : 'TOOL RACK',
+        isAnimationMode
+          ? 'Native Rig & Animation Tool Rack: Create bones, edit rest skeleton, configure joints, reparent hierarchy, bind objects, and pose live.'
+          : activeEditorId === 'component'
+            ? 'Adobe Illustrator-grade Vector Craft Studio for Component Canvas: Pen, Curvature, Anchor Point, Pencil, Smooth, Scissors, Shapes, and Pathfinder.'
+            : 'Figma-grade Layout & Design Studio for Main Canvas: Selection, Frame, Shapes, Pen, Text, Eyedropper, Measure, and Navigation.',
       )}
     >
-      <div class={'tool-rack-caption' + (activeEditorId === 'component' ? ' is-component' : '')}>
-        {activeEditorId === 'component' ? 'VECTOR' : 'PAGE'}
+      <div
+        class={
+          'tool-rack-caption'
+          + (isAnimationMode ? ' is-animation' : activeEditorId === 'component' ? ' is-component' : '')
+        }
+        data-testid="tool-rack-mode-caption"
+      >
+        {isAnimationMode ? 'RIG' : activeEditorId === 'component' ? 'VECTOR' : 'PAGE'}
       </div>
       {toolGroups.map((group) => {
         const activeInGroup = group.tools.includes(activeCanvasToolId);
@@ -137,8 +158,12 @@ const ToolRailInner = memo(function ToolRailInner({
             <button
               type="button"
               class={'tool-rack-group-trigger ' + (activeInGroup ? 'active' : '') + (toolRackOpen === group.id ? ' open' : '')}
+              data-testid={`tool-rack-btn-${group.tools[0]}`}
+              data-tool-id={group.tools[0]}
+              data-tool-group={group.id}
               title={isSingleTool ? `${primaryTool.label}${primaryTool.shortcut ? ` (${primaryTool.shortcut})` : ''}` : group.label + ' tools'}
-              aria-label={group.label + ' tools'}
+              aria-label={isSingleTool ? primaryTool.label : group.label + ' tools'}
+              aria-pressed={isSingleTool ? activeInGroup : undefined}
               aria-expanded={isSingleTool ? undefined : toolRackOpen === group.id}
               onClick={() => {
                 onCloseTopMenus();
@@ -149,9 +174,11 @@ const ToolRailInner = memo(function ToolRailInner({
                 }
               }}
               onMouseEnter={() => onUpdateToolbarHint(
-                (activeTool ?? group).label.toUpperCase(),
-                activeTool ? activeTool.description : group.description,
-                activeTool?.shortcut ? [`KEY: ${activeTool.shortcut.toUpperCase()}`] : [],
+                (activeTool ?? primaryTool ?? group).label.toUpperCase(),
+                activeTool ? activeTool.description : isSingleTool ? primaryTool.description : group.description,
+                (activeTool ?? (isSingleTool ? primaryTool : null))?.shortcut
+                  ? [`KEY: ${(activeTool ?? primaryTool).shortcut!.toUpperCase()}`]
+                  : [],
               )}
             >
               <StudioIcon name={activeTool?.icon ?? group.icon} />
@@ -167,6 +194,8 @@ const ToolRailInner = memo(function ToolRailInner({
                       type="button"
                       role="menuitemradio"
                       aria-checked={activeCanvasToolId === id}
+                      data-testid={`tool-rack-item-${id}`}
+                      data-tool-id={id}
                       class={'tool-rack-item ' + (activeCanvasToolId === id ? 'active' : '')}
                       key={id}
                       onClick={() => onChooseTool(id)}
@@ -188,51 +217,57 @@ const ToolRailInner = memo(function ToolRailInner({
           </div>
         );
       })}
-      <div class="rail-separator" />
-      <div class="tool-rack-group">
-        <button
-          type="button"
-          class={'tool-rack-group-trigger ' + (toolRackOpen === 'templates' ? 'active open' : '')}
-          title="Templates — Component & Section Library"
-          aria-label="Template library"
-          aria-expanded={toolRackOpen === 'templates'}
-          onClick={() => {
-            onCloseTopMenus();
-            onToggleToolRack(toolRackOpen === 'templates' ? null : 'templates');
-          }}
-          onMouseEnter={() => onUpdateToolbarHint(
-            'TEMPLATES',
-            activeEditorId === 'component'
-              ? 'Browse Vector Starter Kits and UI presets to insert directly as editable layers inside the active Master Component.'
-              : 'Browse ready-to-edit UI Components, Page Sections, and Vector Kits — insert as editable Nodes or reusable Master Components.',
-          )}
-        >
-          <StudioIcon name="templates" />
-          <span>Templates</span>
-          <span class="tool-rack-corner-tick" aria-hidden="true" />
-        </button>
-        {toolRackOpen === 'templates' && (
-          <Suspense
-            fallback={(
-              <div class="tool-rack-menu template-library-popover" role="status">
-                Loading templates…
-              </div>
+      {!isAnimationMode && (
+        <>
+          <div class="rail-separator" />
+          <div class="tool-rack-group">
+            <button
+              type="button"
+              class={'tool-rack-group-trigger ' + (toolRackOpen === 'templates' ? 'active open' : '')}
+              data-testid="tool-rack-btn-templates"
+              title="Templates — Component & Section Library"
+              aria-label="Template library"
+              aria-expanded={toolRackOpen === 'templates'}
+              onClick={() => {
+                onCloseTopMenus();
+                onToggleToolRack(toolRackOpen === 'templates' ? null : 'templates');
+              }}
+              onMouseEnter={() => onUpdateToolbarHint(
+                'TEMPLATES',
+                activeEditorId === 'component'
+                  ? 'Browse Vector Starter Kits and UI presets to insert directly as editable layers inside the active Master Component.'
+                  : 'Browse ready-to-edit UI Components, Page Sections, and Vector Kits — insert as editable Nodes or reusable Master Components.',
+              )}
+            >
+              <StudioIcon name="templates" />
+              <span>Templates</span>
+              <span class="tool-rack-corner-tick" aria-hidden="true" />
+            </button>
+            {toolRackOpen === 'templates' && (
+              <Suspense
+                fallback={(
+                  <div class="tool-rack-menu template-library-popover" role="status">
+                    Loading templates…
+                  </div>
+                )}
+              >
+                <LazyTemplateLibraryPopover
+                  workspace={activeEditorId}
+                  insertMode={templateInsertMode}
+                  onInsertModeChange={onTemplateInsertModeChange}
+                  onInsertTemplate={onInsertTemplate}
+                  onHoverHint={onUpdateToolbarHint}
+                  onClose={() => onToggleToolRack(null)}
+                />
+              </Suspense>
             )}
-          >
-            <LazyTemplateLibraryPopover
-              workspace={activeEditorId}
-              insertMode={templateInsertMode}
-              onInsertModeChange={onTemplateInsertModeChange}
-              onInsertTemplate={onInsertTemplate}
-              onHoverHint={onUpdateToolbarHint}
-              onClose={() => onToggleToolRack(null)}
-            />
-          </Suspense>
-        )}
-      </div>
+          </div>
+        </>
+      )}
       {colorSwatch && (
         <div
           class="tool-rail-swatch-dock"
+          data-testid="tool-rail-swatch-dock"
           aria-label="Fill and Stroke swatches"
           onMouseEnter={() => onUpdateToolbarHint(
             'FILL & STROKE SWATCHES',
@@ -310,6 +345,7 @@ export function ToolRail(props: ToolRailProps) {
     <ToolRailInner
       toolRailRef={props.toolRailRef}
       activeEditorId={props.activeEditorId}
+      workspaceMode={props.workspaceMode ?? 'design'}
       activeCanvasToolId={props.activeCanvasToolId}
       toolGroups={props.toolGroups}
       toolRackOpen={props.toolRackOpen}

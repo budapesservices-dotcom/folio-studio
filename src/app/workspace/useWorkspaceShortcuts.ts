@@ -7,7 +7,7 @@ import {
 } from '../../core/document/layers';
 import { alignNodes, distributeNodes, type Alignment } from '../../engines/canvas/geometry';
 import { findStudioToolByShortcut } from '../../engines/canvas/tools/studioRegistry';
-import type { CanvasToolId } from '../../engines/canvas/tools/types';
+import type { CanvasToolId, WorkspaceToolMode } from '../../engines/canvas/tools/types';
 import { getActiveEditorContext, getTransformableNodes, type EditorTarget } from '../editorContext';
 import type { EditorState } from '../editorReducer';
 import type { MainCanvasCommandClient, WorkspaceCommandClient } from '../mainCanvasCommandClient';
@@ -25,6 +25,8 @@ export type StudioPanelShortcutTarget =
 
 export interface UseWorkspaceShortcutsOptions {
   activeEditorId: EditorTarget;
+  workspaceToolMode?: WorkspaceToolMode;
+  hasSelectedBone?: boolean;
   editingComponentId: string | null;
   state: EditorState;
   componentState: EditorState;
@@ -49,12 +51,15 @@ export interface UseWorkspaceShortcutsOptions {
   onArrangeOrder?: (target: EditorTarget, action: ArrangeOrderAction) => void;
   onToggleSelectedProperty?: (target: EditorTarget, property: 'visible' | 'locked') => void;
   onBeginLayerRename?: (nodeId: string) => void;
+  onDeleteSelectedBone?: () => void;
   onToggleFocusCanvas?: () => void;
   onToggleStudioPanel?: (panel: StudioPanelShortcutTarget) => void;
 }
 
 export function useWorkspaceShortcuts({
   activeEditorId,
+  workspaceToolMode = 'design',
+  hasSelectedBone = false,
   editingComponentId,
   state,
   componentState,
@@ -79,6 +84,7 @@ export function useWorkspaceShortcuts({
   onArrangeOrder,
   onToggleSelectedProperty,
   onBeginLayerRename,
+  onDeleteSelectedBone,
   onToggleFocusCanvas,
   onToggleStudioPanel,
 }: UseWorkspaceShortcutsOptions) {
@@ -327,18 +333,28 @@ export function useWorkspaceShortcuts({
         activeClient.invertSelection('Invert selection');
         return;
       }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && ids.length > 0) {
+      if (event.key === 'Delete' || event.key === 'Backspace') {
         if (event.defaultPrevented) return;
-        if (selectionSourceRef.current === 'layers') {
+        if (workspaceToolMode === 'animation' && hasSelectedBone && onDeleteSelectedBone) {
           event.preventDefault();
-          setNotice('Right-click a layer and choose Delete to remove it from Layers and Canvas.');
-        } else {
-          event.preventDefault();
-          activeClient.setNodesCanvasState(ids, false, 'Remove from canvas');
+          onDeleteSelectedBone();
+          return;
         }
-        return;
+        if (workspaceToolMode === 'animation') {
+          return;
+        }
+        if (ids.length > 0) {
+          if (selectionSourceRef.current === 'layers') {
+            event.preventDefault();
+            setNotice('Right-click a layer and choose Delete to remove it from Layers and Canvas.');
+          } else {
+            event.preventDefault();
+            activeClient.setNodesCanvasState(ids, false, 'Remove from canvas');
+          }
+          return;
+        }
       }
-      if (event.altKey && !event.shiftKey) {
+      if (workspaceToolMode !== 'animation' && event.altKey && !event.shiftKey) {
         const alignmentByKey: Record<string, Alignment> = {
           arrowleft: 'left',
           arrowright: 'right',
@@ -351,13 +367,18 @@ export function useWorkspaceShortcuts({
           const aligned = alignNodes(nodes, alignment);
           activeClient.transformNodes(aligned, `Align layers ${alignment}`);
         }
-      } else if (event.altKey && event.shiftKey && (key === 'h' || key === 'v') && nodes.length > 2) {
+      } else if (workspaceToolMode !== 'animation' && event.altKey && event.shiftKey && (key === 'h' || key === 'v') && nodes.length > 2) {
         event.preventDefault();
         const axis = key === 'h' ? 'horizontal' : 'vertical';
         const distributed = distributeNodes(nodes, axis);
         activeClient.transformNodes(distributed, `Distribute layers ${axis}`);
       } else if (!modifier && !event.altKey && !event.repeat && event.key.length === 1) {
-        const matchedTool = findStudioToolByShortcut(event.key, event.shiftKey, activeEditorId);
+        const matchedTool = findStudioToolByShortcut(
+          event.key,
+          event.shiftKey,
+          activeEditorId,
+          workspaceToolMode,
+        );
         if (matchedTool) {
           event.preventDefault();
           chooseCanvasTool(matchedTool, activeEditorId);
@@ -368,6 +389,8 @@ export function useWorkspaceShortcuts({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeEditorId,
+    workspaceToolMode,
+    hasSelectedBone,
     editingComponentId,
     state,
     componentState,
@@ -392,6 +415,7 @@ export function useWorkspaceShortcuts({
     onArrangeOrder,
     onToggleSelectedProperty,
     onBeginLayerRename,
+    onDeleteSelectedBone,
     onToggleFocusCanvas,
     onToggleStudioPanel,
   ]);

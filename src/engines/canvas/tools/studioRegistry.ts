@@ -26,12 +26,14 @@ import {
 import { shapeBuilderTool } from './shape-builder';
 import { paintBucketTool, vectorBrushTool, vectorEraserTool } from './drawing-tools';
 import { eyedropperTool, measureTool, rotateTool } from './utility-tools';
+import { ALL_ANIMATION_TOOLS } from './animation-tools';
 import { ToolRegistry } from './registry';
 import type {
   CanvasToolGroupId,
   CanvasToolHandler,
   CanvasToolId,
   ToolWorkspaceScope,
+  WorkspaceToolMode,
 } from './types';
 
 export interface StudioToolGroup {
@@ -79,9 +81,11 @@ const ALL_STUDIO_TOOLS: CanvasToolHandler[] = [
   // Inspect & Sample
   eyedropperTool,
   measureTool,
-  // Viewport Navigation
+  // Viewport Navigation (shared across Design & Animation modes)
   handTool,
   scrubbyZoomTool,
+  // Animation & Rig Mode Tools
+  ...ALL_ANIMATION_TOOLS,
 ];
 
 export const studioToolRegistry = new ToolRegistry(ALL_STUDIO_TOOLS);
@@ -216,23 +220,141 @@ export const COMPONENT_CANVAS_TOOL_GROUPS: readonly StudioToolGroup[] = [
   },
 ];
 
-export function getStudioToolGroupsForWorkspace(workspace: ToolWorkspaceScope): readonly StudioToolGroup[] {
+/**
+ * Animation Mode — Dedicated Rigging, Bone Authoring, Binding & Live Pose Tool Rack.
+ * Automatically replaces the Design Tool Rack when entering Animation Mode so Design tools
+ * never clutter Animation workflows and Animation tools never accidentally mutate design artwork.
+ */
+export const ANIMATION_TOOL_GROUPS: readonly StudioToolGroup[] = [
+  {
+    id: 'rig-select',
+    label: 'Select',
+    description: 'Select bones, rigs, or bound objects on Canvas (V).',
+    icon: 'cursor',
+    tools: ['bone-select'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'rig-create',
+    label: 'Bone',
+    description: 'Drag on Canvas to create a root or child bone (B).',
+    icon: 'boneCreate',
+    tools: ['bone-create'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'rig-edit',
+    label: 'Edit',
+    description: 'Adjust bone length, head position, and rest rotation (E).',
+    icon: 'boneEdit',
+    tools: ['bone-edit'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'rig-joint',
+    label: 'Joint',
+    description: 'Inspect or cycle Joint Type (Fixed, Hinge, Slider, Free) and limits (J).',
+    icon: 'boneJoint',
+    tools: ['bone-joint'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'rig-reparent',
+    label: 'Reparent',
+    description: 'Change parent-child bone hierarchy while preserving rest pose (R).',
+    icon: 'boneReparent',
+    tools: ['bone-reparent'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'rig-bind',
+    label: 'Bind',
+    description: 'Rigidly bind a Canvas object to the selected bone at rest pose (G).',
+    icon: 'boneBind',
+    tools: ['bone-bind'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'rig-unbind',
+    label: 'Unbind',
+    description: 'Detach a bound Canvas object from its bone (U).',
+    icon: 'boneUnbind',
+    tools: ['bone-unbind'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'rig-pose',
+    label: 'Pose',
+    description: 'Manipulate bone handles for real-time FK pose preview (P).',
+    icon: 'bonePose',
+    tools: ['bone-pose'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'rig-anchor',
+    label: 'Anchor',
+    description: 'Position or pin/unpin the Rig Root Anchor on Canvas (A).',
+    icon: 'boneAnchor',
+    tools: ['bone-anchor'],
+    workspaces: ['main', 'component'],
+  },
+  {
+    id: 'navigation',
+    label: 'Pan / Zoom',
+    description: 'Pan (H) and Scrubby Zoom (Z) the Canvas without modifying rigs or poses.',
+    icon: 'hand',
+    tools: ['hand', 'scrubby-zoom'],
+    workspaces: ['main', 'component'],
+  },
+];
+
+export function getStudioToolGroupsForWorkspace(
+  workspace: ToolWorkspaceScope,
+  mode: WorkspaceToolMode = 'design',
+): readonly StudioToolGroup[] {
+  if (mode === 'animation') {
+    return ANIMATION_TOOL_GROUPS;
+  }
   return workspace === 'component' ? COMPONENT_CANVAS_TOOL_GROUPS : MAIN_CANVAS_TOOL_GROUPS;
 }
 
-export function isToolAvailableInWorkspace(toolId: CanvasToolId, workspace: ToolWorkspaceScope): boolean {
-  return getStudioToolGroupsForWorkspace(workspace).some((group) => group.tools.includes(toolId));
+export function isToolAvailableInWorkspace(
+  toolId: CanvasToolId,
+  workspace: ToolWorkspaceScope,
+  mode: WorkspaceToolMode = 'design',
+): boolean {
+  return getStudioToolGroupsForWorkspace(workspace, mode).some((group) => group.tools.includes(toolId));
 }
 
 export function findStudioToolByShortcut(
   key: string,
   shiftKey: boolean,
   workspace: ToolWorkspaceScope,
+  mode: WorkspaceToolMode = 'design',
 ): CanvasToolId | null {
   const normalized = key.toLowerCase();
   const availableIds = new Set(
-    getStudioToolGroupsForWorkspace(workspace).flatMap((group) => group.tools),
+    getStudioToolGroupsForWorkspace(workspace, mode).flatMap((group) => group.tools),
   );
+
+  if (mode === 'animation') {
+    if (shiftKey) return null;
+    const animationShortcutMap: Record<string, CanvasToolId> = {
+      v: 'bone-select',
+      b: 'bone-create',
+      e: 'bone-edit',
+      j: 'bone-joint',
+      r: 'bone-reparent',
+      g: 'bone-bind',
+      u: 'bone-unbind',
+      p: 'bone-pose',
+      a: 'bone-anchor',
+      h: 'hand',
+      z: 'scrubby-zoom',
+    };
+    const matched = animationShortcutMap[normalized];
+    return matched && availableIds.has(matched) ? matched : null;
+  }
 
   const shiftMap: Record<string, CanvasToolId> = {
     s: 'section',

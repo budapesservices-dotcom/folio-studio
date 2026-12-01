@@ -4,6 +4,8 @@ import type { PlanarArrangement } from '../../../core/document/vector';
 import type { SpatialIndexHandle } from '../../../core/kernels/types';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
+  isAnimationCanvasToolId,
+  type AnimationCanvasToolId,
   type CanvasToolGroupId,
   type CanvasToolId,
   type CanvasToolOptions,
@@ -11,6 +13,7 @@ import {
   type ToolOperation,
   type ToolWorkspaceScope,
   type Wave1CanvasToolId,
+  type WorkspaceToolMode,
 } from '../../../core/tools/operationContract';
 import type {
   AutoLayoutReorderSlot,
@@ -21,6 +24,8 @@ import type { Bounds, ResizeHandle, SnapGuide, SnapLockState } from '../geometry
 
 export {
   DEFAULT_CANVAS_TOOL_OPTIONS,
+  isAnimationCanvasToolId,
+  type AnimationCanvasToolId,
   type CanvasToolGroupId,
   type CanvasToolId,
   type CanvasToolOptions,
@@ -28,6 +33,7 @@ export {
   type ToolOperation,
   type ToolWorkspaceScope,
   type Wave1CanvasToolId,
+  type WorkspaceToolMode,
 };
 
 export interface VectorAnchorHit {

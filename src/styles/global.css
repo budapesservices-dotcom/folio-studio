@@ -10575,3 +10575,689 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   color: #0369a1;
 }
 
+/* ==========================================================================
+   Phase 2B — Contextual Animation Tool Rack, Bone Hierarchy & Bone Inspector
+   ========================================================================== */
+
+.tool-rail.is-animation-studio {
+  border-right-color: rgba(245, 158, 11, 0.28);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.06) 0%, transparent 120px),
+    var(--folio-surface-panel, #14171f);
+}
+
+.tool-rail.is-animation-studio .tool-rail-caption {
+  color: #fbbf24;
+  letter-spacing: 0.09em;
+}
+
+.tool-rail.is-animation-studio .tool-rail-btn.is-active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.6);
+  color: #fef3c7;
+}
+
+.tool-rail.is-animation-studio .tool-rail-btn:hover:not(.is-active) {
+  background: rgba(245, 158, 11, 0.1);
+  color: #fde68a;
+}
+
+.studio-options-bar.is-rig-bar {
+  border-bottom-color: rgba(245, 158, 11, 0.24);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.08) 0%, rgba(15, 23, 42, 0.45) 45%);
+}
+
+.studio-options-label.is-rig {
+  color: #fbbf24;
+}
+
+/* Main Canvas compact Page Rig Mode toggle */
+.page-rig-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.55);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.page-rig-mode-btn:hover {
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fef3c7;
+}
+
+.page-rig-mode-btn.is-active {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.72);
+  color: #fef3c7;
+}
+
+.page-rig-mode-btn .studio-icon {
+  width: 13px;
+  height: 13px;
+}
+
+/* Contextual Layers | Rig switcher inside LayersPanel */
+.layers-panel-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--folio-border-subtle, rgba(148, 163, 184, 0.14));
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.layers-mode-tab {
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.layers-mode-tab:hover {
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.layers-mode-tab.is-active {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fef3c7;
+}
+
+/* Bone Hierarchy Panel */
+.bone-hierarchy-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  font-size: 11.5px;
+  color: #e2e8f0;
+}
+
+.bone-panel-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.bone-panel-rig-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bone-rig-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: #f1f5f9;
+  font-size: 11px;
+}
+
+.bone-pose-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bone-pose-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+}
+
+.bone-pose-badge.is-live {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.bone-hierarchy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bone-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bone-mini-btn:hover:not(:disabled) {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fef3c7;
+}
+
+.bone-mini-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.bone-mini-btn.is-primary {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fef3c7;
+}
+
+.bone-mini-btn.is-danger {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+.bone-mini-btn.is-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fee2e2;
+}
+
+.bone-delete-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  background: rgba(127, 29, 29, 0.34);
+  color: #fecaca;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.bone-delete-warning-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.bone-empty-state {
+  padding: 14px 10px;
+  border-radius: 6px;
+  border: 1px dashed rgba(148, 163, 184, 0.26);
+  text-align: center;
+  color: #94a3b8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.bone-tree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bone-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding-right: 4px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  color: #cbd5e1;
+}
+
+.bone-tree-row:hover {
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.bone-tree-row.is-selected {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fef3c7;
+}
+
+.bone-tree-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+.bone-rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(245, 158, 11, 0.7);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 11px;
+}
+
+.bone-joint-chip {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+.bone-joint-chip.is-hinge {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.bone-joint-chip.is-slider {
+  background: rgba(52, 211, 153, 0.18);
+  color: #6ee7b7;
+}
+
+.bone-joint-chip.is-free {
+  background: rgba(192, 132, 252, 0.18);
+  color: #d8b4fe;
+}
+
+.bone-root-tag {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+
+.bone-bound-count {
+  flex: 0 0 auto;
+  min-width: 16px;
+  text-align: center;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.16);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+
+.bone-row-icon-btn {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.bone-row-icon-btn:hover {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+}
+
+.bone-reparent-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.bone-reparent-bar label {
+  font-size: 10.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.bone-reparent-bar select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: #f1f5f9;
+  font-size: 11px;
+}
+
+.bone-bindings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.bone-bindings-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.bone-binding-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 11px;
+}
+
+.bone-binding-row.is-missing {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(127, 29, 29, 0.25);
+  color: #fecaca;
+}
+
+.bone-binding-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bone-missing-tag {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(239, 68, 68, 0.28);
+  color: #fee2e2;
+}
+
+/* Bone Inspector Section & Instance Rig Preview Section */
+.panel-context-indicator.is-animation {
+  border-left: 2px solid #f59e0b;
+  color: #fde68a;
+}
+
+.bone-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  font-size: 11.5px;
+  color: #e2e8f0;
+}
+
+.bone-inspector-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bone-inspector-eyebrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+
+.bone-inspector-title-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bone-inspector-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.42);
+}
+
+.bone-inspector-card.is-live-pose {
+  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.bone-inspector-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.bone-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.bone-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.bone-field > span {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.bone-field input[type="number"],
+.bone-field input[type="text"],
+.bone-field select {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bone-field-hint {
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.bone-root-anchor-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.bone-capability-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.bone-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.bone-slider-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bone-slider-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.bone-slider-field input[type="range"] {
+  width: 100%;
+  accent-color: #f59e0b;
+}
+
+.bone-rebind-select {
+  max-width: 112px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+  font-size: 10.5px;
+}
+
+/* Light Studio Theme Overrides for Phase 2B */
+[data-studio-theme="light"] .tool-rail.is-animation-studio {
+  background: linear-gradient(180deg, rgba(217, 119, 6, 0.08) 0%, transparent 120px), #f8fafc;
+  border-right-color: rgba(217, 119, 6, 0.3);
+}
+
+[data-studio-theme="light"] .tool-rail.is-animation-studio .tool-rail-caption {
+  color: #b45309;
+}
+
+[data-studio-theme="light"] .tool-rail.is-animation-studio .tool-rail-btn.is-active {
+  background: rgba(217, 119, 6, 0.16);
+  border-color: rgba(217, 119, 6, 0.55);
+  color: #78350f;
+}
+
+[data-studio-theme="light"] .page-rig-mode-btn {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #334155;
+}
+
+[data-studio-theme="light"] .page-rig-mode-btn.is-active {
+  background: rgba(217, 119, 6, 0.16);
+  border-color: rgba(217, 119, 6, 0.6);
+  color: #78350f;
+}
+
+[data-studio-theme="light"] .bone-hierarchy-panel,
+[data-studio-theme="light"] .bone-inspector-section {
+  color: #1e293b;
+}
+
+[data-studio-theme="light"] .bone-rig-select,
+[data-studio-theme="light"] .bone-reparent-bar select,
+[data-studio-theme="light"] .bone-inspector-title-input,
+[data-studio-theme="light"] .bone-field input[type="number"],
+[data-studio-theme="light"] .bone-field input[type="text"],
+[data-studio-theme="light"] .bone-field select,
+[data-studio-theme="light"] .bone-rebind-select {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #0f172a;
+}
+
+[data-studio-theme="light"] .bone-inspector-card {
+  background: rgba(15, 23, 42, 0.03);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+[data-studio-theme="light"] .bone-inspector-card.is-live-pose {
+  background: rgba(217, 119, 6, 0.06);
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+[data-studio-theme="light"] .bone-mini-btn {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #1e293b;
+}
+
+[data-studio-theme="light"] .bone-tree-row {
+  color: #334155;
+}
+
+[data-studio-theme="light"] .bone-tree-row.is-selected {
+  background: rgba(217, 119, 6, 0.14);
+  border-color: rgba(217, 119, 6, 0.42);
+  color: #78350f;
+}
+
+

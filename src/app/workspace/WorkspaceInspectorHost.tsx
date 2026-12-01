@@ -22,6 +22,7 @@ import type { useSelectionAndVectorActions } from './useSelectionAndVectorAction
 import type { useWorkspaceMotionBridge } from './useWorkspaceMotionBridge';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
+import type { RigEditorController } from './useRigEditorController';
 
 export interface WorkspaceInspectorHostProps {
   project: FolioProject;
@@ -57,6 +58,7 @@ export interface WorkspaceInspectorHostProps {
   onImportFontFiles: (files: readonly File[], targetEditor?: EditorTarget) => Promise<void>;
   runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  rigEditor?: RigEditorController;
 }
 
 export function WorkspaceInspectorHost({
@@ -93,7 +95,79 @@ export function WorkspaceInspectorHost({
   onImportFontFiles,
   runtimeNodeOverrides,
   runtimeExplicitNodeOverrides,
+  rigEditor,
 }: WorkspaceInspectorHostProps) {
+  const rigInspectorProps =
+    rigEditor &&
+    rigEditor.workspaceToolMode === 'animation' &&
+    rigEditor.activeRig &&
+    rigEditor.activeBone
+      ? {
+          active: true,
+          rig: rigEditor.activeRig,
+          bone: rigEditor.activeBone,
+          canvasNodes: rigEditor.activeDocument.nodes,
+          selectedNodeIds: rigEditor.activeSelectedNodeIds,
+          activePose:
+            rigEditor.activePosesByRigId[rigEditor.activeRig.id]?.[rigEditor.activeBone.id],
+          rigHasLivePose: rigEditor.activeRigHasLivePose,
+          onUpdateBone: (patch: Parameters<RigEditorController['updateBoneProps']>[2], desc?: string, coalesceKey?: string) =>
+            rigEditor.updateBoneProps(
+              rigEditor.activeRig!.id,
+              rigEditor.activeBone!.id,
+              patch,
+              desc,
+              coalesceKey,
+            ),
+          onReparentBone: (nextParentBoneId: string | null) =>
+            rigEditor.reparentBone(
+              rigEditor.activeRig!.id,
+              rigEditor.activeBone!.id,
+              nextParentBoneId,
+            ),
+          onUpdateRootAnchor: (
+            patch: Partial<{ x: number; y: number; rotationDeg: number; pinned: boolean }>,
+            coalesceKey?: string,
+          ) => rigEditor.updateRootAnchor(rigEditor.activeRig!.id, patch, coalesceKey),
+          onUpdateLivePose: (pose: Parameters<RigEditorController['updateLiveBonePose']>[2]) =>
+            rigEditor.updateLiveBonePose(
+              rigEditor.activeRig!.id,
+              rigEditor.activeBone!.id,
+              pose,
+            ),
+          onResetBonePose: () =>
+            rigEditor.resetBonePose(rigEditor.activeRig!.id, rigEditor.activeBone!.id),
+          onResetRigPose: () => rigEditor.resetRigPose(rigEditor.activeRig!.id),
+          onBindNode: (nodeId: string) =>
+            rigEditor.bindNode(rigEditor.activeRig!.id, rigEditor.activeBone!.id, nodeId),
+          onRebindNode: (nodeId: string, nextBoneId: string) =>
+            rigEditor.bindNode(rigEditor.activeRig!.id, nextBoneId, nodeId),
+          onUnbindNode: (nodeId: string) =>
+            rigEditor.unbindNode(rigEditor.activeRig!.id, nodeId),
+          onCommitEdit: () => rigEditor.commitRigEdit(),
+        }
+      : null;
+
+  const instanceRigPreviewProps =
+    rigEditor &&
+    activeEditorId === 'main' &&
+    inspectorSelectedNode?.type === 'component-instance' &&
+    selectedInstanceComponent &&
+    (selectedInstanceComponent.document.rigs?.length ?? 0) > 0
+      ? {
+          instanceNodeId: inspectorSelectedNode.id,
+          instanceName: inspectorSelectedNode.name,
+          component: selectedInstanceComponent,
+          instancePoses: rigEditor.instanceRigPosesByPath[inspectorSelectedNode.id],
+          onUpdatePose: (
+            rigId: string,
+            boneId: string,
+            pose: Parameters<RigEditorController['updateInstanceRigPose']>[3],
+          ) => rigEditor.updateInstanceRigPose(inspectorSelectedNode.id, rigId, boneId, pose),
+          onResetInstancePoses: () => rigEditor.resetInstanceRigPoses(inspectorSelectedNode.id),
+        }
+      : null;
+
   return (
     <InspectorPanel
       visible={windows.inspectorVisible}
@@ -179,6 +253,8 @@ export function WorkspaceInspectorHost({
       studioActions={activeStudioActions}
       runtimeNodeOverrides={runtimeNodeOverrides}
       runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
+      rigInspector={rigInspectorProps}
+      instanceRigPreview={instanceRigPreviewProps}
     />
   );
 }

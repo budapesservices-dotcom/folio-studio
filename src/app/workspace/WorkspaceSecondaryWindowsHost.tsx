@@ -17,6 +17,7 @@ import type { useWorkspaceMotionBridge } from './useWorkspaceMotionBridge';
 import type { useWorkspaceToolState } from './useWorkspaceToolState';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
 import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../../engines/prototype/runtime';
+import type { RigEditorController } from './useRigEditorController';
 
 export interface WorkspaceSecondaryWindowsHostProps {
   project: FolioProject;
@@ -68,6 +69,7 @@ export interface WorkspaceSecondaryWindowsHostProps {
     scope: 'page' | 'component' | 'project',
     targetId?: string,
   ) => void;
+  rigEditor?: RigEditorController;
 }
 
 export function WorkspaceSecondaryWindowsHost({
@@ -112,6 +114,7 @@ export function WorkspaceSecondaryWindowsHost({
   onNotice,
   componentNodeOverrides,
   onRuntimeSnapshotChange,
+  rigEditor,
 }: WorkspaceSecondaryWindowsHostProps) {
   return (
     <>
@@ -318,7 +321,7 @@ export function WorkspaceSecondaryWindowsHost({
         assets={componentAssets ?? project.assets}
         selectedNodeIds={componentSelectedNodeIds}
         selectedComponentNodes={componentMaster.selectedComponentNodes}
-        toolId={toolShell.workspaceTools.component}
+        toolId={toolShell.animationTools.component}
         toolOptions={toolShell.toolOptions}
         zoom={windows.componentCanvasZoom}
         pan={windows.componentView.pan}
@@ -344,6 +347,7 @@ export function WorkspaceSecondaryWindowsHost({
         morphCorrespondenceMetaByNodeId={pathStudio.morphCorrespondenceMetaByNodeId}
         onPickMorphStartVertex={motion.isMotionSurfaceActive ? pathStudio.handlePickMorphStartVertex : undefined}
         nodeOverrides={componentNodeOverrides}
+        rigEditor={rigEditor?.componentCanvasRigEditorProps}
         studioActions={selectionActions.createStudioActionsForTarget('component')}
         canvasContextMenuExtras={componentCanvasContextMenuExtras}
         onSelectComponent={(component) => {

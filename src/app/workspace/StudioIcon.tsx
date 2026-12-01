@@ -79,6 +79,16 @@ export const STUDIO_ICON_PATHS: Record<string, string> = {
   moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
   close: 'M6 6l12 12M18 6 6 18',
+  bone: 'M6.5 17.5a2.5 2.5 0 1 1 1.8-4.2l5-5a2.5 2.5 0 1 1 4.2 1.8 2.5 2.5 0 0 1-1.8 4.2l-5 5a2.5 2.5 0 0 1-4.2-1.8z',
+  boneCreate: 'M5 18a2 2 0 1 0 0 .01M6.5 16.5L15 8m-2 0h4v4M17 17h4m-2-2v4',
+  boneEdit: 'M5 17a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M6.5 15.5l10-8M11 19h8',
+  boneJoint: 'M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M4 12h5m6 0h5M12 4v5m0 6v5',
+  boneReparent: 'M6 5a2 2 0 1 0 0 .01M18 19a2 2 0 1 0 0 .01M6 7v5a4 4 0 0 0 4 4h6m-2-3 3 3-3 3',
+  boneBind: 'M10 13a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7L11 6.3M14 11a4 4 0 0 0-5.7 0L5.5 13.8a4 4 0 0 0 5.7 5.7l1.8-1.8',
+  boneUnbind: 'M9 15l-2 2a3.5 3.5 0 0 1-5-5l2-2m11-1 2-2a3.5 3.5 0 0 1 5 5l-2 2M4 4l16 16',
+  bonePose: 'M12 5a2 2 0 1 0 0 .01M12 7v6l-4 5m4-5 4 5M7 10l5 1 5-2',
+  boneAnchor: 'M12 5a2 2 0 1 0 0 .01M12 7v12M7 11h10M5 15a7 7 0 0 0 14 0',
+  rigReset: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5',
 };
 
 export function StudioIcon({ name }: { name: string }) {

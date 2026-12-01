@@ -179,27 +179,34 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     motionPlayheadMs: motion.playheadMs,
   });
 
-  const inactiveMainRigDocument = useMemo(() => {
+  const inactiveMainRigEvaluation = useMemo(() => {
     if (effectiveMotionScope === 'main' || !activeDocument.rigs || activeDocument.rigs.length === 0) {
-      return activeDocument;
+      return { document: activeDocument, rigs: null };
     }
-    return evaluateDocumentWithRigsAtTime(activeDocument, undefined, 0, mainRigPosesByRigId).document;
+    const evaluated = evaluateDocumentWithRigsAtTime(activeDocument, undefined, 0, mainRigPosesByRigId);
+    return { document: evaluated.document, rigs: evaluated.rigs };
   }, [effectiveMotionScope, activeDocument, mainRigPosesByRigId]);
 
-  const inactiveComponentRigDocument = useMemo(() => {
+  const inactiveComponentRigEvaluation = useMemo(() => {
     if (
       effectiveMotionScope === 'component' ||
       !componentDocument.rigs ||
       componentDocument.rigs.length === 0
     ) {
-      return componentDocument;
+      return { document: componentDocument, rigs: null };
     }
-    return evaluateDocumentWithRigsAtTime(componentDocument, undefined, 0, componentRigPosesByRigId).document;
+    const evaluated = evaluateDocumentWithRigsAtTime(componentDocument, undefined, 0, componentRigPosesByRigId);
+    return { document: evaluated.document, rigs: evaluated.rigs };
   }, [effectiveMotionScope, componentDocument, componentRigPosesByRigId]);
 
-  const mainCanvasDocument = effectiveMotionScope === 'main' ? motion.animatedMainDocument : inactiveMainRigDocument;
+  const mainCanvasDocument =
+    effectiveMotionScope === 'main' ? motion.animatedMainDocument : inactiveMainRigEvaluation.document;
   const componentCanvasDocument =
-    effectiveMotionScope === 'component' ? motion.animatedMainDocument : inactiveComponentRigDocument;
+    effectiveMotionScope === 'component' ? motion.animatedMainDocument : inactiveComponentRigEvaluation.document;
+  const evaluatedMainRigs =
+    effectiveMotionScope === 'main' ? motion.evaluatedRigs : inactiveMainRigEvaluation.rigs;
+  const evaluatedComponentRigs =
+    effectiveMotionScope === 'component' ? motion.evaluatedRigs : inactiveComponentRigEvaluation.rigs;
 
   return {
     effectiveMotionScope,
@@ -217,5 +224,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     effectiveMainAnimationTimeMs,
     mainCanvasDocument,
     componentCanvasDocument,
+    evaluatedMainRigs,
+    evaluatedComponentRigs,
   };
 }

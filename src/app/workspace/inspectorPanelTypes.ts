@@ -28,6 +28,10 @@ import type {
 } from './quickInteractions';
 import type { StudioContextMenuEntry } from './StudioContextMenu';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
+import type {
+  BoneInspectorSectionProps,
+  InstanceRigPreviewSectionProps,
+} from './BoneInspectorSection';
 
 export interface InspectorOverrideTargets {
   fillNode?: FrameNode | RectNode | EllipseNode | PathNode | TextNode | null;
@@ -115,6 +119,8 @@ export interface InspectorPanelProps {
   studioActions?: StudioVectorActions;
   runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  rigInspector?: (BoneInspectorSectionProps & { readonly active: boolean }) | null;
+  instanceRigPreview?: InstanceRigPreviewSectionProps | null;
 }
 
 export type InspectorAccordionSectionId =

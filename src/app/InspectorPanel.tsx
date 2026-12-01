@@ -43,6 +43,10 @@ import {
   type InspectorOverrideTargets,
   type InspectorPanelProps,
 } from './workspace/inspectorPanelTypes';
+import {
+  BoneInspectorSection,
+  InstanceRigPreviewSection,
+} from './workspace/BoneInspectorSection';
 
 export {
   INSPECTOR_FONT_FAMILIES,
@@ -538,6 +542,18 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const safeSelectedNodes = Array.isArray(selectedNodes) ? selectedNodes : [];
   const effectiveSelectedCount = Math.min(selectedCount, safeSelectedNodes.length);
 
+  const [preferLayerInRigMode, setPreferLayerInRigMode] = useState(false);
+  const rigInspectorActive = Boolean(props.rigInspector?.active);
+  const rigBoneId = props.rigInspector?.bone.id ?? null;
+
+  useEffect(() => {
+    setPreferLayerInRigMode(false);
+  }, [rigInspectorActive, rigBoneId]);
+
+  const showBoneInspector = Boolean(
+    props.rigInspector?.active && (!preferLayerInRigMode || !selectedNode),
+  );
+
   return (
     <aside
       class={`inspector-panel ${visible ? '' : 'is-hidden'}`}
@@ -594,13 +610,23 @@ export function InspectorPanel(props: InspectorPanelProps) {
       />
       <div class="panel-heading inspector-heading">
         <div>
-          <span class="panel-kicker">PROPERTIES</span>
+          <span class="panel-kicker">{showBoneInspector ? 'RIG PROPERTIES' : 'PROPERTIES'}</span>
           <h2>Inspector</h2>
-          <span class={`panel-context-indicator${activeEditorId === 'component' ? ' is-component' : ''}`}>
-            {activeEditorId === 'component' ? 'COMPONENT CANVAS' : 'MAIN PAGE'}
+          <span class={`panel-context-indicator${showBoneInspector ? ' is-animation' : activeEditorId === 'component' ? ' is-component' : ''}`}>
+            {showBoneInspector ? 'BONE RIG' : activeEditorId === 'component' ? 'COMPONENT CANVAS' : 'MAIN PAGE'}
           </span>
         </div>
-        {selectedNode && canRemoveFromCanvas && (
+        {!showBoneInspector && props.rigInspector?.active && (
+          <button
+            type="button"
+            class="bone-mini-btn is-accent"
+            title="Switch back to selected Bone properties"
+            onClick={() => setPreferLayerInRigMode(false)}
+          >
+            Bone
+          </button>
+        )}
+        {!showBoneInspector && selectedNode && canRemoveFromCanvas && (
           <button
             class="icon-button danger"
             title="Remove from Canvas only"
@@ -612,8 +638,20 @@ export function InspectorPanel(props: InspectorPanelProps) {
         )}
       </div>
 
-      {selectedNode ? (
-        <InspectorSelectedNodeBody panel={props} selectedNode={selectedNode} />
+      {showBoneInspector && props.rigInspector ? (
+        <BoneInspectorSection
+          {...props.rigInspector}
+          onSwitchToLayerInspector={
+            selectedNode ? () => setPreferLayerInRigMode(true) : undefined
+          }
+        />
+      ) : selectedNode ? (
+        <>
+          {props.instanceRigPreview && (
+            <InstanceRigPreviewSection {...props.instanceRigPreview} />
+          )}
+          <InspectorSelectedNodeBody panel={props} selectedNode={selectedNode} />
+        </>
       ) : effectiveSelectedCount > 1 ? (
         InspectorMultiSelectionView({
           activeEditorId,
