@@ -26,6 +26,17 @@ import {
   resolveActiveLogicGraphForOwner,
   type NodeLogicOwnerContext,
 } from './nodeLogicGraphHelpers';
+import {
+  DEFAULT_ANIMATION_TIMELINE_RATIO,
+  MAX_ANIMATION_TIMELINE_RATIO,
+  MIN_ANIMATION_TIMELINE_RATIO,
+  clampAnimationTimelineRatio,
+  stepAnimationTimelineRatio,
+} from './animationWorkspaceModel';
+import {
+  BoneAnimationTimeline,
+  type BoneAnimationTimelineProps,
+} from './BoneAnimationTimeline';
 
 const CANVAS_BG_PRESETS = ['#FFFFFF', '#111827'] as const;
 const COMPONENT_SIZE_PRESETS = [
@@ -486,6 +497,7 @@ export interface MainCanvasWindowProps {
   rigEditor?: CanvasRigEditorProps;
   pageRigModeActive?: boolean;
   onTogglePageRigMode?: () => void;
+  pageRigTimeline?: BoneAnimationTimelineProps | null;
 }
 
 export function MainCanvasWindow({
@@ -558,9 +570,59 @@ export function MainCanvasWindow({
   rigEditor,
   pageRigModeActive = false,
   onTogglePageRigMode,
+  pageRigTimeline = null,
 }: MainCanvasWindowProps) {
   const [rendererMode, setRendererMode] = useState<ViewportRendererMode>('auto');
   const [gpuMetrics, setGpuMetrics] = useState<GpuSceneMetrics | null>(null);
+  const [pageRigTimelineRatio, setPageRigTimelineRatio] = useState<number>(DEFAULT_ANIMATION_TIMELINE_RATIO);
+  const [isResizingRigTimeline, setIsResizingRigTimeline] = useState(false);
+  const pageRigSplitRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (pageRigModeActive) {
+      setPageRigTimelineRatio(DEFAULT_ANIMATION_TIMELINE_RATIO);
+    }
+  }, [pageRigModeActive]);
+
+  const handlePageRigSplitPointerDown = useCallback((event: PointerEvent) => {
+    event.preventDefault();
+    const container = pageRigSplitRef.current;
+    if (!container) return;
+    setIsResizingRigTimeline(true);
+
+    const updateFromClientY = (clientY: number) => {
+      const rect = container.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const bottomDistance = rect.bottom - clientY;
+      setPageRigTimelineRatio(clampAnimationTimelineRatio(bottomDistance / rect.height));
+    };
+
+    const handleMove = (moveEvent: PointerEvent) => updateFromClientY(moveEvent.clientY);
+    const handleUp = () => {
+      setIsResizingRigTimeline(false);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  }, []);
+
+  const handlePageRigSplitKeyDown = useCallback((event: KeyboardEvent) => {
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setPageRigTimelineRatio((prev) => stepAnimationTimelineRatio(prev, 'expand'));
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setPageRigTimelineRatio((prev) => stepAnimationTimelineRatio(prev, 'shrink'));
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setPageRigTimelineRatio(DEFAULT_ANIMATION_TIMELINE_RATIO);
+    }
+  }, []);
+
   const handleGpuMetrics = useCallback((next: GpuSceneMetrics | null) => {
     setGpuMetrics((prev) => {
       if (prev === next) return prev;
@@ -737,38 +799,106 @@ export function MainCanvasWindow({
               onSelectTool={onSelectTool}
               studioActions={studioActions}
             />
-            <Canvas
-              document={document}
-              components={components}
-              designTokens={designTokens}
-              assets={assets}
-              activeBreakpoint={activeBreakpoint}
-              selectedNodeIds={selectedNodeIds as string[]}
-              toolId={toolId}
-              workspace="main"
-              toolOptions={toolOptions}
-              zoom={zoom}
-              pan={pan}
-              onToolOperation={onToolOperation}
-              onToolOperationBatch={onToolOperationBatch}
-              onLayerDrop={onLayerDrop}
-              onDropImageFiles={onDropImageFiles}
-              rendererMode={rendererMode}
-              onGpuMetrics={handleGpuMetrics}
-              animationTimeMs={animationTimeMs}
-              contextMenuActions={mergedContextMenuActions}
-              motionPaths={motionPaths}
-              motionPathSpacingDotsByNodeId={motionPathSpacingDotsByNodeId}
-              selectedMotionPathPoint={selectedMotionPathPoint}
-              onSelectMotionPathPoint={onSelectMotionPathPoint}
-              onUpdateMotionPath={onUpdateMotionPath}
-              showMorphCorrespondence={showMorphCorrespondence}
-              morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
-              onPickMorphStartVertex={onPickMorphStartVertex}
-              nodeOverrides={nodeOverrides}
-              instanceRigPosesByPath={instanceRigPosesByPath}
-              rigEditor={rigEditor}
-            />
+            {pageRigModeActive && pageRigTimeline ? (
+              <div
+                ref={pageRigSplitRef}
+                class={`page-rig-workspace-split${isResizingRigTimeline ? ' is-resizing' : ''}`}
+                data-testid="page-rig-workspace-split"
+              >
+                <div class="page-rig-canvas-pane" style={{ flex: '1 1 0%' }}>
+                  <Canvas
+                    document={document}
+                    components={components}
+                    designTokens={designTokens}
+                    assets={assets}
+                    activeBreakpoint={activeBreakpoint}
+                    selectedNodeIds={selectedNodeIds as string[]}
+                    toolId={toolId}
+                    workspace="main"
+                    toolOptions={toolOptions}
+                    zoom={zoom}
+                    pan={pan}
+                    onToolOperation={onToolOperation}
+                    onToolOperationBatch={onToolOperationBatch}
+                    onLayerDrop={onLayerDrop}
+                    onDropImageFiles={onDropImageFiles}
+                    rendererMode={rendererMode}
+                    onGpuMetrics={handleGpuMetrics}
+                    animationTimeMs={animationTimeMs}
+                    contextMenuActions={mergedContextMenuActions}
+                    motionPaths={motionPaths}
+                    motionPathSpacingDotsByNodeId={motionPathSpacingDotsByNodeId}
+                    selectedMotionPathPoint={selectedMotionPathPoint}
+                    onSelectMotionPathPoint={onSelectMotionPathPoint}
+                    onUpdateMotionPath={onUpdateMotionPath}
+                    showMorphCorrespondence={showMorphCorrespondence}
+                    morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
+                    onPickMorphStartVertex={onPickMorphStartVertex}
+                    nodeOverrides={nodeOverrides}
+                    instanceRigPosesByPath={instanceRigPosesByPath}
+                    rigEditor={rigEditor}
+                  />
+                </div>
+                <div
+                  class={`animation-split-resizer${isResizingRigTimeline ? ' is-dragging' : ''}`}
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Resize Bone Animation Timeline"
+                  aria-valuemin={Math.round(MIN_ANIMATION_TIMELINE_RATIO * 100)}
+                  aria-valuemax={Math.round(MAX_ANIMATION_TIMELINE_RATIO * 100)}
+                  aria-valuenow={Math.round(pageRigTimelineRatio * 100)}
+                  tabIndex={0}
+                  title="Drag to resize Bone Timeline (double-click or press Home to reset to 90:10)"
+                  data-testid="page-rig-split-resizer"
+                  onPointerDown={handlePageRigSplitPointerDown}
+                  onKeyDown={handlePageRigSplitKeyDown}
+                  onDblClick={() => setPageRigTimelineRatio(DEFAULT_ANIMATION_TIMELINE_RATIO)}
+                >
+                  <span class="animation-split-resizer-grip" aria-hidden="true" />
+                </div>
+                <section
+                  class={`page-rig-timeline-pane${pageRigTimelineRatio <= 0.14 ? ' is-compact-timeline' : ''}`}
+                  data-testid="page-rig-timeline-pane"
+                  aria-label="Page Rig Bone Animation Timeline"
+                  style={{ flex: `0 0 ${Math.round(pageRigTimelineRatio * 1000) / 10}%` }}
+                >
+                  <BoneAnimationTimeline {...pageRigTimeline} />
+                </section>
+              </div>
+            ) : (
+              <Canvas
+                document={document}
+                components={components}
+                designTokens={designTokens}
+                assets={assets}
+                activeBreakpoint={activeBreakpoint}
+                selectedNodeIds={selectedNodeIds as string[]}
+                toolId={toolId}
+                workspace="main"
+                toolOptions={toolOptions}
+                zoom={zoom}
+                pan={pan}
+                onToolOperation={onToolOperation}
+                onToolOperationBatch={onToolOperationBatch}
+                onLayerDrop={onLayerDrop}
+                onDropImageFiles={onDropImageFiles}
+                rendererMode={rendererMode}
+                onGpuMetrics={handleGpuMetrics}
+                animationTimeMs={animationTimeMs}
+                contextMenuActions={mergedContextMenuActions}
+                motionPaths={motionPaths}
+                motionPathSpacingDotsByNodeId={motionPathSpacingDotsByNodeId}
+                selectedMotionPathPoint={selectedMotionPathPoint}
+                onSelectMotionPathPoint={onSelectMotionPathPoint}
+                onUpdateMotionPath={onUpdateMotionPath}
+                showMorphCorrespondence={showMorphCorrespondence}
+                morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
+                onPickMorphStartVertex={onPickMorphStartVertex}
+                nodeOverrides={nodeOverrides}
+                instanceRigPosesByPath={instanceRigPosesByPath}
+                rigEditor={rigEditor}
+              />
+            )}
           </div>
         </FloatingWindow>
       )}

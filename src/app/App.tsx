@@ -451,6 +451,39 @@ export function App() {
     setNotice,
   });
 
+  const clearTransientRigPoses = useCallback(
+    (scope: EditorTarget, filter?: { rigId?: string; boneId?: string }) => {
+      const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
+      setter((prev) => {
+        if (!filter || (!filter.rigId && !filter.boneId)) {
+          return Object.keys(prev).length === 0 ? prev : {};
+        }
+        const { rigId, boneId } = filter;
+        if (rigId && !boneId) {
+          if (!(rigId in prev)) return prev;
+          const next = { ...prev };
+          delete next[rigId];
+          return next;
+        }
+        if (rigId && boneId) {
+          const rigPoses = prev[rigId];
+          if (!rigPoses || !(boneId in rigPoses)) return prev;
+          const nextRigPoses = { ...rigPoses };
+          delete nextRigPoses[boneId];
+          const next = { ...prev };
+          if (Object.keys(nextRigPoses).length === 0) {
+            delete next[rigId];
+          } else {
+            next[rigId] = nextRigPoses;
+          }
+          return next;
+        }
+        return prev;
+      });
+    },
+    [],
+  );
+
   // Motion Timeline, Auto-Key bridge & Path Studio canvas bridge
   const {
     activeMotionPage,
@@ -470,6 +503,7 @@ export function App() {
   } = useWorkspaceMotionBridge({
     activeEditorId,
     animationWorkspaceOpen: windows.animationWorkspaceOpen,
+    pageRigModeActive,
     editingComponentId: componentMaster.editingComponentId,
     mainProject: state.project,
     componentProject: componentState.project,
@@ -491,6 +525,7 @@ export function App() {
     onNotice: setNotice,
     mainRigPosesByRigId,
     componentRigPosesByRigId,
+    onClearTransientRigPoses: clearTransientRigPoses,
   });
 
   const rigEditor = useRigEditorController({
@@ -874,6 +909,39 @@ export function App() {
         rigEditor={rigEditor.mainCanvasRigEditorProps}
         pageRigModeActive={pageRigModeActive}
         onTogglePageRigMode={rigEditor.togglePageRigMode}
+        pageRigTimeline={
+          pageRigModeActive
+            ? {
+                workspaceScope: 'main',
+                rigs: activeDocument.rigs ?? [],
+                selectedRigId: rigEditor.mainCanvasRigEditorProps.selectedRigId,
+                selectedBoneId: rigEditor.mainCanvasRigEditorProps.selectedBoneId,
+                activePosesByRigId: mainRigPosesByRigId,
+                pageClips: motion.pageClips,
+                activeClip: motion.activeClip,
+                playheadMs: motion.playheadMs,
+                isPlaying: motion.isPlaying,
+                previewActive: motion.previewActive,
+                onSelectRigAndBone: (rigId, boneId) => rigEditor.selectRigAndBone(rigId, boneId, 'main'),
+                onCreateNewRig: () => rigEditor.createNewRig('main'),
+                onSelectClip: motion.selectClip,
+                onCreateClip: motion.createNewClip,
+                onDeleteClip: motion.deleteActiveClip,
+                onUpdateClip: motion.updateClip,
+                onCommitEdit: (desc) => motion.commitTimelineEdit?.(desc),
+                onRecordBoneKeyframe: (rigId, boneId) => motion.recordBoneKeyframe?.(rigId, boneId),
+                onRecordRigKeyframe: (rigId) => motion.recordRigKeyframe?.(rigId),
+                onTogglePlay: motion.togglePlay,
+                onStop: motion.stop,
+                onGoToStart: () => (motion.goToStart ? motion.goToStart() : motion.seek(0)),
+                onSeek: motion.seek,
+                onFocusStudio: () => {
+                  windows.focusWindow('main-canvas');
+                  setActiveEditorId('main');
+                },
+              }
+            : null
+        }
       />
 
       <WorkspaceSecondaryWindowsHost

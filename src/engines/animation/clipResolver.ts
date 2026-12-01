@@ -54,7 +54,8 @@ function collectClipTargetNodeIds(clip: AnimationClip): string[] {
 function clipHasPlayableData(clip: AnimationClip): boolean {
   return (
     clip.tracks.some((track) => track.keyframes.length > 0) ||
-    Boolean(clip.motionPaths && clip.motionPaths.some((mp) => mp.points.length >= 2))
+    Boolean(clip.motionPaths && clip.motionPaths.some((mp) => mp.points.length >= 2)) ||
+    Boolean(clip.boneTracks && clip.boneTracks.some((track) => track.keyframes.length > 0))
   );
 }
 

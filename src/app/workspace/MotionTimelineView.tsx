@@ -34,6 +34,7 @@ import {
   type StudioContextMenuPosition,
 } from './StudioContextMenu';
 import { StudioIcon } from './StudioIcon';
+import type { BoneTimelineModeSwitcherProps } from './BoneAnimationTimeline';
 
 export interface MotionTimelineTickMark {
   ms: number;
@@ -61,6 +62,7 @@ export interface MotionTimelineDockProps {
 export interface MotionTimelineHeaderProps {
   workspaceScope: 'main' | 'component';
   activePageName: string;
+  modeSwitcher?: BoneTimelineModeSwitcherProps;
   pageClips: readonly AnimationClip[];
   activeClip: AnimationClip | null;
   presetsAnchorRef?: RefObject<HTMLDivElement>;
@@ -226,6 +228,30 @@ export function MotionTimelineView({
     >
       <header class="mt-header">
         <div class="mt-header-group mt-clip-controls">
+          {header.modeSwitcher && (
+            <div class="mt-mode-switch" role="tablist" aria-label="Timeline mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={header.modeSwitcher.activeMode === 'motion'}
+                class={`mt-mode-tab${header.modeSwitcher.activeMode === 'motion' ? ' is-active' : ''}`}
+                data-testid="timeline-tab-motion"
+                onClick={() => header.modeSwitcher?.onChangeMode('motion')}
+              >
+                Motion
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={header.modeSwitcher.activeMode === 'bones'}
+                class={`mt-mode-tab${header.modeSwitcher.activeMode === 'bones' ? ' is-active' : ''}`}
+                data-testid="timeline-tab-bones"
+                onClick={() => header.modeSwitcher?.onChangeMode('bones')}
+              >
+                Bones{header.modeSwitcher.rigCount > 0 ? ` (${header.modeSwitcher.rigCount})` : ''}
+              </button>
+            </div>
+          )}
           <span class="mt-brand-label">
             <StudioIcon name="motion" />
             <span>Motion</span>

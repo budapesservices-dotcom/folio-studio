@@ -173,5 +173,25 @@ export {
   type MotionRuntimeClockOptions,
 } from './runtimeClock';
 
+export {
+  clampBoneTracksToDuration,
+  clipHasBoneKeyframes,
+  deleteBoneKeyframeFromClip,
+  evaluateBoneTrackAtTime,
+  evaluateClipBonePosesAtTime,
+  evaluateClipsBonePosesAtTime,
+  interpolateBonePose,
+  mergeDocumentRigPoses,
+  moveBoneKeyframeInClip,
+  recordRigPoseSnapshotInClip,
+  removeBoneTrackFromClip,
+  sanitizeBonePose,
+  sortBoneKeyframes,
+  updateBoneKeyframeInClip,
+  upsertBoneKeyframeInClip,
+  type EvaluateBoneClipsOptions,
+} from './boneAnimation';
+
+
 
 

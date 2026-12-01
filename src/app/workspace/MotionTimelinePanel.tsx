@@ -15,9 +15,11 @@ import type {
   CustomEasingPreset,
   DesignNode,
   DesignTokenCollection,
+  DocumentRigPoseInput,
   FolioPage,
   MotionPathBinding,
   MotionPathShapeKeyframe,
+  RigDefinition,
 } from '../../core/document/types';
 import {
   evaluateMotionPathBindingAtTime,
@@ -66,7 +68,21 @@ import {
   type MotionTimelineInspectorState,
 } from './MotionTimelineView';
 import type { MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
+import { BoneAnimationTimeline } from './BoneAnimationTimeline';
 import { clampContextMenuPosition, type StudioContextMenuEntry } from './StudioContextMenu';
+
+export interface MotionTimelineBoneConfig {
+  rigs: readonly RigDefinition[];
+  selectedRigId: string | null;
+  selectedBoneId: string | null;
+  activePosesByRigId?: Readonly<DocumentRigPoseInput>;
+  onSelectRigAndBone: (rigId: string | null, boneId: string | null) => void;
+  onCreateNewRig: () => void;
+  onCommitEdit?: (description?: string) => void;
+  onRecordBoneKeyframe: (rigId: string, boneId: string) => void;
+  onRecordRigKeyframe: (rigId: string) => void;
+  onGoToStart: () => void;
+}
 
 export interface MotionTimelinePanelProps {
   workspaceScope?: 'main' | 'component';
@@ -106,6 +122,7 @@ export interface MotionTimelinePanelProps {
   onSelectMotionPathPoint?: (selection: MotionPathPointSelection | null) => void;
   showMorphCorrespondence?: boolean;
   onToggleMorphCorrespondence?: () => void;
+  boneTimeline?: MotionTimelineBoneConfig;
   onClose: () => void;
 }
 
@@ -165,6 +182,7 @@ export function MotionTimelinePanel({
   onSelectMotionPathPoint,
   showMorphCorrespondence = false,
   onToggleMorphCorrespondence,
+  boneTimeline,
   onClose,
 }: MotionTimelinePanelProps) {
   const nodes = activePage.document.nodes;
@@ -227,6 +245,18 @@ export function MotionTimelinePanel({
     }
   }, [newTrackNodeHasMotionPath, newTrackProperty]);
   const [contextMenu, setContextMenu] = useState<MotionTimelineContextMenuState | null>(null);
+
+  const boneRigCount = boneTimeline?.rigs.length ?? 0;
+  const [timelineMode, setTimelineMode] = useState<'motion' | 'bones'>(() =>
+    boneTimeline && boneRigCount > 0 ? 'bones' : 'motion',
+  );
+  const prevBoneRigCountRef = useRef(boneRigCount);
+  useEffect(() => {
+    if (boneTimeline && prevBoneRigCountRef.current === 0 && boneRigCount > 0) {
+      setTimelineMode('bones');
+    }
+    prevBoneRigCountRef.current = boneRigCount;
+  }, [boneTimeline, boneRigCount]);
 
   const rulerRef = useRef<HTMLDivElement | null>(null);
   const rulerTrackRef = useRef<HTMLDivElement | null>(null);
@@ -1478,6 +1508,49 @@ export function MotionTimelinePanel({
         }
       : null;
 
+  if (boneTimeline && timelineMode === 'bones') {
+    return (
+      <section
+        class="motion-timeline-dock is-bone-mode"
+        aria-label="Bone Animation Timeline"
+        data-testid="motion-timeline"
+      >
+        <BoneAnimationTimeline
+          workspaceScope={workspaceScope}
+          rigs={boneTimeline.rigs}
+          selectedRigId={boneTimeline.selectedRigId}
+          selectedBoneId={boneTimeline.selectedBoneId}
+          activePosesByRigId={boneTimeline.activePosesByRigId}
+          pageClips={pageClips}
+          activeClip={activeClip}
+          playheadMs={playheadMs}
+          isPlaying={isPlaying}
+          previewActive={previewActive}
+          onSelectRigAndBone={boneTimeline.onSelectRigAndBone}
+          onCreateNewRig={boneTimeline.onCreateNewRig}
+          onSelectClip={onSelectClip}
+          onCreateClip={onCreateClip}
+          onDeleteClip={onDeleteClip}
+          onUpdateClip={onUpdateClip}
+          onCommitEdit={boneTimeline.onCommitEdit}
+          onRecordBoneKeyframe={boneTimeline.onRecordBoneKeyframe}
+          onRecordRigKeyframe={boneTimeline.onRecordRigKeyframe}
+          onTogglePlay={onTogglePlay}
+          onStop={onStop}
+          onGoToStart={boneTimeline.onGoToStart}
+          onSeek={onSeek}
+          onFocusStudio={onFocusStudio}
+          onClose={onClose}
+          modeSwitcher={{
+            activeMode: 'bones',
+            onChangeMode: setTimelineMode,
+            rigCount: boneRigCount,
+          }}
+        />
+      </section>
+    );
+  }
+
   return (
     <MotionTimelineView
       dock={{
@@ -1489,6 +1562,13 @@ export function MotionTimelinePanel({
       header={{
         workspaceScope,
         activePageName: activePage.name,
+        modeSwitcher: boneTimeline
+          ? {
+              activeMode: 'motion',
+              onChangeMode: setTimelineMode,
+              rigCount: boneRigCount,
+            }
+          : undefined,
         pageClips,
         activeClip,
         presetsAnchorRef,

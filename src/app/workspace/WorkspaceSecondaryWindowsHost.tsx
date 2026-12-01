@@ -348,6 +348,7 @@ export function WorkspaceSecondaryWindowsHost({
         onPickMorphStartVertex={motion.isMotionSurfaceActive ? pathStudio.handlePickMorphStartVertex : undefined}
         nodeOverrides={componentNodeOverrides}
         rigEditor={rigEditor?.componentCanvasRigEditorProps}
+        onCreateNewRig={rigEditor ? () => rigEditor.createNewRig('component') : undefined}
         studioActions={selectionActions.createStudioActionsForTarget('component')}
         canvasContextMenuExtras={componentCanvasContextMenuExtras}
         onSelectComponent={(component) => {

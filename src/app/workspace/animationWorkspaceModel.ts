@@ -109,7 +109,7 @@ export function getComponentAnimationSummary(
   let trackCount = 0;
   let maxDurationMs = 0;
   for (const clip of clips) {
-    trackCount += clip.tracks.length;
+    trackCount += clip.tracks.length + (clip.boneTracks?.length ?? 0);
     if (clip.durationMs > maxDurationMs) {
       maxDurationMs = clip.durationMs;
     }

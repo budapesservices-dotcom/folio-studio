@@ -85,6 +85,7 @@ export interface AnimationWorkspaceWindowProps {
   onPickMorphStartVertex?: (nodeId: string, shiftDelta: number, vertexCount: number) => void;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   rigEditor?: CanvasRigEditorProps;
+  onCreateNewRig?: () => void;
   studioActions?: StudioVectorActions;
   canvasContextMenuExtras?: Partial<CanvasContextMenuActions>;
   onSelectComponent: (component: ComponentDefinition) => void;
@@ -159,6 +160,7 @@ export function AnimationWorkspaceWindow({
   onPickMorphStartVertex,
   nodeOverrides,
   rigEditor,
+  onCreateNewRig,
   studioActions,
   canvasContextMenuExtras,
   onSelectComponent,
@@ -784,6 +786,22 @@ export function AnimationWorkspaceWindow({
                       onSelectMotionPathPoint={onSelectMotionPathPoint}
                       showMorphCorrespondence={showMorphCorrespondence}
                       onToggleMorphCorrespondence={onToggleMorphCorrespondence}
+                      boneTimeline={
+                        rigEditor
+                          ? {
+                              rigs: rigEditor.rigs,
+                              selectedRigId: rigEditor.selectedRigId,
+                              selectedBoneId: rigEditor.selectedBoneId,
+                              activePosesByRigId: rigEditor.activePosesByRigId,
+                              onSelectRigAndBone: rigEditor.onSelectBone,
+                              onCreateNewRig: () => onCreateNewRig?.(),
+                              onCommitEdit: (desc) => motion.commitTimelineEdit?.(desc),
+                              onRecordBoneKeyframe: (rigId, boneId) => motion.recordBoneKeyframe?.(rigId, boneId),
+                              onRecordRigKeyframe: (rigId) => motion.recordRigKeyframe?.(rigId),
+                              onGoToStart: () => (motion.goToStart ? motion.goToStart() : motion.seek(0)),
+                            }
+                          : undefined
+                      }
                       onClose={onClose}
                     />
                   </Suspense>

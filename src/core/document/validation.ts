@@ -1815,6 +1815,50 @@ export function isAnimationClip(value: unknown): value is import('./types').Anim
       mpTargets.add(mp.targetNodeId);
     }
   }
+
+  if (value.boneTracks !== undefined) {
+    if (!Array.isArray(value.boneTracks) || value.boneTracks.length > 256) return false;
+    const boneTrackIds = new Set<string>();
+    const boneTrackKeys = new Set<string>();
+    for (const bt of value.boneTracks) {
+      if (
+        !isRecord(bt) ||
+        !isString(bt.id) || bt.id.trim().length === 0 || bt.id.length > 128 ||
+        !isString(bt.rigId) || bt.rigId.trim().length === 0 || bt.rigId.length > 128 ||
+        !isString(bt.boneId) || bt.boneId.trim().length === 0 || bt.boneId.length > 128 ||
+        !Array.isArray(bt.keyframes) || bt.keyframes.length > 256
+      ) {
+        return false;
+      }
+      const pairKey = `${bt.rigId}:${bt.boneId}`;
+      if (boneTrackIds.has(bt.id) || boneTrackKeys.has(pairKey)) return false;
+      boneTrackIds.add(bt.id);
+      boneTrackKeys.add(pairKey);
+
+      const boneKfIds = new Set<string>();
+      for (const bkf of bt.keyframes) {
+        if (
+          !isRecord(bkf) ||
+          !isString(bkf.id) || bkf.id.trim().length === 0 || bkf.id.length > 128 ||
+          !isFiniteNumber(bkf.timeMs) || bkf.timeMs < 0 || bkf.timeMs > value.durationMs ||
+          !isAnimationEasing(bkf.easing) ||
+          !isRecord(bkf.pose)
+        ) {
+          return false;
+        }
+        if (boneKfIds.has(bkf.id)) return false;
+        boneKfIds.add(bkf.id);
+
+        const pose = bkf.pose;
+        if (pose.translateX !== undefined && (!isFiniteNumber(pose.translateX) || pose.translateX < -20000 || pose.translateX > 20000)) return false;
+        if (pose.translateY !== undefined && (!isFiniteNumber(pose.translateY) || pose.translateY < -20000 || pose.translateY > 20000)) return false;
+        if (pose.slide !== undefined && (!isFiniteNumber(pose.slide) || pose.slide < -20000 || pose.slide > 20000)) return false;
+        if (pose.rotationDeg !== undefined && (!isFiniteNumber(pose.rotationDeg) || pose.rotationDeg < -36000 || pose.rotationDeg > 36000)) return false;
+        if (pose.stretch !== undefined && (!isFiniteNumber(pose.stretch) || pose.stretch <= 0 || pose.stretch > 20)) return false;
+        if (pose.squashStrength !== undefined && (!isFiniteNumber(pose.squashStrength) || pose.squashStrength < 0 || pose.squashStrength > 2)) return false;
+      }
+    }
+  }
   return true;
 }
 

@@ -57,6 +57,11 @@ import {
   type ComponentClipPlaybackPolicyOptions,
 } from './clipResolver';
 import {
+  clampBoneTracksToDuration,
+  evaluateClipsBonePosesAtTime,
+  mergeDocumentRigPoses,
+} from './boneAnimation';
+import {
   collectAffectedNodeIndices,
   getPreparedTransformHierarchy,
 } from './transformHierarchy';
@@ -1118,6 +1123,11 @@ export function updateClipSettings(
         )
       : clip.motionPaths;
 
+  const clampedBoneTracks =
+    nextDuration < clip.durationMs && clip.boneTracks
+      ? clampBoneTracksToDuration(clip.boneTracks, nextDuration)
+      : clip.boneTracks;
+
   return {
     ...clip,
     name: patch.name !== undefined ? (patch.name.trim() || clip.name) : clip.name,
@@ -1126,6 +1136,7 @@ export function updateClipSettings(
     autoplay: patch.autoplay ?? clip.autoplay,
     tracks: clampedTracks,
     ...(clampedMotionPaths ? { motionPaths: clampedMotionPaths } : {}),
+    ...(clampedBoneTracks ? { boneTracks: clampedBoneTracks } : {}),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -2850,7 +2861,17 @@ export function evaluateDocumentWithRigsAtTime(
     }
   }
 
-  const rigs = evaluateDocumentRigsFk(document, rigPosesByRigId, {
+  const clipBonePoses =
+    clips && clips.length > 0
+      ? evaluateClipsBonePosesAtTime(
+          options.autoplayOnly ? clips.filter((clip) => clip.autoplay) : clips,
+          timeMs,
+          { exactTime: options.exactTime },
+        )
+      : {};
+  const effectiveRigPoses = mergeDocumentRigPoses(clipBonePoses, rigPosesByRigId);
+
+  const rigs = evaluateDocumentRigsFk(document, effectiveRigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
     weight: options.rigWeight ?? 1,
     priority: rigPriority,
@@ -3003,7 +3024,21 @@ export function evaluateComponentInstanceWithRigsAtTime(
     }
   }
 
-  const canonicalRigs = evaluateDocumentRigsFk(component.document, rigPosesByRigId, {
+  let componentClipBonePoses: DocumentRigPoseInput = {};
+  if (options.evaluateAnimations !== false && component.animations && component.animations.length > 0) {
+    const resolvedEntries = resolveComponentClipsPlaybackPolicy(component.animations, options);
+    const activeClips = resolvedEntries
+      .filter((entry) => entry.effectiveAutoplay)
+      .map((entry) => entry.clip);
+    if (activeClips.length > 0) {
+      componentClipBonePoses = evaluateClipsBonePosesAtTime(activeClips, timeMs, {
+        exactTime: options.exactTime,
+      });
+    }
+  }
+  const effectiveComponentRigPoses = mergeDocumentRigPoses(componentClipBonePoses, rigPosesByRigId);
+
+  const canonicalRigs = evaluateDocumentRigsFk(component.document, effectiveComponentRigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
     weight: options.rigWeight ?? 1,
     priority: rigPriority,

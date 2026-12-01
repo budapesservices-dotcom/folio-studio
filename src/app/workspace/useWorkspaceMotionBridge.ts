@@ -15,6 +15,7 @@ const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
 export interface UseWorkspaceMotionBridgeOptions {
   activeEditorId: EditorTarget;
   animationWorkspaceOpen?: boolean;
+  pageRigModeActive?: boolean;
   editingComponentId?: string | null;
   mainProject: FolioProject;
   componentProject: FolioProject;
@@ -38,12 +39,15 @@ export interface UseWorkspaceMotionBridgeOptions {
   mainRigPosesByRigId?: Readonly<DocumentRigPoseInput>;
   /** Optional runtime rig pose input for Component Master canvas rigs. */
   componentRigPosesByRigId?: Readonly<DocumentRigPoseInput>;
+  /** Optional callback to clear transient live Pose Tool overrides for a workspace scope. */
+  onClearTransientRigPoses?: (scope: EditorTarget, filter?: { rigId?: string; boneId?: string }) => void;
 }
 
 export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOptions) {
   const {
     activeEditorId,
     animationWorkspaceOpen = false,
+    pageRigModeActive = false,
     editingComponentId = null,
     mainProject,
     componentProject,
@@ -65,10 +69,13 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     onNotice,
     mainRigPosesByRigId = EMPTY_RIG_POSES,
     componentRigPosesByRigId = EMPTY_RIG_POSES,
+    onClearTransientRigPoses,
   } = options;
 
   const effectiveMotionScope: EditorTarget = animationWorkspaceOpen ? 'component' : activeEditorId;
-  const externalSurfaceOpen = isComponentAnimationContextActive(animationWorkspaceOpen, editingComponentId);
+  const externalSurfaceOpen =
+    isComponentAnimationContextActive(animationWorkspaceOpen, editingComponentId) ||
+    (!animationWorkspaceOpen && activeEditorId === 'main' && Boolean(pageRigModeActive));
   const activeMotionProject = effectiveMotionScope === 'component' ? componentProject : mainProject;
   const activeMotionPage = getActivePage(activeMotionProject);
   const activeMotionCommandClient =
@@ -97,6 +104,15 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
   const activeRigPosesByRigId =
     effectiveMotionScope === 'component' ? componentRigPosesByRigId : mainRigPosesByRigId;
 
+  const clearActiveScopeRigPoses = useMemo(
+    () =>
+      onClearTransientRigPoses
+        ? (filter?: { rigId?: string; boneId?: string }) =>
+            onClearTransientRigPoses(effectiveMotionScope, filter)
+        : undefined,
+    [onClearTransientRigPoses, effectiveMotionScope],
+  );
+
   const motion = useMotionPlayback({
     workspaceScope: effectiveMotionScope,
     scopeContextId: effectiveMotionScope === 'component' ? editingComponentId : activeMotionPage.id,
@@ -105,6 +121,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     activePage: activeMotionPage,
     selectedNodeIds: activeMotionSelectedNodeIds,
     rigPosesByRigId: activeRigPosesByRigId,
+    onClearTransientRigPoses: clearActiveScopeRigPoses,
     commandClient: activeMotionCommandClient,
     onNotice,
   });

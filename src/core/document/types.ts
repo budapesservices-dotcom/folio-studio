@@ -1168,6 +1168,32 @@ export interface AnimationTrack {
   keyframes: AnimationKeyframe[];
 }
 
+/**
+ * Keyframed BonePose snapshot at a specific timestamp inside an `AnimationClip`.
+ * Stores transient pose deltas relative to `RigBone.restPose` — never mutates Rest Pose.
+ */
+export interface BoneAnimationKeyframe {
+  id: string;
+  /** Time offset in milliseconds within [0, clip.durationMs]. */
+  timeMs: number;
+  /** Recorded bone pose delta (rotation, translation, slide, stretch, squash). */
+  pose: BonePose;
+  /** Easing curve applied when interpolating into this keyframe. */
+  easing: AnimationEasing;
+}
+
+/**
+ * Native Bone Animation track bound to permanent `rigId` and `boneId` identifiers.
+ */
+export interface BoneAnimationTrack {
+  id: string;
+  /** Permanent `RigDefinition.id` inside the owning Page or Component document. */
+  rigId: string;
+  /** Permanent `RigBone.id` inside the referenced rig. */
+  boneId: string;
+  keyframes: BoneAnimationKeyframe[];
+}
+
 export interface AnimationClip {
   id: string;
   name: string;
@@ -1178,6 +1204,8 @@ export interface AnimationClip {
   tracks: AnimationTrack[];
   /** Optional FOLIO Path Studio Motion Path bindings scoped to this clip. */
   motionPaths?: MotionPathBinding[];
+  /** Optional native Bone Rig animation tracks (Phase 2C) scoped to this clip. */
+  boneTracks?: BoneAnimationTrack[];
   createdAt: string;
   updatedAt: string;
 }

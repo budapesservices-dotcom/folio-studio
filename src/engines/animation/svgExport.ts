@@ -1420,7 +1420,8 @@ export function documentHasAnyAnimations(
     Boolean(
       c &&
         (c.tracks.some((t) => t.keyframes.length >= 2) ||
-          (c.motionPaths !== undefined && c.motionPaths.some((mp) => mp.points.length >= 2))),
+          (c.motionPaths !== undefined && c.motionPaths.some((mp) => mp.points.length >= 2)) ||
+          (c.boneTracks !== undefined && c.boneTracks.some((bt) => bt.keyframes.length >= 2))),
     );
   if (clipIsAnimated(pageClip)) return true;
   const componentById = new Map(components.map((c) => [c.id, c]));

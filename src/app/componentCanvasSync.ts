@@ -159,6 +159,8 @@ export function createComponentCanvasBufferProject(
         ...track,
         keyframes: track.keyframes.map((kf) => ({ ...kf })),
       })),
+      ...(clip.motionPaths ? { motionPaths: structuredClone(clip.motionPaths) } : {}),
+      ...(clip.boneTracks ? { boneTracks: structuredClone(clip.boneTracks) } : {}),
     }));
   }
   if (designTokens) {

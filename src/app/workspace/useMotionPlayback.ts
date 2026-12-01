@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type {
   AnimatableProperty,
   AnimationClip,
+  BonePose,
   ComponentDefinition,
   CustomEasingPreset,
   DesignNode,
@@ -15,12 +16,17 @@ import {
   applyAutoKeyFromNodeChange,
   buildPresetClipForPage,
   captureNodeKeyframeSnapshot,
+  clipHasBoneKeyframes,
   createAnimationClip,
   createMotionRuntimeClock,
+  evaluateClipBonePosesAtTime,
   evaluateDocumentWithRigsAtTime,
   extractMorphSequenceFromComponent,
   hasKeyframeAtTime,
+  mergeDocumentRigPoses,
+  recordRigPoseSnapshotInClip,
   togglePropertyKeyframeInClip,
+  upsertBoneKeyframeInClip,
   upsertKeyframeInClip,
   type MotionPresetDefinition,
 } from '../../engines/animation';
@@ -44,6 +50,8 @@ export interface UseMotionPlaybackOptions {
   selectedNodeIds: readonly string[];
   /** Optional runtime bone pose overrides keyed by rigId -> boneId -> BonePose. */
   rigPosesByRigId?: Readonly<DocumentRigPoseInput>;
+  /** Clears transient live Pose Tool overrides on playback/stop/seek/recording/workspace exit. */
+  onClearTransientRigPoses?: (filter?: { rigId?: string; boneId?: string }) => void;
   commandClient?: WorkspaceCommandClient;
   /** @deprecated Use `commandClient`. Kept for backward compatibility with older call sites. */
   mainCommandClient?: WorkspaceCommandClient;
@@ -138,11 +146,15 @@ export interface MotionPlaybackController {
   exitPreview: () => void;
   togglePlay: () => void;
   stop: () => void;
+  goToStart?: () => void;
   seek: (ms: number) => void;
   createNewClip: () => void;
   applyPreset: (presetId: MotionPresetDefinition['id']) => void;
   deleteActiveClip: () => void;
   updateClip: (nextClip: AnimationClip, description?: string, coalesceKey?: string) => void;
+  commitTimelineEdit?: (description?: string) => void;
+  recordBoneKeyframe?: (rigId: string, boneId: string, poseOverride?: BonePose) => void;
+  recordRigKeyframe?: (rigId: string) => void;
   updateCustomEasings: (customEasings: readonly CustomEasingPreset[], description?: string) => void;
   keyframeSelectedLayers: (properties?: readonly AnimatableProperty[]) => void;
   keyframeShapeMorph: (presetId?: MorphShapePresetId) => void;
@@ -168,6 +180,7 @@ export function useMotionPlayback({
   activePage,
   selectedNodeIds,
   rigPosesByRigId = EMPTY_RIG_POSES,
+  onClearTransientRigPoses,
   commandClient: explicitCommandClient,
   mainCommandClient,
   onNotice,
@@ -182,6 +195,17 @@ export function useMotionPlayback({
   const [previewActive, setPreviewActive] = useState(false);
   const playheadRef = useRef(0);
   playheadRef.current = playheadMs;
+  const isPlayingRef = useRef(false);
+  isPlayingRef.current = isPlaying;
+  const playbackClockRef = useRef<ReturnType<typeof createMotionRuntimeClock> | null>(null);
+
+  const disposePlaybackClock = useCallback(() => {
+    isPlayingRef.current = false;
+    if (playbackClockRef.current) {
+      playbackClockRef.current.dispose();
+      playbackClockRef.current = null;
+    }
+  }, []);
 
   const pageClips = useMemo(
     () => (project.animations ?? []).filter((clip) => clip.pageId === activePage.id),
@@ -203,17 +227,20 @@ export function useMotionPlayback({
     const key = `${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`;
     if (prevScopePageRef.current !== key) {
       prevScopePageRef.current = key;
+      disposePlaybackClock();
       setActiveClipId(null);
       setIsPlaying(false);
       setPreviewActive(false);
       setPlayheadMs(0);
       playheadRef.current = 0;
+      onClearTransientRigPoses?.();
     }
-  }, [workspaceScope, scopeContextId, activePage.id, activePage.document.id]);
+  }, [workspaceScope, scopeContextId, activePage.id, activePage.document.id, onClearTransientRigPoses]);
 
   useEffect(() => {
     if (!activeClip) {
       if (activeClipId !== null) setActiveClipId(null);
+      disposePlaybackClock();
       setIsPlaying(false);
       setPreviewActive(false);
       return;
@@ -224,17 +251,26 @@ export function useMotionPlayback({
     setPlayheadMs((current) => Math.min(current, activeClip.durationMs));
   }, [activeClip, activeClipId]);
 
-  // Stop playback cleanly if all motion surfaces are closed
+  // Stop playback & clear transient rig poses cleanly when leaving an active motion/rig surface
+  const wasMotionSurfaceActiveRef = useRef(isMotionSurfaceActive);
   useEffect(() => {
     if (!isMotionSurfaceActive) {
+      disposePlaybackClock();
       setIsPlaying(false);
       setPreviewActive(false);
+      if (wasMotionSurfaceActiveRef.current) {
+        onClearTransientRigPoses?.();
+      }
     }
-  }, [isMotionSurfaceActive]);
+    wasMotionSurfaceActiveRef.current = isMotionSurfaceActive;
+  }, [isMotionSurfaceActive, onClearTransientRigPoses]);
 
   // Frame-accurate unified MotionRuntimeClock playback loop (visibility-aware, leak-free cleanup)
   useEffect(() => {
-    if (!isMotionSurfaceActive || !isPlaying || !activeClip) return;
+    if (!isMotionSurfaceActive || !isPlaying || !activeClip) {
+      disposePlaybackClock();
+      return;
+    }
     const duration = Math.max(100, activeClip.durationMs);
     const loop = activeClip.loop;
     let currentMs = playheadRef.current >= duration ? 0 : playheadRef.current;
@@ -243,10 +279,12 @@ export function useMotionPlayback({
       setPlayheadMs(currentMs);
     }
 
+    isPlayingRef.current = true;
     const clock = createMotionRuntimeClock({
       maxDeltaMs: 100,
       pauseWhenHidden: true,
       onTick: (delta) => {
+        if (!isPlayingRef.current) return false;
         const next = currentMs + delta;
         if (next >= duration) {
           if (loop) {
@@ -257,6 +295,7 @@ export function useMotionPlayback({
           }
           currentMs = duration;
           playheadRef.current = duration;
+          isPlayingRef.current = false;
           setPlayheadMs(duration);
           setIsPlaying(false);
           return false;
@@ -268,9 +307,13 @@ export function useMotionPlayback({
       },
     });
 
+    playbackClockRef.current = clock;
     clock.start();
     return () => {
       clock.dispose();
+      if (playbackClockRef.current === clock) {
+        playbackClockRef.current = null;
+      }
     };
   }, [isMotionSurfaceActive, isPlaying, activeClip?.id, activeClip?.durationMs, activeClip?.loop]);
 
@@ -301,45 +344,52 @@ export function useMotionPlayback({
   const toggleMotionOpen = useCallback(() => {
     setMotionOpen((open) => {
       if (open) {
+        disposePlaybackClock();
         setIsPlaying(false);
         setPreviewActive(false);
         return false;
       }
       return true;
     });
-  }, []);
+  }, [disposePlaybackClock]);
 
   const toggleAutoKey = useCallback(() => {
     setAutoKeyEnabled((enabled) => !enabled);
   }, []);
 
   const closeMotion = useCallback(() => {
+    disposePlaybackClock();
     setIsPlaying(false);
     setPreviewActive(false);
     setMotionOpen(false);
-  }, []);
+  }, [disposePlaybackClock]);
 
   const selectClip = useCallback((clipId: string) => {
+    disposePlaybackClock();
     setActiveClipId(clipId);
     setIsPlaying(false);
     playheadRef.current = 0;
     setPlayheadMs(0);
     setPreviewActive(false);
-  }, []);
+    onClearTransientRigPoses?.();
+  }, [onClearTransientRigPoses, disposePlaybackClock]);
 
   const play = useCallback(() => {
     if (!activeClip) return;
+    onClearTransientRigPoses?.();
     setPreviewActive(true);
     if (playheadRef.current >= activeClip.durationMs) {
       playheadRef.current = 0;
       setPlayheadMs(0);
     }
+    isPlayingRef.current = true;
     setIsPlaying(true);
-  }, [activeClip]);
+  }, [activeClip, onClearTransientRigPoses]);
 
   const pause = useCallback(() => {
+    disposePlaybackClock();
     setIsPlaying(false);
-  }, []);
+  }, [disposePlaybackClock]);
 
   const togglePlay = useCallback(() => {
     if (isPlaying) pause();
@@ -347,25 +397,44 @@ export function useMotionPlayback({
   }, [isPlaying, pause, play]);
 
   const stop = useCallback(() => {
+    disposePlaybackClock();
     setIsPlaying(false);
     playheadRef.current = 0;
     setPlayheadMs(0);
     setPreviewActive(false);
-  }, []);
+    onClearTransientRigPoses?.();
+  }, [onClearTransientRigPoses, disposePlaybackClock]);
+
+  const goToStart = useCallback(() => {
+    disposePlaybackClock();
+    setIsPlaying(false);
+    playheadRef.current = 0;
+    setPlayheadMs(0);
+    if (activeClip) {
+      setPreviewActive(true);
+    }
+    onClearTransientRigPoses?.();
+  }, [activeClip, onClearTransientRigPoses, disposePlaybackClock]);
 
   const exitPreview = useCallback(() => {
+    disposePlaybackClock();
     setIsPlaying(false);
     setPreviewActive(false);
-  }, []);
+    onClearTransientRigPoses?.();
+  }, [onClearTransientRigPoses, disposePlaybackClock]);
 
   const seek = useCallback((ms: number) => {
+    disposePlaybackClock();
     const duration = activeClip?.durationMs ?? 1200;
     const clamped = Math.max(0, Math.min(duration, Math.round(ms)));
     setIsPlaying(false);
     playheadRef.current = clamped;
     setPlayheadMs(clamped);
     setPreviewActive(true);
-  }, [activeClip?.durationMs]);
+    if (activeClip && clipHasBoneKeyframes(activeClip)) {
+      onClearTransientRigPoses?.();
+    }
+  }, [activeClip, onClearTransientRigPoses, disposePlaybackClock]);
 
   const createNewClip = useCallback(() => {
     const name = `Clip ${pageClips.length + 1}`;
@@ -429,12 +498,153 @@ export function useMotionPlayback({
       const result = commandClient.updateAnimationClip(nextClip, description, coalesceKey);
       if (
         result.status === 'applied' &&
-        ((nextClip.motionPaths && nextClip.motionPaths.length > 0) || nextClip.tracks.length > 0)
+        ((nextClip.motionPaths && nextClip.motionPaths.length > 0) ||
+          (nextClip.boneTracks && nextClip.boneTracks.length > 0) ||
+          nextClip.tracks.length > 0)
       ) {
         setPreviewActive(true);
       }
     },
     [project.animations, commandClient],
+  );
+
+  const commitTimelineEdit = useCallback(
+    (description = 'Commit timeline edit') => {
+      commandClient.commitEdit(description);
+    },
+    [commandClient],
+  );
+
+  const recordBoneKeyframe = useCallback(
+    (rigId: string, boneId: string, poseOverride?: BonePose) => {
+      const rig = (activePage.document.rigs ?? []).find((entry) => entry.id === rigId);
+      const bone = rig?.bones.find((entry) => entry.id === boneId);
+      if (!rig || !bone) {
+        onNotice('Select a valid rig bone before recording a keyframe.');
+        return;
+      }
+
+      if (isPlaying) {
+        setIsPlaying(false);
+      }
+
+      let clip = activeClip;
+      let isNewClip = false;
+      if (!clip) {
+        clip = createAnimationClip({
+          pageId: activePage.id,
+          name: `Clip ${pageClips.length + 1}`,
+          durationMs: Math.max(1200, playheadMs),
+          autoplay: true,
+          loop: workspaceScope === 'component',
+        });
+        isNewClip = true;
+      }
+
+      const clipPosesAtPlayhead = activeClip ? evaluateClipBonePosesAtTime(activeClip, playheadMs) : {};
+      const mergedPoses = mergeDocumentRigPoses(clipPosesAtPlayhead, rigPosesByRigId);
+      const effectivePose: BonePose = poseOverride ?? mergedPoses[rigId]?.[boneId] ?? {};
+
+      const { clip: nextClip } = upsertBoneKeyframeInClip(
+        clip,
+        rigId,
+        boneId,
+        playheadMs,
+        effectivePose,
+        'ease-in-out',
+      );
+
+      const label = `Record bone keyframe for "${bone.name}" at ${(playheadMs / 1000).toFixed(2)}s`;
+      const result = isNewClip
+        ? commandClient.createAnimationClip(nextClip, label)
+        : commandClient.updateAnimationClip(nextClip, label);
+
+      if (result.status === 'applied') {
+        if (isNewClip) setActiveClipId(nextClip.id);
+        setPreviewActive(true);
+        onClearTransientRigPoses?.({ rigId, boneId });
+        onNotice(`Recorded keyframe for "${bone.name}" at ${(playheadMs / 1000).toFixed(2)}s.`);
+      }
+    },
+    [
+      activePage.document.rigs,
+      activePage.id,
+      activeClip,
+      pageClips.length,
+      playheadMs,
+      isPlaying,
+      rigPosesByRigId,
+      workspaceScope,
+      commandClient,
+      onClearTransientRigPoses,
+      onNotice,
+    ],
+  );
+
+  const recordRigKeyframe = useCallback(
+    (rigId: string) => {
+      const rig = (activePage.document.rigs ?? []).find((entry) => entry.id === rigId);
+      if (!rig || rig.bones.length === 0) {
+        onNotice('Create a rig with at least one bone before recording a rig keyframe.');
+        return;
+      }
+
+      if (isPlaying) {
+        setIsPlaying(false);
+      }
+
+      let clip = activeClip;
+      let isNewClip = false;
+      if (!clip) {
+        clip = createAnimationClip({
+          pageId: activePage.id,
+          name: `Clip ${pageClips.length + 1}`,
+          durationMs: Math.max(1200, playheadMs),
+          autoplay: true,
+          loop: workspaceScope === 'component',
+        });
+        isNewClip = true;
+      }
+
+      const clipPosesAtPlayhead = activeClip ? evaluateClipBonePosesAtTime(activeClip, playheadMs) : {};
+      const mergedPoses = mergeDocumentRigPoses(clipPosesAtPlayhead, rigPosesByRigId);
+
+      const nextClip = recordRigPoseSnapshotInClip(
+        clip,
+        rig,
+        playheadMs,
+        mergedPoses,
+        { easing: 'ease-in-out' },
+      );
+
+      const recordedCount = rig.bones.length;
+      const label = `Record rig pose "${rig.name}" (${recordedCount} bones) at ${(playheadMs / 1000).toFixed(2)}s`;
+      const result = isNewClip
+        ? commandClient.createAnimationClip(nextClip, label)
+        : commandClient.updateAnimationClip(nextClip, label);
+
+      if (result.status === 'applied') {
+        if (isNewClip) setActiveClipId(nextClip.id);
+        setPreviewActive(true);
+        onClearTransientRigPoses?.({ rigId });
+        onNotice(
+          `Recorded ${recordedCount} bone keyframe${recordedCount === 1 ? '' : 's'} for "${rig.name}" at ${(playheadMs / 1000).toFixed(2)}s.`,
+        );
+      }
+    },
+    [
+      activePage.document.rigs,
+      activePage.id,
+      activeClip,
+      pageClips.length,
+      playheadMs,
+      isPlaying,
+      rigPosesByRigId,
+      workspaceScope,
+      commandClient,
+      onClearTransientRigPoses,
+      onNotice,
+    ],
   );
 
   const updateCustomEasings = useCallback(
@@ -951,11 +1161,15 @@ export function useMotionPlayback({
     exitPreview,
     togglePlay,
     stop,
+    goToStart,
     seek,
     createNewClip,
     applyPreset,
     deleteActiveClip,
     updateClip,
+    commitTimelineEdit,
+    recordBoneKeyframe,
+    recordRigKeyframe,
     updateCustomEasings,
     keyframeSelectedLayers,
     keyframeShapeMorph,
