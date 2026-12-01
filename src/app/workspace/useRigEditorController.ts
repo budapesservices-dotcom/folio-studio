@@ -637,10 +637,19 @@ export function useRigEditorController({
   const updateLiveRigPose = useCallback(
     (rigId: string, poses: RigPoseMap, scope: EditorTarget = activeScope) => {
       const setter = scope === 'component' ? setComponentRigPosesByRigId : setMainRigPosesByRigId;
-      setter((prev) => ({
-        ...prev,
-        [rigId]: { ...poses },
-      }));
+      const isEmpty = Object.keys(poses).length === 0;
+      setter((prev) => {
+        if (isEmpty) {
+          if (!(rigId in prev)) return prev;
+          const next = { ...prev };
+          delete next[rigId];
+          return next;
+        }
+        return {
+          ...prev,
+          [rigId]: { ...poses },
+        };
+      });
     },
     [activeScope],
   );

@@ -67,7 +67,8 @@ export interface RuntimeFeatureParityEntry {
     | 'legacy.v1-migration'
     | 'variable.persist'
     | 'variable.computed'
-    | 'motion.shape-morph';
+    | 'motion.shape-morph'
+    | 'motion.bone-animation';
   readonly headless: ParitySupportLevel;
   readonly livePreview: ParitySupportLevel;
   readonly reactCodegen: ParitySupportLevel;
@@ -128,6 +129,13 @@ export const RUNTIME_FEATURE_PARITY_MATRIX: readonly RuntimeFeatureParityEntry[]
     livePreview: 'full',
     reactCodegen: 'full',
     notes: 'Single-contour and multi-contour (compound paths & holes) closed shape morphing runs natively across Canvas/Headless Motion Evaluator, Animated SVG SMIL, Video/GIF/PNG Sequence export, CSP-safe Live Preview/HTML5 runtime, and React TSX export (`useFolioShapeMorph` hook)',
+  },
+  {
+    feature: 'motion.bone-animation',
+    headless: 'full',
+    livePreview: 'unsupported',
+    reactCodegen: 'unsupported',
+    notes: 'Bone rig FK/IK keyframe playback (AnimationClip.boneTracks) runs natively in Canvas/Headless Evaluator and rasterized Video/GIF/PNG Sequence export; Live Preview, HTML/CSS, React TSX, and Animated SVG SMIL do not yet compile boneTracks',
   },
 ] as const;
 

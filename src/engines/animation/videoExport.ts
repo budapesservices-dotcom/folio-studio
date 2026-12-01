@@ -36,6 +36,64 @@ export type MotionExportResolutionId =
 
 export type MotionExportQualityId = 'draft' | 'standard' | 'high' | 'lossless';
 
+export type BoneAnimationExportSupportLevel = 'full' | 'partial' | 'unsupported';
+
+export interface BoneAnimationExportCapabilityEntry {
+  readonly target:
+    | 'live-preview'
+    | 'html-css'
+    | 'react-tsx'
+    | 'animated-svg'
+    | 'video-gif-png-sequence'
+    | 'motion-json';
+  readonly support: BoneAnimationExportSupportLevel;
+  readonly evaluatorPath: string;
+  readonly notes: string;
+}
+
+/**
+ * Audited, single-source capability report for `AnimationClip.boneTracks` across
+ * every FOLIO preview and export pipeline.
+ */
+export const BONE_ANIMATION_EXPORT_CAPABILITIES: readonly BoneAnimationExportCapabilityEntry[] = [
+  {
+    target: 'video-gif-png-sequence',
+    support: 'full',
+    evaluatorPath: 'evaluateDocumentWithRigsAtTime + evaluateComponentInstanceWithRigsAtTime',
+    notes: 'Rasterizes per-frame Page Rig and Component Instance bone poses into MP4, MOV, WebM, Animated GIF, and PNG Sequence ZIP.',
+  },
+  {
+    target: 'motion-json',
+    support: 'partial',
+    evaluatorPath: 'buildMotionClipJson',
+    notes: 'Serializes raw clip.boneTracks keyframes in JSON without baked rig definitions or runtime playback.',
+  },
+  {
+    target: 'live-preview',
+    support: 'unsupported',
+    evaluatorPath: 'buildLivePreviewHtml',
+    notes: 'Live Preview HTML/CSS runtime does not yet compile or evaluate clip.boneTracks.',
+  },
+  {
+    target: 'html-css',
+    support: 'unsupported',
+    evaluatorPath: 'compilePageHtmlCss / compilePageAnimationsCss',
+    notes: 'Static HTML/CSS @keyframes export does not yet compile clip.boneTracks.',
+  },
+  {
+    target: 'react-tsx',
+    support: 'unsupported',
+    evaluatorPath: 'compileReactProjectFiles',
+    notes: 'React TSX export does not yet emit a rig FK/boneTracks playback runtime.',
+  },
+  {
+    target: 'animated-svg',
+    support: 'unsupported',
+    evaluatorPath: 'buildMultiClipNodeSvgSmilAnimations',
+    notes: 'Animated SVG SMIL only compiles clip.tracks and clip.motionPaths; clip.boneTracks are not yet emitted as SMIL animations.',
+  },
+] as const;
+
 export interface MotionExportFormatSpec {
   readonly id: MotionExportFormatId;
   readonly label: string;
@@ -47,6 +105,8 @@ export interface MotionExportFormatSpec {
   readonly supportsFps: boolean;
   readonly supportsResolution: boolean;
   readonly supportsQuality: boolean;
+  readonly boneAnimationSupport: BoneAnimationExportSupportLevel;
+  readonly boneAnimationNote: string;
   readonly description: string;
 }
 
@@ -62,6 +122,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: true,
     supportsResolution: true,
     supportsQuality: true,
+    boneAnimationSupport: 'full',
+    boneAnimationNote: 'Evaluates Page & Component bone rig animations per frame.',
     description: 'Universal H.264 video for YouTube, Reels, CapCut, Windows & Mobile.',
   },
   {
@@ -75,6 +137,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: true,
     supportsResolution: true,
     supportsQuality: true,
+    boneAnimationSupport: 'full',
+    boneAnimationNote: 'Evaluates Page & Component bone rig animations per frame.',
     description: 'H.264 QuickTime or Lossless 32-bit RGBA Alpha MOV for Premiere, After Effects & DaVinci.',
   },
   {
@@ -88,6 +152,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: true,
     supportsResolution: true,
     supportsQuality: true,
+    boneAnimationSupport: 'full',
+    boneAnimationNote: 'Evaluates Page & Component bone rig animations per frame.',
     description: 'High-efficiency open web video with crisp motion at small file sizes.',
   },
   {
@@ -101,6 +167,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: true,
     supportsResolution: true,
     supportsQuality: false,
+    boneAnimationSupport: 'full',
+    boneAnimationNote: 'Evaluates Page & Component bone rig animations per frame.',
     description: 'Native GIF89a with Bayer dithering, loop control & transparent background.',
   },
   {
@@ -114,6 +182,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: true,
     supportsResolution: true,
     supportsQuality: false,
+    boneAnimationSupport: 'full',
+    boneAnimationNote: 'Evaluates Page & Component bone rig animations per frame.',
     description: 'Lossless frame-by-frame PNGs + manifest.json with full RGBA transparency.',
   },
   {
@@ -127,6 +197,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: false,
     supportsResolution: false,
     supportsQuality: false,
+    boneAnimationSupport: 'unsupported',
+    boneAnimationNote: 'Bone rig tracks (boneTracks) are not yet supported in Animated SVG SMIL export; use Video, GIF, or PNG Sequence.',
     description: 'Resolution-independent vector SVG with native SMIL animations & shape morphing.',
   },
   {
@@ -140,6 +212,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: false,
     supportsResolution: false,
     supportsQuality: false,
+    boneAnimationSupport: 'unsupported',
+    boneAnimationNote: 'Bone rig tracks (boneTracks) are not yet compiled into HTML5/CSS export; use Video, GIF, or PNG Sequence.',
     description: 'Self-contained interactive HTML5 file with compiled @keyframes & Modern Effects.',
   },
   {
@@ -153,6 +227,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: false,
     supportsResolution: false,
     supportsQuality: false,
+    boneAnimationSupport: 'unsupported',
+    boneAnimationNote: 'Bone rig tracks (boneTracks) are not yet compiled into CSS @keyframes; use Video, GIF, or PNG Sequence.',
     description: 'Production CSS @keyframes stylesheet with custom cubic-bezier & linear() curves.',
   },
   {
@@ -166,6 +242,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: false,
     supportsResolution: false,
     supportsQuality: false,
+    boneAnimationSupport: 'partial',
+    boneAnimationNote: 'Includes raw clip.boneTracks keyframes in JSON, without baked rig geometry or playback runtime.',
     description: 'Portable Folio animation tracks, keyframes & custom easing curves JSON.',
   },
 ];

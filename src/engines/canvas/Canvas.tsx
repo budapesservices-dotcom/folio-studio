@@ -342,6 +342,8 @@ export function Canvas({
       }
     | null
   >(null);
+  const rigEditorRef = useRef(rigEditor);
+  rigEditorRef.current = rigEditor;
   const ikScratchRef = useRef<RigFkScratchBuffer | null>(null);
   const [draftCreateBone, setDraftCreateBone] = useState<DraftCreateBonePreview | null>(null);
   const [hoveredBoneId, setHoveredBoneId] = useState<string | null>(null);
@@ -405,6 +407,48 @@ export function Canvas({
     } catch {
       // Ignore if pointer already ended or element detached.
     }
+  };
+
+  const cloneRigPoseSnapshot = (
+    poses: Record<string, BonePose> | undefined,
+  ): Record<string, BonePose> => {
+    const snapshot: Record<string, BonePose> = {};
+    if (!poses) return snapshot;
+    for (const [boneId, pose] of Object.entries(poses)) {
+      if (pose) snapshot[boneId] = { ...pose };
+    }
+    return snapshot;
+  };
+
+  const rollbackActiveRigDrag = (expectedPointerId?: number): boolean => {
+    const drag = rigDragRef.current;
+    if (!drag) return false;
+    if (expectedPointerId !== undefined && drag.pointerId !== expectedPointerId) {
+      return false;
+    }
+    rigDragRef.current = null;
+    setDraftCreateBone(null);
+    releaseCapturedPointer();
+    if (drag.kind === 'ik-target') {
+      const editor = rigEditorRef.current;
+      if (editor?.onUpdateLiveRigPose) {
+        editor.onUpdateLiveRigPose(drag.rigId, cloneRigPoseSnapshot(drag.basePoses));
+      } else if (editor) {
+        const rig = editor.rigs.find((entry) => entry.id === drag.rigId);
+        if (rig) {
+          for (const bone of rig.bones) {
+            const prevPose = drag.basePoses[bone.id];
+            editor.onUpdateLiveBonePose(
+              drag.rigId,
+              bone.id,
+              prevPose ? { ...prevPose } : {},
+            );
+          }
+        }
+      }
+      editor?.onUpdateIkFeedback?.(null);
+    }
+    return true;
   };
 
   const effectiveDocWidth = useMemo(
@@ -487,6 +531,7 @@ export function Canvas({
   useEffect(() => {
     const docChanged = prevDocumentIdRef.current !== document.id;
     prevDocumentIdRef.current = document.id;
+    rollbackActiveRigDrag();
     releaseCapturedPointer();
     lastActivePointerInputRef.current = null;
     panRef.current = null;
@@ -511,6 +556,16 @@ export function Canvas({
       void preloadVectorDrawingEngine();
     }
   }, [toolId, document.id]);
+
+  useEffect(() => {
+    if (!rigEditor?.active) {
+      rollbackActiveRigDrag();
+    }
+  }, [rigEditor?.active]);
+
+  useEffect(() => () => {
+    rollbackActiveRigDrag();
+  }, []);
 
   useEffect(() => {
     setCustomPivot(null);
@@ -558,6 +613,7 @@ export function Canvas({
       panRef.current = null;
       motionPathDragRef.current = null;
       lastActivePointerInputRef.current = null;
+      rollbackActiveRigDrag();
       releaseCapturedPointer();
       updateToolSession(null);
       previewRef.current = null;
@@ -1796,8 +1852,9 @@ export function Canvas({
         };
 
         if (handleKind === 'ik-target' && hitRigId && hitBoneId) {
+          rollbackActiveRigDrag();
           rigEditor.onSelectBone(hitRigId, hitBoneId);
-          const basePoses = { ...(rigEditor.activePosesByRigId[hitRigId] ?? {}) };
+          const basePoses = cloneRigPoseSnapshot(rigEditor.activePosesByRigId[hitRigId]);
           rigDragRef.current = {
             kind: 'ik-target',
             rigId: hitRigId,
@@ -1811,12 +1868,14 @@ export function Canvas({
           hitBoneId &&
           (hitRigId !== rigEditor.selectedRigId || hitBoneId !== rigEditor.selectedBoneId)
         ) {
+          rollbackActiveRigDrag();
           rigEditor.onSelectBone(hitRigId, hitBoneId);
           rigEditor.onUpdateIkFeedback?.(null);
         } else if (rigEditor.selectedRigId && rigEditor.selectedBoneId) {
+          rollbackActiveRigDrag();
           const rigId = rigEditor.selectedRigId;
           const endEffectorBoneId = rigEditor.selectedBoneId;
-          const basePoses = { ...(rigEditor.activePosesByRigId[rigId] ?? {}) };
+          const basePoses = cloneRigPoseSnapshot(rigEditor.activePosesByRigId[rigId]);
           if (solveAndApplyIk(rigId, endEffectorBoneId, canvasPt, basePoses)) {
             rigDragRef.current = {
               kind: 'ik-target',
@@ -1990,6 +2049,9 @@ export function Canvas({
 
     if (rigDragRef.current && rigEditor?.active) {
       const drag = rigDragRef.current;
+      if (drag.pointerId !== pointerId) {
+        return;
+      }
       const canvasPt = toCanvasPoint(svg, event.clientX, event.clientY);
       if (drag.kind === 'create') {
         setDraftCreateBone({ start: drag.start, end: canvasPt, parentBoneId: drag.parentBoneId });
@@ -2167,6 +2229,7 @@ export function Canvas({
   const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (rigDragRef.current) {
       const drag = rigDragRef.current;
+      if (drag.pointerId !== event.pointerId) return;
       rigDragRef.current = null;
       releaseCapturedPointer();
       if (drag.kind === 'create' && rigEditor?.active) {
@@ -2207,10 +2270,7 @@ export function Canvas({
   };
 
   const cancelPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
-    if (rigDragRef.current) {
-      rigDragRef.current = null;
-      setDraftCreateBone(null);
-      releaseCapturedPointer();
+    if (rollbackActiveRigDrag(event.pointerId)) {
       return;
     }
     if (motionPathDragRef.current) {
@@ -2229,6 +2289,12 @@ export function Canvas({
     applyToolTransition(transition, event.currentTarget, event.pointerId, event);
     releaseCapturedPointer();
     lastActivePointerInputRef.current = null;
+  };
+
+  const handleLostPointerCapture = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    // Normal pointerup clears rigDragRef BEFORE releasing pointer capture;
+    // any still-active rig drag here indicates unexpected capture loss and must roll back.
+    rollbackActiveRigDrag(event.pointerId);
   };
 
   syncActiveSessionModifiersRef.current = (event: KeyboardEvent) => {
@@ -2634,6 +2700,7 @@ export function Canvas({
             onPointerLeave={handlePointerLeave}
             onPointerUp={finishPointer}
             onPointerCancel={cancelPointer}
+            onLostPointerCapture={handleLostPointerCapture}
             onDblClick={handleDoubleClick}
             onContextMenu={handleCanvasContextMenu}
           >

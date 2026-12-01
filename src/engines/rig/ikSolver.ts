@@ -27,6 +27,7 @@ export type RigIkStatus = 'reached' | 'constrained' | 'unreachable' | 'invalid';
 export type RigIkDiagnosticCode =
   | 'invalid-rig'
   | 'invalid-target'
+  | 'numeric-overflow'
   | 'missing-end-effector'
   | 'no-movable-joints'
   | 'joint-limit-clamped'
@@ -93,6 +94,13 @@ export const DEFAULT_IK_MAX_ITERATIONS = 24;
 export const DEFAULT_IK_TOLERANCE_PX = 0.5;
 export const DEFAULT_IK_DAMPING = 0.85;
 
+/**
+ * Maximum safe absolute world/local coordinate magnitude (in pixels) for 2D IK
+ * arithmetic. Keeps `dx`, `dy`, `dx*dx + dy*dy` (<= 4e12), and `Math.hypot`
+ * strictly free of IEEE-754 overflow and precision collapse.
+ */
+export const MAX_SAFE_IK_COORD = 1_000_000;
+
 const MIN_IK_ITERATIONS = 1;
 const MAX_IK_ITERATIONS = 128;
 const MIN_IK_TOLERANCE_PX = 1e-4;
@@ -132,6 +140,129 @@ function normalizeDeltaDeg(deltaDeg: number): number {
 
 function sanitizeFiniteNumber(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function isSafeIkCoord(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_SAFE_IK_COORD;
+}
+
+function sanitizeSafeTargetForReport(rawX: unknown, rawY: unknown): Point2D {
+  return {
+    x: isSafeIkCoord(rawX) ? rawX : 0,
+    y: isSafeIkCoord(rawY) ? rawY : 0,
+  };
+}
+
+function computeStrictDistance(ax: number, ay: number, bx: number, by: number): number | null {
+  if (
+    !Number.isFinite(ax) ||
+    !Number.isFinite(ay) ||
+    !Number.isFinite(bx) ||
+    !Number.isFinite(by)
+  ) {
+    return null;
+  }
+  const dx = bx - ax;
+  const dy = by - ay;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+    return null;
+  }
+  const dist = Math.hypot(dx, dy);
+  if (!Number.isFinite(dist)) {
+    return null;
+  }
+  return dist;
+}
+
+function isScratchValidForIndices(
+  scratch: RigFkScratchBuffer,
+  indices: readonly number[],
+): boolean {
+  for (let i = 0; i < indices.length; i += 1) {
+    const idx = indices[i];
+    if (idx < 0 || idx >= scratch.capacity) return false;
+    if (
+      !Number.isFinite(scratch.headX[idx]) ||
+      !Number.isFinite(scratch.headY[idx]) ||
+      !Number.isFinite(scratch.tailX[idx]) ||
+      !Number.isFinite(scratch.tailY[idx]) ||
+      !Number.isFinite(scratch.worldRot[idx]) ||
+      !Number.isFinite(scratch.worldA[idx]) ||
+      !Number.isFinite(scratch.worldB[idx]) ||
+      !Number.isFinite(scratch.worldTx[idx]) ||
+      !Number.isFinite(scratch.worldTy[idx])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isPreparedRigWithinSafeBounds(
+  prepared: PreparedRig,
+  indices: readonly number[],
+): boolean {
+  if (
+    !isSafeIkCoord(prepared.rootAnchorX) ||
+    !isSafeIkCoord(prepared.rootAnchorY) ||
+    !Number.isFinite(prepared.rootAnchorRotDeg)
+  ) {
+    return false;
+  }
+  for (let i = 0; i < indices.length; i += 1) {
+    const idx = indices[i];
+    if (idx < 0 || idx >= prepared.boneCount) return false;
+    if (
+      !isSafeIkCoord(prepared.restX[idx]) ||
+      !isSafeIkCoord(prepared.restY[idx]) ||
+      !Number.isFinite(prepared.restRotDeg[idx]) ||
+      !Number.isFinite(prepared.restLength[idx]) ||
+      prepared.restLength[idx] < 0 ||
+      prepared.restLength[idx] > MAX_SAFE_IK_COORD ||
+      !Number.isFinite(prepared.restScaleX[idx]) ||
+      Math.abs(prepared.restScaleX[idx]) > MAX_SAFE_IK_COORD ||
+      !Number.isFinite(prepared.restScaleY[idx]) ||
+      Math.abs(prepared.restScaleY[idx]) > MAX_SAFE_IK_COORD
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildInvalidIkResult(params: {
+  rigId: string;
+  endEffectorBoneId: string;
+  target: Point2D;
+  poses: RigPoseMap;
+  chainBoneIds?: readonly string[];
+  endEffectorPosition?: Point2D;
+  iterations?: number;
+  errorPx?: number;
+  diagnostic: RigIkDiagnostic;
+}): RigIkSolveResult {
+  const safeEndPos: Point2D = {
+    x: Number.isFinite(params.endEffectorPosition?.x) ? params.endEffectorPosition!.x : 0,
+    y: Number.isFinite(params.endEffectorPosition?.y) ? params.endEffectorPosition!.y : 0,
+  };
+  const safeError =
+    typeof params.errorPx === 'number' && Number.isFinite(params.errorPx) && params.errorPx >= 0
+      ? params.errorPx
+      : MAX_SAFE_IK_COORD;
+  return {
+    rigId: params.rigId,
+    endEffectorBoneId: params.endEffectorBoneId,
+    target: params.target,
+    status: 'invalid',
+    valid: false,
+    poses: params.poses,
+    chainBoneIds: params.chainBoneIds ?? [],
+    endEffectorPosition: safeEndPos,
+    iterations: params.iterations ?? 0,
+    errorPx: safeError,
+    clampedBoneIds: [],
+    diagnostics: [params.diagnostic],
+  };
 }
 
 function cloneInitialPosesSafe(initialPoses?: Readonly<RigPoseMap>): RigPoseMap {
@@ -325,82 +456,74 @@ export function solvePreparedRigIk(
 
   const rawTargetX = options?.target?.x;
   const rawTargetY = options?.target?.y;
-  const targetValid =
+  const targetFinite =
     typeof rawTargetX === 'number' &&
     typeof rawTargetY === 'number' &&
     Number.isFinite(rawTargetX) &&
     Number.isFinite(rawTargetY);
-  const safeTarget: Point2D = targetValid ? { x: rawTargetX, y: rawTargetY } : { x: 0, y: 0 };
+  const targetWithinSafeBounds =
+    targetFinite &&
+    Math.abs(rawTargetX) <= MAX_SAFE_IK_COORD &&
+    Math.abs(rawTargetY) <= MAX_SAFE_IK_COORD;
+  const safeTarget = sanitizeSafeTargetForReport(rawTargetX, rawTargetY);
 
   if (!prepared.valid) {
-    return {
+    return buildInvalidIkResult({
       rigId,
       endEffectorBoneId,
       target: safeTarget,
-      status: 'invalid',
-      valid: false,
       poses: initialCopy,
-      chainBoneIds: [],
-      endEffectorPosition: { x: 0, y: 0 },
-      iterations: 0,
-      errorPx: 0,
-      clampedBoneIds: [],
-      diagnostics: [
-        {
-          code: 'invalid-rig',
-          severity: 'error',
-          message: 'Rig hierarchy is invalid; IK solver aborted safely.',
-        },
-      ],
-    };
+      diagnostic: {
+        code: 'invalid-rig',
+        severity: 'error',
+        message: 'Rig hierarchy is invalid; IK solver aborted safely.',
+      },
+    });
   }
 
-  if (!targetValid) {
-    return {
+  if (!targetFinite) {
+    return buildInvalidIkResult({
       rigId,
       endEffectorBoneId,
       target: safeTarget,
-      status: 'invalid',
-      valid: false,
       poses: initialCopy,
-      chainBoneIds: [],
-      endEffectorPosition: { x: 0, y: 0 },
-      iterations: 0,
-      errorPx: 0,
-      clampedBoneIds: [],
-      diagnostics: [
-        {
-          code: 'invalid-target',
-          severity: 'error',
-          message: 'IK target contains non-finite coordinates.',
-        },
-      ],
-    };
+      diagnostic: {
+        code: 'invalid-target',
+        severity: 'error',
+        message: 'IK target contains non-finite coordinates.',
+      },
+    });
+  }
+
+  if (!targetWithinSafeBounds) {
+    return buildInvalidIkResult({
+      rigId,
+      endEffectorBoneId,
+      target: safeTarget,
+      poses: initialCopy,
+      errorPx: MAX_SAFE_IK_COORD,
+      diagnostic: {
+        code: 'numeric-overflow',
+        severity: 'error',
+        message: `IK target coordinates exceed the safe numeric bound (±${MAX_SAFE_IK_COORD}px).`,
+      },
+    });
   }
 
   const endIdx = prepared.evalIndexByBoneId.get(endEffectorBoneId);
   if (endIdx === undefined) {
-    return {
+    return buildInvalidIkResult({
       rigId,
       endEffectorBoneId,
       target: safeTarget,
-      status: 'invalid',
-      valid: false,
       poses: initialCopy,
-      chainBoneIds: [],
-      endEffectorPosition: { x: 0, y: 0 },
-      iterations: 0,
-      errorPx: 0,
-      clampedBoneIds: [],
-      diagnostics: [
-        {
-          code: 'missing-end-effector',
-          severity: 'error',
-          message: `End effector bone "${endEffectorBoneId}" does not exist in rig "${rigId}".`,
-          boneId: endEffectorBoneId || undefined,
-        },
-      ],
-    };
+      diagnostic: {
+        code: 'missing-end-effector',
+        severity: 'error',
+        message: `End effector bone "${endEffectorBoneId}" does not exist in rig "${rigId}".`,
+        boneId: endEffectorBoneId || undefined,
+      },
+    });
   }
 
   // Build ancestor chain from endEffector up toward root (bounded by optional chainLength).
@@ -493,15 +616,71 @@ export function solvePreparedRigIk(
     }
   }
 
+  // Collect all bone indices whose FK outputs are read by this solve (chain + chain-root parent)
+  const checkedIndices = chainIndices.slice();
+  const topParentForCheck = prepared.parentEvalIndex[chainIndices[chainIndices.length - 1]];
+  if (topParentForCheck >= 0) {
+    checkedIndices.push(topParentForCheck);
+  }
+
+  if (!isPreparedRigWithinSafeBounds(prepared, checkedIndices)) {
+    return buildInvalidIkResult({
+      rigId,
+      endEffectorBoneId,
+      target: safeTarget,
+      poses: initialCopy,
+      chainBoneIds,
+      errorPx: MAX_SAFE_IK_COORD,
+      diagnostic: {
+        code: 'numeric-overflow',
+        severity: 'error',
+        message: 'Rig coordinates, bone lengths, or scales exceed the safe numeric range for IK.',
+        boneId: endEffectorBoneId,
+      },
+    });
+  }
+
   const scratch = obtainScratchBuffer(prepared.boneCount, options.scratch);
   evaluatePreparedRigFkIntoBuffer(prepared, workingPoses, scratch);
 
+  if (!isScratchValidForIndices(scratch, checkedIndices)) {
+    return buildInvalidIkResult({
+      rigId,
+      endEffectorBoneId,
+      target: safeTarget,
+      poses: initialCopy,
+      chainBoneIds,
+      errorPx: MAX_SAFE_IK_COORD,
+      diagnostic: {
+        code: 'numeric-overflow',
+        severity: 'error',
+        message: 'Authoritative FK evaluation produced non-finite coordinates before IK solve.',
+        boneId: endEffectorBoneId,
+      },
+    });
+  }
+
   let effX = scratch.tailX[endIdx];
   let effY = scratch.tailY[endIdx];
-  let errorPx = Math.hypot(safeTarget.x - effX, safeTarget.y - effY);
-  if (!Number.isFinite(errorPx)) {
-    errorPx = 0;
+  const initialError = computeStrictDistance(effX, effY, safeTarget.x, safeTarget.y);
+  if (initialError === null) {
+    return buildInvalidIkResult({
+      rigId,
+      endEffectorBoneId,
+      target: safeTarget,
+      poses: initialCopy,
+      chainBoneIds,
+      endEffectorPosition: { x: effX, y: effY },
+      errorPx: MAX_SAFE_IK_COORD,
+      diagnostic: {
+        code: 'numeric-overflow',
+        severity: 'error',
+        message: 'Distance calculation overflowed to a non-finite value before IK solve.',
+        boneId: endEffectorBoneId,
+      },
+    });
   }
+  let errorPx = initialError;
 
   const clampedSet = new Set<string>();
   const diagnostics: RigIkDiagnostic[] = [];
@@ -624,7 +803,25 @@ export function solvePreparedRigIk(
               const dSin = Math.sin(dRad);
               effX = pivotX + vEffX * dCos - vEffY * dSin;
               effY = pivotY + vEffX * dSin + vEffY * dCos;
-              errorPx = Math.hypot(safeTarget.x - effX, safeTarget.y - effY);
+              const nextErr = computeStrictDistance(effX, effY, safeTarget.x, safeTarget.y);
+              if (nextErr === null) {
+                return buildInvalidIkResult({
+                  rigId,
+                  endEffectorBoneId,
+                  target: safeTarget,
+                  poses: initialCopy,
+                  chainBoneIds,
+                  iterations,
+                  errorPx: MAX_SAFE_IK_COORD,
+                  diagnostic: {
+                    code: 'numeric-overflow',
+                    severity: 'error',
+                    message: 'Numeric overflow during IK rotational step.',
+                    boneId,
+                  },
+                });
+              }
+              errorPx = nextErr;
               if (errorPx <= tolerancePx) {
                 break;
               }
@@ -655,7 +852,7 @@ export function solvePreparedRigIk(
           const resX = safeTarget.x - effX;
           const resY = safeTarget.y - effY;
           const projectedDelta = (resX * worldAxisX + resY * worldAxisY) * damping;
-          if (Math.abs(projectedDelta) > 1e-7) {
+          if (Number.isFinite(projectedDelta) && Math.abs(projectedDelta) > 1e-7) {
             const curSlide = sanitizeFiniteNumber(pose.slide, 0);
             const minS = prepared.minSlide[bIdx];
             const maxS = prepared.maxSlide[bIdx];
@@ -673,7 +870,25 @@ export function solvePreparedRigIk(
               // Exact rigid 2D translation along world slider axis
               effX += worldAxisX * appliedSlideDelta;
               effY += worldAxisY * appliedSlideDelta;
-              errorPx = Math.hypot(safeTarget.x - effX, safeTarget.y - effY);
+              const nextErr = computeStrictDistance(effX, effY, safeTarget.x, safeTarget.y);
+              if (nextErr === null) {
+                return buildInvalidIkResult({
+                  rigId,
+                  endEffectorBoneId,
+                  target: safeTarget,
+                  poses: initialCopy,
+                  chainBoneIds,
+                  iterations,
+                  errorPx: MAX_SAFE_IK_COORD,
+                  diagnostic: {
+                    code: 'numeric-overflow',
+                    severity: 'error',
+                    message: 'Numeric overflow during IK slider step.',
+                    boneId,
+                  },
+                });
+              }
+              errorPx = nextErr;
               if (errorPx <= tolerancePx) {
                 break;
               }
@@ -700,6 +915,24 @@ export function solvePreparedRigIk(
           // Transform world residual into parent frame (inverse rotation)
           const localDx = (resX * pCos + resY * pSin) * damping;
           const localDy = (-resX * pSin + resY * pCos) * damping;
+
+          if (!Number.isFinite(localDx) || !Number.isFinite(localDy)) {
+            return buildInvalidIkResult({
+              rigId,
+              endEffectorBoneId,
+              target: safeTarget,
+              poses: initialCopy,
+              chainBoneIds,
+              iterations,
+              errorPx: MAX_SAFE_IK_COORD,
+              diagnostic: {
+                code: 'numeric-overflow',
+                severity: 'error',
+                message: 'Numeric overflow during IK free-joint translation step.',
+                boneId,
+              },
+            });
+          }
 
           const curTx = sanitizeFiniteNumber(pose.translateX, 0);
           const curTy = sanitizeFiniteNumber(pose.translateY, 0);
@@ -732,7 +965,25 @@ export function solvePreparedRigIk(
             // Exact rigid 2D translation in parent frame projected to world space
             effX += appliedDx * pCos - appliedDy * pSin;
             effY += appliedDx * pSin + appliedDy * pCos;
-            errorPx = Math.hypot(safeTarget.x - effX, safeTarget.y - effY);
+            const nextErr = computeStrictDistance(effX, effY, safeTarget.x, safeTarget.y);
+            if (nextErr === null) {
+              return buildInvalidIkResult({
+                rigId,
+                endEffectorBoneId,
+                target: safeTarget,
+                poses: initialCopy,
+                chainBoneIds,
+                iterations,
+                errorPx: MAX_SAFE_IK_COORD,
+                diagnostic: {
+                  code: 'numeric-overflow',
+                  severity: 'error',
+                  message: 'Numeric overflow during IK free-joint propagation.',
+                  boneId,
+                },
+              });
+            }
+            errorPx = nextErr;
             if (errorPx <= tolerancePx) {
               break;
             }
@@ -748,9 +999,44 @@ export function solvePreparedRigIk(
     // Re-sync authoritative FK world pivots & rotations once per iteration for next sweep.
     if (sweepMoved > 0 && iter + 1 < maxIterations) {
       evaluatePreparedRigFkIntoBuffer(prepared, workingPoses, scratch);
+      if (!isScratchValidForIndices(scratch, checkedIndices)) {
+        return buildInvalidIkResult({
+          rigId,
+          endEffectorBoneId,
+          target: safeTarget,
+          poses: initialCopy,
+          chainBoneIds,
+          iterations,
+          errorPx: MAX_SAFE_IK_COORD,
+          diagnostic: {
+            code: 'numeric-overflow',
+            severity: 'error',
+            message: 'Authoritative FK evaluation produced non-finite values during IK iteration.',
+            boneId: endEffectorBoneId,
+          },
+        });
+      }
       effX = scratch.tailX[endIdx];
       effY = scratch.tailY[endIdx];
-      errorPx = Math.hypot(safeTarget.x - effX, safeTarget.y - effY);
+      const syncErr = computeStrictDistance(effX, effY, safeTarget.x, safeTarget.y);
+      if (syncErr === null) {
+        return buildInvalidIkResult({
+          rigId,
+          endEffectorBoneId,
+          target: safeTarget,
+          poses: initialCopy,
+          chainBoneIds,
+          iterations,
+          errorPx: MAX_SAFE_IK_COORD,
+          diagnostic: {
+            code: 'numeric-overflow',
+            severity: 'error',
+            message: 'Distance calculation overflowed during IK iteration.',
+            boneId: endEffectorBoneId,
+          },
+        });
+      }
+      errorPx = syncErr;
       if (errorPx <= tolerancePx) {
         break;
       }
@@ -769,9 +1055,46 @@ export function solvePreparedRigIk(
 
   // Final authoritative FK pass guarantees endEffectorPosition & errorPx match exact FK output.
   evaluatePreparedRigFkIntoBuffer(prepared, workingPoses, scratch);
-  effX = sanitizeFiniteNumber(scratch.tailX[endIdx], 0);
-  effY = sanitizeFiniteNumber(scratch.tailY[endIdx], 0);
-  errorPx = sanitizeFiniteNumber(Math.hypot(safeTarget.x - effX, safeTarget.y - effY), 0);
+  if (!isScratchValidForIndices(scratch, checkedIndices)) {
+    return buildInvalidIkResult({
+      rigId,
+      endEffectorBoneId,
+      target: safeTarget,
+      poses: initialCopy,
+      chainBoneIds,
+      iterations,
+      errorPx: MAX_SAFE_IK_COORD,
+      diagnostic: {
+        code: 'numeric-overflow',
+        severity: 'error',
+        message: 'Final authoritative FK evaluation produced non-finite values.',
+        boneId: endEffectorBoneId,
+      },
+    });
+  }
+
+  effX = scratch.tailX[endIdx];
+  effY = scratch.tailY[endIdx];
+  const finalError = computeStrictDistance(effX, effY, safeTarget.x, safeTarget.y);
+  if (finalError === null) {
+    return buildInvalidIkResult({
+      rigId,
+      endEffectorBoneId,
+      target: safeTarget,
+      poses: initialCopy,
+      chainBoneIds,
+      endEffectorPosition: { x: effX, y: effY },
+      iterations,
+      errorPx: MAX_SAFE_IK_COORD,
+      diagnostic: {
+        code: 'numeric-overflow',
+        severity: 'error',
+        message: 'Final IK error distance overflowed to a non-finite value.',
+        boneId: endEffectorBoneId,
+      },
+    });
+  }
+  errorPx = finalError;
 
   const clampedBoneIds = Array.from(clampedSet);
   let status: RigIkStatus;
@@ -869,35 +1192,18 @@ export function solveRigIk(
   options: RigIkSolveOptions,
 ): RigIkSolveResult {
   if (!rig || !Array.isArray(rig.bones) || rig.bones.length === 0) {
-    const rawTargetX = options?.target?.x;
-    const rawTargetY = options?.target?.y;
-    const safeTarget: Point2D =
-      typeof rawTargetX === 'number' &&
-      typeof rawTargetY === 'number' &&
-      Number.isFinite(rawTargetX) &&
-      Number.isFinite(rawTargetY)
-        ? { x: rawTargetX, y: rawTargetY }
-        : { x: 0, y: 0 };
-    return {
+    const safeTarget = sanitizeSafeTargetForReport(options?.target?.x, options?.target?.y);
+    return buildInvalidIkResult({
       rigId: rig?.id ?? '',
       endEffectorBoneId: options?.endEffectorBoneId ?? '',
       target: safeTarget,
-      status: 'invalid',
-      valid: false,
       poses: cloneInitialPosesSafe(options?.initialPoses),
-      chainBoneIds: [],
-      endEffectorPosition: { x: 0, y: 0 },
-      iterations: 0,
-      errorPx: 0,
-      clampedBoneIds: [],
-      diagnostics: [
-        {
-          code: 'invalid-rig',
-          severity: 'error',
-          message: 'Rig is missing or contains no bones.',
-        },
-      ],
-    };
+      diagnostic: {
+        code: 'invalid-rig',
+        severity: 'error',
+        message: 'Rig is missing or contains no bones.',
+      },
+    });
   }
 
   const prepared = getPreparedRig(rig);

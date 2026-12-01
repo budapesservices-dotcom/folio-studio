@@ -353,4 +353,570 @@ describe('Phase 2D — Native Inverse Kinematics (Chromium E2E)', () => {
     },
     90_000,
   );
+
+  it(
+    'preserves IK preview on normal pointerup and rolls back cleanly on pointercancel, lostpointercapture, and mid-drag tool switch with zero dangling drag state',
+    async () => {
+      if (!sharedServer) {
+        throw new Error('Shared Vite test server was not initialized.');
+      }
+
+      let browser;
+      try {
+        browser = await launchChromiumSession(sharedServer.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-bone-ik-2d1-cancel-',
+          matchUrlPrefix: sharedServer.url,
+          waitForComplete: true,
+          commandTimeoutMs: 25000,
+          initialViewport: { width: 1440, height: 900 },
+        });
+
+        await waitForApp(
+          browser,
+          `${HYDRATED_SHELL_EXPR} && document.querySelector('[data-testid="main-canvas-rig-mode-btn"]') && document.querySelector('svg.artboard [data-node-id]')`,
+          'Folio Studio hydrated for IK cancel test',
+        );
+
+        await browser.evaluate(`(() => {
+          window.__folioPhase2dCancelErrors = [];
+          window.addEventListener('error', (e) => window.__folioPhase2dCancelErrors.push(String(e.message || e.error || e)));
+          window.addEventListener('unhandledrejection', (e) => window.__folioPhase2dCancelErrors.push(String(e.reason || e)));
+        })()`);
+
+        // Enter Page Rig Mode and create a 2-bone chain
+        await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="tool-rack-btn-bone-create"]')`,
+          'Rig Mode tool rack ready',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-create"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="rig-tool-options-bar"]')`,
+          'Bone Create active',
+        );
+
+        const stageCenter = await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          const box = svg.getBoundingClientRect();
+          return { x: box.left + box.width * 0.28, y: box.top + box.height * 0.44 };
+        })()`);
+
+        await dragMouse(browser, stageCenter.x, stageCenter.y, stageCenter.x + 85, stageCenter.y, 6);
+        await waitForApp(browser, `document.querySelectorAll('[data-testid^="bone-shape-"]').length === 1`, 'Bone 0 created');
+        await dragMouse(browser, stageCenter.x + 85, stageCenter.y, stageCenter.x + 170, stageCenter.y, 6);
+        await waitForApp(browser, `document.querySelectorAll('[data-testid^="bone-shape-"]').length === 2`, 'Bone 1 created');
+
+        const readChainSnapshot = () =>
+          browser.evaluate(`(() => {
+            const shapes = Array.from(document.querySelectorAll('[data-testid^="bone-shape-"][data-bone-id]'));
+            const restRotInput = document.querySelector('[data-testid="bone-rest-rot"]');
+            const badge = document.querySelector('[data-testid="bone-ik-status-badge"]');
+            return {
+              bones: shapes.map((el) => ({
+                id: el.getAttribute('data-bone-id'),
+                points: el.getAttribute('points'),
+              })),
+              endEffectorRestRot: restRotInput ? Number(restRotInput.value) : null,
+              hasBadge: Boolean(badge),
+              badgeStatus: badge?.getAttribute('data-ik-status') ?? null,
+            };
+          })()`);
+
+        const initialSnap = await readChainSnapshot();
+        expect(initialSnap.bones).toHaveLength(2);
+        const endEffectorId = initialSnap.bones[1].id;
+
+        // Activate IK Tool
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-ik"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-ik-target-${endEffectorId}"]')`,
+          'IK target visible',
+        );
+
+        // 1. Normal pointerdown -> pointermove -> pointerup MUST keep the last live preview
+        const handle1 = await browser.evaluate(`(() => {
+          const el = document.querySelector('[data-testid="bone-ik-target-${endEffectorId}"]');
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+        await dragMouse(browser, handle1.x, handle1.y, handle1.x - 35, handle1.y + 65, 8);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="rig-pose-status"]')?.textContent?.trim() === 'Live Preview'`,
+          'Normal IK drag preserved live preview after pointerup',
+        );
+        const committedSnap = await readChainSnapshot();
+        expect(committedSnap.bones[0].points).not.toBe(initialSnap.bones[0].points);
+        expect(committedSnap.bones[1].points).not.toBe(initialSnap.bones[1].points);
+        expect(committedSnap.endEffectorRestRot).toBe(initialSnap.endEffectorRestRot);
+
+        // Helper to read current IK handle center
+        const getHandleCenter = () =>
+          browser.evaluate(`(() => {
+            const el = document.querySelector('[data-testid="bone-ik-target-${endEffectorId}"]');
+            const r = el.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          })()`);
+
+        // 2. pointerdown -> pointermove -> pointercancel MUST roll back to committedSnap and leave zero dangling drag state
+        const handle2 = await getHandleCenter();
+        await browser.evaluate(`(() => {
+          const target = document.querySelector('[data-testid="bone-ik-target-${endEffectorId}"]');
+          const svg = document.querySelector('svg.artboard');
+          target.dispatchEvent(new PointerEvent('pointerdown', {
+            bubbles: true, cancelable: true, pointerId: 77, pointerType: 'mouse',
+            button: 0, buttons: 1, clientX: ${handle2.x}, clientY: ${handle2.y},
+          }));
+          svg.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true, cancelable: true, pointerId: 77, pointerType: 'mouse',
+            button: 0, buttons: 1, clientX: ${handle2.x - 45}, clientY: ${handle2.y - 110},
+          }));
+        })()`);
+        await delay(60);
+        const duringCancelDrag = await readChainSnapshot();
+        expect(duringCancelDrag.bones[1].points).not.toBe(committedSnap.bones[1].points);
+
+        await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          svg.dispatchEvent(new PointerEvent('pointercancel', {
+            bubbles: true, cancelable: true, pointerId: 77, pointerType: 'mouse',
+            button: 0, buttons: 0, clientX: ${handle2.x - 45}, clientY: ${handle2.y - 110},
+          }));
+        })()`);
+        await delay(60);
+        const afterCancel = await readChainSnapshot();
+        expect(afterCancel.bones).toEqual(committedSnap.bones);
+        expect(afterCancel.endEffectorRestRot).toBe(initialSnap.endEffectorRestRot);
+
+        // Subsequent pointermove with same pointerId must NOT move bones (no dangling drag state)
+        await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          svg.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true, cancelable: true, pointerId: 77, pointerType: 'mouse',
+            button: 0, buttons: 1, clientX: ${handle2.x + 80}, clientY: ${handle2.y - 120},
+          }));
+        })()`);
+        await delay(50);
+        expect((await readChainSnapshot()).bones).toEqual(committedSnap.bones);
+
+        // 3. pointerdown -> pointermove -> lostpointercapture MUST roll back to committedSnap
+        const handle3 = await getHandleCenter();
+        await browser.evaluate(`(() => {
+          const target = document.querySelector('[data-testid="bone-ik-target-${endEffectorId}"]');
+          const svg = document.querySelector('svg.artboard');
+          target.dispatchEvent(new PointerEvent('pointerdown', {
+            bubbles: true, cancelable: true, pointerId: 78, pointerType: 'mouse',
+            button: 0, buttons: 1, clientX: ${handle3.x}, clientY: ${handle3.y},
+          }));
+          svg.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true, cancelable: true, pointerId: 78, pointerType: 'mouse',
+            button: 0, buttons: 1, clientX: ${handle3.x - 30}, clientY: ${handle3.y - 120},
+          }));
+        })()`);
+        await delay(60);
+        expect((await readChainSnapshot()).bones[1].points).not.toBe(committedSnap.bones[1].points);
+
+        await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          svg.dispatchEvent(new PointerEvent('lostpointercapture', {
+            bubbles: true, cancelable: false, pointerId: 78, pointerType: 'mouse',
+          }));
+        })()`);
+        await delay(60);
+        expect((await readChainSnapshot()).bones).toEqual(committedSnap.bones);
+
+        // Subsequent pointermove after lostpointercapture must be ignored
+        await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          svg.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true, cancelable: true, pointerId: 78, pointerType: 'mouse',
+            button: 0, buttons: 1, clientX: ${handle3.x + 60}, clientY: ${handle3.y - 90},
+          }));
+        })()`);
+        await delay(50);
+        expect((await readChainSnapshot()).bones).toEqual(committedSnap.bones);
+
+        // 4. Mid-drag tool switch (pointer still down -> switch to bone-select) MUST roll back to committedSnap
+        const handle4 = await getHandleCenter();
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle4.x, y: handle4.y, button: 'none', buttons: 0 });
+        await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle4.x, y: handle4.y, button: 'left', buttons: 1, clickCount: 1 });
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle4.x - 25, y: handle4.y - 100, button: 'left', buttons: 1 });
+        await delay(60);
+        expect((await readChainSnapshot()).bones[1].points).not.toBe(committedSnap.bones[1].points);
+
+        // Switch tool mid-drag to bone-select
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-select"]').click()`);
+        await delay(80);
+        const afterToolSwitch = await readChainSnapshot();
+        expect(afterToolSwitch.bones).toEqual(committedSnap.bones);
+        expect(afterToolSwitch.hasBadge).toBe(false);
+        expect(afterToolSwitch.endEffectorRestRot).toBe(initialSnap.endEffectorRestRot);
+
+        // Release mouse and move again -> zero dangling drag state
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle4.x - 25, y: handle4.y - 100, button: 'left', buttons: 0, clickCount: 1 });
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle4.x + 50, y: handle4.y - 60, button: 'none', buttons: 0 });
+        await delay(50);
+        expect((await readChainSnapshot()).bones).toEqual(committedSnap.bones);
+
+        const cancelErrors = await browser.evaluate(`window.__folioPhase2dCancelErrors || []`);
+        expect(cancelErrors).toEqual([]);
+      } finally {
+        if (browser) {
+          await browser.close();
+        }
+      }
+    },
+    90_000,
+  );
+
+  it(
+    'runs full Native IK workflow inside Component Master Animation Workspace with keyframe recording, playback, Undo/Redo, real IndexedDB reload persistence, and strict Page Rig isolation',
+    async () => {
+      if (!sharedServer) {
+        throw new Error('Shared Vite test server was not initialized.');
+      }
+
+      let browser;
+      try {
+        browser = await launchChromiumSession(sharedServer.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-bone-ik-2d1-comp-',
+          matchUrlPrefix: sharedServer.url,
+          waitForComplete: true,
+          commandTimeoutMs: 25000,
+          initialViewport: { width: 1440, height: 900 },
+        });
+
+        await waitForApp(
+          browser,
+          `${HYDRATED_SHELL_EXPR} && document.querySelector('[data-testid="animation-workspace-header-toggle"]')`,
+          'Folio Studio hydrated for Component Master IK E2E',
+        );
+
+        await browser.evaluate(`(() => {
+          window.__folioPhase2dCompErrors = [];
+          window.addEventListener('error', (e) => window.__folioPhase2dCompErrors.push(String(e.message || e.error || e)));
+          window.addEventListener('unhandledrejection', (e) => window.__folioPhase2dCompErrors.push(String(e.reason || e)));
+        })()`);
+
+        // 1. Open Component Animation Workspace via real UI flow & create a Component Master
+        await browser.evaluate(`document.querySelector('[data-testid="animation-workspace-header-toggle"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="animation-create-component-btn"]') || document.querySelector('[data-testid="animation-workspace-timeline"]')`,
+          'Component Animation Workspace opened',
+        );
+        await browser.evaluate(`(() => {
+          const btn = document.querySelector('[data-testid="animation-create-component-btn"]');
+          if (btn) btn.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="animation-workspace-stage"] svg.artboard') && document.querySelector('[data-testid="timeline-tab-bones"]')`,
+          'Component Master canvas and timeline ready',
+        );
+
+        // 2. Switch to Bones tab and draw a 2-bone chain on Component Master Canvas via Bone Create
+        await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-bones"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-timeline-scope-badge"]')?.textContent?.trim() === 'COMP RIG' && document.querySelector('[data-testid="tool-rack-btn-bone-create"]')`,
+          'Component Bones tab active with COMP RIG scope',
+        );
+
+        // Verify IK button is disabled before a component rig exists
+        const compIkDisabledBefore = await browser.evaluate(
+          `Boolean(document.querySelector('[data-testid="tool-rack-btn-bone-ik"]')?.disabled)`,
+        );
+        expect(compIkDisabledBefore).toBe(true);
+
+        // Capture Component Master design node geometry before rigging/IK
+        const compDesignNodesBefore = await browser.evaluate(`(() => {
+          const nodes = Array.from(document.querySelectorAll('[data-testid="animation-workspace-stage"] svg.artboard [data-node-id]'));
+          return nodes.map((el) => ({
+            id: el.getAttribute('data-node-id'),
+            transform: el.getAttribute('transform') || '',
+            d: el.getAttribute('d') || '',
+            x: el.getAttribute('x') || '',
+            y: el.getAttribute('y') || '',
+            width: el.getAttribute('width') || '',
+            height: el.getAttribute('height') || '',
+          }));
+        })()`);
+
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-create"]').click()`);
+        await waitForApp(
+          browser,
+          `(() => { const b = document.querySelector('[data-testid="tool-rack-btn-bone-create"]'); return Boolean(b && (b.getAttribute('aria-pressed') === 'true' || b.classList.contains('is-active'))); })()`,
+          'Component Bone Create active',
+        );
+
+        const compStageOrigin = await browser.evaluate(`(() => {
+          const svg = document.querySelector('[data-testid="animation-workspace-stage"] svg.artboard');
+          const box = svg.getBoundingClientRect();
+          return { x: box.left + box.width * 0.28, y: box.top + box.height * 0.45 };
+        })()`);
+
+        await dragMouse(browser, compStageOrigin.x, compStageOrigin.y, compStageOrigin.x + 75, compStageOrigin.y, 7);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid="animation-workspace-stage"] [data-testid^="bone-shape-"]').length === 1`,
+          'Component root bone created',
+        );
+        await dragMouse(browser, compStageOrigin.x + 75, compStageOrigin.y, compStageOrigin.x + 150, compStageOrigin.y, 7);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid="animation-workspace-stage"] [data-testid^="bone-shape-"]').length === 2`,
+          'Component end-effector bone created',
+        );
+
+        const compChainBefore = await browser.evaluate(`(() => {
+          const shapes = Array.from(document.querySelectorAll('[data-testid="animation-workspace-stage"] [data-testid^="bone-shape-"][data-bone-id]'));
+          const ikBtn = document.querySelector('[data-testid="tool-rack-btn-bone-ik"]');
+          const restRotInput = document.querySelector('[data-testid="bone-rest-rot"]');
+          return {
+            ikDisabled: Boolean(ikBtn?.disabled),
+            bones: shapes.map((el) => ({
+              id: el.getAttribute('data-bone-id'),
+              points: el.getAttribute('points'),
+            })),
+            endEffectorRestRot: restRotInput ? Number(restRotInput.value) : null,
+          };
+        })()`);
+        expect(compChainBefore.ikDisabled).toBe(false);
+        expect(compChainBefore.bones).toHaveLength(2);
+        const [compRootBone, compEndEffector] = compChainBefore.bones;
+
+        // 3. Activate IK tool on Component Master, record rest keyframe at 0ms, scrub to ~600ms, drag IK target
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-ik"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="animation-workspace-stage"] [data-testid="bone-ik-target-${compEndEffector.id}"]')`,
+          'Component IK target handle visible',
+        );
+
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-record-rig-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="bone-kf-"]').length >= 2`,
+          'Component rest keyframes recorded at 0ms',
+        );
+
+        const compRulerRect = await browser.evaluate(`(() => {
+          const r = document.querySelector('.bone-timeline-ruler-track').getBoundingClientRect();
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        })()`);
+        await clickAt(browser, compRulerRect.left + compRulerRect.width * 0.5, compRulerRect.top + compRulerRect.height / 2);
+        await waitForApp(
+          browser,
+          `Number(document.querySelector('[data-testid="bone-timeline-ruler"]').getAttribute('aria-valuenow')) >= 500`,
+          'Component playhead scrubbed to ~600ms',
+        );
+
+        const compIkHandle = await browser.evaluate(`(() => {
+          const el = document.querySelector('[data-testid="animation-workspace-stage"] [data-testid="bone-ik-target-${compEndEffector.id}"]');
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+        await dragMouse(browser, compIkHandle.x, compIkHandle.y, compIkHandle.x - 45, compIkHandle.y + 80, 10);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="rig-pose-status"]')?.textContent?.trim() === 'Live Preview'`,
+          'Component IK drag entered Live Preview',
+        );
+
+        const compChainAfterIk = await browser.evaluate(`(() => {
+          const shapes = Array.from(document.querySelectorAll('[data-testid="animation-workspace-stage"] [data-testid^="bone-shape-"][data-bone-id]'));
+          const badge = document.querySelector('[data-testid="animation-workspace-stage"] [data-testid="bone-ik-status-badge"]');
+          const restRotInput = document.querySelector('[data-testid="bone-rest-rot"]');
+          const nodes = Array.from(document.querySelectorAll('[data-testid="animation-workspace-stage"] svg.artboard [data-node-id]'));
+          return {
+            bones: shapes.map((el) => ({
+              id: el.getAttribute('data-bone-id'),
+              points: el.getAttribute('points'),
+            })),
+            status: badge?.getAttribute('data-ik-status') ?? null,
+            endEffectorRestRot: restRotInput ? Number(restRotInput.value) : null,
+            designNodes: nodes.map((el) => ({
+              id: el.getAttribute('data-node-id'),
+              transform: el.getAttribute('transform') || '',
+              d: el.getAttribute('d') || '',
+              x: el.getAttribute('x') || '',
+              y: el.getAttribute('y') || '',
+              width: el.getAttribute('width') || '',
+              height: el.getAttribute('height') || '',
+            })),
+          };
+        })()`);
+
+        // Both bones moved via IK, status reached, Rest Pose and unbound design geometry untouched
+        expect(compChainAfterIk.bones[0].points).not.toBe(compRootBone.points);
+        expect(compChainAfterIk.bones[1].points).not.toBe(compEndEffector.points);
+        expect(compChainAfterIk.status).toBe('reached');
+        expect(compChainAfterIk.endEffectorRestRot).toBe(compChainBefore.endEffectorRestRot);
+        expect(compChainAfterIk.designNodes).toEqual(compDesignNodesBefore);
+
+        // 4. Record IK-solved chain pose keyframes at ~600ms
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-record-rig-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="bone-kf-"]').length >= 4`,
+          'Component IK keyframes recorded for both chain bones',
+        );
+
+        // 5. Playback briefly & stop
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-play-btn"]').click()`);
+        await delay(220);
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-stop-btn"]').click()`);
+
+        // 6. Undo -> Redo keyframe recording on Component Master
+        const compKfBeforeUndo = await browser.evaluate(
+          `document.querySelectorAll('[data-testid^="bone-kf-"]').length`,
+        );
+        await browser.evaluate(`(document.querySelector('.history-button[title="Undo"]') || document.querySelector('button[aria-label="Undo"]')).click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="bone-kf-"]').length < ${compKfBeforeUndo}`,
+          'Component Master Undo reverted recorded IK keyframes',
+        );
+        await browser.evaluate(`(document.querySelector('.history-button[title="Redo"]') || document.querySelector('button[aria-label="Redo"]')).click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="bone-kf-"]').length === ${compKfBeforeUndo}`,
+          'Component Master Redo restored recorded IK keyframes',
+        );
+
+        // 7. Confirm autosave to real IndexedDB & verify strict Component Master ownership (zero Page Rig leakage)
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('.status-right.save-saved'))`,
+          'Component Master IK autosave reached saved state',
+        );
+        const persistedCompIk = await browser.evaluate(`(async () => {
+          const readDb = () => new Promise((resolve, reject) => {
+            const req = indexedDB.open('folio-studio');
+            req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction(['projects', 'app-state'], 'readonly');
+              const stateReq = tx.objectStore('app-state').get('active-project');
+              const allReq = tx.objectStore('projects').getAll();
+              tx.oncomplete = () => {
+                const activeId = stateReq.result?.projectId;
+                const projects = (allReq.result || []).filter(
+                  (p) => p?.metadata?.id && p.metadata.id !== 'folio-component-canvas',
+                );
+                const active =
+                  projects.find((p) => p.metadata.id === activeId) ||
+                  projects.sort((a, b) =>
+                    String(b.metadata?.updatedAt || '').localeCompare(String(a.metadata?.updatedAt || '')),
+                  )[0] ||
+                  null;
+                db.close();
+                resolve(active);
+              };
+              tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB read failed')); };
+            };
+          });
+          const deadline = Date.now() + 8000;
+          while (Date.now() < deadline) {
+            const proj = await readDb();
+            const comp = (proj?.components || []).find(
+              (c) => (c?.document?.rigs || []).length > 0 && (c?.animations || []).some((a) => (a.boneTracks || []).length >= 2),
+            );
+            const clip = comp?.animations?.find((a) => (a.boneTracks || []).length >= 2);
+            const totalKfs = (clip?.boneTracks || []).reduce((acc, t) => acc + (t.keyframes?.length || 0), 0);
+            if (comp && clip && totalKfs >= 4) {
+              const activePage = proj.pages.find((p) => p.id === proj.activePageId);
+              return {
+                ok: true,
+                componentId: comp.id,
+                boneCount: comp.document.rigs[0].bones.length,
+                trackCount: clip.boneTracks.length,
+                totalKfs,
+                pageRigCount: (activePage?.document?.rigs || []).length,
+                pageBoneClipCount: (proj.animations || []).filter((a) => (a.boneTracks || []).length > 0).length,
+              };
+            }
+            await new Promise((r) => setTimeout(r, 80));
+          }
+          return { ok: false };
+        })()`);
+
+        expect(persistedCompIk.ok).toBe(true);
+        expect(persistedCompIk.boneCount).toBe(2);
+        expect(persistedCompIk.trackCount).toBe(2);
+        expect(persistedCompIk.totalKfs).toBeGreaterThanOrEqual(4);
+        expect(persistedCompIk.pageRigCount).toBe(0);
+        expect(persistedCompIk.pageBoneClipCount).toBe(0);
+
+        // 8. Full reload -> reopen Component Master -> verify persisted 2-bone rig & 4+ IK keyframes
+        await browser.evaluate(`(() => {
+          window.__folioPhase2dCompPreReload = true;
+          window.location.reload();
+        })()`);
+        await waitForApp(
+          browser,
+          `!window.__folioPhase2dCompPreReload && ${HYDRATED_SHELL_EXPR} && Boolean(document.querySelector('[data-testid="animation-workspace-header-toggle"]'))`,
+          'Folio Studio hydrated after Component Master IK reload',
+        );
+
+        await browser.evaluate(`document.querySelector('[data-testid="animation-workspace-header-toggle"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="animation-pick-component-${persistedCompIk.componentId}"]') || document.querySelector('[data-testid="animation-workspace-timeline"]')`,
+          'Animation Workspace reopened after reload',
+        );
+        await browser.evaluate(`(() => {
+          const pick = document.querySelector('[data-testid="animation-pick-component-${persistedCompIk.componentId}"]');
+          if (pick) pick.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-timeline-ruler"]') || document.querySelector('[data-testid="timeline-tab-bones"]')`,
+          'Persisted Component Master opened after reload',
+        );
+        await browser.evaluate(`(() => {
+          const tab = document.querySelector('[data-testid="timeline-tab-bones"]');
+          if (tab && !document.querySelector('[data-testid="bone-timeline-ruler"]')) tab.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid="animation-workspace-stage"] [data-testid^="bone-shape-"]').length === 2 && document.querySelectorAll('[data-testid^="bone-kf-"]').length >= 4`,
+          'Persisted Component Master 2-bone rig and IK keyframes restored after reload',
+        );
+
+        // 9. Return to Main Canvas -> enter Page Rig Mode -> verify Page Rig has ZERO rigs/tracks (strict isolation)
+        await browser.evaluate(`document.querySelector('[data-testid="animation-workspace-header-toggle"]').click()`);
+        await waitForApp(
+          browser,
+          `!document.querySelector('[data-testid="animation-workspace-timeline"]') && document.querySelector('[data-testid="main-canvas-rig-mode-btn"]')`,
+          'Returned to Main Canvas',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="bone-timeline-empty-no-rig"]')`,
+          'Page Rig Mode remains completely untouched (0 rigs)',
+        );
+        const pageScopeBadge = await browser.evaluate(
+          `document.querySelector('[data-testid="bone-timeline-scope-badge"]').textContent.trim()`,
+        );
+        expect(pageScopeBadge).toBe('PAGE RIG');
+
+        const compErrorsAfter = await browser.evaluate(`window.__folioPhase2dCompErrors || []`);
+        expect(compErrorsAfter).toEqual([]);
+      } finally {
+        if (browser) {
+          await browser.close();
+        }
+      }
+    },
+    120_000,
+  );
 });
+

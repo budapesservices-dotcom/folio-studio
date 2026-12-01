@@ -38,13 +38,22 @@ import type {
 import { validateProject } from '../src/core/document/validation';
 import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
 import { parseProjectJsonSafe, serializeProjectToFlopJson } from '../src/core/persistence/projectFile';
+import { serializeDocumentToSvgString } from '../src/app/visualExport';
 import {
+  BONE_ANIMATION_EXPORT_CAPABILITIES,
+  buildNodeSvgSmilAnimationsForClips,
+  compilePageAnimationsCss,
   createAnimationClip,
   evaluateClipBonePosesAtTime,
   evaluateComponentInstanceWithRigsAtTime,
   evaluateDocumentWithRigsAtTime,
   recordRigPoseSnapshotInClip,
 } from '../src/engines/animation';
+import {
+  MOTION_EXPORT_FORMATS,
+  buildMotionClipJson,
+  resolveActiveExportPageClips,
+} from '../src/engines/animation/videoExport';
 import { BoneCanvasOverlay } from '../src/engines/canvas/BoneCanvasOverlay';
 import {
   ANIMATION_TOOL_GROUPS,
@@ -54,9 +63,11 @@ import {
   isToolAvailableInWorkspace,
 } from '../src/engines/canvas/tools/studioRegistry';
 import { getAnimationToolDispatchSpec } from '../src/engines/canvas/tools/animation-tools';
-import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import { buildLivePreviewHtml, compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
+import { RUNTIME_FEATURE_PARITY_MATRIX } from '../src/engines/prototype/parity';
 import {
+  MAX_SAFE_IK_COORD,
   addBoneToHierarchy,
   bindNodeToBone,
   createRigFkScratchBuffer,
@@ -64,6 +75,8 @@ import {
   evaluateComponentInstanceRigsFk,
   evaluateDocumentRigsFk,
   evaluateRigFk,
+  getPreparedRig,
+  solvePreparedRigIk,
   solveRigIk,
 } from '../src/engines/rig';
 
@@ -998,3 +1011,457 @@ describe('Phase 2D — Native IK Integration (Tool Rack, Scopes, Timeline, Persi
     expect(reactFiles.some((f) => f.path.endsWith('App.tsx'))).toBe(true);
   });
 });
+
+function assertIkResultStrictlyFinite(result: ReturnType<typeof solveRigIk>) {
+  expect(Number.isFinite(result.errorPx)).toBe(true);
+  expect(result.errorPx).toBeGreaterThanOrEqual(0);
+  expect(Number.isFinite(result.iterations)).toBe(true);
+  expect(Number.isFinite(result.target.x)).toBe(true);
+  expect(Number.isFinite(result.target.y)).toBe(true);
+  expect(Number.isFinite(result.endEffectorPosition.x)).toBe(true);
+  expect(Number.isFinite(result.endEffectorPosition.y)).toBe(true);
+  for (const pose of Object.values(result.poses)) {
+    if (pose.rotationDeg !== undefined) expect(Number.isFinite(pose.rotationDeg)).toBe(true);
+    if (pose.translateX !== undefined) expect(Number.isFinite(pose.translateX)).toBe(true);
+    if (pose.translateY !== undefined) expect(Number.isFinite(pose.translateY)).toBe(true);
+    if (pose.slide !== undefined) expect(Number.isFinite(pose.slide)).toBe(true);
+    if (pose.stretch !== undefined) expect(Number.isFinite(pose.stretch)).toBe(true);
+    if (pose.squashStrength !== undefined) expect(Number.isFinite(pose.squashStrength)).toBe(true);
+  }
+}
+
+describe('Phase 2D.1 — P0 IK Numeric Overflow & Degenerate Geometry Reliability', () => {
+  it('16. rejects Number.MAX_VALUE targets as invalid numeric-overflow (never false reached / error 0)', () => {
+    const rig = makeChainRig([
+      makeHingeBone('b0', null, 80),
+      makeHingeBone('b1', 'b0', 80),
+    ]);
+
+    const extremeTargets = [
+      { x: Number.MAX_VALUE, y: Number.MAX_VALUE },
+      { x: -Number.MAX_VALUE, y: Number.MAX_VALUE },
+      { x: Number.MAX_VALUE, y: -Number.MAX_VALUE },
+      { x: Number.MAX_VALUE, y: 100 },
+      { x: 100, y: Number.MAX_VALUE },
+    ];
+
+    for (const target of extremeTargets) {
+      const res = solveRigIk(rig, { endEffectorBoneId: 'b1', target });
+      expect(res.status).toBe('invalid');
+      expect(res.valid).toBe(false);
+      expect(res.status).not.toBe('reached');
+      expect(res.errorPx).toBeGreaterThan(0);
+      expect(res.diagnostics.some((d) => d.code === 'numeric-overflow')).toBe(true);
+      assertIkResultStrictlyFinite(res);
+    }
+  });
+
+  it('17. rejects distance/coordinate overflow outside safe bounds and extreme PreparedRig coordinates', () => {
+    const rig = makeChainRig([
+      makeHingeBone('b0', null, 90),
+      makeHingeBone('b1', 'b0', 90),
+    ]);
+
+    // Target just outside MAX_SAFE_IK_COORD
+    const outOfRange = solveRigIk(rig, {
+      endEffectorBoneId: 'b1',
+      target: { x: MAX_SAFE_IK_COORD + 10, y: 100 },
+    });
+    expect(outOfRange.status).toBe('invalid');
+    expect(outOfRange.valid).toBe(false);
+    expect(outOfRange.errorPx).toBeGreaterThan(0);
+    expect(outOfRange.diagnostics.some((d) => d.code === 'numeric-overflow')).toBe(true);
+    assertIkResultStrictlyFinite(outOfRange);
+
+    // Manually overflowed PreparedRig coordinates (where dx/dy or Math.hypot would overflow to Infinity)
+    const prepared = getPreparedRig(rig);
+    const overflowedPrepared = {
+      ...prepared,
+      restX: new Float64Array([-1e308, 0]),
+      restLength: new Float64Array([1e308, 90]),
+    };
+    const overflowFkRes = solvePreparedRigIk(overflowedPrepared, {
+      endEffectorBoneId: 'b1',
+      target: { x: 100, y: 100 },
+    });
+    expect(overflowFkRes.status).toBe('invalid');
+    expect(overflowFkRes.valid).toBe(false);
+    expect(overflowFkRes.status).not.toBe('reached');
+    expect(overflowFkRes.errorPx).toBeGreaterThan(0);
+    expect(overflowFkRes.diagnostics.some((d) => d.code === 'numeric-overflow')).toBe(true);
+    assertIkResultStrictlyFinite(overflowFkRes);
+  });
+
+  it('18. handles very far targets inside safe bounds as unreachable with finite positive error', () => {
+    const rig = makeChainRig([
+      makeHingeBone('b0', null, 80),
+      makeHingeBone('b1', 'b0', 80),
+    ]);
+    const res = solveRigIk(rig, {
+      endEffectorBoneId: 'b1',
+      target: { x: 500_000, y: 500_000 },
+    });
+    expect(res.valid).toBe(true);
+    expect(res.status).toBe('unreachable');
+    expect(res.errorPx).toBeGreaterThan(500_000);
+    assertIkResultStrictlyFinite(res);
+
+    // Verify authoritative FK agrees with reported errorPx
+    const fk = evaluateRigFk(rig, res.poses);
+    const actualErr = Math.hypot(
+      500_000 - fk.bonesById.b1.tailX,
+      500_000 - fk.bonesById.b1.tailY,
+    );
+    expect(res.errorPx).toBeCloseTo(actualErr, 2);
+  });
+
+  it('19. handles target exactly on pivot and zero / near-zero bone lengths without NaN or Infinity', () => {
+    const rig = makeChainRig([
+      makeHingeBone('b0', null, 80),
+      makeHingeBone('b1', 'b0', 80),
+    ]);
+    const onPivot = solveRigIk(rig, {
+      endEffectorBoneId: 'b1',
+      target: { x: 100, y: 100 },
+    });
+    expect(onPivot.valid).toBe(true);
+    expect(['reached', 'clamped', 'unreachable']).toContain(onPivot.status);
+    assertIkResultStrictlyFinite(onPivot);
+
+    const zeroLenRig = makeChainRig([
+      makeHingeBone('b0', null, 0),
+      makeHingeBone('b1', 'b0', 0),
+    ]);
+    const zeroRes = solveRigIk(zeroLenRig, {
+      endEffectorBoneId: 'b1',
+      target: { x: 180, y: 180 },
+    });
+    expect(zeroRes.valid).toBe(false);
+    expect(zeroRes.status).toBe('invalid');
+    expect(zeroRes.status).not.toBe('reached');
+    assertIkResultStrictlyFinite(zeroRes);
+
+    const nearZeroRig = makeChainRig([
+      makeHingeBone('b0', null, 1e-9),
+      makeHingeBone('b1', 'b0', 1e-9),
+    ]);
+    const nearZeroRes = solveRigIk(nearZeroRig, {
+      endEffectorBoneId: 'b1',
+      target: { x: 150, y: 150 },
+    });
+    expect(nearZeroRes.valid).toBe(true);
+    expect(nearZeroRes.status).toBe('unreachable');
+    assertIkResultStrictlyFinite(nearZeroRes);
+  });
+
+  it('20. handles poses and scales at validation boundaries and non-finite FK outputs safely', () => {
+    const b0 = makeHingeBone(
+      'b0',
+      null,
+      80,
+      { minRotationDeg: -360, maxRotationDeg: 360 },
+      { rigid: true, stretch: true, squashStretch: true },
+    );
+    b0.restPose.scaleX = 10;
+    b0.restPose.scaleY = 10;
+    const b1 = makeHingeBone(
+      'b1',
+      'b0',
+      80,
+      { minRotationDeg: -360, maxRotationDeg: 360 },
+      { rigid: true, stretch: true, squashStretch: true },
+    );
+    b1.restPose.scaleX = 0.05;
+    b1.restPose.scaleY = 0.05;
+    const rig = makeChainRig([b0, b1]);
+
+    const boundaryPoses: RigPoseMap = {
+      b0: { rotationDeg: 360, stretch: 4, squashStrength: 2, translateX: 500, translateY: -500 },
+      b1: { rotationDeg: -360, stretch: 0.25, squashStrength: 0 },
+    };
+    const boundaryRes = solveRigIk(rig, {
+      endEffectorBoneId: 'b1',
+      target: { x: 240, y: 160 },
+      initialPoses: boundaryPoses,
+    });
+    expect(boundaryRes.valid).toBe(true);
+    assertIkResultStrictlyFinite(boundaryRes);
+    if (boundaryRes.status === 'reached') {
+      const fk = evaluateRigFk(rig, boundaryRes.poses);
+      expect(Math.hypot(240 - fk.bonesById.b1.tailX, 160 - fk.bonesById.b1.tailY)).toBeLessThanOrEqual(0.5);
+    }
+
+    // FK producing non-finite values via NaN / Infinity in PreparedRig
+    const prepared = getPreparedRig(rig);
+    const nanPrepared = {
+      ...prepared,
+      restX: new Float64Array([Number.NaN, 0]),
+    };
+    const nanFkRes = solvePreparedRigIk(nanPrepared, {
+      endEffectorBoneId: 'b1',
+      target: { x: 180, y: 140 },
+    });
+    expect(nanFkRes.status).toBe('invalid');
+    expect(nanFkRes.valid).toBe(false);
+    expect(nanFkRes.diagnostics.some((d) => d.code === 'numeric-overflow')).toBe(true);
+    assertIkResultStrictlyFinite(nanFkRes);
+
+    const infScalePrepared = {
+      ...prepared,
+      restScaleX: new Float64Array([1e308, 1e308]),
+    };
+    const infScaleRes = solvePreparedRigIk(infScalePrepared, {
+      endEffectorBoneId: 'b1',
+      target: { x: 180, y: 140 },
+    });
+    expect(infScaleRes.status).toBe('invalid');
+    expect(infScaleRes.valid).toBe(false);
+    expect(infScaleRes.diagnostics.some((d) => d.code === 'numeric-overflow')).toBe(true);
+    assertIkResultStrictlyFinite(infScaleRes);
+  });
+
+  it('21. guarantees invalid inputs NEVER return reached and always report finite diagnostics', () => {
+    const rig = makeChainRig([
+      makeHingeBone('b0', null, 80),
+      makeHingeBone('b1', 'b0', 80),
+    ]);
+    const cyclicRig = makeChainRig([
+      makeHingeBone('b0', 'b1', 80),
+      makeHingeBone('b1', 'b0', 80),
+    ]);
+
+    const cases = [
+      solveRigIk(null, { endEffectorBoneId: 'b1', target: { x: 100, y: 100 } }),
+      solveRigIk(rig, { endEffectorBoneId: 'missing', target: { x: 100, y: 100 } }),
+      solveRigIk(rig, { endEffectorBoneId: 'b1', target: { x: Number.NaN, y: 100 } }),
+      solveRigIk(rig, { endEffectorBoneId: 'b1', target: { x: Number.POSITIVE_INFINITY, y: 100 } }),
+      solveRigIk(rig, { endEffectorBoneId: 'b1', target: { x: 100, y: Number.NEGATIVE_INFINITY } }),
+      solveRigIk(rig, { endEffectorBoneId: 'b1', target: { x: Number.MAX_VALUE, y: Number.MAX_VALUE } }),
+      solveRigIk(cyclicRig, { endEffectorBoneId: 'b1', target: { x: 180, y: 140 } }),
+    ];
+
+    for (const res of cases) {
+      expect(res.status).toBe('invalid');
+      expect(res.valid).toBe(false);
+      expect(res.status).not.toBe('reached');
+      expect(res.diagnostics.length).toBeGreaterThan(0);
+      assertIkResultStrictlyFinite(res);
+    }
+  });
+});
+
+describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () => {
+  it('22. truthfully declares bone animation support across parity matrix and motion export formats', () => {
+    const boneParity = RUNTIME_FEATURE_PARITY_MATRIX.find((entry) => entry.feature === 'motion.bone-animation');
+    expect(boneParity).toBeDefined();
+    expect(boneParity?.headless).toBe('full');
+    expect(boneParity?.livePreview).toBe('unsupported');
+    expect(boneParity?.reactCodegen).toBe('unsupported');
+
+    const byTarget = Object.fromEntries(BONE_ANIMATION_EXPORT_CAPABILITIES.map((c) => [c.target, c.support]));
+    expect(byTarget['video-gif-png-sequence']).toBe('full');
+    expect(byTarget['motion-json']).toBe('partial');
+    expect(byTarget['animated-svg']).toBe('unsupported');
+    expect(byTarget['live-preview']).toBe('unsupported');
+    expect(byTarget['html-css']).toBe('unsupported');
+    expect(byTarget['react-tsx']).toBe('unsupported');
+
+    const formatMap = Object.fromEntries(MOTION_EXPORT_FORMATS.map((f) => [f.id, f.boneAnimationSupport]));
+    expect(formatMap.mp4).toBe('full');
+    expect(formatMap.mov).toBe('full');
+    expect(formatMap.webm).toBe('full');
+    expect(formatMap.gif).toBe('full');
+    expect(formatMap['png-sequence']).toBe('full');
+    expect(formatMap.json).toBe('partial');
+    expect(formatMap.svg).toBe('unsupported');
+    expect(formatMap.html5).toBe('unsupported');
+    expect(formatMap.css).toBe('unsupported');
+  });
+
+  it('23. proves Video/GIF/PNG Sequence genuinely reflects Page Rig & Component Instance boneTracks while SVG SMIL/HTML/React/Live Preview are honestly unsupported', () => {
+    const baseProject = createInitialProject('Bone Export Audit');
+    const page = getActivePage(baseProject);
+
+    const pageArm: RectNode = {
+      id: 'export-page-arm',
+      type: 'rect',
+      name: 'Export Page Arm',
+      parentId: null,
+      x: 100,
+      y: 100,
+      width: 90,
+      height: 24,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      style: { fill: '#38bdf8', stroke: '#ffffff', strokeWidth: 1 },
+    };
+    const pageRigBuilt = createRigFromDrag({ x: 100, y: 112 }, { x: 190, y: 112 });
+    const pageChild = addBoneToHierarchy(pageRigBuilt.rig, pageRigBuilt.rootBoneId, 'child');
+    const pageBound = bindNodeToBone(pageChild.rig, pageChild.boneId, pageArm);
+    expect(pageBound.ok).toBe(true);
+    const pageRig = pageBound.rig;
+    const pageIk = solveRigIk(pageRig, {
+      endEffectorBoneId: pageChild.boneId,
+      target: { x: 175, y: 220 },
+    });
+    expect(pageIk.status).toBe('reached');
+
+    let pageBoneClip = createAnimationClip({
+      pageId: page.id,
+      name: 'Page Bone Only Clip',
+      durationMs: 1000,
+    });
+    pageBoneClip = recordRigPoseSnapshotInClip(pageBoneClip, pageRig, 0, {});
+    pageBoneClip = recordRigPoseSnapshotInClip(pageBoneClip, pageRig, 600, {
+      [pageRig.id]: pageIk.poses,
+    } as DocumentRigPoseInput);
+
+    // Component Master with its own bone-only clip + Component Instance placed on Page
+    const compArm: RectNode = {
+      id: 'export-comp-arm',
+      type: 'rect',
+      name: 'Export Comp Arm',
+      parentId: null,
+      x: 40,
+      y: 40,
+      width: 80,
+      height: 20,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      style: { fill: '#f59e0b', stroke: '#ffffff', strokeWidth: 1 },
+    };
+    const compRigBuilt = createRigFromDrag({ x: 40, y: 50 }, { x: 120, y: 50 });
+    const compChild = addBoneToHierarchy(compRigBuilt.rig, compRigBuilt.rootBoneId, 'child');
+    const compBound = bindNodeToBone(compChild.rig, compChild.boneId, compArm);
+    expect(compBound.ok).toBe(true);
+    const compRig = compBound.rig;
+    const compIk = solveRigIk(compRig, {
+      endEffectorBoneId: compChild.boneId,
+      target: { x: 95, y: 155 },
+    });
+    expect(compIk.status).toBe('reached');
+
+    let compBoneClip = createAnimationClip({
+      pageId: 'comp-doc-export',
+      name: 'Comp Bone Only Clip',
+      durationMs: 1000,
+    });
+    compBoneClip = recordRigPoseSnapshotInClip(compBoneClip, compRig, 0, {});
+    compBoneClip = recordRigPoseSnapshotInClip(compBoneClip, compRig, 600, {
+      [compRig.id]: compIk.poses,
+    } as DocumentRigPoseInput);
+
+    const component: ComponentDefinition = {
+      id: 'comp-export-audit',
+      name: 'Export Audit Comp',
+      document: {
+        id: 'comp-doc-export',
+        name: 'Export Audit Comp',
+        width: 280,
+        height: 220,
+        background: '#111827',
+        nodes: [compArm],
+        rigs: [compRig],
+      },
+      animations: [compBoneClip],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const compInstance: ComponentInstanceNode = {
+      id: 'inst-export-1',
+      type: 'component-instance',
+      name: 'Export Comp Instance',
+      parentId: null,
+      componentId: component.id,
+      x: 360,
+      y: 80,
+      width: 280,
+      height: 220,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      overrides: {},
+    };
+
+    const project = {
+      ...baseProject,
+      components: [component],
+      animations: [pageBoneClip],
+      pages: baseProject.pages.map((p) =>
+        p.id === page.id
+          ? {
+              ...p,
+              document: {
+                ...p.document,
+                nodes: [pageArm, compInstance],
+                rigs: [pageRig],
+              },
+            }
+          : p,
+      ),
+    };
+    const activePage = getActivePage(project);
+
+    // 1. Video / GIF / PNG Sequence frame pipeline: resolveActiveExportPageClips + evaluateDocumentWithRigsAtTime + serializeDocumentToSvgString
+    const activeClips = resolveActiveExportPageClips(project, activePage, pageBoneClip);
+    expect(activeClips.map((c) => c.id)).toContain(pageBoneClip.id);
+
+    const eval0 = evaluateDocumentWithRigsAtTime(activePage.document, activeClips, 0);
+    const eval600 = evaluateDocumentWithRigsAtTime(activePage.document, activeClips, 600);
+    const arm0 = eval0.document.nodes.find((n) => n.id === pageArm.id)!;
+    const arm600 = eval600.document.nodes.find((n) => n.id === pageArm.id)!;
+    expect(Math.abs(arm600.rotation - arm0.rotation)).toBeGreaterThan(5);
+
+    const frameSvg0 = serializeDocumentToSvgString(eval0.document, project.components, {
+      rasterizeSafe: true,
+      animationTimeMs: 0,
+    });
+    const frameSvg600 = serializeDocumentToSvgString(eval600.document, project.components, {
+      rasterizeSafe: true,
+      animationTimeMs: 600,
+    });
+    // Both Page Rig arm AND Component Instance arm genuinely change rendered SVG geometry between t=0 and t=600
+    expect(frameSvg600).not.toBe(frameSvg0);
+    expect(frameSvg600).toContain('rotate(');
+
+    // Also prove Component Instance alone changes SVG between t=0 and t=600 when Page has no rigs
+    const instanceOnlyDoc = { ...activePage.document, nodes: [compInstance], rigs: [] };
+    const instSvg0 = serializeDocumentToSvgString(instanceOnlyDoc, project.components, {
+      rasterizeSafe: true,
+      animationTimeMs: 0,
+    });
+    const instSvg600 = serializeDocumentToSvgString(instanceOnlyDoc, project.components, {
+      rasterizeSafe: true,
+      animationTimeMs: 600,
+    });
+    expect(instSvg600).not.toBe(instSvg0);
+    expect(instSvg600).toContain('rotate(');
+
+    // 2. Motion JSON (partial): preserves raw boneTracks keyframes
+    const jsonPayload = JSON.parse(buildMotionClipJson(project, activePage, pageBoneClip));
+    expect(jsonPayload.clip?.boneTracks?.length).toBe(2);
+
+    // 3. Animated SVG SMIL (unsupported): bone-only clip produces zero SMIL tags for bound node
+    const smilBundle = buildNodeSvgSmilAnimationsForClips(pageArm, [pageBoneClip]);
+    expect(smilBundle === null || (!smilBundle.wrapperSmilMarkup && !smilBundle.shapeSmilMarkup && !smilBundle.morphSmil)).toBe(true);
+
+    // 4. HTML / CSS & Live Preview (unsupported): bone-only clip produces no CSS @keyframes and no bone-track playback
+    const animCss = compilePageAnimationsCss(project, activePage);
+    expect(animCss.trim()).toBe('');
+    const htmlCss = compilePageHtmlCss(project, activePage);
+    expect(htmlCss.cssFile.content).not.toContain('boneTracks');
+    const previewHtml = buildLivePreviewHtml(project, { pageId: activePage.id });
+    expect(previewHtml).not.toContain('boneTracks');
+
+    // 5. React TSX (unsupported): builds cleanly without emitting boneTracks runtime
+    const reactFiles = compileReactProjectFiles(project);
+    expect(reactFiles.length).toBeGreaterThan(0);
+    expect(reactFiles.every((f) => !f.content.includes('boneTracks'))).toBe(true);
+  });
+});
+

@@ -202,6 +202,12 @@ export {
   type NormalizeBoneKeyframesOptions,
 } from './boneAnimation';
 
+export {
+  BONE_ANIMATION_EXPORT_CAPABILITIES,
+  type BoneAnimationExportCapabilityEntry,
+  type BoneAnimationExportSupportLevel,
+} from './videoExport';
+
 
 
 
