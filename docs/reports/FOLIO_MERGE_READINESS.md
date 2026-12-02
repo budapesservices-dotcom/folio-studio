@@ -1,9 +1,9 @@
 # Folio Studio — Merge Readiness Report (`FOLIO-MERGE-READINESS-001`)
 
-**Date:** 2026-11-22  
+**Date:** 2026-12-02 *(originally 2026-11-22; updated for Phase 2E Final Closure & Hardening)*  
 **Target Integration Branch:** `codex/pr1-main-reconciliation-20261122` (PR #17 → `main`)  
 **Repository:** `https://github.com/budapesservices-dotcom/folio-studio`  
-**Verdict:** **NOT READY TO MERGE** *(Code implementation and local automated/browser verification are COMPLETE and PASSING — 23/23 test files, 310/310 tests, production build green — but final merge readiness is externally blocked until these workspace changes are committed and pushed to `codex/pr1-main-reconciliation-20261122`, GitHub Actions CI passes on the new pushed HEAD, and human manual browser acceptance is signed off.)*
+**Verdict:** **NOT READY TO MERGE** *(Phase 2E Native Animation State Machine V1 closure & hardening and all local automated/browser checks are COMPLETE and PASSING — 152/152 test files, 1,392/1,392 tests including 10 Chromium browser suites / 28 tests, `npm ci`, `check`, `lint`, `benchmark:state-machine`, and `build` all green — but final merge readiness remains externally blocked until these workspace changes are committed and pushed to `codex/pr1-main-reconciliation-20261122`, GitHub Actions CI passes on the new pushed HEAD, and human manual Windows 10 browser acceptance is signed off.)*
 
 ---
 
@@ -174,5 +174,61 @@ All checks were executed locally in `/app/applet`:
 
 **VERDICT: `NOT READY TO MERGE` (Pending Git Commit/Push, GitHub CI on Pushed HEAD, and Human Sign-Off)**
 
-- **Codebase & Local Verification Status:** **COMPLETE & PASSING** (`tsc --noEmit` 0 errors, 23/23 Vitest suites / 310/310 tests passing including 4 real Chromium browser suites, production `vite build` & `vite preview` passing, 0 console/runtime errors).
-- Once these changes are pushed to `codex/pr1-main-reconciliation-20261122`, GitHub CI turns green on the pushed commit, and the human manual checks above pass, PR #17 is ready for CEO merge authorization into `main`.
+- **Codebase & Local Verification Status (Latest — 2026-12-02 Phase 2E Closure):** **COMPLETE & PASSING** (`npm ci` 116 packages, `npm run check` 0 errors, `npm run lint` 295 source files clean, `npm run test:unit` **142/142 files / 1,364/1,364 tests**, `npm run test:browser` **10/10 files / 28/28 Chromium tests**, combined **152/152 files / 1,392/1,392 tests / 0 failures**, `npm run benchmark:state-machine` deterministic & within micro-benchmark budgets, `npm run build` green in `1.10s`).
+- Once these changes are committed and pushed to `codex/pr1-main-reconciliation-20261122`, GitHub CI turns green on the pushed commit, and the Windows 10 manual acceptance checks pass, PR #17 is ready for CEO merge authorization into `main`.
+
+---
+
+## 11. Phase 2E Final Closure & Hardening Update (2026-12-02)
+
+### 11.1 Git / HEAD Disclosure
+- **Target Branch:** `codex/pr1-main-reconciliation-20261122` (PR #17 → `main`)
+- **Commit SHA:** *Pending external commit & push* — `/app/applet` contains no `.git` directory (`NO_GIT_DIR_IN_SANDBOX`), so no commit, push, merge, or deployment was performed from this environment. Last known remote PR #17 baseline SHA recorded in Section 2 remains `615a84c667aefecffb6c4034734e7e635188eb0b`.
+
+### 11.2 Closure Changes Applied (Parts A–E)
+1. **Part A — CI & Lockfile Parity (`package.json`, `package-lock.json`):**
+   - Restored `"packageManager": "npm@10.9.9"` in `package.json` without upgrading or adding dependencies (`preact@10.29.8`, `@preact/preset-vite@2.10.6`, `typescript@5.9.3`, `vite@8.3.8`, `vitest@4.1.12`).
+   - Generated canonical `lockfileVersion: 3` `package-lock.json` with HTTPS registry `resolved` URLs and `sha512-` integrity hashes. Previously failing `tests/p12QualityFoundation.test.ts` now passes **5/5**.
+2. **Part B — Documentation Consistency Audit (`docs/specs/STATE_MACHINE_V1.md`, `docs/ARCHITECTURE.md`, `docs/ACCEPTANCE_TESTS.md`):**
+   - Updated Sections 6.6, 11.1, 12.1, 13, and 14 of `docs/specs/STATE_MACHINE_V1.md`: removed stale statements claiming UI, Live Preview, HTML5, React TSX, and bone-track WeakMap caching were unimplemented; aligned `StateTransitionInterruptionPolicy` (`'none' | 'source-only' | 'destination-only' | 'any'`); marked original Phases 2E.1–2E.3 plan as completed historical implementation record; retained honest V1 boundaries.
+   - Audited all Native Command and enum counts/names in `docs/ARCHITECTURE.md` against live code: **55 total Native Commands** (**14** frozen Phase 2 in `NATIVE_COMMAND_REGISTRY` + **41** extended in `EXTENDED_NATIVE_COMMAND_REGISTRY` across **23** `NativePermission`s), **31** primary + **13** legacy logic nodes, **9** `RUNTIME_FEATURE_PARITY_MATRIX` entries, **12** Animation Mode tools across **11** groups (`ANIMATION_TOOL_GROUPS`), exact State Machine enums (`StateExitBehavior`: `'hold-last-pose' | 'reset-to-rest' | 'restart-entry'`, `StateTransitionInterruptionPolicy`: `'none' | 'source-only' | 'destination-only' | 'any'`, 9 `StateConditionOperator`s, 4 `StatePlaybackMode`s), and updated local unit/browser verification counts.
+3. **Part C — Repeatable Automated Coverage Including Permanent Browser E2E (`tests/stateMachinePhase2e.browser.test.mjs`):**
+   - Verified repeatable unit + permanent Chromium browser E2E coverage across all 8 required areas: Page State Machine, Component Master & real 2-instance isolation in Live Preview HUD (`State Machines (2)` — Instance 1 transitions to `Active` while Instance 2 remains `Idle`), transitions/parameters/interruption policies, Node Logic integration, Live Preview & HTML5 runtime (`window.__FOLIO_SM__`), React TSX (`useFolioStateMachine.ts`), State Machine Interactive HUD, and `.flop` v2 / IndexedDB persistence, recovery, and Undo/Redo.
+4. **Part D — Benchmark Script & CI Lint Gate (`package.json`, `.github/workflows/ci.yml`, `docs/reports/STATE_MACHINE_BENCHMARK_PHASE2E.md`):**
+   - Exposed `npm run benchmark:state-machine` (`node scripts/run-state-machine-benchmark.mjs`), executed 2 reproducible runs (CLI + `--json`), and saved full report with explicit hardware caveat to `docs/reports/STATE_MACHINE_BENCHMARK_PHASE2E.md`.
+   - Added `- name: Lint` (`run: npm run lint`) to `.github/workflows/ci.yml`.
+
+### 11.3 Latest Automated Verification Results (2026-12-02)
+
+| Command | Result | Details |
+| --- | :---: | --- |
+| `npm ci --no-audit --no-fund` | **PASS** | `added 116 packages in 3s` (exact lockfile sync) |
+| `npm run check` | **PASS** | `tsc --noEmit` — `0` errors |
+| `npm run lint` | **PASS** | `tsc --noEmit && node scripts/lint-check.mjs` — `295` source files checked, `0` violations |
+| `npm run test:unit` | **PASS** | **142/142** test files passed, **1,364/1,364** tests passed, **0** failed (`55.66s`) |
+| `npm run test:browser` | **PASS** | **10/10** test files passed, **28/28** real Chromium E2E tests passed, **0** failed (`232.90s`), incl. `tests/stateMachinePhase2e.browser.test.mjs` (3/3) |
+| `npm run build` | **PASS** | `295 modules transformed`, `✓ built in 1.10s` |
+
+**Total Automated Tests:** **152/152 files passed · 1,392/1,392 tests passed · 0 failed.**
+
+### 11.4 Reproducible State Machine Benchmark Results (`npm run benchmark:state-machine`)
+Measured on `linux 4.19.0-gvisor (x64)` / 4 cores / `Node v22.23.5` (full tables in `docs/reports/STATE_MACHINE_BENCHMARK_PHASE2E.md`):
+- **Logic Step (64 states / 256 transitions, 1,000 frames):**
+  - Run A: `coldPrepare = 0.6148 ms`, `avg = 0.01116 ms/frame`, `max = 0.0976 ms` (`< 0.05 ms` PASS, `deterministic = true`)
+  - Run B (`--json`): `coldPrepare = 0.7207 ms`, `avg = 0.01528 ms/frame`, `max = 1.1257 ms` (`< 0.05 ms` PASS, `deterministic = true`)
+- **Cross-Fade + Pre-FK Bone Rig (100 bones / 50 bindings, 240 frames):**
+  - Run A: `avg = 0.4351 ms/frame`, `max = 2.0093 ms` (`< 2.0 ms` PASS, `deterministic = true`)
+  - Run B (`--json`): `avg = 0.5100 ms/frame`, `max = 7.4396 ms` (`< 2.0 ms` PASS, `deterministic = true`)
+- **Caveat:** These container Node.js micro-benchmarks are regression guardrails only and are **not** a universal guarantee on target low-spec Windows 10 hardware.
+
+### 11.5 V1 Feature Boundaries Still Unavailable (Explicit Non-Claims)
+- 1D/2D Blend Trees / continuous multi-clip parametric blending
+- Hierarchical sub-states, parallel state regions, and additive layers
+- Video / GIF / PNG Sequence scripted State Machine export and pure-CSS/SMIL State Machine export
+- Live Preview / HTML5 / React TSX Bone Rig FK runtime export (visual tracks execute; Bone Rig FK remains Studio Canvas & Video-only)
+- Mesh Skinning / Elastic Spring physics / Runtime IK tracks / Negative playback speed (`speed < 0`) / Arbitrary scripted actions inside states
+
+### 11.6 Pending Windows 10 Manual Acceptance & External Blockers
+- **Commit / Push & Remote GitHub CI:** Apply workspace changes to `codex/pr1-main-reconciliation-20261122`, commit, push, and verify GitHub Actions `FOLIO verification` (now including `npm run lint`) passes on the pushed HEAD.
+- **Pending Windows 10 Manual Acceptance:** Interactive visual/ergonomic and low-spec frame-pacing sign-off on Windows 10 Chrome/Edge covering Main Canvas + Page State Machine, Component Master State Machine + multi-instance isolation, Node Logic bridge, Live Preview Interactive State Machine HUD, React TSX ZIP build spot-check, `.flop` export/import round-trip, and Scene Profiler live health check (see `docs/ACCEPTANCE_TESTS.md`).
+

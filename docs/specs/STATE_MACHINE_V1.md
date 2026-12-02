@@ -183,11 +183,11 @@ export type StateTransitionCondition =
 
 export type TransitionBlendEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
 
-export type TransitionInterruptionPolicy =
+export type StateTransitionInterruptionPolicy =
   | 'none'
-  | 'current-state'
-  | 'next-state'
-  | 'any-higher-priority';
+  | 'source-only'
+  | 'destination-only'
+  | 'any';
 
 export interface StateTransition {
   readonly id: string;
@@ -361,9 +361,9 @@ While a transition `T_active` (`A -> B`, `durationMs > 0`) is in flight (`0 <= e
 | `T_active.interruptionPolicy` | Eligible Interrupting Candidate Set | Required Priority Guard | Behavior on Interrupt |
 | :--- | :--- | :--- | :--- |
 | **`'none'`** *(default)* | None (transition is atomic until completion) | N/A | Candidate transitions wait until `T_active` completes (unconsumed triggers still clear at end of tick). |
-| **`'current-state'`** | Outgoing from `A` + `'__any__'` (excluding `toStateId === B` unless `canTransitionToSelf`) | Any eligible candidate (resolved by Section 6.5 total order) | Captures single frozen snapshot at current `alpha`; emits `transition-interrupt`; starts `Snapshot -> C`. |
-| **`'next-state'`** | Outgoing from `B` + `'__any__'` (excluding `toStateId === B` unless `canTransitionToSelf`) | Any eligible candidate (resolved by Section 6.5 total order) | Captures single frozen snapshot at current `alpha`; emits `transition-interrupt`; starts `Snapshot -> C`. |
-| **`'any-higher-priority'`** | Outgoing from `A` + outgoing from `B` + `'__any__'` | **Strict:** `candidate.priority > T_active.priority` | Captures single frozen snapshot at current `alpha`; emits `transition-interrupt`; starts `Snapshot -> C`. |
+| **`'source-only'`** | Outgoing from `A` + `'__any__'` (excluding `toStateId === B` unless `canTransitionToSelf`) | Any eligible candidate (resolved by Section 6.5 total order) | Captures single frozen snapshot at current `alpha`; emits `transition-interrupted`; starts `Snapshot -> C`. |
+| **`'destination-only'`** | Outgoing from `B` + `'__any__'` (excluding `toStateId === B` unless `canTransitionToSelf`) | Any eligible candidate (resolved by Section 6.5 total order) | Captures single frozen snapshot at current `alpha`; emits `transition-interrupted`; starts `Snapshot -> C`. |
+| **`'any'`** | Outgoing from `A` + outgoing from `B` + `'__any__'` (excluding `toStateId === B` unless `canTransitionToSelf`) | Any eligible candidate (resolved by Section 6.5 total order) | Captures single frozen snapshot at current `alpha`; emits `transition-interrupted`; starts `Snapshot -> C`. |
 
 **Single-Snapshot Anti-Cascade Guarantee:** Interrupting an in-flight transition ALWAYS freezes the current blended pose (`fromVisualPose`, `fromRigPoses`) into a flat snapshot and blends `Snapshot -> C`. Nested blend trees (`A -> B -> C -> D`) are **strictly forbidden in V1**, capping clip evaluations at **<= 2 per machine per frame** regardless of rapid user input.
 
@@ -561,8 +561,8 @@ All State Machine mutations MUST execute exclusively through the Native Command 
    - Switching active page, entering/leaving Component Canvas, opening/closing Animation Workspace, or replacing the project synchronously resets and disposes transient State Machine runtime instances in `useLayoutEffect` (matching `useMotionPlayback.ts`).
 4. **Node Logic Integration Boundary:**
    - Per `docs/FOLIO_ARCHITECTURE_BLUEPRINT.md`, Node Logic is the authoring workspace for events, conditions, variables, and interactive triggers.
-   - Phase 2E.1 exposes pure runtime parameter APIs (`setBoolean`, `setNumber`, `fireTrigger`, `reset`) with zero Node Logic schema changes yet.
-   - Connecting Node Logic actions (e.g., setting a State Machine parameter or firing a trigger from `event.on-click` / `event.on-hover` / `state.update`) is scoped to Phase 2E.2+ after the core State Machine engine is verified.
+   - Phase 2E.1 established the pure runtime parameter APIs (`setBoolean`, `setNumber`, `fireTrigger`, `reset`) with zero Node Logic schema breakage.
+   - Phase 2E.3 wired Node Logic `action.media-animation` (`targetKind: 'state-machine'`) across `catalog.ts`, `validator.ts`, `runtime.ts`, `codegen.ts`, and `actionFields.tsx`, targeting Page and per-instance Component State Machines (`set-param`, `fire-trigger`, `reset`, Boolean toggle, and Scoped Data Pipeline values) in Headless, Live Preview, HTML5, and React TSX without expanding the 31-node catalog.
 
 ### 11.2 Truthful Runtime & Export Capability Matrix (V1)
 
@@ -596,8 +596,8 @@ Following the precedent set by `'motion.bone-animation'` in `src/engines/prototy
    - Steady-state tick: **O(K)** where `K` = outgoing transitions of current state + Any-State transitions (typically `<= 10`).
    - Clip evaluation: **<= 1 clip** in steady state, **<= 2 clips** during cross-fade (guaranteed by single-snapshot interruption policy).
    - Rig FK evaluation: **<= 1 FK pass per rig per frame** even during cross-fade (because bone poses blend pre-FK).
-3. **Bone Track Caching Note (Recommended for Phase 2E.1/2E.2):**
-   - Audit finding: `evaluateBoneTrackAtTime` (`src/engines/animation/boneAnimation.ts`) currently sorts `track.keyframes` and scans linearly on every sample. Adding a `WeakMap<BoneAnimationTrack, readonly BoneAnimationKeyframe[]>` sorted cache + binary search (mirroring `PreparedTrack` in `preparedClip.ts`) is recommended when cross-fading bone-heavy clips, without altering any Phase 2D.1 behavior.
+3. **Bone Track Caching (Implemented in Phase 2E.1):**
+   - `evaluateBoneTrackAtTime` (`src/engines/animation/boneAnimation.ts`) uses `sortedBoneKeyframesCache = new WeakMap<BoneAnimationTrack, CachedSortedBoneKeyframes>()` with binary-search segment lookup, eliminating per-frame sorting during bone-heavy State Machine cross-fades while preserving all Phase 2D.1 behavior.
 
 ### 12.2 Target Budgets (Aligned with Phase 1 & Phase 2A Baselines)
 
@@ -618,7 +618,7 @@ Reference baselines from `docs/reports/MOTION_BENCHMARK_PHASE1.md` and `docs/rep
 
 ## 13. Strict V1 Boundaries & Non-Goals
 
-The following capabilities are **explicitly OUT OF SCOPE for State Machine V1** and MUST NOT be implemented in Phase 2E.1:
+The following capabilities remain **explicitly OUT OF SCOPE for State Machine V1** (Phases 2E.0–2E.3) and are **not** implemented or claimed:
 
 1. **Mesh Skinning / Vertex Deformation** (bindings remain `kind: 'rigid'` only).
 2. **Elastic Spring / Secondary Physics Simulation** (`spring-physics` priority `400` remains reserved).
@@ -627,31 +627,24 @@ The following capabilities are **explicitly OUT OF SCOPE for State Machine V1** 
 5. **Runtime IK Target Constraint Tracks** (IK remains authoring-time posing baked into `boneTracks`).
 6. **Negative / Reverse Playback Speeds (`speed < 0`)** (V1 supports forward `speed in [0.1, 4.0]` only).
 7. **Arbitrary Scripted Expressions or Side-Effect Actions Inside States** (states emit structured lifecycle events only; complex interaction logic belongs in Node Logic).
-8. **Live Preview, HTML/CSS, React TSX, Animated SVG SMIL, or Video Scripted Export Adapters for State Machines** (reported honestly as `unsupported` in V1).
-9. **State Machine Graph Editor UI / Inspector Panels** (strictly blocked until this contract is approved and Phase 2E.1 core engine passes all unit & regression tests).
+8. **Video / GIF / PNG Sequence Scripted State Machine Export & Pure-CSS/SMIL Export** (video export schedules clips directly; pure CSS `@keyframes` and Animated SVG SMIL without JS cannot evaluate dynamic State Machine parameters/triggers).
+9. **Bone Rig FK Runtime Execution in Exported Live Preview / HTML5 / React TSX** (Live Preview, Standalone HTML5 `window.__FOLIO_SM__`, and React TSX `useFolioStateMachine` execute visual tracks, transitions, cross-fades, Node Logic dispatches, and per-instance isolation; Bone Rig FK cross-fading runs in Headless Engine & Studio Canvas and remains honestly reported as `unsupported` in exported web runtimes via `motion.bone-animation`).
 
 ---
 
-## 14. Phase 2E.1 Implementation Plan (Headless Core & Contracts — No UI)
+## 14. Historical Phased Implementation Record (Phases 2E.1–2E.3 — Completed)
 
-Once this specification (`FOLIO-SM-001`) is approved, **Phase 2E.1** implements the pure, headless foundation in bounded, reviewable vertical steps—strictly without UI and without altering any passing Phase 2D.1 behavior:
+> **Historical Note:** This section preserves the original Phase 2E execution plan as a completed implementation history rather than pending work. All three phases below are **Implemented** and **Verified locally** (see `docs/ACCEPTANCE_TESTS.md` and `docs/reports/STATE_MACHINE_BENCHMARK_PHASE2E.md` for reproducible test & benchmark results).
 
-1. **Core Schema & Pure Model (`src/core/document/`):**
-   - Add optional `stateMachines?: AnimationStateMachine[]` to `FolioProjectV2` and `ComponentDefinition` in `src/core/document/types.ts`.
-   - Create `src/core/document/stateMachineModel.ts` (zero engine imports): canonical constants, normalization helpers, `unbindDeletedClipFromStateMachines`, `cleanupStateMachinesForClips`, and deterministic legacy recovery helper.
-2. **Validation & Migration (`src/core/document/validation.ts`, `migrations.ts`):**
-   - Add `isAnimationStateMachine`, `isAnimationStateMachineList`, `validateStateMachineReferences` (scope, clip IDs, parameter/condition type matching, single-enabled guard, static infinite-loop guard).
-   - Wire `validatedFrozenStateMachinesContext` and `validateProjectIncremental` fast-path guard.
-   - Hook non-destructive recovery into `migrateProjectToV2WithReport` and surface count/recovery health in `src/engines/diagnostics/studioProfiler.ts`.
-3. **Native Commands, Reducer, Component Sync & Delta History:**
-   - Add `state-machine.create`, `state-machine.update`, `state-machine.delete` to `src/core/commands/types.ts`, `validation.ts`, `src/app/nativeCommandRegistry.ts`, `nativeCommandExecutor.ts`, `editorReducer.ts`, and `mainCanvasCommandClient.ts`.
-   - Extend `ComponentSyncDocumentPayload`, `componentCanvasSync.ts`, `editorReducer.ts` (`sync-component-document`, `delete-animation-clip`), and `src/app/projectExport.ts` for Component Master isolation and atomic clip-deletion unbinding.
-   - Extend `src/engines/history/deltaHistory.ts` (`stateMachinesChanged`, `stateMachinesBefore`, `stateMachinesAfter`, `mergeCoalescedProjectDelta` guard).
-4. **Prepared State Machine & Deterministic Evaluator (`src/engines/animation/`):**
-   - Create `src/engines/animation/stateMachine.ts`: `getPreparedStateMachine` (`WeakMap`), `createStateMachineRuntimeState`, `resetStateMachineRuntime`, `stepStateMachine` (all parameter types, exit time, priority tie-breaking, interruption policies with single-snapshot capture, Entry/Exit, hop limit, invalid-state recovery).
-   - Create `src/engines/animation/stateMachineEvaluator.ts`: connects `stepStateMachine` to `evaluateDocumentWithRigsAtTime`, `evaluateComponentInstanceWithRigsAtTime`, `interpolateBonePose` (pre-FK joint blending), and `composeMotionPoseLayers` without mutating canonical AST or Rest Pose.
-   - Register `'motion.state-machine'` honestly (`headless: 'full'`, `livePreview: 'unsupported'`, `reactCodegen: 'unsupported'`) in `src/engines/prototype/parity.ts`.
-5. **Verification & Regression Test Suite (Phase 2E.1 Exit Criteria):**
-   - Unit tests covering: schema validation & limits, `.flop` v2 round-trip + backward compatibility, Native Commands + Undo/Redo + `coalesceKey` + atomic clip-deletion unbinding, Component Master sync & per-instance isolation (`instancePath`), Boolean/Number/Trigger semantics, Exit Time (looping & non-looping & large `dtMs`), priority tie-breaking, all 4 interruption policies with single-snapshot anti-cascade, Entry/Exit behaviors, pre-FK bone cross-fade (verifying rigid bone length preservation & Rest Pose immutability), invalid-state/dangling-clip/hop-limit recovery, and deterministic replay invariance.
-   - Micro-benchmark script confirming `< 0.05 ms/frame` logic step and `< 2.0 ms/frame` combined cross-fade + FK budget.
-   - Zero regressions across all existing Phase 1–2D.1 test suites (`npm run lint`, `npm test`, `npm run build`).
+1. **Phase 2E.1 — Headless Core, `.flop` v2 Persistence, Native Commands & Evaluator (Completed & Verified):**
+   - **Core Schema & Pure Model (`src/core/document/`):** Added optional `stateMachines?: AnimationStateMachine[]` to `FolioProjectV2` and `ComponentDefinition` (`src/core/document/types.ts`) and created `src/core/document/stateMachineModel.ts` (zero engine imports) with canonical limits, normalization, `unbindDeletedClipFromStateMachines`, `cleanupStateMachinesForClips`, and deterministic legacy recovery.
+   - **Validation & Migration (`src/core/document/validation.ts`, `migrations.ts`, `studioProfiler.ts`):** Added `isAnimationStateMachine`, `isAnimationStateMachineList`, `validateStateMachineReferences`, `validatedFrozenStateMachinesContext`, `validateProjectIncremental` fast-path guard, non-destructive `migrateProjectToV2WithReport` recovery, and Scene Profiler health reporting.
+   - **Native Commands, Reducer, Component Sync & Delta History:** Added `state-machine.create`, `state-machine.update`, and `state-machine.delete` (bringing `ALL_NATIVE_COMMAND_REGISTRY` to **55** commands across **23** permissions), atomic `delete-animation-clip` unbinding, Component Canvas sync (`componentCanvasSync.ts`, `component.sync-document`, `projectExport.ts`), and `ProjectDelta` tracking (`deltaHistory.ts`).
+   - **Prepared State Machine & Evaluator (`src/engines/animation/stateMachine.ts`, `stateMachineEvaluator.ts`):** Implemented `WeakMap`-cached `PreparedStateMachine`, deterministic `stepStateMachine` (Boolean/Number/Trigger, exit time, priority tie-breaking, interruption policies with single-snapshot anti-cascade, Entry/Exit, hop limit, invalid-state recovery), pre-FK bone cross-fading, and per-instance isolation (`tests/stateMachinePhase2e1.test.ts` + `npm run benchmark:state-machine`).
+2. **Phase 2E.2 — Visual State Machine Studio UI & Live Studio Playback (Completed & Verified):**
+   - Built 3-pane visual editor (`StateMachinePanel.tsx`, `StateMachineGraphCanvas.tsx`, `StateMachineInspector.tsx`, `stateMachineEditorModel.ts`, `useStateMachinePlayback.ts`) embedded as the 3rd tab (`Motion | Bones | State Machine`) in Component Animation Workspace with Dark + Light theme styling and unit tests (`tests/stateMachineEditorModel.test.ts`).
+3. **Phase 2E.3 — Full-Stack Runtime, Node Logic Bridge, Main Canvas Page SM Dock & Interactive Live Preview HUD (Completed & Verified):**
+   - Added zero-`eval`, CSP-safe Live Preview / Standalone HTML5 runtime (`window.__FOLIO_SM__`) and React TSX hook (`src/motion/useFolioStateMachine.ts`, `useFolioStateMachine(FOLIO_STATE_MACHINES)`) in `stateMachineCodegen.ts`, `htmlCssCompiler.ts`, and `reactCompiler.ts`, updating `RUNTIME_FEATURE_PARITY_MATRIX` (`motion.state-machine`: `full` across Headless, Live Preview, and React TSX for visual tracks).
+   - Wired Node Logic `action.media-animation` (`targetKind: 'state-machine'`) across `catalog.ts`, `validator.ts`, `runtime.ts`, `codegen.ts`, `actionFields.tsx`, and `NodeLogicWorkspace.tsx`.
+   - Added Main Canvas Page Rig dock (`Bones | State Machine`), panel keyboard shortcuts (`Delete`/`Backspace`, `Space`, `Escape`), `Auto Layout`, and Live Preview **State Machine Live Controls** HUD (`LivePreviewPane.tsx` via `folio:sm-snapshots` / `folio:sm-dispatch`), verified by `tests/stateMachinePhase2e3.test.ts` and permanent Chromium E2E suite `tests/stateMachinePhase2e.browser.test.mjs`.
+
