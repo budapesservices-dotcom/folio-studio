@@ -3,9 +3,11 @@ import { StudioIcon } from './StudioIcon';
 export interface GlobalToolbarUtilitiesProps {
   studioTheme: 'dark' | 'light';
   projectLibraryOpen: boolean;
+  templateStudioOpen?: boolean;
   shortcutsModalOpen: boolean;
   isHydrating: boolean;
   onOpenProjectLibrary?: () => void;
+  onOpenSaveAsTemplate?: () => void;
   onToggleStudioTheme: () => void;
   onOpenShortcutsModal: () => void;
   onEnterFullscreen: () => void;
@@ -15,9 +17,11 @@ export interface GlobalToolbarUtilitiesProps {
 export function GlobalToolbarUtilities({
   studioTheme,
   projectLibraryOpen,
+  templateStudioOpen = false,
   shortcutsModalOpen,
   isHydrating,
   onOpenProjectLibrary,
+  onOpenSaveAsTemplate,
   onToggleStudioTheme,
   onOpenShortcutsModal,
   onEnterFullscreen,
@@ -25,6 +29,27 @@ export function GlobalToolbarUtilities({
 }: GlobalToolbarUtilitiesProps) {
   return (
     <div class="global-panel-group" role="group" aria-label="Utilities">
+      {onOpenSaveAsTemplate && (
+        <button
+          class={`global-panel-toggle template-studio-header-toggle ${templateStudioOpen ? 'active' : ''}`}
+          type="button"
+          data-testid="toolbar-save-as-template-btn"
+          title="Save as Template & Admin Template Library"
+          aria-label="Save as Template"
+          aria-haspopup="dialog"
+          aria-expanded={templateStudioOpen}
+          onClick={onOpenSaveAsTemplate}
+          disabled={isHydrating}
+          onMouseEnter={() =>
+            onUpdateToolbarHint(
+              'TEMPLATE STUDIO',
+              'Extract native pages, components, canvas selections, animations, or bundles into Private & Official templates.',
+            )
+          }
+        >
+          <StudioIcon name="templates" />
+        </button>
+      )}
       {onOpenProjectLibrary && (
         <button
           class={`global-panel-toggle project-library-header-toggle ${projectLibraryOpen ? 'active' : ''}`}

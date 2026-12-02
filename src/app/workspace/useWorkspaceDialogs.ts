@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'preact/hooks';
 import type { NewProjectActionMode } from '../newProjectFlow';
+import type { TemplateStudioTab } from './templateAuthoringModel';
 
 export interface UseWorkspaceDialogsOptions {
   isHydrating: boolean;
@@ -18,6 +19,8 @@ export function useWorkspaceDialogs(options: UseWorkspaceDialogsOptions) {
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [diagnosticsModalOpen, setDiagnosticsModalOpen] = useState(false);
   const [projectLibraryOpen, setProjectLibraryOpen] = useState(false);
+  const [templateStudioOpen, setTemplateStudioOpen] = useState(false);
+  const [templateStudioTab, setTemplateStudioTab] = useState<TemplateStudioTab>('author');
   const [newProjectDialogOpen, setNewProjectDialogOpen] = useState(false);
   const [newProjectBusyMode, setNewProjectBusyMode] = useState<NewProjectActionMode | null>(null);
   const [newProjectError, setNewProjectError] = useState<string | null>(null);
@@ -48,6 +51,24 @@ export function useWorkspaceDialogs(options: UseWorkspaceDialogsOptions) {
 
   const closeProjectLibrary = useCallback(() => {
     setProjectLibraryOpen(false);
+  }, []);
+
+  const openSaveAsTemplate = useCallback(() => {
+    if (isHydrating) return;
+    onDismissPopovers();
+    setTemplateStudioTab('author');
+    setTemplateStudioOpen(true);
+  }, [isHydrating, onDismissPopovers]);
+
+  const openAdminTemplateLibrary = useCallback(() => {
+    if (isHydrating) return;
+    onDismissPopovers();
+    setTemplateStudioTab('library');
+    setTemplateStudioOpen(true);
+  }, [isHydrating, onDismissPopovers]);
+
+  const closeTemplateStudio = useCallback(() => {
+    setTemplateStudioOpen(false);
   }, []);
 
   const handleShortcutsModalReady = useCallback(() => {
@@ -92,6 +113,11 @@ export function useWorkspaceDialogs(options: UseWorkspaceDialogsOptions) {
     projectLibraryOpen,
     openProjectLibrary,
     closeProjectLibrary,
+    templateStudioOpen,
+    templateStudioTab,
+    openSaveAsTemplate,
+    openAdminTemplateLibrary,
+    closeTemplateStudio,
     newProjectDialogOpen,
     newProjectBusyMode,
     newProjectError,

@@ -188,6 +188,10 @@ export function WorkspaceShellOverlays({
         shortcutsModalOpen={dialogs.shortcutsModalOpen}
         diagnosticsModalOpen={dialogs.diagnosticsModalOpen}
         projectLibraryOpen={dialogs.projectLibraryOpen}
+        templateStudioOpen={dialogs.templateStudioOpen}
+        templateStudioTab={dialogs.templateStudioTab}
+        editingComponentId={componentMaster.editingComponentId}
+        selectedNodeIds={activeEditorId === 'component' ? componentSelectedNodeIds : mainSelectedNodeIds}
         historyUndoCount={historyUndoCount}
         historyRedoCount={historyRedoCount}
         shortcutsModalHostRef={dialogs.shortcutsModalHostRef}
@@ -206,6 +210,7 @@ export function WorkspaceShellOverlays({
           if (!isHydrating) projectFileInputRef.current?.click();
         }}
         onCloseProjectLibrary={dialogs.closeProjectLibrary}
+        onCloseTemplateStudio={dialogs.closeTemplateStudio}
       />
 
       <ProjectHydrationOverlay visible={isHydrating} />

@@ -1,8 +1,8 @@
 # Universal Template Package V1
 
-**Status:** Foundation and Extraction Layer V1 implemented (local data model, extraction adapters, and persistence)  
-**Scope:** Local authoring data model, package metadata, content manifest, draft/version rules, native extraction adapters (`page`, `component`, `node`, `animation`/State Machine/Rig, `bundle`), and IndexedDB persistence  
-**Not included yet:** Template authoring UI, template insertion/import adapters, admin authentication, cloud distribution, Shop moderation UI, payment, or sales reporting
+**Status:** Foundation, Extraction Layer V1, and Local Admin Template Studio UI implemented (data model, native extraction adapters, Save as Template form, Private Admin Library, same-ID editing, version history, Official publishing, and IndexedDB persistence)  
+**Scope:** Local authoring data model, package metadata, content manifest, draft/version rules, native extraction adapters (`page`, `component`, `node`, `animation`/State Machine/Rig, `bundle`), local Save as Template & Admin Template Library UI, and IndexedDB persistence  
+**Not included yet:** Template insertion/import adapters into canvas/projects, server-side admin authentication, cloud distribution, FOLIO Shop moderation UI, payment, or sales reporting
 
 ## Product contract
 

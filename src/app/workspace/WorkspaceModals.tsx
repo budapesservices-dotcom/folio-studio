@@ -5,6 +5,7 @@ import type { EditorTarget } from '../editorContext';
 import type { KeyboardShortcutsModalProps } from '../KeyboardShortcutsModal';
 import { summarizeProjectForNewProjectDialog, type NewProjectActionMode } from '../newProjectFlow';
 import { NewProjectConfirmDialog } from './NewProjectConfirmDialog';
+import type { TemplateStudioTab } from './templateAuthoringModel';
 
 const LazyMotionExportModal = lazy(() =>
   import('./MotionExportModal').then((module) => ({ default: module.MotionExportModal })),
@@ -12,6 +13,9 @@ const LazyMotionExportModal = lazy(() =>
 const LazyDiagnosticsModal = lazy(() => import('./DiagnosticsModal'));
 const LazyProjectLibraryModal = lazy(() =>
   import('./ProjectLibraryModal').then((module) => ({ default: module.ProjectLibraryModal })),
+);
+const LazyTemplateStudioModal = lazy(() =>
+  import('./TemplateStudioModal').then((module) => ({ default: module.TemplateStudioModal })),
 );
 const LazyKeyboardShortcutsModal = lazy(async () => {
   const module = await import('../KeyboardShortcutsModal');
@@ -48,6 +52,10 @@ export interface WorkspaceModalsProps {
   shortcutsModalOpen: boolean;
   diagnosticsModalOpen: boolean;
   projectLibraryOpen?: boolean;
+  templateStudioOpen?: boolean;
+  templateStudioTab?: TemplateStudioTab;
+  editingComponentId?: string | null;
+  selectedNodeIds?: readonly string[];
   historyUndoCount: number;
   historyRedoCount: number;
   shortcutsModalHostRef: { current: HTMLDivElement | null };
@@ -61,6 +69,7 @@ export interface WorkspaceModalsProps {
   onLoadStoredProject?: (project: FolioProject) => Promise<void>;
   onOpenProjectFilePicker?: () => void;
   onCloseProjectLibrary?: () => void;
+  onCloseTemplateStudio?: () => void;
 }
 
 export function WorkspaceModals(props: WorkspaceModalsProps) {
@@ -86,6 +95,10 @@ export function WorkspaceModals(props: WorkspaceModalsProps) {
     shortcutsModalOpen,
     diagnosticsModalOpen,
     projectLibraryOpen = false,
+    templateStudioOpen = false,
+    templateStudioTab = 'author',
+    editingComponentId = null,
+    selectedNodeIds = [],
     historyUndoCount,
     historyRedoCount,
     shortcutsModalHostRef,
@@ -99,6 +112,7 @@ export function WorkspaceModals(props: WorkspaceModalsProps) {
     onLoadStoredProject,
     onOpenProjectFilePicker,
     onCloseProjectLibrary,
+    onCloseTemplateStudio,
   } = props;
 
   return (
@@ -167,6 +181,22 @@ export function WorkspaceModals(props: WorkspaceModalsProps) {
             onOpenFilePicker={onOpenProjectFilePicker ?? (() => undefined)}
             onNotice={onNotice}
             onClose={onCloseProjectLibrary}
+          />
+        </Suspense>
+      )}
+
+      {templateStudioOpen && !componentDeletionDialogOpen && !newProjectDialogOpen && onCloseTemplateStudio && (
+        <Suspense fallback={null}>
+          <LazyTemplateStudioModal
+            open
+            initialTab={templateStudioTab}
+            project={project}
+            activePage={activePage}
+            activeWorkspace={activeWorkspace}
+            editingComponentId={editingComponentId}
+            selectedNodeIds={selectedNodeIds}
+            onNotice={onNotice}
+            onClose={onCloseTemplateStudio}
           />
         </Suspense>
       )}

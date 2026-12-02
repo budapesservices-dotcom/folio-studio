@@ -80,6 +80,7 @@ export interface GlobalToolbarProps {
   codeWorkspaceOpen: boolean;
   shortcutsModalOpen: boolean;
   projectLibraryOpen?: boolean;
+  templateStudioOpen?: boolean;
   toolbarHintStore: ToolbarHintStore;
   onToggleMenu: (menu: TopMenuId) => void;
   onCloseMenus: () => void;
@@ -89,6 +90,8 @@ export interface GlobalToolbarProps {
   onExportCurrentProject: () => void;
   onExportCurrentProjectArchive?: () => void;
   onOpenProjectLibrary?: () => void;
+  onOpenSaveAsTemplate?: () => void;
+  onOpenAdminTemplateLibrary?: () => void;
   onExportActiveCanvasSvg: () => void;
   onExportActiveCanvasPng: () => void;
   onOpenMotionExport?: () => void;
@@ -156,10 +159,13 @@ interface GlobalToolbarInnerProps {
   codeWorkspaceOpen: boolean;
   shortcutsModalOpen: boolean;
   projectLibraryOpen: boolean;
+  templateStudioOpen: boolean;
   toolbarHintStore: ToolbarHintStore;
   hasRequestNewProject: boolean;
   hasExportArchive: boolean;
   hasOpenProjectLibrary: boolean;
+  hasOpenSaveAsTemplate: boolean;
+  hasOpenAdminTemplateLibrary: boolean;
   hasOpenMotionExport: boolean;
   hasOpenDiagnosticsModal: boolean;
   propsRef: { current: GlobalToolbarProps };
@@ -193,10 +199,13 @@ function GlobalToolbarBody({
   codeWorkspaceOpen,
   shortcutsModalOpen,
   projectLibraryOpen,
+  templateStudioOpen,
   toolbarHintStore,
   hasRequestNewProject,
   hasExportArchive,
   hasOpenProjectLibrary,
+  hasOpenSaveAsTemplate,
+  hasOpenAdminTemplateLibrary,
   hasOpenMotionExport,
   hasOpenDiagnosticsModal,
   propsRef,
@@ -213,6 +222,12 @@ function GlobalToolbarBody({
     : undefined;
   const onOpenProjectLibrary = hasOpenProjectLibrary
     ? () => propsRef.current.onOpenProjectLibrary?.()
+    : undefined;
+  const onOpenSaveAsTemplate = hasOpenSaveAsTemplate
+    ? () => propsRef.current.onOpenSaveAsTemplate?.()
+    : undefined;
+  const onOpenAdminTemplateLibrary = hasOpenAdminTemplateLibrary
+    ? () => propsRef.current.onOpenAdminTemplateLibrary?.()
     : undefined;
   const onExportActiveCanvasSvg = () => propsRef.current.onExportActiveCanvasSvg();
   const onExportActiveCanvasPng = () => propsRef.current.onExportActiveCanvasPng();
@@ -337,6 +352,8 @@ function GlobalToolbarBody({
             onExportCurrentProject={onExportCurrentProject}
             onExportCurrentProjectArchive={onExportCurrentProjectArchive}
             onOpenProjectLibrary={onOpenProjectLibrary}
+            onOpenSaveAsTemplate={onOpenSaveAsTemplate}
+            onOpenAdminTemplateLibrary={onOpenAdminTemplateLibrary}
             onExportActiveCanvasSvg={onExportActiveCanvasSvg}
             onExportActiveCanvasPng={onExportActiveCanvasPng}
             onOpenMotionExport={onOpenMotionExport}
@@ -401,9 +418,11 @@ function GlobalToolbarBody({
           <GlobalToolbarUtilities
             studioTheme={studioTheme}
             projectLibraryOpen={projectLibraryOpen}
+            templateStudioOpen={templateStudioOpen}
             shortcutsModalOpen={shortcutsModalOpen}
             isHydrating={isHydrating}
             onOpenProjectLibrary={onOpenProjectLibrary}
+            onOpenSaveAsTemplate={onOpenSaveAsTemplate}
             onToggleStudioTheme={handleToggleStudioTheme}
             onOpenShortcutsModal={onOpenShortcutsModal}
             onEnterFullscreen={onEnterFullscreen}
@@ -482,10 +501,13 @@ function buildGlobalToolbarInnerProps(
     codeWorkspaceOpen: props.codeWorkspaceOpen,
     shortcutsModalOpen: props.shortcutsModalOpen,
     projectLibraryOpen: props.projectLibraryOpen ?? false,
+    templateStudioOpen: props.templateStudioOpen ?? false,
     toolbarHintStore: props.toolbarHintStore,
     hasRequestNewProject: Boolean(props.onRequestNewProject),
     hasExportArchive: Boolean(props.onExportCurrentProjectArchive),
     hasOpenProjectLibrary: Boolean(props.onOpenProjectLibrary),
+    hasOpenSaveAsTemplate: Boolean(props.onOpenSaveAsTemplate),
+    hasOpenAdminTemplateLibrary: Boolean(props.onOpenAdminTemplateLibrary),
     hasOpenMotionExport: Boolean(props.onOpenMotionExport),
     hasOpenDiagnosticsModal: Boolean(props.onOpenDiagnosticsModal),
     propsRef,

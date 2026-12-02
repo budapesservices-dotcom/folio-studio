@@ -38,6 +38,8 @@ export interface GlobalToolbarMenusProps {
   onExportCurrentProject: () => void;
   onExportCurrentProjectArchive?: () => void;
   onOpenProjectLibrary?: () => void;
+  onOpenSaveAsTemplate?: () => void;
+  onOpenAdminTemplateLibrary?: () => void;
   onExportActiveCanvasSvg: () => void;
   onExportActiveCanvasPng: () => void;
   onOpenMotionExport?: () => void;
@@ -78,6 +80,8 @@ export function GlobalToolbarMenus({
   onExportCurrentProject,
   onExportCurrentProjectArchive,
   onOpenProjectLibrary,
+  onOpenSaveAsTemplate,
+  onOpenAdminTemplateLibrary,
   onExportActiveCanvasSvg,
   onExportActiveCanvasPng,
   onOpenMotionExport,
@@ -152,6 +156,33 @@ export function GlobalToolbarMenus({
                 >
                   Local Project Library…
                 </button>
+              </>
+            )}
+            {(onOpenSaveAsTemplate || onOpenAdminTemplateLibrary) && (
+              <>
+                <div class="global-menu-divider" role="separator" />
+                {onOpenSaveAsTemplate && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="file-save-as-template-btn"
+                    onClick={() => onRunMenuAction(onOpenSaveAsTemplate)}
+                    disabled={isHydrating}
+                  >
+                    Save as Template…
+                  </button>
+                )}
+                {onOpenAdminTemplateLibrary && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="file-admin-template-library-btn"
+                    onClick={() => onRunMenuAction(onOpenAdminTemplateLibrary)}
+                    disabled={isHydrating}
+                  >
+                    Admin Template Library…
+                  </button>
+                )}
               </>
             )}
             <div class="global-menu-divider" role="separator" />

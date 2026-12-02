@@ -37,6 +37,7 @@ export interface UseWorkspaceShortcutsOptions {
   newProjectDialogOpen?: boolean;
   diagnosticsModalOpen?: boolean;
   projectLibraryOpen?: boolean;
+  templateStudioOpen?: boolean;
   motionExportOpen?: boolean;
   selectionSourceRef: RefObject<'layers' | 'canvas'>;
   clipboardRef: RefObject<StudioClipboardPayload | null>;
@@ -71,6 +72,7 @@ export function useWorkspaceShortcuts({
   newProjectDialogOpen = false,
   diagnosticsModalOpen = false,
   projectLibraryOpen = false,
+  templateStudioOpen = false,
   motionExportOpen = false,
   selectionSourceRef,
   clipboardRef,
@@ -99,6 +101,7 @@ export function useWorkspaceShortcuts({
         || newProjectDialogOpen
         || diagnosticsModalOpen
         || projectLibraryOpen
+        || templateStudioOpen
         || motionExportOpen
       ) {
         return;
@@ -410,6 +413,7 @@ export function useWorkspaceShortcuts({
     newProjectDialogOpen,
     diagnosticsModalOpen,
     projectLibraryOpen,
+    templateStudioOpen,
     motionExportOpen,
     openShortcutsModal,
     getCommandClient,

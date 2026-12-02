@@ -381,6 +381,7 @@ export function App() {
     componentDeletionDialogOpen: componentMaster.componentDeletionDialogOpen,
     shortcutsModalOpen: dialogs.shortcutsModalOpen, newProjectDialogOpen: dialogs.newProjectDialogOpen,
     diagnosticsModalOpen: dialogs.diagnosticsModalOpen, projectLibraryOpen: dialogs.projectLibraryOpen,
+    templateStudioOpen: dialogs.templateStudioOpen,
     motionExportOpen: toolShell.motionExportOpen, selectionSourceRef, clipboardRef, getCommandClient,
     openShortcutsModal: dialogs.openShortcutsModal,
     copySelection: selectionActions.copySelection, cutSelection: selectionActions.cutSelection,
@@ -701,6 +702,7 @@ export function App() {
         animationWorkspaceOpen={windows.animationWorkspaceOpen}
         shortcutsModalOpen={dialogs.shortcutsModalOpen}
         projectLibraryOpen={dialogs.projectLibraryOpen}
+        templateStudioOpen={dialogs.templateStudioOpen}
         toolbarHintStore={toolShell.toolbarHintStore}
         onToggleMenu={(menu) => { toolShell.setOpenMenu((current) => (current === menu ? null : menu)); toolShell.setToolRackOpen(null); }}
         onCloseMenus={() => toolShell.setOpenMenu(null)}
@@ -710,6 +712,8 @@ export function App() {
         onExportCurrentProject={() => { void fileLifecycle.exportCurrentProject(isHydrating); }}
         onExportCurrentProjectArchive={() => { void fileLifecycle.exportCurrentProjectArchive(isHydrating); }}
         onOpenProjectLibrary={dialogs.openProjectLibrary}
+        onOpenSaveAsTemplate={dialogs.openSaveAsTemplate}
+        onOpenAdminTemplateLibrary={dialogs.openAdminTemplateLibrary}
         onExportActiveCanvasSvg={() => { void fileLifecycle.exportActiveCanvasSvg(isHydrating); }}
         onExportActiveCanvasPng={() => { void fileLifecycle.exportActiveCanvasPng(isHydrating); }}
         onOpenMotionExport={() => toolShell.setMotionExportOpen(true)}
