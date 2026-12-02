@@ -81,6 +81,56 @@ async function waitForApp(browser, expression, description, timeout = 15000) {
   );
 }
 
+async function collectLivePreviewSmDiagnostics(browser) {
+  try {
+    return await browser.evaluate(`(() => {
+      const pane = document.querySelector('.live-preview-pane');
+      const iframe = document.querySelector('iframe.live-preview-iframe');
+      const toggle = document.querySelector('[data-testid="live-preview-sm-toggle"]');
+      const srcDoc = iframe ? (iframe.getAttribute('srcdoc') || '') : '';
+      const metaMatch = /\\/\\*\\s*FOLIO_SM_META:count=(\\d+);sig=([a-f0-9]+)\\s*\\*\\//i.exec(srcDoc);
+      let handshake = null;
+      if (pane) {
+        const rawDiag = pane.getAttribute('data-sm-handshake-diag');
+        if (rawDiag) {
+          try {
+            handshake = JSON.parse(rawDiag);
+          } catch {
+            handshake = { parseError: true, rawDiag };
+          }
+        }
+      }
+      return {
+        paneMounted: Boolean(pane),
+        iframeMounted: Boolean(iframe),
+        iframeSandbox: iframe ? iframe.getAttribute('sandbox') : null,
+        srcDocLength: srcDoc.length,
+        srcDocHasRuntimeGlobal: srcDoc.includes('window.__FOLIO_SM__'),
+        srcDocHasSnapshotBridge: srcDoc.includes('folio:sm-snapshots'),
+        srcDocCompiledMachineCount: metaMatch ? Number.parseInt(metaMatch[1], 10) : 0,
+        srcDocSignature: metaMatch ? metaMatch[2] : null,
+        hudTogglePresent: Boolean(toggle),
+        hudToggleText: toggle?.textContent?.trim() || '',
+        handshake,
+        runtimeErrors: window.__folioSmErrors || [],
+      };
+    })()`);
+  } catch (error) {
+    return { diagnosticCollectionError: String(error) };
+  }
+}
+
+async function waitForLivePreviewSmHud(browser, expression, description, timeout = 15000) {
+  try {
+    await waitForApp(browser, expression, description, timeout);
+  } catch (error) {
+    const diagnostics = await collectLivePreviewSmDiagnostics(browser);
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}\nLive Preview State Machine Handshake Diagnostics: ${JSON.stringify(diagnostics, null, 2)}`,
+    );
+  }
+}
+
 describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => {
   let sharedServer = null;
 
@@ -348,25 +398,24 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           const btn = Array.from(document.querySelectorAll('.code-studio-header button')).find((b) => b.textContent.trim() === 'Split');
           btn.click();
         })()`);
-        await waitForApp(
+        await waitForLivePreviewSmHud(
           browser,
           `Boolean(document.querySelector('[data-testid="live-preview-sm-toggle"]'))`,
           'Live Preview State Machine HUD toggle appeared after iframe snapshot handshake',
         );
 
-        const previewMeta = await browser.evaluate(`(() => {
-          const toggle = document.querySelector('[data-testid="live-preview-sm-toggle"]');
-          const iframe = document.querySelector('iframe.live-preview-iframe');
-          const srcDoc = iframe ? (iframe.getAttribute('srcdoc') || '') : '';
-          return {
-            toggleText: toggle?.textContent?.trim() || '',
-            hasRuntimeGlobal: srcDoc.includes('window.__FOLIO_SM__'),
-            hasSnapshotBridge: srcDoc.includes('folio:sm-snapshots'),
-          };
-        })()`);
-        expect(previewMeta.toggleText).toContain('State Machines (1)');
-        expect(previewMeta.hasRuntimeGlobal).toBe(true);
-        expect(previewMeta.hasSnapshotBridge).toBe(true);
+        const previewMeta = await collectLivePreviewSmDiagnostics(browser);
+        expect(previewMeta.hudToggleText).toContain('State Machines (1)');
+        expect(previewMeta.iframeSandbox).toBe('allow-scripts');
+        expect(previewMeta.srcDocHasRuntimeGlobal).toBe(true);
+        expect(previewMeta.srcDocHasSnapshotBridge).toBe(true);
+        expect(previewMeta.srcDocCompiledMachineCount).toBe(1);
+        expect(previewMeta.handshake?.listenerReady).toBe(true);
+        expect(previewMeta.handshake?.iframeReadyReceived).toBe(true);
+        expect(previewMeta.handshake?.iframeHasApi).toBe(true);
+        expect(previewMeta.handshake?.iframeReceivedRequestCount).toBeGreaterThanOrEqual(1);
+        expect(previewMeta.handshake?.acceptedSnapshotCount).toBeGreaterThanOrEqual(1);
+        expect(previewMeta.handshake?.ignoredWrongSourceCount).toBe(0);
 
         // Open HUD and drive live transition via Boolean parameter button + Reset
         await browser.evaluate(`document.querySelector('[data-testid="live-preview-sm-toggle"]').click()`);
@@ -509,11 +558,21 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           const btn = Array.from(document.querySelectorAll('.code-studio-header button')).find((b) => b.textContent.trim() === 'Split');
           btn.click();
         })()`);
-        await waitForApp(
+        await waitForLivePreviewSmHud(
           browser,
           `document.querySelector('[data-testid="live-preview-sm-toggle"]')?.textContent?.includes('State Machines (2)')`,
           'Live Preview State Machine HUD reports 2 isolated Component Instance State Machines',
         );
+
+        const compPreviewDiag = await collectLivePreviewSmDiagnostics(browser);
+        expect(compPreviewDiag.iframeSandbox).toBe('allow-scripts');
+        expect(compPreviewDiag.srcDocCompiledMachineCount).toBe(2);
+        expect(compPreviewDiag.handshake?.listenerReady).toBe(true);
+        expect(compPreviewDiag.handshake?.iframeReadyReceived).toBe(true);
+        expect(compPreviewDiag.handshake?.iframeHasApi).toBe(true);
+        expect(compPreviewDiag.handshake?.iframeReceivedRequestCount).toBeGreaterThanOrEqual(1);
+        expect(compPreviewDiag.handshake?.acceptedSnapshotCount).toBeGreaterThanOrEqual(1);
+        expect(compPreviewDiag.handshake?.ignoredWrongSourceCount).toBe(0);
 
         await browser.evaluate(`document.querySelector('[data-testid="live-preview-sm-toggle"]').click()`);
         await waitForApp(

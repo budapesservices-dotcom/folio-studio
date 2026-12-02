@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type {
   BreakpointId,
   DesignThemeDefinition,
   FolioPage,
 } from '../../core/document/types';
 import type { LivePreviewStateMachineSnapshot } from '../../engines/animation';
+import {
+  createLivePreviewSmHandshakeController,
+  type LivePreviewSmHandshakeController,
+} from './livePreviewSmHandshake';
 import { StudioIcon } from './StudioIcon';
 
 export interface LivePreviewPaneProps {
@@ -54,16 +58,27 @@ export function LivePreviewPane({
   isFullscreen = false,
   onToggleFullscreen,
 }: LivePreviewPaneProps) {
+  const paneRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [stageSize, setStageSize] = useState({ width: 560, height: 520 });
   const [smSnapshots, setSmSnapshots] = useState<readonly LivePreviewStateMachineSnapshot[]>([]);
   const [smHudOpen, setSmHudOpen] = useState(false);
 
-  // Reset live State Machine snapshots whenever preview reloads or page switches
-  useEffect(() => {
-    setSmSnapshots([]);
-  }, [refreshNonce, activePageId]);
+  const isDesktop = breakpoint === 'desktop';
+  const isDesktopFullBleed = isDesktop && (isPreviewOnly || isFullscreen);
+
+  const handshakeRef = useRef<LivePreviewSmHandshakeController | null>(null);
+  if (!handshakeRef.current) {
+    handshakeRef.current = createLivePreviewSmHandshakeController({
+      getActiveWindow: () => iframeRef.current?.contentWindow ?? null,
+      onSnapshots: (snapshots) => setSmSnapshots(snapshots),
+      onCloseHud: () => setSmHudOpen(false),
+      onDiagnosticsChange: (diagnostics) => {
+        paneRef.current?.setAttribute('data-sm-handshake-diag', JSON.stringify(diagnostics));
+      },
+    });
+  }
 
   const dispatchSmCommand = (payload: {
     scopeKey: string;
@@ -71,20 +86,22 @@ export function LivePreviewPane({
     parameterId?: string;
     value?: unknown;
   }) => {
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: 'folio:sm-dispatch', payload },
-      '*',
-    );
+    handshakeRef.current?.dispatchCommand(payload);
   };
 
-  useEffect(() => {
+  // Register window message listener synchronously during commit (useLayoutEffect)
+  // so no postMessage from the newly mounted iframe can arrive before the listener is active.
+  useLayoutEffect(() => {
+    const controller = handshakeRef.current!;
     const handleMessage = (event: MessageEvent) => {
+      if (controller.handleWindowMessage(event)) {
+        return;
+      }
       const activeWin = iframeRef.current?.contentWindow;
       if (!activeWin || event.source !== activeWin) return;
       const msg = event.data as {
         type?: string;
         requestId?: string;
-        snapshots?: LivePreviewStateMachineSnapshot[];
         payload?: {
           url?: string;
           method?: string;
@@ -94,10 +111,6 @@ export function LivePreviewPane({
         };
       } | null;
       if (!msg) return;
-      if (msg.type === 'folio:sm-snapshots' && Array.isArray(msg.snapshots)) {
-        setSmSnapshots(msg.snapshots);
-        return;
-      }
       if (msg.type !== 'folio:http-proxy-request' || typeof msg.requestId !== 'string') return;
       const reqId = msg.requestId;
       const payload = msg.payload ?? {};
@@ -155,8 +168,21 @@ export function LivePreviewPane({
     };
 
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    controller.setListenerReady(true);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      controller.setListenerReady(false);
+      controller.dispose();
+      handshakeRef.current = null;
+    };
   }, []);
+
+  // Synchronously rotate the handshake session whenever preview HTML, page, refresh nonce,
+  // or full-bleed iframe layout changes so stale snapshots cannot resurrect outdated HUD state.
+  useLayoutEffect(() => {
+    handshakeRef.current?.beginSession(previewHtml);
+  }, [refreshNonce, activePageId, previewHtml, isDesktopFullBleed]);
+
 
   useEffect(() => {
     const el = stageRef.current;
@@ -223,9 +249,6 @@ export function LivePreviewPane({
   const currentPreset =
     PREVIEW_BREAKPOINTS.find((preset) => preset.id === breakpoint) ?? PREVIEW_BREAKPOINTS[0];
 
-  const isDesktop = breakpoint === 'desktop';
-  const isDesktopFullBleed = isDesktop && (isPreviewOnly || isFullscreen);
-
   const docWidth = Math.max(320, Math.round(currentPage?.document.width ?? 1440));
   const docHeight = Math.max(400, Math.round(currentPage?.document.height ?? 900));
   const targetViewportWidth = currentPreset.widthPx ?? docWidth;
@@ -245,7 +268,11 @@ export function LivePreviewPane({
   const zoomPercent = Math.round(scale * 100);
 
   return (
-    <section class={`live-preview-pane${isFullscreen ? ' is-fullscreen' : ''}`} aria-label="Live Preview">
+    <section
+      ref={paneRef}
+      class={`live-preview-pane${isFullscreen ? ' is-fullscreen' : ''}`}
+      aria-label="Live Preview"
+    >
       <div class="live-preview-toolbar">
         <div class="live-preview-toolbar-left">
           <label class="live-preview-route-picker">
@@ -348,13 +375,13 @@ export function LivePreviewPane({
         {isDesktopFullBleed ? (
           <iframe
             ref={iframeRef}
-            key={refreshNonce}
+            key={`${refreshNonce}:${activePageId}`}
             class="live-preview-iframe is-full-bleed"
             title="FOLIO Live Preview"
             sandbox="allow-scripts"
             srcDoc={previewHtml}
             onLoad={() => {
-              iframeRef.current?.contentWindow?.postMessage({ type: 'folio:sm-request-snapshots' }, '*');
+              handshakeRef.current?.handleIframeLoad();
             }}
           />
         ) : (
@@ -379,13 +406,13 @@ export function LivePreviewPane({
             >
               <iframe
                 ref={iframeRef}
-                key={refreshNonce}
+                key={`${refreshNonce}:${activePageId}`}
                 class="live-preview-iframe"
                 title="FOLIO Live Preview"
                 sandbox="allow-scripts"
                 srcDoc={previewHtml}
                 onLoad={() => {
-                  iframeRef.current?.contentWindow?.postMessage({ type: 'folio:sm-request-snapshots' }, '*');
+                  handshakeRef.current?.handleIframeLoad();
                 }}
                 style={{
                   width: `${targetViewportWidth}px`,
