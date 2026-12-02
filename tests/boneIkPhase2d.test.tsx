@@ -60,6 +60,8 @@ import {
   resolveActiveExportPageClips,
 } from '../src/engines/animation/videoExport';
 import { BoneCanvasOverlay } from '../src/engines/canvas/BoneCanvasOverlay';
+import { Canvas } from '../src/engines/canvas/Canvas';
+import type { CanvasToolId } from '../src/core/tools/operationContract';
 import {
   ANIMATION_TOOL_GROUPS,
   findStudioToolByShortcut,
@@ -1828,4 +1830,302 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     expect(reactNote?.props['data-bone-support']).toBe('unsupported');
   });
 });
+
+describe('Phase 2D.1 — Component Master E2E Closure: Canvas Preact Effect Timing Protection', () => {
+  interface HookSlot {
+    value: unknown;
+    deps?: readonly unknown[];
+    cleanup?: (() => void) | void;
+  }
+
+  function createPreactTimingCanvasHarness() {
+    const slots: HookSlot[] = [];
+    let cursor = 0;
+    let pendingLayoutEffects: Array<{ slot: HookSlot; effect: () => (() => void) | void }> = [];
+    let pendingDeferredEffects: Array<{ slot: HookSlot; effect: () => (() => void) | void }> = [];
+
+    const depsChanged = (prev: readonly unknown[] | undefined, next: readonly unknown[] | undefined): boolean => {
+      if (!prev || !next) return true;
+      if (prev.length !== next.length) return true;
+      for (let i = 0; i < next.length; i += 1) {
+        if (!Object.is(prev[i], next[i])) return true;
+      }
+      return false;
+    };
+
+    const prevImpls = {
+      useState: hookMocks.useState.getMockImplementation(),
+      useRef: hookMocks.useRef.getMockImplementation(),
+      useMemo: hookMocks.useMemo.getMockImplementation(),
+      useCallback: hookMocks.useCallback.getMockImplementation(),
+      useLayoutEffect: hookMocks.useLayoutEffect.getMockImplementation(),
+      useEffect: hookMocks.useEffect.getMockImplementation(),
+    };
+
+    hookMocks.useState.mockImplementation((initial: unknown) => {
+      const idx = cursor++;
+      if (!slots[idx]) {
+        slots[idx] = {
+          value: typeof initial === 'function' ? (initial as () => unknown)() : initial,
+        };
+      }
+      const slot = slots[idx];
+      const setState = (next: unknown) => {
+        slot.value = typeof next === 'function' ? (next as (prev: unknown) => unknown)(slot.value) : next;
+      };
+      return [slot.value, setState];
+    });
+
+    hookMocks.useRef.mockImplementation((initial: unknown) => {
+      const idx = cursor++;
+      if (!slots[idx]) {
+        slots[idx] = { value: { current: initial } };
+      }
+      return slots[idx].value as { current: unknown };
+    });
+
+    hookMocks.useMemo.mockImplementation((factory: () => unknown, deps?: readonly unknown[]) => {
+      const idx = cursor++;
+      const prev = slots[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        slots[idx] = { value: factory(), deps };
+      }
+      return slots[idx].value;
+    });
+
+    hookMocks.useCallback.mockImplementation((fn: unknown, deps?: readonly unknown[]) => {
+      const idx = cursor++;
+      const prev = slots[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        slots[idx] = { value: fn, deps };
+      }
+      return slots[idx].value;
+    });
+
+    hookMocks.useLayoutEffect.mockImplementation((effect: () => (() => void) | void, deps?: readonly unknown[]) => {
+      const idx = cursor++;
+      const prev = slots[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        const slot: HookSlot = prev ? { ...prev, deps } : { value: null, deps };
+        slots[idx] = slot;
+        pendingLayoutEffects.push({ slot, effect });
+      }
+    });
+
+    hookMocks.useEffect.mockImplementation((effect: () => (() => void) | void, deps?: readonly unknown[]) => {
+      const idx = cursor++;
+      const prev = slots[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        const slot: HookSlot = prev ? { ...prev, deps } : { value: null, deps };
+        slots[idx] = slot;
+        pendingDeferredEffects.push({ slot, effect });
+      }
+    });
+
+    const render = (props: Parameters<typeof Canvas>[0]) => {
+      cursor = 0;
+      const vnode = Canvas(props);
+      // Preact executes useLayoutEffect synchronously during commitRoot, BEFORE paint or user input.
+      const layoutQueue = pendingLayoutEffects;
+      pendingLayoutEffects = [];
+      for (const item of layoutQueue) {
+        if (typeof item.slot.cleanup === 'function') item.slot.cleanup();
+        item.slot.cleanup = item.effect();
+      }
+      const svgNode = flattenVNodes(vnode).find((node) => node.type === 'svg' && node.props?.['data-tool'] !== undefined);
+      if (!svgNode) throw new Error('Expected Canvas SVG root vnode');
+      return {
+        vnode,
+        svgNode,
+        onPointerDown: svgNode.props.onPointerDown as (e: unknown) => void,
+        onPointerMove: svgNode.props.onPointerMove as (e: unknown) => void,
+        onPointerUp: svgNode.props.onPointerUp as (e: unknown) => void,
+      };
+    };
+
+    const flushDeferredUseEffects = () => {
+      // Simulates Preact afterPaint (rAF + setTimeout(0)) firing asynchronously AFTER pointerdown has begun.
+      const deferredQueue = pendingDeferredEffects;
+      pendingDeferredEffects = [];
+      for (const item of deferredQueue) {
+        try {
+          if (typeof item.slot.cleanup === 'function') item.slot.cleanup();
+          item.slot.cleanup = item.effect();
+        } catch {
+          // Ignore browser-only window listeners when running under Node test env.
+        }
+      }
+    };
+
+    const restore = () => {
+      if (prevImpls.useState) hookMocks.useState.mockImplementation(prevImpls.useState);
+      if (prevImpls.useRef) hookMocks.useRef.mockImplementation(prevImpls.useRef);
+      if (prevImpls.useMemo) hookMocks.useMemo.mockImplementation(prevImpls.useMemo);
+      if (prevImpls.useCallback) hookMocks.useCallback.mockImplementation(prevImpls.useCallback);
+      if (prevImpls.useLayoutEffect) hookMocks.useLayoutEffect.mockImplementation(prevImpls.useLayoutEffect);
+      if (prevImpls.useEffect) hookMocks.useEffect.mockImplementation(prevImpls.useEffect);
+    };
+
+    return { render, flushDeferredUseEffects, restore };
+  }
+
+  function makeSyntheticPointerEvent(
+    width: number,
+    height: number,
+    clientX: number,
+    clientY: number,
+    opts?: {
+      pointerId?: number;
+      handleKind?: string;
+      rigId?: string;
+      boneId?: string;
+    },
+  ) {
+    const attrs: Record<string, string | undefined> = {
+      'data-bone-handle': opts?.handleKind,
+      'data-rig-id': opts?.rigId,
+      'data-bone-id': opts?.boneId,
+    };
+    const fakeHandle = opts?.handleKind
+      ? {
+          getAttribute: (name: string) => attrs[name] ?? null,
+        }
+      : null;
+    const target = {
+      closest: (selector: string) => (selector === '[data-bone-handle]' ? fakeHandle : null),
+      getAttribute: (name: string) => attrs[name] ?? null,
+    };
+    const captured = new Set<number>();
+    const currentTarget = {
+      getScreenCTM: () => null,
+      viewBox: { baseVal: { x: 0, y: 0, width, height } },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width, height, right: width, bottom: height }),
+      setPointerCapture: (id: number) => captured.add(id),
+      hasPointerCapture: (id: number) => captured.has(id),
+      releasePointerCapture: (id: number) => captured.delete(id),
+    };
+    return {
+      button: 0,
+      pointerId: opts?.pointerId ?? 7,
+      clientX,
+      clientY,
+      altKey: false,
+      shiftKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      target,
+      currentTarget,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    };
+  }
+
+  it('26. preserves bone-create and bone-pose drags when input starts immediately after tool switch before Preact deferred useEffect flushes, while synchronously rolling back mid-drag IK tool switch', () => {
+    const harness = createPreactTimingCanvasHarness();
+    try {
+      const compDoc = {
+        id: 'comp-doc-race-guard',
+        name: 'Race Guard Component',
+        width: 400,
+        height: 300,
+        background: '#111827',
+        nodes: [] as RectNode[],
+        rigs: [] as RigDefinition[],
+      };
+
+      const onCreateBoneFromDrag = vi.fn();
+      const onUpdateRig = vi.fn();
+      const onUpdateLiveBonePose = vi.fn();
+      const onUpdateLiveRigPose = vi.fn();
+      const onUpdateIkFeedback = vi.fn();
+      const onSelectBone = vi.fn();
+
+      const buildCanvasProps = (toolId: CanvasToolId, rigs: RigDefinition[], selectedRigId: string | null, selectedBoneId: string | null, active = true) => ({
+        document: { ...compDoc, rigs },
+        selectedNodeIds: [] as string[],
+        toolId,
+        workspace: 'component' as const,
+        zoom: 1,
+        pan: { x: 0, y: 0 },
+        onLayerDrop: vi.fn(),
+        rigEditor: {
+          active,
+          rigs,
+          evaluatedRigs: null,
+          selectedRigId,
+          selectedBoneId,
+          reparentSourceBoneId: null,
+          activePosesByRigId: {},
+          onSelectBone,
+          onCreateBoneFromDrag,
+          onUpdateRig,
+          onCycleBoneJoint: vi.fn(),
+          onReparentBoneClick: vi.fn(),
+          onBindNodeToSelectedBone: vi.fn(),
+          onUnbindNodeOrBone: vi.fn(),
+          onToggleRootAnchorPinned: vi.fn(),
+          onUpdateLiveBonePose,
+          onUpdateLiveRigPose,
+          onUpdateIkFeedback,
+        },
+      });
+
+      // Scenario A (CI Run #761 Failure #2): bone-select -> bone-create -> immediate pointerdown -> deferred useEffect flushes mid-drag -> pointermove -> pointerup creates root bone
+      harness.render(buildCanvasProps('bone-select', [], null, null));
+      harness.flushDeferredUseEffects();
+
+      const createMounted = harness.render(buildCanvasProps('bone-create', [], null, null));
+      createMounted.onPointerDown(makeSyntheticPointerEvent(400, 300, 80, 120));
+      // Simulate Preact's async afterPaint useEffect firing mid-drag
+      harness.flushDeferredUseEffects();
+      createMounted.onPointerMove(makeSyntheticPointerEvent(400, 300, 180, 120));
+      createMounted.onPointerUp(makeSyntheticPointerEvent(400, 300, 180, 120));
+      expect(onCreateBoneFromDrag).toHaveBeenCalledTimes(1);
+
+      // Scenario B (CI Run #761 Failure #1): bone-bind -> bone-pose -> immediate pointerdown on rotate handle -> deferred useEffect flushes mid-drag -> pointermove updates live pose
+      const rigBuilt = createRigFromDrag({ x: 80, y: 120 }, { x: 180, y: 120 });
+      const rigWithChild = addBoneToHierarchy(rigBuilt.rig, rigBuilt.rootBoneId, 'child');
+      const compRig = rigWithChild.rig;
+
+      harness.render(buildCanvasProps('bone-bind', [compRig], compRig.id, compRig.rootBoneId));
+      harness.flushDeferredUseEffects();
+
+      const poseMounted = harness.render(buildCanvasProps('bone-pose', [compRig], compRig.id, compRig.rootBoneId));
+      poseMounted.onPointerDown(
+        makeSyntheticPointerEvent(400, 300, 180, 120, {
+          handleKind: 'rotate',
+          rigId: compRig.id,
+          boneId: compRig.rootBoneId,
+        }),
+      );
+      harness.flushDeferredUseEffects();
+      poseMounted.onPointerMove(makeSyntheticPointerEvent(400, 300, 180, 175));
+      expect(onUpdateLiveBonePose).toHaveBeenCalled();
+      poseMounted.onPointerUp(makeSyntheticPointerEvent(400, 300, 180, 175));
+
+      // Scenario C (Rollback invariant): mid-drag bone-ik -> tool switch to bone-select MUST synchronously roll back inside useLayoutEffect (before deferred effects even run)
+      const ikMounted = harness.render(buildCanvasProps('bone-ik', [compRig], compRig.id, rigWithChild.boneId));
+      harness.flushDeferredUseEffects();
+      ikMounted.onPointerDown(
+        makeSyntheticPointerEvent(400, 300, 220, 120, {
+          handleKind: 'ik-target',
+          rigId: compRig.id,
+          boneId: rigWithChild.boneId,
+        }),
+      );
+      ikMounted.onPointerMove(makeSyntheticPointerEvent(400, 300, 180, 210));
+      const poseCallsBeforeSwitch = onUpdateLiveRigPose.mock.calls.length;
+      expect(poseCallsBeforeSwitch).toBeGreaterThan(0);
+
+      // Switch tool mid-drag without calling pointerup -> synchronous useLayoutEffect rolls back immediately!
+      harness.render(buildCanvasProps('bone-select', [compRig], compRig.id, rigWithChild.boneId));
+      expect(onUpdateLiveRigPose.mock.calls.length).toBe(poseCallsBeforeSwitch + 1);
+      expect(onUpdateLiveRigPose.mock.calls[poseCallsBeforeSwitch]).toEqual([compRig.id, {}]);
+      expect(onUpdateIkFeedback).toHaveBeenLastCalledWith(null);
+    } finally {
+      harness.restore();
+    }
+  });
+});
+
 

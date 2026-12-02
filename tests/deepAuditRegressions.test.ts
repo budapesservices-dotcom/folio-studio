@@ -72,6 +72,7 @@ vi.mock('preact/hooks', () => ({
   useMemo: hookState.useMemo,
   useCallback: hookState.useCallback,
   useEffect: hookState.useEffect,
+  useLayoutEffect: hookState.useEffect,
 }));
 
 import { createCanonicalEditorStore } from '../src/app/editorStore';

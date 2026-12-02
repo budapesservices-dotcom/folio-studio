@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   AnimatableProperty,
   AnimationClip,
@@ -221,9 +221,9 @@ export function useMotionPlayback({
     return pageClips[0];
   }, [pageClips, activeClipId]);
 
-  // Keep activeClipId aligned with page clips & reset playback cleanly on page, component master, or workspace switch.
+  // Keep activeClipId aligned with page clips & reset playback synchronously on page, component master, or workspace switch.
   const prevScopePageRef = useRef(`${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const key = `${workspaceScope}:${scopeContextId ?? ''}:${activePage.id}:${activePage.document.id}`;
     if (prevScopePageRef.current !== key) {
       prevScopePageRef.current = key;
@@ -251,9 +251,9 @@ export function useMotionPlayback({
     setPlayheadMs((current) => Math.min(current, activeClip.durationMs));
   }, [activeClip, activeClipId]);
 
-  // Stop playback & clear transient rig poses cleanly when leaving an active motion/rig surface
+  // Stop playback & clear transient rig poses synchronously when leaving an active motion/rig surface
   const wasMotionSurfaceActiveRef = useRef(isMotionSurfaceActive);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isMotionSurfaceActive) {
       disposePlaybackClock();
       setIsPlaying(false);

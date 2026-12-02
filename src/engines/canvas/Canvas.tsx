@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import type { JSX } from 'preact';
 import type {
@@ -308,6 +308,8 @@ export function Canvas({
         rigId: string | null;
         parentBoneId: string | null;
         pointerId: number;
+        toolId: CanvasToolId;
+        documentId: string;
       }
     | {
         kind: 'edit-tail' | 'edit-rotate' | 'edit-head';
@@ -315,6 +317,8 @@ export function Canvas({
         boneId: string;
         coalesceKey: string;
         pointerId: number;
+        toolId: CanvasToolId;
+        documentId: string;
       }
     | {
         kind: 'edit-root-anchor';
@@ -323,6 +327,8 @@ export function Canvas({
         moved: boolean;
         coalesceKey: string;
         pointerId: number;
+        toolId: CanvasToolId;
+        documentId: string;
       }
     | {
         kind: 'pose';
@@ -332,6 +338,8 @@ export function Canvas({
         startPoint: { x: number; y: number };
         initialPose: BonePose | undefined;
         pointerId: number;
+        toolId: CanvasToolId;
+        documentId: string;
       }
     | {
         kind: 'ik-target';
@@ -339,6 +347,8 @@ export function Canvas({
         endEffectorBoneId: string;
         basePoses: Record<string, BonePose>;
         pointerId: number;
+        toolId: CanvasToolId;
+        documentId: string;
       }
     | null
   >(null);
@@ -420,10 +430,20 @@ export function Canvas({
     return snapshot;
   };
 
-  const rollbackActiveRigDrag = (expectedPointerId?: number): boolean => {
+  const rollbackActiveRigDrag = (
+    expectedPointerId?: number,
+    mismatchContext?: { toolId: CanvasToolId; documentId: string },
+  ): boolean => {
     const drag = rigDragRef.current;
     if (!drag) return false;
     if (expectedPointerId !== undefined && drag.pointerId !== expectedPointerId) {
+      return false;
+    }
+    if (
+      mismatchContext &&
+      drag.toolId === mismatchContext.toolId &&
+      drag.documentId === mismatchContext.documentId
+    ) {
       return false;
     }
     rigDragRef.current = null;
@@ -528,15 +548,17 @@ export function Canvas({
     setToolSession(next);
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const docChanged = prevDocumentIdRef.current !== document.id;
     prevDocumentIdRef.current = document.id;
-    rollbackActiveRigDrag();
-    releaseCapturedPointer();
+    rollbackActiveRigDrag(undefined, { toolId, documentId: document.id });
+    if (!rigDragRef.current) {
+      releaseCapturedPointer();
+      updateToolSession(null);
+    }
     lastActivePointerInputRef.current = null;
     panRef.current = null;
     setIsPanning(false);
-    updateToolSession(null);
     previewRef.current = null;
     setPreviewNodes(null);
     setPreviewCreateNodes(null);
@@ -552,18 +574,21 @@ export function Canvas({
     } else {
       setInlineTextEdit(null);
     }
-    if (toolId === 'brush' || toolId === 'eraser' || toolId === 'paint-bucket') {
-      void preloadVectorDrawingEngine();
-    }
   }, [toolId, document.id]);
 
   useEffect(() => {
+    if (toolId === 'brush' || toolId === 'eraser' || toolId === 'paint-bucket') {
+      void preloadVectorDrawingEngine();
+    }
+  }, [toolId]);
+
+  useLayoutEffect(() => {
     if (!rigEditor?.active) {
       rollbackActiveRigDrag();
     }
   }, [rigEditor?.active]);
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     rollbackActiveRigDrag();
   }, []);
 
@@ -1683,6 +1708,8 @@ export function Canvas({
           rigId: parentRigId,
           parentBoneId,
           pointerId: event.pointerId,
+          toolId,
+          documentId: document.id,
         };
         setDraftCreateBone({ start: canvasPt, end: canvasPt, parentBoneId });
         captureRigPointer();
@@ -1707,6 +1734,8 @@ export function Canvas({
             moved: false,
             coalesceKey: `rig-root-anchor:${hitRigId}:${Date.now()}`,
             pointerId: event.pointerId,
+            toolId,
+            documentId: document.id,
           };
           captureRigPointer();
         } else if (hitRigId && hitBoneId) {
@@ -1734,6 +1763,8 @@ export function Canvas({
             moved: false,
             coalesceKey: `rig-root-anchor:${hitRigId}:${Date.now()}`,
             pointerId: event.pointerId,
+            toolId,
+            documentId: document.id,
           };
           captureRigPointer();
         } else if (
@@ -1753,6 +1784,8 @@ export function Canvas({
             boneId: hitBoneId,
             coalesceKey: `rig-edit-${handleKind}:${hitRigId}:${hitBoneId}:${Date.now()}`,
             pointerId: event.pointerId,
+            toolId,
+            documentId: document.id,
           };
           captureRigPointer();
         } else if (hitRigId && hitBoneId) {
@@ -1763,6 +1796,8 @@ export function Canvas({
             boneId: hitBoneId,
             coalesceKey: `rig-edit-head:${hitRigId}:${hitBoneId}:${Date.now()}`,
             pointerId: event.pointerId,
+            toolId,
+            documentId: document.id,
           };
           captureRigPointer();
         }
@@ -1798,6 +1833,8 @@ export function Canvas({
                 startPoint: canvasPt,
                 initialPose: rigEditor.activePosesByRigId[hitRigId]?.[hitBoneId],
                 pointerId: event.pointerId,
+                toolId,
+                documentId: document.id,
               };
               captureRigPointer();
             }
@@ -1861,6 +1898,8 @@ export function Canvas({
             endEffectorBoneId: hitBoneId,
             basePoses,
             pointerId: event.pointerId,
+            toolId,
+            documentId: document.id,
           };
           captureRigPointer();
         } else if (
@@ -1883,6 +1922,8 @@ export function Canvas({
               endEffectorBoneId,
               basePoses,
               pointerId: event.pointerId,
+              toolId,
+              documentId: document.id,
             };
             captureRigPointer();
           }

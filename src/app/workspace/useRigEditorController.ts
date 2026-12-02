@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import type {
   BoneJointType,
   BonePose,
@@ -141,15 +141,15 @@ export function useRigEditorController({
     }
   }, [activeCanvasToolId, reparentSourceBoneId]);
 
-  // Reset transient component rig poses when switching Component Master.
-  useEffect(() => {
-    setComponentRigPosesByRigId({});
+  // Reset transient component rig poses synchronously on Component Master switch.
+  useLayoutEffect(() => {
+    setComponentRigPosesByRigId((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     setReparentSourceBoneId(null);
   }, [editingComponentId]);
 
-  // Reset transient page rig poses when switching Pages or leaving Page Rig Mode.
-  useEffect(() => {
-    setMainRigPosesByRigId({});
+  // Reset transient page rig poses synchronously on Page switch or leaving Page Rig Mode.
+  useLayoutEffect(() => {
+    setMainRigPosesByRigId((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     setReparentSourceBoneId(null);
   }, [mainDocument.id, pageRigModeActive]);
 
@@ -824,7 +824,7 @@ export function useRigEditorController({
 
   const activeIkFeedback = ikFeedbackByScope[activeScope];
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (activeCanvasToolId !== 'bone-ik') {
       setIkFeedbackByScope((prev) =>
         prev.main === null && prev.component === null ? prev : { main: null, component: null },
@@ -832,7 +832,7 @@ export function useRigEditorController({
     }
   }, [activeCanvasToolId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setIkFeedbackByScope((prev) => {
       const current = prev[activeScope];
       if (!current) return prev;
