@@ -8,6 +8,7 @@ import { ComponentCanvasWindow, NodeLogicWindow } from './CanvasWindows';
 import type { NodeLogicOwnerContext } from './nodeLogicGraphHelpers';
 import type { CanvasPathStudioBridge } from './useCanvasPathStudioBridge';
 import type { MotionPlaybackController } from './useMotionPlayback';
+import type { StateMachinePlaybackController } from './useStateMachinePlayback';
 import type { useComponentMasterLifecycle } from './useComponentMasterLifecycle';
 import type { useDesignSystemActions } from './useDesignSystemActions';
 import type { useLayerPanelController } from './useLayerPanelController';
@@ -49,6 +50,7 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentMaster: ReturnType<typeof useComponentMasterLifecycle>;
   quickInteractions: ReturnType<typeof useQuickInteractionActions>;
   motion: MotionPlaybackController;
+  stateMachine?: StateMachinePlaybackController;
   motionAutoKeyBridge: ReturnType<typeof useWorkspaceMotionBridge>['motionAutoKeyBridge'];
   pathStudio: CanvasPathStudioBridge;
   componentCanvasContextMenuExtras: Partial<CanvasContextMenuActions>;
@@ -102,6 +104,7 @@ export function WorkspaceSecondaryWindowsHost({
   componentMaster,
   quickInteractions,
   motion,
+  stateMachine,
   motionAutoKeyBridge,
   pathStudio,
   componentCanvasContextMenuExtras,
@@ -336,6 +339,7 @@ export function WorkspaceSecondaryWindowsHost({
           && !componentMaster.componentDeletionDialogOpen,
         )}
         motion={motion}
+        stateMachine={stateMachine}
         componentCommandClient={componentCommandClient}
         motionPaths={pathStudio.activeCanvasMotionPaths}
         motionPathSpacingDotsByNodeId={pathStudio.motionPathSpacingDotsByNodeId}
@@ -395,6 +399,7 @@ export function WorkspaceSecondaryWindowsHost({
         }
         onMinimize={() => {
           motion.pause();
+          stateMachine?.stopLivePlay();
           windows.setAnimationWorkspaceMinimized(true);
           onSetActiveEditorId('main');
           if (!windows.canvasClosed && !windows.canvasMinimized) windows.focusWindow('main-canvas');
@@ -411,11 +416,13 @@ export function WorkspaceSecondaryWindowsHost({
         onClose={() => {
           motion.pause();
           motion.exitPreview();
+          stateMachine?.stopLivePlay();
           windows.closeAnimationWorkspace();
         }}
         onCloseMinimized={() => {
           motion.pause();
           motion.exitPreview();
+          stateMachine?.stopLivePlay();
           windows.closeAnimationWorkspace();
         }}
         onNotice={onNotice}

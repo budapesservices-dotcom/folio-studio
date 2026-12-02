@@ -250,6 +250,18 @@ export function MotionTimelineView({
               >
                 Bones{header.modeSwitcher.rigCount > 0 ? ` (${header.modeSwitcher.rigCount})` : ''}
               </button>
+              {header.modeSwitcher.hasStateMachine !== false && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={header.modeSwitcher.activeMode === 'state-machine'}
+                  class={`mt-mode-tab${header.modeSwitcher.activeMode === 'state-machine' ? ' is-active' : ''}`}
+                  data-testid="timeline-tab-state-machine"
+                  onClick={() => header.modeSwitcher?.onChangeMode('state-machine')}
+                >
+                  State Machine{header.modeSwitcher.stateMachineCount ? ` (${header.modeSwitcher.stateMachineCount})` : ''}
+                </button>
+              )}
             </div>
           )}
           <span class="mt-brand-label">

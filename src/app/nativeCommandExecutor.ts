@@ -339,6 +339,9 @@ function getPayloadNodeRefs(command: NativeCommand): NativeNodeRef[] {
     case 'animation.update-clip':
     case 'animation.delete-clip':
     case 'animation.update-custom-easings':
+    case 'state-machine.create':
+    case 'state-machine.update':
+    case 'state-machine.delete':
     case 'rig.create':
     case 'rig.update':
     case 'rig.delete':
@@ -408,6 +411,9 @@ function getLockCheckedNodeIds(command: NativeCommand): string[] {
     case 'animation.update-clip':
     case 'animation.delete-clip':
     case 'animation.update-custom-easings':
+    case 'state-machine.create':
+    case 'state-machine.update':
+    case 'state-machine.delete':
     case 'rig.create':
     case 'rig.update':
     case 'rig.delete':
@@ -648,7 +654,9 @@ function computeProjectChangeDraft(
           (beforeComponent.slots !== afterComponent.slots &&
             JSON.stringify(beforeComponent.slots ?? []) !== JSON.stringify(afterComponent.slots ?? [])) ||
           (beforeComponent.animations !== afterComponent.animations &&
-            JSON.stringify(beforeComponent.animations ?? []) !== JSON.stringify(afterComponent.animations ?? []));
+            JSON.stringify(beforeComponent.animations ?? []) !== JSON.stringify(afterComponent.animations ?? [])) ||
+          (beforeComponent.stateMachines !== afterComponent.stateMachines &&
+            JSON.stringify(beforeComponent.stateMachines ?? []) !== JSON.stringify(afterComponent.stateMachines ?? []));
         const documentContentChanged =
           beforeComponent.document !== afterComponent.document &&
           !areDocumentsStructurallyEqual(beforeComponent.document, afterComponent.document);
@@ -687,6 +695,8 @@ function computeProjectChangeDraft(
       JSON.stringify(beforeProject.logicGraphs ?? []) !== JSON.stringify(afterProject.logicGraphs ?? [])) ||
     (beforeProject.animations !== afterProject.animations &&
       JSON.stringify(beforeProject.animations ?? []) !== JSON.stringify(afterProject.animations ?? [])) ||
+    (beforeProject.stateMachines !== afterProject.stateMachines &&
+      JSON.stringify(beforeProject.stateMachines ?? []) !== JSON.stringify(afterProject.stateMachines ?? [])) ||
     (beforeProject.assets !== afterProject.assets &&
       JSON.stringify(beforeProject.assets) !== JSON.stringify(afterProject.assets));
 
@@ -1206,6 +1216,77 @@ function prepareCommandStep(
         return {
           status: 'rejected',
           result: createResult(snapshot, command, 'rejected', 'TARGET_NOT_FOUND', `Animation clip "${command.payload.clipId}" does not exist in this project.`),
+        };
+      }
+    } else if (command.type === 'state-machine.create') {
+      const sm = command.payload.stateMachine;
+      const existingMachines = project.stateMachines ?? [];
+      if (existingMachines.some((item) => item.id === sm.id)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'PRECONDITION_FAILED', `A state machine with ID "${sm.id}" already exists.`),
+        };
+      }
+      if (!project.pages.some((page) => page.id === sm.pageId)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'TARGET_NOT_FOUND', 'The target page for this state machine does not exist.'),
+        };
+      }
+      if (sm.enabled && existingMachines.some((item) => item.pageId === sm.pageId && item.enabled)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'PRECONDITION_FAILED', `Page "${sm.pageId}" already has an enabled state machine.`),
+        };
+      }
+      const pageClipIds = new Set(
+        (project.animations ?? []).filter((clip) => clip.pageId === sm.pageId).map((clip) => clip.id),
+      );
+      for (const st of sm.states) {
+        if (st.clipId !== null && !pageClipIds.has(st.clipId)) {
+          return {
+            status: 'rejected',
+            result: createResult(snapshot, command, 'rejected', 'INVALID_REFERENCE', `State "${st.name}" references missing or out-of-scope clip "${st.clipId}".`),
+          };
+        }
+      }
+    } else if (command.type === 'state-machine.update') {
+      const sm = command.payload.stateMachine;
+      const existingMachines = project.stateMachines ?? [];
+      if (!existingMachines.some((item) => item.id === sm.id)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'TARGET_NOT_FOUND', `State machine "${sm.id}" does not exist in this project.`),
+        };
+      }
+      if (!project.pages.some((page) => page.id === sm.pageId)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'TARGET_NOT_FOUND', 'The target page for this state machine does not exist.'),
+        };
+      }
+      if (sm.enabled && existingMachines.some((item) => item.id !== sm.id && item.pageId === sm.pageId && item.enabled)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'PRECONDITION_FAILED', `Page "${sm.pageId}" already has another enabled state machine.`),
+        };
+      }
+      const pageClipIds = new Set(
+        (project.animations ?? []).filter((clip) => clip.pageId === sm.pageId).map((clip) => clip.id),
+      );
+      for (const st of sm.states) {
+        if (st.clipId !== null && !pageClipIds.has(st.clipId)) {
+          return {
+            status: 'rejected',
+            result: createResult(snapshot, command, 'rejected', 'INVALID_REFERENCE', `State "${st.name}" references missing or out-of-scope clip "${st.clipId}".`),
+          };
+        }
+      }
+    } else if (command.type === 'state-machine.delete') {
+      if (!(project.stateMachines ?? []).some((item) => item.id === command.payload.stateMachineId)) {
+        return {
+          status: 'rejected',
+          result: createResult(snapshot, command, 'rejected', 'TARGET_NOT_FOUND', `State machine "${command.payload.stateMachineId}" does not exist in this project.`),
         };
       }
     }

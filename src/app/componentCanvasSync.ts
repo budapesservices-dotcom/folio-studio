@@ -2,6 +2,7 @@ import { createInitialProject } from '../core/document/factory';
 import { areDocumentsStructurallyEqual } from '../core/document/equality';
 import type {
   AnimationClip,
+  AnimationStateMachine,
   AssetReference,
   ComponentDefinition,
   DesignTokenCollection,
@@ -15,9 +16,11 @@ export interface ComponentCanvasSyncSession {
   readonly componentId: string;
   readonly baseDocument: FolioDocument;
   readonly baseAnimations?: readonly AnimationClip[];
+  readonly baseStateMachines?: readonly AnimationStateMachine[];
   readonly baseUpdatedAt: string;
   readonly observedCanonicalDocument: FolioDocument;
   readonly observedCanonicalAnimations?: readonly AnimationClip[];
+  readonly observedCanonicalStateMachines?: readonly AnimationStateMachine[];
   readonly conflicted: boolean;
   readonly masterStatus: ComponentCanvasMasterStatus;
 }
@@ -50,14 +53,37 @@ function areComponentAnimationsEqual(
   return JSON.stringify(normA) === JSON.stringify(normB);
 }
 
+function normalizeComponentStateMachines(
+  stateMachines: readonly AnimationStateMachine[] | undefined,
+): AnimationStateMachine[] {
+  if (!stateMachines || stateMachines.length === 0) return [];
+  return stateMachines.map((machine) => ({
+    ...machine,
+    pageId: 'component-master',
+  }));
+}
+
+function areComponentStateMachinesEqual(
+  a: readonly AnimationStateMachine[] | undefined,
+  b: readonly AnimationStateMachine[] | undefined,
+): boolean {
+  const normA = normalizeComponentStateMachines(a);
+  const normB = normalizeComponentStateMachines(b);
+  if (normA.length === 0 && normB.length === 0) return true;
+  if (normA.length !== normB.length) return false;
+  return JSON.stringify(normA) === JSON.stringify(normB);
+}
+
 export function createComponentCanvasSyncSession(master: ComponentDefinition): ComponentCanvasSyncSession {
   return {
     componentId: master.id,
     baseDocument: master.document,
     baseAnimations: master.animations,
+    baseStateMachines: master.stateMachines,
     baseUpdatedAt: master.updatedAt,
     observedCanonicalDocument: master.document,
     observedCanonicalAnimations: master.animations,
+    observedCanonicalStateMachines: master.stateMachines,
     conflicted: false,
     masterStatus: 'present',
   };
@@ -72,12 +98,16 @@ export function shouldProtectComponentCanvasBuffer(
   session: ComponentCanvasSyncSession,
   bufferDocument: FolioDocument,
   bufferAnimations?: readonly AnimationClip[],
+  bufferStateMachines?: readonly AnimationStateMachine[],
 ): boolean {
   const animationsDirty = bufferAnimations !== undefined &&
     !areComponentAnimationsEqual(session.baseAnimations, bufferAnimations);
+  const stateMachinesDirty = bufferStateMachines !== undefined &&
+    !areComponentStateMachinesEqual(session.baseStateMachines, bufferStateMachines);
   return session.masterStatus !== 'present' || session.conflicted ||
     !areDocumentsStructurallyEqual(session.baseDocument, bufferDocument) ||
-    animationsDirty;
+    animationsDirty ||
+    stateMachinesDirty;
 }
 
 /** A master disappearing from history never clears the local buffer; a returning ID needs explicit recovery. */
@@ -86,6 +116,7 @@ export function reconcileComponentCanvasSyncSession(
   master: ComponentDefinition,
   bufferDocument: FolioDocument,
   bufferAnimations?: readonly AnimationClip[],
+  bufferStateMachines?: readonly AnimationStateMachine[],
 ): ComponentCanvasReconciliation {
   if (session.masterStatus === 'missing') {
     return {
@@ -95,6 +126,7 @@ export function reconcileComponentCanvasSyncSession(
         masterStatus: 'returned',
         observedCanonicalDocument: master.document,
         observedCanonicalAnimations: master.animations,
+        observedCanonicalStateMachines: master.stateMachines,
       },
     };
   }
@@ -103,23 +135,27 @@ export function reconcileComponentCanvasSyncSession(
   if (session.conflicted) {
     const sameCanonical =
       areDocumentsStructurallyEqual(session.observedCanonicalDocument, master.document) &&
-      areComponentAnimationsEqual(session.observedCanonicalAnimations, master.animations);
+      areComponentAnimationsEqual(session.observedCanonicalAnimations, master.animations) &&
+      areComponentStateMachinesEqual(session.observedCanonicalStateMachines, master.stateMachines);
     const next = sameCanonical
       ? session
       : {
           ...session,
           observedCanonicalDocument: master.document,
           observedCanonicalAnimations: master.animations,
+          observedCanonicalStateMachines: master.stateMachines,
         };
     return { status: 'conflict', session: next };
   }
   const changed = session.baseUpdatedAt !== master.updatedAt ||
     !areDocumentsStructurallyEqual(session.observedCanonicalDocument, master.document) ||
-    !areComponentAnimationsEqual(session.observedCanonicalAnimations, master.animations);
+    !areComponentAnimationsEqual(session.observedCanonicalAnimations, master.animations) ||
+    !areComponentStateMachinesEqual(session.observedCanonicalStateMachines, master.stateMachines);
   if (!changed) return { status: 'current', session };
   const localDirty =
     !areDocumentsStructurallyEqual(session.baseDocument, bufferDocument) ||
-    (bufferAnimations !== undefined && !areComponentAnimationsEqual(session.baseAnimations, bufferAnimations));
+    (bufferAnimations !== undefined && !areComponentAnimationsEqual(session.baseAnimations, bufferAnimations)) ||
+    (bufferStateMachines !== undefined && !areComponentStateMachinesEqual(session.baseStateMachines, bufferStateMachines));
   if (localDirty) {
     return {
       status: 'conflict',
@@ -127,6 +163,7 @@ export function reconcileComponentCanvasSyncSession(
         ...session,
         observedCanonicalDocument: master.document,
         observedCanonicalAnimations: master.animations,
+        observedCanonicalStateMachines: master.stateMachines,
         conflicted: true,
       },
     };
@@ -150,8 +187,8 @@ export function createComponentCanvasBufferProject(
     nodes: master.document.nodes.map((node) => ({ ...node })),
     ...(master.document.rigs ? { rigs: structuredClone(master.document.rigs) } : {}),
   };
+  const bufferPageId = project.pages[0].id;
   if (master.animations && master.animations.length > 0) {
-    const bufferPageId = project.pages[0].id;
     project.animations = master.animations.map((clip) => ({
       ...clip,
       pageId: bufferPageId,
@@ -161,6 +198,12 @@ export function createComponentCanvasBufferProject(
       })),
       ...(clip.motionPaths ? { motionPaths: structuredClone(clip.motionPaths) } : {}),
       ...(clip.boneTracks ? { boneTracks: structuredClone(clip.boneTracks) } : {}),
+    }));
+  }
+  if (master.stateMachines && master.stateMachines.length > 0) {
+    project.stateMachines = master.stateMachines.map((machine) => ({
+      ...structuredClone(machine),
+      pageId: bufferPageId,
     }));
   }
   if (designTokens) {
@@ -178,19 +221,26 @@ export function createComponentCanvasSyncAction(
   editedDocument: FolioDocument,
   session?: ComponentCanvasSyncSession,
   editedAnimations?: readonly AnimationClip[],
+  editedStateMachines?: readonly AnimationStateMachine[],
 ): Extract<EditorAction, { type: 'sync-component-document' }> | null {
   if (!master) return null;
   const docsEqual = areDocumentsStructurallyEqual(master.document, editedDocument);
   const animationsEqual = editedAnimations === undefined
     ? true
     : areComponentAnimationsEqual(master.animations, editedAnimations);
-  if (docsEqual && animationsEqual) return null;
+  const stateMachinesEqual = editedStateMachines === undefined
+    ? true
+    : areComponentStateMachinesEqual(master.stateMachines, editedStateMachines);
+  if (docsEqual && animationsEqual && stateMachinesEqual) return null;
   if (session && (
     session.componentId !== master.id || session.conflicted || session.masterStatus !== 'present' ||
     session.baseDocument !== master.document || session.baseUpdatedAt !== master.updatedAt
   )) return null;
   const normalizedAnimations = editedAnimations !== undefined
     ? normalizeComponentAnimations(editedAnimations)
+    : undefined;
+  const normalizedStateMachines = editedStateMachines !== undefined
+    ? normalizeComponentStateMachines(editedStateMachines)
     : undefined;
   return {
     type: 'sync-component-document',
@@ -199,6 +249,7 @@ export function createComponentCanvasSyncAction(
     expectedUpdatedAt: session?.baseUpdatedAt ?? master.updatedAt,
     document: editedDocument,
     ...(normalizedAnimations !== undefined ? { animations: normalizedAnimations } : {}),
+    ...(normalizedStateMachines !== undefined ? { stateMachines: normalizedStateMachines } : {}),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -212,6 +263,7 @@ export function advanceComponentCanvasSyncSession(
       ...session,
       observedCanonicalDocument: committedMaster.document,
       observedCanonicalAnimations: committedMaster.animations,
+      observedCanonicalStateMachines: committedMaster.stateMachines,
       conflicted: true,
     };
   }
@@ -219,9 +271,11 @@ export function advanceComponentCanvasSyncSession(
     componentId: committedMaster.id,
     baseDocument: committedMaster.document,
     baseAnimations: committedMaster.animations,
+    baseStateMachines: committedMaster.stateMachines,
     baseUpdatedAt: committedMaster.updatedAt,
     observedCanonicalDocument: committedMaster.document,
     observedCanonicalAnimations: committedMaster.animations,
+    observedCanonicalStateMachines: committedMaster.stateMachines,
     conflicted: false,
     masterStatus: 'present',
   };
@@ -250,8 +304,10 @@ export function acknowledgeComponentCanvasMetadataUpdate(
     ...session,
     baseDocument: committedMaster.document,
     baseAnimations: committedMaster.animations,
+    baseStateMachines: committedMaster.stateMachines,
     baseUpdatedAt: committedMaster.updatedAt,
     observedCanonicalDocument: committedMaster.document,
     observedCanonicalAnimations: committedMaster.animations,
+    observedCanonicalStateMachines: committedMaster.stateMachines,
   };
 }

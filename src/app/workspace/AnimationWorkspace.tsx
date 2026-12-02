@@ -36,6 +36,7 @@ import type { StudioVectorActions } from './inspectorVectorHelpers';
 import { StudioIcon } from './StudioIcon';
 import type { ComponentRecoveryStatus } from './useComponentMasterLifecycle';
 import type { MotionPlaybackController } from './useMotionPlayback';
+import type { StateMachinePlaybackController } from './useStateMachinePlayback';
 
 const LazyMotionTimelinePanel = lazy(async () => {
   const mod = await import('./MotionTimelinePanel');
@@ -70,6 +71,7 @@ export interface AnimationWorkspaceWindowProps {
   hasPendingDeletion: boolean;
   showRetryCleanupButton: boolean;
   motion: MotionPlaybackController;
+  stateMachine?: StateMachinePlaybackController;
   componentCommandClient: MainCanvasCommandClient;
   motionPaths?: readonly MotionPathBinding[];
   motionPathSpacingDotsByNodeId?: Readonly<Record<string, readonly MotionPathSpacingDot[]>>;
@@ -148,6 +150,7 @@ export function AnimationWorkspaceWindow({
   hasPendingDeletion,
   showRetryCleanupButton,
   motion,
+  stateMachine,
   componentCommandClient,
   motionPaths,
   motionPathSpacingDotsByNodeId,
@@ -629,9 +632,26 @@ export function AnimationWorkspaceWindow({
                         </button>
                       )}
                       <span class="animation-stage-clip-pill" data-testid="animation-stage-clip-summary">
-                        {motion.activeClip
-                          ? `${motion.activeClip.name} · ${(motion.playheadMs / 1000).toFixed(2)}s / ${(motion.activeClip.durationMs / 1000).toFixed(2)}s`
-                          : 'No animation clip yet'}
+                        {stateMachine?.isLivePlaying && stateMachine.activeMachine && stateMachine.runtimeState
+                          ? (() => {
+                              const sm = stateMachine.activeMachine;
+                              const rt = stateMachine.runtimeState;
+                              const curId = rt.activeStateId ?? sm.defaultStateId;
+                              const curName =
+                                sm.states.find((s) => s.id === curId)?.name ?? curId;
+                              const tr = rt.activeTransition;
+                              const toName = tr
+                                ? (sm.states.find((s) => s.id === tr.toStateId)?.name ?? tr.toStateId)
+                                : null;
+                              return rt.exited
+                                ? `SM: ${sm.name} · Exited`
+                                : tr && toName
+                                  ? `SM: ${sm.name} · ${curName} → ${toName}`
+                                  : `SM: ${sm.name} · ${curName}`;
+                            })()
+                          : motion.activeClip
+                            ? `${motion.activeClip.name} · ${(motion.playheadMs / 1000).toFixed(2)}s / ${(motion.activeClip.durationMs / 1000).toFixed(2)}s`
+                            : 'No animation clip yet'}
                       </span>
                     </div>
                   </div>
@@ -802,6 +822,12 @@ export function AnimationWorkspaceWindow({
                             }
                           : undefined
                       }
+                      stateMachine={stateMachine}
+                      onTimelineModeChange={(mode) => {
+                        if (mode === 'state-machine') {
+                          setTimelineRatio((current) => (current < 0.44 ? 0.48 : current));
+                        }
+                      }}
                       onClose={onClose}
                     />
                   </Suspense>

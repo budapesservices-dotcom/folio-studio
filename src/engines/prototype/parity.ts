@@ -68,7 +68,8 @@ export interface RuntimeFeatureParityEntry {
     | 'variable.persist'
     | 'variable.computed'
     | 'motion.shape-morph'
-    | 'motion.bone-animation';
+    | 'motion.bone-animation'
+    | 'motion.state-machine';
   readonly headless: ParitySupportLevel;
   readonly livePreview: ParitySupportLevel;
   readonly reactCodegen: ParitySupportLevel;
@@ -136,6 +137,13 @@ export const RUNTIME_FEATURE_PARITY_MATRIX: readonly RuntimeFeatureParityEntry[]
     livePreview: 'unsupported',
     reactCodegen: 'unsupported',
     notes: 'Bone rig FK/IK keyframe playback (AnimationClip.boneTracks) runs natively in Canvas/Headless Evaluator and rasterized Video/GIF/PNG Sequence export; Live Preview, HTML/CSS, React TSX, and Animated SVG SMIL do not yet compile boneTracks',
+  },
+  {
+    feature: 'motion.state-machine',
+    headless: 'full',
+    livePreview: 'unsupported',
+    reactCodegen: 'unsupported',
+    notes: 'Deterministic Animation State Machine v1 (states, transitions, Boolean/Number/Trigger parameters, exit time, interruption policies, pre-FK bone cross-fade) runs natively in Headless Evaluator; Canvas UI, Live Preview, HTML/CSS, React TSX, and Animated SVG SMIL are deferred to Phase 2E.2 / 2E.3',
   },
 ] as const;
 

@@ -240,6 +240,7 @@ export function useComponentMasterLifecycle({
         bufferDocument,
         session,
         componentState.project.animations,
+        componentState.project.stateMachines,
       );
       if (!syncAction) {
         void componentAutosave.flush(componentState.project);
@@ -251,6 +252,7 @@ export function useComponentMasterLifecycle({
           componentId: syncAction.componentId,
           document: syncAction.document,
           ...(syncAction.animations !== undefined ? { animations: syncAction.animations } : {}),
+          ...(syncAction.stateMachines !== undefined ? { stateMachines: syncAction.stateMachines } : {}),
           updatedAt: syncAction.updatedAt,
           expectedUpdatedAt: syncAction.expectedUpdatedAt,
           expectedMasterDocument: syncAction.expectedMasterDocument,
@@ -393,7 +395,12 @@ export function useComponentMasterLifecycle({
     const bufferDocument = getActiveDocument(componentState.project);
     const hasActiveBuffer = editingComponentId !== null;
     const mustProtectBuffer = hasActiveBuffer && (
-      !session || shouldProtectComponentCanvasBuffer(session, bufferDocument, componentState.project.animations)
+      !session || shouldProtectComponentCanvasBuffer(
+        session,
+        bufferDocument,
+        componentState.project.animations,
+        componentState.project.stateMachines,
+      )
     );
     if (mustProtectBuffer) {
       pendingComponentTargetSurfaceRef.current = targetSurface;
@@ -860,6 +867,7 @@ export function useComponentMasterLifecycle({
       master,
       editedDocument,
       componentState.project.animations,
+      componentState.project.stateMachines,
     );
     if (reconciliation.status === 'orphaned-master-returned') {
       componentSyncSessionRef.current = reconciliation.session;
@@ -904,6 +912,7 @@ export function useComponentMasterLifecycle({
       editedDocument,
       session,
       componentState.project.animations,
+      componentState.project.stateMachines,
     );
     if (!syncAction) return;
 
@@ -914,6 +923,7 @@ export function useComponentMasterLifecycle({
         componentId: syncAction.componentId,
         document: syncAction.document,
         ...(syncAction.animations !== undefined ? { animations: syncAction.animations } : {}),
+        ...(syncAction.stateMachines !== undefined ? { stateMachines: syncAction.stateMachines } : {}),
         updatedAt: syncAction.updatedAt,
         expectedUpdatedAt: syncAction.expectedUpdatedAt,
         expectedMasterDocument: syncAction.expectedMasterDocument,
@@ -937,6 +947,7 @@ export function useComponentMasterLifecycle({
   }, [
     componentState.project.pages,
     componentState.project.animations,
+    componentState.project.stateMachines,
     componentState.project.assets,
     editingComponentId,
     componentReady,

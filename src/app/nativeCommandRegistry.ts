@@ -48,6 +48,9 @@ import {
   validateRigUpdatePayload,
   validateSelectionSelectSimilarPayload,
   validateSelectionSetPayload,
+  validateStateMachineCreatePayload,
+  validateStateMachineDeletePayload,
+  validateStateMachineUpdatePayload,
   validateTokensUpdatePayload,
   type ValidationOutcome,
 } from '../core/commands/validation';
@@ -398,6 +401,7 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
         componentId: command.payload.componentId,
         document: command.payload.document,
         ...(command.payload.animations !== undefined ? { animations: command.payload.animations } : {}),
+        ...(command.payload.stateMachines !== undefined ? { stateMachines: command.payload.stateMachines } : {}),
         updatedAt: command.payload.updatedAt,
         expectedUpdatedAt: command.payload.expectedUpdatedAt,
         expectedMasterDocument: context.liveComponentMasterDocument,
@@ -598,6 +602,49 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
       return [{
         type: 'update-custom-easings',
         customEasings: [...command.payload.customEasings],
+      }];
+    },
+  }),
+  'state-machine.create': Object.freeze({
+    type: 'state-machine.create' as const,
+    commandVersion: 1 as const,
+    allowedTargets: Object.freeze(['project'] as const),
+    requiredPermission: 'animation.update',
+    validatePayload: validateStateMachineCreatePayload,
+    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+      if (command.type !== 'state-machine.create') return [];
+      return [{
+        type: 'create-state-machine',
+        stateMachine: command.payload.stateMachine,
+      }];
+    },
+  }),
+  'state-machine.update': Object.freeze({
+    type: 'state-machine.update' as const,
+    commandVersion: 1 as const,
+    allowedTargets: Object.freeze(['project'] as const),
+    requiredPermission: 'animation.update',
+    validatePayload: validateStateMachineUpdatePayload,
+    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+      if (command.type !== 'state-machine.update') return [];
+      return [{
+        type: 'update-state-machine',
+        stateMachine: command.payload.stateMachine,
+        ...(command.payload.coalesceKey !== undefined ? { coalesceKey: command.payload.coalesceKey } : {}),
+      }];
+    },
+  }),
+  'state-machine.delete': Object.freeze({
+    type: 'state-machine.delete' as const,
+    commandVersion: 1 as const,
+    allowedTargets: Object.freeze(['project'] as const),
+    requiredPermission: 'animation.update',
+    validatePayload: validateStateMachineDeletePayload,
+    toEditorActions(command: NativeCommand): readonly EditorAction[] {
+      if (command.type !== 'state-machine.delete') return [];
+      return [{
+        type: 'delete-state-machine',
+        stateMachineId: command.payload.stateMachineId,
       }];
     },
   }),

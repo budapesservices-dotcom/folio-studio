@@ -5,6 +5,7 @@ import type { LayerDropPosition } from '../core/document/layers';
 import type { SelectSimilarCriterion } from '../core/document/selectionQueries';
 import type {
   AnimationClip,
+  AnimationStateMachine,
   AssetReference,
   CodeModuleRecord,
   ComponentDefinition,
@@ -168,6 +169,7 @@ export interface MainCanvasCommandClient {
       componentId: string;
       document: FolioDocument;
       animations?: AnimationClip[];
+      stateMachines?: AnimationStateMachine[];
       updatedAt: string;
       expectedUpdatedAt: string;
       expectedMasterDocument: FolioDocument;
@@ -225,6 +227,19 @@ export interface MainCanvasCommandClient {
   deleteAnimationClip(clipId: string, description?: string): NativeCommandResult;
   updateCustomEasings(
     customEasings: readonly CustomEasingPreset[],
+    description?: string,
+  ): NativeCommandResult;
+  createStateMachine(
+    stateMachine: AnimationStateMachine,
+    description?: string,
+  ): NativeCommandResult;
+  updateStateMachine(
+    stateMachine: AnimationStateMachine,
+    description?: string,
+    coalesceKey?: string,
+  ): NativeCommandResult;
+  deleteStateMachine(
+    stateMachineId: string,
     description?: string,
   ): NativeCommandResult;
   createRig(
@@ -624,6 +639,7 @@ export function createWorkspaceCommandClient(
           componentId: args.componentId,
           document: stripUndefinedEntries(args.document),
           ...(args.animations !== undefined ? { animations: args.animations } : {}),
+          ...(args.stateMachines !== undefined ? { stateMachines: args.stateMachines } : {}),
           updatedAt: args.updatedAt,
           expectedUpdatedAt: args.expectedUpdatedAt,
           expectedMasterDocument: stripUndefinedEntries(args.expectedMasterDocument),
@@ -774,6 +790,39 @@ export function createWorkspaceCommandClient(
         'animation.update-custom-easings',
         { kind: 'project', projectId },
         stripUndefinedEntries({ customEasings: [...customEasings] }),
+        description,
+      );
+    },
+
+    createStateMachine(stateMachine, description = 'Create animation state machine') {
+      const projectId = store.getSnapshot().editorState.project.metadata.id;
+      return submit(
+        'state-machine.create',
+        { kind: 'project', projectId },
+        stripUndefinedEntries({ stateMachine }),
+        description,
+      );
+    },
+
+    updateStateMachine(stateMachine, description = 'Update animation state machine', coalesceKey) {
+      const projectId = store.getSnapshot().editorState.project.metadata.id;
+      return submit(
+        'state-machine.update',
+        { kind: 'project', projectId },
+        stripUndefinedEntries({
+          stateMachine,
+          ...(coalesceKey ? { coalesceKey } : {}),
+        }),
+        description,
+      );
+    },
+
+    deleteStateMachine(stateMachineId, description = 'Delete animation state machine') {
+      const projectId = store.getSnapshot().editorState.project.metadata.id;
+      return submit(
+        'state-machine.delete',
+        { kind: 'project', projectId },
+        { stateMachineId },
         description,
       );
     },

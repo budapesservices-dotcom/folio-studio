@@ -105,6 +105,28 @@ export function interpolateBonePose(
   return result;
 }
 
+interface CachedSortedBoneKeyframes {
+  readonly keyframesRef: readonly BoneAnimationKeyframe[];
+  readonly length: number;
+  readonly sorted: readonly BoneAnimationKeyframe[];
+}
+
+const sortedBoneKeyframesCache = new WeakMap<BoneAnimationTrack, CachedSortedBoneKeyframes>();
+
+function getSortedBoneKeyframes(track: BoneAnimationTrack): readonly BoneAnimationKeyframe[] {
+  const cached = sortedBoneKeyframesCache.get(track);
+  if (cached && cached.keyframesRef === track.keyframes && cached.length === track.keyframes.length) {
+    return cached.sorted;
+  }
+  const sorted = sortBoneKeyframes(track.keyframes);
+  sortedBoneKeyframesCache.set(track, {
+    keyframesRef: track.keyframes,
+    length: track.keyframes.length,
+    sorted,
+  });
+  return sorted;
+}
+
 /**
  * Evaluates a single `BoneAnimationTrack` at `timeMs`, returning an interpolated `BonePose`
  * or `null` if the track has no keyframes.
@@ -114,7 +136,7 @@ export function evaluateBoneTrackAtTime(
   timeMs: number,
 ): BonePose | null {
   if (!track.keyframes || track.keyframes.length === 0) return null;
-  const sorted = sortBoneKeyframes(track.keyframes);
+  const sorted = getSortedBoneKeyframes(track);
   if (sorted.length === 1 || timeMs <= sorted[0].timeMs) {
     return { ...sorted[0].pose };
   }
@@ -123,10 +145,17 @@ export function evaluateBoneTrackAtTime(
     return { ...last.pose };
   }
 
-  for (let i = 0; i < sorted.length - 1; i += 1) {
-    const prev = sorted[i];
-    const next = sorted[i + 1];
-    if (timeMs >= prev.timeMs && timeMs <= next.timeMs) {
+  let low = 0;
+  let high = sorted.length - 2;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const prev = sorted[mid];
+    const next = sorted[mid + 1];
+    if (timeMs < prev.timeMs) {
+      high = mid - 1;
+    } else if (timeMs > next.timeMs) {
+      low = mid + 1;
+    } else {
       const span = next.timeMs - prev.timeMs;
       if (span <= 0) return { ...next.pose };
       const rawT = clampNum((timeMs - prev.timeMs) / span, 0, 1);

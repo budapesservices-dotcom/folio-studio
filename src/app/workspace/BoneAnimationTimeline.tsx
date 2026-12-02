@@ -18,10 +18,14 @@ import {
 import { computePlayheadPercent, computeTimelineScrubMs } from './motionTimelineMath';
 import { StudioIcon } from './StudioIcon';
 
+export type TimelineWorkspaceMode = 'motion' | 'bones' | 'state-machine';
+
 export interface BoneTimelineModeSwitcherProps {
-  activeMode: 'motion' | 'bones';
-  onChangeMode: (mode: 'motion' | 'bones') => void;
+  activeMode: TimelineWorkspaceMode;
+  onChangeMode: (mode: TimelineWorkspaceMode) => void;
   rigCount: number;
+  stateMachineCount?: number;
+  hasStateMachine?: boolean;
 }
 
 export interface BoneAnimationTimelineProps {
@@ -397,6 +401,18 @@ export function BoneAnimationTimeline({
         >
           Bones{modeSwitcher.rigCount > 0 ? ` (${modeSwitcher.rigCount})` : ''}
         </button>
+        {modeSwitcher.hasStateMachine !== false && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modeSwitcher.activeMode === 'state-machine'}
+            class={`mt-mode-tab${modeSwitcher.activeMode === 'state-machine' ? ' is-active' : ''}`}
+            data-testid="timeline-tab-state-machine"
+            onClick={() => modeSwitcher.onChangeMode('state-machine')}
+          >
+            State Machine{modeSwitcher.stateMachineCount ? ` (${modeSwitcher.stateMachineCount})` : ''}
+          </button>
+        )}
       </div>
     );
   };

@@ -20,6 +20,8 @@ import { isBlendMode, isFillPaint, isVisualEffect } from '../document/styling';
 import {
   SEMANTIC_HTML_TAGS,
   isAnimationClip,
+  isAnimationStateMachine,
+  isAnimationStateMachineList,
   isBorderSidesConfig,
   isCodeModuleList,
   isComponentSlotsList,
@@ -39,6 +41,7 @@ import {
   isRigList,
   validateProject,
 } from '../document/validation';
+import { STATE_MACHINE_LIMITS } from '../document/stateMachineModel';
 import type {
   AnimationCreateClipPayload,
   AnimationDeleteClipPayload,
@@ -93,6 +96,9 @@ import type {
   SelectionInvertPayload,
   SelectionSelectSimilarPayload,
   SelectionSetPayload,
+  StateMachineCreatePayload,
+  StateMachineDeletePayload,
+  StateMachineUpdatePayload,
   TokensUpdatePayload,
 } from './types';
 
@@ -1034,7 +1040,7 @@ function isFolioPageData(value: unknown): value is FolioPage {
 }
 
 function isComponentDefinitionData(value: unknown): value is ComponentDefinition {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'document', 'createdAt', 'updatedAt', 'variants', 'slots', 'nodeLogicEnabled', 'animations', 'scope', 'applicationId'])) {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'document', 'createdAt', 'updatedAt', 'variants', 'slots', 'nodeLogicEnabled', 'animations', 'stateMachines', 'scope', 'applicationId'])) {
     return false;
   }
   if (
@@ -1051,6 +1057,7 @@ function isComponentDefinitionData(value: unknown): value is ComponentDefinition
   if (value.slots !== undefined && !isComponentSlotsList(value.slots, masterNodesById)) return false;
   if (value.nodeLogicEnabled !== undefined && typeof value.nodeLogicEnabled !== 'boolean') return false;
   if (value.animations !== undefined && (!Array.isArray(value.animations) || value.animations.length > 100 || !value.animations.every(isAnimationClip))) return false;
+  if (value.stateMachines !== undefined && !isAnimationStateMachineList(value.stateMachines, STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER)) return false;
   if (value.scope !== undefined && value.scope !== 'global' && value.scope !== 'local') return false;
   if (value.applicationId !== undefined && !isNonEmptyString(value.applicationId, 128)) return false;
   if (value.scope === 'local' && !isNonEmptyString(value.applicationId, 128)) return false;
@@ -1248,13 +1255,14 @@ export function validateComponentSyncDocumentPayload(
   const data = normalized.value;
   if (
     !isRecord(data) ||
-    !hasOnlyKeys(data, ['componentId', 'document', 'animations', 'updatedAt', 'expectedUpdatedAt', 'expectedMasterDocument']) ||
+    !hasOnlyKeys(data, ['componentId', 'document', 'animations', 'stateMachines', 'updatedAt', 'expectedUpdatedAt', 'expectedMasterDocument']) ||
     !isNonEmptyString(data.componentId) ||
     !isFolioDocumentData(data.document) ||
     !isIsoTimestamp(data.updatedAt) ||
     !isIsoTimestamp(data.expectedUpdatedAt) ||
     !isFolioDocumentData(data.expectedMasterDocument) ||
-    (data.animations !== undefined && (!Array.isArray(data.animations) || data.animations.length > 100 || !data.animations.every(isAnimationClip)))
+    (data.animations !== undefined && (!Array.isArray(data.animations) || data.animations.length > 100 || !data.animations.every(isAnimationClip))) ||
+    (data.stateMachines !== undefined && !isAnimationStateMachineList(data.stateMachines, STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER))
   ) {
     return invalid('INVALID_PAYLOAD', 'Component sync requires a valid component ID, document, and optimistic concurrency guard.');
   }
@@ -1264,6 +1272,7 @@ export function validateComponentSyncDocumentPayload(
       componentId: data.componentId,
       document: data.document,
       ...(data.animations !== undefined ? { animations: data.animations } : {}),
+      ...(data.stateMachines !== undefined ? { stateMachines: data.stateMachines } : {}),
       updatedAt: data.updatedAt,
       expectedUpdatedAt: data.expectedUpdatedAt,
       expectedMasterDocument: data.expectedMasterDocument,
@@ -1712,6 +1721,61 @@ export function validateAnimationUpdateCustomEasingsPayload(
     ok: true,
     value: {
       customEasings: data.customEasings,
+    },
+  };
+}
+
+export function validateStateMachineCreatePayload(
+  value: unknown,
+): ValidationOutcome<StateMachineCreatePayload> {
+  const normalized = cloneRuntimeData(value);
+  if (!normalized.ok) return invalid('INVALID_PAYLOAD', 'The payload must contain only plain own data properties.');
+  const data = normalized.value;
+  if (!isRecord(data) || !hasOnlyKeys(data, ['stateMachine']) || !isAnimationStateMachine(data.stateMachine)) {
+    return invalid('INVALID_PAYLOAD', 'Creating a state machine requires a valid Folio AnimationStateMachine object.');
+  }
+  return {
+    ok: true,
+    value: {
+      stateMachine: data.stateMachine,
+    },
+  };
+}
+
+export function validateStateMachineUpdatePayload(
+  value: unknown,
+): ValidationOutcome<StateMachineUpdatePayload> {
+  const normalized = cloneRuntimeData(value);
+  if (!normalized.ok) return invalid('INVALID_PAYLOAD', 'The payload must contain only plain own data properties.');
+  const data = normalized.value;
+  if (!isRecord(data) || !hasOnlyKeys(data, ['stateMachine', 'coalesceKey']) || !isAnimationStateMachine(data.stateMachine)) {
+    return invalid('INVALID_PAYLOAD', 'Updating a state machine requires a valid Folio AnimationStateMachine object.');
+  }
+  if (data.coalesceKey !== undefined && !isNonEmptyString(data.coalesceKey, 256)) {
+    return invalid('INVALID_PAYLOAD', 'State machine coalesceKey must be a non-empty string when provided.');
+  }
+  return {
+    ok: true,
+    value: {
+      stateMachine: data.stateMachine,
+      ...(data.coalesceKey !== undefined ? { coalesceKey: data.coalesceKey } : {}),
+    },
+  };
+}
+
+export function validateStateMachineDeletePayload(
+  value: unknown,
+): ValidationOutcome<StateMachineDeletePayload> {
+  const normalized = cloneRuntimeData(value);
+  if (!normalized.ok) return invalid('INVALID_PAYLOAD', 'The payload must contain only plain own data properties.');
+  const data = normalized.value;
+  if (!isRecord(data) || !hasOnlyKeys(data, ['stateMachineId']) || !isNonEmptyString(data.stateMachineId, 128)) {
+    return invalid('INVALID_PAYLOAD', 'Deleting a state machine requires a valid non-empty stateMachineId.');
+  }
+  return {
+    ok: true,
+    value: {
+      stateMachineId: data.stateMachineId,
     },
   };
 }

@@ -2,6 +2,11 @@ import {
   FOLIO_FORMAT,
   FOLIO_FORMAT_VERSION,
   FOLIO_LEGACY_FORMAT_VERSION,
+  STATE_MACHINE_ANY_STATE_ID,
+  STATE_MACHINE_EXIT_STATE_ID,
+  STATE_MACHINE_SCHEMA_VERSION,
+  type AnimationClip,
+  type AnimationStateMachine,
   type ComponentDefinition,
   type DesignNode,
   type DesignTokenCollection,
@@ -9,7 +14,22 @@ import {
   type FolioProject,
   type FolioProjectV1,
   type RigDefinition,
+  type StateConditionOperator,
+  type StateExitBehavior,
+  type StateMachineParameter,
+  type StatePlaybackMode,
+  type StateTransitionInterruptionPolicy,
 } from './types';
+import {
+  BOOLEAN_CONDITION_OPERATORS,
+  NUMBER_CONDITION_OPERATORS,
+  RESERVED_STATE_MACHINE_STATE_IDS,
+  STATE_EXIT_BEHAVIORS,
+  STATE_MACHINE_LIMITS,
+  STATE_PLAYBACK_MODES,
+  STATE_TRANSITION_INTERRUPTION_POLICIES,
+  TRIGGER_CONDITION_OPERATORS,
+} from './stateMachineModel';
 import { isOverrideFieldCompatibleWithNodeType } from './components';
 import {
   isCssLengthUnit,
@@ -48,6 +68,7 @@ const validatedFrozenTokens = new WeakSet<object>();
 const validatedFrozenCodeModules = new WeakSet<object>();
 const validatedFrozenLogicGraphsContext = new WeakMap<object, { pages: unknown; components: unknown }>();
 const validatedFrozenAnimationsContext = new WeakMap<object, unknown>();
+const validatedFrozenStateMachinesContext = new WeakMap<object, { pages: unknown; animations: unknown }>();
 const validatedFrozenAssets = new WeakSet<object>();
 const validatedFrozenComponentsContext = new WeakMap<object, { tokens: unknown; components: unknown }>();
 const validatedFrozenPagesContext = new WeakMap<object, { tokens: unknown; components: unknown }>();
@@ -1926,6 +1947,251 @@ export function isAnimationClipList(value: unknown): value is import('./types').
   return true;
 }
 
+export function isAnimationStateMachine(value: unknown): value is AnimationStateMachine {
+  if (!isRecord(value)) return false;
+  if (
+    !isString(value.id) || value.id.trim().length === 0 || value.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+    !isString(value.name) || value.name.trim().length === 0 || value.name.length > STATE_MACHINE_LIMITS.MAX_NAME_LENGTH ||
+    value.schemaVersion !== STATE_MACHINE_SCHEMA_VERSION ||
+    !isString(value.pageId) || value.pageId.trim().length === 0 || value.pageId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+    typeof value.enabled !== 'boolean' ||
+    !isString(value.defaultStateId) || value.defaultStateId.trim().length === 0 ||
+    !isString(value.createdAt) || value.createdAt.length === 0 ||
+    !isString(value.updatedAt) || value.updatedAt.length === 0 ||
+    !Array.isArray(value.parameters) || value.parameters.length > STATE_MACHINE_LIMITS.MAX_PARAMETERS_PER_MACHINE ||
+    !Array.isArray(value.states) || value.states.length < 1 || value.states.length > STATE_MACHINE_LIMITS.MAX_STATES_PER_MACHINE ||
+    !Array.isArray(value.transitions) || value.transitions.length > STATE_MACHINE_LIMITS.MAX_TRANSITIONS_PER_MACHINE
+  ) {
+    return false;
+  }
+  if (
+    value.exitBehavior !== undefined &&
+    (!isString(value.exitBehavior) || !STATE_EXIT_BEHAVIORS.has(value.exitBehavior as StateExitBehavior))
+  ) {
+    return false;
+  }
+
+  const paramById = new Map<string, StateMachineParameter>();
+  const paramNames = new Set<string>();
+  for (const param of value.parameters) {
+    if (
+      !isRecord(param) ||
+      !isString(param.id) || param.id.trim().length === 0 || param.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+      !isString(param.name) || param.name.trim().length === 0 || param.name.length > STATE_MACHINE_LIMITS.MAX_PARAM_NAME_LENGTH
+    ) {
+      return false;
+    }
+    if (paramById.has(param.id) || paramNames.has(param.name)) return false;
+    if (param.type === 'boolean') {
+      if (typeof param.defaultValue !== 'boolean') return false;
+    } else if (param.type === 'number') {
+      if (!isFiniteNumber(param.defaultValue)) return false;
+      if (param.min !== undefined && !isFiniteNumber(param.min)) return false;
+      if (param.max !== undefined && !isFiniteNumber(param.max)) return false;
+      if (param.min !== undefined && param.max !== undefined && param.min > param.max) return false;
+    } else if (param.type === 'trigger') {
+      if (param.defaultValue !== undefined) return false;
+    } else {
+      return false;
+    }
+    paramById.set(param.id, param as unknown as StateMachineParameter);
+    paramNames.add(param.name);
+  }
+
+  const stateIds = new Set<string>();
+  for (const st of value.states) {
+    if (
+      !isRecord(st) ||
+      !isString(st.id) || st.id.trim().length === 0 || st.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+      RESERVED_STATE_MACHINE_STATE_IDS.has(st.id) ||
+      !isString(st.name) || st.name.trim().length === 0 || st.name.length > STATE_MACHINE_LIMITS.MAX_NAME_LENGTH
+    ) {
+      return false;
+    }
+    if (stateIds.has(st.id)) return false;
+    if (
+      st.clipId !== null &&
+      (!isString(st.clipId) || st.clipId.trim().length === 0 || st.clipId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
+    ) {
+      return false;
+    }
+    if (
+      st.speed !== undefined &&
+      (!isFiniteNumber(st.speed) || st.speed < STATE_MACHINE_LIMITS.MIN_SPEED || st.speed > STATE_MACHINE_LIMITS.MAX_SPEED)
+    ) {
+      return false;
+    }
+    if (
+      st.playbackMode !== undefined &&
+      (!isString(st.playbackMode) || !STATE_PLAYBACK_MODES.has(st.playbackMode as StatePlaybackMode))
+    ) {
+      return false;
+    }
+    if (st.editorPosition !== undefined) {
+      if (
+        !isRecord(st.editorPosition) ||
+        !isFiniteNumber(st.editorPosition.x) ||
+        !isFiniteNumber(st.editorPosition.y)
+      ) {
+        return false;
+      }
+    }
+    stateIds.add(st.id);
+  }
+
+  if (!stateIds.has(value.defaultStateId)) {
+    return false;
+  }
+
+  const transitionIds = new Set<string>();
+  for (const tr of value.transitions) {
+    if (
+      !isRecord(tr) ||
+      !isString(tr.id) || tr.id.trim().length === 0 || tr.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+      !isString(tr.fromStateId) ||
+      !isString(tr.toStateId) ||
+      !isFiniteNumber(tr.priority) ||
+      !Number.isSafeInteger(tr.priority) ||
+      tr.priority < STATE_MACHINE_LIMITS.MIN_PRIORITY ||
+      tr.priority > STATE_MACHINE_LIMITS.MAX_PRIORITY ||
+      typeof tr.hasExitTime !== 'boolean' ||
+      !isFiniteNumber(tr.durationMs) ||
+      !Number.isSafeInteger(tr.durationMs) ||
+      tr.durationMs < STATE_MACHINE_LIMITS.MIN_DURATION_MS ||
+      tr.durationMs > STATE_MACHINE_LIMITS.MAX_DURATION_MS ||
+      !Array.isArray(tr.conditions) ||
+      tr.conditions.length > STATE_MACHINE_LIMITS.MAX_CONDITIONS_PER_TRANSITION
+    ) {
+      return false;
+    }
+    if (transitionIds.has(tr.id)) return false;
+    if (tr.fromStateId !== STATE_MACHINE_ANY_STATE_ID && !stateIds.has(tr.fromStateId)) return false;
+    if (tr.toStateId !== STATE_MACHINE_EXIT_STATE_ID && !stateIds.has(tr.toStateId)) return false;
+    if (
+      tr.exitTimeNormalized !== undefined &&
+      (!isFiniteNumber(tr.exitTimeNormalized) || tr.exitTimeNormalized < 0 || tr.exitTimeNormalized > 1)
+    ) {
+      return false;
+    }
+    if (tr.easing !== undefined && !isAnimationEasing(tr.easing)) return false;
+    if (
+      tr.interruptionPolicy !== undefined &&
+      (!isString(tr.interruptionPolicy) ||
+        !STATE_TRANSITION_INTERRUPTION_POLICIES.has(tr.interruptionPolicy as StateTransitionInterruptionPolicy))
+    ) {
+      return false;
+    }
+    if (tr.canTransitionToSelf !== undefined && typeof tr.canTransitionToSelf !== 'boolean') {
+      return false;
+    }
+
+    // Unconditional transition rules (Section 9.1)
+    if (tr.fromStateId === STATE_MACHINE_ANY_STATE_ID && tr.conditions.length === 0) {
+      return false;
+    }
+    if (tr.fromStateId !== STATE_MACHINE_ANY_STATE_ID && tr.conditions.length === 0 && !tr.hasExitTime) {
+      return false;
+    }
+
+    const condIds = new Set<string>();
+    for (const cond of tr.conditions) {
+      if (
+        !isRecord(cond) ||
+        !isString(cond.id) || cond.id.trim().length === 0 || cond.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+        !isString(cond.parameterId) ||
+        !isString(cond.op)
+      ) {
+        return false;
+      }
+      if (condIds.has(cond.id)) return false;
+      const param = paramById.get(cond.parameterId);
+      if (!param) return false;
+      const op = cond.op as StateConditionOperator;
+      if (param.type === 'boolean') {
+        if (!BOOLEAN_CONDITION_OPERATORS.has(op) || cond.value !== undefined) return false;
+      } else if (param.type === 'trigger') {
+        if (!TRIGGER_CONDITION_OPERATORS.has(op) || cond.value !== undefined) return false;
+      } else {
+        if (!NUMBER_CONDITION_OPERATORS.has(op) || !isFiniteNumber(cond.value)) return false;
+      }
+      condIds.add(cond.id);
+    }
+
+    transitionIds.add(tr.id);
+  }
+
+  return true;
+}
+
+export function isAnimationStateMachineList(
+  value: unknown,
+  maxCount: number = STATE_MACHINE_LIMITS.MAX_MACHINES_PER_PROJECT,
+): value is AnimationStateMachine[] {
+  if (!Array.isArray(value) || value.length > maxCount) return false;
+  const ids = new Set<string>();
+  for (const item of value) {
+    if (!isAnimationStateMachine(item)) return false;
+    if (ids.has(item.id)) return false;
+    ids.add(item.id);
+  }
+  return true;
+}
+
+function validateStateMachineScopeReferences(
+  machines: readonly AnimationStateMachine[],
+  options: {
+    scope: 'page' | 'component';
+    ownerLabel: string;
+    validPageIds?: ReadonlySet<string>;
+    clips: readonly AnimationClip[] | undefined;
+  },
+): string | null {
+  const countByPage = new Map<string, number>();
+  const enabledByPage = new Set<string>();
+  const clipIdsByPage = new Map<string, Set<string>>();
+
+  for (const clip of options.clips ?? []) {
+    const key = options.scope === 'component' ? 'component-master' : clip.pageId;
+    let bucket = clipIdsByPage.get(key);
+    if (!bucket) {
+      bucket = new Set<string>();
+      clipIdsByPage.set(key, bucket);
+    }
+    bucket.add(clip.id);
+  }
+
+  for (const machine of machines) {
+    if (options.scope === 'component') {
+      if (machine.pageId !== 'component-master') {
+        return `State machine "${machine.name}" in ${options.ownerLabel} must use pageId "component-master".`;
+      }
+    } else if (!options.validPageIds || !options.validPageIds.has(machine.pageId)) {
+      return `State machine "${machine.name}" references missing page "${machine.pageId}".`;
+    }
+
+    const pageCount = (countByPage.get(machine.pageId) ?? 0) + 1;
+    if (pageCount > STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER) {
+      return `Owner "${machine.pageId}" in ${options.ownerLabel} exceeds maximum of ${STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER} state machines.`;
+    }
+    countByPage.set(machine.pageId, pageCount);
+
+    if (machine.enabled) {
+      if (enabledByPage.has(machine.pageId)) {
+        return `Owner "${machine.pageId}" in ${options.ownerLabel} cannot have more than one enabled state machine.`;
+      }
+      enabledByPage.add(machine.pageId);
+    }
+
+    const validClipIds = clipIdsByPage.get(machine.pageId);
+    for (const st of machine.states) {
+      if (st.clipId !== null && (!validClipIds || !validClipIds.has(st.clipId))) {
+        return `State machine "${machine.name}" in ${options.ownerLabel} references missing or out-of-scope clip "${st.clipId}" on state "${st.name}".`;
+      }
+    }
+  }
+  return null;
+}
+
 function validateComponentInstanceReference(
   node: Extract<DesignNode, { type: 'component-instance' }>,
   ownerLabel: string,
@@ -2284,6 +2550,19 @@ export function validateProject(input: unknown): ValidationResult {
           return { ok: false, error: compBoneRefError };
         }
       }
+      if (component.stateMachines !== undefined) {
+        if (!isAnimationStateMachineList(component.stateMachines, STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER)) {
+          return { ok: false, error: `Component "${component.name}" contains invalid animation state machines.` };
+        }
+        const compSmRefError = validateStateMachineScopeReferences(component.stateMachines, {
+          scope: 'component',
+          ownerLabel: `component "${component.name}"`,
+          clips: component.animations as AnimationClip[] | undefined,
+        });
+        if (compSmRefError) {
+          return { ok: false, error: compSmRefError };
+        }
+      }
       if (component.scope !== undefined && component.scope !== 'global' && component.scope !== 'local') {
         return { ok: false, error: `Component "${component.name}" contains an invalid scope.` };
       }
@@ -2397,6 +2676,42 @@ export function validateProject(input: unknown): ValidationResult {
     }
   }
 
+  if (input.stateMachines !== undefined) {
+    const smFrozen = deeplyFrozenObjects.has(input.stateMachines as object);
+    const animFrozenForSm = input.animations === undefined || deeplyFrozenObjects.has(input.animations as object);
+    const cachedSmCtx = smFrozen
+      ? validatedFrozenStateMachinesContext.get(input.stateMachines as object)
+      : undefined;
+    const smContextValid = Boolean(
+      smFrozen &&
+      pagesFrozen &&
+      animFrozenForSm &&
+      cachedSmCtx &&
+      cachedSmCtx.pages === input.pages &&
+      cachedSmCtx.animations === input.animations,
+    );
+    if (!smContextValid) {
+      if (!isAnimationStateMachineList(input.stateMachines, STATE_MACHINE_LIMITS.MAX_MACHINES_PER_PROJECT)) {
+        return { ok: false, error: 'Project state machines contain invalid states, parameters, transitions, or duplicate IDs.' };
+      }
+      const pageSmRefError = validateStateMachineScopeReferences(input.stateMachines, {
+        scope: 'page',
+        ownerLabel: 'project',
+        validPageIds: pageIds,
+        clips: input.animations as AnimationClip[] | undefined,
+      });
+      if (pageSmRefError) {
+        return { ok: false, error: pageSmRefError };
+      }
+      if (smFrozen && pagesFrozen && animFrozenForSm) {
+        validatedFrozenStateMachinesContext.set(input.stateMachines as object, {
+          pages: input.pages,
+          animations: input.animations,
+        });
+      }
+    }
+  }
+
   if (input.customEasings !== undefined) {
     if (!isCustomEasingPresetList(input.customEasings)) {
       return { ok: false, error: 'Project custom easing presets contain invalid curve definitions or duplicate IDs.' };
@@ -2479,6 +2794,7 @@ export function validateProjectIncremental(
     candidateInput.designTokens === previousValidProject.designTokens &&
     candidateInput.codeModules === previousValidProject.codeModules &&
     candidateInput.animations === previousValidProject.animations &&
+    candidateInput.stateMachines === previousValidProject.stateMachines &&
     candidateInput.customEasings === previousValidProject.customEasings &&
     candidateInput.logicFramePresets === previousValidProject.logicFramePresets &&
     isMetadata(candidateInput.metadata) &&

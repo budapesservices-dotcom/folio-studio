@@ -1,7 +1,11 @@
 import { createDocumentAstView } from '../../core/document/ast';
 import type { BoneAnimationRecoveryReport } from '../../core/document/boneAnimationModel';
+import type { StateMachineRecoveryReport } from '../../core/document/stateMachineModel';
 import { getLayerPanelRows } from '../../core/document/layers';
-import { getProjectRecoveryReport } from '../../core/document/migrations';
+import {
+  getProjectRecoveryReport,
+  getStateMachineRecoveryReport,
+} from '../../core/document/migrations';
 import { getActivePage } from '../../core/document/project';
 import { getProjectDesignTokens } from '../../core/document/tokens';
 import type { DesignNode, FolioProject } from '../../core/document/types';
@@ -54,6 +58,7 @@ export interface ProjectHealthSnapshot {
   readonly themeCount: number;
   readonly logicGraphCount: number;
   readonly animationClipCount: number;
+  readonly stateMachineCount: number;
   readonly customCodeModuleCount: number;
   readonly spatialCullingActive: boolean;
   readonly spatialCullingThreshold: number;
@@ -63,6 +68,7 @@ export interface ProjectHealthSnapshot {
   readonly computeKernels: ComputeKernelRuntimeStatus;
   readonly nodeBreakdown: NodeTypeBreakdown;
   readonly boneAnimationRecovery: BoneAnimationRecoveryReport | null;
+  readonly stateMachineRecovery: StateMachineRecoveryReport | null;
   readonly checks: readonly ProjectHealthCheck[];
 }
 
@@ -234,6 +240,10 @@ export function analyzeProjectHealth(
 
   const totalOrphanMotionTracks = orphanAnimationTracks + orphanBoneTracks;
   const boneAnimationRecovery = getProjectRecoveryReport(project.metadata.id);
+  const stateMachineRecovery = getStateMachineRecoveryReport(project.metadata.id);
+  const stateMachineCount =
+    (project.stateMachines?.length ?? 0) +
+    project.components.reduce((sum, comp) => sum + (comp.stateMachines?.length ?? 0), 0);
   const computeKernels = getComputeKernelRuntimeStatus();
 
   const checks: ProjectHealthCheck[] = [
@@ -310,6 +320,18 @@ export function analyzeProjectHealth(
     });
   }
 
+  if (stateMachineRecovery && stateMachineRecovery.recovered) {
+    checks.push({
+      id: 'state-machine-recovery',
+      label: 'Animation State Machine Recovery',
+      status:
+        stateMachineRecovery.droppedMachineCount > 0 || stateMachineRecovery.droppedTransitionCount > 0
+          ? 'warning'
+          : 'healthy',
+      summary: `Recovered state machines: ${stateMachineRecovery.droppedMachineCount} dropped machine(s), ${stateMachineRecovery.unboundClipStateCount} unbound clip(s), ${stateMachineRecovery.repairedDefaultStateCount} repaired default state(s), ${stateMachineRecovery.droppedTransitionCount} dropped transition(s).`,
+    });
+  }
+
   return {
     projectName: project.metadata.name,
     activePageId: activePage.id,
@@ -324,6 +346,7 @@ export function analyzeProjectHealth(
     themeCount: designTokens.themes.length,
     logicGraphCount: project.logicGraphs.length,
     animationClipCount: project.animations?.length ?? 0,
+    stateMachineCount,
     customCodeModuleCount: project.codeModules?.length ?? 0,
     spatialCullingActive: activeNodes.length >= SPATIAL_CULLING_THRESHOLD,
     spatialCullingThreshold: SPATIAL_CULLING_THRESHOLD,
@@ -333,6 +356,7 @@ export function analyzeProjectHealth(
     computeKernels,
     nodeBreakdown,
     boneAnimationRecovery,
+    stateMachineRecovery,
     checks,
   };
 }

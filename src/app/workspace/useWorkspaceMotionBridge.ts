@@ -9,6 +9,7 @@ import { isComponentAnimationContextActive } from './animationWorkspaceModel';
 import { createMotionAutoKeyBridge } from './motionAutoKeyBridge';
 import { useAnimatedComponentsClock } from './useAnimatedComponentsClock';
 import { useMotionPlayback } from './useMotionPlayback';
+import { useStateMachinePlayback } from './useStateMachinePlayback';
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
 
@@ -126,14 +127,34 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     onNotice,
   });
 
-  const isActiveMotionPose = motion.isMotionSurfaceActive && (motion.previewActive || motion.isPlaying);
+  const stateMachine = useStateMachinePlayback({
+    workspaceScope: effectiveMotionScope,
+    scopeContextId: effectiveMotionScope === 'component' ? editingComponentId : activeMotionPage.id,
+    surfaceActive: Boolean(motion.isMotionSurfaceActive),
+    project: activeMotionProject,
+    activePage: activeMotionPage,
+    pageClips: motion.pageClips,
+    rigPosesByRigId: activeRigPosesByRigId,
+    commandClient: activeMotionCommandClient,
+    onNotice,
+  });
+
+  const isLiveStateMachinePose = stateMachine.isLivePlaying && stateMachine.evaluatedDocument !== null;
+  const isActiveMotionPose =
+    isLiveStateMachinePose || (motion.isMotionSurfaceActive && (motion.previewActive || motion.isPlaying));
+  const activeScopeEvaluatedDocument = isLiveStateMachinePose && stateMachine.evaluatedDocument
+    ? stateMachine.evaluatedDocument
+    : motion.animatedMainDocument;
+  const activeScopeEvaluatedRigs = isLiveStateMachinePose
+    ? stateMachine.evaluatedRigs
+    : motion.evaluatedRigs;
   const animatedActiveNodesById = useMemo(
     () => (
       isActiveMotionPose
-        ? new Map(motion.animatedMainDocument.nodes.map((node) => [node.id, node]))
+        ? new Map(activeScopeEvaluatedDocument.nodes.map((node) => [node.id, node]))
         : null
     ),
-    [isActiveMotionPose, motion.animatedMainDocument.nodes],
+    [isActiveMotionPose, activeScopeEvaluatedDocument.nodes],
   );
   const inspectorSelectedNode = isActiveMotionPose && selectedNode && animatedActiveNodesById
     ? (animatedActiveNodesById.get(selectedNode.id) ?? selectedNode)
@@ -217,13 +238,13 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
   }, [effectiveMotionScope, componentDocument, componentRigPosesByRigId]);
 
   const mainCanvasDocument =
-    effectiveMotionScope === 'main' ? motion.animatedMainDocument : inactiveMainRigEvaluation.document;
+    effectiveMotionScope === 'main' ? activeScopeEvaluatedDocument : inactiveMainRigEvaluation.document;
   const componentCanvasDocument =
-    effectiveMotionScope === 'component' ? motion.animatedMainDocument : inactiveComponentRigEvaluation.document;
+    effectiveMotionScope === 'component' ? activeScopeEvaluatedDocument : inactiveComponentRigEvaluation.document;
   const evaluatedMainRigs =
-    effectiveMotionScope === 'main' ? motion.evaluatedRigs : inactiveMainRigEvaluation.rigs;
+    effectiveMotionScope === 'main' ? activeScopeEvaluatedRigs : inactiveMainRigEvaluation.rigs;
   const evaluatedComponentRigs =
-    effectiveMotionScope === 'component' ? motion.evaluatedRigs : inactiveComponentRigEvaluation.rigs;
+    effectiveMotionScope === 'component' ? activeScopeEvaluatedRigs : inactiveComponentRigEvaluation.rigs;
 
   return {
     effectiveMotionScope,
@@ -232,6 +253,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     activeMotionSelectedNodeIds,
     motionExportProject,
     motion,
+    stateMachine,
     inspectorSelectedNode,
     inspectorSelectedNodes,
     motionAutoKeyBridge,

@@ -496,6 +496,7 @@ export function App() {
     activeMotionPage,
     motionExportProject,
     motion,
+    stateMachine,
     inspectorSelectedNode,
     inspectorSelectedNodes,
     motionAutoKeyBridge,
@@ -591,19 +592,21 @@ export function App() {
   const closeComponentAnimationSurface = useCallback(() => {
     motion.pause();
     motion.exitPreview();
+    stateMachine.stopLivePlay();
     windows.closeAnimationWorkspace();
-  }, [motion, windows]);
+  }, [motion, stateMachine, windows]);
 
   const switchAnimationToComponentDesign = useCallback(() => {
     motion.pause();
     motion.exitPreview();
+    stateMachine.stopLivePlay();
     windows.closeAnimationWorkspace({ preserveEditor: true });
     if (componentMaster.editingComponent) {
       componentMaster.openMasterComponent(componentMaster.editingComponent);
     } else {
       windows.openComponentCanvas();
     }
-  }, [motion, windows, componentMaster]);
+  }, [motion, stateMachine, windows, componentMaster]);
 
   const chromeActions = useWorkspaceChromeActions({
     projectName: state.project.metadata.name,
@@ -1018,6 +1021,7 @@ export function App() {
         componentMaster={componentMaster}
         quickInteractions={quickInteractions}
         motion={motion}
+        stateMachine={stateMachine}
         motionAutoKeyBridge={motionAutoKeyBridge}
         pathStudio={pathStudio}
         componentCanvasContextMenuExtras={componentCanvasContextMenuExtras}

@@ -213,6 +213,37 @@ export {
   type BoneAnimationExportWarning,
 } from './videoExport';
 
+export {
+  STATE_MACHINE_SNAPSHOT_SOURCE_ID,
+  createStateMachineRuntimeState,
+  fireStateMachineTrigger,
+  getPreparedStateMachine,
+  resetStateMachineRuntime,
+  resolveStateEffectiveLoop,
+  setStateMachineParameter,
+  stepStateMachine,
+  type ActiveStateTransition,
+  type PreparedStateMachine,
+  type StateMachineFrozenPoseSnapshot,
+  type StateMachineInterruptedBlendDescriptor,
+  type StateMachineRecoveryWarning,
+  type StateMachineRecoveryWarningCode,
+  type StateMachineRuntimeState,
+  type StateMachineStepEvent,
+  type StateMachineStepInputs,
+  type StateMachineStepResult,
+} from './stateMachine';
+
+export {
+  blendDocumentRigPoses,
+  blendVisualMotionPoses,
+  evaluateStateMachineOnComponentInstance,
+  evaluateStateMachineOnDocument,
+  type EvaluateStateMachineDocumentOptions,
+  type StateMachineComponentInstanceEvaluationResult,
+  type StateMachineDocumentEvaluationResult,
+} from './stateMachineEvaluator';
+
 
 
 

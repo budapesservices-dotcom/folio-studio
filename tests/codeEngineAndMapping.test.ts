@@ -475,8 +475,8 @@ describe('Tahap 3 — Mapped Round-Trip Sync & Custom Code Preservation via Nati
   it('persists Custom & Extension codeModules via code.update-modules with Undo/Redo and preserves them across Canvas visual edits', () => {
     expect(Object.keys(NATIVE_COMMAND_REGISTRY).length).toBe(14);
     const allCommandTypes = Object.keys(ALL_NATIVE_COMMAND_REGISTRY);
-    expect(allCommandTypes.length).toBe(52);
-    expect(new Set(allCommandTypes).size).toBe(52);
+    expect(allCommandTypes.length).toBe(55);
+    expect(new Set(allCommandTypes).size).toBe(55);
     expect(ALL_NATIVE_COMMAND_REGISTRY['animation.update-custom-easings']).toBeDefined();
     expect(ALL_NATIVE_COMMAND_REGISTRY['document.set-size']).toBeDefined();
     expect(ALL_NATIVE_COMMAND_REGISTRY['app.create']).toBeDefined();
@@ -484,6 +484,9 @@ describe('Tahap 3 — Mapped Round-Trip Sync & Custom Code Preservation via Nati
     expect(ALL_NATIVE_COMMAND_REGISTRY['rig.create']).toBeDefined();
     expect(ALL_NATIVE_COMMAND_REGISTRY['rig.update']).toBeDefined();
     expect(ALL_NATIVE_COMMAND_REGISTRY['rig.delete']).toBeDefined();
+    expect(ALL_NATIVE_COMMAND_REGISTRY['state-machine.create']).toBeDefined();
+    expect(ALL_NATIVE_COMMAND_REGISTRY['state-machine.update']).toBeDefined();
+    expect(ALL_NATIVE_COMMAND_REGISTRY['state-machine.delete']).toBeDefined();
 
     const project = createInitialProject('Sync Demo');
     const store = createCanonicalEditorStore(createEditorState(project));

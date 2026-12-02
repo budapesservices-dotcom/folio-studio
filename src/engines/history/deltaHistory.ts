@@ -1,5 +1,6 @@
 import type {
   AnimationClip,
+  AnimationStateMachine,
   AssetReference,
   CodeModuleRecord,
   ComponentDefinition,
@@ -89,6 +90,9 @@ export interface ProjectDelta {
   readonly animationsChanged?: boolean;
   readonly animationsBefore?: readonly AnimationClip[];
   readonly animationsAfter?: readonly AnimationClip[];
+  readonly stateMachinesChanged?: boolean;
+  readonly stateMachinesBefore?: readonly AnimationStateMachine[];
+  readonly stateMachinesAfter?: readonly AnimationStateMachine[];
   readonly customEasingsChanged?: boolean;
   readonly customEasingsBefore?: readonly CustomEasingPreset[];
   readonly customEasingsAfter?: readonly CustomEasingPreset[];
@@ -366,6 +370,7 @@ export function isProjectDeltaEmpty(delta: ProjectDelta): boolean {
     !delta.logicGraphsChanged &&
     !delta.assetsChanged &&
     !delta.animationsChanged &&
+    !delta.stateMachinesChanged &&
     !delta.customEasingsChanged &&
     !delta.logicFramePresetsChanged
   );
@@ -457,6 +462,9 @@ export function computeProjectDelta(
   const logicGraphsChanged = before.logicGraphs !== after.logicGraphs && !areValuesDeepEqual(before.logicGraphs, after.logicGraphs);
   const assetsChanged = before.assets !== after.assets && !areValuesDeepEqual(before.assets, after.assets);
   const animationsChanged = before.animations !== after.animations && !areValuesDeepEqual(before.animations, after.animations);
+  const stateMachinesChanged =
+    before.stateMachines !== after.stateMachines &&
+    !areValuesDeepEqual(before.stateMachines, after.stateMachines);
   const customEasingsChanged =
     before.customEasings !== after.customEasings &&
     !areValuesDeepEqual(before.customEasings, after.customEasings);
@@ -482,6 +490,7 @@ export function computeProjectDelta(
     logicGraphsChanged ||
     assetsChanged ||
     animationsChanged ||
+    stateMachinesChanged ||
     customEasingsChanged ||
     logicFramePresetsChanged;
 
@@ -553,6 +562,13 @@ export function computeProjectDelta(
           animationsChanged: true,
           animationsBefore: before.animations,
           animationsAfter: after.animations,
+        }
+      : {}),
+    ...(stateMachinesChanged
+      ? {
+          stateMachinesChanged: true,
+          stateMachinesBefore: before.stateMachines,
+          stateMachinesAfter: after.stateMachines,
         }
       : {}),
     ...(customEasingsChanged
@@ -710,6 +726,13 @@ export function applyProjectDelta(
     else nextProject.animations = [...nextAnimations];
   }
 
+  if (delta.stateMachinesChanged) {
+    const nextStateMachines =
+      direction === 'forward' ? delta.stateMachinesAfter : delta.stateMachinesBefore;
+    if (nextStateMachines === undefined) delete nextProject.stateMachines;
+    else nextProject.stateMachines = [...nextStateMachines];
+  }
+
   if (delta.customEasingsChanged) {
     const nextCustomEasings =
       direction === 'forward' ? delta.customEasingsAfter : delta.customEasingsBefore;
@@ -771,6 +794,7 @@ export function mergeCoalescedProjectDelta(
     !previousDelta.logicGraphsChanged &&
     !previousDelta.assetsChanged &&
     !previousDelta.animationsChanged &&
+    !previousDelta.stateMachinesChanged &&
     !previousDelta.customEasingsChanged &&
     !previousDelta.logicFramePresetsChanged &&
     currentProject.activePageId === nextProject.activePageId &&
@@ -782,6 +806,7 @@ export function mergeCoalescedProjectDelta(
     currentProject.logicGraphs === nextProject.logicGraphs &&
     currentProject.assets === nextProject.assets &&
     currentProject.animations === nextProject.animations &&
+    currentProject.stateMachines === nextProject.stateMachines &&
     currentProject.customEasings === nextProject.customEasings &&
     currentProject.logicFramePresets === nextProject.logicFramePresets &&
     currentProject.pages.length === nextProject.pages.length;

@@ -4,6 +4,11 @@ import {
   type BoneAnimationRecoveryReport,
 } from './boneAnimationModel';
 import {
+  createEmptyStateMachineRecoveryReport,
+  recoverLegacyStateMachinesOnRawProject,
+  type StateMachineRecoveryReport,
+} from './stateMachineModel';
+import {
   sanitizeLogicNodeDataRecord,
   sanitizeNetworkSettingsForPersistence,
 } from './networkSecrets';
@@ -165,6 +170,7 @@ export interface ProjectMigrationResult {
   readonly project: FolioProject;
   readonly mutated: boolean;
   readonly boneAnimationRecovery: BoneAnimationRecoveryReport;
+  readonly stateMachineRecovery: StateMachineRecoveryReport;
 }
 
 const EMPTY_BONE_RECOVERY_REPORT: BoneAnimationRecoveryReport = Object.freeze({
@@ -174,8 +180,13 @@ const EMPTY_BONE_RECOVERY_REPORT: BoneAnimationRecoveryReport = Object.freeze({
   mutated: false,
 });
 
+const EMPTY_STATE_MACHINE_RECOVERY_REPORT: StateMachineRecoveryReport = Object.freeze(
+  createEmptyStateMachineRecoveryReport(),
+);
+
 const MAX_RECORDED_RECOVERY_PROJECTS = 32;
 const projectRecoveryReportsByProjectId = new Map<string, BoneAnimationRecoveryReport>();
+const projectStateMachineRecoveryByProjectId = new Map<string, StateMachineRecoveryReport>();
 
 /** Records a project's latest migration/recovery report so Folio's existing Diagnostics system can surface it. */
 export function recordProjectRecoveryReport(
@@ -198,9 +209,30 @@ export function recordProjectRecoveryReport(
   });
 }
 
+/** Records a project's latest State Machine recovery report for Diagnostics. */
+export function recordStateMachineRecoveryReport(
+  projectId: string,
+  report: StateMachineRecoveryReport,
+): void {
+  if (!projectId) return;
+  if (!report.recovered && report.notices.length === 0) return;
+  if (projectStateMachineRecoveryByProjectId.size >= MAX_RECORDED_RECOVERY_PROJECTS) {
+    const oldestKey = projectStateMachineRecoveryByProjectId.keys().next().value;
+    if (oldestKey !== undefined) {
+      projectStateMachineRecoveryByProjectId.delete(oldestKey);
+    }
+  }
+  projectStateMachineRecoveryByProjectId.set(projectId, report);
+}
+
 /** Reads the latest recorded bone animation recovery report for `projectId` (used by `studioProfiler`). */
 export function getProjectRecoveryReport(projectId: string): BoneAnimationRecoveryReport | null {
   return projectRecoveryReportsByProjectId.get(projectId) ?? null;
+}
+
+/** Reads the latest recorded state machine recovery report for `projectId` (used by `studioProfiler`). */
+export function getStateMachineRecoveryReport(projectId: string): StateMachineRecoveryReport | null {
+  return projectStateMachineRecoveryByProjectId.get(projectId) ?? null;
 }
 
 /** Marks a previously recorded recovery report as durably persisted back to local storage. */
@@ -217,8 +249,10 @@ export function markProjectRecoveryPersisted(projectId: string): void {
 export function clearProjectRecoveryReport(projectId?: string): void {
   if (projectId === undefined) {
     projectRecoveryReportsByProjectId.clear();
+    projectStateMachineRecoveryByProjectId.clear();
   } else {
     projectRecoveryReportsByProjectId.delete(projectId);
+    projectStateMachineRecoveryByProjectId.delete(projectId);
   }
 }
 
@@ -348,6 +382,7 @@ export function migrateProjectToV2WithReport(
       project: migrateProjectV1ToV2(input as FolioProjectV1),
       mutated: true,
       boneAnimationRecovery: EMPTY_BONE_RECOVERY_REPORT,
+      stateMachineRecovery: EMPTY_STATE_MACHINE_RECOVERY_REPORT,
     };
   }
   if (version === FOLIO_FORMAT_VERSION) {
@@ -357,6 +392,11 @@ export function migrateProjectToV2WithReport(
     const boneRecovery = recoverLegacyBoneAnimations(afterNetwork);
     let candidate = boneRecovery.candidate;
     if (boneRecovery.report.mutated) {
+      mutated = true;
+    }
+    const smRecovery = recoverLegacyStateMachinesOnRawProject(candidate);
+    if (smRecovery.project !== candidate) {
+      candidate = smRecovery.project as Record<string, unknown>;
       mutated = true;
     }
     if (Array.isArray(candidate.pages) && candidate.pages.length > 0) {
@@ -376,10 +416,14 @@ export function migrateProjectToV2WithReport(
     if (options.recordDiagnostics !== false && boneRecovery.report.entries.length > 0) {
       recordProjectRecoveryReport(project.metadata.id, boneRecovery.report);
     }
+    if (options.recordDiagnostics !== false && smRecovery.report.recovered) {
+      recordStateMachineRecoveryReport(project.metadata.id, smRecovery.report);
+    }
     return {
       project,
       mutated,
       boneAnimationRecovery: boneRecovery.report,
+      stateMachineRecovery: smRecovery.report,
     };
   }
 

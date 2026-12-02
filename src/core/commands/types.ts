@@ -3,6 +3,7 @@ import type { LayerDropPosition } from '../document/layers';
 import type { SelectSimilarCriterion } from '../document/selectionQueries';
 import type {
   AnimationClip,
+  AnimationStateMachine,
   AssetReference,
   CodeModuleRecord,
   ComponentDefinition,
@@ -151,6 +152,7 @@ export interface ComponentSyncDocumentPayload {
   componentId: string;
   document: FolioDocument;
   animations?: AnimationClip[];
+  stateMachines?: AnimationStateMachine[];
   updatedAt: string;
   expectedUpdatedAt: string;
   expectedMasterDocument: FolioDocument;
@@ -225,6 +227,20 @@ export interface AnimationDeleteClipPayload {
 
 export interface AnimationUpdateCustomEasingsPayload {
   customEasings: CustomEasingPreset[];
+}
+
+export interface StateMachineCreatePayload {
+  stateMachine: AnimationStateMachine;
+}
+
+export interface StateMachineUpdatePayload {
+  stateMachine: AnimationStateMachine;
+  /** Optional coalesce key so continuous state-machine edits merge into a single Undo/Redo step. */
+  coalesceKey?: string;
+}
+
+export interface StateMachineDeletePayload {
+  stateMachineId: string;
 }
 
 export interface RigCreatePayload {
@@ -377,6 +393,9 @@ export type AnimationCreateClipCommand = NativeCommandEnvelope<'animation.create
 export type AnimationUpdateClipCommand = NativeCommandEnvelope<'animation.update-clip', AnimationUpdateClipPayload>;
 export type AnimationDeleteClipCommand = NativeCommandEnvelope<'animation.delete-clip', AnimationDeleteClipPayload>;
 export type AnimationUpdateCustomEasingsCommand = NativeCommandEnvelope<'animation.update-custom-easings', AnimationUpdateCustomEasingsPayload>;
+export type StateMachineCreateCommand = NativeCommandEnvelope<'state-machine.create', StateMachineCreatePayload>;
+export type StateMachineUpdateCommand = NativeCommandEnvelope<'state-machine.update', StateMachineUpdatePayload>;
+export type StateMachineDeleteCommand = NativeCommandEnvelope<'state-machine.delete', StateMachineDeletePayload>;
 export type RigCreateCommand = NativeCommandEnvelope<'rig.create', RigCreatePayload>;
 export type RigUpdateCommand = NativeCommandEnvelope<'rig.update', RigUpdatePayload>;
 export type RigDeleteCommand = NativeCommandEnvelope<'rig.delete', RigDeletePayload>;
@@ -446,6 +465,9 @@ export type ExtendedNativeCommand =
   | AnimationUpdateClipCommand
   | AnimationDeleteClipCommand
   | AnimationUpdateCustomEasingsCommand
+  | StateMachineCreateCommand
+  | StateMachineUpdateCommand
+  | StateMachineDeleteCommand
   | RigCreateCommand
   | RigUpdateCommand
   | RigDeleteCommand
@@ -487,6 +509,9 @@ export type NativeCommandPayload =
   | AnimationUpdateClipPayload
   | AnimationDeleteClipPayload
   | AnimationUpdateCustomEasingsPayload
+  | StateMachineCreatePayload
+  | StateMachineUpdatePayload
+  | StateMachineDeletePayload
   | RigCreatePayload
   | RigUpdatePayload
   | RigDeletePayload

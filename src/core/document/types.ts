@@ -714,6 +714,8 @@ export interface ComponentDefinition {
   nodeLogicEnabled?: boolean;
   /** Optional Motion Timeline clips authored in Component Canvas so saved instances animate as 1 unified object. */
   animations?: AnimationClip[];
+  /** Optional Native Animation State Machines (Phase 2E) scoped to this Component Master. */
+  stateMachines?: AnimationStateMachine[];
   /** Project-wide Global component (default) or application-scoped Local component. */
   scope?: ComponentScope;
   /** Owning application ID when scope === 'local'. */
@@ -1356,6 +1358,126 @@ export type RigPoseMap = Record<string, BonePose>;
 /** Map of permanent `rigId` -> `RigPoseMap` for document-level rig evaluation. */
 export type DocumentRigPoseInput = Record<string, RigPoseMap>;
 
+/** Reserved pseudo-state IDs for Native Animation State Machine v1. */
+export const STATE_MACHINE_ANY_STATE_ID = '__any__' as const;
+export const STATE_MACHINE_EXIT_STATE_ID = '__exit__' as const;
+export const STATE_MACHINE_SCHEMA_VERSION = 1 as const;
+
+export type StateMachineParameterType = 'boolean' | 'number' | 'trigger';
+
+export interface StateMachineBooleanParameter {
+  id: string;
+  name: string;
+  type: 'boolean';
+  defaultValue: boolean;
+}
+
+export interface StateMachineNumberParameter {
+  id: string;
+  name: string;
+  type: 'number';
+  defaultValue: number;
+  min?: number;
+  max?: number;
+}
+
+export interface StateMachineTriggerParameter {
+  id: string;
+  name: string;
+  type: 'trigger';
+}
+
+export type StateMachineParameter =
+  | StateMachineBooleanParameter
+  | StateMachineNumberParameter
+  | StateMachineTriggerParameter;
+
+export type StateConditionOperator =
+  | 'isTrue'
+  | 'isFalse'
+  | 'eq'
+  | 'neq'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'fired';
+
+export interface StateTransitionCondition {
+  id: string;
+  parameterId: string;
+  op: StateConditionOperator;
+  /** Required for numeric comparison operators (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`). Ignored for `isTrue`, `isFalse`, `fired`. */
+  value?: number;
+}
+
+export type StatePlaybackMode = 'clip-default' | 'loop' | 'once' | 'hold';
+export type StateExitBehavior = 'hold-last-pose' | 'reset-to-rest' | 'restart-entry';
+export type StateTransitionInterruptionPolicy =
+  | 'none'
+  | 'source-only'
+  | 'destination-only'
+  | 'any';
+
+export interface AnimationStateNode {
+  /** Permanent stable state ID (never `__any__`, `__exit__`, or `__entry__`). */
+  id: string;
+  name: string;
+  /** Permanent `AnimationClip.id` in the same owner scope, or `null` for an empty/rest state. */
+  clipId: string | null;
+  /** Playback speed multiplier in `[0.1, 4.0]`. Defaults to `1`. */
+  speed?: number;
+  /** Overrides `clip.loop` when set; `'clip-default'` inherits `clip.loop`. */
+  playbackMode?: StatePlaybackMode;
+  /** Optional Phase 2E.2 visual editor node coordinates (ignored by runtime evaluator). */
+  editorPosition?: { x: number; y: number };
+}
+
+export interface StateTransition {
+  /** Permanent stable transition ID. */
+  id: string;
+  /** Source `AnimationStateNode.id` or `STATE_MACHINE_ANY_STATE_ID` (`'__any__'`). */
+  fromStateId: string;
+  /** Destination `AnimationStateNode.id` or `STATE_MACHINE_EXIT_STATE_ID` (`'__exit__'`). */
+  toStateId: string;
+  /** Higher integer wins first. Safe integer in `[-1000, 1000]`. Default `0`. */
+  priority: number;
+  /** Whether the source state must reach `exitTimeNormalized` before transitioning. */
+  hasExitTime: boolean;
+  /** Normalized source clip time in `[0, 1]` when `hasExitTime === true`. Default `1`. */
+  exitTimeNormalized?: number;
+  /** Cross-fade duration in milliseconds (`0` = instant cut). Safe integer in `[0, 10000]`. */
+  durationMs: number;
+  /** Easing curve for cross-fade progress `alpha` in `[0, 1]`. Default `'ease-in-out'`. */
+  easing?: AnimationEasing;
+  /** Policy governing whether an in-flight transition can be interrupted. Default `'none'`. */
+  interruptionPolicy?: StateTransitionInterruptionPolicy;
+  /** All conditions are combined with logical AND (`conditions.every(...)`). */
+  conditions: StateTransitionCondition[];
+  /** When `fromStateId === '__any__'`, whether transitioning to the already-active state is allowed. Default `false`. */
+  canTransitionToSelf?: boolean;
+}
+
+export interface AnimationStateMachine {
+  /** Permanent stable state machine ID. */
+  id: string;
+  name: string;
+  schemaVersion: typeof STATE_MACHINE_SCHEMA_VERSION;
+  /** Page ID for page-scoped machines, or `'component-master'` for component-scoped machines. */
+  pageId: string;
+  /** Whether this state machine is enabled as the active controller for its scope. */
+  enabled: boolean;
+  /** Permanent `AnimationStateNode.id` entered at `t = 0` or on `reset()`. */
+  defaultStateId: string;
+  /** Behavior when a transition targets `STATE_MACHINE_EXIT_STATE_ID` (`'__exit__'`). Default `'hold-last-pose'`. */
+  exitBehavior?: StateExitBehavior;
+  parameters: StateMachineParameter[];
+  states: AnimationStateNode[];
+  transitions: StateTransition[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** Unified native project. All workspace content belongs to this aggregate. */
 export interface FolioProjectV2 {
   format: typeof FOLIO_FORMAT;
@@ -1373,6 +1495,8 @@ export interface FolioProjectV2 {
   codeModules?: CodeModuleRecord[];
   /** Optional Motion & Animation timeline clips anchored to pages & stable node IDs. */
   animations?: AnimationClip[];
+  /** Optional Native Animation State Machines (Phase 2E) anchored to pages & clips. */
+  stateMachines?: AnimationStateMachine[];
   /** Optional reusable custom easing curves saved from the Motion Graph Editor. */
   customEasings?: CustomEasingPreset[];
   /** Optional reusable Smart Logic Frame presets saved by the user. */

@@ -1,5 +1,6 @@
 import type {
   AnimationClip,
+  AnimationStateMachine,
   AssetReference,
   CodeModuleRecord,
   ComponentDefinition,
@@ -36,6 +37,12 @@ import {
   cleanupBoneTracksForDocumentRigs,
   cleanupBoneTracksForUpdatedRig,
 } from '../core/document/boneAnimationModel';
+import {
+  cleanupStateMachinesForClips,
+  normalizeStateMachinesForComponentMaster,
+  stabilizeStateMachineTimestamps,
+  unbindDeletedClipFromStateMachines,
+} from '../core/document/stateMachineModel';
 import {
   applyProjectDelta,
   computeProjectDelta,
@@ -87,7 +94,7 @@ export type EditorAction =
   | { type: 'set-document-background'; background: string }
   | { type: 'set-document-size'; width: number; height: number }
   | { type: 'add-component'; component: ComponentDefinition }
-  | { type: 'sync-component-document'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string; document: FolioDocument; animations?: AnimationClip[]; updatedAt: string }
+  | { type: 'sync-component-document'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string; document: FolioDocument; animations?: AnimationClip[]; stateMachines?: AnimationStateMachine[]; updatedAt: string }
   | { type: 'rename-component'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string; name: string }
   | { type: 'delete-component'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string }
   | { type: 'update-component-contract'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string; variants?: ComponentVariantAxis[]; slots?: ComponentSlotDefinition[]; nodeLogicEnabled?: boolean }
@@ -101,6 +108,9 @@ export type EditorAction =
   | { type: 'update-animation-clip'; clip: AnimationClip; coalesceKey?: string }
   | { type: 'delete-animation-clip'; clipId: string }
   | { type: 'update-custom-easings'; customEasings: CustomEasingPreset[] }
+  | { type: 'create-state-machine'; stateMachine: AnimationStateMachine }
+  | { type: 'update-state-machine'; stateMachine: AnimationStateMachine; coalesceKey?: string }
+  | { type: 'delete-state-machine'; stateMachineId: string }
   | { type: 'create-rig'; address: DocumentAddress; rig: RigDefinition }
   | { type: 'update-rig'; address: DocumentAddress; rig: RigDefinition; coalesceKey?: string }
   | { type: 'delete-rig'; address: DocumentAddress; rigId: string }
@@ -769,7 +779,23 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         }
       }
       const animationsEqual = JSON.stringify(currentComponent.animations ?? []) === JSON.stringify(nextAnimations ?? []);
-      if (docsEqual && animationsEqual) return state;
+      const baseNextStateMachines = action.stateMachines !== undefined
+        ? (action.stateMachines.length > 0 ? action.stateMachines : undefined)
+        : currentComponent.stateMachines;
+      const normalizedStateMachines = normalizeStateMachinesForComponentMaster(baseNextStateMachines);
+      const cleanedStateMachines = cleanupStateMachinesForClips(
+        normalizedStateMachines,
+        nextAnimations,
+        action.updatedAt,
+      );
+      const nextStateMachines = stabilizeStateMachineTimestamps(
+        cleanedStateMachines,
+        currentComponent.stateMachines,
+        action.updatedAt,
+      );
+      const stateMachinesEqual =
+        JSON.stringify(currentComponent.stateMachines ?? []) === JSON.stringify(nextStateMachines ?? []);
+      if (docsEqual && animationsEqual && stateMachinesEqual) return state;
       const prunedBase = pruneComponentContractForDocument(currentComponent, cleanedDocument);
       const prunedComponent: ComponentDefinition = {
         ...prunedBase,
@@ -780,6 +806,11 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         prunedComponent.animations = nextAnimations;
       } else {
         delete prunedComponent.animations;
+      }
+      if (nextStateMachines && nextStateMachines.length > 0) {
+        prunedComponent.stateMachines = nextStateMachines;
+      } else {
+        delete prunedComponent.stateMachines;
       }
       const components = state.project.components.map((component) => {
         if (component.id === action.componentId) return prunedComponent;
@@ -1158,6 +1189,17 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       } else {
         delete nextProject.animations;
       }
+      if (state.project.stateMachines && state.project.stateMachines.length > 0) {
+        const now = new Date().toISOString();
+        const unboundMachines = unbindDeletedClipFromStateMachines(
+          state.project.stateMachines,
+          action.clipId,
+          now,
+        );
+        if (unboundMachines && unboundMachines !== state.project.stateMachines) {
+          nextProject.stateMachines = unboundMachines;
+        }
+      }
       return withSnapshot(state, touch(nextProject));
     }
 
@@ -1171,6 +1213,65 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         nextProject.customEasings = action.customEasings;
       } else {
         delete nextProject.customEasings;
+      }
+      return withSnapshot(state, touch(nextProject));
+    }
+
+    case 'create-state-machine': {
+      const currentMachines = state.project.stateMachines ?? [];
+      if (currentMachines.some((machine) => machine.id === action.stateMachine.id)) {
+        return state;
+      }
+      return withSnapshot(
+        state,
+        touch({
+          ...state.project,
+          stateMachines: [...currentMachines, action.stateMachine],
+        }),
+      );
+    }
+
+    case 'update-state-machine': {
+      const currentMachines = state.project.stateMachines ?? [];
+      const existing = currentMachines.find((machine) => machine.id === action.stateMachine.id);
+      if (!existing) return state;
+      if (JSON.stringify(existing) === JSON.stringify(action.stateMachine)) {
+        return state;
+      }
+      const touched = touch({
+        ...state.project,
+        stateMachines: currentMachines.map((machine) =>
+          machine.id === action.stateMachine.id ? action.stateMachine : machine,
+        ),
+      });
+      if (action.coalesceKey) {
+        const past = pushDeltaToPast(state, touched, action.coalesceKey);
+        const nextHistoryGroup =
+          past.length > 0 && past[past.length - 1].coalesceKey === action.coalesceKey
+            ? action.coalesceKey
+            : null;
+        return {
+          ...state,
+          project: touched,
+          past,
+          future: [],
+          historyGroup: nextHistoryGroup,
+        };
+      }
+      return withSnapshot(state, touched);
+    }
+
+    case 'delete-state-machine': {
+      const currentMachines = state.project.stateMachines ?? [];
+      if (!currentMachines.some((machine) => machine.id === action.stateMachineId)) {
+        return state;
+      }
+      const remaining = currentMachines.filter((machine) => machine.id !== action.stateMachineId);
+      const nextProject: FolioProject = { ...state.project };
+      if (remaining.length > 0) {
+        nextProject.stateMachines = remaining;
+      } else {
+        delete nextProject.stateMachines;
       }
       return withSnapshot(state, touch(nextProject));
     }
