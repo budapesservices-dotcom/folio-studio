@@ -161,8 +161,25 @@ function assertContent(content: unknown, kind: TemplateKind): asserts content is
     if (value === undefined) continue;
     if (!Array.isArray(value)) throw new Error(`Template content "${key}" must be an array.`);
     if (value.length > 50_000) throw new Error(`Template content "${key}" exceeds the item limit.`);
-    if (value.some((item) => !isRecord(item))) {
-      throw new Error(`Template content "${key}" contains an invalid item.`);
+    if (value.some((item) => !isRecord(item) || typeof item.id !== 'string' || item.id.length === 0)) {
+      throw new Error(`Template content "${key}" contains an invalid item or missing ID.`);
+    }
+    if (key === 'pages' || key === 'components') {
+      for (const item of value as Record<string, unknown>[]) {
+        if (!isRecord(item.document) || !Array.isArray(item.document.nodes)) {
+          throw new Error(`Template content "${key}" must include a document with a nodes array.`);
+        }
+        if (item.document.rigs !== undefined && !Array.isArray(item.document.rigs)) {
+          throw new Error(`Template content "${key}" contains invalid rig data.`);
+        }
+      }
+    }
+    if (key === 'logicGraphs') {
+      for (const item of value as Record<string, unknown>[]) {
+        if (!Array.isArray(item.nodes)) {
+          throw new Error('Template Logic Graphs must include a nodes array.');
+        }
+      }
     }
   }
 
@@ -381,8 +398,9 @@ export function validateTemplatePackageRecord(value: unknown): string[] {
       if (!isIsoDateTime(draft.updatedAt)) errors.push('Template draft timestamp is invalid.');
       if (isRecord(draft.content)) {
         const expected = deriveTemplateManifest(draft.content as unknown as TemplatePackageContent);
-        if (!isRecord(draft.manifest) ||
-            Object.keys(expected).some((key) => draft.manifest?.[key] !== expected[key as keyof TemplatePackageManifest])) {
+        const manifest = draft.manifest;
+        if (!isRecord(manifest) ||
+            Object.keys(expected).some((key) => manifest[key] !== expected[key as keyof TemplatePackageManifest])) {
           errors.push('Template draft manifest does not match its content.');
         }
       }
@@ -412,8 +430,9 @@ export function validateTemplatePackageRecord(value: unknown): string[] {
         assertMetadata(item.metadata);
         assertContent(item.content, (item.metadata as TemplatePackageMetadata).kind);
         const expected = deriveTemplateManifest(item.content as TemplatePackageContent);
-        if (!isRecord(item.manifest) ||
-            Object.keys(expected).some((key) => item.manifest?.[key] !== expected[key as keyof TemplatePackageManifest])) {
+        const manifest = item.manifest;
+        if (!isRecord(manifest) ||
+            Object.keys(expected).some((key) => manifest[key] !== expected[key as keyof TemplatePackageManifest])) {
           errors.push('Template published manifest does not match its content.');
         }
       } catch (error) {
