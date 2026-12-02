@@ -35,6 +35,10 @@ import {
   compilePageMorphClips,
 } from '../animation/codegen';
 import {
+  buildReactStateMachineHookSource,
+  compilePageStateMachinesPayload,
+} from '../animation/stateMachineCodegen';
+import {
   buildArrowheadPoints,
   buildChildrenMap,
   buildNodeCssDeclarations,
@@ -1721,6 +1725,8 @@ function buildPageReactFile(
     }
   }
   const hasShapeMorphTracks = morphClips.length > 0;
+  const stateMachinesPayload = compilePageStateMachinesPayload(project, page);
+  const hasStateMachines = stateMachinesPayload.length > 0;
 
   const reactImport = logicPlan.hasLogic
     ? `import React, { useState${logicPlan.needsUseEffect ? ', useEffect' : ''} } from 'react';`
@@ -1741,6 +1747,9 @@ function buildPageReactFile(
 
   if (hasShapeMorphTracks) {
     lines.push("import { useFolioShapeMorph, type FolioMorphClip } from '../motion/useFolioShapeMorph';");
+  }
+  if (hasStateMachines) {
+    lines.push("import { useFolioStateMachine, type FolioCompiledStateMachine } from '../motion/useFolioStateMachine';");
   }
 
   lines.push(`import '../styles/${slug}.css';`);
@@ -1772,6 +1781,11 @@ function buildPageReactFile(
     lines.push('');
     lines.push('// FOLIO Native Shape Morph (`pathMorph`) compiled clip data (single & multi-contour)');
     lines.push(`const FOLIO_MORPH_CLIPS: readonly FolioMorphClip[] = ${JSON.stringify(morphClips)};`);
+  }
+  if (hasStateMachines) {
+    lines.push('');
+    lines.push('// FOLIO Native Animation State Machine V1 compiled definitions');
+    lines.push(`const FOLIO_STATE_MACHINES: readonly FolioCompiledStateMachine[] = ${JSON.stringify(stateMachinesPayload)};`);
   }
 
   const solvedPageNodes = applyAutoLayoutToNodes(page.document.nodes, undefined, tokens);
@@ -1815,6 +1829,9 @@ function buildPageReactFile(
   lines.push(pageSignature);
   if (hasShapeMorphTracks) {
     lines.push('  useFolioShapeMorph(FOLIO_MORPH_CLIPS);');
+  }
+  if (hasStateMachines) {
+    lines.push('  useFolioStateMachine(FOLIO_STATE_MACHINES);');
   }
   if (logicPlan.hasLogic) {
     lines.push(...logicPlan.hookLines);
@@ -2800,6 +2817,19 @@ function buildAppEntryFile(
   };
 }
 
+function buildFolioStateMachineHookFile(): CompiledCodeFile {
+  return {
+    id: 'generated:react:motion-state-machine-hook',
+    path: 'src/motion/useFolioStateMachine.ts',
+    language: 'ts',
+    category: 'generated',
+    readOnly: true,
+    content: buildReactStateMachineHookSource(),
+    description: 'Generated React runtime hook executing FOLIO Native Animation State Machines with deterministic transitions, cross-fade blending, and per-instance isolation.',
+    mappings: [],
+  };
+}
+
 export function compileReactProjectFiles(
   inputProject: FolioProject,
   activePageId?: string,
@@ -2831,8 +2861,12 @@ export function compileReactProjectFiles(
           (clip.motionPaths !== undefined && clip.motionPaths.some((mp) => mp.points.length >= 2)),
       ),
     );
+    const hasEnabledStateMachine = Boolean(
+      comp.stateMachines?.some((machine) => machine.enabled && machine.states.length > 0),
+    );
     if (
       hasEmbeddedAnimation ||
+      hasEnabledStateMachine ||
       (comp.nodeLogicEnabled
       && project.logicGraphs.some(
         (graph) =>
@@ -2846,6 +2880,7 @@ export function compileReactProjectFiles(
   }
 
   let hasAnyShapeMorph = false;
+  let hasAnyStateMachines = false;
   for (const page of project.pages) {
     const plan = buildReactPageLogicPlan(project, page);
     pageLogicPlans.set(page.id, plan);
@@ -2854,6 +2889,9 @@ export function compileReactProjectFiles(
     }
     if (!hasAnyShapeMorph && compilePageMorphClips(project, page).length > 0) {
       hasAnyShapeMorph = true;
+    }
+    if (!hasAnyStateMachines && compilePageStateMachinesPayload(project, page).length > 0) {
+      hasAnyStateMachines = true;
     }
     for (const node of page.document.nodes) {
       if (node.type === 'component-instance' && plan.hasScopedChildLogic(node.id)) {
@@ -2891,6 +2929,7 @@ export function compileReactProjectFiles(
   const files: CompiledCodeFile[] = [
     buildAppEntryFile(project, activePage, pageNamesById, pagesWithNavigation),
     ...(hasAnyShapeMorph ? [buildFolioShapeMorphHookFile()] : []),
+    ...(hasAnyStateMachines ? [buildFolioStateMachineHookFile()] : []),
     ...pageFiles,
   ];
   const componentsById = new Map(project.components.map((c) => [c.id, c]));

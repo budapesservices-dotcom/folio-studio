@@ -111,6 +111,15 @@ export interface PrototypeToastNotice {
   readonly tone: string;
 }
 
+export interface PrototypeStateMachineCommand {
+  readonly scope: 'page' | 'component';
+  readonly instanceId?: string;
+  readonly machineId: string;
+  readonly action: 'set-param' | 'fire-trigger' | 'reset';
+  readonly parameterId?: string;
+  readonly value?: unknown;
+}
+
 export interface PrototypeRuntimeSnapshot {
   readonly pageId: string;
   readonly activeRoute: string;
@@ -123,6 +132,7 @@ export interface PrototypeRuntimeSnapshot {
   /** Explicit runtime overrides written directly by Set Layer / Set Variant actions (excludes derived master variant fallbacks). */
   readonly explicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   readonly playedAnimations: readonly string[];
+  readonly stateMachineCommands?: readonly PrototypeStateMachineCommand[];
   readonly toasts?: readonly PrototypeToastNotice[];
   readonly trace: readonly LogicExecutionTraceEntry[];
   readonly warnings: readonly string[];
@@ -527,6 +537,7 @@ export function createPrototypeRuntime(
   };
   let nodeOverrides: Record<string, PrototypeNodeOverride> = {};
   let playedAnimations: string[] = [];
+  let stateMachineCommands: PrototypeStateMachineCommand[] = [];
   let toasts: PrototypeToastNotice[] = [];
   let trace: LogicExecutionTraceEntry[] = [];
   let warnings: string[] = [];
@@ -728,6 +739,7 @@ export function createPrototypeRuntime(
     nodeOverrides = {};
     activeTransitions = new Map();
     playedAnimations = [];
+    stateMachineCommands = [];
     toasts = [];
     trace = [];
     warnings = [];
@@ -2498,6 +2510,48 @@ export function createPrototypeRuntime(
 
         case 'action.media-animation':
         case 'action.play-animation': {
+          if (node.type === 'action.media-animation' && String(node.data.targetKind ?? 'animation') === 'state-machine') {
+            const smActionRaw = String(node.data.stateMachineAction ?? 'set-param');
+            const smAction: 'set-param' | 'fire-trigger' | 'reset' =
+              smActionRaw === 'fire-trigger' || smActionRaw === 'reset' ? smActionRaw : 'set-param';
+            const machineId = typeof node.data.stateMachineId === 'string' ? node.data.stateMachineId.trim() : '';
+            const parameterId = typeof node.data.stateMachineParameterId === 'string' ? node.data.stateMachineParameterId.trim() : '';
+            const explicitTargetId = resolvePipelineTargetLayerId(node, ctx);
+            const resolvedInstanceId = next.indexed.instanceId || (explicitTargetId || undefined);
+            const rawVal =
+              smAction === 'set-param'
+                ? resolveInputValue(next.indexed, node, 'value', node.data.stateMachineValue ?? '', visiting, ctx, 'pipelineRef')
+                : undefined;
+            const smCommand: PrototypeStateMachineCommand = {
+              scope: resolvedInstanceId || activeScopeKind === 'component' ? 'component' : 'page',
+              ...(resolvedInstanceId ? { instanceId: resolvedInstanceId } : {}),
+              machineId,
+              action: smAction,
+              ...(parameterId ? { parameterId } : {}),
+              ...(smAction === 'set-param' ? { value: rawVal } : {}),
+            };
+            stateMachineCommands.push(smCommand);
+            const stepPayload: PipelineStepOutput = {
+              targetKind: 'state-machine',
+              machineId,
+              action: smAction,
+              ...(resolvedInstanceId ? { instanceId: resolvedInstanceId } : {}),
+              ...(parameterId ? { parameterId } : {}),
+              ...(smAction === 'set-param' ? { value: rawVal as string | number | boolean | null | undefined } : {}),
+            };
+            const nextCtx = clonePipelineContextWithStep(ctx, node.id, stepPayload);
+            trace.push({
+              step: totalSteps,
+              graphId: next.indexed.graph.id,
+              nodeId: node.id,
+              nodeType: node.type,
+              detail: `State Machine ${smAction}${machineId ? ` (${machineId})` : ''}${parameterId ? ` -> ${parameterId}` : ''}`,
+              originLayerId: ctx.origin?.layerId ?? null,
+              payload: stepPayload,
+            });
+            enqueueOutgoing(next.indexed, node.id, 'next', nextCtx);
+            break;
+          }
           const command = node.type === 'action.media-animation' ? String(node.data.command ?? 'play') : 'play';
           const explicitClipId = typeof node.data.clipId === 'string' ? node.data.clipId.trim() : '';
           const clipId =
@@ -2794,6 +2848,7 @@ export function createPrototypeRuntime(
       nodeOverrides: clonedOverrides,
       explicitNodeOverrides: clonedExplicitOverrides,
       playedAnimations: [...playedAnimations],
+      ...(stateMachineCommands.length > 0 ? { stateMachineCommands: [...stateMachineCommands] } : {}),
       ...(toasts.length > 0 ? { toasts: [...toasts] } : {}),
       trace: trace.map((entry) => ({
         ...entry,

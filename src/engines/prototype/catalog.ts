@@ -563,9 +563,10 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
     type: 'action.media-animation',
     category: 'action',
     label: 'Media & Animation',
-    description: 'Controls a Motion Timeline clip or media layer: Play, Pause, Stop, or Reverse.',
+    description: 'Controls a Motion Timeline clip, media layer, or Animation State Machine (set parameter, fire trigger, reset).',
     ports: [
       { id: 'exec', label: 'Exec', direction: 'in', dataType: 'exec' },
+      { id: 'value', label: 'Value', direction: 'in', dataType: 'any' },
       { id: 'next', label: 'Next', direction: 'out', dataType: 'exec' },
     ],
     defaultData: {
@@ -573,6 +574,11 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
       clipId: '',
       targetNodeId: '',
       command: 'play',
+      stateMachineId: '',
+      stateMachineAction: 'set-param',
+      stateMachineParameterId: '',
+      stateMachineValue: '',
+      pipelineRef: '',
     },
   }),
   'action.navigate': defineNode({

@@ -32,6 +32,7 @@ export interface StateMachineGraphCanvasProps {
   onCompleteConnect: (fromId: string, toId: string) => void;
   onAddState: () => void;
   onMoveState: (stateId: string, x: number, y: number, commit?: boolean) => void;
+  onResetLayout?: () => void;
 }
 
 function summarizeTransitionConditions(
@@ -86,6 +87,7 @@ export function StateMachineGraphCanvas({
   onCompleteConnect,
   onAddState,
   onMoveState,
+  onResetLayout,
 }: StateMachineGraphCanvasProps) {
   const [draggingStateId, setDraggingStateId] = useState<string | null>(null);
   const clipById = new Map(pageClips.map((c) => [c.id, c]));
@@ -187,6 +189,17 @@ export function StateMachineGraphCanvas({
           >
             + State
           </button>
+          {onResetLayout && (
+            <button
+              type="button"
+              class="mt-btn"
+              data-testid="sm-auto-layout-btn"
+              onClick={onResetLayout}
+              title="Reset state node positions to automatic grid layout"
+            >
+              Auto Layout
+            </button>
+          )}
           {selectedStateId && !connectFromId && (
             <button
               type="button"

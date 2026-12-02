@@ -407,3 +407,12 @@ Execute on the target desktop browser (Chrome/Edge on Windows 10) against a fres
 - **Pending / Not Claimed:**
   - Windows 10 manual browser acceptance, git commit/push (no `.git` directory in this container), external GitHub Actions CI run on pushed branch `codex/pr1-main-reconciliation-20261122`, and PR #17 merge (remains **Draft**) remain **pending**.
 
+### Phase 2E.1–2E.3 — Native Animation State Machine V1 (Headless Core, Visual Studio UI, Node Logic Bridge, Live Preview / HTML5 / React TSX Runtime & Interactive Preview HUD)
+
+- **Status Breakdown:**
+  - **Implemented:** Complete State Machine V1 full-stack pipeline (`docs/specs/STATE_MACHINE_V1.md` contract, headless core + `.flop` v2 persistence + 3 Native Commands, 3-pane Visual Studio UI in Component Animation Workspace and Main Canvas Page Rig dock, Node Logic `action.media-animation` State Machine bridge, Live Preview/HTML5 `window.__FOLIO_SM__` runtime, React TSX `src/motion/useFolioStateMachine.ts` export hook, and Live Preview interactive State Machine Tester HUD).
+  - **Unit Tested:** Verified locally (`tests/stateMachinePhase2e1.test.ts` 14/14, `tests/stateMachineEditorModel.test.ts` 4/4, `tests/stateMachinePhase2e3.test.ts` 4/4, `tests/nodeLogicNodeFieldsModularization.test.tsx`, plus State Machine micro-benchmark `scripts/run-state-machine-benchmark.mjs`).
+  - **Browser E2E Tested:** Verified locally in real Headless Chromium (`playwright-cli` at `1440×900`, Dark & Light themes) across all 3 end-to-end journeys: (1) Main Canvas Page State Machine authoring (`PAGE SM` scope, Auto Layout, Live Play transition `Hero Entrance` -> `Active`), (2) Node Logic `Media & Animation` (`Animation State Machine` owner/machine/parameter binding), and (3) Code & Preview Studio `React TSX` (`src/motion/useFolioStateMachine.ts` + `useFolioStateMachine(FOLIO_STATE_MACHINES)`) and Split/Preview interactive **State Machine Live Controls** HUD (`State Machines (1)` toggle, live `Hero Entrance` -> `Active` transition on Boolean click, Dark & Light themes, **0 console/page errors**).
+  - **Manual Windows 10 Acceptance & Roadmap V2:** Windows 10 low-spec manual acceptance, Blend Trees / 2D Blend Spaces, Hierarchical Sub-State Machines, Video scripted State Machine export, and Live Preview/HTML5/React Bone Rig FK runtime remain **Pending / Agreed (Roadmap)**.
+
+

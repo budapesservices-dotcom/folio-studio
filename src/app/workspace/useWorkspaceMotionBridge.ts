@@ -8,8 +8,10 @@ import type { ToolOperationExecutor } from '../toolOperationExecutor';
 import { isComponentAnimationContextActive } from './animationWorkspaceModel';
 import { createMotionAutoKeyBridge } from './motionAutoKeyBridge';
 import { useAnimatedComponentsClock } from './useAnimatedComponentsClock';
-import { useMotionPlayback } from './useMotionPlayback';
-import { useStateMachinePlayback } from './useStateMachinePlayback';
+import { useMotionPlayback, type MotionPlaybackController } from './useMotionPlayback';
+import { useStateMachinePlayback, type StateMachinePlaybackController } from './useStateMachinePlayback';
+import type { BoneAnimationTimelineProps } from './BoneAnimationTimeline';
+import type { StateMachinePanelProps } from './StateMachinePanel';
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
 
@@ -267,3 +269,62 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
     evaluatedComponentRigs,
   };
 }
+
+export function buildMainPageRigDockProps(options: {
+  pageRigModeActive: boolean;
+  rigs: FolioDocument['rigs'];
+  selectedRigId: string | null;
+  selectedBoneId: string | null;
+  activePosesByRigId: Readonly<DocumentRigPoseInput>;
+  motion: MotionPlaybackController;
+  stateMachine: StateMachinePlaybackController;
+  onSelectRigAndBone: (rigId: string | null, boneId: string | null) => void;
+  onCreateNewRig: () => void;
+  onFocusStudio: () => void;
+}): {
+  pageRigTimeline: BoneAnimationTimelineProps | null;
+  pageStateMachineTimeline: Omit<StateMachinePanelProps, 'modeSwitcher'> | null;
+} {
+  if (!options.pageRigModeActive) {
+    return { pageRigTimeline: null, pageStateMachineTimeline: null };
+  }
+  const { motion, stateMachine, onFocusStudio } = options;
+  return {
+    pageRigTimeline: {
+      workspaceScope: 'main',
+      rigs: options.rigs ?? [],
+      selectedRigId: options.selectedRigId,
+      selectedBoneId: options.selectedBoneId,
+      activePosesByRigId: options.activePosesByRigId,
+      pageClips: motion.pageClips,
+      activeClip: motion.activeClip,
+      playheadMs: motion.playheadMs,
+      isPlaying: motion.isPlaying,
+      previewActive: motion.previewActive,
+      onSelectRigAndBone: options.onSelectRigAndBone,
+      onCreateNewRig: options.onCreateNewRig,
+      onSelectClip: motion.selectClip,
+      onCreateClip: motion.createNewClip,
+      onDeleteClip: motion.deleteActiveClip,
+      onUpdateClip: motion.updateClip,
+      onCommitEdit: (desc) => motion.commitTimelineEdit?.(desc),
+      onRecordBoneKeyframe: (rigId, boneId) => motion.recordBoneKeyframe?.(rigId, boneId),
+      onRecordRigKeyframe: (rigId) => motion.recordRigKeyframe?.(rigId),
+      onTogglePlay: motion.togglePlay,
+      onStop: motion.stop,
+      onGoToStart: () => (motion.goToStart ? motion.goToStart() : motion.seek(0)),
+      onSeek: motion.seek,
+      onFocusStudio,
+    },
+    pageStateMachineTimeline: {
+      workspaceScope: 'main',
+      pageClips: motion.pageClips,
+      controller: stateMachine,
+      onBeforeStartLivePlay: () => {
+        if (motion.isPlaying) motion.stop();
+      },
+      onFocusStudio,
+    },
+  };
+}
+

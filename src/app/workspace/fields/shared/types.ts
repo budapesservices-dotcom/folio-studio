@@ -1,6 +1,7 @@
 import type { Dispatch, StateUpdater } from 'preact/hooks';
 import type {
   AnimationClip,
+  AnimationStateMachine,
   ComponentDefinition,
   ComponentInstanceNode,
   DesignNode,
@@ -26,6 +27,7 @@ export interface NodeLogicNodeFieldsProps {
   pages: readonly FolioPage[];
   themes: readonly DesignThemeDefinition[];
   animations: readonly AnimationClip[];
+  stateMachines?: readonly AnimationStateMachine[];
   onChangeTab: (tab: NodeLogicInspectorTab) => void;
   onUpdateNodeData: (nodeId: string, patch: Record<string, string | number | boolean | null>) => void;
   onToggleComponentNodeLogic?: (component: ComponentDefinition, enabled?: boolean) => void;

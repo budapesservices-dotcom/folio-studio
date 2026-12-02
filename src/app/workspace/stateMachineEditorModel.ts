@@ -141,7 +141,7 @@ export function createDefaultStateMachineForScope(
       clipId: clip2 ? clip2.id : null,
       speed: 1,
       playbackMode: 'clip-default',
-      editorPosition: { x: 316, y: 74 },
+      editorPosition: { x: 348, y: 74 },
     },
   ];
 
@@ -630,8 +630,8 @@ export function computeStateGraphLayout(machine: AnimationStateMachine): StateGr
   machine.states.forEach((st, idx) => {
     const col = idx % 3;
     const row = Math.floor(idx / 3);
-    const x = st.editorPosition ? Math.max(14, st.editorPosition.x) : 112 + col * 188;
-    const y = st.editorPosition ? Math.max(14, st.editorPosition.y) : 74 + row * 94;
+    const x = st.editorPosition ? Math.max(14, st.editorPosition.x) : 112 + col * 236;
+    const y = st.editorPosition ? Math.max(14, st.editorPosition.y) : 74 + row * 104;
     const layout: StateGraphNodeLayout = {
       id: st.id,
       kind: 'state',

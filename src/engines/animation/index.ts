@@ -244,6 +244,18 @@ export {
   type StateMachineDocumentEvaluationResult,
 } from './stateMachineEvaluator';
 
+export {
+  buildLivePreviewStateMachineScript,
+  buildReactStateMachineHookSource,
+  compilePageStateMachinesPayload,
+  type CompiledStateMachineBaseNode,
+  type CompiledStateMachineClip,
+  type CompiledStateMachineKeyframe,
+  type CompiledStateMachinePayload,
+  type CompiledStateMachineTrack,
+  type LivePreviewStateMachineSnapshot,
+} from './stateMachineCodegen';
+
 
 
 

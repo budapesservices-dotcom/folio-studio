@@ -16,7 +16,7 @@ import { useWorkspaceToolState } from './workspace/useWorkspaceToolState';
 import { useWorkspaceChromeEffects } from './workspace/useWorkspaceChromeEffects';
 import { useWorkspaceChromeActions } from './workspace/useWorkspaceChromeActions';
 import { useWorkspaceDialogs } from './workspace/useWorkspaceDialogs';
-import { useWorkspaceMotionBridge } from './workspace/useWorkspaceMotionBridge';
+import { buildMainPageRigDockProps, useWorkspaceMotionBridge } from './workspace/useWorkspaceMotionBridge';
 import { usePanelResizeController } from './workspace/usePanelResizeController';
 import { useComponentMasterLifecycle } from './workspace/useComponentMasterLifecycle';
 import { useWorkspaceShortcuts } from './workspace/useWorkspaceShortcuts';
@@ -935,39 +935,21 @@ export function App() {
         rigEditor={rigEditor.mainCanvasRigEditorProps}
         pageRigModeActive={pageRigModeActive}
         onTogglePageRigMode={rigEditor.togglePageRigMode}
-        pageRigTimeline={
-          pageRigModeActive
-            ? {
-                workspaceScope: 'main',
-                rigs: activeDocument.rigs ?? [],
-                selectedRigId: rigEditor.mainCanvasRigEditorProps.selectedRigId,
-                selectedBoneId: rigEditor.mainCanvasRigEditorProps.selectedBoneId,
-                activePosesByRigId: mainRigPosesByRigId,
-                pageClips: motion.pageClips,
-                activeClip: motion.activeClip,
-                playheadMs: motion.playheadMs,
-                isPlaying: motion.isPlaying,
-                previewActive: motion.previewActive,
-                onSelectRigAndBone: (rigId, boneId) => rigEditor.selectRigAndBone(rigId, boneId, 'main'),
-                onCreateNewRig: () => rigEditor.createNewRig('main'),
-                onSelectClip: motion.selectClip,
-                onCreateClip: motion.createNewClip,
-                onDeleteClip: motion.deleteActiveClip,
-                onUpdateClip: motion.updateClip,
-                onCommitEdit: (desc) => motion.commitTimelineEdit?.(desc),
-                onRecordBoneKeyframe: (rigId, boneId) => motion.recordBoneKeyframe?.(rigId, boneId),
-                onRecordRigKeyframe: (rigId) => motion.recordRigKeyframe?.(rigId),
-                onTogglePlay: motion.togglePlay,
-                onStop: motion.stop,
-                onGoToStart: () => (motion.goToStart ? motion.goToStart() : motion.seek(0)),
-                onSeek: motion.seek,
-                onFocusStudio: () => {
-                  windows.focusWindow('main-canvas');
-                  setActiveEditorId('main');
-                },
-              }
-            : null
-        }
+        {...buildMainPageRigDockProps({
+          pageRigModeActive,
+          rigs: activeDocument.rigs,
+          selectedRigId: rigEditor.mainCanvasRigEditorProps.selectedRigId,
+          selectedBoneId: rigEditor.mainCanvasRigEditorProps.selectedBoneId,
+          activePosesByRigId: mainRigPosesByRigId,
+          motion,
+          stateMachine,
+          onSelectRigAndBone: (rigId, boneId) => rigEditor.selectRigAndBone(rigId, boneId, 'main'),
+          onCreateNewRig: () => rigEditor.createNewRig('main'),
+          onFocusStudio: () => {
+            windows.focusWindow('main-canvas');
+            setActiveEditorId('main');
+          },
+        })}
       />
 
       <WorkspaceSecondaryWindowsHost

@@ -1142,7 +1142,65 @@ export function validateLogicGraphSemantics(
 
       case 'action.media-animation': {
         const targetKind = String(node.data.targetKind ?? 'animation');
-        if (targetKind === 'animation') {
+        if (targetKind === 'state-machine') {
+          const machineId = typeof node.data.stateMachineId === 'string' ? node.data.stateMachineId.trim() : '';
+          const smAction = String(node.data.stateMachineAction ?? 'set-param');
+          const parameterId = typeof node.data.stateMachineParameterId === 'string' ? node.data.stateMachineParameterId.trim() : '';
+          const availableMachines = (() => {
+            if (graph.scope === 'component') {
+              const comp = project.components.find((c) => c.id === graph.targetId);
+              return comp?.stateMachines ?? [];
+            }
+            if (targetNodeId) {
+              const targetNode = astNodesById.get(targetNodeId);
+              if (targetNode && targetNode.type === 'component-instance') {
+                const instComp = componentsById.get(targetNode.componentId);
+                if (instComp?.stateMachines && instComp.stateMachines.length > 0) {
+                  return instComp.stateMachines;
+                }
+              }
+            }
+            if (graph.scope === 'page') {
+              const pageList = (project.stateMachines ?? []).filter(
+                (sm) => !sm.pageId || sm.pageId === graph.targetId,
+              );
+              const instanceMachines = Array.from(astNodesById.values()).flatMap((n) => {
+                if (n.type !== 'component-instance') return [];
+                return componentsById.get(n.componentId)?.stateMachines ?? [];
+              });
+              return [...pageList, ...instanceMachines];
+            }
+            return [
+              ...(project.stateMachines ?? []),
+              ...project.components.flatMap((c) => c.stateMachines ?? []),
+            ];
+          })();
+          const matchedMachine = machineId
+            ? availableMachines.find((m) => m.id === machineId || m.name === machineId)
+            : undefined;
+          if (!machineId || !matchedMachine) {
+            push(
+              'error',
+              'MISSING_STATE_MACHINE',
+              `Media & Animation node "${node.id}" references missing State Machine "${machineId}".`,
+              { nodeId: node.id },
+            );
+          } else if (smAction !== 'reset') {
+            const matchedParam = parameterId
+              ? matchedMachine.parameters.find(
+                  (p) => p.id === parameterId || p.name === parameterId || p.name.toLowerCase() === parameterId.toLowerCase(),
+                )
+              : undefined;
+            if (!parameterId || !matchedParam) {
+              push(
+                'error',
+                'MISSING_STATE_MACHINE_PARAMETER',
+                `Media & Animation node "${node.id}" references missing parameter "${parameterId}" on State Machine "${matchedMachine.name}".`,
+                { nodeId: node.id },
+              );
+            }
+          }
+        } else if (targetKind === 'animation') {
           const clipId = typeof node.data.clipId === 'string' ? node.data.clipId.trim() : '';
           const inheritedClipId =
             !clipId && getNodeTargetMode(node) === 'pipeline'

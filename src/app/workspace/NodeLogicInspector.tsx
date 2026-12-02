@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type {
   AnimationClip,
+  AnimationStateMachine,
   ComponentDefinition,
   DesignNode,
   DesignThemeDefinition,
@@ -53,6 +54,7 @@ export interface NodeLogicInspectorProps {
   pages: readonly FolioPage[];
   themes: readonly DesignThemeDefinition[];
   animations: readonly AnimationClip[];
+  stateMachines?: readonly AnimationStateMachine[];
   diagnostics: readonly LogicDiagnostic[];
   runtimeSnapshot: PrototypeRuntimeSnapshot | null;
   onChangeTab: (tab: NodeLogicInspectorTab) => void;
@@ -137,6 +139,7 @@ export function NodeLogicInspector({
   pages,
   themes,
   animations,
+  stateMachines = [],
   diagnostics,
   runtimeSnapshot,
   onChangeTab,
@@ -450,6 +453,7 @@ export function NodeLogicInspector({
                     pages={pages}
                     themes={themes}
                     animations={animations}
+                    stateMachines={stateMachines}
                     onChangeTab={onChangeTab}
                     onUpdateNodeData={onUpdateNodeData}
                     onToggleComponentNodeLogic={onToggleComponentNodeLogic}

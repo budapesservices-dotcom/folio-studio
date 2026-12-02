@@ -85,6 +85,7 @@ import {
   collectPageTrimNodeIds,
   compilePageAnimationsCss,
 } from '../animation/codegen';
+import { buildLivePreviewStateMachineScript } from '../animation/stateMachineCodegen';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 
 export function roundCss(value: number): number {
@@ -2984,6 +2985,7 @@ export function buildLivePreviewHtml(
       ? buildLivePreviewLogicScript(project, page)
       : null;
   const morphScript = buildLivePreviewMorphScript(project, page);
+  const stateMachineScript = buildLivePreviewStateMachineScript(project, page);
 
   const customJsBlocks = options.includeCustomScripts
     ? modules
@@ -2993,6 +2995,7 @@ export function buildLivePreviewHtml(
 
   const allScriptBlocks = [
     ...(morphScript ? [morphScript] : []),
+    ...(stateMachineScript ? [stateMachineScript] : []),
     ...(logicScript ? [logicScript] : []),
     ...customJsBlocks,
   ];

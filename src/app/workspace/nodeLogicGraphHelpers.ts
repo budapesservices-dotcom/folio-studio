@@ -1399,6 +1399,16 @@ export function getLogicNodeSummary(
       return targetLabel;
     }
     case 'action.media-animation': {
+      if (String(node.data.targetKind ?? 'animation') === 'state-machine') {
+        const smAction = String(node.data.stateMachineAction ?? 'set-param');
+        const paramId = typeof node.data.stateMachineParameterId === 'string' ? node.data.stateMachineParameterId : '';
+        if (smAction === 'reset') return 'SM · Reset machine';
+        if (smAction === 'fire-trigger') return `SM · Fire ${paramId || 'trigger'}`;
+        const valStr = node.data.stateMachineValue !== undefined && node.data.stateMachineValue !== ''
+          ? ` = ${String(node.data.stateMachineValue)}`
+          : '';
+        return `SM · Set ${paramId || 'param'}${valStr}`;
+      }
       const clipId = typeof node.data.clipId === 'string' ? node.data.clipId : '';
       const name = animations.find((clip) => clip.id === clipId)?.name ?? (clipId || findTargetLabel());
       return `${String(node.data.command ?? 'play')} · ${name}`;

@@ -141,9 +141,9 @@ export const RUNTIME_FEATURE_PARITY_MATRIX: readonly RuntimeFeatureParityEntry[]
   {
     feature: 'motion.state-machine',
     headless: 'full',
-    livePreview: 'unsupported',
-    reactCodegen: 'unsupported',
-    notes: 'Deterministic Animation State Machine v1 (states, transitions, Boolean/Number/Trigger parameters, exit time, interruption policies, pre-FK bone cross-fade) runs natively in Headless Evaluator; Canvas UI, Live Preview, HTML/CSS, React TSX, and Animated SVG SMIL are deferred to Phase 2E.2 / 2E.3',
+    livePreview: 'full',
+    reactCodegen: 'full',
+    notes: 'Deterministic Animation State Machine v1 (states, transitions, Boolean/Number/Trigger parameters, exit time, interruption policies, eased cross-fade, per-instance isolation, and Node Logic bridge) runs natively across Canvas/Headless Evaluator, CSP-safe Live Preview/HTML5 runtime (`window.__FOLIO_SM__`), and Exported React TSX (`useFolioStateMachine` hook); Bone Rig FK tracks inside clips remain scoped to Canvas/Headless & rasterized export',
   },
 ] as const;
 
@@ -178,7 +178,7 @@ export const NODE_RUNTIME_PARITY_MATRIX: readonly NodeRuntimeParityEntry[] = [
   // Actions (6)
   { type: 'action.set-layer', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Visible, fill, opacity, transform, text, image, disabled + transitionMs + pipeline targeting' },
   { type: 'action.set-variant', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Component instance variant axis switching + pipeline targeting' },
-  { type: 'action.media-animation', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Play/pause/stop/reverse animation clips + pipeline origin clip resolution' },
+  { type: 'action.media-animation', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Play/pause/stop/reverse animation clips + pipeline origin clip resolution + Animation State Machine parameter/trigger/reset dispatch' },
   { type: 'action.navigate', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Internal, external, scroll-to, url-params, back/forward/reload with SAFE_HREF guard' },
   { type: 'action.overlay-toast', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Open/close modal/drawer + safe zero-innerHTML toast notifications' },
   { type: 'action.system-form', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Theme switch, clipboard, focus/blur/reset form, web storage (with sandbox in-memory fallback)' },

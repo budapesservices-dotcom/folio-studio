@@ -4,6 +4,7 @@ import type {
   DesignThemeDefinition,
   FolioPage,
 } from '../../core/document/types';
+import type { LivePreviewStateMachineSnapshot } from '../../engines/animation';
 import { StudioIcon } from './StudioIcon';
 
 export interface LivePreviewPaneProps {
@@ -56,6 +57,25 @@ export function LivePreviewPane({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [stageSize, setStageSize] = useState({ width: 560, height: 520 });
+  const [smSnapshots, setSmSnapshots] = useState<readonly LivePreviewStateMachineSnapshot[]>([]);
+  const [smHudOpen, setSmHudOpen] = useState(false);
+
+  // Reset live State Machine snapshots whenever preview reloads or page switches
+  useEffect(() => {
+    setSmSnapshots([]);
+  }, [refreshNonce, activePageId]);
+
+  const dispatchSmCommand = (payload: {
+    scopeKey: string;
+    action: 'set-param' | 'fire-trigger' | 'reset';
+    parameterId?: string;
+    value?: unknown;
+  }) => {
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'folio:sm-dispatch', payload },
+      '*',
+    );
+  };
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -64,6 +84,7 @@ export function LivePreviewPane({
       const msg = event.data as {
         type?: string;
         requestId?: string;
+        snapshots?: LivePreviewStateMachineSnapshot[];
         payload?: {
           url?: string;
           method?: string;
@@ -72,7 +93,12 @@ export function LivePreviewPane({
           authSecretRef?: string;
         };
       } | null;
-      if (!msg || msg.type !== 'folio:http-proxy-request' || typeof msg.requestId !== 'string') return;
+      if (!msg) return;
+      if (msg.type === 'folio:sm-snapshots' && Array.isArray(msg.snapshots)) {
+        setSmSnapshots(msg.snapshots);
+        return;
+      }
+      if (msg.type !== 'folio:http-proxy-request' || typeof msg.requestId !== 'string') return;
       const reqId = msg.requestId;
       const payload = msg.payload ?? {};
       void (async () => {
@@ -272,6 +298,20 @@ export function LivePreviewPane({
             </div>
           )}
 
+          {smSnapshots.length > 0 && (
+            <button
+              type="button"
+              class={`code-text-action live-preview-sm-toggle-btn${smHudOpen ? ' is-active' : ''}`}
+              aria-pressed={smHudOpen}
+              data-testid="live-preview-sm-toggle"
+              title="Open interactive Animation State Machine controls for this preview"
+              onClick={() => setSmHudOpen((open) => !open)}
+            >
+              <span class="live-preview-sm-dot" aria-hidden="true" />
+              <span>State Machines ({smSnapshots.length})</span>
+            </button>
+          )}
+
           <button
             type="button"
             class="code-icon-action"
@@ -313,6 +353,9 @@ export function LivePreviewPane({
             title="FOLIO Live Preview"
             sandbox="allow-scripts"
             srcDoc={previewHtml}
+            onLoad={() => {
+              iframeRef.current?.contentWindow?.postMessage({ type: 'folio:sm-request-snapshots' }, '*');
+            }}
           />
         ) : (
           <div
@@ -341,6 +384,9 @@ export function LivePreviewPane({
                 title="FOLIO Live Preview"
                 sandbox="allow-scripts"
                 srcDoc={previewHtml}
+                onLoad={() => {
+                  iframeRef.current?.contentWindow?.postMessage({ type: 'folio:sm-request-snapshots' }, '*');
+                }}
                 style={{
                   width: `${targetViewportWidth}px`,
                   height: `${iframeRenderHeight}px`,
@@ -349,6 +395,153 @@ export function LivePreviewPane({
               />
             </div>
           </div>
+        )}
+
+        {smHudOpen && smSnapshots.length > 0 && (
+          <aside
+            class="live-preview-sm-hud"
+            data-testid="live-preview-sm-hud"
+            aria-label="Live Preview State Machine Controls"
+          >
+            <div class="live-preview-sm-hud-header">
+              <div class="live-preview-sm-hud-title">
+                <span class="live-preview-sm-dot" aria-hidden="true" />
+                <strong>State Machine Live Controls</strong>
+                <span class="live-preview-sm-hud-count">{smSnapshots.length} active</span>
+              </div>
+              <button
+                type="button"
+                class="code-text-action"
+                onClick={() => setSmHudOpen(false)}
+                aria-label="Close State Machine Controls"
+              >
+                Close
+              </button>
+            </div>
+            <div class="live-preview-sm-hud-list">
+              {smSnapshots.map((snap) => (
+                <div
+                  key={snap.scopeKey}
+                  class="live-preview-sm-card"
+                  data-testid={`live-preview-sm-card-${snap.machineId}`}
+                >
+                  <div class="live-preview-sm-card-top">
+                    <div class="live-preview-sm-card-identity">
+                      <span class="live-preview-sm-scope-tag">
+                        {snap.scopeKind === 'component-instance'
+                          ? snap.instanceName || 'Component'
+                          : 'Page'}
+                      </span>
+                      <span class="live-preview-sm-name">{snap.machineName}</span>
+                    </div>
+                    <div class="live-preview-sm-card-status">
+                      <span
+                        class={`live-preview-sm-state-badge${snap.transition ? ' is-blending' : ''}${snap.exited ? ' is-exited' : ''}`}
+                        data-testid={`live-preview-sm-state-${snap.machineId}`}
+                      >
+                        {snap.exited
+                          ? 'Exited'
+                          : snap.transition
+                            ? `${snap.transition.fromStateName} → ${snap.transition.toStateName} (${Math.round(snap.transition.progress * 100)}%)`
+                            : snap.activeStateName}
+                      </span>
+                      <button
+                        type="button"
+                        class="live-preview-sm-reset-btn"
+                        title={`Reset ${snap.machineName}`}
+                        onClick={() =>
+                          dispatchSmCommand({
+                            scopeKey: snap.scopeKey,
+                            action: 'reset',
+                          })
+                        }
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                  {snap.parameters.length > 0 ? (
+                    <div class="live-preview-sm-params">
+                      {snap.parameters.map((param) => {
+                        if (param.type === 'boolean') {
+                          const checked = param.value === true;
+                          return (
+                            <label key={param.id} class="live-preview-sm-param">
+                              <span class="live-preview-sm-param-name">{param.name}</span>
+                              <button
+                                type="button"
+                                class={`live-preview-sm-bool-btn${checked ? ' is-on' : ''}`}
+                                aria-pressed={checked}
+                                data-testid={`live-preview-sm-param-${param.id}`}
+                                onClick={() =>
+                                  dispatchSmCommand({
+                                    scopeKey: snap.scopeKey,
+                                    action: 'set-param',
+                                    parameterId: param.id,
+                                    value: !checked,
+                                  })
+                                }
+                              >
+                                {checked ? 'ON' : 'OFF'}
+                              </button>
+                            </label>
+                          );
+                        }
+                        if (param.type === 'number') {
+                          const numVal = typeof param.value === 'number' ? param.value : 0;
+                          return (
+                            <label key={param.id} class="live-preview-sm-param">
+                              <span class="live-preview-sm-param-name">{param.name}</span>
+                              <input
+                                type="number"
+                                step="any"
+                                class="live-preview-sm-num-input"
+                                data-testid={`live-preview-sm-param-${param.id}`}
+                                min={param.min}
+                                max={param.max}
+                                value={numVal}
+                                onInput={(event) => {
+                                  const next = Number(event.currentTarget.value);
+                                  if (!Number.isFinite(next)) return;
+                                  dispatchSmCommand({
+                                    scopeKey: snap.scopeKey,
+                                    action: 'set-param',
+                                    parameterId: param.id,
+                                    value: next,
+                                  });
+                                }}
+                              />
+                            </label>
+                          );
+                        }
+                        return (
+                          <div key={param.id} class="live-preview-sm-param">
+                            <span class="live-preview-sm-param-name">{param.name}</span>
+                            <button
+                              type="button"
+                              class="live-preview-sm-trigger-btn"
+                              data-testid={`live-preview-sm-param-${param.id}`}
+                              onClick={() =>
+                                dispatchSmCommand({
+                                  scopeKey: snap.scopeKey,
+                                  action: 'fire-trigger',
+                                  parameterId: param.id,
+                                })
+                              }
+                            >
+                              Fire
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div class="live-preview-sm-empty">No interactive parameters defined.</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </aside>
         )}
       </div>
     </section>

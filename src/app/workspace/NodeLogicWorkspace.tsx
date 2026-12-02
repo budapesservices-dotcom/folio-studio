@@ -3093,6 +3093,7 @@ export default function NodeLogicWorkspace({
           pages={project.pages}
           themes={designTokens.themes}
           animations={project.animations ?? []}
+          stateMachines={project.stateMachines ?? []}
           diagnostics={diagnostics}
           runtimeSnapshot={runtimeSnapshot}
           onChangeTab={setInspectorTab}

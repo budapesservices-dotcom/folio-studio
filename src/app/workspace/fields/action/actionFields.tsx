@@ -330,19 +330,247 @@ export function renderActionNodeFields(ctx: NodeLogicFieldContext): JSX.Element 
     }
 
     case 'action.media-animation': {
-      const targetKind = node.data.targetKind === 'media' ? 'media' : 'animation';
+      const rawTargetKind = String(node.data.targetKind ?? 'animation');
+      const targetKind =
+        rawTargetKind === 'media' || rawTargetKind === 'state-machine' ? rawTargetKind : 'animation';
       const originClipIds = new Set(upstreamOrigins.flatMap((o) => o.animationIds));
       const attachedClips = animations.filter((clip) => originClipIds.has(clip.id));
+
+      if (targetKind === 'state-machine') {
+        const isComponentGraph = graph?.scope === 'component';
+        const ownerComponent = isComponentGraph
+          ? components.find((c) => c.id === graph?.targetId)
+          : undefined;
+        const ownerPage = graph?.scope === 'page'
+          ? pages.find((p) => p.id === graph?.targetId)
+          : pages[0];
+        const pageStateMachines = (ctx.stateMachines ?? []).filter(
+          (sm) => !ownerPage || !sm.pageId || sm.pageId === ownerPage.id,
+        );
+        const instancesWithSm = instanceNodes.filter((inst) => {
+          const master = componentsById.get(inst.componentId);
+          return Boolean(master?.stateMachines && master.stateMachines.length > 0);
+        });
+        const selectedInstance = !isComponentGraph && targetNodeId
+          ? instancesWithSm.find((inst) => inst.id === targetNodeId)
+          : undefined;
+        const availableMachines = isComponentGraph
+          ? (ownerComponent?.stateMachines ?? [])
+          : selectedInstance
+            ? (componentsById.get(selectedInstance.componentId)?.stateMachines ?? [])
+            : pageStateMachines;
+        const selectedMachineId =
+          typeof node.data.stateMachineId === 'string' ? node.data.stateMachineId : '';
+        const selectedMachine =
+          availableMachines.find((m) => m.id === selectedMachineId) ?? availableMachines[0] ?? null;
+        const smActionRaw = String(node.data.stateMachineAction ?? 'set-param');
+        const smAction: 'set-param' | 'fire-trigger' | 'reset' =
+          smActionRaw === 'fire-trigger' || smActionRaw === 'reset' ? smActionRaw : 'set-param';
+        const candidateParams = (selectedMachine?.parameters ?? []).filter((p) =>
+          smAction === 'fire-trigger' ? p.type === 'trigger' : p.type !== 'trigger',
+        );
+        const selectedParamId =
+          typeof node.data.stateMachineParameterId === 'string' ? node.data.stateMachineParameterId : '';
+        const selectedParam =
+          candidateParams.find((p) => p.id === selectedParamId) ?? null;
+        const rawSmValue = node.data.stateMachineValue;
+
+        return (
+          <>
+            <label class="nl-field">
+              <span>Target kind</span>
+              <select
+                class="select-field"
+                data-testid="nl-media-anim-target-kind"
+                value={targetKind}
+                onChange={(event) => onUpdateNodeData(node.id, { targetKind: event.currentTarget.value })}
+              >
+                <option value="animation">Motion Timeline Clip</option>
+                <option value="state-machine">Animation State Machine</option>
+                <option value="media">Media Layer (Audio / Video)</option>
+              </select>
+            </label>
+
+            {!isComponentGraph && (
+              <label class="nl-field">
+                <span>State Machine Owner</span>
+                <select
+                  class="select-field"
+                  data-testid="nl-sm-owner-select"
+                  value={selectedInstance ? selectedInstance.id : ''}
+                  onChange={(event) => {
+                    const nextInstanceId = event.currentTarget.value;
+                    const nextMachines = nextInstanceId
+                      ? (componentsById.get(
+                          instancesWithSm.find((inst) => inst.id === nextInstanceId)?.componentId ?? '',
+                        )?.stateMachines ?? [])
+                      : pageStateMachines;
+                    const firstMachine = nextMachines[0];
+                    const firstParam = firstMachine?.parameters.find((p) =>
+                      smAction === 'fire-trigger' ? p.type === 'trigger' : p.type !== 'trigger',
+                    );
+                    onUpdateNodeData(node.id, {
+                      targetNodeId: nextInstanceId,
+                      targetMode: nextInstanceId ? 'override' : 'pipeline',
+                      stateMachineId: firstMachine?.id ?? '',
+                      stateMachineParameterId: firstParam?.id ?? '',
+                    });
+                  }}
+                >
+                  <option value="">Active Page ({ownerPage?.name ?? 'Page'})</option>
+                  {instancesWithSm.map((inst) => {
+                    const master = componentsById.get(inst.componentId);
+                    return (
+                      <option key={inst.id} value={inst.id}>
+                        Instance: {inst.name} ({master?.name ?? 'Component'})
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+
+            <label class="nl-field">
+              <span>State Machine</span>
+              <select
+                class="select-field"
+                data-testid="nl-sm-machine-select"
+                value={selectedMachineId}
+                onChange={(event) => {
+                  const nextId = event.currentTarget.value;
+                  const nextMachine = availableMachines.find((m) => m.id === nextId);
+                  const nextParam = nextMachine?.parameters.find((p) =>
+                    smAction === 'fire-trigger' ? p.type === 'trigger' : p.type !== 'trigger',
+                  );
+                  onUpdateNodeData(node.id, {
+                    stateMachineId: nextId,
+                    stateMachineParameterId: nextParam?.id ?? '',
+                  });
+                }}
+              >
+                <option value="">
+                  {availableMachines.length === 0
+                    ? 'No State Machines in this scope'
+                    : 'Select State Machine…'}
+                </option>
+                {availableMachines.map((machine) => (
+                  <option key={machine.id} value={machine.id}>
+                    {machine.name} ({machine.states.length} states)
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label class="nl-field">
+              <span>State Machine Action</span>
+              <select
+                class="select-field"
+                data-testid="nl-sm-action-select"
+                value={smAction}
+                onChange={(event) => {
+                  const nextAction = event.currentTarget.value;
+                  const nextParam = selectedMachine?.parameters.find((p) =>
+                    nextAction === 'fire-trigger' ? p.type === 'trigger' : p.type !== 'trigger',
+                  );
+                  onUpdateNodeData(node.id, {
+                    stateMachineAction: nextAction,
+                    stateMachineParameterId: nextAction === 'reset' ? '' : (nextParam?.id ?? ''),
+                  });
+                }}
+              >
+                <option value="set-param">Set Parameter (Boolean / Number)</option>
+                <option value="fire-trigger">Fire Trigger</option>
+                <option value="reset">Reset to Default State</option>
+              </select>
+            </label>
+
+            {smAction !== 'reset' && (
+              <label class="nl-field">
+                <span>{smAction === 'fire-trigger' ? 'Trigger Parameter' : 'Parameter'}</span>
+                <select
+                  class="select-field"
+                  data-testid="nl-sm-param-select"
+                  value={selectedParamId}
+                  onChange={(event) => {
+                    const nextParamId = event.currentTarget.value;
+                    const p = candidateParams.find((item) => item.id === nextParamId);
+                    onUpdateNodeData(node.id, {
+                      stateMachineParameterId: nextParamId,
+                      ...(p && p.type === 'boolean'
+                        ? { stateMachineValue: 'true' }
+                        : p && p.type === 'number'
+                          ? { stateMachineValue: String(p.defaultValue) }
+                          : {}),
+                    });
+                  }}
+                >
+                  <option value="">
+                    {candidateParams.length === 0
+                      ? smAction === 'fire-trigger'
+                        ? 'No Trigger parameters'
+                        : 'No Boolean / Number parameters'
+                      : 'Select parameter…'}
+                  </option>
+                  {candidateParams.map((param) => (
+                    <option key={param.id} value={param.id}>
+                      {param.name} ({param.type})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {smAction === 'set-param' && selectedParam?.type === 'boolean' && (
+              <label class="nl-field">
+                <span>Boolean Value</span>
+                <select
+                  class="select-field"
+                  data-testid="nl-sm-bool-value"
+                  value={String(rawSmValue ?? 'true')}
+                  onChange={(event) =>
+                    onUpdateNodeData(node.id, { stateMachineValue: event.currentTarget.value })
+                  }
+                >
+                  <option value="true">True</option>
+                  <option value="false">False</option>
+                  <option value="toggle">Toggle</option>
+                </select>
+              </label>
+            )}
+
+            {smAction === 'set-param' && selectedParam?.type === 'number' && (
+              <label class="nl-field">
+                <span>Number Value</span>
+                <input
+                  type="number"
+                  step="any"
+                  class="input-field"
+                  data-testid="nl-sm-num-value"
+                  value={String(rawSmValue ?? selectedParam.defaultValue)}
+                  onInput={(event) =>
+                    onUpdateNodeData(node.id, { stateMachineValue: event.currentTarget.value })
+                  }
+                />
+              </label>
+            )}
+
+            {smAction === 'set-param' && renderScopedDataPicker(ctx, 'Value from Pipeline (optional)', 'pipelineRef')}
+          </>
+        );
+      }
+
       return (
         <>
           <label class="nl-field">
             <span>Target kind</span>
             <select
               class="select-field"
+              data-testid="nl-media-anim-target-kind"
               value={targetKind}
               onChange={(event) => onUpdateNodeData(node.id, { targetKind: event.currentTarget.value })}
             >
               <option value="animation">Motion Timeline Clip</option>
+              <option value="state-machine">Animation State Machine</option>
               <option value="media">Media Layer (Audio / Video)</option>
             </select>
           </label>

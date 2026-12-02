@@ -1,8 +1,8 @@
 # FOLIO Native Animation State Machine Specification v1
 
 - **Document ID:** `FOLIO-SM-001`
-- **Phase:** Phase 2E.1 (Headless Core) & Phase 2E.2 (Visual State Machine Studio UI & Live Playback)
-- **Status:** **Implemented & Verified (Headless Core, Visual State Machine Studio UI, Unit Tests, Node Micro-Benchmark & Playwright Browser Verification)** — *Node Logic ↔ State Machine parameter bridge, Live Preview/React/Vanilla runtime export adapters, and Blend Trees / 2D Blend Spaces remain unimplemented/roadmap.*
+- **Phase:** Phase 2E.1 (Headless Core), Phase 2E.2 (Visual State Machine Studio UI) & Phase 2E.3 (Live Preview/HTML5/React TSX Runtime, Node Logic Bridge, Page SM Dock & Interactive Live Preview Tester HUD)
+- **Status:** **Implemented & Verified locally (Phases 2E.1–2E.3 Full-Stack V1: Headless Core, Visual Studio UI, Page & Component Scope, Node Logic Bridge, Live Preview / HTML5 / React TSX Runtime, Interactive Preview HUD, Unit Tests, Micro-Benchmark & Playwright Chromium E2E)** — *Blend Trees / 2D Blend Spaces, Hierarchical Sub-State Machines, Multi-Layer Additive Blending, Video scripted State Machine export, and Live Preview/HTML5/React Bone Rig FK runtime remain V2/roadmap boundaries.*
 - **Applies To:** Unified Project Model (`.flop` v2), Unified Motion Runtime, Native Rig Engine, Native Command Engine, Delta History Engine, and Studio Diagnostics
 - **Authoritative Context:**
   - `docs/FOLIO_MANIFESTO.md`
@@ -570,14 +570,14 @@ Following the precedent set by `'motion.bone-animation'` in `src/engines/prototy
 
 | Target Pipeline | V1 Support Level | Planned / Actual Execution Path | Explicit V1 Truth / Limitation |
 | :--- | :--- | :--- | :--- |
-| **Headless State Machine Engine (Phase 2E.1)** | **Full** *(target for 2E.1)* | `prepareStateMachine` + `stepStateMachine` + `evaluateDocumentWithRigsAtTime` / `evaluateComponentInstanceWithRigsAtTime` | Pure, deterministic headless evaluation with visual tracks, motion paths, pre-FK bone cross-fading, and component instance isolation. |
-| **Studio Canvas / Component Instance Runtime** | **Deferred to Phase 2E.2** | `useMotionPlayback` / `useAnimatedComponentsClock` + `Canvas` | Wiring live canvas playback and authoring UI is explicitly excluded from Phase 2E.0 and Phase 2E.1. |
-| **Video / GIF / PNG Sequence Export** | **Unsupported in V1** | `videoExport.ts` (clip-based schedule) | Exports timeline clips directly; interactive parameter-driven State Machine playback has no deterministic event script in V1. Must surface clear warning if an active State Machine exists. |
-| **Motion JSON Export** | **Unsupported in V1** *(or raw metadata only)* | `buildMotionClipJson` | Exports individual clip JSON; does not bundle a State Machine runtime player. |
-| **Live Preview HTML/CSS** | **Unsupported in V1** | `buildLivePreviewHtml` | Declared `livePreview: 'unsupported'` in `RUNTIME_FEATURE_PARITY_MATRIX` (`'motion.state-machine'`). |
-| **Static HTML / CSS `@keyframes`** | **Unsupported in V1** | `compilePageAnimationsCss` | CSS `@keyframes` cannot evaluate dynamic parameters, triggers, or bone rig cross-fades. |
-| **React TSX Codegen** | **Unsupported in V1** | `compileReactProjectFiles` | Declared `reactCodegen: 'unsupported'` in `RUNTIME_FEATURE_PARITY_MATRIX` (`'motion.state-machine'`). |
-| **Animated SVG SMIL** | **Unsupported in V1** | `svgExport.ts` | SMIL cannot evaluate dynamic parameters, triggers, or bone rig FK. |
+| **Headless State Machine Engine (Phase 2E.1)** | **Full** *(Verified)* | `prepareStateMachine` + `stepStateMachine` + `evaluateDocumentWithRigsAtTime` / `evaluateComponentInstanceWithRigsAtTime` | Pure, deterministic headless evaluation with visual tracks, motion paths, pre-FK bone cross-fading, and component instance isolation. |
+| **Studio Canvas & Component Instance Runtime (Phases 2E.2–2E.3)** | **Full** *(Verified)* | `StateMachinePanel` + `StateMachineGraphCanvas` + `StateMachineInspector` + `useStateMachinePlayback` (both Component Animation Workspace and Main Canvas Page Rig dock) | 3-pane visual authoring, live Play/Stop/Reset, keyboard shortcuts (`Delete`/`Space`/`Escape`), Auto Layout, and non-destructive Studio Canvas evaluation. |
+| **Node Logic ↔ State Machine Bridge (Phase 2E.3)** | **Full** *(Verified)* | `action.media-animation` (`targetKind: 'state-machine'`) across `catalog.ts`, `validator.ts`, `runtime.ts`, `codegen.ts`, `actionFields.tsx` | Supports Page and Component Instance State Machines (`set-param`, `fire-trigger`, `reset`, Boolean toggle, Scoped Data Pipeline values) in Headless, Live Preview, and React TSX. |
+| **Live Preview & Standalone HTML5 Export (Phase 2E.3)** | **Full** *(Verified; visual tracks)* | `buildLivePreviewStateMachineScript` (`window.__FOLIO_SM__`) + `LivePreviewPane` Interactive HUD (`folio:sm-snapshots` / `folio:sm-dispatch`) | Zero-`eval`, CSP-safe DOM runtime with cross-fade blending, per-instance isolation, `prefers-reduced-motion` guard, and interactive live HUD tester. Bone Rig FK tracks remain Studio/Video-only (`motion.bone-animation` parity). |
+| **React TSX Codegen (Phase 2E.3)** | **Full** *(Verified; visual tracks)* | `compileReactProjectFiles` emits `src/motion/useFolioStateMachine.ts` + `useFolioStateMachine(FOLIO_STATE_MACHINES)` + `window.__FOLIO_SM__` | Strict-TS (`tsc --noEmit`) runtime hook for Page and Component Instance State Machines wired cleanly to Node Logic handlers. Bone Rig FK tracks remain Studio/Video-only. |
+| **Video / GIF / PNG Sequence Export** | **Unsupported in V1** | `videoExport.ts` (clip-based schedule) | Exports timeline clips directly; interactive parameter-driven State Machine playback has no deterministic event script in V1. |
+| **Motion JSON Export** | **Unsupported in V1** *(clip metadata only)* | `buildMotionClipJson` | Exports individual clip JSON; does not bundle a State Machine runtime player. |
+| **Static CSS `@keyframes` / Animated SVG SMIL** | **Unsupported in V1** | `compilePageAnimationsCss` / `svgExport.ts` | Pure CSS/SMIL without JS cannot evaluate dynamic parameters or triggers; HTML5 export uses the bundled JS runtime instead. |
 
 ---
 

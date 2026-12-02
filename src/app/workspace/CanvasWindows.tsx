@@ -36,7 +36,12 @@ import {
 import {
   BoneAnimationTimeline,
   type BoneAnimationTimelineProps,
+  type TimelineWorkspaceMode,
 } from './BoneAnimationTimeline';
+import {
+  StateMachinePanel,
+  type StateMachinePanelProps,
+} from './StateMachinePanel';
 
 const CANVAS_BG_PRESETS = ['#FFFFFF', '#111827'] as const;
 const COMPONENT_SIZE_PRESETS = [
@@ -498,6 +503,7 @@ export interface MainCanvasWindowProps {
   pageRigModeActive?: boolean;
   onTogglePageRigMode?: () => void;
   pageRigTimeline?: BoneAnimationTimelineProps | null;
+  pageStateMachineTimeline?: Omit<StateMachinePanelProps, 'modeSwitcher'> | null;
 }
 
 export function MainCanvasWindow({
@@ -571,18 +577,30 @@ export function MainCanvasWindow({
   pageRigModeActive = false,
   onTogglePageRigMode,
   pageRigTimeline = null,
+  pageStateMachineTimeline = null,
 }: MainCanvasWindowProps) {
   const [rendererMode, setRendererMode] = useState<ViewportRendererMode>('auto');
   const [gpuMetrics, setGpuMetrics] = useState<GpuSceneMetrics | null>(null);
   const [pageRigTimelineRatio, setPageRigTimelineRatio] = useState<number>(DEFAULT_ANIMATION_TIMELINE_RATIO);
+  const [pageRigDockTab, setPageRigDockTab] = useState<'bones' | 'state-machine'>('bones');
   const [isResizingRigTimeline, setIsResizingRigTimeline] = useState(false);
   const pageRigSplitRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (pageRigModeActive) {
-      setPageRigTimelineRatio(DEFAULT_ANIMATION_TIMELINE_RATIO);
+      setPageRigTimelineRatio(
+        pageRigDockTab === 'state-machine' ? Math.max(0.42, DEFAULT_ANIMATION_TIMELINE_RATIO) : DEFAULT_ANIMATION_TIMELINE_RATIO,
+      );
     }
   }, [pageRigModeActive]);
+
+  const handleChangePageRigDockTab = (mode: TimelineWorkspaceMode) => {
+    const nextTab: 'bones' | 'state-machine' = mode === 'state-machine' ? 'state-machine' : 'bones';
+    setPageRigDockTab(nextTab);
+    if (nextTab === 'state-machine') {
+      setPageRigTimelineRatio((prev) => (prev < 0.36 ? 0.44 : prev));
+    }
+  };
 
   const handlePageRigSplitPointerDown = useCallback((event: PointerEvent) => {
     event.preventDefault();
@@ -859,10 +877,42 @@ export function MainCanvasWindow({
                 <section
                   class={`page-rig-timeline-pane${pageRigTimelineRatio <= 0.14 ? ' is-compact-timeline' : ''}`}
                   data-testid="page-rig-timeline-pane"
-                  aria-label="Page Rig Bone Animation Timeline"
+                  aria-label={
+                    pageRigDockTab === 'state-machine' && pageStateMachineTimeline
+                      ? 'Page Animation State Machine'
+                      : 'Page Rig Bone Animation Timeline'
+                  }
                   style={{ flex: `0 0 ${Math.round(pageRigTimelineRatio * 1000) / 10}%` }}
                 >
-                  <BoneAnimationTimeline {...pageRigTimeline} />
+                  {pageRigDockTab === 'state-machine' && pageStateMachineTimeline ? (
+                    <StateMachinePanel
+                      {...pageStateMachineTimeline}
+                      modeSwitcher={{
+                        activeMode: 'state-machine',
+                        onChangeMode: handleChangePageRigDockTab,
+                        rigCount: pageRigTimeline.rigs.length,
+                        stateMachineCount: pageStateMachineTimeline.controller.scopeMachines.length,
+                        hasStateMachine: true,
+                        hideMotionTab: true,
+                      }}
+                    />
+                  ) : (
+                    <BoneAnimationTimeline
+                      {...pageRigTimeline}
+                      modeSwitcher={
+                        pageStateMachineTimeline
+                          ? {
+                              activeMode: 'bones',
+                              onChangeMode: handleChangePageRigDockTab,
+                              rigCount: pageRigTimeline.rigs.length,
+                              stateMachineCount: pageStateMachineTimeline.controller.scopeMachines.length,
+                              hasStateMachine: true,
+                              hideMotionTab: true,
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
                 </section>
               </div>
             ) : (

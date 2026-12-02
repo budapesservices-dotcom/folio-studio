@@ -26,6 +26,7 @@ export interface BoneTimelineModeSwitcherProps {
   rigCount: number;
   stateMachineCount?: number;
   hasStateMachine?: boolean;
+  hideMotionTab?: boolean;
 }
 
 export interface BoneAnimationTimelineProps {
@@ -381,16 +382,18 @@ export function BoneAnimationTimeline({
     if (!modeSwitcher) return null;
     return (
       <div class="mt-mode-switch" role="tablist" aria-label="Timeline mode">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={modeSwitcher.activeMode === 'motion'}
-          class={`mt-mode-tab${modeSwitcher.activeMode === 'motion' ? ' is-active' : ''}`}
-          data-testid="timeline-tab-motion"
-          onClick={() => modeSwitcher.onChangeMode('motion')}
-        >
-          Motion
-        </button>
+        {!modeSwitcher.hideMotionTab && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modeSwitcher.activeMode === 'motion'}
+            class={`mt-mode-tab${modeSwitcher.activeMode === 'motion' ? ' is-active' : ''}`}
+            data-testid="timeline-tab-motion"
+            onClick={() => modeSwitcher.onChangeMode('motion')}
+          >
+            Motion
+          </button>
+        )}
         <button
           type="button"
           role="tab"

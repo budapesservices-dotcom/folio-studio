@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import type { JSX } from 'preact';
 import type { AnimationClip, StateMachineParameter } from '../../core/document/types';
 import type { BoneTimelineModeSwitcherProps } from './BoneAnimationTimeline';
 import {
@@ -6,6 +7,8 @@ import {
   addStateToMachine,
   addTransitionToMachine,
   removeParameterFromMachine,
+  removeStateFromMachine,
+  removeTransitionFromMachine,
   updateParameterInMachine,
   updateStateInMachine,
 } from './stateMachineEditorModel';
@@ -115,22 +118,78 @@ export function StateMachinePanel({
     );
   };
 
+  const handleResetLayout = () => {
+    if (!activeMachine) return;
+    const hasCustomPos = activeMachine.states.some((s) => s.editorPosition !== undefined);
+    if (!hasCustomPos) return;
+    const next = {
+      ...activeMachine,
+      states: activeMachine.states.map(({ editorPosition: _discard, ...rest }) => rest),
+    };
+    updateMachine(next, 'Auto-layout State Machine graph');
+  };
+
+  const handlePanelKeyDown = (event: JSX.TargetedKeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'SELECT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (connectFromId) {
+        event.preventDefault();
+        setConnectFromId(null);
+      } else if (selection) {
+        event.preventDefault();
+        setSelection(null);
+      }
+      return;
+    }
+    if (event.key === ' ' && activeMachine) {
+      event.preventDefault();
+      handleToggleLivePlay();
+      return;
+    }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && activeMachine && selection) {
+      if (selection.kind === 'transition') {
+        event.preventDefault();
+        const next = removeTransitionFromMachine(activeMachine, selection.transitionId);
+        updateMachine(next, 'Delete state transition');
+        setSelection(null);
+      } else if (selection.kind === 'state' && activeMachine.states.length > 1) {
+        event.preventDefault();
+        const next = removeStateFromMachine(activeMachine, selection.stateId);
+        if (next) {
+          updateMachine(next, 'Delete state node');
+          setSelection(null);
+        }
+      }
+    }
+  };
+
   const scopeBadgeLabel = workspaceScope === 'component' ? 'COMP SM' : 'PAGE SM';
 
   const renderModeSwitcher = () => {
     if (!modeSwitcher) return null;
     return (
       <div class="mt-mode-switch" role="tablist" aria-label="Timeline mode">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={modeSwitcher.activeMode === 'motion'}
-          class={`mt-mode-tab${modeSwitcher.activeMode === 'motion' ? ' is-active' : ''}`}
-          data-testid="timeline-tab-motion"
-          onClick={() => modeSwitcher.onChangeMode('motion')}
-        >
-          Motion
-        </button>
+        {!modeSwitcher.hideMotionTab && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modeSwitcher.activeMode === 'motion'}
+            class={`mt-mode-tab${modeSwitcher.activeMode === 'motion' ? ' is-active' : ''}`}
+            data-testid="timeline-tab-motion"
+            onClick={() => modeSwitcher.onChangeMode('motion')}
+          >
+            Motion
+          </button>
+        )}
         <button
           type="button"
           role="tab"
@@ -160,6 +219,8 @@ export function StateMachinePanel({
       class="sm-panel"
       data-testid="state-machine-panel"
       data-scope={workspaceScope}
+      tabIndex={-1}
+      onKeyDown={handlePanelKeyDown}
       onPointerDown={() => onFocusStudio?.()}
       onFocus={() => onFocusStudio?.()}
     >
@@ -495,6 +556,7 @@ export function StateMachinePanel({
             onCompleteConnect={handleCompleteConnect}
             onAddState={handleAddState}
             onMoveState={handleMoveState}
+            onResetLayout={handleResetLayout}
           />
 
           {/* Right Pane: Selection Inspector */}

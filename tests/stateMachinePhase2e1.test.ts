@@ -1345,7 +1345,7 @@ describe('Phase 2E.1 — Unified Motion & Pre-FK Bone Rig Blending + Multi-Insta
     const entry = RUNTIME_FEATURE_PARITY_MATRIX.find((item) => item.feature === 'motion.state-machine');
     expect(entry).toBeDefined();
     expect(entry?.headless).toBe('full');
-    expect(entry?.livePreview).toBe('unsupported');
-    expect(entry?.reactCodegen).toBe('unsupported');
+    expect(entry?.livePreview).toBe('full');
+    expect(entry?.reactCodegen).toBe('full');
   });
 });
