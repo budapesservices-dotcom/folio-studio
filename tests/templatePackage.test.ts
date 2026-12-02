@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ComponentDefinition } from '../src/core/document/types';
 import {
   createTemplatePackage,
   getLatestPublishedTemplateVersion,
@@ -19,8 +20,8 @@ const metadata: TemplatePackageMetadata = {
 };
 
 const content: TemplatePackageContent = {
-  components: [{ id: 'component-1' } as TemplatePackageContent['components'][number]],
-  animations: [{ id: 'animation-1' } as TemplatePackageContent['animations'][number]],
+  components: [{ id: 'component-1', name: 'Aurora', createdAt: '2026-12-02T10:00:00.000Z', updatedAt: '2026-12-02T10:00:00.000Z', document: { nodes: [] } } as unknown as ComponentDefinition],
+  animations: [{ id: 'animation-1' } as unknown as NonNullable<TemplatePackageContent['animations']>[number]],
 };
 
 describe('Universal Template Package', () => {
@@ -48,7 +49,7 @@ describe('Universal Template Package', () => {
     const updated = saveTemplateDraft(
       published,
       { ...metadata, name: 'Aurora Component Plus' },
-      { ...content, nodes: [{ id: 'extra-node' } as TemplatePackageContent['nodes'][number]] },
+      { ...content, nodes: [{ id: 'extra-node' } as unknown as NonNullable<TemplatePackageContent['nodes']>[number]] },
       '2026-12-02T12:00:00.000Z',
     );
 
