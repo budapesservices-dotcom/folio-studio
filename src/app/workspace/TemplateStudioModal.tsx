@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import type { FolioPage, FolioProject } from '../../core/document/types';
+import type {
+  DesignTokenCollection,
+  FolioPage,
+  FolioProject,
+} from '../../core/document/types';
 import {
   deleteTemplatePackageRecord,
   listTemplatePackageRecords,
   saveTemplatePackageRecord,
 } from '../../core/persistence/indexedDb';
+import {
+  getAvailableTemplateApplyModes,
+  type ResolvedTemplateApplyMode,
+  type TemplateApplyMode,
+} from '../../core/templates/templateApply';
 import {
   createTemplatePackageFromExtraction,
 } from '../../core/templates/templateExtraction';
@@ -15,6 +24,7 @@ import {
   type TemplateKind,
   type TemplatePackageRecord,
 } from '../../core/templates/templatePackage';
+import { TemplateVisualPreview } from './TemplateVisualPreview';
 import {
   TEMPLATE_KIND_LABELS,
   TEMPLATE_KIND_OPTIONS,
@@ -40,6 +50,13 @@ import {
   type TemplateStudioTab,
 } from './templateAuthoringModel';
 
+export interface TemplateApplyActionResult {
+  ok: boolean;
+  summary?: string;
+  warnings?: string[];
+  error?: string;
+}
+
 export interface TemplateStudioModalProps {
   open: boolean;
   initialTab: TemplateStudioTab;
@@ -48,6 +65,11 @@ export interface TemplateStudioModalProps {
   activeWorkspace: 'main' | 'component';
   editingComponentId: string | null;
   selectedNodeIds: readonly string[];
+  designTokens?: DesignTokenCollection;
+  onApplyTemplate?: (
+    record: TemplatePackageRecord,
+    mode: TemplateApplyMode,
+  ) => TemplateApplyActionResult;
   onNotice: (message: string) => void;
   onClose: () => void;
 }
@@ -72,6 +94,8 @@ export function TemplateStudioModal({
   activeWorkspace,
   editingComponentId,
   selectedNodeIds,
+  designTokens,
+  onApplyTemplate,
   onNotice,
   onClose,
 }: TemplateStudioModalProps) {
@@ -118,6 +142,7 @@ export function TemplateStudioModal({
     useState<TemplateLibraryPublicationFilter>('all');
   const [kindFilter, setKindFilter] = useState<'all' | TemplateKind>('all');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [selectedApplyMode, setSelectedApplyMode] = useState<ResolvedTemplateApplyMode | null>(null);
 
   const refreshRecords = useCallback(async (preferredSelectId?: string | null) => {
     setLoading(true);
@@ -218,6 +243,38 @@ export function TemplateStudioModal({
       null
     );
   }, [filteredRecords, selectedRecordId]);
+
+  const availableApplyModes = useMemo(() => {
+    if (!selectedRecord) return [];
+    return getAvailableTemplateApplyModes(
+      selectedRecord.draft.content,
+      selectedRecord.draft.metadata.kind,
+      selectedNodeIds.length > 0,
+    );
+  }, [selectedRecord, selectedNodeIds.length]);
+
+  useEffect(() => {
+    if (!selectedRecord) {
+      setSelectedApplyMode(null);
+      return;
+    }
+    const defaultMode =
+      availableApplyModes.find((option) => option.recommended)?.mode ??
+      availableApplyModes[0]?.mode ??
+      null;
+    setSelectedApplyMode((current) => {
+      if (current && availableApplyModes.some((option) => option.mode === current)) {
+        return current;
+      }
+      return defaultMode;
+    });
+  }, [selectedRecord?.id, availableApplyModes]);
+
+  const selectedTargetNodeName = useMemo(() => {
+    if (selectedNodeIds.length === 0) return null;
+    const node = activePage.document.nodes.find((item) => item.id === selectedNodeIds[0]);
+    return node?.name ?? null;
+  }, [activePage.document.nodes, selectedNodeIds]);
 
   const privateCount = useMemo(
     () => records.filter((item) => item.publication === 'private').length,
@@ -391,6 +448,20 @@ export function TemplateStudioModal({
     }
   };
 
+  const handleApplySelectedTemplate = (record: TemplatePackageRecord) => {
+    if (!onApplyTemplate) return;
+    setErrorBanner(null);
+    setStatusMessage(null);
+    const modeToUse: TemplateApplyMode =
+      selectedApplyMode ?? availableApplyModes[0]?.mode ?? 'auto';
+    const result = onApplyTemplate(record, modeToUse);
+    if (!result.ok) {
+      setErrorBanner(result.error ?? 'Unable to apply template to workspace.');
+      return;
+    }
+    onClose();
+  };
+
   const selectedIndicators = selectedRecord
     ? formatManifestIndicators(selectedRecord.draft.manifest, selectedRecord.draft.metadata.kind)
     : null;
@@ -398,6 +469,10 @@ export function TemplateStudioModal({
   const nextOfficialVersion = selectedRecord
     ? getNextOfficialVersionLabel(selectedRecord.currentVersion)
     : '1.0.0';
+  const activeApplyOption =
+    availableApplyModes.find((option) => option.mode === selectedApplyMode) ??
+    availableApplyModes[0] ??
+    null;
 
   return (
     <div
@@ -949,6 +1024,19 @@ export function TemplateStudioModal({
                     </div>
                   )}
 
+                  {/* Native Visual Preview of Extracted Content */}
+                  {extractionPreview && extractionPreview.ok && (
+                    <TemplateVisualPreview
+                      content={extractionPreview.result.content}
+                      kind={formState.kind}
+                      projectComponents={project.components}
+                      projectAssets={project.assets}
+                      designTokens={designTokens}
+                      variant="author"
+                      testId="template-author-visual-preview"
+                    />
+                  )}
+
                   {/* Derived Manifest Preview */}
                   <div class="template-manifest-panel" data-testid="template-manifest-preview">
                     <div class="template-manifest-header">
@@ -1185,6 +1273,76 @@ export function TemplateStudioModal({
                           </span>
                         </div>
                       </div>
+
+                      <TemplateVisualPreview
+                        content={selectedRecord.draft.content}
+                        kind={selectedRecord.draft.metadata.kind}
+                        projectComponents={project.components}
+                        projectAssets={project.assets}
+                        designTokens={designTokens}
+                        variant="detail"
+                        testId="template-detail-visual-preview"
+                      />
+
+                      {onApplyTemplate && availableApplyModes.length > 0 && (
+                        <div class="template-apply-panel" data-testid="template-apply-panel">
+                          <div class="template-apply-controls">
+                            <div class="template-apply-mode-field">
+                              <label htmlFor="template-apply-mode">Apply Mode</label>
+                              {availableApplyModes.length > 1 ? (
+                                <select
+                                  id="template-apply-mode"
+                                  class="template-select"
+                                  data-testid="template-apply-mode-select"
+                                  value={activeApplyOption?.mode ?? ''}
+                                  onChange={(event) =>
+                                    setSelectedApplyMode(
+                                      event.currentTarget.value as ResolvedTemplateApplyMode,
+                                    )
+                                  }
+                                >
+                                  {availableApplyModes.map((option) => (
+                                    <option key={option.mode} value={option.mode}>
+                                      {option.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span
+                                  class="template-apply-single-mode"
+                                  data-testid="template-apply-mode-label"
+                                >
+                                  {activeApplyOption?.label}
+                                </span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              class="template-studio-apply-btn"
+                              data-testid="template-apply-btn"
+                              disabled={busyAction !== null}
+                              onClick={() => handleApplySelectedTemplate(selectedRecord)}
+                            >
+                              {activeApplyOption?.label ?? 'Apply to Workspace'}
+                            </button>
+                          </div>
+
+                          <p class="template-apply-hint">
+                            {activeApplyOption?.description}
+                            {activeApplyOption?.mode === 'animation' && (
+                              <>
+                                {' '}
+                                {selectedTargetNodeName
+                                  ? `Target layer: "${selectedTargetNodeName}" on "${activePage.name}".`
+                                  : `Target page: "${activePage.name}" (select a canvas layer to retarget tracks to it).`}
+                              </>
+                            )}
+                            {' '}
+                            Runs as a single Undo/Redo native transaction with collision-free IDs.
+                          </p>
+                        </div>
+                      )}
 
                       <dl class="template-detail-facts">
                         <div>

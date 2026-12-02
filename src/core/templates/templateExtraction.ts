@@ -339,6 +339,168 @@ function doesLogicGraphReferenceEntities(
   return false;
 }
 
+function logicNodeHasExternalReference(
+  data: Record<string, unknown> | undefined,
+  refs: {
+    readonly nodeIds: ReadonlySet<string>;
+    readonly componentIds: ReadonlySet<string>;
+    readonly animationIds: ReadonlySet<string>;
+    readonly stateMachineIds: ReadonlySet<string>;
+  },
+): boolean {
+  if (!data || typeof data !== 'object') return false;
+  const targetNodeId = data.targetNodeId;
+  if (
+    typeof targetNodeId === 'string' &&
+    targetNodeId.trim().length > 0 &&
+    data.targetMode !== 'pipeline' &&
+    !refs.nodeIds.has(targetNodeId)
+  ) {
+    return true;
+  }
+  const componentId = data.componentId;
+  if (typeof componentId === 'string' && componentId.trim().length > 0 && !refs.componentIds.has(componentId)) {
+    return true;
+  }
+  const animationId = data.animationId;
+  if (typeof animationId === 'string' && animationId.trim().length > 0 && !refs.animationIds.has(animationId)) {
+    return true;
+  }
+  const clipId = data.clipId;
+  if (typeof clipId === 'string' && clipId.trim().length > 0 && !refs.animationIds.has(clipId)) {
+    return true;
+  }
+  const stateMachineId = data.stateMachineId;
+  if (
+    typeof stateMachineId === 'string' &&
+    stateMachineId.trim().length > 0 &&
+    !refs.stateMachineIds.has(stateMachineId)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function logicNodeDirectlyReferencesIncluded(
+  data: Record<string, unknown> | undefined,
+  refs: {
+    readonly nodeIds: ReadonlySet<string>;
+    readonly componentIds: ReadonlySet<string>;
+    readonly animationIds: ReadonlySet<string>;
+    readonly stateMachineIds: ReadonlySet<string>;
+  },
+): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if (typeof data.targetNodeId === 'string' && refs.nodeIds.has(data.targetNodeId)) return true;
+  if (typeof data.componentId === 'string' && refs.componentIds.has(data.componentId)) return true;
+  if (typeof data.animationId === 'string' && refs.animationIds.has(data.animationId)) return true;
+  if (typeof data.clipId === 'string' && refs.animationIds.has(data.clipId)) return true;
+  if (typeof data.stateMachineId === 'string' && refs.stateMachineIds.has(data.stateMachineId)) return true;
+  return false;
+}
+
+/**
+ * Prunes a page/project-scoped LogicGraph down to the connected subgraph serving
+ * extracted entities, stripping any logic nodes/wires/frames that reference
+ * unselected external layers, components, animations, or state machines.
+ */
+function pruneLogicGraphToExtractedEntities(
+  graph: LogicGraph,
+  refs: {
+    readonly nodeIds: ReadonlySet<string>;
+    readonly componentIds: ReadonlySet<string>;
+    readonly animationIds: ReadonlySet<string>;
+    readonly stateMachineIds: ReadonlySet<string>;
+  },
+): LogicGraph | null {
+  const cloned = cloneSanitizedLogicGraph(graph);
+  const externalNodeIds = new Set<string>();
+  const seedNodeIds: string[] = [];
+
+  for (const node of cloned.nodes) {
+    if (logicNodeHasExternalReference(node.data, refs)) {
+      externalNodeIds.add(node.id);
+      continue;
+    }
+    if (logicNodeDirectlyReferencesIncluded(node.data, refs)) {
+      seedNodeIds.push(node.id);
+    }
+  }
+
+  if (seedNodeIds.length === 0) return null;
+
+  const adjacency = new Map<string, Set<string>>();
+  for (const conn of cloned.connections) {
+    if (externalNodeIds.has(conn.sourceNodeId) || externalNodeIds.has(conn.targetNodeId)) {
+      continue;
+    }
+    let fromSet = adjacency.get(conn.sourceNodeId);
+    if (!fromSet) {
+      fromSet = new Set();
+      adjacency.set(conn.sourceNodeId, fromSet);
+    }
+    fromSet.add(conn.targetNodeId);
+
+    let toSet = adjacency.get(conn.targetNodeId);
+    if (!toSet) {
+      toSet = new Set();
+      adjacency.set(conn.targetNodeId, toSet);
+    }
+    toSet.add(conn.sourceNodeId);
+  }
+
+  const keptNodeIds = new Set<string>(seedNodeIds);
+  const queue = [...seedNodeIds];
+  while (queue.length > 0) {
+    const currentId = queue.shift()!;
+    const neighbors = adjacency.get(currentId);
+    if (!neighbors) continue;
+    for (const neighborId of neighbors) {
+      if (externalNodeIds.has(neighborId) || keptNodeIds.has(neighborId)) continue;
+      keptNodeIds.add(neighborId);
+      queue.push(neighborId);
+    }
+  }
+
+  const prunedNodes = cloned.nodes.filter((node) => keptNodeIds.has(node.id));
+  if (prunedNodes.length === 0) return null;
+
+  const prunedConnections = cloned.connections.filter(
+    (conn) => keptNodeIds.has(conn.sourceNodeId) && keptNodeIds.has(conn.targetNodeId),
+  );
+
+  let prunedFrames = cloned.frames;
+  if (Array.isArray(cloned.frames)) {
+    const nextFrames = cloned.frames
+      .map((frame) => {
+        const nextChildNodeIds = frame.childNodeIds.filter((id) => keptNodeIds.has(id));
+        if (nextChildNodeIds.length === 0) return null;
+        if (nextChildNodeIds.length === frame.childNodeIds.length) return frame;
+        const { bakedData: _dropBaked, ...restFrame } = frame;
+        const nextExposedParams = restFrame.exposedParams?.filter((param) =>
+          keptNodeIds.has(param.nodeId),
+        );
+        return {
+          ...restFrame,
+          isBaked: false,
+          childNodeIds: nextChildNodeIds,
+          ...(nextExposedParams && nextExposedParams.length > 0
+            ? { exposedParams: nextExposedParams }
+            : {}),
+        };
+      })
+      .filter((frame): frame is NonNullable<typeof frame> => frame !== null);
+    prunedFrames = nextFrames.length > 0 ? nextFrames : undefined;
+  }
+
+  return {
+    ...cloned,
+    nodes: prunedNodes,
+    connections: prunedConnections,
+    ...(prunedFrames ? { frames: prunedFrames } : {}),
+  };
+}
+
 function resolvePageById(project: FolioProject, pageId: string | undefined): FolioPage {
   if (project.pages.length === 0) {
     throw new Error('Cannot extract from a project with no pages.');
@@ -809,16 +971,18 @@ export function extractNodeSelectionTemplateContent(
         graph.scope === 'component' &&
         typeof graph.targetId === 'string' &&
         componentIdSet.has(graph.targetId);
-      if (
-        isDirectComponentGraph ||
-        doesLogicGraphReferenceEntities(graph, {
+      if (isDirectComponentGraph) {
+        extractedLogicGraphs.push(cloneSanitizedLogicGraph(graph));
+      } else {
+        const pruned = pruneLogicGraphToExtractedEntities(graph, {
           nodeIds: extractedNodeIdSet,
           componentIds: componentIdSet,
           animationIds: includedClipIds,
           stateMachineIds: stateMachineIdSet,
-        })
-      ) {
-        extractedLogicGraphs.push(cloneSanitizedLogicGraph(graph));
+        });
+        if (pruned) {
+          extractedLogicGraphs.push(pruned);
+        }
       }
     }
   }

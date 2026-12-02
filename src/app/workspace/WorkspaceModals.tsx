@@ -1,11 +1,20 @@
 import { useEffect } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
-import type { AnimationClip, BreakpointId, FolioPage, FolioProject } from '../../core/document/types';
+import type {
+  AnimationClip,
+  BreakpointId,
+  DesignTokenCollection,
+  FolioPage,
+  FolioProject,
+} from '../../core/document/types';
+import type { TemplateApplyMode } from '../../core/templates/templateApply';
+import type { TemplatePackageRecord } from '../../core/templates/templatePackage';
 import type { EditorTarget } from '../editorContext';
 import type { KeyboardShortcutsModalProps } from '../KeyboardShortcutsModal';
 import { summarizeProjectForNewProjectDialog, type NewProjectActionMode } from '../newProjectFlow';
 import { NewProjectConfirmDialog } from './NewProjectConfirmDialog';
 import type { TemplateStudioTab } from './templateAuthoringModel';
+import type { TemplateApplyActionResult } from './TemplateStudioModal';
 
 const LazyMotionExportModal = lazy(() =>
   import('./MotionExportModal').then((module) => ({ default: module.MotionExportModal })),
@@ -70,6 +79,11 @@ export interface WorkspaceModalsProps {
   onOpenProjectFilePicker?: () => void;
   onCloseProjectLibrary?: () => void;
   onCloseTemplateStudio?: () => void;
+  designTokens?: DesignTokenCollection;
+  onApplyTemplate?: (
+    record: TemplatePackageRecord,
+    mode: TemplateApplyMode,
+  ) => TemplateApplyActionResult;
 }
 
 export function WorkspaceModals(props: WorkspaceModalsProps) {
@@ -113,6 +127,8 @@ export function WorkspaceModals(props: WorkspaceModalsProps) {
     onOpenProjectFilePicker,
     onCloseProjectLibrary,
     onCloseTemplateStudio,
+    designTokens,
+    onApplyTemplate,
   } = props;
 
   return (
@@ -195,6 +211,8 @@ export function WorkspaceModals(props: WorkspaceModalsProps) {
             activeWorkspace={activeWorkspace}
             editingComponentId={editingComponentId}
             selectedNodeIds={selectedNodeIds}
+            designTokens={designTokens}
+            onApplyTemplate={onApplyTemplate}
             onNotice={onNotice}
             onClose={onCloseTemplateStudio}
           />

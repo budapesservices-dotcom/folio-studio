@@ -1,8 +1,8 @@
 # Universal Template Package V1
 
-**Status:** Foundation, Extraction Layer V1, and Local Admin Template Studio UI implemented (data model, native extraction adapters, Save as Template form, Private Admin Library, same-ID editing, version history, Official publishing, and IndexedDB persistence)  
-**Scope:** Local authoring data model, package metadata, content manifest, draft/version rules, native extraction adapters (`page`, `component`, `node`, `animation`/State Machine/Rig, `bundle`), local Save as Template & Admin Template Library UI, and IndexedDB persistence  
-**Not included yet:** Template insertion/import adapters into canvas/projects, server-side admin authentication, cloud distribution, FOLIO Shop moderation UI, payment, or sales reporting
+**Status:** Foundation, Extraction Layer V1, Apply Engine V1, Native Visual Preview, and Local Admin Template Studio UI implemented and locally verified (data model, native extraction + dangling-logic pruning, collision-free atomic apply with Undo/Redo, live native SVG/Motion/Rig/Logic preview, Save as Template form, Private Admin Library, same-ID editing, version history, Official publishing, and IndexedDB persistence)  
+**Scope:** Local authoring data model, package metadata, content manifest, draft/version rules, native extraction adapters (`page`, `component`, `node`, `animation`/State Machine/Rig, `bundle`), collision-free Native Command Apply Engine (`page`, `component-rack`, `component-with-instance`, `nodes`, `animation`, `bundle`), live Native Visual Preview, local Save as Template & Admin Template Library UI, and IndexedDB persistence  
+**Not included yet:** Server-side admin authentication/RBAC, cloud distribution, untrusted package sandboxing, FOLIO Shop moderation UI, payment, or sales reporting
 
 ## Product contract
 

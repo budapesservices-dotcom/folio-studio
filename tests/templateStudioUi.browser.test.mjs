@@ -141,6 +141,12 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
         await browser.evaluate(
           'document.querySelector(\'[data-testid="template-source-mode-page"]\').click()',
         );
+        // Verify live Native Visual Preview renders real SVG primitives in Save as Template view
+        await waitForApp(
+          browser,
+          'document.querySelector(\'[data-testid="template-author-visual-preview"] [data-testid="template-visual-preview-svg"] rect\') !== null',
+          'native SVG visual preview in Author tab',
+        );
         await browser.evaluate(`(() => {
           const setVal = (selector, value, eventName = 'input') => {
             const el = document.querySelector(selector);
@@ -162,11 +168,11 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
           'document.querySelector(\'[data-testid="template-save-btn"]\').click()',
         );
 
-        // 4. Verify saved into Admin Library as Private Draft rev 1
+        // 4. Verify saved into Admin Library as Private Draft rev 1 + Native Visual Preview in detail pane
         await waitForApp(
           browser,
-          'document.querySelector(\'[data-testid="template-detail-name"]\')?.textContent === "Hero Showcase Starter"',
-          'saved template detail in Admin Library',
+          'document.querySelector(\'[data-testid="template-detail-name"]\')?.textContent === "Hero Showcase Starter" && document.querySelector(\'[data-testid="template-detail-visual-preview"] [data-testid="template-visual-preview-svg"] rect\') !== null',
+          'saved template detail and native visual preview in Admin Library',
         );
 
         const initialDetail = await browser.evaluate(`(() => ({
@@ -174,6 +180,7 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
           status: document.querySelector('[data-testid="template-detail-status"]')?.textContent?.trim() || '',
           manifest: document.querySelector('[data-testid="template-detail-manifest"]')?.textContent?.trim() || '',
           rowCount: document.querySelectorAll('[data-testid^="admin-template-row-"]').length,
+          previewPrimitiveCount: document.querySelectorAll('[data-testid="template-detail-visual-preview"] [data-testid="template-visual-preview-svg"] rect, [data-testid="template-detail-visual-preview"] [data-testid="template-visual-preview-svg"] text, [data-testid="template-detail-visual-preview"] [data-testid="template-visual-preview-svg"] path').length,
         }))()`);
         expect(initialDetail.id).toMatch(/^tpl-/);
         expect(initialDetail.status).toContain('Page');
@@ -181,6 +188,7 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
         expect(initialDetail.status).toContain('Draft rev 1');
         expect(initialDetail.manifest).toContain('1 page');
         expect(initialDetail.rowCount).toBe(1);
+        expect(initialDetail.previewPrimitiveCount).toBeGreaterThanOrEqual(1);
 
         // 5. Reload browser and open Admin Template Library via File menu to prove IndexedDB v3 persistence
         await browser.evaluate('window.location.reload()');
@@ -290,6 +298,53 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
         expect(afterV101.status).toContain('Official v1.0.1');
         expect(afterV101.v101Text).toContain('Hero Showcase Starter Pro');
         expect(afterV101.v100Text).toContain('Hero Showcase Starter');
+
+        // 9. Apply the saved Page template to Canvas and verify modal closes, notice confirms apply,
+        // and Undo/Redo atomically toggles the newly created page!
+        await waitForApp(
+          browser,
+          'document.querySelector(\'[data-testid="template-apply-btn"]\') !== null',
+          'Apply Template button visible in Admin Library',
+        );
+        await browser.evaluate(
+          'document.querySelector(\'[data-testid="template-apply-btn"]\').click()',
+        );
+        await waitForApp(
+          browser,
+          'document.querySelector(\'[data-testid="template-studio-modal"]\') === null && document.querySelector(\'.toast\')?.textContent?.includes("Applied")',
+          'template applied to Canvas and modal closed',
+        );
+
+        // Open Pages rack to verify 2 pages exist after apply
+        await browser.evaluate(`(() => {
+          const toggle = document.querySelector('.pages-rack-header-toggle');
+          if (toggle && toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
+        })()`);
+        await waitForApp(
+          browser,
+          'document.querySelectorAll(\'.pages-rack-card\').length === 2',
+          '2 pages present in Pages rack after applying page template',
+        );
+
+        // Trigger atomic Undo (Ctrl+Z) -> page count returns to 1 in a single step
+        await browser.evaluate(`(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          'document.querySelectorAll(\'.pages-rack-card\').length === 1',
+          '1 page restored after single-step Undo',
+        );
+
+        // Trigger atomic Redo (Ctrl+Shift+Z) -> page count returns to 2 in a single step
+        await browser.evaluate(`(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          'document.querySelectorAll(\'.pages-rack-card\').length === 2',
+          '2 pages restored after single-step Redo',
+        );
       } finally {
         await browser.close();
         await appServer.close();

@@ -1239,4 +1239,67 @@ describe('Template Extraction Layer V1', () => {
       );
     });
   });
+
+  it('prunes Node Logic nodes, connections, and frames referencing unselected external nodes during node selection extraction', () => {
+    const project = buildRichNativeFixtureProject();
+    const homeGraph = project.logicGraphs.find((g) => g.id === 'graph-home')!;
+    homeGraph.nodes.push(
+      {
+        id: 'ln-footer-click',
+        type: 'event.on-click',
+        x: 40,
+        y: 220,
+        data: { targetNodeId: 'node-footer-unselected' },
+      },
+      {
+        id: 'ln-footer-action',
+        type: 'action.toggle-visibility',
+        x: 280,
+        y: 220,
+        data: { targetNodeId: 'node-footer-unselected' },
+      },
+    );
+    homeGraph.connections.push({
+      id: 'lc-footer-1',
+      sourceNodeId: 'ln-footer-click',
+      sourcePortId: 'out',
+      targetNodeId: 'ln-footer-action',
+      targetPortId: 'in',
+    });
+    homeGraph.frames = [
+      {
+        id: 'frame-mixed',
+        title: 'Mixed Frame',
+        color: '#3b82f6',
+        childNodeIds: ['ln-home-click', 'ln-footer-click'],
+        bounds: { x: 0, y: 0, width: 400, height: 300 },
+        isBaked: false,
+      },
+      {
+        id: 'frame-footer-only',
+        title: 'Footer Frame',
+        color: '#64748b',
+        childNodeIds: ['ln-footer-click', 'ln-footer-action'],
+        bounds: { x: 0, y: 200, width: 400, height: 120 },
+        isBaked: false,
+      },
+    ];
+
+    const result = extractNodeSelectionTemplateContent(project, {
+      pageId: 'page-home',
+      nodeIds: ['node-hero-rect'],
+    });
+
+    const extractedGraph = result.content.logicGraphs?.find((g) => g.id === 'graph-home');
+    expect(extractedGraph).toBeDefined();
+    // Valid hero flow is preserved
+    expect(extractedGraph!.nodes.map((n) => n.id)).toEqual(['ln-home-click', 'ln-home-sm']);
+    expect(extractedGraph!.connections.map((c) => c.id)).toEqual(['lc-home-1']);
+    // Unselected footer logic nodes and connections are stripped cleanly
+    expect(JSON.stringify(extractedGraph)).not.toContain('node-footer-unselected');
+    expect(JSON.stringify(extractedGraph)).not.toContain('ln-footer-click');
+    // Frames drop unselected childNodeIds and omit completely emptied frames
+    expect(extractedGraph!.frames?.map((f) => f.id)).toEqual(['frame-mixed']);
+    expect(extractedGraph!.frames?.[0].childNodeIds).toEqual(['ln-home-click']);
+  });
 });

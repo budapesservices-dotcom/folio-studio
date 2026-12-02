@@ -33,6 +33,7 @@ import type {
   NativeNodeTransform,
   NativePermission,
 } from '../core/commands/types';
+import type { TemplateApplyPlan } from '../core/templates/templateApply';
 import type { CanonicalEditorStore, CanonicalEditorStoreWorkspace } from './editorStore';
 import { executeNativeCommand, executeNativeCommandTransaction } from './nativeCommandExecutor';
 
@@ -268,6 +269,10 @@ export interface MainCanvasCommandClient {
   insertTemplateWithLogic(
     nodes: readonly DesignNode[],
     logicGraph: LogicGraph | null,
+    description?: string,
+  ): NativeCommandTransactionResult;
+  applyTemplatePlan(
+    plan: TemplateApplyPlan,
     description?: string,
   ): NativeCommandTransactionResult;
   replaceNode(node: DesignNode, description?: string): NativeCommandResult;
@@ -942,6 +947,167 @@ export function createWorkspaceCommandClient(
       const result = executeNativeCommandTransaction(store, commands, buildContext());
       if (result.status === 'rejected' && result.commandResults.length > 0) {
         const failed = result.commandResults[result.failedCommandIndex ?? result.commandResults.length - 1];
+        if (failed) options.onRejected?.(failed);
+      }
+      return result;
+    },
+
+    applyTemplatePlan(plan, description) {
+      const astView = getActiveAstView();
+      const projectId = store.getSnapshot().editorState.project.metadata.id;
+      const transactionId = createCommandId();
+      const label = description ?? plan.summary;
+      const commands: NativeCommandEnvelope<string, unknown>[] = [];
+
+      // 1. Upsert referenced assets before any nodes/components/pages reference them.
+      for (const asset of plan.assetsToUpsert) {
+        commands.push(
+          createEnvelope(
+            'asset.upsert',
+            { kind: 'project', projectId },
+            { asset: stripUndefinedEntries(asset) },
+            label,
+            transactionId,
+          ),
+        );
+      }
+
+      // 2. Create Component Masters (already topologically ordered: dependencies before parents).
+      for (const component of plan.componentsToCreate) {
+        commands.push(
+          createEnvelope(
+            'component.create',
+            { kind: 'project', projectId },
+            { component: stripUndefinedEntries(component) },
+            label,
+            transactionId,
+          ),
+        );
+      }
+
+      // 3. Create Pages. If multiple pages are created, emit the primary activated page last so
+      // `page.create` naturally leaves it active without calling `page.set-active` (which resets history).
+      const orderedPages =
+        plan.pagesToCreate.length > 1 && plan.activatePageId
+          ? [
+              ...plan.pagesToCreate.filter((page) => page.id !== plan.activatePageId),
+              ...plan.pagesToCreate.filter((page) => page.id === plan.activatePageId),
+            ]
+          : plan.pagesToCreate;
+
+      for (const page of orderedPages) {
+        commands.push(
+          createEnvelope(
+            'page.create',
+            { kind: 'project', projectId },
+            { page: stripUndefinedEntries(page) },
+            label,
+            transactionId,
+          ),
+        );
+      }
+
+      // Determine the document address that will be active when node/rig commands execute.
+      const targetPage =
+        orderedPages.length > 0
+          ? orderedPages[orderedPages.length - 1]
+          : null;
+      const canvasTargetAddress: DocumentAddress = targetPage
+        ? {
+            projectId,
+            owner: { kind: 'page', id: targetPage.id },
+            documentId: targetPage.document.id,
+          }
+        : astView.address;
+
+      // 4. Create Canvas nodes / linked component instances on the target document.
+      if (plan.nodesToCreate.length > 0) {
+        commands.push(
+          createEnvelope(
+            'node.create',
+            { kind: 'document', address: canvasTargetAddress },
+            { nodes: plan.nodesToCreate.map((node) => stripUndefinedEntries(node)) },
+            label,
+            transactionId,
+          ),
+        );
+      }
+
+      // 5. Create standalone rigs on the target document before animations referencing those rigs.
+      for (const rig of plan.rigsToCreate) {
+        commands.push(
+          createEnvelope(
+            'rig.create',
+            { kind: 'document', address: canvasTargetAddress },
+            stripUndefinedEntries({ rig }),
+            label,
+            transactionId,
+          ),
+        );
+      }
+
+      // 6. Create animation clips before state machines referencing them.
+      for (const clip of plan.animationsToCreate) {
+        commands.push(
+          createEnvelope(
+            'animation.create-clip',
+            { kind: 'project', projectId },
+            stripUndefinedEntries({ clip }),
+            label,
+            transactionId,
+          ),
+        );
+      }
+
+      // 7. Create animation state machines.
+      for (const stateMachine of plan.stateMachinesToCreate) {
+        commands.push(
+          createEnvelope(
+            'state-machine.create',
+            { kind: 'project', projectId },
+            stripUndefinedEntries({ stateMachine }),
+            label,
+            transactionId,
+          ),
+        );
+      }
+
+      // 8. Create Node Logic graphs.
+      for (const graph of plan.logicGraphsToCreate) {
+        commands.push(
+          createEnvelope(
+            'logic.create-graph',
+            { kind: 'project', projectId },
+            stripUndefinedEntries({ graph }),
+            label,
+            transactionId,
+          ),
+        );
+      }
+
+      if (commands.length === 0) {
+        const snapshot = store.getSnapshot();
+        return {
+          protocolVersion: 1,
+          transactionId,
+          status: 'applied',
+          code: 'NO_OP',
+          message: 'Template apply plan contained no workspace changes.',
+          projectId,
+          projectRevisionBefore: snapshot.projectRevision,
+          projectRevisionAfter: snapshot.projectRevision,
+          changed: false,
+          commandResults: [],
+          affectedDocuments: [],
+          affectedNodes: [],
+          warnings: [],
+        };
+      }
+
+      const result = executeNativeCommandTransaction(store, commands, buildContext());
+      if (result.status === 'rejected' && result.commandResults.length > 0) {
+        const failed =
+          result.commandResults[result.failedCommandIndex ?? result.commandResults.length - 1];
         if (failed) options.onRejected?.(failed);
       }
       return result;

@@ -301,7 +301,6 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
     commandVersion: 1 as const,
     allowedTargets: Object.freeze(['project'] as const),
     requiredPermission: 'page.create',
-    resetsHistory: true,
     validatePayload: validatePageCreatePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'page.create') return [];
