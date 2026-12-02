@@ -104,7 +104,7 @@ async function readMainProject(browser) {
     '(async()=>{const open=indexedDB.open("folio-studio");const db=await new Promise((resolve,reject)=>{' +
     'open.onsuccess=()=>resolve(open.result);open.onerror=()=>reject(open.error||new Error("IndexedDB open failed"));' +
     'open.onblocked=()=>reject(new Error("IndexedDB read blocked"));});' +
-    'if(db.version!==2){const version=db.version;db.close();throw new Error("Expected IndexedDB v2, got "+version);}' +
+    'if(db.version!==3){const version=db.version;db.close();throw new Error("Expected IndexedDB v3, got "+version);}' +
     'if(!db.objectStoreNames.contains("projects")){db.close();throw new Error("Native projects object store missing");}' +
     'const tx=db.transaction("projects","readonly");const request=tx.objectStore("projects").getAll();let records=[];' +
     'request.onsuccess=()=>{records=request.result||[];};' +
@@ -115,7 +115,7 @@ async function readMainProject(browser) {
     'if(roots.length!==1)throw new Error("Expected one root project, found "+roots.length);const project=roots[0];' +
     'const page=project.pages.find((item)=>item.id===project.activePageId)||project.pages[0];' +
     'const nodes=page&&page.document&&Array.isArray(page.document.nodes)?page.document.nodes:[];' +
-    'return {databaseVersion:2,projectId:project.metadata.id,formatVersion:project.formatVersion,' +
+    'return {databaseVersion:3,projectId:project.metadata.id,formatVersion:project.formatVersion,' +
     'activePageId:page&&page.id,nodeCount:nodes.length,nodeIds:nodes.map((node)=>node.id),' +
     'nodeNames:nodes.map((node)=>node.name),nodeTypes:nodes.map((node)=>node.type)};})()',
   );
@@ -252,7 +252,7 @@ describe('Main Canvas App autosave with native Chromium IndexedDB', () => {
         expect(ready).toEqual({ app: true, busy: 'false', indexedDb: true, componentStatus: true });
 
         const baseline = await readMainProject(browser);
-        expect(baseline.databaseVersion).toBe(2);
+        expect(baseline.databaseVersion).toBe(3);
         expect(baseline.projectId).toBeTruthy();
         expect(baseline.formatVersion).toBe(2);
         const baselineCount = baseline.nodeCount;
