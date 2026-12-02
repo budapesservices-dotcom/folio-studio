@@ -361,7 +361,7 @@ export function publishTemplateVersion(
 export function getLatestPublishedTemplateVersion(
   record: TemplatePackageRecord,
 ): TemplatePublishedVersion | null {
-  return record.versions.at(-1) ?? null;
+  return record.versions[record.versions.length - 1] ?? null;
 }
 
 export function validateTemplatePackageRecord(value: unknown): string[] {
