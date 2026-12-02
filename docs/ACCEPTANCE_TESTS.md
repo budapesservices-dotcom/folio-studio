@@ -418,3 +418,12 @@ Execute on the target desktop browser (Chrome/Edge on Windows 10) against a fres
   - **Build & Static Gates (Verified locally):** `npm ci --no-audit --no-fund` (**PASS**, 116 packages), `npm run check` (**PASS**, 0 errors), `npm run lint` (**PASS**, 295 source files checked), `npm run build` (**PASS**, 295 modules transformed in `1.10s`).
   - **V1 Boundaries Still Unavailable (Not Claimed):** 1D/2D Blend Trees, hierarchical substates / additive layers, video/GIF/PNG scripted State Machine export, pure-CSS/SMIL State Machine export, Bone Rig FK runtime export in Live Preview / HTML5 / React TSX, Mesh Skinning, Elastic Spring physics, runtime IK tracks, negative playback speed, and scripted state actions.
   - **Pending / Not Claimed:** Commit & push to `codex/pr1-main-reconciliation-20261122` (sandbox has no `.git` directory), remote GitHub Actions CI verification on pushed HEAD, human manual acceptance on Windows 10 hardware (including State Machine visual feel, HUD interaction, and low-spec frame pacing), and PR #17 merge/deploy.
+
+### Universal Template Package V1 — Extraction Layer & Local Admin Template Studio UI
+
+- **Status Breakdown (Updated 2026-12-02):**
+  - **Implemented:** `src/core/templates/templatePackage.ts`, `src/core/templates/templateExtraction.ts`, IndexedDB v3 `templates` object store (`src/core/persistence/indexedDb.ts` with lossless v2→v3 upgrade), `src/app/workspace/templateAuthoringModel.ts`, and lazy-loaded `src/app/workspace/TemplateStudioModal.tsx` wired into the toolbar (`toolbar-save-as-template-btn`) and `File` menu (`Save as Template…` / `Admin Template Library…`).
+  - **Unit Tested (Verified locally):** `tests/templatePackage.test.ts` (5/5), `tests/templateExtraction.test.ts` (8/8), and `tests/templateAuthoringModel.test.ts` (4/4) — **17/17 passed**.
+  - **Browser E2E Tested (Verified locally):** `tests/templateStudioUi.browser.test.mjs` (**1/1 passed** in real headless Chromium) covering empty-name validation, Page extraction with calendar release date & primary category, Private Admin Library draft rev 1 persistence across browser reload (IndexedDB v3), direct Official v1.0.0 publishing with hard-delete guard, same-ID draft editing (rev 2 preserving immutable v1.0.0 snapshot), and Official v1.0.1 update with full version history.
+  - **Not Included Yet (Not Claimed):** Template insertion/import adapters back into canvas/projects, server-side admin auth/RBAC, cloud template distribution, FOLIO Shop moderation UI, payments, or sales reporting (`docs/specs/TEMPLATE_PACKAGE_V1.md`).
+

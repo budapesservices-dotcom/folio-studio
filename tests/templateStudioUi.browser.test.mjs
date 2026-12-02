@@ -50,14 +50,38 @@ async function startViteApp() {
 }
 
 async function waitForApp(browser, expression, description, timeout = 30000) {
-  await browser.evaluate(
-    'new Promise((resolve,reject)=>{const deadline=Date.now()+' +
-      timeout +
-      ';const check=()=>{let passed=false;try{passed=Boolean(' +
-      expression +
-      ');}catch(error){reject(error);return;}if(passed)resolve(true);else if(Date.now()>=deadline)reject(new Error("Timed out waiting for " + ' +
-      JSON.stringify(description) +
-      '));else setTimeout(check,40);};check();})',
+  const deadline = Date.now() + timeout;
+  let lastNavigationError = null;
+  while (Date.now() < deadline) {
+    const remaining = Math.max(1, deadline - Date.now());
+    try {
+      await browser.evaluate(
+        'new Promise((resolve,reject)=>{const deadline=Date.now()+' +
+          remaining +
+          ';const check=()=>{let passed=false;try{passed=Boolean(' +
+          expression +
+          ');}catch(error){reject(error);return;}if(passed)resolve(true);else if(Date.now()>=deadline)reject(new Error("Timed out waiting for " + ' +
+          JSON.stringify(description) +
+          '));else setTimeout(check,40);};check();})',
+      );
+      return;
+    } catch (error) {
+      const message = String(error);
+      if (
+        /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id|No frame with given id/i.test(
+          message,
+        )
+      ) {
+        lastNavigationError = message;
+        await delay(40);
+        continue;
+      }
+      throw new Error(`Browser wait failed (${description}): ${message}`);
+    }
+  }
+  throw new Error(
+    `Browser wait failed (${description}): timed out after ${timeout}ms` +
+      (lastNavigationError ? `; last transient navigation error: ${lastNavigationError}` : ''),
   );
 }
 
@@ -65,8 +89,8 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
   it(
     'authors a native template with calendar date & category, persists across reload, edits under same ID, and publishes Official v1.0.0 -> v1.0.1 with version history',
     async () => {
-      if (!browserAvailability.available) {
-        throw new Error(browserAvailability.reason ?? 'Chromium binary is unavailable.');
+      if (browserAvailability !== 'available') {
+        throw new Error(browserAvailability);
       }
 
       const appServer = await startViteApp();
@@ -98,8 +122,15 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
           const nameInput = document.querySelector('[data-testid="template-name-input"]');
           nameInput.value = '';
           nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-          document.querySelector('[data-testid="template-save-btn"]').click();
         })()`);
+        await waitForApp(
+          browser,
+          'document.querySelector(\'[data-testid="template-name-input"]\')?.value === ""',
+          'empty name input committed',
+        );
+        await browser.evaluate(
+          'document.querySelector(\'[data-testid="template-save-btn"]\').click()',
+        );
         await waitForApp(
           browser,
           'document.querySelector(\'[data-testid="template-studio-error"]\')?.textContent?.includes("Template name is required")',
@@ -107,20 +138,29 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
         );
 
         // 3. Fill metadata: Name, Author, Calendar Release Date (YYYY-MM-DD), Primary Category = page
+        await browser.evaluate(
+          'document.querySelector(\'[data-testid="template-source-mode-page"]\').click()',
+        );
         await browser.evaluate(`(() => {
           const setVal = (selector, value, eventName = 'input') => {
             const el = document.querySelector(selector);
             el.value = value;
             el.dispatchEvent(new Event(eventName, { bubbles: true }));
           };
-          document.querySelector('[data-testid="template-source-mode-page"]').click();
           setVal('[data-testid="template-name-input"]', 'Hero Showcase Starter');
           setVal('[data-testid="template-author-input"]', 'Folio Admin');
           setVal('[data-testid="template-release-date-input"]', '2026-12-02');
           setVal('[data-testid="template-kind-select"]', 'page', 'change');
           setVal('[data-testid="template-description-input"]', 'Native editable landing page template.');
-          document.querySelector('[data-testid="template-save-btn"]').click();
         })()`);
+        await waitForApp(
+          browser,
+          'document.querySelector(\'[data-testid="template-name-input"]\')?.value === "Hero Showcase Starter" && document.querySelector(\'[data-testid="template-author-input"]\')?.value === "Folio Admin"',
+          'template metadata form values committed',
+        );
+        await browser.evaluate(
+          'document.querySelector(\'[data-testid="template-save-btn"]\').click()',
+        );
 
         // 4. Verify saved into Admin Library as Private Draft rev 1
         await waitForApp(
@@ -201,8 +241,15 @@ describe('Real Chromium Verification — Template Studio UI & Admin Library V1',
           const nameInput = document.querySelector('[data-testid="template-name-input"]');
           nameInput.value = 'Hero Showcase Starter Pro';
           nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-          document.querySelector('[data-testid="template-save-btn"]').click();
         })()`);
+        await waitForApp(
+          browser,
+          'document.querySelector(\'[data-testid="template-name-input"]\')?.value === "Hero Showcase Starter Pro"',
+          'edited template name committed',
+        );
+        await browser.evaluate(
+          'document.querySelector(\'[data-testid="template-save-btn"]\').click()',
+        );
         await waitForApp(
           browser,
           'document.querySelector(\'[data-testid="template-detail-name"]\')?.textContent === "Hero Showcase Starter Pro"',

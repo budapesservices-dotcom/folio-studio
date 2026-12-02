@@ -7033,6 +7033,14 @@ textarea:focus-visible {
   padding: 0 10px;
 }
 
+.template-input[type="date"] {
+  color-scheme: dark;
+}
+
+[data-studio-theme="light"] .template-input[type="date"] {
+  color-scheme: light;
+}
+
 .template-textarea {
   padding: 8px 10px;
   resize: vertical;
@@ -7085,12 +7093,12 @@ textarea:focus-visible {
 
 .template-source-mode-btn {
   height: 30px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--control-bg);
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;

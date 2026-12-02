@@ -33,53 +33,52 @@ import {
   type TemplateAuthoringWorkspaceContext,
 } from '../src/app/workspace/templateAuthoringModel';
 
+const TEST_NOW = '2026-12-01T00:00:00.000Z';
+
 function createRichTestProject(): FolioProject {
   const base = createInitialProject('Launch Showcase');
   const rig: RigDefinition = {
     id: 'rig-hero',
     name: 'Hero Arm',
+    schemaVersion: 1,
+    rootBoneId: 'bone-root',
+    rootAnchor: { x: 100, y: 100, rotationDeg: 0, pinned: false },
     bones: [
       {
         id: 'bone-root',
         name: 'Root',
-        parentId: null,
-        localPosition: { x: 100, y: 100 },
-        localRotation: 0,
-        length: 60,
-        color: '#3b82f6',
-        locked: false,
-        visible: true,
-        behavior: {
-          mode: 'free',
-          capabilities: { rotate: true, scale: true, translate: true, ik: false, rigid: false },
-        },
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 60 },
+        joint: { type: 'hinge' },
+        capabilities: { rigid: true, stretch: false, squashStretch: false },
       },
     ],
     bindings: [
       {
         id: 'bind-1',
-        nodeId: 'node-card',
+        kind: 'rigid',
         boneId: 'bone-root',
-        weight: 1,
-        restOffset: { x: 0, y: 0 },
-        restRotationDelta: 0,
-        restScale: { x: 1, y: 1 },
+        targetNodeId: 'node-card',
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
       },
     ],
-    ikChains: [],
+    createdAt: TEST_NOW,
+    updatedAt: TEST_NOW,
   };
 
   const componentClip: AnimationClip = {
     id: 'clip-comp-hover',
     name: 'Card Hover',
+    pageId: 'component',
     durationMs: 400,
-    fps: 60,
     loop: false,
-    easing: 'ease-out',
+    autoplay: false,
     tracks: [
       {
         id: 'trk-comp-1',
-        nodeId: 'comp-rect-1',
+        targetNodeId: 'comp-rect-1',
         property: 'opacity',
         keyframes: [
           { id: 'kf-1', timeMs: 0, value: 0.85, easing: 'linear' },
@@ -87,44 +86,49 @@ function createRichTestProject(): FolioProject {
         ],
       },
     ],
+    createdAt: TEST_NOW,
+    updatedAt: TEST_NOW,
   };
 
   const componentSm: AnimationStateMachine = {
     id: 'sm-comp-1',
     name: 'Card Interaction SM',
     schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
-    scope: 'component',
-    componentId: 'comp-hero-card',
-    entryStateId: 'st-idle',
+    pageId: 'component',
+    enabled: true,
+    defaultStateId: 'st-idle',
+    exitBehavior: 'hold-last-pose',
     parameters: [{ id: 'p-hover', name: 'isHovered', type: 'boolean', defaultValue: false }],
     states: [
       {
         id: 'st-idle',
         name: 'Idle',
         clipId: 'clip-comp-hover',
-        loop: false,
+        playbackMode: 'hold',
         speed: 1,
-        position: { x: 40, y: 40 },
       },
     ],
     transitions: [],
+    createdAt: TEST_NOW,
+    updatedAt: TEST_NOW,
   };
 
   const component: ComponentDefinition = {
     id: 'comp-hero-card',
     name: 'Interactive Hero Card',
     scope: 'global',
-    createdAt: '2026-12-01T00:00:00.000Z',
-    updatedAt: '2026-12-01T00:00:00.000Z',
+    createdAt: TEST_NOW,
+    updatedAt: TEST_NOW,
     document: {
       id: 'doc-comp-1',
       name: 'Interactive Hero Card',
       width: 320,
       height: 200,
+      background: '#ffffff',
       nodes: [
         {
           id: 'comp-rect-1',
-          type: 'rectangle',
+          type: 'rect',
           name: 'Card Surface',
           x: 0,
           y: 0,
@@ -134,6 +138,7 @@ function createRichTestProject(): FolioProject {
           opacity: 1,
           visible: true,
           locked: false,
+          onCanvas: true,
           style: { fill: '#1e293b', stroke: '#334155', strokeWidth: 1, radius: 12 },
         },
       ],
@@ -148,13 +153,12 @@ function createRichTestProject(): FolioProject {
     name: 'Page Entrance',
     pageId: 'page-home',
     durationMs: 600,
-    fps: 60,
     loop: false,
-    easing: 'ease-out',
+    autoplay: false,
     tracks: [
       {
         id: 'trk-page-1',
-        nodeId: 'node-card',
+        targetNodeId: 'node-card',
         property: 'opacity',
         keyframes: [
           { id: 'pkf-1', timeMs: 0, value: 0, easing: 'linear' },
@@ -162,6 +166,8 @@ function createRichTestProject(): FolioProject {
         ],
       },
     ],
+    createdAt: TEST_NOW,
+    updatedAt: TEST_NOW,
   };
 
   const pageLogic: LogicGraph = {
@@ -172,13 +178,15 @@ function createRichTestProject(): FolioProject {
     nodes: [
       {
         id: 'ln-1',
-        type: 'event.click',
+        type: 'event.on-click',
         x: 40,
         y: 40,
-        config: { targetNodeId: 'comp-rect-1' },
+        data: { targetNodeId: 'comp-rect-1' },
       },
     ],
-    edges: [],
+    connections: [],
+    createdAt: TEST_NOW,
+    updatedAt: TEST_NOW,
   };
 
   const page: FolioPage = {
@@ -195,7 +203,7 @@ function createRichTestProject(): FolioProject {
       nodes: [
         {
           id: 'node-card',
-          type: 'rectangle',
+          type: 'rect',
           name: 'Hero Panel',
           x: 64,
           y: 64,
@@ -205,6 +213,7 @@ function createRichTestProject(): FolioProject {
           opacity: 1,
           visible: true,
           locked: false,
+          onCanvas: true,
           style: { fill: '#0f172a', stroke: '#334155', strokeWidth: 1, radius: 16 },
         },
         {
@@ -220,6 +229,8 @@ function createRichTestProject(): FolioProject {
           opacity: 1,
           visible: true,
           locked: false,
+          onCanvas: true,
+          overrides: {},
         },
       ],
       rigs: [rig],

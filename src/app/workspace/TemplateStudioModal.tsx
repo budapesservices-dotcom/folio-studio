@@ -335,8 +335,7 @@ export function TemplateStudioModal({
         ? `Saved changes to "${savedRecord.draft.metadata.name}" (ID ${savedRecord.id}, Draft rev ${savedRecord.draft.revision}).`
         : `Saved "${savedRecord.draft.metadata.name}" to Private Admin Template Library.`;
 
-      setEditingRecord(null);
-      setReextractContent(false);
+      resetAuthoringForNew();
       setStatusMessage(message);
       setActiveTab('library');
       onNotice(message);
