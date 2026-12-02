@@ -372,7 +372,9 @@ export function LivePreviewPane({
       </div>
 
       <div class={`live-preview-stage${isDesktopFullBleed ? ' is-full-bleed' : ''}`} ref={stageRef}>
-        {isDesktopFullBleed ? (
+        {!previewHtml ? (
+          <div class="live-preview-loading" aria-busy="true" />
+        ) : isDesktopFullBleed ? (
           <iframe
             ref={iframeRef}
             key={`${refreshNonce}:${activePageId}`}

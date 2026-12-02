@@ -3021,8 +3021,12 @@ export function buildLivePreviewHtml(
   ].join('\n\n');
 
   const scriptTag = allScriptBlocks.length > 0
-    ? `\n  <script>\n${allScriptBlocks.join('\n\n')}\n  </script>`
+    ? allScriptBlocks.map((block) => `\n  <script>\n${block}\n  </script>`).join('')
     : '';
+  const googleFontsTag = googleFontsUrl
+    ? `  <link rel="stylesheet" href="${escapeAttr(googleFontsUrl)}" />`
+    : '';
+  const deferGoogleFontsAfterScripts = Boolean(googleFontsTag && allScriptBlocks.length > 0);
 
   return [
     '<!DOCTYPE html>',
@@ -3032,9 +3036,7 @@ export function buildLivePreviewHtml(
     '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
     `  <meta http-equiv="Content-Security-Policy" content="${LIVE_PREVIEW_CSP}" />`,
     `  <title>${escapeHtml(project.metadata.name)} — ${escapeHtml(page.name)}</title>`,
-    ...(googleFontsUrl
-      ? [`  <link rel="stylesheet" href="${escapeAttr(googleFontsUrl)}" />`]
-      : []),
+    ...(!deferGoogleFontsAfterScripts && googleFontsTag ? [googleFontsTag] : []),
     '  <style>',
     combinedStyles,
     '  </style>',
@@ -3042,6 +3044,7 @@ export function buildLivePreviewHtml(
     '<body>',
     compiledPage.bodyInnerHtml,
     scriptTag,
+    ...(deferGoogleFontsAfterScripts && googleFontsTag ? [googleFontsTag] : []),
     '</body>',
     '</html>',
   ].filter(Boolean).join('\n');

@@ -83,7 +83,7 @@ async function waitForApp(browser, expression, description, timeout = 15000) {
 
 async function collectLivePreviewSmDiagnostics(browser) {
   try {
-    return await browser.evaluate(`(() => {
+    const domDiag = await browser.evaluate(`(() => {
       const pane = document.querySelector('.live-preview-pane');
       const iframe = document.querySelector('iframe.live-preview-iframe');
       const toggle = document.querySelector('[data-testid="live-preview-sm-toggle"]');
@@ -115,8 +115,17 @@ async function collectLivePreviewSmDiagnostics(browser) {
         runtimeErrors: window.__folioSmErrors || [],
       };
     })()`);
+    return {
+      ...domDiag,
+      consoleErrors: (browser.consoleErrors ?? []).slice(-20),
+      pageErrors: (browser.pageErrors ?? []).slice(-20),
+    };
   } catch (error) {
-    return { diagnosticCollectionError: String(error) };
+    return {
+      diagnosticCollectionError: String(error),
+      consoleErrors: (browser.consoleErrors ?? []).slice(-20),
+      pageErrors: (browser.pageErrors ?? []).slice(-20),
+    };
   }
 }
 

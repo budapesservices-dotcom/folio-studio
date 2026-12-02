@@ -129,7 +129,7 @@ async function readNativeProjects(browser) {
     'const db=await new Promise((resolve,reject)=>{open.onsuccess=()=>resolve(open.result);' +
     'open.onerror=()=>reject(open.error||new Error("IndexedDB open failed"));' +
     'open.onblocked=()=>reject(new Error("IndexedDB read blocked"));});' +
-    'if(db.version!==2){const version=db.version;db.close();throw new Error("Expected IndexedDB v2, got "+version);}' +
+    'if(db.version!==3){const version=db.version;db.close();throw new Error("Expected IndexedDB v3, got "+version);}' +
     'if(!db.objectStoreNames.contains("projects")){db.close();throw new Error("Native projects object store missing");}' +
     'const tx=db.transaction("projects","readonly");const request=tx.objectStore("projects").getAll();let records=[];' +
     'request.onsuccess=()=>{records=request.result||[];};' +
@@ -141,7 +141,7 @@ async function readNativeProjects(browser) {
     'const root=roots[0];const buffer=records.find((record)=>record&&record.metadata?.id==="folio-component-canvas")||null;' +
     'const getNodes=(project)=>{const page=project?.pages?.find((item)=>item.id===project.activePageId)||project?.pages?.[0];' +
     'return Array.isArray(page?.document?.nodes)?page.document.nodes:[];};' +
-    'return {databaseVersion:2,root:{id:root.metadata.id,name:root.metadata.name,formatVersion:root.formatVersion,' +
+    'return {databaseVersion:3,root:{id:root.metadata.id,name:root.metadata.name,formatVersion:root.formatVersion,' +
     'components:(root.components||[]).map((component)=>({id:component.id,name:component.name,' +
     'documentId:component.document?.id,nodeCount:Array.isArray(component.document?.nodes)?component.document.nodes.length:0,' +
     'nodes:(component.document?.nodes||[]).map((node)=>({id:node.id,name:node.name,type:node.type,parentId:node.parentId}))}))},' +

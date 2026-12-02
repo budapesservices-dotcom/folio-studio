@@ -7,11 +7,17 @@ import {
 } from '../document/migrations';
 import { sanitizeProjectNetworkSecrets } from '../document/networkSecrets';
 import { requireValidProject, validateProject } from '../document/validation';
+import {
+  requireValidTemplatePackageRecord,
+  type TemplatePackageRecord,
+  type TemplatePublication,
+} from '../templates/templatePackage';
 
 const DATABASE_NAME = 'folio-studio';
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const PROJECT_STORE = 'projects';
 const APP_STATE_STORE = 'app-state';
+const TEMPLATE_STORE = 'templates';
 const ACTIVE_PROJECT_RECORD_KEY = 'active-project';
 const RESERVED_COMPONENT_PROJECT_ID = 'folio-component-canvas';
 const CROSS_TAB_LOCK_NAME = 'folio-studio:indexeddb-write';
@@ -129,6 +135,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!database.objectStoreNames.contains(APP_STATE_STORE)) {
         database.createObjectStore(APP_STATE_STORE, { keyPath: 'key' });
+      }
+      if (!database.objectStoreNames.contains(TEMPLATE_STORE)) {
+        database.createObjectStore(TEMPLATE_STORE, { keyPath: 'id' });
       }
     };
 
@@ -325,6 +334,126 @@ export function saveProjectAndActivate(input: FolioProject): Promise<void> {
   return enqueueProjectWrite(async () => {
     await persistProjectUnlocked(project, true);
     persistedProjectRevisions.delete(project.metadata.id);
+  });
+}
+
+export interface ListTemplatePackageOptions {
+  readonly publication?: TemplatePublication;
+  readonly ownerType?: TemplatePackageRecord['ownerType'];
+  readonly kind?: TemplatePackageRecord['draft']['metadata']['kind'];
+}
+
+/**
+ * Saves one Template Package without activating or modifying the current project.
+ * The permanent template ID is the IndexedDB key, so editing a template updates
+ * its existing record rather than creating a duplicate.
+ */
+export function saveTemplatePackageRecord(input: TemplatePackageRecord): Promise<void> {
+  const record = requireValidTemplatePackageRecord(input);
+  return runWithCrossTabLock(async () => {
+    const database = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(TEMPLATE_STORE, 'readwrite');
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error ?? new Error('Could not save the template package.'));
+        transaction.onabort = () => reject(transaction.error ?? new Error('Template package save was cancelled.'));
+        transaction.objectStore(TEMPLATE_STORE).put(record);
+      });
+    } finally {
+      database.close();
+    }
+  });
+}
+
+/** Loads a template by its permanent identity. Returns null when it does not exist. */
+export async function loadTemplatePackageRecord(id: string): Promise<TemplatePackageRecord | null> {
+  if (!id) return null;
+  const database = await openDatabase();
+  let stored: unknown;
+  try {
+    stored = await new Promise<unknown>((resolve, reject) => {
+      const transaction = database.transaction(TEMPLATE_STORE, 'readonly');
+      const request = transaction.objectStore(TEMPLATE_STORE).get(id);
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error ?? new Error('Could not load the template package.'));
+    });
+  } finally {
+    database.close();
+  }
+  return stored === null ? null : requireValidTemplatePackageRecord(stored);
+}
+
+/** Lists locally stored packages newest-edited first, with optional library filters. */
+export async function listTemplatePackageRecords(
+  options: ListTemplatePackageOptions = {},
+): Promise<TemplatePackageRecord[]> {
+  const database = await openDatabase();
+  let stored: unknown[];
+  try {
+    stored = await new Promise<unknown[]>((resolve, reject) => {
+      const transaction = database.transaction(TEMPLATE_STORE, 'readonly');
+      const request = transaction.objectStore(TEMPLATE_STORE).getAll();
+      request.onsuccess = () => resolve((request.result as unknown[]) ?? []);
+      request.onerror = () => reject(request.error ?? new Error('Could not list template packages.'));
+    });
+  } finally {
+    database.close();
+  }
+
+  const records: TemplatePackageRecord[] = [];
+  for (const item of stored) {
+    try {
+      const record = requireValidTemplatePackageRecord(item);
+      if (options.publication && record.publication !== options.publication) continue;
+      if (options.ownerType && record.ownerType !== options.ownerType) continue;
+      if (options.kind && record.draft.metadata.kind !== options.kind) continue;
+      records.push(record);
+    } catch (error) {
+      // A damaged record must not hide healthy templates from the library.
+      console.warn('Folio skipped an invalid template package record:', error);
+    }
+  }
+  records.sort((a, b) => b.draft.updatedAt.localeCompare(a.draft.updatedAt));
+  return records;
+}
+
+/**
+ * Deletes local drafts only. Published Official and Shop records must be archived
+ * through a publication workflow instead of being silently removed from history.
+ */
+export function deleteTemplatePackageRecord(id: string): Promise<void> {
+  if (!id) return Promise.resolve();
+  return runWithCrossTabLock(async () => {
+    const database = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(TEMPLATE_STORE, 'readwrite');
+        const store = transaction.objectStore(TEMPLATE_STORE);
+        let blockedError: Error | null = null;
+        const request = store.get(id);
+        request.onsuccess = () => {
+          if (request.result === undefined) return;
+          try {
+            const record = requireValidTemplatePackageRecord(request.result);
+            if (record.publication === 'official' || record.publication === 'shop-published') {
+              blockedError = new Error('Published templates must be archived instead of deleted.');
+              transaction.abort();
+              return;
+            }
+            store.delete(id);
+          } catch (error) {
+            blockedError = error instanceof Error ? error : new Error('The template package is invalid.');
+            transaction.abort();
+          }
+        };
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(blockedError ?? transaction.error ?? new Error('Could not delete the template package.'));
+        transaction.onabort = () => reject(blockedError ?? transaction.error ?? new Error('Template package deletion was cancelled.'));
+      });
+    } finally {
+      database.close();
+    }
   });
 }
 

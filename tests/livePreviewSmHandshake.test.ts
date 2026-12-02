@@ -617,4 +617,78 @@ describe('Phase 2E.4A — Live Preview State Machine Handshake Protocol', () => 
     expect(afterInst1.activeStateName).toBe('Active');
     expect(afterInst2.activeStateName).toBe('Idle');
   });
+
+  it('defers external Google Fonts stylesheets after runtime scripts and captures folio:sm-error diagnostics', () => {
+    const { project } = buildSampleProjectWithTwoComponentInstancesAndPageSm();
+    const page = project.pages[0];
+    const withGoogleFont: FolioProject = {
+      ...project,
+      pages: [
+        {
+          ...page,
+          document: {
+            ...page.document,
+            nodes: [
+              ...page.document.nodes,
+              {
+                id: 'headline-gf',
+                type: 'text',
+                name: 'Headline',
+                text: 'Hello',
+                x: 20,
+                y: 20,
+                width: 240,
+                height: 40,
+                rotation: 0,
+                opacity: 1,
+                visible: true,
+                locked: false,
+                onCanvas: true,
+                style: {
+                  fill: '#111111',
+                  fontFamily: '"Playfair Display", Georgia, serif',
+                  fontSize: 32,
+                  fontWeight: 700,
+                  letterSpacing: 0,
+                  lineHeight: 1.2,
+                  textAlign: 'left',
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const html = buildLivePreviewHtml(withGoogleFont, { pageId: page.id });
+    const smScriptPos = html.indexOf('window.__FOLIO_SM__');
+    const googleFontLinkPos = html.indexOf('https://fonts.googleapis.com/css2?');
+    expect(smScriptPos).toBeGreaterThan(-1);
+    expect(googleFontLinkPos).toBeGreaterThan(-1);
+    // External Google Fonts stylesheet MUST come after inline runtime scripts so slow CI font fetches cannot block script boot.
+    expect(googleFontLinkPos).toBeGreaterThan(smScriptPos);
+
+    const activeWindow: LivePreviewPostMessageTarget = { postMessage: () => {} };
+    const timers = createFakeTimerDriver();
+    const controller = createLivePreviewSmHandshakeController({
+      getActiveWindow: () => activeWindow,
+      onSnapshots: () => {},
+      scheduleTimeout: timers.scheduleTimeout,
+      cancelTimeout: timers.cancelTimeout,
+    });
+    controller.setListenerReady(true);
+    controller.beginSession(html);
+    controller.handleWindowMessage({
+      source: activeWindow,
+      data: {
+        type: 'folio:sm-error',
+        runtimeId: 'rt-err',
+        docSignature: controller.getDiagnostics().expectedDocSignature,
+        error: 'Simulated boot failure',
+      },
+    });
+    expect(controller.getDiagnostics().iframeRuntimeError).toBe('Simulated boot failure');
+    controller.dispose();
+  });
 });
+

@@ -1,6 +1,6 @@
 import type { LivePreviewStateMachineSnapshot } from '../../engines/animation';
 
-export const LIVE_PREVIEW_SM_RETRY_DELAYS_MS = [60, 180, 400, 800, 1500, 2500] as const;
+export const LIVE_PREVIEW_SM_RETRY_DELAYS_MS = [60, 180, 400, 800, 1500, 2500, 4500, 7500] as const;
 
 const SM_META_PATTERN = /\/\*\s*FOLIO_SM_META:count=(\d+);sig=([a-f0-9]+)\s*\*\//i;
 const MAX_UNSOLICITED_FOLLOWUP_REQUESTS = 4;
@@ -29,6 +29,7 @@ export interface LivePreviewSmHandshakeDiagnostics {
   readonly ignoredWrongSourceCount: number;
   readonly ignoredStaleMessageCount: number;
   readonly lastSnapshotMachineCount: number;
+  readonly iframeRuntimeError: string | null;
 }
 
 export interface LivePreviewSmDispatchPayload {
@@ -74,6 +75,7 @@ interface RawSmProtocolMessage {
   readonly receivedRequestCount?: unknown;
   readonly handshakeToken?: unknown;
   readonly snapshots?: unknown;
+  readonly error?: unknown;
 }
 
 export function extractLivePreviewStateMachineMeta(
@@ -99,8 +101,10 @@ export function extractLivePreviewStateMachineMeta(
   };
 }
 
-function isSmProtocolMessageType(type: unknown): type is 'folio:sm-ready' | 'folio:sm-snapshots' {
-  return type === 'folio:sm-ready' || type === 'folio:sm-snapshots';
+function isSmProtocolMessageType(
+  type: unknown,
+): type is 'folio:sm-ready' | 'folio:sm-snapshots' | 'folio:sm-error' {
+  return type === 'folio:sm-ready' || type === 'folio:sm-snapshots' || type === 'folio:sm-error';
 }
 
 export function createLivePreviewSmHandshakeController(
@@ -141,6 +145,7 @@ export function createLivePreviewSmHandshakeController(
     ignoredWrongSourceCount: 0,
     ignoredStaleMessageCount: 0,
     lastSnapshotMachineCount: 0,
+    iframeRuntimeError: null,
   };
 
   const emitDiagnostics = () => {
@@ -232,6 +237,7 @@ export function createLivePreviewSmHandshakeController(
       ignoredWrongSourceCount: 0,
       ignoredStaleMessageCount: 0,
       lastSnapshotMachineCount: 0,
+      iframeRuntimeError: null,
     };
     emitDiagnostics();
 
@@ -290,6 +296,15 @@ export function createLivePreviewSmHandshakeController(
     if (expectedDocSignature && msgDocSignature && msgDocSignature !== expectedDocSignature) {
       updateDiagnostics({
         ignoredStaleMessageCount: diag.ignoredStaleMessageCount + 1,
+      });
+      return true;
+    }
+
+    if (raw.type === 'folio:sm-error') {
+      updateDiagnostics({
+        iframeRuntimeId: msgRuntimeId ?? diag.iframeRuntimeId,
+        iframeRuntimeError:
+          typeof raw.error === 'string' && raw.error.length > 0 ? raw.error : 'Unknown State Machine runtime error',
       });
       return true;
     }
