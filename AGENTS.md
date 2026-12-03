@@ -1,55 +1,118 @@
 # Folio — Repository Instructions
 
-These instructions govern repository work. Folio's CEO communicates outcomes directly to the active engineering session.
+These instructions govern repository work. Folio's CEO communicates outcomes directly to the active Codex session.
 
-## Operating Model & Execution Default
+## Sole operating model
 
-- Prefer concrete implementation, verified root-cause fixes, and measurable product progress over repeated audits, long status narration, or planning overhead.
-- Choose the smallest high-value, unblocked vertical slice. Implement production behavior and regression tests to prove it.
-- Do not stop after proposing a plan unless the task explicitly asks for diagnosis/approval first or involves high-impact/ambiguous architecture changes.
-- Avoid duplicate implementations. Extend existing engine boundaries and preserve **Native Engine First** and the **Unified Project Model**.
+- Codex is the only default coordinator and engineering interface for Folio.
+- Do not use a separate numbered-role roster, chat activation/recovery signals, mandatory handoff chain, or specialist task-board workflow.
+- Codex may use its available tools or native subagents when they materially improve execution. These are implementation choices, not separate operating authorities or fixed role identities.
+- The CEO should not have to relay technical reports or coordinate routine task dispatch between AI sessions.
 
-## Context & Large-File Hygiene (STRICT — ANTI-LOOP)
+## Execution default
 
-This repository contains large engine files (3,000+ lines such as `htmlCssCompiler.ts`, `reactCompiler.ts`, `prototype/codegen.ts`, `prototype/runtime.ts`, `Canvas.tsx`, and 10,000+ line CSS files). To prevent context exhaustion and tool loops:
+- Prefer implementation and measurable product progress over repeated audits, planning documents, status checks, or coordination overhead.
+- Inspect the live repository, current branch, exact base commit, open PRs, dependencies, and relevant Folio specifications before changing files. Treat stale documents and chat summaries as non-authoritative.
+- Choose the smallest high-value, unblocked vertical slice. Implement production behavior and the tests needed to prove it.
+- Do not stop after proposing a plan when the task is sufficiently specified and safe to execute.
+- Avoid duplicate implementations. Extend existing engine boundaries and preserve the Unified Project Model and Native Engine First direction.
+- Keep work bounded, modular, reviewable, and compatible with existing branches. One writer per mutable worktree/scope at a time.
 
-- **NEVER read `docs/` files upfront for routine bug fixes, UI tweaks, or scoped feature work.**
-- **Read documentation ON-DEMAND only** when a task explicitly modifies product direction, `.flop` schema, or Native AST contracts:
-  - Product/Blueprint decisions: `docs/FOLIO_MANIFESTO.md`, `docs/FOLIO_VISION.md`, `docs/FOLIO_MISSION.md`, `docs/FOLIO_PRODUCT_GOALS.md`, `docs/FOLIO_ARCHITECTURE_BLUEPRINT.md`.
-  - Current architecture / acceptance criteria: `docs/ARCHITECTURE.md`, `docs/ACCEPTANCE_TESTS.md`.
-  - AST / identity / migration changes only: `docs/specs/NATIVE_AST_V1.md`, `docs/specs/NATIVE_AST_COMPATIBILITY_MIGRATION.md`, `docs/specs/NATIVE_AST_COMPATIBILITY_API.md`.
-- **NEVER read full files over 500 lines or re-read overlapping line ranges.** Always use targeted symbol/text search (`rg`) first, then inspect narrow slices (max ~120–150 lines around the match).
-- **Run relevant existing tests early** (right after checking `git status`) to ground diagnosis in real failures instead of scanning multiple engines blindly.
-- Follow dependencies incrementally based on evidence. If a diagnosis stalls, stop reading and report exact evidence found so far.
+## Git and authority boundaries
 
-## Git & Authority Boundaries
-
-- Use a dedicated branch from the verified base SHA for implementation. Do not commit product changes directly to `main` without explicit CEO approval.
+- Use a dedicated branch from the verified base SHA for implementation.
 - Never force-push, rewrite another branch, overwrite uncommitted work, or silently rebase an existing PR.
+- Do not commit product changes directly to `main`.
 - Do not modify, rebase, merge, close, or retarget PR #4, #5, or #7 without explicit CEO authorization.
-- Do not merge PRs, deploy, change repository/Cloudflare settings, modify secrets/access, or perform destructive data operations without explicit CEO approval.
-- Open a draft PR when the candidate is coherent and reviewable.
+- Do not merge PRs, deploy, change repository or Cloudflare settings, modify secrets/access, or perform destructive data operations without explicit CEO approval.
+- Open a draft PR when the candidate is coherent and reviewable. A draft PR is not approval to merge or deploy.
 
-## Folio Product & Architecture Invariants
+## Validation and reporting
 
-- **Product & Container:** FOLIO (Visual-First Full-Stack Web Development Studio). Project container extension: `.flop`. Preserve backward compatibility; format changes require versioning and migrations.
-- **Native Engine First:** FOLIO owns its native AST, stable IDs, Native Commands, project model, synchronization, and compiler orchestration. `src/core` remains framework-independent.
-- **Unified Project Model:** Independent Designer and Developer workspaces share one source of truth. Never create workspace-specific project silos.
-- **Code Mapping & Components:** Respect Generated, Mapped, Custom, and Extension/Override code categories (never discard custom/unmapped code). Preserve Component Definition, Instance, Override, Global vs Local component relationships.
-- **Node Logic vs Canvas:** Node Logic authors effects, filters, animation, events, conditions, state, API requests, and data binding; Canvas focuses on direct manipulation.
-- **UI Language:** Keep all user-facing UI labels, tooltips, errors, and notifications in English.
+- Run relevant checks at meaningful implementation milestones. Report exact commands and actual results; never claim a check ran when it did not.
+- Inspect the final diff, changed paths, branch ancestry, and commit SHA before handoff.
+- Add or update regression tests for changed behavior. Keep unrelated findings out of scope unless they create a material safety or correctness risk.
+- Report only durable facts: what changed, exact branch/commit/PR, checks actually run, known limitations, and the next concrete action.
+- If blocked, state the specific unavailable capability or failed precondition and the smallest action needed to unblock. Do not replace execution with repeated status narration.
 
-## Source-of-Truth & Validation Rules
+## Folio product invariants
 
-- Current source code, tests, and `docs/ARCHITECTURE.md` define what is implemented today; blueprint/vision docs define targets. Keep statuses distinct: **Agreed**, **Proposed**, **Open**, **Implemented**, **Verified**.
-- Never claim a proposal is implemented or code is verified unless actually checked.
-- Run relevant tests/checks at meaningful milestones and report exact commands and actual pass/fail output.
-- Add or update regression tests for changed behavior. Update docs only when implementation materially changes system architecture.
+- Product name: Folio. Project container extension: `.flop`.
+- Preserve Native Engine First, the Unified Project Model, typed engine boundaries, modularity, and the accepted Designer/Developer integration rules.
+- Prefer lightweight, incremental implementations and reuse mature foundations where appropriate.
+- Do not reverse material product or architecture decisions without CEO direction.
 
-## Required Task Summary
+---
 
-At the end of each task, concisely report:
-1. What changed (exact file paths).
-2. Root cause / milestone advanced.
-3. Exact checks run and actual results.
-4. Remaining risks, limitations, or next concrete action.
+## Folio-specific product and implementation guidance
+
+The repository coordination, identity, dispatch, permission, status, and evidence rules above remain canonical. This section supplements them with Folio product and engineering requirements; it does not grant additional permissions or override the assigned task packet or CEO decisions.
+
+### Mandatory product and architecture context
+
+Before every task that inspects, plans, edits, reviews, or generates code for FOLIO, read these documents in order:
+
+1. **Product identity and intent**
+   - `docs/FOLIO_MANIFESTO.md` — founding purpose and non-negotiable product spirit.
+   - `docs/FOLIO_VISION.md` — the future Folio is working toward.
+   - `docs/FOLIO_MISSION.md` — how Folio pursues that future.
+   - `docs/FOLIO_PRODUCT_GOALS.md` — durable product outcomes and boundaries.
+2. **Target architecture**
+   - `docs/FOLIO_ARCHITECTURE_BLUEPRINT.md` — agreed principles, target system, and long-term architecture.
+3. **Current reality and verification**
+   - `docs/ARCHITECTURE.md` — what the repository currently implements.
+   - `docs/ACCEPTANCE_TESTS.md` — current verification expectations for the relevant stage.
+4. **Specialized contracts**
+   - For AST, document, layer, component, or identity work, also read `docs/specs/NATIVE_AST_V1.md`, `docs/specs/NATIVE_AST_COMPATIBILITY_MIGRATION.md`, and `docs/specs/NATIVE_AST_COMPATIBILITY_API.md`.
+   - Read any other engine, feature, migration, or acceptance specification directly relevant to the task.
+
+Also inspect relevant source files, tests, current branch, and working-tree changes before editing.
+## Source-of-truth rules
+
+Apply this authority hierarchy:
+
+- `FOLIO_MANIFESTO.md` defines Folio's founding purpose and enduring values.
+- `FOLIO_VISION.md` defines the desired product future.
+- `FOLIO_MISSION.md` defines the product's approach and commitments.
+- `FOLIO_PRODUCT_GOALS.md` defines durable outcomes and product boundaries.
+- `FOLIO_ARCHITECTURE_BLUEPRINT.md` is authoritative for agreed target architecture and product/engineering direction.
+- Current source code, tests, and `docs/ARCHITECTURE.md` describe what is actually implemented today.
+- Acceptance specifications define what must be verified for a milestone; CI and test results provide evidence only for the checks that actually ran.
+
+Never describe a proposed or agreed design as implemented unless the code exists. Never describe code as verified unless the relevant checks or acceptance tests have actually passed. When the target direction and current implementation differ, preserve the known implementation reality and treat the blueprint as the target; do not silently make a breaking migration to force alignment. When documentation conflicts, identify the conflict and update the appropriate document deliberately. Do not erase useful implementation history.
+
+Keep these statuses distinct: **Agreed**, **Proposed**, **Open**, **Implemented**, and **Verified**.
+## Product and architecture guardrails
+
+- FOLIO is the **Visual-First Full-Stack Web Development Studio**: visual design, behavior, code, backend, runtime, deployment, AI, and collaboration are parts of one connected product.
+- Follow the **Native Engine First** direction. FOLIO owns its native project contracts, IDs, commands, project model, AST, synchronization, and compiler orchestration. External libraries are implementation aids, not project truth.
+- Preserve one **Unified Project Model** across independent Designer and Developer workspaces. Both may have different workflows, but interoperable content must follow FOLIO contracts.
+- Treat the native AST and stable IDs as the shared semantic foundation for Canvas, Components, Node Logic, Code Mapping, and future Motion tools.
+- Respect code mapping categories: Generated Code, Mapped Code, Custom Code, and Extension/Override. Preserve unmapped/custom code; never claim arbitrary code is fully visually editable.
+- Preserve component Definition, Instance, and Instance Override relationships. Do not flatten or duplicate linked structures without an explicit user action.
+- Respect project-wide Global Components and application-scoped Local Components.
+- The long-term native project extension is `.flop`. Preserve existing file compatibility; format changes require explicit versioning and migrations.
+- Node Logic is the authoring workspace for user-facing effects, filters, animation, events, conditions, variables, state, API requests, and data binding. Canvas interaction tools focus on direct canvas manipulation.
+- Do not introduce a second source of truth or workspace-specific project silo.
+
+## Execution rules
+
+- Make the smallest coherent change that advances the requested milestone.
+- Do not start later roadmap waves or unrelated engines without explicit authorization.
+- Preserve existing behavior unless the task explicitly changes it.
+- Use typed contracts, validation, stable IDs, and tests for domain changes.
+- Add or update tests for changed behavior. Run the relevant checks and report exact results.
+- Do not claim CI, deployment, browser testing, or manual acceptance succeeded unless verified from its actual result.
+- Flag architectural conflicts, data-loss risks, compatibility issues, and unresolved assumptions before making high-impact changes.
+- Keep user-facing UI labels, tooltips, errors, and notifications in English.
+- Update architecture and acceptance documentation when implementation changes the actual system.
+
+## Required task summary
+
+At the end of each implementation task, report:
+1. What changed (with file paths).
+2. Which milestone/status it advances.
+3. Checks actually run and their results.
+4. What remains unimplemented, unverified, or blocked.
+
+Do not use this instruction file as a substitute for reading the architecture blueprint and current implementation documents.
