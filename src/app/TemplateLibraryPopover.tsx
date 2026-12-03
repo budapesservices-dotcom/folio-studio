@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  STUDIO_TEMPLATE_CATALOG,
   TEMPLATE_CATEGORY_LABELS,
   TEMPLATE_CATEGORY_META,
   buildTemplatePreviewDocument,
@@ -18,6 +17,9 @@ import {
 import { DocumentArtworkContent, sanitizeMaskIdSegment } from '../engines/canvas/artwork';
 
 type FilterTab = 'all' | TemplateCategory;
+
+// FOLIO ships without prebuilt catalog entries; users create their own templates.
+const AVAILABLE_BUILT_IN_TEMPLATES: readonly StudioTemplateDefinition[] = Object.freeze([]);
 
 const FILTER_TABS: ReadonlyArray<{ id: FilterTab; label: string; ariaLabel: string }> = [
   { id: 'all', label: 'All', ariaLabel: 'All templates' },
@@ -38,7 +40,7 @@ interface PreparedTemplatePreview {
   readonly maskPrefix: string;
 }
 
-const PREPARED_TEMPLATE_PREVIEWS: readonly PreparedTemplatePreview[] = STUDIO_TEMPLATE_CATALOG.map((template, index) => {
+const PREPARED_TEMPLATE_PREVIEWS: readonly PreparedTemplatePreview[] = AVAILABLE_BUILT_IN_TEMPLATES.map((template, index) => {
   const previewDocument = buildTemplatePreviewDocument(template);
   const logicNodeCount = getTemplateLogicNodeCount(template);
   const padX = Math.max(8, Math.round(template.width * 0.06));
@@ -105,12 +107,12 @@ export function TemplateLibraryPopover({
   const hasSearchQuery = searchTokens.length > 0;
 
   const categoryCounts = useMemo(
-    () => countMatchingTemplatesByCategory(STUDIO_TEMPLATE_CATALOG, searchQuery),
+    () => countMatchingTemplatesByCategory(AVAILABLE_BUILT_IN_TEMPLATES, searchQuery),
     [searchQuery],
   );
 
   const filteredItems = useMemo(() => {
-    const matched = filterStudioTemplates(STUDIO_TEMPLATE_CATALOG, searchQuery, activeCategory);
+    const matched = filterStudioTemplates(AVAILABLE_BUILT_IN_TEMPLATES, searchQuery, activeCategory);
     const prepared: PreparedTemplatePreview[] = [];
     for (const template of matched) {
       const entry = PREPARED_BY_ID.get(template.id);
@@ -378,7 +380,12 @@ export function TemplateLibraryPopover({
 
       {filteredItems.length === 0 ? (
         <div class="template-library-empty" role="status" aria-live="polite">
-          {activeCategory !== 'all' && categoryCounts.all > 0 ? (
+          {AVAILABLE_BUILT_IN_TEMPLATES.length === 0 ? (
+            <p>
+              No built-in templates are included. Start from a blank canvas and create your own work;
+              save reusable pieces later in Admin Template Studio.
+            </p>
+          ) : activeCategory !== 'all' && categoryCounts.all > 0 ? (
             <>
               <p>
                 No {TEMPLATE_CATEGORY_LABELS[activeCategory]} match “{searchQuery.trim()}”.
