@@ -675,10 +675,16 @@ describe('AnimationWorkspaceWindow states and navigation UI', () => {
     const { readFile } = (await import(/* @vite-ignore */ fsSpec)) as {
       readFile: (path: URL, encoding: 'utf8') => Promise<string>;
     };
-    const [studioThemeSource, globalCssSource] = await Promise.all([
+    const globalCssUrl = new URL('../src/styles/global.css', import.meta.url);
+    const [studioThemeSource, globalCssEntry] = await Promise.all([
       readFile(new URL('../src/styles/studioTheme.css', import.meta.url), 'utf8'),
-      readFile(new URL('../src/styles/global.css', import.meta.url), 'utf8'),
+      readFile(globalCssUrl, 'utf8'),
     ]);
+    const importMatches = [...globalCssEntry.matchAll(/^@import\s+['"](\.[^'"]+)['"]\s*;/gm)];
+    const globalPartialSources = await Promise.all(
+      importMatches.map((match) => readFile(new URL(match[1]!, globalCssUrl), 'utf8')),
+    );
+    const globalCssSource = [globalCssEntry, ...globalPartialSources].join('\n');
 
     expect(workspaceOverlaysSource).not.toContain('LazyMotionTimelinePanel');
     expect(workspaceOverlaysSource).not.toContain('MotionTimelinePanel');

@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
 import { createServer as createViteServer } from 'vite';
@@ -60,10 +60,21 @@ async function launchChromium(path) {
     commandTimeoutMs: 15000,
   });
 }
+function readCssWithLocalImports(entryPath, seen = new Set()) {
+  const absolutePath = resolve(entryPath);
+  if (seen.has(absolutePath)) return '';
+  seen.add(absolutePath);
+  const raw = readFileSync(absolutePath, 'utf8');
+  return raw.replace(
+    /^@import\s+['"](\.[^'"]+)['"]\s*;\s*$/gm,
+    (_, relPath) => readCssWithLocalImports(resolve(dirname(absolutePath), relPath), seen),
+  );
+}
+
 async function runRackBrowserChecks() {
   if (!chromium) throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium in the CI image.');
   if (typeof WebSocket === 'undefined') throw new Error('Node WebSocket API is unavailable; use the supported Node runtime.');
-  const css = readFileSync(resolve(process.cwd(), 'src/styles/global.css'), 'utf8');
+  const css = readCssWithLocalImports(resolve(process.cwd(), 'src/styles/global.css'));
   const directory = mkdtempSync(join(tmpdir(), 'folio-rack-fixture-'));
   const path = join(directory, 'workspace.html');
   writeFileSync(path, createFixture(css));
