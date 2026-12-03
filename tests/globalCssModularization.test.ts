@@ -89,3 +89,53 @@ describe('global.css modular architecture', () => {
     expect(resolvedCss).toContain('.live-preview-sm-toggle-btn');
   });
 });
+
+const STUDIO_THEME_CSS_URL = new URL('../src/styles/studioTheme.css', import.meta.url);
+const STUDIO_THEME_PARTIALS_DIR_URL = new URL('../src/styles/theme/', import.meta.url);
+
+describe('studioTheme.css modular architecture', () => {
+  it('imports every partial in src/styles/theme/ without duplicates or orphaned files', async () => {
+    const { readFile, readdir } = await loadFs();
+    const entrySource = await readFile(STUDIO_THEME_CSS_URL, 'utf8');
+    const imports = parseLocalImports(entrySource);
+
+    expect(imports.length).toBeGreaterThanOrEqual(15);
+    expect(new Set(imports).size).toBe(imports.length);
+
+    const importedBasenames = imports.map((rel) => {
+      expect(rel.startsWith('./theme/')).toBe(true);
+      return rel.slice('./theme/'.length);
+    });
+
+    const filesOnDisk = (await readdir(STUDIO_THEME_PARTIALS_DIR_URL))
+      .filter((name: string) => name.endsWith('.css'))
+      .sort();
+
+    expect([...importedBasenames].sort()).toEqual(filesOnDisk);
+  });
+
+  it('keeps each theme partial compact, syntax-balanced, and preserves core studio theme selectors', async () => {
+    const { readFile } = await loadFs();
+    const entrySource = await readFile(STUDIO_THEME_CSS_URL, 'utf8');
+    const imports = parseLocalImports(entrySource);
+
+    const combinedParts = await Promise.all(
+      imports.map(async (relPath) => {
+        const content = await readFile(new URL(relPath, STUDIO_THEME_CSS_URL), 'utf8');
+        const lineCount = content.split('\n').length;
+
+        expect(lineCount, `${relPath} should stay compact (< 1050 lines)`).toBeLessThan(1050);
+        expect(hasBalancedBraces(content), `${relPath} must have balanced braces/comments`).toBe(true);
+        return content;
+      }),
+    );
+
+    const resolvedCss = combinedParts.join('\n');
+    expect(resolvedCss).toContain('[data-studio-theme="light"]');
+    expect(resolvedCss).toContain('.framer-layout-stack');
+    expect(resolvedCss).toContain('.template-studio-backdrop');
+    expect(resolvedCss).toContain('.mt-path-studio-btn');
+    expect(resolvedCss).toContain('.workspace.animation-workspace-docked');
+    expect(resolvedCss).toContain('.animation-split-resizer');
+  });
+});

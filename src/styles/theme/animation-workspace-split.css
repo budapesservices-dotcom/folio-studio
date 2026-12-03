@@ -1,0 +1,644 @@
+/* ============================================================================
+ * COMPONENT-BASED ANIMATION WORKSPACE & DESIGN <-> ANIMATION SWITCHER
+ * ============================================================================ */
+
+.workspace.animation-workspace-docked {
+  grid-area: workspace;
+  position: relative;
+  z-index: 10;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg-stage);
+}
+
+.animation-workspace-toolbar {
+  border-bottom: 1px solid var(--studio-amber-border);
+  background: var(--panel);
+  gap: 6px;
+  padding: 0 8px 0 10px;
+}
+
+.animation-workspace-toolbar .breadcrumb {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.animation-workspace-toolbar .breadcrumb .icon-svg {
+  color: var(--studio-amber);
+  flex-shrink: 0;
+}
+
+.animation-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.component-canvas-toolbar .component-surface-switch-btn {
+  padding: 0 6px;
+  gap: 4px;
+  font-size: 10.5px;
+}
+
+.component-canvas-toolbar .component-surface-switch-btn .icon-svg {
+  display: none;
+}
+
+.component-surface-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  flex-shrink: 0;
+}
+
+.component-surface-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.component-surface-switch-btn .icon-svg {
+  width: 12px;
+  height: 12px;
+}
+
+.component-surface-switch-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--control-hover);
+}
+
+.component-surface-switch-btn.is-active {
+  color: var(--text-primary);
+  background: var(--studio-amber-soft);
+  border-color: var(--studio-amber-border);
+}
+
+.component-surface-switch-btn.is-active .icon-svg {
+  color: var(--studio-amber-bright);
+}
+
+.component-surface-switch-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.component-surface-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--studio-amber-soft);
+  color: var(--studio-amber-bright);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.animation-component-switcher {
+  height: 24px;
+  max-width: 146px;
+  padding: 0 18px 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 1;
+  min-width: 84px;
+}
+
+.animation-component-switcher:hover {
+  border-color: var(--studio-amber-border);
+}
+
+.animation-component-switcher:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.animation-rack-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.animation-rack-btn .icon-svg {
+  width: 12px;
+  height: 12px;
+  color: var(--studio-amber);
+}
+
+.animation-rack-btn:hover {
+  background: var(--control-hover);
+  border-color: var(--studio-amber-border);
+  color: var(--text-primary);
+}
+
+.animation-workspace-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-stage);
+}
+
+/* State A (No Components) & State B (No Active Component) */
+.animation-empty-state,
+.animation-picker-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 28px 24px;
+  overflow-y: auto;
+  text-align: center;
+}
+
+.animation-picker-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 480px;
+}
+
+.animation-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--studio-amber-border);
+  background: var(--studio-amber-soft);
+  color: var(--studio-amber-bright);
+}
+
+.animation-empty-icon .icon-svg {
+  width: 22px;
+  height: 22px;
+}
+
+.animation-empty-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.animation-empty-copy {
+  margin: 0;
+  max-width: 440px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.animation-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.animation-primary-btn,
+.animation-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.animation-primary-btn.is-compact,
+.animation-secondary-btn.is-compact {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.animation-primary-btn {
+  border: 1px solid var(--studio-amber-border);
+  background: var(--studio-amber);
+  color: #141518;
+}
+
+.animation-primary-btn:hover {
+  background: var(--studio-amber-bright);
+}
+
+.animation-primary-btn .icon-svg,
+.animation-secondary-btn .icon-svg {
+  width: 13px;
+  height: 13px;
+}
+
+.animation-secondary-btn {
+  border: 1px solid var(--control-border);
+  background: var(--panel-elevated);
+  color: var(--text-primary);
+}
+
+.animation-secondary-btn:hover {
+  background: var(--control-hover);
+  border-color: var(--line-strong);
+}
+
+.animation-component-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 210px));
+  justify-content: center;
+  gap: 12px;
+  width: min(100%, 760px);
+  padding: 6px 0;
+}
+
+.animation-component-picker-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 130ms ease, background-color 130ms ease, transform 130ms ease;
+}
+
+.animation-component-picker-card:hover {
+  border-color: var(--studio-amber-border);
+  background: var(--panel-elevated);
+  transform: translateY(-1px);
+}
+
+.animation-component-picker-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 108px;
+  padding: 8px;
+  background: var(--bg-stage);
+  border-bottom: 1px solid var(--line-subtle);
+  overflow: hidden;
+}
+
+.animation-component-picker-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+}
+
+.animation-component-picker-meta strong {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.animation-component-picker-meta span {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* State C & State D: Unified 90:10 Split Workspace (Component Stage + Resizable Timeline) */
+.animation-workspace-split {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.animation-workspace-split.is-resizing-split {
+  user-select: none;
+  cursor: ns-resize;
+}
+
+.animation-workspace-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 160px;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-stage);
+}
+
+.animation-stage-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 30px;
+  flex: 0 0 30px;
+  padding: 0 12px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.animation-stage-meta-left,
+.animation-stage-meta-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.animation-stage-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--studio-amber-border);
+  background: var(--studio-amber-soft);
+  color: var(--studio-amber-bright);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.animation-stage-name {
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.animation-stage-dims {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.animation-stage-clip-pill {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.animation-stage-inline-btn {
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.animation-stage-inline-btn:hover {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.animation-no-clips-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--studio-amber-border);
+}
+
+.animation-no-clips-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.animation-no-clips-copy strong {
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.animation-no-clips-copy span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.animation-no-clips-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.animation-stage-canvas-host {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.animation-split-resizer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 6px;
+  flex: 0 0 6px;
+  background: var(--chrome);
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-subtle);
+  cursor: ns-resize;
+  touch-action: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.animation-split-resizer-grip {
+  width: 36px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background-color 120ms ease, width 120ms ease;
+}
+
+.animation-split-resizer:hover,
+.animation-split-resizer:focus-visible,
+.animation-split-resizer.is-dragging {
+  background: var(--studio-amber-soft);
+  border-top-color: var(--studio-amber-border);
+  outline: none;
+}
+
+.animation-split-resizer:hover .animation-split-resizer-grip,
+.animation-split-resizer:focus-visible .animation-split-resizer-grip,
+.animation-split-resizer.is-dragging .animation-split-resizer-grip {
+  width: 52px;
+  background: var(--studio-amber);
+}
+
+.animation-workspace-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 10%;
+  min-height: 68px;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.animation-workspace-timeline .motion-timeline-dock {
+  grid-area: auto;
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-top: 0;
+}
+
+.animation-workspace-timeline .mt-header {
+  flex-wrap: nowrap;
+  height: 32px;
+  min-height: 32px;
+  flex: 0 0 32px;
+  padding: 0 8px;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.animation-workspace-timeline .mt-header::-webkit-scrollbar {
+  display: none;
+}
+
+.animation-workspace-timeline .mt-header-group {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.animation-workspace-timeline .mt-brand-label > span:not(.mt-scope-badge) {
+  display: none;
+}
+
+.animation-workspace-timeline .mt-clip-select {
+  max-width: 128px;
+}
+
+.animation-workspace-timeline .mt-comp-import-select {
+  max-width: 112px;
+}
+
+.animation-workspace-timeline.is-compact-timeline .mt-inspector-strip:has(.mt-inspector-hint) {
+  display: none;
+}
+
+.animation-timeline-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* Component Rack Animate Action */
+.component-rack-card-actions .component-rack-animate-btn {
+  border-color: var(--studio-amber-border);
+  background: var(--studio-amber-soft);
+  color: var(--studio-amber-bright);
+  font-weight: 600;
+}
+
+.component-rack-card-actions .component-rack-animate-btn:hover {
+  border-color: var(--studio-amber);
+  background: var(--studio-amber);
+  color: #141518;
+}
+
+:root[data-studio-theme="light"] .component-surface-switch-btn.is-active .icon-svg,
+:root[data-studio-theme="light"] .component-surface-count,
+:root[data-studio-theme="light"] .animation-empty-icon,
+:root[data-studio-theme="light"] .animation-stage-badge,
+:root[data-studio-theme="light"] .component-rack-card-actions .component-rack-animate-btn {
+  color: #9a5d0c;
+}
+
+:root[data-studio-theme="light"] .component-rack-card-actions .component-rack-animate-btn:hover {
+  color: #ffffff;
+}
+
+
+
+

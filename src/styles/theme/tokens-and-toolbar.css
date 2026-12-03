@@ -1,0 +1,485 @@
+/* ============================================================================
+ * FOLIO STUDIO — PROFESSIONAL CREATIVE WORKSTATION DESIGN SYSTEM
+ * Dark Graphite (Default) & Light Workstation Adaptive Theme
+ * Neutral Graphite Hierarchy · Single Precision Accent · Zero Decorative Noise
+ * ============================================================================ */
+
+:root,
+:root[data-studio-theme="dark"] {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Precision Radius Scale */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Dark Graphite Surface Hierarchy (Zero Blue-Navy Cast) */
+  --bg-stage: #101113;
+  --bg-stage-dot: rgba(255, 255, 255, 0.045);
+  --chrome-deep: #141518;
+  --chrome: #18191d;
+
+  /* Structural Panels & Recessed Controls */
+  --panel: #1d1f24;
+  --panel-elevated: #23262c;
+  --panel-soft: #202228;
+  --control-bg: #141519;
+  --control-hover: #292c34;
+  --surface-hover: #252830;
+  --surface-active: rgba(76, 141, 255, 0.14);
+
+  /* Crisp 1px Neutral Hairlines */
+  --line-subtle: #25282f;
+  --line: #2d3038;
+  --line-strong: #3c404b;
+  --control-border: #343842;
+
+  /* Legacy / Component Compatibility Aliases */
+  --border-subtle: var(--line);
+  --bg-input: var(--control-bg);
+  --bg-canvas: var(--chrome-deep);
+  --bg-hover: var(--surface-hover);
+  --text-tertiary: var(--muted);
+
+  /* Comfortable Long-Session Typography Hierarchy (WCAG AA+) */
+  --text-primary: #eef0f4;
+  --text: #d6dae2;
+  --text-secondary: #9ba1ae;
+  --muted: #757c8a;
+
+  /* Single Consistent Workstation Accent + Functional Component Amber */
+  --accent: #4c8dff;
+  --accent-bright: #74a8ff;
+  --accent-strong: #3474e6;
+  --accent-soft: rgba(76, 141, 255, 0.14);
+  --accent-border: rgba(76, 141, 255, 0.36);
+  --accent-ring: rgba(76, 141, 255, 0.28);
+
+  --studio-amber: #e09834;
+  --studio-amber-bright: #f0b254;
+  --studio-amber-soft: rgba(224, 152, 52, 0.13);
+  --studio-amber-border: rgba(224, 152, 52, 0.34);
+
+  /* Functional Semantic Status Colors Only */
+  --status-ok: #2fb37c;
+  --status-ok-soft: rgba(47, 179, 124, 0.14);
+  --status-warn: #e09834;
+  --status-warn-soft: rgba(224, 152, 52, 0.14);
+  --status-danger: #e05263;
+  --danger-soft: rgba(224, 82, 99, 0.14);
+
+  /* Controls & Lightweight Elevation */
+  --slider-track: #343842;
+  --slider-thumb-bg: #eef0f4;
+  --slider-thumb-border: #4c8dff;
+  --checker-a: #24272e;
+  --checker-b: #191b20;
+  --shadow-canvas: 0 14px 36px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-popover: 0 12px 28px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-rack: 0 -10px 28px rgba(0, 0, 0, 0.42);
+
+  --scrollbar-track: #16181c;
+  --scrollbar-thumb: #31353f;
+  --scrollbar-thumb-hover: #454a57;
+
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--chrome-deep);
+}
+
+:root[data-studio-theme="light"] {
+  --bg-stage: #e3e5e9;
+  --bg-stage-dot: rgba(17, 20, 26, 0.08);
+  --chrome-deep: #eceef2;
+  --chrome: #f3f4f7;
+
+  --panel: #f8f9fb;
+  --panel-elevated: #ffffff;
+  --panel-soft: #eff1f5;
+  --control-bg: #ffffff;
+  --control-hover: #eaedf2;
+  --surface-hover: #eceff4;
+  --surface-active: rgba(37, 99, 235, 0.10);
+
+  --line-subtle: #e5e8ee;
+  --line: #d6dae2;
+  --line-strong: #bfc5d0;
+  --control-border: #ccd1dc;
+
+  --border-subtle: var(--line);
+  --bg-input: var(--control-bg);
+  --bg-canvas: var(--chrome-deep);
+  --bg-hover: var(--surface-hover);
+  --text-tertiary: var(--muted);
+
+  --text-primary: #111318;
+  --text: #1e222b;
+  --text-secondary: #525968;
+  --muted: #6e7585;
+
+  --accent: #2563eb;
+  --accent-bright: #1d4ed8;
+  --accent-strong: #1e40af;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --accent-border: rgba(37, 99, 235, 0.34);
+  --accent-ring: rgba(37, 99, 235, 0.24);
+
+  --studio-amber: #c97a16;
+  --studio-amber-bright: #a8620b;
+  --studio-amber-soft: rgba(201, 122, 22, 0.11);
+  --studio-amber-border: rgba(201, 122, 22, 0.34);
+
+  --status-ok: #138a5b;
+  --status-ok-soft: rgba(19, 138, 91, 0.11);
+  --status-warn: #c97a16;
+  --status-warn-soft: rgba(201, 122, 22, 0.11);
+  --status-danger: #d1364b;
+  --danger-soft: rgba(209, 54, 75, 0.10);
+
+  --slider-track: #cfd4de;
+  --slider-thumb-bg: #ffffff;
+  --slider-thumb-border: #2563eb;
+  --checker-a: #d2d6de;
+  --checker-b: #f3f4f7;
+  --shadow-canvas: 0 12px 32px rgba(17, 20, 26, 0.11), 0 0 0 1px rgba(17, 20, 26, 0.08);
+  --shadow-popover: 0 10px 26px rgba(17, 20, 26, 0.13), 0 0 0 1px rgba(17, 20, 26, 0.08);
+  --shadow-rack: 0 -10px 26px rgba(17, 20, 26, 0.11);
+
+  --scrollbar-track: #eff1f5;
+  --scrollbar-thumb: #c5cbd6;
+  --scrollbar-thumb-hover: #9aa2b2;
+
+  color: var(--text);
+  background: var(--chrome-deep);
+}
+
+/* ============================================================================
+ * 1. GLOBAL SHELL & SPATIAL ARCHITECTURE
+ * ============================================================================ */
+
+body {
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--chrome-deep);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.app-shell {
+  grid-template-rows: 62px minmax(0, 1fr) 27px;
+  background: var(--bg-stage);
+  color: var(--text);
+}
+
+/* ============================================================================
+ * 2. TOP APPLICATION BAR (38px primary bar + 24px quiet context strip)
+ * ============================================================================ */
+
+.global-toolbar-slot {
+  grid-template-rows: 38px 24px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+}
+
+.global-menu-bar {
+  gap: 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--chrome);
+}
+
+.global-toolbar-left {
+  gap: 8px;
+}
+
+.global-brand-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  box-shadow: none;
+  user-select: none;
+}
+
+.global-brand-glyph {
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.global-menu-items {
+  gap: 2px;
+}
+
+.global-menu-separator {
+  display: none;
+}
+
+.global-menu-item {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.global-menu-item:first-child,
+.global-toolbar-slot .global-menu-entry:first-child .menu-trigger {
+  padding-left: 8px;
+}
+
+.global-menu-item.menu-trigger:hover,
+.global-menu-item.menu-trigger[aria-expanded='true'] {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.global-menu-dropdown {
+  background: var(--panel-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  box-shadow: var(--shadow-popover);
+}
+
+.global-menu-dropdown button {
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.global-menu-dropdown button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.global-menu-divider {
+  background: var(--line);
+}
+
+.global-menu-section-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.global-menu-shortcut {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+/* Centered Project Title */
+.global-project-name {
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.global-project-rename-button {
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.global-project-rename-button:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+}
+
+.global-project-extension {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.global-project-rename-input {
+  height: 26px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--control-bg);
+  font-size: 12px;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* Right Workspace Panel Toggles — Flat Workstation Groups with Hairline Dividers */
+.global-panel-toggles {
+  gap: 4px;
+}
+
+.global-panel-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.global-panel-group-divider {
+  display: block;
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--line);
+  flex-shrink: 0;
+}
+
+.global-panel-toggle {
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.global-panel-toggle .icon-svg {
+  width: 14px;
+  height: 14px;
+}
+
+.global-panel-toggle:hover {
+  color: var(--text-primary);
+  border-color: transparent;
+  background: var(--surface-hover);
+}
+
+.global-panel-toggle.active {
+  color: var(--accent-bright);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+.global-panel-toggle.component-canvas-header-toggle.active {
+  color: var(--studio-amber-bright);
+  border-color: var(--studio-amber-border);
+  background: var(--studio-amber-soft);
+}
+
+.global-panel-toggle.studio-theme-toggle.active {
+  color: var(--studio-amber);
+  border-color: var(--studio-amber-border);
+  background: var(--studio-amber-soft);
+}
+
+/* Contextual Hint Bar */
+.global-hint-bar {
+  padding: 0 12px;
+  background: var(--chrome-deep);
+}
+
+.hint-panel-label {
+  color: var(--accent-bright);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.hint-panel-description {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 450;
+}
+
+.hint-shortcut {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+/* ============================================================================
+ * 3. LEFT TOOL RAIL
+ * ============================================================================ */
+
+.tool-rail {
+  gap: 2px;
+  padding: 8px 0;
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+}
+
+.tool-rail.is-component-studio {
+  background: var(--chrome);
+  border-right-color: var(--studio-amber-border);
+}
+
+.tool-button,
+.history-button,
+.zoom-button,
+.icon-button {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  transition: color 100ms ease, background-color 100ms ease, border-color 100ms ease;
+}
+
+.tool-button:hover,
+.history-button:hover:not(:disabled),
+.zoom-button:hover,
+.icon-button:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.tool-button.active {
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: none;
+}
+
+.tool-rail.is-component-studio .tool-button.active {
+  color: var(--studio-amber-bright);
+  background: var(--studio-amber-soft);
+  border-color: var(--studio-amber-border);
+  box-shadow: none;
+}
+
+.rail-separator {
+  width: 24px;
+  margin: 4px 0;
+  background: var(--line);
+}
+
+.rail-swatch-mini-btn {
+  border-color: var(--control-border);
+  border-radius: var(--radius-xs);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+}
+
+.rail-swatch-mini-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}

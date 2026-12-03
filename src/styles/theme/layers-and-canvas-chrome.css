@@ -1,0 +1,485 @@
+/* ============================================================================
+ * 4. LAYERS SIDEBAR
+ * ============================================================================ */
+
+.layers-panel,
+.inspector-panel {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.layers-panel {
+  border-right: 1px solid var(--line);
+}
+
+.layers-panel .panel-heading {
+  min-height: 38px;
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.layers-panel .panel-heading h2 {
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.layers-panel.is-component-context .panel-heading {
+  border-bottom-color: var(--studio-amber-border);
+}
+
+.layer-search-bar {
+  padding: 9px 14px 2px;
+}
+
+.layer-search-icon {
+  color: var(--muted);
+}
+
+.layer-search-wrap:focus-within .layer-search-icon {
+  color: var(--accent-bright);
+}
+
+.layers-panel.is-component-context .layer-search-wrap:focus-within .layer-search-icon {
+  color: var(--studio-amber-bright);
+}
+
+.layer-search-input {
+  height: 28px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--control-bg);
+  font-size: 11.5px;
+}
+
+.layer-search-input::placeholder {
+  color: var(--muted);
+}
+
+.layer-search-input:focus {
+  border-color: var(--accent);
+}
+
+.layers-panel.is-component-context .layer-search-input:focus {
+  border-color: var(--studio-amber);
+}
+
+.layer-search-clear {
+  color: var(--muted);
+}
+
+.layer-search-clear:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.layer-id-badge {
+  color: var(--muted);
+}
+
+.layer-search-reset-btn {
+  border-color: var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: var(--control-bg);
+}
+
+.layer-search-reset-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.layer-list-heading {
+  padding: 8px 12px 6px;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+}
+
+.layer-list-count {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.layer-list-heading-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.layer-batch-rename-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.layer-batch-rename-btn:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.layer-batch-rename-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.layer-page-context {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  background: var(--control-bg);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.layer-page-context::before {
+  width: 5px;
+  height: 5px;
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.layer-page-context.is-component {
+  border-color: var(--studio-amber-border);
+  color: var(--studio-amber-bright);
+  background: var(--studio-amber-soft);
+}
+
+.layer-page-context.is-component::before {
+  background: var(--studio-amber);
+  box-shadow: none;
+}
+
+.layer-list {
+  gap: 1px;
+  padding: 2px 6px 12px;
+}
+
+.layer-row {
+  min-height: 29px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.layer-row:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.layer-row.selected {
+  color: var(--text-primary);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.layers-panel.is-component-context .layer-row.selected {
+  background: var(--studio-amber-soft);
+  border-color: var(--studio-amber-border);
+}
+
+.layer-type {
+  color: var(--muted);
+}
+
+.layer-row.selected .layer-type {
+  color: var(--accent-bright);
+}
+
+.layer-name {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.layer-rename-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.layer-name-editor {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: var(--control-bg);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+}
+
+.layer-rename-batch-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.layer-control {
+  color: var(--muted);
+  border-radius: var(--radius-xs);
+}
+
+.layer-control:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.layer-control.active,
+.layer-row.selected .layer-control.active {
+  color: var(--accent-bright);
+}
+
+.layer-color-palette {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--panel-elevated);
+  box-shadow: var(--shadow-popover);
+}
+
+.panel-resize-handle:hover::before,
+.panel-resize-handle:focus-visible::before {
+  background: var(--accent-border);
+}
+
+.panel-resize-handle:hover::after,
+.panel-resize-handle:focus-visible::after {
+  background: var(--accent);
+}
+
+.panel-resize-handle.is-active::before,
+.panel-resize-handle.is-active::after {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+/* ============================================================================
+ * 5. CENTRAL WORKSPACE & CANVAS STAGE (Matte Graphite Drafting Surface)
+ * ============================================================================ */
+
+.workspace {
+  background-color: var(--bg-stage);
+  background-image: radial-gradient(circle, var(--bg-stage-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.workspace-toolbar {
+  flex: 0 0 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.component-canvas-toolbar {
+  border-bottom-color: var(--studio-amber-border);
+  background: var(--panel-elevated);
+}
+
+.component-canvas-toolbar .breadcrumb .icon-svg {
+  color: var(--studio-amber);
+}
+
+.breadcrumb strong {
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* Precision Segmented Controls in Canvas Toolbar */
+.breakpoint-switcher,
+.renderer-mode-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+}
+
+.breakpoint-btn,
+.renderer-mode-btn {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  transition: color 100ms ease, background-color 100ms ease, border-color 100ms ease;
+}
+
+.breakpoint-btn:hover,
+.renderer-mode-btn:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.breakpoint-btn.is-active,
+.renderer-mode-btn.is-active {
+  color: var(--accent-bright);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.workspace-divider,
+.workspace-window-controls {
+  border-color: var(--line);
+}
+
+.workspace-divider {
+  background: var(--line);
+}
+
+.workspace-tools .history-button,
+.workspace-tools .zoom-button {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+}
+
+.zoom-value {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.window-control {
+  border-color: var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+}
+
+.window-control:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.canvas-scroll-area {
+  padding: 32px 28px 36px;
+}
+
+.artboard-stack,
+.canvas-artboard {
+  box-shadow: var(--shadow-canvas);
+}
+
+/* Contextual Tool Options Bar */
+.studio-options-bar {
+  background: var(--panel-elevated);
+  border-bottom: 1px solid var(--line);
+  padding: 6px 12px;
+  gap: 10px;
+}
+
+.studio-options-bar.is-component-bar {
+  border-bottom-color: var(--studio-amber-border);
+  background: var(--panel-elevated);
+}
+
+.studio-options-label {
+  color: var(--accent-bright);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.studio-options-bar.is-component-bar .studio-options-label {
+  color: var(--studio-amber-bright);
+}
+
+.studio-opt-btn {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.studio-opt-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: var(--accent-soft);
+}
+
+.studio-opt-btn.is-active {
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.studio-options-bar.is-component-bar .studio-opt-btn:hover:not(:disabled),
+.studio-options-bar.is-component-bar .studio-opt-btn.is-active {
+  border-color: var(--studio-amber);
+  color: var(--studio-amber-bright);
+  background: var(--studio-amber-soft);
+}
+
+.studio-opt-select-field select,
+.studio-opt-field input,
+.studio-opt-inline-preset {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.studio-opt-slider-field span,
+.studio-opt-select-field span,
+.studio-opt-field span {
+  color: var(--text-secondary);
+}
+
+.studio-opt-slider-field em {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.studio-opt-slider-field input[type="range"] {
+  accent-color: var(--accent);
+}
+
+.studio-options-bar.is-component-bar .studio-opt-slider-field input[type="range"] {
+  accent-color: var(--studio-amber);
+}

@@ -1,0 +1,313 @@
+/* --- F. Floating Windows, Context Menus & Modals --- */
+.floating-window {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-popover);
+}
+
+.floating-window.active {
+  border-color: var(--accent-border);
+}
+
+.floating-window-header {
+  min-height: 36px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.floating-window-title {
+  color: var(--text-primary);
+}
+
+.studio-context-menu {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel-elevated);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.studio-context-menu-header {
+  color: var(--muted);
+}
+
+.studio-context-menu-divider {
+  background: var(--line);
+}
+
+.studio-context-menu-item {
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+
+.studio-context-menu-item:hover:not(:disabled),
+.studio-context-menu-item:focus-visible:not(:disabled),
+.studio-context-menu-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.studio-context-menu-item.is-accent {
+  color: var(--studio-amber-bright);
+}
+
+.studio-context-menu-item.is-accent:hover:not(:disabled) {
+  background: var(--studio-amber-soft);
+  color: var(--studio-amber-bright);
+}
+
+.studio-context-menu-item.is-danger {
+  color: var(--status-danger);
+}
+
+.studio-context-menu-item.is-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--status-danger);
+}
+
+.studio-context-menu-kbd {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--control-bg);
+  color: var(--muted);
+}
+
+.shortcuts-modal-backdrop,
+.diagnostics-modal-backdrop,
+.component-deletion-backdrop {
+  background: rgba(10, 11, 14, 0.68);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-studio-theme="light"] .shortcuts-modal-backdrop,
+:root[data-studio-theme="light"] .diagnostics-modal-backdrop,
+:root[data-studio-theme="light"] .component-deletion-backdrop {
+  background: rgba(17, 20, 26, 0.42);
+}
+
+.shortcuts-modal-dialog,
+.diagnostics-modal,
+.component-deletion-dialog {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-popover);
+}
+
+.shortcuts-modal-header,
+.diagnostics-modal-header {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.shortcuts-modal-title-group h2,
+.diagnostics-modal-title,
+.component-deletion-dialog h2 {
+  color: var(--text-primary);
+}
+
+.shortcuts-modal-subtitle,
+.diagnostics-modal-subtitle,
+.component-deletion-dialog p {
+  color: var(--text-secondary);
+}
+
+.shortcuts-modal-footer,
+.diagnostics-modal-footer {
+  border-top: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.shortcuts-modal-close {
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+
+.shortcuts-modal-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* --- G. Precision Workstation Accent Unification (Zero Legacy Cyan/Purple) --- */
+.canvas-bg-control {
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
+}
+
+.canvas-bg-label {
+  color: var(--muted);
+}
+
+.canvas-bg-checker-btn,
+.canvas-bg-color-input {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+}
+
+.canvas-bg-checker-btn.is-active,
+.canvas-bg-preset-dot.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+.canvas-bg-presets {
+  border-left: 1px solid var(--line);
+}
+
+.canvas-bg-preset-dot {
+  border-color: var(--line-strong);
+}
+
+.canvas-anim-toggle-btn {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+}
+
+.canvas-anim-toggle-btn.is-playing {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.layer-anim-badge {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-bright);
+}
+
+.layer-unpack-btn {
+  border: 1px solid var(--control-border);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+}
+
+.layer-unpack-btn:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.layer-component-sublist {
+  background: var(--panel-soft);
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.layer-component-subrow {
+  color: var(--text-secondary);
+}
+
+.inspector-states-badge,
+:root[data-studio-theme="light"] .inspector-states-badge {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+}
+
+.inspector-states-badge.is-configured,
+:root[data-studio-theme="light"] .inspector-states-badge.is-configured {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.node-logic-header-action {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-primary);
+}
+
+.node-logic-header-action:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.node-logic-header-action:disabled {
+  opacity: 0.45;
+  color: var(--muted);
+}
+
+.code-workspace-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 11, 14, 0.72);
+}
+
+:root[data-studio-theme="light"] .code-workspace-overlay {
+  background: rgba(17, 20, 26, 0.36);
+}
+
+.code-workspace-shell {
+  display: inline-flex;
+  padding: 14px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: var(--shadow-popover);
+}
+
+/* --- G. Component Canvas Artboard Size Controls --- */
+.component-size-controls {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+}
+
+.component-size-field {
+  color: var(--muted);
+}
+
+.component-size-field input {
+  width: 56px;
+  padding: 0 6px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+  background: var(--panel);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.component-size-field input::-webkit-inner-spin-button,
+.component-size-field input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.component-size-field input:focus {
+  border-color: var(--accent);
+}
+
+.component-size-times {
+  color: var(--muted);
+}
+
+.component-size-preset {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+  background: var(--panel);
+  color: var(--text-primary);
+}
+
+.component-size-preset:focus {
+  border-color: var(--accent);
+}
