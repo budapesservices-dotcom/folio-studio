@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useCallback, useRef, useState } from 'preact/hooks';
 import {
   createApplicationWithHomePage,
   getActiveApplication,
@@ -8,17 +8,22 @@ import {
 import { createEmptyDocument, createFrameNode, createNodeForDocument, createTriangleNode } from '../../core/document/factory';
 import { createComponentInstance, wouldCreateComponentCycle } from '../../core/document/components';
 import type { ComponentDefinition, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
-import type { StudioTemplateDefinition, TemplateInsertMode } from '../../core/document/templates';
+import {
+  buildTemplateApplyPlan,
+  type TemplateApplyMode,
+} from '../../core/templates/templateApply';
+import type { TemplatePackageRecord } from '../../core/templates/templatePackage';
 import type { CanvasToolId } from '../../engines/canvas/tools/types';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
-
-let cachedTemplatesModule: typeof import('../../core/document/templates') | null = null;
+import type { TemplateApplyActionResult } from './TemplateStudioModal';
 
 export interface UsePageAndTemplateActionsOptions {
   project: FolioProject;
+  activePageId: string;
   activeEditorId: EditorTarget;
   editingComponentId?: string | null;
+  mainSelectedNodeIds: readonly string[];
   activeDocument: FolioDocument;
   focusedDocument: FolioDocument;
   isHydrating: boolean;
@@ -28,6 +33,7 @@ export interface UsePageAndTemplateActionsOptions {
   setWorkspaceTools: (updater: (current: Record<EditorTarget, CanvasToolId>) => Record<EditorTarget, CanvasToolId>) => void;
   setToolRackOpen: (rack: string | null) => void;
   setInspectorVisible: (visible: boolean) => void;
+  setComponentRackOpen: (open: boolean) => void;
   openMainCanvas: () => void;
   closePagesRack: () => void;
   setNotice: (message: string) => void;
@@ -35,8 +41,10 @@ export interface UsePageAndTemplateActionsOptions {
 
 export function usePageAndTemplateActions({
   project,
+  activePageId,
   activeEditorId,
   editingComponentId = null,
+  mainSelectedNodeIds,
   activeDocument,
   focusedDocument,
   isHydrating,
@@ -46,12 +54,12 @@ export function usePageAndTemplateActions({
   setWorkspaceTools,
   setToolRackOpen,
   setInspectorVisible,
+  setComponentRackOpen,
   openMainCanvas,
   closePagesRack,
   setNotice,
 }: UsePageAndTemplateActionsOptions) {
-  const [templateInsertMode, setTemplateInsertMode] = useState<TemplateInsertMode>('nodes');
-  const templateInsertCountRef = useRef(0);
+  const templateApplyOffsetRef = useRef(0);
   const [pageNameDraft, setPageNameDraft] = useState('');
 
   const addNode = (type: 'rect' | 'ellipse' | 'triangle' | 'text' | 'frame') => {
@@ -78,116 +86,71 @@ export function usePageAndTemplateActions({
     setInspectorVisible(true);
   };
 
-  const insertTemplate = (template: StudioTemplateDefinition, requestedMode: TemplateInsertMode) => {
-    if (isHydrating) return;
-    const effectiveMode: TemplateInsertMode = activeEditorId === 'component' ? 'nodes' : requestedMode;
-    const staggerIndex = templateInsertCountRef.current;
-    templateInsertCountRef.current += 1;
-
-    const executeInsert = ({
-      buildTemplateComponentAndInstance,
-      buildTemplatePageBundle,
-      computeTemplateInsertionOrigin,
-      instantiateTemplateBundle,
-      instantiateTemplateNodes,
-    }: typeof import('../../core/document/templates')) => {
-      if (effectiveMode === 'page' && activeEditorId === 'main') {
-        const { page: rawPage, logicGraph } = buildTemplatePageBundle(template, project.pages);
-        const page: FolioPage = project.applications && project.applications.length > 0
-          ? { ...rawPage, applicationId: getActiveApplicationId(project) }
-          : rawPage;
-        const txResult = mainCommandClient.createPageWithLogic(
-          page,
-          logicGraph,
-          `Create page from "${template.name}"`,
-        );
-        if (txResult.status === 'applied') {
-          setWorkspaceTools((current) => ({ ...current, main: 'select' }));
-          setToolRackOpen(null);
-          closePagesRack();
-          openMainCanvas();
-          setInspectorVisible(true);
-          const logicSummary = logicGraph ? ` · ${logicGraph.nodes.length} logic nodes ready` : '';
-          setNotice(`Created page “${page.name}” (${page.document.nodes.length} layers${logicSummary}).`);
-        }
-        return;
+  const applyTemplatePackage = useCallback(
+    (record: TemplatePackageRecord, mode: TemplateApplyMode = 'auto'): TemplateApplyActionResult => {
+      if (isHydrating) {
+        return { ok: false, error: 'Workspace is still loading.' };
       }
-
-      const origin = computeTemplateInsertionOrigin(focusedDocument, template, staggerIndex);
-
-      if (effectiveMode === 'component' && activeEditorId === 'main') {
-        const existingNames = project.components.map((item) => item.name);
-        const { component, instance, componentLogicGraph } = buildTemplateComponentAndInstance(
-          template,
-          origin,
-          existingNames,
-        );
-        const txResult = mainCommandClient.createComponentWithInstance(
-          component,
-          instance,
-          `Insert "${template.name}" as component`,
-          componentLogicGraph,
-        );
-        if (txResult.status === 'applied') {
-          mainCommandClient.selectNodes([instance.id], `Select inserted ${component.name} instance`);
-          setWorkspaceTools((current) => ({ ...current, main: 'select' }));
-          setToolRackOpen(null);
-          setInspectorVisible(true);
-          const logicSummary = componentLogicGraph
-            ? ` + ${componentLogicGraph.nodes.length} logic nodes`
-            : '';
-          setNotice(`Inserted “${component.name}” as Master Component + linked Instance${logicSummary}.`);
-        }
-        return;
-      }
-
-      if (activeEditorId === 'main') {
-        const { nodes, logicGraph, logicNodeCount } = instantiateTemplateBundle(template, origin, {
-          scope: 'page',
-          targetId: project.activePageId,
+      try {
+        const plan = buildTemplateApplyPlan(project, record, {
+          mode,
+          activePageId,
+          activeApplicationId: project.activeApplicationId,
+          selectedNodeIds: mainSelectedNodeIds,
+          insertOffsetIndex: templateApplyOffsetRef.current++,
         });
-        const result = logicGraph
-          ? mainCommandClient.insertTemplateWithLogic(nodes, logicGraph, `Insert "${template.name}" template`)
-          : mainCommandClient.createNodes(nodes, `Insert "${template.name}" template`);
-        if (result.status === 'applied') {
-          const rootIds = nodes.filter((node) => !node.parentId).map((node) => node.id);
-          mainCommandClient.selectNodes(rootIds.length > 0 ? rootIds : [nodes[0].id], `Select inserted ${template.name}`);
-          setWorkspaceTools((current) => ({ ...current, main: 'select' }));
-          setToolRackOpen(null);
-          setInspectorVisible(true);
-          const logicSummary = logicNodeCount > 0 ? ` · ${logicNodeCount} logic nodes ready` : '';
-          setNotice(`Inserted “${template.name}” (${nodes.length} layers${logicSummary}).`);
+        const tx = mainCommandClient.applyTemplatePlan(plan, plan.summary);
+        if (tx.status !== 'applied') {
+          const failed =
+            tx.commandResults[tx.failedCommandIndex ?? tx.commandResults.length - 1];
+          return {
+            ok: false,
+            error: failed?.message ?? tx.message ?? 'Unable to apply template package to workspace.',
+          };
         }
-        return;
-      }
-
-      const nodes = instantiateTemplateNodes(template, origin);
-      const result = focusedCommandClient.createNodes(nodes, `Insert "${template.name}" template`);
-      if (result.status === 'applied') {
-        const rootIds = nodes.filter((node) => !node.parentId).map((node) => node.id);
-        focusedCommandClient.selectNodes(rootIds.length > 0 ? rootIds : [nodes[0].id], `Select inserted ${template.name}`);
-        setWorkspaceTools((current) => ({ ...current, [activeEditorId]: 'select' }));
+        if (plan.selectNodeIds.length > 0) {
+          mainCommandClient.selectNodes(plan.selectNodeIds, 'Select applied template layers');
+        }
+        setWorkspaceTools((current) => ({ ...current, main: 'select' }));
         setToolRackOpen(null);
+        setActiveEditorId('main');
+        openMainCanvas();
         setInspectorVisible(true);
-        setNotice(`Inserted “${template.name}” (${nodes.length} layers).`);
+        if (plan.resolvedMode === 'component-rack') {
+          setComponentRackOpen(true);
+        }
+        const warningSuffix = plan.warnings.length > 0 ? ` (${plan.warnings[0]})` : '';
+        setNotice(`${plan.summary}${warningSuffix}`);
+        return {
+          ok: true,
+          summary: plan.summary,
+          warnings: plan.warnings,
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : 'Unable to apply template package to workspace.',
+        };
       }
-    };
-
-    if (cachedTemplatesModule) {
-      executeInsert(cachedTemplatesModule);
-      return;
-    }
-
-    void import('../../core/document/templates')
-      .then((mod) => {
-        cachedTemplatesModule = mod;
-        executeInsert(mod);
-      })
-      .catch((error: unknown) => {
-        console.error('Folio could not instantiate the selected template:', error);
-        setNotice('Unable to insert template.');
-      });
-  };
+    },
+    [
+      activePageId,
+      isHydrating,
+      mainCommandClient,
+      mainSelectedNodeIds,
+      openMainCanvas,
+      project,
+      setActiveEditorId,
+      setComponentRackOpen,
+      setInspectorVisible,
+      setNotice,
+      setToolRackOpen,
+      setWorkspaceTools,
+    ],
+  );
 
   const switchPage = (page: FolioPage) => {
     if (isHydrating || page.id === project.activePageId) return;
@@ -290,12 +253,10 @@ export function usePageAndTemplateActions({
   };
 
   return {
-    templateInsertMode,
-    setTemplateInsertMode,
     pageNameDraft,
     setPageNameDraft,
     addNode,
-    insertTemplate,
+    applyTemplatePackage,
     switchPage,
     addPage,
     addApplication,

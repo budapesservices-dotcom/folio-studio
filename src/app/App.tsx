@@ -344,8 +344,10 @@ export function App() {
 
   const pageActions = usePageAndTemplateActions({
     project: state.project,
+    activePageId,
     activeEditorId,
     editingComponentId: componentMaster.editingComponentId,
+    mainSelectedNodeIds: state.selectedNodeIds,
     activeDocument,
     focusedDocument,
     isHydrating,
@@ -355,6 +357,7 @@ export function App() {
     setWorkspaceTools: toolShell.setWorkspaceTools,
     setToolRackOpen: toolShell.setToolRackOpen,
     setInspectorVisible: windows.setInspectorVisible,
+    setComponentRackOpen: windows.setComponentRackOpen,
     openMainCanvas: windows.openMainCanvas,
     closePagesRack: toolShell.closePagesRack,
     setNotice,
@@ -752,11 +755,13 @@ export function App() {
         toolGroups={toolShell.activeToolGroups}
         resolveTool={getStudioTool}
         toolRackOpen={toolShell.toolRackOpen}
-        templateInsertMode={pageActions.templateInsertMode}
         canUndo={focusedEditor.state.past.length > 0}
         canRedo={focusedEditor.state.future.length > 0}
         disabledToolIds={rigEditor.disabledAnimationToolIds}
         disabledToolReasons={rigEditor.disabledAnimationToolReasons}
+        projectComponents={state.project.components}
+        projectAssets={mergedWorkspaceAssets}
+        designTokens={designSystem.designTokens}
         colorSwatch={{
           fillColor: toolShell.toolOptions.fillColor,
           strokeColor: toolShell.toolOptions.strokeColor,
@@ -775,8 +780,9 @@ export function App() {
           }
           toolShell.chooseCanvasTool(toolId, effectiveToolEditorId);
         }}
-        onTemplateInsertModeChange={pageActions.setTemplateInsertMode}
-        onInsertTemplate={pageActions.insertTemplate}
+        onApplyTemplate={pageActions.applyTemplatePackage}
+        onOpenCreateTemplate={dialogs.openSaveAsTemplate}
+        onOpenManageTemplates={dialogs.openAdminTemplateLibrary}
         onUndo={() => focusedCommandClient.undo()}
         onRedo={() => focusedCommandClient.redo()}
         onUpdateToolbarHint={toolShell.updateToolbarHint}
@@ -1170,6 +1176,7 @@ export function App() {
         motion={motion}
         onSetActiveEditorId={setActiveEditorId}
         onDeleteLayersSafely={deleteLayersSafely}
+        onApplyTemplatePackage={pageActions.applyTemplatePackage}
         onNotice={setNotice}
       />
     </div>

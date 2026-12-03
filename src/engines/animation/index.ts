@@ -256,7 +256,21 @@ export {
   type LivePreviewStateMachineSnapshot,
 } from './stateMachineCodegen';
 
-
-
-
-
+export {
+  buildLivePreviewBoneRigScript,
+  buildReactBoneRigHookSource,
+  compileBoneTrackToRuntime,
+  compileDocumentBoneRigs,
+  compilePageBoneRigsPayload,
+  emitBoneRigFkKernelLines,
+  encodeBoneEasingSpec,
+  type CompiledBoneClip,
+  type CompiledBoneEasingSpec,
+  type CompiledBoneRig,
+  type CompiledBoneRigBaseNode,
+  type CompiledBoneRigBinding,
+  type CompiledBoneRigBone,
+  type CompiledBoneRigScopePayload,
+  type CompiledBoneTrack,
+  type CompiledBoneTrackKeyframe,
+} from './boneRigCodegen';

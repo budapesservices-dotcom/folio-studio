@@ -1,10 +1,17 @@
 import type { RefObject } from 'preact';
 import { lazy, memo, Suspense } from 'preact/compat';
 import { useRef } from 'preact/hooks';
+import type {
+  AssetReference,
+  ComponentDefinition,
+  DesignTokenCollection,
+} from '../../core/document/types';
+import type { TemplateApplyMode } from '../../core/templates/templateApply';
+import type { TemplatePackageRecord } from '../../core/templates/templatePackage';
 import type { CanvasToolId, WorkspaceToolMode } from '../../core/tools/operationContract';
-import type { StudioTemplateDefinition, TemplateInsertMode } from '../../core/document/templates';
 import type { EditorTarget } from '../editorContext';
 import { StudioIcon } from './StudioIcon';
+import type { TemplateApplyActionResult } from './TemplateStudioModal';
 
 const LazyTemplateLibraryPopover = lazy(() =>
   import('../TemplateLibraryPopover').then((module) => ({ default: module.TemplateLibraryPopover })),
@@ -44,17 +51,23 @@ export interface ToolRailProps {
   toolGroups: readonly ToolRailGroupDescriptor[];
   resolveTool: (toolId: CanvasToolId) => ToolRailToolDescriptor;
   toolRackOpen: string | null;
-  templateInsertMode: TemplateInsertMode;
   canUndo: boolean;
   canRedo: boolean;
   disabledToolIds?: ReadonlySet<CanvasToolId>;
   disabledToolReasons?: Readonly<Partial<Record<CanvasToolId, string>>>;
   colorSwatch?: ToolRailColorSwatchProps;
+  projectComponents?: readonly ComponentDefinition[];
+  projectAssets?: readonly AssetReference[];
+  designTokens?: DesignTokenCollection;
   onCloseTopMenus: () => void;
   onToggleToolRack: (groupId: string | null) => void;
   onChooseTool: (toolId: CanvasToolId) => void;
-  onTemplateInsertModeChange: (mode: TemplateInsertMode) => void;
-  onInsertTemplate: (template: StudioTemplateDefinition, mode: TemplateInsertMode) => void;
+  onApplyTemplate?: (
+    record: TemplatePackageRecord,
+    mode: TemplateApplyMode,
+  ) => TemplateApplyActionResult;
+  onOpenCreateTemplate?: () => void;
+  onOpenManageTemplates?: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
@@ -67,7 +80,6 @@ interface ToolRailInnerProps {
   activeCanvasToolId: CanvasToolId;
   toolGroups: readonly ToolRailGroupDescriptor[];
   toolRackOpen: string | null;
-  templateInsertMode: TemplateInsertMode;
   canUndo: boolean;
   canRedo: boolean;
   disabledToolKey: string;
@@ -85,7 +97,6 @@ const ToolRailInner = memo(function ToolRailInner({
   activeCanvasToolId,
   toolGroups,
   toolRackOpen,
-  templateInsertMode,
   canUndo,
   canRedo,
   disabledToolKey: _disabledToolKey,
@@ -102,9 +113,9 @@ const ToolRailInner = memo(function ToolRailInner({
   const onCloseTopMenus = () => propsRef.current.onCloseTopMenus();
   const onToggleToolRack = (groupId: string | null) => propsRef.current.onToggleToolRack(groupId);
   const onChooseTool = (toolId: CanvasToolId) => propsRef.current.onChooseTool(toolId);
-  const onTemplateInsertModeChange = (mode: TemplateInsertMode) => propsRef.current.onTemplateInsertModeChange(mode);
-  const onInsertTemplate = (template: StudioTemplateDefinition, mode: TemplateInsertMode) =>
-    propsRef.current.onInsertTemplate(template, mode);
+  const onApplyTemplate = propsRef.current.onApplyTemplate;
+  const onOpenCreateTemplate = propsRef.current.onOpenCreateTemplate;
+  const onOpenManageTemplates = propsRef.current.onOpenManageTemplates;
   const onUndo = () => propsRef.current.onUndo();
   const onRedo = () => propsRef.current.onRedo();
   const onUpdateToolbarHint = (panel: string, description: string, shortcuts?: string[]) =>
@@ -247,7 +258,7 @@ const ToolRailInner = memo(function ToolRailInner({
               type="button"
               class={'tool-rack-group-trigger ' + (toolRackOpen === 'templates' ? 'active open' : '')}
               data-testid="tool-rack-btn-templates"
-              title="Templates — Component & Section Library"
+              title="My Templates — Custom Template Library"
               aria-label="Template library"
               aria-expanded={toolRackOpen === 'templates'}
               onClick={() => {
@@ -255,10 +266,8 @@ const ToolRailInner = memo(function ToolRailInner({
                 onToggleToolRack(toolRackOpen === 'templates' ? null : 'templates');
               }}
               onMouseEnter={() => onUpdateToolbarHint(
-                'TEMPLATES',
-                activeEditorId === 'component'
-                  ? 'Browse Vector Starter Kits and UI presets to insert directly as editable layers inside the active Master Component.'
-                  : 'Browse ready-to-edit UI Components, Page Sections, and Vector Kits — insert as editable Nodes or reusable Master Components.',
+                'MY TEMPLATES',
+                'Browse and apply your own saved templates, or save a new native template in Template Studio.',
               )}
             >
               <StudioIcon name="templates" />
@@ -275,9 +284,12 @@ const ToolRailInner = memo(function ToolRailInner({
               >
                 <LazyTemplateLibraryPopover
                   workspace={activeEditorId}
-                  insertMode={templateInsertMode}
-                  onInsertModeChange={onTemplateInsertModeChange}
-                  onInsertTemplate={onInsertTemplate}
+                  projectComponents={propsRef.current.projectComponents}
+                  projectAssets={propsRef.current.projectAssets}
+                  designTokens={propsRef.current.designTokens}
+                  onApplyTemplate={onApplyTemplate}
+                  onOpenCreateTemplate={onOpenCreateTemplate}
+                  onOpenManageTemplates={onOpenManageTemplates}
                   onHoverHint={onUpdateToolbarHint}
                   onClose={() => onToggleToolRack(null)}
                 />
@@ -372,7 +384,6 @@ export function ToolRail(props: ToolRailProps) {
       activeCanvasToolId={props.activeCanvasToolId}
       toolGroups={props.toolGroups}
       toolRackOpen={props.toolRackOpen}
-      templateInsertMode={props.templateInsertMode}
       canUndo={props.canUndo}
       canRedo={props.canRedo}
       disabledToolKey={disabledToolKey}

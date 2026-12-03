@@ -667,7 +667,6 @@ describe('Phase 2D — Native IK Integration (Tool Rack, Scopes, Timeline, Persi
       toolGroups: ANIMATION_TOOL_GROUPS,
       resolveTool: getStudioTool,
       toolRackOpen: null,
-      templateInsertMode: 'nodes',
       canUndo: false,
       canRedo: false,
       disabledToolIds: new Set(['bone-ik']),
@@ -675,8 +674,6 @@ describe('Phase 2D — Native IK Integration (Tool Rack, Scopes, Timeline, Persi
       onCloseTopMenus: vi.fn(),
       onToggleToolRack: vi.fn(),
       onChooseTool: vi.fn(),
-      onTemplateInsertModeChange: vi.fn(),
-      onInsertTemplate: vi.fn(),
       onUndo: vi.fn(),
       onRedo: vi.fn(),
       onUpdateToolbarHint: vi.fn(),
@@ -1262,16 +1259,16 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     const boneParity = RUNTIME_FEATURE_PARITY_MATRIX.find((entry) => entry.feature === 'motion.bone-animation');
     expect(boneParity).toBeDefined();
     expect(boneParity?.headless).toBe('full');
-    expect(boneParity?.livePreview).toBe('unsupported');
-    expect(boneParity?.reactCodegen).toBe('unsupported');
+    expect(boneParity?.livePreview).toBe('full');
+    expect(boneParity?.reactCodegen).toBe('full');
 
     const byTarget = Object.fromEntries(BONE_ANIMATION_EXPORT_CAPABILITIES.map((c) => [c.target, c.support]));
     expect(byTarget['video-gif-png-sequence']).toBe('full');
     expect(byTarget['motion-json']).toBe('partial');
     expect(byTarget['animated-svg']).toBe('unsupported');
-    expect(byTarget['live-preview']).toBe('unsupported');
-    expect(byTarget['html-css']).toBe('unsupported');
-    expect(byTarget['react-tsx']).toBe('unsupported');
+    expect(byTarget['live-preview']).toBe('full');
+    expect(byTarget['html-css']).toBe('full');
+    expect(byTarget['react-tsx']).toBe('full');
 
     const formatMap = Object.fromEntries(MOTION_EXPORT_FORMATS.map((f) => [f.id, f.boneAnimationSupport]));
     expect(formatMap.mp4).toBe('full');
@@ -1281,7 +1278,7 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     expect(formatMap['png-sequence']).toBe('full');
     expect(formatMap.json).toBe('partial');
     expect(formatMap.svg).toBe('unsupported');
-    expect(formatMap.html5).toBe('unsupported');
+    expect(formatMap.html5).toBe('full');
     expect(formatMap.css).toBe('unsupported');
   });
 
@@ -1457,18 +1454,23 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     const smilBundle = buildNodeSvgSmilAnimationsForClips(pageArm, [pageBoneClip]);
     expect(smilBundle === null || (!smilBundle.wrapperSmilMarkup && !smilBundle.shapeSmilMarkup && !smilBundle.morphSmil)).toBe(true);
 
-    // 4. HTML / CSS & Live Preview (unsupported): bone-only clip produces no CSS @keyframes and no bone-track playback
+    // 4. Pure CSS @keyframes remains unsupported, while HTML/CSS bundle & Live Preview now emit the zero-eval Bone Rig FK runtime
     const animCss = compilePageAnimationsCss(project, activePage);
     expect(animCss.trim()).toBe('');
     const htmlCss = compilePageHtmlCss(project, activePage);
     expect(htmlCss.cssFile.content).not.toContain('boneTracks');
+    expect(htmlCss.boneRigScriptFile).toBeDefined();
+    expect(htmlCss.boneRigScriptFile?.content).toContain('__FOLIO_BONE_RIG__');
+    expect(htmlCss.htmlFile.content).toContain('scripts/folio-bone-rig-');
     const previewHtml = buildLivePreviewHtml(project, { pageId: activePage.id });
-    expect(previewHtml).not.toContain('boneTracks');
+    expect(previewHtml).toContain('__FOLIO_BONE_RIG__');
+    expect(previewHtml).toContain('boneTracks');
 
-    // 5. React TSX (unsupported): builds cleanly without emitting boneTracks runtime
+    // 5. React TSX emits typed `useFolioBoneRig` hook and binds FOLIO_BONE_RIGS on the page
     const reactFiles = compileReactProjectFiles(project);
     expect(reactFiles.length).toBeGreaterThan(0);
-    expect(reactFiles.every((f) => !f.content.includes('boneTracks'))).toBe(true);
+    expect(reactFiles.some((f) => f.path === 'src/motion/useFolioBoneRig.ts')).toBe(true);
+    expect(reactFiles.some((f) => f.content.includes('useFolioBoneRig(FOLIO_BONE_RIGS)'))).toBe(true);
   });
 
   it('24. accurately detects export bone animation scope across autoplay clips, top-level/Group/nested Component Instances, unused components, onCanvas, and playback rules', () => {
@@ -1504,12 +1506,12 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
       ),
     };
     const activeAutoplayPage = getActivePage(projAutoplayPage);
-    // Video formats MUST NOT show unsupported warning
-    for (const videoFmt of ['mp4', 'mov', 'webm', 'gif', 'png-sequence'] as const) {
-      expect(resolveBoneAnimationExportWarning(projAutoplayPage, activeAutoplayPage, selectedNonBoneClip, videoFmt)).toBeNull();
+    // Video, HTML5, React TSX, and Live Preview formats MUST NOT show unsupported warning
+    for (const fullFmt of ['mp4', 'mov', 'webm', 'gif', 'png-sequence', 'html5', 'react-tsx', 'live-preview'] as const) {
+      expect(resolveBoneAnimationExportWarning(projAutoplayPage, activeAutoplayPage, selectedNonBoneClip, fullFmt)).toBeNull();
     }
-    // SVG / HTML5 / CSS / React TSX / Live Preview MUST show unsupported warning
-    for (const unsupportedFmt of ['svg', 'html5', 'css', 'react-tsx', 'live-preview'] as const) {
+    // Pure SVG SMIL and CSS @keyframes MUST still show unsupported warning
+    for (const unsupportedFmt of ['svg', 'css'] as const) {
       const warn = resolveBoneAnimationExportWarning(projAutoplayPage, activeAutoplayPage, selectedNonBoneClip, unsupportedFmt);
       expect(warn).not.toBeNull();
       expect(warn?.support).toBe('unsupported');
@@ -1579,9 +1581,10 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
       ),
     };
     expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'svg')?.support).toBe('unsupported');
-    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'html5')?.support).toBe('unsupported');
     expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'css')?.support).toBe('unsupported');
-    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'react-tsx')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'html5')).toBeNull();
+    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'react-tsx')).toBeNull();
+    expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'live-preview')).toBeNull();
     expect(resolveBoneAnimationExportWarning(projTopInst, getActivePage(projTopInst), null, 'mp4')).toBeNull();
 
     // Respects onCanvas === false on instance
@@ -1633,7 +1636,8 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
       ),
     };
     expect(resolveBoneAnimationExportWarning(projGrouped, getActivePage(projGrouped), null, 'svg')?.support).toBe('unsupported');
-    expect(resolveBoneAnimationExportWarning(projGrouped, getActivePage(projGrouped), null, 'react-tsx')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projGrouped, getActivePage(projGrouped), null, 'css')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projGrouped, getActivePage(projGrouped), null, 'react-tsx')).toBeNull();
     expect(resolveBoneAnimationExportWarning(projGrouped, getActivePage(projGrouped), null, 'mp4')).toBeNull();
 
     const projOffCanvasGroup = {
@@ -1685,9 +1689,9 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     expect(nestedScope.hasBoneAnimation).toBe(true);
     expect(nestedScope.componentInstanceClipIds.length).toBe(1);
     expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'svg')?.support).toBe('unsupported');
-    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'html5')?.support).toBe('unsupported');
     expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'css')?.support).toBe('unsupported');
-    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'react-tsx')?.support).toBe('unsupported');
+    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'html5')).toBeNull();
+    expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'react-tsx')).toBeNull();
     expect(resolveBoneAnimationExportWarning(projNested, getActivePage(projNested), null, 'mp4')).toBeNull();
 
     // Anti-cycle safety: cyclic Component A -> Component B -> Component A terminates cleanly without throwing
@@ -1777,9 +1781,12 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     expect(svgNote).toBeDefined();
     expect(svgNote?.props['data-bone-support']).toBe('unsupported');
 
-    // CodeWorkspacePanel with React TSX warning renders code-workspace-bone-capability-note
-    const reactWarning = resolveBoneAnimationExportWarning(proj, activePage, null, 'react-tsx');
-    expect(reactWarning?.support).toBe('unsupported');
+    // React TSX & Live Preview now fully support Bone Rig FK -> resolveBoneAnimationExportWarning returns null
+    expect(resolveBoneAnimationExportWarning(proj, activePage, null, 'react-tsx')).toBeNull();
+    expect(resolveBoneAnimationExportWarning(proj, activePage, null, 'live-preview')).toBeNull();
+    // CodeWorkspacePanel still renders code-workspace-bone-capability-note whenever passed an explicit unsupported warning
+    const cssWarning = resolveBoneAnimationExportWarning(proj, activePage, null, 'css');
+    expect(cssWarning?.support).toBe('unsupported');
     const codePanel = CodeWorkspacePanel({
       open: true,
       projectName: proj.metadata.name,
@@ -1805,7 +1812,7 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
       mappedTargetNode: null,
       previewPageNodes: activePage.document.nodes,
       mappedFeedback: null,
-      boneExportWarning: reactWarning,
+      boneExportWarning: cssWarning,
       onClose: vi.fn(),
       onChangeViewMode: vi.fn(),
       onChangeOutputTarget: vi.fn(),
@@ -1825,9 +1832,9 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
       onCopySelectedFile: vi.fn(),
       onDownloadPreviewHtml: vi.fn(),
     });
-    const reactNote = findByTestId(codePanel, 'code-workspace-bone-capability-note');
-    expect(reactNote).toBeDefined();
-    expect(reactNote?.props['data-bone-support']).toBe('unsupported');
+    const warningNote = findByTestId(codePanel, 'code-workspace-bone-capability-note');
+    expect(warningNote).toBeDefined();
+    expect(warningNote?.props['data-bone-support']).toBe('unsupported');
   });
 });
 

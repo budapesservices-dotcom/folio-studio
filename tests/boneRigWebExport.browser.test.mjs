@@ -1,0 +1,577 @@
+import http from 'node:http';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer as createViteServer } from 'vite';
+import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
+import { createInitialProject } from '../src/core/document/factory.ts';
+import { getActivePage } from '../src/core/document/project.ts';
+import {
+  addBoneToHierarchy,
+  bindNodeToBone,
+  createRigFromDrag,
+  updateBoneProperties,
+} from '../src/engines/rig/index.ts';
+import {
+  createAnimationClip,
+  recordRigPoseSnapshotInClip,
+} from '../src/engines/animation/index.ts';
+import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler.ts';
+
+const chromium = findChromium();
+const HYDRATED_SHELL_EXPR =
+  `!document.querySelector('.project-hydration-overlay') && !document.querySelector('.app-shell.is-hydrating')`;
+
+function makeRect(id, name, x, y, width, height) {
+  return {
+    id,
+    type: 'rect',
+    name,
+    parentId: null,
+    x,
+    y,
+    width,
+    height,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    style: { fill: '#38bdf8', stroke: '#ffffff', strokeWidth: 1 },
+  };
+}
+
+async function startHtmlFixtureServer(routes) {
+  const server = http.createServer((req, res) => {
+    const pathName = (req.url || '/').split('?')[0];
+    const html = routes[pathName];
+    if (!html) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+
+  await new Promise((resolveListen, rejectListen) => {
+    server.once('error', rejectListen);
+    server.listen(0, '127.0.0.1', resolveListen);
+  });
+
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    server.close();
+    throw new Error('Fixture HTTP server did not expose a port.');
+  }
+
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    close: () => new Promise((r) => server.close(() => r())),
+  };
+}
+
+async function startViteApp() {
+  const server = await createViteServer({
+    configFile: resolve(process.cwd(), 'vite.config.ts'),
+    base: '/',
+    mode: 'test',
+    logLevel: 'error',
+    clearScreen: false,
+    server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+  });
+  await server.listen();
+
+  const address = server.httpServer?.address();
+  if (!address || typeof address === 'string') {
+    await server.close();
+    throw new Error('Vite did not expose its HTTP server address.');
+  }
+
+  const url = `http://127.0.0.1:${address.port}/`;
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      try {
+        const response = await fetch(url);
+        if (response.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // Vite still booting
+      }
+      await delay(50);
+    }
+    if (!ready) throw new Error('Vite-served Folio App did not become ready.');
+    return { url, close: () => server.close() };
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
+}
+
+async function waitForApp(browser, expression, description, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  let lastNavigationError = null;
+  while (Date.now() < deadline) {
+    const remaining = Math.max(1, deadline - Date.now());
+    try {
+      await browser.evaluate(
+        `new Promise((resolve,reject)=>{const deadline=Date.now()+${remaining};` +
+          `const check=()=>{let passed=false;try{passed=Boolean(${expression});}catch(error){reject(error);return;}` +
+          `if(passed)resolve(true);else if(Date.now()>=deadline)reject(new Error("Timed out waiting for "+${JSON.stringify(description)}));` +
+          `else setTimeout(check,40);};check();})`,
+      );
+      return;
+    } catch (error) {
+      const message = String(error);
+      if (
+        /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id|No frame with given id/i.test(
+          message,
+        )
+      ) {
+        lastNavigationError = message;
+        await delay(40);
+        continue;
+      }
+      throw new Error(`Browser wait failed (${description}): ${message}`);
+    }
+  }
+  throw new Error(
+    `Browser wait failed (${description}): timed out after ${timeout}ms` +
+      (lastNavigationError ? `; last transient navigation error: ${lastNavigationError}` : ''),
+  );
+}
+
+async function dragMouse(browser, x1, y1, x2, y2, steps = 10) {
+  await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, button: 'none', buttons: 0 });
+  await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', buttons: 1, clickCount: 1 });
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    await browser.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: x1 + (x2 - x1) * t,
+      y: y1 + (y2 - y1) * t,
+      button: 'left',
+      buttons: 1,
+    });
+    await delay(14);
+  }
+  await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', buttons: 0, clickCount: 1 });
+}
+
+function buildStandaloneBoneRigHtml() {
+  const baseProject = createInitialProject('Browser Standalone Bone Rig');
+  const page = getActivePage(baseProject);
+
+  const upperArm = makeRect('upper-arm', 'Upper Arm', 120, 140, 100, 24);
+  const forearm = makeRect('forearm', 'Forearm', 220, 140, 100, 20);
+
+  const rootBuilt = createRigFromDrag({ x: 120, y: 152 }, { x: 220, y: 152 }, { name: 'Arm Rig' });
+  const foreAdded = addBoneToHierarchy(rootBuilt.rig, rootBuilt.rootBoneId, 'child');
+  let rig = updateBoneProperties(foreAdded.rig, foreAdded.boneId, {
+    capabilities: { squashStretch: true },
+    restPose: { length: 100 },
+  });
+  const b1 = bindNodeToBone(rig, rootBuilt.rootBoneId, upperArm);
+  const b2 = bindNodeToBone(b1.rig, foreAdded.boneId, forearm);
+  rig = b2.rig;
+
+  let clip = createAnimationClip({
+    pageId: page.id,
+    name: 'Arm Swing',
+    durationMs: 1000,
+    autoplay: true,
+    loop: true,
+  });
+  clip = recordRigPoseSnapshotInClip(clip, rig, 0, {});
+  clip = recordRigPoseSnapshotInClip(
+    clip,
+    rig,
+    500,
+    {
+      [rig.id]: {
+        [rootBuilt.rootBoneId]: { rotationDeg: 45 },
+        [foreAdded.boneId]: { rotationDeg: 45, stretch: 1.25, squashStrength: 1 },
+      },
+    },
+    { easing: 'linear' },
+  );
+
+  const project = {
+    ...baseProject,
+    animations: [clip],
+    pages: baseProject.pages.map((p) =>
+      p.id === page.id
+        ? { ...p, document: { ...p.document, nodes: [upperArm, forearm], rigs: [rig] } }
+        : p,
+    ),
+  };
+
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
+function buildComponentSmPreFkHtml() {
+  const baseProject = createInitialProject('Browser Component SM Pre-FK');
+  const page = getActivePage(baseProject);
+
+  const compUpper = makeRect('comp-upper', 'Upper', 60, 80, 100, 20);
+  const compLower = makeRect('comp-lower', 'Lower', 160, 80, 100, 20);
+  const rigBuilt = createRigFromDrag({ x: 60, y: 90 }, { x: 160, y: 90 }, { name: 'Bot Arm' });
+  const childAdded = addBoneToHierarchy(rigBuilt.rig, rigBuilt.rootBoneId, 'child');
+  let rig = updateBoneProperties(childAdded.rig, childAdded.boneId, { restPose: { length: 100 } });
+  const b1 = bindNodeToBone(rig, rigBuilt.rootBoneId, compUpper);
+  const b2 = bindNodeToBone(b1.rig, childAdded.boneId, compLower);
+  rig = b2.rig;
+
+  let clipIdle = createAnimationClip({ pageId: 'comp-doc-bot', name: 'Idle', durationMs: 1000, loop: true });
+  clipIdle = recordRigPoseSnapshotInClip(clipIdle, rig, 0, {
+    [rig.id]: { [rigBuilt.rootBoneId]: { rotationDeg: 0 }, [childAdded.boneId]: { rotationDeg: 0 } },
+  });
+  let clipRaise = createAnimationClip({ pageId: 'comp-doc-bot', name: 'Raise', durationMs: 1000, loop: true });
+  clipRaise = recordRigPoseSnapshotInClip(clipRaise, rig, 0, {
+    [rig.id]: { [rigBuilt.rootBoneId]: { rotationDeg: 90 }, [childAdded.boneId]: { rotationDeg: 0 } },
+  });
+
+  const compSm = {
+    id: 'sm-bot-arm',
+    schemaVersion: 1,
+    pageId: 'component-master',
+    name: 'Bot Arm SM',
+    enabled: true,
+    defaultStateId: 'st-idle',
+    exitBehavior: 'hold-last-pose',
+    parameters: [{ id: 'param-raise', name: 'raise', type: 'trigger' }],
+    states: [
+      { id: 'st-idle', name: 'Idle', clipId: clipIdle.id, playbackMode: 'loop', speed: 1 },
+      { id: 'st-raise', name: 'Raise', clipId: clipRaise.id, playbackMode: 'loop', speed: 1 },
+    ],
+    transitions: [
+      {
+        id: 'tr-idle-raise',
+        fromStateId: 'st-idle',
+        toStateId: 'st-raise',
+        conditions: [{ id: 'cond-raise', parameterId: 'param-raise', op: 'fired' }],
+        hasExitTime: false,
+        exitTimeNormalized: 1,
+        durationMs: 400,
+        easing: 'linear',
+        priority: 1,
+        interruptionPolicy: 'any',
+      },
+    ],
+    createdAt: '2026-12-02T00:00:00.000Z',
+    updatedAt: '2026-12-02T00:00:00.000Z',
+  };
+
+  const botComponent = {
+    id: 'comp-bot',
+    name: 'Bot Arm Rig',
+    document: {
+      id: 'comp-doc-bot',
+      name: 'Bot Arm Rig',
+      width: 320,
+      height: 240,
+      background: '#111827',
+      nodes: [compUpper, compLower],
+      rigs: [rig],
+    },
+    animations: [clipIdle, clipRaise],
+    stateMachines: [compSm],
+    createdAt: '2026-12-02T00:00:00.000Z',
+    updatedAt: '2026-12-02T00:00:00.000Z',
+  };
+
+  const instA = {
+    id: 'inst-bot-a',
+    type: 'component-instance',
+    name: 'Bot A',
+    parentId: null,
+    componentId: botComponent.id,
+    x: 40,
+    y: 40,
+    width: 320,
+    height: 240,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    overrides: {},
+  };
+  const instB = {
+    ...instA,
+    id: 'inst-bot-b',
+    name: 'Bot B',
+    x: 400,
+  };
+
+  const project = {
+    ...baseProject,
+    components: [botComponent],
+    pages: baseProject.pages.map((p) =>
+      p.id === page.id ? { ...p, document: { ...p.document, nodes: [instA, instB] } } : p,
+    ),
+  };
+
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
+describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
+  let fixtureServer = null;
+  let viteServer = null;
+
+  beforeAll(async () => {
+    if (!chromium) {
+      throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium.');
+    }
+    if (typeof WebSocket === 'undefined') {
+      throw new Error('Node WebSocket API is unavailable.');
+    }
+    fixtureServer = await startHtmlFixtureServer({
+      '/standalone-rig.html': buildStandaloneBoneRigHtml(),
+      '/component-sm-prefk.html': buildComponentSmPreFkHtml(),
+    });
+    viteServer = await startViteApp();
+  }, 30_000);
+
+  afterAll(async () => {
+    if (fixtureServer) {
+      await fixtureServer.close();
+      fixtureServer = null;
+    }
+    if (viteServer) {
+      await viteServer.close();
+      viteServer = null;
+    }
+  });
+
+  it(
+    'executes compiled standalone HTML5 Bone Rig FK runtime in Chromium with computed CSS transforms and zero CSP/console errors',
+    async () => {
+      let browser;
+      try {
+        const url = `${fixtureServer.baseUrl}/standalone-rig.html`;
+        browser = await launchChromiumSession(url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-bone-rig-standalone-',
+          matchUrlPrefix: fixtureServer.baseUrl,
+          waitForComplete: true,
+          commandTimeoutMs: 20000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+
+        await waitForApp(
+          browser,
+          `Boolean(window.__FOLIO_BONE_RIG__) && window.__FOLIO_BONE_RIG__.getActiveScopeCount() === 1`,
+          'window.__FOLIO_BONE_RIG__ mounted',
+        );
+
+        const result = await browser.evaluate(`(() => {
+          window.__FOLIO_BONE_RIG__.setTime(500);
+          const upper = document.querySelector('[data-folio-id="upper-arm"]');
+          const fore = document.querySelector('[data-folio-id="forearm"]');
+          const upperStyle = upper ? getComputedStyle(upper).transform : '';
+          const foreStyle = fore ? getComputedStyle(fore).transform : '';
+          return {
+            scopeCount: window.__FOLIO_BONE_RIG__.getActiveScopeCount(),
+            upperInline: upper?.style.transform || '',
+            foreInline: fore?.style.transform || '',
+            upperComputed: upperStyle,
+            foreComputed: foreStyle,
+            upperOrigin: upper?.style.transformOrigin || '',
+          };
+        })()`);
+
+        expect(result.scopeCount).toBe(1);
+        expect(result.upperOrigin).toMatch(/^center(\s+center)?$/);
+        expect(result.upperInline).toContain('rotate(45deg)');
+        expect(result.foreInline).toContain('rotate(90deg)');
+        expect(result.foreInline).toContain('scale(1.25, 0.8)');
+        expect(result.upperComputed).toMatch(/^matrix\(/);
+        expect(result.foreComputed).toMatch(/^matrix\(/);
+        expect(browser.consoleErrors ?? []).toEqual([]);
+        expect(browser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await browser?.close();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    'executes Component Instance State Machine Pre-FK Bone Cross-Fade in Chromium with per-instance isolation and sole-orchestrator precedence',
+    async () => {
+      let browser;
+      try {
+        const url = `${fixtureServer.baseUrl}/component-sm-prefk.html`;
+        browser = await launchChromiumSession(url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-bone-rig-sm-prefk-',
+          matchUrlPrefix: fixtureServer.baseUrl,
+          waitForComplete: true,
+          commandTimeoutMs: 20000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+
+        await waitForApp(
+          browser,
+          `Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2`,
+          'window.__FOLIO_SM__ mounted with 2 component instances',
+        );
+
+        const result = await browser.evaluate(`(() => {
+          const hasStandaloneRig = Boolean(window.__FOLIO_BONE_RIG__);
+          const snaps = window.__FOLIO_SM__.getSnapshots();
+          // Trigger ONLY Instance A
+          window.__FOLIO_SM__.fireTrigger('sm-bot-arm', 'raise', 'inst-bot-a');
+          for (let i = 0; i < 4; i++) {
+            window.__FOLIO_SM__.step(50);
+          }
+          const lowerA = document.querySelector('[data-folio-id="inst-bot-a__comp-lower"]');
+          const lowerB = document.querySelector('[data-folio-id="inst-bot-b__comp-lower"]');
+          const matA = lowerA ? getComputedStyle(lowerA).transform : '';
+          const matB = lowerB ? getComputedStyle(lowerB).transform : '';
+          return {
+            hasStandaloneRig,
+            scopeKeys: snaps.map((s) => s.scopeKey),
+            inlineA: lowerA?.style.transform || '',
+            inlineB: lowerB?.style.transform || '',
+            computedA: matA,
+            computedB: matB,
+          };
+        })()`);
+
+        // Sole orchestrator precedence: standalone bone rig runtime must NOT be emitted when all rigs are owned by State Machines
+        expect(result.hasStandaloneRig).toBe(false);
+        expect(result.scopeKeys).toHaveLength(2);
+        // Instance A midpoint (alpha=0.5 of 0->90 deg): exact 45deg pre-FK arc rotation
+        expect(result.inlineA).toContain('rotate(45deg)');
+        expect(result.computedA).toMatch(/^matrix\(0\.707/);
+        // Instance B remains strictly isolated at rest
+        expect(result.inlineB).not.toContain('rotate(45deg)');
+        expect(result.computedB === 'none' || /^matrix\(1,\s*0,\s*0,\s*1,\s*0,\s*0\)$/.test(result.computedB)).toBe(true);
+        expect(browser.consoleErrors ?? []).toEqual([]);
+        expect(browser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await browser?.close();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    'authors a Page Bone Rig + keyframes in Folio Studio and verifies React TSX useFolioBoneRig.ts, HTML/CSS script file, and Live Preview iframe runtime',
+    async () => {
+      let browser;
+      try {
+        browser = await launchChromiumSession(viteServer.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-bone-rig-studio-e2e-',
+          matchUrlPrefix: viteServer.url,
+          waitForComplete: true,
+          commandTimeoutMs: 25000,
+          initialViewport: { width: 1440, height: 900 },
+        });
+
+        await waitForApp(
+          browser,
+          `${HYDRATED_SHELL_EXPR} && Boolean(document.querySelector('[data-testid="main-canvas-rig-mode-btn"]'))`,
+          'Folio Studio hydrated',
+        );
+
+        await browser.evaluate(`(() => {
+          window.__folioBoneExportErrors = [];
+          window.addEventListener('error', (e) => window.__folioBoneExportErrors.push(String(e.message || e.error || e)));
+          window.addEventListener('unhandledrejection', (e) => window.__folioBoneExportErrors.push(String(e.reason || e)));
+        })()`);
+
+        // 1. Enter Page Rig Mode and create a root bone
+        await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="tool-rack-btn-bone-create"]'))`,
+          'Bone Create tool ready',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-create"]').click()`);
+        await waitForApp(browser, `Boolean(document.querySelector('[data-testid="rig-tool-options-bar"]'))`, 'Rig options bar');
+
+        const dragPos = await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          const box = svg.getBoundingClientRect();
+          return { x: box.left + box.width * 0.35, y: box.top + box.height * 0.45 };
+        })()`);
+        await dragMouse(browser, dragPos.x, dragPos.y, dragPos.x + 110, dragPos.y, 8);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="bone-shape-"]').length === 1`,
+          'Root bone created on Main Canvas',
+        );
+
+        // 2. Bind an existing starter layer to the root bone via Bone Bind tool
+        await browser.evaluate(`document.querySelector('[data-testid="tool-rack-btn-bone-bind"]').click()`);
+        await delay(100);
+        const targetPos = await browser.evaluate(`(() => {
+          const nodeEl = document.querySelector('svg.artboard [data-node-id]');
+          const box = nodeEl.getBoundingClientRect();
+          return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        })()`);
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: targetPos.x, y: targetPos.y, button: 'none', buttons: 0 });
+        await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: targetPos.x, y: targetPos.y, button: 'left', buttons: 1, clickCount: 1 });
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: targetPos.x, y: targetPos.y, button: 'left', buttons: 0, clickCount: 1 });
+        await delay(150);
+
+        // 3. Record initial rig keyframe
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-record-rig-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="bone-kf-"]').length >= 1`,
+          'Bone keyframe recorded on Page timeline',
+        );
+
+        // 4. Open Code & Preview Studio -> verify HTML/CSS script file, React TSX useFolioBoneRig.ts, and Live Preview iframe runtime
+        await browser.evaluate(`document.querySelector('button[aria-label="Open Code & Preview Studio"]').click()`);
+        await waitForApp(browser, `Boolean(document.querySelector('.code-studio-header'))`, 'Code & Preview Studio opened');
+
+        await waitForApp(
+          browser,
+          `document.body.textContent.includes('folio-bone-rig-')`,
+          'HTML/CSS compiler emitted generated bone rig script file',
+        );
+
+        // Switch to React TSX
+        await browser.evaluate(`(() => {
+          const btn = Array.from(document.querySelectorAll('.code-studio-header button')).find((b) => b.textContent.trim() === 'React TSX');
+          btn.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `document.body.textContent.includes('useFolioBoneRig.ts') && document.body.textContent.includes('useFolioBoneRig(FOLIO_BONE_RIGS)')`,
+          'React TSX compiler emitted useFolioBoneRig.ts and page hook call',
+        );
+
+        // Confirm no stale "unsupported" bone warning banner in React TSX view
+        const hasStaleUnsupportedWarning = await browser.evaluate(
+          `document.body.textContent.includes('Bone Animation is not supported')`,
+        );
+        expect(hasStaleUnsupportedWarning).toBe(false);
+
+        // Switch to Split view -> inspect Live Preview iframe srcdoc
+        await browser.evaluate(`(() => {
+          const btn = Array.from(document.querySelectorAll('.code-studio-header button')).find((b) => b.textContent.trim() === 'Split');
+          btn.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('iframe.live-preview-iframe')?.getAttribute('srcdoc')?.includes('window.__FOLIO_BONE_RIG__'))`,
+          'Live Preview iframe srcdoc includes window.__FOLIO_BONE_RIG__ runtime',
+        );
+
+        const runtimeErrors = await browser.evaluate(`window.__folioBoneExportErrors || []`);
+        expect(runtimeErrors).toEqual([]);
+      } finally {
+        await browser?.close();
+      }
+    },
+    60_000,
+  );
+});

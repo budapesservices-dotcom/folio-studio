@@ -134,16 +134,16 @@ export const RUNTIME_FEATURE_PARITY_MATRIX: readonly RuntimeFeatureParityEntry[]
   {
     feature: 'motion.bone-animation',
     headless: 'full',
-    livePreview: 'unsupported',
-    reactCodegen: 'unsupported',
-    notes: 'Bone rig FK/IK keyframe playback (AnimationClip.boneTracks) runs natively in Canvas/Headless Evaluator and rasterized Video/GIF/PNG Sequence export; Live Preview, HTML/CSS, React TSX, and Animated SVG SMIL do not yet compile boneTracks',
+    livePreview: 'full',
+    reactCodegen: 'full',
+    notes: 'Bone rig FK keyframe playback (AnimationClip.boneTracks + RigDefinition) runs natively across Canvas/Headless Evaluator, rasterized Video/GIF/PNG Sequence export, CSP-safe Live Preview / HTML5 / Static HTML+CSS bundle (`window.__FOLIO_BONE_RIG__`), Exported React TSX (`useFolioBoneRig` hook), and Animation State Machine pre-FK cross-fading; pure CSS @keyframes and Animated SVG SMIL remain unsupported',
   },
   {
     feature: 'motion.state-machine',
     headless: 'full',
     livePreview: 'full',
     reactCodegen: 'full',
-    notes: 'Deterministic Animation State Machine v1 (states, transitions, Boolean/Number/Trigger parameters, exit time, interruption policies, eased cross-fade, per-instance isolation, and Node Logic bridge) runs natively across Canvas/Headless Evaluator, CSP-safe Live Preview/HTML5 runtime (`window.__FOLIO_SM__`), and Exported React TSX (`useFolioStateMachine` hook); Bone Rig FK tracks inside clips remain scoped to Canvas/Headless & rasterized export',
+    notes: 'Deterministic Animation State Machine v1 (states, transitions, Boolean/Number/Trigger parameters, exit time, interruption policies, eased cross-fade, pre-FK Bone Rig cross-fading, per-instance isolation, and Node Logic bridge) runs natively across Canvas/Headless Evaluator, CSP-safe Live Preview/HTML5 runtime (`window.__FOLIO_SM__`), and Exported React TSX (`useFolioStateMachine` hook)',
   },
 ] as const;
 

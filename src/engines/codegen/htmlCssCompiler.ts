@@ -85,6 +85,7 @@ import {
   collectPageTrimNodeIds,
   compilePageAnimationsCss,
 } from '../animation/codegen';
+import { buildLivePreviewBoneRigScript } from '../animation/boneRigCodegen';
 import { buildLivePreviewStateMachineScript } from '../animation/stateMachineCodegen';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 
@@ -1311,6 +1312,7 @@ export function compileTokensCssFile(
 interface CompiledPageArtifacts {
   htmlFile: CompiledCodeFile;
   cssFile: CompiledCodeFile;
+  boneRigScriptFile?: CompiledCodeFile;
   bodyInnerHtml: string;
   pageCssContent: string;
 }
@@ -2883,10 +2885,18 @@ export function compilePageHtmlCss(
     cssLines.push('');
   }
 
+  const bundleBoneRigScript =
+    assetMode === 'bundle' && !skipInstanceChildrenCss
+      ? buildLivePreviewBoneRigScript(project, page)
+      : null;
+
   const pageHtmlContent = [
     ...htmlPreambleLines,
     ...htmlBodyLines,
     '  </main>',
+    ...(bundleBoneRigScript
+      ? [`  <script src="../scripts/folio-bone-rig-${slug}.js" defer></script>`]
+      : []),
     '</body>',
     '</html>',
     '',
@@ -2918,9 +2928,24 @@ export function compilePageHtmlCss(
     mappings: cssMappings,
   };
 
+  const boneRigScriptFile: CompiledCodeFile | undefined = bundleBoneRigScript
+    ? {
+        id: `generated:js:bone-rig:${page.id}`,
+        path: `scripts/folio-bone-rig-${slug}.js`,
+        language: 'js',
+        category: 'generated',
+        readOnly: true,
+        content: `${bundleBoneRigScript}\n`,
+        pageId: page.id,
+        description: `Zero-eval FOLIO Bone Rig FK playback runtime for "${page.name}".`,
+        mappings: [],
+      }
+    : undefined;
+
   return {
     htmlFile,
     cssFile,
+    ...(boneRigScriptFile ? { boneRigScriptFile } : {}),
     bodyInnerHtml: `  <main class="${escapeAttr(pageClass)}" data-folio-page="${escapeAttr(page.id)}">\n${htmlBodyLines.join('\n')}\n  </main>`,
     pageCssContent,
   };
@@ -2985,6 +3010,7 @@ export function buildLivePreviewHtml(
       ? buildLivePreviewLogicScript(project, page)
       : null;
   const morphScript = buildLivePreviewMorphScript(project, page);
+  const boneRigScript = buildLivePreviewBoneRigScript(project, page);
   const stateMachineScript = buildLivePreviewStateMachineScript(project, page);
 
   const customJsBlocks = options.includeCustomScripts
@@ -2995,6 +3021,7 @@ export function buildLivePreviewHtml(
 
   const allScriptBlocks = [
     ...(morphScript ? [morphScript] : []),
+    ...(boneRigScript ? [boneRigScript] : []),
     ...(stateMachineScript ? [stateMachineScript] : []),
     ...(logicScript ? [logicScript] : []),
     ...customJsBlocks,

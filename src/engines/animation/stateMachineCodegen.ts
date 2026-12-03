@@ -11,6 +11,7 @@ import {
   type DesignNode,
   type FolioPage,
   type FolioProject,
+  type RigDefinition,
   type StateExitBehavior,
   type StateMachineParameter,
   type StatePlaybackMode,
@@ -19,6 +20,13 @@ import {
 } from '../../core/document/types';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import { sanitizeJsText } from '../codegen/sanitize';
+import {
+  compileBoneTrackToRuntime,
+  compileDocumentBoneRigs,
+  emitBoneRigFkKernelLines,
+  type CompiledBoneRig,
+  type CompiledBoneTrack,
+} from './boneRigCodegen';
 import { easingToCubicBezier } from './easing';
 import { sortKeyframes } from './evaluator';
 
@@ -59,6 +67,7 @@ export interface CompiledStateMachineClip {
   readonly durationMs: number;
   readonly loop: boolean;
   readonly tracks: readonly CompiledStateMachineTrack[];
+  readonly boneTracks?: readonly CompiledBoneTrack[];
 }
 
 export interface CompiledStateMachineBaseNode {
@@ -120,6 +129,7 @@ export interface CompiledStateMachinePayload {
   readonly transitions: readonly CompiledStateMachineTransition[];
   readonly clips: Readonly<Record<string, CompiledStateMachineClip>>;
   readonly baseNodes: Readonly<Record<string, CompiledStateMachineBaseNode>>;
+  readonly rigs?: readonly CompiledBoneRig[];
 }
 
 export interface LivePreviewStateMachineSnapshot {
@@ -198,10 +208,11 @@ function compileSingleMachinePayload(args: {
   instanceId: string | null;
   instanceName: string | null;
   clips: readonly AnimationClip[];
+  rigs?: readonly RigDefinition[];
   nodesById: ReadonlyMap<string, DesignNode>;
   rewriteNodeId?: (nodeId: string) => string;
 }): CompiledStateMachinePayload | null {
-  const { machine, scopeKey, scopeKind, instanceId, instanceName, clips, nodesById, rewriteNodeId } = args;
+  const { machine, scopeKey, scopeKind, instanceId, instanceName, clips, rigs, nodesById, rewriteNodeId } = args;
   if (machine.enabled === false || machine.states.length === 0) return null;
 
   const validDefaultStateId = machine.states.some((s) => s.id === machine.defaultStateId)
@@ -211,6 +222,32 @@ function compileSingleMachinePayload(args: {
   const clipMap = new Map(clips.map((c) => [c.id, c]));
   const compiledClips: Record<string, CompiledStateMachineClip> = {};
   const baseNodes: Record<string, CompiledStateMachineBaseNode> = {};
+
+  const compiledRigsResult = compileDocumentBoneRigs(rigs, nodesById, rewriteNodeId);
+  const validRigIds = new Set(compiledRigsResult.rigs.map((r) => r.id));
+  if (compiledRigsResult.rigs.length > 0) {
+    for (const [emittedId, rigBase] of Object.entries(compiledRigsResult.baseNodes)) {
+      const rawId = rewriteNodeId
+        ? (() => {
+            for (const candidate of nodesById.keys()) {
+              if (rewriteNodeId(candidate) === emittedId) return candidate;
+            }
+            return emittedId;
+          })()
+        : emittedId;
+      const designNode = nodesById.get(rawId) ?? nodesById.get(emittedId);
+      baseNodes[emittedId] = designNode
+        ? extractBaseNodeInfo(designNode)
+        : {
+            x: rigBase.x,
+            y: rigBase.y,
+            width: rigBase.width,
+            height: rigBase.height,
+            rotation: rigBase.rotation,
+            opacity: 1,
+          };
+    }
+  }
 
   for (const state of machine.states) {
     if (!state.clipId || compiledClips[state.clipId]) continue;
@@ -236,11 +273,20 @@ function compileSingleMachinePayload(args: {
         })),
       });
     }
+    const compiledBoneTracks: CompiledBoneTrack[] = [];
+    if (compiledRigsResult.rigs.length > 0 && clip.boneTracks && clip.boneTracks.length > 0) {
+      for (const bt of clip.boneTracks) {
+        if (!validRigIds.has(bt.rigId)) continue;
+        const compiledBt = compileBoneTrackToRuntime(bt);
+        if (compiledBt) compiledBoneTracks.push(compiledBt);
+      }
+    }
     compiledClips[clip.id] = {
       id: clip.id,
       durationMs: Math.max(1, clip.durationMs),
       loop: Boolean(clip.loop),
       tracks: compiledTracks,
+      ...(compiledBoneTracks.length > 0 ? { boneTracks: compiledBoneTracks } : {}),
     };
   }
 
@@ -285,6 +331,7 @@ function compileSingleMachinePayload(args: {
     })),
     clips: compiledClips,
     baseNodes,
+    ...(compiledRigsResult.rigs.length > 0 ? { rigs: compiledRigsResult.rigs } : {}),
   };
 }
 
@@ -323,6 +370,7 @@ export function compilePageStateMachinesPayload(
       instanceId: null,
       instanceName: null,
       clips: pageClips,
+      rigs: page.document.rigs,
       nodesById: pageNodesById,
     });
     if (compiled) payloads.push(compiled);
@@ -356,6 +404,7 @@ export function compilePageStateMachinesPayload(
           instanceId: scopedInstanceId,
           instanceName: node.name || master.name,
           clips: master.animations ?? [],
+          rigs: master.document.rigs,
           nodesById: childNodesById,
           rewriteNodeId: (childId) => `${scopedInstanceId}__${childId}`,
         });
@@ -388,6 +437,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}${v} EXIT_ID = ${JSON.stringify(STATE_MACHINE_EXIT_STATE_ID)};`,
     `${indent}${v} EPS = 1e-6;`,
     `${indent}${v} MAX_TRANSITIONS_TICK = 4;`,
+    ...emitBoneRigFkKernelLines(indent, mode, { includePreFkBlend: true }),
     `${indent}function solveBezier(b${anyT}, u${numT})${numT} {`,
     `${indent}  if (u <= 0) return 0;`,
     `${indent}  if (u >= 1) return 1;`,
@@ -466,6 +516,15 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    out[tr.nodeId][tr.property] = val;`,
     `${indent}  }`,
     `${indent}  return out;`,
+    `${indent}}`,
+    `${indent}function sampleClipBonePoses(machine${anyT}, clipId${anyT}, timeMs${numT}, loop${boolT})${anyT} {`,
+    `${indent}  ${v} out${anyT} = Object.create(null);`,
+    `${indent}  if (!clipId) return out;`,
+    `${indent}  ${v} clip = machine.clips[clipId];`,
+    `${indent}  if (!clip || !clip.boneTracks || !clip.boneTracks.length) return out;`,
+    `${indent}  ${v} dur = clip.durationMs || 1;`,
+    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));`,
+    `${indent}  return sampleBoneTracksIntoMap(clip.boneTracks, sampleT, out);`,
     `${indent}}`,
     `${indent}function getRestPropValue(base${anyT}, prop${strT})${anyT} {`,
     `${indent}  if (!base) return undefined;`,
@@ -560,13 +619,14 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    activeStateTimeMs: 0,`,
     `${indent}    exited: false,`,
     `${indent}    exitHeldPose: null,`,
+    `${indent}    exitHeldBonePoses: null,`,
     `${indent}    activeTransition: null,`,
     `${indent}    pendingTriggers: []${isTs ? ' as string[]' : ''},`,
     `${indent}    dirty: true,`,
     `${indent}    appliedNodeIds: Object.create(null)`,
     `${indent}  };`,
     `${indent}}`,
-    `${indent}function evaluateInstancePose(inst${anyT})${anyT} {`,
+    `${indent}function evaluateInstanceVisualPose(inst${anyT})${anyT} {`,
     `${indent}  ${v} m = inst.machine;`,
     `${indent}  if (inst.exited) {`,
     `${indent}    if (m.exitBehavior === "hold-last-pose" && inst.exitHeldPose) return inst.exitHeldPose;`,
@@ -584,6 +644,46 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (!st || !st.clipId) return Object.create(null);`,
     `${indent}  ${v} clip = m.clips[st.clipId];`,
     `${indent}  return sampleClipPose(m, st.clipId, inst.activeStateTimeMs, resolveStateLoop(st, clip));`,
+    `${indent}}`,
+    `${indent}function evaluateInstanceBonePoses(inst${anyT})${anyT} {`,
+    `${indent}  ${v} m = inst.machine;`,
+    `${indent}  if (!m.rigs || !m.rigs.length) return null;`,
+    `${indent}  if (inst.exited) {`,
+    `${indent}    if (m.exitBehavior === "hold-last-pose" && inst.exitHeldBonePoses) return inst.exitHeldBonePoses;`,
+    `${indent}    return null;`,
+    `${indent}  }`,
+    `${indent}  if (inst.activeTransition) {`,
+    `${indent}    ${v} tr = inst.activeTransition;`,
+    `${indent}    ${v} boneA = tr.fromFrozenBonePoses || sampleClipBonePoses(m, tr.fromClipId, tr.fromTimeMs, tr.fromLoop);`,
+    `${indent}    ${v} boneB = sampleClipBonePoses(m, tr.toClipId, tr.toTimeMs, tr.toLoop);`,
+    `${indent}    ${v} rawT = tr.durationMs > 0 ? Math.max(0, Math.min(1, tr.elapsedMs / tr.durationMs)) : 1;`,
+    `${indent}    ${v} alpha = solveBezier(tr.bezier, rawT);`,
+    `${indent}    return blendRigPosesPreFk(boneA, boneB, alpha);`,
+    `${indent}  }`,
+    `${indent}  ${v} st = inst.statesById[inst.activeStateId];`,
+    `${indent}  if (!st || !st.clipId) return Object.create(null);`,
+    `${indent}  ${v} clip = m.clips[st.clipId];`,
+    `${indent}  return sampleClipBonePoses(m, st.clipId, inst.activeStateTimeMs, resolveStateLoop(st, clip));`,
+    `${indent}}`,
+    `${indent}function evaluateInstancePose(inst${anyT})${anyT} {`,
+    `${indent}  ${v} m = inst.machine;`,
+    `${indent}  if (inst.exited && m.exitBehavior !== "hold-last-pose") {`,
+    `${indent}    return Object.create(null);`,
+    `${indent}  }`,
+    `${indent}  ${v} visual = evaluateInstanceVisualPose(inst);`,
+    `${indent}  if (!m.rigs || !m.rigs.length) return visual;`,
+    `${indent}  ${v} out${anyT} = Object.create(null);`,
+    `${indent}  for (${v} vNid in visual) {`,
+    `${indent}    out[vNid] = Object.assign(Object.create(null), visual[vNid]);`,
+    `${indent}  }`,
+    `${indent}  ${v} bonePoses = evaluateInstanceBonePoses(inst);`,
+    `${indent}  if (bonePoses) {`,
+    `${indent}    for (${l} ri = 0; ri < m.rigs.length; ri++) {`,
+    `${indent}      ${v} rig = m.rigs[ri];`,
+    `${indent}      evaluateCompiledRigFk(rig, bonePoses[rig.id], out);`,
+    `${indent}    }`,
+    `${indent}  }`,
+    `${indent}  return out;`,
     `${indent}}`,
     `${indent}function pickMatchingTransition(inst${anyT}, sourceStateId${strT}, stateTimeMs${numT}, firedSet${anyT}, allowAny${boolT})${anyT} {`,
     `${indent}  ${v} st = inst.statesById[sourceStateId];`,
@@ -630,10 +730,11 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      else interruptTr = pickMatchingTransition(inst, tr.fromStateId, tr.fromTimeMs, firedSet, true) || pickMatchingTransition(inst, tr.toStateId, tr.toTimeMs, firedSet, false);`,
     `${indent}    }`,
     `${indent}    if (interruptTr && interruptTr.id !== tr.id) {`,
-    `${indent}      ${v} frozen = evaluateInstancePose(inst);`,
+    `${indent}      ${v} frozen = evaluateInstanceVisualPose(inst);`,
+    `${indent}      ${v} frozenBones = evaluateInstanceBonePoses(inst);`,
     `${indent}      if (interruptTr.toStateId === EXIT_ID) {`,
     `${indent}        if (m.exitBehavior === "restart-entry") { inst.activeStateId = m.defaultStateId; inst.activeStateTimeMs = 0; inst.activeTransition = null; }`,
-    `${indent}        else { inst.exited = true; inst.exitHeldPose = frozen; inst.activeTransition = null; }`,
+    `${indent}        else { inst.exited = true; inst.exitHeldPose = frozen; inst.exitHeldBonePoses = frozenBones; inst.activeTransition = null; }`,
     `${indent}      } else if (interruptTr.durationMs <= 0) {`,
     `${indent}        inst.activeStateId = interruptTr.toStateId; inst.activeStateTimeMs = 0; inst.activeTransition = null;`,
     `${indent}      } else {`,
@@ -641,7 +742,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        ${v} nextDestClip = nextDest && nextDest.clipId ? m.clips[nextDest.clipId] : null;`,
     `${indent}        inst.activeTransition = {`,
     `${indent}          id: interruptTr.id, fromStateId: tr.toStateId, toStateId: interruptTr.toStateId,`,
-    `${indent}          fromClipId: null, fromTimeMs: 0, fromLoop: false, fromFrozenPose: frozen,`,
+    `${indent}          fromClipId: null, fromTimeMs: 0, fromLoop: false, fromFrozenPose: frozen, fromFrozenBonePoses: frozenBones,`,
     `${indent}          toClipId: nextDest ? nextDest.clipId : null, toTimeMs: 0, toLoop: resolveStateLoop(nextDest, nextDestClip),`,
     `${indent}          elapsedMs: 0, durationMs: interruptTr.durationMs, bezier: interruptTr.bezier, interruptionPolicy: interruptTr.interruptionPolicy`,
     `${indent}        };`,
@@ -665,7 +766,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}          inst.activeStateId = m.defaultStateId; inst.activeStateTimeMs = 0;`,
     `${indent}          continue;`,
     `${indent}        }`,
-    `${indent}        inst.exitHeldPose = evaluateInstancePose(inst);`,
+    `${indent}        inst.exitHeldPose = evaluateInstanceVisualPose(inst);`,
+    `${indent}        inst.exitHeldBonePoses = evaluateInstanceBonePoses(inst);`,
     `${indent}        inst.exited = true;`,
     `${indent}        break;`,
     `${indent}      }`,
@@ -680,7 +782,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      ${v} dstClip = dstSt && dstSt.clipId ? m.clips[dstSt.clipId] : null;`,
     `${indent}      inst.activeTransition = {`,
     `${indent}        id: matched.id, fromStateId: inst.activeStateId, toStateId: matched.toStateId,`,
-    `${indent}        fromClipId: srcSt ? srcSt.clipId : null, fromTimeMs: inst.activeStateTimeMs, fromLoop: resolveStateLoop(srcSt, srcClip), fromFrozenPose: null,`,
+    `${indent}        fromClipId: srcSt ? srcSt.clipId : null, fromTimeMs: inst.activeStateTimeMs, fromLoop: resolveStateLoop(srcSt, srcClip), fromFrozenPose: null, fromFrozenBonePoses: null,`,
     `${indent}        toClipId: dstSt ? dstSt.clipId : null, toTimeMs: 0, toLoop: resolveStateLoop(dstSt, dstClip),`,
     `${indent}        elapsedMs: 0, durationMs: matched.durationMs, bezier: matched.bezier, interruptionPolicy: matched.interruptionPolicy`,
     `${indent}      };`,
@@ -708,19 +810,24 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    if (!el || !el.style) continue;`,
     `${indent}    ${v} base = m.baseNodes[nid];`,
     `${indent}    ${v} p = pose[nid];`,
-    `${indent}    ${v} dx = p.x !== undefined && base ? (p.x - base.x) : 0;`,
-    `${indent}    ${v} dy = p.y !== undefined && base ? (p.y - base.y) : 0;`,
-    `${indent}    ${v} rot = p.rotation !== undefined ? p.rotation : (base ? base.rotation : 0);`,
-    `${indent}    ${v} sc = p.scale !== undefined ? p.scale : 1;`,
-    `${indent}    if (p.x !== undefined || p.y !== undefined || p.rotation !== undefined || p.scale !== undefined) {`,
-    `${indent}      ${v} parts${isTs ? ': string[]' : ''} = [];`,
-    `${indent}      if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) parts.push("translate(" + (Math.round(dx * 100) / 100) + "px, " + (Math.round(dy * 100) / 100) + "px)");`,
-    `${indent}      if (Math.abs(rot) > 0.01) parts.push("rotate(" + (Math.round(rot * 100) / 100) + "deg)");`,
-    `${indent}      if (Math.abs(sc - 1) > 0.001) parts.push("scale(" + (Math.round(sc * 1000) / 1000) + ")");`,
-    `${indent}      el.style.transform = parts.length ? parts.join(" ") : "none";`,
+    `${indent}    if (p.__isRigPose && base) {`,
+    `${indent}      el.style.transformOrigin = "center";`,
+    `${indent}      el.style.transform = computeRigCssTransform(p, base);`,
+    `${indent}    } else {`,
+    `${indent}      ${v} dx = p.x !== undefined && base ? (p.x - base.x) : 0;`,
+    `${indent}      ${v} dy = p.y !== undefined && base ? (p.y - base.y) : 0;`,
+    `${indent}      ${v} rot = p.rotation !== undefined ? p.rotation : (base ? base.rotation : 0);`,
+    `${indent}      ${v} sc = p.scale !== undefined ? p.scale : 1;`,
+    `${indent}      if (p.x !== undefined || p.y !== undefined || p.rotation !== undefined || p.scale !== undefined) {`,
+    `${indent}        ${v} parts${isTs ? ': string[]' : ''} = [];`,
+    `${indent}        if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) parts.push("translate(" + (Math.round(dx * 100) / 100) + "px, " + (Math.round(dy * 100) / 100) + "px)");`,
+    `${indent}        if (Math.abs(rot) > 0.01) parts.push("rotate(" + (Math.round(rot * 100) / 100) + "deg)");`,
+    `${indent}        if (Math.abs(sc - 1) > 0.001) parts.push("scale(" + (Math.round(sc * 1000) / 1000) + ")");`,
+    `${indent}        el.style.transform = parts.length ? parts.join(" ") : "none";`,
+    `${indent}      }`,
+    `${indent}      if (p.width !== undefined) el.style.width = Math.max(1, Math.round(p.width * 100) / 100) + "px";`,
+    `${indent}      if (p.height !== undefined) el.style.height = Math.max(1, Math.round(p.height * 100) / 100) + "px";`,
     `${indent}    }`,
-    `${indent}    if (p.width !== undefined) el.style.width = Math.max(1, Math.round(p.width * 100) / 100) + "px";`,
-    `${indent}    if (p.height !== undefined) el.style.height = Math.max(1, Math.round(p.height * 100) / 100) + "px";`,
     `${indent}    if (p.opacity !== undefined) el.style.opacity = String(Math.max(0, Math.min(1, Math.round(p.opacity * 1000) / 1000)));`,
     `${indent}    if (p.radius !== undefined && (!base || !base.isPath)) el.style.borderRadius = Math.max(0, Math.round(p.radius * 100) / 100) + "px";`,
     `${indent}    if (p.fill !== undefined) {`,
@@ -770,6 +877,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    ${v} elReset = findFolioEl(prevNid);`,
     `${indent}    if (!elReset || !elReset.style) continue;`,
     `${indent}    elReset.style.transform = "";`,
+    `${indent}    elReset.style.transformOrigin = "";`,
     `${indent}    elReset.style.opacity = "";`,
     `${indent}    elReset.style.backgroundColor = "";`,
     `${indent}    elReset.style.borderColor = "";`,
@@ -842,6 +950,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      inst.activeStateTimeMs = 0;`,
     `${indent}      inst.exited = false;`,
     `${indent}      inst.exitHeldPose = null;`,
+    `${indent}      inst.exitHeldBonePoses = null;`,
     `${indent}      inst.activeTransition = null;`,
     `${indent}      inst.pendingTriggers = [];`,
     `${indent}      for (${l} pi = 0; pi < inst.machine.parameters.length; pi++) {`,
@@ -1057,6 +1166,7 @@ export function buildReactStateMachineHookSource(): string {
     '  readonly transitions: readonly Record<string, unknown>[];',
     '  readonly clips: Readonly<Record<string, unknown>>;',
     '  readonly baseNodes: Readonly<Record<string, unknown>>;',
+    '  readonly rigs?: readonly Record<string, unknown>[];',
     '}',
     '',
     'export interface FolioStateMachineDispatchCommand {',

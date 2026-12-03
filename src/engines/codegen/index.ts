@@ -125,6 +125,9 @@ export function compileFolioProject(
     for (const page of pagesToCompile) {
       const compiled = compilePageHtmlCss(project, page);
       files.push(compiled.htmlFile, compiled.cssFile);
+      if (compiled.boneRigScriptFile) {
+        files.push(compiled.boneRigScriptFile);
+      }
     }
     files.push(compileTokensCssFile(project, { assetMode: 'bundle', bundlePrefix: '../' }));
   } else {

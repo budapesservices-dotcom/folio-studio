@@ -35,6 +35,10 @@ import {
   compilePageMorphClips,
 } from '../animation/codegen';
 import {
+  buildReactBoneRigHookSource,
+  compilePageBoneRigsPayload,
+} from '../animation/boneRigCodegen';
+import {
   buildReactStateMachineHookSource,
   compilePageStateMachinesPayload,
 } from '../animation/stateMachineCodegen';
@@ -1725,6 +1729,8 @@ function buildPageReactFile(
     }
   }
   const hasShapeMorphTracks = morphClips.length > 0;
+  const boneRigsPayload = compilePageBoneRigsPayload(project, page);
+  const hasBoneRigs = boneRigsPayload.length > 0;
   const stateMachinesPayload = compilePageStateMachinesPayload(project, page);
   const hasStateMachines = stateMachinesPayload.length > 0;
 
@@ -1748,6 +1754,9 @@ function buildPageReactFile(
   if (hasShapeMorphTracks) {
     lines.push("import { useFolioShapeMorph, type FolioMorphClip } from '../motion/useFolioShapeMorph';");
   }
+  if (hasBoneRigs) {
+    lines.push("import { useFolioBoneRig, type FolioCompiledBoneRigScope } from '../motion/useFolioBoneRig';");
+  }
   if (hasStateMachines) {
     lines.push("import { useFolioStateMachine, type FolioCompiledStateMachine } from '../motion/useFolioStateMachine';");
   }
@@ -1768,6 +1777,13 @@ function buildPageReactFile(
       }
     }
   }
+  for (const rig of page.document.rigs ?? []) {
+    for (const binding of rig.bindings ?? []) {
+      if (binding.targetNodeId) {
+        animatedNodeIds.add(binding.targetNodeId);
+      }
+    }
+  }
 
   for (const mod of project.codeModules ?? []) {
     if (mod.language === 'css' && (!mod.targetPageId || mod.targetPageId === page.id)) {
@@ -1781,6 +1797,11 @@ function buildPageReactFile(
     lines.push('');
     lines.push('// FOLIO Native Shape Morph (`pathMorph`) compiled clip data (single & multi-contour)');
     lines.push(`const FOLIO_MORPH_CLIPS: readonly FolioMorphClip[] = ${JSON.stringify(morphClips)};`);
+  }
+  if (hasBoneRigs) {
+    lines.push('');
+    lines.push('// FOLIO Native Bone Rig FK (`rigs` + `boneTracks`) compiled runtime definitions');
+    lines.push(`const FOLIO_BONE_RIGS: readonly FolioCompiledBoneRigScope[] = ${JSON.stringify(boneRigsPayload)};`);
   }
   if (hasStateMachines) {
     lines.push('');
@@ -1829,6 +1850,9 @@ function buildPageReactFile(
   lines.push(pageSignature);
   if (hasShapeMorphTracks) {
     lines.push('  useFolioShapeMorph(FOLIO_MORPH_CLIPS);');
+  }
+  if (hasBoneRigs) {
+    lines.push('  useFolioBoneRig(FOLIO_BONE_RIGS);');
   }
   if (hasStateMachines) {
     lines.push('  useFolioStateMachine(FOLIO_STATE_MACHINES);');
@@ -2817,6 +2841,19 @@ function buildAppEntryFile(
   };
 }
 
+function buildFolioBoneRigHookFile(): CompiledCodeFile {
+  return {
+    id: 'generated:react:motion-bone-rig-hook',
+    path: 'src/motion/useFolioBoneRig.ts',
+    language: 'ts',
+    category: 'generated',
+    readOnly: true,
+    content: buildReactBoneRigHookSource(),
+    description: 'Generated React runtime hook executing FOLIO Native Bone Rig FK animations with per-instance isolation and GPU-composited transforms.',
+    mappings: [],
+  };
+}
+
 function buildFolioStateMachineHookFile(): CompiledCodeFile {
   return {
     id: 'generated:react:motion-state-machine-hook',
@@ -2825,7 +2862,7 @@ function buildFolioStateMachineHookFile(): CompiledCodeFile {
     category: 'generated',
     readOnly: true,
     content: buildReactStateMachineHookSource(),
-    description: 'Generated React runtime hook executing FOLIO Native Animation State Machines with deterministic transitions, cross-fade blending, and per-instance isolation.',
+    description: 'Generated React runtime hook executing FOLIO Native Animation State Machines with deterministic transitions, pre-FK bone rig cross-fading, and per-instance isolation.',
     mappings: [],
   };
 }
@@ -2858,7 +2895,8 @@ export function compileReactProjectFiles(
       comp.animations?.some(
         (clip) =>
           clip.tracks.some((tr) => tr.keyframes.length > 0) ||
-          (clip.motionPaths !== undefined && clip.motionPaths.some((mp) => mp.points.length >= 2)),
+          (clip.motionPaths !== undefined && clip.motionPaths.some((mp) => mp.points.length >= 2)) ||
+          (clip.boneTracks !== undefined && clip.boneTracks.some((bt) => bt.keyframes.length > 0)),
       ),
     );
     const hasEnabledStateMachine = Boolean(
@@ -2880,6 +2918,7 @@ export function compileReactProjectFiles(
   }
 
   let hasAnyShapeMorph = false;
+  let hasAnyBoneRigs = false;
   let hasAnyStateMachines = false;
   for (const page of project.pages) {
     const plan = buildReactPageLogicPlan(project, page);
@@ -2889,6 +2928,9 @@ export function compileReactProjectFiles(
     }
     if (!hasAnyShapeMorph && compilePageMorphClips(project, page).length > 0) {
       hasAnyShapeMorph = true;
+    }
+    if (!hasAnyBoneRigs && compilePageBoneRigsPayload(project, page).length > 0) {
+      hasAnyBoneRigs = true;
     }
     if (!hasAnyStateMachines && compilePageStateMachinesPayload(project, page).length > 0) {
       hasAnyStateMachines = true;
@@ -2929,6 +2971,7 @@ export function compileReactProjectFiles(
   const files: CompiledCodeFile[] = [
     buildAppEntryFile(project, activePage, pageNamesById, pagesWithNavigation),
     ...(hasAnyShapeMorph ? [buildFolioShapeMorphHookFile()] : []),
+    ...(hasAnyBoneRigs ? [buildFolioBoneRigHookFile()] : []),
     ...(hasAnyStateMachines ? [buildFolioStateMachineHookFile()] : []),
     ...pageFiles,
   ];

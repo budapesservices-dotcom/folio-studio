@@ -1,9 +1,5 @@
-import { useCallback, useRef } from 'preact/hooks';
 import type { FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
-import {
-  buildTemplateApplyPlan,
-  type TemplateApplyMode,
-} from '../../core/templates/templateApply';
+import type { TemplateApplyMode } from '../../core/templates/templateApply';
 import type { TemplatePackageRecord } from '../../core/templates/templatePackage';
 import type { EditorTarget } from '../editorContext';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -17,6 +13,7 @@ import type { useWorkspaceDialogs } from './useWorkspaceDialogs';
 import type { useWorkspaceToolState } from './useWorkspaceToolState';
 import type { useWorkspaceWindows } from './useWorkspaceWindows';
 import { ComponentDeletionDialog, ProjectHydrationOverlay } from './ComponentDeletionDialog';
+import type { TemplateApplyActionResult } from './TemplateStudioModal';
 import { WorkspaceModals } from './WorkspaceModals';
 import { WorkspaceStudioOverlays } from './WorkspaceStudioOverlays';
 
@@ -51,6 +48,10 @@ export interface WorkspaceShellOverlaysProps {
   motion: MotionPlaybackController;
   onSetActiveEditorId: (target: EditorTarget) => void;
   onDeleteLayersSafely: (editorId: EditorTarget, nodeIds: string[]) => void;
+  onApplyTemplatePackage: (
+    record: TemplatePackageRecord,
+    mode: TemplateApplyMode,
+  ) => TemplateApplyActionResult;
   onNotice: (message: string) => void;
 }
 
@@ -85,6 +86,7 @@ export function WorkspaceShellOverlays({
   motion,
   onSetActiveEditorId,
   onDeleteLayersSafely,
+  onApplyTemplatePackage,
   onNotice,
 }: WorkspaceShellOverlaysProps) {
   const {
@@ -95,65 +97,6 @@ export function WorkspaceShellOverlays({
     motionExportOpen,
     setMotionExportOpen: onSetMotionExportOpen,
   } = toolShell;
-
-  const templateApplyOffsetRef = useRef(0);
-
-  const handleApplyTemplatePackage = useCallback(
-    (record: TemplatePackageRecord, mode: TemplateApplyMode) => {
-      try {
-        const plan = buildTemplateApplyPlan(project, record, {
-          mode,
-          activePageId: activePage.id,
-          activeApplicationId: project.activeApplicationId,
-          selectedNodeIds: mainSelectedNodeIds,
-          insertOffsetIndex: templateApplyOffsetRef.current++,
-        });
-        const tx = mainCommandClient.applyTemplatePlan(plan, plan.summary);
-        if (tx.status !== 'applied') {
-          const failed =
-            tx.commandResults[tx.failedCommandIndex ?? tx.commandResults.length - 1];
-          return {
-            ok: false,
-            error: failed?.message ?? tx.message ?? 'Unable to apply template package to workspace.',
-          };
-        }
-        if (plan.selectNodeIds.length > 0) {
-          mainCommandClient.selectNodes(plan.selectNodeIds, 'Select applied template layers');
-        }
-        onSetActiveEditorId('main');
-        windows.openMainCanvas();
-        if (plan.resolvedMode === 'component-rack') {
-          windows.setComponentRackOpen(true);
-        }
-        const warningSuffix =
-          plan.warnings.length > 0 ? ` (${plan.warnings[0]})` : '';
-        const noticeText = `${plan.summary}${warningSuffix}`;
-        onNotice(noticeText);
-        return {
-          ok: true,
-          summary: plan.summary,
-          warnings: plan.warnings,
-        };
-      } catch (error) {
-        return {
-          ok: false,
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Unable to apply template package to workspace.',
-        };
-      }
-    },
-    [
-      activePage.id,
-      mainCommandClient,
-      mainSelectedNodeIds,
-      onNotice,
-      onSetActiveEditorId,
-      project,
-      windows,
-    ],
-  );
 
   return (
     <>
@@ -278,7 +221,7 @@ export function WorkspaceShellOverlays({
         onCloseProjectLibrary={dialogs.closeProjectLibrary}
         onCloseTemplateStudio={dialogs.closeTemplateStudio}
         designTokens={designSystem.designTokens}
-        onApplyTemplate={handleApplyTemplatePackage}
+        onApplyTemplate={onApplyTemplatePackage}
       />
 
       <ProjectHydrationOverlay visible={isHydrating} />

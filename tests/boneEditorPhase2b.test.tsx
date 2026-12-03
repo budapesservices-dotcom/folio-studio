@@ -304,7 +304,6 @@ describe('Phase 2B — Contextual Tool Rack & Mode Isolation', () => {
       toolGroups: ANIMATION_TOOL_GROUPS,
       resolveTool: getStudioTool,
       toolRackOpen: null,
-      templateInsertMode: 'nodes',
       canUndo: true,
       canRedo: false,
       colorSwatch: {
@@ -319,8 +318,6 @@ describe('Phase 2B — Contextual Tool Rack & Mode Isolation', () => {
       onCloseTopMenus: vi.fn(),
       onToggleToolRack: vi.fn(),
       onChooseTool: vi.fn(),
-      onTemplateInsertModeChange: vi.fn(),
-      onInsertTemplate: vi.fn(),
       onUndo: vi.fn(),
       onRedo: vi.fn(),
       onUpdateToolbarHint: vi.fn(),

@@ -28,7 +28,7 @@ export interface TemplateVisualPreviewProps {
   projectComponents?: readonly ComponentDefinition[];
   projectAssets?: readonly AssetReference[];
   designTokens?: DesignTokenCollection;
-  variant?: 'author' | 'detail';
+  variant?: 'author' | 'detail' | 'card';
   testId?: string;
 }
 
@@ -748,50 +748,54 @@ export function TemplateVisualPreview({
     return null;
   }, [activeTarget, designTokens, isPlaying, playTimeMs]);
 
+  const isCardVariant = variant === 'card';
+
   return (
     <div
       class={`template-visual-preview is-${variant}`}
       data-testid={testId ?? 'template-visual-preview'}
     >
-      <div class="template-visual-preview-bar">
-        <div class="template-visual-preview-title">
-          <strong>Native Visual Preview</strong>
-          {canvasPreviewModel && (
-            <span class="template-mono">{canvasPreviewModel.caption}</span>
-          )}
-          {activeTarget?.kind === 'logic' && (
-            <span class="template-mono">
-              {activeTarget.graph.nodes.length} nodes · {activeTarget.graph.connections.length}{' '}
-              connections
-            </span>
-          )}
-          {activeTarget?.kind === 'motion' && (
-            <span class="template-mono">
-              {activeTarget.clips.length} clips · {activeTarget.stateMachines.length} SM ·{' '}
-              {activeTarget.rigs.length} rigs
-            </span>
+      {!isCardVariant && (
+        <div class="template-visual-preview-bar">
+          <div class="template-visual-preview-title">
+            <strong>Native Visual Preview</strong>
+            {canvasPreviewModel && (
+              <span class="template-mono">{canvasPreviewModel.caption}</span>
+            )}
+            {activeTarget?.kind === 'logic' && (
+              <span class="template-mono">
+                {activeTarget.graph.nodes.length} nodes · {activeTarget.graph.connections.length}{' '}
+                connections
+              </span>
+            )}
+            {activeTarget?.kind === 'motion' && (
+              <span class="template-mono">
+                {activeTarget.clips.length} clips · {activeTarget.stateMachines.length} SM ·{' '}
+                {activeTarget.rigs.length} rigs
+              </span>
+            )}
+          </div>
+
+          {canAnimate && (
+            <div class="template-visual-preview-playback">
+              <span class="template-mono">
+                {(playTimeMs / 1000).toFixed(1)}s/{(previewDurationMs / 1000).toFixed(1)}s
+              </span>
+              <button
+                type="button"
+                class="template-preview-play-btn"
+                data-testid="template-preview-play-btn"
+                aria-pressed={isPlaying}
+                onClick={() => setIsPlaying((current) => !current)}
+              >
+                {isPlaying ? 'Pause' : 'Play'}
+              </button>
+            </div>
           )}
         </div>
+      )}
 
-        {canAnimate && (
-          <div class="template-visual-preview-playback">
-            <span class="template-mono">
-              {(playTimeMs / 1000).toFixed(1)}s/{(previewDurationMs / 1000).toFixed(1)}s
-            </span>
-            <button
-              type="button"
-              class="template-preview-play-btn"
-              data-testid="template-preview-play-btn"
-              aria-pressed={isPlaying}
-              onClick={() => setIsPlaying((current) => !current)}
-            >
-              {isPlaying ? 'Pause' : 'Play'}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {targets.length > 1 && (
+      {!isCardVariant && targets.length > 1 && (
         <div
           class="template-visual-preview-switcher"
           role="tablist"
