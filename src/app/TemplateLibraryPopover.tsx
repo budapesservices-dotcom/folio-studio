@@ -266,7 +266,7 @@ export function TemplateLibraryPopover({
             {filteredItems.length} of {totalInActiveScope}
           </span>
         </div>
-        {!isVectorStudio ? (
+        {AVAILABLE_BUILT_IN_TEMPLATES.length > 0 && (!isVectorStudio ? (
           <div class="template-mode-switch" role="group" aria-label="Insert mode">
             <button
               type="button"
@@ -296,9 +296,10 @@ export function TemplateLibraryPopover({
           >
             Editable layers
           </span>
-        )}
+        ))}
       </div>
 
+      {AVAILABLE_BUILT_IN_TEMPLATES.length > 0 && (
       <div class="template-library-controls">
         <div class="template-library-search-wrap">
           <svg
@@ -377,6 +378,7 @@ export function TemplateLibraryPopover({
           })}
         </div>
       </div>
+      )}
 
       {filteredItems.length === 0 ? (
         <div class="template-library-empty" role="status" aria-live="polite">
