@@ -5,7 +5,6 @@ import type {
   ComponentDefinition,
   DesignNode,
   FolioProject,
-  LogicConnection,
   LogicFrame,
   LogicFramePreset,
   LogicGraph,
@@ -18,70 +17,42 @@ import type {
   LogicVariableValue,
 } from '../../core/document/types';
 import {
-  BAKED_FRAME_NODE_WIDTH,
-  bakeLogicFrame,
-  createLogicFramePresetFromFrame,
-  createPrototypeRuntime,
-  getLogicFrameColorPreset,
   getLogicNodeDefinition,
   getLogicNodeGuide,
-  instantiateLogicFramePreset,
   loadStoredLogicFramePresets,
   parseSetLayerActionsConfig,
-  saveStoredLogicFramePresets,
-  unbakeLogicFrame,
   validateLogicGraphSemantics,
   type BuiltInLogicNodeType,
   type LogicDiagnostic,
   type LogicNodeCategory,
-  type LogicNodeEventKind,
-  type PrototypeRuntime,
   type PrototypeRuntimeSnapshot,
 } from '../../engines/prototype';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import {
-  LOGIC_CATALOG_LIST,
   LOGIC_NODE_WIDTH,
-  addConnectionToGraph,
   addNodeToGraph,
   addVariableToGraph,
   autoArrangeLogicGraph,
   buildLogicWirePath,
-  canConnectLogicPorts,
   computeFitViewTransform,
   computeNextNodePosition,
   createComponentVariantToggleStarterGraph,
-  createFrameInGraph,
   createLogicId,
   createLogicPresetGraph,
   createOwnerScopedEmptyLogicGraph,
   createStarterMainPageLogicGraph,
   deriveOwnerContextFromLogicGraph,
-  findSnapLogicPort,
   formatNodeLogicOwnerBreadcrumb,
-  getLogicNodeCategory,
-  getLogicNodeIdsInMarquee,
-  getLogicNodePorts,
-  getLogicNodeSummary,
-  getLogicPortDataType,
   getUsedSourceReferenceIds,
-  isSourceLogicNodeType,
   migrateLegacyNodeInGraph,
-  moveFrameWithChildrenInGraph,
-  moveNodesInGraph,
   normalizeLogicMarqueeRect,
   removeConnectionFromGraph,
-  removeFrameFromGraph,
   removeNodeFromGraph,
-  removeNodesFromGraph,
   removeVariableFromGraph,
-  repatchConnectionInGraph,
   resolveActiveLogicGraphForOwner,
   resolveLogicPortWorldPosition,
   resolveOwnerScopedLogicGraphs,
-  syncNodeFrameMembershipAfterDrag,
   touchLogicGraph,
-  updateFrameInGraph,
   updateNetworkSettingsInGraph,
   updateNodeDataInGraph,
   updateVariableInGraph,
@@ -89,18 +60,34 @@ import {
   type LogicPresetId,
   type LogicViewportTransform,
   type NodeLogicOwnerContext,
-  type SnapLogicPortMatch,
 } from './nodeLogicGraphHelpers';
 import { NodeLogicBrowser } from './NodeLogicBrowser';
+import { NodeLogicCanvasWorld } from './NodeLogicCanvasWorld';
+import { buildNodeLogicContextMenuItems } from './nodeLogicContextMenuItems';
+import { NodeLogicGuidePopover } from './NodeLogicGuidePopover';
 import { NodeLogicInspector, type NodeLogicInspectorTab } from './NodeLogicInspector';
-import { NodeLogicTransformPreview } from './NodeLogicTransformPreview';
+import { NodeLogicPalette } from './NodeLogicPalette';
 import {
   NodeLogicPresetsMenu,
   computePresetsMenuLayout,
   type PresetsMenuLayout,
 } from './NodeLogicPresetsMenu';
+import { NodeLogicTopbar } from './NodeLogicTopbar';
+import { NodeLogicTransformPreview } from './NodeLogicTransformPreview';
+import type {
+  FrameDragState,
+  MarqueeDragState,
+  NodeDragState,
+  PanDragState,
+  StageContextMenuState,
+  WireLiftCandidate,
+  WirePatchState,
+} from './nodeLogicWorkspaceTypes';
+import { StudioContextMenu } from './StudioContextMenu';
 import { StudioIcon } from './StudioIcon';
-import { StudioContextMenu, type StudioContextMenuItem } from './StudioContextMenu';
+import { useNodeLogicFrameActions } from './useNodeLogicFrameActions';
+import { useNodeLogicRuntime } from './useNodeLogicRuntime';
+import { useNodeLogicStageInteractions } from './useNodeLogicStageInteractions';
 
 export interface NodeLogicWorkspaceProps {
   project: FolioProject;
@@ -125,89 +112,6 @@ export interface NodeLogicWorkspaceProps {
     targetId?: string,
   ) => void;
 }
-
-interface WirePatchState {
-  readonly mode: 'drag' | 'click';
-  readonly pointerId: number | null;
-  readonly startClientX: number;
-  readonly startClientY: number;
-  readonly hasDragged: boolean;
-  readonly anchorNodeId: string;
-  readonly anchorPortId: string;
-  readonly anchorDirection: 'in' | 'out';
-  readonly pointerWorld: LogicPoint;
-  readonly snapTarget: SnapLogicPortMatch | null;
-  readonly detachedConnection?: LogicConnection;
-}
-
-interface WireLiftCandidate {
-  readonly connection: LogicConnection;
-  readonly pointerId: number;
-  readonly startClientX: number;
-  readonly startClientY: number;
-}
-
-interface NodeDragState {
-  readonly nodeIds: readonly string[];
-  readonly pointerId: number;
-  readonly startClientX: number;
-  readonly startClientY: number;
-  readonly dx: number;
-  readonly dy: number;
-}
-
-interface MarqueeDragState {
-  readonly pointerId: number;
-  readonly startClientX: number;
-  readonly startClientY: number;
-  readonly startWorld: LogicPoint;
-  readonly currentWorld: LogicPoint;
-  readonly hasDragged: boolean;
-  readonly additive: boolean;
-  readonly baseSelection: readonly string[];
-}
-
-interface FrameDragState {
-  readonly frameId: string;
-  readonly pointerId: number;
-  readonly startClientX: number;
-  readonly startClientY: number;
-  readonly dx: number;
-  readonly dy: number;
-}
-
-interface PanDragState {
-  readonly pointerId: number;
-  readonly startClientX: number;
-  readonly startClientY: number;
-  readonly originPanX: number;
-  readonly originPanY: number;
-}
-
-const DRAG_ACTIVATION_THRESHOLD_PX = 5;
-const WIRE_SNAP_RADIUS_WORLD = 28;
-
-const CATEGORY_FILTER_OPTIONS: readonly { id: 'all' | LogicNodeCategory; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'source', label: 'Sources' },
-  { id: 'event', label: 'Events' },
-  { id: 'state', label: 'State' },
-  { id: 'logic', label: 'Logic' },
-  { id: 'action', label: 'Actions' },
-  { id: 'flow', label: 'Flow' },
-  { id: 'network', label: 'Network' },
-];
-
-const CATEGORY_MARKERS: Record<LogicNodeCategory | 'custom', { glyph: string; label: string }> = {
-  source: { glyph: '◈', label: 'Source' },
-  event: { glyph: '◆', label: 'Event' },
-  state: { glyph: '■', label: 'State' },
-  logic: { glyph: '⬡', label: 'Logic' },
-  action: { glyph: '▸', label: 'Action' },
-  flow: { glyph: '◷', label: 'Flow' },
-  network: { glyph: '⇄', label: 'Network' },
-  custom: { glyph: '○', label: 'Custom' },
-};
 
 export default function NodeLogicWorkspace({
   project,
@@ -288,11 +192,7 @@ export default function NodeLogicWorkspace({
   const [wireLiftCandidate, setWireLiftCandidate] = useState<WireLiftCandidate | null>(null);
   const suppressNextPortClickRef = useRef(false);
   const suppressContextMenuRef = useRef(false);
-  const [stageContextMenu, setStageContextMenu] = useState<{
-    x: number;
-    y: number;
-    nodeId: string | null;
-  } | null>(null);
+  const [stageContextMenu, setStageContextMenu] = useState<StageContextMenuState | null>(null);
 
   const computePresetsMenuPosition = useCallback((): PresetsMenuLayout | null => {
     const btn = presetsButtonRef.current;
@@ -343,34 +243,6 @@ export default function NodeLogicWorkspace({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [presetsOpen, computePresetsMenuPosition]);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== 'Space') return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target instanceof HTMLInputElement
-        || target instanceof HTMLTextAreaElement
-        || target instanceof HTMLSelectElement
-        || target?.isContentEditable
-      ) {
-        return;
-      }
-      setSpacePanHeld(true);
-    };
-    const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Space') setSpacePanHeld(false);
-    };
-    const handleBlur = () => setSpacePanHeld(false);
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, []);
 
   const activePage = useMemo(
     () => project.pages.find((page) => page.id === activePageId) ?? getActivePage(project),
@@ -599,57 +471,6 @@ export default function NodeLogicWorkspace({
     return map;
   }, [diagnostics]);
 
-  // Headless PrototypeRuntime instance rebuilt cleanly when project changes
-  const runtimeRef = useRef<PrototypeRuntime | null>(null);
-  const transitionRafRef = useRef<number | null>(null);
-  const [runtimeSnapshot, setRuntimeSnapshot] = useState<PrototypeRuntimeSnapshot | null>(null);
-
-  const cancelRuntimeTransitionPlayback = useCallback(() => {
-    if (transitionRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(transitionRafRef.current);
-    }
-    transitionRafRef.current = null;
-  }, []);
-
-  const commitRuntimeSnapshotWithTransitions = useCallback(
-    (runtime: PrototypeRuntime, settledSnap: PrototypeRuntimeSnapshot) => {
-      cancelRuntimeTransitionPlayback();
-      const maxDurationMs = runtime.getMaxTransitionDurationMs();
-      if (maxDurationMs <= 0 || typeof requestAnimationFrame !== 'function') {
-        setRuntimeSnapshot(settledSnap);
-        return;
-      }
-      let startTime: number | null = null;
-      const tick = (ts: number) => {
-        if (runtimeRef.current !== runtime) {
-          transitionRafRef.current = null;
-          return;
-        }
-        const now = typeof ts === 'number' ? ts : Date.now();
-        if (startTime === null) startTime = now;
-        const elapsed = Math.max(0, now - startTime);
-        if (elapsed >= maxDurationMs) {
-          transitionRafRef.current = null;
-          setRuntimeSnapshot(settledSnap);
-          return;
-        }
-        const frameOverrides = runtime.evaluateOverridesAtTime(elapsed);
-        setRuntimeSnapshot({
-          ...settledSnap,
-          nodeOverrides: frameOverrides,
-        });
-        transitionRafRef.current = requestAnimationFrame(tick);
-      };
-      // Emit initial frame immediately so transitions start cleanly from fromValue
-      setRuntimeSnapshot({
-        ...settledSnap,
-        nodeOverrides: runtime.evaluateOverridesAtTime(0),
-      });
-      transitionRafRef.current = requestAnimationFrame(tick);
-    },
-    [cancelRuntimeTransitionPlayback],
-  );
-
   const targetPageIdForRuntime =
     activeGraph?.scope === 'page' && activeGraph.targetId
       ? activeGraph.targetId
@@ -663,31 +484,18 @@ export default function NodeLogicWorkspace({
         ? effectiveOwnerContext.componentId
         : undefined;
 
-  useEffect(() => {
-    cancelRuntimeTransitionPlayback();
-    const nextRuntime = createPrototypeRuntime(project, {
-      pageId: targetPageIdForRuntime,
-      ...(targetComponentIdForRuntime ? { componentId: targetComponentIdForRuntime } : {}),
-    });
-    runtimeRef.current = nextRuntime;
-    setRuntimeSnapshot(nextRuntime.getSnapshot());
-  }, [project, targetPageIdForRuntime, targetComponentIdForRuntime, cancelRuntimeTransitionPlayback]);
-
-  useEffect(() => {
-    const scope = activeGraph?.scope ?? effectiveOwnerContext.scope;
-    const targetId =
-      scope === 'component'
-        ? targetComponentIdForRuntime
-        : scope === 'page'
-          ? targetPageIdForRuntime
-          : undefined;
-    onRuntimeSnapshotChange?.(runtimeSnapshot, scope, targetId);
-  }, [runtimeSnapshot, activeGraph?.scope, effectiveOwnerContext.scope, targetComponentIdForRuntime, targetPageIdForRuntime, onRuntimeSnapshotChange]);
-
-  useEffect(() => () => {
-    cancelRuntimeTransitionPlayback();
-    onRuntimeSnapshotChange?.(null, 'page', undefined);
-  }, [cancelRuntimeTransitionPlayback, onRuntimeSnapshotChange]);
+  const {
+    runtimeSnapshot,
+    handleRunMount,
+    handleTriggerNodeEvent,
+    handleResetRuntime,
+  } = useNodeLogicRuntime({
+    project,
+    runtimeScope: activeGraph?.scope ?? effectiveOwnerContext.scope,
+    targetPageIdForRuntime,
+    targetComponentIdForRuntime,
+    onRuntimeSnapshotChange,
+  });
 
   const commitGraphUpdate = useCallback(
     (nextGraph: LogicGraph, description: string) => {
@@ -982,183 +790,34 @@ export default function NodeLogicWorkspace({
     });
   };
 
-  // Smart Logic Frame handlers
-  const handleCreateOrWrapFrame = useCallback(() => {
-    if (!activeGraph) return;
-    const rect = stageRef.current?.getBoundingClientRect();
-    const centerWorld = rect
-      ? {
-          x: Math.round((rect.width / 2 - viewport.panX) / viewport.zoom - 150),
-          y: Math.round((rect.height / 2 - viewport.panY) / viewport.zoom - 95),
-        }
-      : { x: 140, y: 100 };
-    const candidateIds =
-      selectedNodeIds.length > 0
-        ? selectedNodeIds
-        : selectedNodeId
-          ? [selectedNodeId]
-          : [];
-    const { graph: nextGraph, frame } = createFrameInGraph(activeGraph, {
-      childNodeIds: candidateIds,
-      fallbackOrigin: centerWorld,
-    });
-    commitGraphUpdate(
-      nextGraph,
-      candidateIds.length > 0 ? `Wrap ${candidateIds.length} node(s) in Logic Frame` : 'Create empty Logic Frame',
-    );
-    setSelectedFrameId(frame.id);
-    setSelectedNodeId(null);
-    setSelectedNodeIds([]);
-    setSelectedConnectionId(null);
-    setFrameBakeErrors([]);
-    setInspectorTab('node');
-    onNotice(
-      candidateIds.length > 0
-        ? `Wrapped ${candidateIds.length} node${candidateIds.length === 1 ? '' : 's'} into "${frame.title}".`
-        : `Created empty Smart Logic Frame "${frame.title}". Drag nodes inside to group.`,
-    );
-  }, [activeGraph, selectedNodeIds, selectedNodeId, viewport, commitGraphUpdate, onNotice]);
-
-  const handleUpdateFrame = useCallback(
-    (frameId: string, patch: Partial<Pick<LogicFrame, 'title' | 'color' | 'exposedParams'>>) => {
-      if (!activeGraph) return;
-      commitGraphUpdate(updateFrameInGraph(activeGraph, frameId, patch), 'Update Smart Logic Frame');
-    },
-    [activeGraph, commitGraphUpdate],
-  );
-
-  const handleBakeFrame = useCallback(
-    (frameId: string) => {
-      if (!activeGraph) return;
-      const result = bakeLogicFrame(activeGraph, frameId, project);
-      if (!result.ok) {
-        setFrameBakeErrors(result.errors);
-        setSelectedFrameId(frameId);
-        setSelectedNodeId(null);
-        setInspectorTab('node');
-        onNotice(result.errors[0]?.message ?? 'Cannot bake Logic Frame due to validation errors.');
-        return;
-      }
-      setFrameBakeErrors([]);
-      commitGraphUpdate(result.graph, `Bake Logic Frame "${result.frame.title}"`);
-      setSelectedFrameId(frameId);
-      setSelectedNodeId(null);
-      setSelectedNodeIds([]);
-      setSelectedConnectionId(null);
-      setInspectorTab('node');
-      if (result.warnings.length > 0) {
-        onNotice(
-          `Baked "${result.frame.title}" (${result.warnings.length} portability warning${result.warnings.length === 1 ? '' : 's'} in Diagnostics).`,
-        );
-      } else {
-        onNotice(
-          `Baked "${result.frame.title}" into a compiled function block (${result.frame.bakedData?.compiledPlan.steps.length ?? 0} steps).`,
-        );
-      }
-    },
-    [activeGraph, project, commitGraphUpdate, onNotice],
-  );
-
-  const handleUnbakeFrame = useCallback(
-    (frameId: string) => {
-      if (!activeGraph) return;
-      const target = (activeGraph.frames ?? []).find((f) => f.id === frameId);
-      if (!target) return;
-      const nextGraph = unbakeLogicFrame(activeGraph, frameId);
-      setFrameBakeErrors([]);
-      commitGraphUpdate(nextGraph, `Unbake Logic Frame "${target.title}"`);
-      setSelectedFrameId(frameId);
-      setInspectorTab('node');
-      onNotice(`Unbaked "${target.title}" for visual editing.`);
-    },
-    [activeGraph, commitGraphUpdate, onNotice],
-  );
-
-  const handleSaveFramePreset = useCallback(
-    (frameId: string) => {
-      if (!activeGraph) return;
-      const target = (activeGraph.frames ?? []).find((f) => f.id === frameId);
-      if (!target) return;
-      const preset = createLogicFramePresetFromFrame(activeGraph, target);
-      const nextPresets = [
-        preset,
-        ...savedFramePresets.filter((item) => item.name.toLowerCase() !== preset.name.toLowerCase()),
-      ].slice(0, 64);
-      setSavedFramePresets(nextPresets);
-      saveStoredLogicFramePresets(nextPresets);
-      onNotice(`Saved "${preset.name}" to Presets menu.`);
-    },
-    [activeGraph, savedFramePresets, onNotice],
-  );
-
-  const handleInsertSavedFramePreset = useCallback(
-    (preset: LogicFramePreset) => {
-      setPresetsOpen(false);
-      if (!activeGraph) return;
-      const rect = stageRef.current?.getBoundingClientRect();
-      const baseOrigin = rect
-        ? {
-            x: Math.round((rect.width / 2 - viewport.panX) / viewport.zoom - BAKED_FRAME_NODE_WIDTH / 2),
-            y: Math.round((rect.height / 2 - viewport.panY) / viewport.zoom - 70),
-          }
-        : computeNextNodePosition(activeGraph);
-      const insertOrigin = { ...baseOrigin };
-      const existingFrames = activeGraph.frames ?? [];
-      for (let attempt = 0; attempt < 8; attempt += 1) {
-        const collidesFrame = existingFrames.some(
-          (f) =>
-            Math.abs(f.bounds.x - insertOrigin.x) < BAKED_FRAME_NODE_WIDTH + 16 &&
-            Math.abs(f.bounds.y - insertOrigin.y) < 168,
-        );
-        const collidesNode = activeGraph.nodes.some(
-          (n) =>
-            Math.abs(n.x - insertOrigin.x) < BAKED_FRAME_NODE_WIDTH &&
-            Math.abs(n.y - insertOrigin.y) < 140,
-        );
-        if (!collidesFrame && !collidesNode) break;
-        insertOrigin.y += 184;
-      }
-      const { graph: nextGraph, frame } = instantiateLogicFramePreset(activeGraph, preset, insertOrigin);
-      commitGraphUpdate(nextGraph, `Insert Baked Frame preset "${preset.name}"`);
-      setSelectedFrameId(frame.id);
-      setSelectedNodeId(null);
-      setSelectedNodeIds([]);
-      setSelectedConnectionId(null);
-      setFrameBakeErrors([]);
-      setInspectorTab('node');
-      onNotice(`Inserted independent "${frame.title}" instance. Wire any Event into its input port.`);
-    },
-    [activeGraph, viewport, commitGraphUpdate, onNotice],
-  );
-
-  const handleDeleteSavedFramePreset = useCallback(
-    (presetId: string) => {
-      const next = savedFramePresets.filter((item) => item.id !== presetId);
-      setSavedFramePresets(next);
-      saveStoredLogicFramePresets(next);
-      onNotice('Removed saved Frame preset.');
-    },
-    [savedFramePresets, onNotice],
-  );
-
-  const handleDeleteFrame = useCallback(
-    (frameId: string, deleteChildren = false) => {
-      if (!activeGraph) return;
-      const target = (activeGraph.frames ?? []).find((f) => f.id === frameId);
-      commitGraphUpdate(
-        removeFrameFromGraph(activeGraph, frameId, deleteChildren),
-        deleteChildren ? 'Delete Baked Logic Frame' : 'Unwrap Logic Frame',
-      );
-      setSelectedFrameId(null);
-      setFrameBakeErrors([]);
-      onNotice(
-        deleteChildren
-          ? `Deleted baked frame "${target?.title ?? 'Frame'}" and its internal nodes.`
-          : `Unwrapped "${target?.title ?? 'Frame'}" (internal nodes preserved).`,
-      );
-    },
-    [activeGraph, commitGraphUpdate, onNotice],
-  );
+  const {
+    handleCreateOrWrapFrame,
+    handleUpdateFrame,
+    handleBakeFrame,
+    handleUnbakeFrame,
+    handleSaveFramePreset,
+    handleInsertSavedFramePreset,
+    handleDeleteSavedFramePreset,
+    handleDeleteFrame,
+  } = useNodeLogicFrameActions({
+    project,
+    activeGraph,
+    stageRef,
+    viewport,
+    selectedNodeId,
+    selectedNodeIds,
+    savedFramePresets,
+    setSavedFramePresets,
+    setSelectedFrameId,
+    setSelectedNodeId,
+    setSelectedNodeIds,
+    setSelectedConnectionId,
+    setFrameBakeErrors,
+    setInspectorTab,
+    setPresetsOpen,
+    commitGraphUpdate,
+    onNotice,
+  });
 
   // Render positions with live node drag and frame drag previews overlaid smoothly
   const displayFrames: readonly LogicFrame[] = useMemo(() => {
@@ -1244,473 +903,52 @@ export default function NodeLogicWorkspace({
     return keys;
   }, [activeGraph, wirePatch]);
 
-  // Global pointer tracking for smooth multi-node dragging, marquee selection, frame dragging, panning, and wires
-  useEffect(() => {
-    if (!nodeDrag && !marqueeDrag && !frameDrag && !panDrag && !wirePatch && !wireLiftCandidate) return;
-
-    const handlePointerMove = (event: PointerEvent) => {
-      if (nodeDrag && event.pointerId === nodeDrag.pointerId) {
-        const dx = Math.round((event.clientX - nodeDrag.startClientX) / viewport.zoom);
-        const dy = Math.round((event.clientY - nodeDrag.startClientY) / viewport.zoom);
-        setNodeDrag((current) => (current ? { ...current, dx, dy } : null));
-        return;
-      }
-
-      if (marqueeDrag && event.pointerId === marqueeDrag.pointerId) {
-        const currentWorld = screenToWorld(event.clientX, event.clientY);
-        const dist = Math.hypot(
-          event.clientX - marqueeDrag.startClientX,
-          event.clientY - marqueeDrag.startClientY,
-        );
-        const hasDragged = marqueeDrag.hasDragged || dist >= DRAG_ACTIVATION_THRESHOLD_PX;
-        setMarqueeDrag((current) =>
-          current
-            ? {
-                ...current,
-                currentWorld,
-                hasDragged,
-              }
-            : null,
-        );
-        if (hasDragged && activeGraph) {
-          const rect = normalizeLogicMarqueeRect(marqueeDrag.startWorld, currentWorld);
-          const hiddenIds = new Set(bakedFrameByChildId.keys());
-          const hits = getLogicNodeIdsInMarquee(displayNodes, rect, hiddenIds);
-          const nextSelected = marqueeDrag.additive
-            ? Array.from(new Set([...marqueeDrag.baseSelection, ...hits]))
-            : hits;
-          setSelectedNodeIds(nextSelected);
-          setSelectedNodeId(nextSelected[0] ?? null);
-          setSelectedFrameId(null);
-          setSelectedConnectionId(null);
-        }
-        return;
-      }
-
-      if (frameDrag && event.pointerId === frameDrag.pointerId) {
-        const dx = Math.round((event.clientX - frameDrag.startClientX) / viewport.zoom);
-        const dy = Math.round((event.clientY - frameDrag.startClientY) / viewport.zoom);
-        setFrameDrag((current) => (current ? { ...current, dx, dy } : null));
-        return;
-      }
-
-      if (panDrag && event.pointerId === panDrag.pointerId) {
-        const dx = event.clientX - panDrag.startClientX;
-        const dy = event.clientY - panDrag.startClientY;
-        if (Math.hypot(dx, dy) > 4) {
-          suppressContextMenuRef.current = true;
-        }
-        setViewport((current) => ({
-          ...current,
-          panX: Math.round(panDrag.originPanX + dx),
-          panY: Math.round(panDrag.originPanY + dy),
-        }));
-        return;
-      }
-
-      if (wireLiftCandidate && event.pointerId === wireLiftCandidate.pointerId && activeGraph) {
-        const dist = Math.hypot(
-          event.clientX - wireLiftCandidate.startClientX,
-          event.clientY - wireLiftCandidate.startClientY,
-        );
-        if (dist >= DRAG_ACTIVATION_THRESHOLD_PX) {
-          const pointerWorld = screenToWorld(event.clientX, event.clientY);
-          const conn = wireLiftCandidate.connection;
-          const snapTarget = findSnapLogicPort(
-            activeGraph,
-            displayNodes,
-            conn.sourceNodeId,
-            conn.sourcePortId,
-            pointerWorld,
-            WIRE_SNAP_RADIUS_WORLD,
-            conn.id,
-            displayFrames,
-          );
-          setWireLiftCandidate(null);
-          setWirePatch({
-            mode: 'drag',
-            pointerId: event.pointerId,
-            startClientX: wireLiftCandidate.startClientX,
-            startClientY: wireLiftCandidate.startClientY,
-            hasDragged: true,
-            anchorNodeId: conn.sourceNodeId,
-            anchorPortId: conn.sourcePortId,
-            anchorDirection: 'out',
-            pointerWorld,
-            snapTarget,
-            detachedConnection: conn,
-          });
-        }
-        return;
-      }
-
-      if (wirePatch) {
-        if (wirePatch.mode === 'drag' && wirePatch.pointerId !== null && event.pointerId !== wirePatch.pointerId) {
-          return;
-        }
-        const pointerWorld = screenToWorld(event.clientX, event.clientY);
-        const dist = Math.hypot(event.clientX - wirePatch.startClientX, event.clientY - wirePatch.startClientY);
-        const hasDragged = wirePatch.hasDragged || (wirePatch.mode === 'drag' && dist >= DRAG_ACTIVATION_THRESHOLD_PX);
-        const snapTarget = activeGraph
-          ? findSnapLogicPort(
-              activeGraph,
-              displayNodes,
-              wirePatch.anchorNodeId,
-              wirePatch.anchorPortId,
-              pointerWorld,
-              WIRE_SNAP_RADIUS_WORLD,
-              wirePatch.detachedConnection?.id,
-              displayFrames,
-            )
-          : null;
-        setWirePatch((current) =>
-          current
-            ? {
-                ...current,
-                hasDragged,
-                pointerWorld,
-                snapTarget,
-              }
-            : null,
-        );
-      }
-    };
-
-    const handlePointerUp = (event: PointerEvent) => {
-      if (nodeDrag && event.pointerId === nodeDrag.pointerId) {
-        if (activeGraph && (nodeDrag.dx !== 0 || nodeDrag.dy !== 0)) {
-          let nextGraph = moveNodesInGraph(activeGraph, nodeDrag.nodeIds, nodeDrag.dx, nodeDrag.dy);
-          for (const movedId of nodeDrag.nodeIds) {
-            nextGraph = syncNodeFrameMembershipAfterDrag(nextGraph, movedId);
-          }
-          commitGraphUpdate(
-            nextGraph,
-            nodeDrag.nodeIds.length > 1 ? 'Move logic nodes' : 'Move logic node',
-          );
-        }
-        setNodeDrag(null);
-      }
-
-      if (marqueeDrag && event.pointerId === marqueeDrag.pointerId) {
-        setMarqueeDrag(null);
-      }
-
-      if (frameDrag && event.pointerId === frameDrag.pointerId) {
-        if (activeGraph && (frameDrag.dx !== 0 || frameDrag.dy !== 0)) {
-          const nextGraph = moveFrameWithChildrenInGraph(
-            activeGraph,
-            frameDrag.frameId,
-            frameDrag.dx,
-            frameDrag.dy,
-          );
-          commitGraphUpdate(nextGraph, 'Move Smart Logic Frame');
-        }
-        setFrameDrag(null);
-      }
-
-      if (panDrag && event.pointerId === panDrag.pointerId) {
-        setPanDrag(null);
-      }
-
-      if (wireLiftCandidate && event.pointerId === wireLiftCandidate.pointerId) {
-        // Short click on wire without dragging selects it for inspection
-        setSelectedConnectionId(wireLiftCandidate.connection.id);
-        setSelectedNodeId(null);
-        setInspectorTab('node');
-        setWireLiftCandidate(null);
-      }
-
-      if (wirePatch && wirePatch.mode === 'drag' && event.pointerId === wirePatch.pointerId) {
-        if (!wirePatch.hasDragged) {
-          if (wirePatch.detachedConnection) {
-            // Short tap on a connected input selects its incoming wire without unplugging
-            setSelectedConnectionId(wirePatch.detachedConnection.id);
-            setSelectedNodeId(null);
-            setInspectorTab('node');
-            setWirePatch(null);
-            suppressNextPortClickRef.current = true;
-          } else {
-            // Quick click on an unwired socket falls back gracefully to click-to-connect mode
-            setWirePatch({
-              ...wirePatch,
-              mode: 'click',
-              pointerId: null,
-              hasDragged: false,
-            });
-            suppressNextPortClickRef.current = true;
-          }
-          return;
-        }
-
-        // Completed a real drag gesture
-        suppressNextPortClickRef.current = true;
-        if (activeGraph) {
-          const finalPointer = screenToWorld(event.clientX, event.clientY);
-          const finalSnap =
-            wirePatch.snapTarget
-            ?? findSnapLogicPort(
-              activeGraph,
-              displayNodes,
-              wirePatch.anchorNodeId,
-              wirePatch.anchorPortId,
-              finalPointer,
-              WIRE_SNAP_RADIUS_WORLD,
-              wirePatch.detachedConnection?.id,
-              displayFrames,
-            );
-
-          if (wirePatch.detachedConnection) {
-            const detached = wirePatch.detachedConnection;
-            if (finalSnap) {
-              if (
-                finalSnap.nodeId === detached.targetNodeId
-                && finalSnap.portId === detached.targetPortId
-              ) {
-                // Dropped back on the exact same port — keep existing wire untouched
-              } else {
-                const res = repatchConnectionInGraph(
-                  activeGraph,
-                  detached.id,
-                  finalSnap.nodeId,
-                  finalSnap.portId,
-                );
-                if (res.ok) {
-                  commitGraphUpdate(res.graph, 'Re-patch logic wire');
-                  setSelectedConnectionId(res.connection.id);
-                  setSelectedNodeId(null);
-                } else {
-                  onNotice(res.reason);
-                }
-              }
-            } else {
-              // Dropped onto open canvas — disconnect the wire!
-              commitGraphUpdate(removeConnectionFromGraph(activeGraph, detached.id), 'Disconnect logic wire');
-              setSelectedConnectionId(null);
-              onNotice('Disconnected logic wire.');
-            }
-          } else if (finalSnap) {
-            const res = addConnectionToGraph(
-              activeGraph,
-              wirePatch.anchorNodeId,
-              wirePatch.anchorPortId,
-              finalSnap.nodeId,
-              finalSnap.portId,
-            );
-            if (res.ok) {
-              commitGraphUpdate(res.graph, 'Connect logic ports');
-              setSelectedConnectionId(res.connection.id);
-              setSelectedNodeId(null);
-            } else {
-              onNotice(res.reason);
-            }
-          }
-        }
-        setWirePatch(null);
-      }
-    };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerUp);
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerUp);
-    };
-  }, [
-    nodeDrag,
-    marqueeDrag,
-    frameDrag,
-    panDrag,
-    wirePatch,
-    wireLiftCandidate,
-    viewport.zoom,
+  const {
+    handlePortPointerDown,
+    handlePortClick,
+    handleStageKeyDown,
+  } = useNodeLogicStageInteractions({
     activeGraph,
+    viewport,
+    setViewport,
     displayNodes,
+    displayNodesById,
     displayFrames,
     bakedFrameByChildId,
-    commitGraphUpdate,
+    nodeDrag,
+    setNodeDrag,
+    marqueeDrag,
+    setMarqueeDrag,
+    frameDrag,
+    setFrameDrag,
+    panDrag,
+    setPanDrag,
+    setSpacePanHeld,
+    wirePatch,
+    setWirePatch,
+    wireLiftCandidate,
+    setWireLiftCandidate,
+    selectedNodeId,
+    setSelectedNodeId,
+    selectedNodeIds,
+    setSelectedNodeIds,
+    selectedFrameId,
+    setSelectedFrameId,
+    selectedConnectionId,
+    setSelectedConnectionId,
+    openGuideNodeId,
+    setOpenGuideNodeId,
+    presetsOpen,
+    setPresetsOpen,
+    setInspectorTab,
+    suppressNextPortClickRef,
+    suppressContextMenuRef,
     screenToWorld,
+    commitGraphUpdate,
+    handleCreateOrWrapFrame,
+    handleDeleteFrame,
     onNotice,
-  ]);
-
-  // Start drag-and-patch (or unplug an already-connected input socket) on pointerdown
-  const handlePortPointerDown = (
-    event: PointerEvent,
-    nodeId: string,
-    portId: string,
-    direction: 'in' | 'out',
-  ) => {
-    if (event.button !== 0) return;
-    event.stopPropagation();
-    if (!activeGraph) return;
-
-    // If user already started click-mode wiring, let handlePortClick complete it
-    if (wirePatch?.mode === 'click') return;
-
-    const startPos = resolveLogicPortWorldPosition(
-      displayNodesById,
-      displayFrames,
-      nodeId,
-      portId,
-      direction,
-    );
-    if (!startPos) return;
-
-    // If grabbing an already-connected input port, lift its latest incoming wire so dragging detaches or re-patches it
-    if (direction === 'in') {
-      const incoming = activeGraph.connections.filter(
-        (conn) => conn.targetNodeId === nodeId && conn.targetPortId === portId,
-      );
-      const latestIncoming = incoming[incoming.length - 1];
-      if (latestIncoming) {
-        setWirePatch({
-          mode: 'drag',
-          pointerId: event.pointerId,
-          startClientX: event.clientX,
-          startClientY: event.clientY,
-          hasDragged: false,
-          anchorNodeId: latestIncoming.sourceNodeId,
-          anchorPortId: latestIncoming.sourcePortId,
-          anchorDirection: 'out',
-          pointerWorld: startPos,
-          snapTarget: null,
-          detachedConnection: latestIncoming,
-        });
-        return;
-      }
-    }
-
-    setWirePatch({
-      mode: 'drag',
-      pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      hasDragged: false,
-      anchorNodeId: nodeId,
-      anchorPortId: portId,
-      anchorDirection: direction,
-      pointerWorld: startPos,
-      snapTarget: null,
-    });
-  };
-
-  // Preserve accessible click-to-connect / keyboard Enter wiring alongside drag-and-patch
-  const handlePortClick = (
-    event: MouseEvent,
-    nodeId: string,
-    portId: string,
-    direction: 'in' | 'out',
-  ) => {
-    event.stopPropagation();
-    if (suppressNextPortClickRef.current) {
-      suppressNextPortClickRef.current = false;
-      return;
-    }
-    if (!activeGraph) return;
-
-    if (!wirePatch) {
-      const startPos = resolveLogicPortWorldPosition(
-        displayNodesById,
-        displayFrames,
-        nodeId,
-        portId,
-        direction,
-      );
-      if (!startPos) return;
-      setWirePatch({
-        mode: 'click',
-        pointerId: null,
-        startClientX: event.clientX,
-        startClientY: event.clientY,
-        hasDragged: false,
-        anchorNodeId: nodeId,
-        anchorPortId: portId,
-        anchorDirection: direction,
-        pointerWorld: startPos,
-        snapTarget: null,
-      });
-      return;
-    }
-
-    // Clicking the same port cancels pending wire cleanly
-    if (wirePatch.anchorNodeId === nodeId && wirePatch.anchorPortId === portId) {
-      setWirePatch(null);
-      return;
-    }
-
-    const result = addConnectionToGraph(
-      activeGraph,
-      wirePatch.anchorNodeId,
-      wirePatch.anchorPortId,
-      nodeId,
-      portId,
-    );
-    setWirePatch(null);
-    if (!result.ok) {
-      onNotice(result.reason);
-      return;
-    }
-    commitGraphUpdate(result.graph, 'Connect logic ports');
-    setSelectedConnectionId(result.connection.id);
-    setSelectedNodeId(null);
-    setSelectedFrameId(null);
-  };
-
-  // Keyboard delete / Escape / Ctrl+G or Shift+G wrap in Frame inside Node Logic stage
-  const handleStageKeyDown = (event: KeyboardEvent) => {
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) {
-      return;
-    }
-    if (event.key === 'Escape' && (wirePatch || wireLiftCandidate || openGuideNodeId || presetsOpen || marqueeDrag)) {
-      event.preventDefault();
-      setWirePatch(null);
-      setWireLiftCandidate(null);
-      setOpenGuideNodeId(null);
-      setPresetsOpen(false);
-      setMarqueeDrag(null);
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey || event.shiftKey) && event.key.toLowerCase() === 'g' && activeGraph) {
-      event.preventDefault();
-      handleCreateOrWrapFrame();
-      return;
-    }
-    if ((event.key === 'Delete' || event.key === 'Backspace') && activeGraph) {
-      if (selectedConnectionId) {
-        event.preventDefault();
-        commitGraphUpdate(removeConnectionFromGraph(activeGraph, selectedConnectionId), 'Delete logic connection');
-        setSelectedConnectionId(null);
-      } else if (selectedFrameId) {
-        event.preventDefault();
-        const frame = (activeGraph.frames ?? []).find((f) => f.id === selectedFrameId);
-        handleDeleteFrame(selectedFrameId, Boolean(frame?.isBaked));
-      } else if (selectedNodeIds.length > 1) {
-        event.preventDefault();
-        commitGraphUpdate(removeNodesFromGraph(activeGraph, selectedNodeIds), 'Delete logic nodes');
-        setSelectedNodeId(null);
-        setSelectedNodeIds([]);
-      } else if (selectedNodeId) {
-        event.preventDefault();
-        commitGraphUpdate(removeNodeFromGraph(activeGraph, selectedNodeId), 'Delete logic node');
-        setSelectedNodeId(null);
-        setSelectedNodeIds((prev) => prev.filter((id) => id !== selectedNodeId));
-      }
-    }
-  };
-
-  const filteredCatalog = useMemo(() => {
-    const query = paletteSearch.trim().toLowerCase();
-    return LOGIC_CATALOG_LIST.filter((item) => {
-      if (paletteCategory !== 'all' && item.category !== paletteCategory) return false;
-      if (!query) return true;
-      return (
-        item.label.toLowerCase().includes(query)
-        || item.type.toLowerCase().includes(query)
-        || item.description.toLowerCase().includes(query)
-      );
-    });
-  }, [paletteCategory, paletteSearch]);
+  });
 
   const selectedNode = activeGraph?.nodes.find((n) => n.id === selectedNodeId) ?? null;
   const selectedFrame = (activeGraph?.frames ?? []).find((f) => f.id === selectedFrameId) ?? null;
@@ -1740,203 +978,6 @@ export default function NodeLogicWorkspace({
     isWireActivelyShown && wirePatch?.detachedConnection && !wirePatch.snapTarget,
   );
 
-  const renderInlineSourcePicker = (node: LogicNode) => {
-    if (!activeGraph || !isSourceLogicNodeType(node.type)) return null;
-
-    if (node.type === 'source.page') {
-      const currentPageId = typeof node.data.pageId === 'string' ? node.data.pageId : '';
-      const usedIds = getUsedSourceReferenceIds(activeGraph, 'source.page', node.id);
-      return (
-        <div
-          class="nl-node-picker"
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <select
-            class="nl-node-select"
-            aria-label="Select page for Page node"
-            value={currentPageId}
-            onChange={(event) => {
-              commitGraphUpdate(
-                updateNodeDataInGraph(activeGraph, node.id, { pageId: event.currentTarget.value }),
-                'Bind Page node',
-              );
-            }}
-          >
-            <option value="">Select page…</option>
-            {project.pages.map((page) => {
-              const isUsed = usedIds.has(page.id);
-              return (
-                <option key={page.id} value={page.id} disabled={isUsed}>
-                  {page.name} ({page.route}){isUsed ? ' — In graph' : ''}
-                </option>
-              );
-            })}
-          </select>
-        </div>
-      );
-    }
-
-    if (node.type === 'source.component') {
-      const currentComponentId = typeof node.data.componentId === 'string' ? node.data.componentId : '';
-      const usedIds = getUsedSourceReferenceIds(activeGraph, 'source.component', node.id);
-      const enabledComponents = project.components.filter(
-        (comp) => comp.nodeLogicEnabled || comp.id === currentComponentId,
-      );
-      return (
-        <div
-          class="nl-node-picker"
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <select
-            class="nl-node-select"
-            aria-label="Select component for Component node"
-            value={currentComponentId}
-            onChange={(event) => {
-              commitGraphUpdate(
-                updateNodeDataInGraph(activeGraph, node.id, { componentId: event.currentTarget.value }),
-                'Bind Component node',
-              );
-            }}
-          >
-            <option value="">
-              {enabledComponents.length === 0 ? 'Send component to Node…' : 'Select component…'}
-            </option>
-            {enabledComponents.map((comp) => {
-              const isUsed = usedIds.has(comp.id);
-              const suffix = !comp.nodeLogicEnabled
-                ? ' — Disabled'
-                : isUsed
-                  ? ' — In graph'
-                  : '';
-              return (
-                <option key={comp.id} value={comp.id} disabled={isUsed}>
-                  {comp.name}{suffix}
-                </option>
-              );
-            })}
-          </select>
-        </div>
-      );
-    }
-
-    if (node.type === 'source.element') {
-      const currentTargetId = typeof node.data.targetNodeId === 'string' ? node.data.targetNodeId : '';
-      const usedIds = getUsedSourceReferenceIds(activeGraph, 'source.element', node.id);
-      return (
-        <div
-          class="nl-node-picker"
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <select
-            class="nl-node-select"
-            aria-label="Select canvas layer for Element / Layer node"
-            value={currentTargetId}
-            onChange={(event) => {
-              commitGraphUpdate(
-                updateNodeDataInGraph(activeGraph, node.id, { targetNodeId: event.currentTarget.value }),
-                'Bind Element / Layer node',
-              );
-            }}
-          >
-            <option value="">Select layer…</option>
-            {scopedAstNodes.map((ast) => {
-              const isUsed = usedIds.has(ast.id);
-              return (
-                <option key={ast.id} value={ast.id} disabled={isUsed}>
-                  {ast.name} ({ast.type}){isUsed ? ' — In graph' : ''}
-                </option>
-              );
-            })}
-          </select>
-        </div>
-      );
-    }
-
-    if (node.type === 'source.context') {
-      const contextKind = typeof node.data.contextKind === 'string' ? node.data.contextKind : 'page';
-      return (
-        <div
-          class="nl-node-picker"
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <select
-            class="nl-node-select"
-            aria-label="Select context kind for App / Context node"
-            value={contextKind}
-            onChange={(event) => {
-              commitGraphUpdate(
-                updateNodeDataInGraph(activeGraph, node.id, { contextKind: event.currentTarget.value }),
-                'Change App / Context source',
-              );
-            }}
-          >
-            <option value="page">Context: Page</option>
-            <option value="theme">Context: Theme</option>
-            <option value="url-params">Context: URL / Params</option>
-            <option value="viewport">Context: Viewport</option>
-            <option value="user-auth">Context: User / Auth</option>
-          </select>
-        </div>
-      );
-    }
-
-    if (node.type === 'source.external') {
-      const sourceKind = node.data.sourceKind === 'cms' ? 'cms' : 'api';
-      return (
-        <div
-          class="nl-node-picker"
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <select
-            class="nl-node-select"
-            aria-label="Select external provider for External Data node"
-            value={sourceKind}
-            onChange={(event) => {
-              commitGraphUpdate(
-                updateNodeDataInGraph(activeGraph, node.id, { sourceKind: event.currentTarget.value }),
-                'Change External Data provider',
-              );
-            }}
-          >
-            <option value="api">API: {String(node.data.endpoint || '/items').slice(0, 18)}</option>
-            <option value="cms">CMS: {String(node.data.collection || 'collection').slice(0, 18)}</option>
-          </select>
-        </div>
-      );
-    }
-
-    const currentThemeId = typeof node.data.themeId === 'string' ? node.data.themeId : '';
-    const usedIds = getUsedSourceReferenceIds(activeGraph, 'source.theme', node.id);
-    return (
-      <div
-        class="nl-node-picker"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <select
-          class="nl-node-select"
-          aria-label="Select theme for Theme node"
-          value={currentThemeId}
-          onChange={(event) => {
-            commitGraphUpdate(
-              updateNodeDataInGraph(activeGraph, node.id, { themeId: event.currentTarget.value }),
-              'Bind Theme node',
-            );
-          }}
-        >
-          <option value="">Select theme…</option>
-          {designTokens.themes.map((theme) => {
-            const isUsed = usedIds.has(theme.id);
-            return (
-              <option key={theme.id} value={theme.id} disabled={isUsed}>
-                {theme.name}{isUsed ? ' — In graph' : ''}
-              </option>
-            );
-          })}
-        </select>
-      </div>
-    );
-  };
-
   const errorCount = validationReport?.errors.length ?? 0;
   const warningCount = validationReport?.warnings.length ?? 0;
 
@@ -1948,216 +989,67 @@ export default function NodeLogicWorkspace({
       data-testid="node-logic-studio"
     >
       {/* Top Graph Control & Live Preview Bridge Bar */}
-      <div ref={topbarRef} class="nl-topbar">
-        <div class="nl-topbar-left">
-          <button
-            type="button"
-            class={`nl-bar-btn ${browserOpen ? 'is-active' : ''}`}
-            data-testid="nl-browser-toggle"
-            aria-expanded={browserOpen}
-            title="Browse all Project, Page, and Component logic graphs"
-            onClick={() => setBrowserOpen((open) => !open)}
-          >
-            <StudioIcon name="layers" />
-            <span>Graphs ({project.logicGraphs.length})</span>
-          </button>
-
-          <div
-            class="nl-owner-breadcrumb"
-            data-testid="nl-owner-breadcrumb"
-            data-owner-scope={effectiveOwnerContext.scope}
-            title={ownerBreadcrumb.fullLabel}
-          >
-            <span class="nl-owner-scope-tag">{ownerBreadcrumb.scopeLabel}</span>
-            <span class="nl-owner-sep" aria-hidden="true">&gt;</span>
-            <strong class="nl-owner-name">{ownerBreadcrumb.ownerName}</strong>
-            <span class="nl-owner-sep" aria-hidden="true">&gt;</span>
-            <span class="nl-owner-leaf">Node Logic</span>
-          </div>
-
-          {onOpenOwner && (
-            <button
-              type="button"
-              class="nl-bar-btn"
-              data-testid="nl-open-active-owner-btn"
-              title={`Open ${ownerBreadcrumb.scopeLabel} “${ownerBreadcrumb.ownerName}” in Canvas`}
-              onClick={() => onOpenOwner(effectiveOwnerContext)}
-            >
-              Open Owner
-            </button>
-          )}
-
-          {effectiveOwnerContext.scope !== 'component' && (
-            <select
-              class="select-field nl-scope-select"
-              aria-label="Node Logic owner scope"
-              data-testid="nl-owner-scope-select"
-              value={effectiveOwnerContext.scope}
-              onChange={(event) => {
-                const nextScope = event.currentTarget.value;
-                fittedGraphIdRef.current = null;
-                setSelectedNodeId(null);
-                setSelectedConnectionId(null);
-                if (nextScope === 'project') {
-                  setOwnerContext({ scope: 'project' });
-                } else {
-                  setOwnerContext({ scope: 'page', pageId: activePage.id });
-                }
-              }}
-            >
-              <option value="page">Page: {activePage.name}</option>
-              <option value="project">Project Scope</option>
-            </select>
-          )}
-
-          {renamingGraph && activeGraph ? (
-            <input
-              class="nl-graph-rename-input"
-              aria-label="Logic graph name"
-              autoFocus
-              value={graphNameDraft}
-              onInput={(event) => setGraphNameDraft(event.currentTarget.value)}
-              onBlur={handleCommitGraphRename}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') handleCommitGraphRename();
-                if (event.key === 'Escape') setRenamingGraph(false);
-              }}
-            />
-          ) : (
-            <select
-              class="select-field nl-graph-select"
-              aria-label="Active logic graph"
-              value={activeGraph?.id ?? ''}
-              disabled={scopedGraphs.length === 0}
-              onChange={(event) => {
-                fittedGraphIdRef.current = null;
-                setActiveGraphId(event.currentTarget.value);
-                setSelectedNodeId(null);
-                setSelectedConnectionId(null);
-                setWirePatch(null);
-                setWireLiftCandidate(null);
-              }}
-            >
-              {scopedGraphs.length === 0 ? (
-                <option value="">No logic graphs for {ownerBreadcrumb.ownerName}</option>
-              ) : (
-                scopedGraphs.map((graph) => (
-                  <option key={graph.id} value={graph.id}>
-                    {graph.name} ({graph.nodes.length} nodes)
-                  </option>
-                ))
-              )}
-            </select>
-          )}
-
-          {activeGraph && !renamingGraph && (
-            <button
-              type="button"
-              class="nl-bar-icon-btn"
-              title="Rename logic graph"
-              aria-label="Rename logic graph"
-              onClick={() => {
-                setGraphNameDraft(activeGraph.name);
-                setRenamingGraph(true);
-              }}
-            >
-              <StudioIcon name="edit" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            class="nl-bar-btn"
-            onClick={handleCreateEmptyGraph}
-          >
-            + Graph
-          </button>
-
-          {activeGraph && (
-            <button
-              type="button"
-              class={`nl-bar-btn ${selectedNodeIds.length > 0 ? 'is-accent' : ''}`}
-              data-testid="nl-create-frame-btn"
-              title="Wrap selected nodes into a Smart Logic Frame, or create an empty Frame (Ctrl+G / Shift+G)"
-              onClick={handleCreateOrWrapFrame}
-            >
-              {selectedNodeIds.length > 1
-                ? `Wrap Frame (${selectedNodeIds.length})`
-                : selectedNodeIds.length === 1 || selectedNodeId
-                  ? 'Wrap Frame'
-                  : '+ Frame'}
-            </button>
-          )}
-
-          <div class="nl-presets-anchor">
-            <button
-              ref={presetsButtonRef}
-              type="button"
-              class={`nl-bar-btn ${presetsOpen ? 'is-active' : ''}`}
-              data-testid="nl-presets-btn"
-              aria-haspopup="menu"
-              aria-expanded={presetsOpen}
-              onClick={() => {
-                if (!presetsOpen) {
-                  const pos = computePresetsMenuPosition();
-                  if (pos) setPresetsMenuPos(pos);
-                }
-                setPresetsOpen((open) => !open);
-              }}
-            >
-              Presets{savedFramePresets.length > 0 ? ` (${savedFramePresets.length})` : ''}
-            </button>
-          </div>
-
-          {activeGraph && (
-            <button
-              type="button"
-              class="nl-bar-icon-btn nl-bar-icon-danger"
-              title="Delete active logic graph"
-              aria-label="Delete active logic graph"
-              onClick={handleDeleteActiveGraph}
-            >
-              <StudioIcon name="trash" />
-            </button>
-          )}
-        </div>
-
-        <div class="nl-topbar-right">
-          <div class="nl-diag-summary nl-tabular" aria-live="polite">
-            {errorCount > 0 ? (
-              <span class="nl-diag-text is-error">{errorCount} error{errorCount === 1 ? '' : 's'}</span>
-            ) : warningCount > 0 ? (
-              <span class="nl-diag-text is-warning">{warningCount} warning{warningCount === 1 ? '' : 's'}</span>
-            ) : activeGraph ? (
-              <span class="nl-diag-text is-ok">Valid · {activeGraph.nodes.length} nodes · {activeGraph.connections.length} wires</span>
-            ) : (
-              <span class="nl-diag-text">Ready</span>
-            )}
-          </div>
-
-          <div class="nl-zoom-controls" role="group" aria-label="Node graph zoom">
-            <button type="button" class="nl-bar-icon-btn" title="Zoom out" aria-label="Zoom out graph" onClick={() => stepZoom('out')}>
-              <StudioIcon name="minus" />
-            </button>
-            <span class="nl-zoom-label nl-tabular">{Math.round(viewport.zoom * 100)}%</span>
-            <button type="button" class="nl-bar-icon-btn" title="Zoom in" aria-label="Zoom in graph" onClick={() => stepZoom('in')}>
-              <StudioIcon name="plus" />
-            </button>
-            <button type="button" class="nl-bar-btn" title="Fit graph to viewport" onClick={handleFitView}>
-              Fit
-            </button>
-          </div>
-
-          <button
-            type="button"
-            class="nl-preview-cta"
-            onClick={() => onOpenLivePreview(targetPageIdForRuntime)}
-          >
-            <StudioIcon name="preview" />
-            <span>Test in Live Preview</span>
-          </button>
-        </div>
-      </div>
+      <NodeLogicTopbar
+        topbarRef={topbarRef}
+        presetsButtonRef={presetsButtonRef}
+        browserOpen={browserOpen}
+        totalGraphsCount={project.logicGraphs.length}
+        effectiveOwnerContext={effectiveOwnerContext}
+        ownerBreadcrumb={ownerBreadcrumb}
+        activePage={activePage}
+        scopedGraphs={scopedGraphs}
+        activeGraph={activeGraph}
+        renamingGraph={renamingGraph}
+        graphNameDraft={graphNameDraft}
+        selectedNodeId={selectedNodeId}
+        selectedNodeIds={selectedNodeIds}
+        presetsOpen={presetsOpen}
+        savedFramePresetsCount={savedFramePresets.length}
+        errorCount={errorCount}
+        warningCount={warningCount}
+        zoom={viewport.zoom}
+        onToggleBrowser={() => setBrowserOpen((open) => !open)}
+        onOpenOwner={onOpenOwner}
+        onChangeOwnerScope={(nextScope) => {
+          fittedGraphIdRef.current = null;
+          setSelectedNodeId(null);
+          setSelectedConnectionId(null);
+          if (nextScope === 'project') {
+            setOwnerContext({ scope: 'project' });
+          } else {
+            setOwnerContext({ scope: 'page', pageId: activePage.id });
+          }
+        }}
+        onGraphNameDraftInput={setGraphNameDraft}
+        onCommitGraphRename={handleCommitGraphRename}
+        onCancelGraphRename={() => setRenamingGraph(false)}
+        onStartGraphRename={() => {
+          if (!activeGraph) return;
+          setGraphNameDraft(activeGraph.name);
+          setRenamingGraph(true);
+        }}
+        onSelectGraph={(graphId) => {
+          fittedGraphIdRef.current = null;
+          setActiveGraphId(graphId);
+          setSelectedNodeId(null);
+          setSelectedConnectionId(null);
+          setWirePatch(null);
+          setWireLiftCandidate(null);
+        }}
+        onCreateEmptyGraph={handleCreateEmptyGraph}
+        onCreateOrWrapFrame={handleCreateOrWrapFrame}
+        onTogglePresets={() => {
+          if (!presetsOpen) {
+            const pos = computePresetsMenuPosition();
+            if (pos) setPresetsMenuPos(pos);
+          }
+          setPresetsOpen((open) => !open);
+        }}
+        onDeleteActiveGraph={handleDeleteActiveGraph}
+        onStepZoom={stepZoom}
+        onFitView={handleFitView}
+        onOpenLivePreview={() => onOpenLivePreview(targetPageIdForRuntime)}
+      />
 
       {presetsOpen && presetsMenuPos && (
         <NodeLogicPresetsMenu
@@ -2194,55 +1086,13 @@ export default function NodeLogicWorkspace({
         )}
 
         {/* Left Node Catalog Palette */}
-        <aside class="nl-palette" aria-label="Node catalog">
-          <div class="nl-palette-search-wrap">
-            <input
-              class="nl-input"
-              type="search"
-              aria-label="Search logic nodes"
-              placeholder={`Filter ${LOGIC_CATALOG_LIST.length} nodes…`}
-              value={paletteSearch}
-              onInput={(event) => setPaletteSearch(event.currentTarget.value)}
-            />
-          </div>
-          <div class="nl-palette-filters" role="group" aria-label="Filter nodes by category">
-            {CATEGORY_FILTER_OPTIONS.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                class={`nl-cat-btn ${paletteCategory === cat.id ? 'is-active' : ''}`}
-                aria-pressed={paletteCategory === cat.id}
-                onClick={() => setPaletteCategory(cat.id)}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </div>
-          <div class="nl-palette-list">
-            {filteredCatalog.map((item) => {
-              const marker = CATEGORY_MARKERS[item.category];
-              return (
-                <button
-                  key={item.type}
-                  type="button"
-                  class={`nl-palette-item nl-cat-${item.category}`}
-                  title={item.description}
-                  onClick={() => handleAddNodeFromPalette(item.type)}
-                >
-                  <span class="nl-palette-marker" aria-hidden="true">{marker.glyph}</span>
-                  <span class="nl-palette-copy">
-                    <strong>{item.label}</strong>
-                    <span>{item.paletteSubtitle ?? marker.label}</span>
-                  </span>
-                  <span class="nl-palette-plus" aria-hidden="true">+</span>
-                </button>
-              );
-            })}
-            {filteredCatalog.length === 0 && (
-              <div class="nl-palette-empty">No matching logic nodes.</div>
-            )}
-          </div>
-        </aside>
+        <NodeLogicPalette
+          paletteCategory={paletteCategory}
+          paletteSearch={paletteSearch}
+          onChangeCategory={setPaletteCategory}
+          onChangeSearch={setPaletteSearch}
+          onAddNode={handleAddNodeFromPalette}
+        />
 
         {/* Center Pan/Zoom Node-Wire Graph Canvas */}
         <div
@@ -2365,685 +1215,53 @@ export default function NodeLogicWorkspace({
               </div>
             </div>
           ) : (
-            <div
-              class="nl-canvas-world"
-              style={{
-                transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`,
-              }}
-            >
-              {/* Unbaked Smart Logic Frames (Background Containers) */}
-              {displayFrames
-                .filter((frame) => !frame.isBaked)
-                .map((frame) => {
-                  const colorPreset = getLogicFrameColorPreset(frame.color);
-                  const isFrameSelected = selectedFrameId === frame.id;
-                  return (
-                    <section
-                      key={frame.id}
-                      data-logic-frame-id={frame.id}
-                      data-testid={`nl-frame-${frame.id}`}
-                      aria-label={`Smart Logic Frame ${frame.title}`}
-                      class={`nl-frame-box ${isFrameSelected ? 'is-selected' : ''}`}
-                      style={{
-                        width: `${frame.bounds.width}px`,
-                        height: `${frame.bounds.height}px`,
-                        transform: `translate(${frame.bounds.x}px, ${frame.bounds.y}px)`,
-                        backgroundColor: colorPreset.bg,
-                        borderColor: isFrameSelected ? colorPreset.accent : colorPreset.border,
-                      }}
-                      onPointerDown={(event) => {
-                        event.stopPropagation();
-                        setSelectedFrameId(frame.id);
-                        setSelectedNodeId(null);
-                        setSelectedNodeIds([]);
-                        setSelectedConnectionId(null);
-                        setInspectorTab('node');
-                      }}
-                    >
-                      <header
-                        class="nl-frame-header"
-                        style={{ borderBottomColor: colorPreset.border }}
-                        onPointerDown={(event) => {
-                          if (event.button !== 0) return;
-                          event.stopPropagation();
-                          setSelectedFrameId(frame.id);
-                          setSelectedNodeId(null);
-                          setSelectedNodeIds([]);
-                          setSelectedConnectionId(null);
-                          setInspectorTab('node');
-                          setFrameDrag({
-                            frameId: frame.id,
-                            pointerId: event.pointerId,
-                            startClientX: event.clientX,
-                            startClientY: event.clientY,
-                            dx: 0,
-                            dy: 0,
-                          });
-                        }}
-                      >
-                        <span
-                          class="nl-frame-accent-dot"
-                          style={{ backgroundColor: colorPreset.accent }}
-                          aria-hidden="true"
-                        />
-                        <strong class="nl-frame-title">{frame.title}</strong>
-                        <span class="nl-frame-count nl-tabular">
-                          {frame.childNodeIds.length} node{frame.childNodeIds.length === 1 ? '' : 's'}
-                        </span>
-                        <button
-                          type="button"
-                          class="nl-frame-mini-btn is-bake"
-                          data-testid={`nl-frame-bake-${frame.id}`}
-                          aria-label={`Bake frame ${frame.title}`}
-                          onPointerDown={(event) => event.stopPropagation()}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            handleBakeFrame(frame.id);
-                          }}
-                        >
-                          Bake
-                        </button>
-                      </header>
-                    </section>
-                  );
-                })}
-
-              {/* SVG Wire Layer */}
-              <svg class="nl-wires-svg" aria-label="Logic connections">
-                {activeGraph.connections.map((conn) => {
-                  const srcFrame = bakedFrameByChildId.get(conn.sourceNodeId);
-                  const tgtFrame = bakedFrameByChildId.get(conn.targetNodeId);
-                  // Hide frozen internal wires inside the same Baked Frame
-                  if (srcFrame && tgtFrame && srcFrame.id === tgtFrame.id) {
-                    return null;
-                  }
-                  const srcNode = displayNodesById.get(conn.sourceNodeId);
-                  const tgtNode = displayNodesById.get(conn.targetNodeId);
-                  if (!srcNode || !tgtNode) return null;
-                  const start = resolveLogicPortWorldPosition(
-                    displayNodesById,
-                    displayFrames,
-                    conn.sourceNodeId,
-                    conn.sourcePortId,
-                    'out',
-                  );
-                  const end = resolveLogicPortWorldPosition(
-                    displayNodesById,
-                    displayFrames,
-                    conn.targetNodeId,
-                    conn.targetPortId,
-                    'in',
-                  );
-                  if (!start || !end) return null;
-                  const pathD = buildLogicWirePath(start, end);
-                  const dataType = getLogicPortDataType(srcNode.type, conn.sourcePortId);
-                  const isSelected = selectedConnectionId === conn.id;
-                  const isDetachedDragging = Boolean(
-                    isWireActivelyShown && wirePatch?.detachedConnection?.id === conn.id,
-                  );
-                  return (
-                    <g
-                      key={conn.id}
-                      data-connection-id={conn.id}
-                      class={`nl-wire-group nl-wire-${dataType} ${isSelected ? 'is-selected' : ''} ${isDetachedDragging ? 'is-dragging-detached' : ''}`}
-                    >
-                      <path
-                        d={pathD}
-                        class="nl-wire-hit"
-                        onPointerDown={(event) => {
-                          if (event.button !== 0) return;
-                          event.stopPropagation();
-                          setWireLiftCandidate({
-                            connection: conn,
-                            pointerId: event.pointerId,
-                            startClientX: event.clientX,
-                            startClientY: event.clientY,
-                          });
-                        }}
-                      />
-                      <path d={pathD} class="nl-wire-stroke" />
-                    </g>
-                  );
-                })}
-                {pendingWirePath && (
-                  <path
-                    d={pendingWirePath}
-                    class={`nl-wire-pending ${isUnpluggingWire ? 'is-unplugging' : ''} ${wirePatch?.snapTarget ? 'is-snapped' : ''}`}
-                  />
-                )}
-              </svg>
-
-              {/* Baked Smart Logic Frame Nodes (Collapsed Function Blocks) */}
-              {displayFrames
-                .filter((frame) => frame.isBaked && frame.bakedData)
-                .map((frame) => {
-                  const baked = frame.bakedData!;
-                  const colorPreset = getLogicFrameColorPreset(frame.color);
-                  const isFrameSelected = selectedFrameId === frame.id;
-                  const rowCount = Math.max(1, baked.exposedInputs.length, baked.exposedOutputs.length);
-                  return (
-                    <article
-                      key={frame.id}
-                      data-logic-frame-id={frame.id}
-                      data-testid={`nl-baked-frame-${frame.id}`}
-                      class={`nl-node-card nl-baked-frame-card ${isFrameSelected ? 'is-selected' : ''}`}
-                      style={{
-                        width: `${BAKED_FRAME_NODE_WIDTH}px`,
-                        transform: `translate(${frame.bounds.x}px, ${frame.bounds.y}px)`,
-                        borderColor: isFrameSelected ? colorPreset.accent : colorPreset.border,
-                      }}
-                      onPointerDown={(event) => {
-                        event.stopPropagation();
-                        setSelectedFrameId(frame.id);
-                        setSelectedNodeId(null);
-                        setSelectedNodeIds([]);
-                        setSelectedConnectionId(null);
-                        setInspectorTab('node');
-                      }}
-                    >
-                      <header
-                        class="nl-node-header nl-baked-frame-header"
-                        style={{ borderBottomColor: colorPreset.border }}
-                        onPointerDown={(event) => {
-                          if (event.button !== 0) return;
-                          event.stopPropagation();
-                          setSelectedFrameId(frame.id);
-                          setSelectedNodeId(null);
-                          setSelectedNodeIds([]);
-                          setSelectedConnectionId(null);
-                          setInspectorTab('node');
-                          setFrameDrag({
-                            frameId: frame.id,
-                            pointerId: event.pointerId,
-                            startClientX: event.clientX,
-                            startClientY: event.clientY,
-                            dx: 0,
-                            dy: 0,
-                          });
-                        }}
-                      >
-                        <span
-                          class="nl-baked-fn-glyph"
-                          style={{ color: colorPreset.accent }}
-                          aria-hidden="true"
-                        >
-                          ƒ
-                        </span>
-                        <strong class="nl-node-title">{frame.title}</strong>
-                        <button
-                          type="button"
-                          class="nl-frame-mini-btn"
-                          data-testid={`nl-frame-unbake-${frame.id}`}
-                          aria-label={`Unbake frame ${frame.title}`}
-                          title="Unbake to edit internal nodes"
-                          onPointerDown={(event) => event.stopPropagation()}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            handleUnbakeFrame(frame.id);
-                          }}
-                        >
-                          Unbake
-                        </button>
-                      </header>
-                      <div class="nl-node-subtitle nl-tabular">
-                        Baked · {frame.childNodeIds.length} node{frame.childNodeIds.length === 1 ? '' : 's'} · {baked.exposedParams.length} param{baked.exposedParams.length === 1 ? '' : 's'}
-                      </div>
-                      <div class="nl-node-ports">
-                        {Array.from({ length: rowCount }).map((_, rowIdx) => {
-                          const expIn = baked.exposedInputs[rowIdx];
-                          const expOut = baked.exposedOutputs[rowIdx];
-                          const inDataType = expIn?.dataType ?? (expIn?.kind === 'exec' ? 'exec' : 'any');
-                          const outDataType = expOut?.dataType ?? (expOut?.kind === 'exec' ? 'exec' : 'any');
-
-                          const inConnected = Boolean(
-                            expIn && connectedPortKeys.has(`${expIn.targetNodeId}:${expIn.targetPort}`),
-                          );
-                          const outConnected = Boolean(
-                            expOut && connectedPortKeys.has(`${expOut.sourceNodeId}:${expOut.sourcePort}`),
-                          );
-                          const inCompatible = Boolean(
-                            isWireActivelyShown &&
-                              wirePatch &&
-                              expIn &&
-                              canConnectLogicPorts(
-                                activeGraph,
-                                wirePatch.anchorNodeId,
-                                wirePatch.anchorPortId,
-                                expIn.targetNodeId,
-                                expIn.targetPort,
-                                wirePatch.detachedConnection?.id,
-                              ).ok,
-                          );
-                          const outCompatible = Boolean(
-                            isWireActivelyShown &&
-                              wirePatch &&
-                              expOut &&
-                              canConnectLogicPorts(
-                                activeGraph,
-                                wirePatch.anchorNodeId,
-                                wirePatch.anchorPortId,
-                                expOut.sourceNodeId,
-                                expOut.sourcePort,
-                                wirePatch.detachedConnection?.id,
-                              ).ok,
-                          );
-                          const inSnapped = Boolean(
-                            isWireActivelyShown &&
-                              wirePatch?.snapTarget &&
-                              expIn &&
-                              wirePatch.snapTarget.nodeId === expIn.targetNodeId &&
-                              wirePatch.snapTarget.portId === expIn.targetPort,
-                          );
-                          const outSnapped = Boolean(
-                            isWireActivelyShown &&
-                              wirePatch?.snapTarget &&
-                              expOut &&
-                              wirePatch.snapTarget.nodeId === expOut.sourceNodeId &&
-                              wirePatch.snapTarget.portId === expOut.sourcePort,
-                          );
-
-                          return (
-                            <div key={rowIdx} class="nl-port-row">
-                              <div class="nl-port-slot nl-port-slot-in">
-                                {expIn && (
-                                  <button
-                                    type="button"
-                                    data-port-dir="in"
-                                    data-port-id={expIn.portId}
-                                    class={`nl-port-btn nl-port-${inDataType} ${inConnected ? 'is-connected' : ''} ${inCompatible ? 'is-compatible' : ''} ${inSnapped ? 'is-snap-target' : ''}`}
-                                    aria-label={`Baked input ${expIn.label} on ${frame.title}`}
-                                    title={expIn.label}
-                                    onPointerDown={(event) =>
-                                      handlePortPointerDown(event, expIn.targetNodeId, expIn.targetPort, 'in')
-                                    }
-                                    onClick={(event) =>
-                                      handlePortClick(event, expIn.targetNodeId, expIn.targetPort, 'in')
-                                    }
-                                  >
-                                    <span class={`nl-port-socket ${expIn.kind === 'exec' ? 'is-exec' : ''}`} />
-                                    <span class="nl-port-label">{expIn.label}</span>
-                                  </button>
-                                )}
-                              </div>
-                              <div class="nl-port-slot nl-port-slot-out">
-                                {expOut && (
-                                  <button
-                                    type="button"
-                                    data-port-dir="out"
-                                    data-port-id={expOut.portId}
-                                    class={`nl-port-btn nl-port-${outDataType} ${outConnected ? 'is-connected' : ''} ${outCompatible ? 'is-compatible' : ''} ${outSnapped ? 'is-snap-target' : ''}`}
-                                    aria-label={`Baked output ${expOut.label} on ${frame.title}`}
-                                    title={expOut.label}
-                                    onPointerDown={(event) =>
-                                      handlePortPointerDown(event, expOut.sourceNodeId, expOut.sourcePort, 'out')
-                                    }
-                                    onClick={(event) =>
-                                      handlePortClick(event, expOut.sourceNodeId, expOut.sourcePort, 'out')
-                                    }
-                                  >
-                                    <span class="nl-port-label">{expOut.label}</span>
-                                    <span class={`nl-port-socket ${expOut.kind === 'exec' ? 'is-exec' : ''}`} />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </article>
-                  );
-                })}
-
-              {/* HTML Node Cards Layer (Hide nodes collapsed inside Baked Frames) */}
-              {displayNodes
-                .filter((node) => !bakedFrameByChildId.has(node.id))
-                .map((node) => {
-                const def = getLogicNodeDefinition(node.type);
-                const category = getLogicNodeCategory(node.type);
-                const marker = CATEGORY_MARKERS[category];
-                const { inputs, outputs } = getLogicNodePorts(node.type);
-                const rowCount = Math.max(1, inputs.length, outputs.length);
-                const summary = getLogicNodeSummary(
-                  node,
-                  scopedAstNodes,
-                  availableVariables,
-                  designTokens.themes,
-                  project.animations ?? [],
-                  project.pages,
-                  project.components,
-                  activeGraph,
-                );
-                const isSourceNode = isSourceLogicNodeType(node.type);
-                const diagCounts = diagnosticsByNodeId.get(node.id);
-                const isSelected = selectedNodeId === node.id || selectedNodeIds.includes(node.id);
-                const isGuideOpen = openGuideNodeId === node.id;
-
-                return (
-                  <article
-                    key={node.id}
-                    data-logic-node-id={node.id}
-                    class={`nl-node-card nl-cat-${category} ${isSelected ? 'is-selected' : ''} ${isGuideOpen ? 'has-guide-open' : ''} ${diagCounts?.errors ? 'has-error' : ''}`}
-                    style={{
-                      width: `${LOGIC_NODE_WIDTH}px`,
-                      transform: `translate(${node.x}px, ${node.y}px)`,
-                    }}
-                    onPointerDown={(event) => {
-                      event.stopPropagation();
-                      setSelectedFrameId(null);
-                      setSelectedConnectionId(null);
-                      if (event.shiftKey) {
-                        setSelectedNodeIds((prev) => {
-                          const base = prev.length > 0 ? prev : selectedNodeId ? [selectedNodeId] : [];
-                          return base.includes(node.id)
-                            ? base.filter((id) => id !== node.id)
-                            : [...base, node.id];
-                        });
-                        setSelectedNodeId(node.id);
-                      } else if (selectedNodeIds.length > 1 && selectedNodeIds.includes(node.id)) {
-                        setSelectedNodeId(node.id);
-                      } else {
-                        setSelectedNodeId(node.id);
-                        setSelectedNodeIds([node.id]);
-                      }
-                      if (openGuideNodeId && openGuideNodeId !== node.id) {
-                        setOpenGuideNodeId(null);
-                      }
-                    }}
-                  >
-                    <header
-                      class="nl-node-header"
-                      onPointerDown={(event) => {
-                        if (event.button !== 0) return;
-                        event.stopPropagation();
-                        setSelectedFrameId(null);
-                        setSelectedConnectionId(null);
-                        setInspectorTab('node');
-                        if (event.shiftKey) {
-                          setSelectedNodeIds((prev) => {
-                            const base = prev.length > 0 ? prev : selectedNodeId ? [selectedNodeId] : [];
-                            return base.includes(node.id)
-                              ? base.filter((id) => id !== node.id)
-                              : [...base, node.id];
-                          });
-                          setSelectedNodeId(node.id);
-                          return;
-                        }
-                        const alreadyMultiSelected =
-                          selectedNodeIds.length > 1 && selectedNodeIds.includes(node.id);
-                        const dragIds = alreadyMultiSelected ? selectedNodeIds : [node.id];
-                        setSelectedNodeId(node.id);
-                        if (!alreadyMultiSelected) {
-                          setSelectedNodeIds([node.id]);
-                        }
-                        setNodeDrag({
-                          nodeIds: dragIds,
-                          pointerId: event.pointerId,
-                          startClientX: event.clientX,
-                          startClientY: event.clientY,
-                          dx: 0,
-                          dy: 0,
-                        });
-                      }}
-                    >
-                      <span class="nl-node-marker" aria-hidden="true">{marker.glyph}</span>
-                      <strong class="nl-node-title">{def?.label ?? node.type}</strong>
-                      <button
-                        type="button"
-                        class={`nl-node-guide-btn ${isGuideOpen ? 'is-active' : ''}`}
-                        aria-label={`Connection guide for ${def?.label ?? node.type}`}
-                        aria-expanded={isGuideOpen}
-                        title="Connection guide: see what connects IN and OUT"
-                        data-testid={`nl-guide-btn-${node.id}`}
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setSelectedNodeId(node.id);
-                          setOpenGuideNodeId((current) => (current === node.id ? null : node.id));
-                        }}
-                      >
-                        <svg viewBox="0 0 16 16" aria-hidden="true" class="nl-guide-bulb-svg">
-                          <path
-                            d="M8 1.75a4.25 4.25 0 0 0-2.46 7.71c.48.35.76.89.76 1.48v.31h3.4v-.31c0-.59.28-1.13.76-1.48A4.25 4.25 0 0 0 8 1.75Z"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="1.35"
-                            stroke-linejoin="round"
-                          />
-                          <path
-                            d="M6.45 12.85h3.1M6.9 14.35h2.2"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="1.35"
-                            stroke-linecap="round"
-                          />
-                        </svg>
-                      </button>
-                      {diagCounts?.errors ? (
-                        <span class="nl-node-diag is-error" title={`${diagCounts.errors} validation error(s)`}>
-                          !{diagCounts.errors}
-                        </span>
-                      ) : diagCounts?.warnings ? (
-                        <span class="nl-node-diag is-warning" title={`${diagCounts.warnings} warning(s)`}>
-                          !{diagCounts.warnings}
-                        </span>
-                      ) : null}
-                    </header>
-
-                    {isSourceNode ? (
-                      renderInlineSourcePicker(node)
-                    ) : (
-                      <div class="nl-node-subtitle" title={summary}>
-                        {summary}
-                      </div>
-                    )}
-
-                    <div class="nl-node-ports">
-                      {Array.from({ length: rowCount }).map((_, rowIdx) => {
-                        const inPort = inputs[rowIdx];
-                        const outPort = outputs[rowIdx];
-
-                        const inConnected = Boolean(inPort && connectedPortKeys.has(`${node.id}:${inPort.id}`));
-                        const outConnected = Boolean(outPort && connectedPortKeys.has(`${node.id}:${outPort.id}`));
-
-                        const inCompatible = Boolean(
-                          isWireActivelyShown
-                          && wirePatch
-                          && inPort
-                          && canConnectLogicPorts(
-                            activeGraph,
-                            wirePatch.anchorNodeId,
-                            wirePatch.anchorPortId,
-                            node.id,
-                            inPort.id,
-                            wirePatch.detachedConnection?.id,
-                          ).ok,
-                        );
-                        const outCompatible = Boolean(
-                          isWireActivelyShown
-                          && wirePatch
-                          && outPort
-                          && canConnectLogicPorts(
-                            activeGraph,
-                            wirePatch.anchorNodeId,
-                            wirePatch.anchorPortId,
-                            node.id,
-                            outPort.id,
-                            wirePatch.detachedConnection?.id,
-                          ).ok,
-                        );
-
-                        const inSnapped = Boolean(
-                          isWireActivelyShown
-                          && wirePatch?.snapTarget
-                          && inPort
-                          && wirePatch.snapTarget.nodeId === node.id
-                          && wirePatch.snapTarget.portId === inPort.id,
-                        );
-                        const outSnapped = Boolean(
-                          isWireActivelyShown
-                          && wirePatch?.snapTarget
-                          && outPort
-                          && wirePatch.snapTarget.nodeId === node.id
-                          && wirePatch.snapTarget.portId === outPort.id,
-                        );
-
-                        return (
-                          <div key={rowIdx} class="nl-port-row">
-                            <div class="nl-port-slot nl-port-slot-in">
-                              {inPort && (
-                                <button
-                                  type="button"
-                                  data-port-dir="in"
-                                  data-port-id={inPort.id}
-                                  class={`nl-port-btn nl-port-${inPort.dataType} ${inConnected ? 'is-connected' : ''} ${inCompatible ? 'is-compatible' : ''} ${inSnapped ? 'is-snap-target' : ''} ${
-                                    isWireActivelyShown && wirePatch?.anchorNodeId === node.id && wirePatch?.anchorPortId === inPort.id ? 'is-source' : ''
-                                  }`}
-                                  title={
-                                    inConnected
-                                      ? `Drag to disconnect or re-patch ${inPort.label}`
-                                      : `Connect to ${inPort.label} (${inPort.dataType})`
-                                  }
-                                  aria-label={`Input port ${inPort.label} (${inPort.dataType}) on ${def?.label ?? node.type}`}
-                                  onPointerDown={(event) => handlePortPointerDown(event, node.id, inPort.id, 'in')}
-                                  onClick={(event) => handlePortClick(event, node.id, inPort.id, 'in')}
-                                >
-                                  <span class={`nl-port-socket ${inPort.dataType === 'exec' ? 'is-exec' : ''}`} />
-                                  <span class="nl-port-label">{inPort.label}</span>
-                                </button>
-                              )}
-                            </div>
-
-                            <div class="nl-port-slot nl-port-slot-out">
-                              {outPort && (
-                                <button
-                                  type="button"
-                                  data-port-dir="out"
-                                  data-port-id={outPort.id}
-                                  class={`nl-port-btn nl-port-${outPort.dataType} ${outConnected ? 'is-connected' : ''} ${outCompatible ? 'is-compatible' : ''} ${outSnapped ? 'is-snap-target' : ''} ${
-                                    isWireActivelyShown && wirePatch?.anchorNodeId === node.id && wirePatch?.anchorPortId === outPort.id ? 'is-source' : ''
-                                  }`}
-                                  title={`Drag from ${outPort.label} (${outPort.dataType}) to connect`}
-                                  aria-label={`Output port ${outPort.label} (${outPort.dataType}) on ${def?.label ?? node.type}`}
-                                  onPointerDown={(event) => handlePortPointerDown(event, node.id, outPort.id, 'out')}
-                                  onClick={(event) => handlePortClick(event, node.id, outPort.id, 'out')}
-                                >
-                                  <span class="nl-port-label">{outPort.label}</span>
-                                  <span class={`nl-port-socket ${outPort.dataType === 'exec' ? 'is-exec' : ''}`} />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </article>
-                );
-              })}
-
-              {activeGraph.nodes.length === 0 && (
-                <div class="nl-empty-graph-hint">
-                  Click any node in the left palette to add it to “{activeGraph.name}”.
-                </div>
-              )}
-
-              {marqueeRect && (
-                <div
-                  class="nl-marquee-box"
-                  data-testid="nl-marquee-box"
-                  aria-hidden="true"
-                  style={{
-                    transform: `translate(${marqueeRect.x}px, ${marqueeRect.y}px)`,
-                    width: `${marqueeRect.width}px`,
-                    height: `${marqueeRect.height}px`,
-                  }}
-                />
-              )}
-            </div>
+            <NodeLogicCanvasWorld
+              activeGraph={activeGraph}
+              viewport={viewport}
+              displayFrames={displayFrames}
+              displayNodes={displayNodes}
+              displayNodesById={displayNodesById}
+              bakedFrameByChildId={bakedFrameByChildId}
+              selectedFrameId={selectedFrameId}
+              selectedNodeId={selectedNodeId}
+              selectedNodeIds={selectedNodeIds}
+              selectedConnectionId={selectedConnectionId}
+              openGuideNodeId={openGuideNodeId}
+              connectedPortKeys={connectedPortKeys}
+              wirePatch={wirePatch}
+              isWireActivelyShown={isWireActivelyShown}
+              isUnpluggingWire={isUnpluggingWire}
+              pendingWirePath={pendingWirePath}
+              marqueeRect={marqueeRect}
+              diagnosticsByNodeId={diagnosticsByNodeId}
+              scopedAstNodes={scopedAstNodes}
+              availableVariables={availableVariables}
+              themes={designTokens.themes}
+              animations={project.animations ?? []}
+              pages={project.pages}
+              components={project.components}
+              onCommitGraphUpdate={commitGraphUpdate}
+              onSelectFrameId={setSelectedFrameId}
+              onSelectNodeId={setSelectedNodeId}
+              onSelectNodeIds={setSelectedNodeIds}
+              onSelectConnectionId={setSelectedConnectionId}
+              onSetInspectorTab={setInspectorTab}
+              onSetOpenGuideNodeId={setOpenGuideNodeId}
+              onSetFrameDrag={setFrameDrag}
+              onSetNodeDrag={setNodeDrag}
+              onSetWireLiftCandidate={setWireLiftCandidate}
+              onBakeFrame={handleBakeFrame}
+              onUnbakeFrame={handleUnbakeFrame}
+              onPortPointerDown={handlePortPointerDown}
+              onPortClick={handlePortClick}
+            />
           )}
 
           {openNodeGuide && openGuideNode && (
-            <div
-              class="nl-node-guide-popover"
-              role="dialog"
-              aria-label={`${openNodeGuide.label} connection guide`}
-              data-testid="nl-node-guide-popover"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => event.stopPropagation()}
-              onWheel={(event) => event.stopPropagation()}
-            >
-              <div class="nl-guide-popover-header">
-                <span class="nl-guide-popover-title">
-                  <svg class="nl-guide-bulb-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path
-                      d="M8 1.75a4.25 4.25 0 0 0-2.55 7.65c.44.33.8.95.8 1.55v.3h3.5v-.3c0-.6.36-1.22.8-1.55A4.25 4.25 0 0 0 8 1.75Z"
-                      stroke="currentColor"
-                      strokeWidth="1.35"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M6.25 13.1h3.5M6.9 14.5h2.2"
-                      stroke="currentColor"
-                      strokeWidth="1.35"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <strong>{openNodeGuide.label}</strong>
-                  <span>Connection Guide</span>
-                </span>
-                <button
-                  type="button"
-                  class="nl-guide-popover-close"
-                  aria-label="Close connection guide"
-                  onClick={() => setOpenGuideNodeId(null)}
-                >
-                  ×
-                </button>
-              </div>
-
-              <p class="nl-guide-role">{openNodeGuide.roleSummary}</p>
-
-              <div class="nl-guide-section">
-                <div class="nl-guide-section-title">IN — Connects from</div>
-                {openNodeGuide.inHints.length === 0 ? (
-                  <p class="nl-guide-empty">Starting trigger / source node — no input wire required.</p>
-                ) : (
-                  <ul class="nl-guide-port-list">
-                    {openNodeGuide.inHints.map((hint) => (
-                      <li key={hint.portId} class="nl-guide-port-item">
-                        <span class={`nl-guide-port-tag nl-port-${hint.dataType}`}>
-                          {hint.portLabel} · {hint.dataType}
-                        </span>
-                        <span class="nl-guide-port-text">{hint.summary}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div class="nl-guide-section">
-                <div class="nl-guide-section-title">OUT — Connects to</div>
-                {openNodeGuide.outHints.length === 0 ? (
-                  <p class="nl-guide-empty">Terminal node — no outgoing port.</p>
-                ) : (
-                  <ul class="nl-guide-port-list">
-                    {openNodeGuide.outHints.map((hint) => (
-                      <li key={hint.portId} class="nl-guide-port-item">
-                        <span class={`nl-guide-port-tag nl-port-${hint.dataType}`}>
-                          {hint.portLabel} · {hint.dataType}
-                        </span>
-                        <span class="nl-guide-port-text">{hint.summary}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div class="nl-guide-example">
-                <span class="nl-guide-example-label">Example Flow</span>
-                <span class="nl-guide-example-text">{openNodeGuide.exampleFlow}</span>
-              </div>
-            </div>
+            <NodeLogicGuidePopover
+              guide={openNodeGuide}
+              onClose={() => setOpenGuideNodeId(null)}
+            />
           )}
 
           {isWireActivelyShown && wirePatch && (
@@ -3159,43 +1377,9 @@ export default function NodeLogicWorkspace({
             if (!activeGraph) return;
             commitGraphUpdate(updateNetworkSettingsInGraph(activeGraph, patch), 'Update project network settings');
           }}
-          onRunMount={() => {
-            if (!runtimeRef.current) return;
-            const activeRuntime = runtimeRef.current;
-            const hasLiveNodes = project.logicGraphs.some((g) =>
-              g.nodes.some(
-                (n) => (n.type === 'network.http' || n.type === 'source.external') && n.data.executionMode === 'live',
-              ),
-            );
-            if (hasLiveNodes) {
-              void activeRuntime.mountAsync().then((snap) => {
-                if (runtimeRef.current === activeRuntime) commitRuntimeSnapshotWithTransitions(activeRuntime, snap);
-              });
-              return;
-            }
-            commitRuntimeSnapshotWithTransitions(activeRuntime, activeRuntime.mount());
-          }}
-          onTriggerNodeEvent={(targetAstNodeId: string, eventKind: LogicNodeEventKind) => {
-            if (!runtimeRef.current) return;
-            const activeRuntime = runtimeRef.current;
-            const hasLiveNodes = project.logicGraphs.some((g) =>
-              g.nodes.some(
-                (n) => (n.type === 'network.http' || n.type === 'source.external') && n.data.executionMode === 'live',
-              ),
-            );
-            if (hasLiveNodes) {
-              void activeRuntime.dispatchNodeEventAsync(targetAstNodeId, eventKind).then((snap) => {
-                if (runtimeRef.current === activeRuntime) commitRuntimeSnapshotWithTransitions(activeRuntime, snap);
-              });
-              return;
-            }
-            commitRuntimeSnapshotWithTransitions(activeRuntime, activeRuntime.dispatchNodeEvent(targetAstNodeId, eventKind));
-          }}
-          onResetRuntime={() => {
-            if (!runtimeRef.current) return;
-            cancelRuntimeTransitionPlayback();
-            setRuntimeSnapshot(runtimeRef.current.reset());
-          }}
+          onRunMount={handleRunMount}
+          onTriggerNodeEvent={handleTriggerNodeEvent}
+          onResetRuntime={handleResetRuntime}
           onUpgradeLegacyNode={(nodeId) => {
             if (!activeGraph) return;
             const nextGraph = migrateLegacyNodeInGraph(activeGraph, nodeId);
@@ -3218,98 +1402,18 @@ export default function NodeLogicWorkspace({
           ariaLabel="Node Logic actions"
           testId="node-logic-context-menu"
           onClose={() => setStageContextMenu(null)}
-          items={(() => {
-            const items: StudioContextMenuItem[] = [];
-            const hitNode = stageContextMenu.nodeId && activeGraph
-              ? activeGraph.nodes.find((n) => n.id === stageContextMenu.nodeId) ?? null
-              : null;
-            if (hitNode && activeGraph) {
-              const def = getLogicNodeDefinition(hitNode.type);
-              items.push({ kind: 'header', id: 'hdr-node', label: def?.label ?? hitNode.type });
-              items.push({
-                kind: 'item',
-                id: 'wrap-frame',
-                label: 'Wrap in Logic Frame',
-                shortcut: ['Mod', 'G'],
-                onSelect: handleCreateOrWrapFrame,
-              });
-              items.push({
-                kind: 'item',
-                id: 'dup-node',
-                label: 'Duplicate Logic Node',
-                onSelect: () => {
-                  const { graph: nextGraph, node: cloned } = addNodeToGraph(
-                    activeGraph,
-                    hitNode.type as BuiltInLogicNodeType,
-                    { x: Math.round(hitNode.x + 40), y: Math.round(hitNode.y + 40) },
-                    { ...hitNode.data },
-                  );
-                  commitGraphUpdate(nextGraph, `Duplicate ${def?.label ?? hitNode.type}`);
-                  setSelectedNodeId(cloned.id);
-                  setSelectedNodeIds([cloned.id]);
-                },
-              });
-              items.push({ kind: 'divider', id: 'div-del' });
-              items.push({
-                kind: 'item',
-                id: 'del-node',
-                label: 'Delete Logic Node',
-                shortcut: ['Delete'],
-                danger: true,
-                onSelect: () => {
-                  commitGraphUpdate(removeNodeFromGraph(activeGraph, hitNode.id), 'Delete logic node');
-                  setSelectedNodeId(null);
-                  setSelectedNodeIds((prev) => prev.filter((id) => id !== hitNode.id));
-                },
-              });
-              return items;
-            }
-
-            items.push({ kind: 'header', id: 'hdr-stage', label: activeGraph?.name ?? 'Node Logic Stage' });
-            items.push({
-              kind: 'item',
-              id: 'add-trigger',
-              label: 'Add Event Trigger (On Click)',
-              onSelect: () => handleAddNodeFromPalette('event.on-click'),
-            });
-            items.push({
-              kind: 'item',
-              id: 'add-action',
-              label: 'Add Action (Modify Layer)',
-              onSelect: () => handleAddNodeFromPalette('action.set-layer'),
-            });
-            items.push({
-              kind: 'item',
-              id: 'add-branch',
-              label: 'Add Condition (If / Else)',
-              onSelect: () => handleAddNodeFromPalette('logic.branch'),
-            });
-            if (activeGraph) {
-              items.push({ kind: 'divider', id: 'div-org' });
-              items.push({
-                kind: 'item',
-                id: 'create-frame',
-                label: 'Create Logic Frame',
-                shortcut: ['Mod', 'G'],
-                onSelect: handleCreateOrWrapFrame,
-              });
-              items.push({
-                kind: 'item',
-                id: 'auto-arrange',
-                label: 'Auto-Arrange Graph',
-                onSelect: handleAutoArrange,
-              });
-              items.push({ kind: 'divider', id: 'div-view' });
-              items.push({ kind: 'item', id: 'fit-view', label: 'Fit Graph to View', onSelect: handleFitView });
-              items.push({
-                kind: 'item',
-                id: 'reset-zoom',
-                label: 'Reset Zoom (100%)',
-                onSelect: () => setViewport((current) => ({ ...current, zoom: 1 })),
-              });
-            }
-            return items;
-          })()}
+          items={buildNodeLogicContextMenuItems({
+            stageContextMenu,
+            activeGraph,
+            commitGraphUpdate,
+            setSelectedNodeId,
+            setSelectedNodeIds,
+            handleCreateOrWrapFrame,
+            handleAddNodeFromPalette,
+            handleAutoArrange,
+            handleFitView,
+            handleResetZoom: () => setViewport((current) => ({ ...current, zoom: 1 })),
+          })}
         />
       )}
     </div>
