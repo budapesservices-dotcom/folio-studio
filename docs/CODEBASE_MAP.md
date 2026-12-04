@@ -52,14 +52,25 @@ Fast navigation guide for engineers and AI sessions. Start here instead of scann
 - `validation/stateMachine.ts` — `AnimationStateMachine`, transition/condition rules, scope references
 - `validation/crossChecks.ts` — component DAG acyclicity, instance override & token cross-checks
 
+## 2c. Command Validation Map (`src/core/commands/validation/`)
+
+`src/core/commands/validation.ts` is a barrel re-export. Read only the command domain file you need:
+
+- `validation/runtime.ts` — `NATIVE_COMMAND_RUNTIME_LIMITS`, safe `cloneRuntimeData` budgets, primitive & node-ref guards
+- `validation/envelope.ts` — `validateNativeCommandEnvelope`, command source/target/precondition checks
+- `validation/nodeSchema.ts` — command-boundary guards for `DesignNode`, `FolioDocument`, `FolioPage`, `FolioApplication`, `ComponentDefinition`
+- `validation/nodesAndLayers.ts` — node CRUD/transform/edit, layer move/group/mask, selection & empty history payloads
+- `validation/projectAndComponents.ts` — project, page, application, document size/background, component lifecycle & contract payloads
+- `validation/systemsAndAssets.ts` — design tokens, code modules, Node Logic, animations, state machines, rigs, and asset upsert payloads
+
 ## 3. Domain Entry Points & Targeted Tests
 
 Run targeted tests first (`npx vitest run <file>`) before running the full suite.
 
 | Domain | Primary Entry Points | Targeted Tests |
 | --- | --- | --- |
-| Document, AST & `.flop` | `src/core/document/factory.ts`, `validation.ts`, `migrations.ts`, `src/core/persistence/flopArchive.ts` | `tests/document.test.ts`, `tests/ast.test.ts`, `tests/projectFile.test.ts`, `tests/flopAssetPortability.test.ts`, `tests/documentTypesModularization.test.ts` |
-| Native Commands & Store | `src/core/commands/validation.ts`, `src/app/nativeCommandExecutor.ts`, `src/app/editorStore.ts`, `src/app/mainCanvasCommandClient.ts` | `tests/nativeCommandCore.test.ts`, `tests/nativeCommandPhase2.test.ts`, `tests/p03SubsystemBoundaries.test.ts` |
+| Document, AST & `.flop` | `src/core/document/factory.ts`, `validation.ts`, `migrations.ts`, `src/core/persistence/flopArchive.ts` | `tests/document.test.ts`, `tests/ast.test.ts`, `tests/projectFile.test.ts`, `tests/flopAssetPortability.test.ts`, `tests/documentTypesModularization.test.ts`, `tests/documentValidationModularization.test.ts` |
+| Native Commands & Store | `src/core/commands/validation.ts`, `src/app/nativeCommandExecutor.ts`, `src/app/editorStore.ts`, `src/app/mainCanvasCommandClient.ts` | `tests/nativeCommandCore.test.ts`, `tests/nativeCommandPhase2.test.ts`, `tests/commandValidationModularization.test.ts`, `tests/p03SubsystemBoundaries.test.ts` |
 | Canvas, Tools & Snapping | `src/engines/canvas/Canvas.tsx`, `geometryEngine.ts`, `snappingEngine.ts`, `tools/studioRegistry.ts` | `tests/canvas.test.ts`, `tests/canvas-tools.test.ts`, `tests/unifiedSnappingEngine.test.tsx`, `tests/vectorTools.test.ts` |
 | Components & Tokens | `src/core/document/components.ts`, `tokens.ts`, `src/app/componentCanvasSync.ts` | `tests/componentOverrides.test.ts`, `tests/componentCanvasSync.test.ts`, `tests/designTokensAndComponentContract.test.ts` |
 | Motion & Path Studio | `src/engines/animation/evaluator.ts`, `codegen.ts`, `src/core/document/pathStudio.ts`, `pathMorph.ts` | `tests/motionEngine.test.ts`, `tests/motionRuntimeFoundation.test.ts`, `tests/pathStudio.test.ts`, `tests/shapeMorphEngine.test.ts` |
