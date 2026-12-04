@@ -7,7 +7,16 @@ import {
 } from '../src/core/document/factory';
 import { isNodeSurface3D, validateProject } from '../src/core/document/validation';
 import { hasExtendedNodeChange } from '../src/core/document/nodeChanges';
-import type { GroupNode, ImageNode, NodeSurface3D, PathNode, RectNode, TextNode } from '../src/core/document/types';
+import type {
+  ComponentDefinition,
+  ComponentInstanceNode,
+  GroupNode,
+  ImageNode,
+  NodeSurface3D,
+  PathNode,
+  RectNode,
+  TextNode,
+} from '../src/core/document/types';
 import {
   SURFACE_3D_LIMITS,
   SURFACE_3D_PRESETS,
@@ -32,6 +41,7 @@ import {
   emitSurface3DSvgFilterMarkup,
   emitSurface3DTransformFragment,
   hasAnyInteractive3DNode,
+  hasSurface3DSvgFilterEffects,
   isSurface3DActive,
   isSurface3DExtrusionActive,
   isSurface3DInteractiveActive,
@@ -46,8 +56,15 @@ import { compilePageAnimationsCss } from '../src/engines/animation/codegen';
 import { needsClipHostWrapper } from '../src/engines/codegen/clipMaskCompiler';
 import { buildLivePreviewHtml, compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
+import {
+  buildCompositeGroupRenderPlan,
+  computeSurface3DNodeFilterBounds,
+  stripInheritedClipIds,
+} from '../src/engines/canvas/groupSurface3d';
 import { isVisualStyleOnlyNodeChange, nodeHasStyleDefs } from '../src/engines/canvas/sceneDiff';
 import { getAncestorGroupSvgTransforms } from '../src/engines/canvas/transformUtils';
+
+import groupSurface3dSource from '../src/engines/canvas/groupSurface3d.ts?raw';
 
 import typesSource from '../src/engines/effects3d/types.ts?raw';
 import presetsSource from '../src/engines/effects3d/presets.ts?raw';
@@ -971,5 +988,353 @@ describe('Wave C — Interactive 3D Pointer-Follow Tilt, Dynamic Glare & Group 3
     expect(childCard.y).toBe(230);
   });
 });
+
+describe('Composite 3D & Lighting — Group, Component Instance, and Masked Layers', () => {
+  it('keeps groupSurface3d.ts strictly framework-independent and exposes full Inspector 3D UI for groups & components', () => {
+    expect(groupSurface3dSource).not.toMatch(/from\s+['"]preact/);
+    expect(groupSurface3dSource).not.toMatch(/from\s+['"]react/);
+    expect(groupSurface3dSource).not.toMatch(/\b(window|document)\./);
+
+    // Surface3DSection must not hide presets, lighting, bevel, or extrusion behind isGroup checks
+    expect(sectionUiSource).not.toContain('hideExtrusion={isGroup}');
+    expect(sectionUiSource).not.toContain('{!isGroup &&');
+    expect(sectionUiSource).toContain("selectedNode.type === 'group'");
+    expect(sectionUiSource).toContain("selectedNode.type === 'component-instance'");
+  });
+
+  it('routes group and component-instance with bevel/lighting/extrusion to composite SVG filters while skipping tilt-only zero-light groups', () => {
+    const groupFull: GroupNode = {
+      id: 'grp-full',
+      type: 'group',
+      name: '3D Group',
+      x: 40,
+      y: 40,
+      width: 240,
+      height: 160,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      surface3d: createSurface3DFromPreset('extruded-badge', true),
+    };
+    expect(hasSurface3DSvgFilterEffects(groupFull.surface3d)).toBe(true);
+    expect(nodeNeedsExportSvgSurface3DFilter(groupFull)).toBe(true);
+    expect(nodeHasStyleDefs(groupFull)).toBe(true);
+
+    // Group with ONLY tilt (depth=0, intensity=0, extrusion disabled) skips SVG filter overhead
+    const groupTiltOnly: GroupNode = {
+      ...groupFull,
+      id: 'grp-tilt-only',
+      surface3d: {
+        enabled: true,
+        preset: 'custom',
+        lighting: {
+          azimuth: 225,
+          elevation: 50,
+          intensity: 0,
+          specular: 0,
+          ambient: 50,
+          lightColor: '#FFFFFF',
+          shadowColor: '#0F172A',
+        },
+        bevel: { style: 'inner', depth: 0, softness: 40, strength: 0 },
+        tilt: { enabled: true, perspective: 900, rotateX: 12, rotateY: -12 },
+        interactive: {
+          enabled: true,
+          maxTilt: 14,
+          perspective: 900,
+          scaleOnHover: 1.03,
+          glare: true,
+          glareOpacity: 35,
+          speedMs: 220,
+        },
+      },
+    };
+    expect(hasSurface3DSvgFilterEffects(groupTiltOnly.surface3d)).toBe(false);
+    expect(nodeNeedsExportSvgSurface3DFilter(groupTiltOnly)).toBe(false);
+    // Tilt-only group can safely use ::after dynamic glare without interfering with SVG SourceAlpha
+    const tiltOnlyGlare = buildSurface3DSpecularOverlayRule('.grp-tilt', groupTiltOnly.surface3d, 'group');
+    expect(tiltOnlyGlare).not.toBeNull();
+    expect(tiltOnlyGlare!.declarations.join('\n')).toContain('radial-gradient');
+    // Filtered group must NOT emit rectangular ::after glare that would pollute SourceAlpha
+    expect(buildSurface3DSpecularOverlayRule('.grp-full', groupFull.surface3d, 'group')).toBeNull();
+
+    const compInst: ComponentInstanceNode = {
+      id: 'comp-inst-3d',
+      type: 'component-instance',
+      name: '3D Card Instance',
+      componentId: 'comp-master-1',
+      x: 100,
+      y: 100,
+      width: 260,
+      height: 180,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      overrides: {},
+      surface3d: createSurface3DFromPreset('isometric-card', true),
+    };
+    expect(hasSurface3DSvgFilterEffects(compInst.surface3d)).toBe(true);
+    expect(nodeNeedsExportSvgSurface3DFilter(compInst)).toBe(true);
+    expect(nodeHasStyleDefs(compInst)).toBe(true);
+  });
+
+  it('builds nested composite group render plans and conservative union filter bounds without mutating nodes', () => {
+    const plainGroup: GroupNode = {
+      id: 'g-plain',
+      type: 'group',
+      name: 'Plain Group',
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 200,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+    };
+    const childA: RectNode = { ...createRectNode(0), id: 'child-a', parentId: plainGroup.id, x: 10, y: 10, width: 80, height: 80 };
+    const plainMap = new Map<string, GroupNode | RectNode>([
+      [plainGroup.id, plainGroup],
+      [childA.id, childA],
+    ]);
+    // Fast path returns null when no group has active 3D SVG filter
+    expect(buildCompositeGroupRenderPlan([plainGroup, childA], plainMap)).toBeNull();
+
+    // Nested 3D groups partition cleanly into a composite hierarchy
+    const outerGroup: GroupNode = {
+      ...plainGroup,
+      id: 'g-outer',
+      x: 50,
+      y: 50,
+      width: 200,
+      height: 200,
+      surface3d: createSurface3DFromPreset('soft-clay', true),
+    };
+    const innerGroup: GroupNode = {
+      ...plainGroup,
+      id: 'g-inner',
+      parentId: outerGroup.id,
+      x: 80,
+      y: 80,
+      width: 100,
+      height: 100,
+      surface3d: createSurface3DFromPreset('extruded-badge', true),
+    };
+    const deepChild: RectNode = {
+      ...createRectNode(1),
+      id: 'deep-child',
+      parentId: innerGroup.id,
+      x: 90,
+      y: 90,
+      width: 260,
+      height: 180,
+    };
+    const siblingOutside: RectNode = {
+      ...createRectNode(2),
+      id: 'outside-rect',
+      x: 400,
+      y: 40,
+      width: 100,
+      height: 100,
+    };
+    const allNodes = [outerGroup, innerGroup, deepChild, siblingOutside];
+    const nodeById = new Map(allNodes.map((n) => [n.id, n]));
+    const plan = buildCompositeGroupRenderPlan(allNodes, nodeById);
+    expect(plan).not.toBeNull();
+    expect(plan).toHaveLength(2);
+    expect(plan![0].kind).toBe('filtered-group');
+    expect(plan![1].kind).toBe('node');
+    if (plan![0].kind === 'filtered-group') {
+      expect(plan![0].group.id).toBe('g-outer');
+      expect(plan![0].entries).toHaveLength(1);
+      const innerEntry = plan![0].entries[0];
+      expect(innerEntry.kind).toBe('filtered-group');
+      if (innerEntry.kind === 'filtered-group') {
+        expect(innerEntry.group.id).toBe('g-inner');
+        expect(innerEntry.stopAtAncestorId).toBe('g-outer');
+        expect(innerEntry.entries).toHaveLength(1);
+        expect(innerEntry.entries[0]).toMatchObject({
+          kind: 'node',
+          stopAtAncestorId: 'g-inner',
+        });
+      }
+    }
+
+    // Union bounds expand to include descendants extending beyond stored group box + bleed
+    const bounds = computeSurface3DNodeFilterBounds(outerGroup, allNodes, nodeById);
+    expect(bounds.x).toBeLessThan(50);
+    expect(bounds.y).toBeLessThan(50);
+    expect(bounds.x + bounds.width).toBeGreaterThan(deepChild.x + deepChild.width);
+    expect(bounds.y + bounds.height).toBeGreaterThan(deepChild.y + deepChild.height);
+
+    expect(stripInheritedClipIds(['mask-group', 'mask-child'], ['mask-group'])).toEqual(['mask-child']);
+  });
+
+  it('emits composite SVG <filter> defs and CSS filter: url(#...) for group and component-instance in HTML/CSS, Live Preview, and React TSX', () => {
+    const projectBase = createInitialProject();
+    const pageBase = projectBase.pages[0];
+
+    const masterRect: RectNode = {
+      ...createRectNode(0),
+      id: 'master-bg',
+      name: 'Master Bg',
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 120,
+    };
+    const masterComp: ComponentDefinition = {
+      id: 'comp-badge',
+      name: 'Badge Card',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      document: {
+        id: 'doc-comp-badge',
+        name: 'Badge Card',
+        width: 200,
+        height: 120,
+        background: 'transparent',
+        nodes: [masterRect],
+      },
+    };
+
+    const group3d: GroupNode = {
+      id: 'grp-hero-3d',
+      type: 'group',
+      name: 'Hero Cluster',
+      x: 40,
+      y: 40,
+      width: 220,
+      height: 160,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      surface3d: createSurface3DFromPreset('extruded-badge', true),
+    };
+    const groupChildMaskBase: RectNode = {
+      ...createRectNode(1),
+      id: 'mask-base-in-grp',
+      name: 'Mask Base',
+      parentId: group3d.id,
+      x: 50,
+      y: 50,
+      width: 140,
+      height: 100,
+    };
+    const groupChildClipped: RectNode = {
+      ...createRectNode(2),
+      id: 'clipped-in-grp',
+      name: 'Clipped Layer',
+      parentId: group3d.id,
+      clipMaskBaseId: groupChildMaskBase.id,
+      x: 60,
+      y: 60,
+      width: 140,
+      height: 100,
+    };
+    const compInstance3d: ComponentInstanceNode = {
+      id: 'inst-badge-3d',
+      type: 'component-instance',
+      name: 'Badge Instance',
+      componentId: masterComp.id,
+      x: 320,
+      y: 40,
+      width: 200,
+      height: 120,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      overrides: {},
+      surface3d: createSurface3DFromPreset('isometric-card', true),
+    };
+
+    const projActive = {
+      ...projectBase,
+      components: [masterComp],
+      pages: [
+        {
+          ...pageBase,
+          document: {
+            ...pageBase.document,
+            nodes: [group3d, groupChildMaskBase, groupChildClipped, compInstance3d],
+          },
+        },
+      ],
+    };
+    expect(validateProject(projActive).ok).toBe(true);
+
+    // HTML / CSS export
+    const htmlOut = compilePageHtmlCss(projActive, projActive.pages[0]);
+    const groupFilterId = buildSurface3DFilterId('index', group3d.id);
+    const instFilterId = buildSurface3DFilterId('index', compInstance3d.id);
+    expect(htmlOut.htmlFile.content).toContain(`id="${groupFilterId}"`);
+    expect(htmlOut.htmlFile.content).toContain(`id="${instFilterId}"`);
+    expect(htmlOut.cssFile.content).toContain(`filter: url(#${groupFilterId});`);
+    expect(htmlOut.cssFile.content).toContain(`filter: url(#${instFilterId});`);
+    expect(htmlOut.cssFile.content).toContain('rotateX(');
+
+    // Live Preview
+    const liveHtml = buildLivePreviewHtml(projActive);
+    expect(liveHtml).toContain(`id="${groupFilterId}"`);
+    expect(liveHtml).toContain(`id="${instFilterId}"`);
+    expect(liveHtml).toContain(`filter: url(#${groupFilterId});`);
+    expect(liveHtml).toContain(`filter: url(#${instFilterId});`);
+
+    // React TSX export wraps component-instance in dedicated container div + emits filter defs
+    const reactFiles = compileReactProjectFiles(projActive);
+    const pageTsx = reactFiles.find((f) => f.path.startsWith('src/pages/') && f.path.endsWith('.tsx'));
+    expect(pageTsx).toBeTruthy();
+    expect(pageTsx!.content).toContain(`id="${groupFilterId}"`);
+    expect(pageTsx!.content).toContain(`id="${instFilterId}"`);
+    expect(pageTsx!.content).toContain(`data-folio-id="${compInstance3d.id}"`);
+    expect(pageTsx!.content).toContain(`data-folio-component="${masterComp.id}"`);
+
+    // Zero output diff when surface3d is disabled on group and component-instance
+    const projDisabled = {
+      ...projActive,
+      pages: [
+        {
+          ...pageBase,
+          document: {
+            ...pageBase.document,
+            nodes: [
+              { ...group3d, surface3d: { ...group3d.surface3d!, enabled: false } },
+              groupChildMaskBase,
+              groupChildClipped,
+              { ...compInstance3d, surface3d: { ...compInstance3d.surface3d!, enabled: false } },
+            ],
+          },
+        },
+      ],
+    };
+    const projOmitted = {
+      ...projActive,
+      pages: [
+        {
+          ...pageBase,
+          document: {
+            ...pageBase.document,
+            nodes: [
+              { ...group3d, surface3d: undefined },
+              groupChildMaskBase,
+              groupChildClipped,
+              { ...compInstance3d, surface3d: undefined },
+            ],
+          },
+        },
+      ],
+    };
+    const htmlDis = compilePageHtmlCss(projDisabled, projDisabled.pages[0]);
+    const htmlOm = compilePageHtmlCss(projOmitted, projOmitted.pages[0]);
+    expect(htmlDis.htmlFile.content).toBe(htmlOm.htmlFile.content);
+    expect(htmlDis.cssFile.content).toBe(htmlOm.cssFile.content);
+    expect(htmlOm.htmlFile.content).not.toContain('--s3d--');
+  });
+});
+
 
 

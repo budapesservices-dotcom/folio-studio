@@ -296,7 +296,9 @@ export function buildSurface3DSpecularOverlayRule(
   surface3d: NodeSurface3D | undefined,
   nodeType: DesignNode['type'],
 ): Surface3DSpecularOverlayRule | null {
-  if (!shouldUseCssSurface3D(nodeType)) {
+  const isCssSurface = shouldUseCssSurface3D(nodeType);
+  const isCompositeContainer = nodeType === 'group' || nodeType === 'component-instance';
+  if (!isCssSurface && !isCompositeContainer) {
     return null;
   }
   const css = emitSurface3DCss(surface3d);
@@ -310,6 +312,33 @@ export function buildSurface3DSpecularOverlayRule(
   const hasDynamicGlare = Boolean(
     interactiveCfg && interactiveCfg.glare && interactiveCfg.glareOpacity > 0,
   );
+
+  // For group/component-instance containers, static lighting & bevel are rendered
+  // via composite SVG <filter> on the true child silhouette. Only emit ::after
+  // dynamic glare when no SVG filter is active (tilt-only + interactive hover),
+  // avoiding any rectangular ::after alpha feeding into SVG SourceAlpha.
+  if (isCompositeContainer) {
+    const cfg = clampSurface3D(surface3d!);
+    const hasSvgFilter =
+      isSurface3DExtrusionActive(cfg) ||
+      (cfg.bevel.depth > 0.01 && cfg.bevel.strength > 0.01) ||
+      cfg.lighting.intensity > 0.01;
+    if (hasSvgFilter || !hasDynamicGlare) {
+      return null;
+    }
+    return {
+      selector: `${selector}::after`,
+      declarations: [
+        'content: "";',
+        'position: absolute;',
+        'inset: 0;',
+        'border-radius: inherit;',
+        'pointer-events: none;',
+        'background: radial-gradient(circle at var(--f3d-gx, 50%) var(--f3d-gy, 50%), rgba(255, 255, 255, var(--f3d-go, 0)) 0%, rgba(255, 255, 255, 0) 68%);',
+      ],
+    };
+  }
+
   const bgLayers: string[] = [];
   if (hasDynamicGlare) {
     bgLayers.push(

@@ -42,6 +42,7 @@ import {
   buildSurface3DInteractiveMarkupAttrs,
   buildSurface3DSvgFilterDefsLines,
   hasAnyInteractive3DNode,
+  isSurface3DActive,
   isSurface3DInteractiveActive,
 } from '../effects3d';
 import {
@@ -417,6 +418,7 @@ function buildPageReactFile(
         const needsInteractiveWrapper =
           needsScale
           || animatedNodeIds.has(node.id)
+          || isSurface3DActive(node.surface3d)
           || isSurface3DInteractiveActive(node.surface3d)
           || instanceEventAttrs.length > 0
           || instanceDynamicVisible

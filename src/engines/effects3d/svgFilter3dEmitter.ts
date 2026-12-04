@@ -37,8 +37,26 @@ export function buildSurface3DFilterId(prefix: string, nodeId: string): string {
 }
 
 /**
+ * Returns true when a node's `surface3d` config actually contributes SVG filter
+ * visuals (bevel/emboss, directional lighting, or physical 3D extrusion).
+ * Strictly false when disabled or when ONLY tilt/interactive hover is active
+ * with zero bevel depth, zero lighting intensity, and no extrusion.
+ */
+export function hasSurface3DSvgFilterEffects(
+  surface3d: NodeSurface3D | undefined,
+): boolean {
+  if (!isSurface3DActive(surface3d)) return false;
+  const cfg = clampSurface3D(surface3d);
+  if (isSurface3DExtrusionActive(cfg)) return true;
+  if (cfg.bevel.depth > 0.01 && cfg.bevel.strength > 0.01) return true;
+  if (cfg.lighting.intensity > 0.01) return true;
+  return false;
+}
+
+/**
  * Returns true if the node requires an SVG `<filter>` in HTML/CSS/React export
- * (i.e. vector `path`, `image`, `text` with bevel/lighting, or morph-rendered SVG shape).
+ * (i.e. `group`, `component-instance`, vector `path`, `image`, `text` with
+ * bevel/lighting, or morph-rendered SVG shape).
  * Purely extruded `text` with bevel depth 0 and lighting intensity 0 uses crisp CSS `text-shadow`.
  */
 export function nodeNeedsExportSvgSurface3DFilter(
@@ -46,7 +64,9 @@ export function nodeNeedsExportSvgSurface3DFilter(
   options?: { readonly isMorphRenderedAsSvg?: boolean },
 ): boolean {
   if (!isSurface3DActive(node.surface3d)) return false;
-  if (node.type === 'group' || node.type === 'component-instance') return false;
+  if (node.type === 'group' || node.type === 'component-instance') {
+    return hasSurface3DSvgFilterEffects(node.surface3d);
+  }
   if (options?.isMorphRenderedAsSvg) return true;
   if (node.type === 'text') {
     const hasBevelOrLight =
@@ -109,6 +129,7 @@ export function computeSurface3DSvgFilterParams(
   const ambientNorm = lighting.ambient / 100;
   const strengthNorm = bevel.strength / 100;
   const softnessNorm = bevel.softness / 100;
+  const hasBevel = bevel.depth > 0.01 && bevel.strength > 0.01;
 
   const blurStdDev = round3d(Math.max(0.6, bevel.depth * (0.22 + softnessNorm * 0.52)));
   const surfaceScale = round3d(Math.max(0.5, bevel.depth * (0.28 + strengthNorm * 0.55)));
@@ -125,11 +146,15 @@ export function computeSurface3DSvgFilterParams(
   const bevelShadowDy = round3d(vec.shadowOffsetY * offsetMag);
   const bevelBlurStdDev = round3d(Math.max(0.5, bevel.depth * (0.16 + softnessNorm * 0.72)));
 
-  const hiAlpha = Math.min(0.84, (0.2 + strengthNorm * 0.42 + specularNorm * 0.22) * intensityNorm);
-  const shAlpha = Math.min(
-    0.72,
-    (0.18 + strengthNorm * 0.44) * intensityNorm * (1.12 - ambientNorm * 0.48),
-  );
+  const hiAlpha = hasBevel
+    ? Math.min(0.84, (0.2 + strengthNorm * 0.42 + specularNorm * 0.22) * intensityNorm)
+    : 0;
+  const shAlpha = hasBevel
+    ? Math.min(
+        0.72,
+        (0.18 + strengthNorm * 0.44) * intensityNorm * (1.12 - ambientNorm * 0.48),
+      )
+    : 0;
 
   const specularOpacity = round3d(
     Math.min(0.82, specularNorm * intensityNorm * (bevel.style === 'glass-rim' ? 0.92 : 0.68)),
@@ -137,7 +162,7 @@ export function computeSurface3DSvgFilterParams(
   const diffuseOpacity = round3d(Math.min(0.45, intensityNorm * strengthNorm * 0.38));
 
   const outerShadow =
-    bevel.style === 'outer' || bevel.style === 'pillow' || bevel.style === 'glass-rim'
+    hasBevel && (bevel.style === 'outer' || bevel.style === 'pillow' || bevel.style === 'glass-rim')
       ? {
           dx: round3d(
             vec.outerShadowOffsetX *
@@ -159,7 +184,7 @@ export function computeSurface3DSvgFilterParams(
       : null;
 
   const outerHighlight =
-    bevel.style === 'pillow'
+    hasBevel && bevel.style === 'pillow'
       ? {
           dx: round3d(-vec.outerShadowOffsetX * Math.max(1, offsetMag * 0.55)),
           dy: round3d(-vec.outerShadowOffsetY * Math.max(1, offsetMag * 0.55)),

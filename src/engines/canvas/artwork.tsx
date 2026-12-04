@@ -12,6 +12,7 @@ import type {
   DocumentRigPoseInput,
   FillPaint,
   FolioDocument,
+  GroupNode,
   ImageFitMode,
   ImageNode,
   PathNode,
@@ -63,11 +64,16 @@ import {
 import {
   buildSurface3DFilterId,
   computeCanvasTiltTransformProps,
-  computeSurface3DFilterBleed,
   computeSurface3DSvgFilterParams,
-  isSurface3DActive,
+  hasSurface3DSvgFilterEffects,
   resolveNodeSolidFillColor,
 } from '../effects3d';
+import {
+  buildCompositeGroupRenderPlan,
+  computeSurface3DNodeFilterBounds,
+  stripInheritedClipIds,
+  type CompositeRenderEntry,
+} from './groupSurface3d';
 
 export type PrimitiveNode = Exclude<DesignNode, ComponentInstanceNode>;
 export type InstanceRigPoseMap = Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
@@ -436,22 +442,13 @@ function NodeStyleDefs({
       }
     }
 
-    if (
-      node.type !== 'group' &&
-      node.type !== 'component-instance' &&
-      isSurface3DActive(node.surface3d)
-    ) {
+    if (hasSurface3DSvgFilterEffects(node.surface3d)) {
       const p = computeSurface3DSvgFilterParams(node.surface3d, {
         baseFillColor: resolveNodeSolidFillColor(node),
       });
       if (p.active) {
         const s3dFilterId = buildSurface3DFilterId(maskPrefix, node.id);
-        const bleed = computeSurface3DFilterBleed(node.surface3d);
-        const strokePad =
-          node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse' || node.type === 'path'
-            ? Math.ceil(node.style.strokeWidth || 0)
-            : 0;
-        const pad = bleed + strokePad;
+        const bounds = computeSurface3DNodeFilterBounds(node, nodes);
         const extrusionStepsReversed = p.extrusion
           ? [...p.extrusion.steps].reverse().map((step, revIdx) => ({
               step,
@@ -463,10 +460,10 @@ function NodeStyleDefs({
             key={s3dFilterId}
             id={s3dFilterId}
             filterUnits="userSpaceOnUse"
-            x={node.x - pad}
-            y={node.y - pad}
-            width={Math.max(1, node.width) + pad * 2}
-            height={Math.max(1, node.height) + pad * 2}
+            x={bounds.x}
+            y={bounds.y}
+            width={bounds.width}
+            height={bounds.height}
             color-interpolation-filters="sRGB"
           >
             <feGaussianBlur in="SourceAlpha" stdDeviation={p.blurStdDev} result="s3d_blur" />
@@ -687,6 +684,7 @@ export function NodeShape({
   assetById,
   nodeOverrides,
   overrideIdPrefix = '',
+  skipSurface3DFilter = false,
 }: {
   node: PrimitiveNode;
   mask?: boolean;
@@ -695,6 +693,7 @@ export function NodeShape({
   assetById?: ReadonlyMap<string, AssetReference>;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   overrideIdPrefix?: string;
+  skipSurface3DFilter?: boolean;
 }) {
   const scopedNodeId = overrideIdPrefix ? `${overrideIdPrefix}${rawNode.id}` : rawNode.id;
   const activeOverride = nodeOverrides?.[scopedNodeId];
@@ -709,7 +708,7 @@ export function NodeShape({
     ? `url(#${buildSvgFilterId(maskPrefix, node.id)})`
     : undefined;
   const surface3dFilterAttr =
-    !mask && node.type !== 'group' && isSurface3DActive(node.surface3d)
+    !mask && !skipSurface3DFilter && node.type !== 'group' && hasSurface3DSvgFilterEffects(node.surface3d)
       ? `url(#${buildSurface3DFilterId(maskPrefix, node.id)})`
       : undefined;
   const surface3dTiltProps = !mask
@@ -1446,6 +1445,13 @@ export function ClipMaskArtwork({
       nodeOverrides,
       overrideIdPrefix,
     );
+    const compTiltProps = computeCanvasTiltTransformProps(
+      node.surface3d,
+      node.x + node.width / 2,
+      node.y + node.height / 2,
+    );
+    const effectiveCompTransform =
+      [compTiltProps?.svgTransform, transform].filter(Boolean).join(' ') || undefined;
     if (!component || visited.has(node.componentId) || depth >= MAX_COMPONENT_RECURSION_DEPTH) {
       return (
         <rect
@@ -1456,7 +1462,7 @@ export function ClipMaskArtwork({
           height={node.height}
           fill={maskFill}
           opacity={node.opacity}
-          transform={transform}
+          transform={effectiveCompTransform}
         />
       );
     }
@@ -1491,7 +1497,7 @@ export function ClipMaskArtwork({
     const states = getEffectiveLayerStates(visibleChildren);
     const instanceMaskPrefix = `${maskPrefix}-instmask-${sanitizeMaskIdSegment(node.id)}`;
     return (
-      <g data-mask-base-id={scopedMaskBaseId} transform={transform} opacity={effectiveInstanceNode.opacity}>
+      <g data-mask-base-id={scopedMaskBaseId} transform={effectiveCompTransform} opacity={effectiveInstanceNode.opacity}>
         <g transform={`translate(${node.x} ${node.y}) scale(${scaleX} ${scaleY})`}>
           <defs>
             <DocumentMaskDefs
@@ -1904,6 +1910,7 @@ export function NodeArtwork({
   nodeOverrides,
   instanceRigPosesByPath,
   overrideIdPrefix = '',
+  skipSurface3DFilter = false,
 }: {
   node: DesignNode;
   components?: ComponentDefinition[];
@@ -1919,6 +1926,7 @@ export function NodeArtwork({
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
+  skipSurface3DFilter?: boolean;
 }) {
   const resolvedAssets = getAssetById(assets, assetById);
 
@@ -1939,6 +1947,15 @@ export function NodeArtwork({
     const filterAttr = hasSvgFilterEffects(node)
       ? `url(#${buildSvgFilterId(maskPrefix, node.id)})`
       : undefined;
+    const surface3dFilterAttr =
+      !skipSurface3DFilter && hasSurface3DSvgFilterEffects(node.surface3d)
+        ? `url(#${buildSurface3DFilterId(maskPrefix, node.id)})`
+        : undefined;
+    const surface3dTiltProps = computeCanvasTiltTransformProps(
+      node.surface3d,
+      node.x + node.width / 2,
+      node.y + node.height / 2,
+    );
     const blendStyle = node.blendMode && node.blendMode !== 'normal'
       ? { mixBlendMode: node.blendMode }
       : undefined;
@@ -1973,14 +1990,20 @@ export function NodeArtwork({
     const childFrameClipMap = buildFrameClipAncestorMap(resolvedChildren, childNodeById);
     const childStates = getEffectiveLayerStates(resolvedChildren);
     const instanceMaskPrefix = `${maskPrefix}-inst-${sanitizeMaskIdSegment(node.id)}`;
-    return (
+    const visibleChildRenderNodes = getLayerRenderOrder(resolvedChildren).filter((child) => {
+      if (!childStates.get(child.id)?.visible) return false;
+      const maskIds = childClipMaskMap.get(child.id) ?? [];
+      return maskIds.every((baseId) => childStates.get(baseId)?.visible);
+    });
+    const childCompositePlan = buildCompositeGroupRenderPlan(visibleChildRenderNodes, childNodeById);
+    const instanceBody = (
       <g
         data-node-id={emitNodeId ? node.id : undefined}
         data-animated-component={component?.animations?.length ? 'true' : undefined}
         data-disabled={nodeOverrides?.[scopedInstanceId]?.disabled ? 'true' : undefined}
         transform={transform}
         opacity={effectiveInstanceNode.opacity}
-        filter={filterAttr}
+        filter={filterAttr ?? surface3dFilterAttr}
         style={blendStyle}
         class="canvas-node component-instance-artwork"
       >
@@ -2015,35 +2038,50 @@ export function NodeArtwork({
               fill="transparent"
               pointer-events="all"
             />
-            {getLayerRenderOrder(resolvedChildren)
-              .filter((child) => {
-                if (!childStates.get(child.id)?.visible) return false;
-                const maskIds = childClipMaskMap.get(child.id) ?? [];
-                return maskIds.every((baseId) => childStates.get(baseId)?.visible);
-              })
-              .map((effective) => (
-                <MaskedNodeArtwork
-                  key={effective.id}
-                  node={effective}
-                  nodes={resolvedChildren}
-                  components={components}
-                  assets={assets}
-                  maskPrefix={instanceMaskPrefix}
-                  emitNodeId={false}
-                  nodeById={childNodeById}
-                  clipMaskMap={childClipMaskMap}
-                  frameClipMap={childFrameClipMap}
-                  componentById={resolvedComponents}
-                  assetById={resolvedAssets}
-                  tokens={tokens}
-                  visitedComponentIds={nextVisited}
-                  depth={depth + 1}
-                  animationTimeMs={animationTimeMs}
-                  nodeOverrides={nodeOverrides}
-                  instanceRigPosesByPath={instanceRigPosesByPath}
-                  overrideIdPrefix={childOverridePrefix}
-                />
-              ))}
+            {childCompositePlan
+              ? renderCompositeDocumentEntries({
+                  entries: childCompositePlan,
+                  nodes: resolvedChildren,
+                  components,
+                  assets,
+                  maskPrefix: instanceMaskPrefix,
+                  emitNodeId: false,
+                  nodeById: childNodeById,
+                  clipMaskMap: childClipMaskMap,
+                  frameClipMap: childFrameClipMap,
+                  componentById: resolvedComponents,
+                  assetById: resolvedAssets,
+                  tokens,
+                  visitedComponentIds: nextVisited,
+                  depth: depth + 1,
+                  animationTimeMs,
+                  nodeOverrides,
+                  instanceRigPosesByPath,
+                  overrideIdPrefix: childOverridePrefix,
+                })
+              : visibleChildRenderNodes.map((effective) => (
+                  <MaskedNodeArtwork
+                    key={effective.id}
+                    node={effective}
+                    nodes={resolvedChildren}
+                    components={components}
+                    assets={assets}
+                    maskPrefix={instanceMaskPrefix}
+                    emitNodeId={false}
+                    nodeById={childNodeById}
+                    clipMaskMap={childClipMaskMap}
+                    frameClipMap={childFrameClipMap}
+                    componentById={resolvedComponents}
+                    assetById={resolvedAssets}
+                    tokens={tokens}
+                    visitedComponentIds={nextVisited}
+                    depth={depth + 1}
+                    animationTimeMs={animationTimeMs}
+                    nodeOverrides={nodeOverrides}
+                    instanceRigPosesByPath={instanceRigPosesByPath}
+                    overrideIdPrefix={childOverridePrefix}
+                  />
+                ))}
           </g>
         ) : (
           <rect
@@ -2060,6 +2098,17 @@ export function NodeArtwork({
         )}
       </g>
     );
+    const filteredInstance =
+      filterAttr && surface3dFilterAttr ? (
+        <g filter={surface3dFilterAttr}>{instanceBody}</g>
+      ) : (
+        instanceBody
+      );
+    return surface3dTiltProps ? (
+      <g transform={surface3dTiltProps.svgTransform}>{filteredInstance}</g>
+    ) : (
+      filteredInstance
+    );
   }
 
   return (
@@ -2070,6 +2119,7 @@ export function NodeArtwork({
         assetById={resolvedAssets}
         nodeOverrides={nodeOverrides}
         overrideIdPrefix={overrideIdPrefix}
+        skipSurface3DFilter={skipSurface3DFilter}
       />
     </g>
   );
@@ -2088,6 +2138,7 @@ export function MaskedNodeArtwork({
   resolvedMaskIds,
   resolvedFrameIds,
   resolvedAncestorTransforms,
+  stopAtAncestorId,
   componentById,
   assetById,
   tokens,
@@ -2110,6 +2161,7 @@ export function MaskedNodeArtwork({
   resolvedMaskIds?: readonly string[];
   resolvedFrameIds?: readonly string[];
   resolvedAncestorTransforms?: readonly string[];
+  stopAtAncestorId?: string;
   componentById?: ReadonlyMap<string, ComponentDefinition>;
   assetById?: ReadonlyMap<string, AssetReference>;
   tokens?: DesignTokenCollection;
@@ -2137,7 +2189,10 @@ export function MaskedNodeArtwork({
       resolvedNodeById!,
       nodeOverrides,
       overrideIdPrefix,
+      stopAtAncestorId,
     );
+  const applySurface3DOutsideMask =
+    maskIds.length > 0 && node.type !== 'group' && hasSurface3DSvgFilterEffects(node.surface3d);
   const baseArtwork = (
     <NodeArtwork
       node={node}
@@ -2154,6 +2209,7 @@ export function MaskedNodeArtwork({
       nodeOverrides={nodeOverrides}
       instanceRigPosesByPath={instanceRigPosesByPath}
       overrideIdPrefix={overrideIdPrefix}
+      skipSurface3DFilter={applySurface3DOutsideMask}
     />
   );
   const groupTransformed = ancestorGroupTransforms.reduceRight(
@@ -2164,7 +2220,7 @@ export function MaskedNodeArtwork({
     (artwork, frameId) => <g clip-path={`url(#${buildFrameClipElementId(maskPrefix, frameId)})`}>{artwork}</g>,
     groupTransformed,
   );
-  return maskIds.reduceRight(
+  const masked = maskIds.reduceRight(
     (artwork, maskId) => {
       const isOutside = maskId === node.clipMaskBaseId && node.clipMaskMode === 'outside';
       const urlId = isOutside
@@ -2174,6 +2230,212 @@ export function MaskedNodeArtwork({
     },
     frameClipped,
   );
+  if (applySurface3DOutsideMask) {
+    return (
+      <g filter={`url(#${buildSurface3DFilterId(maskPrefix, node.id)})`}>
+        {masked}
+      </g>
+    );
+  }
+  return masked;
+}
+
+export function Surface3DFilteredGroupWrapper({
+  group,
+  maskPrefix,
+  nodeById,
+  clipMaskMap,
+  frameClipMap,
+  stopAtAncestorId,
+  inheritedMaskIds = [],
+  inheritedFrameIds = [],
+  nodeOverrides,
+  overrideIdPrefix = '',
+  children,
+}: {
+  group: GroupNode;
+  maskPrefix: string;
+  nodeById: ReadonlyMap<string, DesignNode>;
+  clipMaskMap: ReadonlyMap<string, string[]>;
+  frameClipMap: ReadonlyMap<string, string[]>;
+  stopAtAncestorId?: string;
+  inheritedMaskIds?: readonly string[];
+  inheritedFrameIds?: readonly string[];
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  overrideIdPrefix?: string;
+  children: JSX.Element | (JSX.Element | null)[];
+}) {
+  const allGroupMaskIds = clipMaskMap.get(group.id) ?? [];
+  const allGroupFrameIds = frameClipMap.get(group.id) ?? [];
+  const localGroupMaskIds = stripInheritedClipIds(allGroupMaskIds, inheritedMaskIds);
+  const localGroupFrameIds = stripInheritedClipIds(allGroupFrameIds, inheritedFrameIds);
+  const ancestorTransforms = group.parentId
+    ? getAncestorGroupSvgTransforms(group, nodeById, nodeOverrides, overrideIdPrefix, stopAtAncestorId)
+    : [];
+  const { svgTransform: groupRuntimeTransform } = resolveNodeEffectiveSvgTransform(
+    group,
+    nodeOverrides,
+    overrideIdPrefix,
+  );
+  const groupTiltProps = computeCanvasTiltTransformProps(
+    group.surface3d,
+    group.x + group.width / 2,
+    group.y + group.height / 2,
+  );
+  const groupOwnTransforms = [groupRuntimeTransform, groupTiltProps?.svgTransform].filter(
+    (value): value is string => Boolean(value),
+  );
+  const combinedTransforms = [...ancestorTransforms, ...groupOwnTransforms];
+
+  let wrapped: JSX.Element = (
+    <g
+      data-surface3d-group={group.id}
+      opacity={group.opacity < 1 ? group.opacity : undefined}
+      filter={`url(#${buildSurface3DFilterId(maskPrefix, group.id)})`}
+    >
+      {children}
+    </g>
+  );
+
+  if (localGroupMaskIds.length > 0) {
+    const maskedInner = localGroupMaskIds.reduceRight<JSX.Element>(
+      (acc, maskId) => {
+        const isOutside = maskId === group.clipMaskBaseId && group.clipMaskMode === 'outside';
+        const urlId = isOutside
+          ? buildOutsideMaskElementId(maskPrefix, maskId)
+          : buildMaskElementId(maskPrefix, maskId);
+        return <g mask={`url(#${urlId})`}>{acc}</g>;
+      },
+      <g opacity={group.opacity < 1 ? group.opacity : undefined}>{children}</g>,
+    );
+    wrapped = (
+      <g
+        data-surface3d-group={group.id}
+        filter={`url(#${buildSurface3DFilterId(maskPrefix, group.id)})`}
+      >
+        {maskedInner}
+      </g>
+    );
+  }
+
+  const frameClipped = localGroupFrameIds.reduceRight<JSX.Element>(
+    (acc, frameId) => <g clip-path={`url(#${buildFrameClipElementId(maskPrefix, frameId)})`}>{acc}</g>,
+    wrapped,
+  );
+
+  return combinedTransforms.reduceRight<JSX.Element>(
+    (acc, t) => <g transform={t}>{acc}</g>,
+    frameClipped,
+  );
+}
+
+function renderCompositeDocumentEntries(params: {
+  readonly entries: readonly CompositeRenderEntry[];
+  readonly nodes: DesignNode[];
+  readonly components: ComponentDefinition[];
+  readonly assets?: readonly AssetReference[];
+  readonly maskPrefix: string;
+  readonly emitNodeId?: boolean;
+  readonly nodeById: ReadonlyMap<string, DesignNode>;
+  readonly clipMaskMap: ReadonlyMap<string, string[]>;
+  readonly frameClipMap: ReadonlyMap<string, string[]>;
+  readonly componentById: ReadonlyMap<string, ComponentDefinition>;
+  readonly assetById?: ReadonlyMap<string, AssetReference>;
+  readonly tokens?: DesignTokenCollection;
+  readonly visitedComponentIds?: ReadonlySet<string>;
+  readonly depth?: number;
+  readonly animationTimeMs?: number;
+  readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  readonly instanceRigPosesByPath?: InstanceRigPoseMap;
+  readonly overrideIdPrefix?: string;
+  readonly inheritedMaskIds?: readonly string[];
+  readonly inheritedFrameIds?: readonly string[];
+}): JSX.Element[] {
+  const {
+    entries,
+    nodes,
+    components,
+    assets,
+    maskPrefix,
+    emitNodeId = true,
+    nodeById,
+    clipMaskMap,
+    frameClipMap,
+    componentById,
+    assetById,
+    tokens,
+    visitedComponentIds,
+    depth = 0,
+    animationTimeMs,
+    nodeOverrides,
+    instanceRigPosesByPath,
+    overrideIdPrefix = '',
+    inheritedMaskIds = [],
+    inheritedFrameIds = [],
+  } = params;
+
+  return entries.map((entry) => {
+    if (entry.kind === 'node') {
+      const { node, stopAtAncestorId } = entry;
+      const resolvedMaskIds = stripInheritedClipIds(clipMaskMap.get(node.id) ?? [], inheritedMaskIds);
+      const resolvedFrameIds = stripInheritedClipIds(frameClipMap.get(node.id) ?? [], inheritedFrameIds);
+      const resolvedAncestorTransforms = node.parentId
+        ? getAncestorGroupSvgTransforms(node, nodeById, nodeOverrides, overrideIdPrefix, stopAtAncestorId)
+        : [];
+      return (
+        <MaskedNodeArtwork
+          key={node.id}
+          node={node}
+          nodes={nodes}
+          components={components}
+          assets={assets}
+          maskPrefix={maskPrefix}
+          emitNodeId={emitNodeId}
+          nodeById={nodeById}
+          resolvedMaskIds={resolvedMaskIds}
+          resolvedFrameIds={resolvedFrameIds}
+          resolvedAncestorTransforms={resolvedAncestorTransforms}
+          componentById={componentById}
+          assetById={assetById}
+          tokens={tokens}
+          visitedComponentIds={visitedComponentIds}
+          depth={depth}
+          animationTimeMs={animationTimeMs}
+          nodeOverrides={nodeOverrides}
+          instanceRigPosesByPath={instanceRigPosesByPath}
+          overrideIdPrefix={overrideIdPrefix}
+        />
+      );
+    }
+
+    const { group, stopAtAncestorId, entries: childEntries } = entry;
+    const allGroupMaskIds = clipMaskMap.get(group.id) ?? [];
+    const allGroupFrameIds = frameClipMap.get(group.id) ?? [];
+    const childrenContent = renderCompositeDocumentEntries({
+      ...params,
+      entries: childEntries,
+      inheritedMaskIds: allGroupMaskIds,
+      inheritedFrameIds: allGroupFrameIds,
+    });
+
+    return (
+      <Surface3DFilteredGroupWrapper
+        key={`s3d-group-${group.id}`}
+        group={group}
+        maskPrefix={maskPrefix}
+        nodeById={nodeById}
+        clipMaskMap={clipMaskMap}
+        frameClipMap={frameClipMap}
+        stopAtAncestorId={stopAtAncestorId}
+        inheritedMaskIds={inheritedMaskIds}
+        inheritedFrameIds={inheritedFrameIds}
+        nodeOverrides={nodeOverrides}
+        overrideIdPrefix={overrideIdPrefix}
+      >
+        {childrenContent}
+      </Surface3DFilteredGroupWrapper>
+    );
+  });
 }
 
 export function DocumentArtworkContent({
@@ -2210,6 +2472,13 @@ export function DocumentArtworkContent({
   const layerStates = getEffectiveLayerStates(canvasNodes);
   const componentById = getComponentById(components);
   const assetById = getAssetById(assets);
+  const visibleRenderNodes = getLayerRenderOrder(canvasNodes).filter((node) => {
+    const state = layerStates.get(node.id);
+    if (!state?.visible) return false;
+    const maskIds = clipMaskMap.get(node.id) ?? [];
+    return maskIds.every((baseId) => layerStates.get(baseId)?.visible);
+  });
+  const compositePlan = buildCompositeGroupRenderPlan(visibleRenderNodes, nodeById);
   return (
     <>
       <defs>
@@ -2233,32 +2502,42 @@ export function DocumentArtworkContent({
       {document.background !== '#00000000' && document.background !== 'transparent' && (
         <rect x="0" y="0" width={document.width} height={document.height} fill={document.background} />
       )}
-      {getLayerRenderOrder(canvasNodes)
-        .filter((node) => {
-          const state = layerStates.get(node.id);
-          if (!state?.visible) return false;
-          const maskIds = clipMaskMap.get(node.id) ?? [];
-          return maskIds.every((baseId) => layerStates.get(baseId)?.visible);
-        })
-        .map((node) => (
-          <MaskedNodeArtwork
-            key={node.id}
-            node={node}
-            nodes={canvasNodes}
-            components={components}
-            assets={assets}
-            maskPrefix={maskPrefix}
-            nodeById={nodeById}
-            clipMaskMap={clipMaskMap}
-            frameClipMap={frameClipMap}
-            componentById={componentById}
-            assetById={assetById}
-            tokens={tokens}
-            animationTimeMs={animationTimeMs}
-            nodeOverrides={nodeOverrides}
-            instanceRigPosesByPath={instanceRigPosesByPath}
-          />
-        ))}
+      {compositePlan
+        ? renderCompositeDocumentEntries({
+            entries: compositePlan,
+            nodes: canvasNodes,
+            components,
+            assets,
+            maskPrefix,
+            nodeById,
+            clipMaskMap,
+            frameClipMap,
+            componentById,
+            assetById,
+            tokens,
+            animationTimeMs,
+            nodeOverrides,
+            instanceRigPosesByPath,
+          })
+        : visibleRenderNodes.map((node) => (
+            <MaskedNodeArtwork
+              key={node.id}
+              node={node}
+              nodes={canvasNodes}
+              components={components}
+              assets={assets}
+              maskPrefix={maskPrefix}
+              nodeById={nodeById}
+              clipMaskMap={clipMaskMap}
+              frameClipMap={frameClipMap}
+              componentById={componentById}
+              assetById={assetById}
+              tokens={tokens}
+              animationTimeMs={animationTimeMs}
+              nodeOverrides={nodeOverrides}
+              instanceRigPosesByPath={instanceRigPosesByPath}
+            />
+          ))}
     </>
   );
 }
