@@ -1264,6 +1264,7 @@ export function buildLivePreviewHtml(
     `html, body { margin: 0; padding: 0; width: 100%; min-height: 100%; min-height: 100dvh; overflow-x: hidden; background: ${bodyBg}; color: var(--text-primary, #1d1f28); font-family: system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }`,
     'a { color: inherit; text-decoration: none; }',
     'button { font: inherit; text-align: inherit; cursor: pointer; background: none; border: none; padding: 0; }',
+    'input { font: inherit; color: inherit; background: none; border: none; padding: 0; }',
   ].join('\n');
 
   const combinedStyles = [

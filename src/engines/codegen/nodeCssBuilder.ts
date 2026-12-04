@@ -35,6 +35,7 @@ import {
 import { sanitizeCssValue } from './sanitize';
 import {
   getNodeBorderInset,
+  hasVisibleStrokeColor,
   mapAlignItems,
   mapJustifyContent,
   PSEUDO_STATE_ORDER,
@@ -116,7 +117,7 @@ function emitBorderSidesCss(borderSides: BorderSidesConfig, declarations: string
     ['left', borderSides.left],
   ];
   for (const [side, cfg] of sideEntries) {
-    if (!cfg || cfg.width <= 0 || !cfg.color || cfg.color === 'none') continue;
+    if (!cfg || cfg.width <= 0 || !hasVisibleStrokeColor(cfg.color)) continue;
     const unit = cfg.widthUnit ?? 'px';
     const style = cfg.style ?? 'solid';
     const color = sanitizeCssValue(cfg.color, 'transparent');
@@ -614,7 +615,7 @@ export function buildNodeCssDeclarations(
     const emittedPerSide = node.style.borderSides
       ? emitBorderSidesCss(node.style.borderSides, declarations)
       : false;
-    if (!emittedPerSide && !isTrimRenderedAsSvgStroke && node.style.strokeWidth > 0 && node.style.stroke && node.style.stroke !== 'none') {
+    if (!emittedPerSide && !isTrimRenderedAsSvgStroke && node.style.strokeWidth > 0 && hasVisibleStrokeColor(node.style.stroke, strokeVar)) {
       const strokeVal = strokeVar ?? sanitizeCssValue(node.style.stroke, 'transparent');
       const borderStyle = node.style.strokeStyle ?? resolveCssBorderStyle(node.style.strokeDasharray);
       const sw = roundCss(node.style.strokeWidth);
@@ -676,8 +677,8 @@ export function buildNodeCssDeclarations(
       ? emitBorderSidesCss(node.style.borderSides, declarations)
       : false;
     const imgStrokeWidth = node.style.strokeWidth ?? 0;
-    if (!emittedPerSide && imgStrokeWidth > 0 && node.style.stroke && node.style.stroke !== 'none') {
-      const strokeVal = strokeVar ?? sanitizeCssValue(node.style.stroke, 'transparent');
+    if (!emittedPerSide && imgStrokeWidth > 0 && hasVisibleStrokeColor(node.style.stroke, strokeVar)) {
+      const strokeVal = strokeVar ?? sanitizeCssValue(node.style.stroke ?? 'transparent', 'transparent');
       const dasharray =
         'strokeDasharray' in node.style && typeof node.style.strokeDasharray === 'string'
           ? node.style.strokeDasharray

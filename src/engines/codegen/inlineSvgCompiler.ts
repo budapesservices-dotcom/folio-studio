@@ -17,7 +17,7 @@ import {
   intervalsToSvgStrokeDash,
 } from '../../core/document/pathStudio';
 import { escapeAttr, sanitizeCssValue } from './sanitize';
-import { resolveTokenCssVar, roundCss } from './compilerSharedUtils';
+import { hasVisibleStrokeColor, resolveTokenCssVar, roundCss } from './compilerSharedUtils';
 
 export function buildArrowheadPoints(
   tip: { x: number; y: number },
@@ -154,7 +154,7 @@ export function buildInlineSvgMarkup(
     });
     if (useTrimContours) {
       emitTrimContourStrokes();
-    } else if (strokeWidth > 0 && stroke && stroke !== 'none') {
+    } else if (strokeWidth > 0 && hasVisibleStrokeColor(node.style.stroke, strokeVar)) {
       svgLines.push(
         `${indent}  <path${morphAttr} d="${escapeAttr(d)}" fill="none" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${linecap}${linejoin}${dash} />`,
       );
@@ -179,8 +179,7 @@ export function buildInlineSvgMarkup(
   }
 
   if (!node.closed && node.points.length >= 2 && (node.style.arrowStart || node.style.arrowEnd)) {
-    const arrowColor =
-      stroke !== 'none' && stroke !== '#00000000' ? stroke : fill;
+    const arrowColor = hasVisibleStrokeColor(node.style.stroke, strokeVar) ? stroke : fill;
     if (arrowColor && arrowColor !== 'none') {
       const size = Math.max(10, Math.min(28, (node.style.strokeWidth || 2) * 3.8));
       if (node.style.arrowEnd) {
@@ -210,7 +209,7 @@ export function buildShapeTrimOverlaySvgMarkup(
   const sw = Math.max(0, roundCss(node.style.strokeWidth));
   const strokeVar = resolveTokenCssVar(tokens, node.tokenBindings?.stroke);
   const stroke = strokeVar ?? sanitizeCssValue(node.style.stroke || 'none', 'none');
-  if (sw <= 0 || !stroke || stroke === 'none') return [];
+  if (sw <= 0 || !hasVisibleStrokeColor(node.style.stroke, strokeVar)) return [];
   const w = Math.max(1, roundCss(node.width));
   const h = Math.max(1, roundCss(node.height));
   let dashAttr = '';

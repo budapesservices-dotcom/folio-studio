@@ -107,12 +107,17 @@ export function computeCssBevelRelief(
   const strengthNorm = bevel.strength / 100;
   const softnessNorm = bevel.softness / 100;
 
-  // Effective directional reach scales with bevel depth and grazing angle (horizonFactor),
-  // retaining a subtle minimum directional presence even at steep overhead elevations.
+  // Effective directional reach matches computeSvgBevelRelief so CSS box-shadow
+  // bevel thickness matches Canvas SVG filter geometry 1:1.
+  // Per W3C CSS Backgrounds & Borders, CSS blur-radius B corresponds to Gaussian
+  // stdDeviation σ = B / 2 (so B = 2 * bevelBlurStdDev). Keeping blur radii aligned
+  // to 2σ prevents sub-pixel razor blurs (< 1px) and stacked inset shadows from
+  // collapsing into hard 1px dark/light border strokes in Live Preview.
   const directionalReach = Math.max(0.28, vec.horizonFactor);
-  const offsetMag = Math.max(0.5, bevel.depth * (0.45 + directionalReach * 0.75));
-  const softBlur = round3d(Math.max(0.5, bevel.depth * (0.35 + softnessNorm * 1.9)));
-  const crispBlur = round3d(Math.max(0.5, bevel.depth * (0.14 + softnessNorm * 0.45)));
+  const offsetMag = Math.max(0.75, bevel.depth * (0.38 + directionalReach * 0.65));
+  const baseCssBlur = Math.max(1.4, bevel.depth * (0.32 + softnessNorm * 1.44));
+  const softBlur = round3d(Math.max(1.8, baseCssBlur * 1.15));
+  const crispBlur = round3d(Math.max(1.4, baseCssBlur * 0.58));
 
   const hiX = round3d(vec.highlightOffsetX * offsetMag);
   const hiY = round3d(vec.highlightOffsetY * offsetMag);
@@ -120,19 +125,19 @@ export function computeCssBevelRelief(
   const shY = round3d(vec.shadowOffsetY * offsetMag);
 
   const primaryHighlightAlpha = Math.min(
-    0.88,
-    (0.22 + strengthNorm * 0.46 + specularNorm * 0.22) * intensityNorm,
+    0.84,
+    (0.2 + strengthNorm * 0.42 + specularNorm * 0.22) * intensityNorm,
   );
   const primaryShadowAlpha = Math.min(
     0.72,
     (0.18 + strengthNorm * 0.44) * intensityNorm * (1.12 - ambientNorm * 0.48),
   );
-  const rimHighlightAlpha = Math.min(0.92, (0.28 + specularNorm * 0.56) * intensityNorm);
-  const ambientTintAlpha = Math.min(0.22, ambientNorm * 0.16 * intensityNorm);
+  const rimHighlightAlpha = Math.min(0.86, (0.24 + specularNorm * 0.52) * intensityNorm);
+  const ambientTintAlpha = Math.min(0.2, ambientNorm * 0.14 * intensityNorm);
 
-  const hiColor = toAlphaRgba(lighting.lightColor, primaryHighlightAlpha, 'light');
-  const rimColor = toAlphaRgba(lighting.lightColor, rimHighlightAlpha, 'light');
-  const shColor = toAlphaRgba(lighting.shadowColor, primaryShadowAlpha, 'shadow');
+  const hiColor = toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.88, 'light');
+  const rimColor = toAlphaRgba(lighting.lightColor, rimHighlightAlpha * 0.56, 'light');
+  const shColor = toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.88, 'shadow');
   const ambientColor = toAlphaRgba(lighting.lightColor, ambientTintAlpha, 'light');
 
   const insetLayers: string[] = [];
@@ -140,31 +145,32 @@ export function computeCssBevelRelief(
 
   if (bevel.depth > 0.01 && intensityNorm > 0.005 && strengthNorm > 0.005) {
     if (bevel.style === 'inner') {
-      const microX = round3d(vec.highlightOffsetX * Math.max(1, bevel.depth * 0.22));
-      const microY = round3d(vec.highlightOffsetY * Math.max(1, bevel.depth * 0.22));
+      const microX = round3d(vec.highlightOffsetX * Math.max(0.8, bevel.depth * 0.18));
+      const microY = round3d(vec.highlightOffsetY * Math.max(0.8, bevel.depth * 0.18));
       insetLayers.push(`inset ${microX}px ${microY}px ${crispBlur}px 0px ${rimColor}`);
       insetLayers.push(`inset ${hiX}px ${hiY}px ${softBlur}px 0px ${hiColor}`);
       insetLayers.push(`inset ${shX}px ${shY}px ${softBlur}px 0px ${shColor}`);
       if (ambientTintAlpha > 0.01) {
-        insetLayers.push(`inset 0px 0px ${round3d(softBlur * 1.25)}px 0px ${ambientColor}`);
+        insetLayers.push(`inset 0px 0px ${round3d(softBlur * 1.35)}px 0px ${ambientColor}`);
       }
     } else if (bevel.style === 'outer') {
-      const lipX = round3d(vec.highlightOffsetX * Math.max(1, bevel.depth * 0.24));
-      const lipY = round3d(vec.highlightOffsetY * Math.max(1, bevel.depth * 0.24));
-      const underX = round3d(vec.shadowOffsetX * Math.max(1, bevel.depth * 0.26));
-      const underY = round3d(vec.shadowOffsetY * Math.max(1, bevel.depth * 0.26));
-      const outX = round3d(vec.outerShadowOffsetX * Math.max(1.5, offsetMag * 1.15));
-      const outY = round3d(vec.outerShadowOffsetY * Math.max(1.5, offsetMag * 1.15));
-      const outBlur = round3d(Math.max(2, softBlur * 1.45));
-      const contactX = round3d(vec.outerShadowOffsetX * Math.max(1, bevel.depth * 0.32));
-      const contactY = round3d(vec.outerShadowOffsetY * Math.max(1, bevel.depth * 0.32));
-      const contactBlur = round3d(Math.max(1, crispBlur * 1.1));
-      const outerShadowAlpha = Math.min(0.62, primaryShadowAlpha * 0.85);
-      const contactShadowAlpha = Math.min(0.55, primaryShadowAlpha * 0.65);
+      const lipX = round3d(vec.highlightOffsetX * Math.max(0.8, bevel.depth * 0.22));
+      const lipY = round3d(vec.highlightOffsetY * Math.max(0.8, bevel.depth * 0.22));
+      const underX = round3d(vec.shadowOffsetX * Math.max(0.8, bevel.depth * 0.24));
+      const underY = round3d(vec.shadowOffsetY * Math.max(0.8, bevel.depth * 0.24));
+      const outX = round3d(vec.outerShadowOffsetX * Math.max(1.5, offsetMag * 1.1));
+      const outY = round3d(vec.outerShadowOffsetY * Math.max(1.5, offsetMag * 1.1));
+      const outBlur = round3d(Math.max(3, baseCssBlur * 2.35));
+      const contactX = round3d(vec.outerShadowOffsetX * Math.max(0.9, bevel.depth * 0.28));
+      const contactY = round3d(vec.outerShadowOffsetY * Math.max(0.9, bevel.depth * 0.28));
+      const contactBlur = round3d(Math.max(2.4, softBlur * 0.72));
+      const underBlur = round3d(Math.max(2, softBlur * 0.88));
+      const outerShadowAlpha = Math.min(0.56, primaryShadowAlpha * 0.74);
+      const contactShadowAlpha = Math.min(0.36, primaryShadowAlpha * 0.34);
 
       insetLayers.push(`inset ${lipX}px ${lipY}px ${crispBlur}px 0px ${rimColor}`);
       insetLayers.push(
-        `inset ${underX}px ${underY}px ${round3d(crispBlur * 1.25)}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.65, 'shadow')}`,
+        `inset ${underX}px ${underY}px ${underBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.44, 'shadow')}`,
       );
       outerLayers.push(
         `${contactX}px ${contactY}px ${contactBlur}px 0px ${toAlphaRgba(lighting.shadowColor, contactShadowAlpha, 'shadow')}`,
@@ -177,132 +183,150 @@ export function computeCssBevelRelief(
       const outerHiY = round3d(-vec.outerShadowOffsetY * Math.max(1, offsetMag * 0.55));
       const outerShX = round3d(vec.outerShadowOffsetX * Math.max(1, offsetMag * 0.65));
       const outerShY = round3d(vec.outerShadowOffsetY * Math.max(1, offsetMag * 0.65));
-      const pillowBlur = round3d(Math.max(2, softBlur * 1.25));
+      const pillowBlur = round3d(Math.max(2.5, softBlur * 1.25));
 
       insetLayers.push(`inset ${hiX}px ${hiY}px ${pillowBlur}px 0px ${hiColor}`);
       insetLayers.push(`inset ${shX}px ${shY}px ${pillowBlur}px 0px ${shColor}`);
       outerLayers.push(
-        `${outerHiX}px ${outerHiY}px ${round3d(pillowBlur * 0.85)}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.48, 'light')}`,
+        `${outerHiX}px ${outerHiY}px ${round3d(pillowBlur * 0.9)}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.46, 'light')}`,
       );
       outerLayers.push(
-        `${outerShX}px ${outerShY}px ${pillowBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.55, 'shadow')}`,
+        `${outerShX}px ${outerShY}px ${pillowBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.52, 'shadow')}`,
       );
     } else if (bevel.style === 'glass-rim') {
-      const rimX = round3d(vec.highlightOffsetX * Math.max(1, Math.min(3, bevel.depth * 0.35)));
-      const rimY = round3d(vec.highlightOffsetY * Math.max(1, Math.min(3, bevel.depth * 0.35)));
-      const oppX = round3d(vec.shadowOffsetX * Math.max(1, Math.min(3, bevel.depth * 0.32)));
-      const oppY = round3d(vec.shadowOffsetY * Math.max(1, Math.min(3, bevel.depth * 0.32)));
-      const outX = round3d(vec.outerShadowOffsetX * Math.max(1, bevel.depth * 0.9));
-      const outY = round3d(vec.outerShadowOffsetY * Math.max(1, bevel.depth * 0.9));
+      const rimX = round3d(vec.highlightOffsetX * Math.max(0.9, Math.min(3, bevel.depth * 0.32)));
+      const rimY = round3d(vec.highlightOffsetY * Math.max(0.9, Math.min(3, bevel.depth * 0.32)));
+      const oppX = round3d(vec.shadowOffsetX * Math.max(0.9, Math.min(3, bevel.depth * 0.3)));
+      const oppY = round3d(vec.shadowOffsetY * Math.max(0.9, Math.min(3, bevel.depth * 0.3)));
+      const outX = round3d(vec.outerShadowOffsetX * Math.max(1, offsetMag * 0.85));
+      const outY = round3d(vec.outerShadowOffsetY * Math.max(1, offsetMag * 0.85));
 
       insetLayers.push(
-        `inset ${rimX}px ${rimY}px ${round3d(Math.max(0.5, crispBlur * 0.85))}px 0px ${rimColor}`,
+        `inset ${rimX}px ${rimY}px ${round3d(Math.max(1.5, crispBlur * 0.92))}px 0px ${toAlphaRgba(lighting.lightColor, rimHighlightAlpha * 0.66, 'light')}`,
       );
       insetLayers.push(
-        `inset ${oppX}px ${oppY}px ${round3d(Math.max(1, crispBlur * 1.1))}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.52, 'shadow')}`,
+        `inset ${oppX}px ${oppY}px ${round3d(Math.max(2.2, crispBlur * 1.35))}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.42, 'shadow')}`,
       );
       insetLayers.push(
-        `inset 0px 0px ${round3d(Math.max(3, softBlur * 1.5))}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.35, 'light')}`,
+        `inset 0px 0px ${round3d(Math.max(3.5, softBlur * 1.5))}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.32, 'light')}`,
       );
       outerLayers.push(
-        `${outX}px ${outY}px ${round3d(Math.max(4, softBlur * 1.6))}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.38, 'shadow')}`,
+        `${outX}px ${outY}px ${round3d(Math.max(4, baseCssBlur * 2.65))}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.36, 'shadow')}`,
       );
     } else if (bevel.style === 'deboss') {
       // Optical inverse of inner emboss: light-facing inner wall falls into shadow,
       // far inner wall catches light, and the far outer rim catches a subtle lip glint.
-      const creaseX = round3d(vec.highlightOffsetX * Math.max(1, bevel.depth * 0.24));
-      const creaseY = round3d(vec.highlightOffsetY * Math.max(1, bevel.depth * 0.24));
-      const farRimX = round3d(vec.outerShadowOffsetX * Math.max(1, bevel.depth * 0.22));
-      const farRimY = round3d(vec.outerShadowOffsetY * Math.max(1, bevel.depth * 0.22));
-      const debossShadowAlpha = Math.min(0.8, primaryShadowAlpha * 1.1);
-      const debossCreaseColor = toAlphaRgba(lighting.shadowColor, debossShadowAlpha, 'shadow');
-      const debossHiColor = toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.86, 'light');
-      const outerLipColor = toAlphaRgba(lighting.lightColor, rimHighlightAlpha * 0.58, 'light');
-
-      insetLayers.push(`inset ${creaseX}px ${creaseY}px ${crispBlur}px 0px ${debossCreaseColor}`);
-      insetLayers.push(`inset ${hiX}px ${hiY}px ${softBlur}px 0px ${shColor}`);
-      insetLayers.push(`inset ${shX}px ${shY}px ${softBlur}px 0px ${debossHiColor}`);
-      outerLayers.push(
-        `${farRimX}px ${farRimY}px ${round3d(Math.max(0.5, crispBlur * 0.9))}px 0px ${outerLipColor}`,
+      // Shadow density is split across crease + main falloff so combined edge opacity
+      // matches Canvas SVG without creating a dark 1px border ring.
+      const creaseX = round3d(vec.highlightOffsetX * Math.max(0.8, bevel.depth * 0.22));
+      const creaseY = round3d(vec.highlightOffsetY * Math.max(0.8, bevel.depth * 0.22));
+      const farRimX = round3d(vec.outerShadowOffsetX * Math.max(0.8, offsetMag * 0.34));
+      const farRimY = round3d(vec.outerShadowOffsetY * Math.max(0.8, offsetMag * 0.34));
+      const creaseBlur = round3d(Math.max(2.2, baseCssBlur * 0.78));
+      const farRimBlur = round3d(Math.max(1.6, baseCssBlur * 0.85));
+      const debossCreaseColor = toAlphaRgba(
+        lighting.shadowColor,
+        Math.min(0.42, primaryShadowAlpha * 0.36),
+        'shadow',
       );
+      const debossMainShColor = toAlphaRgba(
+        lighting.shadowColor,
+        Math.min(0.66, primaryShadowAlpha * 0.78),
+        'shadow',
+      );
+      const debossHiColor = toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.78, 'light');
+      const outerLipColor = toAlphaRgba(lighting.lightColor, rimHighlightAlpha * 0.44, 'light');
+
+      insetLayers.push(`inset ${creaseX}px ${creaseY}px ${creaseBlur}px 0px ${debossCreaseColor}`);
+      insetLayers.push(`inset ${hiX}px ${hiY}px ${softBlur}px 0px ${debossMainShColor}`);
+      insetLayers.push(`inset ${shX}px ${shY}px ${softBlur}px 0px ${debossHiColor}`);
+      outerLayers.push(`${farRimX}px ${farRimY}px ${farRimBlur}px 0px ${outerLipColor}`);
     } else if (bevel.style === 'recessed') {
-      // Deep sunken cavity / pressed well: tight AO crease, broad deep inner cast shadow,
-      // soft far-wall bounce highlight, interior cavity shadow wash, and crisp outer catchlight lip.
-      const aoX = round3d(vec.highlightOffsetX * Math.max(1, bevel.depth * 0.28));
-      const aoY = round3d(vec.highlightOffsetY * Math.max(1, bevel.depth * 0.28));
-      const deepX = round3d(vec.highlightOffsetX * Math.max(1.5, offsetMag * 1.35));
-      const deepY = round3d(vec.highlightOffsetY * Math.max(1.5, offsetMag * 1.35));
+      // Deep sunken cavity / pressed well: soft AO gradient, broad deep inner cast shadow,
+      // soft far-wall bounce highlight, subtle cavity wash, and gentle outer catchlight lip.
+      // Blur radii follow 2 * SVG recessed bevelBlurStdDev (~1.26x base) so the cavity edge
+      // stays silky smooth instead of stacking into a hard black border outline.
+      const aoX = round3d(vec.highlightOffsetX * Math.max(1, bevel.depth * 0.24));
+      const aoY = round3d(vec.highlightOffsetY * Math.max(1, bevel.depth * 0.24));
+      const deepX = round3d(vec.highlightOffsetX * Math.max(1.5, offsetMag * 1.32));
+      const deepY = round3d(vec.highlightOffsetY * Math.max(1.5, offsetMag * 1.32));
       const bounceX = round3d(vec.shadowOffsetX * Math.max(1, offsetMag * 1.05));
       const bounceY = round3d(vec.shadowOffsetY * Math.max(1, offsetMag * 1.05));
-      const lipOutX = round3d(vec.outerShadowOffsetX * Math.max(1, bevel.depth * 0.28));
-      const lipOutY = round3d(vec.outerShadowOffsetY * Math.max(1, bevel.depth * 0.28));
+      const lipOutX = round3d(vec.outerShadowOffsetX * Math.max(1, offsetMag * 0.42));
+      const lipOutY = round3d(vec.outerShadowOffsetY * Math.max(1, offsetMag * 0.42));
 
-      const aoBlur = round3d(Math.max(1, crispBlur * 1.15));
-      const deepBlur = round3d(Math.max(2, softBlur * 1.45));
-      const bounceBlur = round3d(Math.max(1.5, softBlur * 1.25));
-      const washBlur = round3d(Math.max(3, softBlur * 1.65));
+      const aoBlur = round3d(Math.max(3.5, baseCssBlur * 1.18));
+      const deepBlur = round3d(Math.max(4.5, baseCssBlur * 1.65));
+      const bounceBlur = round3d(Math.max(3.5, baseCssBlur * 1.38));
+      const washBlur = round3d(Math.max(5.5, baseCssBlur * 2.15));
+      const lipOutBlur = round3d(Math.max(1.8, baseCssBlur * 0.95));
 
       const aoShadow = toAlphaRgba(
         lighting.shadowColor,
-        Math.min(0.86, primaryShadowAlpha * 1.22),
+        Math.min(0.42, primaryShadowAlpha * 0.44),
         'shadow',
       );
       const deepShadow = toAlphaRgba(
         lighting.shadowColor,
-        Math.min(0.78, primaryShadowAlpha * 1.04),
+        Math.min(0.56, primaryShadowAlpha * 0.78),
         'shadow',
       );
-      const bounceHi = toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.72, 'light');
+      const bounceHi = toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.68, 'light');
       const cavityWash = toAlphaRgba(
         lighting.shadowColor,
-        Math.min(0.32, primaryShadowAlpha * 0.36),
+        Math.min(0.18, primaryShadowAlpha * 0.22),
         'shadow',
       );
-      const rimOutHi = toAlphaRgba(lighting.lightColor, rimHighlightAlpha * 0.68, 'light');
+      const rimOutHi = toAlphaRgba(lighting.lightColor, rimHighlightAlpha * 0.48, 'light');
 
       insetLayers.push(`inset ${aoX}px ${aoY}px ${aoBlur}px 0px ${aoShadow}`);
       insetLayers.push(`inset ${deepX}px ${deepY}px ${deepBlur}px 0px ${deepShadow}`);
       insetLayers.push(`inset ${bounceX}px ${bounceY}px ${bounceBlur}px 0px ${bounceHi}`);
       insetLayers.push(`inset 0px 0px ${washBlur}px 0px ${cavityWash}`);
-      outerLayers.push(
-        `${lipOutX}px ${lipOutY}px ${round3d(Math.max(0.5, crispBlur * 0.95))}px 0px ${rimOutHi}`,
-      );
+      outerLayers.push(`${lipOutX}px ${lipOutY}px ${lipOutBlur}px 0px ${rimOutHi}`);
     } else if (bevel.style === 'engraved') {
-      // Razor-sharp etched/carved groove: tight dark inner cut on light side paired with
-      // crisp bright catchlight on the opposite outer rim.
-      const cutMag = Math.max(1, Math.min(bevel.depth * 0.55, offsetMag * 0.68));
+      // Crisp etched/carved bevel: tighter blur than deboss, calibrated to 2 * SVG
+      // engraved bevelBlurStdDev (>= 1.5px) so it reads as a carved edge instead of
+      // a hard 1px black marker stroke.
+      const cutMag = Math.max(0.8, offsetMag * 0.62);
       const cutX = round3d(vec.highlightOffsetX * cutMag);
       const cutY = round3d(vec.highlightOffsetY * cutMag);
-      const innerBounceX = round3d(vec.shadowOffsetX * Math.max(0.75, cutMag * 0.7));
-      const innerBounceY = round3d(vec.shadowOffsetY * Math.max(0.75, cutMag * 0.7));
-      const outerEdgeX = round3d(vec.outerShadowOffsetX * Math.max(1, cutMag * 0.75));
-      const outerEdgeY = round3d(vec.outerShadowOffsetY * Math.max(1, cutMag * 0.75));
+      const innerBounceX = round3d(vec.shadowOffsetX * Math.max(0.75, cutMag * 0.85));
+      const innerBounceY = round3d(vec.shadowOffsetY * Math.max(0.75, cutMag * 0.85));
+      const outerEdgeX = round3d(vec.outerShadowOffsetX * Math.max(0.8, offsetMag * 0.44));
+      const outerEdgeY = round3d(vec.outerShadowOffsetY * Math.max(0.8, offsetMag * 0.44));
 
-      const razorBlur = round3d(Math.max(0.25, bevel.depth * (0.05 + softnessNorm * 0.22)));
-      const tightBlur = round3d(Math.max(0.5, bevel.depth * (0.1 + softnessNorm * 0.42)));
+      const etchedBlur = round3d(Math.max(1.5, baseCssBlur * 0.54));
+      const tightBlur = round3d(Math.max(2.2, baseCssBlur * 0.92));
+      const outerGlintBlur = round3d(Math.max(1.4, etchedBlur * 0.95));
 
       const cutDark = toAlphaRgba(
         lighting.shadowColor,
-        Math.min(0.88, primaryShadowAlpha * 1.24),
+        Math.min(0.46, primaryShadowAlpha * 0.64),
         'shadow',
       );
-      const innerGlint = toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.58, 'light');
+      const cutSoftDark = toAlphaRgba(
+        lighting.shadowColor,
+        Math.min(0.34, primaryShadowAlpha * 0.42),
+        'shadow',
+      );
+      const innerGlint = toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.54, 'light');
       const outerGlint = toAlphaRgba(
         lighting.lightColor,
-        Math.min(0.95, rimHighlightAlpha * 0.96),
+        Math.min(0.68, rimHighlightAlpha * 0.64),
         'light',
       );
 
-      insetLayers.push(`inset ${cutX}px ${cutY}px ${razorBlur}px 0px ${cutDark}`);
+      insetLayers.push(`inset ${cutX}px ${cutY}px ${etchedBlur}px 0px ${cutDark}`);
       insetLayers.push(
-        `inset ${round3d(cutX * 1.45)}px ${round3d(cutY * 1.45)}px ${tightBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.58, 'shadow')}`,
+        `inset ${round3d(cutX * 1.25)}px ${round3d(cutY * 1.25)}px ${tightBlur}px 0px ${cutSoftDark}`,
       );
       insetLayers.push(`inset ${innerBounceX}px ${innerBounceY}px ${tightBlur}px 0px ${innerGlint}`);
-      outerLayers.push(`${outerEdgeX}px ${outerEdgeY}px ${razorBlur}px 0px ${outerGlint}`);
+      outerLayers.push(`${outerEdgeX}px ${outerEdgeY}px ${outerGlintBlur}px 0px ${outerGlint}`);
     } else if (bevel.style === 'groove') {
-      // Milled double-bevel perimeter channel: sunken outer trench (dark toward light,
-      // bright away from light) framing a raised central plateau (bright toward light, dark away).
-      const trenchMag = Math.max(1, offsetMag * 0.62);
+      // Milled double-bevel perimeter channel: soft sunken outer trench framing a
+      // raised central plateau, blur matched to 2 * SVG groove bevelBlurStdDev.
+      const trenchMag = Math.max(1, offsetMag * 0.6);
       const innerMag = Math.max(1, offsetMag * 0.72);
       const outerDarkX = round3d(-vec.outerShadowOffsetX * trenchMag);
       const outerDarkY = round3d(-vec.outerShadowOffsetY * trenchMag);
@@ -313,21 +337,27 @@ export function computeCssBevelRelief(
       const innerShX = round3d(vec.shadowOffsetX * innerMag);
       const innerShY = round3d(vec.shadowOffsetY * innerMag);
 
-      const grooveBlur = round3d(Math.max(0.75, bevel.depth * (0.16 + softnessNorm * 0.85)));
-      const innerRimBlur = round3d(Math.max(0.5, crispBlur * 0.9));
+      const grooveBlur = round3d(Math.max(2.4, baseCssBlur * 1.05));
+      const outerGrooveBlur = round3d(Math.max(2.2, baseCssBlur * 0.92));
+      const innerRimBlur = round3d(Math.max(2.0, baseCssBlur * 0.85));
 
-      insetLayers.push(`inset ${innerHiX}px ${innerHiY}px ${innerRimBlur}px 0px ${rimColor}`);
-      insetLayers.push(`inset ${innerShX}px ${innerShY}px ${grooveBlur}px 0px ${shColor}`);
-      outerLayers.push(
-        `${outerDarkX}px ${outerDarkY}px ${grooveBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.78, 'shadow')}`,
+      insetLayers.push(
+        `inset ${innerHiX}px ${innerHiY}px ${innerRimBlur}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.78, 'light')}`,
+      );
+      insetLayers.push(
+        `inset ${innerShX}px ${innerShY}px ${grooveBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.82, 'shadow')}`,
       );
       outerLayers.push(
-        `${outerLightX}px ${outerLightY}px ${grooveBlur}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.76, 'light')}`,
+        `${outerDarkX}px ${outerDarkY}px ${outerGrooveBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.56, 'shadow')}`,
+      );
+      outerLayers.push(
+        `${outerLightX}px ${outerLightY}px ${outerGrooveBlur}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.62, 'light')}`,
       );
     } else if (bevel.style === 'chisel') {
-      // Hard machined 45° faceted bevel with tight crisp stepped ridge lines.
-      const step1Mag = Math.max(1, bevel.depth * 0.35);
-      const step2Mag = Math.max(1.5, offsetMag * 0.85);
+      // Machined 45° faceted bevel: crisp stepped highlight & shadow without sub-pixel
+      // dark outline seams along rounded corners.
+      const step1Mag = Math.max(0.8, offsetMag * 0.38);
+      const step2Mag = Math.max(1.4, offsetMag * 0.85);
       const hi1X = round3d(vec.highlightOffsetX * step1Mag);
       const hi1Y = round3d(vec.highlightOffsetY * step1Mag);
       const hi2X = round3d(vec.highlightOffsetX * step2Mag);
@@ -336,54 +366,61 @@ export function computeCssBevelRelief(
       const sh1Y = round3d(vec.shadowOffsetY * step1Mag);
       const sh2X = round3d(vec.shadowOffsetX * step2Mag);
       const sh2Y = round3d(vec.shadowOffsetY * step2Mag);
-      const contactX = round3d(vec.outerShadowOffsetX * Math.max(1, bevel.depth * 0.35));
-      const contactY = round3d(vec.outerShadowOffsetY * Math.max(1, bevel.depth * 0.35));
+      const contactX = round3d(vec.outerShadowOffsetX * Math.max(0.9, bevel.depth * 0.34));
+      const contactY = round3d(vec.outerShadowOffsetY * Math.max(0.9, bevel.depth * 0.34));
 
-      const ridgeBlur = round3d(Math.max(0.25, bevel.depth * (0.04 + softnessNorm * 0.18)));
-      const facetBlur = round3d(Math.max(0.5, bevel.depth * (0.12 + softnessNorm * 0.42)));
+      const ridgeBlur = round3d(Math.max(1.4, baseCssBlur * 0.48));
+      const facetBlur = round3d(Math.max(2.2, baseCssBlur * 0.84));
+      const contactBlur = round3d(Math.max(2.2, baseCssBlur * 0.88));
 
-      insetLayers.push(`inset ${hi1X}px ${hi1Y}px ${ridgeBlur}px 0px ${rimColor}`);
-      insetLayers.push(`inset ${hi2X}px ${hi2Y}px ${facetBlur}px 0px ${hiColor}`);
       insetLayers.push(
-        `inset ${sh1X}px ${sh1Y}px ${ridgeBlur}px 0px ${toAlphaRgba(lighting.shadowColor, Math.min(0.84, primaryShadowAlpha * 1.15), 'shadow')}`,
+        `inset ${hi1X}px ${hi1Y}px ${ridgeBlur}px 0px ${toAlphaRgba(lighting.lightColor, rimHighlightAlpha * 0.52, 'light')}`,
       );
-      insetLayers.push(`inset ${sh2X}px ${sh2Y}px ${facetBlur}px 0px ${shColor}`);
+      insetLayers.push(
+        `inset ${hi2X}px ${hi2Y}px ${facetBlur}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.68, 'light')}`,
+      );
+      insetLayers.push(
+        `inset ${sh1X}px ${sh1Y}px ${ridgeBlur}px 0px ${toAlphaRgba(lighting.shadowColor, Math.min(0.46, primaryShadowAlpha * 0.52), 'shadow')}`,
+      );
+      insetLayers.push(
+        `inset ${sh2X}px ${sh2Y}px ${facetBlur}px 0px ${toAlphaRgba(lighting.shadowColor, Math.min(0.56, primaryShadowAlpha * 0.64), 'shadow')}`,
+      );
       outerLayers.push(
-        `${contactX}px ${contactY}px ${facetBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.62, 'shadow')}`,
+        `${contactX}px ${contactY}px ${contactBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.44, 'shadow')}`,
       );
     }
   }
 
   let specularOverlayGradient: string | null = null;
   const sheenAlpha = round3d(
-    Math.min(0.46, specularNorm * intensityNorm * (0.14 + vec.lz * 0.28)),
+    Math.min(0.42, specularNorm * intensityNorm * (0.12 + vec.lz * 0.24)),
   );
   const shadowSweepAlpha = round3d(
-    Math.min(0.24, intensityNorm * (0.08 + strengthNorm * 0.12) * (1 - ambientNorm * 0.55)),
+    Math.min(0.2, intensityNorm * (0.06 + strengthNorm * 0.1) * (1 - ambientNorm * 0.55)),
   );
 
   if (sheenAlpha >= 0.01 || shadowSweepAlpha >= 0.01) {
     if (bevel.style === 'recessed') {
-      // Sunken cavity floor: darker shadow sweep near the light-blocking lip,
-      // gently darkening the cavity floor and rising into subtle bounce light on the far wall.
+      // Sunken cavity floor: subtle uniform interior shading with soft bounce light
+      // on the far wall, matching Canvas SVG interiorTintRgba without dark edge buildup.
       const invAngle = normalizeAzimuth(vec.specularAngleDeg + 180);
-      const cavityDarkAlpha = round3d(Math.min(0.28, shadowSweepAlpha * 1.28 + 0.04 * intensityNorm));
-      const floorTintAlpha = round3d(Math.min(0.14, cavityDarkAlpha * 0.48));
-      const bounceAlpha = round3d(Math.min(0.32, sheenAlpha * 0.72));
+      const cavityDarkAlpha = round3d(Math.min(0.16, shadowSweepAlpha * 0.82 + 0.025 * intensityNorm));
+      const floorTintAlpha = round3d(Math.min(0.11, cavityDarkAlpha * 0.68));
+      const bounceAlpha = round3d(Math.min(0.24, sheenAlpha * 0.64));
       const farHi = toAlphaRgba(lighting.lightColor, bounceAlpha, 'light');
       const floorTint = toAlphaRgba(lighting.shadowColor, floorTintAlpha, 'shadow');
       const lipShadow = toAlphaRgba(lighting.shadowColor, cavityDarkAlpha, 'shadow');
-      specularOverlayGradient = `linear-gradient(${round3d(invAngle)}deg, ${farHi} 0%, rgba(255, 255, 255, 0) 36%, ${floorTint} 68%, ${lipShadow} 100%)`;
+      specularOverlayGradient = `linear-gradient(${round3d(invAngle)}deg, ${farHi} 0%, ${floorTint} 44%, ${floorTint} 72%, ${lipShadow} 100%)`;
     } else if (isInvertedReliefStyle(bevel.style)) {
       // Deboss & Engraved: flipped specular sweep (far edge catches subtle light, near edge shaded).
       const invAngle = normalizeAzimuth(vec.specularAngleDeg + 180);
-      const startHi = toAlphaRgba(lighting.lightColor, sheenAlpha * 0.78, 'light');
-      const midHi = toAlphaRgba(lighting.lightColor, sheenAlpha * 0.22, 'light');
-      const endSh = toAlphaRgba(lighting.shadowColor, Math.min(0.28, shadowSweepAlpha * 1.15), 'shadow');
+      const startHi = toAlphaRgba(lighting.lightColor, sheenAlpha * 0.72, 'light');
+      const midHi = toAlphaRgba(lighting.lightColor, sheenAlpha * 0.2, 'light');
+      const endSh = toAlphaRgba(lighting.shadowColor, Math.min(0.18, shadowSweepAlpha * 0.9), 'shadow');
       specularOverlayGradient = `linear-gradient(${round3d(invAngle)}deg, ${startHi} 0%, ${midHi} 32%, rgba(255, 255, 255, 0) 58%, ${endSh} 100%)`;
     } else {
       const startHi = toAlphaRgba(lighting.lightColor, sheenAlpha, 'light');
-      const midHi = toAlphaRgba(lighting.lightColor, sheenAlpha * 0.28, 'light');
+      const midHi = toAlphaRgba(lighting.lightColor, sheenAlpha * 0.26, 'light');
       const endSh = toAlphaRgba(lighting.shadowColor, shadowSweepAlpha, 'shadow');
       specularOverlayGradient = `linear-gradient(${round3d(vec.specularAngleDeg)}deg, ${startHi} 0%, ${midHi} 32%, rgba(255, 255, 255, 0) 58%, ${endSh} 100%)`;
     }

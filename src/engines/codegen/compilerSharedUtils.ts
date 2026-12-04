@@ -1,3 +1,4 @@
+import { isTransparentColor } from '../../core/document/styling';
 import { toCssVariableName } from '../../core/document/tokens';
 import type {
   DesignNode,
@@ -16,17 +17,33 @@ export function roundCss(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * Returns true when a stroke color will actually paint visible pixels (or is
+ * bound to a design token CSS variable that resolves dynamically at runtime).
+ * Prevents transparent strokes (`#00000000`, `transparent`, `rgba(..., 0)`)
+ * from emitting CSS `border:`/`outline:` declarations that shrink padding-box
+ * inset shadows and bevel overlays in Live Preview and exported code.
+ */
+export function hasVisibleStrokeColor(
+  color: string | undefined,
+  tokenVar?: string | null,
+): boolean {
+  if (tokenVar) return true;
+  return !isTransparentColor(color);
+}
+
 export function getNodeBorderInset(node: DesignNode | null | undefined): { top: number; left: number } {
   if (!node) return { top: 0, left: 0 };
+  const hasStrokeToken = Boolean(node.tokenBindings?.stroke);
   if (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') {
     if (node.style.borderSides) {
       const topSide = node.style.borderSides.top;
       const leftSide = node.style.borderSides.left;
-      const top = topSide && topSide.width > 0 && topSide.color && topSide.color !== 'none'
+      const top = topSide && topSide.width > 0 && hasVisibleStrokeColor(topSide.color)
         && (!topSide.widthUnit || topSide.widthUnit === 'px')
         ? topSide.width
         : 0;
-      const left = leftSide && leftSide.width > 0 && leftSide.color && leftSide.color !== 'none'
+      const left = leftSide && leftSide.width > 0 && hasVisibleStrokeColor(leftSide.color)
         && (!leftSide.widthUnit || leftSide.widthUnit === 'px')
         ? leftSide.width
         : 0;
@@ -35,8 +52,7 @@ export function getNodeBorderInset(node: DesignNode | null | undefined): { top: 
     const sw = node.style.strokeWidth;
     if (
       sw > 0
-      && node.style.stroke
-      && node.style.stroke !== 'none'
+      && (hasStrokeToken || hasVisibleStrokeColor(node.style.stroke))
       && node.style.strokeAlign !== 'outside'
       && (!node.style.strokeWidthUnit || node.style.strokeWidthUnit === 'px')
     ) {
@@ -46,11 +62,11 @@ export function getNodeBorderInset(node: DesignNode | null | undefined): { top: 
     if (node.style.borderSides) {
       const topSide = node.style.borderSides.top;
       const leftSide = node.style.borderSides.left;
-      const top = topSide && topSide.width > 0 && topSide.color && topSide.color !== 'none'
+      const top = topSide && topSide.width > 0 && hasVisibleStrokeColor(topSide.color)
         && (!topSide.widthUnit || topSide.widthUnit === 'px')
         ? topSide.width
         : 0;
-      const left = leftSide && leftSide.width > 0 && leftSide.color && leftSide.color !== 'none'
+      const left = leftSide && leftSide.width > 0 && hasVisibleStrokeColor(leftSide.color)
         && (!leftSide.widthUnit || leftSide.widthUnit === 'px')
         ? leftSide.width
         : 0;
@@ -59,8 +75,7 @@ export function getNodeBorderInset(node: DesignNode | null | undefined): { top: 
     const sw = node.style.strokeWidth ?? 0;
     if (
       sw > 0
-      && node.style.stroke
-      && node.style.stroke !== 'none'
+      && (hasStrokeToken || hasVisibleStrokeColor(node.style.stroke))
       && (!node.style.strokeWidthUnit || node.style.strokeWidthUnit === 'px')
     ) {
       return { top: sw, left: sw };

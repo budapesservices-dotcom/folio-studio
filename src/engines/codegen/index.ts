@@ -50,6 +50,11 @@ import {
   type FreeStaticDeployTarget,
 } from './projectBundle';
 import {
+  analyzeReactLogicUsage,
+  type AnalyzeReactLogicUsageInput,
+  type LogicRuntimeFeatureFlags,
+} from './reactLogicUsageAnalyzer';
+import {
   buildZipArchive,
   computeCrc32,
   normalizeArchiveEntryPath,
@@ -67,6 +72,7 @@ export type {
   A11yQuickFix,
   A11yUndeterminedCheck,
   A11yUndeterminedReason,
+  AnalyzeReactLogicUsageInput,
   BundleOptimizationSummary,
   CodegenOptions,
   CodeMappingEntry,
@@ -76,12 +82,14 @@ export type {
   CompiledProjectOutput,
   FreeStaticDeployTarget,
   LivePreviewOptions,
+  LogicRuntimeFeatureFlags,
   MappedEditResult,
   MappedNodeEditPatch,
   ParsedZipEntry,
   ZipArchiveEntry,
 };
 export {
+  analyzeReactLogicUsage,
   applyA11yQuickFixToNode,
   applyMappedNodeEdit,
   auditPageAccessibility,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createFrameNode,
   createInitialProject,
   createRectNode,
   createTextNode,
@@ -10,6 +11,7 @@ import { hasExtendedNodeChange } from '../src/core/document/nodeChanges';
 import type {
   ComponentDefinition,
   ComponentInstanceNode,
+  FrameNode,
   GroupNode,
   ImageNode,
   NodeSurface3D,
@@ -57,7 +59,7 @@ import {
 } from '../src/engines/effects3d';
 import { compilePageAnimationsCss } from '../src/engines/animation/codegen';
 import { needsClipHostWrapper } from '../src/engines/codegen/clipMaskCompiler';
-import { buildLivePreviewHtml, compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import { buildLivePreviewHtml, compilePageHtmlCss, getNodeBorderInset } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import {
   buildCompositeGroupRenderPlan,
@@ -1524,6 +1526,129 @@ describe('Surface Relief Family — Deboss, Recessed, Engraved, Groove & Chisel'
   });
 });
 
+describe('Canvas ↔ Live Preview stroke & bevel visual parity regressions', () => {
+  it('never emits CSS border/outline or border inset for transparent strokes on shapes and flex frames', () => {
+    const projectBase = createInitialProject();
+    const pageBase = projectBase.pages[0];
 
+    const transparentRect: RectNode = {
+      ...createRectNode(1),
+      id: 'parity-transp-hex-rect',
+      name: 'Transp Hex Rect',
+      style: {
+        ...createRectNode(1).style,
+        fill: '#60A5FA',
+        stroke: '#00000000',
+        strokeWidth: 2,
+        radius: 18,
+      },
+      surface3d: createSurface3DFromPreset('soft-clay', true),
+    };
+    const transparentRgbaFlex: FrameNode = {
+      ...createFrameNode(2),
+      id: 'parity-transp-rgba-flex',
+      name: 'Transp RGBA Flex',
+      style: {
+        ...createFrameNode(2).style,
+        fill: '#8B7CF6',
+        stroke: 'rgba(212, 207, 199, 0)',
+        strokeWidth: 2,
+        radius: 16,
+      },
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        gap: 12,
+        padding: { top: 16, right: 16, bottom: 16, left: 16 },
+        justifyContent: 'start',
+        alignItems: 'center',
+      },
+      surface3d: createSurface3DFromPreset('recessed-well', true),
+    };
+    const visibleStrokeRect: RectNode = {
+      ...createRectNode(3),
+      id: 'parity-visible-stroke-rect',
+      name: 'Visible Stroke Rect',
+      style: {
+        ...createRectNode(3).style,
+        fill: '#FFFFFF',
+        stroke: '#D4CFC7',
+        strokeWidth: 1,
+      },
+    };
 
+    expect(getNodeBorderInset(transparentRect)).toEqual({ top: 0, left: 0 });
+    expect(getNodeBorderInset(transparentRgbaFlex)).toEqual({ top: 0, left: 0 });
+    expect(getNodeBorderInset(visibleStrokeRect)).toEqual({ top: 1, left: 1 });
 
+    const project = {
+      ...projectBase,
+      pages: [
+        {
+          ...pageBase,
+          document: {
+            ...pageBase.document,
+            nodes: [transparentRect, transparentRgbaFlex, visibleStrokeRect],
+          },
+        },
+      ],
+    };
+
+    const compiled = compilePageHtmlCss(project, project.pages[0]);
+    const html = compiled.htmlFile.content;
+    const css = compiled.cssFile.content;
+    const extractRuleForNode = (node: { id: string; name: string }): string => {
+      const idEscaped = node.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const tagMatch = html.match(new RegExp(`<[^>]*data-folio-id="${idEscaped}"[^>]*>`));
+      expect(tagMatch, `expected compiled tag for ${node.id}`).toBeTruthy();
+      const clsMatch = tagMatch![0].match(/class="([^"\s]+)/);
+      expect(clsMatch, `expected class attribute for ${node.id}`).toBeTruthy();
+      const escapedCls = clsMatch![1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return css.match(new RegExp(`\\.${escapedCls}\\s*\\{[^}]*\\}`))?.[0] ?? '';
+    };
+
+    const transpRectRule = extractRuleForNode(transparentRect);
+    const transpFlexRule = extractRuleForNode(transparentRgbaFlex);
+    const visibleRule = extractRuleForNode(visibleStrokeRect);
+
+    expect(transpRectRule).toBeTruthy();
+    expect(transpRectRule).not.toMatch(/\bborder\s*:/);
+    expect(transpRectRule).not.toMatch(/\boutline\s*:/);
+
+    expect(transpFlexRule).toBeTruthy();
+    expect(transpFlexRule).not.toMatch(/\bborder\s*:/);
+    expect(transpFlexRule).not.toMatch(/\boutline\s*:/);
+
+    expect(visibleRule).toContain('border: 1px solid #D4CFC7;');
+
+    const previewHtml = buildLivePreviewHtml(project);
+    expect(previewHtml).toContain('input { font: inherit; color: inherit; background: none; border: none; padding: 0; }');
+  });
+
+  it('keeps CSS box-shadow bevel blur radii >= 1.4px across all 9 styles so Preview never draws razor 1px strokes', () => {
+    const presets = [
+      'soft-clay',
+      'hard-emboss',
+      'matte-pillow',
+      'glass-rim',
+      'soft-deboss',
+      'recessed-well',
+      'engraved-metal',
+      'milled-groove',
+      'chisel-cut',
+    ] as const;
+
+    for (const presetId of presets) {
+      const cfg = createSurface3DFromPreset(presetId, true);
+      const css = emitSurface3DCss(cfg);
+      expect(css.active).toBe(true);
+      expect(css.boxShadowLayers.length).toBeGreaterThanOrEqual(2);
+      for (const layer of css.boxShadowLayers) {
+        const match = /^(?:inset\s+)?-?[\d.]+px\s+-?[\d.]+px\s+([\d.]+)px\s+-?[\d.]+px\s+/.exec(layer);
+        expect(match, `unexpected box-shadow format for ${presetId}: ${layer}`).not.toBeNull();
+        const blurPx = Number(match![1]);
+        expect(blurPx, `sub-pixel stroke-like blur (${blurPx}px) on ${presetId}: ${layer}`).toBeGreaterThanOrEqual(1.4);
+      }
+    }
+  });
+});

@@ -11,7 +11,7 @@ import type {
   PathNode,
 } from '../../core/document/types';
 import { serializePathPointsToSvgD } from '../../core/document/vector';
-import { resolveTokenCssVar, roundCss } from './compilerSharedUtils';
+import { hasVisibleStrokeColor, resolveTokenCssVar, roundCss } from './compilerSharedUtils';
 import { buildArrowheadPoints } from './inlineSvgCompiler';
 import { escapeTsString } from './reactCompilerUtils';
 import { sanitizeCssValue } from './sanitize';
@@ -84,7 +84,7 @@ export function buildInlineJsxSvgLines(
       ];
       svgLines.push(`${indent}  <path ${fillAttrs.join(' ')} />`);
     }
-    if (strokeWidth > 0 && baseStroke !== 'none') {
+    if (strokeWidth > 0 && hasVisibleStrokeColor(node.style.stroke, strokeVar)) {
       const contours = getPathNodeContours(node);
       const lengths = getNodeContourLengths(node);
       const perContour = hasStaticTrim
@@ -148,8 +148,7 @@ export function buildInlineJsxSvgLines(
   }
 
   if (!node.closed && node.points.length >= 2 && (node.style.arrowStart || node.style.arrowEnd)) {
-    const arrowColor =
-      baseStroke !== 'none' && baseStroke !== '#00000000' ? baseStroke : baseFill;
+    const arrowColor = hasVisibleStrokeColor(node.style.stroke, strokeVar) ? baseStroke : baseFill;
     if (arrowColor && arrowColor !== 'none') {
       const size = Math.max(10, Math.min(28, (node.style.strokeWidth || 2) * 3.8));
       if (node.style.arrowEnd) {
@@ -179,7 +178,7 @@ export function buildShapeTrimOverlayJsxLines(
   const sw = Math.max(0, roundCss(node.style.strokeWidth));
   const strokeVar = resolveTokenCssVar(tokens, node.tokenBindings?.stroke);
   const stroke = strokeVar ?? sanitizeCssValue(node.style.stroke || 'none', 'none');
-  if (sw <= 0 || !stroke || stroke === 'none') return [];
+  if (sw <= 0 || !hasVisibleStrokeColor(node.style.stroke, strokeVar)) return [];
   const w = Math.max(1, roundCss(node.width));
   const h = Math.max(1, roundCss(node.height));
   const extraAttrs: string[] = [];
