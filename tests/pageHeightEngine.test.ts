@@ -1,0 +1,350 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialProject } from '../src/core/document/factory';
+import type { DesignNode, FolioDocument, FrameNode, RectNode } from '../src/core/document/types';
+import {
+  computeAutoPageHeight,
+  computeContentFitHeight,
+  computeNodeRotatedAabb,
+  computePageHeightMetrics,
+  resolveDocumentHeightMode,
+  resolveDocumentMinHeight,
+} from '../src/engines/canvas/pageHeight';
+import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import { createEditorState } from '../src/app/editorReducer';
+import { createCanonicalEditorStore } from '../src/app/editorStore';
+import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+
+function makeRect(overrides: Partial<RectNode> = {}): RectNode {
+  return {
+    id: overrides.id ?? 'rect-1',
+    type: 'rect',
+    name: overrides.name ?? 'Card',
+    x: overrides.x ?? 100,
+    y: overrides.y ?? 100,
+    width: overrides.width ?? 300,
+    height: overrides.height ?? 200,
+    rotation: overrides.rotation ?? 0,
+    opacity: overrides.opacity ?? 1,
+    visible: overrides.visible ?? true,
+    locked: overrides.locked ?? false,
+    onCanvas: overrides.onCanvas ?? true,
+    style: overrides.style ?? {
+      fill: '#3b82f6',
+      stroke: 'none',
+      strokeWidth: 0,
+      radius: 8,
+    },
+    ...(overrides.parentId !== undefined ? { parentId: overrides.parentId } : {}),
+    ...(overrides.layoutChild !== undefined ? { layoutChild: overrides.layoutChild } : {}),
+    ...(overrides.excludeFromAutoHeight !== undefined
+      ? { excludeFromAutoHeight: overrides.excludeFromAutoHeight }
+      : {}),
+  };
+}
+
+function makeFrame(overrides: Partial<FrameNode> = {}): FrameNode {
+  return {
+    id: overrides.id ?? 'frame-1',
+    type: 'frame',
+    name: overrides.name ?? 'Section',
+    x: overrides.x ?? 0,
+    y: overrides.y ?? 0,
+    width: overrides.width ?? 1440,
+    height: overrides.height ?? 600,
+    rotation: overrides.rotation ?? 0,
+    opacity: overrides.opacity ?? 1,
+    visible: overrides.visible ?? true,
+    locked: overrides.locked ?? false,
+    onCanvas: overrides.onCanvas ?? true,
+    style: overrides.style ?? {
+      fill: '#f8fafc',
+      stroke: 'none',
+      strokeWidth: 0,
+      radius: 0,
+    },
+    ...(overrides.layout !== undefined ? { layout: overrides.layout } : {}),
+    ...(overrides.layoutChild !== undefined ? { layoutChild: overrides.layoutChild } : {}),
+    ...(overrides.excludeFromAutoHeight !== undefined
+      ? { excludeFromAutoHeight: overrides.excludeFromAutoHeight }
+      : {}),
+  };
+}
+
+function makeDoc(overrides: Partial<FolioDocument> = {}): FolioDocument {
+  return {
+    id: overrides.id ?? 'doc-test',
+    name: overrides.name ?? 'Test Page',
+    width: overrides.width ?? 1440,
+    height: overrides.height ?? 900,
+    background: overrides.background ?? '#ffffff',
+    nodes: overrides.nodes ?? [],
+    ...(overrides.heightMode !== undefined ? { heightMode: overrides.heightMode } : {}),
+    ...(overrides.minHeight !== undefined ? { minHeight: overrides.minHeight } : {}),
+  };
+}
+
+describe('Smart Auto-Growing Page Height Engine', () => {
+  it('defaults omitted heightMode to fixed for 100% backward compatibility', () => {
+    const doc = makeDoc({
+      height: 900,
+      nodes: [makeRect({ id: 'tall', y: 1200, height: 400 })],
+    });
+
+    expect(resolveDocumentHeightMode(doc)).toBe('fixed');
+    expect(resolveDocumentMinHeight(doc)).toBe(900);
+    expect(computeAutoPageHeight(doc)).toBe(900);
+
+    const metrics = computePageHeightMetrics(doc);
+    expect(metrics.mode).toBe('fixed');
+    expect(metrics.effectiveHeight).toBe(900);
+    expect(metrics.exceedsMinHeight).toBe(false);
+  });
+
+  it('expands downward in auto mode without mutating any node coordinates and shrinks back to minHeight', () => {
+    const lowerCard = makeRect({ id: 'lower', x: 200, y: 1100, width: 400, height: 320 });
+    const doc = makeDoc({
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 800,
+      nodes: [lowerCard],
+    });
+
+    const expanded = computePageHeightMetrics(doc);
+    expect(expanded.mode).toBe('auto');
+    expect(expanded.effectiveHeight).toBe(1420);
+    expect(expanded.minHeight).toBe(800);
+    expect(expanded.exceedsMinHeight).toBe(true);
+    // Node coordinates must never be mutated
+    expect(lowerCard.x).toBe(200);
+    expect(lowerCard.y).toBe(1100);
+
+    // Moving node back up shrinks smoothly to minHeight floor
+    const movedUpDoc = makeDoc({
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 800,
+      nodes: [makeRect({ id: 'lower', x: 200, y: 120, width: 400, height: 320 })],
+    });
+    const contracted = computePageHeightMetrics(movedUpDoc);
+    expect(contracted.effectiveHeight).toBe(800);
+    expect(contracted.exceedsMinHeight).toBe(false);
+  });
+
+  it('computes rotated node AABB accurately for auto page height', () => {
+    // 200x200 square centered at (500, 900), rotated 45deg -> half-diagonal = 100 * sqrt(2) ~= 141.42
+    // bottom = 900 + 141.421356 = 1041.42 -> ceil = 1042
+    const rotatedNode = makeRect({
+      id: 'rot',
+      x: 400,
+      y: 800,
+      width: 200,
+      height: 200,
+      rotation: 45,
+    });
+
+    const aabb = computeNodeRotatedAabb(rotatedNode);
+    expect(aabb).not.toBeNull();
+    expect(aabb!.maxY).toBeCloseTo(900 + 100 * Math.SQRT2, 3);
+
+    const doc = makeDoc({
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 900,
+      nodes: [rotatedNode],
+    });
+    expect(computeAutoPageHeight(doc)).toBe(Math.ceil(900 + 100 * Math.SQRT2));
+  });
+
+  it('applies Smart Filter to exclude off-canvas, hidden, fixed, above-top, and opted-out elements', () => {
+    const hiddenParent = makeFrame({ id: 'hidden-parent', visible: false, y: 100, height: 200 });
+    const childOfHidden = makeRect({ id: 'hidden-child', parentId: 'hidden-parent', y: 2000, height: 300 });
+
+    const fixedParent = makeFrame({
+      id: 'fixed-parent',
+      y: 100,
+      height: 200,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed', position: 'fixed' },
+    });
+    const childOfFixed = makeRect({ id: 'fixed-child', parentId: 'fixed-parent', y: 2200, height: 300 });
+
+    const excludedParent = makeFrame({ id: 'excl-parent', excludeFromAutoHeight: true, y: 100, height: 200 });
+    const childOfExcluded = makeRect({ id: 'excl-child', parentId: 'excl-parent', y: 2400, height: 300 });
+
+    const nodes: DesignNode[] = [
+      // Qualifying node ending at y = 1050
+      makeRect({ id: 'valid', x: 100, y: 850, width: 300, height: 200 }),
+      // Excluded: onCanvas === false
+      makeRect({ id: 'off-list', onCanvas: false, y: 1800, height: 400 }),
+      // Excluded: visible === false & descendant
+      hiddenParent,
+      childOfHidden,
+      // Excluded: fixed position & descendant
+      fixedParent,
+      childOfFixed,
+      // Excluded: excludeFromAutoHeight === true & descendant
+      excludedParent,
+      childOfExcluded,
+      // Excluded: off-canvas staging left (maxX <= 0)
+      makeRect({ id: 'left-stage', x: -350, y: 1900, width: 300, height: 300 }),
+      // Excluded: off-canvas staging right (minX >= doc.width)
+      makeRect({ id: 'right-stage', x: 1440, y: 1900, width: 300, height: 300 }),
+      // Excluded: completely above top edge (maxY <= 0)
+      makeRect({ id: 'above-top', x: 200, y: -300, width: 200, height: 250 }),
+    ];
+
+    const doc = makeDoc({
+      width: 1440,
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 900,
+      nodes,
+    });
+
+    const metrics = computePageHeightMetrics(doc);
+    expect(metrics.qualifyingNodeCount).toBe(1);
+    expect(metrics.effectiveHeight).toBe(1050);
+  });
+
+  it('enforces grow-only stability while dragging and shrinks cleanly on pointer-up', () => {
+    const doc = makeDoc({
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 900,
+      nodes: [makeRect({ id: 'box', y: 1400, height: 200 })],
+    });
+
+    // 1. Initial expanded height = 1600
+    const initial = computeAutoPageHeight(doc);
+    expect(initial).toBe(1600);
+
+    // 2. While dragging node upward to y = 950 (bottom = 1150), keep previousHeight = 1600
+    const draggedUpNodes = [makeRect({ id: 'box', y: 950, height: 200 })];
+    const duringDragUp = computeAutoPageHeight(doc, {
+      nodes: draggedUpNodes,
+      isDragging: true,
+      previousHeight: initial,
+    });
+    expect(duringDragUp).toBe(1600);
+
+    // 3. While dragging node further downward to y = 1700 (bottom = 1900), grow smoothly
+    const draggedDownNodes = [makeRect({ id: 'box', y: 1700, height: 200 })];
+    const duringDragDown = computeAutoPageHeight(doc, {
+      nodes: draggedDownNodes,
+      isDragging: true,
+      previousHeight: initial,
+    });
+    expect(duringDragDown).toBe(1900);
+
+    // 4. On pointer-up (isDragging: false), shrink cleanly to 1150
+    const afterRelease = computeAutoPageHeight(doc, {
+      nodes: draggedUpNodes,
+      isDragging: false,
+      previousHeight: duringDragDown,
+    });
+    expect(afterRelease).toBe(1150);
+  });
+
+  it('computes 1-click content fit height for both populated and empty pages', () => {
+    const populated = makeDoc({
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 900,
+      nodes: [makeRect({ id: 'a', y: 40, height: 480 })],
+    });
+    expect(computeContentFitHeight(populated)).toBe(520);
+
+    const empty = makeDoc({
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 720,
+      nodes: [],
+    });
+    expect(computeContentFitHeight(empty)).toBe(720);
+  });
+});
+
+describe('HTML/CSS Compiler Page Height Output', () => {
+  it('preserves exact legacy fixed page height output when heightMode is omitted or fixed', () => {
+    const project = createInitialProject();
+    const page = project.pages[0];
+    page.document.height = 960;
+    page.document.nodes = [makeRect({ id: 'r1', x: 40, y: 1200, width: 240, height: 200 })];
+
+    const compiled = compilePageHtmlCss(project, page);
+    expect(compiled.pageCssContent).toContain('min-height: 960px;');
+    expect(compiled.pageCssContent).not.toContain('height: auto;');
+  });
+
+  it('emits min-height + height: auto for auto-mode pages with Auto Layout roots', () => {
+    const project = createInitialProject();
+    const page = project.pages[0];
+    page.document.heightMode = 'auto';
+    page.document.minHeight = 820;
+    page.document.nodes = [
+      makeFrame({
+        id: 'root-stack',
+        x: 0,
+        y: 0,
+        width: 1440,
+        height: 1200,
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          gap: 24,
+          padding: { top: 40, right: 40, bottom: 40, left: 40 },
+          alignItems: 'stretch',
+          justifyContent: 'start',
+        },
+      }),
+    ];
+
+    const compiled = compilePageHtmlCss(project, page);
+    expect(compiled.pageCssContent).toContain('min-height: 820px;');
+    expect(compiled.pageCssContent).toContain('height: auto;');
+  });
+
+  it('emits computed auto min-height for auto-mode pages with freeform/mixed roots (no collapse to 0px)', () => {
+    const project = createInitialProject();
+    const page = project.pages[0];
+    page.document.height = 900;
+    page.document.heightMode = 'auto';
+    page.document.minHeight = 800;
+    page.document.nodes = [
+      makeRect({ id: 'hero', x: 80, y: 100, width: 400, height: 200 }),
+      makeRect({ id: 'footer', x: 80, y: 1300, width: 400, height: 240 }),
+    ];
+
+    const compiled = compilePageHtmlCss(project, page);
+    expect(compiled.pageCssContent).toContain('min-height: 1540px;');
+    expect(compiled.pageCssContent).not.toContain('height: auto;');
+  });
+});
+
+describe('Native Command Client document.set-size with heightMode & minHeight', () => {
+  it('applies heightMode and minHeight via document.set-size and restores on undo/redo', () => {
+    const project = createInitialProject();
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+
+    const res = client.setDocumentHeightConfig({
+      heightMode: 'auto',
+      minHeight: 760,
+    });
+    expect(res.status).toBe('applied');
+    client.commitEdit();
+
+    const activeAfter = store.getSnapshot().editorState.project.pages[0].document;
+    expect(activeAfter.heightMode).toBe('auto');
+    expect(activeAfter.minHeight).toBe(760);
+
+    client.undo();
+    const activeUndone = store.getSnapshot().editorState.project.pages[0].document;
+    expect(activeUndone.heightMode).toBeUndefined();
+    expect(activeUndone.minHeight).toBeUndefined();
+
+    client.redo();
+    const activeRedone = store.getSnapshot().editorState.project.pages[0].document;
+    expect(activeRedone.heightMode).toBe('auto');
+    expect(activeRedone.minHeight).toBe(760);
+  });
+});

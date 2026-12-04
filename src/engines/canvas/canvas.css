@@ -1385,4 +1385,161 @@
   stroke-linejoin: round;
 }
 
+/* Smart Auto-Growing Page Height: Above-the-fold guide & bottom height bar */
+.canvas-viewport-fold-line {
+  stroke: var(--accent, #4c8dff);
+  stroke-opacity: 0.62;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.canvas-viewport-fold-badge rect {
+  fill: rgba(21, 25, 35, 0.88);
+  stroke: rgba(76, 141, 255, 0.5);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.canvas-viewport-fold-badge text {
+  fill: #dbeafe;
+  font-weight: 600;
+  font-family: var(--font-mono, ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.canvas-bottom-height-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: 2px;
+  user-select: none;
+}
+
+.canvas-bottom-height-handle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 14px;
+  cursor: ns-resize;
+  border-radius: 0 0 4px 4px;
+  transition: background-color 120ms ease;
+}
+
+.canvas-bottom-height-handle:hover,
+.canvas-bottom-height-handle:focus-visible,
+.canvas-bottom-height-wrap.is-dragging .canvas-bottom-height-handle {
+  background: rgba(76, 141, 255, 0.14);
+  outline: none;
+}
+
+.canvas-bottom-height-grip {
+  width: 44px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--line-strong, #464c5a);
+  transition: background-color 120ms ease, width 120ms ease;
+}
+
+.canvas-bottom-height-handle:hover .canvas-bottom-height-grip,
+.canvas-bottom-height-handle:focus-visible .canvas-bottom-height-grip,
+.canvas-bottom-height-wrap.is-dragging .canvas-bottom-height-grip {
+  width: 64px;
+  background: var(--accent, #4c8dff);
+}
+
+.canvas-bottom-height-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 3px 6px 3px 9px;
+  border: 1px solid var(--control-border, #343842);
+  border-radius: var(--radius-sm, 5px);
+  background: var(--panel-elevated, #20232a);
+  color: var(--text-secondary, #9ba1ae);
+  font-size: 11px;
+  line-height: 1;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.canvas-bottom-height-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-mono, ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-bottom-height-readout strong {
+  color: var(--text-primary, #eef0f4);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.canvas-bottom-height-floor {
+  color: var(--muted, #7d8596);
+  font-size: 10px;
+}
+
+.canvas-height-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--line, #2e323c);
+  border-radius: var(--radius-xs, 4px);
+  background: var(--control-bg, #15161a);
+}
+
+.canvas-height-mode-btn {
+  height: 19px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary, #9ba1ae);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  line-height: 1;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.canvas-height-mode-btn:hover {
+  color: var(--text-primary, #eef0f4);
+  background: var(--surface-hover, #262930);
+}
+
+.canvas-height-mode-btn.is-active {
+  color: var(--accent-bright, #74a8ff);
+  background: var(--accent-soft, rgba(76, 141, 255, 0.16));
+  border-color: var(--accent-border, rgba(76, 141, 255, 0.4));
+}
+
+.canvas-height-fit-btn {
+  height: 21px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border, #343842);
+  border-radius: var(--radius-xs, 4px);
+  background: var(--control-bg, #15161a);
+  color: var(--text-secondary, #c2c7d1);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.canvas-height-fit-btn:hover {
+  color: var(--accent-bright, #74a8ff);
+  border-color: var(--accent-border, rgba(76, 141, 255, 0.42));
+  background: var(--accent-soft, rgba(76, 141, 255, 0.14));
+}
+
+
 

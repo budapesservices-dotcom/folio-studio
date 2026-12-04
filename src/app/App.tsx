@@ -3,6 +3,7 @@ import type { JSX } from 'preact';
 import { getActiveApplication, getProjectApplications } from '../core/document/applications';
 import { getComponentOverrideTargets } from '../core/document/components';
 import { getActiveDocument, getActivePage } from '../core/document/project';
+import { computeAutoPageHeight } from '../engines/canvas/pageHeight';
 import { getStudioTool } from '../engines/canvas/tools/studioRegistry';
 import type { StudioClipboardPayload } from './nodeClipboard';
 import { getActiveEditorContext, type EditorTarget } from './editorContext';
@@ -935,6 +936,8 @@ export function App() {
         onLayerDrop={(nodeIds) => layers.dropLayersOnCanvas(nodeIds, 'main')}
         onDropImageFiles={(files, point) => { void handleInsertImageFiles(files, 'main', point); }}
         onChangeBackground={(background) => { mainCommandClient.setDocumentBackground(background); }}
+        onUpdatePageHeight={(patch) => { mainCommandClient.setDocumentHeightConfig(patch); }}
+        onCommitPageHeight={() => { mainCommandClient.commitEdit(); }}
         animationTimeMs={effectiveMainAnimationTimeMs}
         hasAnimatedComponents={hasAnimatedComponentsOnMain}
         componentAnimPlaying={componentAnimPlaying}
@@ -1151,7 +1154,7 @@ export function App() {
       <StatusBar
         layerCount={activeDocument.nodes.length}
         documentWidth={activeDocument.width}
-        documentHeight={activeDocument.height}
+        documentHeight={computeAutoPageHeight(activeDocument)}
         isHydrating={isHydrating}
         saveStatus={fileLifecycle.saveStatus}
         componentSaveStatus={componentMaster.componentSaveStatus}

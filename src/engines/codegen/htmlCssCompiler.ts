@@ -43,6 +43,11 @@ import {
 } from './sanitize';
 import type { CodeMappingEntry, CompiledCodeFile } from './types';
 import { buildLivePreviewLogicScript } from '../prototype/codegen';
+import {
+  computeAutoPageHeight,
+  resolveDocumentHeightMode,
+  resolveDocumentMinHeight,
+} from '../canvas/pageHeight';
 import { getApplicableGraphsForPage } from '../prototype/runtime';
 import {
   buildLivePreviewMorphScript,
@@ -301,6 +306,12 @@ export function compilePageHtmlCss(
   const pageClass = `folio-page-${slug}`;
   const docWidth = Math.max(1, roundCss(page.document.width));
   const docHeight = Math.max(1, roundCss(page.document.height));
+  const heightMode = resolveDocumentHeightMode(page.document);
+  const minDocHeight = resolveDocumentMinHeight(page.document);
+  const autoDocHeight =
+    heightMode === 'auto'
+      ? Math.max(1, roundCss(computeAutoPageHeight(page.document, { docWidth, nodes: solvedNodes })))
+      : docHeight;
   const hasExplicitBreakpoints = solvedNodes.some((node) => Boolean(node.responsive?.tablet || node.responsive?.mobile));
   const hasAllResponsiveRoots =
     roots.length > 0
@@ -319,6 +330,13 @@ export function compilePageHtmlCss(
   const hasResponsiveDesign = hasExplicitBreakpoints || hasAllResponsiveRoots || hasFullWidthFluidRoot;
   const hasRootAutoLayout = false;
 
+  const pageHeightCssDeclarations: string[] =
+    heightMode === 'auto'
+      ? hasAllResponsiveRoots
+        ? [`min-height: ${minDocHeight}px;`, 'height: auto;']
+        : [`min-height: ${autoDocHeight}px;`]
+      : [`min-height: ${docHeight}px;`, ...(hasResponsiveDesign ? ['min-height: 100dvh;'] : [])];
+
   pushCssRule(
     cssLines,
     `.${pageClass}, .${pageClass} *, .${pageClass} *::before, .${pageClass} *::after`,
@@ -329,8 +347,7 @@ export function compilePageHtmlCss(
     'position: relative;',
     hasResponsiveDesign ? 'width: 100%;' : `width: ${docWidth}px;`,
     hasResponsiveDesign ? 'max-width: none;' : `max-width: ${docWidth}px;`,
-    `min-height: ${docHeight}px;`,
-    ...(hasResponsiveDesign ? ['min-height: 100dvh;'] : []),
+    ...pageHeightCssDeclarations,
     'margin: 0 auto;',
     `background: ${sanitizeCssValue(page.document.background, '#ffffff')};`,
     'overflow-x: clip;',
@@ -394,7 +411,7 @@ export function compilePageHtmlCss(
           ? { width: Math.max(1, master.document.width), height: Math.max(1, master.document.height) }
           : { width: Math.max(1, parent.width), height: Math.max(1, parent.height) };
       } else if (!parent) {
-        containerSize = { width: docWidth, height: docHeight };
+        containerSize = { width: docWidth, height: heightMode === 'auto' ? autoDocHeight : docHeight };
       }
       const clipHostDecls = buildClipHostCssDeclarations(node, activeNodeById, {
         maskId: clipMaskId,

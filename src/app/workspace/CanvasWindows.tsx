@@ -11,6 +11,7 @@ import type { MorphCorrespondenceMeta, MotionPathPointSelection } from '../../en
 import type { GpuSceneMetrics, ViewportRendererMode } from '../../engines/canvas/gpu/types';
 import type { Alignment, DistributionAxis } from '../../engines/canvas/geometry';
 import type { ValidatedToolOperation } from '../../engines/canvas/geometryEngine';
+import type { PageHeightUpdatePatch } from '../../engines/canvas/pageHeight';
 import { FloatingWindow } from '../FloatingWindow';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { ToolOptionsBar } from '../ToolOptionsBar';
@@ -502,6 +503,8 @@ export interface MainCanvasWindowProps {
   onTogglePageRigMode?: () => void;
   pageRigTimeline?: BoneAnimationTimelineProps | null;
   pageStateMachineTimeline?: Omit<StateMachinePanelProps, 'modeSwitcher'> | null;
+  onUpdatePageHeight?: (patch: PageHeightUpdatePatch) => void;
+  onCommitPageHeight?: () => void;
 }
 
 export function MainCanvasWindow({
@@ -576,6 +579,8 @@ export function MainCanvasWindow({
   onTogglePageRigMode,
   pageRigTimeline = null,
   pageStateMachineTimeline = null,
+  onUpdatePageHeight,
+  onCommitPageHeight,
 }: MainCanvasWindowProps) {
   const [rendererMode, setRendererMode] = useState<ViewportRendererMode>('auto');
   const [gpuMetrics, setGpuMetrics] = useState<GpuSceneMetrics | null>(null);
@@ -853,6 +858,8 @@ export function MainCanvasWindow({
                     nodeOverrides={nodeOverrides}
                     instanceRigPosesByPath={instanceRigPosesByPath}
                     rigEditor={rigEditor}
+                    onUpdatePageHeight={onUpdatePageHeight}
+                    onCommitPageHeight={onCommitPageHeight}
                   />
                 </div>
                 <div
@@ -945,6 +952,8 @@ export function MainCanvasWindow({
                 nodeOverrides={nodeOverrides}
                 instanceRigPosesByPath={instanceRigPosesByPath}
                 rigEditor={rigEditor}
+                onUpdatePageHeight={onUpdatePageHeight}
+                onCommitPageHeight={onCommitPageHeight}
               />
             )}
           </div>

@@ -637,6 +637,9 @@ export function InspectorPanel(props: InspectorPanelProps) {
           onTriggerImagePicker: triggerImagePicker,
           runtimeNodeOverrides: props.runtimeNodeOverrides,
           runtimeExplicitNodeOverrides: props.runtimeExplicitNodeOverrides,
+          focusedDocument: props.focusedDocument,
+          onUpdatePageHeight: props.onUpdatePageHeight,
+          onCommitEdit: props.onCommitEdit,
         })
       )}
     </aside>

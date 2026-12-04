@@ -309,6 +309,9 @@ export function validateDesignNodePayload(
   if (value.aspectRatioLocked !== undefined && typeof value.aspectRatioLocked !== 'boolean') {
     return fail('INVALID_NODE', `${path}.aspectRatioLocked must be a boolean.`, `${path}.aspectRatioLocked`);
   }
+  if (value.excludeFromAutoHeight !== undefined && typeof value.excludeFromAutoHeight !== 'boolean') {
+    return fail('INVALID_NODE', `${path}.excludeFromAutoHeight must be a boolean.`, `${path}.excludeFromAutoHeight`);
+  }
   if (
     value.layerColor !== undefined &&
     (typeof value.layerColor !== 'string' || value.layerColor.length > TOOL_OPERATION_LIMITS.maxColorLength)

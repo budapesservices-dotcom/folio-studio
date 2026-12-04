@@ -214,13 +214,17 @@ export function validateDocumentSetSizePayload(
   const data = normalized.value;
   if (
     !isRecord(data) ||
-    !hasOnlyKeys(data, ['width', 'height']) ||
+    !hasOnlyKeys(data, ['width', 'height', 'heightMode', 'minHeight', 'coalesceKey']) ||
     !isFiniteNumber(data.width) ||
     !isFiniteNumber(data.height) ||
     data.width < MIN_DOCUMENT_DIMENSION ||
     data.width > MAX_DOCUMENT_DIMENSION ||
     data.height < MIN_DOCUMENT_DIMENSION ||
-    data.height > MAX_DOCUMENT_DIMENSION
+    data.height > MAX_DOCUMENT_DIMENSION ||
+    (data.heightMode !== undefined && data.heightMode !== 'fixed' && data.heightMode !== 'auto') ||
+    (data.minHeight !== undefined &&
+      (!isFiniteNumber(data.minHeight) || data.minHeight < MIN_DOCUMENT_DIMENSION || data.minHeight > MAX_DOCUMENT_DIMENSION)) ||
+    (data.coalesceKey !== undefined && !isNonEmptyString(data.coalesceKey, 128))
   ) {
     return invalid(
       'INVALID_PAYLOAD',
@@ -232,6 +236,9 @@ export function validateDocumentSetSizePayload(
     value: {
       width: Math.round(data.width),
       height: Math.round(data.height),
+      ...(data.heightMode !== undefined ? { heightMode: data.heightMode } : {}),
+      ...(data.minHeight !== undefined ? { minHeight: Math.round(data.minHeight) } : {}),
+      ...(data.coalesceKey !== undefined ? { coalesceKey: data.coalesceKey } : {}),
     },
   };
 }

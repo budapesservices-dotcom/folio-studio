@@ -19,6 +19,7 @@ import type { BonePoseDragMode } from '../rig';
 import type { GpuSceneMetrics, ViewportRendererMode } from './gpu/types';
 import type { ValidatedToolOperation } from './geometryEngine';
 import type { CanvasToolId, CanvasToolOptions, ToolWorkspaceScope } from './tools/types';
+import type { PageHeightUpdatePatch } from './pageHeight';
 
 export interface CanvasContextMenuActions {
   readonly onDeselect: () => void;
@@ -97,6 +98,8 @@ export interface CanvasProps {
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   instanceRigPosesByPath?: InstanceRigPoseMap;
   rigEditor?: CanvasRigEditorProps;
+  onUpdatePageHeight?: (patch: PageHeightUpdatePatch) => void;
+  onCommitPageHeight?: () => void;
 }
 
 export interface PanSession {
