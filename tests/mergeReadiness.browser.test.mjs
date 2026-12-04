@@ -1349,12 +1349,31 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
           await new Promise((r) => setTimeout(r, 40));
 
+          const railBefore = document.querySelector('[data-testid="studio-tool-rail"]');
+          const toolRailWidthBefore = railBefore ? railBefore.getBoundingClientRect().width : 0;
+
           // 2. Open Node Logic Workspace
           document.querySelector('.node-logic-header-toggle')?.click();
           const deadline = Date.now() + 5000;
           while (Date.now() < deadline && !document.querySelector('.nl-studio')) {
             await new Promise((r) => setTimeout(r, 40));
           }
+
+          const shellInNodeLogic = document.querySelector('.app-shell');
+          const railInNodeLogic = document.querySelector('[data-testid="studio-tool-rail"]');
+          const firstGridColumnInNodeLogic = shellInNodeLogic
+            ? getComputedStyle(shellInNodeLogic).gridTemplateColumns.split(' ')[0]
+            : '';
+          const toolRailHiddenInNodeLogic = Boolean(
+            shellInNodeLogic?.classList.contains('tool-rail-hidden') &&
+            railInNodeLogic?.classList.contains('is-hidden') &&
+            railInNodeLogic?.getBoundingClientRect().width === 0 &&
+            firstGridColumnInNodeLogic === '0px',
+          );
+          document.querySelector('button[aria-label="Dock Node Logic"]')?.click();
+          await new Promise((r) => setTimeout(r, 50));
+          const dockedNodeLogicRect = document.querySelector('.node-logic-window.node-logic-docked')?.getBoundingClientRect();
+          const dockedNodeLogicLeftEdge = dockedNodeLogicRect ? Math.round(dockedNodeLogicRect.left) : -1;
 
           const initialNodeCount = document.querySelectorAll('.nl-node-card').length;
           const initialWireCount = document.querySelectorAll('.nl-wire-group').length;
@@ -1385,10 +1404,25 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           const previewOpen = Boolean(iframe);
           const previewSrcdoc = iframe?.getAttribute('srcdoc') ?? '';
 
+          // 5b. Return to Main Canvas and confirm Tool Rail restores cleanly
+          document.querySelector('.node-logic-header-toggle')?.click();
+          await new Promise((r) => setTimeout(r, 60));
+          const railAfterClose = document.querySelector('[data-testid="studio-tool-rail"]');
+          const toolRailRestoredAfterClose = Boolean(
+            !document.querySelector('.app-shell')?.classList.contains('tool-rail-hidden') &&
+            railAfterClose &&
+            !railAfterClose.classList.contains('is-hidden') &&
+            railAfterClose.getBoundingClientRect().width > 0,
+          );
+
           return {
             editCount: editItems.length,
             toolsCount: toolsItems.length,
             optionCount: optionItems.length,
+            toolRailWidthBefore,
+            toolRailHiddenInNodeLogic,
+            dockedNodeLogicLeftEdge,
+            toolRailRestoredAfterClose,
             initialNodeCount,
             initialWireCount,
             afterAddNodeCount,
@@ -1402,6 +1436,10 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(result.editCount).toBeGreaterThanOrEqual(10);
         expect(result.toolsCount).toBeGreaterThanOrEqual(14);
         expect(result.optionCount).toBeGreaterThanOrEqual(5);
+        expect(result.toolRailWidthBefore).toBeGreaterThan(40);
+        expect(result.toolRailHiddenInNodeLogic).toBe(true);
+        expect(result.dockedNodeLogicLeftEdge).toBeLessThanOrEqual(2);
+        expect(result.toolRailRestoredAfterClose).toBe(true);
         expect(result.initialNodeCount).toBe(9);
         expect(result.initialWireCount).toBe(8);
         expect(result.afterAddNodeCount).toBe(10);

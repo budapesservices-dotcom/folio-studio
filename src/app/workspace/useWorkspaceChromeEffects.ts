@@ -10,6 +10,7 @@ export interface UseWorkspaceChromeEffectsOptions {
   menuBarRef: RefObject<HTMLElement>;
   toolRackOpen: string | null;
   setToolRackOpen: (next: null) => void;
+  toolRailVisible?: boolean;
   toolRailRef: RefObject<HTMLElement>;
   recoverWindow: (windowId: 'main-canvas' | 'component-canvas' | 'node-logic') => void;
   clampCurrentPanelWidths: () => void;
@@ -44,6 +45,7 @@ export function useWorkspaceChromeEffects({
   menuBarRef,
   toolRackOpen,
   setToolRackOpen,
+  toolRailVisible = true,
   toolRailRef,
   recoverWindow,
   clampCurrentPanelWidths,
@@ -87,6 +89,13 @@ export function useWorkspaceChromeEffects({
     window.addEventListener('keydown', handleKeyDown, { capture: true, signal: controller.signal });
     return () => controller.abort();
   }, [openMenu, menuBarRef, setOpenMenu]);
+
+  // Close any open tool rack flyout when the Tool Rail is hidden (e.g. Node Logic tab)
+  useEffect(() => {
+    if (!toolRailVisible && toolRackOpen) {
+      setToolRackOpen(null);
+    }
+  }, [toolRailVisible, toolRackOpen, setToolRackOpen]);
 
   // Dismiss tool rack flyouts on outside pointerdown or Escape
   useLayoutEffect(() => {

@@ -97,12 +97,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 
 .app-shell {
+  --tool-rail-width: 58px;
   position: relative;
   display: grid;
   width: 100%;
   height: 100%;
   min-height: 560px;
-  grid-template-columns: 58px var(--layers-panel-width) minmax(320px, 1fr) var(--inspector-panel-width);
+  grid-template-columns: var(--tool-rail-width) var(--layers-panel-width) minmax(320px, 1fr) var(--inspector-panel-width);
   grid-template-rows: 56px minmax(0, 1fr) 27px;
   grid-template-areas:
     "toolbar toolbar toolbar toolbar"
@@ -393,10 +394,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
 .layers-panel, .inspector-panel { position: relative; z-index: 70; min-width: 0; min-height: 0; background: var(--panel); }
 .layers-panel { grid-area: layers; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
-.layers-panel.is-hidden, .inspector-panel.is-hidden { display: none; }
-.app-shell.layers-hidden { grid-template-columns: 58px 0 minmax(320px, 1fr) var(--inspector-panel-width); }
-.app-shell.inspector-hidden { grid-template-columns: 58px var(--layers-panel-width) minmax(320px, 1fr) 0; }
-.app-shell.layers-hidden.inspector-hidden { grid-template-columns: 58px 0 minmax(320px, 1fr) 0; }
+.tool-rail.is-hidden, .layers-panel.is-hidden, .inspector-panel.is-hidden { display: none; }
+.app-shell.tool-rail-hidden { --tool-rail-width: 0px; }
+.app-shell.layers-hidden { grid-template-columns: var(--tool-rail-width) 0 minmax(320px, 1fr) var(--inspector-panel-width); }
+.app-shell.inspector-hidden { grid-template-columns: var(--tool-rail-width) var(--layers-panel-width) minmax(320px, 1fr) 0; }
+.app-shell.layers-hidden.inspector-hidden { grid-template-columns: var(--tool-rail-width) 0 minmax(320px, 1fr) 0; }
 
 /* Draggable vertical resize handles for Layers sidebar and Inspector panel */
 .panel-resize-handle {

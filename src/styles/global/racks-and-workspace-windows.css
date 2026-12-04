@@ -113,6 +113,9 @@
 .app-shell.inspector-hidden .pages-rack-panel,
 .app-shell.inspector-hidden .component-rack-panel,
 .app-shell.inspector-hidden .tokens-rack-panel { right: 8px; }
+.app-shell.tool-rail-hidden .pages-rack-panel,
+.app-shell.tool-rail-hidden .component-rack-panel,
+.app-shell.tool-rail-hidden .tokens-rack-panel { left: 8px; }
 .app-shell.inspector-hidden .toast { right: 16px; }
 .component-rack-heading { display: flex; flex: 0 1 auto; align-items: center; justify-content: space-between; gap: 14px; min-width: 0; max-width: 100%; min-height: 58px; max-height: min(180px, 60%); overflow: auto; padding: 9px 14px; border-bottom: 1px solid #2b3240; }
 .component-rack-title { display: flex; align-items: center; gap: 9px; min-width: 0; }
@@ -557,23 +560,29 @@
 .toast { position: fixed; right: calc(var(--inspector-panel-width) + 3px); bottom: 43px; z-index: 1500; max-width: 420px; padding: 11px 14px; border: 1px solid #46405f; border-radius: 7px; color: #e7e2ff; background: #28243d; box-shadow: 0 8px 30px #0005; font-size: 11px; pointer-events: none; }
 
 @media (max-width: 1120px) {
-  .app-shell { grid-template-columns: 54px min(var(--layers-panel-width), 340px) minmax(300px, 1fr) min(var(--inspector-panel-width), 360px); }
-  .app-shell.layers-hidden { grid-template-columns: 54px 0 minmax(300px, 1fr) min(var(--inspector-panel-width), 360px); }
-  .app-shell.inspector-hidden { grid-template-columns: 54px min(var(--layers-panel-width), 340px) minmax(300px, 1fr) 0; }
-  .app-shell.layers-hidden.inspector-hidden { grid-template-columns: 54px 0 minmax(300px, 1fr) 0; }
+  .app-shell {
+    --tool-rail-width: 54px;
+    grid-template-columns: var(--tool-rail-width) min(var(--layers-panel-width), 340px) minmax(300px, 1fr) min(var(--inspector-panel-width), 360px);
+  }
+  .app-shell.tool-rail-hidden { --tool-rail-width: 0px; }
+  .app-shell.layers-hidden { grid-template-columns: var(--tool-rail-width) 0 minmax(300px, 1fr) min(var(--inspector-panel-width), 360px); }
+  .app-shell.inspector-hidden { grid-template-columns: var(--tool-rail-width) min(var(--layers-panel-width), 340px) minmax(300px, 1fr) 0; }
+  .app-shell.layers-hidden.inspector-hidden { grid-template-columns: var(--tool-rail-width) 0 minmax(300px, 1fr) 0; }
 }
 
 @media (max-width: 900px) {
   body { min-width: 640px; }
   .app-shell {
-    grid-template-columns: 54px min(var(--layers-panel-width), 280px) minmax(280px, 1fr);
+    --tool-rail-width: 54px;
+    grid-template-columns: var(--tool-rail-width) min(var(--layers-panel-width), 280px) minmax(280px, 1fr);
     grid-template-rows: 56px minmax(0, 1fr) 27px;
     grid-template-areas: "toolbar toolbar toolbar" "tools layers workspace" "footer footer footer";
   }
+  .app-shell.tool-rail-hidden { --tool-rail-width: 0px; }
   .inspector-panel { position: absolute; top: 56px; right: 0; bottom: 27px; z-index: 75; display: flex; flex-direction: column; width: min(var(--inspector-panel-width), 80vw); min-height: 0; border-left: 1px solid var(--line); box-shadow: -14px 0 34px #0005; }
-  .app-shell.layers-hidden { grid-template-columns: 54px 0 minmax(280px, 1fr); }
-  .app-shell.inspector-hidden { grid-template-columns: 54px min(var(--layers-panel-width), 280px) minmax(280px, 1fr); }
-  .app-shell.layers-hidden.inspector-hidden { grid-template-columns: 54px 0 minmax(280px, 1fr); }
+  .app-shell.layers-hidden { grid-template-columns: var(--tool-rail-width) 0 minmax(280px, 1fr); }
+  .app-shell.inspector-hidden { grid-template-columns: var(--tool-rail-width) min(var(--layers-panel-width), 280px) minmax(280px, 1fr); }
+  .app-shell.layers-hidden.inspector-hidden { grid-template-columns: var(--tool-rail-width) 0 minmax(280px, 1fr); }
   .canvas-scroll-area { padding: 35px 22px 45px; }
 }
 
@@ -581,15 +590,17 @@
 @media (max-width: 700px) {
   body { min-width: 0; }
   .app-shell {
+    --tool-rail-width: 48px;
     min-height: 0;
-    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-columns: var(--tool-rail-width) minmax(0, 1fr);
     grid-template-rows: 56px minmax(0, 1fr) 27px;
     grid-template-areas: "toolbar toolbar" "tools workspace" "footer footer";
   }
+  .app-shell.tool-rail-hidden { --tool-rail-width: 0px; }
   .layers-panel { display: none; }
   .app-shell.layers-hidden,
   .app-shell.inspector-hidden,
-  .app-shell.layers-hidden.inspector-hidden { grid-template-columns: 48px minmax(0, 1fr); }
+  .app-shell.layers-hidden.inspector-hidden { grid-template-columns: var(--tool-rail-width) minmax(0, 1fr); }
   .global-project-name { max-width: 120px; margin-left: 4px; padding-left: 8px; }
   .global-menu-bar { gap: 7px; padding-right: 7px; padding-left: 10px; overflow-x: auto; }
   .global-menu-bar::-webkit-scrollbar { display: none; }

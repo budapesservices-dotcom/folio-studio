@@ -20,6 +20,7 @@ import {
   type CanvasViewState,
 } from './canvasViewState';
 import {
+  isToolRailVisibleForTab,
   loadTabSidebarMemory,
   resolveActiveSidebarTab,
   saveTabSidebarMemory,
@@ -253,6 +254,7 @@ export function useWorkspaceWindows({
 
   const layersVisible = tabSidebarMemory[activeSidebarTab].layers;
   const inspectorVisible = tabSidebarMemory[activeSidebarTab].inspector;
+  const toolRailVisible = isToolRailVisibleForTab(activeSidebarTab);
 
   const setLayersVisible = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
     const targetTab = activeSidebarTabRef.current;
@@ -673,6 +675,7 @@ export function useWorkspaceWindows({
     workspacePreferencesReviewRequired,
     approveWorkspacePreferencesReview,
     activeSidebarTab,
+    toolRailVisible,
     layersVisible,
     setLayersVisible,
     inspectorVisible,

@@ -89,6 +89,7 @@ export function App() {
     appShellRef,
     layersVisible: windows.layersVisible,
     inspectorVisible: windows.inspectorVisible,
+    toolRailVisible: windows.toolRailVisible,
   });
   const toolShell = useWorkspaceToolState({
     activeEditorId: effectiveToolEditorId,
@@ -228,6 +229,7 @@ export function App() {
     menuBarRef: toolShell.menuBarRef,
     toolRackOpen: toolShell.toolRackOpen,
     setToolRackOpen: toolShell.setToolRackOpen,
+    toolRailVisible: windows.toolRailVisible,
     toolRailRef: toolShell.toolRailRef,
     recoverWindow: windows.recoverWindow,
     clampCurrentPanelWidths: panelResize.clampCurrentPanelWidths,
@@ -590,7 +592,7 @@ export function App() {
   return (
     <div
       ref={appShellRef}
-      class={`app-shell ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
+      class={`app-shell ${windows.toolRailVisible ? '' : 'tool-rail-hidden'} ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
       style={{
         '--layers-panel-width': `${panelResize.panelWidthsRef.current.layers}px`,
         '--inspector-panel-width': `${panelResize.panelWidthsRef.current.inspector}px`,
@@ -679,6 +681,7 @@ export function App() {
       />
 
       <ToolRail
+        visible={windows.toolRailVisible}
         toolRailRef={toolShell.toolRailRef}
         activeEditorId={effectiveToolEditorId}
         workspaceMode={workspaceToolMode}
