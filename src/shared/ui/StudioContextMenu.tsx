@@ -6,6 +6,7 @@ import {
   formatKeyComboForPlatform,
   type ShortcutPlatform,
 } from '../shortcutFormatting';
+import { useStudioPortalContainer } from './portalHost';
 
 export type StudioContextMenuItem =
   | {
@@ -103,6 +104,7 @@ export function StudioContextMenu({
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [coords, setCoords] = useState<StudioContextMenuPosition>({ x: rawX, y: rawY });
+  const portalHost = useStudioPortalContainer();
   const platform = detectShortcutPlatform();
 
   useLayoutEffect(() => {
@@ -219,8 +221,8 @@ export function StudioContextMenu({
     </div>
   );
 
-  if (typeof document !== 'undefined' && document.body) {
-    return createPortal(menuNode, document.body);
+  if (portalHost) {
+    return createPortal(menuNode, portalHost);
   }
   return menuNode;
 }

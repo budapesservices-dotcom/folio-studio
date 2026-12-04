@@ -637,19 +637,35 @@ export function App() {
 
   // Window visibility computation
   const animationWorkspaceCoversDocked = windows.animationWorkspaceOpen && !windows.animationWorkspaceFloating;
+  const mainZ = getWindowZIndex(windows.windowOrder, 'main-canvas');
+  const componentZ = getWindowZIndex(windows.windowOrder, 'component-canvas');
+  const nodeLogicZ = getWindowZIndex(windows.windowOrder, 'node-logic');
+  const componentCoversDockedMain = windows.componentCanvasOpen && !windows.componentCanvasFloating
+    && !windows.canvasFloating && componentZ > mainZ;
+  const nodeLogicCoversDockedMain = windows.nodeLogicOpen && !windows.nodeLogicFloating
+    && !windows.canvasFloating && nodeLogicZ > mainZ;
   const mainCanvasVisible = !windows.canvasClosed && !windows.canvasMinimized
-    && !(windows.componentCanvasOpen && !windows.componentCanvasFloating && !windows.canvasFloating)
-    && !(windows.nodeLogicOpen && !windows.nodeLogicFloating && !windows.canvasFloating)
+    && !componentCoversDockedMain
+    && !nodeLogicCoversDockedMain
     && !(animationWorkspaceCoversDocked && !windows.canvasFloating);
+  const mainCoversDockedComponent = !windows.canvasClosed && !windows.canvasMinimized
+    && !windows.canvasFloating && !windows.componentCanvasFloating && mainZ > componentZ;
   const nodeLogicCoversDockedComponent = windows.nodeLogicOpen && !windows.nodeLogicFloating
     && !windows.componentCanvasFloating
-    && getWindowZIndex(windows.windowOrder, 'node-logic') > getWindowZIndex(windows.windowOrder, 'component-canvas');
+    && nodeLogicZ > componentZ;
   const componentCanvasVisible = !windows.componentCanvasClosed
     && !windows.componentCanvasMinimized
+    && !mainCoversDockedComponent
     && !nodeLogicCoversDockedComponent
     && !(animationWorkspaceCoversDocked && !windows.componentCanvasFloating);
+  const mainCoversDockedNodeLogic = !windows.canvasClosed && !windows.canvasMinimized
+    && !windows.canvasFloating && !windows.nodeLogicFloating && mainZ > nodeLogicZ;
+  const componentCoversDockedNodeLogic = windows.componentCanvasOpen && !windows.componentCanvasFloating
+    && !windows.nodeLogicFloating && componentZ > nodeLogicZ;
   const nodeLogicVisible = !windows.nodeLogicClosed
     && !windows.nodeLogicMinimized
+    && !mainCoversDockedNodeLogic
+    && !componentCoversDockedNodeLogic
     && !(animationWorkspaceCoversDocked && !windows.nodeLogicFloating);
   const animationWorkspaceVisible = windows.animationWorkspaceOpen;
   const pendingOpenComponentName = componentMaster.pendingComponentOpenId

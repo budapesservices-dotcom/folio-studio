@@ -1,5 +1,6 @@
 import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useStudioPortalContainer } from '../../shared/ui/portalHost';
 import type { AnimationClip, BreakpointId, FolioPage, FolioProject } from '../../core/document/types';
 import { getEffectivePageAnimationDurationMs } from '../../engines/animation/svgExport';
 import {
@@ -48,6 +49,7 @@ export function MotionExportModal({
   onNotice,
   onClose,
 }: MotionExportModalProps) {
+  const portalHost = useStudioPortalContainer();
   const [selectedClipId, setSelectedClipId] = useState<string>(activeClip?.id ?? pageClips[0]?.id ?? '');
   const [format, setFormat] = useState<MotionExportFormatId>('mp4');
   const [resolution, setResolution] = useState<MotionExportResolutionId>('canvas');
@@ -645,8 +647,8 @@ export function MotionExportModal({
     </div>
   );
 
-  if (typeof document !== 'undefined' && document.body) {
-    return createPortal(modalContent, document.body);
+  if (portalHost) {
+    return createPortal(modalContent, portalHost);
   }
   return modalContent;
 }

@@ -19,6 +19,14 @@ import {
   readCanvasViewState,
   type CanvasViewState,
 } from './canvasViewState';
+import {
+  loadTabSidebarMemory,
+  resolveActiveSidebarTab,
+  saveTabSidebarMemory,
+  updateTabSidebarVisibility,
+  type TabSidebarMemory,
+  type WorkspaceSidebarTabId,
+} from './tabSidebarMemory';
 
 export interface UseWorkspaceWindowsOptions {
   setActiveEditorId: (target: EditorTarget) => void;
@@ -69,10 +77,12 @@ export function useWorkspaceWindows({
   const [workspacePreferencesReviewRequired, setWorkspacePreferencesReviewRequired] =
     useState(initialPreferencesNeedReview);
 
-  const [layersVisible, setLayersVisible] = useState(
-    () => initialWorkspaceLayout.panelVisibility.layers,
+  const [tabSidebarMemory, setTabSidebarMemory] = useState<TabSidebarMemory>(() =>
+    loadTabSidebarMemory({
+      mainCanvasDefaultLayers: initialWorkspaceLayout.panelVisibility.layers,
+      mainCanvasDefaultInspector: true,
+    }),
   );
-  const [inspectorVisible, setInspectorVisible] = useState(true);
   const [componentRackOpen, setComponentRackOpen] = useState(
     () => initialWorkspaceLayout.panelVisibility['component-rack'],
   );
@@ -87,6 +97,7 @@ export function useWorkspaceWindows({
   const [activeWindowId, setActiveWindowId] = useState<WindowId>(
     () => initialWorkspaceLayout.activeWorkspace,
   );
+  const [animationWorkspaceFocused, setAnimationWorkspaceFocused] = useState(false);
 
   const [mainView, setMainView] = useState<CanvasViewState>(() => readCanvasViewState('folio.main-canvas-view'));
   const [componentView, setComponentView] = useState<CanvasViewState>(() => readCanvasViewState('folio.component-canvas-view'));
@@ -213,6 +224,65 @@ export function useWorkspaceWindows({
     x: Math.max(32, initialNodeLogicWindow.geometry.x),
     y: Math.max(64, initialNodeLogicWindow.geometry.y),
   }));
+
+  const canvasOpen = !canvasClosed && !canvasMinimized;
+  const activeSidebarTab = useMemo<WorkspaceSidebarTabId>(
+    () => resolveActiveSidebarTab({
+      activeWindowId,
+      windowOrder,
+      canvasOpen,
+      componentCanvasOpen,
+      nodeLogicOpen,
+      animationWorkspaceOpen,
+      animationWorkspaceFloating,
+      animationWorkspaceFocused,
+    }),
+    [
+      activeWindowId,
+      windowOrder,
+      canvasOpen,
+      componentCanvasOpen,
+      nodeLogicOpen,
+      animationWorkspaceOpen,
+      animationWorkspaceFloating,
+      animationWorkspaceFocused,
+    ],
+  );
+  const activeSidebarTabRef = useRef<WorkspaceSidebarTabId>(activeSidebarTab);
+  activeSidebarTabRef.current = activeSidebarTab;
+
+  const layersVisible = tabSidebarMemory[activeSidebarTab].layers;
+  const inspectorVisible = tabSidebarMemory[activeSidebarTab].inspector;
+
+  const setLayersVisible = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
+    const targetTab = activeSidebarTabRef.current;
+    setTabSidebarMemory((prev) => updateTabSidebarVisibility(prev, targetTab, 'layers', value));
+  }, []);
+
+  const setInspectorVisible = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
+    const targetTab = activeSidebarTabRef.current;
+    setTabSidebarMemory((prev) => updateTabSidebarVisibility(prev, targetTab, 'inspector', value));
+  }, []);
+
+  // Persist per-tab sidebar visibility memory so each tab remembers its last sidebar state across reloads
+  const latestTabSidebarMemoryRef = useRef(tabSidebarMemory);
+  latestTabSidebarMemoryRef.current = tabSidebarMemory;
+  const tabSidebarMemoryDirtyRef = useRef(false);
+  const tabSidebarMemoryTimerRef = useRef<number | null>(null);
+  const flushTabSidebarMemory = useCallback(() => {
+    if (tabSidebarMemoryTimerRef.current !== null) {
+      window.clearTimeout(tabSidebarMemoryTimerRef.current);
+      tabSidebarMemoryTimerRef.current = null;
+    }
+    if (!tabSidebarMemoryDirtyRef.current) return;
+    tabSidebarMemoryDirtyRef.current = false;
+    saveTabSidebarMemory(latestTabSidebarMemoryRef.current);
+  }, []);
+  useEffect(() => {
+    tabSidebarMemoryDirtyRef.current = true;
+    if (tabSidebarMemoryTimerRef.current !== null) window.clearTimeout(tabSidebarMemoryTimerRef.current);
+    tabSidebarMemoryTimerRef.current = window.setTimeout(flushTabSidebarMemory, 120);
+  }, [tabSidebarMemory, flushTabSidebarMemory]);
 
   // Debounced Canvas view persistence
   const latestMainViewRef = useRef(mainView);
@@ -425,6 +495,7 @@ export function useWorkspaceWindows({
     const flushAllPendingStorage = (fromPageHide: boolean) => {
       flushMainView();
       flushComponentView();
+      flushTabSidebarMemory();
       flushWorkspacePreferences(fromPageHide);
     };
     const onPageHide = () => flushAllPendingStorage(true);
@@ -434,11 +505,20 @@ export function useWorkspaceWindows({
       controller.abort();
       flushAllPendingStorage(false);
     };
-  }, [flushMainView, flushComponentView, flushWorkspacePreferences]);
+  }, [flushMainView, flushComponentView, flushTabSidebarMemory, flushWorkspacePreferences]);
 
   const focusWindow = useCallback((id: WindowId) => {
     setWindowOrder((current) => bringWindowToFront(current, id));
     setActiveWindowId(id);
+    if (id === 'main-canvas' || id === 'component-canvas' || id === 'node-logic') {
+      setAnimationWorkspaceFocused(false);
+      activeSidebarTabRef.current = id;
+    }
+  }, []);
+
+  const focusAnimationWorkspace = useCallback(() => {
+    setAnimationWorkspaceFocused(true);
+    activeSidebarTabRef.current = 'animation-workspace';
   }, []);
 
   const getViewport = useCallback(() => ({
@@ -475,6 +555,7 @@ export function useWorkspaceWindows({
     recoverWindow('main-canvas');
     setCanvasClosed(false);
     setCanvasMinimized(false);
+    setAnimationWorkspaceFocused(false);
     if (!animationWorkspaceFloating) {
       setAnimationWorkspaceClosed(true);
       setAnimationWorkspaceMinimized(false);
@@ -487,6 +568,7 @@ export function useWorkspaceWindows({
     recoverWindow('component-canvas');
     setComponentCanvasClosed(false);
     setComponentCanvasMinimized(false);
+    setAnimationWorkspaceFocused(false);
     if (!animationWorkspaceFloating) {
       setAnimationWorkspaceClosed(true);
       setAnimationWorkspaceMinimized(false);
@@ -499,6 +581,7 @@ export function useWorkspaceWindows({
     recoverWindow('node-logic');
     setNodeLogicClosed(false);
     setNodeLogicMinimized(false);
+    setAnimationWorkspaceFocused(false);
     if (!animationWorkspaceFloating) {
       setAnimationWorkspaceClosed(true);
       setAnimationWorkspaceMinimized(false);
@@ -520,6 +603,8 @@ export function useWorkspaceWindows({
     setAnimationWorkspaceSize(layout.size);
     setAnimationWorkspaceClosed(false);
     setAnimationWorkspaceMinimized(false);
+    setAnimationWorkspaceFocused(true);
+    activeSidebarTabRef.current = 'animation-workspace';
     if (!animationWorkspaceFloating) {
       setComponentCanvasClosed(true);
       setComponentCanvasMinimized(false);
@@ -538,6 +623,7 @@ export function useWorkspaceWindows({
   const closeAnimationWorkspace = useCallback((options?: { preserveEditor?: boolean }) => {
     setAnimationWorkspaceClosed(true);
     setAnimationWorkspaceMinimized(false);
+    setAnimationWorkspaceFocused(false);
     setAnimationWorkspaceWindowMode('docked');
     if (!options?.preserveEditor && (componentCanvasClosed || componentCanvasMinimized)) {
       setActiveEditorId('main');
@@ -576,14 +662,17 @@ export function useWorkspaceWindows({
     setAnimationWorkspacePosition(layouts['node-logic'].position);
     setAnimationWorkspaceSize(layouts['node-logic'].size);
     setAnimationWorkspaceWindowMode('docked');
+    setAnimationWorkspaceFocused(false);
     setWindowOrder(['node-logic', 'component-canvas', 'pages', 'main-canvas']);
     setActiveWindowId('main-canvas');
+    activeSidebarTabRef.current = 'main-canvas';
   }, [getViewport]);
 
   return {
     initialWorkspacePreferences,
     workspacePreferencesReviewRequired,
     approveWorkspacePreferencesReview,
+    activeSidebarTab,
     layersVisible,
     setLayersVisible,
     inspectorVisible,
@@ -595,6 +684,7 @@ export function useWorkspaceWindows({
     windowOrder,
     activeWindowId,
     focusWindow,
+    focusAnimationWorkspace,
     recoverWindow,
     openMainCanvas,
     openComponentCanvas,

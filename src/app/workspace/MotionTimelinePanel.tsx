@@ -319,9 +319,11 @@ export function MotionTimelinePanel({
     updatePosition();
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
+    document.addEventListener('fullscreenchange', updatePosition);
     return () => {
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
+      document.removeEventListener('fullscreenchange', updatePosition);
     };
   }, [presetsOpen]);
 
@@ -364,9 +366,11 @@ export function MotionTimelinePanel({
     updatePosition();
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
+    document.addEventListener('fullscreenchange', updatePosition);
     return () => {
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
+      document.removeEventListener('fullscreenchange', updatePosition);
     };
   }, [moreOpen]);
 

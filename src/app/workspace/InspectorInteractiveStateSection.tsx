@@ -9,6 +9,7 @@ import type {
   TransitionPreset,
 } from '../../core/document/types';
 import type { CssUnitOption } from '../../core/document/cssUnits';
+import { useStudioPortalContainer } from '../../shared/ui/portalHost';
 import type { StudioVectorActions } from './inspectorVectorHelpers';
 import { NumericUnitInput } from './NumericUnitInput';
 import { clampContextMenuPosition } from './StudioContextMenu';
@@ -361,6 +362,7 @@ const InspectorQuickHeaderActionsInner = memo(function InspectorQuickHeaderActio
   const [menuCoords, setMenuCoords] = useState<{ x: number; y: number } | null>(null);
   const moreRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const portalHost = useStudioPortalContainer();
 
   useLayoutEffect(() => {
     if (!moreOpen || !moreRef.current) {
@@ -379,9 +381,11 @@ const InspectorQuickHeaderActionsInner = memo(function InspectorQuickHeaderActio
     updatePosition();
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
+    document.addEventListener('fullscreenchange', updatePosition);
     return () => {
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
+      document.removeEventListener('fullscreenchange', updatePosition);
     };
   }, [moreOpen]);
 
@@ -457,7 +461,7 @@ const InspectorQuickHeaderActionsInner = memo(function InspectorQuickHeaderActio
         >
           More ▾
         </button>
-        {moreOpen && (typeof document !== 'undefined' ? createPortal(
+        {moreOpen && (portalHost ? createPortal(
           <div
             ref={menuRef}
             class="inspector-more-menu"
@@ -550,7 +554,7 @@ const InspectorQuickHeaderActionsInner = memo(function InspectorQuickHeaderActio
               <span>Reset Opacity (100%)</span>
             </button>
           </div>,
-          document.body,
+          portalHost,
         ) : null)}
       </div>
     </div>

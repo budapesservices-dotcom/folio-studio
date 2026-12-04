@@ -15,6 +15,7 @@ import { FloatingWindow } from '../FloatingWindow';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { ToolOptionsBar } from '../ToolOptionsBar';
 import { stepCanvasZoom } from './canvasViewState';
+import { useStudioPortalContainer } from '../../shared/ui/portalHost';
 import { clampContextMenuPosition } from './StudioContextMenu';
 import { StudioIcon } from './StudioIcon';
 import { isTransparentColor, parseColorWithAlpha } from '../../core/document/styling';
@@ -309,10 +310,7 @@ function RendererModeMenu({ rendererMode, gpuMetrics, onChangeMode }: RendererMo
     </div>
   ) : null;
 
-  const portalHost =
-    typeof document !== 'undefined'
-      ? ((document.fullscreenElement as HTMLElement | null) ?? document.body)
-      : null;
+  const portalHost = useStudioPortalContainer();
 
   return (
     <div class="canvas-renderer-popover" ref={anchorRef} data-window-no-drag="true">

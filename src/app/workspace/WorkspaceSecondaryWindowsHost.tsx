@@ -385,6 +385,7 @@ export function WorkspaceSecondaryWindowsHost({
         onPositionChange={windows.setAnimationWorkspacePosition}
         onSizeChange={windows.setAnimationWorkspaceSize}
         onFocus={() => {
+          windows.focusAnimationWorkspace();
           if (componentMaster.editingComponent) {
             onSetActiveEditorId('component');
           }

@@ -1,6 +1,7 @@
 import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
+import { useStudioPortalContainer } from '../../shared/ui/portalHost';
 import type {
   AnimationEasing,
   AnimationKeyframe,
@@ -277,6 +278,7 @@ export function MotionGraphEditor({
       track.keyframes.length >= 1,
   );
   const canShowTrackGraphs = isNumericTrack && Boolean(onUpdateTrack);
+  const portalHost = useStudioPortalContainer();
 
   const [graphView, setGraphView] = useState<MotionGraphViewMode>(
     canShowTrackGraphs ? initialGraphView : 'easing',
@@ -1702,8 +1704,8 @@ export function MotionGraphEditor({
     </div>
   );
 
-  if (typeof document !== 'undefined' && document.body) {
-    return createPortal(popover, document.body);
+  if (portalHost) {
+    return createPortal(popover, portalHost);
   }
   return popover;
 }

@@ -18,6 +18,7 @@ import {
   type VectorEraserMode,
   type VectorEraserTarget,
 } from '../core/tools/operationContract';
+import { useStudioPortalContainer } from '../shared/ui/portalHost';
 import type { StudioVectorActions } from './workspace/inspectorVectorHelpers';
 import { clampContextMenuPosition } from './workspace/StudioContextMenu';
 
@@ -261,6 +262,7 @@ export function ToolOptionsBar({
   const pathfinderBtnRef = useRef<HTMLButtonElement | null>(null);
   const vectorBtnRef = useRef<HTMLButtonElement | null>(null);
   const popoverMenuRef = useRef<HTMLDivElement | null>(null);
+  const portalHost = useStudioPortalContainer();
 
   useLayoutEffect(() => {
     if (!openMenu) return;
@@ -477,7 +479,7 @@ export function ToolOptionsBar({
                   )}
                 </div>
               );
-              return typeof document !== 'undefined' && document.body ? createPortal(menuContent, document.body) : menuContent;
+              return portalHost ? createPortal(menuContent, portalHost) : menuContent;
             })()}
           </div>
 
@@ -626,7 +628,7 @@ export function ToolOptionsBar({
                   )}
                 </div>
               );
-              return typeof document !== 'undefined' && document.body ? createPortal(menuContent, document.body) : menuContent;
+              return portalHost ? createPortal(menuContent, portalHost) : menuContent;
             })()}
           </div>
         </div>

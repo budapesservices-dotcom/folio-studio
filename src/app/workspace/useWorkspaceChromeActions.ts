@@ -3,6 +3,7 @@ import type { EditorTarget } from '../editorContext';
 import type { TopMenuId } from './GlobalToolbar';
 
 export interface WorkspaceChromeWindowsSlice {
+  activeSidebarTab?: 'main-canvas' | 'component-canvas' | 'node-logic' | 'animation-workspace';
   layersVisible: boolean;
   setLayersVisible: (value: boolean | ((prev: boolean) => boolean)) => void;
   inspectorVisible: boolean;
@@ -198,16 +199,26 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
   };
 
   const toggleMainCanvas = () => {
-    if (windows.canvasClosed || windows.canvasMinimized) windows.openMainCanvas();
-    else {
+    if (
+      windows.canvasClosed
+      || windows.canvasMinimized
+      || (windows.activeSidebarTab && windows.activeSidebarTab !== 'main-canvas')
+    ) {
+      windows.openMainCanvas();
+    } else {
       windows.setCanvasClosed(true);
       windows.setCanvasMinimized(false);
     }
   };
 
   const toggleComponentCanvas = () => {
-    if (windows.componentCanvasClosed || windows.componentCanvasMinimized) windows.openComponentCanvas();
-    else {
+    if (
+      windows.componentCanvasClosed
+      || windows.componentCanvasMinimized
+      || (windows.activeSidebarTab && windows.activeSidebarTab !== 'component-canvas')
+    ) {
+      windows.openComponentCanvas();
+    } else {
       windows.setComponentCanvasClosed(true);
       windows.setComponentCanvasMinimized(false);
       setActiveEditorId('main');
@@ -216,7 +227,11 @@ export function useWorkspaceChromeActions(options: UseWorkspaceChromeActionsOpti
   };
 
   const toggleNodeLogic = () => {
-    if (windows.nodeLogicClosed || windows.nodeLogicMinimized) {
+    if (
+      windows.nodeLogicClosed
+      || windows.nodeLogicMinimized
+      || (windows.activeSidebarTab && windows.activeSidebarTab !== 'node-logic')
+    ) {
       if (onOpenNodeLogic) onOpenNodeLogic();
       else windows.openNodeLogic();
     } else {
