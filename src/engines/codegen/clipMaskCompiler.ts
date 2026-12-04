@@ -11,6 +11,7 @@ import type {
 import { buildRoundedRectSvgPath, serializePathPointsToSvgD } from '../../core/document/vector';
 import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
+import { isSurface3DTiltActive } from '../effects3d';
 import { escapeAttr } from './sanitize';
 import {
   getNodeBorderInset,
@@ -264,7 +265,10 @@ export function needsClipHostWrapper(
   ) {
     return false;
   }
-  return isClippedNodeDynamicallyTransformed(node, options?.idPrefix ?? '', options?.dynamicTransformTargets);
+  return (
+    isClippedNodeDynamicallyTransformed(node, options?.idPrefix ?? '', options?.dynamicTransformTargets)
+    || isSurface3DTiltActive(node.surface3d)
+  );
 }
 
 export function buildClipHostCssDeclarations(

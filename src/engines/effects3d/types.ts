@@ -2,16 +2,20 @@ import type {
   NodeSurface3D,
   Surface3DBevel,
   Surface3DBevelStyle,
+  Surface3DExtrusion,
   Surface3DLighting,
   Surface3DPresetId,
+  Surface3DTilt,
 } from '../../core/document/types';
 
 export type {
   NodeSurface3D,
   Surface3DBevel,
   Surface3DBevelStyle,
+  Surface3DExtrusion,
   Surface3DLighting,
   Surface3DPresetId,
+  Surface3DTilt,
 };
 
 export interface LightingVector {
@@ -42,9 +46,33 @@ export interface LightingVector {
   readonly horizonFactor: number;
 }
 
+export interface ExtrusionStep {
+  readonly dx: number;
+  readonly dy: number;
+  readonly color: string;
+}
+
+export interface ExtrusionCastShadow {
+  readonly dx: number;
+  readonly dy: number;
+  readonly blurStdDev: number;
+  readonly colorRgba: string;
+}
+
+export interface ExtrusionGeometry {
+  readonly active: boolean;
+  readonly ex: number;
+  readonly ey: number;
+  readonly depth: number;
+  readonly baseSideColor: string;
+  readonly steps: readonly ExtrusionStep[];
+  readonly castShadow: ExtrusionCastShadow | null;
+}
+
 export interface Surface3DCssOutput {
   readonly active: boolean;
   readonly boxShadowLayers: readonly string[];
+  readonly textShadowLayers: readonly string[];
   readonly specularOverlayGradient: string | null;
 }
 
@@ -93,6 +121,10 @@ export interface Surface3DSvgFilterParams {
     readonly blurStdDev: number;
     readonly colorRgba: string;
   } | null;
+  readonly extrusion: {
+    readonly steps: readonly ExtrusionStep[];
+    readonly castShadow: ExtrusionCastShadow | null;
+  } | null;
 }
 
 export interface Surface3DPresetDefinition {
@@ -101,6 +133,8 @@ export interface Surface3DPresetDefinition {
   readonly description: string;
   readonly lighting: Readonly<Surface3DLighting>;
   readonly bevel: Readonly<Surface3DBevel>;
+  readonly tilt?: Readonly<Surface3DTilt>;
+  readonly extrusion?: Readonly<Surface3DExtrusion>;
 }
 
 export const SURFACE_3D_LIMITS = Object.freeze({
@@ -112,6 +146,12 @@ export const SURFACE_3D_LIMITS = Object.freeze({
   percentMax: 100,
   depthMin: 0,
   depthMax: 32,
+  perspectiveMin: 200,
+  perspectiveMax: 2500,
+  rotateMin: -65,
+  rotateMax: 65,
+  extrusionDepthMin: 0,
+  extrusionDepthMax: 48,
 });
 
 export const DEFAULT_SURFACE_3D_LIGHTING: Readonly<Surface3DLighting> = Object.freeze({
@@ -131,6 +171,21 @@ export const DEFAULT_SURFACE_3D_BEVEL: Readonly<Surface3DBevel> = Object.freeze(
   strength: 52,
 });
 
+export const DEFAULT_SURFACE_3D_TILT: Readonly<Surface3DTilt> = Object.freeze({
+  enabled: false,
+  perspective: 900,
+  rotateX: 0,
+  rotateY: 0,
+});
+
+export const DEFAULT_SURFACE_3D_EXTRUSION: Readonly<Surface3DExtrusion> = Object.freeze({
+  enabled: false,
+  depth: 10,
+  color: '#334155',
+  autoShade: true,
+  shadeStrength: 58,
+});
+
 export const DEFAULT_SURFACE_3D: Readonly<NodeSurface3D> = Object.freeze({
   enabled: false,
   preset: 'soft-clay',
@@ -146,6 +201,8 @@ const VALID_PRESET_IDS = new Set<Surface3DPresetId>([
   'tactile-button',
   'hard-emboss',
   'matte-pillow',
+  'isometric-card',
+  'extruded-badge',
 ]);
 const STRICT_COLOR_PATTERN =
   /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*[0-9.%\s,/+]+\)|hsla?\(\s*[0-9.%\s,/+a-zA-Z]+\))$/;
@@ -184,6 +241,67 @@ export function sanitizeSurface3DColor(raw: unknown, fallback: string): string {
   return cleaned;
 }
 
+export function clampSurface3DTilt(
+  input: Partial<Surface3DTilt> | Surface3DTilt | undefined,
+): Surface3DTilt {
+  return {
+    enabled: Boolean(input?.enabled),
+    perspective: Math.round(
+      clampNumber(
+        input?.perspective,
+        SURFACE_3D_LIMITS.perspectiveMin,
+        SURFACE_3D_LIMITS.perspectiveMax,
+        DEFAULT_SURFACE_3D_TILT.perspective,
+      ),
+    ),
+    rotateX: round3d(
+      clampNumber(
+        input?.rotateX,
+        SURFACE_3D_LIMITS.rotateMin,
+        SURFACE_3D_LIMITS.rotateMax,
+        DEFAULT_SURFACE_3D_TILT.rotateX,
+      ),
+    ),
+    rotateY: round3d(
+      clampNumber(
+        input?.rotateY,
+        SURFACE_3D_LIMITS.rotateMin,
+        SURFACE_3D_LIMITS.rotateMax,
+        DEFAULT_SURFACE_3D_TILT.rotateY,
+      ),
+    ),
+  };
+}
+
+export function clampSurface3DExtrusion(
+  input: Partial<Surface3DExtrusion> | Surface3DExtrusion | undefined,
+): Surface3DExtrusion {
+  const result: Surface3DExtrusion = {
+    enabled: Boolean(input?.enabled),
+    depth: round3d(
+      clampNumber(
+        input?.depth,
+        SURFACE_3D_LIMITS.extrusionDepthMin,
+        SURFACE_3D_LIMITS.extrusionDepthMax,
+        DEFAULT_SURFACE_3D_EXTRUSION.depth,
+      ),
+    ),
+    autoShade: input?.autoShade !== undefined ? Boolean(input.autoShade) : DEFAULT_SURFACE_3D_EXTRUSION.autoShade,
+    shadeStrength: round3d(
+      clampNumber(
+        input?.shadeStrength,
+        SURFACE_3D_LIMITS.percentMin,
+        SURFACE_3D_LIMITS.percentMax,
+        DEFAULT_SURFACE_3D_EXTRUSION.shadeStrength,
+      ),
+    ),
+  };
+  if (input?.color !== undefined) {
+    result.color = sanitizeSurface3DColor(input.color, DEFAULT_SURFACE_3D_EXTRUSION.color ?? '#334155');
+  }
+  return result;
+}
+
 export function clampSurface3D(input: Partial<NodeSurface3D> | NodeSurface3D | undefined): NodeSurface3D {
   const lighting = input?.lighting;
   const bevel = input?.bevel;
@@ -194,7 +312,7 @@ export function clampSurface3D(input: Partial<NodeSurface3D> | NodeSurface3D | u
       ? bevel.style
       : DEFAULT_SURFACE_3D_BEVEL.style;
 
-  return {
+  const clamped: NodeSurface3D = {
     enabled: Boolean(input?.enabled),
     preset,
     lighting: {
@@ -215,6 +333,15 @@ export function clampSurface3D(input: Partial<NodeSurface3D> | NodeSurface3D | u
       strength: round3d(clampNumber(bevel?.strength, 0, 100, DEFAULT_SURFACE_3D_BEVEL.strength)),
     },
   };
+
+  if (input?.tilt !== undefined) {
+    clamped.tilt = clampSurface3DTilt(input.tilt);
+  }
+  if (input?.extrusion !== undefined) {
+    clamped.extrusion = clampSurface3DExtrusion(input.extrusion);
+  }
+
+  return clamped;
 }
 
 export function isSurface3DActive(surface3d: NodeSurface3D | undefined): surface3d is NodeSurface3D {

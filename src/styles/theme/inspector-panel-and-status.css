@@ -1111,4 +1111,65 @@
   color: var(--accent-bright);
 }
 
+.surface3d-subblock {
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.surface3d-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.surface3d-switch--sm {
+  width: 26px;
+  height: 14px;
+}
+
+.surface3d-switch--sm .surface3d-switch-thumb {
+  width: 10px;
+  height: 10px;
+}
+
+.surface3d-switch--sm.is-on .surface3d-switch-thumb {
+  transform: translateX(12px);
+}
+
+.surface3d-extrusion-color-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.surface3d-autoshade-chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--control-bg);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.surface3d-autoshade-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.surface3d-autoshade-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.surface3d-side-color.is-muted {
+  opacity: 0.72;
+}
+
+
 

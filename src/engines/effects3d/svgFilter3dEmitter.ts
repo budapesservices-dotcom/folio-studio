@@ -1,4 +1,9 @@
 import type { DesignNode } from '../../core/document/types';
+import {
+  computeExtrusionGeometry,
+  isSurface3DExtrusionActive,
+  resolveNodeSolidFillColor,
+} from './extrusionMath';
 import { computeLightingVector, toAlphaRgba, toSvgLightingHex } from './lightingMath';
 import { shouldUseCssSurface3D } from './css3dEmitter';
 import {
@@ -33,7 +38,8 @@ export function buildSurface3DFilterId(prefix: string, nodeId: string): string {
 
 /**
  * Returns true if the node requires an SVG `<filter>` in HTML/CSS/React export
- * (i.e. vector `path`, `text`, or morph-rendered SVG shape with active `surface3d`).
+ * (i.e. vector `path`, `image`, `text` with bevel/lighting, or morph-rendered SVG shape).
+ * Purely extruded `text` with bevel depth 0 and lighting intensity 0 uses crisp CSS `text-shadow`.
  */
 export function nodeNeedsExportSvgSurface3DFilter(
   node: DesignNode,
@@ -42,7 +48,20 @@ export function nodeNeedsExportSvgSurface3DFilter(
   if (!isSurface3DActive(node.surface3d)) return false;
   if (node.type === 'group' || node.type === 'component-instance') return false;
   if (options?.isMorphRenderedAsSvg) return true;
+  if (node.type === 'text') {
+    const hasBevelOrLight =
+      node.surface3d.bevel.depth > 0.01 && node.surface3d.lighting.intensity > 0.01;
+    if (!hasBevelOrLight && isSurface3DExtrusionActive(node.surface3d)) {
+      return false;
+    }
+    return true;
+  }
   return !shouldUseCssSurface3D(node.type);
+}
+
+export interface ComputeSurface3DSvgFilterOptions {
+  readonly baseFillColor?: string;
+  readonly maxExtrusionSteps?: number;
 }
 
 /**
@@ -51,6 +70,7 @@ export function nodeNeedsExportSvgSurface3DFilter(
  */
 export function computeSurface3DSvgFilterParams(
   surface3d: NodeSurface3D | undefined,
+  options?: ComputeSurface3DSvgFilterOptions,
 ): Surface3DSvgFilterParams {
   if (!isSurface3DActive(surface3d)) {
     return {
@@ -76,6 +96,7 @@ export function computeSurface3DSvgFilterParams(
       bevelBlurStdDev: 0,
       outerShadow: null,
       outerHighlight: null,
+      extrusion: null,
     };
   }
 
@@ -110,7 +131,9 @@ export function computeSurface3DSvgFilterParams(
     (0.18 + strengthNorm * 0.44) * intensityNorm * (1.12 - ambientNorm * 0.48),
   );
 
-  const specularOpacity = round3d(Math.min(0.82, specularNorm * intensityNorm * (bevel.style === 'glass-rim' ? 0.92 : 0.68)));
+  const specularOpacity = round3d(
+    Math.min(0.82, specularNorm * intensityNorm * (bevel.style === 'glass-rim' ? 0.92 : 0.68)),
+  );
   const diffuseOpacity = round3d(Math.min(0.45, intensityNorm * strengthNorm * 0.38));
 
   const outerShadow =
@@ -145,6 +168,17 @@ export function computeSurface3DSvgFilterParams(
         }
       : null;
 
+  const extrusionGeom = isSurface3DExtrusionActive(cfg)
+    ? computeExtrusionGeometry(cfg, options?.baseFillColor, options?.maxExtrusionSteps ?? 24)
+    : null;
+  const extrusion =
+    extrusionGeom && extrusionGeom.active
+      ? {
+          steps: extrusionGeom.steps,
+          castShadow: extrusionGeom.castShadow,
+        }
+      : null;
+
   return {
     active: true,
     bevelStyle: bevel.style,
@@ -168,12 +202,13 @@ export function computeSurface3DSvgFilterParams(
     bevelBlurStdDev,
     outerShadow,
     outerHighlight,
+    extrusion,
   };
 }
 
 /**
  * Computes conservative outward bleed margins (in px) for a node's 3D SVG filter
- * so outer bevel shadows never clip against the filter region.
+ * so outer bevel shadows and 3D extrusion layers never clip against the filter region.
  */
 export function computeSurface3DFilterBleed(surface3d: NodeSurface3D | undefined): number {
   const params = computeSurface3DSvgFilterParams(surface3d);
@@ -191,6 +226,18 @@ export function computeSurface3DFilterBleed(surface3d: NodeSurface3D | undefined
       Math.ceil(params.outerHighlight.blurStdDev * 3.5);
     bleed = Math.max(bleed, reach);
   }
+  if (params.extrusion) {
+    const lastStep = params.extrusion.steps[params.extrusion.steps.length - 1];
+    if (lastStep) {
+      bleed = Math.max(bleed, Math.ceil(Math.max(Math.abs(lastStep.dx), Math.abs(lastStep.dy))) + 10);
+    }
+    if (params.extrusion.castShadow) {
+      const cast = params.extrusion.castShadow;
+      const castReach =
+        Math.max(Math.abs(cast.dx), Math.abs(cast.dy)) + Math.ceil(cast.blurStdDev * 3.5);
+      bleed = Math.max(bleed, castReach);
+    }
+  }
   return bleed;
 }
 
@@ -198,15 +245,17 @@ export function computeSurface3DFilterBleed(surface3d: NodeSurface3D | undefined
  * Emits a deterministic, valid SVG `<filter>` XML string using `feGaussianBlur`
  * on `SourceAlpha` -> `feSpecularLighting` / `feDiffuseLighting` with
  * `<feDistantLight>` -> `feComposite operator="in" in2="SourceAlpha"` so surface
- * lighting is strictly masked to the shape alpha and NEVER bleeds outside.
+ * lighting is strictly masked to the shape alpha and NEVER bleeds outside,
+ * plus optional physical 3D extrusion layers composited strictly behind the lit face.
  */
 export function emitSurface3DSvgFilterMarkup(
   surface3d: NodeSurface3D | undefined,
   filterId: string,
   region?: Surface3DSvgFilterRegion,
   asJsx = false,
+  options?: ComputeSurface3DSvgFilterOptions,
 ): string | null {
-  const p = computeSurface3DSvgFilterParams(surface3d);
+  const p = computeSurface3DSvgFilterParams(surface3d, options);
   if (!p.active) return null;
 
   const idAttr = escapeXmlAttr(filterId);
@@ -222,9 +271,12 @@ export function emitSurface3DSvgFilterMarkup(
       ? `floodColor="${escapeXmlAttr(col)}"`
       : `flood-color="${escapeXmlAttr(col)}"`;
 
+  const defaultRegion = p.extrusion
+    ? 'x="-50%" y="-50%" width="200%" height="200%"'
+    : 'x="-35%" y="-35%" width="170%" height="170%"';
   const regionAttrs = region
     ? `filterUnits="userSpaceOnUse" x="${round3d(region.x)}" y="${round3d(region.y)}" width="${round3d(region.width)}" height="${round3d(region.height)}"`
-    : 'x="-35%" y="-35%" width="170%" height="170%"';
+    : defaultRegion;
 
   const primitives: string[] = [];
 
@@ -268,8 +320,21 @@ export function emitSurface3DSvgFilterMarkup(
     `<feComposite in="s3d_surface_raw" in2="SourceAlpha" operator="in" result="s3d_surface_final" />`,
   );
 
-  // 6. Optional grounded outer shadow / pillow outer highlight placed strictly BEHIND the masked surface
+  // 6. Optional grounded cast shadow, outer bevel shadows, and stepped 3D extrusion
+  // placed strictly BEHIND the masked front surface (back-to-front in SVG feMerge order).
   const finalMergeNodes: string[] = [];
+
+  if (p.extrusion?.castShadow) {
+    const cast = p.extrusion.castShadow;
+    primitives.push(
+      `<feGaussianBlur in="SourceAlpha" stdDeviation="${cast.blurStdDev}" result="s3d_ext_cast_blur" />`,
+      `<feOffset in="s3d_ext_cast_blur" dx="${cast.dx}" dy="${cast.dy}" result="s3d_ext_cast_off" />`,
+      `<feFlood ${floodColorAttr(cast.colorRgba)} result="s3d_ext_cast_flood" />`,
+      `<feComposite in="s3d_ext_cast_flood" in2="s3d_ext_cast_off" operator="in" result="s3d_ext_cast_layer" />`,
+    );
+    finalMergeNodes.push('<feMergeNode in="s3d_ext_cast_layer" />');
+  }
+
   if (p.outerHighlight) {
     primitives.push(
       `<feGaussianBlur in="SourceAlpha" stdDeviation="${p.outerHighlight.blurStdDev}" result="s3d_ohi_blur" />`,
@@ -279,6 +344,7 @@ export function emitSurface3DSvgFilterMarkup(
     );
     finalMergeNodes.push('<feMergeNode in="s3d_ohi_layer" />');
   }
+
   if (p.outerShadow) {
     primitives.push(
       `<feGaussianBlur in="SourceAlpha" stdDeviation="${p.outerShadow.blurStdDev}" result="s3d_osh_blur" />`,
@@ -287,6 +353,20 @@ export function emitSurface3DSvgFilterMarkup(
       `<feComposite in="s3d_osh_flood" in2="s3d_osh_off" operator="in" result="s3d_osh_layer" />`,
     );
     finalMergeNodes.push('<feMergeNode in="s3d_osh_layer" />');
+  }
+
+  if (p.extrusion) {
+    // Emit far-to-near so nearer extrusion slices paint cleanly over farther slices.
+    for (let idx = p.extrusion.steps.length - 1; idx >= 0; idx -= 1) {
+      const step = p.extrusion.steps[idx];
+      const tag = `s3d_ext_${idx}`;
+      primitives.push(
+        `<feOffset in="SourceAlpha" dx="${step.dx}" dy="${step.dy}" result="${tag}_off" />`,
+        `<feFlood ${floodColorAttr(step.color)} result="${tag}_flood" />`,
+        `<feComposite in="${tag}_flood" in2="${tag}_off" operator="in" result="${tag}_layer" />`,
+      );
+      finalMergeNodes.push(`<feMergeNode in="${tag}_layer" />`);
+    }
   }
 
   if (finalMergeNodes.length > 0) {
@@ -300,8 +380,8 @@ export function emitSurface3DSvgFilterMarkup(
 /**
  * Emits a hidden shared `<svg>` `<defs>` block containing deterministic 3D SVG
  * filters for nodes that require SVG filter rendering in HTML/CSS or React export
- * (`path`, `text`, or morph-rendered shapes). Returns `[]` when no nodes need it
- * so existing projects have zero output diff.
+ * (`path`, `image`, `text`, or morph-rendered shapes). Returns `[]` when no nodes
+ * need it so existing projects have zero output diff.
  */
 export function buildSurface3DSvgFilterDefsLines(
   nodes: readonly DesignNode[],
@@ -325,7 +405,10 @@ export function buildSurface3DSvgFilterDefsLines(
     if (emittedIds.has(filterId)) continue;
     emittedIds.add(filterId);
 
-    const markup = emitSurface3DSvgFilterMarkup(node.surface3d, filterId, undefined, asJsx);
+    const baseFillColor = resolveNodeSolidFillColor(node);
+    const markup = emitSurface3DSvgFilterMarkup(node.surface3d, filterId, undefined, asJsx, {
+      baseFillColor,
+    });
     if (markup) {
       filterDefs.push(`${indent}    ${markup}`);
     }

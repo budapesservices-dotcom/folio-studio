@@ -62,9 +62,11 @@ import {
 } from './transformUtils';
 import {
   buildSurface3DFilterId,
+  computeCanvasTiltTransformProps,
   computeSurface3DFilterBleed,
   computeSurface3DSvgFilterParams,
   isSurface3DActive,
+  resolveNodeSolidFillColor,
 } from '../effects3d';
 
 export type PrimitiveNode = Exclude<DesignNode, ComponentInstanceNode>;
@@ -439,7 +441,9 @@ function NodeStyleDefs({
       node.type !== 'component-instance' &&
       isSurface3DActive(node.surface3d)
     ) {
-      const p = computeSurface3DSvgFilterParams(node.surface3d);
+      const p = computeSurface3DSvgFilterParams(node.surface3d, {
+        baseFillColor: resolveNodeSolidFillColor(node),
+      });
       if (p.active) {
         const s3dFilterId = buildSurface3DFilterId(maskPrefix, node.id);
         const bleed = computeSurface3DFilterBleed(node.surface3d);
@@ -448,6 +452,12 @@ function NodeStyleDefs({
             ? Math.ceil(node.style.strokeWidth || 0)
             : 0;
         const pad = bleed + strokePad;
+        const extrusionStepsReversed = p.extrusion
+          ? [...p.extrusion.steps].reverse().map((step, revIdx) => ({
+              step,
+              tag: `s3d_ext_${p.extrusion!.steps.length - 1 - revIdx}`,
+            }))
+          : [];
         defs.push(
           <filter
             key={s3dFilterId}
@@ -505,6 +515,14 @@ function NodeStyleDefs({
               <feMergeNode in="s3d_spec_soft" />
             </feMerge>
             <feComposite in="s3d_surface_raw" in2="SourceAlpha" operator="in" result="s3d_surface_final" />
+            {p.extrusion?.castShadow && (
+              <>
+                <feGaussianBlur in="SourceAlpha" stdDeviation={p.extrusion.castShadow.blurStdDev} result="s3d_ext_cast_blur" />
+                <feOffset in="s3d_ext_cast_blur" dx={p.extrusion.castShadow.dx} dy={p.extrusion.castShadow.dy} result="s3d_ext_cast_off" />
+                <feFlood flood-color={p.extrusion.castShadow.colorRgba} result="s3d_ext_cast_flood" />
+                <feComposite in="s3d_ext_cast_flood" in2="s3d_ext_cast_off" operator="in" result="s3d_ext_cast_layer" />
+              </>
+            )}
             {p.outerHighlight && (
               <>
                 <feGaussianBlur in="SourceAlpha" stdDeviation={p.outerHighlight.blurStdDev} result="s3d_ohi_blur" />
@@ -521,10 +539,29 @@ function NodeStyleDefs({
                 <feComposite in="s3d_osh_flood" in2="s3d_osh_off" operator="in" result="s3d_osh_layer" />
               </>
             )}
-            {(p.outerHighlight || p.outerShadow) && (
+            {extrusionStepsReversed.map(({ step, tag }) => (
+              <feOffset key={`${tag}_off`} in="SourceAlpha" dx={step.dx} dy={step.dy} result={`${tag}_off`} />
+            ))}
+            {extrusionStepsReversed.map(({ step, tag }) => (
+              <feFlood key={`${tag}_flood`} flood-color={step.color} result={`${tag}_flood`} />
+            ))}
+            {extrusionStepsReversed.map(({ tag }) => (
+              <feComposite
+                key={`${tag}_layer`}
+                in={`${tag}_flood`}
+                in2={`${tag}_off`}
+                operator="in"
+                result={`${tag}_layer`}
+              />
+            ))}
+            {(p.outerHighlight || p.outerShadow || p.extrusion) && (
               <feMerge>
+                {p.extrusion?.castShadow && <feMergeNode in="s3d_ext_cast_layer" />}
                 {p.outerHighlight && <feMergeNode in="s3d_ohi_layer" />}
                 {p.outerShadow && <feMergeNode in="s3d_osh_layer" />}
+                {extrusionStepsReversed.map(({ tag }) => (
+                  <feMergeNode key={`${tag}_merge`} in={`${tag}_layer`} />
+                ))}
                 <feMergeNode in="s3d_surface_final" />
               </feMerge>
             )}
@@ -675,6 +712,16 @@ export function NodeShape({
     !mask && node.type !== 'group' && isSurface3DActive(node.surface3d)
       ? `url(#${buildSurface3DFilterId(maskPrefix, node.id)})`
       : undefined;
+  const surface3dTiltProps =
+    !mask && node.type !== 'group'
+      ? computeCanvasTiltTransformProps(
+          node.surface3d,
+          node.x + node.width / 2,
+          node.y + node.height / 2,
+        )
+      : null;
+  const withSurface3DTilt = (el: JSX.Element): JSX.Element =>
+    surface3dTiltProps ? <g transform={surface3dTiltProps.svgTransform}>{el}</g> : el;
   const cssFilterStr = !mask ? buildCssFilterString(node.cssFilters) : '';
   const hasBlend = !mask && node.blendMode && node.blendMode !== 'normal';
   const combinedCssFilter = filterAttr && cssFilterStr
@@ -770,7 +817,8 @@ export function NodeShape({
               </text>
             )}
             {renderBackdropBlurOverlay(node, mask, rx, false, cornerRadii)}
-            <g filter={surface3dFilterAttr}>
+            {withSurface3DTilt(
+              <g filter={surface3dFilterAttr}>
             {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
               renderBox(undefined, node.x, node.y, node.width, node.height, rx, cornerRadii, {
                 fill: mask
@@ -815,7 +863,8 @@ export function NodeShape({
               </>
             )}
             {renderPerSideBorders(node, node.style.borderSides, mask)}
-            </g>
+              </g>,
+            )}
           </g>
         );
       })()}
@@ -855,7 +904,7 @@ export function NodeShape({
               bottomLeft: cornerRadii.bottomLeft > 0 ? Math.max(0, cornerRadii.bottomLeft - strokeDelta) : 0,
             }
           : undefined;
-        return (
+        return withSurface3DTilt(
           <g filter={surface3dFilterAttr}>
             {renderBackdropBlurOverlay(node, mask, rx, false, cornerRadii)}
             {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
@@ -903,7 +952,7 @@ export function NodeShape({
               </>
             )}
             {renderPerSideBorders(node, node.style.borderSides, mask)}
-          </g>
+          </g>,
         );
       })()}
       {node.type === 'ellipse' && (() => {
@@ -919,7 +968,7 @@ export function NodeShape({
         const dashOffset = trimStroke.dashoffset;
         const strokeDelta = strokeAlign === 'inside' ? sw * 0.5 : strokeAlign === 'outside' ? -sw * 0.5 : 0;
         const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || strokeAlign !== 'center' || trimStroke.active);
-        return (
+        return withSurface3DTilt(
           <g filter={surface3dFilterAttr}>
             {renderBackdropBlurOverlay(node, mask, 0, true)}
             {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
@@ -975,7 +1024,7 @@ export function NodeShape({
                 )}
               </>
             )}
-          </g>
+          </g>,
         );
       })()}
       {node.type === 'path' && (() => {
@@ -1037,7 +1086,7 @@ export function NodeShape({
               />
             )
           : null;
-        return (
+        return withSurface3DTilt(
           <g filter={surface3dFilterAttr}>
             <g transform={`translate(${node.x} ${node.y})`}>
             {!mask && !node.closed && (
@@ -1091,7 +1140,7 @@ export function NodeShape({
             )}
             {renderPathArrowheads(node, mask, maskFill)}
             </g>
-          </g>
+          </g>,
         );
       })()}
       {node.type === 'text' && (() => {
@@ -1116,7 +1165,7 @@ export function NodeShape({
         const decoration = node.style.textDecoration && node.style.textDecoration !== 'none'
           ? node.style.textDecoration
           : undefined;
-        return (
+        return withSurface3DTilt(
           <text
             filter={surface3dFilterAttr}
             x={xPos}
@@ -1148,7 +1197,7 @@ export function NodeShape({
                 </tspan>
               );
             })}
-          </text>
+          </text>,
         );
       })()}
       {node.type === 'image' && (() => {
@@ -1203,7 +1252,7 @@ export function NodeShape({
           drawX = imgNode.x + (nw - drawW) * (posX / 100);
           drawY = imgNode.y + (nh - drawH) * (posY / 100);
         }
-        return (
+        return withSurface3DTilt(
           <g filter={surface3dFilterAttr}>
             {href ? (
               <image

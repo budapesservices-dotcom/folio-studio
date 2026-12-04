@@ -110,6 +110,72 @@ export const SURFACE_3D_PRESETS: readonly Surface3DPresetDefinition[] = Object.f
       strength: 52,
     }),
   },
+  {
+    id: 'isometric-card',
+    label: 'Isometric Card',
+    description: 'Perspective-tilted showcase card with grounded auto-shaded side thickness.',
+    lighting: Object.freeze({
+      azimuth: 225,
+      elevation: 44,
+      intensity: 68,
+      specular: 48,
+      ambient: 38,
+      lightColor: '#FFFFFF',
+      shadowColor: '#0F172A',
+    }),
+    bevel: Object.freeze({
+      style: 'inner',
+      depth: 6,
+      softness: 45,
+      strength: 52,
+    }),
+    tilt: Object.freeze({
+      enabled: true,
+      perspective: 900,
+      rotateX: 18,
+      rotateY: -22,
+    }),
+    extrusion: Object.freeze({
+      enabled: true,
+      depth: 10,
+      color: '#334155',
+      autoShade: true,
+      shadeStrength: 56,
+    }),
+  },
+  {
+    id: 'extruded-badge',
+    label: '3D Extruded Badge',
+    description: 'Bold sculptural badge with deep physical side walls and subtle perspective.',
+    lighting: Object.freeze({
+      azimuth: 235,
+      elevation: 42,
+      intensity: 74,
+      specular: 54,
+      ambient: 30,
+      lightColor: '#FFFFFF',
+      shadowColor: '#090D16',
+    }),
+    bevel: Object.freeze({
+      style: 'outer',
+      depth: 5,
+      softness: 32,
+      strength: 64,
+    }),
+    tilt: Object.freeze({
+      enabled: true,
+      perspective: 850,
+      rotateX: 10,
+      rotateY: -12,
+    }),
+    extrusion: Object.freeze({
+      enabled: true,
+      depth: 16,
+      color: '#334155',
+      autoShade: true,
+      shadeStrength: 64,
+    }),
+  },
 ]);
 
 const PRESET_BY_ID = new Map<Exclude<Surface3DPresetId, 'custom'>, Surface3DPresetDefinition>(
@@ -132,6 +198,8 @@ export function createSurface3DFromPreset(
     preset: preset.id,
     lighting: { ...preset.lighting },
     bevel: { ...preset.bevel },
+    ...(preset.tilt ? { tilt: { ...preset.tilt } } : {}),
+    ...(preset.extrusion ? { extrusion: { ...preset.extrusion } } : {}),
   });
 }
 

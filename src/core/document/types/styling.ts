@@ -154,7 +154,9 @@ export type Surface3DPresetId =
   | 'glass-rim'
   | 'tactile-button'
   | 'hard-emboss'
-  | 'matte-pillow';
+  | 'matte-pillow'
+  | 'isometric-card'
+  | 'extruded-badge';
 
 export type Surface3DBevelStyle = 'inner' | 'outer' | 'pillow' | 'glass-rim';
 
@@ -185,15 +187,39 @@ export interface Surface3DBevel {
   strength: number;
 }
 
+export interface Surface3DTilt {
+  enabled: boolean;
+  /** CSS perspective distance in px (200–2500). */
+  perspective: number;
+  /** Tilt around X axis in degrees (-65..65). */
+  rotateX: number;
+  /** Tilt around Y axis in degrees (-65..65). */
+  rotateY: number;
+}
+
+export interface Surface3DExtrusion {
+  enabled: boolean;
+  /** Physical extrusion depth in px (0–48). */
+  depth: number;
+  /** Optional custom extrusion side color (used when autoShade is false or as fallback). */
+  color?: string;
+  /** When true, derives shaded side color automatically from base fill + light vector. */
+  autoShade: boolean;
+  /** Shading contrast strength (0–100). */
+  shadeStrength: number;
+}
+
 /**
- * 3D Surface Lighting & Bevel configuration (Wave A).
- * Designed to stay backward-compatible and extensible for future Wave B `tilt` and `extrusion` blocks.
+ * 3D Surface Lighting, Bevel, Tilt/Perspective, and Extrusion configuration (Waves A + B).
+ * All Wave B blocks (`tilt`, `extrusion`) are optional for 100% backward compatibility.
  */
 export interface NodeSurface3D {
   enabled: boolean;
   preset?: Surface3DPresetId;
   lighting: Surface3DLighting;
   bevel: Surface3DBevel;
+  tilt?: Surface3DTilt;
+  extrusion?: Surface3DExtrusion;
 }
 
 export type StrokeAlign = 'inside' | 'center' | 'outside';

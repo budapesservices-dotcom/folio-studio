@@ -1,4 +1,5 @@
 import type { DesignNode } from '../../core/document/types';
+import { computeExtrusionGeometry, isSurface3DExtrusionActive } from './extrusionMath';
 import { computeLightingVector, toAlphaRgba } from './lightingMath';
 import {
   clampSurface3D,
@@ -12,24 +13,34 @@ import {
 const EMPTY_CSS_OUTPUT: Surface3DCssOutput = Object.freeze({
   active: false,
   boxShadowLayers: Object.freeze([]),
+  textShadowLayers: Object.freeze([]),
   specularOverlayGradient: null,
 });
 
 /**
- * Returns true when a node type can take the fast-path CSS `box-shadow` + specular
- * overlay emitter (standard rectangular, rounded, frame, ellipse, and image boxes).
- * Vector `path` and `text` nodes use the deterministic SVG `<filter>` emitter instead.
+ * Returns true when a node type can take the fast-path CSS `box-shadow` + `::after`
+ * specular overlay emitter (`frame`, `rect`, `ellipse`).
+ * Replaced `<img>` elements (`image`), vector `path`, and `text` nodes use the
+ * deterministic SVG `<filter>` emitter so specular sheen, bevel, and extrusion
+ * render reliably across browsers.
  */
 export function shouldUseCssSurface3D(nodeType: DesignNode['type']): boolean {
-  return nodeType === 'frame' || nodeType === 'rect' || nodeType === 'ellipse' || nodeType === 'image';
+  return nodeType === 'frame' || nodeType === 'rect' || nodeType === 'ellipse';
+}
+
+export interface EmitSurface3DCssOptions {
+  readonly baseFillColor?: string;
 }
 
 /**
- * Emits composable CSS `box-shadow` layers and an optional directional specular
- * sheen gradient for standard box/rounded/ellipse shapes without touching existing
- * `node.effects` shadows or base `background` fills.
+ * Emits composable CSS `box-shadow` layers (bevel + stepped 3D extrusion),
+ * optional `text-shadow` extrusion layers, and an optional directional specular
+ * sheen gradient without touching existing `node.effects` shadows or base fills.
  */
-export function emitSurface3DCss(surface3d: NodeSurface3D | undefined): Surface3DCssOutput {
+export function emitSurface3DCss(
+  surface3d: NodeSurface3D | undefined,
+  options?: EmitSurface3DCssOptions,
+): Surface3DCssOutput {
   if (!isSurface3DActive(surface3d)) {
     return EMPTY_CSS_OUTPUT;
   }
@@ -69,23 +80,20 @@ export function emitSurface3DCss(surface3d: NodeSurface3D | undefined): Surface3
   const shColor = toAlphaRgba(lighting.shadowColor, primaryShadowAlpha, 'shadow');
   const ambientColor = toAlphaRgba(lighting.lightColor, ambientTintAlpha, 'light');
 
-  const boxShadowLayers: string[] = [];
+  const insetLayers: string[] = [];
+  const outerLayers: string[] = [];
 
   if (bevel.depth > 0.01 && intensityNorm > 0.005 && strengthNorm > 0.005) {
     if (bevel.style === 'inner') {
-      // Crisp micro catchlight on the light-facing rim
       const microX = round3d(vec.highlightOffsetX * Math.max(1, bevel.depth * 0.22));
       const microY = round3d(vec.highlightOffsetY * Math.max(1, bevel.depth * 0.22));
-      boxShadowLayers.push(`inset ${microX}px ${microY}px ${crispBlur}px 0px ${rimColor}`);
-      // Broad soft directional highlight
-      boxShadowLayers.push(`inset ${hiX}px ${hiY}px ${softBlur}px 0px ${hiColor}`);
-      // Opposing directional bevel shadow
-      boxShadowLayers.push(`inset ${shX}px ${shY}px ${softBlur}px 0px ${shColor}`);
+      insetLayers.push(`inset ${microX}px ${microY}px ${crispBlur}px 0px ${rimColor}`);
+      insetLayers.push(`inset ${hiX}px ${hiY}px ${softBlur}px 0px ${hiColor}`);
+      insetLayers.push(`inset ${shX}px ${shY}px ${softBlur}px 0px ${shColor}`);
       if (ambientTintAlpha > 0.01) {
-        boxShadowLayers.push(`inset 0px 0px ${round3d(softBlur * 1.25)}px 0px ${ambientColor}`);
+        insetLayers.push(`inset 0px 0px ${round3d(softBlur * 1.25)}px 0px ${ambientColor}`);
       }
     } else if (bevel.style === 'outer') {
-      // Tactile raised profile: crisp top inner lip + directional grounded outer shadow
       const lipX = round3d(vec.highlightOffsetX * Math.max(1, bevel.depth * 0.24));
       const lipY = round3d(vec.highlightOffsetY * Math.max(1, bevel.depth * 0.24));
       const underX = round3d(vec.shadowOffsetX * Math.max(1, bevel.depth * 0.26));
@@ -99,34 +107,32 @@ export function emitSurface3DCss(surface3d: NodeSurface3D | undefined): Surface3
       const outerShadowAlpha = Math.min(0.62, primaryShadowAlpha * 0.85);
       const contactShadowAlpha = Math.min(0.55, primaryShadowAlpha * 0.65);
 
-      boxShadowLayers.push(`inset ${lipX}px ${lipY}px ${crispBlur}px 0px ${rimColor}`);
-      boxShadowLayers.push(
+      insetLayers.push(`inset ${lipX}px ${lipY}px ${crispBlur}px 0px ${rimColor}`);
+      insetLayers.push(
         `inset ${underX}px ${underY}px ${round3d(crispBlur * 1.25)}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.65, 'shadow')}`,
       );
-      boxShadowLayers.push(
+      outerLayers.push(
         `${contactX}px ${contactY}px ${contactBlur}px 0px ${toAlphaRgba(lighting.shadowColor, contactShadowAlpha, 'shadow')}`,
       );
-      boxShadowLayers.push(
+      outerLayers.push(
         `${outX}px ${outY}px ${outBlur}px 0px ${toAlphaRgba(lighting.shadowColor, outerShadowAlpha, 'shadow')}`,
       );
     } else if (bevel.style === 'pillow') {
-      // Soft plush dual-bevel: inner cushion + subtle recessed outer perimeter halo
       const outerHiX = round3d(-vec.outerShadowOffsetX * Math.max(1, offsetMag * 0.55));
       const outerHiY = round3d(-vec.outerShadowOffsetY * Math.max(1, offsetMag * 0.55));
       const outerShX = round3d(vec.outerShadowOffsetX * Math.max(1, offsetMag * 0.65));
       const outerShY = round3d(vec.outerShadowOffsetY * Math.max(1, offsetMag * 0.65));
       const pillowBlur = round3d(Math.max(2, softBlur * 1.25));
 
-      boxShadowLayers.push(`inset ${hiX}px ${hiY}px ${pillowBlur}px 0px ${hiColor}`);
-      boxShadowLayers.push(`inset ${shX}px ${shY}px ${pillowBlur}px 0px ${shColor}`);
-      boxShadowLayers.push(
+      insetLayers.push(`inset ${hiX}px ${hiY}px ${pillowBlur}px 0px ${hiColor}`);
+      insetLayers.push(`inset ${shX}px ${shY}px ${pillowBlur}px 0px ${shColor}`);
+      outerLayers.push(
         `${outerHiX}px ${outerHiY}px ${round3d(pillowBlur * 0.85)}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.48, 'light')}`,
       );
-      boxShadowLayers.push(
+      outerLayers.push(
         `${outerShX}px ${outerShY}px ${pillowBlur}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.55, 'shadow')}`,
       );
     } else if (bevel.style === 'glass-rim') {
-      // Refined contemporary glass edge: sharp 1px specular rim + soft translucent inner glow + delicate outer depth
       const rimX = round3d(vec.highlightOffsetX * Math.max(1, Math.min(3, bevel.depth * 0.35)));
       const rimY = round3d(vec.highlightOffsetY * Math.max(1, Math.min(3, bevel.depth * 0.35)));
       const oppX = round3d(vec.shadowOffsetX * Math.max(1, Math.min(3, bevel.depth * 0.32)));
@@ -134,18 +140,40 @@ export function emitSurface3DCss(surface3d: NodeSurface3D | undefined): Surface3
       const outX = round3d(vec.outerShadowOffsetX * Math.max(1, bevel.depth * 0.9));
       const outY = round3d(vec.outerShadowOffsetY * Math.max(1, bevel.depth * 0.9));
 
-      boxShadowLayers.push(`inset ${rimX}px ${rimY}px ${round3d(Math.max(0.5, crispBlur * 0.85))}px 0px ${rimColor}`);
-      boxShadowLayers.push(
+      insetLayers.push(`inset ${rimX}px ${rimY}px ${round3d(Math.max(0.5, crispBlur * 0.85))}px 0px ${rimColor}`);
+      insetLayers.push(
         `inset ${oppX}px ${oppY}px ${round3d(Math.max(1, crispBlur * 1.1))}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.52, 'shadow')}`,
       );
-      boxShadowLayers.push(
+      insetLayers.push(
         `inset 0px 0px ${round3d(Math.max(3, softBlur * 1.5))}px 0px ${toAlphaRgba(lighting.lightColor, primaryHighlightAlpha * 0.35, 'light')}`,
       );
-      boxShadowLayers.push(
+      outerLayers.push(
         `${outX}px ${outY}px ${round3d(Math.max(4, softBlur * 1.6))}px 0px ${toAlphaRgba(lighting.shadowColor, primaryShadowAlpha * 0.38, 'shadow')}`,
       );
     }
   }
+
+  // Stepped 3D extrusion layers (nearest step first so CSS box-shadow paints front-to-back)
+  const extrusionBoxLayers: string[] = [];
+  const textShadowLayers: string[] = [];
+  if (isSurface3DExtrusionActive(cfg)) {
+    const geom = computeExtrusionGeometry(cfg, options?.baseFillColor);
+    for (const step of geom.steps) {
+      extrusionBoxLayers.push(`${step.dx}px ${step.dy}px 0px 0px ${step.color}`);
+      textShadowLayers.push(`${step.dx}px ${step.dy}px 0px ${step.color}`);
+    }
+    if (geom.castShadow) {
+      const castBlur = round3d(Math.max(3, geom.castShadow.blurStdDev * 2.1));
+      extrusionBoxLayers.push(
+        `${geom.castShadow.dx}px ${geom.castShadow.dy}px ${castBlur}px 0px ${geom.castShadow.colorRgba}`,
+      );
+      textShadowLayers.push(
+        `${geom.castShadow.dx}px ${geom.castShadow.dy}px ${castBlur}px ${geom.castShadow.colorRgba}`,
+      );
+    }
+  }
+
+  const boxShadowLayers: string[] = [...insetLayers, ...extrusionBoxLayers, ...outerLayers];
 
   let specularOverlayGradient: string | null = null;
   const sheenAlpha = round3d(Math.min(0.46, specularNorm * intensityNorm * (0.14 + vec.lz * 0.28)));
@@ -163,6 +191,7 @@ export function emitSurface3DCss(surface3d: NodeSurface3D | undefined): Surface3
   return {
     active: true,
     boxShadowLayers,
+    textShadowLayers,
     specularOverlayGradient,
   };
 }
@@ -183,7 +212,28 @@ export function composeBoxShadow(
   if (!hasExisting) {
     return surface3dLayers.join(', ');
   }
-  return `${cleanedExisting}, ${surface3dLayers.join(', ')}`;
+  // Place 3D bevel/extrusion layers ahead of existing drop-shadows so extrusion
+  // stays cleanly attached to the element face while user drop-shadows sit beneath.
+  return `${surface3dLayers.join(', ')}, ${cleanedExisting}`;
+}
+
+/**
+ * Composes emitted 3D `text-shadow` extrusion layers alongside an existing CSS
+ * `text-shadow` value without clobbering existing shadows.
+ */
+export function composeTextShadow(
+  existingTextShadow: string | undefined,
+  surface3dTextLayers: readonly string[],
+): string | null {
+  const cleanedExisting = existingTextShadow?.trim() ?? '';
+  const hasExisting = cleanedExisting.length > 0 && cleanedExisting.toLowerCase() !== 'none';
+  if (surface3dTextLayers.length === 0) {
+    return hasExisting ? cleanedExisting : null;
+  }
+  if (!hasExisting) {
+    return surface3dTextLayers.join(', ');
+  }
+  return `${surface3dTextLayers.join(', ')}, ${cleanedExisting}`;
 }
 
 /**
@@ -211,6 +261,30 @@ export function mergeSurface3DBoxShadowIntoDeclarations(
 }
 
 /**
+ * Merges 3D `text-shadow` extrusion layers into a CSS declarations array in place,
+ * preserving any existing `text-shadow:` declaration.
+ */
+export function mergeSurface3DTextShadowIntoDeclarations(
+  declarations: string[],
+  surface3dTextLayers: readonly string[],
+): void {
+  if (surface3dTextLayers.length === 0) return;
+  const existingIdx = declarations.findIndex((decl) => /^text-shadow\s*:/i.test(decl.trim()));
+  if (existingIdx >= 0) {
+    const existingVal = declarations[existingIdx]
+      .replace(/^text-shadow\s*:/i, '')
+      .replace(/;\s*$/, '')
+      .trim();
+    const merged = composeTextShadow(existingVal, surface3dTextLayers);
+    if (merged) {
+      declarations[existingIdx] = `text-shadow: ${merged};`;
+    }
+  } else {
+    declarations.push(`text-shadow: ${surface3dTextLayers.join(', ')};`);
+  }
+}
+
+/**
  * Builds a non-destructive `::after` overlay CSS rule for the directional
  * specular sheen so base solid/gradient/multi-fill `background` declarations
  * are never altered or overwritten.
@@ -220,8 +294,7 @@ export function buildSurface3DSpecularOverlayRule(
   surface3d: NodeSurface3D | undefined,
   nodeType: DesignNode['type'],
 ): Surface3DSpecularOverlayRule | null {
-  // Replaced elements (`<img>`) do not render CSS pseudo-elements reliably across browsers.
-  if (nodeType === 'image' || !shouldUseCssSurface3D(nodeType)) {
+  if (!shouldUseCssSurface3D(nodeType)) {
     return null;
   }
   const css = emitSurface3DCss(surface3d);

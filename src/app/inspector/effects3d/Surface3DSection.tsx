@@ -5,18 +5,25 @@ import type {
   NodeSurface3D,
   Surface3DBevel,
   Surface3DBevelStyle,
+  Surface3DExtrusion,
   Surface3DLighting,
   Surface3DPresetId,
+  Surface3DTilt,
 } from '../../../core/document/types';
 import {
   DEFAULT_SURFACE_3D,
+  DEFAULT_SURFACE_3D_EXTRUSION,
+  DEFAULT_SURFACE_3D_TILT,
   SURFACE_3D_LIMITS,
   SURFACE_3D_PRESETS,
   clampSurface3D,
+  clampSurface3DExtrusion,
+  clampSurface3DTilt,
   createSurface3DFromPreset,
   isSurface3DActive,
 } from '../../../engines/effects3d';
 import { LightDirectionDial } from './LightDirectionDial';
+import { TiltExtrusionControls } from './TiltExtrusionControls';
 
 export interface Surface3DSectionProps {
   selectedNode: DesignNode;
@@ -122,6 +129,63 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
         preset: 'custom',
         bevel: {
           ...surface3d.bevel,
+          ...patch,
+        },
+      },
+      coalesceKey,
+      commitNow,
+    );
+  };
+
+  const updateTilt = (
+    patch: Partial<Surface3DTilt>,
+    coalesceKey?: string,
+    commitNow = false,
+  ) => {
+    const baseTilt = clampSurface3DTilt(surface3d.tilt ?? DEFAULT_SURFACE_3D_TILT);
+    commitUpdate(
+      {
+        ...surface3d,
+        enabled: true,
+        preset: 'custom',
+        tilt: {
+          ...baseTilt,
+          ...patch,
+        },
+      },
+      coalesceKey,
+      commitNow,
+    );
+  };
+
+  const resetTilt = () => {
+    updateTilt(
+      {
+        enabled: true,
+        perspective: DEFAULT_SURFACE_3D_TILT.perspective,
+        rotateX: 0,
+        rotateY: 0,
+      },
+      'surface3d-tilt-reset',
+      true,
+    );
+  };
+
+  const updateExtrusion = (
+    patch: Partial<Surface3DExtrusion>,
+    coalesceKey?: string,
+    commitNow = false,
+  ) => {
+    const baseExtrusion = clampSurface3DExtrusion(
+      surface3d.extrusion ?? DEFAULT_SURFACE_3D_EXTRUSION,
+    );
+    commitUpdate(
+      {
+        ...surface3d,
+        enabled: true,
+        preset: 'custom',
+        extrusion: {
+          ...baseExtrusion,
           ...patch,
         },
       },
@@ -434,6 +498,14 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
                   </label>
                 </div>
               </div>
+
+              <TiltExtrusionControls
+                surface3d={surface3d}
+                onUpdateTilt={updateTilt}
+                onResetTilt={resetTilt}
+                onUpdateExtrusion={updateExtrusion}
+                onCommitEdit={handleCommitEdit}
+              />
             </>
           )}
         </div>
