@@ -6,8 +6,8 @@ import {
 } from './types';
 
 /**
- * 5 refined, contemporary 3D & Lighting presets tuned for clean modern UI,
- * product cards, tactile buttons, and glass surfaces (top-left studio key light).
+ * Curated contemporary 3D & Surface Relief presets tuned for clean modern UI,
+ * raised emboss, carved deboss/recessed cavities, machined grooves, and 3D spatial cards.
  */
 export const SURFACE_3D_PRESETS: readonly Surface3DPresetDefinition[] = Object.freeze([
   {
@@ -108,6 +108,106 @@ export const SURFACE_3D_PRESETS: readonly Surface3DPresetDefinition[] = Object.f
       depth: 12,
       softness: 76,
       strength: 52,
+    }),
+  },
+  {
+    id: 'soft-deboss',
+    label: 'Soft Deboss',
+    description: 'Pressed letterpress stamp with inverted inner shadow and warm far-rim catchlight.',
+    lighting: Object.freeze({
+      azimuth: 225,
+      elevation: 48,
+      intensity: 68,
+      specular: 24,
+      ambient: 38,
+      lightColor: '#FFFFFF',
+      shadowColor: '#0F172A',
+    }),
+    bevel: Object.freeze({
+      style: 'deboss',
+      depth: 8,
+      softness: 58,
+      strength: 58,
+    }),
+  },
+  {
+    id: 'recessed-well',
+    label: 'Recessed Well',
+    description: 'Deep sunken socket with interior ambient occlusion and machined outer lip.',
+    lighting: Object.freeze({
+      azimuth: 225,
+      elevation: 44,
+      intensity: 74,
+      specular: 18,
+      ambient: 28,
+      lightColor: '#F8FAFC',
+      shadowColor: '#020617',
+    }),
+    bevel: Object.freeze({
+      style: 'recessed',
+      depth: 11,
+      softness: 66,
+      strength: 66,
+    }),
+  },
+  {
+    id: 'engraved-metal',
+    label: 'Engraved Metal',
+    description: 'Razor-crisp etched groove with sharp opposing catchlight for metal or stone.',
+    lighting: Object.freeze({
+      azimuth: 225,
+      elevation: 36,
+      intensity: 80,
+      specular: 64,
+      ambient: 22,
+      lightColor: '#FFFFFF',
+      shadowColor: '#020617',
+    }),
+    bevel: Object.freeze({
+      style: 'engraved',
+      depth: 4,
+      softness: 14,
+      strength: 82,
+    }),
+  },
+  {
+    id: 'milled-groove',
+    label: 'Milled Groove',
+    description: 'CNC-routed double-bevel perimeter channel framing a raised center plateau.',
+    lighting: Object.freeze({
+      azimuth: 225,
+      elevation: 42,
+      intensity: 72,
+      specular: 42,
+      ambient: 32,
+      lightColor: '#FFFFFF',
+      shadowColor: '#0B1324',
+    }),
+    bevel: Object.freeze({
+      style: 'groove',
+      depth: 7,
+      softness: 34,
+      strength: 68,
+    }),
+  },
+  {
+    id: 'chisel-cut',
+    label: 'Chisel Cut',
+    description: 'Precision-machined 45° faceted chamfer with crisp stepped light and shadow edges.',
+    lighting: Object.freeze({
+      azimuth: 225,
+      elevation: 34,
+      intensity: 82,
+      specular: 62,
+      ambient: 20,
+      lightColor: '#FFFFFF',
+      shadowColor: '#020617',
+    }),
+    bevel: Object.freeze({
+      style: 'chisel',
+      depth: 6,
+      softness: 14,
+      strength: 80,
     }),
   },
   {

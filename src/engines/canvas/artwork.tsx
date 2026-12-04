@@ -505,8 +505,15 @@ function NodeStyleDefs({
             <feComposite in="s3d_sh_flood" in2="s3d_sh_edge" operator="in" result="s3d_sh_layer" />
             <feBlend in="s3d_diff_soft" in2="SourceGraphic" mode="soft-light" result="s3d_lit_raw" />
             <feComposite in="s3d_lit_raw" in2="SourceAlpha" operator="in" result="s3d_lit_masked" />
+            {p.interiorTintRgba && (
+              <>
+                <feFlood flood-color={p.interiorTintRgba} result="s3d_tint_flood" />
+                <feComposite in="s3d_tint_flood" in2="SourceAlpha" operator="in" result="s3d_tint_layer" />
+              </>
+            )}
             <feMerge result="s3d_surface_raw">
               <feMergeNode in="s3d_lit_masked" />
+              {p.interiorTintRgba && <feMergeNode in="s3d_tint_layer" />}
               <feMergeNode in="s3d_sh_layer" />
               <feMergeNode in="s3d_hi_layer" />
               <feMergeNode in="s3d_spec_soft" />

@@ -4,7 +4,6 @@ import type {
   DesignNode,
   NodeSurface3D,
   Surface3DBevel,
-  Surface3DBevelStyle,
   Surface3DExtrusion,
   Surface3DInteractive,
   Surface3DLighting,
@@ -16,6 +15,7 @@ import {
   DEFAULT_SURFACE_3D_EXTRUSION,
   DEFAULT_SURFACE_3D_INTERACTIVE,
   DEFAULT_SURFACE_3D_TILT,
+  SURFACE_3D_BEVEL_STYLES,
   SURFACE_3D_LIMITS,
   SURFACE_3D_PRESETS,
   clampSurface3D,
@@ -36,13 +36,6 @@ export interface Surface3DSectionProps {
   onUpdateSelected: (patch: Partial<DesignNode>, coalesceKey?: string) => void;
   onCommitEdit: () => void;
 }
-
-const BEVEL_STYLE_OPTIONS: readonly { id: Surface3DBevelStyle; label: string }[] = [
-  { id: 'inner', label: 'Inner' },
-  { id: 'outer', label: 'Outer' },
-  { id: 'pillow', label: 'Pillow' },
-  { id: 'glass-rim', label: 'Glass' },
-];
 
 function resolveEditableSurface3D(node: DesignNode): NodeSurface3D {
   if (node.surface3d) {
@@ -440,14 +433,14 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
                 </div>
               </div>
 
-              {/* Bevel & Emboss */}
+              {/* Bevel & Relief */}
               <div class="surface3d-group">
                 <div class="surface3d-group-head">
-                  <span class="surface3d-group-label">Bevel &amp; Emboss</span>
+                  <span class="surface3d-group-label">Bevel &amp; Relief</span>
                 </div>
 
-                <div class="surface3d-bevel-styles" role="group" aria-label="Bevel style">
-                  {BEVEL_STYLE_OPTIONS.map((option) => {
+                <div class="surface3d-bevel-styles" role="group" aria-label="Bevel and relief style">
+                  {SURFACE_3D_BEVEL_STYLES.map((option) => {
                     const isSelected = surface3d.bevel.style === option.id;
                     return (
                       <button
@@ -455,6 +448,7 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
                         type="button"
                         class={`surface3d-style-btn${isSelected ? ' is-active' : ''}`}
                         aria-pressed={isSelected}
+                        title={option.description}
                         data-testid={`surface3d-bevel-${option.id}`}
                         onClick={() => updateBevel({ style: option.id }, 'surface3d-bevel-style', true)}
                       >

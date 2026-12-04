@@ -133,11 +133,26 @@ const SURFACE_3D_PRESET_VALUES = new Set([
   'tactile-button',
   'hard-emboss',
   'matte-pillow',
+  'soft-deboss',
+  'recessed-well',
+  'engraved-metal',
+  'milled-groove',
+  'chisel-cut',
   'isometric-card',
   'extruded-badge',
   'holographic-card',
 ]);
-const SURFACE_3D_BEVEL_STYLE_VALUES = new Set(['inner', 'outer', 'pillow', 'glass-rim']);
+const SURFACE_3D_BEVEL_STYLE_VALUES = new Set([
+  'inner',
+  'outer',
+  'pillow',
+  'glass-rim',
+  'deboss',
+  'recessed',
+  'engraved',
+  'groove',
+  'chisel',
+]);
 
 function isSurface3DTilt(value: unknown): boolean {
   if (!isRecord(value)) return false;

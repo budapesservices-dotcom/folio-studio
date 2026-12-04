@@ -111,6 +111,8 @@ export interface Surface3DSvgFilterParams {
   readonly bevelShadowDx: number;
   readonly bevelShadowDy: number;
   readonly bevelBlurStdDev: number;
+  /** Optional interior ambient-occlusion tint composited inside SourceAlpha (e.g. recessed well). */
+  readonly interiorTintRgba: string | null;
   readonly outerShadow: {
     readonly dx: number;
     readonly dy: number;
@@ -127,6 +129,15 @@ export interface Surface3DSvgFilterParams {
     readonly steps: readonly ExtrusionStep[];
     readonly castShadow: ExtrusionCastShadow | null;
   } | null;
+}
+
+export interface Surface3DBevelStyleMeta {
+  readonly id: Surface3DBevelStyle;
+  readonly label: string;
+  readonly category: 'raised' | 'carved' | 'architectural';
+  readonly description: string;
+  /** True when geometry carves inward below the surrounding plane (deboss, recessed, engraved). */
+  readonly invertedRelief: boolean;
 }
 
 export interface Surface3DPresetDefinition {
@@ -213,7 +224,17 @@ export const DEFAULT_SURFACE_3D: Readonly<NodeSurface3D> = Object.freeze({
   bevel: DEFAULT_SURFACE_3D_BEVEL,
 });
 
-const VALID_BEVEL_STYLES = new Set<Surface3DBevelStyle>(['inner', 'outer', 'pillow', 'glass-rim']);
+const VALID_BEVEL_STYLES = new Set<Surface3DBevelStyle>([
+  'inner',
+  'outer',
+  'pillow',
+  'glass-rim',
+  'deboss',
+  'recessed',
+  'engraved',
+  'groove',
+  'chisel',
+]);
 const VALID_PRESET_IDS = new Set<Surface3DPresetId>([
   'custom',
   'soft-clay',
@@ -221,6 +242,11 @@ const VALID_PRESET_IDS = new Set<Surface3DPresetId>([
   'tactile-button',
   'hard-emboss',
   'matte-pillow',
+  'soft-deboss',
+  'recessed-well',
+  'engraved-metal',
+  'milled-groove',
+  'chisel-cut',
   'isometric-card',
   'extruded-badge',
   'holographic-card',

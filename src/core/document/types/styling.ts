@@ -155,11 +155,25 @@ export type Surface3DPresetId =
   | 'tactile-button'
   | 'hard-emboss'
   | 'matte-pillow'
+  | 'soft-deboss'
+  | 'recessed-well'
+  | 'engraved-metal'
+  | 'milled-groove'
+  | 'chisel-cut'
   | 'isometric-card'
   | 'extruded-badge'
   | 'holographic-card';
 
-export type Surface3DBevelStyle = 'inner' | 'outer' | 'pillow' | 'glass-rim';
+export type Surface3DBevelStyle =
+  | 'inner'
+  | 'outer'
+  | 'pillow'
+  | 'glass-rim'
+  | 'deboss'
+  | 'recessed'
+  | 'engraved'
+  | 'groove'
+  | 'chisel';
 
 export interface Surface3DLighting {
   /** Light azimuth angle in degrees (0–360; 0=right, 90=bottom, 180=left, 270=top). */

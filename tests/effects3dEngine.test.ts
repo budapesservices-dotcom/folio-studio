@@ -18,6 +18,7 @@ import type {
   TextNode,
 } from '../src/core/document/types';
 import {
+  SURFACE_3D_BEVEL_STYLES,
   SURFACE_3D_LIMITS,
   SURFACE_3D_PRESETS,
   buildFolioInteractive3DHookSource,
@@ -36,12 +37,14 @@ import {
   computeExtrusionGeometry,
   computeLightingVector,
   computeSurface3DFilterBleed,
+  computeSurface3DSvgFilterParams,
   createSurface3DFromPreset,
   emitSurface3DCss,
   emitSurface3DSvgFilterMarkup,
   emitSurface3DTransformFragment,
   hasAnyInteractive3DNode,
   hasSurface3DSvgFilterEffects,
+  isInvertedReliefStyle,
   isSurface3DActive,
   isSurface3DExtrusionActive,
   isSurface3DInteractiveActive,
@@ -67,6 +70,7 @@ import { getAncestorGroupSvgTransforms } from '../src/engines/canvas/transformUt
 import groupSurface3dSource from '../src/engines/canvas/groupSurface3d.ts?raw';
 
 import typesSource from '../src/engines/effects3d/types.ts?raw';
+import bevelReliefMathSource from '../src/engines/effects3d/bevelReliefMath.ts?raw';
 import presetsSource from '../src/engines/effects3d/presets.ts?raw';
 import lightingMathSource from '../src/engines/effects3d/lightingMath.ts?raw';
 import extrusionMathSource from '../src/engines/effects3d/extrusionMath.ts?raw';
@@ -126,13 +130,18 @@ describe('Wave A — 3D & Lighting Pure Engine (src/engines/effects3d)', () => {
     expect(nanSafe.elevation).toBeLessThanOrEqual(SURFACE_3D_LIMITS.elevationMax);
   });
 
-  it('produces valid, non-NaN CSS and SVG filter output for all 8 modern presets', () => {
+  it('produces valid, non-NaN CSS and SVG filter output for all 13 modern presets', () => {
     expect(SURFACE_3D_PRESETS.map((p) => p.id)).toEqual([
       'soft-clay',
       'glass-rim',
       'tactile-button',
       'hard-emboss',
       'matte-pillow',
+      'soft-deboss',
+      'recessed-well',
+      'engraved-metal',
+      'milled-groove',
+      'chisel-cut',
       'isometric-card',
       'extruded-badge',
       'holographic-card',
@@ -328,6 +337,7 @@ describe('Wave A — 3D & Lighting Pure Engine (src/engines/effects3d)', () => {
   it('enforces framework-independent engine purity and Zero-Typing UI standards', () => {
     const engineFiles = [
       { name: 'types.ts', src: typesSource },
+      { name: 'bevelReliefMath.ts', src: bevelReliefMathSource },
       { name: 'presets.ts', src: presetsSource },
       { name: 'lightingMath.ts', src: lightingMathSource },
       { name: 'extrusionMath.ts', src: extrusionMathSource },
@@ -1335,6 +1345,185 @@ describe('Composite 3D & Lighting — Group, Component Instance, and Masked Laye
     expect(htmlOm.htmlFile.content).not.toContain('--s3d--');
   });
 });
+
+describe('Surface Relief Family — Deboss, Recessed, Engraved, Groove & Chisel', () => {
+  it('exposes all 9 relief bevel styles in catalog and classifies inverted carved relief accurately', () => {
+    expect(SURFACE_3D_BEVEL_STYLES.map((s) => s.id)).toEqual([
+      'inner',
+      'outer',
+      'pillow',
+      'deboss',
+      'recessed',
+      'engraved',
+      'groove',
+      'chisel',
+      'glass-rim',
+    ]);
+
+    expect(isInvertedReliefStyle('deboss')).toBe(true);
+    expect(isInvertedReliefStyle('recessed')).toBe(true);
+    expect(isInvertedReliefStyle('engraved')).toBe(true);
+    expect(isInvertedReliefStyle('inner')).toBe(false);
+    expect(isInvertedReliefStyle('outer')).toBe(false);
+    expect(isInvertedReliefStyle('pillow')).toBe(false);
+    expect(isInvertedReliefStyle('groove')).toBe(false);
+    expect(isInvertedReliefStyle('chisel')).toBe(false);
+    expect(isInvertedReliefStyle('glass-rim')).toBe(false);
+  });
+
+  it('inverts optical light/shadow geometry for deboss, recessed, and engraved while keeping inner/chisel raised and groove dual-beveled', () => {
+    const baseConfig = createSurface3DFromPreset('soft-clay', true);
+    const sharedLighting = {
+      ...baseConfig.lighting,
+      azimuth: 225,
+      elevation: 45,
+      intensity: 75,
+      specular: 40,
+      ambient: 30,
+      lightColor: '#FFFFFF',
+      shadowColor: '#0F172A',
+    };
+    const makeCfg = (style: NodeSurface3D['bevel']['style']): NodeSurface3D => ({
+      enabled: true,
+      preset: 'custom',
+      lighting: sharedLighting,
+      bevel: { style, depth: 10, softness: 50, strength: 65 },
+    });
+
+    const innerSvg = computeSurface3DSvgFilterParams(makeCfg('inner'));
+    const debossSvg = computeSurface3DSvgFilterParams(makeCfg('deboss'));
+    const recessedSvg = computeSurface3DSvgFilterParams(makeCfg('recessed'));
+    const engravedSvg = computeSurface3DSvgFilterParams(makeCfg('engraved'));
+    const grooveSvg = computeSurface3DSvgFilterParams(makeCfg('groove'));
+    const chiselSvg = computeSurface3DSvgFilterParams(makeCfg('chisel'));
+
+    // Raised inner emboss: positive surfaceScale, highlight at top-left (+dx, +dy), shadow at bottom-right (-dx, -dy)
+    expect(innerSvg.surfaceScale).toBeGreaterThan(0);
+    expect(innerSvg.bevelHighlightDx).toBeGreaterThan(0);
+    expect(innerSvg.bevelHighlightDy).toBeGreaterThan(0);
+    expect(innerSvg.bevelShadowDx).toBeLessThan(0);
+    expect(innerSvg.bevelShadowDy).toBeLessThan(0);
+    expect(innerSvg.interiorTintRgba).toBeNull();
+
+    // Deboss, Recessed, Engraved: negative surfaceScale (carved inward), shadow on light-facing top-left (+dx, +dy),
+    // highlight on far bottom-right wall (-dx, -dy), plus outer catchlight on bottom-right (+dx, +dy)
+    for (const carved of [debossSvg, recessedSvg, engravedSvg]) {
+      expect(carved.surfaceScale).toBeLessThan(0);
+      expect(carved.bevelShadowDx).toBeGreaterThan(0);
+      expect(carved.bevelShadowDy).toBeGreaterThan(0);
+      expect(carved.bevelHighlightDx).toBeLessThan(0);
+      expect(carved.bevelHighlightDy).toBeLessThan(0);
+      expect(carved.outerHighlight).not.toBeNull();
+      expect(carved.outerHighlight!.dx).toBeGreaterThan(0);
+      expect(carved.outerHighlight!.dy).toBeGreaterThan(0);
+    }
+
+    // Recessed adds interior ambient occlusion darkening tint & deeper inner shadow than deboss
+    expect(recessedSvg.interiorTintRgba).toBeTruthy();
+    expect(debossSvg.interiorTintRgba).toBeNull();
+    expect(recessedSvg.bevelShadowDx).toBeGreaterThan(debossSvg.bevelShadowDx);
+    const recessedXml = emitSurface3DSvgFilterMarkup(makeCfg('recessed'), 'f-recessed');
+    expect(recessedXml).toContain('result="s3d_tint_layer"');
+    const innerXml = emitSurface3DSvgFilterMarkup(makeCfg('inner'), 'f-inner');
+    expect(innerXml).not.toContain('s3d_tint_layer');
+
+    // Engraved is sharper (smaller blurStdDev & higher specularExponent) than deboss
+    expect(engravedSvg.bevelBlurStdDev).toBeLessThan(debossSvg.bevelBlurStdDev);
+    expect(engravedSvg.specularExponent).toBeGreaterThan(debossSvg.specularExponent);
+
+    // Groove: raised inner plateau (+surfaceScale, +hi) framed by sunken outer trench (-outerShadow, +outerHighlight)
+    expect(grooveSvg.surfaceScale).toBeGreaterThan(0);
+    expect(grooveSvg.bevelHighlightDx).toBeGreaterThan(0);
+    expect(grooveSvg.outerShadow).not.toBeNull();
+    expect(grooveSvg.outerShadow!.dx).toBeLessThan(0);
+    expect(grooveSvg.outerHighlight).not.toBeNull();
+    expect(grooveSvg.outerHighlight!.dx).toBeGreaterThan(0);
+
+    // Chisel: steeper raised chamfer with sharper bevel blur than inner emboss
+    expect(chiselSvg.surfaceScale).toBeGreaterThan(innerSvg.surfaceScale);
+    expect(chiselSvg.bevelBlurStdDev).toBeLessThan(innerSvg.bevelBlurStdDev);
+    expect(chiselSvg.outerShadow).not.toBeNull();
+
+    // CSS parity: deboss/recessed/engraved flip specular gradient angle by 180deg (225deg light -> 135deg raised, 315deg carved)
+    const innerCss = emitSurface3DCss(makeCfg('inner'));
+    const debossCss = emitSurface3DCss(makeCfg('deboss'));
+    const recessedCss = emitSurface3DCss(makeCfg('recessed'));
+    const grooveCss = emitSurface3DCss(makeCfg('groove'));
+    expect(innerCss.specularOverlayGradient).toContain('linear-gradient(135deg,');
+    expect(debossCss.specularOverlayGradient).toContain('linear-gradient(315deg,');
+    expect(recessedCss.specularOverlayGradient).toContain('linear-gradient(315deg,');
+    expect(grooveCss.specularOverlayGradient).toContain('linear-gradient(135deg,');
+    // Recessed emits at least 4 inset shadows (AO crease + deep cast + bounce + cavity wash) + outer catchlight lip
+    expect(recessedCss.boxShadowLayers.filter((l) => l.startsWith('inset ')).length).toBeGreaterThanOrEqual(4);
+    expect(recessedCss.boxShadowLayers.some((l) => !l.startsWith('inset '))).toBe(true);
+  });
+
+  it('validates and compiles all 5 new relief presets cleanly across HTML/CSS, Live Preview, and React', () => {
+    const projectBase = createInitialProject('Relief Family Export');
+    const pageBase = projectBase.pages[0];
+
+    const debossCard: RectNode = {
+      ...createRectNode(0),
+      id: 'relief-deboss-card',
+      name: 'Deboss Card',
+      surface3d: createSurface3DFromPreset('soft-deboss', true),
+    };
+    const recessedWell: RectNode = {
+      ...createRectNode(1),
+      id: 'relief-recessed-well',
+      name: 'Recessed Well',
+      surface3d: createSurface3DFromPreset('recessed-well', true),
+    };
+    const engravedText: TextNode = {
+      ...createTextNode(2),
+      id: 'relief-engraved-title',
+      name: 'Engraved Title',
+      surface3d: createSurface3DFromPreset('engraved-metal', true),
+    };
+    const groovedPath: PathNode = {
+      ...createTriangleNode(100, 100, 140, 120),
+      id: 'relief-grooved-tri',
+      name: 'Grooved Triangle',
+      surface3d: createSurface3DFromPreset('milled-groove', true),
+    };
+    const chiselBadge: RectNode = {
+      ...createRectNode(3),
+      id: 'relief-chisel-badge',
+      name: 'Chisel Badge',
+      surface3d: createSurface3DFromPreset('chisel-cut', true),
+    };
+
+    const project = {
+      ...projectBase,
+      pages: [
+        {
+          ...pageBase,
+          document: {
+            ...pageBase.document,
+            nodes: [debossCard, recessedWell, engravedText, groovedPath, chiselBadge],
+          },
+        },
+      ],
+    };
+
+    expect(validateProject(project).ok).toBe(true);
+
+    const compiled = compilePageHtmlCss(project, project.pages[0]);
+    expect(compiled.cssFile.content).toContain('box-shadow:');
+    expect(compiled.cssFile.content).toContain('linear-gradient(315deg,');
+    expect(compiled.htmlFile.content).toContain(buildSurface3DFilterId('index', engravedText.id));
+    expect(compiled.htmlFile.content).toContain(buildSurface3DFilterId('index', groovedPath.id));
+
+    const previewHtml = buildLivePreviewHtml(project);
+    expect(previewHtml).toContain(buildSurface3DFilterId('index', engravedText.id));
+
+    const reactFiles = compileReactProjectFiles(project);
+    const pageTsx = reactFiles.find((f) => f.path.endsWith('.tsx') && f.content.includes('relief-engraved-title'));
+    expect(pageTsx).toBeTruthy();
+    expect(pageTsx!.content).toContain(buildSurface3DFilterId('index', groovedPath.id));
+  });
+});
+
 
 
 

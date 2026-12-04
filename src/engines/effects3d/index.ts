@@ -24,6 +24,7 @@ export {
   type NodeSurface3D,
   type Surface3DBevel,
   type Surface3DBevelStyle,
+  type Surface3DBevelStyleMeta,
   type Surface3DCssOutput,
   type Surface3DExtrusion,
   type Surface3DInteractive,
@@ -35,6 +36,15 @@ export {
   type Surface3DSvgFilterRegion,
   type Surface3DTilt,
 } from './types';
+
+export {
+  SURFACE_3D_BEVEL_STYLES,
+  computeCssBevelRelief,
+  computeSvgBevelRelief,
+  isInvertedReliefStyle,
+  type CssBevelReliefResult,
+  type SvgBevelReliefResult,
+} from './bevelReliefMath';
 
 export {
   SURFACE_3D_PRESETS,

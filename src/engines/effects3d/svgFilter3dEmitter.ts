@@ -1,10 +1,11 @@
 import type { DesignNode } from '../../core/document/types';
+import { computeSvgBevelRelief } from './bevelReliefMath';
 import {
   computeExtrusionGeometry,
   isSurface3DExtrusionActive,
   resolveNodeSolidFillColor,
 } from './extrusionMath';
-import { computeLightingVector, toAlphaRgba, toSvgLightingHex } from './lightingMath';
+import { computeLightingVector, toSvgLightingHex } from './lightingMath';
 import { shouldUseCssSurface3D } from './css3dEmitter';
 import {
   clampSurface3D,
@@ -114,6 +115,7 @@ export function computeSurface3DSvgFilterParams(
       bevelShadowDx: 0,
       bevelShadowDy: 0,
       bevelBlurStdDev: 0,
+      interiorTintRgba: null,
       outerShadow: null,
       outerHighlight: null,
       extrusion: null,
@@ -123,75 +125,7 @@ export function computeSurface3DSvgFilterParams(
   const cfg = clampSurface3D(surface3d);
   const { lighting, bevel } = cfg;
   const vec = computeLightingVector(lighting.azimuth, lighting.elevation);
-
-  const intensityNorm = lighting.intensity / 100;
-  const specularNorm = lighting.specular / 100;
-  const ambientNorm = lighting.ambient / 100;
-  const strengthNorm = bevel.strength / 100;
-  const softnessNorm = bevel.softness / 100;
-  const hasBevel = bevel.depth > 0.01 && bevel.strength > 0.01;
-
-  const blurStdDev = round3d(Math.max(0.6, bevel.depth * (0.22 + softnessNorm * 0.52)));
-  const surfaceScale = round3d(Math.max(0.5, bevel.depth * (0.28 + strengthNorm * 0.55)));
-  const diffuseConstant = round3d(Math.max(0.2, 0.55 + intensityNorm * 0.65));
-  const specularConstant = round3d(Math.max(0.05, specularNorm * intensityNorm * 1.15));
-  const specularExponent = round3d(Math.max(6, Math.min(64, 10 + (1 - softnessNorm) * 38)));
-
-  const directionalReach = Math.max(0.28, vec.horizonFactor);
-  const offsetMag = Math.max(0.75, bevel.depth * (0.38 + directionalReach * 0.65));
-
-  const bevelHighlightDx = round3d(vec.highlightOffsetX * offsetMag);
-  const bevelHighlightDy = round3d(vec.highlightOffsetY * offsetMag);
-  const bevelShadowDx = round3d(vec.shadowOffsetX * offsetMag);
-  const bevelShadowDy = round3d(vec.shadowOffsetY * offsetMag);
-  const bevelBlurStdDev = round3d(Math.max(0.5, bevel.depth * (0.16 + softnessNorm * 0.72)));
-
-  const hiAlpha = hasBevel
-    ? Math.min(0.84, (0.2 + strengthNorm * 0.42 + specularNorm * 0.22) * intensityNorm)
-    : 0;
-  const shAlpha = hasBevel
-    ? Math.min(
-        0.72,
-        (0.18 + strengthNorm * 0.44) * intensityNorm * (1.12 - ambientNorm * 0.48),
-      )
-    : 0;
-
-  const specularOpacity = round3d(
-    Math.min(0.82, specularNorm * intensityNorm * (bevel.style === 'glass-rim' ? 0.92 : 0.68)),
-  );
-  const diffuseOpacity = round3d(Math.min(0.45, intensityNorm * strengthNorm * 0.38));
-
-  const outerShadow =
-    hasBevel && (bevel.style === 'outer' || bevel.style === 'pillow' || bevel.style === 'glass-rim')
-      ? {
-          dx: round3d(
-            vec.outerShadowOffsetX *
-              Math.max(1, offsetMag * (bevel.style === 'outer' ? 1.1 : bevel.style === 'pillow' ? 0.65 : 0.85)),
-          ),
-          dy: round3d(
-            vec.outerShadowOffsetY *
-              Math.max(1, offsetMag * (bevel.style === 'outer' ? 1.1 : bevel.style === 'pillow' ? 0.65 : 0.85)),
-          ),
-          blurStdDev: round3d(
-            Math.max(1.2, bevelBlurStdDev * (bevel.style === 'outer' ? 1.2 : 1.35)),
-          ),
-          colorRgba: toAlphaRgba(
-            lighting.shadowColor,
-            shAlpha * (bevel.style === 'outer' ? 0.78 : bevel.style === 'pillow' ? 0.52 : 0.36),
-            'shadow',
-          ),
-        }
-      : null;
-
-  const outerHighlight =
-    hasBevel && bevel.style === 'pillow'
-      ? {
-          dx: round3d(-vec.outerShadowOffsetX * Math.max(1, offsetMag * 0.55)),
-          dy: round3d(-vec.outerShadowOffsetY * Math.max(1, offsetMag * 0.55)),
-          blurStdDev: round3d(Math.max(1, bevelBlurStdDev * 0.9)),
-          colorRgba: toAlphaRgba(lighting.lightColor, hiAlpha * 0.46, 'light'),
-        }
-      : null;
+  const relief = computeSvgBevelRelief(cfg, vec);
 
   const extrusionGeom = isSurface3DExtrusionActive(cfg)
     ? computeExtrusionGeometry(cfg, options?.baseFillColor, options?.maxExtrusionSteps ?? 24)
@@ -209,24 +143,25 @@ export function computeSurface3DSvgFilterParams(
     bevelStyle: bevel.style,
     azimuth: vec.azimuth,
     elevation: vec.elevation,
-    blurStdDev,
-    surfaceScale,
-    diffuseConstant,
-    specularConstant,
-    specularExponent,
+    blurStdDev: relief.blurStdDev,
+    surfaceScale: relief.surfaceScale,
+    diffuseConstant: relief.diffuseConstant,
+    specularConstant: relief.specularConstant,
+    specularExponent: relief.specularExponent,
     lightColor: toSvgLightingHex(lighting.lightColor, 'light'),
     shadowColor: toSvgLightingHex(lighting.shadowColor, 'shadow'),
-    highlightColorRgba: toAlphaRgba(lighting.lightColor, hiAlpha, 'light'),
-    shadowColorRgba: toAlphaRgba(lighting.shadowColor, shAlpha, 'shadow'),
-    specularOpacity,
-    diffuseOpacity,
-    bevelHighlightDx,
-    bevelHighlightDy,
-    bevelShadowDx,
-    bevelShadowDy,
-    bevelBlurStdDev,
-    outerShadow,
-    outerHighlight,
+    highlightColorRgba: relief.highlightColorRgba,
+    shadowColorRgba: relief.shadowColorRgba,
+    specularOpacity: relief.specularOpacity,
+    diffuseOpacity: relief.diffuseOpacity,
+    bevelHighlightDx: relief.bevelHighlightDx,
+    bevelHighlightDy: relief.bevelHighlightDy,
+    bevelShadowDx: relief.bevelShadowDx,
+    bevelShadowDy: relief.bevelShadowDy,
+    bevelBlurStdDev: relief.bevelBlurStdDev,
+    interiorTintRgba: relief.interiorTintRgba,
+    outerShadow: relief.outerShadow,
+    outerHighlight: relief.outerHighlight,
     extrusion,
   };
 }
@@ -341,7 +276,25 @@ export function emitSurface3DSvgFilterMarkup(
   primitives.push(
     `<feBlend in="s3d_diff_soft" in2="SourceGraphic" mode="soft-light" result="s3d_lit_raw" />`,
     `<feComposite in="s3d_lit_raw" in2="SourceAlpha" operator="in" result="s3d_lit_masked" />`,
-    `<feMerge result="s3d_surface_raw"><feMergeNode in="s3d_lit_masked" /><feMergeNode in="s3d_sh_layer" /><feMergeNode in="s3d_hi_layer" /><feMergeNode in="s3d_spec_soft" /></feMerge>`,
+  );
+
+  if (p.interiorTintRgba) {
+    primitives.push(
+      `<feFlood ${floodColorAttr(p.interiorTintRgba)} result="s3d_tint_flood" />`,
+      `<feComposite in="s3d_tint_flood" in2="SourceAlpha" operator="in" result="s3d_tint_layer" />`,
+    );
+  }
+
+  const surfaceMergeNodes = [
+    '<feMergeNode in="s3d_lit_masked" />',
+    ...(p.interiorTintRgba ? ['<feMergeNode in="s3d_tint_layer" />'] : []),
+    '<feMergeNode in="s3d_sh_layer" />',
+    '<feMergeNode in="s3d_hi_layer" />',
+    '<feMergeNode in="s3d_spec_soft" />',
+  ];
+
+  primitives.push(
+    `<feMerge result="s3d_surface_raw">${surfaceMergeNodes.join('')}</feMerge>`,
     `<feComposite in="s3d_surface_raw" in2="SourceAlpha" operator="in" result="s3d_surface_final" />`,
   );
 
