@@ -27,7 +27,9 @@ import {
   buildChildrenMap,
   buildShapeContainerClipId,
   buildVectorMaskDefsLines,
+  buildVectorMaskId,
   collectDynamicTransformTargets,
+  collectDynamicVisibilityTargets,
   isVoidHtmlTag,
   needsClipHostWrapper,
   resolveSemanticTag,
@@ -213,13 +215,21 @@ function buildPageReactFile(
     (clip) => !clip.pageId || clip.pageId === page.id,
   );
   const { scopedClips: pageComponentScopedClips } = collectPageComponentInstanceAnimations(project, page);
+  const pageApplicableGraphs = getApplicableGraphsForPage(project, page.id);
+  const pageAllRigs = [
+    ...(page.document.rigs ?? []),
+    ...project.components.flatMap((c) => c.document.rigs ?? []),
+  ];
   const pageDynamicTransformTargets = collectDynamicTransformTargets(
-    getApplicableGraphsForPage(project, page.id),
+    pageApplicableGraphs,
     [...pageAnimations, ...pageComponentScopedClips],
+    pageAllRigs,
   );
+  const pageDynamicVisibilityTargets = collectDynamicVisibilityTargets(pageApplicableGraphs, project.components);
   let pageUsesMaskTransformHelper = false;
   const pageMaskDefs = buildVectorMaskDefsLines(solvedPageNodes, slug, true, '      ', {
     dynamicTransformTargets: pageDynamicTransformTargets,
+    dynamicVisibilityTargets: pageDynamicVisibilityTargets,
     componentsById,
     tokens,
     jsxTransformExpr: logicPlan.hasLogic
@@ -280,6 +290,8 @@ function buildPageReactFile(
   const emitJsx = (node: DesignNode, depth: number) => {
     const usesClipHost = needsClipHostWrapper(node, pageNodeById, {
       dynamicTransformTargets: pageDynamicTransformTargets,
+      dynamicVisibilityTargets: pageDynamicVisibilityTargets,
+      allNodes: solvedPageNodes,
     });
     const outerIndent = '  '.repeat(depth);
     const nodeDepth = usesClipHost ? depth + 1 : depth;
@@ -288,8 +300,10 @@ function buildPageReactFile(
     const startLine = lines.length + 1;
 
     if (usesClipHost) {
+      const clipHostMode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
+      const clipHostMaskId = buildVectorMaskId(slug, node.id, clipHostMode);
       lines.push(
-        `${outerIndent}<div className=${escapeTsString(`${cls}__clip-host`)} data-folio-clip-host=${escapeTsString(node.id)}>`,
+        `${outerIndent}<div className=${escapeTsString(`${cls}__clip-host`)} data-folio-clip-host=${escapeTsString(node.id)} data-folio-mask-id=${escapeTsString(clipHostMaskId)}>`,
       );
     }
 
@@ -889,12 +903,17 @@ export function compileReactProjectFiles(
       (clip) => !clip.pageId || clip.pageId === page.id,
     );
     const { scopedClips: pageCompScopedClips } = collectPageComponentInstanceAnimations(project, page);
+    const pageRigs = [
+      ...(page.document.rigs ?? []),
+      ...project.components.flatMap((c) => c.document.rigs ?? []),
+    ];
     pageDynamicTargetsByPageId.set(
       page.id,
-      collectDynamicTransformTargets(getApplicableGraphsForPage(project, page.id), [
-        ...pageAnimations,
-        ...pageCompScopedClips,
-      ]),
+      collectDynamicTransformTargets(
+        getApplicableGraphsForPage(project, page.id),
+        [...pageAnimations, ...pageCompScopedClips],
+        pageRigs,
+      ),
     );
   }
   for (const component of project.components) {
@@ -902,7 +921,7 @@ export function compileReactProjectFiles(
     const compGraphs = project.logicGraphs.filter(
       (g) => g.scope === 'component' && g.targetId === component.id,
     );
-    const baseTargets = collectDynamicTransformTargets(compGraphs, component.animations);
+    const baseTargets = collectDynamicTransformTargets(compGraphs, component.animations, component.document.rigs);
     const mergedIds = new Set<string>(baseTargets.ids);
     let mergedWildcard = baseTargets.hasWildcard;
     for (const page of project.pages) {

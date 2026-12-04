@@ -34,6 +34,11 @@ import type {
 import { sanitizeJsText } from '../codegen/sanitize';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import {
+  emitCssTransformToInverseSvgHelperLines,
+  emitCssTransformToSvgHelperLines,
+  emitDomMaskSyncHelperLines,
+} from '../prototype/codegenHelpers';
+import {
   CAP_ANCHOR,
   CAP_RIGID,
   CAP_SQUASH_STRETCH,
@@ -802,6 +807,12 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
   const voidT = isTs ? ': void' : '';
 
   return [
+    ...emitCssTransformToSvgHelperLines(mode, indent),
+    ...emitCssTransformToInverseSvgHelperLines(mode, indent),
+    ...emitDomMaskSyncHelperLines(mode, indent, {
+      syncFnName: 'syncRigMaskBaseTransform',
+      clearAnimFnName: 'clearRigMaskBaseCssAnimation',
+    }),
     `${indent}function findRigFolioEl(nodeId${strT})${anyT} {`,
     `${indent}  if (typeof document === "undefined") return null;`,
     `${indent}  ${v} list = document.querySelectorAll("[data-folio-id]");`,
@@ -864,15 +875,19 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    if (!el || !el.style) continue;`,
     `${indent}    ${v} tf = computeRigCssTransform(outPoses[nid], st.scope.baseNodes[nid]);`,
     `${indent}    if (st.lastTransforms[nid] !== tf) {`,
+    `${indent}      el.style.animation = "none";`,
     `${indent}      el.style.transformOrigin = "center";`,
     `${indent}      el.style.transform = tf;`,
+    `${indent}      clearRigMaskBaseCssAnimation(nid);`,
+    `${indent}      syncRigMaskBaseTransform(nid, tf, el);`,
     `${indent}      st.lastTransforms[nid] = tf;`,
     `${indent}    }`,
     `${indent}  }`,
     `${indent}  for (${v} prevId in st.lastTransforms) {`,
     `${indent}    if (!outPoses[prevId]) {`,
     `${indent}      ${v} prevEl = findRigFolioEl(prevId);`,
-    `${indent}      if (prevEl && prevEl.style) prevEl.style.transform = "";`,
+    `${indent}      if (prevEl && prevEl.style) { prevEl.style.transform = ""; prevEl.style.animation = ""; }`,
+    `${indent}      syncRigMaskBaseTransform(prevId, "", prevEl);`,
     `${indent}      delete st.lastTransforms[prevId];`,
     `${indent}    }`,
     `${indent}  }`,

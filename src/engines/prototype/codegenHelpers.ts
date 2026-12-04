@@ -108,6 +108,153 @@ export function emitCssTransformToSvgHelperLines(mode: 'js' | 'ts', indent: stri
 }
 
 /**
+ * Emits a pure inverse CSS-to-SVG transform converter matching `folioCssTransformToSvg`
+ * so when a non-shared ancestor container of a clipped layer transforms by `T`,
+ * the SVG `<mask>` counter-transforms by `T^-1` and stays locked to the stationary mask base.
+ */
+export function emitCssTransformToInverseSvgHelperLines(mode: 'js' | 'ts', indent: string): string[] {
+  const isTs = mode === 'ts';
+  const sig = isTs
+    ? `${indent}function folioCssTransformToInverseSvg(cssTransform: string | undefined, cx: number, cy: number, width: number, height: number): string | undefined {`
+    : `${indent}function folioCssTransformToInverseSvg(cssTransform, cx, cy, width, height) {`;
+  const v = isTs ? 'const' : 'var';
+  const l = isTs ? 'let' : 'var';
+  const numT = isTs ? ': number' : '';
+  const strT = isTs ? ': string' : '';
+  const numOrNull = isTs ? ': number | null' : '';
+  const strArr = isTs ? ': string[]' : '';
+
+  return [
+    sig,
+    `${indent}  if (typeof cssTransform !== "string") return undefined;`,
+    `${indent}  ${v} trimmed = cssTransform.trim();`,
+    `${indent}  if (!trimmed || trimmed.toLowerCase() === "none") return undefined;`,
+    `${indent}  ${v} rnd = (val${numT})${numT} => { if (!Number.isFinite(val)) return 0; ${v} r = Math.round(val * 10000) / 10000; return Object.is(r, -0) ? 0 : r; };`,
+    `${indent}  ${v} parseLen = (raw${strT}, ref${numT})${numOrNull} => { ${v} m = /^([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)(px|%|em|rem|vw|vh)?$/i.exec(raw.trim()); if (!m) return null; ${v} n = Number(m[1]); if (!Number.isFinite(n)) return null; ${v} u = (m[2] || "").toLowerCase(); if (u === "%") return (n / 100) * ref; if (u === "em" || u === "rem") return n * 16; return n; };`,
+    `${indent}  ${v} parseAng = (raw${strT})${numOrNull} => { ${v} m = /^([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)(deg|rad|grad|turn)?$/i.exec(raw.trim()); if (!m) return null; ${v} n = Number(m[1]); if (!Number.isFinite(n)) return null; ${v} u = (m[2] || "deg").toLowerCase(); if (u === "rad") return (n * 180) / Math.PI; if (u === "grad") return n * 0.9; if (u === "turn") return n * 360; return n; };`,
+    `${indent}  ${v} parseSc = (raw${strT})${numOrNull} => { ${v} m = /^([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)(%)?$/i.exec(raw.trim()); if (!m) return null; ${v} n = Number(m[1]); if (!Number.isFinite(n)) return null; return m[2] === "%" ? n / 100 : n; };`,
+    `${indent}  ${v} re = /([a-zA-Z0-9_-]+)\\s*\\(([^)]*)\\)/g;`,
+    `${indent}  ${v} invOps${strArr} = [];`,
+    `${indent}  ${l} onlyTrans = true;`,
+    `${indent}  ${l} m${isTs ? ': RegExpExecArray | null' : ''};`,
+    `${indent}  while ((m = re.exec(trimmed)) !== null) {`,
+    `${indent}    ${v} fn = m[1].toLowerCase();`,
+    `${indent}    ${v} args = m[2].split(/[\\s,]+/).map((p) => p.trim()).filter(Boolean);`,
+    `${indent}    if (!args.length) continue;`,
+    `${indent}    if (fn === "translate" || fn === "translate3d") { ${v} tx = parseLen(args[0], width); ${v} ty = args.length >= 2 ? parseLen(args[1], height) : 0; if (tx !== null && ty !== null) invOps.push("translate(" + rnd(-tx) + " " + rnd(-ty) + ")"); }`,
+    `${indent}    else if (fn === "translatex") { ${v} tx = parseLen(args[0], width); if (tx !== null) invOps.push("translate(" + rnd(-tx) + " 0)"); }`,
+    `${indent}    else if (fn === "translatey") { ${v} ty = parseLen(args[0], height); if (ty !== null) invOps.push("translate(0 " + rnd(-ty) + ")"); }`,
+    `${indent}    else if (fn === "rotate" || fn === "rotatez") { ${v} deg = parseAng(args[0]); if (deg !== null) { onlyTrans = false; invOps.push("rotate(" + rnd(-deg) + ")"); } }`,
+    `${indent}    else if (fn === "scale" || fn === "scale3d") { ${v} sx = parseSc(args[0]); ${v} sy = args.length >= 2 ? parseSc(args[1]) : sx; if (sx !== null && sy !== null && Math.abs(sx) > 1e-6 && Math.abs(sy) > 1e-6) { onlyTrans = false; invOps.push("scale(" + rnd(1 / sx) + " " + rnd(1 / sy) + ")"); } }`,
+    `${indent}    else if (fn === "scalex") { ${v} sx = parseSc(args[0]); if (sx !== null && Math.abs(sx) > 1e-6) { onlyTrans = false; invOps.push("scale(" + rnd(1 / sx) + " 1)"); } }`,
+    `${indent}    else if (fn === "scaley") { ${v} sy = parseSc(args[0]); if (sy !== null && Math.abs(sy) > 1e-6) { onlyTrans = false; invOps.push("scale(1 " + rnd(1 / sy) + ")"); } }`,
+    `${indent}    else if (fn === "skewx") { ${v} deg = parseAng(args[0]); if (deg !== null) { onlyTrans = false; invOps.push("skewX(" + rnd(-deg) + ")"); } }`,
+    `${indent}    else if (fn === "skewy") { ${v} deg = parseAng(args[0]); if (deg !== null) { onlyTrans = false; invOps.push("skewY(" + rnd(-deg) + ")"); } }`,
+    `${indent}    else if (fn === "skew") { ${v} ax = parseAng(args[0]); ${v} ay = args.length >= 2 ? parseAng(args[1]) : 0; if (ax !== null && ay !== null) { ${v} tx = Math.tan((ax * Math.PI) / 180); ${v} ty = Math.tan((ay * Math.PI) / 180); ${v} det = 1 - tx * ty; if (Math.abs(det) > 1e-6) { onlyTrans = false; invOps.push("matrix(" + rnd(1 / det) + " " + rnd(-ty / det) + " " + rnd(-tx / det) + " " + rnd(1 / det) + " 0 0)"); } } }`,
+    `${indent}    else if (fn === "matrix" && args.length >= 6) { ${v} ns = args.slice(0, 6).map(Number); if (ns.every(Number.isFinite)) { ${v} det = ns[0] * ns[3] - ns[1] * ns[2]; if (Math.abs(det) > 1e-6) { onlyTrans = false; invOps.push("matrix(" + rnd(ns[3] / det) + " " + rnd(-ns[1] / det) + " " + rnd(-ns[2] / det) + " " + rnd(ns[0] / det) + " " + rnd((ns[2] * ns[5] - ns[3] * ns[4]) / det) + " " + rnd((ns[1] * ns[4] - ns[0] * ns[5]) / det) + ")"); } } }`,
+    `${indent}  }`,
+    `${indent}  if (!invOps.length) return undefined;`,
+    `${indent}  invOps.reverse();`,
+    `${indent}  if (onlyTrans) return invOps.join(" ");`,
+    `${indent}  ${v} rcx = rnd(cx); ${v} rcy = rnd(cy);`,
+    `${indent}  if (rcx === 0 && rcy === 0) return invOps.join(" ");`,
+    `${indent}  return "translate(" + rcx + " " + rcy + ") " + invOps.join(" ") + " translate(" + rnd(-cx) + " " + rnd(-cy) + ")";`,
+    `${indent}}`,
+  ];
+}
+
+/**
+ * Emits shared DOM SVG mask synchronization helpers used by Live Preview, State Machine,
+ * and Bone Rig runtimes:
+ * 1. Syncs `[data-folio-mask-base]` transforms in lockstep with mask base layers.
+ * 2. Syncs `[data-folio-mask-inverse-ancestor]` counter-transforms when a non-shared
+ *    ancestor of a clipped layer transforms.
+ * 3. Invalidates Chromium/Blink's cached SVG `<mask>` surface without layout reflow when
+ *    a clipped element inside `[data-folio-clip-host]` changes its CSS transform.
+ * 4. Clears conflicting CSS `@keyframes` animations on matching SVG mask groups.
+ */
+export function emitDomMaskSyncHelperLines(
+  mode: 'js' | 'ts',
+  indent: string,
+  options: { readonly syncFnName?: string; readonly clearAnimFnName?: string } = {},
+): string[] {
+  const isTs = mode === 'ts';
+  const syncFn = options.syncFnName ?? 'syncMaskBaseTransform';
+  const clearFn = options.clearAnimFnName ?? 'clearMaskBaseCssAnimation';
+  const v = isTs ? 'const' : 'var';
+  const l = isTs ? 'let' : 'var';
+  const strT = isTs ? ': string' : '';
+  const anyT = isTs ? ': any' : '';
+  const voidT = isTs ? ': void' : '';
+
+  return [
+    `${indent}function ${syncFn}(targetId${strT}, cssTransform${isTs ? ': string | undefined' : ''}, targetEl${isTs ? '?: any' : ''})${voidT} {`,
+    `${indent}  if (!targetId || typeof document === "undefined") return;`,
+    `${indent}  ${v} baseList = document.querySelectorAll("[data-folio-mask-base]");`,
+    `${indent}  for (${l} i = 0; i < baseList.length; i++) {`,
+    `${indent}    ${v} maskEl = baseList[i];`,
+    `${indent}    if (maskEl.getAttribute("data-folio-mask-base") !== targetId) continue;`,
+    `${indent}    ${v} cx = Number(maskEl.getAttribute("data-folio-mask-cx") || "0");`,
+    `${indent}    ${v} cy = Number(maskEl.getAttribute("data-folio-mask-cy") || "0");`,
+    `${indent}    ${v} w = Number(maskEl.getAttribute("data-folio-mask-w") || "0");`,
+    `${indent}    ${v} h = Number(maskEl.getAttribute("data-folio-mask-h") || "0");`,
+    `${indent}    ${v} staticTr = maskEl.getAttribute("data-folio-mask-static-transform") || "";`,
+    `${indent}    ${v} nextSvg = folioCssTransformToSvg(cssTransform, cx, cy, w, h, staticTr);`,
+    `${indent}    if (nextSvg) maskEl.setAttribute("transform", nextSvg);`,
+    `${indent}    else maskEl.removeAttribute("transform");`,
+    `${indent}  }`,
+    `${indent}  ${v} invList = document.querySelectorAll("[data-folio-mask-inverse-ancestor]");`,
+    `${indent}  for (${l} j = 0; j < invList.length; j++) {`,
+    `${indent}    ${v} invEl = invList[j];`,
+    `${indent}    if (invEl.getAttribute("data-folio-mask-inverse-ancestor") !== targetId) continue;`,
+    `${indent}    ${v} icx = Number(invEl.getAttribute("data-folio-mask-cx") || "0");`,
+    `${indent}    ${v} icy = Number(invEl.getAttribute("data-folio-mask-cy") || "0");`,
+    `${indent}    ${v} iw = Number(invEl.getAttribute("data-folio-mask-w") || "0");`,
+    `${indent}    ${v} ih = Number(invEl.getAttribute("data-folio-mask-h") || "0");`,
+    `${indent}    ${v} invSvg = folioCssTransformToInverseSvg(cssTransform, icx, icy, iw, ih);`,
+    `${indent}    if (invSvg) invEl.setAttribute("transform", invSvg);`,
+    `${indent}    else invEl.removeAttribute("transform");`,
+    `${indent}  }`,
+    `${indent}  ${l} hostEl${anyT} = targetEl && targetEl.closest ? targetEl.closest("[data-folio-clip-host]") : null;`,
+    `${indent}  if (!hostEl) {`,
+    `${indent}    ${v} hosts = document.querySelectorAll("[data-folio-clip-host]");`,
+    `${indent}    for (${l} k = 0; k < hosts.length; k++) {`,
+    `${indent}      if (hosts[k].getAttribute("data-folio-clip-host") === targetId) { hostEl = hosts[k]; break; }`,
+    `${indent}    }`,
+    `${indent}  }`,
+    `${indent}  if (hostEl) {`,
+    `${indent}    ${l} maskId = hostEl.getAttribute("data-folio-mask-id") || "";`,
+    `${indent}    if (!maskId && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {`,
+    `${indent}      ${v} cs = window.getComputedStyle(hostEl);`,
+    `${indent}      ${v} mVal = (cs && (cs.maskImage || cs.mask || cs.webkitMaskImage || cs.webkitMask)) || "";`,
+    `${indent}      ${v} mm = /url\\(["']?#([^"')]+)["']?\\)/.exec(mVal);`,
+    `${indent}      if (mm) maskId = mm[1];`,
+    `${indent}    }`,
+    `${indent}    if (maskId) {`,
+    `${indent}      ${v} svgMask = document.getElementById(maskId);`,
+    `${indent}      if (svgMask) svgMask.setAttribute("x", svgMask.getAttribute("x") === "-10000" ? "-10001" : "-10000");`,
+    `${indent}    }`,
+    `${indent}  }`,
+    `${indent}}`,
+    `${indent}function ${clearFn}(targetId${strT})${voidT} {`,
+    `${indent}  if (!targetId || typeof document === "undefined") return;`,
+    `${indent}  ${v} bList = document.querySelectorAll("[data-folio-mask-base]");`,
+    `${indent}  for (${l} i = 0; i < bList.length; i++) {`,
+    `${indent}    if (bList[i].getAttribute("data-folio-mask-base") === targetId && (bList[i]${isTs ? ' as HTMLElement' : ''}).style) {`,
+    `${indent}      (bList[i]${isTs ? ' as HTMLElement' : ''}).style.animation = "none";`,
+    `${indent}    }`,
+    `${indent}  }`,
+    `${indent}  ${v} aList = document.querySelectorAll("[data-folio-mask-inverse-ancestor]");`,
+    `${indent}  for (${l} j = 0; j < aList.length; j++) {`,
+    `${indent}    if (aList[j].getAttribute("data-folio-mask-inverse-ancestor") === targetId && (aList[j]${isTs ? ' as HTMLElement' : ''}).style) {`,
+    `${indent}      (aList[j]${isTs ? ' as HTMLElement' : ''}).style.animation = "none";`,
+    `${indent}    }`,
+    `${indent}  }`,
+    `${indent}}`,
+  ];
+}
+
+/**
  * Emits the ReDoS-hardened `safeRegexTest` helper for both Live Preview JS and
  * exported React TSX so all three runtimes (Headless, Live Preview, React)
  * maintain exact parity with `analyzeRegexPattern`/`safeRegexTest` in `sanitize.ts`.

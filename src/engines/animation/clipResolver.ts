@@ -230,10 +230,15 @@ export function collectScopedComponentAnimationsFromNodes(
           child.parentId && childIdSet.has(child.parentId)
             ? `${childPrefix}${child.parentId}`
             : undefined;
+        const scopedClipMaskBaseId =
+          child.clipMaskBaseId && childIdSet.has(child.clipMaskBaseId)
+            ? `${childPrefix}${child.clipMaskBaseId}`
+            : undefined;
         scopedNodesById.set(scopedId, {
           ...child,
           id: scopedId,
           ...(scopedParentId ? { parentId: scopedParentId } : { parentId: undefined }),
+          ...(scopedClipMaskBaseId ? { clipMaskBaseId: scopedClipMaskBaseId } : { clipMaskBaseId: undefined }),
         });
       }
 

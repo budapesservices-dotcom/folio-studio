@@ -69,7 +69,9 @@ import {
   buildClipHostCssDeclarations,
   buildVectorMaskDefsLines,
   buildVectorMaskId,
+  collectClipMaskBaseHierarchyIds,
   collectDynamicTransformTargets,
+  collectDynamicVisibilityTargets,
   isMaskBaseDynamicallyTransformed,
   needsClipHostWrapper,
 } from './clipMaskCompiler';
@@ -103,7 +105,9 @@ export {
   buildClipHostCssDeclarations,
   buildVectorMaskDefsLines,
   buildVectorMaskId,
+  collectClipMaskBaseHierarchyIds,
   collectDynamicTransformTargets,
+  collectDynamicVisibilityTargets,
   collectSvgMaskIdsByNodeId,
   hasPseudoStateTransform,
   isClippedNodeDynamicallyTransformed,
@@ -113,6 +117,7 @@ export {
   resolveClipHostAnchor,
   resolveClipHostMode,
   type DynamicTransformTargets,
+  type DynamicVisibilityTargets,
   type VectorMaskDefsOptions,
 } from './clipMaskCompiler';
 
@@ -258,10 +263,17 @@ export function compilePageHtmlCss(
     (clip) => !clip.pageId || clip.pageId === page.id,
   );
   const { scopedClips: componentScopedClips } = collectPageComponentInstanceAnimations(project, page);
+  const applicableGraphs = getApplicableGraphsForPage(project, page.id);
+  const allRigs = [
+    ...(page.document.rigs ?? []),
+    ...project.components.flatMap((c) => c.document.rigs ?? []),
+  ];
   const dynamicTransformTargets = collectDynamicTransformTargets(
-    getApplicableGraphsForPage(project, page.id),
+    applicableGraphs,
     [...pageAnimations, ...componentScopedClips],
+    allRigs,
   );
+  const dynamicVisibilityTargets = collectDynamicVisibilityTargets(applicableGraphs, project.components);
   const slug = toPageFileSlug(page.route, page.name);
   const componentsById = new Map<string, ComponentDefinition>(
     project.components.map((component) => [component.id, component]),
@@ -357,6 +369,8 @@ export function compilePageHtmlCss(
     const usesClipHost = needsClipHostWrapper(node, activeNodeById, {
       idPrefix,
       dynamicTransformTargets,
+      dynamicVisibilityTargets,
+      allNodes: activeAllNodes,
     });
     if (usesClipHost) {
       const clipMode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
@@ -401,6 +415,7 @@ export function compilePageHtmlCss(
       maskPrefix,
       idPrefix,
       dynamicTransformTargets,
+      dynamicVisibilityTargets,
       morphNodeIds,
       trimNodeIds,
       emittedId,
@@ -566,6 +581,8 @@ export function compilePageHtmlCss(
     const usesClipHost = needsClipHostWrapper(node, activeNodeById, {
       idPrefix,
       dynamicTransformTargets,
+      dynamicVisibilityTargets,
+      allNodes: activeAllNodes,
     });
     const nodeDepth = usesClipHost ? depth + 1 : depth;
     const indent = '  '.repeat(nodeDepth);
@@ -595,6 +612,12 @@ export function compilePageHtmlCss(
       `class="${escapeAttr(`${className}${extraClass}`)}"`,
       `data-folio-id="${escapeAttr(emittedId)}"`,
     );
+    const clipBaseHierarchyIds = node.clipMaskBaseId
+      ? collectClipMaskBaseHierarchyIds(node, activeNodeById, idPrefix)
+      : [];
+    if (clipBaseHierarchyIds.length > 0) {
+      attrs.push(`data-folio-clip-bases="${escapeAttr(clipBaseHierarchyIds.join(','))}"`);
+    }
     if (node.ariaLabel?.trim()) {
       attrs.push(`aria-label="${escapeAttr(node.ariaLabel.trim())}"`);
     }
@@ -615,8 +638,10 @@ export function compilePageHtmlCss(
 
     const startLine = htmlLineOffset + htmlBodyLines.length + 1;
     if (usesClipHost) {
+      const clipHostMode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
+      const clipHostMaskId = buildVectorMaskId(maskPrefix, node.id, clipHostMode);
       htmlBodyLines.push(
-        `${outerIndent}<div class="${escapeAttr(`${className}__clip-host`)}" data-folio-clip-host="${escapeAttr(emittedId)}">`,
+        `${outerIndent}<div class="${escapeAttr(`${className}__clip-host`)}" data-folio-clip-host="${escapeAttr(emittedId)}" data-folio-mask-id="${escapeAttr(clipHostMaskId)}">`,
       );
     }
 
@@ -770,6 +795,7 @@ export function compilePageHtmlCss(
             idPrefix: childPrefix,
             isInstanceChild: true,
             dynamicTransformTargets,
+            dynamicVisibilityTargets,
             componentsById,
             tokens,
           },
@@ -935,6 +961,7 @@ export function compilePageHtmlCss(
   const htmlLineOffset = htmlPreambleLines.length;
   const pageMaskDefs = buildVectorMaskDefsLines(solvedNodes, slug, false, '    ', {
     dynamicTransformTargets,
+    dynamicVisibilityTargets,
     componentsById,
     tokens,
   });

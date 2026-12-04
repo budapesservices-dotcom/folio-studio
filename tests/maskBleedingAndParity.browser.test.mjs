@@ -1591,4 +1591,392 @@ describe('Live Preview & Export Mask Bleeding Browser Pixel Audit', () => {
     },
     45_000,
   );
+
+  it(
+    'prevents unmasked bleed and disappearing clipped layers across State Machine X/Y transitions, Component animated mask bases, Auto Layout flow-wrappers, non-shared Group transforms, and hidden-to-visible mask bases',
+    async () => {
+      if (!chromium) return;
+
+      // ── 1) State Machine moving BOTH mask base + clipped layer by (+200, +80) AND moving base-only (+180, 0) ──
+      {
+        const smBothBase = {
+          ...createEllipseNode(1),
+          id: 'sm-both-base',
+          name: 'SM Both Base',
+          x: 40,
+          y: 40,
+          width: 100,
+          height: 100,
+          style: { fill: '#ffffff', stroke: 'none', strokeWidth: 0 },
+        };
+        const smBothClip = {
+          ...createRectNode(2),
+          id: 'sm-both-clip',
+          name: 'SM Both Clip',
+          x: 40,
+          y: 40,
+          width: 100,
+          height: 100,
+          clipMaskBaseId: 'sm-both-base',
+          clipMaskMode: 'inside',
+          style: { fill: '#ff0000', stroke: 'none', strokeWidth: 0, radius: 0 },
+        };
+        const smOnlyBase = {
+          ...createEllipseNode(3),
+          id: 'sm-only-base',
+          name: 'SM Only Base',
+          x: 40,
+          y: 220,
+          width: 100,
+          height: 100,
+          style: { fill: '#ffffff', stroke: 'none', strokeWidth: 0 },
+        };
+        const smOnlyClip = {
+          ...createRectNode(4),
+          id: 'sm-only-clip',
+          name: 'SM Only Clip',
+          x: 20,
+          y: 200,
+          width: 340,
+          height: 140,
+          clipMaskBaseId: 'sm-only-base',
+          clipMaskMode: 'inside',
+          style: { fill: '#ff0000', stroke: 'none', strokeWidth: 0, radius: 0 },
+        };
+
+        const { project, page } = makeProject([smBothBase, smBothClip, smOnlyBase, smOnlyClip], {
+          width: 500,
+          height: 400,
+          animations: [
+            {
+              id: 'clip-sm-moved',
+              name: 'SM Moved',
+              durationMs: 50,
+              loop: false,
+              autoplay: false,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+              tracks: [
+                {
+                  id: 'tr-b-x',
+                  targetNodeId: 'sm-both-base',
+                  property: 'x',
+                  keyframes: [{ id: 'k1', timeMs: 0, value: 240, easing: 'linear' }],
+                },
+                {
+                  id: 'tr-b-y',
+                  targetNodeId: 'sm-both-base',
+                  property: 'y',
+                  keyframes: [{ id: 'k2', timeMs: 0, value: 120, easing: 'linear' }],
+                },
+                {
+                  id: 'tr-c-x',
+                  targetNodeId: 'sm-both-clip',
+                  property: 'x',
+                  keyframes: [{ id: 'k3', timeMs: 0, value: 240, easing: 'linear' }],
+                },
+                {
+                  id: 'tr-c-y',
+                  targetNodeId: 'sm-both-clip',
+                  property: 'y',
+                  keyframes: [{ id: 'k4', timeMs: 0, value: 120, easing: 'linear' }],
+                },
+                {
+                  id: 'tr-ob-x',
+                  targetNodeId: 'sm-only-base',
+                  property: 'x',
+                  keyframes: [{ id: 'k5', timeMs: 0, value: 220, easing: 'linear' }],
+                },
+              ],
+            },
+          ],
+        });
+        project.animations[0].pageId = page.id;
+        project.stateMachines = [
+          {
+            id: 'sm-xy',
+            name: 'XY Machine',
+            pageId: page.id,
+            enabled: true,
+            defaultStateId: 'st-moved',
+            exitBehavior: 'hold-last-pose',
+            parameters: [],
+            states: [{ id: 'st-moved', name: 'Moved', clipId: 'clip-sm-moved', speed: 1, playbackMode: 'once' }],
+            transitions: [],
+          },
+        ];
+
+        const html = buildLivePreviewHtml(project, page.id);
+        const browser = await launchChromiumHtml(html, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-mask-sm-xy-',
+          initialViewport: { width: 500, height: 400 },
+        });
+        try {
+          await new Promise((r) => setTimeout(r, 120));
+          const img = await capturePng(browser);
+          // Moved both: center of moved ellipse (290, 170) MUST be red (did NOT disappear!), corner (244, 124) white, old pos (90, 90) white
+          expect(isRed(samplePixel(img, 290, 170))).toBe(true);
+          expect(isWhite(samplePixel(img, 244, 124))).toBe(true);
+          expect(isWhite(samplePixel(img, 90, 90))).toBe(true);
+          // Moved base-only: new mask center (270, 270) MUST be red, old mask center (90, 270) MUST be white
+          expect(isRed(samplePixel(img, 270, 270))).toBe(true);
+          expect(isWhite(samplePixel(img, 90, 270))).toBe(true);
+        } finally {
+          await browser.close();
+        }
+      }
+
+      // ── 2) Component Instance CSS animation moving mask base X from 20 -> 180 ──
+      {
+        const compBase = {
+          ...createEllipseNode(10),
+          id: 'c-base',
+          name: 'Comp Base',
+          x: 20,
+          y: 20,
+          width: 80,
+          height: 80,
+          style: { fill: '#ffffff', stroke: 'none', strokeWidth: 0 },
+        };
+        const compClip = {
+          ...createRectNode(11),
+          id: 'c-clip',
+          name: 'Comp Clip',
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 120,
+          clipMaskBaseId: 'c-base',
+          clipMaskMode: 'inside',
+          style: { fill: '#ff0000', stroke: 'none', strokeWidth: 0, radius: 0 },
+        };
+        const compDef = {
+          ...buildComponentDefinitionFromNodes([compBase, compClip], ['c-base', 'c-clip'], 'Anim MB'),
+          document: { width: 300, height: 120, nodes: [compBase, compClip] },
+          animations: [
+            {
+              id: 'c-move-base',
+              name: 'Move Comp Base',
+              durationMs: 40,
+              loop: false,
+              autoplay: true,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+              tracks: [
+                {
+                  id: 'ct-x',
+                  targetNodeId: 'c-base',
+                  property: 'x',
+                  keyframes: [
+                    { id: 'ck1', timeMs: 0, value: 20, easing: 'linear' },
+                    { id: 'ck2', timeMs: 40, value: 180, easing: 'linear' },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+        const inst = createComponentInstance(compDef, { id: 'inst-mb', x: 20, y: 20, width: 300, height: 120 });
+        const { project, page } = makeProject([inst], {
+          width: 400,
+          height: 200,
+          components: [compDef],
+        });
+        const html = buildLivePreviewHtml(project, page.id);
+        const browser = await launchChromiumHtml(html, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-mask-comp-anim-',
+          initialViewport: { width: 400, height: 200 },
+        });
+        try {
+          await new Promise((r) => setTimeout(r, 150));
+          const img = await capturePng(browser);
+          // New mask center = inst(20) + 180 + 40 = 240, y = 20 + 20 + 40 = 80
+          expect(isRed(samplePixel(img, 240, 80))).toBe(true);
+          // Old mask center = inst(20) + 20 + 40 = 80, y = 80 -> must be white (mask moved!)
+          expect(isWhite(samplePixel(img, 80, 80))).toBe(true);
+        } finally {
+          await browser.close();
+        }
+      }
+
+      // ── 3) Auto-Layout flow-wrapper + Non-shared Group transform + Hidden-to-Visible mask base ──
+      {
+        // A: Auto-Layout flex row where clipped rect translates -100px into sibling ellipse mask base
+        const alFrame = {
+          ...createFrameNode(20),
+          id: 'al-frame',
+          name: 'AL Frame',
+          x: 40,
+          y: 20,
+          width: 240,
+          height: 120,
+          style: { fill: '#ffffff', stroke: 'none', strokeWidth: 0, radius: 0 },
+          layout: {
+            mode: 'flex',
+            direction: 'row',
+            gap: 0,
+            padding: { top: 10, right: 10, bottom: 10, left: 10 },
+            alignItems: 'start',
+            justifyContent: 'start',
+          },
+        };
+        const alBase = {
+          ...createEllipseNode(21),
+          id: 'al-base',
+          parentId: 'al-frame',
+          name: 'AL Base',
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          style: { fill: '#ffffff', stroke: 'none', strokeWidth: 0 },
+        };
+        const alClip = {
+          ...createRectNode(22),
+          id: 'al-clip',
+          parentId: 'al-frame',
+          name: 'AL Clip',
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          clipMaskBaseId: 'al-base',
+          clipMaskMode: 'inside',
+          style: { fill: '#ff0000', stroke: 'none', strokeWidth: 0, radius: 0 },
+        };
+
+        // B: Non-shared parent Group moving +200px away from stationary out-base (must NOT bleed!)
+        const outBase = {
+          ...createEllipseNode(23),
+          id: 'out-base',
+          name: 'Out Base',
+          x: 40,
+          y: 170,
+          width: 100,
+          height: 100,
+          style: { fill: '#ffffff', stroke: 'none', strokeWidth: 0 },
+        };
+        const gChild = {
+          id: 'g-child',
+          type: 'group',
+          name: 'Child Group',
+          x: 40,
+          y: 170,
+          width: 100,
+          height: 100,
+          rotation: 0,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          style: { fill: 'transparent', stroke: 'none', strokeWidth: 0 },
+        };
+        const inClip = {
+          ...createRectNode(24),
+          id: 'in-clip',
+          parentId: 'g-child',
+          name: 'In Clip',
+          x: 40,
+          y: 170,
+          width: 100,
+          height: 100,
+          clipMaskBaseId: 'out-base',
+          clipMaskMode: 'inside',
+          style: { fill: '#ff0000', stroke: 'none', strokeWidth: 0, radius: 0 },
+        };
+
+        // C: Hidden-initially mask base revealed via Set Layer -> Visible: show
+        const hidBase = {
+          ...createEllipseNode(25),
+          id: 'hid-base',
+          name: 'Hidden Base',
+          x: 340,
+          y: 20,
+          width: 100,
+          height: 100,
+          visible: false,
+          style: { fill: '#ffffff', stroke: 'none', strokeWidth: 0 },
+        };
+        const hidClip = {
+          ...createRectNode(26),
+          id: 'hid-clip',
+          name: 'Hidden Clip',
+          x: 340,
+          y: 20,
+          width: 100,
+          height: 100,
+          clipMaskBaseId: 'hid-base',
+          clipMaskMode: 'inside',
+          style: { fill: '#ff0000', stroke: 'none', strokeWidth: 0, radius: 0 },
+        };
+
+        const btn = {
+          ...createRectNode(27),
+          id: 'btn-run-all',
+          name: 'Run All',
+          x: 460,
+          y: 280,
+          width: 30,
+          height: 30,
+          style: { fill: '#0000ff', stroke: 'none', strokeWidth: 0, radius: 0 },
+        };
+
+        const ev = createLogicNode({ id: 'ev-all', type: 'event.on-click', x: 0, y: 0, data: { targetNodeId: 'btn-run-all' } });
+        const actAl = createLogicNode({ id: 'act-al', type: 'action.set-layer', x: 160, y: 0, data: { targetNodeId: 'al-clip', property: 'transform', transform: 'translate(-100px, 0px)' } });
+        const actGrp = createLogicNode({ id: 'act-grp', type: 'action.set-layer', x: 320, y: 0, data: { targetNodeId: 'g-child', property: 'transform', transform: 'translate(200px, 0px)' } });
+        const actShow = createLogicNode({ id: 'act-show', type: 'action.set-layer', x: 480, y: 0, data: { targetNodeId: 'hid-base', property: 'visible', visibleMode: 'show' } });
+        const graph = createLogicGraph({
+          id: 'g-all-fixes',
+          name: 'All Fixes',
+          scope: 'project',
+          targetId: null,
+          nodes: [ev, actAl, actGrp, actShow],
+          connections: [
+            createLogicConnection({ id: 'ca1', sourceNodeId: 'ev-all', sourcePortId: 'exec', targetNodeId: 'act-al', targetPortId: 'exec' }),
+            createLogicConnection({ id: 'ca2', sourceNodeId: 'act-al', sourcePortId: 'next', targetNodeId: 'act-grp', targetPortId: 'exec' }),
+            createLogicConnection({ id: 'ca3', sourceNodeId: 'act-grp', sourcePortId: 'next', targetNodeId: 'act-show', targetPortId: 'exec' }),
+          ],
+        });
+
+        const { project, page } = makeProject(
+          [alFrame, alBase, alClip, outBase, gChild, inClip, hidBase, hidClip, btn],
+          { width: 520, height: 340, logicGraphs: [graph] },
+        );
+        const html = buildLivePreviewHtml(project, page.id);
+        const browser = await launchChromiumHtml(html, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-mask-all-fixes-',
+          initialViewport: { width: 520, height: 340 },
+        });
+        try {
+          // Before click: hid-clip MUST be hidden (white at 390, 70), in-clip inside out-base MUST be red (90, 220)
+          const beforeImg = await capturePng(browser);
+          expect(isWhite(samplePixel(beforeImg, 390, 70))).toBe(true);
+          expect(isRed(samplePixel(beforeImg, 90, 220))).toBe(true);
+
+          // Trigger all three actions
+          await browser.evalJs(`document.querySelector('[data-folio-id="btn-run-all"]')?.click();`);
+          await new Promise((r) => setTimeout(r, 120));
+
+          const afterImg = await capturePng(browser);
+          // A) Auto-Layout flow-wrapper: al-clip moved -100px into al-base (50..150, 30..130) -> center (100, 80) MUST be red, corner (54, 34) white!
+          expect(isRed(samplePixel(afterImg, 100, 80))).toBe(true);
+          expect(isWhite(samplePixel(afterImg, 54, 34))).toBe(true);
+
+          // B) Non-shared Group moved +200px (240..340, 170..270) outside stationary out-base -> MUST NOT bleed (290, 220 white)!
+          expect(isWhite(samplePixel(afterImg, 290, 220))).toBe(true);
+          expect(isWhite(samplePixel(afterImg, 90, 220))).toBe(true);
+
+          // C) Hidden-initially mask base revealed -> center (390, 70) MUST be red, corner (344, 24) white!
+          expect(isRed(samplePixel(afterImg, 390, 70))).toBe(true);
+          expect(isWhite(samplePixel(afterImg, 344, 24))).toBe(true);
+        } finally {
+          await browser.close();
+        }
+      }
+    },
+    45_000,
+  );
 });
+

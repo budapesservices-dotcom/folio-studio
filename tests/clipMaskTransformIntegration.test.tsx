@@ -21,7 +21,18 @@ import {
   cssTransformToSvgTransform,
   resolveNodeEffectiveSvgTransform,
 } from '../src/engines/canvas/transformUtils';
-import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import {
+  createAnimationClip,
+  recordRigPoseSnapshotInClip,
+} from '../src/engines/animation';
+import { compilePageAnimationsCss } from '../src/engines/animation/codegen';
+import { buildLivePreviewBoneRigScript } from '../src/engines/animation/boneRigCodegen';
+import { buildLivePreviewStateMachineScript } from '../src/engines/animation/stateMachineCodegen';
+import { bindNodeToBone, createRigFromDrag } from '../src/engines/rig';
+import {
+  collectDynamicTransformTargets,
+  compilePageHtmlCss,
+} from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import { toCssClassName } from '../src/engines/codegen/sanitize';
 import {
@@ -1348,5 +1359,271 @@ describe('Clip Mask + Node Logic Transform Integration', () => {
     expect(compiled.htmlFile.content).toContain('data-folio-clip-host="hover-clipped"');
     expect(compiled.pageCssContent).toContain(`.${hoverClippedCls}__clip-host {`);
   });
+
+  it('10) emits SVG mask sync helpers in State Machine and Bone Rig runtimes and collects bone-bound dynamic targets', () => {
+    const project = createInitialProject('SM And Rig Mask Sync');
+    const page = project.pages[0];
+    const maskBase: DesignNode = {
+      ...createEllipseNode(0),
+      id: 'sm-base',
+      name: 'SM Base',
+      x: 50,
+      y: 50,
+      width: 100,
+      height: 100,
+    };
+    const clipped: DesignNode = {
+      ...createRectNode(1),
+      id: 'sm-clip',
+      name: 'SM Clip',
+      x: 50,
+      y: 50,
+      width: 100,
+      height: 100,
+      clipMaskBaseId: 'sm-base',
+      clipMaskMode: 'inside',
+    };
+    const rootBuilt = createRigFromDrag({ x: 100, y: 100 }, { x: 160, y: 100 }, { name: 'Arm Rig' });
+    const bound = bindNodeToBone(rootBuilt.rig, rootBuilt.rootBoneId, clipped, { inheritScale: true });
+    expect(bound.ok).toBe(true);
+    const rig = bound.rig;
+
+    let clip = createAnimationClip({
+      pageId: page.id,
+      name: 'Rig Clip',
+      durationMs: 400,
+      autoplay: true,
+      loop: false,
+    });
+    clip = recordRigPoseSnapshotInClip(clip, rig, 0, {});
+    clip = recordRigPoseSnapshotInClip(clip, rig, 400, {
+      [rig.id]: {
+        [rootBuilt.rootBoneId]: { rotationDeg: 25, translateX: 120 },
+      },
+    });
+
+    page.document.nodes = [maskBase, clipped];
+    page.document.rigs = [rig];
+    project.animations = [clip];
+    const sm: NonNullable<typeof project.stateMachines>[number] = {
+      schemaVersion: 1,
+      id: 'sm-1',
+      name: 'Move SM',
+      pageId: page.id,
+      enabled: true,
+      defaultStateId: 'st-idle',
+      exitBehavior: 'hold-last-pose',
+      parameters: [{ id: 'p-go', name: 'go', type: 'boolean', defaultValue: false }],
+      states: [
+        { id: 'st-idle', name: 'Idle', clipId: null, speed: 1, playbackMode: 'loop' },
+        { id: 'st-moved', name: 'Moved', clipId: clip.id, speed: 1, playbackMode: 'once' },
+      ],
+      transitions: [
+        {
+          id: 'tr-1',
+          fromStateId: 'st-idle',
+          toStateId: 'st-moved',
+          priority: 0,
+          hasExitTime: false,
+          durationMs: 120,
+          easing: 'ease-out',
+          interruptionPolicy: 'source-only',
+          conditions: [{ id: 'cond-1', parameterId: 'p-go', op: 'isTrue' }],
+        },
+      ],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    project.stateMachines = [sm];
+
+    const dynTargets = collectDynamicTransformTargets([], project.animations, page.document.rigs);
+    expect(dynTargets.ids.has('sm-clip')).toBe(true);
+
+    const compiled = compilePageHtmlCss(project, page);
+    expect(compiled.htmlFile.content).toContain('data-folio-clip-host="sm-clip"');
+    expect(compiled.htmlFile.content).toContain('data-folio-mask-id="folio-mask-index-inside-sm-clip"');
+
+    const smScript = buildLivePreviewStateMachineScript(project, page);
+    expect(smScript).toContain('function syncSmMaskBaseTransform(');
+    expect(smScript).toContain('function folioCssTransformToInverseSvg(');
+    expect(smScript).toContain('syncSmMaskBaseTransform(nid,');
+
+    // State machine takes precedence over standalone bone rig when enabled; check standalone when SM disabled
+    const rigScriptWhileSmActive = buildLivePreviewBoneRigScript(project, page);
+    expect(rigScriptWhileSmActive).toBeNull();
+    sm.enabled = false;
+    const standaloneRigScript = buildLivePreviewBoneRigScript(project, page);
+    expect(standaloneRigScript).toContain('function syncRigMaskBaseTransform(');
+    expect(standaloneRigScript).toContain('syncRigMaskBaseTransform(nid, tf, el)');
+  });
+
+  it('11) scopes clipMaskBaseId for component-instance animated mask bases so CSS keyframes animate SVG masks', () => {
+    const project = createInitialProject('Component Animated Mask Base');
+    const page = project.pages[0];
+    const compBase: DesignNode = {
+      ...createEllipseNode(0),
+      id: 'c-base',
+      name: 'Comp Base',
+      x: 20,
+      y: 20,
+      width: 80,
+      height: 80,
+    };
+    const compClip: DesignNode = {
+      ...createRectNode(1),
+      id: 'c-clip',
+      name: 'Comp Clip',
+      x: 0,
+      y: 0,
+      width: 240,
+      height: 120,
+      clipMaskBaseId: 'c-base',
+      clipMaskMode: 'inside',
+    };
+    const compDef: ComponentDefinition = {
+      id: 'comp-anim-mask',
+      name: 'Anim Mask Card',
+      document: {
+        id: 'doc-comp-anim-mask',
+        name: 'Anim Mask Card',
+        width: 240,
+        height: 120,
+        background: 'transparent',
+        nodes: [compBase, compClip],
+      },
+      variants: [],
+      animations: [
+        {
+          id: 'c-slide',
+          name: 'Slide Base',
+          pageId: page.id,
+          durationMs: 200,
+          loop: false,
+          autoplay: true,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+          tracks: [
+            {
+              id: 't-x',
+              targetNodeId: 'c-base',
+              property: 'x',
+              keyframes: [
+                { id: 'k1', timeMs: 0, value: 20, easing: 'linear' },
+                { id: 'k2', timeMs: 200, value: 140, easing: 'linear' },
+              ],
+            },
+          ],
+        },
+      ],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const inst: ComponentInstanceNode = {
+      id: 'inst-1',
+      type: 'component-instance',
+      name: 'Inst 1',
+      componentId: compDef.id,
+      x: 10,
+      y: 10,
+      width: 240,
+      height: 120,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      overrides: {},
+    };
+    project.components = [compDef];
+    page.document.nodes = [inst];
+
+    const animCss = compilePageAnimationsCss(project, page);
+    expect(animCss).toContain('[data-folio-mask-base="inst-1__c-base"]');
+  });
+
+  it('12) emits inverse-ancestor SVG mask groups when a non-shared parent group transforms', () => {
+    const project = createInitialProject('Non Shared Parent Group');
+    const page = project.pages[0];
+    const outBase: DesignNode = {
+      ...createEllipseNode(0),
+      id: 'out-base',
+      name: 'Out Base',
+      x: 50,
+      y: 50,
+      width: 100,
+      height: 100,
+    };
+    const childGroup: GroupNode = makeGroupNode('g-child', 'Child Group', 50, 50, 100, 100);
+    const inClip: DesignNode = {
+      ...createRectNode(1),
+      id: 'in-clip',
+      parentId: 'g-child',
+      name: 'In Clip',
+      x: 50,
+      y: 50,
+      width: 100,
+      height: 100,
+      clipMaskBaseId: 'out-base',
+      clipMaskMode: 'inside',
+    };
+    const btn = { ...createRectNode(2), id: 'btn-g', name: 'Move Group' };
+    page.document.nodes = [outBase, childGroup, inClip, btn];
+    project.logicGraphs = [
+      makeTransformClickGraph('g-move-parent', 'page', page.id, [
+        { triggerId: 'btn-g', targetNodeId: 'g-child', transform: 'translate(200px, 0px)' },
+      ]),
+    ];
+
+    const compiled = compilePageHtmlCss(project, page);
+    expect(compiled.htmlFile.content).toContain('data-folio-mask-inverse-ancestor="g-child"');
+    expect(compiled.pageCssContent).toContain('mask: url(#folio-mask-index-inside-in-clip);');
+  });
+
+  it('13) preserves SVG mask and data-folio-clip-bases for hidden-initially mask bases toggled via Node Logic', () => {
+    const project = createInitialProject('Hidden Mask Base Revealed');
+    const page = project.pages[0];
+    const hidBase: DesignNode = {
+      ...createEllipseNode(0),
+      id: 'hid-base',
+      name: 'Hidden Base',
+      x: 60,
+      y: 60,
+      width: 100,
+      height: 100,
+      visible: false,
+    };
+    const hidClip: DesignNode = {
+      ...createRectNode(1),
+      id: 'hid-clip',
+      name: 'Hidden Clip',
+      x: 60,
+      y: 60,
+      width: 100,
+      height: 100,
+      clipMaskBaseId: 'hid-base',
+      clipMaskMode: 'inside',
+    };
+    const btn = { ...createRectNode(2), id: 'btn-show', name: 'Show Base' };
+    page.document.nodes = [hidBase, hidClip, btn];
+    const ev = createLogicNode({ id: 'ev-s', type: 'event.on-click', x: 0, y: 0, data: { targetNodeId: 'btn-show' } });
+    const act = createLogicNode({ id: 'act-s', type: 'action.set-layer', x: 200, y: 0, data: { targetNodeId: 'hid-base', property: 'visible', visibleMode: 'show' } });
+    project.logicGraphs = [
+      createLogicGraph({
+        id: 'g-show',
+        name: 'Show Base',
+        scope: 'page',
+        targetId: page.id,
+        nodes: [ev, act],
+        connections: [createLogicConnection({ id: 'c-s', sourceNodeId: 'ev-s', sourcePortId: 'exec', targetNodeId: 'act-s', targetPortId: 'exec' })],
+      }),
+    ];
+
+    const compiled = compilePageHtmlCss(project, page);
+    expect(compiled.htmlFile.content).toContain('id="folio-mask-index-inside-hid-clip"');
+    expect(compiled.htmlFile.content).toContain('data-folio-mask-base="hid-base"');
+    expect(compiled.htmlFile.content).toContain('style="display:none"');
+    expect(compiled.htmlFile.content).toContain('data-folio-clip-bases="hid-base"');
+    expect(compiled.pageCssContent).toContain('mask: url(#folio-mask-index-inside-hid-clip);');
+  });
 });
+
 

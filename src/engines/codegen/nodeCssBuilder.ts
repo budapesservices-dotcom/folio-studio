@@ -32,11 +32,13 @@ import {
 import {
   buildVectorMaskId,
   isAnyClipMaskBaseHidden,
+  isAnyClipMaskBaseVisibilityDynamic,
   isMaskBaseDynamicallyTransformed,
   needsClipHostWrapper,
   needsSvgMaskForClip,
   resolveNodeClipMaskChain,
   type DynamicTransformTargets,
+  type DynamicVisibilityTargets,
 } from './clipMaskCompiler';
 import { buildShapeContainerClipId } from './inlineSvgCompiler';
 
@@ -206,6 +208,7 @@ export function buildNodeCssDeclarations(
     maskPrefix?: string;
     idPrefix?: string;
     dynamicTransformTargets?: DynamicTransformTargets;
+    dynamicVisibilityTargets?: DynamicVisibilityTargets;
     morphNodeIds?: ReadonlySet<string>;
     trimNodeIds?: ReadonlySet<string>;
     emittedId?: string;
@@ -224,6 +227,7 @@ export function buildNodeCssDeclarations(
     maskPrefix,
     idPrefix,
     dynamicTransformTargets,
+    dynamicVisibilityTargets,
     morphNodeIds,
     trimNodeIds,
     emittedId,
@@ -447,7 +451,7 @@ export function buildNodeCssDeclarations(
     }
   } else {
     void hasRootAutoLayout;
-    const parentWorldRot = parent && parent.type !== 'group' && !isChildOfAutoLayout
+    const parentWorldRot = parent && parent.type !== 'group' && parent.type !== 'component-instance' && !isChildOfAutoLayout
       ? (parent.rotation || 0)
       : 0;
     let relX = roundCss(node.x - originOffset.x);
@@ -543,7 +547,9 @@ export function buildNodeCssDeclarations(
   }
 
   const effectiveParentWorldRot =
-    parent && parent.type !== 'group' && !isChildOfAutoLayout ? (parent.rotation || 0) : 0;
+    parent && parent.type !== 'group' && parent.type !== 'component-instance' && !isChildOfAutoLayout
+      ? (parent.rotation || 0)
+      : 0;
   const effectiveNodeWorldRot = node.type === 'group' ? 0 : (node.rotation || 0);
   const localRotation = roundCss(effectiveNodeWorldRot - effectiveParentWorldRot);
   if (Math.abs(localRotation) > 0.01) {
@@ -720,12 +726,20 @@ export function buildNodeCssDeclarations(
     declarations.push('overflow: visible;');
   }
 
-  if (clipMaskChain.length > 0 && !hiddenByMaskBase && nodeById) {
+  const isClipMaskVisibilityDynamic = isAnyClipMaskBaseVisibilityDynamic(
+    clipMaskChain,
+    nodeById ?? new Map<string, DesignNode>(),
+    idPrefix ?? '',
+    dynamicVisibilityTargets,
+  );
+  if (clipMaskChain.length > 0 && (!hiddenByMaskBase || isClipMaskVisibilityDynamic) && nodeById) {
     const base = clipMaskChain[0].base;
     const mode: 'inside' | 'outside' = clipMaskChain[0].mode;
     const usesClipHost = needsClipHostWrapper(node, nodeById, {
       idPrefix: idPrefix ?? '',
       dynamicTransformTargets,
+      dynamicVisibilityTargets,
+      allNodes,
     });
     if (usesClipHost) {
       // Mask lives on the stationary `.className__clip-host` wrapper so runtime
@@ -743,7 +757,7 @@ export function buildNodeCssDeclarations(
         idPrefix ?? '',
         dynamicTransformTargets,
       );
-      if (needsSvgMaskForClip(node, base, { isDynamicTransform, chainLength: clipMaskChain.length })) {
+      if (needsSvgMaskForClip(node, base, { isDynamicTransform: isDynamicTransform || isClipMaskVisibilityDynamic, chainLength: clipMaskChain.length })) {
         if (!omitVectorMaskCss) {
           const maskId = buildVectorMaskId(maskPrefix ?? 'page', node.id, mode);
           declarations.push(`mask: url(#${maskId});`);

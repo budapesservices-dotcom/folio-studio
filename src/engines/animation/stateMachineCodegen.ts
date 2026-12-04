@@ -27,6 +27,11 @@ import {
   type CompiledBoneRig,
   type CompiledBoneTrack,
 } from './boneRigCodegen';
+import {
+  emitCssTransformToInverseSvgHelperLines,
+  emitCssTransformToSvgHelperLines,
+  emitDomMaskSyncHelperLines,
+} from '../prototype/codegenHelpers';
 import { easingToCubicBezier } from './easing';
 import { sortKeyframes } from './evaluator';
 
@@ -791,6 +796,12 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  }`,
     `${indent}  return (inst.activeStateId !== prevStateId || (inst.activeTransition ? inst.activeTransition.id : null) !== prevTrId || inst.exited !== prevExited);`,
     `${indent}}`,
+    ...emitCssTransformToSvgHelperLines(mode, indent),
+    ...emitCssTransformToInverseSvgHelperLines(mode, indent),
+    ...emitDomMaskSyncHelperLines(mode, indent, {
+      syncFnName: 'syncSmMaskBaseTransform',
+      clearAnimFnName: 'clearSmMaskBaseCssAnimation',
+    }),
     `${indent}function findFolioEl(nodeId${strT})${anyT} {`,
     `${indent}  if (typeof document === "undefined") return null;`,
     `${indent}  ${v} list = document.querySelectorAll("[data-folio-id]");`,
@@ -811,8 +822,12 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    ${v} base = m.baseNodes[nid];`,
     `${indent}    ${v} p = pose[nid];`,
     `${indent}    if (p.__isRigPose && base) {`,
+    `${indent}      ${v} rigTf = computeRigCssTransform(p, base);`,
+    `${indent}      el.style.animation = "none";`,
     `${indent}      el.style.transformOrigin = "center";`,
-    `${indent}      el.style.transform = computeRigCssTransform(p, base);`,
+    `${indent}      el.style.transform = rigTf;`,
+    `${indent}      clearSmMaskBaseCssAnimation(nid);`,
+    `${indent}      syncSmMaskBaseTransform(nid, rigTf, el);`,
     `${indent}    } else {`,
     `${indent}      ${v} dx = p.x !== undefined && base ? (p.x - base.x) : 0;`,
     `${indent}      ${v} dy = p.y !== undefined && base ? (p.y - base.y) : 0;`,
@@ -823,7 +838,11 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) parts.push("translate(" + (Math.round(dx * 100) / 100) + "px, " + (Math.round(dy * 100) / 100) + "px)");`,
     `${indent}        if (Math.abs(rot) > 0.01) parts.push("rotate(" + (Math.round(rot * 100) / 100) + "deg)");`,
     `${indent}        if (Math.abs(sc - 1) > 0.001) parts.push("scale(" + (Math.round(sc * 1000) / 1000) + ")");`,
-    `${indent}        el.style.transform = parts.length ? parts.join(" ") : "none";`,
+    `${indent}        ${v} nextTf = parts.length ? parts.join(" ") : "none";`,
+    `${indent}        el.style.animation = "none";`,
+    `${indent}        el.style.transform = nextTf;`,
+    `${indent}        clearSmMaskBaseCssAnimation(nid);`,
+    `${indent}        syncSmMaskBaseTransform(nid, nextTf, el);`,
     `${indent}      }`,
     `${indent}      if (p.width !== undefined) el.style.width = Math.max(1, Math.round(p.width * 100) / 100) + "px";`,
     `${indent}      if (p.height !== undefined) el.style.height = Math.max(1, Math.round(p.height * 100) / 100) + "px";`,
@@ -877,7 +896,9 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    ${v} elReset = findFolioEl(prevNid);`,
     `${indent}    if (!elReset || !elReset.style) continue;`,
     `${indent}    elReset.style.transform = "";`,
+    `${indent}    elReset.style.animation = "";`,
     `${indent}    elReset.style.transformOrigin = "";`,
+    `${indent}    syncSmMaskBaseTransform(prevNid, "", elReset);`,
     `${indent}    elReset.style.opacity = "";`,
     `${indent}    elReset.style.backgroundColor = "";`,
     `${indent}    elReset.style.borderColor = "";`,

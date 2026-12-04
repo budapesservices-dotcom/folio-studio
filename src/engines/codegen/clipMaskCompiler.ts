@@ -6,6 +6,7 @@ import type {
   DesignNode,
   DesignTokenCollection,
   LogicGraph,
+  RigDefinition,
 } from '../../core/document/types';
 import { buildRoundedRectSvgPath, serializePathPointsToSvgD } from '../../core/document/vector';
 import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
@@ -26,9 +27,15 @@ export interface DynamicTransformTargets {
 
 const TRANSFORM_ANIMATION_PROPERTIES = new Set(['x', 'y', 'rotation', 'scale', 'scaleX', 'scaleY']);
 
+export interface DynamicVisibilityTargets {
+  readonly ids: ReadonlySet<string>;
+  readonly hasWildcard: boolean;
+}
+
 export function collectDynamicTransformTargets(
   graphs: readonly LogicGraph[],
   animations?: readonly AnimationClip[],
+  rigs?: readonly RigDefinition[],
 ): DynamicTransformTargets {
   const ids = new Set<string>();
   let hasWildcard = false;
@@ -79,6 +86,91 @@ export function collectDynamicTransformTargets(
           ids.add(binding.targetNodeId);
         }
       }
+      if (rigs && rigs.length > 0 && clip.boneTracks && clip.boneTracks.length > 0) {
+        for (const bt of clip.boneTracks) {
+          if (!bt.keyframes || bt.keyframes.length === 0) continue;
+          for (const rig of rigs) {
+            let prefix = '';
+            if (bt.rigId === rig.id) {
+              prefix = '';
+            } else if (bt.rigId.endsWith(`__${rig.id}`)) {
+              prefix = bt.rigId.slice(0, bt.rigId.length - rig.id.length);
+            } else {
+              continue;
+            }
+            for (const b of rig.bindings ?? []) {
+              if (b.targetNodeId) {
+                ids.add(prefix ? `${prefix}${b.targetNodeId}` : b.targetNodeId);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return { ids, hasWildcard };
+}
+
+export function collectDynamicVisibilityTargets(
+  graphs: readonly LogicGraph[],
+  components?: readonly ComponentDefinition[],
+): DynamicVisibilityTargets {
+  const ids = new Set<string>();
+  let hasWildcard = false;
+  for (const graph of graphs) {
+    for (const node of graph.nodes) {
+      if (node.type === 'action.set-visible') {
+        if (node.data?.targetMode === 'pipeline') {
+          hasWildcard = true;
+          continue;
+        }
+        const targetId = typeof node.data?.targetNodeId === 'string' ? node.data.targetNodeId.trim() : '';
+        if (targetId) ids.add(targetId);
+        else hasWildcard = true;
+        continue;
+      }
+      if (node.type === 'action.set-variant') {
+        if (components) {
+          for (const comp of components) {
+            for (const axis of comp.variants ?? []) {
+              for (const opt of axis.options ?? []) {
+                for (const [childId, ov] of Object.entries(opt.overrides ?? {})) {
+                  if (ov && typeof ov.visible === 'boolean') {
+                    ids.add(childId);
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          hasWildcard = true;
+        }
+        continue;
+      }
+      if (node.type !== 'action.set-layer') continue;
+      const parsed = parseSetLayerActionsConfig(node.data);
+      if (parsed.mode === 'multi') {
+        for (const group of parsed.config.targets) {
+          const hasVisProp = group.properties.some((p) => p.property === 'visible');
+          if (!hasVisProp) continue;
+          if (group.target.targetMode === 'pipeline') {
+            hasWildcard = true;
+            continue;
+          }
+          const targetId = typeof group.target.targetNodeId === 'string' ? group.target.targetNodeId.trim() : '';
+          if (targetId) ids.add(targetId);
+          else hasWildcard = true;
+        }
+        continue;
+      }
+      if (String(node.data?.property ?? '') !== 'visible') continue;
+      if (node.data?.targetMode === 'pipeline') {
+        hasWildcard = true;
+        continue;
+      }
+      const targetId = typeof node.data?.targetNodeId === 'string' ? node.data.targetNodeId.trim() : '';
+      if (targetId) ids.add(targetId);
+      else hasWildcard = true;
     }
   }
   return { ids, hasWildcard };
@@ -151,11 +243,27 @@ export function resolveClipHostAnchor(
 export function needsClipHostWrapper(
   node: DesignNode,
   nodeById?: ReadonlyMap<string, DesignNode>,
-  options?: { readonly idPrefix?: string; readonly dynamicTransformTargets?: DynamicTransformTargets },
+  options?: {
+    readonly idPrefix?: string;
+    readonly dynamicTransformTargets?: DynamicTransformTargets;
+    readonly dynamicVisibilityTargets?: DynamicVisibilityTargets;
+    readonly allNodes?: readonly DesignNode[];
+  },
 ): boolean {
   if (!node.clipMaskBaseId || node.onCanvas === false || !nodeById) return false;
-  const base = nodeById.get(node.clipMaskBaseId);
-  if (!base) return false;
+  const chain = resolveNodeClipMaskChain(node, nodeById);
+  if (chain.length === 0) return false;
+  if (
+    isAnyClipMaskBaseHidden(chain, options?.allNodes, nodeById)
+    && !isAnyClipMaskBaseVisibilityDynamic(
+      chain,
+      nodeById,
+      options?.idPrefix ?? '',
+      options?.dynamicVisibilityTargets,
+    )
+  ) {
+    return false;
+  }
   return isClippedNodeDynamicallyTransformed(node, options?.idPrefix ?? '', options?.dynamicTransformTargets);
 }
 
@@ -305,6 +413,89 @@ function getNonSharedContainerAncestors(
   return chain;
 }
 
+/**
+ * Returns container ancestors (`group`/`frame`) of `node` that are NOT ancestors of `base`
+ * in outer-to-inner order. When any such ancestor transforms by `T`, the mask applied to
+ * `node` moves with `T` unless counter-transformed by `T^-1` inside `<mask>`.
+ */
+export function getNonSharedNodeAncestors(
+  node: DesignNode,
+  base: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): DesignNode[] {
+  const baseAncestors = new Set<string>([base.id]);
+  let curBaseParent = base.parentId ? nodeById.get(base.parentId) : undefined;
+  while (curBaseParent && !baseAncestors.has(curBaseParent.id)) {
+    baseAncestors.add(curBaseParent.id);
+    curBaseParent = curBaseParent.parentId ? nodeById.get(curBaseParent.parentId) : undefined;
+  }
+
+  const chain: DesignNode[] = [];
+  const visited = new Set<string>([node.id]);
+  let curNodeParent = node.parentId ? nodeById.get(node.parentId) : undefined;
+  while (curNodeParent && !visited.has(curNodeParent.id)) {
+    visited.add(curNodeParent.id);
+    if (
+      (curNodeParent.type === 'group' || curNodeParent.type === 'frame')
+      && !baseAncestors.has(curNodeParent.id)
+    ) {
+      chain.push(curNodeParent);
+    }
+    curNodeParent = curNodeParent.parentId ? nodeById.get(curNodeParent.parentId) : undefined;
+  }
+  chain.reverse();
+  return chain;
+}
+
+/**
+ * Collects all emitted IDs of mask bases (and their container ancestors) that control
+ * whether `node` is effectively visible. Used by Live Preview `syncMaskBaseVisibility`
+ * to reveal or hide clipped layers when a mask base's visibility toggles dynamically.
+ */
+export function collectClipMaskBaseHierarchyIds(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+  idPrefix = '',
+): string[] {
+  const chain = resolveNodeClipMaskChain(node, nodeById);
+  if (chain.length === 0) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of chain) {
+    let cur: DesignNode | undefined = entry.base;
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      out.push(idPrefix ? `${idPrefix}${cur.id}` : cur.id);
+      cur = cur.parentId ? nodeById.get(cur.parentId) : undefined;
+    }
+  }
+  return out;
+}
+
+export function isAnyClipMaskBaseVisibilityDynamic(
+  chain: readonly ClipMaskChainEntry[],
+  nodeById: ReadonlyMap<string, DesignNode>,
+  idPrefix = '',
+  dynamicVisibilityTargets?: DynamicVisibilityTargets,
+): boolean {
+  if (!dynamicVisibilityTargets || chain.length === 0) return false;
+  if (dynamicVisibilityTargets.hasWildcard) return true;
+  if (dynamicVisibilityTargets.ids.size === 0) return false;
+  for (const entry of chain) {
+    let cur: DesignNode | undefined = entry.base;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      const emitted = idPrefix ? `${idPrefix}${cur.id}` : cur.id;
+      if (dynamicVisibilityTargets.ids.has(emitted) || dynamicVisibilityTargets.ids.has(cur.id)) {
+        return true;
+      }
+      cur = cur.parentId ? nodeById.get(cur.parentId) : undefined;
+    }
+  }
+  return false;
+}
+
 export interface ClipMaskChainEntry {
   readonly base: DesignNode;
   readonly mode: 'inside' | 'outside';
@@ -364,11 +555,10 @@ export function isMaskBaseDynamicallyTransformed(
   idPrefix = '',
   dynamicTargets?: DynamicTransformTargets,
 ): boolean {
-  if (!dynamicTargets) return false;
-  if (dynamicTargets.hasWildcard) return true;
-  if (dynamicTargets.ids.size === 0) return false;
-
   const matchesId = (id: string): boolean => {
+    if (!dynamicTargets) return false;
+    if (dynamicTargets.hasWildcard) return true;
+    if (dynamicTargets.ids.size === 0) return false;
     const emitted = idPrefix ? `${idPrefix}${id}` : id;
     return dynamicTargets.ids.has(emitted) || dynamicTargets.ids.has(id);
   };
@@ -377,10 +567,14 @@ export function isMaskBaseDynamicallyTransformed(
   const basesToCheck = chain.length > 0 ? chain.map((entry) => entry.base) : [base];
 
   for (const candidateBase of basesToCheck) {
-    if (matchesId(candidateBase.id)) return true;
+    if (hasPseudoStateTransform(candidateBase) || matchesId(candidateBase.id)) return true;
 
     for (const anc of getNonSharedContainerAncestors(node, candidateBase, nodeById)) {
-      if (matchesId(anc.id)) return true;
+      if (hasPseudoStateTransform(anc) || matchesId(anc.id)) return true;
+    }
+
+    for (const nodeAnc of getNonSharedNodeAncestors(node, candidateBase, nodeById)) {
+      if (hasPseudoStateTransform(nodeAnc) || matchesId(nodeAnc.id)) return true;
     }
 
     if (candidateBase.type === 'group' && allNodes) {
@@ -391,7 +585,7 @@ export function isMaskBaseDynamicallyTransformed(
         for (const candidate of allNodes) {
           if (candidate.parentId !== parentId || seen.has(candidate.id) || candidate.onCanvas === false) continue;
           seen.add(candidate.id);
-          if (matchesId(candidate.id)) return true;
+          if (hasPseudoStateTransform(candidate) || matchesId(candidate.id)) return true;
           if (candidate.type === 'group') {
             queue.push(candidate.id);
           }
@@ -439,6 +633,7 @@ export interface VectorMaskDefsOptions {
   readonly idPrefix?: string;
   readonly isInstanceChild?: boolean;
   readonly dynamicTransformTargets?: DynamicTransformTargets;
+  readonly dynamicVisibilityTargets?: DynamicVisibilityTargets;
   readonly componentsById?: ReadonlyMap<string, ComponentDefinition>;
   readonly tokens?: DesignTokenCollection;
   readonly jsxTransformExpr?: (params: {
@@ -457,9 +652,13 @@ export interface VectorMaskDefsOptions {
 export function collectSvgMaskIdsByNodeId(
   nodes: readonly DesignNode[],
   prefix: string,
-  options: { readonly idPrefix?: string; readonly dynamicTransformTargets?: DynamicTransformTargets } = {},
+  options: {
+    readonly idPrefix?: string;
+    readonly dynamicTransformTargets?: DynamicTransformTargets;
+    readonly dynamicVisibilityTargets?: DynamicVisibilityTargets;
+  } = {},
 ): Map<string, string> {
-  const { idPrefix = '', dynamicTransformTargets } = options;
+  const { idPrefix = '', dynamicTransformTargets, dynamicVisibilityTargets } = options;
   const nodeById = new Map<string, DesignNode>();
   for (const item of nodes) {
     nodeById.set(item.id, item);
@@ -470,7 +669,9 @@ export function collectSvgMaskIdsByNodeId(
     if (!node.clipMaskBaseId || node.onCanvas === false) continue;
     const chain = resolveNodeClipMaskChain(node, nodeById);
     if (chain.length === 0) continue;
-    if (isAnyClipMaskBaseHidden(chain, nodes, nodeById, effectiveStates)) continue;
+    const isHidden = isAnyClipMaskBaseHidden(chain, nodes, nodeById, effectiveStates);
+    const isVisDynamic = isAnyClipMaskBaseVisibilityDynamic(chain, nodeById, idPrefix, dynamicVisibilityTargets);
+    if (isHidden && !isVisDynamic) continue;
     const base = chain[0].base;
     const isDynamicTransform = isMaskBaseDynamicallyTransformed(
       node,
@@ -480,8 +681,13 @@ export function collectSvgMaskIdsByNodeId(
       idPrefix,
       dynamicTransformTargets,
     );
-    const usesClipHost = needsClipHostWrapper(node, nodeById, { idPrefix, dynamicTransformTargets });
-    if (!needsSvgMaskForClip(node, base, { isDynamicTransform, usesClipHost, chainLength: chain.length })) continue;
+    const usesClipHost = needsClipHostWrapper(node, nodeById, {
+      idPrefix,
+      dynamicTransformTargets,
+      dynamicVisibilityTargets,
+      allNodes: nodes,
+    });
+    if (!needsSvgMaskForClip(node, base, { isDynamicTransform: isDynamicTransform || isVisDynamic, usesClipHost, chainLength: chain.length })) continue;
     const mode: 'inside' | 'outside' = node.clipMaskMode === 'outside' ? 'outside' : 'inside';
     result.set(node.id, buildVectorMaskId(prefix, node.id, mode));
   }
@@ -499,6 +705,7 @@ export function buildVectorMaskDefsLines(
     idPrefix = '',
     isInstanceChild = false,
     dynamicTransformTargets,
+    dynamicVisibilityTargets,
     componentsById,
     tokens,
     jsxTransformExpr,
@@ -572,6 +779,34 @@ export function buildVectorMaskDefsLines(
       attrs.push(`transform="${escapeAttr(staticTransform)}"`);
     }
 
+    if (!targetNode.visible) {
+      attrs.push(jsxMode ? 'style={{ display: "none" }}' : 'style="display:none"');
+    }
+
+    return `<g ${attrs.join(' ')}>${innerMarkup}</g>`;
+  };
+
+  const wrapInverseAncestorGroup = (
+    ancestorNode: DesignNode,
+    anchor: { readonly x: number; readonly y: number },
+    innerMarkup: string,
+  ): string => {
+    const emittedAncId = idPrefix ? `${idPrefix}${ancestorNode.id}` : ancestorNode.id;
+    const dx = roundCss(ancestorNode.x - anchor.x);
+    const dy = roundCss(ancestorNode.y - anchor.y);
+    const w = roundCss(Math.max(1, ancestorNode.width));
+    const h = roundCss(Math.max(1, ancestorNode.height));
+    const cx = roundCss(dx + ancestorNode.width / 2);
+    const cy = roundCss(dy + ancestorNode.height / 2);
+    const attrs: string[] = [
+      jsxMode && jsxMaskBaseIdExpr
+        ? `data-folio-mask-inverse-ancestor={${jsxMaskBaseIdExpr(ancestorNode.id)}}`
+        : `data-folio-mask-inverse-ancestor="${escapeAttr(emittedAncId)}"`,
+      `data-folio-mask-cx="${cx}"`,
+      `data-folio-mask-cy="${cy}"`,
+      `data-folio-mask-w="${w}"`,
+      `data-folio-mask-h="${h}"`,
+    ];
     return `<g ${attrs.join(' ')}>${innerMarkup}</g>`;
   };
 
@@ -716,7 +951,9 @@ export function buildVectorMaskDefsLines(
     if (!node.clipMaskBaseId || node.onCanvas === false) continue;
     const chain = resolveNodeClipMaskChain(node, nodeById);
     if (chain.length === 0) continue;
-    if (isAnyClipMaskBaseHidden(chain, nodes, nodeById, effectiveStates)) continue;
+    const isHidden = isAnyClipMaskBaseHidden(chain, nodes, nodeById, effectiveStates);
+    const isVisDynamic = isAnyClipMaskBaseVisibilityDynamic(chain, nodeById, idPrefix, dynamicVisibilityTargets);
+    if (isHidden && !isVisDynamic) continue;
     const base = chain[0].base;
     const isDynamicTransform = isMaskBaseDynamicallyTransformed(
       node,
@@ -726,8 +963,13 @@ export function buildVectorMaskDefsLines(
       idPrefix,
       dynamicTransformTargets,
     );
-    const usesClipHost = needsClipHostWrapper(node, nodeById, { idPrefix, dynamicTransformTargets });
-    if (!needsSvgMaskForClip(node, base, { isDynamicTransform, usesClipHost, chainLength: chain.length })) continue;
+    const usesClipHost = needsClipHostWrapper(node, nodeById, {
+      idPrefix,
+      dynamicTransformTargets,
+      dynamicVisibilityTargets,
+      allNodes: nodes,
+    });
+    if (!needsSvgMaskForClip(node, base, { isDynamicTransform: isDynamicTransform || isVisDynamic, usesClipHost, chainLength: chain.length })) continue;
 
     const mode: 'inside' | 'outside' = chain[0].mode;
     const maskId = buildVectorMaskId(prefix, node.id, mode);
@@ -765,7 +1007,13 @@ export function buildVectorMaskDefsLines(
       for (let i = nonSharedAncestors.length - 1; i >= 0; i -= 1) {
         shapeEl = wrapMaskTransformGroup(nonSharedAncestors[i], maskAnchor, shapeEl, false);
       }
-      const wrappedShapeEl = wrapForTargetRotation(shapeEl);
+      let wrappedShapeEl = wrapForTargetRotation(shapeEl);
+      const nonSharedNodeAncestors = getNonSharedNodeAncestors(node, entry.base, nodeById);
+      // Apply outer-to-inner so innermost non-shared ancestor is the outermost SVG `<g>`:
+      // T_inner^-1( T_outer^-1( MaskShape ) ) matches DOM `T_outer( T_inner( p_local ) )`.
+      for (let i = 0; i < nonSharedNodeAncestors.length; i += 1) {
+        wrappedShapeEl = wrapInverseAncestorGroup(nonSharedNodeAncestors[i], maskAnchor, wrappedShapeEl);
+      }
 
       const isFinalMask = chainIdx === 0;
       const currentStaticMaskId = isFinalMask ? maskId : `${maskId}__chain-${chainIdx}`;
