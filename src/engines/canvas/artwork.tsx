@@ -712,14 +712,13 @@ export function NodeShape({
     !mask && node.type !== 'group' && isSurface3DActive(node.surface3d)
       ? `url(#${buildSurface3DFilterId(maskPrefix, node.id)})`
       : undefined;
-  const surface3dTiltProps =
-    !mask && node.type !== 'group'
-      ? computeCanvasTiltTransformProps(
-          node.surface3d,
-          node.x + node.width / 2,
-          node.y + node.height / 2,
-        )
-      : null;
+  const surface3dTiltProps = !mask
+    ? computeCanvasTiltTransformProps(
+        node.surface3d,
+        node.x + node.width / 2,
+        node.y + node.height / 2,
+      )
+    : null;
   const withSurface3DTilt = (el: JSX.Element): JSX.Element =>
     surface3dTiltProps ? <g transform={surface3dTiltProps.svgTransform}>{el}</g> : el;
   const cssFilterStr = !mask ? buildCssFilterString(node.cssFilters) : '';
@@ -745,16 +744,17 @@ export function NodeShape({
       style={groupStyle}
       class="canvas-node"
     >
-      {node.type === 'group' && (
-        <rect
-          x={node.x}
-          y={node.y}
-          width={node.width}
-          height={node.height}
-          fill="transparent"
-          pointer-events="all"
-        />
-      )}
+      {node.type === 'group' &&
+        withSurface3DTilt(
+          <rect
+            x={node.x}
+            y={node.y}
+            width={node.width}
+            height={node.height}
+            fill="transparent"
+            pointer-events="all"
+          />,
+        )}
       {node.type === 'frame' && (() => {
         const fills = getVisibleFillPaints(node);
         const rx = node.style.radius ?? 0;
@@ -1378,6 +1378,13 @@ export function ClipMaskArtwork({
       nodeOverrides,
       overrideIdPrefix,
     );
+    const groupTiltProps = computeCanvasTiltTransformProps(
+      node.surface3d,
+      node.x + node.width / 2,
+      node.y + node.height / 2,
+    );
+    const effectiveGroupTransform =
+      [groupTransform, groupTiltProps?.svgTransform].filter(Boolean).join(' ') || undefined;
     const visibleLeafDescendants = [...getLayerDescendantIds(nodes, node.id)]
       .map((id) => resolvedNodeById.get(id))
       .filter((item): item is DesignNode => item !== undefined && item.type !== 'group' && Boolean(states.get(item.id)?.visible));
@@ -1391,7 +1398,7 @@ export function ClipMaskArtwork({
           height={node.height}
           fill={maskFill}
           opacity={node.opacity}
-          transform={groupTransform}
+          transform={effectiveGroupTransform}
         />
       );
     }
@@ -1405,7 +1412,7 @@ export function ClipMaskArtwork({
       return false;
     });
     return (
-      <g data-mask-base-id={scopedMaskBaseId} transform={groupTransform}>
+      <g data-mask-base-id={scopedMaskBaseId} transform={effectiveGroupTransform}>
         {directChildren.map((child) => (
           <ClipMaskArtwork
             key={child.id}

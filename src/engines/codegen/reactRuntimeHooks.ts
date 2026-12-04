@@ -2,6 +2,7 @@ import { getPageApplicationId, getProjectApplications } from '../../core/documen
 import type { FolioPage, FolioProject } from '../../core/document/types';
 import { buildReactBoneRigHookSource } from '../animation/boneRigCodegen';
 import { buildReactStateMachineHookSource } from '../animation/stateMachineCodegen';
+import { buildFolioInteractive3DHookSource } from '../effects3d';
 import { escapeTsString } from './reactCompilerUtils';
 import { toPascalCase } from './sanitize';
 import type { CompiledCodeFile } from './types';
@@ -499,3 +500,17 @@ export function buildFolioStateMachineHookFile(): CompiledCodeFile {
     mappings: [],
   };
 }
+
+export function buildFolioInteractive3DHookFile(): CompiledCodeFile {
+  return {
+    id: 'generated:react:motion-interactive-3d-hook',
+    path: 'src/motion/useFolioInteractive3D.ts',
+    language: 'ts',
+    category: 'generated',
+    readOnly: true,
+    content: buildFolioInteractive3DHookSource(),
+    description: 'Generated React runtime hook executing FOLIO Interactive 3D Pointer-Follow Tilt & Dynamic Specular Glare via non-destructive CSS custom properties.',
+    mappings: [],
+  };
+}
+

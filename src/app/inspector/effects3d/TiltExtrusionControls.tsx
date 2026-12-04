@@ -14,6 +14,7 @@ import {
 
 export interface TiltExtrusionControlsProps {
   surface3d: NodeSurface3D;
+  hideExtrusion?: boolean;
   onUpdateTilt: (patch: Partial<Surface3DTilt>, coalesceKey?: string, commitNow?: boolean) => void;
   onResetTilt: () => void;
   onUpdateExtrusion: (
@@ -26,6 +27,7 @@ export interface TiltExtrusionControlsProps {
 
 function TiltExtrusionControlsInner({
   surface3d,
+  hideExtrusion = false,
   onUpdateTilt,
   onResetTilt,
   onUpdateExtrusion,
@@ -174,6 +176,7 @@ function TiltExtrusionControlsInner({
       </div>
 
       {/* 3D Extrusion */}
+      {!hideExtrusion && (
       <div class="surface3d-group surface3d-subblock" data-testid="surface3d-extrusion-block">
         <div class="surface3d-group-head">
           <span class="surface3d-group-label">3D Extrusion</span>
@@ -287,6 +290,7 @@ function TiltExtrusionControlsInner({
           </div>
         )}
       </div>
+      )}
     </>
   );
 }

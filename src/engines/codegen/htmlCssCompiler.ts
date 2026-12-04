@@ -90,8 +90,12 @@ import {
   buildNodePseudoStateCssRules,
 } from './nodeCssBuilder';
 import {
+  buildInteractive3DTiltScriptLines,
+  buildSurface3DInteractiveActiveRule,
+  buildSurface3DInteractiveMarkupAttrs,
   buildSurface3DSpecularOverlayRule,
   buildSurface3DSvgFilterDefsLines,
+  hasAnyInteractive3DNode,
 } from '../effects3d';
 
 export {
@@ -462,6 +466,11 @@ export function compilePageHtmlCss(
       }
     }
 
+    const interactiveActiveRule = buildSurface3DInteractiveActiveRule(selector, node.surface3d);
+    if (interactiveActiveRule) {
+      pushCssRule(cssLines, interactiveActiveRule.selector, [...interactiveActiveRule.declarations]);
+    }
+
     const pseudoRules = buildNodePseudoStateCssRules(node, selector);
     for (const rule of pseudoRules) {
       pushCssRule(cssLines, rule.selector, rule.declarations);
@@ -665,6 +674,10 @@ export function compilePageHtmlCss(
     }
     if (node.type === 'component-instance') {
       attrs.push(`data-folio-component="${escapeAttr(node.componentId)}"`);
+    }
+    const interactive3dAttrs = buildSurface3DInteractiveMarkupAttrs(node.surface3d);
+    if (interactive3dAttrs.length > 0) {
+      attrs.push(...interactive3dAttrs);
     }
 
     const startLine = htmlLineOffset + htmlBodyLines.length + 1;
@@ -1093,6 +1106,10 @@ export function compilePageHtmlCss(
     assetMode === 'bundle' && !skipInstanceChildrenCss
       ? buildLivePreviewBoneRigScript(project, page)
       : null;
+  const hasInteractive3D = hasAnyInteractive3DNode(solvedNodes, componentsById);
+  const interactive3dInlineScriptLines = hasInteractive3D
+    ? ['  <script>', ...buildInteractive3DTiltScriptLines('    '), '  </script>']
+    : [];
 
   const pageHtmlContent = [
     ...htmlPreambleLines,
@@ -1101,6 +1118,7 @@ export function compilePageHtmlCss(
     ...(bundleBoneRigScript
       ? [`  <script src="../scripts/folio-bone-rig-${slug}.js" defer></script>`]
       : []),
+    ...interactive3dInlineScriptLines,
     '</body>',
     '</html>',
     '',
@@ -1216,6 +1234,10 @@ export function buildLivePreviewHtml(
   const morphScript = buildLivePreviewMorphScript(project, page);
   const boneRigScript = buildLivePreviewBoneRigScript(project, page);
   const stateMachineScript = buildLivePreviewStateMachineScript(project, page);
+  const previewComponentsById = new Map(project.components.map((c) => [c.id, c]));
+  const interactive3dScript = hasAnyInteractive3DNode(page.document.nodes, previewComponentsById)
+    ? buildInteractive3DTiltScriptLines('    ').join('\n')
+    : null;
 
   const customJsBlocks = options.includeCustomScripts
     ? modules
@@ -1227,6 +1249,7 @@ export function buildLivePreviewHtml(
     ...(morphScript ? [morphScript] : []),
     ...(boneRigScript ? [boneRigScript] : []),
     ...(stateMachineScript ? [stateMachineScript] : []),
+    ...(interactive3dScript ? [interactive3dScript] : []),
     ...(logicScript ? [logicScript] : []),
     ...customJsBlocks,
   ];

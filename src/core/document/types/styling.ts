@@ -156,7 +156,8 @@ export type Surface3DPresetId =
   | 'hard-emboss'
   | 'matte-pillow'
   | 'isometric-card'
-  | 'extruded-badge';
+  | 'extruded-badge'
+  | 'holographic-card';
 
 export type Surface3DBevelStyle = 'inner' | 'outer' | 'pillow' | 'glass-rim';
 
@@ -209,9 +210,27 @@ export interface Surface3DExtrusion {
   shadeStrength: number;
 }
 
+export interface Surface3DInteractive {
+  enabled: boolean;
+  /** Max pointer-follow tilt angle in degrees (2–35, default 14). */
+  maxTilt: number;
+  /** CSS perspective distance in px (200–2500, default 900). */
+  perspective: number;
+  /** Hover scale multiplier (1–1.15, default 1.03). */
+  scaleOnHover: number;
+  /** Enables dynamic cursor-tracking specular glare (default true). */
+  glare: boolean;
+  /** Peak dynamic glare opacity percentage (0–100, default 35). */
+  glareOpacity: number;
+  /** Smooth hover/reset transition duration in ms (80–800, default 220). */
+  speedMs: number;
+  /** Optional tilt direction inversion (default false). */
+  reverse?: boolean;
+}
+
 /**
- * 3D Surface Lighting, Bevel, Tilt/Perspective, and Extrusion configuration (Waves A + B).
- * All Wave B blocks (`tilt`, `extrusion`) are optional for 100% backward compatibility.
+ * 3D Surface Lighting, Bevel, Tilt/Perspective, Extrusion, and Interactive Pointer-Follow Tilt (Waves A + B + C).
+ * All Wave B/C blocks (`tilt`, `extrusion`, `interactive`) are optional for 100% backward compatibility.
  */
 export interface NodeSurface3D {
   enabled: boolean;
@@ -220,6 +239,7 @@ export interface NodeSurface3D {
   bevel: Surface3DBevel;
   tilt?: Surface3DTilt;
   extrusion?: Surface3DExtrusion;
+  interactive?: Surface3DInteractive;
 }
 
 export type StrokeAlign = 'inside' | 'center' | 'outside';

@@ -3,7 +3,9 @@ import { computeExtrusionGeometry, isSurface3DExtrusionActive } from './extrusio
 import { computeLightingVector, toAlphaRgba } from './lightingMath';
 import {
   clampSurface3D,
+  clampSurface3DInteractive,
   isSurface3DActive,
+  isSurface3DInteractiveActive,
   round3d,
   type NodeSurface3D,
   type Surface3DCssOutput,
@@ -298,9 +300,29 @@ export function buildSurface3DSpecularOverlayRule(
     return null;
   }
   const css = emitSurface3DCss(surface3d);
-  if (!css.active || !css.specularOverlayGradient) {
+  if (!css.active) {
     return null;
   }
+
+  const interactiveCfg = isSurface3DInteractiveActive(surface3d)
+    ? clampSurface3DInteractive(surface3d.interactive)
+    : null;
+  const hasDynamicGlare = Boolean(
+    interactiveCfg && interactiveCfg.glare && interactiveCfg.glareOpacity > 0,
+  );
+  const bgLayers: string[] = [];
+  if (hasDynamicGlare) {
+    bgLayers.push(
+      'radial-gradient(circle at var(--f3d-gx, 50%) var(--f3d-gy, 50%), rgba(255, 255, 255, var(--f3d-go, 0)) 0%, rgba(255, 255, 255, 0) 68%)',
+    );
+  }
+  if (css.specularOverlayGradient) {
+    bgLayers.push(css.specularOverlayGradient);
+  }
+  if (bgLayers.length === 0) {
+    return null;
+  }
+
   return {
     selector: `${selector}::after`,
     declarations: [
@@ -309,7 +331,7 @@ export function buildSurface3DSpecularOverlayRule(
       'inset: 0;',
       'border-radius: inherit;',
       'pointer-events: none;',
-      `background: ${css.specularOverlayGradient};`,
+      `background: ${bgLayers.join(', ')};`,
     ],
   };
 }

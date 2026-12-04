@@ -135,6 +135,7 @@ const SURFACE_3D_PRESET_VALUES = new Set([
   'matte-pillow',
   'isometric-card',
   'extruded-badge',
+  'holographic-card',
 ]);
 const SURFACE_3D_BEVEL_STYLE_VALUES = new Set(['inner', 'outer', 'pillow', 'glass-rim']);
 
@@ -159,6 +160,20 @@ function isSurface3DExtrusion(value: unknown): boolean {
   );
 }
 
+function isSurface3DInteractive(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.enabled === 'boolean' &&
+    isFiniteNumber(value.maxTilt) && value.maxTilt >= 2 && value.maxTilt <= 35 &&
+    isFiniteNumber(value.perspective) && value.perspective >= 200 && value.perspective <= 2500 &&
+    isFiniteNumber(value.scaleOnHover) && value.scaleOnHover >= 1 && value.scaleOnHover <= 1.15 &&
+    typeof value.glare === 'boolean' &&
+    isFiniteNumber(value.glareOpacity) && value.glareOpacity >= 0 && value.glareOpacity <= 100 &&
+    isFiniteNumber(value.speedMs) && value.speedMs >= 80 && value.speedMs <= 800 &&
+    (value.reverse === undefined || typeof value.reverse === 'boolean')
+  );
+}
+
 export function isNodeSurface3D(value: unknown): boolean {
   if (!isRecord(value)) return false;
   if (typeof value.enabled !== 'boolean') return false;
@@ -166,6 +181,7 @@ export function isNodeSurface3D(value: unknown): boolean {
   if (!isRecord(value.lighting) || !isRecord(value.bevel)) return false;
   if (value.tilt !== undefined && !isSurface3DTilt(value.tilt)) return false;
   if (value.extrusion !== undefined && !isSurface3DExtrusion(value.extrusion)) return false;
+  if (value.interactive !== undefined && !isSurface3DInteractive(value.interactive)) return false;
   const lighting = value.lighting;
   const bevel = value.bevel;
   return (

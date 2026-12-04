@@ -6,6 +6,7 @@ import type {
   Surface3DBevel,
   Surface3DBevelStyle,
   Surface3DExtrusion,
+  Surface3DInteractive,
   Surface3DLighting,
   Surface3DPresetId,
   Surface3DTilt,
@@ -13,15 +14,20 @@ import type {
 import {
   DEFAULT_SURFACE_3D,
   DEFAULT_SURFACE_3D_EXTRUSION,
+  DEFAULT_SURFACE_3D_INTERACTIVE,
   DEFAULT_SURFACE_3D_TILT,
   SURFACE_3D_LIMITS,
   SURFACE_3D_PRESETS,
   clampSurface3D,
   clampSurface3DExtrusion,
+  clampSurface3DInteractive,
   clampSurface3DTilt,
   createSurface3DFromPreset,
   isSurface3DActive,
+  isSurface3DInteractiveActive,
+  isSurface3DTiltActive,
 } from '../../../engines/effects3d';
+import { Interactive3DControls } from './Interactive3DControls';
 import { LightDirectionDial } from './LightDirectionDial';
 import { TiltExtrusionControls } from './TiltExtrusionControls';
 
@@ -45,10 +51,20 @@ function resolveEditableSurface3D(node: DesignNode): NodeSurface3D {
   return clampSurface3D({ ...DEFAULT_SURFACE_3D, enabled: false });
 }
 
-function formatPresetBadge(surface3d: NodeSurface3D | undefined): string | null {
+function formatPresetBadge(
+  surface3d: NodeSurface3D | undefined,
+  isGroup: boolean,
+): string | null {
   if (!isSurface3DActive(surface3d)) return null;
+  if (isGroup) {
+    if (isSurface3DInteractiveActive(surface3d)) return 'Interactive';
+    if (isSurface3DTiltActive(surface3d)) return '3D Tilt';
+    return '3D Group';
+  }
   const presetId = surface3d?.preset;
-  if (!presetId || presetId === 'custom') return 'Custom';
+  if (!presetId || presetId === 'custom') {
+    return isSurface3DInteractiveActive(surface3d) ? 'Interactive' : 'Custom';
+  }
   const match = SURFACE_3D_PRESETS.find((item) => item.id === presetId);
   return match ? match.label : 'Custom';
 }
@@ -60,12 +76,15 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
 
   const [expanded, setExpanded] = useState<boolean>(true);
 
-  if (selectedNode.type === 'group') return null;
-
+  const isGroup = selectedNode.type === 'group';
+  const supportsGlare =
+    selectedNode.type === 'rect' ||
+    selectedNode.type === 'frame' ||
+    selectedNode.type === 'ellipse';
   const surface3d = resolveEditableSurface3D(selectedNode);
   const enabled = isSurface3DActive(selectedNode.surface3d);
   const activePresetId: Surface3DPresetId = surface3d.preset ?? 'custom';
-  const badgeText = formatPresetBadge(selectedNode.surface3d);
+  const badgeText = formatPresetBadge(selectedNode.surface3d, isGroup);
 
   const commitUpdate = (next: NodeSurface3D, coalesceKey?: string, commitNow = false) => {
     const sanitized = clampSurface3D(next);
@@ -80,6 +99,19 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
       commitUpdate({ ...surface3d, enabled: false }, 'surface3d-toggle', true);
     } else if (selectedNode.surface3d) {
       commitUpdate({ ...surface3d, enabled: true }, 'surface3d-toggle', true);
+      setExpanded(true);
+    } else if (isGroup) {
+      commitUpdate(
+        {
+          ...DEFAULT_SURFACE_3D,
+          enabled: true,
+          preset: 'custom',
+          bevel: { ...DEFAULT_SURFACE_3D.bevel, depth: 0, strength: 0 },
+          tilt: { enabled: true, perspective: 900, rotateX: 12, rotateY: -14 },
+        },
+        'surface3d-toggle',
+        true,
+      );
       setExpanded(true);
     } else {
       commitUpdate(createSurface3DFromPreset('soft-clay', true), 'surface3d-toggle', true);
@@ -194,6 +226,29 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
     );
   };
 
+  const updateInteractive = (
+    patch: Partial<Surface3DInteractive>,
+    coalesceKey?: string,
+    commitNow = false,
+  ) => {
+    const baseInteractive = clampSurface3DInteractive(
+      surface3d.interactive ?? DEFAULT_SURFACE_3D_INTERACTIVE,
+    );
+    commitUpdate(
+      {
+        ...surface3d,
+        enabled: true,
+        preset: 'custom',
+        interactive: {
+          ...baseInteractive,
+          ...patch,
+        },
+      },
+      coalesceKey,
+      commitNow,
+    );
+  };
+
   const handleCommitEdit = () => propsRef.current.onCommitEdit();
 
   return (
@@ -233,43 +288,47 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
 
       {expanded && (
         <div class="surface3d-body">
-          {/* 1-Click Modern Presets */}
-          <div class="surface3d-group">
-            <div class="surface3d-group-head">
-              <span class="surface3d-group-label">Presets</span>
-              {enabled && (
-                <button
-                  type="button"
-                  class="surface3d-reset-btn"
-                  data-testid="surface3d-reset"
-                  onClick={handleReset}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-            <div class="surface3d-preset-grid" role="group" aria-label="3D lighting presets">
-              {SURFACE_3D_PRESETS.map((preset) => {
-                const isSelected = enabled && activePresetId === preset.id;
-                return (
+          {/* 1-Click Modern Presets (hidden for transparent group containers) */}
+          {!isGroup && (
+            <div class="surface3d-group">
+              <div class="surface3d-group-head">
+                <span class="surface3d-group-label">Presets</span>
+                {enabled && (
                   <button
-                    key={preset.id}
                     type="button"
-                    class={`surface3d-preset-chip${isSelected ? ' is-active' : ''}`}
-                    aria-pressed={isSelected}
-                    title={preset.description}
-                    data-testid={`surface3d-preset-${preset.id}`}
-                    onClick={() => handleApplyPreset(preset.id)}
+                    class="surface3d-reset-btn"
+                    data-testid="surface3d-reset"
+                    onClick={handleReset}
                   >
-                    {preset.label}
+                    Clear
                   </button>
-                );
-              })}
+                )}
+              </div>
+              <div class="surface3d-preset-grid" role="group" aria-label="3D lighting presets">
+                {SURFACE_3D_PRESETS.map((preset) => {
+                  const isSelected = enabled && activePresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      class={`surface3d-preset-chip${isSelected ? ' is-active' : ''}`}
+                      aria-pressed={isSelected}
+                      title={preset.description}
+                      data-testid={`surface3d-preset-${preset.id}`}
+                      onClick={() => handleApplyPreset(preset.id)}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           {enabled && (
             <>
+              {!isGroup && (
+              <>
               {/* Light Source */}
               <div class="surface3d-group">
                 <div class="surface3d-group-head">
@@ -498,12 +557,22 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
                   </label>
                 </div>
               </div>
+              </>
+              )}
 
               <TiltExtrusionControls
                 surface3d={surface3d}
+                hideExtrusion={isGroup}
                 onUpdateTilt={updateTilt}
                 onResetTilt={resetTilt}
                 onUpdateExtrusion={updateExtrusion}
+                onCommitEdit={handleCommitEdit}
+              />
+
+              <Interactive3DControls
+                surface3d={surface3d}
+                supportsGlare={supportsGlare}
+                onUpdateInteractive={updateInteractive}
                 onCommitEdit={handleCommitEdit}
               />
             </>

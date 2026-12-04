@@ -38,7 +38,12 @@ import {
   type DynamicTransformTargets,
 } from './htmlCssCompiler';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
-import { buildSurface3DSvgFilterDefsLines } from '../effects3d';
+import {
+  buildSurface3DInteractiveMarkupAttrs,
+  buildSurface3DSvgFilterDefsLines,
+  hasAnyInteractive3DNode,
+  isSurface3DInteractiveActive,
+} from '../effects3d';
 import {
   sanitizeCommentLabel,
   sanitizeCssValue,
@@ -70,6 +75,7 @@ import {
 import {
   buildAppEntryFile,
   buildFolioBoneRigHookFile,
+  buildFolioInteractive3DHookFile,
   buildFolioShapeMorphHookFile,
   buildFolioStateMachineHookFile,
 } from './reactRuntimeHooks';
@@ -135,6 +141,7 @@ function buildPageReactFile(
   const hasBoneRigs = boneRigsPayload.length > 0;
   const stateMachinesPayload = compilePageStateMachinesPayload(project, page);
   const hasStateMachines = stateMachinesPayload.length > 0;
+  const hasInteractive3D = hasAnyInteractive3DNode(page.document.nodes, componentsById);
 
   const reactImport = logicPlan.hasLogic
     ? `import React, { useState${logicPlan.needsUseEffect ? ', useEffect' : ''} } from 'react';`
@@ -161,6 +168,9 @@ function buildPageReactFile(
   }
   if (hasStateMachines) {
     lines.push("import { useFolioStateMachine, type FolioCompiledStateMachine } from '../motion/useFolioStateMachine';");
+  }
+  if (hasInteractive3D) {
+    lines.push("import { useFolioInteractive3D } from '../motion/useFolioInteractive3D';");
   }
 
   lines.push(`import '../styles/${slug}.css';`);
@@ -266,6 +276,9 @@ function buildPageReactFile(
   }
   if (hasStateMachines) {
     lines.push('  useFolioStateMachine(FOLIO_STATE_MACHINES);');
+  }
+  if (hasInteractive3D) {
+    lines.push('  useFolioInteractive3D();');
   }
   if (logicPlan.hasLogic) {
     lines.push(...logicPlan.hookLines);
@@ -404,6 +417,7 @@ function buildPageReactFile(
         const needsInteractiveWrapper =
           needsScale
           || animatedNodeIds.has(node.id)
+          || isSurface3DInteractiveActive(node.surface3d)
           || instanceEventAttrs.length > 0
           || instanceDynamicVisible
           || instanceDynamicOpacity
@@ -422,6 +436,7 @@ function buildPageReactFile(
             `className=${escapeTsString(cls)}`,
             `data-folio-id=${escapeTsString(node.id)}`,
             `data-folio-component=${escapeTsString(node.componentId)}`,
+            ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
           ];
           if (node.ariaLabel?.trim()) {
             wrapperAttrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
@@ -515,6 +530,7 @@ function buildPageReactFile(
     attrs.push(
       `className=${escapeTsString(`${cls}${extraClass}`)}`,
       `data-folio-id=${escapeTsString(node.id)}`,
+      ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
     );
     const pageHasClick = logicPlan.hasClickInteraction(node.id);
     const pageHasDoubleClick = logicPlan.hasDoubleClickInteraction(node.id);
@@ -843,9 +859,11 @@ export function compileReactProjectFiles(
     }
   }
 
+  const componentsById = new Map(project.components.map((c) => [c.id, c]));
   let hasAnyShapeMorph = false;
   let hasAnyBoneRigs = false;
   let hasAnyStateMachines = false;
+  let hasAnyInteractive3D = false;
   for (const page of project.pages) {
     const plan = buildReactPageLogicPlan(project, page);
     pageLogicPlans.set(page.id, plan);
@@ -860,6 +878,9 @@ export function compileReactProjectFiles(
     }
     if (!hasAnyStateMachines && compilePageStateMachinesPayload(project, page).length > 0) {
       hasAnyStateMachines = true;
+    }
+    if (!hasAnyInteractive3D && hasAnyInteractive3DNode(page.document.nodes, componentsById)) {
+      hasAnyInteractive3D = true;
     }
     for (const node of page.document.nodes) {
       if (node.type === 'component-instance' && plan.hasScopedChildLogic(node.id)) {
@@ -899,9 +920,9 @@ export function compileReactProjectFiles(
     ...(hasAnyShapeMorph ? [buildFolioShapeMorphHookFile()] : []),
     ...(hasAnyBoneRigs ? [buildFolioBoneRigHookFile()] : []),
     ...(hasAnyStateMachines ? [buildFolioStateMachineHookFile()] : []),
+    ...(hasAnyInteractive3D ? [buildFolioInteractive3DHookFile()] : []),
     ...pageFiles,
   ];
-  const componentsById = new Map(project.components.map((c) => [c.id, c]));
   const assetsById = new Map(project.assets.map((asset) => [asset.id, asset]));
   const componentInteractionsById = collectComponentInteractionBindings(project);
   const pageDynamicTargetsByPageId = new Map<string, DynamicTransformTargets>();

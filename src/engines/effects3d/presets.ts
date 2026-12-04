@@ -176,6 +176,43 @@ export const SURFACE_3D_PRESETS: readonly Surface3DPresetDefinition[] = Object.f
       shadeStrength: 64,
     }),
   },
+  {
+    id: 'holographic-card',
+    label: 'Holographic Card',
+    description: 'Interactive pointer-follow 3D card with cursor-tracking specular glare and crisp glass rim.',
+    lighting: Object.freeze({
+      azimuth: 220,
+      elevation: 44,
+      intensity: 72,
+      specular: 66,
+      ambient: 34,
+      lightColor: '#F8FAFC',
+      shadowColor: '#0B1324',
+    }),
+    bevel: Object.freeze({
+      style: 'glass-rim',
+      depth: 5,
+      softness: 30,
+      strength: 62,
+    }),
+    extrusion: Object.freeze({
+      enabled: true,
+      depth: 6,
+      color: '#334155',
+      autoShade: true,
+      shadeStrength: 52,
+    }),
+    interactive: Object.freeze({
+      enabled: true,
+      maxTilt: 16,
+      perspective: 900,
+      scaleOnHover: 1.04,
+      glare: true,
+      glareOpacity: 42,
+      speedMs: 220,
+      reverse: false,
+    }),
+  },
 ]);
 
 const PRESET_BY_ID = new Map<Exclude<Surface3DPresetId, 'custom'>, Surface3DPresetDefinition>(
@@ -200,6 +237,7 @@ export function createSurface3DFromPreset(
     bevel: { ...preset.bevel },
     ...(preset.tilt ? { tilt: { ...preset.tilt } } : {}),
     ...(preset.extrusion ? { extrusion: { ...preset.extrusion } } : {}),
+    ...(preset.interactive ? { interactive: { ...preset.interactive } } : {}),
   });
 }
 

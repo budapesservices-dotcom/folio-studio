@@ -24,6 +24,7 @@ import {
 } from './inspectorVectorHelpers';
 import { TransformOriginSelector } from './InspectorVectorStudioSection';
 import { NumericUnitInput, type NumericUnitPreset } from './NumericUnitInput';
+import { Surface3DSection } from '../inspector/effects3d';
 
 const DIMENSION_UNITS: readonly CssUnitOption[] = ['px', '%', 'vw', 'vh', 'dvh', 'rem', 'em', 'fit', 'fill'];
 const BOUND_UNITS: readonly CssUnitOption[] = ['auto', 'px', '%', 'vw', 'vh', 'dvh', 'rem'];
@@ -172,7 +173,7 @@ export interface InspectorSizePositionSectionProps {
   autoOrientByMotionPath?: boolean;
   /** When false (default), Min/Max Bounds, CSS Position Type, Insets, Pin Anchor, and Z-Index live in the Advanced section. */
   showAdvancedPositioning?: boolean;
-  onUpdateSelected: (patch: Partial<DesignNode>) => void;
+  onUpdateSelected: (patch: Partial<DesignNode>, coalesceKey?: string) => void;
   onApplyAutoLayout: (containerId: string) => void;
   onCommitEdit: () => void;
 }
@@ -215,7 +216,8 @@ function areSizePositionPropsEqual(
     a.opacity === b.opacity &&
     a.aspectRatioLocked === b.aspectRatioLocked &&
     a.layoutChild === b.layoutChild &&
-    a.layout === b.layout
+    a.layout === b.layout &&
+    a.surface3d === b.surface3d
   );
 }
 
@@ -229,7 +231,10 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
   propsRef,
 }: InspectorSizePositionInnerProps) {
   const studioActions = hasStudioActions ? propsRef.current.studioActions : undefined;
-  const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
+  const onUpdateSelected = (patch: Partial<DesignNode>, coalesceKey?: string) =>
+    coalesceKey !== undefined
+      ? propsRef.current.onUpdateSelected(patch, coalesceKey)
+      : propsRef.current.onUpdateSelected(patch);
   const onApplyAutoLayout = (containerId: string) => propsRef.current.onApplyAutoLayout(containerId);
   const onCommitEdit = () => propsRef.current.onCommitEdit();
   const isGroupNode = selectedNode.type === 'group';
@@ -839,6 +844,13 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
           </div>
         </div>
       </div>
+      {isGroupNode && (
+        <Surface3DSection
+          selectedNode={selectedNode}
+          onUpdateSelected={onUpdateSelected}
+          onCommitEdit={onCommitEdit}
+        />
+      )}
     </>
   );
 }, areSizePositionPropsEqual);

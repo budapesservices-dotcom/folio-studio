@@ -24,7 +24,10 @@ import {
   toKebabCase,
 } from './sanitize';
 import type { CodeMappingEntry, CompiledCodeFile } from './types';
-import { buildSurface3DSpecularOverlayRule } from '../effects3d';
+import {
+  buildSurface3DInteractiveActiveRule,
+  buildSurface3DSpecularOverlayRule,
+} from '../effects3d';
 
 export interface VariantAxisMeta {
   id: string;
@@ -205,6 +208,14 @@ export function buildComponentStylesheet(
     if (specularOverlayRule) {
       lines.push(`${specularOverlayRule.selector} {`);
       for (const decl of specularOverlayRule.declarations) lines.push(`  ${decl}`);
+      lines.push('}');
+      lines.push('');
+    }
+
+    const interactiveActiveRule = buildSurface3DInteractiveActiveRule(selector, node.surface3d);
+    if (interactiveActiveRule) {
+      lines.push(`${interactiveActiveRule.selector} {`);
+      for (const decl of interactiveActiveRule.declarations) lines.push(`  ${decl}`);
       lines.push('}');
       lines.push('');
     }

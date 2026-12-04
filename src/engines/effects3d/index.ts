@@ -2,6 +2,7 @@ export {
   DEFAULT_SURFACE_3D,
   DEFAULT_SURFACE_3D_BEVEL,
   DEFAULT_SURFACE_3D_EXTRUSION,
+  DEFAULT_SURFACE_3D_INTERACTIVE,
   DEFAULT_SURFACE_3D_LIGHTING,
   DEFAULT_SURFACE_3D_TILT,
   SURFACE_3D_LIMITS,
@@ -9,8 +10,10 @@ export {
   clampNumber,
   clampSurface3D,
   clampSurface3DExtrusion,
+  clampSurface3DInteractive,
   clampSurface3DTilt,
   isSurface3DActive,
+  isSurface3DInteractiveActive,
   normalizeAzimuth,
   round3d,
   sanitizeSurface3DColor,
@@ -23,6 +26,7 @@ export {
   type Surface3DBevelStyle,
   type Surface3DCssOutput,
   type Surface3DExtrusion,
+  type Surface3DInteractive,
   type Surface3DLighting,
   type Surface3DPresetDefinition,
   type Surface3DPresetId,
@@ -55,12 +59,23 @@ export {
 } from './extrusionMath';
 
 export {
+  buildSurface3DInteractiveActiveRule,
   composeTransformWith3D,
   computeCanvasTiltTransformProps,
   emitSurface3DTransformFragment,
   isSurface3DTiltActive,
   mergeSurface3DTransformIntoDeclarations,
 } from './transform3dEmitter';
+
+export {
+  buildFolioInteractive3DHookSource,
+  buildInteractive3DTiltScriptLines,
+  buildSurface3DInteractiveAttrMap,
+  buildSurface3DInteractiveMarkupAttrs,
+  hasAnyInteractive3DNode,
+  resolveInteractive3DConfig,
+  type Surface3DInteractiveAttrMap,
+} from './interactive3dCodegen';
 
 export {
   buildSurface3DSpecularOverlayRule,

@@ -43,7 +43,10 @@ import {
   VARIANT_VISIBILITY_TRANSITION_MS,
   type VariantAxisMeta,
 } from './reactComponentStylesheet';
-import { buildSurface3DSvgFilterDefsLines } from '../effects3d';
+import {
+  buildSurface3DInteractiveMarkupAttrs,
+  buildSurface3DSvgFilterDefsLines,
+} from '../effects3d';
 import {
   buildInlineJsxSvgLines,
   buildShapeTrimOverlayJsxLines,
@@ -702,6 +705,7 @@ export function buildComponentFiles(
     attrs.push(
       `className=${escapeTsString(`${cls}${extraClass}`)}`,
       supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`,
+      ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
     );
     const nodeEventKinds = supportsScopedLogic ? eventKindsByNodeId.get(node.id) : undefined;
     const hasClick = Boolean(nodeEventKinds?.has('click'));

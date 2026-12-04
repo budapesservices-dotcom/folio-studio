@@ -1,13 +1,16 @@
 import {
   SURFACE_3D_LIMITS,
   clampNumber,
+  clampSurface3DInteractive,
   isSurface3DActive,
+  isSurface3DInteractiveActive,
   round3d,
   type NodeSurface3D,
+  type Surface3DSpecularOverlayRule,
 } from './types';
 
 /**
- * Returns true when 3D Tilt / Perspective is enabled with a non-zero rotation.
+ * Returns true when static 3D Tilt / Perspective is enabled with a non-zero rotation.
  */
 export function isSurface3DTiltActive(surface3d: NodeSurface3D | undefined): boolean {
   if (!isSurface3DActive(surface3d)) return false;
@@ -19,32 +22,55 @@ export function isSurface3DTiltActive(surface3d: NodeSurface3D | undefined): boo
 }
 
 /**
- * Generates a composable 3D CSS transform fragment (`perspective(Npx) rotateX(Adeg) rotateY(Bdeg)`).
- * Returns `null` when 3D tilt is disabled or effectively flat.
+ * Generates a composable 3D CSS transform fragment combining static 3D tilt
+ * (`perspective(Npx) rotateX(Adeg) rotateY(Bdeg)`) and/or interactive pointer-follow
+ * CSS custom properties (`var(--f3d-rx, 0deg)`, `var(--f3d-ry, 0deg)`, `var(--f3d-sc, 1)`).
+ * Returns `null` when neither static tilt nor interactive 3D tilt is active.
  */
 export function emitSurface3DTransformFragment(
   surface3d: NodeSurface3D | undefined,
 ): string | null {
-  if (!isSurface3DTiltActive(surface3d)) return null;
-  const tilt = surface3d!.tilt!;
+  const hasStaticTilt = isSurface3DTiltActive(surface3d);
+  const hasInteractive = isSurface3DInteractiveActive(surface3d);
+  if (!hasStaticTilt && !hasInteractive) return null;
+
+  const interactiveCfg = hasInteractive ? clampSurface3DInteractive(surface3d!.interactive) : null;
+  const rawPerspective = hasStaticTilt
+    ? surface3d!.tilt!.perspective
+    : interactiveCfg!.perspective;
   const perspective = Math.round(
     clampNumber(
-      tilt.perspective,
+      rawPerspective,
       SURFACE_3D_LIMITS.perspectiveMin,
       SURFACE_3D_LIMITS.perspectiveMax,
       900,
     ),
   );
-  const rotateX = round3d(
-    clampNumber(tilt.rotateX, SURFACE_3D_LIMITS.rotateMin, SURFACE_3D_LIMITS.rotateMax, 0),
-  );
-  const rotateY = round3d(
-    clampNumber(tilt.rotateY, SURFACE_3D_LIMITS.rotateMin, SURFACE_3D_LIMITS.rotateMax, 0),
-  );
+
+  const rotateX = hasStaticTilt
+    ? round3d(clampNumber(surface3d!.tilt!.rotateX, SURFACE_3D_LIMITS.rotateMin, SURFACE_3D_LIMITS.rotateMax, 0))
+    : 0;
+  const rotateY = hasStaticTilt
+    ? round3d(clampNumber(surface3d!.tilt!.rotateY, SURFACE_3D_LIMITS.rotateMin, SURFACE_3D_LIMITS.rotateMax, 0))
+    : 0;
 
   const parts: string[] = [`perspective(${perspective}px)`];
-  if (Math.abs(rotateX) > 0.01) parts.push(`rotateX(${rotateX}deg)`);
-  if (Math.abs(rotateY) > 0.01) parts.push(`rotateY(${rotateY}deg)`);
+  if (hasInteractive) {
+    parts.push(
+      Math.abs(rotateX) > 0.01
+        ? `rotateX(calc(${rotateX}deg + var(--f3d-rx, 0deg)))`
+        : 'rotateX(var(--f3d-rx, 0deg))',
+    );
+    parts.push(
+      Math.abs(rotateY) > 0.01
+        ? `rotateY(calc(${rotateY}deg + var(--f3d-ry, 0deg)))`
+        : 'rotateY(var(--f3d-ry, 0deg))',
+    );
+    parts.push('scale(var(--f3d-sc, 1))');
+  } else {
+    if (Math.abs(rotateX) > 0.01) parts.push(`rotateX(${rotateX}deg)`);
+    if (Math.abs(rotateY) > 0.01) parts.push(`rotateY(${rotateY}deg)`);
+  }
   return parts.join(' ');
 }
 
@@ -72,9 +98,9 @@ export function composeTransformWith3D(
 }
 
 /**
- * Merges active 3D tilt transform into a CSS declarations array in place,
- * preserving any existing `transform:` declaration and emitting `transform-origin: center;`
- * only when tilt is active (zero output diff when disabled).
+ * Merges active 3D tilt / interactive 3D pointer-follow transform into a CSS declarations array in place,
+ * preserving any existing `transform:` and `transition:` declarations and emitting `transform-origin: center;`
+ * only when active (zero output diff when disabled).
  */
 export function mergeSurface3DTransformIntoDeclarations(
   declarations: string[],
@@ -101,7 +127,45 @@ export function mergeSurface3DTransformIntoDeclarations(
   if (!hasOrigin) {
     declarations.push('transform-origin: center;');
   }
+
+  if (isSurface3DInteractiveActive(surface3d)) {
+    const interactiveCfg = clampSurface3DInteractive(surface3d.interactive);
+    const transformTransition = `transform ${interactiveCfg.speedMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+    const existingTransIdx = declarations.findIndex((decl) => /^transition\s*:/i.test(decl.trim()));
+    if (existingTransIdx >= 0) {
+      const existingVal = declarations[existingTransIdx]
+        .replace(/^transition\s*:/i, '')
+        .replace(/;\s*$/, '')
+        .trim();
+      if (existingVal && existingVal.toLowerCase() !== 'none' && !/\btransform\b/i.test(existingVal)) {
+        declarations[existingTransIdx] = `transition: ${existingVal}, ${transformTransition};`;
+      } else if (!existingVal || existingVal.toLowerCase() === 'none') {
+        declarations[existingTransIdx] = `transition: ${transformTransition};`;
+      }
+    } else {
+      declarations.push(`transition: ${transformTransition};`);
+    }
+    const hasWillChange = declarations.some((decl) => /^will-change\s*:/i.test(decl.trim()));
+    if (!hasWillChange) {
+      declarations.push('will-change: transform;');
+    }
+  }
   return true;
+}
+
+/**
+ * Builds a responsive active-tracking transition rule (`[data-folio-tilt3d-active="true"]`)
+ * so cursor movement feels crisp while pointer-leave smoothly eases back over `speedMs`.
+ */
+export function buildSurface3DInteractiveActiveRule(
+  selector: string,
+  surface3d: NodeSurface3D | undefined,
+): Surface3DSpecularOverlayRule | null {
+  if (!isSurface3DInteractiveActive(surface3d)) return null;
+  return {
+    selector: `${selector}[data-folio-tilt3d-active="true"]`,
+    declarations: ['transition: transform 65ms ease-out;'],
+  };
 }
 
 /**

@@ -7,13 +7,18 @@ import {
 } from '../src/core/document/factory';
 import { isNodeSurface3D, validateProject } from '../src/core/document/validation';
 import { hasExtendedNodeChange } from '../src/core/document/nodeChanges';
-import type { ImageNode, NodeSurface3D, PathNode, RectNode, TextNode } from '../src/core/document/types';
+import type { GroupNode, ImageNode, NodeSurface3D, PathNode, RectNode, TextNode } from '../src/core/document/types';
 import {
   SURFACE_3D_LIMITS,
   SURFACE_3D_PRESETS,
+  buildFolioInteractive3DHookSource,
+  buildInteractive3DTiltScriptLines,
   buildSurface3DFilterId,
+  buildSurface3DInteractiveActiveRule,
+  buildSurface3DInteractiveMarkupAttrs,
   buildSurface3DSpecularOverlayRule,
   clampSurface3D,
+  clampSurface3DInteractive,
   composeBoxShadow,
   composeTextShadow,
   composeTransformWith3D,
@@ -26,8 +31,10 @@ import {
   emitSurface3DCss,
   emitSurface3DSvgFilterMarkup,
   emitSurface3DTransformFragment,
+  hasAnyInteractive3DNode,
   isSurface3DActive,
   isSurface3DExtrusionActive,
+  isSurface3DInteractiveActive,
   isSurface3DTiltActive,
   mergeSurface3DBoxShadowIntoDeclarations,
   mergeSurface3DTransformIntoDeclarations,
@@ -36,20 +43,24 @@ import {
   shouldUseCssSurface3D,
 } from '../src/engines/effects3d';
 import { compilePageAnimationsCss } from '../src/engines/animation/codegen';
-import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import { needsClipHostWrapper } from '../src/engines/codegen/clipMaskCompiler';
+import { buildLivePreviewHtml, compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import { isVisualStyleOnlyNodeChange, nodeHasStyleDefs } from '../src/engines/canvas/sceneDiff';
+import { getAncestorGroupSvgTransforms } from '../src/engines/canvas/transformUtils';
 
 import typesSource from '../src/engines/effects3d/types.ts?raw';
 import presetsSource from '../src/engines/effects3d/presets.ts?raw';
 import lightingMathSource from '../src/engines/effects3d/lightingMath.ts?raw';
 import extrusionMathSource from '../src/engines/effects3d/extrusionMath.ts?raw';
 import transform3dEmitterSource from '../src/engines/effects3d/transform3dEmitter.ts?raw';
+import interactive3dCodegenSource from '../src/engines/effects3d/interactive3dCodegen.ts?raw';
 import cssEmitterSource from '../src/engines/effects3d/css3dEmitter.ts?raw';
 import svgEmitterSource from '../src/engines/effects3d/svgFilter3dEmitter.ts?raw';
 import dialUiSource from '../src/app/inspector/effects3d/LightDirectionDial.tsx?raw';
 import sectionUiSource from '../src/app/inspector/effects3d/Surface3DSection.tsx?raw';
 import tiltExtrusionUiSource from '../src/app/inspector/effects3d/TiltExtrusionControls.tsx?raw';
+import interactiveUiSource from '../src/app/inspector/effects3d/Interactive3DControls.tsx?raw';
 
 describe('Wave A — 3D & Lighting Pure Engine (src/engines/effects3d)', () => {
   it('computes unit 3D light vectors accurately across all 4 quadrants and clamps angles safely', () => {
@@ -98,7 +109,7 @@ describe('Wave A — 3D & Lighting Pure Engine (src/engines/effects3d)', () => {
     expect(nanSafe.elevation).toBeLessThanOrEqual(SURFACE_3D_LIMITS.elevationMax);
   });
 
-  it('produces valid, non-NaN CSS and SVG filter output for all 7 modern presets', () => {
+  it('produces valid, non-NaN CSS and SVG filter output for all 8 modern presets', () => {
     expect(SURFACE_3D_PRESETS.map((p) => p.id)).toEqual([
       'soft-clay',
       'glass-rim',
@@ -107,6 +118,7 @@ describe('Wave A — 3D & Lighting Pure Engine (src/engines/effects3d)', () => {
       'matte-pillow',
       'isometric-card',
       'extruded-badge',
+      'holographic-card',
     ]);
 
     for (const preset of SURFACE_3D_PRESETS) {
@@ -310,19 +322,24 @@ describe('Wave A — 3D & Lighting Pure Engine (src/engines/effects3d)', () => {
       expect(file.src, `${file.name} must not import preact/react`).not.toMatch(/from ['"](?:preact|react)/);
       expect(file.src, `${file.name} must not reference window/document`).not.toMatch(/\b(?:window|document)\./);
     }
+    const interactiveImportHeader = interactive3dCodegenSource.split(/\nexport\b/)[0] ?? '';
+    expect(interactiveImportHeader, 'interactive3dCodegen.ts must not import preact/react').not.toMatch(
+      /from ['"](?:preact|react)/,
+    );
 
     for (const ui of [
       { name: 'LightDirectionDial.tsx', src: dialUiSource },
       { name: 'Surface3DSection.tsx', src: sectionUiSource },
       { name: 'TiltExtrusionControls.tsx', src: tiltExtrusionUiSource },
+      { name: 'Interactive3DControls.tsx', src: interactiveUiSource },
     ]) {
       expect(ui.src, `${ui.name} must not use type="number"`).not.toMatch(/type=["']number["']/);
       expect(ui.src, `${ui.name} must not use <textarea`).not.toMatch(/<textarea\b/);
     }
 
-    for (const src of [sectionUiSource, tiltExtrusionUiSource]) {
+    for (const src of [sectionUiSource, tiltExtrusionUiSource, interactiveUiSource]) {
       const rangeInputs = src.match(/<input(?![^>]*type="color")[\s\S]*?type="range"[\s\S]*?\/>/g) ?? [];
-      expect(rangeInputs.length).toBeGreaterThanOrEqual(5);
+      expect(rangeInputs.length).toBeGreaterThanOrEqual(4);
       for (const tag of rangeInputs) {
         expect(tag).toContain('onInput=');
         expect(tag).not.toContain('onChange=');
@@ -660,4 +677,299 @@ describe('Wave B — 3D Tilt/Perspective, 3D Extrusion & Wave A Self-Audit', () 
     expect(css).toContain('transform: perspective(900px) rotateX(18deg) rotateY(-22deg) translateY(-6px) scale(1.03);');
   });
 });
+
+describe('Wave C — Interactive 3D Pointer-Follow Tilt, Dynamic Glare & Group 3D Tilt Parity', () => {
+  it('validates and clamps Surface3DInteractive bounds and supports Holographic Card preset', () => {
+    const holo = createSurface3DFromPreset('holographic-card', true);
+    expect(holo.preset).toBe('holographic-card');
+    expect(isSurface3DInteractiveActive(holo)).toBe(true);
+    expect(isNodeSurface3D(holo)).toBe(true);
+    expect(holo.interactive?.maxTilt).toBe(16);
+    expect(holo.interactive?.scaleOnHover).toBe(1.04);
+    expect(holo.interactive?.glare).toBe(true);
+
+    // Clamping extreme values safely
+    const clamped = clampSurface3DInteractive({
+      enabled: true,
+      maxTilt: 120,
+      perspective: 50,
+      scaleOnHover: 2.5,
+      glare: true,
+      glareOpacity: 180,
+      speedMs: 5,
+      reverse: true,
+    });
+    expect(clamped).toEqual({
+      enabled: true,
+      maxTilt: SURFACE_3D_LIMITS.interactiveMaxTiltMax,
+      perspective: SURFACE_3D_LIMITS.perspectiveMin,
+      scaleOnHover: SURFACE_3D_LIMITS.interactiveScaleMax,
+      glare: true,
+      glareOpacity: 100,
+      speedMs: SURFACE_3D_LIMITS.interactiveSpeedMin,
+      reverse: true,
+    });
+
+    // Validator rejects out-of-range interactive values
+    expect(
+      isNodeSurface3D({
+        ...holo,
+        interactive: { ...holo.interactive!, maxTilt: 60 },
+      }),
+    ).toBe(false);
+    expect(
+      isNodeSurface3D({
+        ...holo,
+        interactive: { ...holo.interactive!, scaleOnHover: 1.5 },
+      }),
+    ).toBe(false);
+    expect(
+      isNodeSurface3D({
+        ...holo,
+        interactive: { ...holo.interactive!, speedMs: 10 },
+      }),
+    ).toBe(false);
+    expect(
+      isNodeSurface3D({
+        ...holo,
+        interactive: { ...holo.interactive!, glareOpacity: -5 },
+      }),
+    ).toBe(false);
+  });
+
+  it('emits non-destructive CSS variable transforms, dynamic glare overlay, and safe rAF/reduced-motion runtime code', () => {
+    const holo = createSurface3DFromPreset('holographic-card', true);
+
+    // Interactive-only transform uses --f3d-rx / --f3d-ry / --f3d-sc
+    expect(emitSurface3DTransformFragment(holo)).toBe(
+      'perspective(900px) rotateX(var(--f3d-rx, 0deg)) rotateY(var(--f3d-ry, 0deg)) scale(var(--f3d-sc, 1))',
+    );
+
+    // Combined static tilt + interactive tilt uses calc()
+    const combined: NodeSurface3D = {
+      ...holo,
+      tilt: { enabled: true, perspective: 800, rotateX: 10, rotateY: -12 },
+    };
+    expect(emitSurface3DTransformFragment(combined)).toBe(
+      'perspective(800px) rotateX(calc(10deg + var(--f3d-rx, 0deg))) rotateY(calc(-12deg + var(--f3d-ry, 0deg))) scale(var(--f3d-sc, 1))',
+    );
+
+    // Specular overlay layers cursor-tracking radial-gradient over static linear-gradient
+    const overlay = buildSurface3DSpecularOverlayRule('.card', holo, 'rect');
+    expect(overlay).toBeTruthy();
+    const bgDecl = overlay!.declarations.find((d) => d.startsWith('background:'));
+    expect(bgDecl).toContain('radial-gradient(circle at var(--f3d-gx, 50%) var(--f3d-gy, 50%)');
+    expect(bgDecl).toContain('rgba(255, 255, 255, var(--f3d-go, 0))');
+    expect(bgDecl).toContain('linear-gradient(');
+
+    // Active pointer rule uses fast 65ms ease-out tracking transition
+    const activeRule = buildSurface3DInteractiveActiveRule('.card', holo);
+    expect(activeRule).toEqual({
+      selector: '.card[data-folio-tilt3d-active="true"]',
+      declarations: ['transition: transform 65ms ease-out;'],
+    });
+
+    // Data attributes emit cleanly
+    expect(buildSurface3DInteractiveMarkupAttrs(holo)).toEqual([
+      'data-folio-tilt3d="1"',
+      'data-folio-tilt3d-max="16"',
+      'data-folio-tilt3d-scale="1.04"',
+      'data-folio-tilt3d-glare="0.42"',
+    ]);
+
+    // Vanilla script and React hook guard prefers-reduced-motion, use rAF, and NEVER touch el.style.transform
+    const scriptText = buildInteractive3DTiltScriptLines('  ').join('\n');
+    const hookText = buildFolioInteractive3DHookSource();
+    for (const runtimeSrc of [scriptText, hookText]) {
+      expect(runtimeSrc).toContain('prefers-reduced-motion: reduce');
+      expect(runtimeSrc).toContain('requestAnimationFrame');
+      expect(runtimeSrc).toContain('--f3d-rx');
+      expect(runtimeSrc).toContain('--f3d-ry');
+      expect(runtimeSrc).toContain('--f3d-sc');
+      expect(runtimeSrc).toContain('--f3d-gx');
+      expect(runtimeSrc).toContain('--f3d-gy');
+      expect(runtimeSrc).toContain('--f3d-go');
+      expect(runtimeSrc).toContain('pointerleave');
+      expect(runtimeSrc).not.toMatch(/\.style\.transform\b/);
+    }
+    expect(hookText).toContain('export function useFolioInteractive3D()');
+  });
+
+  it('compiles HTML/CSS, Live Preview, and React with interactive 3D runtime AND guarantees byte-for-byte zero diff when disabled', () => {
+    const projectBase = createInitialProject('Wave C Codegen');
+    const pageBase = projectBase.pages[0];
+
+    const waveACard: RectNode = {
+      ...createRectNode(0),
+      id: 'card-zero-diff',
+      name: 'Card Zero Diff',
+      surface3d: createSurface3DFromPreset('soft-clay', true),
+    };
+    const interactiveOffCard: RectNode = {
+      ...waveACard,
+      surface3d: {
+        ...waveACard.surface3d!,
+        interactive: {
+          enabled: false,
+          maxTilt: 16,
+          perspective: 900,
+          scaleOnHover: 1.04,
+          glare: true,
+          glareOpacity: 40,
+          speedMs: 220,
+        },
+      },
+    };
+    const projOffOmitted = {
+      ...projectBase,
+      pages: [{ ...pageBase, document: { ...pageBase.document, nodes: [waveACard] } }],
+    };
+    const projOffExplicit = {
+      ...projectBase,
+      pages: [{ ...pageBase, document: { ...pageBase.document, nodes: [interactiveOffCard] } }],
+    };
+
+    // Byte-for-byte zero diff in HTML, CSS, Live Preview, and React when interactive is disabled
+    const htmlOmitted = compilePageHtmlCss(projOffOmitted, projOffOmitted.pages[0]);
+    const htmlDisabled = compilePageHtmlCss(projOffExplicit, projOffExplicit.pages[0]);
+    expect(htmlDisabled.htmlFile.content).toBe(htmlOmitted.htmlFile.content);
+    expect(htmlDisabled.cssFile.content).toBe(htmlOmitted.cssFile.content);
+    expect(htmlOmitted.htmlFile.content).not.toContain('data-folio-tilt3d');
+    expect(htmlOmitted.htmlFile.content).not.toContain('<script>');
+
+    const previewOmitted = buildLivePreviewHtml(projOffOmitted);
+    const previewDisabled = buildLivePreviewHtml(projOffExplicit);
+    expect(previewDisabled).toBe(previewOmitted);
+    expect(previewOmitted).not.toContain('data-folio-tilt3d');
+
+    const reactOmitted = compileReactProjectFiles(projOffOmitted);
+    const reactDisabled = compileReactProjectFiles(projOffExplicit);
+    expect(reactOmitted.some((f) => f.path.includes('useFolioInteractive3D'))).toBe(false);
+    expect(reactDisabled.map((f) => [f.path, f.content])).toEqual(
+      reactOmitted.map((f) => [f.path, f.content]),
+    );
+
+    // Active Holographic Card emits attributes, CSS custom property transform, glare, script, and React hook
+    const holoCard: RectNode = {
+      ...createRectNode(0),
+      id: 'holo-hero',
+      name: 'Holo Hero',
+      surface3d: createSurface3DFromPreset('holographic-card', true),
+    };
+    const projActive = {
+      ...projectBase,
+      pages: [{ ...pageBase, document: { ...pageBase.document, nodes: [holoCard] } }],
+    };
+    expect(validateProject(projActive).ok).toBe(true);
+    expect(hasAnyInteractive3DNode(projActive.pages[0].document.nodes)).toBe(true);
+
+    const htmlActive = compilePageHtmlCss(projActive, projActive.pages[0]);
+    expect(htmlActive.htmlFile.content).toContain('data-folio-tilt3d="1"');
+    expect(htmlActive.htmlFile.content).toContain('<script>');
+    expect(htmlActive.htmlFile.content).toContain('--f3d-rx');
+    expect(htmlActive.cssFile.content).toContain('rotateX(var(--f3d-rx, 0deg))');
+    expect(htmlActive.cssFile.content).toContain('will-change: transform;');
+    expect(htmlActive.cssFile.content).toContain('[data-folio-tilt3d-active="true"]');
+    expect(htmlActive.cssFile.content).toContain('radial-gradient(circle at var(--f3d-gx, 50%) var(--f3d-gy, 50%)');
+
+    const previewActive = buildLivePreviewHtml(projActive);
+    expect(previewActive).toContain('data-folio-tilt3d="1"');
+    expect(previewActive).toContain('prefers-reduced-motion: reduce');
+
+    const reactActive = compileReactProjectFiles(projActive);
+    const hookFile = reactActive.find((f) => f.path === 'src/motion/useFolioInteractive3D.ts');
+    expect(hookFile).toBeTruthy();
+    expect(hookFile!.content).toContain('export function useFolioInteractive3D()');
+    const pageTsx = reactActive.find((f) => f.path.startsWith('src/pages/'));
+    expect(pageTsx).toBeTruthy();
+    expect(pageTsx!.content).toContain("import { useFolioInteractive3D } from '../motion/useFolioInteractive3D';");
+    expect(pageTsx!.content).toContain('useFolioInteractive3D();');
+    expect(pageTsx!.content).toContain('data-folio-tilt3d="1"');
+  });
+
+  it('wraps clipped nodes with active interactive 3D in a clip-host and applies group 3D tilt parity on Main Canvas without mutating child AST coordinates', () => {
+    const maskBase: RectNode = {
+      ...createRectNode(0),
+      id: 'mask-base',
+      name: 'Mask Base',
+      x: 100,
+      y: 100,
+      width: 240,
+      height: 180,
+    };
+    const clippedHolo: RectNode = {
+      ...createRectNode(1),
+      id: 'clipped-holo',
+      name: 'Clipped Holo',
+      x: 120,
+      y: 120,
+      width: 200,
+      height: 140,
+      clipMaskBaseId: 'mask-base',
+      surface3d: createSurface3DFromPreset('holographic-card', true),
+    };
+    const clipMap = new Map<string, RectNode>([
+      [maskBase.id, maskBase],
+      [clippedHolo.id, clippedHolo],
+    ]);
+    expect(needsClipHostWrapper(clippedHolo, clipMap)).toBe(true);
+
+    // Group 3D tilt parity: child inherits group's 3D tilt SVG matrix centered on the group center
+    const tiltedGroup: GroupNode = {
+      id: 'grp-3d',
+      type: 'group',
+      name: 'Tilted Group',
+      x: 100,
+      y: 200,
+      width: 300,
+      height: 200,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      surface3d: {
+        enabled: true,
+        preset: 'custom',
+        lighting: {
+          azimuth: 225,
+          elevation: 50,
+          intensity: 50,
+          specular: 30,
+          ambient: 40,
+          lightColor: '#FFFFFF',
+          shadowColor: '#0F172A',
+        },
+        bevel: { style: 'inner', depth: 0, softness: 40, strength: 0 },
+        tilt: { enabled: true, perspective: 900, rotateX: 16, rotateY: -20 },
+      },
+    };
+    const childCard: RectNode = {
+      ...createRectNode(2),
+      id: 'grp-child',
+      name: 'Group Child',
+      parentId: tiltedGroup.id,
+      x: 130,
+      y: 230,
+      width: 120,
+      height: 80,
+    };
+    const nodeById = new Map<string, GroupNode | RectNode>([
+      [tiltedGroup.id, tiltedGroup],
+      [childCard.id, childCard],
+    ]);
+
+    const ancestorTransforms = getAncestorGroupSvgTransforms(childCard, nodeById);
+    const expectedGroupTilt = computeCanvasTiltTransformProps(
+      tiltedGroup.surface3d,
+      tiltedGroup.x + tiltedGroup.width / 2,
+      tiltedGroup.y + tiltedGroup.height / 2,
+    );
+    expect(expectedGroupTilt).toBeTruthy();
+    expect(ancestorTransforms).toEqual([expectedGroupTilt!.svgTransform]);
+    // Child AST coordinates remain completely untouched
+    expect(childCard.x).toBe(130);
+    expect(childCard.y).toBe(230);
+  });
+});
+
 

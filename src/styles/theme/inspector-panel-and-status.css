@@ -1171,5 +1171,9 @@
   opacity: 0.72;
 }
 
-
-
+.surface3d-interactive-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}

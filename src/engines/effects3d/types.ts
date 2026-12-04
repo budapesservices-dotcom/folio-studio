@@ -3,6 +3,7 @@ import type {
   Surface3DBevel,
   Surface3DBevelStyle,
   Surface3DExtrusion,
+  Surface3DInteractive,
   Surface3DLighting,
   Surface3DPresetId,
   Surface3DTilt,
@@ -13,6 +14,7 @@ export type {
   Surface3DBevel,
   Surface3DBevelStyle,
   Surface3DExtrusion,
+  Surface3DInteractive,
   Surface3DLighting,
   Surface3DPresetId,
   Surface3DTilt,
@@ -135,6 +137,7 @@ export interface Surface3DPresetDefinition {
   readonly bevel: Readonly<Surface3DBevel>;
   readonly tilt?: Readonly<Surface3DTilt>;
   readonly extrusion?: Readonly<Surface3DExtrusion>;
+  readonly interactive?: Readonly<Surface3DInteractive>;
 }
 
 export const SURFACE_3D_LIMITS = Object.freeze({
@@ -152,6 +155,12 @@ export const SURFACE_3D_LIMITS = Object.freeze({
   rotateMax: 65,
   extrusionDepthMin: 0,
   extrusionDepthMax: 48,
+  interactiveMaxTiltMin: 2,
+  interactiveMaxTiltMax: 35,
+  interactiveScaleMin: 1,
+  interactiveScaleMax: 1.15,
+  interactiveSpeedMin: 80,
+  interactiveSpeedMax: 800,
 });
 
 export const DEFAULT_SURFACE_3D_LIGHTING: Readonly<Surface3DLighting> = Object.freeze({
@@ -186,6 +195,17 @@ export const DEFAULT_SURFACE_3D_EXTRUSION: Readonly<Surface3DExtrusion> = Object
   shadeStrength: 58,
 });
 
+export const DEFAULT_SURFACE_3D_INTERACTIVE: Readonly<Surface3DInteractive> = Object.freeze({
+  enabled: false,
+  maxTilt: 14,
+  perspective: 900,
+  scaleOnHover: 1.03,
+  glare: true,
+  glareOpacity: 35,
+  speedMs: 220,
+  reverse: false,
+});
+
 export const DEFAULT_SURFACE_3D: Readonly<NodeSurface3D> = Object.freeze({
   enabled: false,
   preset: 'soft-clay',
@@ -203,6 +223,7 @@ const VALID_PRESET_IDS = new Set<Surface3DPresetId>([
   'matte-pillow',
   'isometric-card',
   'extruded-badge',
+  'holographic-card',
 ]);
 const STRICT_COLOR_PATTERN =
   /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*[0-9.%\s,/+]+\)|hsla?\(\s*[0-9.%\s,/+a-zA-Z]+\))$/;
@@ -302,6 +323,56 @@ export function clampSurface3DExtrusion(
   return result;
 }
 
+export function clampSurface3DInteractive(
+  input: Partial<Surface3DInteractive> | Surface3DInteractive | undefined,
+): Surface3DInteractive {
+  return {
+    enabled: Boolean(input?.enabled),
+    maxTilt: round3d(
+      clampNumber(
+        input?.maxTilt,
+        SURFACE_3D_LIMITS.interactiveMaxTiltMin,
+        SURFACE_3D_LIMITS.interactiveMaxTiltMax,
+        DEFAULT_SURFACE_3D_INTERACTIVE.maxTilt,
+      ),
+    ),
+    perspective: Math.round(
+      clampNumber(
+        input?.perspective,
+        SURFACE_3D_LIMITS.perspectiveMin,
+        SURFACE_3D_LIMITS.perspectiveMax,
+        DEFAULT_SURFACE_3D_INTERACTIVE.perspective,
+      ),
+    ),
+    scaleOnHover: round3d(
+      clampNumber(
+        input?.scaleOnHover,
+        SURFACE_3D_LIMITS.interactiveScaleMin,
+        SURFACE_3D_LIMITS.interactiveScaleMax,
+        DEFAULT_SURFACE_3D_INTERACTIVE.scaleOnHover,
+      ),
+    ),
+    glare: input?.glare !== undefined ? Boolean(input.glare) : DEFAULT_SURFACE_3D_INTERACTIVE.glare,
+    glareOpacity: round3d(
+      clampNumber(
+        input?.glareOpacity,
+        SURFACE_3D_LIMITS.percentMin,
+        SURFACE_3D_LIMITS.percentMax,
+        DEFAULT_SURFACE_3D_INTERACTIVE.glareOpacity,
+      ),
+    ),
+    speedMs: Math.round(
+      clampNumber(
+        input?.speedMs,
+        SURFACE_3D_LIMITS.interactiveSpeedMin,
+        SURFACE_3D_LIMITS.interactiveSpeedMax,
+        DEFAULT_SURFACE_3D_INTERACTIVE.speedMs,
+      ),
+    ),
+    reverse: input?.reverse !== undefined ? Boolean(input.reverse) : Boolean(DEFAULT_SURFACE_3D_INTERACTIVE.reverse),
+  };
+}
+
 export function clampSurface3D(input: Partial<NodeSurface3D> | NodeSurface3D | undefined): NodeSurface3D {
   const lighting = input?.lighting;
   const bevel = input?.bevel;
@@ -340,10 +411,19 @@ export function clampSurface3D(input: Partial<NodeSurface3D> | NodeSurface3D | u
   if (input?.extrusion !== undefined) {
     clamped.extrusion = clampSurface3DExtrusion(input.extrusion);
   }
+  if (input?.interactive !== undefined) {
+    clamped.interactive = clampSurface3DInteractive(input.interactive);
+  }
 
   return clamped;
 }
 
 export function isSurface3DActive(surface3d: NodeSurface3D | undefined): surface3d is NodeSurface3D {
   return Boolean(surface3d && surface3d.enabled === true);
+}
+
+export function isSurface3DInteractiveActive(
+  surface3d: NodeSurface3D | undefined,
+): surface3d is NodeSurface3D & { interactive: Surface3DInteractive } {
+  return Boolean(isSurface3DActive(surface3d) && surface3d.interactive && surface3d.interactive.enabled === true);
 }
