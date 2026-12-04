@@ -48,25 +48,22 @@ These instructions govern repository work. Folio's CEO communicates outcomes dir
 
 The repository coordination, identity, dispatch, permission, status, and evidence rules above remain canonical. This section supplements them with Folio product and engineering requirements; it does not grant additional permissions or override the assigned task packet or CEO decisions.
 
-### Mandatory product and architecture context
+### Tiered product and architecture context
 
-Before every task that inspects, plans, edits, reviews, or generates code for FOLIO, read these documents in order:
+Use tiered reading so routine scoped tasks stay fast while architectural and product work stays aligned:
 
-1. **Product identity and intent**
-   - `docs/FOLIO_MANIFESTO.md` — founding purpose and non-negotiable product spirit.
-   - `docs/FOLIO_VISION.md` — the future Folio is working toward.
-   - `docs/FOLIO_MISSION.md` — how Folio pursues that future.
-   - `docs/FOLIO_PRODUCT_GOALS.md` — durable product outcomes and boundaries.
-2. **Target architecture**
-   - `docs/FOLIO_ARCHITECTURE_BLUEPRINT.md` — agreed principles, target system, and long-term architecture.
-3. **Current reality and verification**
+1. **Always start with (lightweight orientation)**
+   - `docs/CODEBASE_MAP.md` — domain boundaries, modular type map, entry points, and targeted test commands.
+   - Inspect only the relevant source files, direct dependencies, tests, current branch, and working-tree changes for the requested scope.
+2. **Read when changing architecture, cross-engine contracts, or milestones**
    - `docs/ARCHITECTURE.md` — what the repository currently implements.
+   - `docs/FOLIO_ARCHITECTURE_BLUEPRINT.md` — agreed principles, target system, and long-term architecture.
    - `docs/ACCEPTANCE_TESTS.md` — current verification expectations for the relevant stage.
-4. **Specialized contracts**
-   - For AST, document, layer, component, or identity work, also read `docs/specs/NATIVE_AST_V1.md`, `docs/specs/NATIVE_AST_COMPATIBILITY_MIGRATION.md`, and `docs/specs/NATIVE_AST_COMPATIBILITY_API.md`.
-   - Read any other engine, feature, migration, or acceptance specification directly relevant to the task.
-
-Also inspect relevant source files, tests, current branch, and working-tree changes before editing.
+3. **Read when defining product direction, scope boundaries, or major UX shifts**
+   - `docs/FOLIO_MANIFESTO.md`, `docs/FOLIO_VISION.md`, `docs/FOLIO_MISSION.md`, and `docs/FOLIO_PRODUCT_GOALS.md`.
+4. **Specialized contracts (read only when touching that domain)**
+   - For AST, document, layer, component, or identity work: `docs/specs/NATIVE_AST_V1.md`, `docs/specs/NATIVE_AST_COMPATIBILITY_MIGRATION.md`, and `docs/specs/NATIVE_AST_COMPATIBILITY_API.md`.
+   - For commands, workspace layout, state machines, or templates: read the matching spec listed in `docs/CODEBASE_MAP.md`.
 ## Source-of-truth rules
 
 Apply this authority hierarchy:

@@ -150,11 +150,28 @@ export default defineConfig(({ command, mode }) => {
     || (proc?.env?.CF_PAGES === '1' ? '/' : '/folio-studio/');
   return {
     base: resolvedBase,
+    resolve: {
+      dedupe: ['preact', 'preact/hooks', 'preact/jsx-runtime', 'preact/jsx-dev-runtime', 'preact/compat'],
+    },
+    optimizeDeps: {
+      include: [
+        'preact',
+        'preact/hooks',
+        'preact/jsx-runtime',
+        'preact/jsx-dev-runtime',
+        'preact/compat',
+        'preact/debug',
+        'preact/devtools',
+      ],
+    },
     plugins: [
       folioHttpProxyPlugin(serverEnv),
       preact({
         devToolsEnabled: isServe,
-        prefreshEnabled: isServe,
+        // Disable Prefresh partial swaps: under Vite 8 dep re-optimization, hot-swapping
+        // components across different ?v= hashes splits preact and preact/hooks into two
+        // module instances, throwing `Cannot read properties of undefined (reading '__H')`.
+        prefreshEnabled: false,
       }),
     ],
     clearScreen: false,
