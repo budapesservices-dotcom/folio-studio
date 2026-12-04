@@ -6,6 +6,7 @@ import {
   isNodeLayoutChildConfig,
   isNodeLayoutConfig,
   isNodeStateOverrides,
+  isNodeSurface3D,
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,
@@ -343,6 +344,9 @@ export function validateDesignNodePayload(
   }
   if (value.cssFilters !== undefined && !isNodeCssFilters(value.cssFilters)) {
     return fail('INVALID_NODE', `${path}.cssFilters is not a valid CSS filter configuration.`, `${path}.cssFilters`);
+  }
+  if (value.surface3d !== undefined && !isNodeSurface3D(value.surface3d)) {
+    return fail('INVALID_NODE', `${path}.surface3d is not a valid 3D surface lighting configuration.`, `${path}.surface3d`);
   }
   if (value.semanticTag !== undefined && !SEMANTIC_HTML_TAGS.has(String(value.semanticTag))) {
     return fail('INVALID_NODE', `${path}.semanticTag is not a supported semantic HTML tag.`, `${path}.semanticTag`);

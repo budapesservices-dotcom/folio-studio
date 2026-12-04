@@ -2,36 +2,19 @@ import { useEffect, useState } from 'preact/hooks';
 import { isShapeContainerNode } from '../core/document/layers';
 import type { DesignNode, InteractiveStateId } from '../core/document/types';
 import { PANEL_RESIZE_CONSTRAINTS } from './panelResize';
-import {
-  InspectorAccordionSection,
-  InspectorAccordionToolbar,
-} from './workspace/InspectorAccordion';
-import {
-  InspectorInteractiveStateSection,
-  InspectorQuickHeaderActions,
-} from './workspace/InspectorInteractiveStateSection';
+import { InspectorAccordionSection, InspectorAccordionToolbar } from './workspace/InspectorAccordion';
+import { InspectorInteractiveStateSection, InspectorQuickHeaderActions } from './workspace/InspectorInteractiveStateSection';
 import { InspectorObjectRoleSection } from './workspace/InspectorObjectRoleSection';
 import { InspectorFrameLayoutSection } from './workspace/InspectorFrameLayoutSection';
 import { InspectorSizePositionSection } from './workspace/InspectorSizePositionSection';
 import { InspectorAppearanceSection } from './workspace/InspectorAppearanceSection';
-import {
-  INSPECTOR_FONT_FAMILIES,
-  InspectorTypographySection,
-} from './workspace/InspectorTypographySection';
+import { INSPECTOR_FONT_FAMILIES, InspectorTypographySection } from './workspace/InspectorTypographySection';
 import { InspectorModernEffectsSection } from './workspace/InspectorModernEffectsSection';
+import { Surface3DSection } from './inspector/effects3d';
 import { InspectorResponsiveSemanticSection } from './workspace/InspectorResponsiveSemanticSection';
-import {
-  InspectorAdvancedSection,
-  countActiveAdvancedSettings,
-} from './workspace/InspectorAdvancedSection';
-import {
-  InspectorComponentLogicSection,
-  InspectorVectorMaskingControl,
-} from './workspace/InspectorComponentLogicSection';
-import {
-  InspectorEmptyStateView,
-  InspectorMultiSelectionView,
-} from './workspace/InspectorSelectionStates';
+import { InspectorAdvancedSection, countActiveAdvancedSettings } from './workspace/InspectorAdvancedSection';
+import { InspectorComponentLogicSection, InspectorVectorMaskingControl } from './workspace/InspectorComponentLogicSection';
+import { InspectorEmptyStateView, InspectorMultiSelectionView } from './workspace/InspectorSelectionStates';
 import { StudioContextMenu } from './workspace/StudioContextMenu';
 import { resolveInspectorContext } from './workspace/inspectorContext';
 import { countTotalResponsiveOverrides } from './workspace/inspectorResponsiveHelpers';
@@ -236,6 +219,7 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
       case 'modern-effects':
         return (selectedNode.effects?.length ?? 0) > 0 ||
           Boolean(selectedNode.cssFilters) ||
+          Boolean(selectedNode.surface3d?.enabled) ||
           Boolean(selectedNode.blendMode && selectedNode.blendMode !== 'normal')
           ? 'ACTIVE'
           : undefined;
@@ -321,6 +305,11 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
               onCommitEdit={onCommitEdit}
               onTogglePropertyKeyframe={onTogglePropertyKeyframe}
               isPropertyKeyedAtPlayhead={isPropertyKeyedAtPlayhead}
+            />
+            <Surface3DSection
+              selectedNode={selectedNode}
+              onUpdateSelected={onUpdateSelected}
+              onCommitEdit={onCommitEdit}
             />
             {ctx.showVectorMasking && (
               <InspectorVectorMaskingControl

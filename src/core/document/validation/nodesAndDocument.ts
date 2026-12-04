@@ -9,6 +9,7 @@ import {
   isNodeLayoutChildConfig,
   isNodeLayoutConfig,
   isNodeStateOverrides,
+  isNodeSurface3D,
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,
@@ -170,6 +171,7 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     (value.blendMode === undefined || isBlendMode(value.blendMode)) &&
     (value.effects === undefined || (Array.isArray(value.effects) && value.effects.length <= 16 && value.effects.every(isVisualEffect))) &&
     (value.cssFilters === undefined || isNodeCssFilters(value.cssFilters)) &&
+    (value.surface3d === undefined || isNodeSurface3D(value.surface3d)) &&
     (value.cursor === undefined || CURSOR_TYPES.has(String(value.cursor))) &&
     (value.pointerEvents === undefined || AUTO_NONE_VALUES.has(String(value.pointerEvents))) &&
     (value.userSelect === undefined || AUTO_NONE_VALUES.has(String(value.userSelect))) &&

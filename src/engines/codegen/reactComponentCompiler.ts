@@ -43,6 +43,7 @@ import {
   VARIANT_VISIBILITY_TRANSITION_MS,
   type VariantAxisMeta,
 } from './reactComponentStylesheet';
+import { buildSurface3DSvgFilterDefsLines } from '../effects3d';
 import {
   buildInlineJsxSvgLines,
   buildShapeTrimOverlayJsxLines,
@@ -638,6 +639,15 @@ export function buildComponentFiles(
   lines.push(`    <div ${rootAttrs.join(' ')}>`);
   if (compMaskDefs.length > 0) {
     lines.push(...compMaskDefs);
+  }
+  const compSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(
+    component.document.nodes,
+    compMaskPrefix,
+    true,
+    '      ',
+  );
+  if (compSurface3DFilterDefs.length > 0) {
+    lines.push(...compSurface3DFilterDefs);
   }
 
   const { roots, childrenByParent } = buildChildrenMap(component.document.nodes);

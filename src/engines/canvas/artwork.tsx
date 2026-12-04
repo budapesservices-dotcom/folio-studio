@@ -60,6 +60,12 @@ import {
   getAncestorGroupSvgTransforms,
   resolveNodeEffectiveSvgTransform,
 } from './transformUtils';
+import {
+  buildSurface3DFilterId,
+  computeSurface3DFilterBleed,
+  computeSurface3DSvgFilterParams,
+  isSurface3DActive,
+} from '../effects3d';
 
 export type PrimitiveNode = Exclude<DesignNode, ComponentInstanceNode>;
 export type InstanceRigPoseMap = Readonly<Record<string, Readonly<DocumentRigPoseInput>>>;
@@ -427,6 +433,105 @@ function NodeStyleDefs({
         );
       }
     }
+
+    if (
+      node.type !== 'group' &&
+      node.type !== 'component-instance' &&
+      isSurface3DActive(node.surface3d)
+    ) {
+      const p = computeSurface3DSvgFilterParams(node.surface3d);
+      if (p.active) {
+        const s3dFilterId = buildSurface3DFilterId(maskPrefix, node.id);
+        const bleed = computeSurface3DFilterBleed(node.surface3d);
+        const strokePad =
+          node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse' || node.type === 'path'
+            ? Math.ceil(node.style.strokeWidth || 0)
+            : 0;
+        const pad = bleed + strokePad;
+        defs.push(
+          <filter
+            key={s3dFilterId}
+            id={s3dFilterId}
+            filterUnits="userSpaceOnUse"
+            x={node.x - pad}
+            y={node.y - pad}
+            width={Math.max(1, node.width) + pad * 2}
+            height={Math.max(1, node.height) + pad * 2}
+            color-interpolation-filters="sRGB"
+          >
+            <feGaussianBlur in="SourceAlpha" stdDeviation={p.blurStdDev} result="s3d_blur" />
+            <feDiffuseLighting
+              in="s3d_blur"
+              surfaceScale={p.surfaceScale}
+              diffuseConstant={p.diffuseConstant}
+              lighting-color={p.lightColor}
+              result="s3d_diff"
+            >
+              <feDistantLight azimuth={p.azimuth} elevation={p.elevation} />
+            </feDiffuseLighting>
+            <feComposite in="s3d_diff" in2="SourceAlpha" operator="in" result="s3d_diff_masked" />
+            <feComponentTransfer in="s3d_diff_masked" result="s3d_diff_soft">
+              <feFuncA type="linear" slope={p.diffuseOpacity} />
+            </feComponentTransfer>
+            <feSpecularLighting
+              in="s3d_blur"
+              surfaceScale={p.surfaceScale}
+              specularConstant={p.specularConstant}
+              specularExponent={p.specularExponent}
+              lighting-color={p.lightColor}
+              result="s3d_spec"
+            >
+              <feDistantLight azimuth={p.azimuth} elevation={p.elevation} />
+            </feSpecularLighting>
+            <feComposite in="s3d_spec" in2="SourceAlpha" operator="in" result="s3d_spec_masked" />
+            <feComponentTransfer in="s3d_spec_masked" result="s3d_spec_soft">
+              <feFuncA type="linear" slope={p.specularOpacity} />
+            </feComponentTransfer>
+            <feGaussianBlur in="SourceAlpha" stdDeviation={p.bevelBlurStdDev} result="s3d_bev_blur" />
+            <feOffset in="s3d_bev_blur" dx={p.bevelHighlightDx} dy={p.bevelHighlightDy} result="s3d_hi_off" />
+            <feComposite in="SourceAlpha" in2="s3d_hi_off" operator="out" result="s3d_hi_edge" />
+            <feFlood flood-color={p.highlightColorRgba} result="s3d_hi_flood" />
+            <feComposite in="s3d_hi_flood" in2="s3d_hi_edge" operator="in" result="s3d_hi_layer" />
+            <feOffset in="s3d_bev_blur" dx={p.bevelShadowDx} dy={p.bevelShadowDy} result="s3d_sh_off" />
+            <feComposite in="SourceAlpha" in2="s3d_sh_off" operator="out" result="s3d_sh_edge" />
+            <feFlood flood-color={p.shadowColorRgba} result="s3d_sh_flood" />
+            <feComposite in="s3d_sh_flood" in2="s3d_sh_edge" operator="in" result="s3d_sh_layer" />
+            <feBlend in="s3d_diff_soft" in2="SourceGraphic" mode="soft-light" result="s3d_lit_raw" />
+            <feComposite in="s3d_lit_raw" in2="SourceAlpha" operator="in" result="s3d_lit_masked" />
+            <feMerge result="s3d_surface_raw">
+              <feMergeNode in="s3d_lit_masked" />
+              <feMergeNode in="s3d_sh_layer" />
+              <feMergeNode in="s3d_hi_layer" />
+              <feMergeNode in="s3d_spec_soft" />
+            </feMerge>
+            <feComposite in="s3d_surface_raw" in2="SourceAlpha" operator="in" result="s3d_surface_final" />
+            {p.outerHighlight && (
+              <>
+                <feGaussianBlur in="SourceAlpha" stdDeviation={p.outerHighlight.blurStdDev} result="s3d_ohi_blur" />
+                <feOffset in="s3d_ohi_blur" dx={p.outerHighlight.dx} dy={p.outerHighlight.dy} result="s3d_ohi_off" />
+                <feFlood flood-color={p.outerHighlight.colorRgba} result="s3d_ohi_flood" />
+                <feComposite in="s3d_ohi_flood" in2="s3d_ohi_off" operator="in" result="s3d_ohi_layer" />
+              </>
+            )}
+            {p.outerShadow && (
+              <>
+                <feGaussianBlur in="SourceAlpha" stdDeviation={p.outerShadow.blurStdDev} result="s3d_osh_blur" />
+                <feOffset in="s3d_osh_blur" dx={p.outerShadow.dx} dy={p.outerShadow.dy} result="s3d_osh_off" />
+                <feFlood flood-color={p.outerShadow.colorRgba} result="s3d_osh_flood" />
+                <feComposite in="s3d_osh_flood" in2="s3d_osh_off" operator="in" result="s3d_osh_layer" />
+              </>
+            )}
+            {(p.outerHighlight || p.outerShadow) && (
+              <feMerge>
+                {p.outerHighlight && <feMergeNode in="s3d_ohi_layer" />}
+                {p.outerShadow && <feMergeNode in="s3d_osh_layer" />}
+                <feMergeNode in="s3d_surface_final" />
+              </feMerge>
+            )}
+          </filter>,
+        );
+      }
+    }
   }
 
   return defs.length > 0 ? <>{defs}</> : null;
@@ -566,6 +671,10 @@ export function NodeShape({
   const filterAttr = !mask && hasSvgFilterEffects(node)
     ? `url(#${buildSvgFilterId(maskPrefix, node.id)})`
     : undefined;
+  const surface3dFilterAttr =
+    !mask && node.type !== 'group' && isSurface3DActive(node.surface3d)
+      ? `url(#${buildSurface3DFilterId(maskPrefix, node.id)})`
+      : undefined;
   const cssFilterStr = !mask ? buildCssFilterString(node.cssFilters) : '';
   const hasBlend = !mask && node.blendMode && node.blendMode !== 'normal';
   const combinedCssFilter = filterAttr && cssFilterStr
@@ -661,6 +770,7 @@ export function NodeShape({
               </text>
             )}
             {renderBackdropBlurOverlay(node, mask, rx, false, cornerRadii)}
+            <g filter={surface3dFilterAttr}>
             {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
               renderBox(undefined, node.x, node.y, node.width, node.height, rx, cornerRadii, {
                 fill: mask
@@ -705,6 +815,7 @@ export function NodeShape({
               </>
             )}
             {renderPerSideBorders(node, node.style.borderSides, mask)}
+            </g>
           </g>
         );
       })()}
@@ -745,7 +856,7 @@ export function NodeShape({
             }
           : undefined;
         return (
-          <>
+          <g filter={surface3dFilterAttr}>
             {renderBackdropBlurOverlay(node, mask, rx, false, cornerRadii)}
             {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
               renderBox(undefined, node.x, node.y, node.width, node.height, rx, cornerRadii, {
@@ -792,7 +903,7 @@ export function NodeShape({
               </>
             )}
             {renderPerSideBorders(node, node.style.borderSides, mask)}
-          </>
+          </g>
         );
       })()}
       {node.type === 'ellipse' && (() => {
@@ -809,7 +920,7 @@ export function NodeShape({
         const strokeDelta = strokeAlign === 'inside' ? sw * 0.5 : strokeAlign === 'outside' ? -sw * 0.5 : 0;
         const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || strokeAlign !== 'center' || trimStroke.active);
         return (
-          <>
+          <g filter={surface3dFilterAttr}>
             {renderBackdropBlurOverlay(node, mask, 0, true)}
             {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
               <ellipse
@@ -864,7 +975,7 @@ export function NodeShape({
                 )}
               </>
             )}
-          </>
+          </g>
         );
       })()}
       {node.type === 'path' && (() => {
@@ -927,7 +1038,8 @@ export function NodeShape({
             )
           : null;
         return (
-          <g transform={`translate(${node.x} ${node.y})`}>
+          <g filter={surface3dFilterAttr}>
+            <g transform={`translate(${node.x} ${node.y})`}>
             {!mask && !node.closed && (
               <path
                 d={pathD}
@@ -978,6 +1090,7 @@ export function NodeShape({
               </>
             )}
             {renderPathArrowheads(node, mask, maskFill)}
+            </g>
           </g>
         );
       })()}
@@ -1005,6 +1118,7 @@ export function NodeShape({
           : undefined;
         return (
           <text
+            filter={surface3dFilterAttr}
             x={xPos}
             y={node.y + verticalOffset}
             fill={mask ? maskFill : node.style.fill}
@@ -1090,7 +1204,7 @@ export function NodeShape({
           drawY = imgNode.y + (nh - drawH) * (posY / 100);
         }
         return (
-          <g>
+          <g filter={surface3dFilterAttr}>
             {href ? (
               <image
                 href={href}

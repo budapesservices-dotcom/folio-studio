@@ -38,6 +38,7 @@ import {
   type DynamicTransformTargets,
 } from './htmlCssCompiler';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
+import { buildSurface3DSvgFilterDefsLines } from '../effects3d';
 import {
   sanitizeCommentLabel,
   sanitizeCssValue,
@@ -273,6 +274,12 @@ function buildPageReactFile(
   lines.push(`    <main className=${escapeTsString(`folio-page-${slug}`)} data-folio-page=${escapeTsString(page.id)}>`);
   if (pageMaskDefs.length > 0) {
     lines.push(...pageMaskDefs);
+  }
+  const pageSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(solvedPageNodes, slug, true, '      ', {
+    morphNodeIds,
+  });
+  if (pageSurface3DFilterDefs.length > 0) {
+    lines.push(...pageSurface3DFilterDefs);
   }
   const pushMultilineJsx = (value: string) => {
     if (!value.includes('\n')) {

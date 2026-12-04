@@ -66,6 +66,7 @@ export {
   isNodeLayoutChildConfig,
   isNodeLayoutConfig,
   isNodeStateOverrides,
+  isNodeSurface3D,
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,

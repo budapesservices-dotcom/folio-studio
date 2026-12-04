@@ -148,6 +148,54 @@ export type VisualEffect =
       visible?: boolean;
     };
 
+export type Surface3DPresetId =
+  | 'custom'
+  | 'soft-clay'
+  | 'glass-rim'
+  | 'tactile-button'
+  | 'hard-emboss'
+  | 'matte-pillow';
+
+export type Surface3DBevelStyle = 'inner' | 'outer' | 'pillow' | 'glass-rim';
+
+export interface Surface3DLighting {
+  /** Light azimuth angle in degrees (0–360; 0=right, 90=bottom, 180=left, 270=top). */
+  azimuth: number;
+  /** Light elevation angle in degrees (5–85). */
+  elevation: number;
+  /** Lighting strength/intensity (0–100). */
+  intensity: number;
+  /** Specular highlight sheen strength (0–100). */
+  specular: number;
+  /** Ambient fill level (0–100). */
+  ambient: number;
+  /** Highlight tint color (CSS hex/rgba). */
+  lightColor: string;
+  /** Shadow tint color (CSS hex/rgba). */
+  shadowColor: string;
+}
+
+export interface Surface3DBevel {
+  style: Surface3DBevelStyle;
+  /** Bevel depth/thickness in px (0–32). */
+  depth: number;
+  /** Bevel softness/spread (0–100). */
+  softness: number;
+  /** Bevel edge strength (0–100). */
+  strength: number;
+}
+
+/**
+ * 3D Surface Lighting & Bevel configuration (Wave A).
+ * Designed to stay backward-compatible and extensible for future Wave B `tilt` and `extrusion` blocks.
+ */
+export interface NodeSurface3D {
+  enabled: boolean;
+  preset?: Surface3DPresetId;
+  lighting: Surface3DLighting;
+  bevel: Surface3DBevel;
+}
+
 export type StrokeAlign = 'inside' | 'center' | 'outside';
 export type ClipMaskMode = 'inside' | 'outside';
 export type DrawMaskMode = 'normal' | 'inside' | 'outside';

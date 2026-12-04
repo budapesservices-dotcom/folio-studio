@@ -19,6 +19,14 @@ import type {
   NodePadding,
 } from '../../core/document/types';
 import { hasActiveTrimPath } from '../../core/document/pathStudio';
+import {
+  buildSurface3DFilterId,
+  emitSurface3DCss,
+  isSurface3DActive,
+  mergeSurface3DBoxShadowIntoDeclarations,
+  nodeNeedsExportSvgSurface3DFilter,
+  shouldUseCssSurface3D,
+} from '../effects3d';
 import { sanitizeCssValue } from './sanitize';
 import {
   getNodeBorderInset,
@@ -794,6 +802,27 @@ export function buildNodeCssDeclarations(
   });
   if (effectAndBlendDecls.length > 0) {
     declarations.push(...effectAndBlendDecls);
+  }
+
+  if (isSurface3DActive(node.surface3d)) {
+    if (!isMorphRenderedAsSvg && shouldUseCssSurface3D(node.type)) {
+      const surface3dCss = emitSurface3DCss(node.surface3d);
+      if (surface3dCss.active && surface3dCss.boxShadowLayers.length > 0) {
+        mergeSurface3DBoxShadowIntoDeclarations(declarations, surface3dCss.boxShadowLayers);
+      }
+    } else if (nodeNeedsExportSvgSurface3DFilter(node, { isMorphRenderedAsSvg })) {
+      const s3dFilterUrl = `url(#${buildSurface3DFilterId(maskPrefix ?? 'page', node.id)})`;
+      const existingFilterIdx = declarations.findIndex((decl) => decl.startsWith('filter:'));
+      if (existingFilterIdx >= 0) {
+        const existingVal = declarations[existingFilterIdx]
+          .replace(/^filter:\s*/i, '')
+          .replace(/;\s*$/, '')
+          .trim();
+        declarations[existingFilterIdx] = `filter: ${s3dFilterUrl} ${existingVal};`;
+      } else {
+        declarations.push(`filter: ${s3dFilterUrl};`);
+      }
+    }
   }
 
   return declarations;

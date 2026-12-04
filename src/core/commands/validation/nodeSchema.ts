@@ -23,6 +23,7 @@ import {
   isNodeLayoutChildConfig,
   isNodeLayoutConfig,
   isNodeStateOverrides,
+  isNodeSurface3D,
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,
@@ -39,7 +40,7 @@ import {
 
 const COMMON_NODE_KEYS = [
   'id', 'name', 'type', 'x', 'y', 'width', 'height', 'rotation',
-  'opacity', 'blendMode', 'effects', 'cssFilters', 'visible', 'locked', 'aspectRatioLocked', 'excludeFromAutoHeight', 'layerColor', 'parentId', 'onCanvas', 'clipMaskBaseId',
+  'opacity', 'blendMode', 'effects', 'cssFilters', 'surface3d', 'visible', 'locked', 'aspectRatioLocked', 'excludeFromAutoHeight', 'layerColor', 'parentId', 'onCanvas', 'clipMaskBaseId',
   'clipMaskMode', 'drawMode',
   'semanticTag', 'ariaLabel', 'href', 'linkTarget', 'htmlId', 'className',
   'cursor', 'pointerEvents', 'userSelect', 'transition', 'stateOverrides',
@@ -100,6 +101,7 @@ export function isDesignNodeData(value: unknown): value is DesignNode {
     (value.blendMode !== undefined && !isBlendMode(value.blendMode)) ||
     (value.effects !== undefined && !isValidEffectsList(value.effects)) ||
     (value.cssFilters !== undefined && !isNodeCssFilters(value.cssFilters)) ||
+    (value.surface3d !== undefined && !isNodeSurface3D(value.surface3d)) ||
     typeof value.visible !== 'boolean' ||
     typeof value.locked !== 'boolean' ||
     (value.aspectRatioLocked !== undefined && typeof value.aspectRatioLocked !== 'boolean') ||

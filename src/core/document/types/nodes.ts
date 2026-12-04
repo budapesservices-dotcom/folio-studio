@@ -14,6 +14,7 @@ import type {
   NodeCssFilters,
   NodeCursorType,
   NodeStateOverride,
+  NodeSurface3D,
   NodeTokenBindings,
   NodeTransitionConfig,
   PathStyle,
@@ -82,6 +83,8 @@ export interface NodeBase {
   effects?: VisualEffect[];
   /** Optional CSS image/element filters (brightness, contrast, saturate, grayscale). */
   cssFilters?: NodeCssFilters;
+  /** Optional 3D Surface Lighting & Bevel/Emboss configuration (undefined = disabled). */
+  surface3d?: NodeSurface3D;
   /** Optional web interaction properties (cursor, pointer-events, user-select). */
   cursor?: NodeCursorType;
   pointerEvents?: 'auto' | 'none';

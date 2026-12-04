@@ -126,6 +126,38 @@ export function isNodeCssFilters(value: unknown): boolean {
   );
 }
 
+const SURFACE_3D_PRESET_VALUES = new Set([
+  'custom',
+  'soft-clay',
+  'glass-rim',
+  'tactile-button',
+  'hard-emboss',
+  'matte-pillow',
+]);
+const SURFACE_3D_BEVEL_STYLE_VALUES = new Set(['inner', 'outer', 'pillow', 'glass-rim']);
+
+export function isNodeSurface3D(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (typeof value.enabled !== 'boolean') return false;
+  if (value.preset !== undefined && !SURFACE_3D_PRESET_VALUES.has(String(value.preset))) return false;
+  if (!isRecord(value.lighting) || !isRecord(value.bevel)) return false;
+  const lighting = value.lighting;
+  const bevel = value.bevel;
+  return (
+    isFiniteNumber(lighting.azimuth) && lighting.azimuth >= -360 && lighting.azimuth <= 720 &&
+    isFiniteNumber(lighting.elevation) && lighting.elevation >= 0 && lighting.elevation <= 90 &&
+    isFiniteNumber(lighting.intensity) && lighting.intensity >= 0 && lighting.intensity <= 100 &&
+    isFiniteNumber(lighting.specular) && lighting.specular >= 0 && lighting.specular <= 100 &&
+    isFiniteNumber(lighting.ambient) && lighting.ambient >= 0 && lighting.ambient <= 100 &&
+    isString(lighting.lightColor) && lighting.lightColor.length > 0 && lighting.lightColor.length <= 128 &&
+    isString(lighting.shadowColor) && lighting.shadowColor.length > 0 && lighting.shadowColor.length <= 128 &&
+    SURFACE_3D_BEVEL_STYLE_VALUES.has(String(bevel.style)) &&
+    isFiniteNumber(bevel.depth) && bevel.depth >= 0 && bevel.depth <= 64 &&
+    isFiniteNumber(bevel.softness) && bevel.softness >= 0 && bevel.softness <= 100 &&
+    isFiniteNumber(bevel.strength) && bevel.strength >= 0 && bevel.strength <= 100
+  );
+}
+
 export function isNodeLayoutConfig(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return (

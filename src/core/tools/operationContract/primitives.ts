@@ -30,6 +30,7 @@ export const COMMON_NODE_KEYS = [
   'blendMode',
   'effects',
   'cssFilters',
+  'surface3d',
   'visible',
   'locked',
   'aspectRatioLocked',

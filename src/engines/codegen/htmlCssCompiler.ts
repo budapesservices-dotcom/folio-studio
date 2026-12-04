@@ -89,6 +89,10 @@ import {
   buildNodeCssDeclarations,
   buildNodePseudoStateCssRules,
 } from './nodeCssBuilder';
+import {
+  buildSurface3DSpecularOverlayRule,
+  buildSurface3DSvgFilterDefsLines,
+} from '../effects3d';
 
 export {
   getNodeBorderInset,
@@ -447,6 +451,16 @@ export function compilePageHtmlCss(
         : { nodeId: node.id, nodeName: node.name, pageId: page.id, category: 'mapped' },
       cssMappings,
     );
+
+    const isMorphRenderedAsSvg =
+      (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') &&
+      Boolean(morphNodeIds?.has(emittedId));
+    if (!isMorphRenderedAsSvg) {
+      const specularOverlayRule = buildSurface3DSpecularOverlayRule(selector, node.surface3d, node.type);
+      if (specularOverlayRule) {
+        pushCssRule(cssLines, specularOverlayRule.selector, [...specularOverlayRule.declarations]);
+      }
+    }
 
     const pseudoRules = buildNodePseudoStateCssRules(node, selector);
     for (const rule of pseudoRules) {
@@ -817,6 +831,13 @@ export function compilePageHtmlCss(
             tokens,
           },
         );
+        const childSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(
+          resolvedChildren,
+          `${slug}-${childPrefix}`,
+          false,
+          needsScale ? `${indent}    ` : `${indent}  `,
+          { morphNodeIds, idPrefix: childPrefix },
+        );
         htmlBodyLines.push(`${indent}<${wrapperTag} ${attrs.join(' ')}>`);
         if (needsScale) {
           const innerClass = `${className}__inner`;
@@ -830,6 +851,9 @@ export function compilePageHtmlCss(
           htmlBodyLines.push(`${indent}  <div class="${escapeAttr(innerClass)}">`);
           if (childMaskDefs.length > 0) {
             htmlBodyLines.push(...childMaskDefs);
+          }
+          if (childSurface3DFilterDefs.length > 0) {
+            htmlBodyLines.push(...childSurface3DFilterDefs);
           }
           for (const child of childMap.roots) {
             emitNodeHtml(
@@ -852,6 +876,9 @@ export function compilePageHtmlCss(
         } else {
           if (childMaskDefs.length > 0) {
             htmlBodyLines.push(...childMaskDefs);
+          }
+          if (childSurface3DFilterDefs.length > 0) {
+            htmlBodyLines.push(...childSurface3DFilterDefs);
           }
           for (const child of childMap.roots) {
             emitNodeHtml(
@@ -984,6 +1011,12 @@ export function compilePageHtmlCss(
   });
   if (pageMaskDefs.length > 0) {
     htmlBodyLines.push(...pageMaskDefs);
+  }
+  const pageSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(solvedNodes, slug, false, '    ', {
+    morphNodeIds,
+  });
+  if (pageSurface3DFilterDefs.length > 0) {
+    htmlBodyLines.push(...pageSurface3DFilterDefs);
   }
   const emptyVisited = new Set<string>();
   for (const root of roots) {

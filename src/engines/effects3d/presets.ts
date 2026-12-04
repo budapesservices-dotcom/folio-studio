@@ -1,0 +1,143 @@
+import {
+  clampSurface3D,
+  type NodeSurface3D,
+  type Surface3DPresetDefinition,
+  type Surface3DPresetId,
+} from './types';
+
+/**
+ * 5 refined, contemporary 3D & Lighting presets tuned for clean modern UI,
+ * product cards, tactile buttons, and glass surfaces (top-left studio key light).
+ */
+export const SURFACE_3D_PRESETS: readonly Surface3DPresetDefinition[] = Object.freeze([
+  {
+    id: 'soft-clay',
+    label: 'Soft Clay',
+    description: 'Smooth sculpted clay depth with warm top-left diffuse shading.',
+    lighting: Object.freeze({
+      azimuth: 225,
+      elevation: 52,
+      intensity: 64,
+      specular: 26,
+      ambient: 46,
+      lightColor: '#FFFFFF',
+      shadowColor: '#0F172A',
+    }),
+    bevel: Object.freeze({
+      style: 'inner',
+      depth: 11,
+      softness: 68,
+      strength: 50,
+    }),
+  },
+  {
+    id: 'glass-rim',
+    label: 'Glass Rim',
+    description: 'Crisp specular edge catchlight with translucent frosted rim.',
+    lighting: Object.freeze({
+      azimuth: 220,
+      elevation: 40,
+      intensity: 74,
+      specular: 78,
+      ambient: 26,
+      lightColor: '#F8FAFC',
+      shadowColor: '#0B1324',
+    }),
+    bevel: Object.freeze({
+      style: 'glass-rim',
+      depth: 4,
+      softness: 26,
+      strength: 66,
+    }),
+  },
+  {
+    id: 'tactile-button',
+    label: 'Tactile Button',
+    description: 'Elevated pressable control with crisp top lip and grounded drop.',
+    lighting: Object.freeze({
+      azimuth: 250,
+      elevation: 46,
+      intensity: 70,
+      specular: 44,
+      ambient: 34,
+      lightColor: '#FFFFFF',
+      shadowColor: '#090D16',
+    }),
+    bevel: Object.freeze({
+      style: 'outer',
+      depth: 6,
+      softness: 38,
+      strength: 62,
+    }),
+  },
+  {
+    id: 'hard-emboss',
+    label: 'Hard Emboss',
+    description: 'Defined architectural chamfer with high-contrast directional rim.',
+    lighting: Object.freeze({
+      azimuth: 225,
+      elevation: 32,
+      intensity: 82,
+      specular: 58,
+      ambient: 20,
+      lightColor: '#FFFFFF',
+      shadowColor: '#020617',
+    }),
+    bevel: Object.freeze({
+      style: 'inner',
+      depth: 5,
+      softness: 16,
+      strength: 78,
+    }),
+  },
+  {
+    id: 'matte-pillow',
+    label: 'Matte Pillow',
+    description: 'Velvety dual-bevel cushion with low glare and plush perimeter depth.',
+    lighting: Object.freeze({
+      azimuth: 230,
+      elevation: 58,
+      intensity: 56,
+      specular: 16,
+      ambient: 54,
+      lightColor: '#F8FAFC',
+      shadowColor: '#1E293B',
+    }),
+    bevel: Object.freeze({
+      style: 'pillow',
+      depth: 12,
+      softness: 76,
+      strength: 52,
+    }),
+  },
+]);
+
+const PRESET_BY_ID = new Map<Exclude<Surface3DPresetId, 'custom'>, Surface3DPresetDefinition>(
+  SURFACE_3D_PRESETS.map((preset) => [preset.id, preset]),
+);
+
+export function getSurface3DPreset(
+  presetId: Exclude<Surface3DPresetId, 'custom'>,
+): Surface3DPresetDefinition {
+  return PRESET_BY_ID.get(presetId) ?? SURFACE_3D_PRESETS[0];
+}
+
+export function createSurface3DFromPreset(
+  presetId: Exclude<Surface3DPresetId, 'custom'>,
+  enabled = true,
+): NodeSurface3D {
+  const preset = getSurface3DPreset(presetId);
+  return clampSurface3D({
+    enabled,
+    preset: preset.id,
+    lighting: { ...preset.lighting },
+    bevel: { ...preset.bevel },
+  });
+}
+
+export function applySurface3DPreset(
+  presetId: Exclude<Surface3DPresetId, 'custom'>,
+  current?: NodeSurface3D,
+): NodeSurface3D {
+  return createSurface3DFromPreset(presetId, current?.enabled ?? true);
+}
