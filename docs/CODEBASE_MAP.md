@@ -63,6 +63,34 @@ Fast navigation guide for engineers and AI sessions. Start here instead of scann
 - `validation/projectAndComponents.ts` — project, page, application, document size/background, component lifecycle & contract payloads
 - `validation/systemsAndAssets.ts` — design tokens, code modules, Node Logic, animations, state machines, rigs, and asset upsert payloads
 
+## 2d. Animation Evaluator Map (`src/engines/animation/evaluator/`)
+
+`src/engines/animation/evaluator.ts` is a barrel re-export. Read only the motion domain file you need:
+
+- `evaluator/math.ts` — shared ID generation, clamping, rounding, and hex channel helpers
+- `evaluator/properties.ts` — `ANIMATABLE_PROPERTIES`, `ANIMATABLE_PROPERTY_META`, default node value extraction
+- `evaluator/interpolation.ts` — `interpolateColor`, `sortKeyframes`, `evaluateTrackAtTime`, `evaluateClipAtTime`, Motion Path lock checks
+- `evaluator/poseApplication.ts` — `applyAnimatedPosesToDocument` (non-destructive transform, style, morph, effects & CSS filter overlay)
+- `evaluator/clipCrud.ts` — clip creation, duration/settings clamping, track & keyframe CRUD
+- `evaluator/keyframeCapture.ts` — snapshot capture, property diamond toggle, morph presets, Auto-Key diff capture
+- `evaluator/layerOperations.ts` — `groupClipTracksByNode`, bulk layer keyframe move/delete/remove/easing
+- `evaluator/motionPathAuthoring.ts` — Motion Path bindings, X/Y track upgrade, staggered multi-object motion paths
+- `evaluator/trimPathAuthoring.ts` — Trim Path presets (`draw-in`, `draw-out`, `traveling-dash`), staggered trim reveals, trim modes
+- `evaluator/presets.ts` — `MOTION_PRESETS`, `buildPresetClipForPage`, `createStarterHeroEntranceClip`
+- `evaluator/runtimeEvaluation.ts` — multi-clip, component-instance, and unified rig+motion (`evaluateDocumentWithRigsAtTime`) evaluation
+
+## 2e. Node Logic Graph Helpers Map (`src/app/workspace/nodeLogic/`)
+
+`src/app/workspace/nodeLogicGraphHelpers.ts` is a barrel re-export. Read only the Node Logic helper file you need (all zero-DOM, framework-independent):
+
+- `nodeLogic/geometry.ts` — node/port dimension constants, source node reference helpers, port/wire/frame geometry, marquee selection, fit-view transform, `LOGIC_CATALOG_LIST`
+- `nodeLogic/connections.ts` — port compatibility checks (`canConnectLogicPorts`), snap-port matching, connection add/remove/repatch mutations
+- `nodeLogic/mutations.ts` — node CRUD/movement, Smart Logic Frame CRUD/membership sync, variable CRUD, network settings, legacy node migration
+- `nodeLogic/summaries.ts` — concise human-readable `getLogicNodeSummary` formatting for canvas cards
+- `nodeLogic/presets.ts` — `LOGIC_PRESETS` catalog and `createLogicPresetGraph` builders (`click-counter`, `toggle-visibility`, `theme-switcher`, `api-fetch-list`)
+- `nodeLogic/autoArrange.ts` — deterministic topological `autoArrangeLogicGraph` layout with Smart Frame bounding-box reflow
+- `nodeLogic/ownership.ts` — page/component owner-scoped graph resolution, breadcrumbs, empty owner graph & component variant toggle starter builders
+
 ## 3. Domain Entry Points & Targeted Tests
 
 Run targeted tests first (`npx vitest run <file>`) before running the full suite.
@@ -73,10 +101,10 @@ Run targeted tests first (`npx vitest run <file>`) before running the full suite
 | Native Commands & Store | `src/core/commands/validation.ts`, `src/app/nativeCommandExecutor.ts`, `src/app/editorStore.ts`, `src/app/mainCanvasCommandClient.ts` | `tests/nativeCommandCore.test.ts`, `tests/nativeCommandPhase2.test.ts`, `tests/commandValidationModularization.test.ts`, `tests/p03SubsystemBoundaries.test.ts` |
 | Canvas, Tools & Snapping | `src/engines/canvas/Canvas.tsx`, `geometryEngine.ts`, `snappingEngine.ts`, `tools/studioRegistry.ts` | `tests/canvas.test.ts`, `tests/canvas-tools.test.ts`, `tests/unifiedSnappingEngine.test.tsx`, `tests/vectorTools.test.ts` |
 | Components & Tokens | `src/core/document/components.ts`, `tokens.ts`, `src/app/componentCanvasSync.ts` | `tests/componentOverrides.test.ts`, `tests/componentCanvasSync.test.ts`, `tests/designTokensAndComponentContract.test.ts` |
-| Motion & Path Studio | `src/engines/animation/evaluator.ts`, `codegen.ts`, `src/core/document/pathStudio.ts`, `pathMorph.ts` | `tests/motionEngine.test.ts`, `tests/motionRuntimeFoundation.test.ts`, `tests/pathStudio.test.ts`, `tests/shapeMorphEngine.test.ts` |
+| Motion & Path Studio | `src/engines/animation/evaluator.ts`, `codegen.ts`, `src/core/document/pathStudio.ts`, `pathMorph.ts` | `tests/motionEngine.test.ts`, `tests/motionRuntimeFoundation.test.ts`, `tests/animationEvaluatorModularization.test.ts`, `tests/pathStudio.test.ts`, `tests/shapeMorphEngine.test.ts` |
 | Bone & Rig (FK / IK) | `src/engines/rig/fkEvaluator.ts`, `ikSolver.ts`, `rigAuthoring.ts`, `src/engines/animation/boneAnimation.ts` | `tests/boneRigFoundation.test.ts`, `tests/boneEditorPhase2b.test.tsx`, `tests/boneAnimationTimelinePhase2c.test.tsx`, `tests/boneIkPhase2d.test.tsx` |
 | State Machine | `src/core/document/stateMachineModel.ts`, `src/engines/animation/stateMachineEvaluator.ts`, `stateMachineCodegen.ts` | `tests/stateMachinePhase2e1.test.ts`, `tests/stateMachineEditorModel.test.ts`, `tests/stateMachinePhase2e3.test.ts` |
-| Node Logic | `src/engines/prototype/runtime.ts`, `validator.ts`, `livePreviewCodegen.ts`, `reactLogicCodegen.ts` | `tests/nodeLogicEngine.test.ts`, `tests/nodeLogicFrames.test.ts`, `tests/nodeLogicPhase2Parity.test.ts` |
+| Node Logic | `src/engines/prototype/runtime.ts`, `validator.ts`, `livePreviewCodegen.ts`, `reactLogicCodegen.ts`, `src/app/workspace/nodeLogicGraphHelpers.ts` | `tests/nodeLogicEngine.test.ts`, `tests/nodeLogicFrames.test.ts`, `tests/nodeLogicPhase2Parity.test.ts`, `tests/nodeLogicGraphHelpersModularization.test.ts` |
 | Codegen & Export | `src/engines/codegen/htmlCssCompiler.ts`, `reactCompiler.ts`, `mappedSync.ts`, `projectBundle.ts` | `tests/codeEngineAndMapping.test.ts`, `tests/reactExportReliabilityAudit.test.ts`, `tests/projectExport.test.ts` |
 | Workspace Shell & Inspector | `src/app/App.tsx`, `src/app/InspectorPanel.tsx`, `src/app/workspace/LayersPanel.tsx` | `tests/workspaceModules.test.ts`, `tests/inspectorModularization.test.tsx`, `tests/contextualInspector.test.tsx` |
 
