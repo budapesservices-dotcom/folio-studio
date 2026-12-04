@@ -49,7 +49,6 @@ export function MotionExportModal({
   onNotice,
   onClose,
 }: MotionExportModalProps) {
-  const portalHost = useStudioPortalContainer();
   const [selectedClipId, setSelectedClipId] = useState<string>(activeClip?.id ?? pageClips[0]?.id ?? '');
   const [format, setFormat] = useState<MotionExportFormatId>('mp4');
   const [resolution, setResolution] = useState<MotionExportResolutionId>('canvas');
@@ -77,6 +76,7 @@ export function MotionExportModal({
   const [progress, setProgress] = useState<MotionExportProgress | null>(null);
   const [lastResult, setLastResult] = useState<MotionExportResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const portalHost = useStudioPortalContainer();
 
   const abortRef = useRef<AbortController | null>(null);
 

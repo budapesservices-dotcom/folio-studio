@@ -1,44 +1,75 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const hookState = vi.hoisted(() => ({
-  slots: [] as unknown[],
-  refs: [] as Array<{ current: unknown }>,
-  cursor: 0,
-  refCursor: 0,
-  reset() {
-    this.slots = [];
-    this.refs = [];
-    this.cursor = 0;
-    this.refCursor = 0;
-  },
-  beginRender() {
-    this.cursor = 0;
-    this.refCursor = 0;
-  },
-}));
+const hookState = vi.hoisted(() => {
+  const buckets = new Map<
+    string,
+    { slots: unknown[]; refs: Array<{ current: unknown }>; cursor: number; refCursor: number }
+  >();
+  let activeScope = 'root';
+
+  const getBucket = (scope: string) => {
+    let bucket = buckets.get(scope);
+    if (!bucket) {
+      bucket = { slots: [], refs: [], cursor: 0, refCursor: 0 };
+      buckets.set(scope, bucket);
+    }
+    return bucket;
+  };
+
+  return {
+    getCurrentBucket() {
+      return getBucket(activeScope);
+    },
+    reset() {
+      buckets.clear();
+      activeScope = 'root';
+    },
+    beginRender() {
+      for (const bucket of buckets.values()) {
+        bucket.cursor = 0;
+        bucket.refCursor = 0;
+      }
+      activeScope = 'root';
+    },
+    withScope<T>(scopeKey: string, render: () => T): T {
+      const prev = activeScope;
+      activeScope = scopeKey;
+      const bucket = getBucket(scopeKey);
+      bucket.cursor = 0;
+      bucket.refCursor = 0;
+      try {
+        return render();
+      } finally {
+        activeScope = prev;
+      }
+    },
+  };
+});
 
 const hookMocks = vi.hoisted(() => ({
   useState: vi.fn((initial: unknown) => {
-    const idx = hookState.cursor++;
-    if (!(idx in hookState.slots)) {
-      hookState.slots[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+    const bucket = hookState.getCurrentBucket();
+    const idx = bucket.cursor++;
+    if (!(idx in bucket.slots)) {
+      bucket.slots[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
     }
     const setValue = (next: unknown) => {
-      hookState.slots[idx] =
+      bucket.slots[idx] =
         typeof next === 'function'
-          ? (next as (prev: unknown) => unknown)(hookState.slots[idx])
+          ? (next as (prev: unknown) => unknown)(bucket.slots[idx])
           : next;
     };
-    return [hookState.slots[idx], setValue];
+    return [bucket.slots[idx], setValue];
   }),
   useEffect: vi.fn(),
   useLayoutEffect: vi.fn(),
   useRef: vi.fn((initial: unknown) => {
-    const idx = hookState.refCursor++;
-    if (!(idx in hookState.refs)) {
-      hookState.refs[idx] = { current: initial };
+    const bucket = hookState.getCurrentBucket();
+    const idx = bucket.refCursor++;
+    if (!(idx in bucket.refs)) {
+      bucket.refs[idx] = { current: initial };
     }
-    return hookState.refs[idx];
+    return bucket.refs[idx];
   }),
   useMemo: vi.fn((factory: () => unknown) => factory()),
   useCallback: vi.fn((fn: unknown) => fn),
@@ -73,33 +104,14 @@ import {
 } from '../src/engines/animation';
 import timelineViewSource from '../src/app/workspace/MotionTimelineView.tsx?raw';
 import timelinePanelSource from '../src/app/workspace/MotionTimelinePanel.tsx?raw';
-
-interface VNodeLike {
-  type?: unknown;
-  props?: Record<string, unknown>;
-}
+import {
+  expandPreactVNode,
+  isPreactPortalVNode,
+  type VNodeLike,
+} from './helpers/preactPortalHarness';
 
 function expandVNode(node: unknown, skipComponents?: ReadonlySet<unknown>): unknown {
-  if (!node || typeof node !== 'object') return node;
-  if (Array.isArray(node)) return node.map((item) => expandVNode(item, skipComponents));
-  const vnode = node as VNodeLike;
-  if (typeof vnode.type === 'function') {
-    if (skipComponents?.has(vnode.type)) {
-      return vnode;
-    }
-    const rendered = (vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props ?? {});
-    return expandVNode(rendered, skipComponents);
-  }
-  if (vnode.props && 'children' in vnode.props) {
-    return {
-      ...vnode,
-      props: {
-        ...vnode.props,
-        children: expandVNode(vnode.props.children, skipComponents),
-      },
-    };
-  }
-  return vnode;
+  return expandPreactVNode(node, { skipComponents, hooks: hookState });
 }
 
 function findAll(node: unknown, predicate: (vnode: VNodeLike) => boolean, out: VNodeLike[] = []): VNodeLike[] {
@@ -508,6 +520,24 @@ describe('MotionTimelineView — One-Shot Refactoring', () => {
     expect(hookMocks.useRef).not.toHaveBeenCalled();
     expect(hookMocks.useMemo).not.toHaveBeenCalled();
     expect(hookMocks.useCallback).not.toHaveBeenCalled();
+
+    // When controller supplies a fullscreen/body portalHost prop, menus mount via Preact Portal without invoking hooks
+    const fakePortalHost = { tagName: 'DIV' } as unknown as HTMLElement;
+    const { props: portalProps } = buildViewProps({
+      header: {
+        presetsOpen: true,
+        presetsCoords: { x: 40, y: 80 },
+        moreOpen: true,
+        moreCoords: { x: 420, y: 80 },
+      },
+    });
+    const rawPortalTree = MotionTimelineView({ ...portalProps, portalHost: fakePortalHost });
+    const portalNodes = findAll(rawPortalTree, (node) => isPreactPortalVNode(node));
+    expect(portalNodes).toHaveLength(2);
+    expect(portalNodes.every((node) => node.containerInfo === fakePortalHost)).toBe(true);
+    const expandedPortalTree = expandVNode(rawPortalTree);
+    expect(findByTestId(expandedPortalTree, 'motion-presets-menu')).not.toBeNull();
+    expect(findByTestId(expandedPortalTree, 'motion-more-menu')).not.toBeNull();
   });
 
   it('renders header controls, scope badge, presets/more menus, playback transport, Auto-Key, Morph, Export, and Close', () => {

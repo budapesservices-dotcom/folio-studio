@@ -19,7 +19,6 @@ import {
   MotionGraphEditor,
   type MotionGraphEditorProps,
 } from './MotionGraphEditor';
-import { useStudioPortalContainer } from '../../shared/ui/portalHost';
 import {
   MotionTimelineMorphInspector,
   type MotionTimelineMorphInspectorProps,
@@ -188,6 +187,7 @@ export interface MotionTimelineContextMenuViewProps {
 }
 
 export interface MotionTimelineViewProps {
+  portalHost?: HTMLElement | null;
   dock: MotionTimelineDockProps;
   header: MotionTimelineHeaderProps;
   pathStudio: {
@@ -203,6 +203,7 @@ export interface MotionTimelineViewProps {
 }
 
 export function MotionTimelineView({
+  portalHost = null,
   dock,
   header,
   pathStudio,
@@ -213,7 +214,6 @@ export function MotionTimelineView({
   graphEditor,
   contextMenu,
 }: MotionTimelineViewProps) {
-  const portalHost = useStudioPortalContainer();
   const presetsList = header.presets ?? MOTION_PRESETS;
   const inspectorState = inspector.state;
 

@@ -3,6 +3,7 @@ import { getStudioPortalContainer } from '../src/shared/ui/portalHost';
 import toolOptionsBarSource from '../src/app/ToolOptionsBar.tsx?raw';
 import inspectorInteractiveStateSource from '../src/app/workspace/InspectorInteractiveStateSection.tsx?raw';
 import studioContextMenuSource from '../src/shared/ui/StudioContextMenu.tsx?raw';
+import motionTimelinePanelSource from '../src/app/workspace/MotionTimelinePanel.tsx?raw';
 import motionTimelineViewSource from '../src/app/workspace/MotionTimelineView.tsx?raw';
 import motionGraphEditorSource from '../src/app/workspace/MotionGraphEditor.tsx?raw';
 import motionExportModalSource from '../src/app/workspace/MotionExportModal.tsx?raw';
@@ -81,7 +82,7 @@ describe('Fullscreen-safe Studio Portal Host', () => {
       ['ToolOptionsBar.tsx', toolOptionsBarSource],
       ['InspectorInteractiveStateSection.tsx', inspectorInteractiveStateSource],
       ['StudioContextMenu.tsx', studioContextMenuSource],
-      ['MotionTimelineView.tsx', motionTimelineViewSource],
+      ['MotionTimelinePanel.tsx', motionTimelinePanelSource],
       ['MotionGraphEditor.tsx', motionGraphEditorSource],
       ['MotionExportModal.tsx', motionExportModalSource],
       ['CanvasWindows.tsx', canvasWindowsSource],
@@ -93,5 +94,11 @@ describe('Fullscreen-safe Studio Portal Host', () => {
         /createPortal\([\s\S]*?,\s*document\.body\s*,?\s*\)/,
       );
     }
+
+    // MotionTimelineView stays stateless/hook-free and receives portalHost from MotionTimelinePanel
+    expect(motionTimelinePanelSource).toContain('portalHost={portalHost}');
+    expect(motionTimelineViewSource).not.toContain('useStudioPortalContainer');
+    expect(motionTimelineViewSource).toContain('portalHost ? createPortal(');
+    expect(motionTimelineViewSource).not.toMatch(/createPortal\([\s\S]*?,\s*document\.body\s*,?\s*\)/);
   });
 });

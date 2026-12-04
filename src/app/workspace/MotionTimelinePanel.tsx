@@ -67,6 +67,7 @@ import {
   MotionTimelineView,
   type MotionTimelineInspectorState,
 } from './MotionTimelineView';
+import { useStudioPortalContainer } from '../../shared/ui/portalHost';
 import type { MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
 import { BoneAnimationTimeline, type TimelineWorkspaceMode } from './BoneAnimationTimeline';
 import { StateMachinePanel } from './StateMachinePanel';
@@ -257,6 +258,7 @@ export function MotionTimelinePanel({
   const [timelineMode, setTimelineMode] = useState<TimelineWorkspaceMode>(() =>
     boneTimeline && boneRigCount > 0 ? 'bones' : 'motion',
   );
+  const portalHost = useStudioPortalContainer();
   const handleChangeTimelineMode = (nextMode: TimelineWorkspaceMode) => {
     if (nextMode !== 'state-machine' && stateMachine?.isLivePlaying) {
       stateMachine.stopLivePlay();
@@ -1604,6 +1606,7 @@ export function MotionTimelinePanel({
 
   return (
     <MotionTimelineView
+      portalHost={portalHost}
       dock={{
         pathStudioOpen,
         onKeyDown: handleDockKeyDown,
