@@ -91,6 +91,17 @@ Fast navigation guide for engineers and AI sessions. Start here instead of scann
 - `nodeLogic/autoArrange.ts` — deterministic topological `autoArrangeLogicGraph` layout with Smart Frame bounding-box reflow
 - `nodeLogic/ownership.ts` — page/component owner-scoped graph resolution, breadcrumbs, empty owner graph & component variant toggle starter builders
 
+## 2f. Path Morph Engine Map (`src/core/document/pathMorph/`)
+
+`src/core/document/pathMorph.ts` is a barrel re-export. Read only the morph domain file you need (all framework-independent):
+
+- `pathMorph/types.ts` — public types, `MAX_MORPH_*` constants, `MORPH_SHAPE_PRESETS`, anchor encode/decode helpers
+- `pathMorph/contourMath.ts` — signed area, cubic Bezier arc length, de Casteljau subdivision/resampling, cyclic shift alignment, `Float64Array` buffer packing
+- `pathMorph/validation.ts` — `checkNodeMorphSupport`, `checkMorphPairCompatibility`, snapshot parse/serialize/option patching
+- `pathMorph/presetsAndExtraction.ts` — built-in shape preset builders (`createMorphPresetSnapshot`) and non-destructive `extractMorphSnapshotFromNode`
+- `pathMorph/prepareAndCache.ts` — single/multi-contour preparation (`prepareMorphPair`) and bounded LRU cache (`getMorphCacheStats`, `clearMorphPairCache`)
+- `pathMorph/evaluation.ts` — zero-parse buffer lerp (`evaluatePreparedMorphPairToAnchors`, `evaluatePreparedMorphPairToGeometry`), `interpolatePathMorph`, non-destructive node projection
+
 ## 3. Domain Entry Points & Targeted Tests
 
 Run targeted tests first (`npx vitest run <file>`) before running the full suite.
@@ -101,7 +112,7 @@ Run targeted tests first (`npx vitest run <file>`) before running the full suite
 | Native Commands & Store | `src/core/commands/validation.ts`, `src/app/nativeCommandExecutor.ts`, `src/app/editorStore.ts`, `src/app/mainCanvasCommandClient.ts` | `tests/nativeCommandCore.test.ts`, `tests/nativeCommandPhase2.test.ts`, `tests/commandValidationModularization.test.ts`, `tests/p03SubsystemBoundaries.test.ts` |
 | Canvas, Tools & Snapping | `src/engines/canvas/Canvas.tsx`, `geometryEngine.ts`, `snappingEngine.ts`, `tools/studioRegistry.ts` | `tests/canvas.test.ts`, `tests/canvas-tools.test.ts`, `tests/unifiedSnappingEngine.test.tsx`, `tests/vectorTools.test.ts` |
 | Components & Tokens | `src/core/document/components.ts`, `tokens.ts`, `src/app/componentCanvasSync.ts` | `tests/componentOverrides.test.ts`, `tests/componentCanvasSync.test.ts`, `tests/designTokensAndComponentContract.test.ts` |
-| Motion & Path Studio | `src/engines/animation/evaluator.ts`, `codegen.ts`, `src/core/document/pathStudio.ts`, `pathMorph.ts` | `tests/motionEngine.test.ts`, `tests/motionRuntimeFoundation.test.ts`, `tests/animationEvaluatorModularization.test.ts`, `tests/pathStudio.test.ts`, `tests/shapeMorphEngine.test.ts` |
+| Motion & Path Studio | `src/engines/animation/evaluator.ts`, `codegen.ts`, `src/core/document/pathStudio.ts`, `pathMorph.ts` | `tests/motionEngine.test.ts`, `tests/motionRuntimeFoundation.test.ts`, `tests/animationEvaluatorModularization.test.ts`, `tests/pathStudio.test.ts`, `tests/shapeMorphEngine.test.ts`, `tests/pathMorphModularization.test.ts` |
 | Bone & Rig (FK / IK) | `src/engines/rig/fkEvaluator.ts`, `ikSolver.ts`, `rigAuthoring.ts`, `src/engines/animation/boneAnimation.ts` | `tests/boneRigFoundation.test.ts`, `tests/boneEditorPhase2b.test.tsx`, `tests/boneAnimationTimelinePhase2c.test.tsx`, `tests/boneIkPhase2d.test.tsx` |
 | State Machine | `src/core/document/stateMachineModel.ts`, `src/engines/animation/stateMachineEvaluator.ts`, `stateMachineCodegen.ts` | `tests/stateMachinePhase2e1.test.ts`, `tests/stateMachineEditorModel.test.ts`, `tests/stateMachinePhase2e3.test.ts` |
 | Node Logic | `src/engines/prototype/runtime.ts`, `validator.ts`, `livePreviewCodegen.ts`, `reactLogicCodegen.ts`, `src/app/workspace/nodeLogicGraphHelpers.ts` | `tests/nodeLogicEngine.test.ts`, `tests/nodeLogicFrames.test.ts`, `tests/nodeLogicPhase2Parity.test.ts`, `tests/nodeLogicGraphHelpersModularization.test.ts` |
