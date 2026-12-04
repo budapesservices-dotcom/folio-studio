@@ -102,6 +102,17 @@ Fast navigation guide for engineers and AI sessions. Start here instead of scann
 - `pathMorph/prepareAndCache.ts` — single/multi-contour preparation (`prepareMorphPair`) and bounded LRU cache (`getMorphCacheStats`, `clearMorphPairCache`)
 - `pathMorph/evaluation.ts` — zero-parse buffer lerp (`evaluatePreparedMorphPairToAnchors`, `evaluatePreparedMorphPairToGeometry`), `interpolatePathMorph`, non-destructive node projection
 
+## 2g. Tool Operation Contract Map (`src/core/tools/operationContract/`)
+
+`src/core/tools/operationContract.ts` is a barrel re-export. Read only the contract file you need (all framework-independent):
+
+- `operationContract/types.ts` — `TOOL_OPERATION_PROTOCOL`, tool ID lists (`DESIGN_CANVAS_TOOL_IDS`, `ANIMATION_CANVAS_TOOL_IDS`, `CANVAS_TOOL_IDS`), `CanvasToolOptions`, payload/envelope types, `TOOL_OPERATION_LIMITS`
+- `operationContract/primitives.ts` — strict key allowlists, enum sets, prototype-hardened `isPlainRecord`/`isDenseArray` and ID-array guards
+- `operationContract/styleValidation.ts` — vector handle, anchor, corner radii, and shape/path/text/image style validators
+- `operationContract/nodeValidation.ts` — `validateDesignNodePayload` and duplicate-checked `validateNodeArray`
+- `operationContract/factory.ts` — `createToolOperation`, category classifiers, `extractToolOperationsFromTransition`
+- `operationContract/envelopeValidation.ts` — `validateToolOperationPayload`, `validateToolOperationEnvelope`, `isToolOperation`
+
 ## 3. Domain Entry Points & Targeted Tests
 
 Run targeted tests first (`npx vitest run <file>`) before running the full suite.
@@ -110,7 +121,7 @@ Run targeted tests first (`npx vitest run <file>`) before running the full suite
 | --- | --- | --- |
 | Document, AST & `.flop` | `src/core/document/factory.ts`, `validation.ts`, `migrations.ts`, `src/core/persistence/flopArchive.ts` | `tests/document.test.ts`, `tests/ast.test.ts`, `tests/projectFile.test.ts`, `tests/flopAssetPortability.test.ts`, `tests/documentTypesModularization.test.ts`, `tests/documentValidationModularization.test.ts` |
 | Native Commands & Store | `src/core/commands/validation.ts`, `src/app/nativeCommandExecutor.ts`, `src/app/editorStore.ts`, `src/app/mainCanvasCommandClient.ts` | `tests/nativeCommandCore.test.ts`, `tests/nativeCommandPhase2.test.ts`, `tests/commandValidationModularization.test.ts`, `tests/p03SubsystemBoundaries.test.ts` |
-| Canvas, Tools & Snapping | `src/engines/canvas/Canvas.tsx`, `geometryEngine.ts`, `snappingEngine.ts`, `tools/studioRegistry.ts` | `tests/canvas.test.ts`, `tests/canvas-tools.test.ts`, `tests/unifiedSnappingEngine.test.tsx`, `tests/vectorTools.test.ts` |
+| Canvas, Tools & Snapping | `src/engines/canvas/Canvas.tsx`, `geometryEngine.ts`, `snappingEngine.ts`, `tools/studioRegistry.ts`, `src/core/tools/operationContract.ts` | `tests/canvas.test.ts`, `tests/canvas-tools.test.ts`, `tests/unifiedSnappingEngine.test.tsx`, `tests/vectorTools.test.ts`, `tests/toolOperationContractModularization.test.ts` |
 | Components & Tokens | `src/core/document/components.ts`, `tokens.ts`, `src/app/componentCanvasSync.ts` | `tests/componentOverrides.test.ts`, `tests/componentCanvasSync.test.ts`, `tests/designTokensAndComponentContract.test.ts` |
 | Motion & Path Studio | `src/engines/animation/evaluator.ts`, `codegen.ts`, `src/core/document/pathStudio.ts`, `pathMorph.ts` | `tests/motionEngine.test.ts`, `tests/motionRuntimeFoundation.test.ts`, `tests/animationEvaluatorModularization.test.ts`, `tests/pathStudio.test.ts`, `tests/shapeMorphEngine.test.ts`, `tests/pathMorphModularization.test.ts` |
 | Bone & Rig (FK / IK) | `src/engines/rig/fkEvaluator.ts`, `ikSolver.ts`, `rigAuthoring.ts`, `src/engines/animation/boneAnimation.ts` | `tests/boneRigFoundation.test.ts`, `tests/boneEditorPhase2b.test.tsx`, `tests/boneAnimationTimelinePhase2c.test.tsx`, `tests/boneIkPhase2d.test.tsx` |
