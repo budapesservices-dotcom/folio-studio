@@ -1,4 +1,3 @@
-import type { JSX } from 'preact';
 import { memo } from 'preact/compat';
 import { isTransparentColor } from '../../core/document/styling';
 import type {
@@ -7,18 +6,8 @@ import type {
   DesignNode,
   DesignTokenCollection,
 } from '../../core/document/types';
-import {
-  MaskedNodeArtwork,
-  MemoDocumentMaskDefs,
-  Surface3DFilteredGroupWrapper,
-  type InstanceRigPoseMap,
-} from './artwork';
+import { MaskedNodeArtwork, MemoDocumentMaskDefs, type InstanceRigPoseMap } from './artwork';
 import { buildSmoothSvgTrailPath } from './canvasHelpers';
-import {
-  buildCompositeGroupRenderPlan,
-  stripInheritedClipIds,
-  type CompositeRenderEntry,
-} from './groupSurface3d';
 import { getAncestorGroupSvgTransforms } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 
@@ -171,99 +160,6 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
     : '';
   const liveEraserRadius = liveEraserPreview ? Math.max(2, liveEraserPreview.size / 2) : 12;
 
-  const renderSingleNode = (
-    node: DesignNode,
-    stopAtAncestorId?: string,
-    inheritedMaskIds: readonly string[] = EMPTY_STRING_ARRAY,
-    inheritedFrameIds: readonly string[] = EMPTY_STRING_ARRAY,
-  ): JSX.Element | null => {
-    if (inlineEditNodeId === node.id || hiddenNodeIds?.has(node.id)) return null;
-    const isEraserTarget = Boolean(liveEraserPreview?.targetNodeIds.has(node.id));
-    const eraserMode: 'none' | 'slice' | 'object' =
-      hasLiveSliceMask && isEraserTarget
-        ? 'slice'
-        : liveEraserPreview?.mode === 'object' && isEraserTarget
-          ? 'object'
-          : 'none';
-    const rawMaskIds = clipMaskMap.get(node.id) ?? EMPTY_STRING_ARRAY;
-    const rawFrameIds = frameClipMap.get(node.id) ?? EMPTY_STRING_ARRAY;
-    const maskIds =
-      inheritedMaskIds.length > 0 ? stripInheritedClipIds(rawMaskIds, inheritedMaskIds) : rawMaskIds;
-    const frameIds =
-      inheritedFrameIds.length > 0 ? stripInheritedClipIds(rawFrameIds, inheritedFrameIds) : rawFrameIds;
-    const ancestorTransforms = node.parentId
-      ? getAncestorGroupSvgTransforms(node, nodeById, nodeOverrides, '', stopAtAncestorId)
-      : EMPTY_STRING_ARRAY;
-    const ancestorTransformsKey =
-      ancestorTransforms.length === 0 ? '' : ancestorTransforms.join('\0');
-    const isComponentInstance = node.type === 'component-instance';
-    const needsAssets = isComponentInstance || node.type === 'image';
-    const relevantOverrides =
-      nodeOverrides && (isComponentInstance || nodeOverrides[node.id])
-        ? nodeOverrides
-        : undefined;
-
-    return (
-      <MemoCanvasLayerItem
-        key={node.id}
-        node={node}
-        maskIds={maskIds}
-        frameIds={frameIds}
-        ancestorTransformsKey={ancestorTransformsKey}
-        maskPrefix={maskPrefix}
-        components={isComponentInstance ? (components as ComponentDefinition[]) : EMPTY_COMPONENTS}
-        componentById={isComponentInstance ? componentById : EMPTY_COMPONENT_MAP}
-        assets={needsAssets ? assets : undefined}
-        assetById={needsAssets ? assetById : undefined}
-        tokens={isComponentInstance ? tokens : undefined}
-        animationTimeMs={isComponentInstance ? animationTimeMs : undefined}
-        nodeOverrides={relevantOverrides}
-        instanceRigPosesByPath={isComponentInstance ? instanceRigPosesByPath : undefined}
-        eraserMode={eraserMode}
-        liveEraserMaskId={eraserMode === 'slice' ? liveEraserMaskId : undefined}
-      />
-    );
-  };
-
-  const renderCompositeEntries = (
-    entries: readonly CompositeRenderEntry[],
-    inheritedMaskIds: readonly string[] = EMPTY_STRING_ARRAY,
-    inheritedFrameIds: readonly string[] = EMPTY_STRING_ARRAY,
-  ): (JSX.Element | null)[] =>
-    entries.map((entry) => {
-      if (entry.kind === 'node') {
-        return renderSingleNode(entry.node, entry.stopAtAncestorId, inheritedMaskIds, inheritedFrameIds);
-      }
-      const { group, stopAtAncestorId, entries: childEntries } = entry;
-      if (hiddenNodeIds?.has(group.id)) return null;
-      const allGroupMaskIds = clipMaskMap.get(group.id) ?? EMPTY_STRING_ARRAY;
-      const allGroupFrameIds = frameClipMap.get(group.id) ?? EMPTY_STRING_ARRAY;
-      const renderedChildren = renderCompositeEntries(
-        childEntries,
-        allGroupMaskIds,
-        allGroupFrameIds,
-      );
-
-      return (
-        <Surface3DFilteredGroupWrapper
-          key={`s3d-group-${group.id}`}
-          group={group}
-          maskPrefix={maskPrefix}
-          nodeById={nodeById}
-          clipMaskMap={clipMaskMap}
-          frameClipMap={frameClipMap}
-          stopAtAncestorId={stopAtAncestorId}
-          inheritedMaskIds={inheritedMaskIds}
-          inheritedFrameIds={inheritedFrameIds}
-          nodeOverrides={nodeOverrides}
-        >
-          {renderedChildren}
-        </Surface3DFilteredGroupWrapper>
-      );
-    });
-
-  const compositePlan = buildCompositeGroupRenderPlan(renderNodes, nodeById);
-
   return (
     <>
       <defs>
@@ -337,9 +233,50 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         data-artboard-background={isTransparentBg ? 'transparent' : background}
       />
       <g clip-path={`url(#${artboardClipId})`}>
-        {compositePlan
-          ? renderCompositeEntries(compositePlan)
-          : renderNodes.map((node) => renderSingleNode(node))}
+        {renderNodes.map((node) => {
+          if (inlineEditNodeId === node.id || hiddenNodeIds?.has(node.id)) return null;
+          const isEraserTarget = Boolean(liveEraserPreview?.targetNodeIds.has(node.id));
+          const eraserMode: 'none' | 'slice' | 'object' =
+            hasLiveSliceMask && isEraserTarget
+              ? 'slice'
+              : liveEraserPreview?.mode === 'object' && isEraserTarget
+                ? 'object'
+                : 'none';
+          const maskIds = clipMaskMap.get(node.id) ?? EMPTY_STRING_ARRAY;
+          const frameIds = frameClipMap.get(node.id) ?? EMPTY_STRING_ARRAY;
+          const ancestorTransforms = node.parentId
+            ? getAncestorGroupSvgTransforms(node, nodeById, nodeOverrides, '')
+            : EMPTY_STRING_ARRAY;
+          const ancestorTransformsKey =
+            ancestorTransforms.length === 0 ? '' : ancestorTransforms.join('\0');
+          const isComponentInstance = node.type === 'component-instance';
+          const needsAssets = isComponentInstance || node.type === 'image';
+          const relevantOverrides =
+            nodeOverrides && (isComponentInstance || nodeOverrides[node.id])
+              ? nodeOverrides
+              : undefined;
+
+          return (
+            <MemoCanvasLayerItem
+              key={node.id}
+              node={node}
+              maskIds={maskIds}
+              frameIds={frameIds}
+              ancestorTransformsKey={ancestorTransformsKey}
+              maskPrefix={maskPrefix}
+              components={isComponentInstance ? (components as ComponentDefinition[]) : EMPTY_COMPONENTS}
+              componentById={isComponentInstance ? componentById : EMPTY_COMPONENT_MAP}
+              assets={needsAssets ? assets : undefined}
+              assetById={needsAssets ? assetById : undefined}
+              tokens={isComponentInstance ? tokens : undefined}
+              animationTimeMs={isComponentInstance ? animationTimeMs : undefined}
+              nodeOverrides={relevantOverrides}
+              instanceRigPosesByPath={isComponentInstance ? instanceRigPosesByPath : undefined}
+              eraserMode={eraserMode}
+              liveEraserMaskId={eraserMode === 'slice' ? liveEraserMaskId : undefined}
+            />
+          );
+        })}
       </g>
     </>
   );

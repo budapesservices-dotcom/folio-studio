@@ -669,13 +669,6 @@ describe('Deep Audit Regressions — Accessibility Audit, Node Logic, Governance
           data: { targetNodeId: 'icon-path', variant: 'primary' },
         },
         {
-          id: 'n-tpl',
-          type: 'logic.template',
-          x: 100,
-          y: 120,
-          data: { template: 'Value: {{value}}' },
-        },
-        {
           id: 'n-text',
           type: 'action.set-text',
           x: 200,
@@ -693,7 +686,6 @@ describe('Deep Audit Regressions — Accessibility Audit, Node Logic, Governance
       connections: [
         { id: 'c1', sourceNodeId: 'n-scroll', sourcePortId: 'out', targetNodeId: 'n-variant', targetPortId: 'in' },
         { id: 'c2', sourceNodeId: 'n-ctx', sourcePortId: 'out', targetNodeId: 'n-text', targetPortId: 'in' },
-        { id: 'c2d', sourceNodeId: 'n-tpl', sourcePortId: 'result', targetNodeId: 'n-text', targetPortId: 'text' },
         { id: 'c3', sourceNodeId: 'n-scroll', sourcePortId: 'out', targetNodeId: 'n-layer', targetPortId: 'in' },
       ],
       createdAt: project.metadata.createdAt,

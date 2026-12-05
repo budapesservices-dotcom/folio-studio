@@ -36,12 +36,7 @@ import {
   type ViewportRendererMode,
 } from './gpu/types';
 import { getBounds } from './geometry';
-import type { CanvasToolId, ToolWorkspaceScope } from './tools/types';
-import {
-  computeContentFitHeight,
-  computePageHeightMetrics,
-  type PageHeightMetrics,
-} from './pageHeight';
+import type { CanvasToolId } from './tools/types';
 
 export interface UseCanvasSceneDataParams {
   document: FolioDocument;
@@ -50,8 +45,6 @@ export interface UseCanvasSceneDataParams {
   designTokens: DesignTokenCollection | undefined;
   activeBreakpoint: BreakpointId;
   effectiveDocWidth: number;
-  workspace?: ToolWorkspaceScope;
-  isDraggingNodes?: boolean;
   selectedNodeIds: string[];
   toolId: CanvasToolId;
   previewNodes: DesignNode[] | null;
@@ -73,8 +66,6 @@ export function useCanvasSceneData({
   designTokens,
   activeBreakpoint,
   effectiveDocWidth,
-  workspace = 'main',
-  isDraggingNodes = false,
   selectedNodeIds,
   toolId,
   previewNodes,
@@ -383,70 +374,15 @@ export function useCanvasSceneData({
   const sceneVisibleRenderNodes = canIsolatePreviewNodes ? staticSceneData.visibleRenderNodes : visibleRenderNodes;
   const sceneSpatialIndex = canIsolatePreviewNodes ? staticSceneData.spatialIndex : spatialIndex;
 
-  const lastEffectiveHeightRef = useRef<{ docId: string; height: number } | null>(null);
-
-  const pageHeightMetrics: PageHeightMetrics = useMemo(() => {
-    if (workspace !== 'main') {
-      return {
-        effectiveHeight: document.height,
-        contentBottom: 0,
-        minHeight: document.height,
-        mode: 'fixed',
-        exceedsMinHeight: false,
-        qualifyingNodeCount: 0,
-      };
-    }
-    const previousHeight =
-      lastEffectiveHeightRef.current && lastEffectiveHeightRef.current.docId === document.id
-        ? lastEffectiveHeightRef.current.height
-        : undefined;
-    const metrics = computePageHeightMetrics(document, {
-      nodes: canvasNodes,
-      docWidth: effectiveDocWidth,
-      isDragging: isDraggingNodes,
-      previousHeight,
-    });
-    lastEffectiveHeightRef.current = { docId: document.id, height: metrics.effectiveHeight };
-    return metrics;
-  }, [
-    workspace,
-    document.id,
-    document.width,
-    document.height,
-    document.heightMode,
-    document.minHeight,
-    canvasNodes,
-    effectiveDocWidth,
-    isDraggingNodes,
-  ]);
-
-  const contentFitHeight = useMemo(() => {
-    if (workspace !== 'main') return document.height;
-    return computeContentFitHeight(document, {
-      nodes: canvasNodes,
-      docWidth: effectiveDocWidth,
-    });
-  }, [
-    workspace,
-    document.width,
-    document.height,
-    document.heightMode,
-    document.minHeight,
-    canvasNodes,
-    effectiveDocWidth,
-  ]);
-
-  const effectiveDocHeight = pageHeightMetrics.effectiveHeight;
-
   const visibleArtboardRect = useMemo(
     () =>
       computeVisibleArtboardRect(
         scrollAreaRef.current,
         svgRef.current,
         effectiveDocWidth,
-        effectiveDocHeight,
+        document.height,
       ),
-    [effectiveDocWidth, effectiveDocHeight, zoom, pan.x, pan.y, renderedSvgWidth],
+    [effectiveDocWidth, document.height, zoom, pan.x, pan.y, renderedSvgWidth],
   );
 
   const culledRenderNodes = useMemo(
@@ -581,7 +517,5 @@ export function useCanvasSceneData({
     selectionBounds,
     selectedPathNodes,
     shapeBuilderHoverArrangement,
-    pageHeightMetrics,
-    contentFitHeight,
   };
 }

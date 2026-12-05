@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   TAB_SIDEBAR_MEMORY_STORAGE_KEY,
   createDefaultTabSidebarMemory,
-  isToolRailVisibleForTab,
   loadTabSidebarMemory,
   resolveActiveSidebarTab,
   saveTabSidebarMemory,
@@ -145,12 +144,5 @@ describe('Per-tab sidebar memory & Node Logic auto-collapse', () => {
         animationWorkspaceFocused: false,
       }),
     ).toBe('node-logic');
-  });
-
-  it('hides the left Tool Rail only on the Node Logic tab and keeps it visible on canvas tabs', () => {
-    expect(isToolRailVisibleForTab('node-logic')).toBe(false);
-    expect(isToolRailVisibleForTab('main-canvas')).toBe(true);
-    expect(isToolRailVisibleForTab('component-canvas')).toBe(true);
-    expect(isToolRailVisibleForTab('animation-workspace')).toBe(true);
   });
 });

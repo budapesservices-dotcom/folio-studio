@@ -11,7 +11,6 @@ import type {
 import { buildRoundedRectSvgPath, serializePathPointsToSvgD } from '../../core/document/vector';
 import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
-import { isSurface3DInteractiveActive, isSurface3DTiltActive } from '../effects3d';
 import { escapeAttr } from './sanitize';
 import {
   getNodeBorderInset,
@@ -265,11 +264,7 @@ export function needsClipHostWrapper(
   ) {
     return false;
   }
-  return (
-    isClippedNodeDynamicallyTransformed(node, options?.idPrefix ?? '', options?.dynamicTransformTargets)
-    || isSurface3DTiltActive(node.surface3d)
-    || isSurface3DInteractiveActive(node.surface3d)
-  );
+  return isClippedNodeDynamicallyTransformed(node, options?.idPrefix ?? '', options?.dynamicTransformTargets);
 }
 
 export function buildClipHostCssDeclarations(
@@ -927,7 +922,7 @@ export function buildVectorMaskDefsLines(
     } else if (targetNode.type === 'path') {
       const d = serializePathPointsToSvgD(targetNode.points, targetNode.closed, targetNode.subpaths);
       const fillRuleAttr =
-        targetNode.style.fillRule === 'evenodd' || (targetNode.subpaths && targetNode.subpaths.length > 0)
+        targetNode.style.fillRule === 'evenodd'
           ? jsxMode
             ? ' fillRule="evenodd"'
             : ' fill-rule="evenodd"'

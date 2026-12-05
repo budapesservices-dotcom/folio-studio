@@ -7,7 +7,6 @@ import type {
   CustomEasingPreset,
   DesignNode,
   DesignTokenCollection,
-  DocumentHeightMode,
   FolioApplication,
   FolioPage,
   FolioProject,
@@ -38,12 +37,6 @@ export interface DocumentNodesDelta {
   readonly rigsChanged?: boolean;
   readonly rigsBefore?: readonly RigDefinition[];
   readonly rigsAfter?: readonly RigDefinition[];
-  readonly heightModeChanged?: boolean;
-  readonly heightModeBefore?: DocumentHeightMode;
-  readonly heightModeAfter?: DocumentHeightMode;
-  readonly minHeightChanged?: boolean;
-  readonly minHeightBefore?: number;
-  readonly minHeightAfter?: number;
 }
 
 export interface PageDeltaEntry {
@@ -156,8 +149,6 @@ function isDocumentNodesDeltaEmpty(delta: DocumentNodesDelta): boolean {
     delta.heightBefore !== delta.heightAfter ||
     delta.backgroundBefore !== delta.backgroundAfter ||
     delta.rigsChanged ||
-    delta.heightModeChanged ||
-    delta.minHeightChanged ||
     delta.beforeOrder.length !== delta.afterOrder.length
   ) {
     return false;
@@ -177,8 +168,6 @@ function computeDocumentNodesDelta(
 
   const rigsChanged =
     beforeDoc.rigs !== afterDoc.rigs && !areValuesDeepEqual(beforeDoc.rigs, afterDoc.rigs);
-  const heightModeChanged = beforeDoc.heightMode !== afterDoc.heightMode;
-  const minHeightChanged = beforeDoc.minHeight !== afterDoc.minHeight;
 
   // Fast path: identical node count and identical ID order (e.g. color/style/transform edits).
   // Avoids allocating two O(N) Maps and shares a single order array reference.
@@ -218,12 +207,6 @@ function computeDocumentNodesDelta(
         removedOrPreviousNodes,
         addedOrNextNodes,
         ...(rigsChanged ? { rigsChanged: true, rigsBefore: beforeDoc.rigs, rigsAfter: afterDoc.rigs } : {}),
-        ...(heightModeChanged
-          ? { heightModeChanged: true, heightModeBefore: beforeDoc.heightMode, heightModeAfter: afterDoc.heightMode }
-          : {}),
-        ...(minHeightChanged
-          ? { minHeightChanged: true, minHeightBefore: beforeDoc.minHeight, minHeightAfter: afterDoc.minHeight }
-          : {}),
       };
     }
   }
@@ -276,12 +259,6 @@ function computeDocumentNodesDelta(
     removedOrPreviousNodes,
     addedOrNextNodes,
     ...(rigsChanged ? { rigsChanged: true, rigsBefore: beforeDoc.rigs, rigsAfter: afterDoc.rigs } : {}),
-    ...(heightModeChanged
-      ? { heightModeChanged: true, heightModeBefore: beforeDoc.heightMode, heightModeAfter: afterDoc.heightMode }
-      : {}),
-    ...(minHeightChanged
-      ? { minHeightChanged: true, minHeightBefore: beforeDoc.minHeight, minHeightAfter: afterDoc.minHeight }
-      : {}),
   };
 }
 
@@ -334,16 +311,6 @@ function applyDocumentNodesDelta(
           delete nextDoc.rigs;
         }
       }
-      if (delta.heightModeChanged) {
-        const nextHeightMode = direction === 'forward' ? delta.heightModeAfter : delta.heightModeBefore;
-        if (nextHeightMode !== undefined) nextDoc.heightMode = nextHeightMode;
-        else delete nextDoc.heightMode;
-      }
-      if (delta.minHeightChanged) {
-        const nextMinHeight = direction === 'forward' ? delta.minHeightAfter : delta.minHeightBefore;
-        if (nextMinHeight !== undefined) nextDoc.minHeight = nextMinHeight;
-        else delete nextDoc.minHeight;
-      }
       return nextDoc;
     }
   }
@@ -384,16 +351,6 @@ function applyDocumentNodesDelta(
     } else {
       delete nextDoc.rigs;
     }
-  }
-  if (delta.heightModeChanged) {
-    const nextHeightMode = direction === 'forward' ? delta.heightModeAfter : delta.heightModeBefore;
-    if (nextHeightMode !== undefined) nextDoc.heightMode = nextHeightMode;
-    else delete nextDoc.heightMode;
-  }
-  if (delta.minHeightChanged) {
-    const nextMinHeight = direction === 'forward' ? delta.minHeightAfter : delta.minHeightBefore;
-    if (nextMinHeight !== undefined) nextDoc.minHeight = nextMinHeight;
-    else delete nextDoc.minHeight;
   }
   return nextDoc;
 }
@@ -918,14 +875,6 @@ export function mergeCoalescedProjectDelta(
           const baselineRigs = prevDocDelta.rigsChanged ? prevDocDelta.rigsBefore : curDoc.rigs;
           const mergedRigsChanged =
             baselineRigs !== nextDoc.rigs && !areValuesDeepEqual(baselineRigs, nextDoc.rigs);
-          const baselineHeightMode = prevDocDelta.heightModeChanged
-            ? prevDocDelta.heightModeBefore
-            : curDoc.heightMode;
-          const mergedHeightModeChanged = baselineHeightMode !== nextDoc.heightMode;
-          const baselineMinHeight = prevDocDelta.minHeightChanged
-            ? prevDocDelta.minHeightBefore
-            : curDoc.minHeight;
-          const mergedMinHeightChanged = baselineMinHeight !== nextDoc.minHeight;
 
           const mergedDocDelta: DocumentNodesDelta = {
             documentId: nextDoc.id,
@@ -943,12 +892,6 @@ export function mergeCoalescedProjectDelta(
             addedOrNextNodes: Array.from(nextAfterMap.entries()),
             ...(mergedRigsChanged
               ? { rigsChanged: true, rigsBefore: baselineRigs, rigsAfter: nextDoc.rigs }
-              : {}),
-            ...(mergedHeightModeChanged
-              ? { heightModeChanged: true, heightModeBefore: baselineHeightMode, heightModeAfter: nextDoc.heightMode }
-              : {}),
-            ...(mergedMinHeightChanged
-              ? { minHeightChanged: true, minHeightBefore: baselineMinHeight, minHeightAfter: nextDoc.minHeight }
               : {}),
           };
 

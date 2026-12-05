@@ -125,7 +125,6 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.layoutChild?.position && node.layoutChild.position !== 'relative') count += 1;
   if (node.layoutChild?.zIndex && node.layoutChild.zIndex !== 0) count += 1;
   if (node.layoutChild && countActiveBounds(node.layoutChild) > 0) count += 1;
-  if (node.excludeFromAutoHeight) count += 1;
   if (node.tokenBindings && Object.keys(node.tokenBindings).length > 0) count += 1;
   return count;
 }
@@ -957,25 +956,6 @@ export function InspectorAdvancedSection({
             </div>
           )}
         </div>
-
-        <label
-          class="folio-checkbox-row"
-          title="Decorative or bleed elements opted out of Smart Auto-Growing Page Height calculation"
-        >
-          <input
-            type="checkbox"
-            data-testid="inspector-exclude-auto-height"
-            aria-label="Exclude from Auto Page Height"
-            checked={Boolean(selectedNode.excludeFromAutoHeight)}
-            onChange={(e) => {
-              onUpdateSelected({
-                excludeFromAutoHeight: e.currentTarget.checked ? true : undefined,
-              });
-              onCommitEdit();
-            }}
-          />
-          <span>Exclude from Auto Page Height</span>
-        </label>
       </div>
 
       {/* 6. DESIGN TOKEN BINDINGS (CONTEXTUAL PER NODE TYPE) */}

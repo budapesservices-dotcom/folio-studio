@@ -595,12 +595,7 @@ function computeProjectChangeDraft(
     const backgroundChanged = Boolean(beforePage && beforePage.document.background !== afterPage.document.background);
     const sizeChanged = Boolean(
       beforePage &&
-      (
-        beforePage.document.width !== afterPage.document.width ||
-        beforePage.document.height !== afterPage.document.height ||
-        beforePage.document.heightMode !== afterPage.document.heightMode ||
-        beforePage.document.minHeight !== afterPage.document.minHeight
-      ),
+      (beforePage.document.width !== afterPage.document.width || beforePage.document.height !== afterPage.document.height),
     );
     const rigsChanged = Boolean(
       beforePage &&

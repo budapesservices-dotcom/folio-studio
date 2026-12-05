@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import {
   DEFAULT_RESIZE_THROTTLE_MS,
-  DEFAULT_TOOL_RAIL_WIDTH,
   PANEL_RESIZE_CONSTRAINTS,
   attachPanelResizeListeners,
   clampPanelWidth,
@@ -22,21 +21,19 @@ export interface UsePanelResizeControllerOptions {
   appShellRef: RefObject<HTMLDivElement>;
   layersVisible: boolean;
   inspectorVisible: boolean;
-  toolRailVisible?: boolean;
 }
 
 export function usePanelResizeController({
   appShellRef,
   layersVisible,
   inspectorVisible,
-  toolRailVisible = true,
 }: UsePanelResizeControllerOptions) {
   const [panelWidths, setPanelWidths] = useState<PanelWidths>(() => loadPanelWidths());
   const [resizingPanel, setResizingPanel] = useState<ResizablePanelId | null>(null);
   const panelWidthsRef = useRef<PanelWidths>(panelWidths);
   const resizingPanelRef = useRef<ResizablePanelId | null>(null);
-  const panelVisibilityRef = useRef({ layersVisible, inspectorVisible, toolRailVisible });
-  panelVisibilityRef.current = { layersVisible, inspectorVisible, toolRailVisible };
+  const panelVisibilityRef = useRef({ layersVisible, inspectorVisible });
+  panelVisibilityRef.current = { layersVisible, inspectorVisible };
   const activePanelResizeSessionRef = useRef<ActivePanelResizeSession | null>(null);
   const panelResizeSessionSeqRef = useRef(0);
   const throttledPanelMoveRef = useRef<ThrottledMouseMoveController<{ sessionId: number; clientX: number }> | null>(null);
@@ -53,7 +50,6 @@ export function usePanelResizeController({
     layersVisible: panelVisibilityRef.current.layersVisible,
     inspectorVisible: panelVisibilityRef.current.inspectorVisible,
     otherPanelWidth: panel === 'layers' ? widths.inspector : widths.layers,
-    toolRailWidth: panelVisibilityRef.current.toolRailVisible ? DEFAULT_TOOL_RAIL_WIDTH : 0,
   }), [appShellRef]);
 
   const applyPanelWidth = useCallback(

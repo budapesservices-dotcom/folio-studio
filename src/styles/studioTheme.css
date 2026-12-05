@@ -4,7 +4,6 @@
 @import "./theme/tokens-and-toolbar.css";
 @import "./theme/layers-and-canvas-chrome.css";
 @import "./theme/inspector-panel-and-status.css";
-@import "./theme/surface-3d-inspector.css";
 @import "./theme/workspace-stage-and-selection.css";
 @import "./theme/framer-auto-layout-controls.css";
 @import "./theme/hybrid-inspector-and-numeric.css";

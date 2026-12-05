@@ -66,9 +66,7 @@ function makeRect(id: string, name: string, x: number, y: number, w = 80, h = 24
   };
 }
 
-function typeCheckGeneratedTsModules(
-  modules: ReadonlyArray<{ fileName: string; sourceText: string }>,
-): ReadonlyMap<string, readonly ts.Diagnostic[]> {
+function typeCheckGeneratedTsModule(fileName: string, sourceText: string): readonly ts.Diagnostic[] {
   const compilerOptions: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ESNext,
@@ -82,38 +80,35 @@ function typeCheckGeneratedTsModules(
   };
 
   const defaultHost = ts.createCompilerHost(compilerOptions, true);
-  const virtualFiles = new Map<string, string>();
+  const virtualFile = `/${fileName}`;
   const virtualReactDts = '/__virtual_react.d.ts';
   const reactDtsSource = "declare module 'react' { export function useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void; }\n";
-  virtualFiles.set(virtualReactDts, reactDtsSource);
-  for (const mod of modules) {
-    virtualFiles.set(`/${mod.fileName}`, mod.sourceText);
-  }
-
   const host: ts.CompilerHost = {
     ...defaultHost,
-    fileExists: (path) => virtualFiles.has(path) || defaultHost.fileExists(path),
-    readFile: (path) => virtualFiles.get(path) ?? defaultHost.readFile(path),
+    fileExists: (path) => path === virtualFile || path === virtualReactDts || defaultHost.fileExists(path),
+    readFile: (path) =>
+      path === virtualFile
+        ? sourceText
+        : path === virtualReactDts
+          ? reactDtsSource
+          : defaultHost.readFile(path),
     getSourceFile: (path, languageVersion, onError, shouldCreate) => {
-      const virtualSource = virtualFiles.get(path);
-      if (virtualSource !== undefined) {
-        return ts.createSourceFile(path, virtualSource, languageVersion, true, ts.ScriptKind.TS);
+      if (path === virtualFile) {
+        return ts.createSourceFile(path, sourceText, languageVersion, true, ts.ScriptKind.TS);
+      }
+      if (path === virtualReactDts) {
+        return ts.createSourceFile(path, reactDtsSource, languageVersion, true, ts.ScriptKind.TS);
       }
       return defaultHost.getSourceFile(path, languageVersion, onError, shouldCreate);
     },
   };
 
-  const program = ts.createProgram([...virtualFiles.keys()], compilerOptions, host);
-  const result = new Map<string, readonly ts.Diagnostic[]>();
-  for (const mod of modules) {
-    const virtualPath = `/${mod.fileName}`;
-    const sf = program.getSourceFile(virtualPath);
-    if (!sf) {
-      throw new Error(`Failed to create virtual source file ${virtualPath}`);
-    }
-    result.set(mod.fileName, ts.getPreEmitDiagnostics(program, sf));
+  const program = ts.createProgram([virtualReactDts, virtualFile], compilerOptions, host);
+  const sf = program.getSourceFile(virtualFile);
+  if (!sf) {
+    throw new Error(`Failed to create virtual source file ${virtualFile}`);
   }
-  return result;
+  return ts.getPreEmitDiagnostics(program, sf);
 }
 
 interface MockStyle {
@@ -658,12 +653,8 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
     const boneHookSource = buildReactBoneRigHookSource();
     const smHookSource = buildReactStateMachineHookSource();
 
-    const diagsByFile = typeCheckGeneratedTsModules([
-      { fileName: 'useFolioBoneRig.ts', sourceText: boneHookSource },
-      { fileName: 'useFolioStateMachine.ts', sourceText: smHookSource },
-    ]);
-    const boneDiags = diagsByFile.get('useFolioBoneRig.ts') ?? [];
-    const smDiags = diagsByFile.get('useFolioStateMachine.ts') ?? [];
+    const boneDiags = typeCheckGeneratedTsModule('useFolioBoneRig.ts', boneHookSource);
+    const smDiags = typeCheckGeneratedTsModule('useFolioStateMachine.ts', smHookSource);
 
     const formatDiags = (diags: readonly ts.Diagnostic[]) =>
       diags.map((d) => `${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);

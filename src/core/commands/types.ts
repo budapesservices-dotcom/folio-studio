@@ -13,7 +13,6 @@ import type {
   CustomEasingPreset,
   DesignNode,
   DesignTokenCollection,
-  DocumentHeightMode,
   FolioApplication,
   FolioDocument,
   FolioPage,
@@ -166,9 +165,6 @@ export interface DocumentSetBackgroundPayload {
 export interface DocumentSetSizePayload {
   width: number;
   height: number;
-  heightMode?: DocumentHeightMode;
-  minHeight?: number;
-  coalesceKey?: string;
 }
 
 export interface ComponentRenamePayload {

@@ -16,7 +16,6 @@ import type {
   CustomEasingPreset,
   DesignNode,
   DesignTokenCollection,
-  DocumentHeightMode,
   FolioApplication,
   FolioDocument,
   FolioPage,
@@ -155,16 +154,6 @@ export interface MainCanvasCommandClient {
   ): NativeCommandResult;
   setDocumentBackground(background: string, description?: string): NativeCommandResult;
   setDocumentSize(width: number, height: number, description?: string): NativeCommandResult;
-  setDocumentHeightConfig(
-    patch: {
-      width?: number;
-      height?: number;
-      heightMode?: DocumentHeightMode;
-      minHeight?: number;
-      coalesceKey?: string;
-    },
-    description?: string,
-  ): NativeCommandResult;
   createComponent(
     component: ComponentDefinition,
     description?: string,
@@ -642,29 +631,6 @@ export function createWorkspaceCommandClient(
         'document.set-size',
         { kind: 'document', address: astView.address },
         { width: clampedW, height: clampedH },
-        description,
-      );
-    },
-
-    setDocumentHeightConfig(patch, description = 'Update page height settings') {
-      const astView = getActiveAstView();
-      const currentDoc = getActivePage(store.getSnapshot().editorState.project).document;
-      const clampedW = Math.max(64, Math.min(8192, Math.round(Number(patch.width ?? currentDoc.width))));
-      const clampedH = Math.max(64, Math.min(8192, Math.round(Number(patch.height ?? currentDoc.height))));
-      const clampedMinH =
-        patch.minHeight !== undefined
-          ? Math.max(64, Math.min(8192, Math.round(Number(patch.minHeight))))
-          : undefined;
-      return submit(
-        'document.set-size',
-        { kind: 'document', address: astView.address },
-        stripUndefinedEntries({
-          width: clampedW,
-          height: clampedH,
-          ...(patch.heightMode !== undefined ? { heightMode: patch.heightMode } : {}),
-          ...(clampedMinH !== undefined ? { minHeight: clampedMinH } : {}),
-          ...(patch.coalesceKey !== undefined ? { coalesceKey: patch.coalesceKey } : {}),
-        }),
         description,
       );
     },

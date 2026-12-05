@@ -320,12 +320,9 @@ export function classifyNodeChange(
       JSON.stringify(before.effects ?? []) !== JSON.stringify(after.effects ?? [])) ||
     (before.cssFilters !== after.cssFilters &&
       JSON.stringify(before.cssFilters ?? null) !== JSON.stringify(after.cssFilters ?? null)) ||
-    (before.surface3d !== after.surface3d &&
-      JSON.stringify(before.surface3d ?? null) !== JSON.stringify(after.surface3d ?? null)) ||
     before.visible !== after.visible ||
     before.locked !== after.locked ||
     Boolean(before.aspectRatioLocked) !== Boolean(after.aspectRatioLocked) ||
-    Boolean(before.excludeFromAutoHeight) !== Boolean(after.excludeFromAutoHeight) ||
     (before.layerColor ?? undefined) !== (after.layerColor ?? undefined) ||
     (before.parentId ?? null) !== (after.parentId ?? null) ||
     (before.clipMaskBaseId ?? undefined) !== (after.clipMaskBaseId ?? undefined) ||

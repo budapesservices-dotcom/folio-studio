@@ -1,6 +1,5 @@
 import type { DesignNode } from '../../core/document/types';
 import { hasSvgFilterEffects } from '../../core/document/styling';
-import { isSurface3DActive } from '../effects3d';
 
 /**
  * Checks whether a single node update affects ONLY visual styling / presentation
@@ -157,5 +156,5 @@ export function nodeHasStyleDefs(node: DesignNode): boolean {
   ) {
     return true;
   }
-  return hasSvgFilterEffects(node) || isSurface3DActive(node.surface3d);
+  return hasSvgFilterEffects(node);
 }

@@ -9,7 +9,6 @@ import type {
   DesignNode,
   DesignTokenCollection,
   EllipseNode,
-  FolioDocument,
   FolioProject,
   FrameNode,
   LayoutMode,
@@ -33,7 +32,6 @@ import type {
   BoneInspectorSectionProps,
   InstanceRigPreviewSectionProps,
 } from './BoneInspectorSection';
-import type { PageHeightUpdatePatch } from '../../engines/canvas/pageHeight';
 
 export interface InspectorOverrideTargets {
   fillNode?: FrameNode | RectNode | EllipseNode | PathNode | TextNode | null;
@@ -127,8 +125,6 @@ export interface InspectorPanelProps {
     readonly onSwitchToBoneInspector?: () => void;
   }) | null;
   instanceRigPreview?: InstanceRigPreviewSectionProps | null;
-  focusedDocument?: FolioDocument;
-  onUpdatePageHeight?: (patch: PageHeightUpdatePatch) => void;
 }
 
 export type InspectorAccordionSectionId =

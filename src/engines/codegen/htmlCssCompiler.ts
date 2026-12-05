@@ -43,11 +43,6 @@ import {
 } from './sanitize';
 import type { CodeMappingEntry, CompiledCodeFile } from './types';
 import { buildLivePreviewLogicScript } from '../prototype/codegen';
-import {
-  computeAutoPageHeight,
-  resolveDocumentHeightMode,
-  resolveDocumentMinHeight,
-} from '../canvas/pageHeight';
 import { getApplicableGraphsForPage } from '../prototype/runtime';
 import {
   buildLivePreviewMorphScript,
@@ -89,18 +84,6 @@ import {
   buildNodeCssDeclarations,
   buildNodePseudoStateCssRules,
 } from './nodeCssBuilder';
-import {
-  buildInteractive3DTiltScriptLines,
-  buildSurface3DInteractiveActiveRule,
-  buildSurface3DInteractiveMarkupAttrs,
-  buildSurface3DSpecularOverlayRule,
-  buildSurface3DSvgFilterDefsLines,
-  hasAnyInteractive3DNode,
-} from '../effects3d';
-import {
-  collectRequiredPageRuntimeAnchorIds,
-  type ExportCodeProfile,
-} from './handoff';
 
 export {
   getNodeBorderInset,
@@ -262,11 +245,6 @@ export interface CompilePageHtmlCssOptions {
    * wrappers, responsive layout rules, custom CSS, and extension CSS intact.
    */
   skipInstanceChildrenCss?: boolean;
-  /**
-   * Controls whether `data-folio-id` scaffolding is emitted on all nodes (`studio-synced`)
-   * or stripped from static elements not referenced by runtime logic/extensions/motion (`clean-production`).
-   */
-  exportProfile?: ExportCodeProfile;
 }
 
 export function compilePageHtmlCss(
@@ -277,10 +255,6 @@ export function compilePageHtmlCss(
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const assetMode = options.assetMode ?? 'bundle';
   const skipInstanceChildrenCss = options.skipInstanceChildrenCss === true;
-  const isCleanProduction = options.exportProfile === 'clean-production';
-  const requiredAnchorIds = isCleanProduction
-    ? collectRequiredPageRuntimeAnchorIds(project, page).requiredNodeIds
-    : null;
   const tokens = getProjectDesignTokens(project);
   const morphNodeIds = collectPageMorphNodeIds(project, page);
   const trimNodeIds = collectPageTrimNodeIds(project, page);
@@ -319,19 +293,6 @@ export function compilePageHtmlCss(
     `/* Mapped by FOLIO Code Engine — Page "${sanitizeCommentLabel(page.name)}" (${sanitizeCommentLabel(page.route)}) */`,
     '/* Structured AST layout, typography, semantic classes, and responsive rules. */',
     '',
-    ...(assetMode === 'bundle' && !skipInstanceChildrenCss
-      ? [
-          'html,',
-          'body {',
-          '  margin: 0;',
-          '  padding: 0;',
-          '  min-height: 100%;',
-          '  background: var(--surface-canvas, #f5f2ec);',
-          '  color: var(--text-primary, #1d1f28);',
-          '}',
-          '',
-        ]
-      : []),
   ];
   const cssMappings: CodeMappingEntry[] = [];
   const tabletRules: string[] = [];
@@ -340,12 +301,6 @@ export function compilePageHtmlCss(
   const pageClass = `folio-page-${slug}`;
   const docWidth = Math.max(1, roundCss(page.document.width));
   const docHeight = Math.max(1, roundCss(page.document.height));
-  const heightMode = resolveDocumentHeightMode(page.document);
-  const minDocHeight = resolveDocumentMinHeight(page.document);
-  const autoDocHeight =
-    heightMode === 'auto'
-      ? Math.max(1, roundCss(computeAutoPageHeight(page.document, { docWidth, nodes: solvedNodes })))
-      : docHeight;
   const hasExplicitBreakpoints = solvedNodes.some((node) => Boolean(node.responsive?.tablet || node.responsive?.mobile));
   const hasAllResponsiveRoots =
     roots.length > 0
@@ -364,13 +319,6 @@ export function compilePageHtmlCss(
   const hasResponsiveDesign = hasExplicitBreakpoints || hasAllResponsiveRoots || hasFullWidthFluidRoot;
   const hasRootAutoLayout = false;
 
-  const pageHeightCssDeclarations: string[] =
-    heightMode === 'auto'
-      ? hasAllResponsiveRoots
-        ? [`min-height: ${minDocHeight}px;`, 'height: auto;']
-        : [`min-height: ${autoDocHeight}px;`]
-      : [`min-height: ${docHeight}px;`, ...(hasResponsiveDesign ? ['min-height: 100dvh;'] : [])];
-
   pushCssRule(
     cssLines,
     `.${pageClass}, .${pageClass} *, .${pageClass} *::before, .${pageClass} *::after`,
@@ -381,7 +329,8 @@ export function compilePageHtmlCss(
     'position: relative;',
     hasResponsiveDesign ? 'width: 100%;' : `width: ${docWidth}px;`,
     hasResponsiveDesign ? 'max-width: none;' : `max-width: ${docWidth}px;`,
-    ...pageHeightCssDeclarations,
+    `min-height: ${docHeight}px;`,
+    ...(hasResponsiveDesign ? ['min-height: 100dvh;'] : []),
     'margin: 0 auto;',
     `background: ${sanitizeCssValue(page.document.background, '#ffffff')};`,
     'overflow-x: clip;',
@@ -445,7 +394,7 @@ export function compilePageHtmlCss(
           ? { width: Math.max(1, master.document.width), height: Math.max(1, master.document.height) }
           : { width: Math.max(1, parent.width), height: Math.max(1, parent.height) };
       } else if (!parent) {
-        containerSize = { width: docWidth, height: heightMode === 'auto' ? autoDocHeight : docHeight };
+        containerSize = { width: docWidth, height: docHeight };
       }
       const clipHostDecls = buildClipHostCssDeclarations(node, activeNodeById, {
         maskId: clipMaskId,
@@ -481,21 +430,6 @@ export function compilePageHtmlCss(
         : { nodeId: node.id, nodeName: node.name, pageId: page.id, category: 'mapped' },
       cssMappings,
     );
-
-    const isMorphRenderedAsSvg =
-      (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') &&
-      Boolean(morphNodeIds?.has(emittedId));
-    if (!isMorphRenderedAsSvg) {
-      const specularOverlayRule = buildSurface3DSpecularOverlayRule(selector, node.surface3d, node.type);
-      if (specularOverlayRule) {
-        pushCssRule(cssLines, specularOverlayRule.selector, [...specularOverlayRule.declarations]);
-      }
-    }
-
-    const interactiveActiveRule = buildSurface3DInteractiveActiveRule(selector, node.surface3d);
-    if (interactiveActiveRule) {
-      pushCssRule(cssLines, interactiveActiveRule.selector, [...interactiveActiveRule.declarations]);
-    }
 
     const pseudoRules = buildNodePseudoStateCssRules(node, selector);
     for (const rule of pseudoRules) {
@@ -674,14 +608,10 @@ export function compilePageHtmlCss(
     if (node.htmlId?.trim() && isSafeHtmlId(node.htmlId.trim())) {
       attrs.push(`id="${escapeAttr(node.htmlId.trim())}"`);
     }
-    const shouldEmitFolioId =
-      !isCleanProduction
-      || Boolean(requiredAnchorIds?.has(emittedId))
-      || Boolean(requiredAnchorIds?.has(node.id));
-    attrs.push(`class="${escapeAttr(`${className}${extraClass}`)}"`);
-    if (shouldEmitFolioId) {
-      attrs.push(`data-folio-id="${escapeAttr(emittedId)}"`);
-    }
+    attrs.push(
+      `class="${escapeAttr(`${className}${extraClass}`)}"`,
+      `data-folio-id="${escapeAttr(emittedId)}"`,
+    );
     const clipBaseHierarchyIds = node.clipMaskBaseId
       ? collectClipMaskBaseHierarchyIds(node, activeNodeById, idPrefix)
       : [];
@@ -702,12 +632,8 @@ export function compilePageHtmlCss(
     if (tag === 'button') {
       attrs.push('type="button"');
     }
-    if (node.type === 'component-instance' && shouldEmitFolioId) {
+    if (node.type === 'component-instance') {
       attrs.push(`data-folio-component="${escapeAttr(node.componentId)}"`);
-    }
-    const interactive3dAttrs = buildSurface3DInteractiveMarkupAttrs(node.surface3d);
-    if (interactive3dAttrs.length > 0) {
-      attrs.push(...interactive3dAttrs);
     }
 
     const startLine = htmlLineOffset + htmlBodyLines.length + 1;
@@ -874,13 +800,6 @@ export function compilePageHtmlCss(
             tokens,
           },
         );
-        const childSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(
-          resolvedChildren,
-          `${slug}-${childPrefix}`,
-          false,
-          needsScale ? `${indent}    ` : `${indent}  `,
-          { morphNodeIds, idPrefix: childPrefix },
-        );
         htmlBodyLines.push(`${indent}<${wrapperTag} ${attrs.join(' ')}>`);
         if (needsScale) {
           const innerClass = `${className}__inner`;
@@ -894,9 +813,6 @@ export function compilePageHtmlCss(
           htmlBodyLines.push(`${indent}  <div class="${escapeAttr(innerClass)}">`);
           if (childMaskDefs.length > 0) {
             htmlBodyLines.push(...childMaskDefs);
-          }
-          if (childSurface3DFilterDefs.length > 0) {
-            htmlBodyLines.push(...childSurface3DFilterDefs);
           }
           for (const child of childMap.roots) {
             emitNodeHtml(
@@ -919,9 +835,6 @@ export function compilePageHtmlCss(
         } else {
           if (childMaskDefs.length > 0) {
             htmlBodyLines.push(...childMaskDefs);
-          }
-          if (childSurface3DFilterDefs.length > 0) {
-            htmlBodyLines.push(...childSurface3DFilterDefs);
           }
           for (const child of childMap.roots) {
             emitNodeHtml(
@@ -1055,12 +968,6 @@ export function compilePageHtmlCss(
   if (pageMaskDefs.length > 0) {
     htmlBodyLines.push(...pageMaskDefs);
   }
-  const pageSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(solvedNodes, slug, false, '    ', {
-    morphNodeIds,
-  });
-  if (pageSurface3DFilterDefs.length > 0) {
-    htmlBodyLines.push(...pageSurface3DFilterDefs);
-  }
   const emptyVisited = new Set<string>();
   for (const root of roots) {
     emitNodeHtml(
@@ -1081,9 +988,22 @@ export function compilePageHtmlCss(
   }
 
   if (!hasResponsiveDesign && docWidth > 320) {
-    cssLines.push(
-      `@media (max-width: ${Math.max(320, Math.floor(docWidth) - 1)}px), (min-width: ${Math.floor(docWidth) + 1}px) {`,
-    );
+    cssLines.push(`@media (max-width: ${Math.max(320, Math.floor(docWidth) - 1)}px) {`);
+    cssLines.push(`  .${pageClass} {`);
+    cssLines.push(`    width: ${docWidth}px;`);
+    cssLines.push('    max-width: none;');
+    cssLines.push('    margin: 0;');
+    cssLines.push('    transform-origin: top left;');
+    cssLines.push(`    zoom: tan(atan2(100vw, ${docWidth}px));`);
+    cssLines.push('  }');
+    cssLines.push('  @supports not (zoom: 1) {');
+    cssLines.push(`    .${pageClass} {`);
+    cssLines.push(`      transform: scale(tan(atan2(100vw, ${docWidth}px)));`);
+    cssLines.push('    }');
+    cssLines.push('  }');
+    cssLines.push('}');
+    cssLines.push('');
+    cssLines.push(`@media (min-width: ${Math.floor(docWidth) + 1}px) {`);
     cssLines.push(`  .${pageClass} {`);
     cssLines.push(`    width: ${docWidth}px;`);
     cssLines.push('    max-width: none;');
@@ -1119,27 +1039,18 @@ export function compilePageHtmlCss(
     cssLines.push('');
   }
 
-  const isStandaloneHtmlBundle = assetMode === 'bundle' && !skipInstanceChildrenCss;
-  const bundleMorphScript = isStandaloneHtmlBundle ? buildLivePreviewMorphScript(project, page) : null;
-  const bundleBoneRigScript = isStandaloneHtmlBundle ? buildLivePreviewBoneRigScript(project, page) : null;
-  const bundleStateMachineScript = isStandaloneHtmlBundle ? buildLivePreviewStateMachineScript(project, page) : null;
-  const bundleLogicScript = isStandaloneHtmlBundle ? buildLivePreviewLogicScript(project, page) : null;
-  const hasInteractive3D = hasAnyInteractive3DNode(solvedNodes, componentsById);
-  const interactive3dInlineScriptLines = hasInteractive3D
-    ? ['  <script>', ...buildInteractive3DTiltScriptLines('    '), '  </script>']
-    : [];
+  const bundleBoneRigScript =
+    assetMode === 'bundle' && !skipInstanceChildrenCss
+      ? buildLivePreviewBoneRigScript(project, page)
+      : null;
 
   const pageHtmlContent = [
     ...htmlPreambleLines,
     ...htmlBodyLines,
     '  </main>',
-    ...(bundleMorphScript ? ['  <script>', bundleMorphScript, '  </script>'] : []),
     ...(bundleBoneRigScript
       ? [`  <script src="../scripts/folio-bone-rig-${slug}.js" defer></script>`]
       : []),
-    ...(bundleStateMachineScript ? ['  <script>', bundleStateMachineScript, '  </script>'] : []),
-    ...interactive3dInlineScriptLines,
-    ...(bundleLogicScript ? ['  <script>', bundleLogicScript, '  </script>'] : []),
     '</body>',
     '</html>',
     '',
@@ -1255,10 +1166,6 @@ export function buildLivePreviewHtml(
   const morphScript = buildLivePreviewMorphScript(project, page);
   const boneRigScript = buildLivePreviewBoneRigScript(project, page);
   const stateMachineScript = buildLivePreviewStateMachineScript(project, page);
-  const previewComponentsById = new Map(project.components.map((c) => [c.id, c]));
-  const interactive3dScript = hasAnyInteractive3DNode(page.document.nodes, previewComponentsById)
-    ? buildInteractive3DTiltScriptLines('    ').join('\n')
-    : null;
 
   const customJsBlocks = options.includeCustomScripts
     ? modules
@@ -1270,7 +1177,6 @@ export function buildLivePreviewHtml(
     ...(morphScript ? [morphScript] : []),
     ...(boneRigScript ? [boneRigScript] : []),
     ...(stateMachineScript ? [stateMachineScript] : []),
-    ...(interactive3dScript ? [interactive3dScript] : []),
     ...(logicScript ? [logicScript] : []),
     ...customJsBlocks,
   ];
@@ -1285,7 +1191,6 @@ export function buildLivePreviewHtml(
     `html, body { margin: 0; padding: 0; width: 100%; min-height: 100%; min-height: 100dvh; overflow-x: hidden; background: ${bodyBg}; color: var(--text-primary, #1d1f28); font-family: system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }`,
     'a { color: inherit; text-decoration: none; }',
     'button { font: inherit; text-align: inherit; cursor: pointer; background: none; border: none; padding: 0; }',
-    'input { font: inherit; color: inherit; background: none; border: none; padding: 0; }',
   ].join('\n');
 
   const combinedStyles = [

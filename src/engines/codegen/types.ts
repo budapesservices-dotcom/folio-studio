@@ -4,11 +4,8 @@ import type {
   DesignNode,
   SemanticHtmlTag,
 } from '../../core/document/types';
-import type { ExportCodeProfile } from './handoff/types';
 
 export type CodeOutputTarget = 'html-css' | 'react';
-
-export type CompiledCodeLanguage = CodeModuleLanguage | 'json' | 'markdown';
 
 export interface CodeMappingEntry {
   nodeId: string;
@@ -24,7 +21,7 @@ export interface CodeMappingEntry {
 export interface CompiledCodeFile {
   id: string;
   path: string;
-  language: CompiledCodeLanguage;
+  language: CodeModuleLanguage;
   category: CodeMappingCategory;
   readOnly: boolean;
   content: string;
@@ -47,7 +44,6 @@ export interface CompiledProjectSummary {
 
 export interface CompiledProjectOutput {
   target: CodeOutputTarget;
-  exportProfile?: ExportCodeProfile;
   activePageId: string;
   activeThemeId: string;
   files: CompiledCodeFile[];
@@ -56,7 +52,6 @@ export interface CompiledProjectOutput {
 
 export interface CodegenOptions {
   target?: CodeOutputTarget;
-  exportProfile?: ExportCodeProfile;
   pageId?: string;
   themeId?: string;
   includeAllPages?: boolean;

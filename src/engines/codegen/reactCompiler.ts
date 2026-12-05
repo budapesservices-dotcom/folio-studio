@@ -39,13 +39,6 @@ import {
 } from './htmlCssCompiler';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import {
-  buildSurface3DInteractiveMarkupAttrs,
-  buildSurface3DSvgFilterDefsLines,
-  hasAnyInteractive3DNode,
-  isSurface3DActive,
-  isSurface3DInteractiveActive,
-} from '../effects3d';
-import {
   sanitizeCommentLabel,
   sanitizeCssValue,
   sanitizeHref,
@@ -76,7 +69,6 @@ import {
 import {
   buildAppEntryFile,
   buildFolioBoneRigHookFile,
-  buildFolioInteractive3DHookFile,
   buildFolioShapeMorphHookFile,
   buildFolioStateMachineHookFile,
 } from './reactRuntimeHooks';
@@ -84,11 +76,6 @@ import {
   buildInlineJsxSvgLines,
   buildShapeTrimOverlayJsxLines,
 } from './reactSvgMarkup';
-import {
-  collectRequiredComponentRuntimeAnchorIds,
-  collectRequiredPageRuntimeAnchorIds,
-  type ExportCodeProfile,
-} from './handoff';
 
 function createUniqueIdentifierMap<T extends { id: string }>(
   items: readonly T[],
@@ -118,12 +105,7 @@ function buildPageReactFile(
   tokens: DesignTokenCollection,
   logicPlan: ReactPageLogicPlan,
   componentsWithScopedLogic: ReadonlySet<string>,
-  exportProfile: ExportCodeProfile = 'studio-synced',
 ): CompiledCodeFile {
-  const isCleanProduction = exportProfile === 'clean-production';
-  const requiredPageAnchorIds = isCleanProduction
-    ? collectRequiredPageRuntimeAnchorIds(project, page).requiredNodeIds
-    : null;
   const slug = toPageFileSlug(page.route, page.name);
   const componentsById = new Map(project.components.map((c) => [c.id, c]));
   const assetsById = new Map(project.assets.map((asset) => [asset.id, asset]));
@@ -152,7 +134,6 @@ function buildPageReactFile(
   const hasBoneRigs = boneRigsPayload.length > 0;
   const stateMachinesPayload = compilePageStateMachinesPayload(project, page);
   const hasStateMachines = stateMachinesPayload.length > 0;
-  const hasInteractive3D = hasAnyInteractive3DNode(page.document.nodes, componentsById);
 
   const reactImport = logicPlan.hasLogic
     ? `import React, { useState${logicPlan.needsUseEffect ? ', useEffect' : ''} } from 'react';`
@@ -179,9 +160,6 @@ function buildPageReactFile(
   }
   if (hasStateMachines) {
     lines.push("import { useFolioStateMachine, type FolioCompiledStateMachine } from '../motion/useFolioStateMachine';");
-  }
-  if (hasInteractive3D) {
-    lines.push("import { useFolioInteractive3D } from '../motion/useFolioInteractive3D';");
   }
 
   lines.push(`import '../styles/${slug}.css';`);
@@ -288,9 +266,6 @@ function buildPageReactFile(
   if (hasStateMachines) {
     lines.push('  useFolioStateMachine(FOLIO_STATE_MACHINES);');
   }
-  if (hasInteractive3D) {
-    lines.push('  useFolioInteractive3D();');
-  }
   if (logicPlan.hasLogic) {
     lines.push(...logicPlan.hookLines);
   }
@@ -298,12 +273,6 @@ function buildPageReactFile(
   lines.push(`    <main className=${escapeTsString(`folio-page-${slug}`)} data-folio-page=${escapeTsString(page.id)}>`);
   if (pageMaskDefs.length > 0) {
     lines.push(...pageMaskDefs);
-  }
-  const pageSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(solvedPageNodes, slug, true, '      ', {
-    morphNodeIds,
-  });
-  if (pageSurface3DFilterDefs.length > 0) {
-    lines.push(...pageSurface3DFilterDefs);
   }
   const pushMultilineJsx = (value: string) => {
     if (!value.includes('\n')) {
@@ -428,8 +397,6 @@ function buildPageReactFile(
         const needsInteractiveWrapper =
           needsScale
           || animatedNodeIds.has(node.id)
-          || isSurface3DActive(node.surface3d)
-          || isSurface3DInteractiveActive(node.surface3d)
           || instanceEventAttrs.length > 0
           || instanceDynamicVisible
           || instanceDynamicOpacity
@@ -444,17 +411,10 @@ function buildPageReactFile(
           const instanceDisabledExpr = instanceDynamicDisabled
             ? `Boolean(logicOverrides[${escapeTsString(node.id)}]?.disabled)`
             : undefined;
-          const shouldEmitWrapperAnchor =
-            !isCleanProduction || Boolean(requiredPageAnchorIds?.has(node.id));
           const wrapperAttrs: string[] = [
             `className=${escapeTsString(cls)}`,
-            ...(shouldEmitWrapperAnchor
-              ? [
-                  `data-folio-id=${escapeTsString(node.id)}`,
-                  `data-folio-component=${escapeTsString(node.componentId)}`,
-                ]
-              : []),
-            ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
+            `data-folio-id=${escapeTsString(node.id)}`,
+            `data-folio-component=${escapeTsString(node.componentId)}`,
           ];
           if (node.ariaLabel?.trim()) {
             wrapperAttrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
@@ -511,12 +471,9 @@ function buildPageReactFile(
           if (wrapperStyles.length > 0) {
             wrapperAttrs.push(`style={{ ${wrapperStyles.join(', ')} }}`);
           }
-          const innerProps = [
-            ...(needsScale
-              ? instanceProps
-              : instanceProps.filter((prop) => !prop.startsWith('className='))),
-            'omitRootIdentity',
-          ];
+          const innerProps = needsScale
+            ? instanceProps
+            : instanceProps.filter((prop) => !prop.startsWith('className='));
           lines.push(`${indent}<div ${wrapperAttrs.join(' ')}>`);
           lines.push(`${indent}  <${compName}${innerProps.length > 0 ? ` ${innerProps.join(' ')}` : ''} />`);
           lines.push(`${indent}</div>`);
@@ -548,12 +505,9 @@ function buildPageReactFile(
     if (node.htmlId?.trim() && isSafeHtmlId(node.htmlId.trim())) {
       attrs.push(`id=${escapeTsString(node.htmlId.trim())}`);
     }
-    const shouldEmitNodeAnchor =
-      !isCleanProduction || Boolean(requiredPageAnchorIds?.has(node.id));
     attrs.push(
       `className=${escapeTsString(`${cls}${extraClass}`)}`,
-      ...(shouldEmitNodeAnchor ? [`data-folio-id=${escapeTsString(node.id)}`] : []),
-      ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
+      `data-folio-id=${escapeTsString(node.id)}`,
     );
     const pageHasClick = logicPlan.hasClickInteraction(node.id);
     const pageHasDoubleClick = logicPlan.hasDoubleClickInteraction(node.id);
@@ -835,7 +789,6 @@ function buildPageReactFile(
 export function compileReactProjectFiles(
   inputProject: FolioProject,
   activePageId?: string,
-  exportProfile: ExportCodeProfile = 'studio-synced',
 ): CompiledCodeFile[] {
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const activePage =
@@ -883,11 +836,9 @@ export function compileReactProjectFiles(
     }
   }
 
-  const componentsById = new Map(project.components.map((c) => [c.id, c]));
   let hasAnyShapeMorph = false;
   let hasAnyBoneRigs = false;
   let hasAnyStateMachines = false;
-  let hasAnyInteractive3D = false;
   for (const page of project.pages) {
     const plan = buildReactPageLogicPlan(project, page);
     pageLogicPlans.set(page.id, plan);
@@ -902,9 +853,6 @@ export function compileReactProjectFiles(
     }
     if (!hasAnyStateMachines && compilePageStateMachinesPayload(project, page).length > 0) {
       hasAnyStateMachines = true;
-    }
-    if (!hasAnyInteractive3D && hasAnyInteractive3DNode(page.document.nodes, componentsById)) {
-      hasAnyInteractive3D = true;
     }
     for (const node of page.document.nodes) {
       if (node.type === 'component-instance' && plan.hasScopedChildLogic(node.id)) {
@@ -935,16 +883,7 @@ export function compileReactProjectFiles(
     const pageCompName = pageNamesById.get(page.id) ?? `${toPascalCase(page.name, 'Page')}Page`;
     const plan = pageLogicPlans.get(page.id) ?? buildReactPageLogicPlan(project, page);
     pageFiles.push(
-      buildPageReactFile(
-        project,
-        page,
-        pageCompName,
-        componentNamesById,
-        tokens,
-        plan,
-        componentsWithScopedLogic,
-        exportProfile,
-      ),
+      buildPageReactFile(project, page, pageCompName, componentNamesById, tokens, plan, componentsWithScopedLogic),
     );
   }
 
@@ -953,9 +892,9 @@ export function compileReactProjectFiles(
     ...(hasAnyShapeMorph ? [buildFolioShapeMorphHookFile()] : []),
     ...(hasAnyBoneRigs ? [buildFolioBoneRigHookFile()] : []),
     ...(hasAnyStateMachines ? [buildFolioStateMachineHookFile()] : []),
-    ...(hasAnyInteractive3D ? [buildFolioInteractive3DHookFile()] : []),
     ...pageFiles,
   ];
+  const componentsById = new Map(project.components.map((c) => [c.id, c]));
   const assetsById = new Map(project.assets.map((asset) => [asset.id, asset]));
   const componentInteractionsById = collectComponentInteractionBindings(project);
   const pageDynamicTargetsByPageId = new Map<string, DynamicTransformTargets>();
@@ -1001,11 +940,6 @@ export function compileReactProjectFiles(
         }
       }
     }
-    const compSupportsScoped = componentsWithScopedLogic.has(component.id);
-    const cleanCompAnchors =
-      exportProfile === 'clean-production'
-        ? collectRequiredComponentRuntimeAnchorIds(project, component, compSupportsScoped).requiredNodeIds
-        : null;
     files.push(
       ...buildComponentFiles(
         component,
@@ -1014,11 +948,10 @@ export function compileReactProjectFiles(
         componentsById,
         componentNamesById,
         assetsById,
-        compSupportsScoped,
+        componentsWithScopedLogic.has(component.id),
         componentsWithScopedLogic,
         { ids: mergedIds, hasWildcard: mergedWildcard },
         componentInteractionsById.get(component.id),
-        cleanCompAnchors,
       ),
     );
   }

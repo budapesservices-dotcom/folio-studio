@@ -44,7 +44,6 @@ export interface ToolRailColorSwatchProps {
 }
 
 export interface ToolRailProps {
-  visible?: boolean;
   toolRailRef: RefObject<HTMLElement>;
   activeEditorId: EditorTarget;
   workspaceMode?: WorkspaceToolMode;
@@ -75,7 +74,6 @@ export interface ToolRailProps {
 }
 
 interface ToolRailInnerProps {
-  visible: boolean;
   toolRailRef: RefObject<HTMLElement>;
   activeEditorId: EditorTarget;
   workspaceMode: WorkspaceToolMode;
@@ -93,7 +91,6 @@ interface ToolRailInnerProps {
 }
 
 const ToolRailInner = memo(function ToolRailInner({
-  visible,
   toolRailRef,
   activeEditorId,
   workspaceMode,
@@ -140,14 +137,12 @@ const ToolRailInner = memo(function ToolRailInner({
       ref={toolRailRef}
       class={
         'tool-rail'
-        + (visible ? '' : ' is-hidden')
         + (isAnimationMode ? ' is-animation-studio' : activeEditorId === 'component' ? ' is-component-studio' : '')
       }
       data-workspace={activeEditorId}
       data-tool-mode={workspaceMode}
       data-testid="studio-tool-rail"
       aria-label={isAnimationMode ? 'Animation Tool Rack' : 'Tool Rack'}
-      aria-hidden={!visible}
       onMouseEnter={() => onUpdateToolbarHint(
         isAnimationMode
           ? 'ANIMATION & RIG TOOLS'
@@ -383,7 +378,6 @@ export function ToolRail(props: ToolRailProps) {
   const disabledToolKey = props.disabledToolIds ? Array.from(props.disabledToolIds).sort().join(',') : '';
   return (
     <ToolRailInner
-      visible={props.visible ?? true}
       toolRailRef={props.toolRailRef}
       activeEditorId={props.activeEditorId}
       workspaceMode={props.workspaceMode ?? 'design'}

@@ -24,10 +24,6 @@ import {
   toKebabCase,
 } from './sanitize';
 import type { CodeMappingEntry, CompiledCodeFile } from './types';
-import {
-  buildSurface3DInteractiveActiveRule,
-  buildSurface3DSpecularOverlayRule,
-} from '../effects3d';
 
 export interface VariantAxisMeta {
   id: string;
@@ -157,7 +153,6 @@ export function buildComponentStylesheet(
       dynamicTransformTargets,
       omitVectorMaskCss: true,
       omitShapeClipCss: true,
-      omitSurface3DSvgFilterCss: true,
     });
     const existingTransitionIdx = declarations.findIndex((d) => d.startsWith('transition:'));
     const existingBaseTransition =
@@ -203,22 +198,6 @@ export function buildComponentStylesheet(
         endLine,
         selector,
       });
-    }
-
-    const specularOverlayRule = buildSurface3DSpecularOverlayRule(selector, node.surface3d, node.type);
-    if (specularOverlayRule) {
-      lines.push(`${specularOverlayRule.selector} {`);
-      for (const decl of specularOverlayRule.declarations) lines.push(`  ${decl}`);
-      lines.push('}');
-      lines.push('');
-    }
-
-    const interactiveActiveRule = buildSurface3DInteractiveActiveRule(selector, node.surface3d);
-    if (interactiveActiveRule) {
-      lines.push(`${interactiveActiveRule.selector} {`);
-      for (const decl of interactiveActiveRule.declarations) lines.push(`  ${decl}`);
-      lines.push('}');
-      lines.push('');
     }
 
     const pseudoRules = buildNodePseudoStateCssRules(node, selector);

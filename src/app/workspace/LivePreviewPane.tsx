@@ -10,7 +10,6 @@ import {
   type LivePreviewSmHandshakeController,
 } from './livePreviewSmHandshake';
 import { StudioIcon } from './StudioIcon';
-import { computeAutoPageHeight } from '../../engines/canvas/pageHeight';
 
 export interface LivePreviewPaneProps {
   pages: readonly FolioPage[];
@@ -251,10 +250,7 @@ export function LivePreviewPane({
     PREVIEW_BREAKPOINTS.find((preset) => preset.id === breakpoint) ?? PREVIEW_BREAKPOINTS[0];
 
   const docWidth = Math.max(320, Math.round(currentPage?.document.width ?? 1440));
-  const docHeight = Math.max(
-    400,
-    Math.round(currentPage ? computeAutoPageHeight(currentPage.document) : 900),
-  );
+  const docHeight = Math.max(400, Math.round(currentPage?.document.height ?? 900));
   const targetViewportWidth = currentPreset.widthPx ?? docWidth;
   const targetViewportHeight = currentPreset.heightPx ?? docHeight;
   const availableWidth = Math.max(260, stageSize.width - (isDesktop ? 24 : 28));

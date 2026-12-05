@@ -6,7 +6,6 @@ import {
   isNodeLayoutChildConfig,
   isNodeLayoutConfig,
   isNodeStateOverrides,
-  isNodeSurface3D,
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,
@@ -310,9 +309,6 @@ export function validateDesignNodePayload(
   if (value.aspectRatioLocked !== undefined && typeof value.aspectRatioLocked !== 'boolean') {
     return fail('INVALID_NODE', `${path}.aspectRatioLocked must be a boolean.`, `${path}.aspectRatioLocked`);
   }
-  if (value.excludeFromAutoHeight !== undefined && typeof value.excludeFromAutoHeight !== 'boolean') {
-    return fail('INVALID_NODE', `${path}.excludeFromAutoHeight must be a boolean.`, `${path}.excludeFromAutoHeight`);
-  }
   if (
     value.layerColor !== undefined &&
     (typeof value.layerColor !== 'string' || value.layerColor.length > TOOL_OPERATION_LIMITS.maxColorLength)
@@ -344,9 +340,6 @@ export function validateDesignNodePayload(
   }
   if (value.cssFilters !== undefined && !isNodeCssFilters(value.cssFilters)) {
     return fail('INVALID_NODE', `${path}.cssFilters is not a valid CSS filter configuration.`, `${path}.cssFilters`);
-  }
-  if (value.surface3d !== undefined && !isNodeSurface3D(value.surface3d)) {
-    return fail('INVALID_NODE', `${path}.surface3d is not a valid 3D surface lighting configuration.`, `${path}.surface3d`);
   }
   if (value.semanticTag !== undefined && !SEMANTIC_HTML_TAGS.has(String(value.semanticTag))) {
     return fail('INVALID_NODE', `${path}.semanticTag is not a supported semantic HTML tag.`, `${path}.semanticTag`);

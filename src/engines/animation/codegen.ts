@@ -36,10 +36,6 @@ import {
   resolvePageMotionClipIndex,
   slugifyMotionId,
 } from './clipResolver';
-import {
-  composeTransformWith3D,
-  emitSurface3DTransformFragment,
-} from '../effects3d';
 import type { MotionClipScope } from './runtimeContracts';
 
 export { getClipCssClassName };
@@ -811,7 +807,6 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
       const maskBaseKeyframeLines: string[] = [];
 
       const useComposedTransformProps = multiTransformNodeIds.has(nodeId);
-      const surface3dTiltFragment = emitSurface3DTransformFragment(node.surface3d);
       const parentHasStaticOrAnimRot =
         Math.abs(parentStaticWorldRot) > 0.01 || directParentHasAnimRot;
       const clipHasXChannel =
@@ -1180,11 +1175,7 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
               parts.push(scToken);
               maskParts.push(scToken);
             }
-            const composedKeyframeTransform = composeTransformWith3D(
-              parts.length > 0 ? parts.join(' ') : undefined,
-              surface3dTiltFragment,
-            );
-            declarations.push(`transform: ${composedKeyframeTransform ?? 'none'};`);
+            declarations.push(`transform: ${parts.length > 0 ? parts.join(' ') : 'none'};`);
             if (shouldEmitMaskBaseSync) {
               maskTransformDecl = `transform: ${maskParts.length > 0 ? maskParts.join(' ') : 'none'};`;
             }
@@ -1473,13 +1464,8 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
     const baseSelector = nodeId.includes('__')
       ? `[data-folio-component] ${attrSelector}${attrSelector}, ${attrSelector}`
       : attrSelector;
-    const baseTransform =
-      composeTransformWith3D(
-        transformTokens.join(' '),
-        emitSurface3DTransformFragment(nodesById.get(nodeId)?.surface3d),
-      ) ?? transformTokens.join(' ');
     lines.push(
-      `${baseSelector} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform: ${baseTransform}; }`,
+      `${baseSelector} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform: ${transformTokens.join(' ')}; }`,
     );
     if (cfg.isMaskBase) {
       const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;

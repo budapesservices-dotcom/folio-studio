@@ -1,6 +1,5 @@
 import type { DesignNode } from '../../core/document/types';
 import { isContainerNode } from '../../core/document/layers';
-import { computeCanvasTiltTransformProps } from '../effects3d';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 
 const TRANSFORM_FUNC_RE = /([a-zA-Z0-9_-]+)\s*\(([^)]*)\)/g;
@@ -251,16 +250,6 @@ export function getAncestorGroupSvgTransforms(
     const svgTransform = resolveNodeRuntimeSvgTransform(containerNode, nodeOverrides, overrideIdPrefix);
     if (svgTransform) {
       transforms.push(svgTransform);
-    }
-    if (containerNode.type === 'group') {
-      const tiltProps = computeCanvasTiltTransformProps(
-        containerNode.surface3d,
-        containerNode.x + containerNode.width / 2,
-        containerNode.y + containerNode.height / 2,
-      );
-      if (tiltProps) {
-        transforms.push(tiltProps.svgTransform);
-      }
     }
   }
   return transforms;

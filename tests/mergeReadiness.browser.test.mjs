@@ -271,147 +271,30 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(pagesRackCheck.rackAboveCanvas).toBe(true);
         expect(pagesRackCheck.rightAfter).toBeGreaterThan(pagesRackCheck.rightBefore + 200);
 
-        // 4. WEB-07 Tool Rack Template Library flyout remains strictly above Main Canvas when
-        //    Layers sidebar is hidden, and exercises the Template Package IndexedDB v3 lifecycle:
-        //    empty state -> Save as Template -> edit under same permanent ID -> admin publishing ->
-        //    search/kind filtering -> Escape dismissal -> apply user template.
+        // 4. WEB-07 Tool Rack flyout remains strictly above Main Canvas when Layers sidebar is hidden
+        //    and real-time search dynamically filters UI Components, Page Sections, and Vector Starter Kits
         const toolRackCheck = await browser.evalJs(`
-          const waitFor = async (predicate, label, timeoutMs = 6000) => {
-            const deadline = Date.now() + timeoutMs;
-            while (Date.now() < deadline) {
-              const value = predicate();
-              if (value) return value;
-              await new Promise((r) => setTimeout(r, 35));
-            }
-            throw new Error('Timed out waiting for ' + label);
-          };
-
-          const setInputValue = async (selector, value, eventName = 'input') => {
-            const el = await waitFor(() => document.querySelector(selector), selector);
-            el.value = value;
-            el.dispatchEvent(new Event(eventName, { bubbles: true }));
-            await new Promise((r) => setTimeout(r, 40));
-          };
-
-          const countLayers = () => document.querySelectorAll('.layers-panel .layer-row').length;
-          const initialLayerCount = countLayers();
-
-          // Select a single leaf layer ("Eyebrow") so Canvas Selection extracts a 1-node template.
-          const eyebrowRow = Array.from(document.querySelectorAll('.layers-panel .layer-row'))
-            .find((row) => row.querySelector('.layer-name')?.textContent?.trim() === 'Eyebrow');
-          if (!eyebrowRow) throw new Error('Expected starter Eyebrow layer row');
-          eyebrowRow.click();
-          await new Promise((r) => setTimeout(r, 50));
-
           const layersToggle = document.querySelector('button[aria-label="Show or hide Layers sidebar"]');
           layersToggle.click();
           await new Promise((r) => setTimeout(r, 60));
 
-          // 4a. Empty state on clean IndexedDB + WEB-07 flyout stacking above Main Canvas.
           const templatesBtn = document.querySelector('button[aria-label="Template library"]');
           templatesBtn.click();
-          const emptyMenu = await waitFor(
-            () => {
-              const pop = document.querySelector('.template-library-popover');
-              const empty = pop?.querySelector('[data-testid="template-library-empty-state"]');
-              return pop && empty ? pop : null;
-            },
-            'Template library empty state',
-          );
-          const emptyCountText = emptyMenu.querySelector('.template-library-count')?.textContent?.trim() || '';
-          const emptyTitle = emptyMenu.querySelector('.template-library-empty-title')?.textContent?.trim() || '';
-          const emptyCardCount = emptyMenu.querySelectorAll('.template-card').length;
-          const emptyHasSearch = Boolean(emptyMenu.querySelector('input.template-library-search'));
-          const createCta = emptyMenu.querySelector('[data-testid="template-popover-create-btn"]');
-          const ctaRect = createCta?.getBoundingClientRect();
-          const ctaHit = ctaRect
-            ? document.elementFromPoint(ctaRect.left + ctaRect.width / 2, ctaRect.top + ctaRect.height / 2)
-            : null;
-          const emptyFlyoutClickable = Boolean(ctaHit && emptyMenu.contains(ctaHit));
-
-          // 4b. Save as Template (Node template from Canvas Selection) via popover CTA.
-          createCta.click();
-          await waitFor(
-            () => document.querySelector('[data-testid="template-studio-modal"]') &&
-              document.querySelector('[data-testid="template-source-mode-selection"]'),
-            'Template Studio Author modal',
-          );
-          document.querySelector('[data-testid="template-source-mode-selection"]').click();
-          await new Promise((r) => setTimeout(r, 50));
-          await setInputValue('[data-testid="template-name-input"]', 'Hero Eyebrow Draft');
-          await setInputValue('[data-testid="template-author-input"]', 'Studio QA');
-          await setInputValue('[data-testid="template-release-date-input"]', '2026-12-03');
-          await setInputValue('[data-testid="template-description-input"]', 'Reusable hero eyebrow node.');
-          document.querySelector('[data-testid="template-save-btn"]').click();
-
-          await waitFor(
-            () => document.querySelector('[data-testid="template-detail-name"]')?.textContent?.trim() === 'Hero Eyebrow Draft',
-            'Saved Node template detail',
-          );
-          const nodeTemplateId = document.querySelector('[data-testid="template-detail-id"]')?.textContent?.trim() || '';
-          const initialNodeStatus = document.querySelector('[data-testid="template-detail-status"]')?.textContent?.trim() || '';
-
-          // 4c. Edit template with the SAME permanent ID -> verify Draft rev 2 and row count unchanged.
-          document.querySelector('[data-testid="template-edit-same-id-btn"]').click();
-          await waitFor(() => document.querySelector('[data-testid="template-edit-context"]'), 'Edit same-ID banner');
-          await setInputValue('[data-testid="template-name-input"]', 'Hero Eyebrow Badge');
-          document.querySelector('[data-testid="template-save-btn"]').click();
-          await waitFor(
-            () => document.querySelector('[data-testid="template-detail-name"]')?.textContent?.trim() === 'Hero Eyebrow Badge',
-            'Updated Node template detail under same ID',
-          );
-          const editedNodeTemplateId = document.querySelector('[data-testid="template-detail-id"]')?.textContent?.trim() || '';
-          const editedNodeStatus = document.querySelector('[data-testid="template-detail-status"]')?.textContent?.trim() || '';
-          const rowCountAfterEdit = document.querySelectorAll('[data-testid^="admin-template-row-"]').length;
-
-          // 4d. Admin Publishing -> Official v1.0.0 with immutable version entry and delete guard.
-          document.querySelector('[data-testid="template-publish-official-btn"]').click();
-          await waitFor(
-            () => document.querySelector('[data-testid="template-version-1.0.0"]'),
-            'Published Official v1.0.0 snapshot',
-          );
-          const publishedNodeStatus = document.querySelector('[data-testid="template-detail-status"]')?.textContent?.trim() || '';
-          const hasDeleteGuard = Boolean(document.querySelector('[data-testid="template-delete-guard-note"]'));
-          const deleteDraftBtnRemoved = !document.querySelector('[data-testid="template-delete-draft-btn"]');
-
-          // 4e. Save a second template (Page template) so search & kind tabs filter across kinds.
-          document.querySelector('[data-testid="template-studio-tab-author"]').click();
-          await waitFor(() => document.querySelector('[data-testid="template-source-mode-page"]'), 'Author tab for Page template');
-          document.querySelector('[data-testid="template-source-mode-page"]').click();
-          await new Promise((r) => setTimeout(r, 50));
-          await setInputValue('[data-testid="template-name-input"]', 'Studio Landing Starter');
-          await setInputValue('[data-testid="template-author-input"]', 'Studio QA');
-          await setInputValue('[data-testid="template-release-date-input"]', '2026-12-03');
-          document.querySelector('[data-testid="template-save-btn"]').click();
-          await waitFor(
-            () => document.querySelector('[data-testid="template-detail-name"]')?.textContent?.trim() === 'Studio Landing Starter',
-            'Saved Page template detail',
-          );
-          const pageTemplateId = document.querySelector('[data-testid="template-detail-id"]')?.textContent?.trim() || '';
-          const totalAdminRows = document.querySelectorAll('[data-testid^="admin-template-row-"]').length;
-
-          // Close Template Studio modal.
-          document.querySelector('button[aria-label="Close Template Studio"]').click();
-          await waitFor(() => !document.querySelector('[data-testid="template-studio-modal"]'), 'Template Studio closed');
-
-          // 4f. Populated Template Library flyout (Layers still hidden): WEB-07 stacking,
-          //     real-time search, kind tabs, and two-step Escape behavior.
-          templatesBtn.click();
-          const menu = await waitFor(
-            () => {
-              const pop = document.querySelector('.template-library-popover');
-              const input = pop?.querySelector('input.template-library-search');
-              const cards = pop?.querySelectorAll('.template-card') ?? [];
-              return pop && input && cards.length === 2 ? pop : null;
-            },
-            'Populated Template library popover',
-          );
-          const searchInput = menu.querySelector('input.template-library-search');
-          const firstItem = menu.querySelector('.template-card-primary');
+          let menu = null;
+          let searchInput = null;
+          for (let attempt = 0; attempt < 50; attempt += 1) {
+            menu = document.querySelector('.template-library-popover');
+            searchInput = menu?.querySelector('input.template-library-search') ?? null;
+            if (menu && searchInput && menu.querySelector('.template-card-primary')) break;
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          const firstItem = menu?.querySelector('.template-card-primary');
           const rect = firstItem?.getBoundingClientRect();
           const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
           const flyoutClickable = Boolean(hit && menu.contains(hit));
-          const populatedCountText = menu.querySelector('.template-library-count')?.textContent?.trim() || '';
+
+          const initialSections = Array.from(menu.querySelectorAll('.template-library-section'))
+            .map((el) => el.getAttribute('data-template-section'));
 
           const setSearch = async (val) => {
             searchInput.value = val;
@@ -419,115 +302,50 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             await new Promise((r) => setTimeout(r, 40));
           };
 
-          await setSearch('badge');
-          const badgeCardIds = Array.from(menu.querySelectorAll('.template-card'))
+          await setSearch('hero');
+          const heroSections = Array.from(menu.querySelectorAll('.template-library-section'))
+            .map((el) => el.getAttribute('data-template-section'));
+          const heroCardIds = Array.from(menu.querySelectorAll('.template-card'))
             .map((el) => el.getAttribute('data-template-id'));
 
-          // First Escape clears non-empty search without dismissing popover.
-          searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-          await new Promise((r) => setTimeout(r, 40));
-          const stillOpenAfterFirstEsc = Boolean(document.querySelector('.template-library-popover'));
-          const clearedSearchValue = searchInput.value;
+          await setSearch('vector');
+          const vectorSections = Array.from(menu.querySelectorAll('.template-library-section'))
+            .map((el) => el.getAttribute('data-template-section'));
+          const vectorCardCount = menu.querySelectorAll('.template-card').length;
+
+          await setSearch('');
           const restoredCount = menu.querySelectorAll('.template-card').length;
 
-          // Kind filter tabs filter accurately between Page and Node templates.
-          const findTab = (label) => Array.from(menu.querySelectorAll('.template-category-tab'))
-            .find((tab) => tab.querySelector('.template-category-tab-label')?.textContent?.trim() === label);
-          findTab('Page')?.click();
-          await new Promise((r) => setTimeout(r, 40));
-          const pageTabCardIds = Array.from(menu.querySelectorAll('.template-card'))
-            .map((el) => el.getAttribute('data-template-id'));
-          findTab('Node')?.click();
-          await new Promise((r) => setTimeout(r, 40));
-          const nodeTabCardIds = Array.from(menu.querySelectorAll('.template-card'))
-            .map((el) => el.getAttribute('data-template-id'));
-          findTab('All')?.click();
-          await new Promise((r) => setTimeout(r, 40));
-
-          // Escape dismisses flyout when search is empty.
+          // Escape dismisses flyout when search is empty
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
           await new Promise((r) => setTimeout(r, 40));
           const dismissed = !document.querySelector('.template-library-popover');
 
-          // 4g. Apply user Node template from Template Library popover and verify layer insertion + Undo cleanup.
-          templatesBtn.click();
-          const applyMenu = await waitFor(
-            () => {
-              const pop = document.querySelector('.template-library-popover');
-              const card = pop?.querySelector('.template-card[data-template-id="' + nodeTemplateId + '"] .template-card-primary');
-              return pop && card ? pop : null;
-            },
-            'Template library ready to apply user Node template',
-          );
-          applyMenu.querySelector('.template-card[data-template-id="' + nodeTemplateId + '"] .template-card-primary').click();
-          await waitFor(() => !document.querySelector('.template-library-popover'), 'Popover closes after template apply');
-
-          // Restore Layers sidebar to observe inserted layer, then undo so subsequent checks keep clean baseline.
+          // Restore Layers
           layersToggle.click();
-          await new Promise((r) => setTimeout(r, 80));
-          const layerCountAfterApply = countLayers();
-
-          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
-          await new Promise((r) => setTimeout(r, 80));
-          const layerCountAfterUndo = countLayers();
+          await new Promise((r) => setTimeout(r, 60));
 
           return {
-            emptyCountText,
-            emptyTitle,
-            emptyCardCount,
-            emptyHasSearch,
-            emptyFlyoutClickable,
-            nodeTemplateId,
-            editedNodeTemplateId,
-            pageTemplateId,
-            initialNodeStatus,
-            editedNodeStatus,
-            publishedNodeStatus,
-            rowCountAfterEdit,
-            totalAdminRows,
-            hasDeleteGuard,
-            deleteDraftBtnRemoved,
             flyoutClickable,
-            populatedCountText,
-            badgeCardIds,
-            stillOpenAfterFirstEsc,
-            clearedSearchValue,
+            initialSections,
+            heroSections,
+            heroCardIds,
+            vectorSections,
+            vectorCardCount,
             restoredCount,
-            pageTabCardIds,
-            nodeTabCardIds,
             dismissed,
-            initialLayerCount,
-            layerCountAfterApply,
-            layerCountAfterUndo,
           };
         `);
-        expect(toolRackCheck.emptyCountText).toBe('0 saved');
-        expect(toolRackCheck.emptyTitle).toBe('No custom templates yet');
-        expect(toolRackCheck.emptyCardCount).toBe(0);
-        expect(toolRackCheck.emptyHasSearch).toBe(false);
-        expect(toolRackCheck.emptyFlyoutClickable).toBe(true);
-        expect(toolRackCheck.nodeTemplateId).toMatch(/^tpl-/);
-        expect(toolRackCheck.editedNodeTemplateId).toBe(toolRackCheck.nodeTemplateId);
-        expect(toolRackCheck.pageTemplateId).toMatch(/^tpl-/);
-        expect(toolRackCheck.initialNodeStatus).toContain('Private Draft');
-        expect(toolRackCheck.initialNodeStatus).toContain('Draft rev 1');
-        expect(toolRackCheck.editedNodeStatus).toContain('Draft rev 2');
-        expect(toolRackCheck.rowCountAfterEdit).toBe(1);
-        expect(toolRackCheck.publishedNodeStatus).toContain('Official v1.0.0');
-        expect(toolRackCheck.hasDeleteGuard).toBe(true);
-        expect(toolRackCheck.deleteDraftBtnRemoved).toBe(true);
-        expect(toolRackCheck.totalAdminRows).toBe(2);
-        expect(toolRackCheck.flyoutClickable).toBe(true);
-        expect(toolRackCheck.populatedCountText).toBe('2 of 2');
-        expect(toolRackCheck.badgeCardIds).toEqual([toolRackCheck.nodeTemplateId]);
-        expect(toolRackCheck.stillOpenAfterFirstEsc).toBe(true);
-        expect(toolRackCheck.clearedSearchValue).toBe('');
-        expect(toolRackCheck.restoredCount).toBe(2);
-        expect(toolRackCheck.pageTabCardIds).toEqual([toolRackCheck.pageTemplateId]);
-        expect(toolRackCheck.nodeTabCardIds).toEqual([toolRackCheck.nodeTemplateId]);
-        expect(toolRackCheck.dismissed).toBe(true);
-        expect(toolRackCheck.layerCountAfterApply).toBe(toolRackCheck.initialLayerCount + 1);
-        expect(toolRackCheck.layerCountAfterUndo).toBe(toolRackCheck.initialLayerCount);
+        expect(toolRackCheck).toEqual({
+          flyoutClickable: true,
+          initialSections: ['ui', 'sections', 'pages', 'vectors'],
+          heroSections: ['sections', 'pages', 'vectors'],
+          heroCardIds: ['section-hero-studio', 'page-saas-landing', 'vector-wave-banner'],
+          vectorSections: ['vectors'],
+          vectorCardCount: 5,
+          restoredCount: 23,
+          dismissed: true,
+        });
 
         // 5. Layer Context Menu & Layer Color Palette root stacking (not clipped by Layers sidebar)
         const layerPopoversCheck = await browser.evalJs(`
@@ -1052,72 +870,13 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(hintCheck.viewDesc.length).toBeGreaterThan(10);
         expect(hintCheck.afterLeavePanel).toBe('WORKSPACE');
 
-        // 13. Template Package IndexedDB v3 persistence survives a full page reload
-        await browser.evalJs('window.__folioPreReloadSentinel = true;');
-        await browser.reload();
-        const reloadDeadline = Date.now() + 20000;
-        while (Date.now() < reloadDeadline) {
-          try {
-            const hydratedAfterReload = await browser.evalJs(`
-              return Boolean(
-                !window.__folioPreReloadSentinel &&
-                document.querySelector('.app-shell')?.getAttribute('aria-busy') === 'false' &&
-                !document.querySelector('.project-hydration-overlay') &&
-                document.querySelector('button[aria-label="Template library"]')
-              );
-            `);
-            if (hydratedAfterReload) break;
-          } catch {
-            // Transient navigation error while Chromium reloads the document.
-          }
-          await delay(60);
-        }
-        const reloadTemplateCheck = await browser.evalJs(`
-          const waitFor = async (predicate, label, timeoutMs = 10000) => {
-            const deadline = Date.now() + timeoutMs;
-            while (Date.now() < deadline) {
-              const value = predicate();
-              if (value) return value;
-              await new Promise((r) => setTimeout(r, 40));
-            }
-            throw new Error('Timed out waiting for ' + label);
-          };
-
-          const templatesBtn = document.querySelector('button[aria-label="Template library"]');
-          if (!templatesBtn) throw new Error('Reloaded Template library button missing');
-          templatesBtn.click();
-          const menu = await waitFor(
-            () => {
-              const pop = document.querySelector('.template-library-popover');
-              const cards = pop?.querySelectorAll('.template-card') ?? [];
-              return pop && cards.length === 2 ? pop : null;
-            },
-            'Persisted templates restored after reload',
-          );
-          const restoredIds = Array.from(menu.querySelectorAll('.template-card'))
-            .map((el) => el.getAttribute('data-template-id'));
-          const restoredNames = Array.from(menu.querySelectorAll('.template-card-name'))
-            .map((el) => el.textContent?.trim() || '');
-          const restoredCountLabel = menu.querySelector('.template-library-count')?.textContent?.trim() || '';
-
-          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-          await new Promise((r) => setTimeout(r, 40));
-
-          return { restoredIds, restoredNames, restoredCountLabel };
-        `);
-        expect(reloadTemplateCheck.restoredCountLabel).toBe('2 of 2');
-        expect(reloadTemplateCheck.restoredIds).toContain(toolRackCheck.nodeTemplateId);
-        expect(reloadTemplateCheck.restoredIds).toContain(toolRackCheck.pageTemplateId);
-        expect(reloadTemplateCheck.restoredNames).toContain('Hero Eyebrow Badge');
-        expect(reloadTemplateCheck.restoredNames).toContain('Studio Landing Starter');
-
         expect(browser.consoleErrors).toEqual([]);
         expect(browser.pageErrors).toEqual([]);
       } finally {
         await browser.cleanup();
       }
     },
-    60000,
+    45000,
   );
 
   it(
@@ -1349,31 +1108,12 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
           await new Promise((r) => setTimeout(r, 40));
 
-          const railBefore = document.querySelector('[data-testid="studio-tool-rail"]');
-          const toolRailWidthBefore = railBefore ? railBefore.getBoundingClientRect().width : 0;
-
           // 2. Open Node Logic Workspace
           document.querySelector('.node-logic-header-toggle')?.click();
           const deadline = Date.now() + 5000;
           while (Date.now() < deadline && !document.querySelector('.nl-studio')) {
             await new Promise((r) => setTimeout(r, 40));
           }
-
-          const shellInNodeLogic = document.querySelector('.app-shell');
-          const railInNodeLogic = document.querySelector('[data-testid="studio-tool-rail"]');
-          const firstGridColumnInNodeLogic = shellInNodeLogic
-            ? getComputedStyle(shellInNodeLogic).gridTemplateColumns.split(' ')[0]
-            : '';
-          const toolRailHiddenInNodeLogic = Boolean(
-            shellInNodeLogic?.classList.contains('tool-rail-hidden') &&
-            railInNodeLogic?.classList.contains('is-hidden') &&
-            railInNodeLogic?.getBoundingClientRect().width === 0 &&
-            firstGridColumnInNodeLogic === '0px',
-          );
-          document.querySelector('button[aria-label="Dock Node Logic"]')?.click();
-          await new Promise((r) => setTimeout(r, 50));
-          const dockedNodeLogicRect = document.querySelector('.node-logic-window.node-logic-docked')?.getBoundingClientRect();
-          const dockedNodeLogicLeftEdge = dockedNodeLogicRect ? Math.round(dockedNodeLogicRect.left) : -1;
 
           const initialNodeCount = document.querySelectorAll('.nl-node-card').length;
           const initialWireCount = document.querySelectorAll('.nl-wire-group').length;
@@ -1404,25 +1144,10 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           const previewOpen = Boolean(iframe);
           const previewSrcdoc = iframe?.getAttribute('srcdoc') ?? '';
 
-          // 5b. Return to Main Canvas and confirm Tool Rail restores cleanly
-          document.querySelector('.node-logic-header-toggle')?.click();
-          await new Promise((r) => setTimeout(r, 60));
-          const railAfterClose = document.querySelector('[data-testid="studio-tool-rail"]');
-          const toolRailRestoredAfterClose = Boolean(
-            !document.querySelector('.app-shell')?.classList.contains('tool-rail-hidden') &&
-            railAfterClose &&
-            !railAfterClose.classList.contains('is-hidden') &&
-            railAfterClose.getBoundingClientRect().width > 0,
-          );
-
           return {
             editCount: editItems.length,
             toolsCount: toolsItems.length,
             optionCount: optionItems.length,
-            toolRailWidthBefore,
-            toolRailHiddenInNodeLogic,
-            dockedNodeLogicLeftEdge,
-            toolRailRestoredAfterClose,
             initialNodeCount,
             initialWireCount,
             afterAddNodeCount,
@@ -1436,10 +1161,6 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(result.editCount).toBeGreaterThanOrEqual(10);
         expect(result.toolsCount).toBeGreaterThanOrEqual(14);
         expect(result.optionCount).toBeGreaterThanOrEqual(5);
-        expect(result.toolRailWidthBefore).toBeGreaterThan(40);
-        expect(result.toolRailHiddenInNodeLogic).toBe(true);
-        expect(result.dockedNodeLogicLeftEdge).toBeLessThanOrEqual(2);
-        expect(result.toolRailRestoredAfterClose).toBe(true);
         expect(result.initialNodeCount).toBe(9);
         expect(result.initialWireCount).toBe(8);
         expect(result.afterAddNodeCount).toBe(10);

@@ -4,14 +4,11 @@ import type {
   ComponentSlotDefinition,
   ComponentVariantAxis,
   DesignNode,
-  FolioDocument,
 } from '../../core/document/types';
 import type { ShapeColorBlendMode } from '../../core/document/colorBlend';
-import type { PageHeightUpdatePatch } from '../../engines/canvas/pageHeight';
 import type { EditorTarget } from '../editorContext';
 import type { StudioVectorActions } from './inspectorVectorHelpers';
 import { InspectorComponentContractSection } from './InspectorComponentContractSection';
-import { InspectorPageSettingsSection } from './InspectorPageSettingsSection';
 import {
   InspectorAlignDistributeSection,
   InspectorTransformActions,
@@ -175,9 +172,6 @@ export interface InspectorEmptyStateViewProps {
   onTriggerImagePicker: () => void;
   runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
-  focusedDocument?: FolioDocument;
-  onUpdatePageHeight?: (patch: PageHeightUpdatePatch) => void;
-  onCommitEdit?: () => void;
 }
 
 export function InspectorEmptyStateView({
@@ -191,9 +185,6 @@ export function InspectorEmptyStateView({
   onTriggerImagePicker,
   runtimeNodeOverrides,
   runtimeExplicitNodeOverrides,
-  focusedDocument,
-  onUpdatePageHeight,
-  onCommitEdit,
 }: InspectorEmptyStateViewProps) {
   if (activeEditorId === 'component' && editingMasterComponent) {
     return (
@@ -235,30 +226,6 @@ export function InspectorEmptyStateView({
             runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
           />
         )}
-      </div>
-    );
-  }
-
-  if (activeEditorId === 'main' && focusedDocument && onUpdatePageHeight) {
-    return (
-      <div class="inspector-content inspector-zero-typing">
-        <InspectorPageSettingsSection
-          document={focusedDocument}
-          onUpdatePageHeight={onUpdatePageHeight}
-          onCommitEdit={onCommitEdit}
-        />
-        <div class="inspector-empty">
-          <div class="empty-icon">{renderIcon('cursor')}</div>
-          <strong>Nothing selected</strong>
-          <p>Select a layer on the canvas or in the Layers panel to edit its properties.</p>
-          <div class="quick-add">
-            <button type="button" onClick={() => onQuickAdd('rect')}>+ Rectangle</button>
-            <button type="button" onClick={() => onQuickAdd('text')}>+ Text</button>
-            {hasImageInsert && (
-              <button type="button" onClick={onTriggerImagePicker}>+ Image</button>
-            )}
-          </div>
-        </div>
       </div>
     );
   }

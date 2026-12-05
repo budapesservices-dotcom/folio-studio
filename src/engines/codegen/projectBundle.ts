@@ -13,7 +13,6 @@ import {
 import { compileFolioProject } from './index';
 import { escapeAttr, escapeHtml, toKebabCase, toPageFileSlug } from './sanitize';
 import type { CodeOutputTarget } from './types';
-import type { ExportCodeProfile } from './handoff/types';
 import { buildZipArchive, type ZipArchiveEntry } from './zipArchive';
 
 export type FreeStaticDeployTarget = 'cloudflare-pages' | 'netlify' | 'github-pages';
@@ -562,7 +561,7 @@ function buildReactScaffoldEntries(
           `    <link rel="stylesheet" href="${escapeAttr(googleFontsUrl)}" />`,
         ]
       : []),
-    '    <style>*, *::before, *::after { box-sizing: border-box; } html, body { margin: 0; padding: 0; min-height: 100%; overflow-x: hidden; background: var(--surface-canvas, #f5f2ec); color: var(--text-primary, #1d1f28); }</style>',
+    '    <style>*, *::before, *::after { box-sizing: border-box; } html, body { margin: 0; padding: 0; min-height: 100%; overflow-x: hidden; }</style>',
     '    <script>',
     '      (function(){',
     '        var params=new URLSearchParams(window.location.search);',
@@ -714,7 +713,6 @@ export function buildCompiledProjectBundle(
   inputProject: FolioProject,
   options: {
     target: CodeOutputTarget;
-    exportProfile?: ExportCodeProfile;
     pageId?: string;
     themeId?: string;
   },
@@ -722,7 +720,6 @@ export function buildCompiledProjectBundle(
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const compiled = compileFolioProject(project, {
     target: options.target,
-    exportProfile: options.exportProfile,
     pageId: options.pageId,
     themeId: options.themeId,
     includeAllPages: true,

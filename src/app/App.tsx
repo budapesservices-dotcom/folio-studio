@@ -3,13 +3,13 @@ import type { JSX } from 'preact';
 import { getActiveApplication, getProjectApplications } from '../core/document/applications';
 import { getComponentOverrideTargets } from '../core/document/components';
 import { getActiveDocument, getActivePage } from '../core/document/project';
-import { computeAutoPageHeight } from '../engines/canvas/pageHeight';
 import { getStudioTool } from '../engines/canvas/tools/studioRegistry';
 import type { StudioClipboardPayload } from './nodeClipboard';
 import { getActiveEditorContext, type EditorTarget } from './editorContext';
 import { getWindowZIndex } from './windowManager';
 import { DEFAULT_TOOLBAR_HINT } from './ToolbarHintBar';
 import { mergeProjectAssets } from './renderSelectionToSvg';
+import type { NodeLogicOwnerContext } from './workspace/nodeLogicGraphHelpers';
 import { useWorkspaceStores } from './useWorkspaceStores';
 import { useWorkspaceWindows } from './workspace/useWorkspaceWindows';
 import { useWorkspaceToolState } from './workspace/useWorkspaceToolState';
@@ -29,8 +29,6 @@ import { useMediaAndFontsLifecycle } from './workspace/useMediaAndFontsLifecycle
 import { useWorkspaceDerivedActions } from './workspace/useWorkspaceDerivedActions';
 import { useCanvasPathStudioBridge } from './workspace/useCanvasPathStudioBridge';
 import { useQuickInteractionActions } from './workspace/useQuickInteractionActions';
-import { useNodeLogicWorkspaceContext } from './workspace/useNodeLogicWorkspaceContext';
-import { computeWorkspaceWindowVisibility } from './workspace/workspaceWindowVisibility';
 import { MemoGlobalToolbar, WorkspacePreferencesRecoveryBanner } from './workspace/GlobalToolbar';
 import { ToolRail } from './workspace/ToolRail';
 import { LayersPanel } from './workspace/LayersPanel';
@@ -44,10 +42,36 @@ import { WorkspaceShellOverlays } from './workspace/WorkspaceShellOverlays';
 import { useRigEditorController } from './workspace/useRigEditorController';
 import type { DocumentRigPoseInput } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
+import type { PrototypeNodeOverride, PrototypeRuntimeSnapshot } from '../engines/prototype/runtime';
 
 export function App() {
   const [activeEditorId, setActiveEditorId] = useState<EditorTarget>('main');
   const [notice, setNotice] = useState('');
+  const [logicRuntimeState, setLogicRuntimeState] = useState<{
+    readonly scope: 'page' | 'component' | 'project';
+    readonly targetId?: string;
+    readonly nodeOverrides: Readonly<Record<string, PrototypeNodeOverride>>;
+    readonly explicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  } | null>(null);
+  const handleLogicRuntimeSnapshotChange = useCallback(
+    (
+      snapshot: PrototypeRuntimeSnapshot | null,
+      scope: 'page' | 'component' | 'project',
+      targetId?: string,
+    ) => {
+      if (!snapshot || Object.keys(snapshot.nodeOverrides).length === 0) {
+        setLogicRuntimeState(null);
+        return;
+      }
+      setLogicRuntimeState({
+        scope,
+        targetId,
+        nodeOverrides: snapshot.nodeOverrides,
+        explicitNodeOverrides: snapshot.explicitNodeOverrides,
+      });
+    },
+    [],
+  );
   const appShellRef = useRef<HTMLDivElement | null>(null);
   const selectionSourceRef = useRef<'layers' | 'canvas'>('canvas');
   const clipboardRef = useRef<StudioClipboardPayload | null>(null);
@@ -89,7 +113,6 @@ export function App() {
     appShellRef,
     layersVisible: windows.layersVisible,
     inspectorVisible: windows.inspectorVisible,
-    toolRailVisible: windows.toolRailVisible,
   });
   const toolShell = useWorkspaceToolState({
     activeEditorId: effectiveToolEditorId,
@@ -229,7 +252,6 @@ export function App() {
     menuBarRef: toolShell.menuBarRef,
     toolRackOpen: toolShell.toolRackOpen,
     setToolRackOpen: toolShell.setToolRackOpen,
-    toolRailVisible: windows.toolRailVisible,
     toolRailRef: toolShell.toolRailRef,
     recoverWindow: windows.recoverWindow,
     clampCurrentPanelWidths: panelResize.clampCurrentPanelWidths,
@@ -249,19 +271,54 @@ export function App() {
     closeNewProjectDialog: dialogs.closeNewProjectDialog,
   });
 
-  const nodeLogicContext = useNodeLogicWorkspaceContext({
-    activeEditorId,
-    activePageId,
-    pages,
-    components: state.project.components,
-    editingComponent: componentMaster.editingComponent,
-    editingComponentId: componentMaster.editingComponentId,
-    openNodeLogicWindow: windows.openNodeLogic,
-    openMainCanvas: windows.openMainCanvas,
-    openMasterComponent: componentMaster.openMasterComponent,
-    setNotice,
-  });
-  const { openNodeLogicForContext } = nodeLogicContext;
+  const [nodeLogicOwnerContext, setNodeLogicOwnerContext] = useState<NodeLogicOwnerContext>(() => ({
+    scope: 'page',
+    pageId: activePageId,
+  }));
+
+  // Keep Node Logic owner context valid when switching pages, opening another master, or deleting components
+  useEffect(() => {
+    if (nodeLogicOwnerContext.scope === 'component') {
+      const stillExists = state.project.components.some(
+        (comp) => comp.id === nodeLogicOwnerContext.componentId,
+      );
+      if (!stillExists) {
+        setNodeLogicOwnerContext({ scope: 'page', pageId: activePageId });
+      }
+      return;
+    }
+    if (nodeLogicOwnerContext.scope === 'page' && nodeLogicOwnerContext.pageId !== activePageId) {
+      setNodeLogicOwnerContext({ scope: 'page', pageId: activePageId });
+    }
+  }, [nodeLogicOwnerContext, state.project.components, activePageId]);
+
+  // When switching to another Component Master while editing component logic, keep owner context synced
+  useEffect(() => {
+    if (
+      activeEditorId === 'component'
+      && componentMaster.editingComponentId
+      && nodeLogicOwnerContext.scope === 'component'
+      && nodeLogicOwnerContext.componentId !== componentMaster.editingComponentId
+    ) {
+      setNodeLogicOwnerContext({
+        scope: 'component',
+        componentId: componentMaster.editingComponentId,
+      });
+    }
+  }, [activeEditorId, componentMaster.editingComponentId, nodeLogicOwnerContext]);
+
+  const openNodeLogicForContext = useCallback(
+    (explicitOwner?: NodeLogicOwnerContext) => {
+      const resolvedOwner: NodeLogicOwnerContext =
+        explicitOwner
+        ?? (activeEditorId === 'component' && componentMaster.editingComponent
+          ? { scope: 'component', componentId: componentMaster.editingComponent.id }
+          : { scope: 'page', pageId: activePageId });
+      setNodeLogicOwnerContext(resolvedOwner);
+      windows.openNodeLogic({ preserveEditor: resolvedOwner.scope === 'component' });
+    },
+    [activeEditorId, componentMaster.editingComponent, activePageId, windows],
+  );
 
   const mergedWorkspaceAssets = useMemo(
     () => mergeProjectAssets(state.project.assets, componentState.project.assets),
@@ -579,12 +636,38 @@ export function App() {
   setProjectNameEditingRef.current = chromeActions.setProjectNameEditing;
 
   // Window visibility computation
-  const {
-    mainCanvasVisible,
-    componentCanvasVisible,
-    nodeLogicVisible,
-    animationWorkspaceVisible,
-  } = computeWorkspaceWindowVisibility(windows);
+  const animationWorkspaceCoversDocked = windows.animationWorkspaceOpen && !windows.animationWorkspaceFloating;
+  const mainZ = getWindowZIndex(windows.windowOrder, 'main-canvas');
+  const componentZ = getWindowZIndex(windows.windowOrder, 'component-canvas');
+  const nodeLogicZ = getWindowZIndex(windows.windowOrder, 'node-logic');
+  const componentCoversDockedMain = windows.componentCanvasOpen && !windows.componentCanvasFloating
+    && !windows.canvasFloating && componentZ > mainZ;
+  const nodeLogicCoversDockedMain = windows.nodeLogicOpen && !windows.nodeLogicFloating
+    && !windows.canvasFloating && nodeLogicZ > mainZ;
+  const mainCanvasVisible = !windows.canvasClosed && !windows.canvasMinimized
+    && !componentCoversDockedMain
+    && !nodeLogicCoversDockedMain
+    && !(animationWorkspaceCoversDocked && !windows.canvasFloating);
+  const mainCoversDockedComponent = !windows.canvasClosed && !windows.canvasMinimized
+    && !windows.canvasFloating && !windows.componentCanvasFloating && mainZ > componentZ;
+  const nodeLogicCoversDockedComponent = windows.nodeLogicOpen && !windows.nodeLogicFloating
+    && !windows.componentCanvasFloating
+    && nodeLogicZ > componentZ;
+  const componentCanvasVisible = !windows.componentCanvasClosed
+    && !windows.componentCanvasMinimized
+    && !mainCoversDockedComponent
+    && !nodeLogicCoversDockedComponent
+    && !(animationWorkspaceCoversDocked && !windows.componentCanvasFloating);
+  const mainCoversDockedNodeLogic = !windows.canvasClosed && !windows.canvasMinimized
+    && !windows.canvasFloating && !windows.nodeLogicFloating && mainZ > nodeLogicZ;
+  const componentCoversDockedNodeLogic = windows.componentCanvasOpen && !windows.componentCanvasFloating
+    && !windows.nodeLogicFloating && componentZ > nodeLogicZ;
+  const nodeLogicVisible = !windows.nodeLogicClosed
+    && !windows.nodeLogicMinimized
+    && !mainCoversDockedNodeLogic
+    && !componentCoversDockedNodeLogic
+    && !(animationWorkspaceCoversDocked && !windows.nodeLogicFloating);
+  const animationWorkspaceVisible = windows.animationWorkspaceOpen;
   const pendingOpenComponentName = componentMaster.pendingComponentOpenId
     ? (state.project.components.find((item) => item.id === componentMaster.pendingComponentOpenId)?.name ?? 'another master')
     : null;
@@ -592,7 +675,7 @@ export function App() {
   return (
     <div
       ref={appShellRef}
-      class={`app-shell ${windows.toolRailVisible ? '' : 'tool-rail-hidden'} ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
+      class={`app-shell ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
       style={{
         '--layers-panel-width': `${panelResize.panelWidthsRef.current.layers}px`,
         '--inspector-panel-width': `${panelResize.panelWidthsRef.current.inspector}px`,
@@ -681,7 +764,6 @@ export function App() {
       />
 
       <ToolRail
-        visible={windows.toolRailVisible}
         toolRailRef={toolShell.toolRailRef}
         activeEditorId={effectiveToolEditorId}
         workspaceMode={workspaceToolMode}
@@ -853,8 +935,6 @@ export function App() {
         onLayerDrop={(nodeIds) => layers.dropLayersOnCanvas(nodeIds, 'main')}
         onDropImageFiles={(files, point) => { void handleInsertImageFiles(files, 'main', point); }}
         onChangeBackground={(background) => { mainCommandClient.setDocumentBackground(background); }}
-        onUpdatePageHeight={(patch) => { mainCommandClient.setDocumentHeightConfig(patch); }}
-        onCommitPageHeight={() => { mainCommandClient.commitEdit(); }}
         animationTimeMs={effectiveMainAnimationTimeMs}
         hasAnimatedComponents={hasAnimatedComponentsOnMain}
         componentAnimPlaying={componentAnimPlaying}
@@ -869,7 +949,14 @@ export function App() {
         showMorphCorrespondence={false}
         morphCorrespondenceMetaByNodeId={activeEditorId === 'main' ? pathStudio.morphCorrespondenceMetaByNodeId : undefined}
         onPickMorphStartVertex={undefined}
-        nodeOverrides={nodeLogicContext.mainNodeOverrides}
+        nodeOverrides={
+          logicRuntimeState &&
+          (logicRuntimeState.scope === 'project' ||
+            (logicRuntimeState.scope === 'page' &&
+              (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
+            ? logicRuntimeState.nodeOverrides
+            : undefined
+        }
         instanceRigPosesByPath={rigEditor.instanceRigPosesByPath}
         rigEditor={rigEditor.mainCanvasRigEditorProps}
         pageRigModeActive={pageRigModeActive}
@@ -896,9 +983,30 @@ export function App() {
         activePageId={activePageId}
         activeEditorId={activeEditorId}
         componentAssets={mergedWorkspaceAssets}
-        nodeLogicOwnerContext={nodeLogicContext.nodeLogicOwnerContext}
-        onNodeLogicOwnerContextChange={nodeLogicContext.setNodeLogicOwnerContext}
-        onOpenNodeLogicOwner={(owner) => nodeLogicContext.openNodeLogicOwner(owner, pageActions.switchPage)}
+        nodeLogicOwnerContext={nodeLogicOwnerContext}
+        onNodeLogicOwnerContextChange={setNodeLogicOwnerContext}
+        onOpenNodeLogicOwner={(owner) => {
+          if (owner.scope === 'component') {
+            const comp = state.project.components.find((c) => c.id === owner.componentId);
+            if (comp) {
+              componentMaster.openMasterComponent(comp);
+              setNotice(`Opened Component Master “${comp.name}”.`);
+            } else {
+              setNotice('Owning component was not found.');
+            }
+            return;
+          }
+          if (owner.scope === 'page') {
+            const targetPage = state.project.pages.find((p) => p.id === owner.pageId);
+            if (targetPage && targetPage.id !== activePageId) {
+              pageActions.switchPage(targetPage);
+            }
+            windows.openMainCanvas();
+            if (targetPage) setNotice(`Opened Page “${targetPage.name}”.`);
+            return;
+          }
+          windows.openMainCanvas();
+        }}
         componentProject={componentState.project}
         componentPage={getActivePage(componentState.project)}
         componentDocument={componentDocument}
@@ -935,8 +1043,15 @@ export function App() {
         }}
         onOpenMotionExport={() => toolShell.setMotionExportOpen(true)}
         onNotice={setNotice}
-        componentNodeOverrides={nodeLogicContext.componentNodeOverrides}
-        onRuntimeSnapshotChange={nodeLogicContext.handleLogicRuntimeSnapshotChange}
+        componentNodeOverrides={
+          logicRuntimeState &&
+          logicRuntimeState.scope === 'component' &&
+          componentMaster.editingComponent &&
+          componentMaster.editingComponent.id === logicRuntimeState.targetId
+            ? logicRuntimeState.nodeOverrides
+            : undefined
+        }
+        onRuntimeSnapshotChange={handleLogicRuntimeSnapshotChange}
         rigEditor={rigEditor}
       />
 
@@ -972,8 +1087,36 @@ export function App() {
         onInsertImageFiles={handleInsertImageFiles}
         onReplaceImageFile={handleReplaceImageFile}
         onImportFontFiles={handleImportFontFiles}
-        runtimeNodeOverrides={nodeLogicContext.inspectorRuntimeNodeOverrides}
-        runtimeExplicitNodeOverrides={nodeLogicContext.inspectorRuntimeExplicitNodeOverrides}
+        runtimeNodeOverrides={
+          activeEditorId === 'component'
+            ? (logicRuntimeState &&
+              logicRuntimeState.scope === 'component' &&
+              componentMaster.editingComponent &&
+              componentMaster.editingComponent.id === logicRuntimeState.targetId
+                ? logicRuntimeState.nodeOverrides
+                : undefined)
+            : (logicRuntimeState &&
+              (logicRuntimeState.scope === 'project' ||
+                (logicRuntimeState.scope === 'page' &&
+                  (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
+                ? logicRuntimeState.nodeOverrides
+                : undefined)
+        }
+        runtimeExplicitNodeOverrides={
+          activeEditorId === 'component'
+            ? (logicRuntimeState &&
+              logicRuntimeState.scope === 'component' &&
+              componentMaster.editingComponent &&
+              componentMaster.editingComponent.id === logicRuntimeState.targetId
+                ? logicRuntimeState.explicitNodeOverrides
+                : undefined)
+            : (logicRuntimeState &&
+              (logicRuntimeState.scope === 'project' ||
+                (logicRuntimeState.scope === 'page' &&
+                  (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
+                ? logicRuntimeState.explicitNodeOverrides
+                : undefined)
+        }
         rigEditor={rigEditor}
       />
 
@@ -1008,7 +1151,7 @@ export function App() {
       <StatusBar
         layerCount={activeDocument.nodes.length}
         documentWidth={activeDocument.width}
-        documentHeight={computeAutoPageHeight(activeDocument)}
+        documentHeight={activeDocument.height}
         isHydrating={isHydrating}
         saveStatus={fileLifecycle.saveStatus}
         componentSaveStatus={componentMaster.componentSaveStatus}

@@ -10,7 +10,6 @@ import type {
   CustomEasingPreset,
   DesignNode,
   DesignTokenCollection,
-  DocumentHeightMode,
   FolioApplication,
   FolioDocument,
   FolioPage,
@@ -93,14 +92,7 @@ export type EditorAction =
   | { type: 'set-active-app'; applicationId: string }
   | { type: 'rename-app'; applicationId: string; name: string }
   | { type: 'set-document-background'; background: string }
-  | {
-      type: 'set-document-size';
-      width: number;
-      height: number;
-      heightMode?: DocumentHeightMode;
-      minHeight?: number;
-      coalesceKey?: string;
-    }
+  | { type: 'set-document-size'; width: number; height: number }
   | { type: 'add-component'; component: ComponentDefinition }
   | { type: 'sync-component-document'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string; document: FolioDocument; animations?: AnimationClip[]; stateMachines?: AnimationStateMachine[]; updatedAt: string }
   | { type: 'rename-component'; componentId: string; expectedMasterDocument: FolioDocument; expectedUpdatedAt: string; name: string }
@@ -706,44 +698,13 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const nextWidth = Math.max(64, Math.min(8192, Math.round(action.width)));
       const nextHeight = Math.max(64, Math.min(8192, Math.round(action.height)));
       if (!Number.isFinite(nextWidth) || !Number.isFinite(nextHeight)) return state;
-      const nextHeightMode = action.heightMode !== undefined ? action.heightMode : currentDoc.heightMode;
-      const nextMinHeight =
-        action.minHeight !== undefined
-          ? Math.max(64, Math.min(8192, Math.round(action.minHeight)))
-          : nextHeightMode === 'auto' && currentDoc.minHeight === undefined
-            ? currentDoc.height
-            : currentDoc.minHeight;
-      if (
-        currentDoc.width === nextWidth &&
-        currentDoc.height === nextHeight &&
-        currentDoc.heightMode === nextHeightMode &&
-        currentDoc.minHeight === nextMinHeight
-      ) {
-        return state;
-      }
-      const nextDoc: FolioDocument = {
+      if (currentDoc.width === nextWidth && currentDoc.height === nextHeight) return state;
+      const next = touch(updateActiveDocument(state.project, {
         ...currentDoc,
         width: nextWidth,
         height: nextHeight,
-        ...(nextHeightMode !== undefined ? { heightMode: nextHeightMode } : {}),
-        ...(nextMinHeight !== undefined ? { minHeight: nextMinHeight } : {}),
-      };
-      const nextProject = touch(updateActiveDocument(state.project, nextDoc));
-      if (action.coalesceKey) {
-        const past = pushDeltaToPast(state, nextProject, action.coalesceKey);
-        const nextHistoryGroup =
-          past.length > 0 && past[past.length - 1].coalesceKey === action.coalesceKey
-            ? action.coalesceKey
-            : null;
-        return {
-          ...state,
-          project: nextProject,
-          past,
-          future: [],
-          historyGroup: nextHistoryGroup,
-        };
-      }
-      return withSnapshot(state, nextProject);
+      }));
+      return withSnapshot(state, next);
     }
 
     case 'add-component': {

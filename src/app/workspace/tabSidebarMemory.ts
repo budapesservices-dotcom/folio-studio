@@ -215,12 +215,3 @@ export function resolveActiveSidebarTab(
   if (animationWorkspaceOpen) return 'animation-workspace';
   return 'main-canvas';
 }
-
-/**
- * Determines whether the left canvas Tool Rail should be displayed for the
- * active workspace tab. Node Logic does not use canvas drawing/rig tools, so
- * collapsing the Tool Rail reclaims horizontal space for the graph canvas.
- */
-export function isToolRailVisibleForTab(tabId: WorkspaceSidebarTabId): boolean {
-  return tabId !== 'node-logic';
-}

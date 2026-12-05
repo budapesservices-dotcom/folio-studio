@@ -689,12 +689,8 @@ export function isTransparentColor(raw: string | undefined): boolean {
   if (!trimmed || trimmed === 'none' || trimmed === 'transparent' || trimmed === '#00000000' || trimmed === '#0000') {
     return true;
   }
-  const rgbaMatch = /^(?:rgba|hsla)\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*([\d.]+)%?\s*\)$/i.exec(trimmed);
-  if (rgbaMatch && Number(rgbaMatch[1]) <= 0) return true;
-  const slashAlphaMatch = /^(?:rgb|rgba|hsl|hsla)\([^/]+\/\s*([\d.]+)%?\s*\)$/i.exec(trimmed);
-  if (slashAlphaMatch && Number(slashAlphaMatch[1]) <= 0) return true;
-  const hex4Match = /^#([0-9a-f]{3})([0-9a-f])$/i.exec(trimmed);
-  if (hex4Match && parseInt(hex4Match[2], 16) === 0) return true;
+  const rgbaMatch = /^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/i.exec(trimmed);
+  if (rgbaMatch && Number(rgbaMatch[4]) <= 0) return true;
   const hex8Match = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(trimmed);
   if (hex8Match && parseInt(hex8Match[2], 16) === 0) return true;
   return false;

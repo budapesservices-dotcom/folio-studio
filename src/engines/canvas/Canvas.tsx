@@ -42,7 +42,6 @@ import { useCanvasViewportPanZoom } from './useCanvasViewportPanZoom';
 import { useCanvasRigInteractions } from './useCanvasRigInteractions';
 import { useCanvasMotionPathInteractions } from './useCanvasMotionPathInteractions';
 import { useCanvasOverlayDerivatives } from './useCanvasOverlayDerivatives';
-import { CanvasBottomHeightBar, ViewportFoldGuide } from './pageHeight';
 import './canvas.css';
 
 export type { CanvasContextMenuActions };
@@ -94,8 +93,6 @@ export function Canvas({
   nodeOverrides,
   instanceRigPosesByPath,
   rigEditor,
-  onUpdatePageHeight,
-  onCommitPageHeight,
 }: CanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
@@ -360,16 +357,6 @@ export function Canvas({
     setPreviewNodes(nodes);
   };
 
-  const isDraggingNodes =
-    Boolean(previewNodes && previewNodes.length > 0) ||
-    Boolean(
-      toolSession &&
-        (toolSession.kind === 'select-transform' ||
-          toolSession.kind === 'draw-shape' ||
-          toolSession.kind === 'anchor-edit' ||
-          toolSession.kind === 'freehand'),
-    );
-
   const {
     assetById,
     assetCacheRevision,
@@ -398,8 +385,6 @@ export function Canvas({
     selectionBounds,
     selectedPathNodes,
     shapeBuilderHoverArrangement,
-    pageHeightMetrics,
-    contentFitHeight,
   } = useCanvasSceneData({
     document,
     components,
@@ -407,8 +392,6 @@ export function Canvas({
     designTokens,
     activeBreakpoint,
     effectiveDocWidth,
-    workspace,
-    isDraggingNodes,
     selectedNodeIds,
     toolId,
     previewNodes,
@@ -422,8 +405,6 @@ export function Canvas({
     animationTimeMs,
     nodeOverrides,
   });
-
-  const effectiveDocHeight = pageHeightMetrics.effectiveHeight;
 
   const inlineEditNode = useMemo(() => {
     if (!inlineTextEdit) return null;
@@ -634,13 +615,13 @@ export function Canvas({
       const files = Array.from(event.dataTransfer.files);
       event.preventDefault();
       let canvasX = effectiveDocWidth * 0.5;
-      let canvasY = effectiveDocHeight * 0.5;
+      let canvasY = document.height * 0.5;
       const svg = svgRef.current;
       if (svg) {
         const rect = svg.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           canvasX = ((event.clientX - rect.left) / rect.width) * effectiveDocWidth;
-          canvasY = ((event.clientY - rect.top) / rect.height) * effectiveDocHeight;
+          canvasY = ((event.clientY - rect.top) / rect.height) * document.height;
         }
       }
       onDropImageFiles(files, { x: canvasX, y: canvasY });
@@ -1048,7 +1029,7 @@ export function Canvas({
     nodeById,
     layerStates,
     effectiveDocWidth,
-    documentHeight: effectiveDocHeight,
+    documentHeight: document.height,
     documentBackground: document.background,
     invZoom,
     altHeld,
@@ -1109,10 +1090,7 @@ export function Canvas({
               ? ` · ${activeBreakpoint === 'tablet' ? 'Tablet' : 'Mobile'}`
               : ''}
           </span>
-          <span class="artboard-dimensions-label">
-            {effectiveDocWidth} × {effectiveDocHeight}
-            {workspace === 'main' && pageHeightMetrics.mode === 'auto' ? ' · Auto' : ''}
-          </span>
+          <span>{effectiveDocWidth} × {document.height}</span>
         </div>
         <div class="artboard-stack">
           {gpuHybridActive && (
@@ -1120,7 +1098,7 @@ export function Canvas({
               <LazyGpuViewportLayer
                 active={gpuHybridActive}
                 docWidth={effectiveDocWidth}
-                docHeight={effectiveDocHeight}
+                docHeight={document.height}
                 background={document.background}
                 canvasNodes={sceneCanvasNodes}
                 renderNodes={sceneVisibleRenderNodes}
@@ -1147,9 +1125,8 @@ export function Canvas({
             data-workspace={workspace}
             data-breakpoint={activeBreakpoint}
             data-renderer={gpuHybridActive ? 'gpu-hybrid' : 'svg-dom'}
-            data-height-mode={pageHeightMetrics.mode}
             style={{ cursor: effectiveCursor }}
-            viewBox={'0 0 ' + effectiveDocWidth + ' ' + effectiveDocHeight}
+            viewBox={'0 0 ' + effectiveDocWidth + ' ' + document.height}
             role="application"
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
             onPointerDown={handlePointerDown}
@@ -1164,7 +1141,7 @@ export function Canvas({
             {!gpuHybridActive && (
               <CanvasSceneLayer
                 width={effectiveDocWidth}
-                height={effectiveDocHeight}
+                height={document.height}
                 background={document.background}
                 canvasNodes={sceneCanvasNodes}
                 renderNodes={culledRenderNodes}
@@ -1187,18 +1164,9 @@ export function Canvas({
               />
             )}
 
-          {workspace === 'main' && pageHeightMetrics.exceedsMinHeight && (
-            <ViewportFoldGuide
-              docWidth={effectiveDocWidth}
-              minHeight={pageHeightMetrics.minHeight}
-              effectiveHeight={effectiveDocHeight}
-              invZoom={invZoom}
-            />
-          )}
-
           <CanvasInteractiveOverlays
             docWidth={effectiveDocWidth}
-            docHeight={effectiveDocHeight}
+            docHeight={document.height}
             invZoom={invZoom}
             toolId={toolId}
             toolOptions={toolOptions}
@@ -1312,19 +1280,6 @@ export function Canvas({
           )}
         </svg>
         </div>
-
-        {workspace === 'main' && onUpdatePageHeight && (
-          <CanvasBottomHeightBar
-            mode={pageHeightMetrics.mode}
-            effectiveHeight={effectiveDocHeight}
-            minHeight={pageHeightMetrics.minHeight}
-            fixedHeight={document.height}
-            contentFitHeight={contentFitHeight}
-            canvasUnitsPerPixel={canvasUnitsPerPixel}
-            onUpdatePageHeight={onUpdatePageHeight}
-            onCommitPageHeight={onCommitPageHeight}
-          />
-        )}
       </div>
 
       {contextMenu && builtContextMenu && (

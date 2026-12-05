@@ -9,7 +9,6 @@ import {
   isNodeLayoutChildConfig,
   isNodeLayoutConfig,
   isNodeStateOverrides,
-  isNodeSurface3D,
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,
@@ -171,14 +170,12 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     (value.blendMode === undefined || isBlendMode(value.blendMode)) &&
     (value.effects === undefined || (Array.isArray(value.effects) && value.effects.length <= 16 && value.effects.every(isVisualEffect))) &&
     (value.cssFilters === undefined || isNodeCssFilters(value.cssFilters)) &&
-    (value.surface3d === undefined || isNodeSurface3D(value.surface3d)) &&
     (value.cursor === undefined || CURSOR_TYPES.has(String(value.cursor))) &&
     (value.pointerEvents === undefined || AUTO_NONE_VALUES.has(String(value.pointerEvents))) &&
     (value.userSelect === undefined || AUTO_NONE_VALUES.has(String(value.userSelect))) &&
     (value.transition === undefined || isNodeTransitionConfig(value.transition)) &&
     (value.stateOverrides === undefined || isNodeStateOverrides(value.stateOverrides)) &&
-    (value.aspectRatioLocked === undefined || typeof value.aspectRatioLocked === 'boolean') &&
-    (value.excludeFromAutoHeight === undefined || typeof value.excludeFromAutoHeight === 'boolean')
+    (value.aspectRatioLocked === undefined || typeof value.aspectRatioLocked === 'boolean')
   );
 }
 
@@ -428,8 +425,6 @@ export function isDocument(value: unknown): value is FolioDocument {
     !isString(value.name) ||
     !isFiniteNumber(value.width) || value.width <= 0 ||
     !isFiniteNumber(value.height) || value.height <= 0 ||
-    (value.heightMode !== undefined && value.heightMode !== 'fixed' && value.heightMode !== 'auto') ||
-    (value.minHeight !== undefined && (!isFiniteNumber(value.minHeight) || value.minHeight <= 0)) ||
     !isString(value.background) ||
     !Array.isArray(value.nodes)
   ) return false;

@@ -1,75 +1,44 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const hookState = vi.hoisted(() => {
-  const buckets = new Map<
-    string,
-    { slots: unknown[]; refs: Array<{ current: unknown }>; cursor: number; refCursor: number }
-  >();
-  let activeScope = 'root';
-
-  const getBucket = (scope: string) => {
-    let bucket = buckets.get(scope);
-    if (!bucket) {
-      bucket = { slots: [], refs: [], cursor: 0, refCursor: 0 };
-      buckets.set(scope, bucket);
-    }
-    return bucket;
-  };
-
-  return {
-    getCurrentBucket() {
-      return getBucket(activeScope);
-    },
-    reset() {
-      buckets.clear();
-      activeScope = 'root';
-    },
-    beginRender() {
-      for (const bucket of buckets.values()) {
-        bucket.cursor = 0;
-        bucket.refCursor = 0;
-      }
-      activeScope = 'root';
-    },
-    withScope<T>(scopeKey: string, render: () => T): T {
-      const prev = activeScope;
-      activeScope = scopeKey;
-      const bucket = getBucket(scopeKey);
-      bucket.cursor = 0;
-      bucket.refCursor = 0;
-      try {
-        return render();
-      } finally {
-        activeScope = prev;
-      }
-    },
-  };
-});
+const hookState = vi.hoisted(() => ({
+  slots: [] as unknown[],
+  refs: [] as Array<{ current: unknown }>,
+  cursor: 0,
+  refCursor: 0,
+  reset() {
+    this.slots = [];
+    this.refs = [];
+    this.cursor = 0;
+    this.refCursor = 0;
+  },
+  beginRender() {
+    this.cursor = 0;
+    this.refCursor = 0;
+  },
+}));
 
 const hookMocks = vi.hoisted(() => ({
   useState: vi.fn((initial: unknown) => {
-    const bucket = hookState.getCurrentBucket();
-    const idx = bucket.cursor++;
-    if (!(idx in bucket.slots)) {
-      bucket.slots[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+    const idx = hookState.cursor++;
+    if (!(idx in hookState.slots)) {
+      hookState.slots[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
     }
     const setValue = (next: unknown) => {
-      bucket.slots[idx] =
+      hookState.slots[idx] =
         typeof next === 'function'
-          ? (next as (prev: unknown) => unknown)(bucket.slots[idx])
+          ? (next as (prev: unknown) => unknown)(hookState.slots[idx])
           : next;
     };
-    return [bucket.slots[idx], setValue];
+    return [hookState.slots[idx], setValue];
   }),
   useEffect: vi.fn(),
   useLayoutEffect: vi.fn(),
   useRef: vi.fn((initial: unknown) => {
-    const bucket = hookState.getCurrentBucket();
-    const idx = bucket.refCursor++;
-    if (!(idx in bucket.refs)) {
-      bucket.refs[idx] = { current: initial };
+    const idx = hookState.refCursor++;
+    if (!(idx in hookState.refs)) {
+      hookState.refs[idx] = { current: initial };
     }
-    return bucket.refs[idx];
+    return hookState.refs[idx];
   }),
   useMemo: vi.fn((factory: () => unknown) => factory()),
   useCallback: vi.fn((fn: unknown) => fn),
@@ -103,10 +72,30 @@ import {
 import trackLanesSource from '../src/app/workspace/MotionTimelineTrackLanes.tsx?raw';
 import timelinePanelSource from '../src/app/workspace/MotionTimelinePanel.tsx?raw';
 import timelineViewSource from '../src/app/workspace/MotionTimelineView.tsx?raw';
-import { expandPreactVNode, type VNodeLike } from './helpers/preactPortalHarness';
+
+interface VNodeLike {
+  type?: unknown;
+  props?: Record<string, unknown>;
+}
 
 function expandVNode(node: unknown): unknown {
-  return expandPreactVNode(node, { hooks: hookState });
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) return node.map(expandVNode);
+  const vnode = node as VNodeLike;
+  if (typeof vnode.type === 'function') {
+    const rendered = (vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props ?? {});
+    return expandVNode(rendered);
+  }
+  if (vnode.props && 'children' in vnode.props) {
+    return {
+      ...vnode,
+      props: {
+        ...vnode.props,
+        children: expandVNode(vnode.props.children),
+      },
+    };
+  }
+  return vnode;
 }
 
 function findAll(node: unknown, predicate: (vnode: VNodeLike) => boolean, out: VNodeLike[] = []): VNodeLike[] {
