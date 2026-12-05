@@ -142,7 +142,9 @@ export function compileTokensCssFile(
     '',
   ];
   for (const theme of tokens.themes) {
-    blocks.push(generateDesignTokensCss(tokens, theme.id));
+    const block = generateDesignTokensCss(tokens, theme.id, { diffFromBase: true });
+    if (!block) continue;
+    blocks.push(block);
     blocks.push('');
   }
   const customFontFaceCss =

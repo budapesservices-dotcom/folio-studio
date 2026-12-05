@@ -39,6 +39,13 @@ import {
   sanitizeHref,
   sanitizeJsText,
 } from '../src/engines/codegen/sanitize';
+import { buildVariantHiddenExpression } from '../src/engines/codegen/reactCompilerUtils';
+import { emitLogicLayerTimingFnsLines } from '../src/engines/prototype/codegenHelpers';
+import {
+  createLogicConnection,
+  createLogicGraph,
+  createLogicNode,
+} from '../src/engines/prototype';
 
 describe('Tahap 3 — Security Sanitization for Code Engine & Live Preview', () => {
   it('escapes HTML entities and attribute payloads strictly', () => {
@@ -639,3 +646,220 @@ describe('Tahap 3 — Mapped Round-Trip Sync & Custom Code Preservation via Nati
     ).toThrow();
   });
 });
+
+describe('Export Micro-Polish — Deduplicated isHidden, Diff-Only Theme CSS & Hoisted Timing Curves', () => {
+  it('deduplicates identical variant-hidden expressions into shared isHidden_* constants in React components', () => {
+    const project = createInitialProject('Variant Dedupe');
+    const nodes = Array.from({ length: 6 }, (_, i) => ({
+      ...createRectNode(i),
+      id: `vnode-${i + 1}`,
+      name: `Item ${i + 1}`,
+      x: i * 24,
+      y: 0,
+      width: 20,
+      height: 20,
+      visible: true,
+    }));
+
+    const comp = buildComponentDefinitionFromNodes(
+      nodes,
+      nodes.map((n) => n.id),
+      'MultiItemCard',
+    )!;
+    const axis = createComponentVariantAxis('Variant', {
+      optionLabels: ['Default', 'Secondary'],
+    });
+    // 4 nodes hidden in Default (identical condition), 2 nodes hidden in Secondary (identical condition)
+    const defaultOverrides: Record<string, { visible: boolean }> = {};
+    const secondaryOverrides: Record<string, { visible: boolean }> = {};
+    for (let i = 0; i < 4; i += 1) {
+      defaultOverrides[comp.document.nodes[i].id] = { visible: false };
+      secondaryOverrides[comp.document.nodes[i].id] = { visible: true };
+    }
+    for (let i = 4; i < 6; i += 1) {
+      defaultOverrides[comp.document.nodes[i].id] = { visible: true };
+      secondaryOverrides[comp.document.nodes[i].id] = { visible: false };
+    }
+    axis.options[0].overrides = defaultOverrides;
+    axis.options[1].overrides = secondaryOverrides;
+    comp.variants = [axis];
+
+    project.components = [comp];
+    const page = getActivePage(project);
+    page.document.nodes = [createComponentInstance(comp, 0, 0)];
+
+    const compiled = compileFolioProject(project, { target: 'react' });
+    const compFile = compiled.files.find((f) => f.path.endsWith('MultiItemCard.tsx'));
+    expect(compFile).toBeDefined();
+    const code = compFile!.content;
+
+    expect(code).toContain('const isHidden_1 = variant === "Default";');
+    expect(code).toContain('const isHidden_2 = variant === "Secondary";');
+    expect(code).not.toContain('isHidden_3');
+    expect(code).not.toContain('variantHidden_');
+
+    // All 4 first nodes reuse isHidden_1, and both remaining nodes reuse isHidden_2
+    expect((code.match(/aria-hidden=\{isHidden_1 \? "true" : undefined\}/g) ?? []).length).toBe(4);
+    expect((code.match(/aria-hidden=\{isHidden_2 \? "true" : undefined\}/g) ?? []).length).toBe(2);
+
+    // Multi-axis semantic equivalence check for buildVariantHiddenExpression
+    const multiRules = [
+      { propName: 'size', optionLabel: 'Compact', visible: false },
+      { propName: 'state', optionLabel: 'Open', visible: true },
+      { propName: 'state', optionLabel: 'Disabled', visible: false },
+    ];
+    const expr = buildVariantHiddenExpression(true, multiRules);
+    const evalExpr = new Function('size', 'state', `return (${expr});`) as (s: string, st: string) => boolean;
+    for (const size of ['Default', 'Compact']) {
+      for (const state of ['Idle', 'Open', 'Disabled']) {
+        let expected = false;
+        for (const r of multiRules) {
+          if ((r.propName === 'size' ? size : state) === r.optionLabel) expected = !r.visible;
+        }
+        expect(evalExpr(size, state)).toBe(expected);
+      }
+    }
+  });
+
+  it('emits diff-only non-base theme overrides in tokens.css and omits empty theme blocks', () => {
+    const project = createInitialProject('Diff Only Tokens');
+    const tokens = createDefaultDesignTokens();
+    // Add an extra theme that has zero overrides differing from base Light theme
+    tokens.themes.push({ id: 'theme-identical', name: 'Identical' });
+    project.designTokens = tokens;
+
+    const compiled = compileFolioProject(project, { target: 'html-css' });
+    const tokensCss = compiled.files.find((f) => f.path === 'styles/tokens.css')?.content ?? '';
+    expect(tokensCss).toContain(':root {');
+    expect(tokensCss).toContain(':root[data-theme="dark"] {');
+    // Identical theme with zero differing tokens must be omitted cleanly
+    expect(tokensCss).not.toContain('data-theme="identical"');
+
+    const rootMatch = tokensCss.match(/:root \{([\s\S]*?)\n\}/);
+    const darkMatch = tokensCss.match(/:root\[data-theme="dark"\] \{([\s\S]*?)\n\}/);
+    expect(rootMatch).not.toBeNull();
+    expect(darkMatch).not.toBeNull();
+
+    const rootBody = rootMatch![1];
+    const darkBody = darkMatch![1];
+
+    // Base :root contains spacing/radius/primitive tokens
+    expect(rootBody).toContain('--space-md:');
+    expect(rootBody).toContain('--radius-md:');
+    expect(rootBody).toContain('--color-sand-100:');
+
+    // Dark override block contains changed semantic tokens, NOT unchanged spacing/radius/primitives
+    expect(darkBody).toContain('--surface-canvas: #1D1F28;');
+    expect(darkBody).not.toContain('--space-md:');
+    expect(darkBody).not.toContain('--radius-md:');
+    expect(darkBody).not.toContain('--color-sand-100:');
+  });
+
+  it('hoists repeated long timing curve strings in logicLayerTimingFns while keeping short/single values inline', () => {
+    const springA = 'linear(0, 0.201 8%, 0.562 17%, 0.884 28%, 1.045 41%, 1.021 56%, 0.996 74%, 1)';
+    const springB = 'linear(0, 0.35 12%, 0.91 31%, 1.08 50%, 1)';
+    const map: Record<string, string> = {
+      'node-a': springA,
+      'node-b': springA,
+      'node-c': springA,
+      'node-short-1': 'ease-in-out',
+      'node-short-2': 'ease-in-out',
+      'node-once': springB,
+    };
+
+    const emitted = emitLogicLayerTimingFnsLines(map, '  ').join('\n');
+    expect(emitted).toContain(`const logicTimingFn_1 = ${JSON.stringify(springA)};`);
+    expect(emitted).not.toContain('logicTimingFn_2');
+    // Long repeated curve string literal appears only once (in the hoisted const)
+    expect(emitted.split(springA).length - 1).toBe(1);
+    // Short repeated value and single-use long value remain inline
+    expect(emitted).toContain('"node-short-1": "ease-in-out"');
+    expect(emitted).toContain(`"node-once": ${JSON.stringify(springB)}`);
+
+    // Runtime lookup map produced by the emitted code is 100% identical to input
+    const jsCode = ts.transpileModule(`${emitted}\nreturn logicLayerTimingFns;`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    const evaluated = new Function(jsCode)() as Record<string, string>;
+    expect(evaluated).toEqual(map);
+
+    // End-to-end React page export check with multiple Set Layer spring actions sharing a curve
+    const project = createInitialProject('Hoisted Spring Export');
+    const page = getActivePage(project);
+    const btn = { ...createRectNode(0), id: 'btn-go', name: 'Go Button' };
+    const cardA = { ...createRectNode(1), id: 'card-a', name: 'Card A' };
+    const cardB = { ...createRectNode(2), id: 'card-b', name: 'Card B' };
+    const cardC = { ...createRectNode(3), id: 'card-c', name: 'Card C' };
+    page.document.nodes = [btn, cardA, cardB, cardC];
+
+    const trig = createLogicNode({
+      id: 'ev-click',
+      type: 'event.on-click',
+      x: 0,
+      y: 0,
+      data: { targetNodeId: btn.id, mode: 'click' },
+    });
+    const actA = createLogicNode({
+      id: 'sl-a',
+      type: 'action.set-layer',
+      x: 200,
+      y: 0,
+      data: {
+        targetMode: 'override',
+        targetNodeId: cardA.id,
+        property: 'transform',
+        transform: 'translateX(40px)',
+        transitionMs: 420,
+        transitionEasing: 'spring',
+      },
+    });
+    const actB = createLogicNode({
+      id: 'sl-b',
+      type: 'action.set-layer',
+      x: 200,
+      y: 120,
+      data: {
+        targetMode: 'override',
+        targetNodeId: cardB.id,
+        property: 'transform',
+        transform: 'translateX(80px)',
+        transitionMs: 420,
+        transitionEasing: 'spring',
+      },
+    });
+    const actC = createLogicNode({
+      id: 'sl-c',
+      type: 'action.set-layer',
+      x: 200,
+      y: 240,
+      data: {
+        targetMode: 'override',
+        targetNodeId: cardC.id,
+        property: 'transform',
+        transform: 'translateX(120px)',
+        transitionMs: 420,
+        transitionEasing: 'spring',
+      },
+    });
+    const graph = createLogicGraph({
+      id: 'graph-spring-hoist',
+      name: 'Spring Graph',
+      scope: 'page',
+      targetId: page.id,
+      nodes: [trig, actA, actB, actC],
+      connections: [
+        createLogicConnection({ id: 'c-a', sourceNodeId: trig.id, sourcePortId: 'exec', targetNodeId: actA.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'c-b', sourceNodeId: trig.id, sourcePortId: 'exec', targetNodeId: actB.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'c-c', sourceNodeId: trig.id, sourcePortId: 'exec', targetNodeId: actC.id, targetPortId: 'exec' }),
+      ],
+    });
+    project.logicGraphs = [graph];
+
+    const reactCompiled = compileFolioProject(project, { target: 'react' });
+    const pageTsx = reactCompiled.files.find((f) => f.path.endsWith('.tsx') && f.content.includes('logicLayerTimingFns'))?.content ?? '';
+    expect(pageTsx).toContain('const logicTimingFn_1 = "linear(');
+    expect(pageTsx).toContain('const logicLayerTimingFns: Record<string, string> = {');
+    expect((pageTsx.match(/logicTimingFn_1/g) ?? []).length).toBeGreaterThanOrEqual(4); // 1 decl + 3+ refs
+  });
+});
+

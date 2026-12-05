@@ -705,6 +705,15 @@ export function findTokenUsages(project: FolioProject, tokenId: string): TokenUs
   return usages;
 }
 
+export interface GenerateDesignTokensCssOptions {
+  /**
+   * When true and `themeId` is a non-base theme, only emit CSS custom properties
+   * whose resolved value differs from the base (`themes[0]`) theme. Returns an
+   * empty string if zero tokens differ.
+   */
+  readonly diffFromBase?: boolean;
+}
+
 /**
  * Generates clean CSS custom properties for the active (or specified) theme
  * suitable for Developer/Code workspace interop.
@@ -712,22 +721,46 @@ export function findTokenUsages(project: FolioProject, tokenId: string): TokenUs
 export function generateDesignTokensCss(
   collection: DesignTokenCollection,
   themeId: string = collection.activeThemeId,
+  options: GenerateDesignTokensCssOptions = {},
 ): string {
+  const baseTheme = collection.themes[0];
   const theme = collection.themes.find((item) => item.id === themeId);
-  const selector = theme && theme.id !== collection.themes[0]?.id
+  const isNonBaseTheme = Boolean(theme && baseTheme && theme.id !== baseTheme.id);
+  const selector = isNonBaseTheme && theme
     ? `:root[data-theme="${toDesignTokenThemeSlug(theme.name)}"]`
     : ':root';
-  const lines: string[] = [`${selector} {`];
+
+  let baseCssValues: Map<string, string> | null = null;
+  if (options.diffFromBase && isNonBaseTheme && baseTheme) {
+    baseCssValues = new Map<string, string>();
+    for (const token of collection.tokens) {
+      const cssVar = toCssVariableName(token.name);
+      if (baseCssValues.has(cssVar)) continue;
+      const baseResolved = resolveDesignTokenValue(collection, token.id, baseTheme.id);
+      if (baseResolved.ok) {
+        baseCssValues.set(cssVar, baseResolved.cssValue);
+      }
+    }
+  }
+
+  const declarations: string[] = [];
   const emittedVars = new Set<string>();
   for (const token of collection.tokens) {
     const cssVar = toCssVariableName(token.name);
     if (emittedVars.has(cssVar)) continue;
     const resolved = resolveDesignTokenValue(collection, token.id, themeId);
-    if (resolved.ok) {
-      emittedVars.add(cssVar);
-      lines.push(`  ${cssVar}: ${resolved.cssValue};`);
+    if (!resolved.ok) continue;
+    emittedVars.add(cssVar);
+    if (baseCssValues && baseCssValues.get(cssVar) === resolved.cssValue) {
+      continue;
     }
+    declarations.push(`  ${cssVar}: ${resolved.cssValue};`);
   }
-  lines.push('}');
-  return lines.join('\n');
+
+  if (options.diffFromBase && isNonBaseTheme && declarations.length === 0) {
+    return '';
+  }
+
+  return [`${selector} {`, ...declarations, '}'].join('\n');
 }
+

@@ -35,6 +35,7 @@ import { collectPageComponentInstances } from '../prototype/componentScope';
 import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 import {
   buildInteractiveKeyboardAttr,
+  buildVariantHiddenExpression,
   escapeTsString,
   hasVisibleTextContent,
 } from './reactCompilerUtils';
@@ -608,20 +609,23 @@ export function buildComponentFiles(
     }
   }
 
-  // Precompute variant-driven visibility state for accessibility (`aria-hidden`)
+  // Precompute deduplicated variant-driven visibility state for accessibility (`aria-hidden`)
   // and non-destructive transition composition with concurrent Set Layer animations.
   const variantHiddenVarByNodeId = new Map<string, string>();
+  const variantHiddenVarByExpr = new Map<string, string>();
   let variantHiddenCounter = 0;
   for (const [targetId, rules] of variantVisRulesByNodeId.entries()) {
     const targetNode = masterNodeById.get(targetId);
     if (!targetNode) continue;
-    variantHiddenCounter += 1;
-    const varName = `variantHidden_${variantHiddenCounter}`;
-    variantHiddenVarByNodeId.set(targetId, varName);
-    lines.push(`  let ${varName} = ${targetNode.visible ? 'false' : 'true'};`);
-    for (const rule of rules) {
-      lines.push(`  if (${rule.propName} === ${escapeTsString(rule.optionLabel)}) ${varName} = ${rule.visible ? 'false' : 'true'};`);
+    const expr = buildVariantHiddenExpression(targetNode.visible, rules);
+    let varName = variantHiddenVarByExpr.get(expr);
+    if (!varName) {
+      variantHiddenCounter += 1;
+      varName = `isHidden_${variantHiddenCounter}`;
+      variantHiddenVarByExpr.set(expr, varName);
+      lines.push(`  const ${varName} = ${expr};`);
     }
+    variantHiddenVarByNodeId.set(targetId, varName);
   }
 
   const rootAttrs: string[] = [

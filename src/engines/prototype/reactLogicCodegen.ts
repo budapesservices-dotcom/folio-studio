@@ -1,6 +1,7 @@
 import { sanitizeProjectNetworkSecrets } from '../../core/document/networkSecrets';
 import type { FolioPage, FolioProject } from '../../core/document/types';
 import {
+  emitLogicLayerTimingFnsLines,
   getActiveBuiltInPageLogicGraphs,
   graphsUseComputed,
   graphsUseLiveHttp,
@@ -283,7 +284,7 @@ export function buildReactPageLogicPlan(
           '  };',
         ]
       : []),
-    `  const logicLayerTimingFns: Record<string, string> = ${JSON.stringify(setLayerTimingFnByNodeId)};`,
+    ...emitLogicLayerTimingFnsLines(setLayerTimingFnByNodeId, '  '),
     '',
     `  const runLogicTrigger = (triggerKind: ${triggerKindUnion}, targetNodeId?: string, extraPayload?: Record<string, unknown>, resumeStep?: { graphId: string; nodeId: string; outPortId: string; ctx: ${pipelineCtxType} }) => {`,
     `    const nextVars: Record<string, ${varValType}> = { ...logicStateRef.current };`,

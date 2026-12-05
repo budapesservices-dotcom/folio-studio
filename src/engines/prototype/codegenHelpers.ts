@@ -471,3 +471,54 @@ export function emitSafeRegexTestLines(mode: 'js' | 'ts', indent: string): strin
     footer,
   ];
 }
+
+const LOGIC_TIMING_FN_HOIST_MIN_LENGTH = 25;
+
+/**
+ * Emits `logicLayerTimingFns` for React logic codegen, hoisting any long
+ * timing curve string (length > 24, such as sampled `linear(...)` spring curves)
+ * that appears 2 or more times into concise local constants (`logicTimingFn_1`, ...).
+ * Short values or values used once remain inline as plain string literals.
+ */
+export function emitLogicLayerTimingFnsLines(
+  timingFnMap: Readonly<Record<string, string>>,
+  indent = '  ',
+): string[] {
+  const entries = Object.entries(timingFnMap);
+  if (entries.length === 0) {
+    return [`${indent}const logicLayerTimingFns: Record<string, string> = {};`];
+  }
+
+  const counts = new Map<string, number>();
+  for (const [, value] of entries) {
+    if (value.length >= LOGIC_TIMING_FN_HOIST_MIN_LENGTH) {
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+  }
+
+  const hoistedByValue = new Map<string, string>();
+  const hoistLines: string[] = [];
+  let counter = 0;
+  for (const [, value] of entries) {
+    if ((counts.get(value) ?? 0) >= 2 && !hoistedByValue.has(value)) {
+      counter += 1;
+      const ident = `logicTimingFn_${counter}`;
+      hoistedByValue.set(value, ident);
+      hoistLines.push(`${indent}const ${ident} = ${JSON.stringify(value)};`);
+    }
+  }
+
+  if (hoistedByValue.size === 0) {
+    return [`${indent}const logicLayerTimingFns: Record<string, string> = ${JSON.stringify(timingFnMap)};`];
+  }
+
+  const pairs = entries.map(([key, value]) => {
+    const valueExpr = hoistedByValue.get(value) ?? JSON.stringify(value);
+    return `${JSON.stringify(key)}: ${valueExpr}`;
+  });
+  return [
+    ...hoistLines,
+    `${indent}const logicLayerTimingFns: Record<string, string> = { ${pairs.join(', ')} };`,
+  ];
+}
+
