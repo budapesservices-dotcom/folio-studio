@@ -22,6 +22,7 @@ import { hasActiveTrimPath } from '../../core/document/pathStudio';
 import { sanitizeCssValue } from './sanitize';
 import {
   getNodeBorderInset,
+  isTransparentStrokeColor,
   mapAlignItems,
   mapJustifyContent,
   PSEUDO_STATE_ORDER,
@@ -29,6 +30,19 @@ import {
   resolveTokenCssVar,
   roundCss,
 } from './compilerSharedUtils';
+import {
+  buildSurface3DSpecularOverlayRule,
+  composeTransformWith3D,
+  emitSurface3DCss,
+  emitSurface3DTransformFragment,
+  isSurface3DActive,
+  mergeSurface3DBoxShadowIntoDeclarations,
+  mergeSurface3DTextShadowIntoDeclarations,
+  mergeSurface3DTransformIntoDeclarations,
+  nodeNeedsExportSvgSurface3DFilter,
+  resolveNodeSolidFillColor,
+  shouldUseCssSurface3D,
+} from '../effects3d';
 import {
   buildVectorMaskId,
   isAnyClipMaskBaseHidden,
@@ -108,7 +122,7 @@ function emitBorderSidesCss(borderSides: BorderSidesConfig, declarations: string
     ['left', borderSides.left],
   ];
   for (const [side, cfg] of sideEntries) {
-    if (!cfg || cfg.width <= 0 || !cfg.color || cfg.color === 'none') continue;
+    if (!cfg || cfg.width <= 0 || isTransparentStrokeColor(cfg.color)) continue;
     const unit = cfg.widthUnit ?? 'px';
     const style = cfg.style ?? 'solid';
     const color = sanitizeCssValue(cfg.color, 'transparent');
@@ -182,7 +196,11 @@ export function buildNodePseudoStateCssRules(
       transforms.push(`scale(${roundCss(patch.scale)})`);
     }
     if (transforms.length > 0 && (patch.translateY !== undefined || patch.scale !== undefined)) {
-      decls.push(`transform: ${transforms.join(' ')};`);
+      const tiltFragment = emitSurface3DTransformFragment(node.surface3d);
+      const composed = composeTransformWith3D(transforms.join(' '), tiltFragment);
+      if (composed) {
+        decls.push(`transform: ${composed};`);
+      }
     }
     if (patch.shadowPreset) {
       const shadowVal = resolveShadowPresetCss(patch.shadowPreset);
@@ -219,6 +237,8 @@ export function buildNodeCssDeclarations(
     emittedId?: string;
     omitVectorMaskCss?: boolean;
     omitShapeClipCss?: boolean;
+    surface3dSvgFilterId?: string;
+    omitSurface3DSvgFilterCss?: boolean;
     assetsById?: ReadonlyMap<string, AssetReference>;
     assetMode?: CodegenMediaAssetMode;
   },
@@ -240,6 +260,8 @@ export function buildNodeCssDeclarations(
     emittedId,
     omitVectorMaskCss,
     omitShapeClipCss,
+    surface3dSvgFilterId,
+    omitSurface3DSvgFilterCss,
     assetsById,
     assetMode,
   } = options;
@@ -624,7 +646,12 @@ export function buildNodeCssDeclarations(
     const emittedPerSide = node.style.borderSides
       ? emitBorderSidesCss(node.style.borderSides, declarations)
       : false;
-    if (!emittedPerSide && !isTrimRenderedAsSvgStroke && node.style.strokeWidth > 0 && node.style.stroke && node.style.stroke !== 'none') {
+    if (
+      !emittedPerSide
+      && !isTrimRenderedAsSvgStroke
+      && node.style.strokeWidth > 0
+      && (Boolean(strokeVar) || !isTransparentStrokeColor(node.style.stroke))
+    ) {
       const strokeVal = strokeVar ?? sanitizeCssValue(node.style.stroke, 'transparent');
       const borderStyle = node.style.strokeStyle ?? resolveCssBorderStyle(node.style.strokeDasharray);
       const sw = roundCss(node.style.strokeWidth);
@@ -686,7 +713,7 @@ export function buildNodeCssDeclarations(
       ? emitBorderSidesCss(node.style.borderSides, declarations)
       : false;
     const imgStrokeWidth = node.style.strokeWidth ?? 0;
-    if (!emittedPerSide && imgStrokeWidth > 0 && node.style.stroke && node.style.stroke !== 'none') {
+    if (!emittedPerSide && imgStrokeWidth > 0 && (Boolean(strokeVar) || !isTransparentStrokeColor(node.style.stroke))) {
       const strokeVal = strokeVar ?? sanitizeCssValue(node.style.stroke, 'transparent');
       const dasharray =
         'strokeDasharray' in node.style && typeof node.style.strokeDasharray === 'string'
@@ -821,6 +848,47 @@ export function buildNodeCssDeclarations(
   });
   if (effectAndBlendDecls.length > 0) {
     declarations.push(...effectAndBlendDecls);
+  }
+
+  if (isSurface3DActive(node.surface3d)) {
+    const baseFillColor = resolveNodeSolidFillColor(node);
+    const usesSvg3DFilter = nodeNeedsExportSvgSurface3DFilter(node, { isMorphRenderedAsSvg });
+    if (shouldUseCssSurface3D(node.type) && !isMorphRenderedAsSvg) {
+      const s3dCss = emitSurface3DCss(node.surface3d, { baseFillColor });
+      if (s3dCss.boxShadowLayers.length > 0) {
+        mergeSurface3DBoxShadowIntoDeclarations(declarations, s3dCss.boxShadowLayers);
+      }
+      if (
+        buildSurface3DSpecularOverlayRule('._', node.surface3d, node.type) &&
+        !declarations.some((d) => /^position\s*:/i.test(d.trim()))
+      ) {
+        declarations.push('position: relative;');
+      }
+    } else if (node.type === 'text' && !usesSvg3DFilter) {
+      const s3dCss = emitSurface3DCss(node.surface3d, { baseFillColor });
+      if (s3dCss.textShadowLayers.length > 0) {
+        mergeSurface3DTextShadowIntoDeclarations(declarations, s3dCss.textShadowLayers);
+      }
+    }
+
+    if (usesSvg3DFilter && surface3dSvgFilterId && !omitSurface3DSvgFilterCss) {
+      const filterUrlToken = `url(#${surface3dSvgFilterId})`;
+      const existingFilterIdx = declarations.findIndex((d) => /^filter\s*:/i.test(d.trim()));
+      if (existingFilterIdx >= 0) {
+        const existingVal = declarations[existingFilterIdx]
+          .replace(/^filter\s*:/i, '')
+          .replace(/;\s*$/, '')
+          .trim();
+        declarations[existingFilterIdx] =
+          existingVal && existingVal.toLowerCase() !== 'none'
+            ? `filter: ${filterUrlToken} ${existingVal};`
+            : `filter: ${filterUrlToken};`;
+      } else {
+        declarations.push(`filter: ${filterUrlToken};`);
+      }
+    }
+
+    mergeSurface3DTransformIntoDeclarations(declarations, node.surface3d);
   }
 
   return declarations;

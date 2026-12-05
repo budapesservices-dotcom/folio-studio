@@ -37,6 +37,10 @@ import {
   slugifyMotionId,
 } from './clipResolver';
 import type { MotionClipScope } from './runtimeContracts';
+import {
+  composeTransformWith3D,
+  emitSurface3DTransformFragment,
+} from '../effects3d';
 
 export { getClipCssClassName };
 
@@ -1175,7 +1179,9 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
               parts.push(scToken);
               maskParts.push(scToken);
             }
-            declarations.push(`transform: ${parts.length > 0 ? parts.join(' ') : 'none'};`);
+            const tiltFragment = emitSurface3DTransformFragment(node.surface3d);
+            const composedTransform = composeTransformWith3D(parts.join(' '), tiltFragment);
+            declarations.push(`transform: ${composedTransform ?? 'none'};`);
             if (shouldEmitMaskBaseSync) {
               maskTransformDecl = `transform: ${maskParts.length > 0 ? maskParts.join(' ') : 'none'};`;
             }

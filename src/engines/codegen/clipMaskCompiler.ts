@@ -19,6 +19,10 @@ import {
   PSEUDO_STATE_ORDER,
   roundCss,
 } from './compilerSharedUtils';
+import {
+  isSurface3DInteractiveActive,
+  isSurface3DTiltActive,
+} from '../effects3d';
 
 export interface DynamicTransformTargets {
   readonly ids: ReadonlySet<string>;
@@ -263,6 +267,9 @@ export function needsClipHostWrapper(
     )
   ) {
     return false;
+  }
+  if (isSurface3DInteractiveActive(node.surface3d) || isSurface3DTiltActive(node.surface3d)) {
+    return true;
   }
   return isClippedNodeDynamicallyTransformed(node, options?.idPrefix ?? '', options?.dynamicTransformTargets);
 }

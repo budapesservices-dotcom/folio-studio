@@ -677,6 +677,22 @@ export function App() {
     ? (state.project.components.find((item) => item.id === componentMaster.pendingComponentOpenId)?.name ?? 'another master')
     : null;
 
+  const pageLogicRuntime =
+    logicRuntimeState &&
+    (logicRuntimeState.scope === 'project' ||
+      (logicRuntimeState.scope === 'page' &&
+        (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
+      ? logicRuntimeState
+      : null;
+  const componentLogicRuntime =
+    logicRuntimeState &&
+    logicRuntimeState.scope === 'component' &&
+    componentMaster.editingComponent &&
+    componentMaster.editingComponent.id === logicRuntimeState.targetId
+      ? logicRuntimeState
+      : null;
+  const activeLogicRuntime = activeEditorId === 'component' ? componentLogicRuntime : pageLogicRuntime;
+
   return (
     <div
       ref={appShellRef}
@@ -954,14 +970,7 @@ export function App() {
         showMorphCorrespondence={false}
         morphCorrespondenceMetaByNodeId={activeEditorId === 'main' ? pathStudio.morphCorrespondenceMetaByNodeId : undefined}
         onPickMorphStartVertex={undefined}
-        nodeOverrides={
-          logicRuntimeState &&
-          (logicRuntimeState.scope === 'project' ||
-            (logicRuntimeState.scope === 'page' &&
-              (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
-            ? logicRuntimeState.nodeOverrides
-            : undefined
-        }
+        nodeOverrides={pageLogicRuntime?.nodeOverrides}
         instanceRigPosesByPath={rigEditor.instanceRigPosesByPath}
         rigEditor={rigEditor.mainCanvasRigEditorProps}
         pageRigModeActive={pageRigModeActive}
@@ -1048,14 +1057,7 @@ export function App() {
         }}
         onOpenMotionExport={() => toolShell.setMotionExportOpen(true)}
         onNotice={setNotice}
-        componentNodeOverrides={
-          logicRuntimeState &&
-          logicRuntimeState.scope === 'component' &&
-          componentMaster.editingComponent &&
-          componentMaster.editingComponent.id === logicRuntimeState.targetId
-            ? logicRuntimeState.nodeOverrides
-            : undefined
-        }
+        componentNodeOverrides={componentLogicRuntime?.nodeOverrides}
         onRuntimeSnapshotChange={handleLogicRuntimeSnapshotChange}
         rigEditor={rigEditor}
       />
@@ -1093,36 +1095,8 @@ export function App() {
         onReplaceImageFile={handleReplaceImageFile}
         onUploadMediaAsset={handleUploadMediaAsset}
         onImportFontFiles={handleImportFontFiles}
-        runtimeNodeOverrides={
-          activeEditorId === 'component'
-            ? (logicRuntimeState &&
-              logicRuntimeState.scope === 'component' &&
-              componentMaster.editingComponent &&
-              componentMaster.editingComponent.id === logicRuntimeState.targetId
-                ? logicRuntimeState.nodeOverrides
-                : undefined)
-            : (logicRuntimeState &&
-              (logicRuntimeState.scope === 'project' ||
-                (logicRuntimeState.scope === 'page' &&
-                  (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
-                ? logicRuntimeState.nodeOverrides
-                : undefined)
-        }
-        runtimeExplicitNodeOverrides={
-          activeEditorId === 'component'
-            ? (logicRuntimeState &&
-              logicRuntimeState.scope === 'component' &&
-              componentMaster.editingComponent &&
-              componentMaster.editingComponent.id === logicRuntimeState.targetId
-                ? logicRuntimeState.explicitNodeOverrides
-                : undefined)
-            : (logicRuntimeState &&
-              (logicRuntimeState.scope === 'project' ||
-                (logicRuntimeState.scope === 'page' &&
-                  (!logicRuntimeState.targetId || logicRuntimeState.targetId === activePageId)))
-                ? logicRuntimeState.explicitNodeOverrides
-                : undefined)
-        }
+        runtimeNodeOverrides={activeLogicRuntime?.nodeOverrides}
+        runtimeExplicitNodeOverrides={activeLogicRuntime?.explicitNodeOverrides}
         rigEditor={rigEditor}
       />
 

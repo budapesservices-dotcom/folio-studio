@@ -23,6 +23,7 @@ import {
   isNodeLayoutChildConfig,
   isNodeLayoutConfig,
   isNodeStateOverrides,
+  isNodeSurface3D,
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,
@@ -42,7 +43,7 @@ const COMMON_NODE_KEYS = [
   'opacity', 'blendMode', 'effects', 'cssFilters', 'visible', 'locked', 'aspectRatioLocked', 'excludeFromAutoHeight', 'layerColor', 'parentId', 'onCanvas', 'clipMaskBaseId',
   'clipMaskMode', 'drawMode',
   'semanticTag', 'ariaLabel', 'href', 'linkTarget', 'htmlId', 'className',
-  'cursor', 'pointerEvents', 'userSelect', 'transition', 'stateOverrides',
+  'cursor', 'pointerEvents', 'userSelect', 'transition', 'stateOverrides', 'surface3d',
   'layout', 'layoutChild', 'responsive', 'tokenBindings',
 ] as const;
 
@@ -121,6 +122,7 @@ export function isDesignNodeData(value: unknown): value is DesignNode {
     (value.userSelect !== undefined && !AUTO_NONE_VALUES.has(String(value.userSelect))) ||
     (value.transition !== undefined && !isNodeTransitionConfig(value.transition)) ||
     (value.stateOverrides !== undefined && !isNodeStateOverrides(value.stateOverrides)) ||
+    (value.surface3d !== undefined && !isNodeSurface3D(value.surface3d)) ||
     (value.layout !== undefined && !isNodeLayoutConfig(value.layout)) ||
     (value.layoutChild !== undefined && !isNodeLayoutChildConfig(value.layoutChild)) ||
     (value.responsive !== undefined && !isResponsiveOverrides(value.responsive)) ||

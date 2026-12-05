@@ -159,5 +159,8 @@ export function nodeHasStyleDefs(node: DesignNode): boolean {
   ) {
     return true;
   }
+  if (node.surface3d?.enabled) {
+    return true;
+  }
   return hasSvgFilterEffects(node);
 }

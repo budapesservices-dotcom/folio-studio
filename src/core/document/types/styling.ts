@@ -158,6 +158,86 @@ export type VisualEffect =
       visible?: boolean;
     };
 
+export type Surface3DBevelStyle =
+  | 'inner'
+  | 'outer'
+  | 'pillow'
+  | 'glass-rim'
+  | 'deboss'
+  | 'recessed'
+  | 'engraved'
+  | 'groove'
+  | 'chisel';
+
+export type Surface3DPresetId =
+  | 'custom'
+  | 'soft-clay'
+  | 'glass-rim'
+  | 'tactile-button'
+  | 'hard-emboss'
+  | 'matte-pillow'
+  | 'soft-deboss'
+  | 'recessed-well'
+  | 'engraved-metal'
+  | 'milled-groove'
+  | 'chisel-cut'
+  | 'isometric-card'
+  | 'extruded-badge'
+  | 'holographic-card';
+
+export interface Surface3DLighting {
+  azimuth: number;
+  elevation: number;
+  intensity: number;
+  specular: number;
+  ambient: number;
+  lightColor: string;
+  shadowColor: string;
+}
+
+export interface Surface3DBevel {
+  style: Surface3DBevelStyle;
+  depth: number;
+  softness: number;
+  strength: number;
+}
+
+export interface Surface3DTilt {
+  enabled: boolean;
+  perspective: number;
+  rotateX: number;
+  rotateY: number;
+}
+
+export interface Surface3DExtrusion {
+  enabled: boolean;
+  depth: number;
+  color?: string;
+  autoShade: boolean;
+  shadeStrength: number;
+}
+
+export interface Surface3DInteractive {
+  enabled: boolean;
+  maxTilt: number;
+  perspective: number;
+  scaleOnHover: number;
+  glare: boolean;
+  glareOpacity: number;
+  speedMs: number;
+  reverse?: boolean;
+}
+
+export interface NodeSurface3D {
+  enabled: boolean;
+  preset?: Surface3DPresetId;
+  lighting: Surface3DLighting;
+  bevel: Surface3DBevel;
+  tilt?: Surface3DTilt;
+  extrusion?: Surface3DExtrusion;
+  interactive?: Surface3DInteractive;
+}
+
 export type StrokeAlign = 'inside' | 'center' | 'outside';
 export type ClipMaskMode = 'inside' | 'outside';
 export type DrawMaskMode = 'normal' | 'inside' | 'outside';

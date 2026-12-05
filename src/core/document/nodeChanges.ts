@@ -341,6 +341,8 @@ export function classifyNodeChange(
       JSON.stringify(before.transition ?? null) !== JSON.stringify(after.transition ?? null)) ||
     (before.stateOverrides !== after.stateOverrides &&
       JSON.stringify(before.stateOverrides ?? null) !== JSON.stringify(after.stateOverrides ?? null)) ||
+    (before.surface3d !== after.surface3d &&
+      JSON.stringify(before.surface3d ?? null) !== JSON.stringify(after.surface3d ?? null)) ||
     JSON.stringify(before.layout ?? null) !== JSON.stringify(after.layout ?? null) ||
     JSON.stringify(before.layoutChild ?? null) !== JSON.stringify(after.layoutChild ?? null) ||
     JSON.stringify(before.responsive ?? null) !== JSON.stringify(after.responsive ?? null) ||

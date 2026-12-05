@@ -14,6 +14,7 @@ import type {
   NodeCssFilters,
   NodeCursorType,
   NodeStateOverride,
+  NodeSurface3D,
   NodeTokenBindings,
   NodeTransitionConfig,
   PathStyle,
@@ -90,6 +91,8 @@ export interface NodeBase {
   transition?: NodeTransitionConfig;
   /** Optional CSS pseudo-state visual overrides (:hover, :active, :focus, :disabled). */
   stateOverrides?: Partial<Record<PseudoStateKey, NodeStateOverride>>;
+  /** Optional 3D Surface Lighting, Bevel, Tilt, Extrusion & Interactive Tilt configuration. */
+  surface3d?: NodeSurface3D;
   /** When true, W and H scale proportionally in the Inspector and across all canvas resize handles. */
   aspectRatioLocked?: boolean;
   /** When true, this node is excluded from Auto-Growing Page Height bounds calculation. */

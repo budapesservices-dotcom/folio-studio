@@ -1,3 +1,4 @@
+import { parseColorWithAlpha } from '../../core/document/styling';
 import { toCssVariableName } from '../../core/document/tokens';
 import type {
   DesignNode,
@@ -16,17 +17,26 @@ export function roundCss(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export function isTransparentStrokeColor(color: string | undefined): boolean {
+  if (!color) return true;
+  const trimmed = color.trim().toLowerCase();
+  if (!trimmed || trimmed === 'none' || trimmed === 'transparent') return true;
+  if (trimmed.startsWith('var(')) return false;
+  const parsed = parseColorWithAlpha(trimmed);
+  return parsed.alpha <= 0.001;
+}
+
 export function getNodeBorderInset(node: DesignNode | null | undefined): { top: number; left: number } {
   if (!node) return { top: 0, left: 0 };
   if (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') {
     if (node.style.borderSides) {
       const topSide = node.style.borderSides.top;
       const leftSide = node.style.borderSides.left;
-      const top = topSide && topSide.width > 0 && topSide.color && topSide.color !== 'none'
+      const top = topSide && topSide.width > 0 && !isTransparentStrokeColor(topSide.color)
         && (!topSide.widthUnit || topSide.widthUnit === 'px')
         ? topSide.width
         : 0;
-      const left = leftSide && leftSide.width > 0 && leftSide.color && leftSide.color !== 'none'
+      const left = leftSide && leftSide.width > 0 && !isTransparentStrokeColor(leftSide.color)
         && (!leftSide.widthUnit || leftSide.widthUnit === 'px')
         ? leftSide.width
         : 0;
@@ -35,8 +45,7 @@ export function getNodeBorderInset(node: DesignNode | null | undefined): { top: 
     const sw = node.style.strokeWidth;
     if (
       sw > 0
-      && node.style.stroke
-      && node.style.stroke !== 'none'
+      && !isTransparentStrokeColor(node.style.stroke)
       && node.style.strokeAlign !== 'outside'
       && (!node.style.strokeWidthUnit || node.style.strokeWidthUnit === 'px')
     ) {
@@ -46,11 +55,11 @@ export function getNodeBorderInset(node: DesignNode | null | undefined): { top: 
     if (node.style.borderSides) {
       const topSide = node.style.borderSides.top;
       const leftSide = node.style.borderSides.left;
-      const top = topSide && topSide.width > 0 && topSide.color && topSide.color !== 'none'
+      const top = topSide && topSide.width > 0 && !isTransparentStrokeColor(topSide.color)
         && (!topSide.widthUnit || topSide.widthUnit === 'px')
         ? topSide.width
         : 0;
-      const left = leftSide && leftSide.width > 0 && leftSide.color && leftSide.color !== 'none'
+      const left = leftSide && leftSide.width > 0 && !isTransparentStrokeColor(leftSide.color)
         && (!leftSide.widthUnit || leftSide.widthUnit === 'px')
         ? leftSide.width
         : 0;
@@ -59,8 +68,7 @@ export function getNodeBorderInset(node: DesignNode | null | undefined): { top: 
     const sw = node.style.strokeWidth ?? 0;
     if (
       sw > 0
-      && node.style.stroke
-      && node.style.stroke !== 'none'
+      && !isTransparentStrokeColor(node.style.stroke)
       && (!node.style.strokeWidthUnit || node.style.strokeWidthUnit === 'px')
     ) {
       return { top: sw, left: sw };

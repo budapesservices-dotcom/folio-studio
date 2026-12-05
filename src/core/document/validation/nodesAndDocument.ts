@@ -9,6 +9,7 @@ import {
   isNodeLayoutChildConfig,
   isNodeLayoutConfig,
   isNodeStateOverrides,
+  isNodeSurface3D,
   isNodeTokenBindings,
   isNodeTransitionConfig,
   isResponsiveOverrides,
@@ -176,6 +177,7 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     (value.userSelect === undefined || AUTO_NONE_VALUES.has(String(value.userSelect))) &&
     (value.transition === undefined || isNodeTransitionConfig(value.transition)) &&
     (value.stateOverrides === undefined || isNodeStateOverrides(value.stateOverrides)) &&
+    (value.surface3d === undefined || isNodeSurface3D(value.surface3d)) &&
     (value.aspectRatioLocked === undefined || typeof value.aspectRatioLocked === 'boolean') &&
     (value.excludeFromAutoHeight === undefined || typeof value.excludeFromAutoHeight === 'boolean')
   );

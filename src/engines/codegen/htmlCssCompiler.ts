@@ -88,6 +88,16 @@ import {
   buildNodeCssDeclarations,
   buildNodePseudoStateCssRules,
 } from './nodeCssBuilder';
+import {
+  buildInteractive3DTiltScriptLines,
+  buildSurface3DFilterId,
+  buildSurface3DInteractiveActiveRule,
+  buildSurface3DInteractiveMarkupAttrs,
+  buildSurface3DSpecularOverlayRule,
+  buildSurface3DSvgFilterDefsLines,
+  hasAnyInteractive3DNode,
+  nodeNeedsExportSvgSurface3DFilter,
+} from '../effects3d';
 
 export {
   getNodeBorderInset,
@@ -410,6 +420,12 @@ export function compilePageHtmlCss(
       });
       pushCssRule(cssLines, `.${className}__clip-host`, clipHostDecls);
     }
+    const isMorphRenderedAsSvg =
+      (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') &&
+      morphNodeIds.has(emittedId);
+    const surface3dSvgFilterId = nodeNeedsExportSvgSurface3DFilter(node, { isMorphRenderedAsSvg })
+      ? buildSurface3DFilterId(maskPrefix, node.id)
+      : undefined;
     const declarations = buildNodeCssDeclarations(node, tokens, {
       parent,
       isChildOfAutoLayout,
@@ -425,6 +441,7 @@ export function compilePageHtmlCss(
       morphNodeIds,
       trimNodeIds,
       emittedId,
+      surface3dSvgFilterId,
       assetsById,
       assetMode,
     });
@@ -438,6 +455,15 @@ export function compilePageHtmlCss(
         : { nodeId: node.id, nodeName: node.name, pageId: page.id, category: 'mapped' },
       cssMappings,
     );
+
+    const surface3dOverlayRule = buildSurface3DSpecularOverlayRule(selector, node.surface3d, node.type);
+    if (surface3dOverlayRule) {
+      pushCssRule(cssLines, surface3dOverlayRule.selector, surface3dOverlayRule.declarations);
+    }
+    const surface3dActiveRule = buildSurface3DInteractiveActiveRule(selector, node.surface3d);
+    if (surface3dActiveRule) {
+      pushCssRule(cssLines, surface3dActiveRule.selector, surface3dActiveRule.declarations);
+    }
 
     const mediaFillRules = buildNodeMediaFillCssRules(node, className);
     for (const rule of mediaFillRules) {
@@ -648,6 +674,10 @@ export function compilePageHtmlCss(
     if (node.type === 'component-instance') {
       attrs.push(`data-folio-component="${escapeAttr(node.componentId)}"`);
     }
+    const surface3dAttrs = buildSurface3DInteractiveMarkupAttrs(node.surface3d);
+    if (surface3dAttrs.length > 0) {
+      attrs.push(...surface3dAttrs);
+    }
 
     const startLine = htmlLineOffset + htmlBodyLines.length + 1;
     if (usesClipHost) {
@@ -815,6 +845,16 @@ export function compilePageHtmlCss(
             tokens,
           },
         );
+        const childSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(
+          resolvedChildren,
+          `${slug}-${childPrefix}`,
+          false,
+          needsScale ? `${indent}    ` : `${indent}  `,
+          {
+            morphNodeIds,
+            idPrefix: childPrefix,
+          },
+        );
         htmlBodyLines.push(`${indent}<${wrapperTag} ${attrs.join(' ')}>`);
         if (needsScale) {
           const innerClass = `${className}__inner`;
@@ -828,6 +868,9 @@ export function compilePageHtmlCss(
           htmlBodyLines.push(`${indent}  <div class="${escapeAttr(innerClass)}">`);
           if (childMaskDefs.length > 0) {
             htmlBodyLines.push(...childMaskDefs);
+          }
+          if (childSurface3DFilterDefs.length > 0) {
+            htmlBodyLines.push(...childSurface3DFilterDefs);
           }
           for (const child of childMap.roots) {
             emitNodeHtml(
@@ -850,6 +893,9 @@ export function compilePageHtmlCss(
         } else {
           if (childMaskDefs.length > 0) {
             htmlBodyLines.push(...childMaskDefs);
+          }
+          if (childSurface3DFilterDefs.length > 0) {
+            htmlBodyLines.push(...childSurface3DFilterDefs);
           }
           for (const child of childMap.roots) {
             emitNodeHtml(
@@ -993,6 +1039,12 @@ export function compilePageHtmlCss(
   if (pageMaskDefs.length > 0) {
     htmlBodyLines.push(...pageMaskDefs);
   }
+  const pageSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(solvedNodes, slug, false, '    ', {
+    morphNodeIds,
+  });
+  if (pageSurface3DFilterDefs.length > 0) {
+    htmlBodyLines.push(...pageSurface3DFilterDefs);
+  }
   const emptyVisited = new Set<string>();
   for (const root of roots) {
     emitNodeHtml(
@@ -1069,6 +1121,15 @@ export function compilePageHtmlCss(
       ? buildLivePreviewBoneRigScript(project, page)
       : null;
 
+  const pageHasInteractive3D = hasAnyInteractive3DNode(solvedNodes, componentsById);
+  const interactive3DScriptBlock = pageHasInteractive3D
+    ? [
+        '  <script>',
+        ...buildInteractive3DTiltScriptLines('    '),
+        '  </script>',
+      ]
+    : [];
+
   const pageHtmlContent = [
     ...htmlPreambleLines,
     ...htmlBodyLines,
@@ -1076,6 +1137,7 @@ export function compilePageHtmlCss(
     ...(bundleBoneRigScript
       ? [`  <script src="../scripts/folio-bone-rig-${slug}.js" defer></script>`]
       : []),
+    ...interactive3DScriptBlock,
     '</body>',
     '</html>',
     '',
@@ -1198,10 +1260,16 @@ export function buildLivePreviewHtml(
         .map((mod) => `/* Custom Script: ${sanitizeCommentLabel(mod.path)} */\n${sanitizeJsText(mod.content)}`)
     : [];
 
+  const componentsMap = new Map(project.components.map((c) => [c.id, c]));
+  const interactive3DScript = hasAnyInteractive3DNode(page.document.nodes, componentsMap)
+    ? buildInteractive3DTiltScriptLines('  ').join('\n')
+    : null;
+
   const allScriptBlocks = [
     ...(morphScript ? [morphScript] : []),
     ...(boneRigScript ? [boneRigScript] : []),
     ...(stateMachineScript ? [stateMachineScript] : []),
+    ...(interactive3DScript ? [interactive3DScript] : []),
     ...(logicScript ? [logicScript] : []),
     ...customJsBlocks,
   ];

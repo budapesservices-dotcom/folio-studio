@@ -278,3 +278,110 @@ export function isDesignTokenCollection(value: unknown): value is DesignTokenCol
 
   return validateDesignTokenCollection(value as unknown as DesignTokenCollection).ok;
 }
+
+const SURFACE_3D_BEVEL_STYLES = new Set([
+  'inner',
+  'outer',
+  'pillow',
+  'glass-rim',
+  'deboss',
+  'recessed',
+  'engraved',
+  'groove',
+  'chisel',
+]);
+
+const SURFACE_3D_PRESET_IDS = new Set([
+  'custom',
+  'soft-clay',
+  'glass-rim',
+  'tactile-button',
+  'hard-emboss',
+  'matte-pillow',
+  'soft-deboss',
+  'recessed-well',
+  'engraved-metal',
+  'milled-groove',
+  'chisel-cut',
+  'isometric-card',
+  'extruded-badge',
+  'holographic-card',
+]);
+
+export function isNodeSurface3D(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (typeof value.enabled !== 'boolean') return false;
+  if (value.preset !== undefined && !SURFACE_3D_PRESET_IDS.has(String(value.preset))) return false;
+
+  const lighting = value.lighting;
+  if (
+    !isRecord(lighting) ||
+    !isFiniteNumber(lighting.azimuth) ||
+    !isFiniteNumber(lighting.elevation) || lighting.elevation < 5 || lighting.elevation > 85 ||
+    !isFiniteNumber(lighting.intensity) || lighting.intensity < 0 || lighting.intensity > 100 ||
+    !isFiniteNumber(lighting.specular) || lighting.specular < 0 || lighting.specular > 100 ||
+    !isFiniteNumber(lighting.ambient) || lighting.ambient < 0 || lighting.ambient > 100 ||
+    !isString(lighting.lightColor) || lighting.lightColor.length === 0 || lighting.lightColor.length > 128 ||
+    !isString(lighting.shadowColor) || lighting.shadowColor.length === 0 || lighting.shadowColor.length > 128
+  ) {
+    return false;
+  }
+
+  const bevel = value.bevel;
+  if (
+    !isRecord(bevel) ||
+    !SURFACE_3D_BEVEL_STYLES.has(String(bevel.style)) ||
+    !isFiniteNumber(bevel.depth) || bevel.depth < 0 || bevel.depth > 32 ||
+    !isFiniteNumber(bevel.softness) || bevel.softness < 0 || bevel.softness > 100 ||
+    !isFiniteNumber(bevel.strength) || bevel.strength < 0 || bevel.strength > 100
+  ) {
+    return false;
+  }
+
+  if (value.tilt !== undefined) {
+    const tilt = value.tilt;
+    if (
+      !isRecord(tilt) ||
+      typeof tilt.enabled !== 'boolean' ||
+      !isFiniteNumber(tilt.perspective) || tilt.perspective < 200 || tilt.perspective > 2500 ||
+      !isFiniteNumber(tilt.rotateX) || tilt.rotateX < -65 || tilt.rotateX > 65 ||
+      !isFiniteNumber(tilt.rotateY) || tilt.rotateY < -65 || tilt.rotateY > 65
+    ) {
+      return false;
+    }
+  }
+
+  if (value.extrusion !== undefined) {
+    const extrusion = value.extrusion;
+    if (
+      !isRecord(extrusion) ||
+      typeof extrusion.enabled !== 'boolean' ||
+      !isFiniteNumber(extrusion.depth) || extrusion.depth < 0 || extrusion.depth > 48 ||
+      (extrusion.color !== undefined && (!isString(extrusion.color) || extrusion.color.length > 128)) ||
+      typeof extrusion.autoShade !== 'boolean' ||
+      !isFiniteNumber(extrusion.shadeStrength) || extrusion.shadeStrength < 0 || extrusion.shadeStrength > 100
+    ) {
+      return false;
+    }
+  }
+
+  if (value.interactive !== undefined) {
+    const interactive = value.interactive;
+    if (
+      !isRecord(interactive) ||
+      typeof interactive.enabled !== 'boolean' ||
+      !isFiniteNumber(interactive.maxTilt) || interactive.maxTilt < 2 || interactive.maxTilt > 35 ||
+      !isFiniteNumber(interactive.perspective) || interactive.perspective < 200 || interactive.perspective > 2500 ||
+      !isFiniteNumber(interactive.scaleOnHover) || interactive.scaleOnHover < 1 || interactive.scaleOnHover > 1.15 ||
+      typeof interactive.glare !== 'boolean' ||
+      !isFiniteNumber(interactive.glareOpacity) || interactive.glareOpacity < 0 || interactive.glareOpacity > 100 ||
+      !isFiniteNumber(interactive.speedMs) || interactive.speedMs < 80 || interactive.speedMs > 800 ||
+      (interactive.reverse !== undefined && typeof interactive.reverse !== 'boolean')
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
