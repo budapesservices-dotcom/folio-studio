@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { FolioDocument } from '../../core/document/types';
 import {
-  MIN_PAGE_HEIGHT_FLOOR,
-  computeContentFitHeight,
-  computePageHeightMetrics,
+  MIN_PAGE_HEIGHT,
+  computeAutoPageHeightDetails,
+  computeFitPageHeight,
   type PageHeightMode,
   type PageHeightUpdatePatch,
 } from '../../engines/canvas/pageHeight';
@@ -18,7 +18,7 @@ export interface InspectorPageSettingsSectionProps {
 
 function clampPageDimension(raw: number, fallback: number): number {
   if (!Number.isFinite(raw)) return fallback;
-  return Math.max(MIN_PAGE_HEIGHT_FLOOR, Math.min(MAX_PAGE_DIMENSION, Math.round(raw)));
+  return Math.max(MIN_PAGE_HEIGHT, Math.min(MAX_PAGE_DIMENSION, Math.round(raw)));
 }
 
 /**
@@ -31,8 +31,8 @@ export function InspectorPageSettingsSection({
   onUpdatePageHeight,
   onCommitEdit,
 }: InspectorPageSettingsSectionProps) {
-  const metrics = useMemo(() => computePageHeightMetrics(document), [document]);
-  const fitHeight = useMemo(() => computeContentFitHeight(document), [document]);
+  const metrics = useMemo(() => computeAutoPageHeightDetails(document), [document]);
+  const fitHeight = useMemo(() => computeFitPageHeight(document), [document]);
 
   const activeHeightValue = metrics.mode === 'auto' ? metrics.minHeight : document.height;
 
@@ -139,7 +139,7 @@ export function InspectorPageSettingsSection({
           <input
             type="number"
             class="text-field"
-            min={MIN_PAGE_HEIGHT_FLOOR}
+            min={MIN_PAGE_HEIGHT}
             max={MAX_PAGE_DIMENSION}
             step={10}
             aria-label="Page width"

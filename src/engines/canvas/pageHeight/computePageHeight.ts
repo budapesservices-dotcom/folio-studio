@@ -8,6 +8,7 @@ import type {
 
 export const DEFAULT_MIN_PAGE_HEIGHT = 900;
 export const MIN_PAGE_HEIGHT = 64;
+export const MIN_PAGE_HEIGHT_FLOOR = MIN_PAGE_HEIGHT;
 export const MAX_DOCUMENT_HEIGHT = 8192;
 export const MAX_AUTO_PAGE_HEIGHT = 32768;
 
@@ -95,6 +96,29 @@ export function isNodeExcludedFromAutoHeight(
   return false;
 }
 
+function hasExcludedAncestor(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): boolean {
+  let currentParentId = node.parentId;
+  const visited = new Set<string>([node.id]);
+  while (currentParentId && !visited.has(currentParentId)) {
+    visited.add(currentParentId);
+    const parent = nodeById.get(currentParentId);
+    if (!parent) break;
+    if (
+      parent.onCanvas === false
+      || parent.visible === false
+      || parent.layoutChild?.position === 'fixed'
+      || parent.excludeFromAutoHeight === true
+    ) {
+      return true;
+    }
+    currentParentId = parent.parentId;
+  }
+  return false;
+}
+
 /**
  * Computes full auto-growing page height metrics without mutating the document or any node.
  * Origin (0, 0) stays locked; height only expands/contracts downward.
@@ -111,7 +135,7 @@ export function computeAutoPageHeightDetails(
     options.docWidthOverride > 0
       ? options.docWidthOverride
       : doc.width;
-  const nodes = options.nodesOverride ?? doc.nodes;
+  const nodes = options.nodesOverride ?? options.nodes ?? doc.nodes;
   const bottomPadding =
     typeof options.bottomPadding === 'number' &&
     Number.isFinite(options.bottomPadding) &&
@@ -126,11 +150,18 @@ export function computeAutoPageHeightDetails(
       : MAX_AUTO_PAGE_HEIGHT;
 
   const effectiveStates = getEffectiveLayerStates(nodes as DesignNode[]);
+  const nodeById = new Map<string, DesignNode>();
+  for (let i = 0; i < nodes.length; i += 1) {
+    nodeById.set(nodes[i].id, nodes[i]);
+  }
   let contentBottom = 0;
   let qualifyingNodeCount = 0;
 
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
+    if (hasExcludedAncestor(node, nodeById)) {
+      continue;
+    }
     const effectiveVisible = effectiveStates.get(node.id)?.visible ?? node.visible !== false;
     const aabb = computeNodeRotatedAabb(node);
     if (isNodeExcludedFromAutoHeight(node, effectiveVisible, aabb, docWidth)) {
@@ -153,6 +184,7 @@ export function computeAutoPageHeightDetails(
       contentBottom,
       effectiveHeight: fixedHeight,
       isExpanded: false,
+      exceedsMinHeight: false,
       qualifyingNodeCount,
     };
   }
@@ -168,12 +200,14 @@ export function computeAutoPageHeightDetails(
       ? Math.max(options.previousHeight, clampedHeight)
       : clampedHeight;
 
+  const isExpanded = effectiveHeight > minHeight;
   return {
     mode,
     minHeight,
     contentBottom,
     effectiveHeight,
-    isExpanded: effectiveHeight > minHeight,
+    isExpanded,
+    exceedsMinHeight: isExpanded,
     qualifyingNodeCount,
   };
 }
@@ -221,3 +255,6 @@ export function computeFitPageHeight(
   const fitted = Math.ceil(details.contentBottom + bottomPadding);
   return Math.max(minFloor, Math.min(maxHeight, fitted));
 }
+
+export const computePageHeightMetrics = computeAutoPageHeightDetails;
+export const computeContentFitHeight = computeFitPageHeight;

@@ -12,6 +12,8 @@ export interface NodeAxisBounds {
 export interface AutoPageHeightOptions {
   /** Optional node list override (e.g. live drag/resize preview nodes). */
   nodesOverride?: readonly DesignNode[];
+  /** Alias for `nodesOverride` preserved for public API compatibility. */
+  nodes?: readonly DesignNode[];
   /** Optional artboard width override (e.g. responsive breakpoint preview width). */
   docWidthOverride?: number;
   /** Last rendered canvas height used for grow-only stabilization during active drag/resize. */
@@ -30,6 +32,8 @@ export interface AutoPageHeightResult {
   contentBottom: number;
   effectiveHeight: number;
   isExpanded: boolean;
+  /** Alias for `isExpanded` indicating whether effectiveHeight exceeds the minHeight floor. */
+  exceedsMinHeight: boolean;
   qualifyingNodeCount: number;
 }
 

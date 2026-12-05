@@ -159,6 +159,16 @@ export interface MainCanvasCommandClient {
     description?: string,
     options?: { heightMode?: FolioDocument['heightMode']; minHeight?: number; coalesceKey?: string },
   ): NativeCommandResult;
+  setDocumentHeightConfig(
+    patch: {
+      width?: number;
+      height?: number;
+      heightMode?: FolioDocument['heightMode'];
+      minHeight?: number;
+      coalesceKey?: string;
+    },
+    description?: string,
+  ): NativeCommandResult;
   createComponent(
     component: ComponentDefinition,
     description?: string,
@@ -654,6 +664,17 @@ export function createWorkspaceCommandClient(
         payload,
         description,
       );
+    },
+
+    setDocumentHeightConfig(patch, description = 'Update page height settings') {
+      const activeDoc = getActivePage(store.getSnapshot().editorState.project).document;
+      const nextWidth = patch.width !== undefined ? patch.width : activeDoc.width;
+      const nextHeight = patch.height !== undefined ? patch.height : activeDoc.height;
+      return this.setDocumentSize(nextWidth, nextHeight, description, {
+        heightMode: patch.heightMode,
+        minHeight: patch.minHeight,
+        coalesceKey: patch.coalesceKey,
+      });
     },
 
     syncComponentDocument(args, description = 'Sync component master document') {
