@@ -4,12 +4,12 @@ import {
   normalizeCssAspectRatio,
 } from '../../core/document/cssUnits';
 import {
-  buildCssBackgroundFromFills,
   buildCssEffectsAndBlendDeclarations,
   buildNodeTransitionCss,
   resolveShadowPresetCss,
 } from '../../core/document/styling';
 import type {
+  AssetReference,
   BorderSidesConfig,
   CornerRadiiConfig,
   CssLengthUnit,
@@ -41,6 +41,11 @@ import {
   type DynamicVisibilityTargets,
 } from './clipMaskCompiler';
 import { buildShapeContainerClipId } from './inlineSvgCompiler';
+import {
+  buildCssBackgroundWithMediaFills,
+  nodeRequiresDomMediaLayers,
+  type CodegenMediaAssetMode,
+} from './mediaFillCompiler';
 
 function mapGridJustifyItems(value: NodeLayoutConfig['justifyContent']): string | null {
   switch (value) {
@@ -214,6 +219,8 @@ export function buildNodeCssDeclarations(
     emittedId?: string;
     omitVectorMaskCss?: boolean;
     omitShapeClipCss?: boolean;
+    assetsById?: ReadonlyMap<string, AssetReference>;
+    assetMode?: CodegenMediaAssetMode;
   },
 ): string[] {
   const {
@@ -233,6 +240,8 @@ export function buildNodeCssDeclarations(
     emittedId,
     omitVectorMaskCss,
     omitShapeClipCss,
+    assetsById,
+    assetMode,
   } = options;
   const declarations: string[] = [];
 
@@ -584,13 +593,31 @@ export function buildNodeCssDeclarations(
     const strokeVar = resolveTokenCssVar(tokens, node.tokenBindings?.stroke);
     const radiusVar = resolveTokenCssVar(tokens, node.tokenBindings?.radius);
     const hasExplicitFills = Array.isArray(node.style.fills) && node.style.fills.length > 0;
-    const multiFillBg = hasExplicitFills ? buildCssBackgroundFromFills(node.style.fills, node.style.fill) : null;
-    const fillVal =
-      multiFillBg && (!fillVar || (node.style.fills?.length ?? 0) > 1 || node.style.fills?.[0]?.type !== 'solid')
-        ? multiFillBg
-        : (fillVar ?? sanitizeCssValue(node.style.fill, 'transparent'));
-    if (fillVal && fillVal !== 'none') {
-      declarations.push(`background: ${fillVal};`);
+    const usesDomMediaLayers = hasExplicitFills && nodeRequiresDomMediaLayers(node);
+    if (usesDomMediaLayers) {
+      declarations.push('isolation: isolate;');
+      if (!declarations.some((d) => d.startsWith('overflow:'))) {
+        declarations.push('overflow: hidden;');
+      }
+      if (!declarations.some((d) => d.startsWith('position:'))) {
+        declarations.push('position: relative;');
+      }
+    } else {
+      const multiFillBg = hasExplicitFills
+        ? buildCssBackgroundWithMediaFills(
+            node.style.fills,
+            node.style.fill,
+            assetsById,
+            assetMode ?? 'bundle',
+          )
+        : null;
+      const fillVal =
+        multiFillBg && (!fillVar || (node.style.fills?.length ?? 0) > 1 || node.style.fills?.[0]?.type !== 'solid')
+          ? multiFillBg
+          : (fillVar ?? sanitizeCssValue(node.style.fill, 'transparent'));
+      if (fillVal && fillVal !== 'none') {
+        declarations.push(`background: ${fillVal};`);
+      }
     }
     const isTrimRenderedAsSvgStroke =
       Boolean(trimNodeIds?.has(emittedId ?? node.id)) || hasActiveTrimPath(node.style);

@@ -129,7 +129,10 @@ export function nodeHasStyleDefs(node: DesignNode): boolean {
     if (fills && fills.length > 0) {
       for (let i = 0; i < fills.length; i += 1) {
         const p = fills[i];
-        if (p.visible !== false && (p.type === 'linear-gradient' || p.type === 'radial-gradient')) {
+        if (
+          p.visible !== false &&
+          (p.type === 'linear-gradient' || p.type === 'radial-gradient' || p.type === 'image' || p.type === 'video')
+        ) {
           return true;
         }
       }

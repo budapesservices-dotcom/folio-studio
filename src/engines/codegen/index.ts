@@ -134,7 +134,10 @@ export function compileFolioProject(
     files.push(...compileReactProjectFiles(project, activePage.id));
     // Include every page stylesheet and tokens CSS under `src/styles/` so all React imports resolve cleanly
     for (const page of project.pages) {
-      const compiled = compilePageHtmlCss(project, page, { skipInstanceChildrenCss: true });
+      const compiled = compilePageHtmlCss(project, page, {
+        skipInstanceChildrenCss: true,
+        assetMode: 'react-bundle',
+      });
       files.push({
         ...compiled.cssFile,
         path: `src/${compiled.cssFile.path}`,

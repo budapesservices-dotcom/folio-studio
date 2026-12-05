@@ -32,9 +32,20 @@ import type {
   TrimPathMode,
 } from '../../core/document/types';
 import {
+  createDefaultImageFill,
+  createDefaultVideoFill,
+  isMediaFillPaint,
+} from '../../core/document/mediaFill';
+import {
   setAllPathCornerRadii,
   setAnchorCornerRadius,
 } from '../../core/document/vector';
+import {
+  FillStackManager,
+  MediaFillControls,
+  ProjectAssetPicker,
+  type UploadMediaAssetResult,
+} from './mediaFill';
 import { NumericUnitInput } from './NumericUnitInput';
 
 export interface InspectorAppearanceSectionProps {
@@ -46,6 +57,7 @@ export interface InspectorAppearanceSectionProps {
   onUpdateSelected: (patch: Partial<DesignNode>) => void;
   onUpdateSelectedStyle: (patch: Record<string, unknown>) => void;
   onReplaceImageFile?: (nodeId: string, file: File, options?: { keepAlt?: boolean }) => void;
+  onUploadMediaAsset?: (file: File, kind: 'image' | 'video') => Promise<UploadMediaAssetResult>;
   onConvertToPath?: () => void;
   onCommitEdit: () => void;
 }
@@ -99,6 +111,7 @@ export function InspectorAppearanceSection({
   onUpdateSelected,
   onUpdateSelectedStyle,
   onReplaceImageFile,
+  onUploadMediaAsset,
   onConvertToPath,
   onCommitEdit,
 }: InspectorAppearanceSectionProps) {
@@ -119,11 +132,15 @@ export function InspectorAppearanceSection({
   const [fillPasteDraft, setFillPasteDraft] = useState<string | null>(null);
   const [strokePasteDraft, setStrokePasteDraft] = useState<string | null>(null);
   const [keepAltOnReplace, setKeepAltOnReplace] = useState(true);
+  const [activeFillIndex, setActiveFillIndex] = useState(0);
+  const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const replaceImageInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setFillPasteDraft(null);
     setStrokePasteDraft(null);
+    setActiveFillIndex(0);
+    setImagePickerOpen(false);
     setBorderMode(hasPerSideBorders ? 'per-side' : 'all');
     setRadiusMode(hasPerCornerRadii ? 'per-corner' : 'uniform');
   }, [selectedNode.id]);
@@ -168,11 +185,41 @@ export function InspectorAppearanceSection({
   const currentFills: FillPaint[] = isShape || isPath
     ? (Array.isArray(selectedNode.style.fills) ? selectedNode.style.fills : getVisibleFillPaints(selectedNode))
     : [];
-  const activeGradient = currentFills.find(
-    (p): p is Extract<FillPaint, { type: 'linear-gradient' | 'radial-gradient' }> =>
-      p.visible !== false && (p.type === 'linear-gradient' || p.type === 'radial-gradient'),
-  );
-  const fillKind: 'solid' | 'linear-gradient' | 'radial-gradient' = activeGradient?.type ?? 'solid';
+  const safeActiveFillIndex = currentFills.length > 0
+    ? Math.max(0, Math.min(activeFillIndex, currentFills.length - 1))
+    : 0;
+  const activeFill: FillPaint | undefined = currentFills[safeActiveFillIndex];
+  const activeGradient =
+    activeFill && (activeFill.type === 'linear-gradient' || activeFill.type === 'radial-gradient')
+      ? activeFill
+      : undefined;
+  const activeMediaFill = activeFill && isMediaFillPaint(activeFill) ? activeFill : undefined;
+  const fillKind: FillPaint['type'] = activeFill?.type ?? 'solid';
+
+  const deriveLegacyFillColor = (fills: readonly FillPaint[]): string => {
+    const firstVisible = fills.find((p) => p.visible !== false);
+    if (!firstVisible) return 'none';
+    if (firstVisible.type === 'solid') return firstVisible.color;
+    if (firstVisible.type === 'linear-gradient' || firstVisible.type === 'radial-gradient') {
+      return firstVisible.stops[0]?.color ?? parsedFill.hex;
+    }
+    return 'none';
+  };
+
+  const commitFillsStack = (nextFills: FillPaint[], commit = true) => {
+    if (!isShape && !isPath) return;
+    onUpdateSelectedStyle({
+      fill: deriveLegacyFillColor(nextFills),
+      fills: nextFills,
+    });
+    if (commit) onCommitEdit();
+  };
+
+  const activeSolidColor =
+    !isPseudoState && (isShape || isPath) && activeFill?.type === 'solid'
+      ? activeFill.color
+      : rawFill;
+  const parsedActiveSolid = parseColorWithAlpha(activeSolidColor, defaultFillColor || '#00E5FF');
 
   const commitFillColor = (nextColor: string, commit = true) => {
     if (isPseudoState) {
@@ -180,41 +227,99 @@ export function InspectorAppearanceSection({
       return;
     }
     if (isShape || isPath) {
-      onUpdateSelectedStyle({
-        fill: nextColor,
-        fills: [{ id: 'fill-base', type: 'solid', color: nextColor, opacity: 1, visible: true }],
-      });
+      if (currentFills.length > 1 && activeFill?.type === 'solid') {
+        const nextFills = currentFills.map((p, idx) =>
+          idx === safeActiveFillIndex && p.type === 'solid'
+            ? { ...p, color: nextColor, opacity: 1 }
+            : p,
+        );
+        commitFillsStack(nextFills, commit);
+      } else {
+        onUpdateSelectedStyle({
+          fill: nextColor,
+          fills: [{ id: activeFill?.id ?? 'fill-base', type: 'solid', color: nextColor, opacity: 1, visible: true }],
+        });
+        if (commit) onCommitEdit();
+      }
+      return;
     } else if (isText) {
       onUpdateSelectedStyle({ fill: nextColor });
     }
     if (commit) onCommitEdit();
   };
 
-  const switchFillKind = (kind: 'solid' | 'linear-gradient' | 'radial-gradient') => {
-    if (!isShape && !isPath) return;
+  const buildPaintForKind = (kind: FillPaint['type'], reuseId?: string): FillPaint => {
+    const id = reuseId ?? `fill-${kind}-${Math.random().toString(36).slice(2, 7)}`;
     if (kind === 'solid') {
-      const baseHex = activeGradient?.stops[0]?.color ?? parsedFill.hex;
-      onUpdateSelectedStyle({
-        fill: baseHex,
-        fills: [{ id: 'fill-base', type: 'solid', color: baseHex, opacity: 1, visible: true }],
-      });
-    } else if (kind === 'linear-gradient') {
-      const grad = createDefaultLinearGradientFill('fill-grad');
-      grad.stops[0] = { offset: 0, color: parsedFill.hex, opacity: 1 };
-      onUpdateSelectedStyle({ fill: grad.stops[0].color, fills: [grad] });
-    } else {
-      const grad = createDefaultRadialGradientFill('fill-grad');
-      grad.stops[0] = { offset: 0, color: parsedFill.hex, opacity: 1 };
-      onUpdateSelectedStyle({ fill: grad.stops[0].color, fills: [grad] });
+      const baseHex = activeGradient?.stops[0]?.color ?? parsedActiveSolid.hex;
+      return { id, type: 'solid', color: baseHex, opacity: 1, visible: true };
     }
-    onCommitEdit();
+    if (kind === 'linear-gradient') {
+      const grad = createDefaultLinearGradientFill(id);
+      grad.stops[0] = { offset: 0, color: parsedActiveSolid.hex, opacity: 1 };
+      return grad;
+    }
+    if (kind === 'radial-gradient') {
+      const grad = createDefaultRadialGradientFill(id);
+      grad.stops[0] = { offset: 0, color: parsedActiveSolid.hex, opacity: 1 };
+      return grad;
+    }
+    if (kind === 'image') {
+      return createDefaultImageFill(id);
+    }
+    return createDefaultVideoFill(id);
+  };
+
+  const switchFillKind = (kind: FillPaint['type']) => {
+    if (!isShape && !isPath) return;
+    if (currentFills.length === 0) {
+      const created = buildPaintForKind(kind, 'fill-base');
+      setActiveFillIndex(0);
+      commitFillsStack([created], true);
+      return;
+    }
+    const target = currentFills[safeActiveFillIndex];
+    if (target && target.type === kind) return;
+    const replacement = buildPaintForKind(kind, target?.id);
+    const nextFills = currentFills.map((p, idx) => (idx === safeActiveFillIndex ? replacement : p));
+    commitFillsStack(nextFills, true);
+  };
+
+  const addFillLayer = (kind: FillPaint['type']) => {
+    if (!isShape && !isPath) return;
+    if (currentFills.length >= 16) return;
+    const newPaint =
+      kind === 'linear-gradient' && currentFills.some((p) => p.type === 'image' || p.type === 'video')
+        ? {
+            id: `fill-overlay-${Math.random().toString(36).slice(2, 7)}`,
+            type: 'linear-gradient' as const,
+            angle: 180,
+            stops: [
+              { offset: 0, color: '#0F172A', opacity: 0.25 },
+              { offset: 1, color: '#0F172A', opacity: 0.78 },
+            ],
+            opacity: 1,
+            visible: true,
+          }
+        : buildPaintForKind(kind);
+    const nextFills = [...currentFills, newPaint];
+    setActiveFillIndex(nextFills.length - 1);
+    commitFillsStack(nextFills, true);
+  };
+
+  const updateActiveFill = (nextPaint: FillPaint, commit = true) => {
+    if (!isShape && !isPath) return;
+    const nextFills =
+      currentFills.length > 0
+        ? currentFills.map((p, idx) => (idx === safeActiveFillIndex ? nextPaint : p))
+        : [nextPaint];
+    commitFillsStack(nextFills, commit);
   };
 
   const updateGradient = (updater: (g: Extract<FillPaint, { type: 'linear-gradient' | 'radial-gradient' }>) => FillPaint) => {
     if (!activeGradient) return;
-    const nextFills = currentFills.map((p) => (p.id === activeGradient.id ? updater(activeGradient) : p));
-    onUpdateSelectedStyle({ fills: nextFills });
-    onCommitEdit();
+    const nextFills = currentFills.map((p, idx) => (idx === safeActiveFillIndex ? updater(activeGradient) : p));
+    commitFillsStack(nextFills, true);
   };
 
   // Stroke / Border state
@@ -311,17 +416,28 @@ export function InspectorAppearanceSection({
           <div class="folio-prop-group" data-testid="inspector-image-source-group">
             <div class="folio-prop-header-row">
               <span class="folio-prop-label">Image Source</span>
-              {onReplaceImageFile && (
+              <div class="folio-inline-actions">
                 <button
                   type="button"
-                  class="folio-chip-btn"
-                  data-testid="inspector-image-replace-btn"
-                  title="Replace image asset while preserving position, size, and styles"
-                  onClick={() => replaceImageInputRef.current?.click()}
+                  class={`folio-chip-btn${imagePickerOpen ? ' is-active' : ''}`}
+                  data-testid="inspector-image-library-btn"
+                  title="Choose an existing image asset from this project"
+                  onClick={() => setImagePickerOpen((open) => !open)}
                 >
-                  Replace Image
+                  Library
                 </button>
-              )}
+                {onReplaceImageFile && (
+                  <button
+                    type="button"
+                    class="folio-chip-btn"
+                    data-testid="inspector-image-replace-btn"
+                    title="Replace image asset while preserving position, size, and styles"
+                    onClick={() => replaceImageInputRef.current?.click()}
+                  >
+                    Replace
+                  </button>
+                )}
+              </div>
             </div>
             <div class="folio-image-source-meta">
               <span class="folio-image-source-name" title={linkedAsset?.name ?? selectedNode.assetId}>
@@ -333,6 +449,23 @@ export function InspectorAppearanceSection({
                 </span>
               ) : null}
             </div>
+            {imagePickerOpen && (
+              <ProjectAssetPicker
+                assets={assets ?? []}
+                kindFilter="image"
+                selectedAssetId={selectedNode.assetId}
+                onSelectAsset={(asset) => {
+                  onUpdateSelected({
+                    assetId: asset.id,
+                    naturalWidth: asset.width ?? selectedNode.naturalWidth,
+                    naturalHeight: asset.height ?? selectedNode.naturalHeight,
+                  } as Partial<DesignNode>);
+                  onCommitEdit();
+                }}
+                onUploadMediaAsset={onUploadMediaAsset}
+                onClose={() => setImagePickerOpen(false)}
+              />
+            )}
             {onReplaceImageFile && (
               <>
                 <input
@@ -539,34 +672,81 @@ export function InspectorAppearanceSection({
               )}
               {isText ? 'Text Color' : 'Fill'}
             </span>
-            <div class="folio-inline-actions">
-              {(isShape || isPath) && !isPseudoState && (
-                <div class="folio-mini-seg" role="group" aria-label="Fill type">
-                  <button
-                    type="button"
-                    class={`folio-mini-seg-btn${fillKind === 'solid' ? ' is-active' : ''}`}
-                    onClick={() => switchFillKind('solid')}
-                  >
-                    Solid
-                  </button>
-                  <button
-                    type="button"
-                    class={`folio-mini-seg-btn${fillKind === 'linear-gradient' ? ' is-active' : ''}`}
-                    onClick={() => switchFillKind('linear-gradient')}
-                  >
-                    Linear
-                  </button>
-                  <button
-                    type="button"
-                    class={`folio-mini-seg-btn${fillKind === 'radial-gradient' ? ' is-active' : ''}`}
-                    onClick={() => switchFillKind('radial-gradient')}
-                  >
-                    Radial
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
+
+          {(isShape || isPath) && !isPseudoState && (
+            <>
+              <FillStackManager
+                fills={currentFills}
+                activeFillIndex={safeActiveFillIndex}
+                assets={assets}
+                onSelectIndex={(idx) => setActiveFillIndex(idx)}
+                onAddFill={addFillLayer}
+                onToggleVisibility={(idx) => {
+                  const next = currentFills.map((p, i) =>
+                    i === idx ? { ...p, visible: p.visible === false ? true : false } : p,
+                  );
+                  commitFillsStack(next, true);
+                }}
+                onMoveFill={(idx, dir) => {
+                  const target = idx + dir;
+                  if (target < 0 || target >= currentFills.length) return;
+                  const next = [...currentFills];
+                  const [moved] = next.splice(idx, 1);
+                  next.splice(target, 0, moved);
+                  setActiveFillIndex(target);
+                  commitFillsStack(next, true);
+                }}
+                onRemoveFill={(idx) => {
+                  const next = currentFills.filter((_, i) => i !== idx);
+                  setActiveFillIndex(Math.max(0, Math.min(safeActiveFillIndex, next.length - 1)));
+                  commitFillsStack(next, true);
+                }}
+              />
+              <div class="folio-mini-seg folio-fill-type-seg" role="group" aria-label="Fill type">
+                <button
+                  type="button"
+                  data-testid="fill-type-solid"
+                  class={`folio-mini-seg-btn${fillKind === 'solid' ? ' is-active' : ''}`}
+                  onClick={() => switchFillKind('solid')}
+                >
+                  Solid
+                </button>
+                <button
+                  type="button"
+                  data-testid="fill-type-linear"
+                  class={`folio-mini-seg-btn${fillKind === 'linear-gradient' ? ' is-active' : ''}`}
+                  onClick={() => switchFillKind('linear-gradient')}
+                >
+                  Linear
+                </button>
+                <button
+                  type="button"
+                  data-testid="fill-type-radial"
+                  class={`folio-mini-seg-btn${fillKind === 'radial-gradient' ? ' is-active' : ''}`}
+                  onClick={() => switchFillKind('radial-gradient')}
+                >
+                  Radial
+                </button>
+                <button
+                  type="button"
+                  data-testid="fill-type-image"
+                  class={`folio-mini-seg-btn${fillKind === 'image' ? ' is-active' : ''}`}
+                  onClick={() => switchFillKind('image')}
+                >
+                  Image
+                </button>
+                <button
+                  type="button"
+                  data-testid="fill-type-video"
+                  class={`folio-mini-seg-btn${fillKind === 'video' ? ' is-active' : ''}`}
+                  onClick={() => switchFillKind('video')}
+                >
+                  Video
+                </button>
+              </div>
+            </>
+          )}
 
           {fillKind === 'solid' || isPseudoState || isText ? (
             <>
@@ -575,10 +755,10 @@ export function InspectorAppearanceSection({
                   class="color-swatch"
                   type="color"
                   aria-label="Fill color picker"
-                  value={parsedFill.hex}
+                  value={parsedActiveSolid.hex}
                   onInput={(event) => {
-                    const isLegacyNone = rawFill.trim().toLowerCase() === 'transparent' || rawFill.trim().toLowerCase() === 'none';
-                    const alpha = isLegacyNone ? 1 : parsedFill.alpha;
+                    const isLegacyNone = activeSolidColor.trim().toLowerCase() === 'transparent' || activeSolidColor.trim().toLowerCase() === 'none';
+                    const alpha = isLegacyNone ? 1 : parsedActiveSolid.alpha;
                     commitFillColor(formatColorWithAlpha(event.currentTarget.value, alpha), false);
                   }}
                   onPointerUp={onCommitEdit}
@@ -589,7 +769,7 @@ export function InspectorAppearanceSection({
                   type="text"
                   aria-label="Fill hex or CSS color"
                   placeholder="#00E5FF / rgba(...) / var(--...)"
-                  value={fillPasteDraft ?? rawFill}
+                  value={fillPasteDraft ?? activeSolidColor}
                   onFocus={(e) => setFillPasteDraft(e.currentTarget.value)}
                   onInput={(e) => setFillPasteDraft(e.currentTarget.value)}
                   onBlur={(e) => {
@@ -624,16 +804,16 @@ export function InspectorAppearanceSection({
                   max="100"
                   step="1"
                   aria-label="Fill opacity slider"
-                  value={Math.round(parsedFill.alpha * 100)}
+                  value={Math.round(parsedActiveSolid.alpha * 100)}
                   onInput={(event) => {
                     const pct = Math.min(100, Math.max(0, Number(event.currentTarget.value))) / 100;
-                    commitFillColor(formatColorWithAlpha(parsedFill.hex, pct), false);
+                    commitFillColor(formatColorWithAlpha(parsedActiveSolid.hex, pct), false);
                   }}
                   onPointerUp={onCommitEdit}
                   onKeyUp={onCommitEdit}
                   onBlur={onCommitEdit}
                 />
-                <span class="folio-slider-readout">{`${Math.round(parsedFill.alpha * 100)}%`}</span>
+                <span class="folio-slider-readout">{`${Math.round(parsedActiveSolid.alpha * 100)}%`}</span>
               </div>
 
               {!isPseudoState && hasFillToken && (
@@ -642,6 +822,14 @@ export function InspectorAppearanceSection({
                 </span>
               )}
             </>
+          ) : activeMediaFill ? (
+            <MediaFillControls
+              paint={activeMediaFill}
+              assets={assets ?? []}
+              onChange={(nextPaint, commit) => updateActiveFill(nextPaint, commit)}
+              onCommitEdit={onCommitEdit}
+              onUploadMediaAsset={onUploadMediaAsset}
+            />
           ) : activeGradient ? (
             <div class="folio-gradient-box">
               {activeGradient.type === 'linear-gradient' && (() => {

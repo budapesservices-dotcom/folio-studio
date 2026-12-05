@@ -18,6 +18,7 @@ import type {
   NodeTransitionConfig,
   VisualEffect,
 } from './types';
+import { isImageFillPaint, isVideoFillPaint } from './mediaFill';
 
 export const BLEND_MODES: readonly BlendMode[] = Object.freeze([
   'normal',
@@ -105,6 +106,12 @@ export function isFillPaint(value: unknown): value is FillPaint {
       value.stops.length <= 16 &&
       value.stops.every(isGradientStop)
     );
+  }
+  if (value.type === 'image') {
+    return isImageFillPaint(value);
+  }
+  if (value.type === 'video') {
+    return isVideoFillPaint(value);
   }
   return false;
 }
@@ -229,6 +236,9 @@ function applyStopOpacityToCssColor(color: string, opacity: number | undefined):
  * Formats a single FillPaint into a valid CSS background image or color expression.
  */
 export function fillPaintToCssLayer(paint: FillPaint, isBottomLayer: boolean): string {
+  if (paint.type === 'image' || paint.type === 'video') {
+    return '';
+  }
   const layerOpacity = paint.opacity ?? 1;
   if (paint.type === 'solid') {
     const color = applyStopOpacityToCssColor(paint.color, layerOpacity);
@@ -264,16 +274,19 @@ export function buildCssBackgroundFromFills(
     const safe = sanitizeStyleColor(fallbackFill, 'transparent');
     return safe && safe !== 'none' ? safe : null;
   }
-  const visible = fills.filter((paint) => paint.visible !== false);
+  const visible = fills.filter(
+    (paint) => paint.visible !== false && paint.type !== 'image' && paint.type !== 'video',
+  );
   if (visible.length === 0) return null;
   if (visible.length === 1 && visible[0].type === 'solid') {
     return fillPaintToCssLayer(visible[0], true);
   }
   // CSS background stacks top-most first -> reverse bottom-to-top paint order
   const reversed = [...visible].reverse();
-  return reversed
+  const layers = reversed
     .map((paint, index) => fillPaintToCssLayer(paint, index === reversed.length - 1))
-    .join(', ');
+    .filter((layer) => layer.length > 0);
+  return layers.length > 0 ? layers.join(', ') : null;
 }
 
 /**
@@ -512,7 +525,7 @@ export function serializeNodeSvgPaintDefs(node: DesignNode, prefix: string): str
   if (node.type === 'frame' || node.type === 'rect' || node.type === 'ellipse' || node.type === 'path') {
     const paints = getVisibleFillPaints(node);
     paints.forEach((paint, idx) => {
-      if (paint.type === 'solid') return;
+      if (paint.type === 'solid' || paint.type === 'image' || paint.type === 'video') return;
       const id = buildSvgPaintId(prefix, node.id, idx);
       const layerOpacity = clamp01(paint.opacity ?? 1);
       const stopsXml = paint.stops

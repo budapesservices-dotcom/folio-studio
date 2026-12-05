@@ -431,6 +431,17 @@ export function computeTileSignature(
         mixStr(stop.color);
         mixInt(Math.round((stop.opacity ?? 1) * 1000));
       }
+    } else if (p.type === 'image' || p.type === 'video') {
+      mixStr(p.assetId ?? '');
+      mixStr(p.url ?? '');
+      mixStr(p.fit ?? 'cover');
+      mixInt(Math.round((p.positionX ?? 50) * 10));
+      mixInt(Math.round((p.positionY ?? 50) * 10));
+      if (p.type === 'video') {
+        mixInt(p.autoplay !== false ? 1 : 0);
+        mixInt(p.loop !== false ? 1 : 0);
+        mixInt(p.muted !== false ? 1 : 0);
+      }
     } else {
       mixInt(Math.round((p.cx ?? 0.5) * 1000));
       mixInt(Math.round((p.cy ?? 0.5) * 1000));

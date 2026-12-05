@@ -1,39 +1,37 @@
 export interface ViewportFoldGuideProps {
-  readonly docWidth: number;
-  readonly minHeight: number;
-  readonly effectiveHeight: number;
-  readonly invZoom: number;
+  docWidth: number;
+  minHeight: number;
+  effectiveHeight: number;
+  zoom: number;
 }
 
 /**
- * Subtle dashed horizontal above-the-fold guide rendered at `y = minHeight`
- * inside the main artboard SVG whenever an auto-growing page expands past its
- * viewport floor height.
+ * Subtle dashed horizontal guide line at `minHeight` (above-the-fold marker),
+ * rendered inside the main artboard SVG only when effective auto height exceeds minHeight.
  */
 export function ViewportFoldGuide({
   docWidth,
   minHeight,
   effectiveHeight,
-  invZoom,
+  zoom,
 }: ViewportFoldGuideProps) {
-  if (effectiveHeight <= minHeight || minHeight <= 0) {
+  if (effectiveHeight <= minHeight || minHeight <= 0 || docWidth <= 0) {
     return null;
   }
 
-  const scale = Math.max(0.25, invZoom);
-  const labelText = `FOLD · ${Math.round(minHeight)}px`;
-  const pillWidth = (labelText.length * 6.4 + 14) * scale;
-  const pillHeight = 18 * scale;
-  const pillX = Math.max(8 * scale, docWidth - pillWidth - 10 * scale);
-  const pillY = minHeight - pillHeight - 5 * scale;
+  const safeZoom = Math.max(zoom, 0.25);
+  const invScale = 1 / safeZoom;
+  const labelText = `Fold · ${Math.round(minHeight)}px`;
+  const pillHeight = 18 * invScale;
+  const pillWidth = (labelText.length * 6.2 + 14) * invScale;
+  const pillX = Math.max(4 * invScale, docWidth - pillWidth - 8 * invScale);
+  const pillY = minHeight - pillHeight - 4 * invScale;
 
   return (
     <g
       class="canvas-viewport-fold-guide"
-      data-testid="canvas-viewport-fold-guide"
-      data-fold-y={Math.round(minHeight)}
-      aria-hidden="true"
-      style={{ pointerEvents: 'none' }}
+      data-testid="viewport-fold-guide"
+      pointer-events="none"
     >
       <line
         class="canvas-viewport-fold-line"
@@ -41,25 +39,28 @@ export function ViewportFoldGuide({
         y1={minHeight}
         x2={docWidth}
         y2={minHeight}
-        stroke-width={1.25}
+        vector-effect="non-scaling-stroke"
       />
-      <g class="canvas-viewport-fold-badge">
-        <rect
-          x={pillX}
-          y={pillY}
-          width={pillWidth}
-          height={pillHeight}
-          rx={4 * scale}
-        />
-        <text
-          x={pillX + pillWidth * 0.5}
-          y={pillY + pillHeight * 0.5 + 3.4 * scale}
-          text-anchor="middle"
-          font-size={9.5 * scale}
-        >
-          {labelText}
-        </text>
-      </g>
+      <rect
+        class="canvas-viewport-fold-badge-bg"
+        x={pillX}
+        y={pillY}
+        width={pillWidth}
+        height={pillHeight}
+        rx={4 * invScale}
+        ry={4 * invScale}
+        vector-effect="non-scaling-stroke"
+      />
+      <text
+        class="canvas-viewport-fold-badge-text"
+        x={pillX + pillWidth / 2}
+        y={pillY + pillHeight / 2}
+        font-size={10 * invScale}
+        text-anchor="middle"
+        dominant-baseline="central"
+      >
+        {labelText}
+      </text>
     </g>
   );
 }

@@ -4,6 +4,7 @@ import {
   serializeNodeSvgPaintDefs,
 } from '../../core/document/styling';
 import type {
+  AssetReference,
   DesignNode,
   DesignTokenCollection,
   PathNode,
@@ -16,6 +17,10 @@ import {
   hasActiveTrimPath,
   intervalsToSvgStrokeDash,
 } from '../../core/document/pathStudio';
+import {
+  buildPathSvgMediaFillMarkup,
+  type CodegenMediaAssetMode,
+} from './mediaFillCompiler';
 import { escapeAttr, sanitizeCssValue } from './sanitize';
 import { resolveTokenCssVar, roundCss } from './compilerSharedUtils';
 
@@ -53,6 +58,8 @@ export function buildInlineSvgMarkup(
   asBackgroundOverlay = false,
   isTrimTarget = false,
   containerClipId?: string,
+  assetsById?: ReadonlyMap<string, AssetReference>,
+  assetMode: CodegenMediaAssetMode = 'bundle',
 ): string[] {
   const d = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
   const w = Math.max(1, roundCss(node.width));
@@ -133,13 +140,31 @@ export function buildInlineSvgMarkup(
     ? `<clipPath id="${escapeAttr(containerClipId)}" clipPathUnits="userSpaceOnUse"><path d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
     : '';
 
+  const hasMediaFill = visibleFills.some((paint) => paint.type === 'image' || paint.type === 'video');
+  const mediaClipId = hasMediaFill ? `${paintPrefix}--mediaclip--${node.id.replace(/[^a-zA-Z0-9_-]/g, '-')}` : '';
+  const mediaClipDef = hasMediaFill
+    ? `<clipPath id="${escapeAttr(mediaClipId)}" clipPathUnits="userSpaceOnUse"><path d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
+    : '';
+
   if (hasGradientOrMultiFill) {
     const paintDefs = serializeNodeSvgPaintDefs(node, paintPrefix);
-    const combinedDefs = `${paintDefs}${containerClipDef}`;
+    const combinedDefs = `${paintDefs}${containerClipDef}${mediaClipDef}`;
     if (combinedDefs) {
       svgLines.push(`${indent}  <defs>${combinedDefs}</defs>`);
     }
     visibleFills.forEach((paint, idx) => {
+      if (paint.type === 'image' || paint.type === 'video') {
+        const mediaMarkup = buildPathSvgMediaFillMarkup(
+          node,
+          paint,
+          mediaClipId,
+          assetsById,
+          assetMode,
+          `${indent}  `,
+        );
+        if (mediaMarkup) svgLines.push(mediaMarkup);
+        return;
+      }
       const paintFill =
         paint.type === 'solid'
           ? sanitizeCssValue(paint.color, 'none')

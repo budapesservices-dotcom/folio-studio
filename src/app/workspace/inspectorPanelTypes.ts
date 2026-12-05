@@ -95,6 +95,10 @@ export interface InspectorPanelProps {
   onQuickAdd: (type: 'rect' | 'text') => void;
   onInsertImageFiles?: (files: readonly File[]) => void;
   onReplaceImageFile?: (nodeId: string, file: File, options?: { keepAlt?: boolean }) => void;
+  onUploadMediaAsset?: (
+    file: File,
+    kind: 'image' | 'video',
+  ) => Promise<{ asset: AssetReference | null; error?: string }>;
   onSelectNode?: (nodeId: string) => void;
   onImportFontFiles?: (files: readonly File[]) => void;
   onDuplicateSelection: () => void;

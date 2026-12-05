@@ -13,6 +13,7 @@ import type {
   CustomEasingPreset,
   DesignNode,
   DesignTokenCollection,
+  DocumentHeightMode,
   FolioApplication,
   FolioDocument,
   FolioPage,
@@ -165,6 +166,10 @@ export interface DocumentSetBackgroundPayload {
 export interface DocumentSetSizePayload {
   width: number;
   height: number;
+  heightMode?: DocumentHeightMode;
+  minHeight?: number;
+  /** Optional coalesce key so continuous artboard bottom-edge drags merge into a single Undo/Redo step. */
+  coalesceKey?: string;
 }
 
 export interface ComponentRenamePayload {

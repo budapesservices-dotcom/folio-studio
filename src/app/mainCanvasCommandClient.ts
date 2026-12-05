@@ -153,7 +153,12 @@ export interface MainCanvasCommandClient {
     description?: string,
   ): NativeCommandResult;
   setDocumentBackground(background: string, description?: string): NativeCommandResult;
-  setDocumentSize(width: number, height: number, description?: string): NativeCommandResult;
+  setDocumentSize(
+    width: number,
+    height: number,
+    description?: string,
+    options?: { heightMode?: FolioDocument['heightMode']; minHeight?: number; coalesceKey?: string },
+  ): NativeCommandResult;
   createComponent(
     component: ComponentDefinition,
     description?: string,
@@ -623,14 +628,30 @@ export function createWorkspaceCommandClient(
       );
     },
 
-    setDocumentSize(width, height, description = 'Resize canvas artboard') {
+    setDocumentSize(width, height, description = 'Resize canvas artboard', sizeOptions) {
       const astView = getActiveAstView();
       const clampedW = Math.max(64, Math.min(8192, Math.round(Number(width))));
       const clampedH = Math.max(64, Math.min(8192, Math.round(Number(height))));
+      const payload: {
+        width: number;
+        height: number;
+        heightMode?: FolioDocument['heightMode'];
+        minHeight?: number;
+        coalesceKey?: string;
+      } = { width: clampedW, height: clampedH };
+      if (sizeOptions?.heightMode !== undefined) {
+        payload.heightMode = sizeOptions.heightMode;
+      }
+      if (sizeOptions?.minHeight !== undefined) {
+        payload.minHeight = Math.max(64, Math.min(8192, Math.round(Number(sizeOptions.minHeight))));
+      }
+      if (sizeOptions?.coalesceKey) {
+        payload.coalesceKey = sizeOptions.coalesceKey;
+      }
       return submit(
         'document.set-size',
         { kind: 'document', address: astView.address },
-        { width: clampedW, height: clampedH },
+        payload,
         description,
       );
     },

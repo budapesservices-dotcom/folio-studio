@@ -1,5 +1,6 @@
 import { memo } from 'preact/compat';
 import type { JSX } from 'preact';
+import { buildMediaFillClipDef, renderMediaFillLayer } from './mediaFill';
 import { nodeHasStyleDefs } from './sceneDiff';
 import type {
   AssetReference,
@@ -206,6 +207,9 @@ function resolveFillAttribute(
       ...(opacity < 1 ? { fillOpacity: opacity } : {}),
     };
   }
+  if (paint.type === 'image' || paint.type === 'video') {
+    return { fill: 'none' };
+  }
   return {
     fill: `url(#${buildSvgPaintId(maskPrefix, nodeId, paintIndex)})`,
     ...(opacity < 1 ? { fillOpacity: opacity } : {}),
@@ -269,6 +273,9 @@ function NodeStyleDefs({
           );
         }
       });
+      if (fills.some((paint) => paint.type === 'image' || paint.type === 'video')) {
+        defs.push(buildMediaFillClipDef(node, maskPrefix));
+      }
     }
 
     if (node.type === 'path' && node.style.strokeAlign === 'inside' && node.style.strokeWidth > 0 && node.style.stroke !== 'none') {
@@ -613,7 +620,8 @@ export function NodeShape({
         const dash = trimStroke.dasharray;
         const dashOffset = trimStroke.dashoffset;
         const strokeDelta = strokeAlign === 'inside' ? sw * 0.5 : strokeAlign === 'outside' ? -sw * 0.5 : 0;
-        const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || strokeAlign !== 'center' || trimStroke.active);
+        const hasMediaFill = !mask && fills.some((paint) => paint.type === 'image' || paint.type === 'video');
+        const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || hasMediaFill || strokeAlign !== 'center' || trimStroke.active);
         const renderBox = (
           key: string | undefined,
           x: number,
@@ -661,7 +669,7 @@ export function NodeShape({
               </text>
             )}
             {renderBackdropBlurOverlay(node, mask, rx, false, cornerRadii)}
-            {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
+            {mask || (fills.length <= 1 && !hasMediaFill && !needsSeparateStroke) ? (
               renderBox(undefined, node.x, node.y, node.width, node.height, rx, cornerRadii, {
                 fill: mask
                   ? (node.style.fill === 'none' && fills.length === 0 ? 'none' : maskFill)
@@ -677,6 +685,9 @@ export function NodeShape({
             ) : (
               <>
                 {fills.map((paint, index) => {
+                  if (paint.type === 'image' || paint.type === 'video') {
+                    return renderMediaFillLayer({ node, paint, index, maskPrefix, assetById });
+                  }
                   const resolved = resolveFillAttribute(paint, node.id, index, maskPrefix);
                   return renderBox(`${node.id}-fill-${index}`, node.x, node.y, node.width, node.height, rx, cornerRadii, {
                     fill: resolved.fill,
@@ -720,7 +731,8 @@ export function NodeShape({
         const dash = trimStroke.dasharray;
         const dashOffset = trimStroke.dashoffset;
         const strokeDelta = strokeAlign === 'inside' ? sw * 0.5 : strokeAlign === 'outside' ? -sw * 0.5 : 0;
-        const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || strokeAlign !== 'center' || trimStroke.active);
+        const hasMediaFill = !mask && fills.some((paint) => paint.type === 'image' || paint.type === 'video');
+        const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || hasMediaFill || strokeAlign !== 'center' || trimStroke.active);
         const renderBox = (
           key: string | undefined,
           x: number,
@@ -747,7 +759,7 @@ export function NodeShape({
         return (
           <>
             {renderBackdropBlurOverlay(node, mask, rx, false, cornerRadii)}
-            {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
+            {mask || (fills.length <= 1 && !hasMediaFill && !needsSeparateStroke) ? (
               renderBox(undefined, node.x, node.y, node.width, node.height, rx, cornerRadii, {
                 fill: mask
                   ? (node.style.fill === 'none' && fills.length === 0 ? 'none' : maskFill)
@@ -764,6 +776,9 @@ export function NodeShape({
             ) : (
               <>
                 {fills.map((paint, index) => {
+                  if (paint.type === 'image' || paint.type === 'video') {
+                    return renderMediaFillLayer({ node, paint, index, maskPrefix, assetById });
+                  }
                   const resolved = resolveFillAttribute(paint, node.id, index, maskPrefix);
                   return renderBox(`${node.id}-fill-${index}`, node.x, node.y, node.width, node.height, rx, cornerRadii, {
                     fill: resolved.fill,
@@ -807,11 +822,12 @@ export function NodeShape({
         const dash = trimStroke.dasharray;
         const dashOffset = trimStroke.dashoffset;
         const strokeDelta = strokeAlign === 'inside' ? sw * 0.5 : strokeAlign === 'outside' ? -sw * 0.5 : 0;
-        const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || strokeAlign !== 'center' || trimStroke.active);
+        const hasMediaFill = !mask && fills.some((paint) => paint.type === 'image' || paint.type === 'video');
+        const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || hasMediaFill || strokeAlign !== 'center' || trimStroke.active);
         return (
           <>
             {renderBackdropBlurOverlay(node, mask, 0, true)}
-            {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
+            {mask || (fills.length <= 1 && !hasMediaFill && !needsSeparateStroke) ? (
               <ellipse
                 cx={cx}
                 cy={cy}
@@ -834,6 +850,9 @@ export function NodeShape({
             ) : (
               <>
                 {fills.map((paint, index) => {
+                  if (paint.type === 'image' || paint.type === 'video') {
+                    return renderMediaFillLayer({ node, paint, index, maskPrefix, assetById });
+                  }
                   const resolved = resolveFillAttribute(paint, node.id, index, maskPrefix);
                   return (
                     <ellipse
@@ -874,7 +893,8 @@ export function NodeShape({
         const strokeAlign = node.style.strokeAlign ?? 'center';
         const hasStroke = sw > 0 && node.style.stroke !== 'none' && node.style.stroke !== 'transparent';
         const isTrimActive = !mask && hasStroke && hasActiveTrimPath(node.style);
-        const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || strokeAlign !== 'center' || isTrimActive);
+        const hasMediaFill = !mask && fills.some((paint) => paint.type === 'image' || paint.type === 'video');
+        const needsSeparateStroke = !mask && hasStroke && (fills.length > 1 || hasMediaFill || strokeAlign !== 'center' || isTrimActive);
         const insideClipAttr = strokeAlign === 'inside'
           ? `url(#${maskPrefix}--pathclip--${sanitizeMaskIdSegment(node.id)})`
           : undefined;
@@ -939,7 +959,7 @@ export function NodeShape({
                 pointer-events="stroke"
               />
             )}
-            {mask || (fills.length <= 1 && !needsSeparateStroke) ? (
+            {mask || (fills.length <= 1 && !hasMediaFill && !needsSeparateStroke) ? (
               <path
                 d={pathD}
                 fill={
@@ -962,6 +982,16 @@ export function NodeShape({
               <>
                 {strokeAlign === 'outside' && strokeEl}
                 {fills.map((paint, index) => {
+                  if (paint.type === 'image' || paint.type === 'video') {
+                    return renderMediaFillLayer({
+                      node,
+                      paint,
+                      index,
+                      maskPrefix,
+                      assetById,
+                      localOrigin: true,
+                    });
+                  }
                   const resolved = resolveFillAttribute(paint, node.id, index, maskPrefix);
                   return (
                     <path

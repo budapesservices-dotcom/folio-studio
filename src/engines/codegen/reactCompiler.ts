@@ -37,6 +37,7 @@ import {
   roundCss,
   type DynamicTransformTargets,
 } from './htmlCssCompiler';
+import { buildNodeMediaFillJsxLines } from './mediaFillCompiler';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import {
   sanitizeCommentLabel,
@@ -716,7 +717,13 @@ function buildPageReactFile(
         (trimNodeIds.has(node.id) || hasActiveTrimPath(node.style))
           ? buildShapeTrimOverlayJsxLines(node, tokens, `${indent}  `)
           : [];
-      if (children.length === 0 && trimOverlayLines.length === 0) {
+      const mediaFillJsxLines = buildNodeMediaFillJsxLines(
+        node,
+        cls,
+        assetsById,
+        `${indent}  `,
+      );
+      if (children.length === 0 && trimOverlayLines.length === 0 && mediaFillJsxLines.length === 0) {
         if (tag === 'input') {
           lines.push(`${indent}<input ${attrs.join(' ')} type="text" />`);
         } else if (tag === 'img') {
@@ -727,6 +734,9 @@ function buildPageReactFile(
       } else {
         const wrapperTag = isVoidHtmlTag(tag) ? 'div' : tag;
         lines.push(`${indent}<${wrapperTag} ${attrs.join(' ')}>`);
+        if (mediaFillJsxLines.length > 0) {
+          lines.push(...mediaFillJsxLines);
+        }
         if (trimOverlayLines.length > 0) {
           lines.push(...trimOverlayLines);
         }

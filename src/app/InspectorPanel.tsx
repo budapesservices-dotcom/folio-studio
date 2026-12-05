@@ -281,6 +281,7 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
             onUpdateSelected={onUpdateSelected}
             onUpdateSelectedStyle={handleUpdateExtendedStyle}
             onReplaceImageFile={onReplaceImageFile}
+            onUploadMediaAsset={panel.onUploadMediaAsset}
             onConvertToPath={() => onConvertToPath(activeEditorId)}
             onCommitEdit={onCommitEdit}
           />

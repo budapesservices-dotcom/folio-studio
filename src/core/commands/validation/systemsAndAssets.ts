@@ -336,17 +336,19 @@ export function validateAssetUpsertPayload(
   }
   const asset = data.asset;
   if (
-    !hasOnlyKeys(asset, ['id', 'name', 'kind', 'mimeType', 'source', 'createdAt', 'sha256', 'byteLength', 'width', 'height']) ||
+    !hasOnlyKeys(asset, ['id', 'name', 'kind', 'mimeType', 'source', 'createdAt', 'sha256', 'byteLength', 'width', 'height', 'durationSec']) ||
     !isNonEmptyString(asset.id, 256) ||
     !isNonEmptyString(asset.name, 512) ||
-    !['image', 'font', 'svg', 'file'].includes(String(asset.kind)) ||
+    !['image', 'video', 'font', 'svg', 'file'].includes(String(asset.kind)) ||
     !isNonEmptyString(asset.mimeType, 128) ||
     !isIsoTimestamp(asset.createdAt) ||
     typeof asset.source !== 'string' ||
     asset.source.trim().length === 0 ||
-    asset.source.length > 15 * 1024 * 1024 ||
+    asset.source.length > 35 * 1024 * 1024 ||
     !(
       asset.source.startsWith('data:image/') ||
+      asset.source.startsWith('data:video/mp4') ||
+      asset.source.startsWith('data:video/webm') ||
       asset.source.startsWith('data:font/') ||
       asset.source.startsWith('data:application/font') ||
       asset.source.startsWith('data:application/octet-stream') ||
@@ -359,7 +361,8 @@ export function validateAssetUpsertPayload(
     (asset.sha256 !== undefined && (typeof asset.sha256 !== 'string' || !ASSET_SHA256_PATTERN.test(asset.sha256))) ||
     (asset.byteLength !== undefined && (!isFiniteNumber(asset.byteLength) || asset.byteLength < 0)) ||
     (asset.width !== undefined && (!isFiniteNumber(asset.width) || asset.width <= 0)) ||
-    (asset.height !== undefined && (!isFiniteNumber(asset.height) || asset.height <= 0))
+    (asset.height !== undefined && (!isFiniteNumber(asset.height) || asset.height <= 0)) ||
+    (asset.durationSec !== undefined && (!isFiniteNumber(asset.durationSec) || asset.durationSec < 0))
   ) {
     return invalid('INVALID_PAYLOAD', 'The supplied asset reference is malformed or uses an unsupported source scheme.');
   }

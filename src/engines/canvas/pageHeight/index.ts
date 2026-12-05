@@ -1,23 +1,22 @@
 export {
-  DEFAULT_MAX_AUTO_PAGE_HEIGHT,
-  DEFAULT_PAGE_MIN_HEIGHT,
-  MIN_PAGE_HEIGHT_FLOOR,
+  DEFAULT_MIN_PAGE_HEIGHT,
+  MAX_AUTO_PAGE_HEIGHT,
+  MAX_DOCUMENT_HEIGHT,
+  MIN_PAGE_HEIGHT,
   computeAutoPageHeight,
-  computeContentFitHeight,
+  computeAutoPageHeightDetails,
+  computeFitPageHeight,
   computeNodeRotatedAabb,
-  computePageHeightMetrics,
-  isQualifyingAutoHeightNode,
+  isNodeExcludedFromAutoHeight,
   resolveDocumentHeightMode,
   resolveDocumentMinHeight,
 } from './computePageHeight';
-
 export { ViewportFoldGuide, type ViewportFoldGuideProps } from './ViewportFoldGuide';
 export { CanvasBottomHeightBar, type CanvasBottomHeightBarProps } from './CanvasBottomHeightBar';
-
 export type {
-  ComputeAutoPageHeightOptions,
-  NodeAabb,
-  PageHeightMetrics,
+  AutoPageHeightOptions,
+  AutoPageHeightResult,
+  NodeAxisBounds,
   PageHeightMode,
   PageHeightUpdatePatch,
 } from './types';

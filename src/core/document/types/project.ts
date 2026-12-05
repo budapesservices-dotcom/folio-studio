@@ -34,7 +34,7 @@ export interface FolioPage {
 export interface AssetReference {
   id: string;
   name: string;
-  kind: 'image' | 'font' | 'file';
+  kind: 'image' | 'video' | 'font' | 'file';
   mimeType: string;
   source: string;
   createdAt: string;
@@ -42,9 +42,11 @@ export interface AssetReference {
   sha256?: string;
   /** Optional decoded binary byte length. */
   byteLength?: number;
-  /** Optional natural pixel width/height for image assets. */
+  /** Optional natural pixel width/height for image and video assets. */
   width?: number;
   height?: number;
+  /** Optional playback duration in seconds for video assets. */
+  durationSec?: number;
 }
 
 /** Legacy single-document project accepted only at migration boundaries. */

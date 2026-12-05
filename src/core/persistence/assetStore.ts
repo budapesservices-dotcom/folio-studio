@@ -26,13 +26,19 @@ export type { MissingExportAssetInfo, ProjectAssetBudgetReport };
 export const ASSET_DB_NAME = 'folio-studio-assets';
 export const ASSET_DB_VERSION = 1;
 export const ASSET_BLOB_STORE = 'blobs';
-export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024; // 10 MB per asset
+export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024; // 10 MB per image/font asset
+export const MAX_VIDEO_ASSET_BYTES = 25 * 1024 * 1024; // 25 MB per video asset
 
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/png',
   'image/jpeg',
   'image/webp',
   'image/svg+xml',
+]);
+
+export const ALLOWED_VIDEO_MIME_TYPES = new Set([
+  'video/mp4',
+  'video/webm',
 ]);
 
 export const ALLOWED_FONT_MIME_TYPES = new Set([
@@ -47,6 +53,8 @@ const EXTENSION_BY_MIME: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
   'image/svg+xml': 'svg',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
   'font/woff2': 'woff2',
   'font/woff': 'woff',
   'font/ttf': 'ttf',
@@ -716,6 +724,10 @@ function resolveSafeInlineAssetDataUrl(
     return null;
   }
 
+  if (kind === 'video') {
+    return ALLOWED_VIDEO_MIME_TYPES.has(dataMime) ? src : null;
+  }
+
   if (!SAFE_INLINE_IMAGE_DATA_MIMES.has(dataMime)) {
     return null;
   }
@@ -930,6 +942,183 @@ export async function ingestImageFile(
   }
   const buffer = await file.arrayBuffer();
   return ingestImageBytes(
+    {
+      name: file.name,
+      mimeType: file.type,
+      bytes: new Uint8Array(buffer),
+    },
+    existingAssets,
+  );
+}
+
+export interface IngestedVideoResult {
+  readonly asset: AssetReference;
+  readonly deduplicated: boolean;
+  readonly existingAssetId?: string;
+  readonly budgetReport: ProjectAssetBudgetReport;
+  readonly portabilityWarning?: string;
+}
+
+export function inferVideoMimeType(fileName: string, rawMimeType: string): string | null {
+  const lowerMime = rawMimeType.trim().toLowerCase().split(';')[0].trim();
+  if (ALLOWED_VIDEO_MIME_TYPES.has(lowerMime)) return lowerMime;
+  const lowerName = fileName.trim().toLowerCase();
+  if (lowerName.endsWith('.mp4') || lowerName.endsWith('.m4v')) return 'video/mp4';
+  if (lowerName.endsWith('.webm')) return 'video/webm';
+  return null;
+}
+
+function looksLikeTextMarkupPrefix(bytes: Uint8Array): boolean {
+  const sampleLen = Math.min(bytes.byteLength, 256);
+  const head = new TextDecoder().decode(bytes.subarray(0, sampleLen)).trimStart().toLowerCase();
+  return (
+    head.startsWith('<!doctype') ||
+    head.startsWith('<html') ||
+    head.startsWith('<script') ||
+    head.startsWith('<svg') ||
+    head.startsWith('<?xml')
+  );
+}
+
+function probeVideoMetadataInBrowser(
+  url: string,
+): Promise<{ width?: number; height?: number; durationSec?: number } | null> {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    let settled = false;
+    const finish = (result: { width?: number; height?: number; durationSec?: number } | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      video.onloadedmetadata = null;
+      video.onerror = null;
+      video.removeAttribute('src');
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish(null), 2500);
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+    video.onloadedmetadata = () => {
+      const width = video.videoWidth > 0 ? Math.round(video.videoWidth) : undefined;
+      const height = video.videoHeight > 0 ? Math.round(video.videoHeight) : undefined;
+      const durationSec =
+        Number.isFinite(video.duration) && video.duration > 0
+          ? Math.round(video.duration * 100) / 100
+          : undefined;
+      finish(width || height || durationSec ? { width, height, durationSec } : null);
+    };
+    video.onerror = () => finish(null);
+    video.src = url;
+  });
+}
+
+/**
+ * Validates, SHA-256 hashes, deduplicates, and stores raw MP4/WebM video bytes
+ * into IndexedDB + memory cache, returning a valid `AssetReference` (`kind: 'video'`).
+ */
+export async function ingestVideoBytes(
+  input: {
+    name: string;
+    mimeType: string;
+    bytes: Uint8Array;
+    width?: number;
+    height?: number;
+    durationSec?: number;
+  },
+  existingAssets: readonly AssetReference[] = [],
+): Promise<IngestedVideoResult> {
+  const mimeType = inferVideoMimeType(input.name, input.mimeType);
+  if (!mimeType) {
+    throw new Error('Unsupported video format. Please use MP4 or WebM.');
+  }
+  if (input.bytes.byteLength === 0) {
+    throw new Error('The video file is empty.');
+  }
+  if (input.bytes.byteLength > MAX_VIDEO_ASSET_BYTES) {
+    throw new Error(
+      `Video exceeds the ${Math.round(MAX_VIDEO_ASSET_BYTES / (1024 * 1024))} MB per-asset safety limit.`,
+    );
+  }
+  if (looksLikeTextMarkupPrefix(input.bytes)) {
+    throw new Error('The uploaded file does not appear to be valid binary video data.');
+  }
+
+  const sha256 = await computeBytesSha256(input.bytes);
+  const stored = await putDeduplicatedAssetBlob({
+    sha256,
+    bytes: input.bytes,
+    mimeType,
+    width: input.width,
+    height: input.height,
+  });
+
+  const existing = existingAssets.find((item) => item.kind === 'video' && item.sha256 === sha256);
+  if (existing) {
+    const budgetReport = evaluateProjectAssetPortabilityBudget(existingAssets);
+    return {
+      asset: existing,
+      deduplicated: true,
+      existingAssetId: existing.id,
+      budgetReport,
+      ...(budgetReport.warningMessage ? { portabilityWarning: budgetReport.warningMessage } : {}),
+    };
+  }
+
+  const cachedDisplayUrl = memoryUrlByHash.get(sha256);
+  const probed =
+    input.width && input.height && input.durationSec !== undefined
+      ? { width: input.width, height: input.height, durationSec: input.durationSec }
+      : cachedDisplayUrl
+        ? await probeVideoMetadataInBrowser(cachedDisplayUrl)
+        : null;
+
+  const width = input.width ?? probed?.width;
+  const height = input.height ?? probed?.height;
+  const durationSec = input.durationSec ?? probed?.durationSec;
+
+  const persistedSource =
+    stored.persistedInIdb && input.bytes.byteLength > INLINE_ASSET_BYTE_THRESHOLD
+      ? `${INTERNAL_ASSET_URI_PREFIX}${sha256}`
+      : bytesToDataUrl(input.bytes, mimeType);
+
+  const asset: AssetReference = {
+    id: `asset-vid-${sha256.slice(0, 12)}`,
+    name: input.name.trim() || `video.${EXTENSION_BY_MIME[mimeType] ?? 'mp4'}`,
+    kind: 'video',
+    mimeType,
+    source: persistedSource,
+    sha256,
+    byteLength: input.bytes.byteLength,
+    ...(width ? { width } : {}),
+    ...(height ? { height } : {}),
+    ...(durationSec !== undefined ? { durationSec } : {}),
+    createdAt: new Date().toISOString(),
+  };
+
+  const budgetReport = evaluateProjectAssetPortabilityBudget([...existingAssets, asset]);
+  return {
+    asset,
+    deduplicated: false,
+    budgetReport,
+    ...(budgetReport.warningMessage ? { portabilityWarning: budgetReport.warningMessage } : {}),
+  };
+}
+
+export async function ingestVideoFile(
+  file: File,
+  existingAssets: readonly AssetReference[] = [],
+): Promise<IngestedVideoResult> {
+  if (file.size > MAX_VIDEO_ASSET_BYTES) {
+    throw new Error(
+      `Video "${file.name}" exceeds the ${Math.round(MAX_VIDEO_ASSET_BYTES / (1024 * 1024))} MB per-asset limit.`,
+    );
+  }
+  const buffer = await file.arrayBuffer();
+  return ingestVideoBytes(
     {
       name: file.name,
       mimeType: file.type,

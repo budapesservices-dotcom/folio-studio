@@ -176,9 +176,9 @@ export default defineConfig(({ command, mode }) => {
     ],
     clearScreen: false,
   server: {
-    // Codespaces needs Vite to listen beyond the loopback interface.
+    // Codespaces and AI Studio preview require Vite to listen on 0.0.0.0:3000.
     host: '0.0.0.0',
-    port: 5173,
+    port: Number(proc?.env?.PORT) || 3000,
     strictPort: true,
     // Keep the allow-list narrow instead of disabling Vite host validation.
     allowedHosts: ['.app.github.dev', '.run.app'],

@@ -245,6 +245,9 @@ function buildCanvasFillStyle(
     const color = sanitizeStyleColor(paint.color);
     return color && color !== 'none' && color !== 'transparent' ? color : null;
   }
+  if (paint.type === 'image' || paint.type === 'video') {
+    return null;
+  }
   if (paint.type === 'linear-gradient') {
     const rad = ((paint.angle - 90) * Math.PI) / 180;
     const cx = x + w * 0.5;

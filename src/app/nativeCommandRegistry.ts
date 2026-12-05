@@ -373,7 +373,14 @@ export const EXTENDED_NATIVE_COMMAND_REGISTRY = Object.freeze({
     validatePayload: validateDocumentSetSizePayload,
     toEditorActions(command: NativeCommand): readonly EditorAction[] {
       if (command.type !== 'document.set-size') return [];
-      return [{ type: 'set-document-size', width: command.payload.width, height: command.payload.height }];
+      return [{
+        type: 'set-document-size',
+        width: command.payload.width,
+        height: command.payload.height,
+        ...(command.payload.heightMode !== undefined ? { heightMode: command.payload.heightMode } : {}),
+        ...(command.payload.minHeight !== undefined ? { minHeight: command.payload.minHeight } : {}),
+        ...(command.payload.coalesceKey !== undefined ? { coalesceKey: command.payload.coalesceKey } : {}),
+      }];
     },
   }),
   'component.create': Object.freeze({

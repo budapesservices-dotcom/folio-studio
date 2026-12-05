@@ -1,216 +1,207 @@
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import type { JSX } from 'preact';
-import { MIN_PAGE_HEIGHT_FLOOR } from './computePageHeight';
+import { useRef, useState } from 'preact/hooks';
+import type { FolioDocument } from '../../../core/document/types';
+import {
+  MAX_DOCUMENT_HEIGHT,
+  MIN_PAGE_HEIGHT,
+  computeFitPageHeight,
+  resolveDocumentHeightMode,
+  resolveDocumentMinHeight,
+} from './computePageHeight';
 import type { PageHeightMode, PageHeightUpdatePatch } from './types';
 
-const MAX_DRAG_PAGE_HEIGHT = 8192;
-
 export interface CanvasBottomHeightBarProps {
-  readonly mode: PageHeightMode;
-  readonly effectiveHeight: number;
-  readonly minHeight: number;
-  readonly fixedHeight: number;
-  readonly contentFitHeight: number;
-  readonly canvasUnitsPerPixel: number;
-  readonly onUpdatePageHeight: (patch: PageHeightUpdatePatch) => void;
-  readonly onCommitPageHeight?: () => void;
+  document: FolioDocument;
+  docWidth: number;
+  effectiveHeight: number;
+  zoom: number;
+  onUpdateDocumentHeight: (
+    patch: PageHeightUpdatePatch,
+    options?: { coalesceKey?: string; description?: string },
+  ) => void;
+  onCommitDocumentHeight?: () => void;
 }
 
+const HEIGHT_DRAG_COALESCE_KEY = 'canvas-bottom-height-drag';
+
 /**
- * Bottom-edge drag handle and compact inline page-height bar rendered directly
- * beneath the main artboard frame.
- * - Dragging in 'auto' mode updates `minHeight` (respecting intentional bottom whitespace).
- * - Dragging in 'fixed' mode updates `document.height` directly.
- * - Inline controls toggle Auto / Fixed and trigger 1-click Fit height.
+ * Bottom-edge drag handle and compact inline control bar for Main Canvas page height.
+ * - In 'auto' mode: dragging adjusts `minHeight` (allowing intentional bottom whitespace
+ *   while preserving automatic downward growth whenever content extends lower).
+ * - In 'fixed' mode: dragging adjusts `document.height` directly.
  */
 export function CanvasBottomHeightBar({
-  mode,
+  document,
+  docWidth,
   effectiveHeight,
-  minHeight,
-  fixedHeight,
-  contentFitHeight,
-  canvasUnitsPerPixel,
-  onUpdatePageHeight,
-  onCommitPageHeight,
+  zoom,
+  onUpdateDocumentHeight,
+  onCommitDocumentHeight,
 }: CanvasBottomHeightBarProps) {
-  const [isDraggingHandle, setIsDraggingHandle] = useState(false);
-  const [dragHeightPreview, setDragHeightPreview] = useState<number | null>(null);
-  const cleanupRef = useRef<(() => void) | null>(null);
+  const mode = resolveDocumentHeightMode(document);
+  const minHeight = resolveDocumentMinHeight(document);
+  const isExpanded = mode === 'auto' && effectiveHeight > minHeight;
+  const [dragging, setDragging] = useState(false);
+  const dragSessionRef = useRef<{
+    pointerId: number;
+    startClientY: number;
+    startTargetHeight: number;
+    mode: PageHeightMode;
+  } | null>(null);
 
-  useEffect(() => () => {
-    cleanupRef.current?.();
-  }, []);
+  const handleDragPointerDown = (event: PointerEvent) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
 
-  const clampTargetHeight = (raw: number): number =>
-    Math.max(MIN_PAGE_HEIGHT_FLOOR, Math.min(MAX_DRAG_PAGE_HEIGHT, Math.round(raw)));
-
-  const handleDragPointerDown = useCallback(
-    (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-
-      const startClientY = event.clientY;
-      const startHeight = mode === 'auto' ? minHeight : fixedHeight;
-      const unitsPerPx = Number.isFinite(canvasUnitsPerPixel) && canvasUnitsPerPixel > 0
-        ? canvasUnitsPerPixel
-        : 1;
-      const coalesceKey = `canvas-bottom-height-drag:${mode}`;
-
-      setIsDraggingHandle(true);
-      setDragHeightPreview(startHeight);
-
-      const handleMove = (moveEvent: PointerEvent) => {
-        const deltaY = (moveEvent.clientY - startClientY) * unitsPerPx;
-        const nextHeight = clampTargetHeight(startHeight + deltaY);
-        setDragHeightPreview(nextHeight);
-        if (mode === 'auto') {
-          onUpdatePageHeight({
-            heightMode: 'auto',
-            minHeight: nextHeight,
-            coalesceKey,
-          });
-        } else {
-          onUpdatePageHeight({
-            height: nextHeight,
-            coalesceKey,
-          });
-        }
-      };
-
-      const finishDrag = () => {
-        setIsDraggingHandle(false);
-        setDragHeightPreview(null);
-        window.removeEventListener('pointermove', handleMove);
-        window.removeEventListener('pointerup', finishDrag);
-        window.removeEventListener('pointercancel', finishDrag);
-        cleanupRef.current = null;
-        onCommitPageHeight?.();
-      };
-
-      cleanupRef.current = () => {
-        window.removeEventListener('pointermove', handleMove);
-        window.removeEventListener('pointerup', finishDrag);
-        window.removeEventListener('pointercancel', finishDrag);
-      };
-
-      window.addEventListener('pointermove', handleMove);
-      window.addEventListener('pointerup', finishDrag);
-      window.addEventListener('pointercancel', finishDrag);
-    },
-    [mode, minHeight, fixedHeight, canvasUnitsPerPixel, onUpdatePageHeight, onCommitPageHeight],
-  );
-
-  const handleDragKeyDown = useCallback(
-    (event: JSX.TargetedKeyboardEvent<HTMLDivElement>) => {
-      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-      event.preventDefault();
-      event.stopPropagation();
-      const step = event.shiftKey ? 50 : 10;
-      const delta = event.key === 'ArrowDown' ? step : -step;
-      const base = mode === 'auto' ? minHeight : fixedHeight;
-      const nextHeight = clampTargetHeight(base + delta);
-      if (mode === 'auto') {
-        onUpdatePageHeight({ heightMode: 'auto', minHeight: nextHeight });
-      } else {
-        onUpdatePageHeight({ height: nextHeight });
+    const target = event.currentTarget as HTMLElement | null;
+    if (target && typeof target.setPointerCapture === 'function') {
+      try {
+        target.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture errors in synthetic test environments.
       }
-      onCommitPageHeight?.();
-    },
-    [mode, minHeight, fixedHeight, onUpdatePageHeight, onCommitPageHeight],
-  );
+    }
 
-  const handleToggleMode = (nextMode: PageHeightMode) => {
+    dragSessionRef.current = {
+      pointerId: event.pointerId,
+      startClientY: event.clientY,
+      startTargetHeight: mode === 'auto' ? Math.round(effectiveHeight) : Math.round(document.height),
+      mode,
+    };
+    setDragging(true);
+  };
+
+  const handleDragPointerMove = (event: PointerEvent) => {
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const safeZoom = Math.max(zoom, 0.1);
+    const deltaCanvasY = (event.clientY - session.startClientY) / safeZoom;
+    const rawNext = Math.round(session.startTargetHeight + deltaCanvasY);
+    const clamped = Math.max(MIN_PAGE_HEIGHT, Math.min(MAX_DOCUMENT_HEIGHT, rawNext));
+
+    if (session.mode === 'auto') {
+      onUpdateDocumentHeight(
+        { minHeight: clamped },
+        { coalesceKey: HEIGHT_DRAG_COALESCE_KEY, description: 'Resize page min height' },
+      );
+    } else {
+      onUpdateDocumentHeight(
+        { height: clamped },
+        { coalesceKey: HEIGHT_DRAG_COALESCE_KEY, description: 'Resize page height' },
+      );
+    }
+  };
+
+  const finishDrag = (event: PointerEvent) => {
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+
+    const target = event.currentTarget as HTMLElement | null;
+    if (target && typeof target.releasePointerCapture === 'function') {
+      try {
+        if (target.hasPointerCapture?.(event.pointerId)) {
+          target.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignore release errors.
+      }
+    }
+
+    dragSessionRef.current = null;
+    setDragging(false);
+    onCommitDocumentHeight?.();
+  };
+
+  const handleSetMode = (nextMode: PageHeightMode) => {
     if (nextMode === mode) return;
     if (nextMode === 'auto') {
-      onUpdatePageHeight({
-        heightMode: 'auto',
-        minHeight: clampTargetHeight(minHeight || fixedHeight),
-      });
+      onUpdateDocumentHeight(
+        { heightMode: 'auto', minHeight: Math.round(minHeight) },
+        { description: 'Enable auto page height' },
+      );
     } else {
-      onUpdatePageHeight({
-        heightMode: 'fixed',
-        height: clampTargetHeight(effectiveHeight),
-      });
+      const lockedHeight = Math.max(
+        MIN_PAGE_HEIGHT,
+        Math.min(MAX_DOCUMENT_HEIGHT, Math.round(effectiveHeight)),
+      );
+      onUpdateDocumentHeight(
+        { heightMode: 'fixed', height: lockedHeight },
+        { description: 'Switch to fixed page height' },
+      );
     }
-    onCommitPageHeight?.();
   };
 
   const handleFitHeight = () => {
-    const target = clampTargetHeight(contentFitHeight);
+    const fitted = computeFitPageHeight(document, { docWidthOverride: docWidth });
     if (mode === 'auto') {
-      onUpdatePageHeight({
-        heightMode: 'auto',
-        minHeight: target,
-      });
+      onUpdateDocumentHeight(
+        { minHeight: fitted },
+        { description: 'Fit page min height to content' },
+      );
     } else {
-      onUpdatePageHeight({
-        heightMode: 'fixed',
-        height: target,
-      });
+      onUpdateDocumentHeight(
+        { height: fitted },
+        { description: 'Fit page height to content' },
+      );
     }
-    onCommitPageHeight?.();
   };
-
-  const displayedMin = dragHeightPreview !== null && mode === 'auto' ? dragHeightPreview : minHeight;
-  const displayedHeight =
-    dragHeightPreview !== null && mode === 'fixed' ? dragHeightPreview : effectiveHeight;
-  const showAutoFloorNote = mode === 'auto' && displayedHeight > displayedMin;
 
   return (
     <div
-      class={`canvas-bottom-height-wrap${isDraggingHandle ? ' is-dragging' : ''}`}
+      class={`canvas-bottom-height-bar${dragging ? ' is-dragging' : ''}`}
       data-testid="canvas-bottom-height-bar"
-      data-height-mode={mode}
       onPointerDown={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
     >
       <div
         class="canvas-bottom-height-handle"
+        data-testid="canvas-bottom-height-handle"
         role="separator"
         aria-orientation="horizontal"
-        aria-label={mode === 'auto' ? 'Resize minimum page height' : 'Resize fixed page height'}
-        aria-valuemin={MIN_PAGE_HEIGHT_FLOOR}
-        aria-valuemax={MAX_DRAG_PAGE_HEIGHT}
-        aria-valuenow={mode === 'auto' ? displayedMin : displayedHeight}
-        tabIndex={0}
-        data-testid="canvas-bottom-height-handle"
+        aria-label={mode === 'auto' ? 'Drag to adjust minimum page height' : 'Drag to adjust page height'}
         title={
           mode === 'auto'
-            ? 'Drag to adjust minimum viewport height (auto-grows when content extends lower)'
-            : 'Drag to resize fixed page height'
+            ? 'Drag to adjust minimum height (page still auto-grows for lower content)'
+            : 'Drag to adjust fixed page height'
         }
         onPointerDown={handleDragPointerDown}
-        onKeyDown={handleDragKeyDown}
+        onPointerMove={handleDragPointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
       >
         <span class="canvas-bottom-height-grip" aria-hidden="true" />
       </div>
 
-      <div class="canvas-bottom-height-bar">
-        <span class="canvas-bottom-height-readout" data-testid="canvas-bottom-height-readout">
-          <strong>{Math.round(displayedHeight)}px</strong>
-          {showAutoFloorNote && (
-            <span class="canvas-bottom-height-floor">min {Math.round(displayedMin)}px</span>
+      <div class="canvas-bottom-height-controls">
+        <span class="canvas-bottom-height-readout" data-testid="canvas-height-readout">
+          {Math.round(effectiveHeight)}px
+          {isExpanded && (
+            <span class="canvas-bottom-height-min-hint"> (min {Math.round(minHeight)})</span>
           )}
         </span>
 
         <div class="canvas-height-mode-toggle" role="group" aria-label="Page height mode">
           <button
             type="button"
-            class={`canvas-height-mode-btn${mode === 'auto' ? ' is-active' : ''}`}
+            class={`canvas-height-mode-btn${mode === 'auto' ? ' active' : ''}`}
             data-testid="canvas-height-mode-auto"
             aria-pressed={mode === 'auto'}
-            title="Smart Auto-Grow page height downward with content"
-            onClick={() => handleToggleMode('auto')}
+            onClick={() => handleSetMode('auto')}
+            title="Auto-grow page height downward to fit content"
           >
             Auto
           </button>
           <button
             type="button"
-            class={`canvas-height-mode-btn${mode === 'fixed' ? ' is-active' : ''}`}
+            class={`canvas-height-mode-btn${mode === 'fixed' ? ' active' : ''}`}
             data-testid="canvas-height-mode-fixed"
             aria-pressed={mode === 'fixed'}
-            title="Use fixed page height"
-            onClick={() => handleToggleMode('fixed')}
+            onClick={() => handleSetMode('fixed')}
+            title="Keep page height fixed"
           >
             Fixed
           </button>
@@ -219,13 +210,9 @@ export function CanvasBottomHeightBar({
         <button
           type="button"
           class="canvas-height-fit-btn"
-          data-testid="canvas-height-fit-btn"
-          title={
-            mode === 'auto'
-              ? `Fit minimum height to content (${Math.round(contentFitHeight)}px)`
-              : `Fit fixed page height to content (${Math.round(contentFitHeight)}px)`
-          }
+          data-testid="canvas-height-fit"
           onClick={handleFitHeight}
+          title={mode === 'auto' ? 'Fit min height to current content' : 'Fit page height to current content'}
         >
           Fit
         </button>

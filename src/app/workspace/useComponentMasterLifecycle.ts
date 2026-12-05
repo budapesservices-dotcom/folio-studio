@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { collectNodeMediaFillAssetIds } from '../../core/document/mediaFill';
 import type { RefObject } from 'preact';
 import { createEmptyDocument } from '../../core/document/factory';
 import {
@@ -175,6 +176,9 @@ export function useComponentMasterLifecycle({
       for (const node of nodes) {
         if (node.type === 'image' && node.assetId) {
           neededIds.add(node.assetId);
+        }
+        for (const fillAssetId of collectNodeMediaFillAssetIds(node)) {
+          neededIds.add(fillAssetId);
         }
       }
       for (const assetId of neededIds) {

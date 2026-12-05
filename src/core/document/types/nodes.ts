@@ -92,6 +92,8 @@ export interface NodeBase {
   stateOverrides?: Partial<Record<PseudoStateKey, NodeStateOverride>>;
   /** When true, W and H scale proportionally in the Inspector and across all canvas resize handles. */
   aspectRatioLocked?: boolean;
+  /** When true, this node is excluded from Auto-Growing Page Height bounds calculation. */
+  excludeFromAutoHeight?: boolean;
 }
 
 export interface GroupNode extends NodeBase {
@@ -208,11 +210,17 @@ export type DesignNode =
   | ImageNode
   | ComponentInstanceNode;
 
+export type DocumentHeightMode = 'fixed' | 'auto';
+
 export interface FolioDocument {
   id: string;
   name: string;
   width: number;
   height: number;
+  /** Page height sizing mode. Omitted/undefined behaves as 'fixed' for backward compatibility. */
+  heightMode?: DocumentHeightMode;
+  /** Viewport/floor height in px when heightMode is 'auto' (falls back to document.height or 900). */
+  minHeight?: number;
   background: string;
   nodes: DesignNode[];
   /**

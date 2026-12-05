@@ -332,6 +332,13 @@ function inspectNodeBackdropSurface(node: DesignNode): ResolvedBackdropSurface {
           message: `Text sits over a gradient background on "${node.name}" — verify contrast manually.`,
         };
       }
+      if (paint.type === 'image' || paint.type === 'video') {
+        return {
+          kind: 'undetermined',
+          reason: 'image-backdrop',
+          message: `Text sits over a ${paint.type} fill background on "${node.name}" — contrast cannot be verified automatically.`,
+        };
+      }
       if (paint.type !== 'solid') continue;
       const parsed = parseCssColorToRgba(paint.color);
       if (!parsed) {

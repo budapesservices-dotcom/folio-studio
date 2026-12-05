@@ -1,3 +1,4 @@
+import { collectNodeMediaFillAssetIds } from '../document/mediaFill';
 import { extractPrimaryFontFamily, getProjectCustomFontEntries } from '../document/fonts';
 import { expandSelectedLayerIds } from '../document/layers';
 import { sanitizeLogicGraphNetworkSecrets } from '../document/networkSecrets';
@@ -303,6 +304,9 @@ function collectReferencedAssets(
         if (fontAssetId) {
           usedAssetIds.add(fontAssetId);
         }
+      }
+      for (const fillAssetId of collectNodeMediaFillAssetIds(node)) {
+        usedAssetIds.add(fillAssetId);
       }
     }
   }

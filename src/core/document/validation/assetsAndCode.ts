@@ -13,6 +13,11 @@ const SAFE_IMAGE_ASSET_MIMES = new Set([
   'image/svg+xml',
 ]);
 
+const SAFE_VIDEO_ASSET_MIMES = new Set([
+  'video/mp4',
+  'video/webm',
+]);
+
 const SAFE_FONT_ASSET_MIMES = new Set([
   'font/woff2',
   'font/woff',
@@ -135,6 +140,7 @@ function isSafeAssetMimeType(kind: string, rawMimeType: string): boolean {
   const normalized = trimmed.toLowerCase();
   if (DISALLOWED_ACTIVE_ASSET_MIMES.has(normalized)) return false;
   if (kind === 'image') return SAFE_IMAGE_ASSET_MIMES.has(normalized);
+  if (kind === 'video') return SAFE_VIDEO_ASSET_MIMES.has(normalized);
   if (kind === 'font') return SAFE_FONT_ASSET_MIMES.has(normalized);
   if (kind === 'file') return SAFE_FILE_ASSET_MIMES.has(normalized);
   return false;
@@ -193,14 +199,15 @@ export function isAssetReference(value: unknown): boolean {
   return (
     isString(value.id) && value.id.trim().length > 0 &&
     isString(value.name) &&
-    (kind === 'image' || kind === 'font' || kind === 'file') &&
+    (kind === 'image' || kind === 'video' || kind === 'font' || kind === 'file') &&
     isString(value.mimeType) && isSafeAssetMimeType(kind, value.mimeType) &&
     isString(value.source) && isSafeAssetSource(value.source, kind, value.mimeType) &&
     isString(value.createdAt) &&
     (value.sha256 === undefined || (isString(value.sha256) && SHA256_HEX_PATTERN.test(value.sha256))) &&
     (value.byteLength === undefined || (isFiniteNumber(value.byteLength) && value.byteLength >= 0)) &&
     (value.width === undefined || (isFiniteNumber(value.width) && value.width > 0)) &&
-    (value.height === undefined || (isFiniteNumber(value.height) && value.height > 0))
+    (value.height === undefined || (isFiniteNumber(value.height) && value.height > 0)) &&
+    (value.durationSec === undefined || (isFiniteNumber(value.durationSec) && value.durationSec >= 0))
   );
 }
 

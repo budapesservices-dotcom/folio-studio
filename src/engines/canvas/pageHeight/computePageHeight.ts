@@ -1,177 +1,141 @@
-import type { DesignNode, FolioDocument } from '../../../core/document/types';
+import { getEffectiveLayerStates } from '../../../core/document/layers';
+import type { DesignNode, DocumentHeightMode, FolioDocument } from '../../../core/document/types';
 import type {
-  ComputeAutoPageHeightOptions,
-  NodeAabb,
-  PageHeightMetrics,
-  PageHeightMode,
+  AutoPageHeightOptions,
+  AutoPageHeightResult,
+  NodeAxisBounds,
 } from './types';
 
-export const DEFAULT_PAGE_MIN_HEIGHT = 900;
-export const MIN_PAGE_HEIGHT_FLOOR = 64;
-export const DEFAULT_MAX_AUTO_PAGE_HEIGHT = 32768;
+export const DEFAULT_MIN_PAGE_HEIGHT = 900;
+export const MIN_PAGE_HEIGHT = 64;
+export const MAX_DOCUMENT_HEIGHT = 8192;
+export const MAX_AUTO_PAGE_HEIGHT = 32768;
 
-/**
- * Resolves the effective page height mode.
- * Omitted/undefined defaults to 'fixed' for 100% backward compatibility.
- */
+/** Resolves a document's heightMode, defaulting omitted/undefined to 'fixed' for backward compatibility. */
 export function resolveDocumentHeightMode(
   doc: Pick<FolioDocument, 'heightMode'>,
-): PageHeightMode {
+): DocumentHeightMode {
   return doc.heightMode === 'auto' ? 'auto' : 'fixed';
 }
 
-/**
- * Resolves the viewport/floor minimum height for a document.
- */
+/** Resolves a document's floor/viewport height, falling back to document.height or DEFAULT_MIN_PAGE_HEIGHT. */
 export function resolveDocumentMinHeight(
   doc: Pick<FolioDocument, 'height' | 'minHeight'>,
-  overrideMinHeight?: number,
 ): number {
-  const candidate =
-    typeof overrideMinHeight === 'number' && Number.isFinite(overrideMinHeight) && overrideMinHeight > 0
-      ? overrideMinHeight
-      : typeof doc.minHeight === 'number' && Number.isFinite(doc.minHeight) && doc.minHeight > 0
-        ? doc.minHeight
-        : typeof doc.height === 'number' && Number.isFinite(doc.height) && doc.height > 0
-          ? doc.height
-          : DEFAULT_PAGE_MIN_HEIGHT;
-  return Math.max(MIN_PAGE_HEIGHT_FLOOR, Math.round(candidate));
+  if (typeof doc.minHeight === 'number' && Number.isFinite(doc.minHeight) && doc.minHeight > 0) {
+    return doc.minHeight;
+  }
+  if (typeof doc.height === 'number' && Number.isFinite(doc.height) && doc.height > 0) {
+    return doc.height;
+  }
+  return DEFAULT_MIN_PAGE_HEIGHT;
 }
 
 /**
- * Computes the axis-aligned bounding box (AABB) of a node after applying its
- * center-based rotation (in degrees). Never mutates the input node.
+ * Computes the axis-aligned bounding box (AABB) of a node in artboard coordinates,
+ * accurately accounting for rotation around the node's center without mutating the node.
  */
 export function computeNodeRotatedAabb(
   node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'rotation'>,
-): NodeAabb | null {
-  if (
-    !Number.isFinite(node.x) ||
-    !Number.isFinite(node.y) ||
-    !Number.isFinite(node.width) ||
-    !Number.isFinite(node.height)
-  ) {
-    return null;
-  }
+): NodeAxisBounds {
+  const x = Number.isFinite(node.x) ? node.x : 0;
+  const y = Number.isFinite(node.y) ? node.y : 0;
+  const width = Number.isFinite(node.width) && node.width >= 0 ? node.width : 0;
+  const height = Number.isFinite(node.height) && node.height >= 0 ? node.height : 0;
+  const rotation = Number.isFinite(node.rotation) ? node.rotation : 0;
 
-  const w = Math.max(0, node.width);
-  const h = Math.max(0, node.height);
-  const rot = Number.isFinite(node.rotation) ? node.rotation : 0;
-
-  if (Math.abs(rot % 360) < 1e-6) {
+  const normalizedAngle = ((rotation % 360) + 360) % 360;
+  if (normalizedAngle < 1e-6 || Math.abs(normalizedAngle - 360) < 1e-6) {
     return {
-      minX: node.x,
-      minY: node.y,
-      maxX: node.x + w,
-      maxY: node.y + h,
+      minX: x,
+      minY: y,
+      maxX: x + width,
+      maxY: y + height,
     };
   }
 
-  const cx = node.x + w * 0.5;
-  const cy = node.y + h * 0.5;
-  const hw = w * 0.5;
-  const hh = h * 0.5;
-  const rad = (rot * Math.PI) / 180;
-  const absCos = Math.abs(Math.cos(rad));
-  const absSin = Math.abs(Math.sin(rad));
-  const rx = hw * absCos + hh * absSin;
-  const ry = hw * absSin + hh * absCos;
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const rad = (rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const hw = width / 2;
+  const hh = height / 2;
+
+  // Extents of a rotated rectangle around its center:
+  // halfExtentX = |hw * cos| + |hh * sin|
+  // halfExtentY = |hw * sin| + |hh * cos|
+  const halfExtentX = Math.abs(hw * cos) + Math.abs(hh * sin);
+  const halfExtentY = Math.abs(hw * sin) + Math.abs(hh * cos);
 
   return {
-    minX: cx - rx,
-    minY: cy - ry,
-    maxX: cx + rx,
-    maxY: cy + ry,
+    minX: cx - halfExtentX,
+    minY: cy - halfExtentY,
+    maxX: cx + halfExtentX,
+    maxY: cy + halfExtentY,
   };
 }
 
-function isExcludedBySelfOrAncestor(
+/**
+ * Smart Filter that excludes staging, fixed, hidden, off-canvas, and explicitly opted-out nodes
+ * so intentionally placed auxiliary elements never inflate page height.
+ */
+export function isNodeExcludedFromAutoHeight(
   node: DesignNode,
-  nodeById: ReadonlyMap<string, DesignNode>,
+  effectiveVisible: boolean,
+  aabb: NodeAxisBounds,
+  docWidth: number,
 ): boolean {
-  let current: DesignNode | undefined = node;
-  const visited = new Set<string>();
-
-  while (current) {
-    if (visited.has(current.id)) break;
-    visited.add(current.id);
-
-    if (current.onCanvas === false) return true;
-    if (current.visible === false) return true;
-    if (current.layoutChild?.position === 'fixed') return true;
-    if (current.excludeFromAutoHeight === true) return true;
-
-    const parentId: string | null | undefined = current.parentId;
-    current = parentId ? nodeById.get(parentId) : undefined;
-  }
-
+  if (node.onCanvas === false) return true;
+  if (!effectiveVisible) return true;
+  if (node.layoutChild?.position === 'fixed') return true;
+  if (node.excludeFromAutoHeight === true) return true;
+  if (aabb.maxX <= 0 || aabb.minX >= docWidth) return true;
+  if (aabb.maxY <= 0) return true;
   return false;
 }
 
 /**
- * Determines whether a node qualifies to contribute to Smart Auto-Growing Page Height.
+ * Computes full auto-growing page height metrics without mutating the document or any node.
+ * Origin (0, 0) stays locked; height only expands/contracts downward.
  */
-export function isQualifyingAutoHeightNode(
-  node: DesignNode,
-  nodeById: ReadonlyMap<string, DesignNode>,
-  docWidth: number,
-): NodeAabb | null {
-  if (isExcludedBySelfOrAncestor(node, nodeById)) {
-    return null;
-  }
-
-  const aabb = computeNodeRotatedAabb(node);
-  if (!aabb) return null;
-
-  // Exclude off-canvas staging elements completely to the left or right of [0, docWidth].
-  if (aabb.maxX <= 0 || aabb.minX >= docWidth) {
-    return null;
-  }
-
-  // Exclude elements completely above the top edge (y <= 0).
-  if (aabb.maxY <= 0) {
-    return null;
-  }
-
-  return aabb;
-}
-
-/**
- * Pure, framework-independent calculation of page height metrics.
- * Never mutates `doc` or any node coordinates — origin (0, 0) stays locked and
- * expansion/contraction occurs solely at the bottom edge.
- */
-export function computePageHeightMetrics(
-  doc: Pick<FolioDocument, 'width' | 'height' | 'heightMode' | 'minHeight' | 'nodes'>,
-  options: ComputeAutoPageHeightOptions = {},
-): PageHeightMetrics {
+export function computeAutoPageHeightDetails(
+  doc: FolioDocument,
+  options: AutoPageHeightOptions = {},
+): AutoPageHeightResult {
   const mode = resolveDocumentHeightMode(doc);
-  const minHeight = resolveDocumentMinHeight(doc, options.minHeight);
+  const minHeight = resolveDocumentMinHeight(doc);
   const docWidth =
-    typeof options.docWidth === 'number' && Number.isFinite(options.docWidth) && options.docWidth > 0
-      ? options.docWidth
-      : Math.max(1, Number.isFinite(doc.width) ? doc.width : 1440);
+    typeof options.docWidthOverride === 'number' &&
+    Number.isFinite(options.docWidthOverride) &&
+    options.docWidthOverride > 0
+      ? options.docWidthOverride
+      : doc.width;
+  const nodes = options.nodesOverride ?? doc.nodes;
   const bottomPadding =
-    typeof options.bottomPadding === 'number' && Number.isFinite(options.bottomPadding) && options.bottomPadding > 0
+    typeof options.bottomPadding === 'number' &&
+    Number.isFinite(options.bottomPadding) &&
+    options.bottomPadding > 0
       ? options.bottomPadding
       : 0;
   const maxHeight =
-    typeof options.maxHeight === 'number' && Number.isFinite(options.maxHeight) && options.maxHeight >= minHeight
-      ? Math.round(options.maxHeight)
-      : DEFAULT_MAX_AUTO_PAGE_HEIGHT;
+    typeof options.maxHeight === 'number' &&
+    Number.isFinite(options.maxHeight) &&
+    options.maxHeight >= MIN_PAGE_HEIGHT
+      ? options.maxHeight
+      : MAX_AUTO_PAGE_HEIGHT;
 
-  const nodes = options.nodes ?? doc.nodes ?? [];
-  const nodeById = new Map<string, DesignNode>();
-  for (let i = 0; i < nodes.length; i += 1) {
-    nodeById.set(nodes[i].id, nodes[i]);
-  }
-
+  const effectiveStates = getEffectiveLayerStates(nodes as DesignNode[]);
   let contentBottom = 0;
   let qualifyingNodeCount = 0;
 
   for (let i = 0; i < nodes.length; i += 1) {
-    const aabb = isQualifyingAutoHeightNode(nodes[i], nodeById, docWidth);
-    if (!aabb) continue;
+    const node = nodes[i];
+    const effectiveVisible = effectiveStates.get(node.id)?.visible ?? node.visible !== false;
+    const aabb = computeNodeRotatedAabb(node);
+    if (isNodeExcludedFromAutoHeight(node, effectiveVisible, aabb, docWidth)) {
+      continue;
+    }
     qualifyingNodeCount += 1;
     if (aabb.maxY > contentBottom) {
       contentBottom = aabb.maxY;
@@ -179,84 +143,81 @@ export function computePageHeightMetrics(
   }
 
   if (mode === 'fixed') {
-    const fixedHeight = Math.max(
-      MIN_PAGE_HEIGHT_FLOOR,
-      Math.round(Number.isFinite(doc.height) && doc.height > 0 ? doc.height : DEFAULT_PAGE_MIN_HEIGHT),
-    );
+    const fixedHeight =
+      typeof doc.height === 'number' && Number.isFinite(doc.height) && doc.height > 0
+        ? doc.height
+        : DEFAULT_MIN_PAGE_HEIGHT;
     return {
-      effectiveHeight: fixedHeight,
-      contentBottom,
-      minHeight,
       mode,
-      exceedsMinHeight: false,
+      minHeight,
+      contentBottom,
+      effectiveHeight: fixedHeight,
+      isExpanded: false,
       qualifyingNodeCount,
     };
   }
 
-  const rawTarget =
-    qualifyingNodeCount > 0
-      ? Math.max(minHeight, Math.ceil(contentBottom + bottomPadding))
-      : minHeight;
+  const contentTarget = contentBottom > 0 ? Math.ceil(contentBottom + bottomPadding) : 0;
+  const rawHeight = Math.max(minHeight, contentTarget);
+  const clampedHeight = Math.max(MIN_PAGE_HEIGHT, Math.min(maxHeight, Math.ceil(rawHeight)));
 
-  let effectiveHeight = Math.min(maxHeight, rawTarget);
-
-  // Grow-only stability during active drag/resize: never shrink until pointer-up.
-  if (
-    options.isDragging === true &&
+  const effectiveHeight =
+    options.isDragging &&
     typeof options.previousHeight === 'number' &&
-    Number.isFinite(options.previousHeight) &&
-    options.previousHeight > effectiveHeight
-  ) {
-    effectiveHeight = Math.min(maxHeight, Math.round(options.previousHeight));
-  }
+    Number.isFinite(options.previousHeight)
+      ? Math.max(options.previousHeight, clampedHeight)
+      : clampedHeight;
 
   return {
-    effectiveHeight,
-    contentBottom,
-    minHeight,
     mode,
-    exceedsMinHeight: effectiveHeight > minHeight,
+    minHeight,
+    contentBottom,
+    effectiveHeight,
+    isExpanded: effectiveHeight > minHeight,
     qualifyingNodeCount,
   };
 }
 
 /**
- * Computes the effective page height for a document.
- * - In 'fixed' mode (or when heightMode is omitted): returns doc.height (100% backward compatible).
- * - In 'auto' mode: returns max(minHeight, lowest qualifying node bottom + bottomPadding),
- *   respecting grow-only drag stabilization when `options.isDragging` is true.
+ * Pure framework-independent calculation of effective canvas page height.
+ * Returns `doc.height` unchanged in `'fixed'` mode (or when `heightMode` is undefined).
  */
 export function computeAutoPageHeight(
-  doc: Pick<FolioDocument, 'width' | 'height' | 'heightMode' | 'minHeight' | 'nodes'>,
-  options: ComputeAutoPageHeightOptions = {},
+  doc: FolioDocument,
+  options?: AutoPageHeightOptions,
 ): number {
-  return computePageHeightMetrics(doc, options).effectiveHeight;
+  return computeAutoPageHeightDetails(doc, options).effectiveHeight;
 }
 
 /**
- * Computes the tight content-fit height for the 1-click "Fit" action.
- * Falls back to resolved minHeight when there are no qualifying nodes on canvas.
+ * Computes a clean 1-click "Fit Height" target for the document based on qualifying nodes.
+ * Falls back to `resolveDocumentMinHeight(doc)` when there are no qualifying nodes.
  */
-export function computeContentFitHeight(
-  doc: Pick<FolioDocument, 'width' | 'height' | 'heightMode' | 'minHeight' | 'nodes'>,
-  options: Omit<ComputeAutoPageHeightOptions, 'isDragging' | 'previousHeight'> = {},
+export function computeFitPageHeight(
+  doc: FolioDocument,
+  options: Omit<AutoPageHeightOptions, 'isDragging' | 'previousHeight'> & {
+    minFloor?: number;
+  } = {},
 ): number {
-  const metrics = computePageHeightMetrics(doc, options);
+  const minFloor =
+    typeof options.minFloor === 'number' && Number.isFinite(options.minFloor) && options.minFloor >= MIN_PAGE_HEIGHT
+      ? options.minFloor
+      : MIN_PAGE_HEIGHT;
+  const maxHeight =
+    typeof options.maxHeight === 'number' && Number.isFinite(options.maxHeight)
+      ? options.maxHeight
+      : MAX_DOCUMENT_HEIGHT;
   const bottomPadding =
-    typeof options.bottomPadding === 'number' && Number.isFinite(options.bottomPadding) && options.bottomPadding > 0
+    typeof options.bottomPadding === 'number' &&
+    Number.isFinite(options.bottomPadding) &&
+    options.bottomPadding > 0
       ? options.bottomPadding
       : 0;
-  const maxHeight =
-    typeof options.maxHeight === 'number' && Number.isFinite(options.maxHeight) && options.maxHeight >= MIN_PAGE_HEIGHT_FLOOR
-      ? Math.round(options.maxHeight)
-      : 8192;
 
-  if (metrics.qualifyingNodeCount === 0 || metrics.contentBottom <= 0) {
-    return Math.min(maxHeight, metrics.minHeight);
+  const details = computeAutoPageHeightDetails(doc, { ...options, isDragging: false });
+  if (details.qualifyingNodeCount === 0 || details.contentBottom <= 0) {
+    return Math.max(minFloor, Math.min(maxHeight, Math.round(details.minHeight)));
   }
-
-  return Math.max(
-    MIN_PAGE_HEIGHT_FLOOR,
-    Math.min(maxHeight, Math.ceil(metrics.contentBottom + bottomPadding)),
-  );
+  const fitted = Math.ceil(details.contentBottom + bottomPadding);
+  return Math.max(minFloor, Math.min(maxHeight, fitted));
 }

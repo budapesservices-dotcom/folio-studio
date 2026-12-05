@@ -111,7 +111,10 @@ export function extractSampledColor(
       paintOpacity = topPaint.opacity ?? 1;
       if (topPaint.type === 'solid') {
         rawFill = topPaint.color;
-      } else if (topPaint.stops.length > 0) {
+      } else if (
+        (topPaint.type === 'linear-gradient' || topPaint.type === 'radial-gradient') &&
+        topPaint.stops.length > 0
+      ) {
         rawFill = topPaint.stops[0].color;
         paintOpacity *= topPaint.stops[0].opacity ?? 1;
       }

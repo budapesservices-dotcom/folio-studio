@@ -11,6 +11,7 @@ import {
   getAssetCacheRevision,
   ingestFontFile,
   ingestImageFile,
+  ingestVideoFile,
   subscribeAssetCacheUpdates,
 } from '../../core/persistence/assetStore';
 import type { AssetReference, FolioProject, ImageNode } from '../../core/document/types';
@@ -298,9 +299,53 @@ export function useMediaAndFontsLifecycle({
     setNotice,
   ]);
 
+  const handleUploadMediaAsset = useCallback(async (
+    file: File,
+    kind: 'image' | 'video',
+    targetEditor: EditorTarget = activeEditorId,
+  ): Promise<{ asset: AssetReference | null; error?: string }> => {
+    if (isHydrating || !file) return { asset: null };
+    try {
+      const existingAssets = canonicalStore.getSnapshot().editorState.project.assets;
+      const ingested = kind === 'video'
+        ? await ingestVideoFile(file, existingAssets)
+        : await ingestImageFile(file, existingAssets);
+
+      if (targetEditor === 'component') {
+        componentCommandClient.upsertAsset(ingested.asset, `Register asset "${ingested.asset.name}"`);
+        mainCommandClient.upsertAsset(ingested.asset, `Register asset "${ingested.asset.name}"`);
+      } else {
+        mainCommandClient.upsertAsset(ingested.asset, `Register asset "${ingested.asset.name}"`);
+      }
+
+      const details: string[] = [];
+      if (ingested.deduplicated) details.push('deduplicated');
+      if (ingested.asset.mimeType === 'image/svg+xml') details.push('SVG sanitized');
+      const suffix = details.length > 0 ? ` (${details.join(', ')})` : '';
+      const label = kind === 'video' ? 'video' : 'image';
+      const baseNotice = `Loaded ${label} asset "${ingested.asset.name}"${suffix}.`;
+      setNotice(
+        ingested.portabilityWarning ? `${baseNotice} Warning: ${ingested.portabilityWarning}` : baseNotice,
+      );
+      return { asset: ingested.asset };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : `Unsupported ${kind} file.`;
+      setNotice(`${file.name}: ${msg}`);
+      return { asset: null, error: msg };
+    }
+  }, [
+    activeEditorId,
+    canonicalStore,
+    componentCommandClient,
+    isHydrating,
+    mainCommandClient,
+    setNotice,
+  ]);
+
   return {
     handleInsertImageFiles,
     handleReplaceImageFile,
+    handleUploadMediaAsset,
     handleImportFontFiles,
   };
 }

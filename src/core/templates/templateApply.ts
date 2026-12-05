@@ -1,4 +1,5 @@
 import { createComponentInstance } from '../document/components';
+import { remapNodeMediaFillAssetIds } from '../document/mediaFill';
 import { sanitizeLogicGraphNetworkSecrets } from '../document/networkSecrets';
 import type {
   AnimationClip,
@@ -410,7 +411,7 @@ function remapNodesCollection(
       cloned.assetId = assetIdMap[cloned.assetId] ?? cloned.assetId;
     }
 
-    return cloned;
+    return remapNodeMediaFillAssetIds(cloned, assetIdMap);
   });
 }
 

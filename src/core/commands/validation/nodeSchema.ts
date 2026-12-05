@@ -39,7 +39,7 @@ import {
 
 const COMMON_NODE_KEYS = [
   'id', 'name', 'type', 'x', 'y', 'width', 'height', 'rotation',
-  'opacity', 'blendMode', 'effects', 'cssFilters', 'visible', 'locked', 'aspectRatioLocked', 'layerColor', 'parentId', 'onCanvas', 'clipMaskBaseId',
+  'opacity', 'blendMode', 'effects', 'cssFilters', 'visible', 'locked', 'aspectRatioLocked', 'excludeFromAutoHeight', 'layerColor', 'parentId', 'onCanvas', 'clipMaskBaseId',
   'clipMaskMode', 'drawMode',
   'semanticTag', 'ariaLabel', 'href', 'linkTarget', 'htmlId', 'className',
   'cursor', 'pointerEvents', 'userSelect', 'transition', 'stateOverrides',
@@ -103,6 +103,7 @@ export function isDesignNodeData(value: unknown): value is DesignNode {
     typeof value.visible !== 'boolean' ||
     typeof value.locked !== 'boolean' ||
     (value.aspectRatioLocked !== undefined && typeof value.aspectRatioLocked !== 'boolean') ||
+    (value.excludeFromAutoHeight !== undefined && typeof value.excludeFromAutoHeight !== 'boolean') ||
     (value.layerColor !== undefined && (typeof value.layerColor !== 'string' || value.layerColor.length > 128)) ||
     (value.onCanvas !== undefined && typeof value.onCanvas !== 'boolean') ||
     (value.parentId !== undefined && value.parentId !== null && !isNonEmptyString(value.parentId)) ||
@@ -363,7 +364,7 @@ export function isDesignNodeData(value: unknown): value is DesignNode {
 }
 
 export function isFolioDocumentData(value: unknown): value is FolioDocument {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'width', 'height', 'background', 'nodes', 'rigs'])) {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['id', 'name', 'width', 'height', 'heightMode', 'minHeight', 'background', 'nodes', 'rigs'])) {
     return false;
   }
   if (
@@ -371,6 +372,8 @@ export function isFolioDocumentData(value: unknown): value is FolioDocument {
     typeof value.name !== 'string' || value.name.length > 512 ||
     !isFiniteNumber(value.width) || value.width <= 0 ||
     !isFiniteNumber(value.height) || value.height <= 0 ||
+    (value.heightMode !== undefined && value.heightMode !== 'fixed' && value.heightMode !== 'auto') ||
+    (value.minHeight !== undefined && (!isFiniteNumber(value.minHeight) || value.minHeight <= 0)) ||
     typeof value.background !== 'string' || value.background.length > 128 ||
     !Array.isArray(value.nodes)
   ) {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { nodeHasMediaFill } from '../../core/document/mediaFill';
 import type { RefObject } from 'preact';
 import type {
   AssetReference,
@@ -422,9 +423,15 @@ export function useCanvasSceneData({
     [nodeOverrides],
   );
 
+  const hasMediaFillNodes = useMemo(
+    () => sceneCanvasNodes.some((node) => nodeHasMediaFill(node)),
+    [sceneCanvasNodes],
+  );
+
   const gpuHybridActive =
     !hasAnimatedComponentInstance &&
     !hasRuntimeOverrides &&
+    !hasMediaFillNodes &&
     (rendererMode === 'gpu-hybrid' ||
       (rendererMode === 'auto' && sceneCanvasNodes.length >= GPU_HYBRID_AUTO_THRESHOLD));
 

@@ -1,4 +1,12 @@
 import type { CssLengthUnit } from '../cssUnits';
+import type {
+  ImageFillPaint,
+  MediaFillFitMode,
+  MediaFillPaint,
+  VideoFillPaint,
+} from '../mediaFill/types';
+
+export type { ImageFillPaint, MediaFillFitMode, MediaFillPaint, VideoFillPaint };
 
 export type InteractiveStateId = 'default' | 'hover' | 'active' | 'focus' | 'disabled';
 export type PseudoStateKey = Exclude<InteractiveStateId, 'default'>;
@@ -112,7 +120,9 @@ export type FillPaint =
       stops: GradientStop[];
       opacity?: number;
       visible?: boolean;
-    };
+    }
+  | ImageFillPaint
+  | VideoFillPaint;
 
 export type VisualEffect =
   | {

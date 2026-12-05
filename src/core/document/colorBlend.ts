@@ -84,6 +84,8 @@ export function extractNodeVisualColor(
       };
     }
 
+    if (paint.type === 'image' || paint.type === 'video') continue;
+
     if (paint.stops.length > 0) {
       // Pick the first visible stop as representative color when re-merging a gradient shape
       const repStop = paint.stops[0];

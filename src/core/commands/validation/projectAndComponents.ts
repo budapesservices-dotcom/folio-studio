@@ -214,7 +214,7 @@ export function validateDocumentSetSizePayload(
   const data = normalized.value;
   if (
     !isRecord(data) ||
-    !hasOnlyKeys(data, ['width', 'height']) ||
+    !hasOnlyKeys(data, ['width', 'height', 'heightMode', 'minHeight', 'coalesceKey']) ||
     !isFiniteNumber(data.width) ||
     !isFiniteNumber(data.height) ||
     data.width < MIN_DOCUMENT_DIMENSION ||
@@ -227,11 +227,29 @@ export function validateDocumentSetSizePayload(
       `Document size update requires finite width and height between ${MIN_DOCUMENT_DIMENSION} and ${MAX_DOCUMENT_DIMENSION}.`,
     );
   }
+  if (data.heightMode !== undefined && data.heightMode !== 'fixed' && data.heightMode !== 'auto') {
+    return invalid('INVALID_PAYLOAD', 'Document heightMode must be either "fixed" or "auto".');
+  }
+  if (
+    data.minHeight !== undefined &&
+    (!isFiniteNumber(data.minHeight) || data.minHeight < MIN_DOCUMENT_DIMENSION || data.minHeight > MAX_DOCUMENT_DIMENSION)
+  ) {
+    return invalid(
+      'INVALID_PAYLOAD',
+      `Document minHeight must be a finite number between ${MIN_DOCUMENT_DIMENSION} and ${MAX_DOCUMENT_DIMENSION}.`,
+    );
+  }
+  if (data.coalesceKey !== undefined && !isNonEmptyString(data.coalesceKey, 128)) {
+    return invalid('INVALID_PAYLOAD', 'Document size coalesceKey must be a non-empty string when provided.');
+  }
   return {
     ok: true,
     value: {
       width: Math.round(data.width),
       height: Math.round(data.height),
+      ...(data.heightMode !== undefined ? { heightMode: data.heightMode } : {}),
+      ...(data.minHeight !== undefined ? { minHeight: Math.round(data.minHeight) } : {}),
+      ...(data.coalesceKey !== undefined ? { coalesceKey: data.coalesceKey } : {}),
     },
   };
 }

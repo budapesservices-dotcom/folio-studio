@@ -2,49 +2,40 @@ import type { DesignNode, DocumentHeightMode } from '../../../core/document/type
 
 export type PageHeightMode = DocumentHeightMode;
 
-export interface NodeAabb {
-  readonly minX: number;
-  readonly minY: number;
-  readonly maxX: number;
-  readonly maxY: number;
+export interface NodeAxisBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
 }
 
-export interface ComputeAutoPageHeightOptions {
-  /** Override minimum floor height (defaults to doc.minHeight ?? doc.height ?? 900). */
-  readonly minHeight?: number;
-  /** Effective artboard width for horizontal staging filter (defaults to doc.width). */
-  readonly docWidth?: number;
-  /** Optional extra bottom breathing room in px added below the lowest qualifying node (default 0). */
-  readonly bottomPadding?: number;
-  /** Previous effective canvas height used for grow-only stability during active drag/resize. */
-  readonly previousHeight?: number;
-  /** When true, page height only grows and never shrinks until pointer-up. */
-  readonly isDragging?: boolean;
-  /** Optional pre-resolved nodes (e.g. live preview or auto-layout solved nodes) without mutating doc. */
-  readonly nodes?: readonly DesignNode[];
-  /** Optional safety ceiling in px (default 32768). */
-  readonly maxHeight?: number;
+export interface AutoPageHeightOptions {
+  /** Optional node list override (e.g. live drag/resize preview nodes). */
+  nodesOverride?: readonly DesignNode[];
+  /** Optional artboard width override (e.g. responsive breakpoint preview width). */
+  docWidthOverride?: number;
+  /** Last rendered canvas height used for grow-only stabilization during active drag/resize. */
+  previousHeight?: number;
+  /** When true, page height may expand smoothly but will not shrink until drag ends. */
+  isDragging?: boolean;
+  /** Optional bottom breathing room added below the lowest qualifying node in auto mode (default 0). */
+  bottomPadding?: number;
+  /** Upper safety clamp for auto-grown height (default 32768). */
+  maxHeight?: number;
 }
 
-export interface PageHeightMetrics {
-  /** Effective displayed/exported height in px. */
-  readonly effectiveHeight: number;
-  /** Lowest qualifying node bottom edge in px (0 when no qualifying nodes exist). */
-  readonly contentBottom: number;
-  /** Resolved floor/viewport height in px. */
-  readonly minHeight: number;
-  /** Effective mode ('fixed' when doc.heightMode is omitted or 'fixed'). */
-  readonly mode: PageHeightMode;
-  /** True when mode is 'auto' and effectiveHeight exceeds minHeight. */
-  readonly exceedsMinHeight: boolean;
-  /** Number of nodes that passed the smart auto-height filter. */
-  readonly qualifyingNodeCount: number;
+export interface AutoPageHeightResult {
+  mode: PageHeightMode;
+  minHeight: number;
+  contentBottom: number;
+  effectiveHeight: number;
+  isExpanded: boolean;
+  qualifyingNodeCount: number;
 }
 
 export interface PageHeightUpdatePatch {
-  readonly width?: number;
-  readonly height?: number;
-  readonly heightMode?: PageHeightMode;
-  readonly minHeight?: number;
-  readonly coalesceKey?: string;
+  width?: number;
+  height?: number;
+  heightMode?: PageHeightMode;
+  minHeight?: number;
 }

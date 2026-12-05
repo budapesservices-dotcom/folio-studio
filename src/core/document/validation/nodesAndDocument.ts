@@ -41,6 +41,7 @@ const LINK_TARGET_VALUES = new Set(['_self', '_blank']);
 const FONT_SIZE_UNITS = new Set(['px', 'rem', 'em']);
 const LETTER_SPACING_UNITS = new Set(['px', 'em']);
 const LINE_HEIGHT_UNITS = new Set(['', 'px', '%']);
+const DOCUMENT_HEIGHT_MODES = new Set(['fixed', 'auto']);
 
 function isComponentVariantOverride(value: unknown): boolean {
   if (!isRecord(value)) return false;
@@ -175,7 +176,8 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     (value.userSelect === undefined || AUTO_NONE_VALUES.has(String(value.userSelect))) &&
     (value.transition === undefined || isNodeTransitionConfig(value.transition)) &&
     (value.stateOverrides === undefined || isNodeStateOverrides(value.stateOverrides)) &&
-    (value.aspectRatioLocked === undefined || typeof value.aspectRatioLocked === 'boolean')
+    (value.aspectRatioLocked === undefined || typeof value.aspectRatioLocked === 'boolean') &&
+    (value.excludeFromAutoHeight === undefined || typeof value.excludeFromAutoHeight === 'boolean')
   );
 }
 
@@ -425,6 +427,8 @@ export function isDocument(value: unknown): value is FolioDocument {
     !isString(value.name) ||
     !isFiniteNumber(value.width) || value.width <= 0 ||
     !isFiniteNumber(value.height) || value.height <= 0 ||
+    (value.heightMode !== undefined && !DOCUMENT_HEIGHT_MODES.has(String(value.heightMode))) ||
+    (value.minHeight !== undefined && (!isFiniteNumber(value.minHeight) || value.minHeight <= 0)) ||
     !isString(value.background) ||
     !Array.isArray(value.nodes)
   ) return false;

@@ -56,6 +56,10 @@ import { buildLivePreviewBoneRigScript } from '../animation/boneRigCodegen';
 import { buildLivePreviewStateMachineScript } from '../animation/stateMachineCodegen';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import {
+  buildNodeMediaFillCssRules,
+  buildNodeMediaFillHtmlLines,
+} from './mediaFillCompiler';
+import {
   formatPadding,
   getNodeBorderInset,
   isVoidHtmlTag,
@@ -236,7 +240,7 @@ function pushCssRule(
 
 
 export interface CompilePageHtmlCssOptions {
-  assetMode?: 'bundle' | 'inline' | 'portable';
+  assetMode?: 'bundle' | 'inline' | 'portable' | 'react-bundle';
   /**
    * When true (used by React codegen), skips emitting internal `.f-...__...`
    * CSS rules for component-instance children and `.f-...__inner` scale
@@ -419,6 +423,8 @@ export function compilePageHtmlCss(
       morphNodeIds,
       trimNodeIds,
       emittedId,
+      assetsById,
+      assetMode,
     });
 
     pushCssRule(
@@ -430,6 +436,11 @@ export function compilePageHtmlCss(
         : { nodeId: node.id, nodeName: node.name, pageId: page.id, category: 'mapped' },
       cssMappings,
     );
+
+    const mediaFillRules = buildNodeMediaFillCssRules(node, className);
+    for (const rule of mediaFillRules) {
+      pushCssRule(cssLines, rule.selector, rule.declarations);
+    }
 
     const pseudoRules = buildNodePseudoStateCssRules(node, selector);
     for (const rule of pseudoRules) {
@@ -695,6 +706,8 @@ export function compilePageHtmlCss(
           children.length > 0 || node.isContainer === true,
           isTrim,
           containerClipId,
+          assetsById,
+          assetMode,
         ),
       );
       if (children.length > 0) {
@@ -866,7 +879,14 @@ export function compilePageHtmlCss(
         (trimNodeIds.has(emittedId) || hasActiveTrimPath(node.style))
           ? buildShapeTrimOverlaySvgMarkup(node, tokens, `${indent}  `)
           : [];
-      if (children.length === 0 && trimOverlayLines.length === 0) {
+      const mediaFillLines = buildNodeMediaFillHtmlLines(
+        node,
+        className,
+        assetsById,
+        assetMode,
+        `${indent}  `,
+      );
+      if (children.length === 0 && trimOverlayLines.length === 0 && mediaFillLines.length === 0) {
         if (tag === 'input') {
           htmlBodyLines.push(`${indent}<input ${attrs.join(' ')} type="text" />`);
         } else if (tag === 'img') {
@@ -879,6 +899,9 @@ export function compilePageHtmlCss(
       } else {
         const wrapperTag = isVoidHtmlTag(tag) ? 'div' : tag;
         htmlBodyLines.push(`${indent}<${wrapperTag} ${attrs.join(' ')}>`);
+        if (mediaFillLines.length > 0) {
+          htmlBodyLines.push(...mediaFillLines);
+        }
         if (trimOverlayLines.length > 0) {
           htmlBodyLines.push(...trimOverlayLines);
         }

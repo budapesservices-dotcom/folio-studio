@@ -268,6 +268,9 @@ function serializePaintFillAttr(
   if (paint.type === 'solid') {
     return ` fill="${escapeXml(sanitizeStyleColor(paint.color))}"${opacityAttr}`;
   }
+  if (paint.type === 'image' || paint.type === 'video') {
+    return ' fill="none"';
+  }
   return ` fill="url(#${buildSvgPaintId(prefix, nodeId, index)})"${opacityAttr}`;
 }
 

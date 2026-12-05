@@ -166,7 +166,7 @@ function cloneCornerRadii(cornerRadii: CornerRadiiConfig): CornerRadiiConfig {
 function cloneFills(fills: readonly FillPaint[] | undefined): FillPaint[] | undefined {
   return fills
     ? fills.map((fill) =>
-        fill.type === 'solid'
+        fill.type === 'solid' || fill.type === 'image' || fill.type === 'video'
           ? { ...fill }
           : { ...fill, stops: fill.stops.map((stop) => ({ ...stop })) },
       )

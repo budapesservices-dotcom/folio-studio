@@ -71,6 +71,7 @@ function deriveLegacyFill(fills: readonly FillPaint[]): string {
   if (visible.length === 0) return 'none';
   const base = visible[0];
   if (base.type === 'solid') return base.color;
+  if (base.type === 'image' || base.type === 'video') return 'none';
   return base.stops[0]?.color ?? '#6366F1';
 }
 
@@ -164,7 +165,7 @@ export function InspectorEffectsAndStyleSection({
     patch: Partial<GradientStop>,
   ) => {
     updateFillAt(fillIndex, (paint) => {
-      if (paint.type === 'solid') return paint;
+      if (paint.type !== 'linear-gradient' && paint.type !== 'radial-gradient') return paint;
       const nextStops = paint.stops.map((stop, idx) =>
         idx === stopIndex ? { ...stop, ...patch } : stop,
       );
@@ -174,7 +175,9 @@ export function InspectorEffectsAndStyleSection({
 
   const addStopToFill = (fillIndex: number) => {
     updateFillAt(fillIndex, (paint) => {
-      if (paint.type === 'solid' || paint.stops.length >= 6) return paint;
+      if ((paint.type !== 'linear-gradient' && paint.type !== 'radial-gradient') || paint.stops.length >= 6) {
+        return paint;
+      }
       return {
         ...paint,
         stops: [...paint.stops, { offset: 0.5, color: '#F472B6', opacity: 1 }],
@@ -184,7 +187,9 @@ export function InspectorEffectsAndStyleSection({
 
   const removeStopFromFill = (fillIndex: number, stopIndex: number) => {
     updateFillAt(fillIndex, (paint) => {
-      if (paint.type === 'solid' || paint.stops.length <= 2) return paint;
+      if ((paint.type !== 'linear-gradient' && paint.type !== 'radial-gradient') || paint.stops.length <= 2) {
+        return paint;
+      }
       return {
         ...paint,
         stops: paint.stops.filter((_, idx) => idx !== stopIndex),
@@ -333,6 +338,12 @@ export function InspectorEffectsAndStyleSection({
                           }
                         />
                         <span class="color-value">{paint.color.toUpperCase()}</span>
+                      </div>
+                    ) : paint.type === 'image' || paint.type === 'video' ? (
+                      <div class="style-layer-body">
+                        <span class="color-value">
+                          {paint.type === 'video' ? 'Video Fill' : 'Image Fill'} · {paint.fit ?? 'cover'}
+                        </span>
                       </div>
                     ) : (
                       <div class="style-gradient-editor">

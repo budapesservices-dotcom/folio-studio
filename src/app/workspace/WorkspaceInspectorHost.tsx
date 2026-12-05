@@ -56,6 +56,11 @@ export interface WorkspaceInspectorHostProps {
   onUpdateToolbarHint: (panel: string, description: string, shortcuts?: string[]) => void;
   onInsertImageFiles: (files: readonly File[], targetEditor?: EditorTarget, dropPoint?: { x: number; y: number }) => Promise<void>;
   onReplaceImageFile?: (nodeId: string, file: File, options?: { keepAlt?: boolean }, targetEditor?: EditorTarget) => Promise<void>;
+  onUploadMediaAsset?: (
+    file: File,
+    kind: 'image' | 'video',
+    targetEditor?: EditorTarget,
+  ) => Promise<{ asset: AssetReference | null; error?: string }>;
   onImportFontFiles: (files: readonly File[], targetEditor?: EditorTarget) => Promise<void>;
   runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
@@ -93,6 +98,7 @@ export function WorkspaceInspectorHost({
   onUpdateToolbarHint,
   onInsertImageFiles,
   onReplaceImageFile,
+  onUploadMediaAsset,
   onImportFontFiles,
   runtimeNodeOverrides,
   runtimeExplicitNodeOverrides,
@@ -248,6 +254,11 @@ export function WorkspaceInspectorHost({
       onReplaceImageFile={
         onReplaceImageFile
           ? (nodeId, file, options) => { void onReplaceImageFile(nodeId, file, options, activeEditorId); }
+          : undefined
+      }
+      onUploadMediaAsset={
+        onUploadMediaAsset
+          ? (file, kind) => onUploadMediaAsset(file, kind, activeEditorId)
           : undefined
       }
       onSelectNode={(nodeId) => {
