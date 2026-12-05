@@ -306,6 +306,19 @@ export function compilePageHtmlCss(
     `/* Mapped by FOLIO Code Engine — Page "${sanitizeCommentLabel(page.name)}" (${sanitizeCommentLabel(page.route)}) */`,
     '/* Structured AST layout, typography, semantic classes, and responsive rules. */',
     '',
+    ...(assetMode === 'bundle' && !skipInstanceChildrenCss
+      ? [
+          'html,',
+          'body {',
+          '  margin: 0;',
+          '  padding: 0;',
+          '  min-height: 100%;',
+          '  background: var(--surface-canvas, #f5f2ec);',
+          '  color: var(--text-primary, #1d1f28);',
+          '}',
+          '',
+        ]
+      : []),
   ];
   const cssMappings: CodeMappingEntry[] = [];
   const tabletRules: string[] = [];
@@ -1051,22 +1064,9 @@ export function compilePageHtmlCss(
   }
 
   if (!hasResponsiveDesign && docWidth > 320) {
-    cssLines.push(`@media (max-width: ${Math.max(320, Math.floor(docWidth) - 1)}px) {`);
-    cssLines.push(`  .${pageClass} {`);
-    cssLines.push(`    width: ${docWidth}px;`);
-    cssLines.push('    max-width: none;');
-    cssLines.push('    margin: 0;');
-    cssLines.push('    transform-origin: top left;');
-    cssLines.push(`    zoom: tan(atan2(100vw, ${docWidth}px));`);
-    cssLines.push('  }');
-    cssLines.push('  @supports not (zoom: 1) {');
-    cssLines.push(`    .${pageClass} {`);
-    cssLines.push(`      transform: scale(tan(atan2(100vw, ${docWidth}px)));`);
-    cssLines.push('    }');
-    cssLines.push('  }');
-    cssLines.push('}');
-    cssLines.push('');
-    cssLines.push(`@media (min-width: ${Math.floor(docWidth) + 1}px) {`);
+    cssLines.push(
+      `@media (max-width: ${Math.max(320, Math.floor(docWidth) - 1)}px), (min-width: ${Math.floor(docWidth) + 1}px) {`,
+    );
     cssLines.push(`  .${pageClass} {`);
     cssLines.push(`    width: ${docWidth}px;`);
     cssLines.push('    max-width: none;');
@@ -1102,10 +1102,11 @@ export function compilePageHtmlCss(
     cssLines.push('');
   }
 
-  const bundleBoneRigScript =
-    assetMode === 'bundle' && !skipInstanceChildrenCss
-      ? buildLivePreviewBoneRigScript(project, page)
-      : null;
+  const isStandaloneHtmlBundle = assetMode === 'bundle' && !skipInstanceChildrenCss;
+  const bundleMorphScript = isStandaloneHtmlBundle ? buildLivePreviewMorphScript(project, page) : null;
+  const bundleBoneRigScript = isStandaloneHtmlBundle ? buildLivePreviewBoneRigScript(project, page) : null;
+  const bundleStateMachineScript = isStandaloneHtmlBundle ? buildLivePreviewStateMachineScript(project, page) : null;
+  const bundleLogicScript = isStandaloneHtmlBundle ? buildLivePreviewLogicScript(project, page) : null;
   const hasInteractive3D = hasAnyInteractive3DNode(solvedNodes, componentsById);
   const interactive3dInlineScriptLines = hasInteractive3D
     ? ['  <script>', ...buildInteractive3DTiltScriptLines('    '), '  </script>']
@@ -1115,10 +1116,13 @@ export function compilePageHtmlCss(
     ...htmlPreambleLines,
     ...htmlBodyLines,
     '  </main>',
+    ...(bundleMorphScript ? ['  <script>', bundleMorphScript, '  </script>'] : []),
     ...(bundleBoneRigScript
       ? [`  <script src="../scripts/folio-bone-rig-${slug}.js" defer></script>`]
       : []),
+    ...(bundleStateMachineScript ? ['  <script>', bundleStateMachineScript, '  </script>'] : []),
     ...interactive3dInlineScriptLines,
+    ...(bundleLogicScript ? ['  <script>', bundleLogicScript, '  </script>'] : []),
     '</body>',
     '</html>',
     '',

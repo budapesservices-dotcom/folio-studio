@@ -53,6 +53,7 @@ export function buildInlineSvgMarkup(
   asBackgroundOverlay = false,
   isTrimTarget = false,
   containerClipId?: string,
+  forceEvenOdd = false,
 ): string[] {
   const d = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
   const w = Math.max(1, roundCss(node.width));
@@ -62,7 +63,10 @@ export function buildInlineSvgMarkup(
   const fill = fillVar ?? sanitizeCssValue(node.style.fill || 'none', 'none');
   const stroke = strokeVar ?? sanitizeCssValue(node.style.stroke || 'none', 'none');
   const strokeWidth = Math.max(0, roundCss(node.style.strokeWidth));
-  const fillRule = node.style.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+  const fillRule =
+    forceEvenOdd || node.style.fillRule === 'evenodd' || (node.subpaths && node.subpaths.length > 0)
+      ? ' fill-rule="evenodd"'
+      : '';
   const linecap = ` stroke-linecap="${escapeAttr(node.style.strokeLinecap ?? 'round')}"`;
   const linejoin = ` stroke-linejoin="${escapeAttr(node.style.strokeLinejoin ?? 'round')}"`;
   const dash = node.style.strokeDasharray

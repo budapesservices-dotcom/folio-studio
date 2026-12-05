@@ -495,9 +495,12 @@ function buildPageReactFile(
           if (wrapperStyles.length > 0) {
             wrapperAttrs.push(`style={{ ${wrapperStyles.join(', ')} }}`);
           }
-          const innerProps = needsScale
-            ? instanceProps
-            : instanceProps.filter((prop) => !prop.startsWith('className='));
+          const innerProps = [
+            ...(needsScale
+              ? instanceProps
+              : instanceProps.filter((prop) => !prop.startsWith('className='))),
+            'omitRootIdentity',
+          ];
           lines.push(`${indent}<div ${wrapperAttrs.join(' ')}>`);
           lines.push(`${indent}  <${compName}${innerProps.length > 0 ? ` ${innerProps.join(' ')}` : ''} />`);
           lines.push(`${indent}</div>`);

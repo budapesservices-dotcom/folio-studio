@@ -561,7 +561,7 @@ function buildReactScaffoldEntries(
           `    <link rel="stylesheet" href="${escapeAttr(googleFontsUrl)}" />`,
         ]
       : []),
-    '    <style>*, *::before, *::after { box-sizing: border-box; } html, body { margin: 0; padding: 0; min-height: 100%; overflow-x: hidden; }</style>',
+    '    <style>*, *::before, *::after { box-sizing: border-box; } html, body { margin: 0; padding: 0; min-height: 100%; overflow-x: hidden; background: var(--surface-canvas, #f5f2ec); color: var(--text-primary, #1d1f28); }</style>',
     '    <script>',
     '      (function(){',
     '        var params=new URLSearchParams(window.location.search);',

@@ -208,12 +208,17 @@ export function computeSurface3DFilterBleed(surface3d: NodeSurface3D | undefined
  * lighting is strictly masked to the shape alpha and NEVER bleeds outside,
  * plus optional physical 3D extrusion layers composited strictly behind the lit face.
  */
+export interface EmitSurface3DSvgFilterOptions extends ComputeSurface3DSvgFilterOptions {
+  /** Optional JSX expression string used for `<filter id={...}>` when `asJsx` is true (e.g. `` `folio-3d-...-${svgScopeId}` ``). */
+  readonly jsxFilterIdExpr?: string;
+}
+
 export function emitSurface3DSvgFilterMarkup(
   surface3d: NodeSurface3D | undefined,
   filterId: string,
   region?: Surface3DSvgFilterRegion,
   asJsx = false,
-  options?: ComputeSurface3DSvgFilterOptions,
+  options?: EmitSurface3DSvgFilterOptions,
 ): string | null {
   const p = computeSurface3DSvgFilterParams(surface3d, options);
   if (!p.active) return null;
@@ -352,7 +357,33 @@ export function emitSurface3DSvgFilterMarkup(
     primitives.push(`<feMerge>${finalMergeNodes.join('')}</feMerge>`);
   }
 
-  return `<filter id="${idAttr}" ${regionAttrs} ${colorInterpAttr}>${primitives.join('')}</filter>`;
+  const idAttrMarkup =
+    asJsx && options?.jsxFilterIdExpr
+      ? `id={${options.jsxFilterIdExpr}}`
+      : `id="${idAttr}"`;
+  return `<filter ${idAttrMarkup} ${regionAttrs} ${colorInterpAttr}>${primitives.join('')}</filter>`;
+}
+
+/**
+ * Collects deterministic SVG 3D filter base IDs keyed by `node.id` for all
+ * nodes that require SVG `<filter>` rendering in export.
+ */
+export function collectSurface3DSvgFilterIdsByNodeId(
+  nodes: readonly DesignNode[],
+  prefix: string,
+  options?: { readonly morphNodeIds?: ReadonlySet<string>; readonly idPrefix?: string },
+): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const node of nodes) {
+    if (node.onCanvas === false) continue;
+    const emittedId = options?.idPrefix ? `${options.idPrefix}${node.id}` : node.id;
+    const isMorphRenderedAsSvg =
+      (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') &&
+      Boolean(options?.morphNodeIds?.has(emittedId));
+    if (!nodeNeedsExportSvgSurface3DFilter(node, { isMorphRenderedAsSvg })) continue;
+    result.set(node.id, buildSurface3DFilterId(prefix, node.id));
+  }
+  return result;
 }
 
 /**
@@ -366,7 +397,11 @@ export function buildSurface3DSvgFilterDefsLines(
   prefix: string,
   asJsx: boolean,
   indent: string,
-  options?: { readonly morphNodeIds?: ReadonlySet<string>; readonly idPrefix?: string },
+  options?: {
+    readonly morphNodeIds?: ReadonlySet<string>;
+    readonly idPrefix?: string;
+    readonly jsxFilterIdExpr?: (baseFilterId: string, nodeId: string) => string;
+  },
 ): string[] {
   const filterDefs: string[] = [];
   const emittedIds = new Set<string>();
@@ -384,8 +419,12 @@ export function buildSurface3DSvgFilterDefsLines(
     emittedIds.add(filterId);
 
     const baseFillColor = resolveNodeSolidFillColor(node);
+    const jsxFilterIdExpr = asJsx && options?.jsxFilterIdExpr
+      ? options.jsxFilterIdExpr(filterId, node.id)
+      : undefined;
     const markup = emitSurface3DSvgFilterMarkup(node.surface3d, filterId, undefined, asJsx, {
       baseFillColor,
+      jsxFilterIdExpr,
     });
     if (markup) {
       filterDefs.push(`${indent}    ${markup}`);

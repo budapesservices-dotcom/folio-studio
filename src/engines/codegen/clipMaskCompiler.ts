@@ -927,7 +927,7 @@ export function buildVectorMaskDefsLines(
     } else if (targetNode.type === 'path') {
       const d = serializePathPointsToSvgD(targetNode.points, targetNode.closed, targetNode.subpaths);
       const fillRuleAttr =
-        targetNode.style.fillRule === 'evenodd'
+        targetNode.style.fillRule === 'evenodd' || (targetNode.subpaths && targetNode.subpaths.length > 0)
           ? jsxMode
             ? ' fillRule="evenodd"'
             : ' fill-rule="evenodd"'

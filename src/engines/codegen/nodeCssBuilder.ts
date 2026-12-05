@@ -232,6 +232,7 @@ export function buildNodeCssDeclarations(
     emittedId?: string;
     omitVectorMaskCss?: boolean;
     omitShapeClipCss?: boolean;
+    omitSurface3DSvgFilterCss?: boolean;
   },
 ): string[] {
   const {
@@ -251,6 +252,7 @@ export function buildNodeCssDeclarations(
     emittedId,
     omitVectorMaskCss,
     omitShapeClipCss,
+    omitSurface3DSvgFilterCss,
   } = options;
   const declarations: string[] = [];
 
@@ -826,7 +828,7 @@ export function buildNodeCssDeclarations(
       if (surface3dCss.active && surface3dCss.boxShadowLayers.length > 0) {
         mergeSurface3DBoxShadowIntoDeclarations(declarations, surface3dCss.boxShadowLayers);
       }
-    } else if (useSvgSurface3D) {
+    } else if (useSvgSurface3D && !omitSurface3DSvgFilterCss) {
       const s3dFilterUrl = `url(#${buildSurface3DFilterId(maskPrefix ?? 'page', node.id)})`;
       const existingFilterIdx = declarations.findIndex((decl) => decl.startsWith('filter:'));
       if (existingFilterIdx >= 0) {

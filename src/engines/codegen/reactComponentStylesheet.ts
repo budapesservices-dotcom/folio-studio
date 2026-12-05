@@ -157,6 +157,7 @@ export function buildComponentStylesheet(
       dynamicTransformTargets,
       omitVectorMaskCss: true,
       omitShapeClipCss: true,
+      omitSurface3DSvgFilterCss: true,
     });
     const existingTransitionIdx = declarations.findIndex((d) => d.startsWith('transition:'));
     const existingBaseTransition =

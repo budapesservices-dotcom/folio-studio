@@ -101,10 +101,12 @@ export {
 export {
   buildSurface3DFilterId,
   buildSurface3DSvgFilterDefsLines,
+  collectSurface3DSvgFilterIdsByNodeId,
   computeSurface3DFilterBleed,
   computeSurface3DSvgFilterParams,
   emitSurface3DSvgFilterMarkup,
   hasSurface3DSvgFilterEffects,
   nodeNeedsExportSvgSurface3DFilter,
   type ComputeSurface3DSvgFilterOptions,
+  type EmitSurface3DSvgFilterOptions,
 } from './svgFilter3dEmitter';
