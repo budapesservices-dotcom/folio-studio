@@ -97,6 +97,10 @@ import {
   buildSurface3DSvgFilterDefsLines,
   hasAnyInteractive3DNode,
 } from '../effects3d';
+import {
+  collectRequiredPageRuntimeAnchorIds,
+  type ExportCodeProfile,
+} from './handoff';
 
 export {
   getNodeBorderInset,
@@ -258,6 +262,11 @@ export interface CompilePageHtmlCssOptions {
    * wrappers, responsive layout rules, custom CSS, and extension CSS intact.
    */
   skipInstanceChildrenCss?: boolean;
+  /**
+   * Controls whether `data-folio-id` scaffolding is emitted on all nodes (`studio-synced`)
+   * or stripped from static elements not referenced by runtime logic/extensions/motion (`clean-production`).
+   */
+  exportProfile?: ExportCodeProfile;
 }
 
 export function compilePageHtmlCss(
@@ -268,6 +277,10 @@ export function compilePageHtmlCss(
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const assetMode = options.assetMode ?? 'bundle';
   const skipInstanceChildrenCss = options.skipInstanceChildrenCss === true;
+  const isCleanProduction = options.exportProfile === 'clean-production';
+  const requiredAnchorIds = isCleanProduction
+    ? collectRequiredPageRuntimeAnchorIds(project, page).requiredNodeIds
+    : null;
   const tokens = getProjectDesignTokens(project);
   const morphNodeIds = collectPageMorphNodeIds(project, page);
   const trimNodeIds = collectPageTrimNodeIds(project, page);
@@ -661,10 +674,14 @@ export function compilePageHtmlCss(
     if (node.htmlId?.trim() && isSafeHtmlId(node.htmlId.trim())) {
       attrs.push(`id="${escapeAttr(node.htmlId.trim())}"`);
     }
-    attrs.push(
-      `class="${escapeAttr(`${className}${extraClass}`)}"`,
-      `data-folio-id="${escapeAttr(emittedId)}"`,
-    );
+    const shouldEmitFolioId =
+      !isCleanProduction
+      || Boolean(requiredAnchorIds?.has(emittedId))
+      || Boolean(requiredAnchorIds?.has(node.id));
+    attrs.push(`class="${escapeAttr(`${className}${extraClass}`)}"`);
+    if (shouldEmitFolioId) {
+      attrs.push(`data-folio-id="${escapeAttr(emittedId)}"`);
+    }
     const clipBaseHierarchyIds = node.clipMaskBaseId
       ? collectClipMaskBaseHierarchyIds(node, activeNodeById, idPrefix)
       : [];
@@ -685,7 +702,7 @@ export function compilePageHtmlCss(
     if (tag === 'button') {
       attrs.push('type="button"');
     }
-    if (node.type === 'component-instance') {
+    if (node.type === 'component-instance' && shouldEmitFolioId) {
       attrs.push(`data-folio-component="${escapeAttr(node.componentId)}"`);
     }
     const interactive3dAttrs = buildSurface3DInteractiveMarkupAttrs(node.surface3d);

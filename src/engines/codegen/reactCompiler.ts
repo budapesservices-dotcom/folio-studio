@@ -84,6 +84,11 @@ import {
   buildInlineJsxSvgLines,
   buildShapeTrimOverlayJsxLines,
 } from './reactSvgMarkup';
+import {
+  collectRequiredComponentRuntimeAnchorIds,
+  collectRequiredPageRuntimeAnchorIds,
+  type ExportCodeProfile,
+} from './handoff';
 
 function createUniqueIdentifierMap<T extends { id: string }>(
   items: readonly T[],
@@ -113,7 +118,12 @@ function buildPageReactFile(
   tokens: DesignTokenCollection,
   logicPlan: ReactPageLogicPlan,
   componentsWithScopedLogic: ReadonlySet<string>,
+  exportProfile: ExportCodeProfile = 'studio-synced',
 ): CompiledCodeFile {
+  const isCleanProduction = exportProfile === 'clean-production';
+  const requiredPageAnchorIds = isCleanProduction
+    ? collectRequiredPageRuntimeAnchorIds(project, page).requiredNodeIds
+    : null;
   const slug = toPageFileSlug(page.route, page.name);
   const componentsById = new Map(project.components.map((c) => [c.id, c]));
   const assetsById = new Map(project.assets.map((asset) => [asset.id, asset]));
@@ -434,10 +444,16 @@ function buildPageReactFile(
           const instanceDisabledExpr = instanceDynamicDisabled
             ? `Boolean(logicOverrides[${escapeTsString(node.id)}]?.disabled)`
             : undefined;
+          const shouldEmitWrapperAnchor =
+            !isCleanProduction || Boolean(requiredPageAnchorIds?.has(node.id));
           const wrapperAttrs: string[] = [
             `className=${escapeTsString(cls)}`,
-            `data-folio-id=${escapeTsString(node.id)}`,
-            `data-folio-component=${escapeTsString(node.componentId)}`,
+            ...(shouldEmitWrapperAnchor
+              ? [
+                  `data-folio-id=${escapeTsString(node.id)}`,
+                  `data-folio-component=${escapeTsString(node.componentId)}`,
+                ]
+              : []),
             ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
           ];
           if (node.ariaLabel?.trim()) {
@@ -532,9 +548,11 @@ function buildPageReactFile(
     if (node.htmlId?.trim() && isSafeHtmlId(node.htmlId.trim())) {
       attrs.push(`id=${escapeTsString(node.htmlId.trim())}`);
     }
+    const shouldEmitNodeAnchor =
+      !isCleanProduction || Boolean(requiredPageAnchorIds?.has(node.id));
     attrs.push(
       `className=${escapeTsString(`${cls}${extraClass}`)}`,
-      `data-folio-id=${escapeTsString(node.id)}`,
+      ...(shouldEmitNodeAnchor ? [`data-folio-id=${escapeTsString(node.id)}`] : []),
       ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
     );
     const pageHasClick = logicPlan.hasClickInteraction(node.id);
@@ -817,6 +835,7 @@ function buildPageReactFile(
 export function compileReactProjectFiles(
   inputProject: FolioProject,
   activePageId?: string,
+  exportProfile: ExportCodeProfile = 'studio-synced',
 ): CompiledCodeFile[] {
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const activePage =
@@ -916,7 +935,16 @@ export function compileReactProjectFiles(
     const pageCompName = pageNamesById.get(page.id) ?? `${toPascalCase(page.name, 'Page')}Page`;
     const plan = pageLogicPlans.get(page.id) ?? buildReactPageLogicPlan(project, page);
     pageFiles.push(
-      buildPageReactFile(project, page, pageCompName, componentNamesById, tokens, plan, componentsWithScopedLogic),
+      buildPageReactFile(
+        project,
+        page,
+        pageCompName,
+        componentNamesById,
+        tokens,
+        plan,
+        componentsWithScopedLogic,
+        exportProfile,
+      ),
     );
   }
 
@@ -973,6 +1001,11 @@ export function compileReactProjectFiles(
         }
       }
     }
+    const compSupportsScoped = componentsWithScopedLogic.has(component.id);
+    const cleanCompAnchors =
+      exportProfile === 'clean-production'
+        ? collectRequiredComponentRuntimeAnchorIds(project, component, compSupportsScoped).requiredNodeIds
+        : null;
     files.push(
       ...buildComponentFiles(
         component,
@@ -981,10 +1014,11 @@ export function compileReactProjectFiles(
         componentsById,
         componentNamesById,
         assetsById,
-        componentsWithScopedLogic.has(component.id),
+        compSupportsScoped,
         componentsWithScopedLogic,
         { ids: mergedIds, hasWildcard: mergedWildcard },
         componentInteractionsById.get(component.id),
+        cleanCompAnchors,
       ),
     );
   }

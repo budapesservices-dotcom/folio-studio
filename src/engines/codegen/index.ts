@@ -62,6 +62,24 @@ import {
   type ParsedZipEntry,
   type ZipArchiveEntry,
 } from './zipArchive';
+import {
+  auditProjectExportReadiness,
+  collectRequiredComponentRuntimeAnchorIds,
+  collectRequiredPageRuntimeAnchorIds,
+  compileHandoffMarkdownFile,
+  compileTokensJsonFile,
+  generateDeveloperHandoffMarkdown,
+  generateW3cDesignTokensJson,
+  type ExportCodeProfile,
+  type ExportReadinessAuditOptions,
+  type ExportReadinessCategorySummary,
+  type ExportReadinessItem,
+  type ExportReadinessReport,
+  type HandoffArtifactBundle,
+  type ReadinessCategory,
+  type ReadinessSeverity,
+  type RuntimeAnchorAnalysis,
+} from './handoff';
 
 export type {
   A11yAuditIssue,
@@ -80,12 +98,21 @@ export type {
   CompiledCodeFile,
   CompiledProjectBundle,
   CompiledProjectOutput,
+  ExportCodeProfile,
+  ExportReadinessAuditOptions,
+  ExportReadinessCategorySummary,
+  ExportReadinessItem,
+  ExportReadinessReport,
   FreeStaticDeployTarget,
+  HandoffArtifactBundle,
   LivePreviewOptions,
   LogicRuntimeFeatureFlags,
   MappedEditResult,
   MappedNodeEditPatch,
   ParsedZipEntry,
+  ReadinessCategory,
+  ReadinessSeverity,
+  RuntimeAnchorAnalysis,
   ZipArchiveEntry,
 };
 export {
@@ -93,11 +120,18 @@ export {
   applyA11yQuickFixToNode,
   applyMappedNodeEdit,
   auditPageAccessibility,
+  auditProjectExportReadiness,
   buildCompiledProjectBundle,
   buildLivePreviewHtml,
   buildZipArchive,
+  collectRequiredComponentRuntimeAnchorIds,
+  collectRequiredPageRuntimeAnchorIds,
+  compileHandoffMarkdownFile,
+  compileTokensJsonFile,
   computeContrastRatio,
   computeCrc32,
+  generateDeveloperHandoffMarkdown,
+  generateW3cDesignTokensJson,
   normalizeArchiveEntryPath,
   optimizeSvgBytes,
   parseCssColorToRgba,
@@ -120,6 +154,7 @@ export function compileFolioProject(
 ): CompiledProjectOutput {
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const target: CodeOutputTarget = options.target ?? 'html-css';
+  const exportProfile: ExportCodeProfile = options.exportProfile ?? 'studio-synced';
   const activePage =
     (options.pageId ? project.pages.find((p) => p.id === options.pageId) : undefined) ??
     getActivePage(project);
@@ -131,7 +166,7 @@ export function compileFolioProject(
   if (target === 'html-css') {
     const pagesToCompile = options.includeAllPages ? project.pages : [activePage];
     for (const page of pagesToCompile) {
-      const compiled = compilePageHtmlCss(project, page);
+      const compiled = compilePageHtmlCss(project, page, { exportProfile });
       files.push(compiled.htmlFile, compiled.cssFile);
       if (compiled.boneRigScriptFile) {
         files.push(compiled.boneRigScriptFile);
@@ -139,10 +174,13 @@ export function compileFolioProject(
     }
     files.push(compileTokensCssFile(project, { assetMode: 'bundle', bundlePrefix: '../' }));
   } else {
-    files.push(...compileReactProjectFiles(project, activePage.id));
+    files.push(...compileReactProjectFiles(project, activePage.id, exportProfile));
     // Include every page stylesheet and tokens CSS under `src/styles/` so all React imports resolve cleanly
     for (const page of project.pages) {
-      const compiled = compilePageHtmlCss(project, page, { skipInstanceChildrenCss: true });
+      const compiled = compilePageHtmlCss(project, page, {
+        skipInstanceChildrenCss: true,
+        exportProfile,
+      });
       files.push({
         ...compiled.cssFile,
         path: `src/${compiled.cssFile.path}`,
@@ -154,6 +192,12 @@ export function compileFolioProject(
       path: `src/${tokensCssFile.path}`,
     });
   }
+
+  // Developer Handoff specs (W3C DTCG tokens.json + HANDOFF.md contract guide)
+  files.push(
+    compileHandoffMarkdownFile(project, { target, exportProfile }),
+    compileTokensJsonFile(project),
+  );
 
   for (const mod of project.codeModules ?? []) {
     files.push({
@@ -194,6 +238,7 @@ export function compileFolioProject(
 
   return {
     target,
+    exportProfile,
     activePageId: activePage.id,
     activeThemeId,
     files,

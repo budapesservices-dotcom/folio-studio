@@ -13,6 +13,7 @@ import {
 import { compileFolioProject } from './index';
 import { escapeAttr, escapeHtml, toKebabCase, toPageFileSlug } from './sanitize';
 import type { CodeOutputTarget } from './types';
+import type { ExportCodeProfile } from './handoff/types';
 import { buildZipArchive, type ZipArchiveEntry } from './zipArchive';
 
 export type FreeStaticDeployTarget = 'cloudflare-pages' | 'netlify' | 'github-pages';
@@ -713,6 +714,7 @@ export function buildCompiledProjectBundle(
   inputProject: FolioProject,
   options: {
     target: CodeOutputTarget;
+    exportProfile?: ExportCodeProfile;
     pageId?: string;
     themeId?: string;
   },
@@ -720,6 +722,7 @@ export function buildCompiledProjectBundle(
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const compiled = compileFolioProject(project, {
     target: options.target,
+    exportProfile: options.exportProfile,
     pageId: options.pageId,
     themeId: options.themeId,
     includeAllPages: true,

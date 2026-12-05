@@ -14,9 +14,12 @@ import type {
   CodeOutputTarget,
   CompiledCodeFile,
   CompiledProjectOutput,
+  ExportCodeProfile,
+  ExportReadinessReport,
   MappedNodeEditPatch,
 } from '../../engines/codegen';
 import type { BoneAnimationExportWarning } from '../../engines/animation/videoExport';
+import { ExportReadinessDrawer } from './ExportReadinessDrawer';
 import { LivePreviewPane } from './LivePreviewPane';
 import { StudioIcon } from './StudioIcon';
 import { StudioContextMenu, type StudioContextMenuItem } from './StudioContextMenu';
@@ -29,6 +32,7 @@ export interface CodeWorkspacePanelProps {
   themes: readonly DesignThemeDefinition[];
   viewMode: CodeWorkspaceViewMode;
   outputTarget: CodeOutputTarget;
+  exportProfile?: ExportCodeProfile;
   compiled: CompiledProjectOutput;
   selectedFile: CompiledCodeFile | null;
   previewHtml: string;
@@ -42,10 +46,12 @@ export interface CodeWorkspacePanelProps {
   previewPageNodes: readonly DesignNode[];
   mappedFeedback: MappedSyncFeedback | null;
   a11yReport?: A11yAuditReport;
+  readinessReport?: ExportReadinessReport;
   boneExportWarning?: BoneAnimationExportWarning | null;
   onClose: () => void;
   onChangeViewMode: (mode: CodeWorkspaceViewMode) => void;
   onChangeOutputTarget: (target: CodeOutputTarget) => void;
+  onChangeExportProfile?: (profile: ExportCodeProfile) => void;
   onSelectFile: (path: string) => void;
   onSelectPreviewPage: (pageId: string) => void;
   onSelectPreviewTheme: (themeId: string) => void;
@@ -59,11 +65,12 @@ export interface CodeWorkspacePanelProps {
   onUpdateModuleContent: (moduleId: string, content: string) => void;
   onCommitModuleEdit?: () => void;
   onDeleteModule: (moduleId: string) => void;
-  onFocusNodeInCanvas: (nodeId: string) => void;
+  onFocusNodeInCanvas: (nodeId: string, pageId?: string) => void;
   onCopySelectedFile: () => void;
+  onCopyFileByPath?: (path: string) => void;
   onDownloadPreviewHtml: () => void;
   onDownloadProjectZip?: () => void;
-  onApplyA11yFix?: (fix: A11yQuickFix) => void;
+  onApplyA11yFix?: (fix: A11yQuickFix, pageId?: string) => void;
   onApplyAllA11yFixes?: () => void;
 }
 
@@ -88,6 +95,7 @@ export function CodeWorkspacePanel({
   themes,
   viewMode,
   outputTarget,
+  exportProfile = 'studio-synced',
   compiled,
   selectedFile,
   previewHtml,
@@ -101,10 +109,12 @@ export function CodeWorkspacePanel({
   previewPageNodes,
   mappedFeedback,
   a11yReport,
+  readinessReport,
   boneExportWarning,
   onClose,
   onChangeViewMode,
   onChangeOutputTarget,
+  onChangeExportProfile,
   onSelectFile,
   onSelectPreviewPage,
   onSelectPreviewTheme,
@@ -120,6 +130,7 @@ export function CodeWorkspacePanel({
   onDeleteModule,
   onFocusNodeInCanvas,
   onCopySelectedFile,
+  onCopyFileByPath,
   onDownloadPreviewHtml,
   onDownloadProjectZip,
   onApplyA11yFix,
@@ -129,7 +140,7 @@ export function CodeWorkspacePanel({
   const [tagDraft, setTagDraft] = useState<SemanticHtmlTag | ''>('');
   const [ariaDraft, setAriaDraft] = useState('');
   const [hrefDraft, setHrefDraft] = useState('');
-  const [auditOpen, setAuditOpen] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -169,8 +180,11 @@ export function CodeWorkspacePanel({
 
   if (!open) return null;
 
+  const handoffFiles = compiled.files.filter(
+    (file) => file.id.startsWith('handoff:'),
+  );
   const compiledFiles = compiled.files.filter(
-    (file) => file.category === 'mapped' || file.category === 'generated',
+    (file) => (file.category === 'mapped' || file.category === 'generated') && !file.id.startsWith('handoff:'),
   );
   const userFiles = compiled.files.filter(
     (file) => file.category === 'custom' || file.category === 'extension',
@@ -257,21 +271,58 @@ export function CodeWorkspacePanel({
               React TSX
             </button>
           </div>
+          {onChangeExportProfile && (
+            <div class="code-segmented" role="group" aria-label="Export code cleanliness profile">
+              <button
+                type="button"
+                class={`code-segment-btn ${exportProfile === 'studio-synced' ? 'is-active' : ''}`}
+                aria-pressed={exportProfile === 'studio-synced'}
+                title="Keep data-folio-id on all mapped elements for 2-way Code ↔ Canvas sync"
+                onClick={() => onChangeExportProfile('studio-synced')}
+              >
+                Studio-Synced
+              </button>
+              <button
+                type="button"
+                class={`code-segment-btn ${exportProfile === 'clean-production' ? 'is-active' : ''}`}
+                aria-pressed={exportProfile === 'clean-production'}
+                title="Strip unused data-folio-id attributes from static nodes while preserving Logic, Extension, and Motion anchors"
+                onClick={() => onChangeExportProfile('clean-production')}
+              >
+                Clean Production
+              </button>
+            </div>
+          )}
         </div>
 
         <div class="code-studio-actions">
-          {a11yReport && (
+          {readinessReport ? (
             <button
               type="button"
-              class={`code-text-action code-a11y-toggle${auditOpen ? ' is-active' : ''}${a11yReport.errorCount > 0 ? ' has-errors' : a11yReport.warningCount > 0 ? ' has-warnings' : ' is-clean'}`}
-              aria-pressed={auditOpen}
+              class={`code-text-action code-a11y-toggle${readinessOpen ? ' is-active' : ''}${readinessReport.blockerCount > 0 ? ' has-errors' : readinessReport.warningCount > 0 ? ' has-warnings' : ' is-clean'}`}
+              aria-pressed={readinessOpen}
+              aria-label="Toggle Export Readiness Inspector"
+              title={`Project export readiness: ${readinessReport.blockerCount} blockers, ${readinessReport.warningCount} warnings, ${readinessReport.tokenCoveragePercent}% token coverage`}
+              onClick={() => setReadinessOpen((openState) => !openState)}
+            >
+              {readinessReport.blockerCount > 0
+                ? `Readiness · ${readinessReport.blockerCount} ${readinessReport.blockerCount === 1 ? 'blocker' : 'blockers'}`
+                : readinessReport.warningCount > 0
+                  ? `Readiness · ${readinessReport.warningCount} ${readinessReport.warningCount === 1 ? 'warn' : 'warns'}`
+                  : 'Readiness · Ready'}
+            </button>
+          ) : a11yReport ? (
+            <button
+              type="button"
+              class={`code-text-action code-a11y-toggle${readinessOpen ? ' is-active' : ''}${a11yReport.errorCount > 0 ? ' has-errors' : a11yReport.warningCount > 0 ? ' has-warnings' : ' is-clean'}`}
+              aria-pressed={readinessOpen}
               aria-label="Toggle Accessibility Audit"
               title={`WCAG 2.1 AA & semantic audit score: ${a11yReport.score}/100`}
-              onClick={() => setAuditOpen((openState) => !openState)}
+              onClick={() => setReadinessOpen((openState) => !openState)}
             >
               {a11yReport.issues.length > 0 ? `A11y · ${a11yReport.issues.length}` : 'A11y · Pass'}
             </button>
-          )}
+          ) : null}
           {onDownloadProjectZip && (
             <button
               type="button"
@@ -279,8 +330,8 @@ export function CodeWorkspacePanel({
               onClick={onDownloadProjectZip}
               title={
                 outputTarget === 'react'
-                  ? 'Export deploy-ready React + TypeScript + Vite ZIP (Cloudflare Pages, Netlify & GitHub Pages configs + asset optimization)'
-                  : 'Export deploy-ready static HTML5 + CSS multi-app ZIP (Cloudflare Pages, Netlify & GitHub Pages configs + asset optimization)'
+                  ? 'Export deploy-ready React + TypeScript + Vite ZIP (incl. HANDOFF.md, tokens.json & static host configs)'
+                  : 'Export deploy-ready static HTML5 + CSS multi-app ZIP (incl. HANDOFF.md, tokens.json & static host configs)'
               }
             >
               Export ZIP
@@ -317,7 +368,18 @@ export function CodeWorkspacePanel({
         </div>
       )}
 
-      {!previewFullscreen && auditOpen && a11yReport && (
+      {!previewFullscreen && readinessOpen && readinessReport && (
+        <ExportReadinessDrawer
+          report={readinessReport}
+          onClose={() => setReadinessOpen(false)}
+          onFocusNode={onFocusNodeInCanvas}
+          onApplyA11yFix={onApplyA11yFix}
+          onApplyAllA11yFixes={onApplyAllA11yFixes}
+          onExportZip={onDownloadProjectZip}
+        />
+      )}
+
+      {!previewFullscreen && readinessOpen && !readinessReport && a11yReport && (
         <section class="code-a11y-drawer" aria-label="Accessibility Audit">
           <div class="code-a11y-header">
             <div class="code-a11y-title-group">
@@ -342,7 +404,7 @@ export function CodeWorkspacePanel({
               <button
                 type="button"
                 class="code-text-action"
-                onClick={() => setAuditOpen(false)}
+                onClick={() => setReadinessOpen(false)}
                 aria-label="Close Accessibility Audit"
               >
                 Hide
@@ -414,6 +476,39 @@ export function CodeWorkspacePanel({
                 ))}
               </ul>
             </div>
+
+            {handoffFiles.length > 0 && (
+              <div class="code-sidebar-section" aria-label="Developer Handoff specifications">
+                <div class="code-sidebar-heading">Developer Handoff</div>
+                <ul class="code-file-list">
+                  {handoffFiles.map((file) => (
+                    <li key={file.id} class="code-file-item-wrap">
+                      <button
+                        type="button"
+                        class={`code-file-row ${selectedFile?.path === file.path ? 'is-active' : ''}`}
+                        onClick={() => onSelectFile(file.path)}
+                      >
+                        <span class="code-file-path" title={file.path}>{file.path}</span>
+                        <span class="code-handoff-kind">
+                          {file.language === 'json' ? 'DTCG' : 'Spec'}
+                        </span>
+                      </button>
+                      {onCopyFileByPath && (
+                        <button
+                          type="button"
+                          class="code-mini-btn code-handoff-copy-btn"
+                          title={`Copy ${file.path}`}
+                          aria-label={`Copy ${file.path}`}
+                          onClick={() => onCopyFileByPath(file.path)}
+                        >
+                          Copy
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <div class="code-sidebar-section">
               <div class="code-sidebar-heading-row">
@@ -513,7 +608,9 @@ export function CodeWorkspacePanel({
                       {CATEGORY_LABEL[selectedFile.category]}
                     </span>
                     <span class="code-editor-ownership">
-                      {CATEGORY_OWNERSHIP[selectedFile.category]}
+                      {selectedFile.category === 'mapped' && exportProfile === 'clean-production'
+                        ? 'Clean Production · Unused data-folio-id stripped (switch to Studio-Synced for Mapped Sync)'
+                        : CATEGORY_OWNERSHIP[selectedFile.category]}
                     </span>
                   </div>
                   {selectedFile.language === 'js' && isEditableModule && (
@@ -528,7 +625,24 @@ export function CodeWorkspacePanel({
                   )}
                 </div>
 
-                {isMappedFile && previewPageNodes.length > 0 && (
+                {isMappedFile && exportProfile === 'clean-production' && (
+                  <div class="code-clean-profile-bar" role="note" data-testid="clean-production-notice">
+                    <span>
+                      Clean Production strips unused <code>data-folio-id</code> attributes from static nodes while preserving Node Logic, Extension, and Motion anchors.
+                    </span>
+                    {onChangeExportProfile && (
+                      <button
+                        type="button"
+                        class="code-text-action"
+                        onClick={() => onChangeExportProfile('studio-synced')}
+                      >
+                        Switch to Studio-Synced
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {isMappedFile && exportProfile === 'studio-synced' && previewPageNodes.length > 0 && (
                   <form class="mapped-sync-bar" onSubmit={handleApplyMapped} aria-label="Mapped Code to Canvas Sync">
                     <div class="mapped-sync-row">
                       <label class="mapped-sync-field mapped-sync-node-select">
@@ -760,6 +874,7 @@ export function CodeWorkspaceView({
       themes={themes}
       viewMode={workspace.viewMode}
       outputTarget={workspace.outputTarget}
+      exportProfile={workspace.exportProfile}
       compiled={workspace.compiled}
       selectedFile={workspace.selectedFile}
       previewHtml={workspace.previewHtml}
@@ -773,10 +888,12 @@ export function CodeWorkspaceView({
       previewPageNodes={workspace.previewPageNodes}
       mappedFeedback={workspace.mappedFeedback}
       a11yReport={workspace.a11yReport}
+      readinessReport={workspace.readinessReport}
       boneExportWarning={workspace.boneExportWarning}
       onClose={workspace.close}
       onChangeViewMode={workspace.setViewMode}
       onChangeOutputTarget={workspace.setOutputTarget}
+      onChangeExportProfile={workspace.setExportProfile}
       onSelectFile={workspace.setSelectedFilePath}
       onSelectPreviewPage={workspace.setPreviewPageId}
       onSelectPreviewTheme={workspace.setPreviewThemeId}
@@ -792,6 +909,7 @@ export function CodeWorkspaceView({
       onDeleteModule={workspace.deleteModule}
       onFocusNodeInCanvas={workspace.focusNodeInCanvas}
       onCopySelectedFile={workspace.copySelectedFile}
+      onCopyFileByPath={workspace.copyFileByPath}
       onDownloadPreviewHtml={workspace.downloadPreviewHtml}
       onDownloadProjectZip={workspace.downloadProjectZip}
       onApplyA11yFix={workspace.applyA11yFix}

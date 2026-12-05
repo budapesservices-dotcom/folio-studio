@@ -43,26 +43,25 @@
 }
 
 .code-studio-mode-bar {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.code-segmented {
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--control-bg);
 }
 
-.code-studio-mode-bar button {
+.code-segment-btn {
   border-radius: var(--radius-xs);
   color: var(--text-secondary);
 }
 
-.code-studio-mode-bar button:hover {
+.code-segment-btn:hover {
   color: var(--text-primary);
   background: var(--surface-hover);
-}
-
-.code-studio-mode-bar button.active,
-.code-studio-mode-bar button.is-active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-bright);
 }
 
 .code-studio-actions button {
@@ -78,29 +77,84 @@
   background: var(--surface-hover);
 }
 
+.code-a11y-toggle.is-clean {
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #4ade80;
+}
+
+.code-a11y-toggle.has-warnings {
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fbbf24;
+}
+
+.code-a11y-toggle.has-errors {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #f87171;
+}
+
+.code-a11y-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+}
+
+:root[data-studio-theme="light"] .code-a11y-toggle.is-clean {
+  border-color: rgba(21, 128, 61, 0.42);
+  color: #15803d;
+  background: rgba(21, 128, 61, 0.06);
+}
+
+:root[data-studio-theme="light"] .code-a11y-toggle.has-warnings {
+  border-color: rgba(180, 83, 9, 0.45);
+  color: #b45309;
+  background: rgba(180, 83, 9, 0.06);
+}
+
+:root[data-studio-theme="light"] .code-a11y-toggle.has-errors {
+  border-color: rgba(185, 28, 28, 0.45);
+  color: #b91c1c;
+  background: rgba(185, 28, 28, 0.06);
+}
+
+:root[data-studio-theme="light"] .code-a11y-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+}
+
 .code-studio-body {
   background: var(--panel);
 }
 
 .code-studio-sidebar,
+.code-file-sidebar,
 .code-file-tree {
   border-right: 1px solid var(--line);
   background: var(--panel);
 }
 
+.code-sidebar-heading,
+.code-sidebar-footer {
+  color: var(--text-secondary);
+  border-color: var(--line);
+}
+
 .code-file-item,
+.code-file-row,
 .code-file-btn {
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
 }
 
 .code-file-item:hover,
+.code-file-row:hover,
 .code-file-btn:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
 
 .code-file-item.active,
+.code-file-row.is-active,
 .code-file-btn.active,
 .code-file-btn.is-active {
   background: var(--accent-soft);
@@ -108,11 +162,28 @@
   color: var(--accent-bright);
 }
 
+.code-editor-header {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.code-editor-filepath {
+  color: var(--text-primary);
+}
+
+.code-editor-ownership {
+  color: var(--text-secondary);
+}
+
 .code-readonly-scroll,
 .code-editor-textarea {
   background: var(--control-bg);
-  color: var(--text);
+  color: var(--text-primary);
   font-family: var(--font-mono);
+}
+
+.code-line-text {
+  color: var(--text-primary);
 }
 
 .code-line-num {
@@ -250,6 +321,269 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-xs);
   color: var(--text-secondary);
+}
+
+/* --- D.2 Export Readiness Drawer & Clean Handoff --- */
+.export-readiness-drawer {
+  flex: 0 0 auto;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.readiness-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.readiness-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.readiness-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.readiness-status-text {
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.readiness-status-text.is-ready {
+  color: #22c55e;
+}
+
+.readiness-status-text.is-warnings {
+  color: #f59e0b;
+}
+
+.readiness-status-text.is-needs-attention {
+  color: #ef4444;
+}
+
+.readiness-meta-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.readiness-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.readiness-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.readiness-category-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.readiness-cat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.readiness-cat-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.readiness-cat-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+}
+
+.readiness-cat-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
+.readiness-empty {
+  margin: 10px 0 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.readiness-empty.is-pass {
+  color: #22c55e;
+}
+
+.readiness-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.readiness-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.readiness-row:last-child {
+  border-bottom: 0;
+}
+
+.readiness-severity {
+  flex: 0 0 60px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.readiness-severity.is-blocker {
+  color: #ef4444;
+}
+
+.readiness-severity.is-warning {
+  color: #f59e0b;
+}
+
+.readiness-severity.is-info {
+  color: var(--accent-bright);
+}
+
+.readiness-severity.is-pass {
+  color: #22c55e;
+}
+
+:root[data-studio-theme="light"] .readiness-status-text.is-ready,
+:root[data-studio-theme="light"] .readiness-severity.is-pass,
+:root[data-studio-theme="light"] .readiness-empty.is-pass {
+  color: #15803d;
+}
+
+:root[data-studio-theme="light"] .readiness-status-text.is-warnings,
+:root[data-studio-theme="light"] .readiness-severity.is-warning {
+  color: #b45309;
+}
+
+:root[data-studio-theme="light"] .readiness-status-text.is-needs-attention,
+:root[data-studio-theme="light"] .readiness-severity.is-blocker {
+  color: #b91c1c;
+}
+
+.readiness-row-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.readiness-row-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.readiness-row-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.readiness-row-context {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.readiness-row-msg {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.readiness-row-detail {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.readiness-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.code-clean-profile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.code-clean-profile-bar code {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.code-handoff-kind {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.code-handoff-copy-btn {
+  flex-shrink: 0;
 }
 
 /* --- E. Motion Timeline Dock --- */

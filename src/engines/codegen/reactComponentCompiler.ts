@@ -393,7 +393,9 @@ export function buildComponentFiles(
   componentsWithScopedLogic: ReadonlySet<string>,
   dynamicTransformTargets?: DynamicTransformTargets,
   interactionBindings?: ComponentInteractionBindings,
+  cleanAnchorIds?: ReadonlySet<string> | null,
 ): CompiledCodeFile[] {
+  const isCleanProduction = cleanAnchorIds !== undefined && cleanAnchorIds !== null;
   const rootClass = `folio-comp-${toKebabCase(component.name, 'component')}`;
   const compMaskPrefix = toKebabCase(componentName, 'comp');
   const eventKindsByNodeId = interactionBindings?.eventKindsByNodeId ?? new Map<string, ReadonlySet<string>>();
@@ -679,7 +681,9 @@ export function buildComponentFiles(
   const rootAttrs: string[] = [
     `className={[${escapeTsString(rootClass)}, className].filter(Boolean).join(' ')}`,
     ...(supportsScopedLogic ? ['data-folio-id={omitRootIdentity ? undefined : instanceId}'] : []),
-    `data-folio-component={omitRootIdentity ? undefined : ${escapeTsString(component.id)}}`,
+    ...(!isCleanProduction || supportsScopedLogic
+      ? [`data-folio-component={omitRootIdentity ? undefined : ${escapeTsString(component.id)}}`]
+      : []),
   ];
   for (const axisMeta of variantAxes) {
     rootAttrs.push(`${axisMeta.dataAttr}={${axisMeta.propName}}`);
@@ -734,9 +738,15 @@ export function buildComponentFiles(
     if (node.htmlId?.trim() && isSafeHtmlId(node.htmlId.trim())) {
       attrs.push(`id=${escapeTsString(node.htmlId.trim())}`);
     }
+    const shouldEmitMasterFolioId =
+      !isCleanProduction
+      || supportsScopedLogic
+      || Boolean(cleanAnchorIds?.has(node.id));
     attrs.push(
       `className=${escapeTsString(`${cls}${extraClass}`)}`,
-      supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`,
+      ...(shouldEmitMasterFolioId
+        ? [supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`]
+        : []),
       ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
     );
     const nodeEventKinds = supportsScopedLogic ? eventKindsByNodeId.get(node.id) : undefined;
@@ -913,8 +923,12 @@ export function buildComponentFiles(
         if (needsScale || slot || supportsScopedLogic) {
           const wrapperAttrs = [
             `className=${escapeTsString(cls)}`,
-            supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`,
-            `data-folio-component=${escapeTsString(node.componentId)}`,
+            ...(shouldEmitMasterFolioId
+              ? [
+                  supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`,
+                  `data-folio-component=${escapeTsString(node.componentId)}`,
+                ]
+              : []),
           ];
           if (supportsScopedLogic) {
             if (isKeyboardClickable) {
