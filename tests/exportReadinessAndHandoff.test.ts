@@ -15,12 +15,16 @@ import type {
   ImageNode,
   LogicGraph,
 } from '../src/core/document/types';
+import { validateProject } from '../src/core/document/validation';
 import {
+  analyzeReactLogicUsage,
   auditProjectExportReadiness,
   buildCompiledProjectBundle,
   compileFolioProject,
   generateDeveloperHandoffMarkdown,
   generateW3cDesignTokensJson,
+  type CompiledCodeFileLanguage,
+  type ExportReadinessReport,
 } from '../src/engines/codegen';
 import type { ZipArchiveEntry } from '../src/engines/codegen/zipArchive';
 
@@ -358,5 +362,94 @@ describe('Export Readiness & Clean Developer Handoff', () => {
     });
     expect(readZipEntryText(reactZip.entries, 'HANDOFF.md')).toContain('React + TypeScript + Vite');
     expect(() => JSON.parse(readZipEntryText(reactZip.entries, 'tokens.json'))).not.toThrow();
+  });
+
+  it('emits HANDOFF.md (markdown) and tokens.json (json) from compileFolioProject without widening storage CodeModuleLanguage', () => {
+    const { project } = makeRichProjectFixture();
+
+    const compiledReact = compileFolioProject(project, {
+      target: 'react',
+      exportProfile: 'clean-production',
+    });
+    const handoffFile = compiledReact.files.find((f) => f.path === 'HANDOFF.md');
+    const tokensFile = compiledReact.files.find((f) => f.path === 'tokens.json');
+    expect(handoffFile).toBeDefined();
+    expect(tokensFile).toBeDefined();
+    const handoffLang: CompiledCodeFileLanguage | undefined = handoffFile?.language;
+    const tokensLang: CompiledCodeFileLanguage | undefined = tokensFile?.language;
+    expect(handoffLang).toBe('markdown');
+    expect(tokensLang).toBe('json');
+    expect(handoffFile?.content).toContain('Clean Production');
+    expect(() => JSON.parse(tokensFile?.content ?? '')).not.toThrow();
+
+    // Storage CodeModuleRecord.language remains strictly 'html' | 'css' | 'tsx' | 'ts' | 'js'
+    const invalidJsonModuleProject = structuredClone(project);
+    invalidJsonModuleProject.codeModules = [
+      ...(invalidJsonModuleProject.codeModules ?? []),
+      {
+        id: 'mod-invalid-json',
+        path: 'custom/tokens.json',
+        language: 'json' as unknown as 'ts',
+        mapping: 'custom',
+        content: '{}',
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+    expect(validateProject(invalidJsonModuleProject).ok).toBe(false);
+
+    const invalidMarkdownModuleProject = structuredClone(project);
+    invalidMarkdownModuleProject.codeModules = [
+      ...(invalidMarkdownModuleProject.codeModules ?? []),
+      {
+        id: 'mod-invalid-md',
+        path: 'custom/notes.md',
+        language: 'markdown' as unknown as 'ts',
+        mapping: 'custom',
+        content: '# Notes',
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+    expect(validateProject(invalidMarkdownModuleProject).ok).toBe(false);
+  });
+
+  it('exposes Export Readiness and React Logic Analyzer public APIs through src/engines/codegen/index.ts', () => {
+    const { project } = makeRichProjectFixture();
+    const report: ExportReadinessReport = auditProjectExportReadiness(project, { target: 'react' });
+    expect(report.pageCount).toBe(2);
+    expect(report.status).toBe('needs-attention');
+
+    const flags = analyzeReactLogicUsage({
+      graphs: [
+        {
+          id: 'g-1',
+          nodes: [
+            { id: 'e1', type: 'event.on-click', data: { targetNodeId: 'btn-1' } },
+            { id: 'a1', type: 'action.set-text', data: { targetNodeId: 'lbl-1', text: 'Done' } },
+          ],
+          connections: [
+            { sourceNodeId: 'e1', sourcePortId: 'exec', targetNodeId: 'a1', targetPortId: 'exec' },
+          ],
+        },
+      ],
+      variableTypes: {},
+      variablePersist: {},
+      variableComputed: {},
+      hasSetLayerTimingFns: false,
+      hasToastAction: false,
+      hasThemeAction: false,
+      hasNavigation: false,
+      hasAnimationAction: false,
+      hasVariantTargets: false,
+      usesLiveHttp: false,
+      usesStorage: false,
+      usesComputed: false,
+      needsDomTargetLookup: false,
+      needsFindFolioEl: false,
+    });
+    expect(flags.usedNodeTypes.has('event.on-click')).toBe(true);
+    expect(flags.usedNodeTypes.has('action.set-text')).toBe(true);
+    expect(flags.usesHttp).toBe(false);
+    expect(flags.usesDelay).toBe(false);
+    expect(flags.usesRegex).toBe(false);
   });
 });

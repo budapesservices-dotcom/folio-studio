@@ -409,17 +409,29 @@ describe('P1 Deep Audit Fixes', () => {
         type: 'flow.loop-timer',
         data: { mode: 'interval-start', timerId: 'poll', intervalMs: 500 },
       });
+      const regexCond = createLogicNode({
+        id: 'cond-regex',
+        type: 'logic.condition',
+        data: { mode: 'regex', pattern: '^[a-z]+$', left: 'abc' },
+      });
+      const regexBranch = createLogicNode({
+        id: 'br-regex',
+        type: 'logic.branch',
+        data: {},
+      });
       project.logicGraphs.push(
         createLogicGraph({
           id: 'g-parity',
           name: 'Parity Graph',
           scope: 'page',
           targetId: page.id,
-          nodes: [evOutside, evScroll, nav, delay, loopTimer],
+          nodes: [evOutside, evScroll, nav, delay, loopTimer, regexCond, regexBranch],
           connections: [
             createLogicConnection({ id: 'p1', sourceNodeId: evOutside.id, sourcePortId: 'exec', targetNodeId: nav.id, targetPortId: 'exec' }),
             createLogicConnection({ id: 'p2', sourceNodeId: nav.id, sourcePortId: 'next', targetNodeId: delay.id, targetPortId: 'exec' }),
             createLogicConnection({ id: 'p3', sourceNodeId: delay.id, sourcePortId: 'next', targetNodeId: loopTimer.id, targetPortId: 'exec' }),
+            createLogicConnection({ id: 'p4', sourceNodeId: loopTimer.id, sourcePortId: 'tick', targetNodeId: regexBranch.id, targetPortId: 'exec' }),
+            createLogicConnection({ id: 'p5', sourceNodeId: regexCond.id, sourcePortId: 'result', targetNodeId: regexBranch.id, targetPortId: 'condition' }),
           ],
         }),
       );

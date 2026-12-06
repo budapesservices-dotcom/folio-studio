@@ -389,8 +389,7 @@ describe('P1 Two-Way Canvas Editing, Resizable Component Canvas, Device-Fit Prev
     ];
 
     const freeformCompiled = compilePageHtmlCss(freeformProject, freeformPage);
-    expect(freeformCompiled.cssFile.content).toContain('@media (max-width: 1439px)');
-    expect(freeformCompiled.cssFile.content).toContain('@media (min-width: 1441px)');
+    expect(freeformCompiled.cssFile.content).toContain('@media (max-width: 1439px), (min-width: 1441px)');
     const previewHtml = buildLivePreviewHtml(freeformProject);
     expect(previewHtml).toContain('min-height: 100dvh;');
     expect(previewHtml).toContain('overflow-x: hidden;');

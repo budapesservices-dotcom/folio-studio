@@ -25,10 +25,12 @@ export function getStudioPortalContainer(): HTMLElement | null {
  * modals seamlessly re-host into or out of the fullscreen Top Layer.
  */
 export function useStudioPortalContainer(): HTMLElement | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
   const [container, setContainer] = useState<HTMLElement | null>(() => getStudioPortalContainer());
 
   useEffect(() => {
-    if (typeof document === 'undefined') return;
     const syncContainer = () => {
       const next = getStudioPortalContainer();
       setContainer((prev) => (prev === next ? prev : next));

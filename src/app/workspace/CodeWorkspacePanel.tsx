@@ -14,9 +14,12 @@ import type {
   CodeOutputTarget,
   CompiledCodeFile,
   CompiledProjectOutput,
+  ExportCodeProfile,
+  ExportReadinessReport,
   MappedNodeEditPatch,
 } from '../../engines/codegen';
 import type { BoneAnimationExportWarning } from '../../engines/animation/videoExport';
+import { ExportReadinessDrawer } from './ExportReadinessDrawer';
 import { LivePreviewPane } from './LivePreviewPane';
 import { StudioIcon } from './StudioIcon';
 import { StudioContextMenu, type StudioContextMenuItem } from './StudioContextMenu';
@@ -29,6 +32,7 @@ export interface CodeWorkspacePanelProps {
   themes: readonly DesignThemeDefinition[];
   viewMode: CodeWorkspaceViewMode;
   outputTarget: CodeOutputTarget;
+  exportProfile?: ExportCodeProfile;
   compiled: CompiledProjectOutput;
   selectedFile: CompiledCodeFile | null;
   previewHtml: string;
@@ -42,10 +46,12 @@ export interface CodeWorkspacePanelProps {
   previewPageNodes: readonly DesignNode[];
   mappedFeedback: MappedSyncFeedback | null;
   a11yReport?: A11yAuditReport;
+  exportReadinessReport?: ExportReadinessReport;
   boneExportWarning?: BoneAnimationExportWarning | null;
   onClose: () => void;
   onChangeViewMode: (mode: CodeWorkspaceViewMode) => void;
   onChangeOutputTarget: (target: CodeOutputTarget) => void;
+  onChangeExportProfile?: (profile: ExportCodeProfile) => void;
   onSelectFile: (path: string) => void;
   onSelectPreviewPage: (pageId: string) => void;
   onSelectPreviewTheme: (themeId: string) => void;
@@ -59,11 +65,11 @@ export interface CodeWorkspacePanelProps {
   onUpdateModuleContent: (moduleId: string, content: string) => void;
   onCommitModuleEdit?: () => void;
   onDeleteModule: (moduleId: string) => void;
-  onFocusNodeInCanvas: (nodeId: string) => void;
+  onFocusNodeInCanvas: (nodeId: string, pageId?: string) => void;
   onCopySelectedFile: () => void;
   onDownloadPreviewHtml: () => void;
   onDownloadProjectZip?: () => void;
-  onApplyA11yFix?: (fix: A11yQuickFix) => void;
+  onApplyA11yFix?: (fix: A11yQuickFix, pageId?: string) => void;
   onApplyAllA11yFixes?: () => void;
 }
 
@@ -88,6 +94,7 @@ export function CodeWorkspacePanel({
   themes,
   viewMode,
   outputTarget,
+  exportProfile = 'studio-synced',
   compiled,
   selectedFile,
   previewHtml,
@@ -101,10 +108,12 @@ export function CodeWorkspacePanel({
   previewPageNodes,
   mappedFeedback,
   a11yReport,
+  exportReadinessReport,
   boneExportWarning,
   onClose,
   onChangeViewMode,
   onChangeOutputTarget,
+  onChangeExportProfile,
   onSelectFile,
   onSelectPreviewPage,
   onSelectPreviewTheme,
@@ -130,6 +139,7 @@ export function CodeWorkspacePanel({
   const [ariaDraft, setAriaDraft] = useState('');
   const [hrefDraft, setHrefDraft] = useState('');
   const [auditOpen, setAuditOpen] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -257,9 +267,55 @@ export function CodeWorkspacePanel({
               React TSX
             </button>
           </div>
+
+          {onChangeExportProfile && (
+            <div class="code-segmented" role="group" aria-label="Export code cleanliness profile">
+              <button
+                type="button"
+                class={`code-segment-btn ${exportProfile === 'studio-synced' ? 'is-active' : ''}`}
+                aria-pressed={exportProfile === 'studio-synced'}
+                title="Preserve data-folio-id on all mapped nodes for Code ↔ Canvas sync"
+                onClick={() => onChangeExportProfile('studio-synced')}
+              >
+                Studio Sync
+              </button>
+              <button
+                type="button"
+                class={`code-segment-btn ${exportProfile === 'clean-production' ? 'is-active' : ''}`}
+                aria-pressed={exportProfile === 'clean-production'}
+                title="Strip unused data-folio-id from static elements while keeping Logic & Extension anchors"
+                onClick={() => onChangeExportProfile('clean-production')}
+              >
+                Clean Prod
+              </button>
+            </div>
+          )}
         </div>
 
         <div class="code-studio-actions">
+          {exportReadinessReport && (
+            <button
+              type="button"
+              class={`code-text-action code-a11y-toggle${readinessOpen ? ' is-active' : ''}${exportReadinessReport.blockerCount > 0 ? ' has-errors' : exportReadinessReport.warningCount > 0 ? ' has-warnings' : ' is-clean'}`}
+              aria-pressed={readinessOpen}
+              aria-label="Toggle Export Readiness Inspector"
+              data-testid="code-workspace-readiness-toggle"
+              title={`Export Readiness: ${exportReadinessReport.blockerCount} blockers, ${exportReadinessReport.warningCount} warnings, ${exportReadinessReport.tokenCoveragePercent}% token coverage`}
+              onClick={() => {
+                setReadinessOpen((openState) => {
+                  const next = !openState;
+                  if (next) setAuditOpen(false);
+                  return next;
+                });
+              }}
+            >
+              {exportReadinessReport.blockerCount > 0
+                ? `Readiness · ${exportReadinessReport.blockerCount}`
+                : exportReadinessReport.warningCount > 0
+                  ? `Readiness · ${exportReadinessReport.warningCount}`
+                  : 'Readiness · Ready'}
+            </button>
+          )}
           {a11yReport && (
             <button
               type="button"
@@ -267,7 +323,13 @@ export function CodeWorkspacePanel({
               aria-pressed={auditOpen}
               aria-label="Toggle Accessibility Audit"
               title={`WCAG 2.1 AA & semantic audit score: ${a11yReport.score}/100`}
-              onClick={() => setAuditOpen((openState) => !openState)}
+              onClick={() => {
+                setAuditOpen((openState) => {
+                  const next = !openState;
+                  if (next) setReadinessOpen(false);
+                  return next;
+                });
+              }}
             >
               {a11yReport.issues.length > 0 ? `A11y · ${a11yReport.issues.length}` : 'A11y · Pass'}
             </button>
@@ -315,6 +377,17 @@ export function CodeWorkspacePanel({
         >
           {boneExportWarning.message}
         </div>
+      )}
+
+      {!previewFullscreen && readinessOpen && exportReadinessReport && (
+        <ExportReadinessDrawer
+          report={exportReadinessReport}
+          onClose={() => setReadinessOpen(false)}
+          onFocusNode={onFocusNodeInCanvas}
+          onApplyA11yFix={onApplyA11yFix}
+          onApplyAllA11yFixes={onApplyAllA11yFixes}
+          onExportZip={onDownloadProjectZip}
+        />
       )}
 
       {!previewFullscreen && auditOpen && a11yReport && (
@@ -760,6 +833,7 @@ export function CodeWorkspaceView({
       themes={themes}
       viewMode={workspace.viewMode}
       outputTarget={workspace.outputTarget}
+      exportProfile={workspace.exportProfile}
       compiled={workspace.compiled}
       selectedFile={workspace.selectedFile}
       previewHtml={workspace.previewHtml}
@@ -773,10 +847,12 @@ export function CodeWorkspaceView({
       previewPageNodes={workspace.previewPageNodes}
       mappedFeedback={workspace.mappedFeedback}
       a11yReport={workspace.a11yReport}
+      exportReadinessReport={workspace.exportReadinessReport}
       boneExportWarning={workspace.boneExportWarning}
       onClose={workspace.close}
       onChangeViewMode={workspace.setViewMode}
       onChangeOutputTarget={workspace.setOutputTarget}
+      onChangeExportProfile={workspace.setExportProfile}
       onSelectFile={workspace.setSelectedFilePath}
       onSelectPreviewPage={workspace.setPreviewPageId}
       onSelectPreviewTheme={workspace.setPreviewThemeId}

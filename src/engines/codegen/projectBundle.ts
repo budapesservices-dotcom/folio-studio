@@ -10,7 +10,6 @@ import {
   extractAssetBinaryBytesSync,
   getAssetBundlePath,
 } from '../../core/persistence/assetStore';
-import { compileHandoffMarkdownFile, compileTokensJsonFile } from './handoff';
 import { compileFolioProject } from './index';
 import { escapeAttr, escapeHtml, toKebabCase, toPageFileSlug } from './sanitize';
 import type { CodeOutputTarget, ExportCodeProfile } from './types';
@@ -562,7 +561,7 @@ function buildReactScaffoldEntries(
           `    <link rel="stylesheet" href="${escapeAttr(googleFontsUrl)}" />`,
         ]
       : []),
-    '    <style>*, *::before, *::after { box-sizing: border-box; } html, body { margin: 0; padding: 0; min-height: 100%; overflow-x: hidden; }</style>',
+    '    <style>*, *::before, *::after { box-sizing: border-box; } html, body { margin: 0; padding: 0; min-height: 100%; overflow-x: hidden; background: var(--surface-canvas, #f5f2ec); color: var(--text-primary, #1d1f28); }</style>',
     '    <script>',
     '      (function(){',
     '        var params=new URLSearchParams(window.location.search);',
@@ -740,13 +739,6 @@ export function buildCompiledProjectBundle(
   for (const item of scaffold) {
     entryMap.set(item.path, item);
   }
-  const handoffFile = compileHandoffMarkdownFile(project, {
-    target: options.target,
-    exportProfile: options.exportProfile,
-  });
-  const tokensJsonFile = compileTokensJsonFile(project);
-  entryMap.set(handoffFile.path, { path: handoffFile.path, content: handoffFile.content });
-  entryMap.set(tokensJsonFile.path, { path: tokensJsonFile.path, content: tokensJsonFile.content });
   for (const file of compiled.files) {
     // Compiled files & user modules always take precedence over scaffold placeholders
     entryMap.set(file.path, { path: file.path, content: file.content });

@@ -39,7 +39,19 @@ export function buildVariantHiddenDeclarations(
   const axisByPropName = new Map(variantAxes.map((axis) => [axis.propName, axis]));
   const lines: string[] = [];
   const varByNodeId = new Map<string, string>();
+  const varByExpr = new Map<string, string>();
   let counter = 0;
+
+  const allocConstExprVar = (targetId: string, expr: string) => {
+    let varName = varByExpr.get(expr);
+    if (!varName) {
+      counter += 1;
+      varName = `isHidden_${counter}`;
+      varByExpr.set(expr, varName);
+      lines.push(`  const ${varName} = ${expr};`);
+    }
+    varByNodeId.set(targetId, varName);
+  };
 
   for (const [targetId, rules] of variantVisRulesByNodeId.entries()) {
     const targetNode = masterNodeById.get(targetId);
@@ -68,22 +80,19 @@ export function buildVariantHiddenDeclarations(
         // Node is never hidden in any variant option — omit dead code completely.
         if (hiddenLabels.length === 0) continue;
 
-        counter += 1;
-        const varName = `isHidden_${counter}`;
-        varByNodeId.set(targetId, varName);
-
+        let expr: string;
         if (visibleLabels.length === 0) {
-          lines.push(`  const ${varName} = true;`);
+          expr = 'true';
         } else if (hiddenLabels.length === 1) {
-          lines.push(`  const ${varName} = ${propName} === ${escapeTsString(hiddenLabels[0])};`);
+          expr = `${propName} === ${escapeTsString(hiddenLabels[0])}`;
         } else if (visibleLabels.length === 1) {
-          lines.push(`  const ${varName} = ${propName} !== ${escapeTsString(visibleLabels[0])};`);
+          expr = `${propName} !== ${escapeTsString(visibleLabels[0])}`;
         } else {
-          const cond = hiddenLabels
+          expr = hiddenLabels
             .map((label) => `${propName} === ${escapeTsString(label)}`)
             .join(' || ');
-          lines.push(`  const ${varName} = ${cond};`);
         }
+        allocConstExprVar(targetId, expr);
         continue;
       }
 
@@ -96,23 +105,20 @@ export function buildVariantHiddenDeclarations(
         .filter(([, hidden]) => !hidden)
         .map(([label]) => label);
 
-      counter += 1;
-      const varName = `isHidden_${counter}`;
-      varByNodeId.set(targetId, varName);
-
+      let expr: string;
       if (!baseHidden) {
         const cond = hiddenLabels
           .map((label) => `${propName} === ${escapeTsString(label)}`)
           .join(' || ');
-        lines.push(`  const ${varName} = ${cond || 'false'};`);
+        expr = cond || 'false';
       } else if (visibleLabels.length > 0) {
-        const cond = visibleLabels
+        expr = visibleLabels
           .map((label) => `${propName} !== ${escapeTsString(label)}`)
           .join(' && ');
-        lines.push(`  const ${varName} = ${cond};`);
       } else {
-        lines.push(`  const ${varName} = true;`);
+        expr = 'true';
       }
+      allocConstExprVar(targetId, expr);
       continue;
     }
 

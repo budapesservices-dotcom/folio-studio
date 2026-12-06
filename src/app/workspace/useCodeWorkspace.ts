@@ -17,6 +17,7 @@ import {
   applyA11yQuickFixToNode,
   applyMappedNodeEdit,
   auditPageAccessibility,
+  auditProjectExportReadiness,
   buildCompiledProjectBundle,
   buildLivePreviewHtml,
   compileFolioProject,
@@ -27,6 +28,8 @@ import {
   type CodeOutputTarget,
   type CompiledCodeFile,
   type CompiledProjectOutput,
+  type ExportCodeProfile,
+  type ExportReadinessReport,
   type MappedNodeEditPatch,
 } from '../../engines/codegen';
 import {
@@ -65,6 +68,7 @@ export interface UseCodeWorkspaceResult {
   open: boolean;
   viewMode: CodeWorkspaceViewMode;
   outputTarget: CodeOutputTarget;
+  exportProfile: ExportCodeProfile;
   selectedFilePath: string;
   selectedFile: CompiledCodeFile | null;
   compiled: CompiledProjectOutput;
@@ -79,11 +83,13 @@ export interface UseCodeWorkspaceResult {
   previewPageNodes: readonly DesignNode[];
   mappedFeedback: MappedSyncFeedback | null;
   a11yReport: A11yAuditReport;
+  exportReadinessReport: ExportReadinessReport;
   boneExportWarning: BoneAnimationExportWarning | null;
   toggleOpen: () => void;
   close: () => void;
   setViewMode: (mode: CodeWorkspaceViewMode) => void;
   setOutputTarget: (target: CodeOutputTarget) => void;
+  setExportProfile: (profile: ExportCodeProfile) => void;
   setSelectedFilePath: (path: string) => void;
   setPreviewPageId: (pageId: string) => void;
   setPreviewThemeId: (themeId: string) => void;
@@ -97,11 +103,11 @@ export interface UseCodeWorkspaceResult {
   updateModuleContent: (moduleId: string, content: string) => void;
   commitModuleEdit: () => void;
   deleteModule: (moduleId: string) => void;
-  focusNodeInCanvas: (nodeId: string) => void;
+  focusNodeInCanvas: (nodeId: string, pageId?: string) => void;
   copySelectedFile: () => void;
   downloadPreviewHtml: () => void;
   downloadProjectZip: () => void;
-  applyA11yFix: (fix: A11yQuickFix) => void;
+  applyA11yFix: (fix: A11yQuickFix, pageId?: string) => void;
   applyAllA11yFixes: () => void;
 }
 
@@ -124,6 +130,7 @@ export function useCodeWorkspace({
   const open = controlledOpen ?? internalOpen;
   const [viewMode, setViewMode] = useState<CodeWorkspaceViewMode>(initialViewMode);
   const [outputTarget, setOutputTarget] = useState<CodeOutputTarget>('html-css');
+  const [exportProfile, setExportProfile] = useState<ExportCodeProfile>('studio-synced');
   const [selectedFilePath, setSelectedFilePath] = useState<string>('');
   const [previewPageId, setPreviewPageId] = useState<string>(initialPageId ?? activePage.id);
   const [previewThemeId, setPreviewThemeId] = useState<string>(designTokens.activeThemeId);
@@ -206,12 +213,14 @@ export function useCodeWorkspace({
     target: CodeOutputTarget,
     pageId: string,
     themeId: string,
+    profile: ExportCodeProfile,
   ): CompiledProjectOutput =>
     compileFolioProject(proj, {
       target,
       pageId,
       themeId,
       includeAllPages: true,
+      exportProfile: profile,
     });
 
   const compilePreviewSnapshot = (
@@ -228,7 +237,7 @@ export function useCodeWorkspace({
 
   const [compiled, setCompiled] = useState<CompiledProjectOutput>(() =>
     open
-      ? compileProjectSnapshot(project, outputTarget, previewPage.id, previewThemeId)
+      ? compileProjectSnapshot(project, outputTarget, previewPage.id, previewThemeId, exportProfile)
       : {
           target: outputTarget,
           activePageId: previewPage.id,
@@ -261,6 +270,7 @@ export function useCodeWorkspace({
   const prevCompileContextRef = useRef({
     open,
     outputTarget,
+    exportProfile,
     pageId: previewPage.id,
     themeId: previewThemeId,
     includeCustomScripts,
@@ -275,6 +285,7 @@ export function useCodeWorkspace({
     const explicitControlChanged =
       prev.open !== open ||
       prev.outputTarget !== outputTarget ||
+      prev.exportProfile !== exportProfile ||
       prev.pageId !== previewPage.id ||
       prev.themeId !== previewThemeId ||
       prev.includeCustomScripts !== includeCustomScripts ||
@@ -285,6 +296,7 @@ export function useCodeWorkspace({
     prevCompileContextRef.current = {
       open,
       outputTarget,
+      exportProfile,
       pageId: previewPage.id,
       themeId: previewThemeId,
       includeCustomScripts,
@@ -309,7 +321,15 @@ export function useCodeWorkspace({
     scheduler.schedule(
       delayMs,
       () => {
-        setCompiled(compileProjectSnapshot(project, outputTarget, previewPage.id, previewThemeId));
+        setCompiled(
+          compileProjectSnapshot(
+            project,
+            outputTarget,
+            previewPage.id,
+            previewThemeId,
+            exportProfile,
+          ),
+        );
         if (shouldRenderPreview) {
           setPreviewHtml(
             compilePreviewSnapshot(project, previewPage.id, previewThemeId, includeCustomScripts),
@@ -322,6 +342,7 @@ export function useCodeWorkspace({
     open,
     project,
     outputTarget,
+    exportProfile,
     previewPage.id,
     previewPage.document.nodes.length,
     previewThemeId,
@@ -401,6 +422,34 @@ export function useCodeWorkspace({
         undeterminedChecks: [],
       },
     [syncA11yReport, asyncA11yReport, previewPage.id, previewPage.name],
+  );
+
+  const exportReadinessReport = useMemo<ExportReadinessReport>(
+    () =>
+      open
+        ? auditProjectExportReadiness(project, {
+            target: outputTarget,
+            themeId: previewThemeId,
+          })
+        : {
+            projectName: project.metadata.name,
+            target: outputTarget,
+            status: 'ready',
+            score: 100,
+            pageCount: project.pages.length,
+            componentCount: project.components.length,
+            blockerCount: 0,
+            warningCount: 0,
+            infoCount: 0,
+            passedCount: 0,
+            tokenCoveragePercent: 100,
+            boundPropertyCount: 0,
+            bindablePropertyCount: 0,
+            fixableA11yCount: 0,
+            categories: [],
+            items: [],
+          },
+    [open, project, outputTarget, previewThemeId],
   );
 
   const mappedTargetNode = useMemo(
@@ -517,8 +566,12 @@ export function useCodeWorkspace({
     }
   };
 
-  const focusNodeInCanvas = (nodeId: string) => {
-    ensurePreviewPageActive();
+  const focusNodeInCanvas = (nodeId: string, pageId?: string) => {
+    const targetPage =
+      (pageId ? project.pages.find((page) => page.id === pageId) : undefined) ?? previewPage;
+    if (project.activePageId !== targetPage.id) {
+      mainCommandClient.setActivePage(targetPage.id, 'Switch to mapped page');
+    }
     mainCommandClient.selectNodes([nodeId], 'Select mapped node from Code Studio');
     onJumpToCanvasNode?.(nodeId);
     if (controlledOpen !== undefined) {
@@ -526,7 +579,7 @@ export function useCodeWorkspace({
     } else {
       setInternalOpen(false);
     }
-    const target = previewPageNodes.find((node) => node.id === nodeId);
+    const target = targetPage.document.nodes.find((node) => node.id === nodeId);
     onNotice(target ? `Focused "${target.name}" on Canvas.` : 'Focused node on Canvas.');
   };
 
@@ -611,6 +664,7 @@ export function useCodeWorkspace({
           target: outputTarget,
           pageId: previewPage.id,
           themeId: previewThemeId,
+          exportProfile,
         });
         const zipBuffer = new Uint8Array(bundle.zipBytes).buffer;
         const blob = new Blob([zipBuffer], { type: 'application/zip' });
@@ -636,13 +690,17 @@ export function useCodeWorkspace({
     })();
   };
 
-  const applyA11yFix = (fix: A11yQuickFix) => {
-    const targetNode = previewPage.document.nodes.find((item) => item.id === fix.nodeId);
+  const applyA11yFix = (fix: A11yQuickFix, pageId?: string) => {
+    const targetPage =
+      (pageId ? project.pages.find((page) => page.id === pageId) : undefined) ?? previewPage;
+    const targetNode = targetPage.document.nodes.find((item) => item.id === fix.nodeId);
     if (!targetNode) {
       onNotice('Target layer no longer exists on this page.');
       return;
     }
-    ensurePreviewPageActive();
+    if (project.activePageId !== targetPage.id) {
+      mainCommandClient.setActivePage(targetPage.id, 'Switch to mapped page');
+    }
     const updatedNode = applyA11yQuickFixToNode(targetNode, fix);
     const result = mainCommandClient.replaceNode(updatedNode, fix.description);
     if (result.status === 'rejected') {
@@ -697,6 +755,7 @@ export function useCodeWorkspace({
     open,
     viewMode,
     outputTarget,
+    exportProfile,
     selectedFilePath,
     selectedFile,
     compiled,
@@ -711,6 +770,7 @@ export function useCodeWorkspace({
     previewPageNodes,
     mappedFeedback,
     a11yReport,
+    exportReadinessReport,
     boneExportWarning,
     toggleOpen: () => {
       if (controlledOpen !== undefined) {
@@ -729,6 +789,7 @@ export function useCodeWorkspace({
     },
     setViewMode,
     setOutputTarget,
+    setExportProfile,
     setSelectedFilePath: (path) => {
       commitModuleEdit();
       setSelectedFilePath(path);

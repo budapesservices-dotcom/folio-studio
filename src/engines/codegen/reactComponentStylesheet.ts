@@ -23,6 +23,10 @@ import {
   toCssClassName,
   toKebabCase,
 } from './sanitize';
+import {
+  buildSurface3DInteractiveActiveRule,
+  buildSurface3DSpecularOverlayRule,
+} from '../effects3d';
 import type { CodeMappingEntry, CompiledCodeFile } from './types';
 
 export interface VariantAxisMeta {
@@ -198,6 +202,21 @@ export function buildComponentStylesheet(
         endLine,
         selector,
       });
+    }
+
+    const surface3dOverlayRule = buildSurface3DSpecularOverlayRule(selector, node.surface3d, node.type);
+    if (surface3dOverlayRule) {
+      lines.push(`${surface3dOverlayRule.selector} {`);
+      for (const decl of surface3dOverlayRule.declarations) lines.push(`  ${decl}`);
+      lines.push('}');
+      lines.push('');
+    }
+    const surface3dActiveRule = buildSurface3DInteractiveActiveRule(selector, node.surface3d);
+    if (surface3dActiveRule) {
+      lines.push(`${surface3dActiveRule.selector} {`);
+      for (const decl of surface3dActiveRule.declarations) lines.push(`  ${decl}`);
+      lines.push('}');
+      lines.push('');
     }
 
     const pseudoRules = buildNodePseudoStateCssRules(node, selector);

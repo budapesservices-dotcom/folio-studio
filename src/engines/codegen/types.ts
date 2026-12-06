@@ -7,6 +7,7 @@ import type {
 
 export type CodeOutputTarget = 'html-css' | 'react';
 export type ExportCodeProfile = 'studio-synced' | 'clean-production';
+export type CompiledCodeFileLanguage = CodeModuleLanguage | 'json' | 'markdown';
 
 export interface CodeMappingEntry {
   nodeId: string;
@@ -22,7 +23,7 @@ export interface CodeMappingEntry {
 export interface CompiledCodeFile {
   id: string;
   path: string;
-  language: CodeModuleLanguage;
+  language: CompiledCodeFileLanguage;
   category: CodeMappingCategory;
   readOnly: boolean;
   content: string;

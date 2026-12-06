@@ -56,6 +56,7 @@ import {
 import { buildLivePreviewBoneRigScript } from '../animation/boneRigCodegen';
 import { buildLivePreviewStateMachineScript } from '../animation/stateMachineCodegen';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
+import { computeAutoPageHeightDetails } from '../canvas/pageHeight';
 import {
   buildNodeMediaFillCssRules,
   buildNodeMediaFillHtmlLines,
@@ -324,6 +325,7 @@ export function compilePageHtmlCss(
   const pageClass = `folio-page-${slug}`;
   const docWidth = Math.max(1, roundCss(page.document.width));
   const docHeight = Math.max(1, roundCss(page.document.height));
+  const heightMetrics = computeAutoPageHeightDetails(page.document, { nodesOverride: solvedNodes });
   const hasExplicitBreakpoints = solvedNodes.some((node) => Boolean(node.responsive?.tablet || node.responsive?.mobile));
   const hasAllResponsiveRoots =
     roots.length > 0
@@ -342,18 +344,34 @@ export function compilePageHtmlCss(
   const hasResponsiveDesign = hasExplicitBreakpoints || hasAllResponsiveRoots || hasFullWidthFluidRoot;
   const hasRootAutoLayout = false;
 
+  if (!skipInstanceChildrenCss) {
+    pushCssRule(cssLines, 'html, body', [
+      'margin: 0;',
+      'padding: 0;',
+      'background: var(--surface-canvas, #f5f2ec);',
+      'color: var(--text-primary, #1d1f28);',
+    ]);
+  }
+
   pushCssRule(
     cssLines,
     `.${pageClass}, .${pageClass} *, .${pageClass} *::before, .${pageClass} *::after`,
     ['box-sizing: border-box;'],
   );
 
+  const pageHeightDecls: string[] =
+    heightMetrics.mode === 'auto'
+      ? hasAllResponsiveRoots
+        ? [`min-height: ${Math.max(1, roundCss(heightMetrics.minHeight))}px;`, 'height: auto;']
+        : [`min-height: ${Math.max(1, roundCss(heightMetrics.effectiveHeight))}px;`]
+      : [`min-height: ${docHeight}px;`];
+
   pushCssRule(cssLines, `.${pageClass}`, [
     'position: relative;',
     hasResponsiveDesign ? 'width: 100%;' : `width: ${docWidth}px;`,
     hasResponsiveDesign ? 'max-width: none;' : `max-width: ${docWidth}px;`,
-    `min-height: ${docHeight}px;`,
-    ...(hasResponsiveDesign ? ['min-height: 100dvh;'] : []),
+    ...pageHeightDecls,
+    ...(hasResponsiveDesign && heightMetrics.mode !== 'auto' ? ['min-height: 100dvh;'] : []),
     'margin: 0 auto;',
     `background: ${sanitizeCssValue(page.document.background, '#ffffff')};`,
     'overflow-x: clip;',
@@ -1076,22 +1094,9 @@ export function compilePageHtmlCss(
   }
 
   if (!hasResponsiveDesign && docWidth > 320) {
-    cssLines.push(`@media (max-width: ${Math.max(320, Math.floor(docWidth) - 1)}px) {`);
-    cssLines.push(`  .${pageClass} {`);
-    cssLines.push(`    width: ${docWidth}px;`);
-    cssLines.push('    max-width: none;');
-    cssLines.push('    margin: 0;');
-    cssLines.push('    transform-origin: top left;');
-    cssLines.push(`    zoom: tan(atan2(100vw, ${docWidth}px));`);
-    cssLines.push('  }');
-    cssLines.push('  @supports not (zoom: 1) {');
-    cssLines.push(`    .${pageClass} {`);
-    cssLines.push(`      transform: scale(tan(atan2(100vw, ${docWidth}px)));`);
-    cssLines.push('    }');
-    cssLines.push('  }');
-    cssLines.push('}');
-    cssLines.push('');
-    cssLines.push(`@media (min-width: ${Math.floor(docWidth) + 1}px) {`);
+    const maxViewportW = Math.max(320, Math.floor(docWidth) - 1);
+    const minViewportW = Math.floor(docWidth) + 1;
+    cssLines.push(`@media (max-width: ${maxViewportW}px), (min-width: ${minViewportW}px) {`);
     cssLines.push(`  .${pageClass} {`);
     cssLines.push(`    width: ${docWidth}px;`);
     cssLines.push('    max-width: none;');
@@ -1131,6 +1136,18 @@ export function compilePageHtmlCss(
     assetMode === 'bundle' && !skipInstanceChildrenCss
       ? buildLivePreviewBoneRigScript(project, page)
       : null;
+  const bundleMorphScript =
+    assetMode === 'bundle' && !skipInstanceChildrenCss
+      ? buildLivePreviewMorphScript(project, page)
+      : null;
+  const bundleStateMachineScript =
+    assetMode === 'bundle' && !skipInstanceChildrenCss
+      ? buildLivePreviewStateMachineScript(project, page)
+      : null;
+  const bundleLogicScript =
+    assetMode === 'bundle' && !skipInstanceChildrenCss
+      ? buildLivePreviewLogicScript(project, page)
+      : null;
 
   const pageHasInteractive3D = hasAnyInteractive3DNode(solvedNodes, componentsById);
   const interactive3DScriptBlock = pageHasInteractive3D
@@ -1141,14 +1158,22 @@ export function compilePageHtmlCss(
       ]
     : [];
 
+  const wrapInlineScriptBlock = (scriptSource: string | null): string[] =>
+    scriptSource
+      ? ['  <script>', ...scriptSource.split('\n'), '  </script>']
+      : [];
+
   const pageHtmlContent = [
     ...htmlPreambleLines,
     ...htmlBodyLines,
     '  </main>',
+    ...wrapInlineScriptBlock(bundleMorphScript),
     ...(bundleBoneRigScript
       ? [`  <script src="../scripts/folio-bone-rig-${slug}.js" defer></script>`]
       : []),
+    ...wrapInlineScriptBlock(bundleStateMachineScript),
     ...interactive3DScriptBlock,
+    ...wrapInlineScriptBlock(bundleLogicScript),
     '</body>',
     '</html>',
     '',
@@ -1295,6 +1320,7 @@ export function buildLivePreviewHtml(
     `html, body { margin: 0; padding: 0; width: 100%; min-height: 100%; min-height: 100dvh; overflow-x: hidden; background: ${bodyBg}; color: var(--text-primary, #1d1f28); font-family: system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }`,
     'a { color: inherit; text-decoration: none; }',
     'button { font: inherit; text-align: inherit; cursor: pointer; background: none; border: none; padding: 0; }',
+    'input { font: inherit; color: inherit; background: none; border: none; padding: 0; }',
   ].join('\n');
 
   const combinedStyles = [

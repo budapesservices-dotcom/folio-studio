@@ -22,6 +22,7 @@ import type {
   CodeMappingEntry,
   CodeOutputTarget,
   CompiledCodeFile,
+  CompiledCodeFileLanguage,
   CompiledProjectOutput,
   ExportCodeProfile,
   MappedEditResult,
@@ -100,6 +101,7 @@ export type {
   CodeMappingEntry,
   CodeOutputTarget,
   CompiledCodeFile,
+  CompiledCodeFileLanguage,
   CompiledProjectBundle,
   CompiledProjectOutput,
   ExportCodeProfile,
@@ -201,6 +203,12 @@ export function compileFolioProject(
       path: `src/${tokensCssFile.path}`,
     });
   }
+
+  // Always emit machine-readable W3C Design Tokens (`tokens.json`) and Developer Handoff (`HANDOFF.md`)
+  files.push(
+    compileTokensJsonFile(project),
+    compileHandoffMarkdownFile(project, { target, exportProfile }),
+  );
 
   for (const mod of project.codeModules ?? []) {
     files.push({

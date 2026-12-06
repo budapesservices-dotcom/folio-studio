@@ -1,5 +1,6 @@
 import { sanitizeProjectNetworkSecrets } from '../../core/document/networkSecrets';
 import type { FolioPage, FolioProject } from '../../core/document/types';
+import { analyzeReactLogicUsage } from '../codegen/reactLogicUsageAnalyzer';
 import {
   emitLogicLayerTimingFnsLines,
   getActiveBuiltInPageLogicGraphs,
@@ -151,11 +152,6 @@ export function buildReactPageLogicPlan(
   const usesStorage = graphsUseStorage(graphs);
   const usesComputed = graphsUseComputed(graphs);
   const usesLiveHttp = graphsUseLiveHttp(graphs);
-  const hasAsyncTimers =
-    usesLiveHttp
-    || targets.hasToastAction
-    || config.graphs.some((g) => g.nodes.some((n) => n.type === 'flow.delay' || n.type === 'flow.loop-timer'))
-    || graphs.some((g) => g.nodes.some((n) => n.type === 'flow.delay' || n.type === 'flow.loop-timer'));
   const needsDomTargetLookup = config.graphs.some((g) =>
     g.nodes.some((n) => {
       if (n.type === 'action.navigate' && String(n.data?.mode ?? '') === 'scroll-to') return true;
@@ -170,108 +166,180 @@ export function buildReactPageLogicPlan(
     targets.clickOutsideNodes.size > 0
     || targets.scrollViewTargets.size > 0
     || needsDomTargetLookup;
+
+  const flags = analyzeReactLogicUsage({
+    graphs: config.graphs,
+    variableTypes: config.variableTypes,
+    variablePersist: config.variablePersist,
+    variableComputed: config.variableComputed,
+    hasSetLayerTimingFns: Object.keys(setLayerTimingFnByNodeId).length > 0,
+    hasToastAction: targets.hasToastAction,
+    hasThemeAction: targets.hasThemeAction,
+    hasNavigation: targets.hasNavigation,
+    hasAnimationAction: targets.hasAnimationAction,
+    hasVariantTargets: targets.variantTargets.size > 0,
+    usesLiveHttp,
+    usesStorage,
+    usesComputed,
+    needsDomTargetLookup,
+    needsFindFolioEl,
+  });
+
   const pipelineOriginType =
     '{ layerId: string; name: string; type: string; instanceId?: string; animationIds: string[]; children: Array<{ id: string; name: string; type: string }> }';
   const pipelineCtxType =
     `{ executionId: string; eventKind: string; origin: ${pipelineOriginType} | null; steps: Record<string, Record<string, unknown>> }`;
 
+  const triggerKindParam = flags.usedTriggerKinds.size > 0
+    ? `triggerKind: ${triggerKindUnion}`
+    : `_triggerKind: ${triggerKindUnion}`;
+  const targetNodeParam = flags.usesTargetNodeIdParam
+    ? 'targetNodeId?: string'
+    : '_targetNodeId?: string';
+  const extraPayloadParam = flags.usesExtraPayloadParam
+    ? 'extraPayload?: Record<string, unknown>'
+    : '_extraPayload?: Record<string, unknown>';
+  const resumeStepParam = flags.usesResumeTrigger
+    ? `, resumeStep?: { graphId: string; nodeId: string; outPortId: string; ctx: ${pipelineCtxType} }`
+    : '';
+
   const hookLines: string[] = [
-    `  const logicInitialVars: Record<string, ${varValType}> = ${JSON.stringify(config.variableInitialValues)};`,
-    `  const logicVarTypes: Record<string, string> = ${JSON.stringify(config.variableTypes)};`,
-    `  const logicVarNameToId: Record<string, string> = ${JSON.stringify(config.variableNameToId)};`,
-    ...(usesStorage
+    ...(flags.usesInitialVars
+      ? [`  const logicInitialVars: Record<string, ${varValType}> = ${JSON.stringify(config.variableInitialValues)};`]
+      : []),
+    ...(flags.usesVarTypes
+      ? [`  const logicVarTypes: Record<string, string> = ${JSON.stringify(config.variableTypes)};`]
+      : []),
+    ...(flags.usesVarNameToId
+      ? [`  const logicVarNameToId: Record<string, string> = ${JSON.stringify(config.variableNameToId)};`]
+      : []),
+    ...(flags.hasPersistedVariables
       ? [`  const logicVarPersist: Record<string, "local" | "session"> = ${JSON.stringify(config.variablePersist)};`]
       : []),
-    ...(usesComputed
+    ...(flags.hasComputedVariables
       ? [
           `  const logicVarComputed: Record<string, string> = ${JSON.stringify(config.variableComputed)};`,
           ...emitComputedExprEvaluatorLines('ts', '  '),
         ]
       : []),
-    ...(usesLiveHttp
+    ...(flags.usesNetworkSettings
       ? [
           `  const logicNetworkSettingsByGraphId: Record<string, { baseUrl?: string; authSecretRef?: string; globalHeaders?: Record<string, string> }> = ${JSON.stringify(config.networkSettingsByGraphId)};`,
         ]
       : []),
-    ...(usesStorage || usesComputed
-      ? [
-          `  const [logicState, setLogicState] = useState<Record<string, ${varValType}>>(() => {`,
-          `    const init: Record<string, ${varValType}> = { ...${JSON.stringify(config.variables)} };`,
-          ...(usesStorage
-            ? [
-                '    for (const [vid, scope] of Object.entries(logicVarPersist)) {',
-                '      const vt = logicVarTypes[vid];',
-                '      if (!vt || typeof window === "undefined") continue;',
-                '      try {',
-                '        const raw = (scope === "session" ? window.sessionStorage : window.localStorage).getItem(`folio:var:${vid}`);',
-                '        if (raw !== null) {',
-                '          const parsed = JSON.parse(raw);',
-                '          if (vt === "number") { const n = Number(parsed); if (Number.isFinite(n)) init[vid] = n; }',
-                '          else if (vt === "boolean") init[vid] = Boolean(parsed);',
-                '          else if (vt === "string") init[vid] = String(parsed);',
-                '          else if (vt === "list" && Array.isArray(parsed)) init[vid] = parsed;',
-                '          else if (vt === "object" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) init[vid] = parsed as Record<string, unknown>;',
-                '        }',
-                '      } catch { /* fallback to initial */ }',
-                '    }',
-              ]
-            : []),
-          ...(usesComputed
-            ? [
-                '    const compIds = Object.keys(logicVarComputed);',
-                '    for (let pass = 0; pass < Math.min(compIds.length, 6); pass += 1) {',
-                '      let changed = false;',
-                '      for (const cid of compIds) {',
-                '        const ct = logicVarTypes[cid];',
-                '        if (!ct) continue;',
-                '        const ev = evalComputedExpr(logicVarComputed[cid], init, logicVarNameToId);',
-                '        if (!ev.ok) continue;',
-                '        const raw = ev.value;',
-                '        const nextC = ct === "string" ? (raw == null ? "" : String(raw)) : ct === "number" ? (Number.isFinite(Number(raw)) ? Number(raw) : Number(init[cid] ?? 0)) : ct === "boolean" ? (typeof raw === "string" ? (raw.trim().toLowerCase() !== "" && raw.trim().toLowerCase() !== "false" && raw.trim().toLowerCase() !== "0") : Boolean(raw)) : (init[cid] ?? "");',
-                '        if (JSON.stringify(nextC) !== JSON.stringify(init[cid])) { init[cid] = nextC; changed = true; }',
-                '      }',
-                '      if (!changed) break;',
-                '    }',
-              ]
-            : []),
-          '    return init;',
-          '  });',
-        ]
-      : [`  const [logicState, setLogicState] = useState<Record<string, ${varValType}>>(${JSON.stringify(config.variables)});`]),
+    ...(flags.hasVariables
+      ? flags.hasPersistedVariables || flags.hasComputedVariables
+        ? [
+            `  const [logicState, setLogicState] = useState<Record<string, ${varValType}>>(() => {`,
+            `    const init: Record<string, ${varValType}> = { ...${JSON.stringify(config.variables)} };`,
+            ...(flags.hasPersistedVariables
+              ? [
+                  '    for (const [vid, scope] of Object.entries(logicVarPersist)) {',
+                  '      const vt = logicVarTypes[vid];',
+                  '      if (!vt || typeof window === "undefined") continue;',
+                  '      try {',
+                  '        const raw = (scope === "session" ? window.sessionStorage : window.localStorage).getItem(`folio:var:${vid}`);',
+                  '        if (raw !== null) {',
+                  '          const parsed = JSON.parse(raw);',
+                  '          if (vt === "number") { const n = Number(parsed); if (Number.isFinite(n)) init[vid] = n; }',
+                  '          else if (vt === "boolean") init[vid] = Boolean(parsed);',
+                  '          else if (vt === "string") init[vid] = String(parsed);',
+                  '          else if (vt === "list" && Array.isArray(parsed)) init[vid] = parsed;',
+                  '          else if (vt === "object" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) init[vid] = parsed as Record<string, unknown>;',
+                  '        }',
+                  '      } catch { /* fallback to initial */ }',
+                  '    }',
+                ]
+              : []),
+            ...(flags.hasComputedVariables
+              ? [
+                  '    const compIds = Object.keys(logicVarComputed);',
+                  '    for (let pass = 0; pass < Math.min(compIds.length, 6); pass += 1) {',
+                  '      let changed = false;',
+                  '      for (const cid of compIds) {',
+                  '        const ct = logicVarTypes[cid];',
+                  '        if (!ct) continue;',
+                  '        const ev = evalComputedExpr(logicVarComputed[cid], init, logicVarNameToId);',
+                  '        if (!ev.ok) continue;',
+                  '        const raw = ev.value;',
+                  '        const nextC = ct === "string" ? (raw == null ? "" : String(raw)) : ct === "number" ? (Number.isFinite(Number(raw)) ? Number(raw) : Number(init[cid] ?? 0)) : ct === "boolean" ? (typeof raw === "string" ? (raw.trim().toLowerCase() !== "" && raw.trim().toLowerCase() !== "false" && raw.trim().toLowerCase() !== "0") : Boolean(raw)) : (init[cid] ?? "");',
+                  '        if (JSON.stringify(nextC) !== JSON.stringify(init[cid])) { init[cid] = nextC; changed = true; }',
+                  '      }',
+                  '      if (!changed) break;',
+                  '    }',
+                ]
+              : []),
+            '    return init;',
+            '  });',
+          ]
+        : [`  const [logicState, setLogicState] = useState<Record<string, ${varValType}>>(${JSON.stringify(config.variables)});`]
+      : []),
     `  const [logicOverrides, setLogicOverrides] = useState<Record<string, ${overrideType}>>({});`,
     ...(targets.hasToastAction
       ? ['  const [logicToasts, setLogicToasts] = useState<Array<{ id: string; message: string; tone: string }>>([]);']
       : []),
-    `  const logicStateRef = React.useRef<Record<string, ${varValType}>>(logicState);`,
+    ...(flags.hasVariables
+      ? [`  const logicStateRef = React.useRef<Record<string, ${varValType}>>(logicState);`]
+      : []),
     `  const logicOverridesRef = React.useRef<Record<string, ${overrideType}>>(logicOverrides);`,
-    `  const logicRouteRef = React.useRef<string>(${JSON.stringify(config.activeRoute)});`,
-    `  const logicThemeRef = React.useRef<string>(${JSON.stringify(config.activeThemeId)});`,
-    '  const logicPrivateMemoryRef = React.useRef<Record<string, boolean>>({});',
-    ...(usesStorage
+    ...(flags.usesRouteRef
+      ? [`  const logicRouteRef = React.useRef<string>(${JSON.stringify(config.activeRoute)});`]
+      : []),
+    ...(flags.usesThemeRef
+      ? [`  const logicThemeRef = React.useRef<string>(${JSON.stringify(config.activeThemeId)});`]
+      : []),
+    ...(flags.usesPrivateToggleMemory
+      ? ['  const logicPrivateMemoryRef = React.useRef<Record<string, boolean>>({});']
+      : []),
+    ...(flags.usesMemoryStorageRef
       ? ['  const logicMemoryStorageRef = React.useRef<{ local: Record<string, string>; session: Record<string, string> }>({ local: {}, session: {} });']
       : []),
-    '  const logicFiredOnceRef = React.useRef<Record<string, boolean>>({});',
-    '  const logicExecCounterRef = React.useRef<number>(0);',
-    '  const logicTimersRef = React.useRef<Record<string, ReturnType<typeof setInterval>>>({});',
-    '  const logicTimeoutsRef = React.useRef<Set<ReturnType<typeof setTimeout>>>(new Set());',
-    '  const logicHttpResponsesRef = React.useRef<Record<string, { data: unknown; status: number; ok: boolean; simulated?: boolean; mode?: "live" | "simulated"; diagnostic?: string; error?: string }>>({});',
-    '  const logicExternalDataRef = React.useRef<Record<string, { data: unknown[]; count: number; status: number; ok: boolean; simulated?: boolean; mode?: "live" | "simulated"; diagnostic?: string; error?: string }>>({});',
-    '  const logicMountedRef = React.useRef<boolean>(true);',
+    ...(flags.usesOnceEvents
+      ? ['  const logicFiredOnceRef = React.useRef<Record<string, boolean>>({});']
+      : []),
+    ...(flags.usesCreateCtx
+      ? ['  const logicExecCounterRef = React.useRef<number>(0);']
+      : []),
+    ...(flags.usesLoopTimer
+      ? ['  const logicTimersRef = React.useRef<Record<string, ReturnType<typeof setInterval>>>({});']
+      : []),
+    ...(flags.usesTimeouts
+      ? ['  const logicTimeoutsRef = React.useRef<Set<ReturnType<typeof setTimeout>>>(new Set());']
+      : []),
+    ...(flags.usesHttp
+      ? ['  const logicHttpResponsesRef = React.useRef<Record<string, { data: unknown; status: number; ok: boolean; simulated?: boolean; mode?: "live" | "simulated"; diagnostic?: string; error?: string }>>({});']
+      : []),
+    ...(flags.usesExternalData
+      ? ['  const logicExternalDataRef = React.useRef<Record<string, { data: unknown[]; count: number; status: number; ok: boolean; simulated?: boolean; mode?: "live" | "simulated"; diagnostic?: string; error?: string }>>({});']
+      : []),
+    ...(flags.usesAsyncTimers
+      ? ['  const logicMountedRef = React.useRef<boolean>(true);']
+      : []),
     `  const logicGraphs: ${graphArrayType} = ${JSON.stringify(config.graphs)};`,
-    `  const logicNodeMeta: ${nodeMetaType} = ${JSON.stringify(config.nodeMeta)};`,
-    `  const logicInitialVisible: Record<string, boolean> = ${JSON.stringify(nodeInitialVisible)};`,
-    `  const logicInstanceComponentById: Record<string, string> = ${JSON.stringify(instanceComponentById)};`,
-    `  const logicPageRouteById: Record<string, string> = ${JSON.stringify(config.pageRouteById)};`,
-    `  const logicActivePageId = ${JSON.stringify(config.activePageId)};`,
-    ...(targets.variantTargets.size > 0
+    ...(flags.usesNodeMeta
+      ? [`  const logicNodeMeta: ${nodeMetaType} = ${JSON.stringify(config.nodeMeta)};`]
+      : []),
+    ...(flags.usesNodeInitialVisible
+      ? [`  const logicInitialVisible: Record<string, boolean> = ${JSON.stringify(nodeInitialVisible)};`]
+      : []),
+    ...(flags.usesInstanceComponentById
+      ? [`  const logicInstanceComponentById: Record<string, string> = ${JSON.stringify(instanceComponentById)};`]
+      : []),
+    ...(flags.usesPageRouteById
+      ? [`  const logicPageRouteById: Record<string, string> = ${JSON.stringify(config.pageRouteById)};`]
+      : []),
+    ...(flags.usesActivePageId
+      ? [`  const logicActivePageId = ${JSON.stringify(config.activePageId)};`]
+      : []),
+    ...(flags.usesActionSetVariant
       ? [
           `  const logicVariantLabels: Record<string, Record<string, Record<string, string>>> = ${JSON.stringify(config.variantLabels)};`,
         ]
       : []),
-    ...(targets.hasThemeAction
+    ...(flags.usesActionSetTheme
       ? [`  const logicThemeSlugById: Record<string, string> = ${JSON.stringify(config.themeSlugById)};`]
       : []),
-    ...(targets.hasAnimationAction
+    ...(flags.usesActionAnimation
       ? [`  const logicAnimationClassById: Record<string, string> = ${JSON.stringify(config.animationClassById)};`]
       : []),
     ...(needsFindFolioEl
@@ -284,35 +352,42 @@ export function buildReactPageLogicPlan(
           '  };',
         ]
       : []),
-    ...emitLogicLayerTimingFnsLines(setLayerTimingFnByNodeId, '  '),
+    ...(flags.usesSetLayerTimingFns
+      ? emitLogicLayerTimingFnsLines(setLayerTimingFnByNodeId, '  ')
+      : []),
     '',
-    `  const runLogicTrigger = (triggerKind: ${triggerKindUnion}, targetNodeId?: string, extraPayload?: Record<string, unknown>, resumeStep?: { graphId: string; nodeId: string; outPortId: string; ctx: ${pipelineCtxType} }) => {`,
-    `    const nextVars: Record<string, ${varValType}> = { ...logicStateRef.current };`,
+    `  const runLogicTrigger = (${triggerKindParam}, ${targetNodeParam}, ${extraPayloadParam}${resumeStepParam}) => {`,
+    ...(flags.hasVariables
+      ? [`    const nextVars: Record<string, ${varValType}> = { ...logicStateRef.current };`]
+      : []),
     `    const nextOverrides: Record<string, ${overrideType}> = { ...logicOverridesRef.current };`,
-    '    const transformedInPass = new Set<string>();',
-    '    const privateMemory = logicPrivateMemoryRef.current;',
-    '    const firedOnce = logicFiredOnceRef.current;',
+    ...(flags.usesTransformActions
+      ? ['    const transformedInPass = new Set<string>();']
+      : []),
+    ...(flags.usesPrivateToggleMemory
+      ? ['    const privateMemory = logicPrivateMemoryRef.current;']
+      : []),
+    ...(flags.usesOnceEvents
+      ? ['    const firedOnce = logicFiredOnceRef.current;']
+      : []),
     ...(targets.hasToastAction
       ? ['    const emittedToasts: Array<{ id: string; message: string; tone: string }> = [];']
       : []),
     `    const maxSteps = ${config.maxSteps};`,
-    ...emitReactLogicRunTriggerHelpersLines({ varValType, usesStorage, usesComputed }),
+    ...emitReactLogicRunTriggerHelpersLines({ varValType, usesStorage, flags }),
     ...emitReactLogicDrainQueueLines({
       varValType,
       usesStorage,
       usesLiveHttp,
       needsDomTargetLookup,
       needsFindFolioEl,
-      hasVariantTargets: targets.variantTargets.size > 0,
       hasToastAction: targets.hasToastAction,
-      hasThemeAction: targets.hasThemeAction,
-      hasNavigation: targets.hasNavigation,
-      hasAnimationAction: targets.hasAnimationAction,
+      flags,
     }),
     '    drainQueue(queue);',
-    '    logicStateRef.current = nextVars;',
+    ...(flags.hasVariables ? ['    logicStateRef.current = nextVars;'] : []),
     '    logicOverridesRef.current = nextOverrides;',
-    '    setLogicState(nextVars);',
+    ...(flags.hasVariables ? ['    setLogicState(nextVars);'] : []),
     '    setLogicOverrides(nextOverrides);',
     ...(targets.hasToastAction
       ? [
@@ -339,11 +414,18 @@ export function buildReactPageLogicPlan(
     || targets.hasPageScroll
     || targets.clickOutsideNodes.size > 0
     || targets.scrollViewTargets.size > 0
-    || hasAsyncTimers;
+    || flags.usesAsyncTimers;
 
-  if (hasAsyncTimers) {
+  if (flags.usesAsyncTimers) {
+    const cleanupParts: string[] = ['logicMountedRef.current = false;'];
+    if (flags.usesLoopTimer) {
+      cleanupParts.push('Object.values(logicTimersRef.current).forEach((id) => clearInterval(id)); logicTimersRef.current = {};');
+    }
+    if (flags.usesTimeouts) {
+      cleanupParts.push('logicTimeoutsRef.current.forEach((id) => clearTimeout(id)); logicTimeoutsRef.current.clear();');
+    }
     hookLines.push(
-      '  useEffect(() => { logicMountedRef.current = true; return () => { logicMountedRef.current = false; Object.values(logicTimersRef.current).forEach((id) => clearInterval(id)); logicTimersRef.current = {}; logicTimeoutsRef.current.forEach((id) => clearTimeout(id)); logicTimeoutsRef.current.clear(); }; }, []);',
+      `  useEffect(() => { logicMountedRef.current = true; return () => { ${cleanupParts.join(' ')} }; }, []);`,
     );
   }
   if (targets.hasPageLoad) {

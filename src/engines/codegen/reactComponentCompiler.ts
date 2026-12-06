@@ -35,19 +35,28 @@ import { collectPageComponentInstances } from '../prototype/componentScope';
 import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 import {
   buildInteractiveKeyboardAttr,
-  buildVariantHiddenExpression,
   escapeTsString,
   hasVisibleTextContent,
 } from './reactCompilerUtils';
 import {
+  buildResolveNodeStyleCallExpr,
+  buildVariantHiddenDeclarations,
+  emitScopedComponentHelperLines,
+  extractStaticCssFilterValue,
+} from './reactComponentCleanHelpers';
+import {
   buildComponentStylesheet,
-  VARIANT_VISIBILITY_TRANSITION_MS,
   type VariantAxisMeta,
 } from './reactComponentStylesheet';
 import {
   buildInlineJsxSvgLines,
   buildShapeTrimOverlayJsxLines,
 } from './reactSvgMarkup';
+import {
+  buildSurface3DInteractiveMarkupAttrs,
+  buildSurface3DSvgFilterDefsLines,
+  collectSurface3DSvgFilterIdsByNodeId,
+} from '../effects3d';
 import {
   sanitizeCssValue,
   sanitizeHref,
@@ -307,8 +316,8 @@ function buildNestedInstancePropsList(
 
   const usedPropNames = new Set<string>(
     childSupportsScopedLogic
-      ? ['className', 'style', 'overrides', 'instanceId', 'logicOverrides', 'onLogicEvent']
-      : ['className', 'style', 'overrides'],
+      ? ['className', 'style', 'overrides', 'omitRootDataAttrs', 'instanceId', 'logicOverrides', 'onLogicEvent']
+      : ['className', 'style', 'overrides', 'omitRootDataAttrs'],
   );
   const allocProp = (raw: string, fallback: string): string => {
     const base = toCamelCase(raw, fallback);
@@ -392,8 +401,8 @@ export function buildComponentFiles(
   const disabledTargetedNodeIds = interactionBindings?.disabledTargetedNodeIds ?? new Set<string>();
   const usedProps = new Set<string>(
     supportsScopedLogic
-      ? ['className', 'style', 'overrides', 'instanceId', 'logicOverrides', 'onLogicEvent']
-      : ['className', 'style', 'overrides'],
+      ? ['className', 'style', 'overrides', 'omitRootDataAttrs', 'instanceId', 'logicOverrides', 'onLogicEvent']
+      : ['className', 'style', 'overrides', 'omitRootDataAttrs'],
   );
 
   const allocProp = (raw: string, fallback: string): string => {
@@ -467,10 +476,37 @@ export function buildComponentFiles(
     }
   }
 
+  const compTrimNodeIds = new Set<string>();
+  const compMorphNodeIds = new Set<string>();
+  const compMultiContourMorphNodeIds = new Set<string>();
+  const compInitialMorphSnapshots = new Map<string, string>();
+  for (const clip of component.animations ?? []) {
+    for (const track of clip.tracks) {
+      if (track.keyframes.length === 0) continue;
+      if (track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'trimOffset') {
+        compTrimNodeIds.add(track.targetNodeId);
+      } else if (track.property === 'pathMorph') {
+        compMorphNodeIds.add(track.targetNodeId);
+        const sortedKfs = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs);
+        if (!compInitialMorphSnapshots.has(track.targetNodeId) && typeof sortedKfs[0]?.value === 'string') {
+          compInitialMorphSnapshots.set(track.targetNodeId, sortedKfs[0].value);
+        }
+        if (sortedKfs.some((kf) => typeof kf.value === 'string' && parsePathMorphSnapshot(kf.value)?.subpaths?.length)) {
+          compMultiContourMorphNodeIds.add(track.targetNodeId);
+        }
+      }
+    }
+  }
+
   const svgMaskIdsByNodeId = collectSvgMaskIdsByNodeId(
     component.document.nodes,
     compMaskPrefix,
     { dynamicTransformTargets },
+  );
+  const compSurface3DFilterIdsByNodeId = collectSurface3DSvgFilterIdsByNodeId(
+    component.document.nodes,
+    compMaskPrefix,
+    { morphNodeIds: compMorphNodeIds },
   );
   const clippedShapeContainerIds = new Map<string, string>();
   for (const node of component.document.nodes) {
@@ -478,7 +514,10 @@ export function buildComponentFiles(
       clippedShapeContainerIds.set(node.id, buildShapeContainerClipId(compMaskPrefix, node.id));
     }
   }
-  const needsUniqueSvgIdScope = svgMaskIdsByNodeId.size > 0 || clippedShapeContainerIds.size > 0;
+  const needsUniqueSvgIdScope =
+    svgMaskIdsByNodeId.size > 0
+    || clippedShapeContainerIds.size > 0
+    || compSurface3DFilterIdsByNodeId.size > 0;
 
   const usedNestedComponents = new Set<string>();
   for (const node of component.document.nodes) {
@@ -536,6 +575,18 @@ export function buildComponentFiles(
         : undefined,
     },
   );
+  const compSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(
+    component.document.nodes,
+    compMaskPrefix,
+    true,
+    '      ',
+    {
+      morphNodeIds: compMorphNodeIds,
+      jsxFilterIdExpr: needsUniqueSvgIdScope
+        ? (baseFilterId) => `\`${baseFilterId}-\${svgScopeId}\``
+        : undefined,
+    },
+  );
   if (compUsesMaskTransformHelper) {
     lines.push(...emitCssTransformToSvgHelperLines('ts', ''));
     lines.push('');
@@ -571,11 +622,13 @@ export function buildComponentFiles(
   }
   propLines.push('  className?: string;');
   propLines.push('  style?: React.CSSProperties;');
+  propLines.push('  omitRootDataAttrs?: boolean;');
   destructuredProps.push(
     'overrides',
     ...(supportsScopedLogic ? ['instanceId', 'logicOverrides', 'onLogicEvent'] : []),
     'className',
     'style',
+    'omitRootDataAttrs',
   );
 
   lines.push(`export interface ${componentName}Props {`);
@@ -596,6 +649,7 @@ export function buildComponentFiles(
   }
 
   const masterNodeById = new Map(component.document.nodes.map((n) => [n.id, n]));
+  const { roots, childrenByParent } = buildChildrenMap(component.document.nodes);
 
   // Precompute variant-driven text resolution for any node that has variant text overrides
   const variantTextVarByNodeId = new Map<string, string>();
@@ -610,29 +664,34 @@ export function buildComponentFiles(
     }
   }
 
-  // Precompute deduplicated variant-driven visibility state for accessibility (`aria-hidden`)
-  // and non-destructive transition composition with concurrent Set Layer animations.
-  const variantHiddenVarByNodeId = new Map<string, string>();
-  const variantHiddenVarByExpr = new Map<string, string>();
-  let variantHiddenCounter = 0;
-  for (const [targetId, rules] of variantVisRulesByNodeId.entries()) {
-    const targetNode = masterNodeById.get(targetId);
-    if (!targetNode) continue;
-    const expr = buildVariantHiddenExpression(targetNode.visible, rules);
-    let varName = variantHiddenVarByExpr.get(expr);
-    if (!varName) {
-      variantHiddenCounter += 1;
-      varName = `isHidden_${variantHiddenCounter}`;
-      variantHiddenVarByExpr.set(expr, varName);
-      lines.push(`  const ${varName} = ${expr};`);
+  // Precompute concise, deduplicated variant-driven visibility state (eliminating dead hidden vars)
+  const variantHiddenDecls = buildVariantHiddenDeclarations(
+    variantVisRulesByNodeId,
+    masterNodeById,
+    variantAxes.map((axis) => ({
+      propName: axis.propName,
+      optionLabels: axis.options.map((opt) => opt.label),
+    })),
+  );
+  const variantHiddenVarByNodeId = variantHiddenDecls.varByNodeId;
+  if (variantHiddenDecls.lines.length > 0) {
+    lines.push(...variantHiddenDecls.lines);
+  }
+
+  if (supportsScopedLogic) {
+    const helperLines = emitScopedComponentHelperLines({
+      includeResolveNodeStyle: roots.length > 0,
+      includeIsNodeHidden: variantHiddenVarByNodeId.size > 0,
+    });
+    if (helperLines.length > 0) {
+      lines.push(...helperLines);
     }
-    variantHiddenVarByNodeId.set(targetId, varName);
   }
 
   const rootAttrs: string[] = [
     `className={[${escapeTsString(rootClass)}, className].filter(Boolean).join(' ')}`,
-    ...(supportsScopedLogic ? ['data-folio-id={instanceId}'] : []),
-    `data-folio-component=${escapeTsString(component.id)}`,
+    ...(supportsScopedLogic ? ['data-folio-id={omitRootDataAttrs ? undefined : instanceId}'] : []),
+    `data-folio-component={omitRootDataAttrs ? undefined : ${escapeTsString(component.id)}}`,
   ];
   for (const axisMeta of variantAxes) {
     rootAttrs.push(`${axisMeta.dataAttr}={${axisMeta.propName}}`);
@@ -644,28 +703,8 @@ export function buildComponentFiles(
   if (compMaskDefs.length > 0) {
     lines.push(...compMaskDefs);
   }
-
-  const { roots, childrenByParent } = buildChildrenMap(component.document.nodes);
-  const compTrimNodeIds = new Set<string>();
-  const compMorphNodeIds = new Set<string>();
-  const compMultiContourMorphNodeIds = new Set<string>();
-  const compInitialMorphSnapshots = new Map<string, string>();
-  for (const clip of component.animations ?? []) {
-    for (const track of clip.tracks) {
-      if (track.keyframes.length === 0) continue;
-      if (track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'trimOffset') {
-        compTrimNodeIds.add(track.targetNodeId);
-      } else if (track.property === 'pathMorph') {
-        compMorphNodeIds.add(track.targetNodeId);
-        const sortedKfs = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs);
-        if (!compInitialMorphSnapshots.has(track.targetNodeId) && typeof sortedKfs[0]?.value === 'string') {
-          compInitialMorphSnapshots.set(track.targetNodeId, sortedKfs[0].value);
-        }
-        if (sortedKfs.some((kf) => typeof kf.value === 'string' && parsePathMorphSnapshot(kf.value)?.subpaths?.length)) {
-          compMultiContourMorphNodeIds.add(track.targetNodeId);
-        }
-      }
-    }
+  if (compSurface3DFilterDefs.length > 0) {
+    lines.push(...compSurface3DFilterDefs);
   }
   const mappings: CodeMappingEntry[] = [];
 
@@ -717,7 +756,7 @@ export function buildComponentFiles(
     }
     const effectiveVariantHiddenExpr = variantHiddenVar
       ? supportsScopedLogic
-        ? `(${dynOvExpr}?.visible === false || (${dynOvExpr}?.visible !== true && ${variantHiddenVar}))`
+        ? `isNodeHidden(${nodeIdLit}, ${variantHiddenVar})`
         : variantHiddenVar
       : undefined;
     if (effectiveVariantHiddenExpr) {
@@ -771,6 +810,11 @@ export function buildComponentFiles(
       }
     }
 
+    const surface3dInteractiveAttrs = buildSurface3DInteractiveMarkupAttrs(node.surface3d);
+    if (surface3dInteractiveAttrs.length > 0) {
+      attrs.push(...surface3dInteractiveAttrs);
+    }
+
     // Build inline style override expression respecting canonical precedence:
     // Master -> Variants -> Slots -> Local Overrides -> Tokens (+ Runtime Logic Overrides).
     // When fill is bound to a Design Token, the token CSS variable governs final color.
@@ -783,84 +827,67 @@ export function buildComponentFiles(
       ? `${dynOvExpr}?.fill ?? ${baseFillExpr}`
       : baseFillExpr;
 
-    const shownDisplay = node.layout?.mode === 'flex' ? 'flex' : node.layout?.mode === 'grid' ? 'grid' : 'block';
-    const styleParts: string[] = [];
+    const shownDisplay: 'flex' | 'grid' | 'block' =
+      node.layout?.mode === 'flex' ? 'flex' : node.layout?.mode === 'grid' ? 'grid' : 'block';
+    const extraStyleEntries: string[] = [];
     const baseMaskId = svgMaskIdsByNodeId.get(node.id);
     if (baseMaskId && !usesClipHost) {
-      styleParts.push(`mask: \`url(#${baseMaskId}-\${svgScopeId})\``);
-      styleParts.push(`WebkitMask: \`url(#${baseMaskId}-\${svgScopeId})\``);
+      extraStyleEntries.push(`mask: \`url(#${baseMaskId}-\${svgScopeId})\``);
+      extraStyleEntries.push(`WebkitMask: \`url(#${baseMaskId}-\${svgScopeId})\``);
     }
     const baseContainerClipId = clippedShapeContainerIds.get(node.id);
     if (baseContainerClipId) {
-      styleParts.push(`clipPath: \`url(#${baseContainerClipId}-\${svgScopeId})\``);
-      styleParts.push(`WebkitClipPath: \`url(#${baseContainerClipId}-\${svgScopeId})\``);
+      extraStyleEntries.push(`clipPath: \`url(#${baseContainerClipId}-\${svgScopeId})\``);
+      extraStyleEntries.push(`WebkitClipPath: \`url(#${baseContainerClipId}-\${svgScopeId})\``);
     }
-    const runtimeFillExpr = hasBoundFill
-      ? (supportsScopedLogic ? `${dynOvExpr}?.fill` : undefined)
-      : effectiveFillExpr;
-    if (runtimeFillExpr) {
-      if (node.type === 'text') {
-        styleParts.push(`...(${runtimeFillExpr} ? { color: ${runtimeFillExpr} } : {})`);
-      } else if (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') {
-        styleParts.push(`...(${runtimeFillExpr} ? { background: ${runtimeFillExpr} } : {})`);
-      }
-    }
-    if (slot) {
-      styleParts.push(
-        `...(${slot.visibleProp} === false ? { display: 'none' } : ${slot.visibleProp} === true ? { display: ${escapeTsString(shownDisplay)} } : {})`,
+    const baseSurface3DFilterId = compSurface3DFilterIdsByNodeId.get(node.id);
+    if (baseSurface3DFilterId) {
+      const isMorphRenderedAsSvg =
+        (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse')
+        && compMorphNodeIds.has(node.id);
+      const staticFilter = extractStaticCssFilterValue(node, isMorphRenderedAsSvg);
+      extraStyleEntries.push(
+        staticFilter
+          ? `filter: \`url(#${baseSurface3DFilterId}-\${svgScopeId}) ${staticFilter}\``
+          : `filter: \`url(#${baseSurface3DFilterId}-\${svgScopeId})\``,
       );
     }
+
+    let styleAttr: string | undefined;
     if (supportsScopedLogic) {
-      if (!node.visible && !slot && !hasVariantTarget) {
+      const callExpr = buildResolveNodeStyleCallExpr({
+        nodeId: node.id,
+        node,
+        shownDisplay,
+        baseHidden: !node.visible && !slot && !hasVariantTarget,
+        variantHiddenVar,
+        hasBoundFill,
+        fallbackFillExpr: baseFillExpr,
+        slotVisibleProp: slot?.visibleProp,
+        canDisable: disabledTargetedNodeIds.has(node.id),
+        extraStyleEntries,
+      });
+      styleAttr = `style={${callExpr}}`;
+      attrs.push(styleAttr);
+    } else {
+      const styleParts: string[] = [...extraStyleEntries];
+      const runtimeFillExpr = hasBoundFill ? undefined : baseFillExpr;
+      if (runtimeFillExpr) {
+        if (node.type === 'text') {
+          styleParts.push(`...(${runtimeFillExpr} ? { color: ${runtimeFillExpr} } : {})`);
+        } else if (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') {
+          styleParts.push(`...(${runtimeFillExpr} ? { background: ${runtimeFillExpr} } : {})`);
+        }
+      }
+      if (slot) {
         styleParts.push(
-          `...(${dynOvExpr}?.visible === true ? { display: ${escapeTsString(shownDisplay)} } : { display: 'none' })`,
-        );
-      } else if (effectiveVariantHiddenExpr) {
-        styleParts.push(
-          `...(${dynOvExpr}?.visible === false ? { opacity: 0, visibility: "hidden" as const, pointerEvents: "none" as const } : ${dynOvExpr}?.visible === true ? { opacity: ${node.opacity < 0.999 ? roundCss(node.opacity) : 1}, visibility: "visible" as const, pointerEvents: ${node.pointerEvents === 'none' ? '"none" as const' : '"auto" as const'} } : {})`,
-        );
-      } else {
-        styleParts.push(
-          `...(${dynOvExpr}?.visible === false ? { display: 'none' } : ${dynOvExpr}?.visible === true ? { display: ${escapeTsString(shownDisplay)} } : {})`,
+          `...(${slot.visibleProp} === false ? { display: 'none' } : ${slot.visibleProp} === true ? { display: ${escapeTsString(shownDisplay)} } : {})`,
         );
       }
-      if (effectiveVariantHiddenExpr) {
-        styleParts.push(
-          `...(${effectiveVariantHiddenExpr} ? { opacity: 0 } : ${dynOvExpr}?.opacity !== undefined ? { opacity: ${dynOvExpr}?.opacity } : {})`,
-        );
-      } else {
-        styleParts.push(
-          `...(${dynOvExpr}?.opacity !== undefined ? { opacity: ${dynOvExpr}?.opacity } : {})`,
-        );
+      if (styleParts.length > 0) {
+        styleAttr = `style={{ ${styleParts.join(', ')} }}`;
+        attrs.push(styleAttr);
       }
-      styleParts.push(
-        `...(${dynOvExpr}?.transform ? { transform: ${dynOvExpr}?.transform } : {})`,
-      );
-      if (node.type !== 'image') {
-        styleParts.push(
-          `...(${dynOvExpr}?.imageUrl ? { backgroundImage: \`url(\${JSON.stringify(${dynOvExpr}?.imageUrl)})\` } : {})`,
-        );
-      }
-      styleParts.push(
-        `...(${dynOvExpr}?.clearAnimation ? { animation: "none" } : {})`,
-      );
-      if (effectiveVariantHiddenExpr) {
-        styleParts.push(
-          `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.propTransitions?.opacity ? \`\${${dynOvExpr}?.transitionCss}, visibility 0ms linear \${${effectiveVariantHiddenExpr} ? \`\${${dynOvExpr}?.transitionMs ?? ${VARIANT_VISIBILITY_TRANSITION_MS}}ms\` : "0ms"}\` : \`\${${dynOvExpr}?.transitionCss}, opacity ${VARIANT_VISIBILITY_TRANSITION_MS}ms ease-out, visibility 0ms linear \${${effectiveVariantHiddenExpr} ? "${VARIANT_VISIBILITY_TRANSITION_MS}ms" : "0ms"}\` } : {})`,
-        );
-      } else {
-        styleParts.push(
-          `...(${dynOvExpr}?.transitionCss ? { transition: ${dynOvExpr}?.transitionCss } : {})`,
-        );
-      }
-      if (disabledTargetedNodeIds.has(node.id)) {
-        styleParts.push(
-          `...(${dynOvExpr}?.disabled ? { pointerEvents: "none" as const, ...(${dynOvExpr}?.opacity === undefined ? { opacity: 0.5 } : {}) } : {})`,
-        );
-      }
-    }
-    if (styleParts.length > 0) {
-      attrs.push(`style={{ ${styleParts.join(', ')} }}`);
     }
 
     if (usesClipHost) {
@@ -924,12 +951,15 @@ export function buildComponentFiles(
               wrapperAttrs.push(`aria-disabled={${dynOvExpr}?.disabled ? "true" : undefined}`);
             }
           }
-          if (styleParts.length > 0) {
-            wrapperAttrs.push(`style={{ ${styleParts.join(', ')} }}`);
+          if (styleAttr) {
+            wrapperAttrs.push(styleAttr);
           }
-          const innerProps = needsScale
-            ? nestedProps
-            : nestedProps.filter((prop) => !prop.startsWith('className='));
+          const innerProps = [
+            ...(needsScale
+              ? nestedProps
+              : nestedProps.filter((prop) => !prop.startsWith('className='))),
+            'omitRootDataAttrs',
+          ];
           lines.push(`${indent}<div ${wrapperAttrs.join(' ')}>`);
           lines.push(`${indent}  <${childCompName}${innerProps.length > 0 ? ` ${innerProps.join(' ')}` : ''} />`);
           lines.push(`${indent}</div>`);

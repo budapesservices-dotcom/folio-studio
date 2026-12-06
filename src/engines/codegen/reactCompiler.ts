@@ -74,6 +74,7 @@ import {
 import {
   buildAppEntryFile,
   buildFolioBoneRigHookFile,
+  buildFolioInteractive3DHookFile,
   buildFolioShapeMorphHookFile,
   buildFolioStateMachineHookFile,
 } from './reactRuntimeHooks';
@@ -81,6 +82,12 @@ import {
   buildInlineJsxSvgLines,
   buildShapeTrimOverlayJsxLines,
 } from './reactSvgMarkup';
+import {
+  buildSurface3DInteractiveMarkupAttrs,
+  buildSurface3DSvgFilterDefsLines,
+  hasAnyInteractive3DNode,
+  isSurface3DActive,
+} from '../effects3d';
 
 function createUniqueIdentifierMap<T extends { id: string }>(
   items: readonly T[],
@@ -144,6 +151,7 @@ function buildPageReactFile(
   const hasBoneRigs = boneRigsPayload.length > 0;
   const stateMachinesPayload = compilePageStateMachinesPayload(project, page);
   const hasStateMachines = stateMachinesPayload.length > 0;
+  const pageHasInteractive3D = hasAnyInteractive3DNode(page.document.nodes, componentsById);
 
   const reactImport = logicPlan.hasLogic
     ? `import React, { useState${logicPlan.needsUseEffect ? ', useEffect' : ''} } from 'react';`
@@ -170,6 +178,9 @@ function buildPageReactFile(
   }
   if (hasStateMachines) {
     lines.push("import { useFolioStateMachine, type FolioCompiledStateMachine } from '../motion/useFolioStateMachine';");
+  }
+  if (pageHasInteractive3D) {
+    lines.push("import { useFolioInteractive3D } from '../motion/useFolioInteractive3D';");
   }
 
   lines.push(`import '../styles/${slug}.css';`);
@@ -257,6 +268,10 @@ function buildPageReactFile(
       : undefined,
   });
 
+  const pageSurface3DFilterDefs = buildSurface3DSvgFilterDefsLines(solvedPageNodes, slug, true, '      ', {
+    morphNodeIds,
+  });
+
   if (pageUsesMaskTransformHelper) {
     lines.push('');
     lines.push(...emitCssTransformToSvgHelperLines('ts', ''));
@@ -276,6 +291,9 @@ function buildPageReactFile(
   if (hasStateMachines) {
     lines.push('  useFolioStateMachine(FOLIO_STATE_MACHINES);');
   }
+  if (pageHasInteractive3D) {
+    lines.push('  useFolioInteractive3D();');
+  }
   if (logicPlan.hasLogic) {
     lines.push(...logicPlan.hookLines);
   }
@@ -283,6 +301,9 @@ function buildPageReactFile(
   lines.push(`    <main className=${escapeTsString(`folio-page-${slug}`)} data-folio-page=${escapeTsString(page.id)}>`);
   if (pageMaskDefs.length > 0) {
     lines.push(...pageMaskDefs);
+  }
+  if (pageSurface3DFilterDefs.length > 0) {
+    lines.push(...pageSurface3DFilterDefs);
   }
   const pushMultilineJsx = (value: string) => {
     if (!value.includes('\n')) {
@@ -407,6 +428,7 @@ function buildPageReactFile(
         const needsInteractiveWrapper =
           needsScale
           || animatedNodeIds.has(node.id)
+          || isSurface3DActive(node.surface3d)
           || instanceEventAttrs.length > 0
           || instanceDynamicVisible
           || instanceDynamicOpacity
@@ -427,6 +449,7 @@ function buildPageReactFile(
               ? [`data-folio-id=${escapeTsString(node.id)}`]
               : []),
             `data-folio-component=${escapeTsString(node.componentId)}`,
+            ...buildSurface3DInteractiveMarkupAttrs(node.surface3d),
           ];
           if (node.ariaLabel?.trim()) {
             wrapperAttrs.push(`aria-label=${escapeTsString(node.ariaLabel.trim())}`);
@@ -483,9 +506,12 @@ function buildPageReactFile(
           if (wrapperStyles.length > 0) {
             wrapperAttrs.push(`style={{ ${wrapperStyles.join(', ')} }}`);
           }
-          const innerProps = needsScale
-            ? instanceProps
-            : instanceProps.filter((prop) => !prop.startsWith('className='));
+          const innerProps = [
+            ...(needsScale
+              ? instanceProps
+              : instanceProps.filter((prop) => !prop.startsWith('className='))),
+            'omitRootDataAttrs',
+          ];
           lines.push(`${indent}<div ${wrapperAttrs.join(' ')}>`);
           lines.push(`${indent}  <${compName}${innerProps.length > 0 ? ` ${innerProps.join(' ')}` : ''} />`);
           lines.push(`${indent}</div>`);
@@ -569,6 +595,10 @@ function buildPageReactFile(
         attrs.push(`disabled={Boolean(logicOverrides[${escapeTsString(node.id)}]?.disabled)}`);
       }
       attrs.push(`aria-disabled={logicOverrides[${escapeTsString(node.id)}]?.disabled ? "true" : undefined}`);
+    }
+    const surface3dInteractiveAttrs = buildSurface3DInteractiveMarkupAttrs(node.surface3d);
+    if (surface3dInteractiveAttrs.length > 0) {
+      attrs.push(...surface3dInteractiveAttrs);
     }
 
     const logicStyleParts: string[] = [];
@@ -862,6 +892,8 @@ export function compileReactProjectFiles(
   let hasAnyShapeMorph = false;
   let hasAnyBoneRigs = false;
   let hasAnyStateMachines = false;
+  let hasAnyInteractive3D = false;
+  const componentsByIdForInteractive3D = new Map(project.components.map((c) => [c.id, c]));
   for (const page of project.pages) {
     const plan = buildReactPageLogicPlan(project, page);
     pageLogicPlans.set(page.id, plan);
@@ -876,6 +908,9 @@ export function compileReactProjectFiles(
     }
     if (!hasAnyStateMachines && compilePageStateMachinesPayload(project, page).length > 0) {
       hasAnyStateMachines = true;
+    }
+    if (!hasAnyInteractive3D && hasAnyInteractive3DNode(page.document.nodes, componentsByIdForInteractive3D)) {
+      hasAnyInteractive3D = true;
     }
     for (const node of page.document.nodes) {
       if (node.type === 'component-instance' && plan.hasScopedChildLogic(node.id)) {
@@ -924,6 +959,7 @@ export function compileReactProjectFiles(
     ...(hasAnyShapeMorph ? [buildFolioShapeMorphHookFile()] : []),
     ...(hasAnyBoneRigs ? [buildFolioBoneRigHookFile()] : []),
     ...(hasAnyStateMachines ? [buildFolioStateMachineHookFile()] : []),
+    ...(hasAnyInteractive3D ? [buildFolioInteractive3DHookFile()] : []),
     ...pageFiles,
   ];
   const componentsById = new Map(project.components.map((c) => [c.id, c]));
