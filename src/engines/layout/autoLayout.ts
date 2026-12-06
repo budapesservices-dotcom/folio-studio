@@ -10,6 +10,7 @@ import type {
 } from '../../core/document/types';
 import { parseAspectRatioNumeric } from '../../core/document/cssUnits';
 import { resolveNodeWithTokens } from '../../core/document/tokens';
+import { measureTextIntrinsicBounds } from '../../core/document/typography';
 
 export const BREAKPOINT_PRESETS: Record<BreakpointId, { id: BreakpointId; label: string; width: number }> = {
   desktop: { id: 'desktop', label: 'Desktop', width: 1440 },
@@ -409,8 +410,18 @@ function solveFlexContainer(
     if (widthMode === 'relative') {
       const pct = Math.max(1, childCfg?.widthPercent ?? 100) / 100;
       baseWidth = clampSize(innerWidth * pct, childCfg?.minWidth, childCfg?.maxWidth);
+    } else if (
+      latestChild.type === 'text' &&
+      (widthMode === 'hug' || (childCfg?.widthMode === undefined && childCfg?.widthValue === undefined))
+    ) {
+      const intrinsic = measureTextIntrinsicBounds(latestChild.text, {
+        ...latestChild.style,
+        maxWidth: innerWidth,
+      });
+      baseWidth = clampSize(Math.min(innerWidth, intrinsic.width), childCfg?.minWidth, childCfg?.maxWidth);
     } else if (widthMode === 'fixed') {
-      baseWidth = clampSize(latestChild.width, childCfg?.minWidth, childCfg?.maxWidth);
+      const rawW = childCfg?.widthValue?.unit === 'px' ? childCfg.widthValue.value : latestChild.width;
+      baseWidth = clampSize(rawW, childCfg?.minWidth, childCfg?.maxWidth);
     }
 
     let baseHeight = latestChild.height;
@@ -420,8 +431,18 @@ function solveFlexContainer(
       baseHeight = clampSize(innerHeight * pct, childCfg?.minHeight, childCfg?.maxHeight);
     } else if (ratio && heightMode === 'fixed') {
       baseHeight = clampSize(baseWidth / ratio, childCfg?.minHeight, childCfg?.maxHeight);
+    } else if (
+      latestChild.type === 'text' &&
+      (heightMode === 'hug' || (childCfg?.heightMode === undefined && childCfg?.heightValue === undefined))
+    ) {
+      const intrinsic = measureTextIntrinsicBounds(latestChild.text, {
+        ...latestChild.style,
+        maxWidth: baseWidth,
+      });
+      baseHeight = clampSize(intrinsic.height, childCfg?.minHeight, childCfg?.maxHeight);
     } else if (heightMode === 'fixed') {
-      baseHeight = clampSize(latestChild.height, childCfg?.minHeight, childCfg?.maxHeight);
+      const rawH = childCfg?.heightValue?.unit === 'px' ? childCfg.heightValue.value : latestChild.height;
+      baseHeight = clampSize(rawH, childCfg?.minHeight, childCfg?.maxHeight);
     }
 
     return {
@@ -492,15 +513,16 @@ function solveFlexContainer(
 
     const lineMainSum = line.reduce((sum, item) => sum + item.mainSize, 0) + totalGaps;
     totalUsedMainMax = Math.max(totalUsedMainMax, lineMainSum);
-    const freeSpace = Math.max(0, mainAvailable - lineMainSum);
+    const rawFreeSpace = mainAvailable - lineMainSum;
+    const freeSpace = Math.max(0, rawFreeSpace);
 
     let mainCursor = 0;
     let itemStepGap = mainGap;
 
     if (justify === 'center') {
-      mainCursor = freeSpace / 2;
+      mainCursor = (lines.length === 1 ? rawFreeSpace : freeSpace) / 2;
     } else if (justify === 'end') {
-      mainCursor = freeSpace;
+      mainCursor = lines.length === 1 ? rawFreeSpace : freeSpace;
     } else if (justify === 'space-between' && line.length > 1) {
       itemStepGap = mainGap + freeSpace / (line.length - 1);
     } else if (justify === 'space-around' && line.length > 0) {
@@ -514,7 +536,7 @@ function solveFlexContainer(
     }
 
     const lineActualCross = Math.max(...line.map((item) => item.crossSize), 0);
-    const alignBoxCross = lines.length === 1 ? Math.max(crossAvailable, lineActualCross) : lineActualCross;
+    const alignBoxCross = lines.length === 1 ? crossAvailable : lineActualCross;
 
     for (const item of line) {
       const effectiveAlign = item.node.layoutChild?.alignSelf && item.node.layoutChild.alignSelf !== 'auto'
@@ -1104,7 +1126,10 @@ export function computeFrameModeConversion(
           direction: (!existingLayout || existingLayout.mode === 'none') ? detectedDirection : existingLayout.direction,
           gap: (!existingLayout || existingLayout.mode === 'none') ? estimatedGap : existingLayout.gap,
           justifyContent: existingLayout?.justifyContent ?? 'start',
-          alignItems: existingLayout?.alignItems ?? 'start',
+          alignItems:
+            existingLayout?.mode === 'flex' && existingLayout.alignItems && existingLayout.alignItems !== 'stretch'
+              ? existingLayout.alignItems
+              : 'start',
           padding: basePadding,
         }
       : {

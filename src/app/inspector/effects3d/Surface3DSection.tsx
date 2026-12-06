@@ -56,10 +56,12 @@ function formatPresetBadge(surface3d: NodeSurface3D | undefined): string | null 
   return match ? match.label : 'Custom';
 }
 
-function Surface3DSectionInner(props: Surface3DSectionProps) {
-  const propsRef = useRef(props);
-  propsRef.current = props;
-  const { selectedNode } = props;
+interface Surface3DSectionInnerProps extends Surface3DSectionProps {
+  propsRef: { current: Surface3DSectionProps };
+}
+
+function Surface3DSectionInner(props: Surface3DSectionInnerProps) {
+  const { propsRef, selectedNode } = props;
 
   const [expanded, setExpanded] = useState<boolean>(true);
 
@@ -552,10 +554,16 @@ function Surface3DSectionInner(props: Surface3DSectionProps) {
   );
 }
 
-export const Surface3DSection = memo(
+const MemoSurface3DSectionInner = memo(
   Surface3DSectionInner,
   (prev, next) =>
     prev.selectedNode.id === next.selectedNode.id &&
     prev.selectedNode.type === next.selectedNode.type &&
     prev.selectedNode.surface3d === next.selectedNode.surface3d,
 );
+
+export function Surface3DSection(props: Surface3DSectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return <MemoSurface3DSectionInner {...props} propsRef={propsRef} />;
+}

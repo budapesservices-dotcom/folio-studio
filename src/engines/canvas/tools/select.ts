@@ -510,7 +510,14 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       // Check if we are dragging a single flow child root inside an Auto-Layout container
       const movingIdSet = new Set(moving.map((n) => n.id));
       const movingRoots = moving.filter((n) => !n.parentId || !movingIdSet.has(n.parentId));
-      let autoLayoutReorder: { containerId: string; containerBounds: { x: number; y: number; width: number; height: number }; slot: null } | undefined;
+      let autoLayoutReorder:
+        | {
+            containerId: string;
+            containerBounds: { x: number; y: number; width: number; height: number };
+            slot: null;
+            containerScopeNodes: DesignNode[];
+          }
+        | undefined;
       if (movingRoots.length === 1 && !uniformScale) {
         const dragRoot = movingRoots[0];
         const pos = dragRoot.layoutChild?.position;
@@ -518,6 +525,12 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         if (!outOfFlow && dragRoot.parentId) {
           const parentContainer = context.canvasNodes.find((n) => n.id === dragRoot.parentId);
           if (isAutoLayoutContainer(parentContainer)) {
+            const containerScopeNodes = resolveTransformScopeNodes(
+              [parentContainer.id],
+              context.canvasNodes,
+              context.selectableNodes,
+              false,
+            );
             autoLayoutReorder = {
               containerId: parentContainer.id,
               containerBounds: {
@@ -527,6 +540,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 height: parentContainer.height,
               },
               slot: null,
+              containerScopeNodes,
             };
           }
         }
@@ -888,50 +902,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       const cloneMode = Boolean(event.altKey);
-      const snapped = solveTranslationSnap({
-        movingNodes: session.nodes,
-        dx,
-        dy,
-        artboard,
-        profile: snapProfile,
-        canvasUnitsPerPixel: unitsPerPx,
-        bypass: bypassSnap,
-        lockAxis,
-        spatialIndex: context.spatialIndex,
-        nodeById: context.staticNodeById,
-        layerStates: context.layerStates,
-        otherNodes: context.otherNodes,
-        allNodes: context.canvasNodes,
-        excludeIds: cloneMode ? undefined : session.ids,
-        includeSelfAsTargets: cloneMode,
-        previousLock: bypassSnap ? null : session.snapLock,
-      });
-
-      if (cloneMode) {
-        const cloneIdMap = getOrCreateCloneIdMap(session.nodes, session.cloneIdMap);
-        const clonedPreview = cloneNodesForDuplicate(session.nodes, snapped.dx, snapped.dy, cloneIdMap);
-        return {
-          session: {
-            ...session,
-            cloneMode: true,
-            cloneIdMap,
-            previewNodes: clonedPreview,
-            snapLock: snapped.nextLock,
-            hudLabel: `Clone · ΔX ${Math.round(snapped.dx)} · ΔY ${Math.round(snapped.dy)}`,
-            ...(session.autoLayoutReorder
-              ? { autoLayoutReorder: { ...session.autoLayoutReorder, slot: null } }
-              : {}),
-          },
-          previewNodes: null,
-          previewCreateNodes: clonedPreview,
-          guides: snapped.guides,
-          preventDefault: true,
-        };
-      }
 
       // On-Canvas Auto-Layout Drag-to-Reorder when dragging a flow child inside its Flex/Grid parent
-      if (session.autoLayoutReorder) {
-        const parentContainer = context.canvasNodes.find((n) => n.id === session.autoLayoutReorder?.containerId);
+      if (!cloneMode && session.autoLayoutReorder) {
+        const initialScope = session.autoLayoutReorder.containerScopeNodes;
+        const parentContainer =
+          initialScope?.find((n) => n.id === session.autoLayoutReorder?.containerId) ??
+          context.canvasNodes.find((n) => n.id === session.autoLayoutReorder?.containerId);
         const sessionIdSet = new Set(session.nodes.map((n) => n.id));
         const dragRoot = session.nodes.find((n) => !n.parentId || !sessionIdSet.has(n.parentId));
         if (parentContainer && dragRoot) {
@@ -939,7 +916,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             parentContainer,
             dragRoot,
             event.point,
-            context.canvasNodes,
+            initialScope && initialScope.length > 0 ? initialScope : context.canvasNodes,
           );
           if (reorderSlot) {
             const ghostRoot: DesignNode = {
@@ -993,7 +970,58 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
       }
 
-      const previewNodes = session.nodes.map((node) => ({
+      const moveBaseNodes =
+        !cloneMode &&
+        session.autoLayoutReorder &&
+        session.autoLayoutReorder.containerScopeNodes &&
+        session.autoLayoutReorder.containerScopeNodes.length > 0
+          ? session.autoLayoutReorder.containerScopeNodes
+          : session.nodes;
+      const moveBaseIds =
+        moveBaseNodes === session.nodes ? session.ids : moveBaseNodes.map((n) => n.id);
+
+      const snapped = solveTranslationSnap({
+        movingNodes: moveBaseNodes,
+        dx,
+        dy,
+        artboard,
+        profile: snapProfile,
+        canvasUnitsPerPixel: unitsPerPx,
+        bypass: bypassSnap,
+        lockAxis,
+        spatialIndex: context.spatialIndex,
+        nodeById: context.staticNodeById,
+        layerStates: context.layerStates,
+        otherNodes: context.otherNodes,
+        allNodes: context.canvasNodes,
+        excludeIds: cloneMode ? undefined : moveBaseIds,
+        includeSelfAsTargets: cloneMode,
+        previousLock: bypassSnap ? null : session.snapLock,
+      });
+
+      if (cloneMode) {
+        const cloneIdMap = getOrCreateCloneIdMap(session.nodes, session.cloneIdMap);
+        const clonedPreview = cloneNodesForDuplicate(session.nodes, snapped.dx, snapped.dy, cloneIdMap);
+        return {
+          session: {
+            ...session,
+            cloneMode: true,
+            cloneIdMap,
+            previewNodes: clonedPreview,
+            snapLock: snapped.nextLock,
+            hudLabel: `Clone · ΔX ${Math.round(snapped.dx)} · ΔY ${Math.round(snapped.dy)}`,
+            ...(session.autoLayoutReorder
+              ? { autoLayoutReorder: { ...session.autoLayoutReorder, slot: null } }
+              : {}),
+          },
+          previewNodes: null,
+          previewCreateNodes: clonedPreview,
+          guides: snapped.guides,
+          preventDefault: true,
+        };
+      }
+
+      const previewNodes = moveBaseNodes.map((node) => ({
         ...node,
         x: Math.round((node.x + snapped.dx) * 100) / 100,
         y: Math.round((node.y + snapped.dy) * 100) / 100,
@@ -1149,9 +1177,19 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             preventDefault: true,
           };
         }
-        const changed = session.previewNodes && nodesGeometryChanged(session.nodes, session.previewNodes);
+        const commitBaseNodes =
+          session.autoLayoutReorder &&
+          !session.autoLayoutReorder.slot &&
+          session.autoLayoutReorder.containerScopeNodes &&
+          session.autoLayoutReorder.containerScopeNodes.length > 0
+            ? session.autoLayoutReorder.containerScopeNodes
+            : session.nodes;
+        const changed = session.previewNodes && nodesGeometryChanged(commitBaseNodes, session.previewNodes);
         return {
           ...(changed && session.previewNodes ? { commitNodes: session.previewNodes } : {}),
+          ...(changed && session.autoLayoutReorder && !session.autoLayoutReorder.slot
+            ? { selection: [session.autoLayoutReorder.containerId] }
+            : {}),
           session: null,
           previewNodes: null,
           previewCreateNodes: null,

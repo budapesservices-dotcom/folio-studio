@@ -83,10 +83,12 @@ function KeyframeDiamondButton({
   );
 }
 
-function InspectorModernEffectsSectionInner(props: InspectorModernEffectsSectionProps) {
-  const propsRef = useRef(props);
-  propsRef.current = props;
-  const { selectedNode, activeState } = props;
+interface InspectorModernEffectsSectionInnerProps extends InspectorModernEffectsSectionProps {
+  propsRef: { current: InspectorModernEffectsSectionProps };
+}
+
+function InspectorModernEffectsSectionInner(props: InspectorModernEffectsSectionInnerProps) {
+  const { propsRef, selectedNode, activeState } = props;
   const onUpdateSelected = (patch: Partial<DesignNode>, coalesceKey?: string) => {
     if (coalesceKey !== undefined) {
       propsRef.current.onUpdateSelected(patch, coalesceKey);
@@ -597,8 +599,8 @@ function InspectorModernEffectsSectionInner(props: InspectorModernEffectsSection
 }
 
 function areInspectorModernEffectsPropsEqual(
-  prev: InspectorModernEffectsSectionProps,
-  next: InspectorModernEffectsSectionProps,
+  prev: InspectorModernEffectsSectionInnerProps,
+  next: InspectorModernEffectsSectionInnerProps,
 ): boolean {
   if (prev.isPropertyKeyedAtPlayhead || next.isPropertyKeyedAtPlayhead) {
     return false;
@@ -617,8 +619,14 @@ function areInspectorModernEffectsPropsEqual(
   );
 }
 
-export const InspectorModernEffectsSection = memo(
+const MemoInspectorModernEffectsSectionInner = memo(
   InspectorModernEffectsSectionInner,
   areInspectorModernEffectsPropsEqual,
 );
+
+export function InspectorModernEffectsSection(props: InspectorModernEffectsSectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return <MemoInspectorModernEffectsSectionInner {...props} propsRef={propsRef} />;
+}
 

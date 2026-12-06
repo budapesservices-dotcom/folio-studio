@@ -72,7 +72,7 @@ const DEFAULT_LAYOUT: NodeLayoutConfig = {
   padding: { top: 16, right: 16, bottom: 16, left: 16 },
   paddingMode: 'uniform',
   justifyContent: 'start',
-  alignItems: 'stretch',
+  alignItems: 'start',
   gridColumns: 2,
   gridColumnsMode: 'fixed',
   gridMinColumnWidth: { value: 220, unit: 'px' },
@@ -109,6 +109,10 @@ export interface InspectorFrameLayoutSectionProps {
   onApplyAutoLayout: (containerId: string) => void;
   onConvertFrameLayoutMode?: (containerId: string, mode: LayoutMode) => void;
   onCommitEdit: () => void;
+}
+
+interface InspectorFrameLayoutSectionInnerProps extends InspectorFrameLayoutSectionProps {
+  propsRef: { current: InspectorFrameLayoutSectionProps };
 }
 
 function getEffectiveOverflow(node: DesignNode): LayoutOverflow {
@@ -149,10 +153,8 @@ function toLengthUnit(unit: CssUnitOption, fallback: CssLengthUnit = 'px'): CssL
   return fallback;
 }
 
-function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionProps) {
-  const propsRef = useRef(props);
-  propsRef.current = props;
-  const { selectedNode, parentNode, showWebInteraction = false } = props;
+function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInnerProps) {
+  const { propsRef, selectedNode, parentNode, showWebInteraction = false } = props;
   const onUpdateSelected = (patch: Partial<DesignNode>) => propsRef.current.onUpdateSelected(patch);
   const onApplyAutoLayout = (containerId: string) => propsRef.current.onApplyAutoLayout(containerId);
   const onConvertFrameLayoutMode = props.onConvertFrameLayoutMode
@@ -1269,7 +1271,7 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionProp
   );
 }
 
-function areInspectorFrameLayoutPropsEqual(
+export function areInspectorFrameLayoutPropsEqual(
   prev: InspectorFrameLayoutSectionProps,
   next: InspectorFrameLayoutSectionProps,
 ): boolean {
@@ -1278,6 +1280,11 @@ function areInspectorFrameLayoutPropsEqual(
   if (
     a.id !== b.id ||
     a.type !== b.type ||
+    a.x !== b.x ||
+    a.y !== b.y ||
+    a.width !== b.width ||
+    a.height !== b.height ||
+    a.rotation !== b.rotation ||
     ('isContainer' in a ? a.isContainer : undefined) !== ('isContainer' in b ? b.isContainer : undefined) ||
     ('clipContent' in a ? a.clipContent : undefined) !== ('clipContent' in b ? b.clipContent : undefined) ||
     a.layout !== b.layout ||
@@ -1299,8 +1306,14 @@ function areInspectorFrameLayoutPropsEqual(
   return true;
 }
 
-export const InspectorFrameLayoutSection = memo(
+const MemoInspectorFrameLayoutSectionInner = memo(
   InspectorFrameLayoutSectionInner,
   areInspectorFrameLayoutPropsEqual,
 );
+
+export function InspectorFrameLayoutSection(props: InspectorFrameLayoutSectionProps) {
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  return <MemoInspectorFrameLayoutSectionInner {...props} propsRef={propsRef} />;
+}
 

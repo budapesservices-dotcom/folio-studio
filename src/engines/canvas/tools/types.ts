@@ -101,6 +101,7 @@ export interface SelectTransformSession {
     containerId: string;
     containerBounds: Bounds;
     slot: AutoLayoutReorderSlot | null;
+    containerScopeNodes?: DesignNode[];
   };
 }
 

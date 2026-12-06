@@ -185,7 +185,8 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
         onSampledColorOption,
         onCanvasInteraction,
         onNotice,
-        getCanonicalNodeById: (nodeId) => canonicalNodesById.get(nodeId),
+        getCanonicalNodeById: (nodeId) =>
+          activeMotionCommandClient.getActiveAstView().getNode(nodeId) ?? canonicalNodesById.get(nodeId),
       }),
     [
       effectiveMotionScope,
@@ -199,6 +200,7 @@ export function useWorkspaceMotionBridge(options: UseWorkspaceMotionBridgeOption
       onSampledColorOption,
       onCanvasInteraction,
       onNotice,
+      activeMotionCommandClient,
       canonicalNodesById,
     ],
   );

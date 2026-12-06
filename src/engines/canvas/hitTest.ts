@@ -1,5 +1,5 @@
 import { isTransparentColor } from '../../core/document/styling';
-import type { EffectiveLayerState } from '../../core/document/layers';
+import { doesNodeClipChildren, type EffectiveLayerState } from '../../core/document/layers';
 import type { CornerRadiiConfig, DesignNode, PathNode, VectorAnchorPoint } from '../../core/document/types';
 import { applyCornerRoundingToAnchors } from '../../core/document/vector';
 
@@ -501,6 +501,42 @@ export interface HitTestOptions {
  *   regardless of z-index; exact layer-order picking is handled by the Layer Tab).
  * - Transparent fills pass through so objects underneath can be clicked directly.
  */
+function isWorldPointInsideClipAncestor(ancestor: DesignNode, worldPoint: CanvasPoint2D): boolean {
+  const local = toNodeLocalPoint(ancestor, worldPoint);
+  if (ancestor.type === 'ellipse') {
+    return isPointInEllipse(local.x, local.y, ancestor.width, ancestor.height, 0);
+  }
+  const style = 'style' in ancestor ? (ancestor.style as { radius?: number; cornerRadii?: CornerRadiiConfig }) : undefined;
+  return isPointInRoundedRect(
+    local.x,
+    local.y,
+    ancestor.width,
+    ancestor.height,
+    style?.radius ?? 0,
+    0,
+    style?.cornerRadii,
+  );
+}
+
+function isClippedOutByAncestor(
+  node: DesignNode,
+  worldPoint: CanvasPoint2D,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): boolean {
+  let currentParentId = node.parentId;
+  let guard = 0;
+  while (currentParentId && guard < 32) {
+    guard += 1;
+    const ancestor = nodeById.get(currentParentId);
+    if (!ancestor) break;
+    if (doesNodeClipChildren(ancestor) && !isWorldPointInsideClipAncestor(ancestor, worldPoint)) {
+      return true;
+    }
+    currentParentId = ancestor.parentId;
+  }
+  return false;
+}
+
 export function hitTestNodesAtPoint(
   orderedRenderNodes: readonly DesignNode[],
   worldPoint: CanvasPoint2D,
@@ -516,6 +552,14 @@ export function hitTestNodesAtPoint(
     readonly detail: DetailedHitResult;
   }
 
+  let nodeById: Map<string, DesignNode> | null = null;
+  const getNodeMap = (): Map<string, DesignNode> => {
+    if (!nodeById) {
+      nodeById = new Map(orderedRenderNodes.map((n) => [n.id, n]));
+    }
+    return nodeById;
+  };
+
   const hits: RankedHit[] = [];
 
   for (let i = 0; i < orderedRenderNodes.length; i += 1) {
@@ -524,6 +568,7 @@ export function hitTestNodesAtPoint(
     if (candidateIds && !candidateIds.has(node.id)) continue;
     const state = layerStates.get(node.id);
     if (!state?.visible || state.locked) continue;
+    if (node.parentId && isClippedOutByAncestor(node, worldPoint, getNodeMap())) continue;
     const detail = evaluateDetailedNodeHit(node, worldPoint, strokeTolerance);
     if (detail) {
       hits.push({ id: node.id, paintIndex: i, detail });

@@ -103,8 +103,10 @@ export function useSelectionAndVectorActions({
               : null;
           })()
         : null;
-    const targetNode = selectedNode ?? singleRootContainer;
-    if (!targetNode) return;
+    const fallbackTargetNode = selectedNode ?? singleRootContainer;
+    if (!fallbackTargetNode) return;
+    const targetNode =
+      focusedCommandClient.getActiveAstView().getNode(fallbackTargetNode.id) ?? fallbackTargetNode;
     const safePatch = { ...patch };
     if ('width' in patch) safePatch.width = clampPositiveDimension(Number(patch.width), targetNode.width);
     if ('height' in patch) safePatch.height = clampPositiveDimension(Number(patch.height), targetNode.height);
@@ -128,10 +130,12 @@ export function useSelectionAndVectorActions({
   };
 
   const updateSelectedStyle = (patch: Record<string, string | number>) => {
-    if (!selectedNode || selectedNode.type === 'component-instance' || selectedNode.type === 'group') return;
+    if (!selectedNode) return;
+    const latestNode = focusedCommandClient.getActiveAstView().getNode(selectedNode.id) ?? selectedNode;
+    if (latestNode.type === 'component-instance' || latestNode.type === 'group') return;
     focusedCommandClient.editNode(
-      { ...selectedNode, style: { ...selectedNode.style, ...patch } } as DesignNode,
-      'inspector:' + selectedNode.id,
+      { ...latestNode, style: { ...latestNode.style, ...patch } } as DesignNode,
+      'inspector:' + latestNode.id,
       'Edit layer style',
     );
   };

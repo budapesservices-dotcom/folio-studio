@@ -10,6 +10,7 @@ import {
 import { getActiveEditorContext, type EditorTarget } from '../editorContext';
 import type { EditorState } from '../editorReducer';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
+import { applyAutoLayoutToNodes } from '../../engines/layout/autoLayout';
 import {
   computeClampedContextMenuPosition,
   computeClampedPopoverPosition,
@@ -443,11 +444,31 @@ export function useLayerPanelController({
     const position = getLayerDropPosition(event.currentTarget.getBoundingClientRect(), event.clientY);
     if (draggedIds.length > 0) {
       const result = focusedCommandClient.moveLayers(draggedIds, targetId, position);
-      if (result.status === 'applied' && position === 'inside') {
-        setCollapsedLayers((current) => ({
-          ...current,
-          [activeEditorId]: (current[activeEditorId] ?? []).filter((id) => id !== targetId),
-        }));
+      if (result.status === 'applied') {
+        if (position === 'inside') {
+          setCollapsedLayers((current) => ({
+            ...current,
+            [activeEditorId]: (current[activeEditorId] ?? []).filter((id) => id !== targetId),
+          }));
+        }
+        const liveNodes = focusedCommandClient.getActiveAstView().getPaintOrder();
+        const targetNode = liveNodes.find((n) => n.id === targetId);
+        const containerId = position === 'inside' ? targetId : targetNode?.parentId;
+        const container = containerId ? liveNodes.find((n) => n.id === containerId) : undefined;
+        if (container && container.layout && container.layout.mode !== 'none') {
+          const solved = applyAutoLayoutToNodes(liveNodes, container.id, state.project.designTokens);
+          const beforeById = new Map(liveNodes.map((n) => [n.id, n]));
+          const changed = solved.filter((node) => {
+            const prev = beforeById.get(node.id);
+            return (
+              prev !== undefined &&
+              (prev.x !== node.x || prev.y !== node.y || prev.width !== node.width || prev.height !== node.height)
+            );
+          });
+          if (changed.length > 0) {
+            focusedCommandClient.transformNodes(changed, 'Reflow Auto-Layout after layer move');
+          }
+        }
       }
     }
     layerDragSourceRef.current = null;

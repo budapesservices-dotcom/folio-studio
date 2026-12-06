@@ -66,10 +66,12 @@ export function useDesignSystemActions({
 
   const applyAutoLayout = useCallback(
     (containerId: string) => {
-      const container = focusedDocument.nodes.find((n) => n.id === containerId);
+      const liveNodes = focusedCommandClient.getActiveAstView().getPaintOrder();
+      const sourceNodes = liveNodes.length > 0 ? liveNodes : focusedDocument.nodes;
+      const container = sourceNodes.find((n) => n.id === containerId);
       if (!container || !container.layout || container.layout.mode === 'none') return;
-      const computed = applyAutoLayoutToNodes(focusedDocument.nodes, containerId, designTokens);
-      const beforeById = new Map(focusedDocument.nodes.map((n) => [n.id, n]));
+      const computed = applyAutoLayoutToNodes(sourceNodes, containerId, designTokens);
+      const beforeById = new Map(sourceNodes.map((n) => [n.id, n]));
       const changed = computed.filter((node) => {
         const prev = beforeById.get(node.id);
         return (
@@ -91,17 +93,19 @@ export function useDesignSystemActions({
 
   const convertFrameLayoutMode = useCallback(
     (containerId: string, targetMode: LayoutMode) => {
-      const result = computeFrameModeConversion(focusedDocument.nodes, containerId, targetMode, designTokens);
+      const astView = focusedCommandClient.getActiveAstView();
+      const liveNodes = astView.getPaintOrder();
+      const sourceNodes = liveNodes.length > 0 ? liveNodes : focusedDocument.nodes;
+      const result = computeFrameModeConversion(sourceNodes, containerId, targetMode, designTokens);
       if (!result) return;
 
-      const astView = focusedCommandClient.getActiveAstView();
-      const beforeById = new Map(focusedDocument.nodes.map((n) => [n.id, n]));
+      const beforeById = new Map(sourceNodes.map((n) => [n.id, n]));
       const changedNodes = result.nextNodes.filter((node) => {
         const prev = beforeById.get(node.id);
         return prev !== undefined && classifyNodeChange(prev, node).hasAnyChange;
       });
 
-      const currentChildIds = focusedDocument.nodes
+      const currentChildIds = sourceNodes
         .filter((n) => n.parentId === containerId && result.childOrderIds.includes(n.id))
         .map((n) => n.id);
       const orderChanged =

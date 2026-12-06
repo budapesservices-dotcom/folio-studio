@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
-import { getActivePage } from '../src/core/document/project';
-import type { FrameNode, RectNode } from '../src/core/document/types';
+import { createFrameNode, createInitialProject, createRectNode, createTextNode } from '../src/core/document/factory';
+import { getActiveDocument, getActivePage } from '../src/core/document/project';
+import type { DesignNode, FolioDocument, FrameNode, RectNode, TextNode } from '../src/core/document/types';
 import { validateProject } from '../src/core/document/validation';
-import { getLayerFrameClipAncestorIds } from '../src/core/document/layers';
-import { computeAutoLayoutNodes } from '../src/engines/layout/autoLayout';
+import { getEffectiveLayerStates, getLayerFrameClipAncestorIds } from '../src/core/document/layers';
+import { applyAutoLayoutToNodes, computeAutoLayoutNodes, computeFrameModeConversion } from '../src/engines/layout/autoLayout';
 import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
+import { hitTestNodesAtPoint } from '../src/engines/canvas/hitTest';
+import { selectTool } from '../src/engines/canvas/tools/select';
+import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
+import { areInspectorFrameLayoutPropsEqual } from '../src/app/workspace/InspectorFrameLayoutSection';
 
 function makeFrame(
   id: string,
@@ -343,4 +347,198 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
     expect(css).toContain('z-index: 15;');
     expect(css).toContain('grid-column: span 2;');
   });
+
+  it('positions a reparented default TextNode across all 9 alignment cells (top/middle/bottom × left/center/right) after converting Frame from Freeform to Flex', () => {
+    const freeformFrame = makeFrame('flex-card', 100, 100, 320, 220, undefined);
+    // Text initially created outside the Frame (560x100 default box, far outside frame at x=600, y=500)
+    // and then reparented into the Frame via the Layers tab
+    const outsideText: TextNode = {
+      ...createTextNode(1),
+      id: 'txt-hello',
+      parentId: 'flex-card',
+      x: 600,
+      y: 500,
+      text: 'Hello Flex',
+    };
+
+    const converted = computeFrameModeConversion([freeformFrame, outsideText], 'flex-card', 'flex');
+    expect(converted).not.toBeNull();
+    const flexFrame = converted!.nextNodes.find((n) => n.id === 'flex-card') as FrameNode;
+    const solvedTextStart = converted!.nextNodes.find((n) => n.id === 'txt-hello') as TextNode;
+
+    // Default conversion uses alignItems: 'start' and measures tight intrinsic text bounds (< innerWidth/innerHeight)
+    expect(flexFrame.layout?.mode).toBe('flex');
+    expect(flexFrame.layout?.alignItems).toBe('start');
+    expect(solvedTextStart.width).toBeLessThan(260);
+    expect(solvedTextStart.height).toBeLessThan(80);
+    expect(solvedTextStart.x).toBe(116); // 100 + padLeft(16)
+    expect(solvedTextStart.y).toBe(116); // 100 + padTop(16)
+
+    // Test all 9 cells of the 3x3 alignment matrix in column direction
+    const vPositions: Record<'start' | 'center' | 'end', number> = { start: 0, center: 0, end: 0 };
+    const hPositions: Record<'start' | 'center' | 'end', number> = { start: 0, center: 0, end: 0 };
+
+    for (const v of ['start', 'center', 'end'] as const) {
+      for (const h of ['start', 'center', 'end'] as const) {
+        const updatedFrame: FrameNode = {
+          ...flexFrame,
+          layout: {
+            ...flexFrame.layout!,
+            direction: 'column',
+            justifyContent: v,
+            alignItems: h,
+          },
+        };
+        const solved = applyAutoLayoutToNodes([updatedFrame, solvedTextStart], 'flex-card');
+        const txt = solved.find((n) => n.id === 'txt-hello')!;
+        vPositions[v] = txt.y;
+        hPositions[h] = txt.x;
+      }
+    }
+
+    // Vertical: Top < Middle < Bottom
+    expect(vPositions.start).toBe(116);
+    expect(vPositions.center).toBeGreaterThan(vPositions.start + 40);
+    expect(vPositions.end).toBeGreaterThan(vPositions.center + 40);
+
+    // Horizontal: Left < Center < Right
+    expect(hPositions.start).toBe(116);
+    expect(hPositions.center).toBeGreaterThan(hPositions.start + 15);
+    expect(hPositions.end).toBeGreaterThan(hPositions.center + 15);
+  });
+
+  it('keeps a single in-flow Text child locked to its Flex container during canvas drag and prevents clipped children from hijacking hits on a second Flex container', () => {
+    const flex1 = makeFrame('flex-1', 80, 80, 260, 160, {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: 12,
+      padding: { top: 16, right: 16, bottom: 16, left: 16 },
+    });
+    const text1: TextNode = {
+      ...createTextNode(1),
+      id: 'text-1',
+      parentId: 'flex-1',
+      text: 'Locked Label',
+    };
+    const flex2 = makeFrame('flex-2', 420, 80, 260, 160, {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: 12,
+      padding: { top: 16, right: 16, bottom: 16, left: 16 },
+    });
+
+    // Even if a child in flex-1 is temporarily positioned outside flex-1 over flex-2 (clipped by flex-1),
+    // hitTestNodesAtPoint at flex-2's coordinates must hit flex-2, NEVER the clipped child of flex-1.
+    const clippedTextInFlex1: TextNode = {
+      ...text1,
+      x: 430,
+      y: 90,
+      width: 240,
+      height: 100,
+    };
+    const rawNodes: DesignNode[] = [flex1, clippedTextInFlex1, flex2];
+    const layerStates = getEffectiveLayerStates(rawNodes);
+    const hitOnFlex2 = hitTestNodesAtPoint(rawNodes, { x: 460, y: 120 }, layerStates);
+    expect(hitOnFlex2).toBe('flex-2');
+
+    // Solve auto-layout for flex-1 + text-1 + flex-2
+    const solvedNodes = applyAutoLayoutToNodes([flex1, text1, flex2]);
+    const solvedFlex1 = solvedNodes.find((n) => n.id === 'flex-1')!;
+    const solvedText1 = solvedNodes.find((n) => n.id === 'text-1')!;
+
+    // Dragging when the pointer hits the single in-flow child `text-1` moves `flex-1` and `text-1` locked together
+    const document: FolioDocument = { ...getActiveDocument(createInitialProject()), nodes: solvedNodes };
+    const ctx: CanvasToolContext = {
+      document,
+      canvasNodes: solvedNodes,
+      selectableNodes: solvedNodes,
+      otherNodes: solvedNodes,
+      selectedNodeIds: ['flex-1'],
+      selectedNodes: [solvedFlex1],
+      selectionBounds: null,
+      zoom: 1,
+      pan: { x: 0, y: 0 },
+      viewportWidth: 1280,
+      session: null,
+    };
+    const makePtr = (x: number, y: number, targetNodeId: string | null = null): CanvasToolPointerInput => ({
+      pointerId: 1,
+      button: 0,
+      point: { x, y },
+      clientX: x,
+      clientY: y,
+      viewportAnchor: { x: 0, y: 0 },
+      targetNodeId,
+      resizeHandle: null,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+    });
+
+    const down = selectTool.onPointerDown(
+      makePtr(solvedText1.x + 10, solvedText1.y + 10, 'text-1'),
+      ctx,
+    );
+    const moved = selectTool.onPointerMove(
+      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1'),
+      { ...ctx, session: down.session ?? null },
+    );
+    const up = selectTool.onPointerUp(
+      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1'),
+      { ...ctx, session: moved.session ?? null },
+    );
+
+    expect(up.commitNodes).toBeDefined();
+    const committedFlex1 = up.commitNodes!.find((n) => n.id === 'flex-1')!;
+    const committedText1 = up.commitNodes!.find((n) => n.id === 'text-1')!;
+    expect(committedFlex1.x - solvedFlex1.x).toBe(100);
+    expect(committedFlex1.y - solvedFlex1.y).toBe(60);
+    expect(committedText1.x - solvedText1.x).toBe(100);
+    expect(committedText1.y - solvedText1.y).toBe(60);
+  });
+
+  it('re-renders InspectorFrameLayoutSection when a Flex container moves on canvas so 9-box edits never snap the container back to its old coordinates', () => {
+    const beforeMove = makeFrame('flex-move', 100, 100, 320, 200, {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'start',
+      gap: 12,
+      padding: { top: 16, right: 16, bottom: 16, left: 16 },
+    });
+    const afterMove: FrameNode = {
+      ...beforeMove,
+      x: 480,
+      y: 340,
+    };
+
+    const noop = () => {};
+    const baseProps = {
+      selectedNode: beforeMove,
+      parentNode: null,
+      activeBreakpoint: 'desktop' as const,
+      onUpdateSelected: noop,
+      onApplyAutoLayout: noop,
+      onConvertFrameLayoutMode: noop,
+      onCommitEdit: noop,
+      onHoverHint: noop,
+    };
+
+    // Moving the Frame changes selectedNode.x / selectedNode.y -> comparator MUST return false so memo refreshes props
+    expect(
+      areInspectorFrameLayoutPropsEqual(baseProps, {
+        ...baseProps,
+        selectedNode: afterMove,
+      }),
+    ).toBe(false);
+  });
 });
+

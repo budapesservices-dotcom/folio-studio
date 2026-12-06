@@ -204,3 +204,44 @@ export function computeTextVerticalOffset(
   return Math.round(freeSpace * 100) / 100;
 }
 
+/**
+ * Measures tight intrinsic width and height for a TextNode given an optional
+ * maximum wrap width constraint (e.g. a Flex container's inner content width).
+ */
+export function measureTextIntrinsicBounds(
+  text: string,
+  options: Omit<TextWrapOptions, 'maxWidth'> & {
+    maxWidth?: number;
+    lineHeight?: number;
+  },
+): { width: number; height: number; lineCount: number } {
+  const safeFont = Math.max(1, options.fontSize || 16);
+  const safeLineHeight = Math.max(0.5, options.lineHeight || 1.2);
+  const wrapWidth =
+    options.maxWidth !== undefined && Number.isFinite(options.maxWidth) && options.maxWidth > 0
+      ? options.maxWidth
+      : Infinity;
+  const lines = wrapTextLines(text, {
+    maxWidth: wrapWidth,
+    fontSize: safeFont,
+    fontFamily: options.fontFamily,
+    fontWeight: options.fontWeight,
+    letterSpacing: options.letterSpacing,
+    textWrap: options.textWrap,
+    textTransform: options.textTransform,
+  });
+  let maxLineWidth = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    const w = measureTextLineWidth(lines[i], options);
+    if (w > maxLineWidth) maxLineWidth = w;
+  }
+  const lineCount = Math.max(1, lines.length);
+  const contentHeight = (lineCount - 1) * safeFont * safeLineHeight + safeFont;
+  return {
+    width: Math.max(Math.ceil(safeFont * 0.5), Math.ceil(maxLineWidth + 2)),
+    height: Math.max(Math.ceil(safeFont), Math.ceil(contentHeight)),
+    lineCount,
+  };
+}
+
+
