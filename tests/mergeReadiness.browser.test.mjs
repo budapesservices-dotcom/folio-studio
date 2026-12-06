@@ -271,8 +271,8 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(pagesRackCheck.rackAboveCanvas).toBe(true);
         expect(pagesRackCheck.rightAfter).toBeGreaterThan(pagesRackCheck.rightBefore + 200);
 
-        // 4. WEB-07 Tool Rack flyout remains strictly above Main Canvas when Layers sidebar is hidden
-        //    and real-time search dynamically filters UI Components, Page Sections, and Vector Starter Kits
+        // 4. WEB-07 Tool Rack Template Library popover remains strictly above Main Canvas when
+        //    Layers sidebar is hidden and renders the empty custom-template state cleanly
         const toolRackCheck = await browser.evalJs(`
           const layersToggle = document.querySelector('button[aria-label="Show or hide Layers sidebar"]');
           layersToggle.click();
@@ -281,70 +281,80 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           const templatesBtn = document.querySelector('button[aria-label="Template library"]');
           templatesBtn.click();
           let menu = null;
-          let searchInput = null;
+          let emptyState = null;
           for (let attempt = 0; attempt < 50; attempt += 1) {
             menu = document.querySelector('.template-library-popover');
-            searchInput = menu?.querySelector('input.template-library-search') ?? null;
-            if (menu && searchInput && menu.querySelector('.template-card-primary')) break;
+            emptyState = menu?.querySelector('[data-testid="template-library-empty-state"]') ?? null;
+            if (menu && emptyState) break;
             await new Promise((r) => setTimeout(r, 40));
           }
-          const firstItem = menu?.querySelector('.template-card-primary');
-          const rect = firstItem?.getBoundingClientRect();
-          const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
-          const flyoutClickable = Boolean(hit && menu.contains(hit));
 
-          const initialSections = Array.from(menu.querySelectorAll('.template-library-section'))
-            .map((el) => el.getAttribute('data-template-section'));
+          const countLabel = menu?.querySelector('.template-library-count')?.textContent?.trim() ?? '';
+          const emptyTitle = emptyState?.querySelector('.template-library-empty-title')?.textContent?.trim() ?? '';
+          const createBtn = menu?.querySelector('[data-testid="template-popover-create-btn"]') ?? null;
+          const manageBtn = menu?.querySelector('[data-testid="template-popover-manage-btn"]') ?? null;
+          const templateCardCount = menu ? menu.querySelectorAll('.template-card').length : -1;
+          const hasSearchInput = Boolean(menu?.querySelector('input.template-library-search'));
 
-          const setSearch = async (val) => {
-            searchInput.value = val;
-            searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-            await new Promise((r) => setTimeout(r, 40));
+          const isElementClickableInPopover = (el) => {
+            if (!menu || !el) return false;
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return Boolean(hit && menu.contains(hit) && (el === hit || el.contains(hit)));
           };
 
-          await setSearch('hero');
-          const heroSections = Array.from(menu.querySelectorAll('.template-library-section'))
-            .map((el) => el.getAttribute('data-template-section'));
-          const heroCardIds = Array.from(menu.querySelectorAll('.template-card'))
-            .map((el) => el.getAttribute('data-template-id'));
+          const popoverRect = menu?.getBoundingClientRect();
+          const popoverCenterHit = popoverRect
+            ? document.elementFromPoint(
+                popoverRect.left + popoverRect.width / 2,
+                popoverRect.top + popoverRect.height / 2,
+              )
+            : null;
+          const popoverAboveCanvas = Boolean(menu && popoverCenterHit && menu.contains(popoverCenterHit));
+          const createBtnClickable = isElementClickableInPopover(createBtn);
+          const manageBtnClickable = isElementClickableInPopover(manageBtn);
 
-          await setSearch('vector');
-          const vectorSections = Array.from(menu.querySelectorAll('.template-library-section'))
-            .map((el) => el.getAttribute('data-template-section'));
-          const vectorCardCount = menu.querySelectorAll('.template-card').length;
-
-          await setSearch('');
-          const restoredCount = menu.querySelectorAll('.template-card').length;
-
-          // Escape dismisses flyout when search is empty
+          // Escape dismisses Template Library popover
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
           await new Promise((r) => setTimeout(r, 40));
           const dismissed = !document.querySelector('.template-library-popover');
 
-          // Restore Layers
+          // Restore Layers sidebar and confirm it is visible again
           layersToggle.click();
           await new Promise((r) => setTimeout(r, 60));
+          const layersRestored = Boolean(document.querySelector('.layers-panel'));
 
           return {
-            flyoutClickable,
-            initialSections,
-            heroSections,
-            heroCardIds,
-            vectorSections,
-            vectorCardCount,
-            restoredCount,
+            popoverVisible: Boolean(menu),
+            countLabel,
+            emptyStateVisible: Boolean(emptyState),
+            emptyTitle,
+            createBtnLabel: createBtn?.textContent?.trim() ?? '',
+            manageBtnLabel: manageBtn?.textContent?.trim() ?? '',
+            templateCardCount,
+            hasSearchInput,
+            popoverAboveCanvas,
+            createBtnClickable,
+            manageBtnClickable,
             dismissed,
+            layersRestored,
           };
         `);
         expect(toolRackCheck).toEqual({
-          flyoutClickable: true,
-          initialSections: ['ui', 'sections', 'pages', 'vectors'],
-          heroSections: ['sections', 'pages', 'vectors'],
-          heroCardIds: ['section-hero-studio', 'page-saas-landing', 'vector-wave-banner'],
-          vectorSections: ['vectors'],
-          vectorCardCount: 5,
-          restoredCount: 23,
+          popoverVisible: true,
+          countLabel: '0 saved',
+          emptyStateVisible: true,
+          emptyTitle: 'No custom templates yet',
+          createBtnLabel: '+ Save as Template',
+          manageBtnLabel: 'Open Template Studio',
+          templateCardCount: 0,
+          hasSearchInput: false,
+          popoverAboveCanvas: true,
+          createBtnClickable: true,
+          manageBtnClickable: true,
           dismissed: true,
+          layersRestored: true,
         });
 
         // 5. Layer Context Menu & Layer Color Palette root stacking (not clipped by Layers sidebar)

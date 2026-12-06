@@ -5,6 +5,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createServer as createViteServer } from 'vite';
 import { describe, expect, it } from 'vitest';
 import {
+  createEllipseNode,
+  createRectNode,
+  createTextNode,
+} from '../src/core/document/factory';
+import {
+  createTemplatePackage,
+  requireValidTemplatePackageRecord,
+} from '../src/core/templates/templatePackage';
+import {
   findChromium,
   getBrowserAvailability,
   launchChromiumSession,
@@ -13,6 +22,85 @@ import {
 const chromium = findChromium();
 const browserIt = it;
 const browserAvailability = getBrowserAvailability(chromium);
+
+const PERSISTENCE_TEMPLATE_IDS = {
+  Rectangle: 'ui-action-button',
+  Ellipse: 'ui-smart-toggle',
+  Text: 'ui-kpi-switcher',
+};
+
+function buildPersistenceTemplateFixtures() {
+  const now = '2026-01-15T12:00:00.000Z';
+  const specs = [
+    {
+      id: PERSISTENCE_TEMPLATE_IDS.Rectangle,
+      name: 'Persistence Rect Fixture',
+      description: 'Isolated browser test fixture inserting a single rectangle node.',
+      node: { ...createRectNode(0), id: 'fixture-rect-node', name: 'Fixture Rectangle' },
+    },
+    {
+      id: PERSISTENCE_TEMPLATE_IDS.Ellipse,
+      name: 'Persistence Ellipse Fixture',
+      description: 'Isolated browser test fixture inserting a single ellipse node.',
+      node: { ...createEllipseNode(1), id: 'fixture-ellipse-node', name: 'Fixture Ellipse' },
+    },
+    {
+      id: PERSISTENCE_TEMPLATE_IDS.Text,
+      name: 'Persistence Text Fixture',
+      description: 'Isolated browser test fixture inserting a single text node.',
+      node: { ...createTextNode(2), id: 'fixture-text-node', name: 'Fixture Text' },
+    },
+  ];
+
+  return specs.map((spec) =>
+    requireValidTemplatePackageRecord(
+      createTemplatePackage(
+        {
+          ownerType: 'admin',
+          metadata: {
+            name: spec.name,
+            author: 'FOLIO Browser Test',
+            releaseDate: '2026-01-15',
+            kind: 'node',
+            description: spec.description,
+          },
+          content: {
+            nodes: [spec.node],
+          },
+        },
+        { id: spec.id, now },
+      ),
+    ),
+  );
+}
+
+async function seedTemplateFixtures(browser, fixtures) {
+  const serializedFixtures = JSON.stringify(fixtures);
+  return browser.evaluate(
+    '(async()=>{const records=' + serializedFixtures + ';' +
+    'const open=indexedDB.open("folio-studio",3);' +
+    'open.onupgradeneeded=()=>{const db=open.result;' +
+    'if(!db.objectStoreNames.contains("projects"))db.createObjectStore("projects",{keyPath:"metadata.id"});' +
+    'if(!db.objectStoreNames.contains("app-state"))db.createObjectStore("app-state",{keyPath:"key"});' +
+    'if(!db.objectStoreNames.contains("templates"))db.createObjectStore("templates",{keyPath:"id"});};' +
+    'const db=await new Promise((resolve,reject)=>{' +
+    'open.onsuccess=()=>resolve(open.result);' +
+    'open.onerror=()=>reject(open.error||new Error("IndexedDB open failed while seeding templates"));' +
+    'open.onblocked=()=>reject(new Error("IndexedDB blocked while seeding templates"));});' +
+    'try{' +
+    'if(db.version!==3)throw new Error("Expected IndexedDB v3 for template fixture seeding, got "+db.version);' +
+    'if(!db.objectStoreNames.contains("templates"))throw new Error("Native templates object store missing");' +
+    'const tx=db.transaction("templates","readwrite");' +
+    'const store=tx.objectStore("templates");' +
+    'for(const record of records){store.put(record);}' +
+    'await new Promise((resolve,reject)=>{' +
+    'tx.oncomplete=resolve;' +
+    'tx.onerror=()=>reject(tx.error||new Error("Template fixture transaction failed"));' +
+    'tx.onabort=()=>reject(tx.error||new Error("Template fixture transaction aborted"));});' +
+    'return records.length;' +
+    '}finally{db.close();}})()',
+  );
+}
 
 async function launchChromium(path) {
   return launchChromiumSession(path, {
@@ -70,30 +158,16 @@ async function waitForApp(browser, expression, description, timeout = 30000) {
 
 async function openCreateMenu(browser) {
   await browser.click('button[aria-label="Template library"]');
-  await waitForApp(browser, 'document.querySelectorAll(".template-library-popover .template-card").length>=6',
-    'Template library popover rendered');
-}
-
-async function ensureTemplateComponentMode(browser) {
-  await openCreateMenu(browser);
-  const isComponentMode = await browser.evaluate(
-    'Array.from(document.querySelectorAll(".template-mode-btn")).find((b)=>b.textContent.trim()==="Component")?.getAttribute("aria-pressed")==="true"',
+  const requiredIds = JSON.stringify(Object.values(PERSISTENCE_TEMPLATE_IDS));
+  await waitForApp(
+    browser,
+    requiredIds + '.every((id)=>Boolean(document.querySelector(".template-library-popover .template-card[data-template-id=\\""+id+"\\"] .template-card-primary")))',
+    'Template library popover rendered with seeded test fixtures',
   );
-  if (!isComponentMode) {
-    await browser.evaluate(
-      '(() => { const btn=Array.from(document.querySelectorAll(".template-mode-btn")).find((b)=>b.textContent.trim()==="Component"); if(!btn) throw new Error("Component mode toggle missing"); btn.click(); return true; })()',
-    );
-    await waitForApp(browser,
-      'Array.from(document.querySelectorAll(".template-mode-btn")).find((b)=>b.textContent.trim()==="Component")?.getAttribute("aria-pressed")==="true"',
-      'Template library switched to Component insert mode');
-  }
-  await browser.evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
-  await waitForApp(browser, 'document.querySelector(".template-library-popover")===null',
-    'Template library closed after setting Component mode');
 }
 
 async function addShape(browser, label) {
-  const templateId = { Rectangle: 'ui-action-button', Ellipse: 'ui-smart-toggle', Text: 'ui-kpi-switcher' }[label];
+  const templateId = PERSISTENCE_TEMPLATE_IDS[label];
   if (!templateId) throw new Error('Unsupported test shape: ' + label);
   await openCreateMenu(browser);
   await browser.click('.template-library-popover .template-card[data-template-id="' + templateId + '"] .template-card-primary');
@@ -257,8 +331,8 @@ describe('Main Canvas App autosave with native Chromium IndexedDB', () => {
         expect(baseline.formatVersion).toBe(2);
         const baselineCount = baseline.nodeCount;
 
+        expect(await seedTemplateFixtures(browser, buildPersistenceTemplateFixtures())).toBe(3);
         expect(await installNativePersistenceProbe(browser)).toBe(true);
-        await ensureTemplateComponentMode(browser);
 
         // The actual 450 ms App effect must cancel the earlier snapshot and
         // persist only the later revision after a second Main Canvas action.
