@@ -49,7 +49,11 @@ import {
   toPageFileSlug,
   toPascalCase,
 } from './sanitize';
-import type { CodeMappingEntry, CompiledCodeFile } from './types';
+import type { CodeMappingEntry, CompiledCodeFile, ExportCodeProfile } from './types';
+import {
+  collectRequiredComponentRuntimeAnchorIds,
+  collectRequiredPageRuntimeAnchorIds,
+} from './handoff/runtimeAnchorAnalyzer';
 import { isBuiltInLogicNodeType } from '../prototype/catalog';
 import {
   buildReactPageLogicPlan,
@@ -106,7 +110,12 @@ function buildPageReactFile(
   tokens: DesignTokenCollection,
   logicPlan: ReactPageLogicPlan,
   componentsWithScopedLogic: ReadonlySet<string>,
+  exportProfile: ExportCodeProfile = 'studio-synced',
 ): CompiledCodeFile {
+  const requiredAnchorIds =
+    exportProfile === 'clean-production'
+      ? collectRequiredPageRuntimeAnchorIds(project, page).requiredNodeIds
+      : null;
   const slug = toPageFileSlug(page.route, page.name);
   const componentsById = new Map(project.components.map((c) => [c.id, c]));
   const assetsById = new Map(project.assets.map((asset) => [asset.id, asset]));
@@ -414,7 +423,9 @@ function buildPageReactFile(
             : undefined;
           const wrapperAttrs: string[] = [
             `className=${escapeTsString(cls)}`,
-            `data-folio-id=${escapeTsString(node.id)}`,
+            ...(!requiredAnchorIds || requiredAnchorIds.has(node.id)
+              ? [`data-folio-id=${escapeTsString(node.id)}`]
+              : []),
             `data-folio-component=${escapeTsString(node.componentId)}`,
           ];
           if (node.ariaLabel?.trim()) {
@@ -506,10 +517,10 @@ function buildPageReactFile(
     if (node.htmlId?.trim() && isSafeHtmlId(node.htmlId.trim())) {
       attrs.push(`id=${escapeTsString(node.htmlId.trim())}`);
     }
-    attrs.push(
-      `className=${escapeTsString(`${cls}${extraClass}`)}`,
-      `data-folio-id=${escapeTsString(node.id)}`,
-    );
+    attrs.push(`className=${escapeTsString(`${cls}${extraClass}`)}`);
+    if (!requiredAnchorIds || requiredAnchorIds.has(node.id)) {
+      attrs.push(`data-folio-id=${escapeTsString(node.id)}`);
+    }
     const pageHasClick = logicPlan.hasClickInteraction(node.id);
     const pageHasDoubleClick = logicPlan.hasDoubleClickInteraction(node.id);
     const pageIsNativeInteractive = tag === 'button' || tag === 'a' || tag === 'input';
@@ -799,7 +810,9 @@ function buildPageReactFile(
 export function compileReactProjectFiles(
   inputProject: FolioProject,
   activePageId?: string,
+  options: { exportProfile?: ExportCodeProfile } = {},
 ): CompiledCodeFile[] {
+  const exportProfile: ExportCodeProfile = options.exportProfile ?? 'studio-synced';
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const activePage =
     (activePageId ? project.pages.find((p) => p.id === activePageId) : undefined) ??
@@ -893,7 +906,16 @@ export function compileReactProjectFiles(
     const pageCompName = pageNamesById.get(page.id) ?? `${toPascalCase(page.name, 'Page')}Page`;
     const plan = pageLogicPlans.get(page.id) ?? buildReactPageLogicPlan(project, page);
     pageFiles.push(
-      buildPageReactFile(project, page, pageCompName, componentNamesById, tokens, plan, componentsWithScopedLogic),
+      buildPageReactFile(
+        project,
+        page,
+        pageCompName,
+        componentNamesById,
+        tokens,
+        plan,
+        componentsWithScopedLogic,
+        exportProfile,
+      ),
     );
   }
 
@@ -950,6 +972,14 @@ export function compileReactProjectFiles(
         }
       }
     }
+    const compRequiredAnchorIds =
+      exportProfile === 'clean-production'
+        ? collectRequiredComponentRuntimeAnchorIds(
+            project,
+            component,
+            componentsWithScopedLogic.has(component.id),
+          ).requiredNodeIds
+        : undefined;
     files.push(
       ...buildComponentFiles(
         component,
@@ -962,6 +992,7 @@ export function compileReactProjectFiles(
         componentsWithScopedLogic,
         { ids: mergedIds, hasWildcard: mergedWildcard },
         componentInteractionsById.get(component.id),
+        compRequiredAnchorIds,
       ),
     );
   }

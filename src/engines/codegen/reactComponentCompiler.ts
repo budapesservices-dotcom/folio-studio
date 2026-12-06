@@ -384,6 +384,7 @@ export function buildComponentFiles(
   componentsWithScopedLogic: ReadonlySet<string>,
   dynamicTransformTargets?: DynamicTransformTargets,
   interactionBindings?: ComponentInteractionBindings,
+  requiredAnchorIds?: ReadonlySet<string>,
 ): CompiledCodeFile[] {
   const rootClass = `folio-comp-${toKebabCase(component.name, 'component')}`;
   const compMaskPrefix = toKebabCase(componentName, 'comp');
@@ -693,10 +694,10 @@ export function buildComponentFiles(
     if (node.htmlId?.trim() && isSafeHtmlId(node.htmlId.trim())) {
       attrs.push(`id=${escapeTsString(node.htmlId.trim())}`);
     }
-    attrs.push(
-      `className=${escapeTsString(`${cls}${extraClass}`)}`,
-      supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`,
-    );
+    attrs.push(`className=${escapeTsString(`${cls}${extraClass}`)}`);
+    if (!requiredAnchorIds || requiredAnchorIds.has(node.id)) {
+      attrs.push(supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`);
+    }
     const nodeEventKinds = supportsScopedLogic ? eventKindsByNodeId.get(node.id) : undefined;
     const hasClick = Boolean(nodeEventKinds?.has('click'));
     const hasDoubleClick = Boolean(nodeEventKinds?.has('double-click'));
@@ -890,7 +891,9 @@ export function buildComponentFiles(
         if (needsScale || slot || supportsScopedLogic) {
           const wrapperAttrs = [
             `className=${escapeTsString(cls)}`,
-            supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`,
+            ...(!requiredAnchorIds || requiredAnchorIds.has(node.id)
+              ? [supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`]
+              : []),
             `data-folio-component=${escapeTsString(node.componentId)}`,
           ];
           if (supportsScopedLogic) {

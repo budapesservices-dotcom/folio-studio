@@ -714,7 +714,7 @@ export function buildNodeCssDeclarations(
       : false;
     const imgStrokeWidth = node.style.strokeWidth ?? 0;
     if (!emittedPerSide && imgStrokeWidth > 0 && (Boolean(strokeVar) || !isTransparentStrokeColor(node.style.stroke))) {
-      const strokeVal = strokeVar ?? sanitizeCssValue(node.style.stroke, 'transparent');
+      const strokeVal = strokeVar ?? sanitizeCssValue(node.style.stroke ?? '', 'transparent');
       const dasharray =
         'strokeDasharray' in node.style && typeof node.style.strokeDasharray === 'string'
           ? node.style.strokeDasharray

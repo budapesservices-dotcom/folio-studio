@@ -23,9 +23,36 @@ import type {
   CodeOutputTarget,
   CompiledCodeFile,
   CompiledProjectOutput,
+  ExportCodeProfile,
   MappedEditResult,
   MappedNodeEditPatch,
 } from './types';
+import {
+  auditProjectExportReadiness,
+  collectRequiredComponentRuntimeAnchorIds,
+  collectRequiredPageRuntimeAnchorIds,
+  compileHandoffMarkdownFile,
+  compileTokensJsonFile,
+  generateDeveloperHandoffMarkdown,
+  generateW3cDesignTokensJson,
+  type ExportReadinessAuditOptions,
+  type ExportReadinessCategorySummary,
+  type ExportReadinessItem,
+  type ExportReadinessReport,
+  type HandoffArtifactBundle,
+  type ReadinessCategory,
+  type ReadinessSeverity,
+  type RuntimeAnchorAnalysis,
+} from './handoff';
+import {
+  analyzeReactLogicUsage,
+  type AnalyzeReactLogicUsageInput,
+  type LogicGraphUsageBakedFrame,
+  type LogicGraphUsageConnection,
+  type LogicGraphUsageNode,
+  type LogicGraphUsageSlice,
+  type LogicRuntimeFeatureFlags,
+} from './reactLogicUsageAnalyzer';
 
 import {
   applyA11yQuickFixToNode,
@@ -67,6 +94,7 @@ export type {
   A11yQuickFix,
   A11yUndeterminedCheck,
   A11yUndeterminedReason,
+  AnalyzeReactLogicUsageInput,
   BundleOptimizationSummary,
   CodegenOptions,
   CodeMappingEntry,
@@ -74,22 +102,44 @@ export type {
   CompiledCodeFile,
   CompiledProjectBundle,
   CompiledProjectOutput,
+  ExportCodeProfile,
+  ExportReadinessAuditOptions,
+  ExportReadinessCategorySummary,
+  ExportReadinessItem,
+  ExportReadinessReport,
   FreeStaticDeployTarget,
+  HandoffArtifactBundle,
   LivePreviewOptions,
+  LogicGraphUsageBakedFrame,
+  LogicGraphUsageConnection,
+  LogicGraphUsageNode,
+  LogicGraphUsageSlice,
+  LogicRuntimeFeatureFlags,
   MappedEditResult,
   MappedNodeEditPatch,
   ParsedZipEntry,
+  ReadinessCategory,
+  ReadinessSeverity,
+  RuntimeAnchorAnalysis,
   ZipArchiveEntry,
 };
 export {
+  analyzeReactLogicUsage,
   applyA11yQuickFixToNode,
   applyMappedNodeEdit,
   auditPageAccessibility,
+  auditProjectExportReadiness,
   buildCompiledProjectBundle,
   buildLivePreviewHtml,
   buildZipArchive,
+  collectRequiredComponentRuntimeAnchorIds,
+  collectRequiredPageRuntimeAnchorIds,
+  compileHandoffMarkdownFile,
+  compileTokensJsonFile,
   computeContrastRatio,
   computeCrc32,
+  generateDeveloperHandoffMarkdown,
+  generateW3cDesignTokensJson,
   normalizeArchiveEntryPath,
   optimizeSvgBytes,
   parseCssColorToRgba,
@@ -118,12 +168,13 @@ export function compileFolioProject(
   const tokens = getProjectDesignTokens(project);
   const activeThemeId = options.themeId ?? tokens.activeThemeId;
 
+  const exportProfile: ExportCodeProfile = options.exportProfile ?? 'studio-synced';
   const files: CompiledCodeFile[] = [];
 
   if (target === 'html-css') {
     const pagesToCompile = options.includeAllPages ? project.pages : [activePage];
     for (const page of pagesToCompile) {
-      const compiled = compilePageHtmlCss(project, page);
+      const compiled = compilePageHtmlCss(project, page, { exportProfile });
       files.push(compiled.htmlFile, compiled.cssFile);
       if (compiled.boneRigScriptFile) {
         files.push(compiled.boneRigScriptFile);
@@ -131,12 +182,13 @@ export function compileFolioProject(
     }
     files.push(compileTokensCssFile(project, { assetMode: 'bundle', bundlePrefix: '../' }));
   } else {
-    files.push(...compileReactProjectFiles(project, activePage.id));
+    files.push(...compileReactProjectFiles(project, activePage.id, { exportProfile }));
     // Include every page stylesheet and tokens CSS under `src/styles/` so all React imports resolve cleanly
     for (const page of project.pages) {
       const compiled = compilePageHtmlCss(project, page, {
         skipInstanceChildrenCss: true,
         assetMode: 'react-bundle',
+        exportProfile,
       });
       files.push({
         ...compiled.cssFile,

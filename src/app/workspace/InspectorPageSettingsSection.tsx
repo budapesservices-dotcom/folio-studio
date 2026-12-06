@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { FolioDocument } from '../../core/document/types';
 import {
   MIN_PAGE_HEIGHT,
+  MIN_PAGE_HEIGHT_FLOOR,
   computeAutoPageHeightDetails,
   computeFitPageHeight,
   type PageHeightMode,

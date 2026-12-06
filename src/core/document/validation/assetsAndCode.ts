@@ -211,7 +211,7 @@ export function isAssetReference(value: unknown): boolean {
   );
 }
 
-const CODE_MODULE_LANGUAGES = new Set(['html', 'css', 'tsx', 'ts', 'js']);
+const CODE_MODULE_LANGUAGES = new Set(['html', 'css', 'tsx', 'ts', 'js', 'json', 'markdown']);
 const CODE_MODULE_PATH_PATTERN = /^[a-zA-Z0-9._/-]+$/;
 
 export function isCodeModuleRecord(value: unknown): value is CodeModuleRecord {

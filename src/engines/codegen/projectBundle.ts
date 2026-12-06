@@ -10,9 +10,10 @@ import {
   extractAssetBinaryBytesSync,
   getAssetBundlePath,
 } from '../../core/persistence/assetStore';
+import { compileHandoffMarkdownFile, compileTokensJsonFile } from './handoff';
 import { compileFolioProject } from './index';
 import { escapeAttr, escapeHtml, toKebabCase, toPageFileSlug } from './sanitize';
-import type { CodeOutputTarget } from './types';
+import type { CodeOutputTarget, ExportCodeProfile } from './types';
 import { buildZipArchive, type ZipArchiveEntry } from './zipArchive';
 
 export type FreeStaticDeployTarget = 'cloudflare-pages' | 'netlify' | 'github-pages';
@@ -715,6 +716,7 @@ export function buildCompiledProjectBundle(
     target: CodeOutputTarget;
     pageId?: string;
     themeId?: string;
+    exportProfile?: ExportCodeProfile;
   },
 ): CompiledProjectBundle {
   const project = sanitizeProjectNetworkSecrets(inputProject);
@@ -723,6 +725,7 @@ export function buildCompiledProjectBundle(
     pageId: options.pageId,
     themeId: options.themeId,
     includeAllPages: true,
+    exportProfile: options.exportProfile,
   });
 
   const activePage =
@@ -737,6 +740,13 @@ export function buildCompiledProjectBundle(
   for (const item of scaffold) {
     entryMap.set(item.path, item);
   }
+  const handoffFile = compileHandoffMarkdownFile(project, {
+    target: options.target,
+    exportProfile: options.exportProfile,
+  });
+  const tokensJsonFile = compileTokensJsonFile(project);
+  entryMap.set(handoffFile.path, { path: handoffFile.path, content: handoffFile.content });
+  entryMap.set(tokensJsonFile.path, { path: tokensJsonFile.path, content: tokensJsonFile.content });
   for (const file of compiled.files) {
     // Compiled files & user modules always take precedence over scaffold placeholders
     entryMap.set(file.path, { path: file.path, content: file.content });

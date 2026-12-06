@@ -6,6 +6,7 @@ import type {
 } from '../../core/document/types';
 
 export type CodeOutputTarget = 'html-css' | 'react';
+export type ExportCodeProfile = 'studio-synced' | 'clean-production';
 
 export interface CodeMappingEntry {
   nodeId: string;
@@ -55,6 +56,7 @@ export interface CodegenOptions {
   pageId?: string;
   themeId?: string;
   includeAllPages?: boolean;
+  exportProfile?: ExportCodeProfile;
 }
 
 export interface MappedNodeEditPatch {

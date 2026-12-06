@@ -1,7 +1,7 @@
 import type { A11yQuickFix } from '../a11yAudit';
-import type { CodeOutputTarget, CompiledCodeFile } from '../types';
+import type { CodeOutputTarget, CompiledCodeFile, ExportCodeProfile } from '../types';
 
-export type ExportCodeProfile = 'studio-synced' | 'clean-production';
+export type { ExportCodeProfile };
 
 export type ReadinessCategory =
   | 'accessibility'

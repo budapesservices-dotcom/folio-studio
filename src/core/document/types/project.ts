@@ -59,7 +59,7 @@ export interface FolioProjectV1 {
 }
 
 export type CodeMappingCategory = 'generated' | 'mapped' | 'custom' | 'extension';
-export type CodeModuleLanguage = 'html' | 'css' | 'tsx' | 'ts' | 'js';
+export type CodeModuleLanguage = 'html' | 'css' | 'tsx' | 'ts' | 'js' | 'json' | 'markdown';
 
 /**
  * Developer-authored custom code or node/page extension stored inside the

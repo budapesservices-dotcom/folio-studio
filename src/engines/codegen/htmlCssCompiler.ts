@@ -41,7 +41,8 @@ import {
   toCssClassName,
   toPageFileSlug,
 } from './sanitize';
-import type { CodeMappingEntry, CompiledCodeFile } from './types';
+import type { CodeMappingEntry, CompiledCodeFile, ExportCodeProfile } from './types';
+import { collectRequiredPageRuntimeAnchorIds } from './handoff/runtimeAnchorAnalyzer';
 import { buildLivePreviewLogicScript } from '../prototype/codegen';
 import { getApplicableGraphsForPage } from '../prototype/runtime';
 import {
@@ -261,6 +262,7 @@ export interface CompilePageHtmlCssOptions {
    * wrappers, responsive layout rules, custom CSS, and extension CSS intact.
    */
   skipInstanceChildrenCss?: boolean;
+  exportProfile?: ExportCodeProfile;
 }
 
 export function compilePageHtmlCss(
@@ -271,6 +273,11 @@ export function compilePageHtmlCss(
   const project = sanitizeProjectNetworkSecrets(inputProject);
   const assetMode = options.assetMode ?? 'bundle';
   const skipInstanceChildrenCss = options.skipInstanceChildrenCss === true;
+  const exportProfile: ExportCodeProfile = options.exportProfile ?? 'studio-synced';
+  const requiredAnchorIds =
+    exportProfile === 'clean-production'
+      ? collectRequiredPageRuntimeAnchorIds(project, page).requiredNodeIds
+      : null;
   const tokens = getProjectDesignTokens(project);
   const morphNodeIds = collectPageMorphNodeIds(project, page);
   const trimNodeIds = collectPageTrimNodeIds(project, page);
@@ -647,10 +654,14 @@ export function compilePageHtmlCss(
     if (node.htmlId?.trim() && isSafeHtmlId(node.htmlId.trim())) {
       attrs.push(`id="${escapeAttr(node.htmlId.trim())}"`);
     }
-    attrs.push(
-      `class="${escapeAttr(`${className}${extraClass}`)}"`,
-      `data-folio-id="${escapeAttr(emittedId)}"`,
-    );
+    attrs.push(`class="${escapeAttr(`${className}${extraClass}`)}"`);
+    const needsFolioIdAnchor =
+      !requiredAnchorIds
+      || requiredAnchorIds.has(emittedId)
+      || (Boolean(idPrefix) && idPrefix.endsWith('__') && requiredAnchorIds.has(`${idPrefix.slice(0, -2)}::${node.id}`));
+    if (needsFolioIdAnchor) {
+      attrs.push(`data-folio-id="${escapeAttr(emittedId)}"`);
+    }
     const clipBaseHierarchyIds = node.clipMaskBaseId
       ? collectClipMaskBaseHierarchyIds(node, activeNodeById, idPrefix)
       : [];
