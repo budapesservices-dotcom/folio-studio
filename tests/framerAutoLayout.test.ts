@@ -161,8 +161,8 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
         heightPercent: 50,
       },
     });
-    // Remaining for fill: 400 - 100 - 2*20 = 260? Wait: 3 children => 2 gaps = 40 => 260 split 1fr : 3fr => 65 & 195
-    // Clamp fillHeavy maxWidth: 160
+    // Remaining for fill: 400 - 100 - 2*20 = 260 split 1fr : 3fr => initial 65 & 195;
+    // fill-3 clamps at maxWidth: 160 and the unused 35px redistributes to fill-1 => 100 & 160 (total 260)
     const fill1 = makeRect('fill-1', 'sizing-row', 40, 40, {
       layoutChild: { widthMode: 'fill', flexGrow: 1, heightMode: 'fixed' },
     });
@@ -177,7 +177,7 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
 
     expect(relOut.width).toBe(100);
     expect(relOut.height).toBe(80);
-    expect(f1Out.width).toBe(65);
+    expect(f1Out.width).toBe(100); // absorbs 35px surplus after fill-3 clamps to maxWidth: 160
     expect(f3Out.width).toBe(160); // clamped by maxWidth: 160
   });
 

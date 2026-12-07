@@ -2948,4 +2948,348 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
       }
     });
   });
+
+  describe('8. Flex Fill Allocator Water-Filling (Horizontal & Vertical Min/Max/Grow)', () => {
+    const makeFillContainer = (
+      id: string,
+      direction: 'row' | 'column',
+      contentMain: number,
+      opts: {
+        crossSize?: number;
+        gap?: number;
+        padding?: { top: number; right: number; bottom: number; left: number };
+      } = {},
+    ): FrameNode => {
+      const pad = opts.padding ?? { top: 0, right: 0, bottom: 0, left: 0 };
+      const crossSize = opts.crossSize ?? 120;
+      const width = direction === 'row' ? contentMain + pad.left + pad.right : crossSize;
+      const height = direction === 'column' ? contentMain + pad.top + pad.bottom : crossSize;
+      return {
+        ...createFrameNode(0),
+        id,
+        name: `Fill ${id}`,
+        x: 20,
+        y: 20,
+        width,
+        height,
+        clipContent: true,
+        layout: {
+          mode: 'flex',
+          direction,
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: opts.gap ?? 0,
+          padding: pad,
+        },
+      };
+    };
+
+    const makeFillRect = (
+      id: string,
+      parentId: string,
+      direction: 'row' | 'column',
+      opts: {
+        grow?: number;
+        min?: number;
+        max?: number;
+      } = {},
+    ): RectNode => ({
+      ...createRectNode(0),
+      id,
+      name: id,
+      parentId,
+      width: 24,
+      height: 24,
+      layoutChild:
+        direction === 'row'
+          ? {
+              widthMode: 'fill',
+              heightMode: 'fixed',
+              ...(opts.grow !== undefined ? { flexGrow: opts.grow } : {}),
+              ...(opts.min !== undefined ? { minWidth: opts.min } : {}),
+              ...(opts.max !== undefined ? { maxWidth: opts.max } : {}),
+            }
+          : {
+              widthMode: 'fixed',
+              heightMode: 'fill',
+              ...(opts.grow !== undefined ? { flexGrow: opts.grow } : {}),
+              ...(opts.min !== undefined ? { minHeight: opts.min } : {}),
+              ...(opts.max !== undefined ? { maxHeight: opts.max } : {}),
+            },
+    });
+
+    it('A/B/C: solves differing minWidth [40,25,25]->[40,30,30], weighted [1,2,1]->[30,60,30], and maxWidth surplus redistribution [30,45,45] without losing space', () => {
+      // Case A: 100px, weights [1,1,1], mins [40,25,25], no maxWidth => [40,30,30]
+      const rowA = makeFillContainer('fill-a', 'row', 100);
+      const solvedA = computeAutoLayoutNodes([
+        rowA,
+        makeFillRect('a1', rowA.id, 'row', { grow: 1, min: 40 }),
+        makeFillRect('a2', rowA.id, 'row', { grow: 1, min: 25 }),
+        makeFillRect('a3', rowA.id, 'row', { grow: 1, min: 25 }),
+      ]);
+      const widthsA = ['a1', 'a2', 'a3'].map((id) => solvedA.find((n) => n.id === id)!.width);
+      expect(widthsA).toEqual([40, 30, 30]);
+      expect(widthsA.reduce((s, v) => s + v, 0)).toBe(100);
+
+      // Case B: 120px, weights [1,2,1], no extra bounds => [30,60,30]
+      const rowB = makeFillContainer('fill-b', 'row', 120);
+      const solvedB = computeAutoLayoutNodes([
+        rowB,
+        makeFillRect('b1', rowB.id, 'row', { grow: 1 }),
+        makeFillRect('b2', rowB.id, 'row', { grow: 2 }),
+        makeFillRect('b3', rowB.id, 'row', { grow: 1 }),
+      ]);
+      const widthsB = ['b1', 'b2', 'b3'].map((id) => solvedB.find((n) => n.id === id)!.width);
+      expect(widthsB).toEqual([30, 60, 30]);
+      expect(widthsB.reduce((s, v) => s + v, 0)).toBe(120);
+
+      // Case C: 120px, weights [1,1,1], maxWidth(A)=30 => surplus 10px redistributed equally to B & C => [30,45,45]
+      const rowC = makeFillContainer('fill-c', 'row', 120);
+      const solvedC = computeAutoLayoutNodes([
+        rowC,
+        makeFillRect('c1', rowC.id, 'row', { grow: 1, max: 30 }),
+        makeFillRect('c2', rowC.id, 'row', { grow: 1 }),
+        makeFillRect('c3', rowC.id, 'row', { grow: 1 }),
+      ]);
+      const widthsC = ['c1', 'c2', 'c3'].map((id) => solvedC.find((n) => n.id === id)!.width);
+      expect(widthsC).toEqual([30, 45, 45]);
+      expect(widthsC.reduce((s, v) => s + v, 0)).toBe(120);
+
+      // Case C2: Weighted max redistribution with non-terminating decimals never exceeds budget (120px, weights [1,1,2], maxA=20)
+      const rowC2 = makeFillContainer('fill-c2', 'row', 120);
+      const solvedC2 = computeAutoLayoutNodes([
+        rowC2,
+        makeFillRect('c2-1', rowC2.id, 'row', { grow: 1, max: 20 }),
+        makeFillRect('c2-2', rowC2.id, 'row', { grow: 1 }),
+        makeFillRect('c2-3', rowC2.id, 'row', { grow: 2 }),
+      ]);
+      const widthsC2 = ['c2-1', 'c2-2', 'c2-3'].map((id) => solvedC2.find((n) => n.id === id)!.width);
+      expect(widthsC2[0]).toBe(20);
+      expect(widthsC2[1]).toBe(33.33);
+      expect(widthsC2[2]).toBe(66.66);
+      expect(widthsC2.reduce((s, v) => s + v, 0)).toBeLessThanOrEqual(120);
+    });
+
+    it('D/E/F/G: handles simultaneous/cascaded minimums, exact-fit minimums, infeasible minimums with atomic overflow rejection, and all-maxed ceilings', () => {
+      // Case D1: Multiple minimum constraints active in the same pass (120px, mins [40,35,10,10] => [40,35,22.5,22.5])
+      const rowD1 = makeFillContainer('fill-d1', 'row', 120);
+      const solvedD1 = computeAutoLayoutNodes([
+        rowD1,
+        makeFillRect('d1', rowD1.id, 'row', { grow: 1, min: 40 }),
+        makeFillRect('d2', rowD1.id, 'row', { grow: 1, min: 35 }),
+        makeFillRect('d3', rowD1.id, 'row', { grow: 1, min: 10 }),
+        makeFillRect('d4', rowD1.id, 'row', { grow: 1, min: 10 }),
+      ]);
+      const widthsD1 = ['d1', 'd2', 'd3', 'd4'].map((id) => solvedD1.find((n) => n.id === id)!.width);
+      expect(widthsD1).toEqual([40, 35, 22.5, 22.5]);
+      expect(widthsD1.reduce((s, v) => s + v, 0)).toBe(120);
+
+      // Case D2: Cascaded multi-pass minimums (100px, mins [50,30,10] => [50,30,20])
+      const rowD2 = makeFillContainer('fill-d2', 'row', 100);
+      const solvedD2 = computeAutoLayoutNodes([
+        rowD2,
+        makeFillRect('dc1', rowD2.id, 'row', { grow: 1, min: 50 }),
+        makeFillRect('dc2', rowD2.id, 'row', { grow: 1, min: 30 }),
+        makeFillRect('dc3', rowD2.id, 'row', { grow: 1, min: 10 }),
+      ]);
+      const widthsD2 = ['dc1', 'dc2', 'dc3'].map((id) => solvedD2.find((n) => n.id === id)!.width);
+      expect(widthsD2).toEqual([50, 30, 20]);
+      expect(widthsD2.reduce((s, v) => s + v, 0)).toBe(100);
+
+      // Case E: Minimum total exact match to available space (100px, mins [40,35,25])
+      const rowE = makeFillContainer('fill-e', 'row', 100);
+      const solvedE = computeAutoLayoutNodes([
+        rowE,
+        makeFillRect('e1', rowE.id, 'row', { grow: 1, min: 40 }),
+        makeFillRect('e2', rowE.id, 'row', { grow: 1, min: 35 }),
+        makeFillRect('e3', rowE.id, 'row', { grow: 1, min: 25 }),
+      ]);
+      const widthsE = ['e1', 'e2', 'e3'].map((id) => solvedE.find((n) => n.id === id)!.width);
+      expect(widthsE).toEqual([40, 35, 25]);
+
+      // Case F1: Existing layout where total min (100px) > available (80px) preserves all user minimums without NaN/negatives or shrinking fixed sibling
+      const rowF = makeFillContainer('fill-f', 'row', 120);
+      const fixedF: RectNode = {
+        ...createRectNode(0),
+        id: 'f-fixed',
+        parentId: rowF.id,
+        width: 40,
+        height: 40,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const solvedF = computeAutoLayoutNodes([
+        rowF,
+        fixedF,
+        makeFillRect('f1', rowF.id, 'row', { grow: 1, min: 40 }),
+        makeFillRect('f2', rowF.id, 'row', { grow: 1, min: 35 }),
+        makeFillRect('f3', rowF.id, 'row', { grow: 1, min: 25 }),
+      ]);
+      expect(solvedF.find((n) => n.id === 'f-fixed')!.width).toBe(40);
+      const widthsF = ['f1', 'f2', 'f3'].map((id) => solvedF.find((n) => n.id === id)!.width);
+      expect(widthsF).toEqual([40, 35, 25]);
+      for (const w of widthsF) {
+        expect(Number.isFinite(w) && w > 0).toBe(true);
+      }
+
+      // Case F2: Moving a new Fill item whose minWidth pushes sum(minWidth) > available space is rejected atomically with LAYOUT_OVERFLOW_UNSAFE
+      const project = createInitialProject();
+      const page = getActivePage(project);
+      const rowFMove = makeFillContainer('fill-f-move', 'row', 80);
+      const existingFill1 = makeFillRect('fm-1', rowFMove.id, 'row', { grow: 1, min: 40 });
+      const existingFill2 = makeFillRect('fm-2', rowFMove.id, 'row', { grow: 1, min: 35 });
+      const incomingFill3: RectNode = {
+        ...createRectNode(1),
+        id: 'fm-3',
+        name: 'Incoming Min Fill',
+        x: 400,
+        y: 200,
+        width: 40,
+        height: 24,
+        layoutChild: { widthMode: 'fill', flexGrow: 1, minWidth: 25, heightMode: 'fixed' },
+      };
+      page.document.nodes = [rowFMove, existingFill1, existingFill2, incomingFill3];
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+      const beforeNodesJson = JSON.stringify(store.getSnapshot().editorState.project.pages[0].document.nodes);
+
+      const rejectRes = client.moveLayers(['fm-3'], rowFMove.id, 'inside');
+      expect(rejectRes.status).toBe('rejected');
+      expect(rejectRes.code).toBe('LAYOUT_OVERFLOW_UNSAFE');
+      expect(rejectRes.changed).toBe(false);
+      expect(store.getSnapshot().editorState.past.length).toBe(0);
+      expect(JSON.stringify(store.getSnapshot().editorState.project.pages[0].document.nodes)).toBe(beforeNodesJson);
+
+      // Case G: All items reach maxWidth (200px available, maxes [40,50,60] => [40,50,60], stops at 150px)
+      const rowG = makeFillContainer('fill-g', 'row', 200);
+      const solvedG = computeAutoLayoutNodes([
+        rowG,
+        makeFillRect('g1', rowG.id, 'row', { grow: 1, max: 40 }),
+        makeFillRect('g2', rowG.id, 'row', { grow: 1, max: 50 }),
+        makeFillRect('g3', rowG.id, 'row', { grow: 1, max: 60 }),
+      ]);
+      const widthsG = ['g1', 'g2', 'g3'].map((id) => solvedG.find((n) => n.id === id)!.width);
+      expect(widthsG).toEqual([40, 50, 60]);
+      expect(widthsG.reduce((s, v) => s + v, 0)).toBe(150);
+    });
+
+    it('H/I/J: supports Vertical Flex minHeight/maxHeight, differing flexGrow weights, and combined Fixed + Hug Text + asymmetric padding + gap without overflow or wasted space', () => {
+      // Case H: Vertical Flex with mixed minHeight & maxHeight (150px inner height, mins [60,20,20], maxes [Inf,30,Inf] => [60,30,60])
+      const colH = makeFillContainer('fill-h', 'column', 150, {
+        crossSize: 180,
+        padding: { top: 12, right: 16, bottom: 20, left: 10 },
+      });
+      const solvedH = computeAutoLayoutNodes([
+        colH,
+        makeFillRect('h1', colH.id, 'column', { grow: 1, min: 60 }),
+        makeFillRect('h2', colH.id, 'column', { grow: 1, min: 20, max: 30 }),
+        makeFillRect('h3', colH.id, 'column', { grow: 1, min: 20 }),
+      ]);
+      const heightsH = ['h1', 'h2', 'h3'].map((id) => solvedH.find((n) => n.id === id)!.height);
+      expect(heightsH).toEqual([60, 30, 60]);
+      expect(heightsH.reduce((s, v) => s + v, 0)).toBe(150);
+      const outH3 = solvedH.find((n) => n.id === 'h3')!;
+      expect(outH3.y + outH3.height).toBeLessThanOrEqual(colH.y + colH.height - 20 + 0.5);
+
+      // Vertical cascaded minHeight (130px, mins [70,40,10] => [70,40,20])
+      const colH2 = makeFillContainer('fill-h2', 'column', 130);
+      const solvedH2 = computeAutoLayoutNodes([
+        colH2,
+        makeFillRect('hc1', colH2.id, 'column', { grow: 1, min: 70 }),
+        makeFillRect('hc2', colH2.id, 'column', { grow: 1, min: 40 }),
+        makeFillRect('hc3', colH2.id, 'column', { grow: 1, min: 10 }),
+      ]);
+      expect(['hc1', 'hc2', 'hc3'].map((id) => solvedH2.find((n) => n.id === id)!.height)).toEqual([
+        70, 40, 20,
+      ]);
+
+      // Case I: Differing flexGrow on every item — integer [1,2,3], fractional [0.5,1.5,2], and combined min/max [1,2,3]
+      const rowI1 = makeFillContainer('fill-i1', 'row', 180);
+      const solvedI1 = computeAutoLayoutNodes([
+        rowI1,
+        makeFillRect('i1-a', rowI1.id, 'row', { grow: 1 }),
+        makeFillRect('i1-b', rowI1.id, 'row', { grow: 2 }),
+        makeFillRect('i1-c', rowI1.id, 'row', { grow: 3 }),
+      ]);
+      expect(['i1-a', 'i1-b', 'i1-c'].map((id) => solvedI1.find((n) => n.id === id)!.width)).toEqual([
+        30, 60, 90,
+      ]);
+
+      const rowI2 = makeFillContainer('fill-i2', 'row', 200);
+      const solvedI2 = computeAutoLayoutNodes([
+        rowI2,
+        makeFillRect('i2-a', rowI2.id, 'row', { grow: 0.5 }),
+        makeFillRect('i2-b', rowI2.id, 'row', { grow: 1.5 }),
+        makeFillRect('i2-c', rowI2.id, 'row', { grow: 2 }),
+      ]);
+      expect(['i2-a', 'i2-b', 'i2-c'].map((id) => solvedI2.find((n) => n.id === id)!.width)).toEqual([
+        25, 75, 100,
+      ]);
+
+      const rowI3 = makeFillContainer('fill-i3', 'row', 200);
+      const solvedI3 = computeAutoLayoutNodes([
+        rowI3,
+        makeFillRect('i3-a', rowI3.id, 'row', { grow: 1, min: 50 }),
+        makeFillRect('i3-b', rowI3.id, 'row', { grow: 2 }),
+        makeFillRect('i3-c', rowI3.id, 'row', { grow: 3, max: 80 }),
+      ]);
+      const widthsI3 = ['i3-a', 'i3-b', 'i3-c'].map((id) => solvedI3.find((n) => n.id === id)!.width);
+      expect(widthsI3).toEqual([50, 70, 80]);
+      expect(widthsI3.reduce((s, v) => s + v, 0)).toBe(200);
+
+      // Case J: Combined Fixed sibling + Hug Text + 3 Fill items + asymmetric padding + gap
+      const pad = { top: 14, right: 34, bottom: 26, left: 18 };
+      const gap = 12;
+      const innerWidth = 440; // container width = 440 + 52 = 492
+      const rowJ = makeFillContainer('fill-j', 'row', innerWidth, {
+        crossSize: 180,
+        gap,
+        padding: pad,
+      });
+      const fixedJ: RectNode = {
+        ...createRectNode(0),
+        id: 'j-fixed',
+        parentId: rowJ.id,
+        width: 80,
+        height: 40,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const baseText = createTextNode(0);
+      const hugTextJ: TextNode = {
+        ...baseText,
+        id: 'j-hug-text',
+        parentId: rowJ.id,
+        width: 120,
+        height: 24,
+        text: 'Badge Label',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.3 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const fillJ1 = makeFillRect('j-fill-1', rowJ.id, 'row', { grow: 1, min: 90 });
+      const fillJ2 = makeFillRect('j-fill-2', rowJ.id, 'row', { grow: 2, max: 60 });
+      const fillJ3 = makeFillRect('j-fill-3', rowJ.id, 'row', { grow: 1, min: 30 });
+
+      const solvedJ = computeAutoLayoutNodes([rowJ, fixedJ, hugTextJ, fillJ1, fillJ2, fillJ3]);
+      const outJFixed = solvedJ.find((n) => n.id === 'j-fixed')!;
+      const outJHug = solvedJ.find((n) => n.id === 'j-hug-text')!;
+      const outJF1 = solvedJ.find((n) => n.id === 'j-fill-1')!;
+      const outJF2 = solvedJ.find((n) => n.id === 'j-fill-2')!;
+      const outJF3 = solvedJ.find((n) => n.id === 'j-fill-3')!;
+
+      const contentRightJ = rowJ.x + rowJ.width - pad.right;
+      const totalGapsJ = 4 * gap; // 5 items => 4 gaps = 48px
+      const expectedFillBudgetJ = innerWidth - outJFixed.width - outJHug.width - totalGapsJ;
+      const actualFillSumJ = outJF1.width + outJF2.width + outJF3.width;
+
+      expect(outJFixed.width).toBe(80); // fixed sibling untouched
+      expect(outJHug.width).toBeGreaterThan(24);
+      expect(outJF1.width).toBeGreaterThanOrEqual(90);
+      expect(outJF2.width).toBeLessThanOrEqual(60);
+      expect(outJF3.width).toBeGreaterThanOrEqual(30);
+      // Zero wasted space (within <= 0.05px rounding) and strictly inside asymmetric right padding
+      expect(actualFillSumJ).toBeGreaterThanOrEqual(expectedFillBudgetJ - 0.05);
+      expect(actualFillSumJ).toBeLessThanOrEqual(expectedFillBudgetJ + 0.01);
+      expect(outJF3.x + outJF3.width).toBeLessThanOrEqual(contentRightJ + 0.5);
+    });
+  });
 });

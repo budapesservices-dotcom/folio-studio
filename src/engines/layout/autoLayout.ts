@@ -486,9 +486,16 @@ function solveBoundedWaterFill(
 }
 
 /**
- * Deterministic weighted Fill allocator: iteratively freezes `minWidth`/`minHeight`-violating
- * Fill items so multi-Fill rows/columns never overflow available space when `sum(mins) <= budget`,
- * while preserving FOLIO's proportional `fr` split with independent `maxWidth`/`maxHeight` clamping.
+ * Deterministic weighted Fill water-filling allocator following CSS Flexbox §9.7:
+ * 1. Computes total active weight from the start of each pass before mutating remaining space.
+ * 2. Computes all proposed shares before freezing any item or subtracting from `remaining`.
+ * 3. Freezes min-violating or max-violating items according to net violation sign, then
+ *    subtracts frozen sizes once per pass so remaining space is redistributed fairly to
+ *    unfrozen items that can still grow.
+ * 4. Guarantees non-negative finite outputs, honors all feasible min/max constraints,
+ *    preserves user minimums when `sum(mins) >= budget`, stops once all items hit `max`
+ *    or space is consumed, and floors unfrozen shares to 2 decimals so rounding never
+ *    pushes total allocation past `budget`.
  */
 function allocateWeightedFillSizes(
   weights: readonly number[],
@@ -498,51 +505,100 @@ function allocateWeightedFillSizes(
 ): number[] {
   const n = weights.length;
   if (n === 0) return [];
-  const totalMin = mins.reduce((sum, v) => sum + v, 0);
-  if (budget <= totalMin + 1e-6) {
-    return [...mins];
+
+  const safeBudget = Number.isFinite(budget) && budget > 0 ? budget : 0;
+  const safeMins = mins.map((m) => (Number.isFinite(m) && m > 0 ? m : 1));
+  const safeMaxes = maxes.map((mx, i) =>
+    mx !== undefined && Number.isFinite(mx) ? Math.max(safeMins[i], mx) : Infinity,
+  );
+  const safeWeights = weights.map((w) => (Number.isFinite(w) && w > 0 ? w : 1));
+
+  const totalMin = safeMins.reduce((sum, v) => sum + v, 0);
+  if (safeBudget <= totalMin + 1e-6) {
+    return [...safeMins];
+  }
+
+  const allFiniteMax = safeMaxes.every((m) => Number.isFinite(m));
+  if (allFiniteMax) {
+    const totalMax = safeMaxes.reduce((sum, v) => sum + v, 0);
+    if (safeBudget >= totalMax - 1e-6) {
+      return [...safeMaxes];
+    }
   }
 
   const resolved = new Array<number>(n).fill(0);
   const frozen = new Array<boolean>(n).fill(false);
-  let remaining = budget;
+  let remaining = safeBudget;
 
   for (let pass = 0; pass < n; pass += 1) {
     let weightSum = 0;
     let unfrozenCount = 0;
     for (let i = 0; i < n; i += 1) {
       if (!frozen[i]) {
-        weightSum += weights[i];
+        weightSum += safeWeights[i];
         unfrozenCount += 1;
       }
     }
     if (unfrozenCount === 0) break;
 
-    let frozeMin = false;
     const shares = new Array<number>(n).fill(0);
+    const clamped = new Array<number>(n).fill(0);
+    let totalViolation = 0;
     for (let i = 0; i < n; i += 1) {
       if (frozen[i]) continue;
-      const share = weightSum > 0 ? (remaining * weights[i]) / weightSum : remaining / unfrozenCount;
+      const share =
+        weightSum > 0 ? (remaining * safeWeights[i]) / weightSum : remaining / unfrozenCount;
+      const bounded = Math.max(safeMins[i], Math.min(safeMaxes[i], share));
       shares[i] = share;
-      if (share < mins[i] - 1e-9) {
-        resolved[i] = mins[i];
-        remaining = Math.max(0, remaining - mins[i]);
-        frozen[i] = true;
-        frozeMin = true;
-      }
+      clamped[i] = bounded;
+      totalViolation += bounded - share;
     }
 
-    if (!frozeMin) {
+    if (Math.abs(totalViolation) <= 1e-6) {
       for (let i = 0; i < n; i += 1) {
         if (!frozen[i]) {
-          const capped = Math.min(maxes[i], shares[i]);
-          const floored = Math.floor((capped + 1e-9) * 100) / 100;
-          resolved[i] = Math.max(mins[i], Math.min(maxes[i], floored));
+          const floored = Math.floor((clamped[i] + 1e-9) * 100) / 100;
+          resolved[i] = Math.max(safeMins[i], Math.min(safeMaxes[i], floored));
           frozen[i] = true;
         }
       }
       break;
     }
+
+    let frozenSumThisPass = 0;
+    let frozeAny = false;
+    if (totalViolation > 0) {
+      for (let i = 0; i < n; i += 1) {
+        if (!frozen[i] && shares[i] < safeMins[i] - 1e-9) {
+          resolved[i] = safeMins[i];
+          frozen[i] = true;
+          frozenSumThisPass += safeMins[i];
+          frozeAny = true;
+        }
+      }
+    } else {
+      for (let i = 0; i < n; i += 1) {
+        if (!frozen[i] && shares[i] > safeMaxes[i] + 1e-9) {
+          resolved[i] = safeMaxes[i];
+          frozen[i] = true;
+          frozenSumThisPass += safeMaxes[i];
+          frozeAny = true;
+        }
+      }
+    }
+
+    if (!frozeAny) {
+      for (let i = 0; i < n; i += 1) {
+        if (!frozen[i]) {
+          const floored = Math.floor((clamped[i] + 1e-9) * 100) / 100;
+          resolved[i] = Math.max(safeMins[i], Math.min(safeMaxes[i], floored));
+          frozen[i] = true;
+        }
+      }
+      break;
+    }
+
+    remaining = Math.max(0, remaining - frozenSumThisPass);
   }
 
   return resolved;
@@ -802,7 +858,7 @@ function solveFlexContainer(
       if (fillItems.length > 0) {
         const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
         const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
-        const weights = fillItems.map((item) => Math.max(1, item.grow));
+        const weights = fillItems.map((item) => (item.grow > 0 ? item.grow : 1));
         const mins = fillItems.map((item) =>
           clampSize(1, item.node.layoutChild?.minWidth, item.node.layoutChild?.maxWidth),
         );
@@ -898,7 +954,7 @@ function solveFlexContainer(
       if (fillItems.length > 0) {
         const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
         const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
-        const weights = fillItems.map((item) => Math.max(1, item.grow));
+        const weights = fillItems.map((item) => (item.grow > 0 ? item.grow : 1));
         const mins = fillItems.map((item) =>
           clampSize(1, item.node.layoutChild?.minHeight, item.node.layoutChild?.maxHeight),
         );
