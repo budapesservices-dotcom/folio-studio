@@ -129,6 +129,8 @@ export interface InspectorPanelProps {
     readonly onSwitchToBoneInspector?: () => void;
   }) | null;
   instanceRigPreview?: InstanceRigPreviewSectionProps | null;
+  focusedDocument?: import('../../core/document/types').FolioDocument;
+  onUpdatePageHeight?: (patch: import('../../engines/canvas/pageHeight').PageHeightUpdatePatch) => void;
 }
 
 export type InspectorAccordionSectionId =

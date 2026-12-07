@@ -4,16 +4,19 @@ import type {
   ComponentSlotDefinition,
   ComponentVariantAxis,
   DesignNode,
+  FolioDocument,
 } from '../../core/document/types';
 import type { ShapeColorBlendMode } from '../../core/document/colorBlend';
 import type { EditorTarget } from '../editorContext';
 import type { StudioVectorActions } from './inspectorVectorHelpers';
 import { InspectorComponentContractSection } from './InspectorComponentContractSection';
+import { InspectorPageSettingsSection } from './InspectorPageSettingsSection';
 import {
   InspectorAlignDistributeSection,
   InspectorTransformActions,
 } from './InspectorVectorStudioSection';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
+import type { PageHeightUpdatePatch } from '../../engines/canvas/pageHeight';
 
 export interface InspectorMultiSelectionViewProps {
   activeEditorId: EditorTarget;
@@ -172,6 +175,9 @@ export interface InspectorEmptyStateViewProps {
   onTriggerImagePicker: () => void;
   runtimeNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   runtimeExplicitNodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
+  focusedDocument?: FolioDocument;
+  onUpdatePageHeight?: (patch: PageHeightUpdatePatch) => void;
+  onCommitEdit?: () => void;
 }
 
 export function InspectorEmptyStateView({
@@ -185,6 +191,9 @@ export function InspectorEmptyStateView({
   onTriggerImagePicker,
   runtimeNodeOverrides,
   runtimeExplicitNodeOverrides,
+  focusedDocument,
+  onUpdatePageHeight,
+  onCommitEdit,
 }: InspectorEmptyStateViewProps) {
   if (activeEditorId === 'component' && editingMasterComponent) {
     return (
@@ -231,17 +240,26 @@ export function InspectorEmptyStateView({
   }
 
   return (
-    <div class="inspector-empty">
-      <div class="empty-icon">{renderIcon('cursor')}</div>
-      <strong>Nothing selected</strong>
-      <p>Select a layer on the canvas or in the Layers panel to edit its properties.</p>
-      <div class="quick-add">
-        <button type="button" onClick={() => onQuickAdd('rect')}>+ Rectangle</button>
-        <button type="button" onClick={() => onQuickAdd('text')}>+ Text</button>
-        {hasImageInsert && (
-          <button type="button" onClick={onTriggerImagePicker}>+ Image</button>
-        )}
+    <div class="inspector-content inspector-zero-typing">
+      <div class="inspector-empty">
+        <div class="empty-icon">{renderIcon('cursor')}</div>
+        <strong>Nothing selected</strong>
+        <p>Select a layer on the canvas or in the Layers panel to edit its properties.</p>
+        <div class="quick-add">
+          <button type="button" onClick={() => onQuickAdd('rect')}>+ Rectangle</button>
+          <button type="button" onClick={() => onQuickAdd('text')}>+ Text</button>
+          {hasImageInsert && (
+            <button type="button" onClick={onTriggerImagePicker}>+ Image</button>
+          )}
+        </div>
       </div>
+      {activeEditorId === 'main' && focusedDocument && onUpdatePageHeight && (
+        <InspectorPageSettingsSection
+          document={focusedDocument}
+          onUpdatePageHeight={onUpdatePageHeight}
+          onCommitEdit={onCommitEdit}
+        />
+      )}
     </div>
   );
 }

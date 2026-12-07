@@ -1,5 +1,6 @@
 import { getEffectiveLayerStates } from '../../../core/document/layers';
 import type { DesignNode, DocumentHeightMode, FolioDocument } from '../../../core/document/types';
+import { computeAutoLayoutNodes } from '../../layout/autoLayout';
 import type {
   AutoPageHeightOptions,
   AutoPageHeightResult,
@@ -135,7 +136,10 @@ export function computeAutoPageHeightDetails(
     options.docWidthOverride > 0
       ? options.docWidthOverride
       : doc.width;
-  const nodes = options.nodesOverride ?? options.nodes ?? doc.nodes;
+  const nodes =
+    options.nodesOverride ??
+    options.nodes ??
+    computeAutoLayoutNodes(doc.nodes, { canvasWidth: docWidth });
   const bottomPadding =
     typeof options.bottomPadding === 'number' &&
     Number.isFinite(options.bottomPadding) &&

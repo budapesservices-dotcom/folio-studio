@@ -22,6 +22,7 @@ import type {
   ScrollSnapType,
 } from '../../core/document/types';
 import { isShapeContainerNode } from '../../core/document/layers';
+import { isUnconfiguredDefaultTextNode } from '../../engines/layout/autoLayout';
 import { NumericUnitInput, type NumericUnitPreset } from './NumericUnitInput';
 
 const SPACING_UNITS: readonly CssUnitOption[] = ['px', 'rem', 'em', '%'];
@@ -191,8 +192,16 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
     },
   };
 
+  const isDefaultUnconfiguredText =
+    isUnconfiguredDefaultTextNode(selectedNode) &&
+    selectedNode.layoutChild?.widthMode === undefined &&
+    selectedNode.layoutChild?.widthValue === undefined &&
+    selectedNode.layoutChild?.heightMode === undefined &&
+    selectedNode.layoutChild?.heightValue === undefined;
+
   const layoutChild: NodeLayoutChildConfig = {
     ...DEFAULT_LAYOUT_CHILD,
+    ...(isDefaultUnconfiguredText ? { widthMode: 'hug', heightMode: 'hug' } : {}),
     ...(selectedNode.layoutChild ?? {}),
   };
 

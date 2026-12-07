@@ -274,6 +274,16 @@ function isOutOfFlowPosition(position: string | undefined): boolean {
   return position === 'absolute' || position === 'fixed';
 }
 
+export function isUnconfiguredDefaultTextNode(node: DesignNode): boolean {
+  if (node.type !== 'text') return false;
+  return (
+    (node.width === 560 && node.height === 100) ||
+    (node.width === 180 && node.height === 56) ||
+    (node.width === 110 && node.height === 56) ||
+    (node.width === 120 && node.height === 56)
+  );
+}
+
 function resolveCssLengthToPx(val: CssLengthValue | undefined, referencePx: number, fallbackPx: number): number {
   if (!val || !Number.isFinite(val.value)) return fallbackPx;
   switch (val.unit) {
@@ -394,6 +404,8 @@ function solveFlexContainer(
     crossSize: number;
     isFillMain: boolean;
     isFillCross: boolean;
+    isTextHeightHug: boolean;
+    initialResolvedWidth: number;
     grow: number;
   }
 
@@ -405,15 +417,24 @@ function solveFlexContainer(
     const isFillMain = isRow ? widthMode === 'fill' : heightMode === 'fill';
     const isFillCross = isRow ? heightMode === 'fill' : widthMode === 'fill';
     const grow = Math.max(0, childCfg?.flexGrow ?? (isFillMain ? 1 : 0));
+    const isTextWidthHug =
+      latestChild.type === 'text' &&
+      (widthMode === 'hug' ||
+        (childCfg?.widthMode === undefined &&
+          childCfg?.widthValue === undefined &&
+          isUnconfiguredDefaultTextNode(latestChild)));
+    const isTextHeightHug =
+      latestChild.type === 'text' &&
+      (heightMode === 'hug' ||
+        (childCfg?.heightMode === undefined &&
+          childCfg?.heightValue === undefined &&
+          isUnconfiguredDefaultTextNode(latestChild)));
 
     let baseWidth = latestChild.width;
     if (widthMode === 'relative') {
       const pct = Math.max(1, childCfg?.widthPercent ?? 100) / 100;
       baseWidth = clampSize(innerWidth * pct, childCfg?.minWidth, childCfg?.maxWidth);
-    } else if (
-      latestChild.type === 'text' &&
-      (widthMode === 'hug' || (childCfg?.widthMode === undefined && childCfg?.widthValue === undefined))
-    ) {
+    } else if (isTextWidthHug && latestChild.type === 'text') {
       const intrinsic = measureTextIntrinsicBounds(latestChild.text, {
         ...latestChild.style,
         maxWidth: innerWidth,
@@ -431,10 +452,7 @@ function solveFlexContainer(
       baseHeight = clampSize(innerHeight * pct, childCfg?.minHeight, childCfg?.maxHeight);
     } else if (ratio && heightMode === 'fixed') {
       baseHeight = clampSize(baseWidth / ratio, childCfg?.minHeight, childCfg?.maxHeight);
-    } else if (
-      latestChild.type === 'text' &&
-      (heightMode === 'hug' || (childCfg?.heightMode === undefined && childCfg?.heightValue === undefined))
-    ) {
+    } else if (isTextHeightHug && latestChild.type === 'text') {
       const intrinsic = measureTextIntrinsicBounds(latestChild.text, {
         ...latestChild.style,
         maxWidth: baseWidth,
@@ -451,6 +469,8 @@ function solveFlexContainer(
       crossSize: isRow ? baseHeight : baseWidth,
       isFillMain,
       isFillCross,
+      isTextHeightHug,
+      initialResolvedWidth: baseWidth,
       grow,
     };
   });
@@ -509,20 +529,39 @@ function solveFlexContainer(
           ? clampSize(lineCrossTarget, cfg?.minHeight, cfg?.maxHeight)
           : clampSize(lineCrossTarget, cfg?.minWidth, cfg?.maxWidth);
       }
+
+      // If a Hug-height text node's width changed due to fill or stretch, re-measure its wrapped height
+      if (item.isTextHeightHug && item.node.type === 'text') {
+        const resolvedW = Math.max(1, isRow ? item.mainSize : item.crossSize);
+        if (Math.abs(resolvedW - item.initialResolvedWidth) > 0.5) {
+          const cfg = item.node.layoutChild;
+          const intrinsicH = measureTextIntrinsicBounds(item.node.text, {
+            ...item.node.style,
+            maxWidth: resolvedW,
+          }).height;
+          const nextH = clampSize(intrinsicH, cfg?.minHeight, cfg?.maxHeight);
+          if (isRow) {
+            if (!item.isFillCross && effectiveAlign !== 'stretch') {
+              item.crossSize = nextH;
+            }
+          } else if (!item.isFillMain) {
+            item.mainSize = nextH;
+          }
+        }
+      }
     }
 
     const lineMainSum = line.reduce((sum, item) => sum + item.mainSize, 0) + totalGaps;
     totalUsedMainMax = Math.max(totalUsedMainMax, lineMainSum);
-    const rawFreeSpace = mainAvailable - lineMainSum;
-    const freeSpace = Math.max(0, rawFreeSpace);
+    const freeSpace = Math.max(0, mainAvailable - lineMainSum);
 
     let mainCursor = 0;
     let itemStepGap = mainGap;
 
     if (justify === 'center') {
-      mainCursor = (lines.length === 1 ? rawFreeSpace : freeSpace) / 2;
+      mainCursor = freeSpace / 2;
     } else if (justify === 'end') {
-      mainCursor = lines.length === 1 ? rawFreeSpace : freeSpace;
+      mainCursor = freeSpace;
     } else if (justify === 'space-between' && line.length > 1) {
       itemStepGap = mainGap + freeSpace / (line.length - 1);
     } else if (justify === 'space-around' && line.length > 0) {
@@ -544,9 +583,9 @@ function solveFlexContainer(
         : align;
       let crossOffset = 0;
       if (effectiveAlign === 'center') {
-        crossOffset = (alignBoxCross - item.crossSize) / 2;
+        crossOffset = Math.max(0, (alignBoxCross - item.crossSize) / 2);
       } else if (effectiveAlign === 'end') {
-        crossOffset = alignBoxCross - item.crossSize;
+        crossOffset = Math.max(0, alignBoxCross - item.crossSize);
       }
 
       const nextX = roundPx(isRow ? contentX + mainCursor : contentX + crossCursor + crossOffset);
@@ -1158,9 +1197,26 @@ export function computeFrameModeConversion(
       return { ...node, layout: nextLayout };
     }
     if (orderedSet.has(node.id)) {
-      const replacement = orderedChildren[childInsertCursor];
+      const replacement = orderedChildren[childInsertCursor] ?? node;
       childInsertCursor += 1;
-      return replacement ?? node;
+      if (
+        targetMode === 'flex' &&
+        isUnconfiguredDefaultTextNode(replacement) &&
+        replacement.layoutChild?.widthMode === undefined &&
+        replacement.layoutChild?.widthValue === undefined &&
+        replacement.layoutChild?.heightMode === undefined &&
+        replacement.layoutChild?.heightValue === undefined
+      ) {
+        return {
+          ...replacement,
+          layoutChild: {
+            ...(replacement.layoutChild ?? {}),
+            widthMode: 'hug',
+            heightMode: 'hug',
+          },
+        };
+      }
+      return replacement;
     }
     return node;
   });

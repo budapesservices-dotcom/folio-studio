@@ -6,6 +6,7 @@ import type { MotionPathSpacingDot } from '../../core/document/pathStudio';
 import type { PathfinderOperation } from '../../core/document/vector';
 import type { CanvasToolId, CanvasToolOptions } from '../../core/tools/operationContract';
 import { Canvas, type CanvasContextMenuActions } from '../../engines/canvas/Canvas';
+import type { CanvasProps } from '../../engines/canvas/canvasTypes';
 import type { CanvasRigEditorProps } from '../../engines/canvas/BoneCanvasOverlay';
 import type { MorphCorrespondenceMeta, MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
 import type { GpuSceneMetrics, ViewportRendererMode } from '../../engines/canvas/gpu/types';
@@ -478,6 +479,8 @@ export interface MainCanvasWindowProps {
   onLayerDrop: (nodeIds: string[]) => void;
   onDropImageFiles?: (files: readonly File[], point: { x: number; y: number }) => void;
   onChangeBackground?: (background: string) => void;
+  onUpdateDocumentHeight?: CanvasProps['onUpdateDocumentHeight'];
+  onCommitDocumentHeight?: CanvasProps['onCommitDocumentHeight'];
   animationTimeMs?: number;
   hasAnimatedComponents?: boolean;
   componentAnimPlaying?: boolean;
@@ -555,6 +558,8 @@ export function MainCanvasWindow({
   onLayerDrop,
   onDropImageFiles,
   onChangeBackground,
+  onUpdateDocumentHeight,
+  onCommitDocumentHeight,
   animationTimeMs,
   hasAnimatedComponents = false,
   componentAnimPlaying = true,
@@ -838,6 +843,8 @@ export function MainCanvasWindow({
                     onToolOperationBatch={onToolOperationBatch}
                     onLayerDrop={onLayerDrop}
                     onDropImageFiles={onDropImageFiles}
+                    onUpdateDocumentHeight={onUpdateDocumentHeight}
+                    onCommitDocumentHeight={onCommitDocumentHeight}
                     rendererMode={rendererMode}
                     onGpuMetrics={handleGpuMetrics}
                     animationTimeMs={animationTimeMs}
@@ -930,6 +937,8 @@ export function MainCanvasWindow({
                 onToolOperationBatch={onToolOperationBatch}
                 onLayerDrop={onLayerDrop}
                 onDropImageFiles={onDropImageFiles}
+                onUpdateDocumentHeight={onUpdateDocumentHeight}
+                onCommitDocumentHeight={onCommitDocumentHeight}
                 rendererMode={rendererMode}
                 onGpuMetrics={handleGpuMetrics}
                 animationTimeMs={animationTimeMs}

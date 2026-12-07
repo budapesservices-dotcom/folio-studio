@@ -286,6 +286,12 @@ export function WorkspaceInspectorHost({
       runtimeExplicitNodeOverrides={runtimeExplicitNodeOverrides}
       rigInspector={rigInspectorProps}
       instanceRigPreview={instanceRigPreviewProps}
+      focusedDocument={focusedDocument}
+      onUpdatePageHeight={
+        activeEditorId === 'main'
+          ? (patch) => mainCommandClient.setDocumentHeightConfig(patch)
+          : undefined
+      }
     />
   );
 }

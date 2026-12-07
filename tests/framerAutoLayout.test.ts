@@ -540,5 +540,171 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
       }),
     ).toBe(false);
   });
+
+  it('places Hug text accurately across all 9 alignment cells in both row and column directions while staying strictly inside uniform, per-side, zero, and asymmetric padding', () => {
+    const paddingCases = [
+      { name: 'uniform', padding: { top: 16, right: 16, bottom: 16, left: 16 } },
+      { name: 'zero', padding: { top: 0, right: 0, bottom: 0, left: 0 } },
+      { name: 'asymmetric', padding: { top: 8, right: 40, bottom: 28, left: 12 } },
+    ] as const;
+
+    const axisValues = ['start', 'center', 'end'] as const;
+
+    for (const padCase of paddingCases) {
+      for (const direction of ['row', 'column', 'row-reverse', 'column-reverse'] as const) {
+        const isRow = direction === 'row' || direction === 'row-reverse';
+        const frame = makeFrame('frame-9box', 50, 60, 360, 240, {
+          mode: 'flex',
+          direction,
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 12,
+          padding: padCase.padding,
+        });
+        const textNode: TextNode = {
+          ...createTextNode(1),
+          id: 'txt-9box',
+          parentId: 'frame-9box',
+          text: 'Badge',
+          style: {
+            ...createTextNode(1).style,
+            fontSize: 20,
+          },
+          layoutChild: {
+            widthMode: 'hug',
+            heightMode: 'hug',
+          },
+        };
+
+        const contentX = frame.x + padCase.padding.left;
+        const contentY = frame.y + padCase.padding.top;
+        const innerW = frame.width - padCase.padding.left - padCase.padding.right;
+        const innerH = frame.height - padCase.padding.top - padCase.padding.bottom;
+
+        const recordedX: Record<'start' | 'center' | 'end', number> = { start: 0, center: 0, end: 0 };
+        const recordedY: Record<'start' | 'center' | 'end', number> = { start: 0, center: 0, end: 0 };
+
+        for (const vAlign of axisValues) {
+          for (const hAlign of axisValues) {
+            const justifyContent = isRow ? hAlign : vAlign;
+            const alignItems = isRow ? vAlign : hAlign;
+            const testFrame: FrameNode = {
+              ...frame,
+              layout: {
+                ...frame.layout!,
+                justifyContent,
+                alignItems,
+              },
+            };
+            const solved = computeAutoLayoutNodes([testFrame, textNode]);
+            const solvedTxt = solved.find((n) => n.id === 'txt-9box')!;
+
+            // Must stay strictly within the container's padded content box
+            expect(solvedTxt.x).toBeGreaterThanOrEqual(contentX);
+            expect(solvedTxt.y).toBeGreaterThanOrEqual(contentY);
+            expect(solvedTxt.x + solvedTxt.width).toBeLessThanOrEqual(contentX + innerW);
+            expect(solvedTxt.y + solvedTxt.height).toBeLessThanOrEqual(contentY + innerH);
+
+            // Verify exact alignment formula
+            const expectedX =
+              hAlign === 'start'
+                ? contentX
+                : hAlign === 'center'
+                  ? Math.round((contentX + (innerW - solvedTxt.width) / 2) * 100) / 100
+                  : Math.round((contentX + innerW - solvedTxt.width) * 100) / 100;
+            const expectedY =
+              vAlign === 'start'
+                ? contentY
+                : vAlign === 'center'
+                  ? Math.round((contentY + (innerH - solvedTxt.height) / 2) * 100) / 100
+                  : Math.round((contentY + innerH - solvedTxt.height) * 100) / 100;
+
+            expect(solvedTxt.x).toBe(expectedX);
+            expect(solvedTxt.y).toBe(expectedY);
+
+            recordedX[hAlign] = solvedTxt.x;
+            recordedY[vAlign] = solvedTxt.y;
+          }
+        }
+
+        expect(recordedX.start).toBeLessThan(recordedX.center);
+        expect(recordedX.center).toBeLessThan(recordedX.end);
+        expect(recordedY.start).toBeLessThan(recordedY.center);
+        expect(recordedY.center).toBeLessThan(recordedY.end);
+      }
+    }
+  });
+
+  it('never shifts an explicitly oversized Fixed child to negative offsets outside top/left padding when centered or end-aligned', () => {
+    const frame = makeFrame('small-frame', 100, 100, 200, 120, {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'center',
+      alignItems: 'end',
+      gap: 8,
+      padding: { top: 20, right: 20, bottom: 20, left: 20 },
+    });
+    // Explicitly fixed text node (width: 300, height: 150) larger than innerWidth (160) × innerHeight (80)
+    const fixedOversizedText: TextNode = {
+      ...createTextNode(1),
+      id: 'oversized-fixed',
+      parentId: 'small-frame',
+      width: 300,
+      height: 150,
+      text: 'Explicit Fixed Oversized Box',
+      layoutChild: {
+        widthMode: 'fixed',
+        heightMode: 'fixed',
+      },
+    };
+
+    const solved = computeAutoLayoutNodes([frame, fixedOversizedText]);
+    const out = solved.find((n) => n.id === 'oversized-fixed')!;
+
+    // Explicit fixed size is preserved without silent mutation
+    expect(out.width).toBe(300);
+    expect(out.height).toBe(150);
+    // Clamped at contentX (120) and contentY (120), never shifted to < 120 by negative freeSpace/crossOffset
+    expect(out.x).toBe(120);
+    expect(out.y).toBe(120);
+  });
+
+  it('re-measures wrapped height of a Hug-height text node when its width is constrained or stretched in a narrow Flex container', () => {
+    const narrowFrame = makeFrame('narrow-col', 0, 0, 180, 300, {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'stretch',
+      gap: 12,
+      padding: { top: 16, right: 16, bottom: 16, left: 16 },
+    });
+    const longText: TextNode = {
+      ...createTextNode(1),
+      id: 'long-wrap-txt',
+      parentId: 'narrow-col',
+      text: 'This is a long sentence that wraps across multiple lines inside a narrow flex container',
+      style: {
+        ...createTextNode(1).style,
+        fontSize: 20,
+        lineHeight: 1.3,
+      },
+      layoutChild: {
+        widthMode: 'fill',
+        heightMode: 'hug',
+      },
+    };
+
+    const solved = computeAutoLayoutNodes([narrowFrame, longText]);
+    const outTxt = solved.find((n) => n.id === 'long-wrap-txt')!;
+
+    // Inner width = 180 - 32 = 148
+    expect(outTxt.width).toBe(148);
+    // Single line height at 20px * 1.3 is 26px; wrapped multiline height must be >= 3 lines (> 70px)
+    expect(outTxt.height).toBeGreaterThan(70);
+  });
 });
+
 

@@ -18,6 +18,7 @@ import type { CanvasRigEditorProps } from './BoneCanvasOverlay';
 import type { BonePoseDragMode } from '../rig';
 import type { GpuSceneMetrics, ViewportRendererMode } from './gpu/types';
 import type { ValidatedToolOperation } from './geometryEngine';
+import type { PageHeightUpdatePatch } from './pageHeight';
 import type { CanvasToolId, CanvasToolOptions, ToolWorkspaceScope } from './tools/types';
 
 export interface CanvasContextMenuActions {
@@ -79,6 +80,11 @@ export interface CanvasProps {
   onToolChange?: (toolId: CanvasToolId) => void;
   onToolNotice?: (message: string) => void;
   onInlineTextCommit?: (nodeId: string, text: string) => void;
+  onUpdateDocumentHeight?: (
+    patch: PageHeightUpdatePatch,
+    options?: { coalesceKey?: string; description?: string },
+  ) => void;
+  onCommitDocumentHeight?: () => void;
   rendererMode?: ViewportRendererMode;
   onGpuMetrics?: (metrics: GpuSceneMetrics | null) => void;
   contextMenuActions?: CanvasContextMenuActions;

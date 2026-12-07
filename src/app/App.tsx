@@ -956,6 +956,15 @@ export function App() {
         onLayerDrop={(nodeIds) => layers.dropLayersOnCanvas(nodeIds, 'main')}
         onDropImageFiles={(files, point) => { void handleInsertImageFiles(files, 'main', point); }}
         onChangeBackground={(background) => { mainCommandClient.setDocumentBackground(background); }}
+        onUpdateDocumentHeight={(patch, options) => {
+          mainCommandClient.setDocumentHeightConfig(
+            { ...patch, ...(options?.coalesceKey ? { coalesceKey: options.coalesceKey } : {}) },
+            options?.description,
+          );
+        }}
+        onCommitDocumentHeight={() => {
+          mainCommandClient.commitEdit();
+        }}
         animationTimeMs={effectiveMainAnimationTimeMs}
         hasAnimatedComponents={hasAnimatedComponentsOnMain}
         componentAnimPlaying={componentAnimPlaying}

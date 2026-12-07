@@ -10,7 +10,7 @@ import {
 import { getActiveEditorContext, type EditorTarget } from '../editorContext';
 import type { EditorState } from '../editorReducer';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
-import { applyAutoLayoutToNodes } from '../../engines/layout/autoLayout';
+import { applyAutoLayoutToNodes, isUnconfiguredDefaultTextNode } from '../../engines/layout/autoLayout';
 import {
   computeClampedContextMenuPosition,
   computeClampedPopoverPosition,
@@ -456,13 +456,40 @@ export function useLayerPanelController({
         const containerId = position === 'inside' ? targetId : targetNode?.parentId;
         const container = containerId ? liveNodes.find((n) => n.id === containerId) : undefined;
         if (container && container.layout && container.layout.mode !== 'none') {
-          const solved = applyAutoLayoutToNodes(liveNodes, container.id, state.project.designTokens);
+          const draggedSet = new Set(draggedIds);
+          const normalizedNodes = liveNodes.map((node) => {
+            if (
+              container.layout?.mode === 'flex' &&
+              draggedSet.has(node.id) &&
+              node.parentId === container.id &&
+              isUnconfiguredDefaultTextNode(node) &&
+              node.layoutChild?.widthMode === undefined &&
+              node.layoutChild?.widthValue === undefined &&
+              node.layoutChild?.heightMode === undefined &&
+              node.layoutChild?.heightValue === undefined
+            ) {
+              return {
+                ...node,
+                layoutChild: {
+                  ...(node.layoutChild ?? {}),
+                  widthMode: 'hug' as const,
+                  heightMode: 'hug' as const,
+                },
+              };
+            }
+            return node;
+          });
+          const solved = applyAutoLayoutToNodes(normalizedNodes, container.id, state.project.designTokens);
           const beforeById = new Map(liveNodes.map((n) => [n.id, n]));
           const changed = solved.filter((node) => {
             const prev = beforeById.get(node.id);
             return (
               prev !== undefined &&
-              (prev.x !== node.x || prev.y !== node.y || prev.width !== node.width || prev.height !== node.height)
+              (prev.x !== node.x ||
+                prev.y !== node.y ||
+                prev.width !== node.width ||
+                prev.height !== node.height ||
+                prev.layoutChild !== node.layoutChild)
             );
           });
           if (changed.length > 0) {

@@ -42,6 +42,7 @@ import { useCanvasViewportPanZoom } from './useCanvasViewportPanZoom';
 import { useCanvasRigInteractions } from './useCanvasRigInteractions';
 import { useCanvasMotionPathInteractions } from './useCanvasMotionPathInteractions';
 import { useCanvasOverlayDerivatives } from './useCanvasOverlayDerivatives';
+import { CanvasBottomHeightBar, ViewportFoldGuide } from './pageHeight';
 import './canvas.css';
 
 export type { CanvasContextMenuActions };
@@ -78,6 +79,8 @@ export function Canvas({
   onToolChange,
   onToolNotice,
   onInlineTextCommit,
+  onUpdateDocumentHeight,
+  onCommitDocumentHeight,
   rendererMode = 'auto',
   onGpuMetrics,
   contextMenuActions,
@@ -385,8 +388,11 @@ export function Canvas({
     selectionBounds,
     selectedPathNodes,
     shapeBuilderHoverArrangement,
+    effectiveDocHeight,
+    pageHeightMetrics,
   } = useCanvasSceneData({
     document,
+    workspace,
     components,
     assets,
     designTokens,
@@ -615,13 +621,13 @@ export function Canvas({
       const files = Array.from(event.dataTransfer.files);
       event.preventDefault();
       let canvasX = effectiveDocWidth * 0.5;
-      let canvasY = document.height * 0.5;
+      let canvasY = effectiveDocHeight * 0.5;
       const svg = svgRef.current;
       if (svg) {
         const rect = svg.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           canvasX = ((event.clientX - rect.left) / rect.width) * effectiveDocWidth;
-          canvasY = ((event.clientY - rect.top) / rect.height) * document.height;
+          canvasY = ((event.clientY - rect.top) / rect.height) * effectiveDocHeight;
         }
       }
       onDropImageFiles(files, { x: canvasX, y: canvasY });
@@ -1029,7 +1035,7 @@ export function Canvas({
     nodeById,
     layerStates,
     effectiveDocWidth,
-    documentHeight: document.height,
+    documentHeight: effectiveDocHeight,
     documentBackground: document.background,
     invZoom,
     altHeld,
@@ -1090,7 +1096,7 @@ export function Canvas({
               ? ` · ${activeBreakpoint === 'tablet' ? 'Tablet' : 'Mobile'}`
               : ''}
           </span>
-          <span>{effectiveDocWidth} × {document.height}</span>
+          <span>{effectiveDocWidth} × {Math.round(effectiveDocHeight)}</span>
         </div>
         <div class="artboard-stack">
           {gpuHybridActive && (
@@ -1098,7 +1104,7 @@ export function Canvas({
               <LazyGpuViewportLayer
                 active={gpuHybridActive}
                 docWidth={effectiveDocWidth}
-                docHeight={document.height}
+                docHeight={effectiveDocHeight}
                 background={document.background}
                 canvasNodes={sceneCanvasNodes}
                 renderNodes={sceneVisibleRenderNodes}
@@ -1126,7 +1132,7 @@ export function Canvas({
             data-breakpoint={activeBreakpoint}
             data-renderer={gpuHybridActive ? 'gpu-hybrid' : 'svg-dom'}
             style={{ cursor: effectiveCursor }}
-            viewBox={'0 0 ' + effectiveDocWidth + ' ' + document.height}
+            viewBox={'0 0 ' + effectiveDocWidth + ' ' + effectiveDocHeight}
             role="application"
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
             onPointerDown={handlePointerDown}
@@ -1141,7 +1147,7 @@ export function Canvas({
             {!gpuHybridActive && (
               <CanvasSceneLayer
                 width={effectiveDocWidth}
-                height={document.height}
+                height={effectiveDocHeight}
                 background={document.background}
                 canvasNodes={sceneCanvasNodes}
                 renderNodes={culledRenderNodes}
@@ -1164,9 +1170,18 @@ export function Canvas({
               />
             )}
 
+          {workspace === 'main' && (
+            <ViewportFoldGuide
+              docWidth={effectiveDocWidth}
+              minHeight={pageHeightMetrics.minHeight}
+              effectiveHeight={effectiveDocHeight}
+              zoom={zoom}
+            />
+          )}
+
           <CanvasInteractiveOverlays
             docWidth={effectiveDocWidth}
-            docHeight={document.height}
+            docHeight={effectiveDocHeight}
             invZoom={invZoom}
             toolId={toolId}
             toolOptions={toolOptions}
@@ -1279,6 +1294,16 @@ export function Canvas({
             </foreignObject>
           )}
         </svg>
+        {workspace === 'main' && onUpdateDocumentHeight && (
+          <CanvasBottomHeightBar
+            document={{ ...document, nodes: sceneCanvasNodes }}
+            docWidth={effectiveDocWidth}
+            effectiveHeight={effectiveDocHeight}
+            zoom={zoom}
+            onUpdateDocumentHeight={onUpdateDocumentHeight}
+            onCommitDocumentHeight={onCommitDocumentHeight}
+          />
+        )}
         </div>
       </div>
 

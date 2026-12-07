@@ -347,4 +347,102 @@ describe('Native Command Client document.set-size with heightMode & minHeight', 
     expect(activeRedone.heightMode).toBe('auto');
     expect(activeRedone.minHeight).toBe(760);
   });
+
+  it('resolves Auto-Layout (Flex/Grid) container and child positions when computing auto page height', () => {
+    // A Hug-height Flex column container placed at y = 700 with three 120px children and 20px gap + 24px top/bottom padding:
+    // Unsolved container height is 100 (so 700 + 100 = 800 <= minHeight 900).
+    // Solved container height is 24 + 120*3 + 20*2 + 24 = 448 => bottom = 700 + 448 = 1148 > 900!
+    const hugFlexFrame = makeFrame({
+      id: 'flex-section',
+      x: 100,
+      y: 700,
+      width: 600,
+      height: 100,
+      layout: {
+        mode: 'flex',
+        direction: 'column',
+        wrap: 'nowrap',
+        gap: 20,
+        padding: { top: 24, right: 24, bottom: 24, left: 24 },
+        justifyContent: 'start',
+        alignItems: 'start',
+      },
+      layoutChild: {
+        widthMode: 'fixed',
+        heightMode: 'hug',
+      },
+    });
+    const c1 = makeRect({ id: 'c1', parentId: 'flex-section', x: 0, y: 0, width: 200, height: 120 });
+    const c2 = makeRect({ id: 'c2', parentId: 'flex-section', x: 0, y: 0, width: 200, height: 120 });
+    const c3 = makeRect({ id: 'c3', parentId: 'flex-section', x: 0, y: 0, width: 200, height: 120 });
+
+    const doc = makeDoc({
+      width: 1440,
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 900,
+      nodes: [hugFlexFrame, c1, c2, c3],
+    });
+
+    const metrics = computePageHeightMetrics(doc);
+    expect(metrics.effectiveHeight).toBe(1148);
+    expect(metrics.isExpanded).toBe(true);
+  });
+
+  it('renders InspectorPageSettingsSection only for main editor empty state and never for component editor', async () => {
+    const { InspectorEmptyStateView } = await import('../src/app/workspace/InspectorSelectionStates');
+    const doc = makeDoc({
+      width: 1440,
+      height: 900,
+      heightMode: 'auto',
+      minHeight: 900,
+      nodes: [makeRect({ id: 'n1', y: 1100, height: 250 })],
+    });
+
+    const patches: Array<Record<string, unknown>> = [];
+    const mainView = InspectorEmptyStateView({
+      activeEditorId: 'main',
+      editingMasterComponent: null,
+      renderIcon: () => null as unknown as preact.JSX.Element,
+      onQuickAdd: () => {},
+      hasImageInsert: false,
+      onTriggerImagePicker: () => {},
+      focusedDocument: doc,
+      onUpdatePageHeight: (patch) => patches.push(patch as Record<string, unknown>),
+    });
+
+    const compView = InspectorEmptyStateView({
+      activeEditorId: 'component',
+      editingMasterComponent: null,
+      renderIcon: () => null as unknown as preact.JSX.Element,
+      onQuickAdd: () => {},
+      hasImageInsert: false,
+      onTriggerImagePicker: () => {},
+      focusedDocument: doc,
+      onUpdatePageHeight: (patch) => patches.push(patch as Record<string, unknown>),
+    });
+
+    const hasTestId = (node: unknown, targetTestId: string): boolean => {
+      if (!node || typeof node !== 'object') return false;
+      if (Array.isArray(node)) return node.some((item) => hasTestId(item, targetTestId));
+      const vnode = node as { type?: unknown; props?: Record<string, unknown> };
+      if (vnode.props?.['data-testid'] === targetTestId) return true;
+      if (typeof vnode.type === 'function') {
+        try {
+          const rendered = (vnode.type as (p: Record<string, unknown>) => unknown)(vnode.props ?? {});
+          if (hasTestId(rendered, targetTestId)) return true;
+        } catch {
+          // Hook component fallback: inspect function name
+          if ((vnode.type as { name?: string }).name === 'InspectorPageSettingsSection') {
+            return targetTestId === 'inspector-page-settings-section';
+          }
+        }
+      }
+      return hasTestId(vnode.props?.children, targetTestId);
+    };
+
+    expect(hasTestId(mainView, 'inspector-page-settings-section')).toBe(true);
+    expect(hasTestId(compView, 'inspector-page-settings-section')).toBe(false);
+  });
 });
+

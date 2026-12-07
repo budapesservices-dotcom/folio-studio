@@ -37,10 +37,15 @@ import {
   type ViewportRendererMode,
 } from './gpu/types';
 import { getBounds } from './geometry';
-import type { CanvasToolId } from './tools/types';
+import {
+  computeAutoPageHeightDetails,
+  type AutoPageHeightResult,
+} from './pageHeight';
+import type { CanvasToolId, ToolWorkspaceScope } from './tools/types';
 
 export interface UseCanvasSceneDataParams {
   document: FolioDocument;
+  workspace?: ToolWorkspaceScope;
   components: ComponentDefinition[];
   assets: readonly AssetReference[];
   designTokens: DesignTokenCollection | undefined;
@@ -62,6 +67,7 @@ export interface UseCanvasSceneDataParams {
 
 export function useCanvasSceneData({
   document,
+  workspace = 'main',
   components,
   assets,
   designTokens,
@@ -375,15 +381,59 @@ export function useCanvasSceneData({
   const sceneVisibleRenderNodes = canIsolatePreviewNodes ? staticSceneData.visibleRenderNodes : visibleRenderNodes;
   const sceneSpatialIndex = canIsolatePreviewNodes ? staticSceneData.spatialIndex : spatialIndex;
 
+  const isActiveDragPreview = Boolean(previewNodes && previewNodes.length > 0);
+  const prevAutoHeightRef = useRef<{ docId: string; height: number }>({
+    docId: document.id,
+    height: document.height,
+  });
+
+  const pageHeightMetrics = useMemo<AutoPageHeightResult>(() => {
+    if (workspace !== 'main') {
+      const safeH = Math.max(1, Math.round(document.height || 1));
+      return {
+        mode: 'fixed',
+        minHeight: safeH,
+        contentBottom: 0,
+        effectiveHeight: safeH,
+        isExpanded: false,
+        exceedsMinHeight: false,
+        qualifyingNodeCount: 0,
+      };
+    }
+    const prevHeight =
+      prevAutoHeightRef.current.docId === document.id
+        ? prevAutoHeightRef.current.height
+        : undefined;
+    const computed = computeAutoPageHeightDetails(document, {
+      nodesOverride: displayedNodes,
+      docWidthOverride: effectiveDocWidth,
+      isDragging: isActiveDragPreview,
+      previousHeight: prevHeight,
+    });
+    prevAutoHeightRef.current = {
+      docId: document.id,
+      height: computed.effectiveHeight,
+    };
+    return computed;
+  }, [
+    workspace,
+    document,
+    displayedNodes,
+    effectiveDocWidth,
+    isActiveDragPreview,
+  ]);
+
+  const effectiveDocHeight = pageHeightMetrics.effectiveHeight;
+
   const visibleArtboardRect = useMemo(
     () =>
       computeVisibleArtboardRect(
         scrollAreaRef.current,
         svgRef.current,
         effectiveDocWidth,
-        document.height,
+        effectiveDocHeight,
       ),
-    [effectiveDocWidth, document.height, zoom, pan.x, pan.y, renderedSvgWidth],
+    [effectiveDocWidth, effectiveDocHeight, zoom, pan.x, pan.y, renderedSvgWidth],
   );
 
   const culledRenderNodes = useMemo(
@@ -524,5 +574,7 @@ export function useCanvasSceneData({
     selectionBounds,
     selectedPathNodes,
     shapeBuilderHoverArrangement,
+    effectiveDocHeight,
+    pageHeightMetrics,
   };
 }
