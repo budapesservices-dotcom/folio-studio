@@ -15,6 +15,8 @@ import { applyAutoLayoutToNodes } from './autoLayout';
 import {
   applySolvedGeometryToNode,
   detectManualTextContentOverflow,
+  doesContainerClipOverflow,
+  isOutOfFlowPosition,
   normalizeChildForFlex,
   normalizeChildForFreeform,
   normalizeChildForGrid,
@@ -234,7 +236,7 @@ export function planLayerMoveTransaction(
     : undefined;
 
   // Compute remaining main-axis content width in a horizontal nowrap Flex container
-  // after accounting for existing in-flow siblings and main-axis gaps.
+  // after accounting for existing in-flow siblings, their minimum widths, and all main-axis gaps.
   let targetAvailableRowWidth = targetInnerWidth;
   if (
     resolvedTargetParent &&
@@ -252,22 +254,51 @@ export function planLayerMoveTransaction(
         !rootIdSet.has(child.id) &&
         child.visible &&
         child.onCanvas !== false &&
-        child.layoutChild?.position !== 'absolute' &&
-        child.layoutChild?.position !== 'fixed',
+        !isOutOfFlowPosition(child.layoutChild?.position),
     );
-    if (existingInFlow.length > 0) {
+    const movingInFlowCount = rootIds.filter((id) => {
+      const node = beforeById.get(id);
+      return Boolean(
+        node &&
+          node.visible &&
+          node.onCanvas !== false &&
+          !isOutOfFlowPosition(node.layoutChild?.position),
+      );
+    }).length;
+    if (existingInFlow.length > 0 || movingInFlowCount > 1) {
       const mainGap = Math.max(
         0,
         resolvedTargetParent.layout.columnGap ?? resolvedTargetParent.layout.gap,
       );
       const committedSiblingsW = existingInFlow.reduce((sum, child) => {
-        const wMode = child.layoutChild?.widthMode ?? 'fixed';
-        if (wMode === 'fill' || (child.type === 'text' && wMode === 'hug')) {
-          return sum + Math.max(1, child.layoutChild?.minWidth ?? 1);
+        const cfg = child.layoutChild;
+        const wMode = cfg?.widthMode ?? 'fixed';
+        if (wMode === 'fill') {
+          const minW = Math.max(1, cfg?.minWidth ?? 1);
+          const boundedMin =
+            cfg?.maxWidth !== undefined && Number.isFinite(cfg.maxWidth)
+              ? Math.min(minW, cfg.maxWidth)
+              : minW;
+          return sum + boundedMin;
+        }
+        if (child.type === 'text' && wMode === 'hug') {
+          const explicitMinW =
+            cfg?.minWidth !== undefined && Number.isFinite(cfg.minWidth) && cfg.minWidth > 0
+              ? cfg.maxWidth !== undefined && Number.isFinite(cfg.maxWidth)
+                ? Math.min(cfg.minWidth, cfg.maxWidth)
+                : cfg.minWidth
+              : 0;
+          const fontSize = child.style.fontSize || 16;
+          const floorW =
+            child.style.textWrap === 'nowrap'
+              ? child.width
+              : Math.min(child.width, Math.max(explicitMinW, Math.ceil(fontSize * 1.5)));
+          return sum + Math.max(explicitMinW, floorW);
         }
         return sum + child.width;
       }, 0);
-      const committedGapsW = existingInFlow.length * mainGap;
+      const totalItemsOnLine = existingInFlow.length + movingInFlowCount;
+      const committedGapsW = Math.max(0, totalItemsOnLine - 1) * mainGap;
       targetAvailableRowWidth = Math.max(
         0,
         targetInnerWidth - committedSiblingsW - committedGapsW,
@@ -402,6 +433,148 @@ export function planLayerMoveTransaction(
     }
     return node;
   });
+
+  // Post-solve Flex content-bounds verification: when one or more in-flow roots enter a
+  // Flex container from outside, verify that the solved layout keeps every entering flow
+  // child inside padded content bounds and does not push existing flow siblings further
+  // past content bounds (unless the axis explicitly opts into scroll overflow).
+  if (targetContainerId && targetMode === 'flex') {
+    const enteringFlowRootIds = rootIds.filter((id) => {
+      const beforeNode = beforeById.get(id);
+      const oldParentId = beforeNode ? getValidParentId(beforeNode, beforeById) : undefined;
+      if (oldParentId === targetContainerId) return false;
+      const norm = normalizedById.get(id);
+      if (!norm || !norm.visible || norm.onCanvas === false) return false;
+      return !isOutOfFlowPosition(norm.layoutChild?.position);
+    });
+
+    if (enteringFlowRootIds.length > 0) {
+      const enteringFlowSet = new Set(enteringFlowRootIds);
+      const finalById = new Map(finalNodes.map((n) => [n.id, n]));
+      const solvedTargetRaw = finalById.get(targetContainerId);
+      const resolvedSolvedTarget =
+        solvedTargetRaw && tokens && solvedTargetRaw.tokenBindings
+          ? resolveNodeWithTokens(solvedTargetRaw, tokens)
+          : solvedTargetRaw;
+
+      if (resolvedSolvedTarget?.layout?.mode === 'flex') {
+        const padAfter = resolvedSolvedTarget.layout.padding;
+        const contentLeftAfter = resolvedSolvedTarget.x + padAfter.left;
+        const contentRightAfter =
+          resolvedSolvedTarget.x + resolvedSolvedTarget.width - padAfter.right;
+        const contentTopAfter = resolvedSolvedTarget.y + padAfter.top;
+        const contentBottomAfter =
+          resolvedSolvedTarget.y + resolvedSolvedTarget.height - padAfter.bottom;
+        const contentWidthAfter = Math.max(1, contentRightAfter - contentLeftAfter);
+        const contentHeightAfter = Math.max(1, contentBottomAfter - contentTopAfter);
+
+        const overflowMode = resolvedSolvedTarget.layout.overflow;
+        const allowsHorizontalScroll =
+          overflowMode === 'scroll' || overflowMode === 'scroll-x' || overflowMode === 'auto';
+        const allowsVerticalScroll =
+          overflowMode === 'scroll' || overflowMode === 'scroll-y' || overflowMode === 'auto';
+
+        const padBefore = resolvedTargetParent?.layout?.padding ?? padAfter;
+        const contentLeftBefore = (resolvedTargetParent?.x ?? resolvedSolvedTarget.x) + padBefore.left;
+        const contentRightBefore =
+          (resolvedTargetParent?.x ?? resolvedSolvedTarget.x) +
+          (resolvedTargetParent?.width ?? resolvedSolvedTarget.width) -
+          padBefore.right;
+        const contentTopBefore = (resolvedTargetParent?.y ?? resolvedSolvedTarget.y) + padBefore.top;
+        const contentBottomBefore =
+          (resolvedTargetParent?.y ?? resolvedSolvedTarget.y) +
+          (resolvedTargetParent?.height ?? resolvedSolvedTarget.height) -
+          padBefore.bottom;
+
+        const postSolveOverflowIssues: ManualTextContentOverflow[] = [];
+        const reportedIds = new Set<string>();
+        const primaryEnteringNode =
+          finalById.get(enteringFlowRootIds[0]) ?? beforeById.get(enteringFlowRootIds[0]);
+
+        for (const child of finalNodes) {
+          if (
+            child.parentId !== targetContainerId ||
+            !child.visible ||
+            child.onCanvas === false ||
+            isOutOfFlowPosition(child.layoutChild?.position)
+          ) {
+            continue;
+          }
+
+          const isEntering = enteringFlowSet.has(child.id);
+          const hOverflowAfter = allowsHorizontalScroll
+            ? 0
+            : Math.max(0, child.x + child.width - contentRightAfter, contentLeftAfter - child.x);
+          const vOverflowAfter = allowsVerticalScroll
+            ? 0
+            : Math.max(0, child.y + child.height - contentBottomAfter, contentTopAfter - child.y);
+
+          let overflowsWidth = false;
+          let overflowsHeight = false;
+
+          if (isEntering) {
+            overflowsWidth = hOverflowAfter > 0.5;
+            overflowsHeight = vOverflowAfter > 0.5;
+          } else {
+            const prevChild = solvedBeforeById.get(child.id);
+            const hOverflowBefore =
+              prevChild && !allowsHorizontalScroll
+                ? Math.max(
+                    0,
+                    prevChild.x + prevChild.width - contentRightBefore,
+                    contentLeftBefore - prevChild.x,
+                  )
+                : 0;
+            const vOverflowBefore =
+              prevChild && !allowsVerticalScroll
+                ? Math.max(
+                    0,
+                    prevChild.y + prevChild.height - contentBottomBefore,
+                    contentTopBefore - prevChild.y,
+                  )
+                : 0;
+            overflowsWidth = hOverflowAfter > 0.5 && hOverflowAfter > hOverflowBefore + 0.5;
+            overflowsHeight = vOverflowAfter > 0.5 && vOverflowAfter > vOverflowBefore + 0.5;
+          }
+
+          if (!overflowsWidth && !overflowsHeight) continue;
+
+          const reportNode = isEntering ? child : (primaryEnteringNode ?? child);
+          if (reportedIds.has(reportNode.id)) continue;
+          reportedIds.add(reportNode.id);
+
+          postSolveOverflowIssues.push({
+            nodeId: reportNode.id,
+            nodeName: reportNode.name,
+            containerId: resolvedSolvedTarget.id,
+            containerName: resolvedSolvedTarget.name,
+            manualWidth: Math.round(reportNode.width * 100) / 100,
+            manualHeight: Math.round(reportNode.height * 100) / 100,
+            contentWidth: Math.round(contentWidthAfter * 100) / 100,
+            contentHeight: Math.round(contentHeightAfter * 100) / 100,
+            overflowsWidth,
+            overflowsHeight,
+            containerClipsOverflow: doesContainerClipOverflow(resolvedSolvedTarget),
+          });
+        }
+
+        if (postSolveOverflowIssues.length > 0) {
+          const blockReason = formatManualTextOverflowNotice(postSolveOverflowIssues);
+          return {
+            moved: false,
+            blocked: true,
+            blockReason,
+            rootIds,
+            sourceContainerIds,
+            targetContainerId,
+            nextNodes: [...nodes],
+            updatedNodes: [],
+            overflowIssues: postSolveOverflowIssues,
+          };
+        }
+      }
+    }
+  }
 
   const reorderedById = new Map(reordered.map((n) => [n.id, n]));
   const effectiveStates = getEffectiveLayerStates(reordered);

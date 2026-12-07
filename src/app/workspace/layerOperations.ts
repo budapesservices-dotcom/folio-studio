@@ -188,10 +188,10 @@ export function getLayerDropPosition(
 }
 
 /**
- * Resolves the Layers panel drop zone while preventing accidental `'inside'` nesting
- * into non-container leaf nodes (such as Text/Image/ComponentInstance or non-container
- * siblings inside Flex/Grid containers), which would otherwise leave reparented layers
- * outside the Auto-Layout flow and clipped by the ancestor Frame.
+ * Resolves the Layers panel drop zone using `isContainerNode()` as the single source of truth:
+ * `'inside'` is only permitted when `targetId` resolves to a valid container node (`frame`,
+ * `group`, or shape container with `isContainer === true`). All non-container nodes and
+ * missing targets resolve safely to `'before'` or `'after'` based on pointer position.
  */
 export function resolveLayerPanelDropPosition(
   nodes: readonly DesignNode[],
@@ -201,16 +201,8 @@ export function resolveLayerPanelDropPosition(
 ): LayerDropPosition {
   const relativeY = (clientY - rect.top) / Math.max(1, rect.height);
   const target = nodes.find((node) => node.id === targetId);
-  if (target && !isContainerNode(target)) {
-    const parent = target.parentId ? nodes.find((node) => node.id === target.parentId) : undefined;
-    const isLeafInsideAutoLayout = Boolean(parent?.layout && parent.layout.mode !== 'none');
-    const isNonNestableLeaf =
-      target.type === 'text' ||
-      target.type === 'image' ||
-      target.type === 'component-instance';
-    if (isLeafInsideAutoLayout || isNonNestableLeaf) {
-      return relativeY < 0.5 ? 'before' : 'after';
-    }
+  if (!target || !isContainerNode(target)) {
+    return relativeY < 0.5 ? 'before' : 'after';
   }
   return getLayerDropPositionFromRatio(relativeY);
 }

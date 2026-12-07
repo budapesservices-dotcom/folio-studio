@@ -416,6 +416,10 @@ export function useLayerPanelController({
   const updateLayerDropTarget = (nodeId: string, event: JSX.TargetedDragEvent<HTMLDivElement>) => {
     if (!layerDragSourceRef.current?.length) return;
     event.preventDefault();
+    if (!layerSourceNodes.some((node) => node.id === nodeId)) {
+      setLayerDropTarget(null);
+      return;
+    }
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     setLayerDropTarget({
       nodeId,
@@ -445,13 +449,14 @@ export function useLayerPanelController({
         .map((id) => id.trim())
         .filter(Boolean);
     }
+    const targetExists = layerSourceNodes.some((node) => node.id === targetId);
     const position = resolveLayerPanelDropPosition(
       layerSourceNodes,
       targetId,
       event.currentTarget.getBoundingClientRect(),
       event.clientY,
     );
-    if (draggedIds.length > 0) {
+    if (draggedIds.length > 0 && targetExists) {
       const result = focusedCommandClient.moveLayers(draggedIds, targetId, position);
       if (result.status === 'applied') {
         if (position === 'inside') {

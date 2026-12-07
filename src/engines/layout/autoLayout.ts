@@ -434,6 +434,120 @@ function parseCustomGridRowHeights(
   });
 }
 
+/**
+ * Deterministic bounded water-filling allocator: solves `sum(clamp(t, floors[i], caps[i])) = budget`
+ * in closed form across piecewise-linear breakpoints. Guarantees every item stays within
+ * `[floors[i], caps[i]]` and the floored sum never exceeds `budget` whenever `sum(floors) <= budget`.
+ */
+function solveBoundedWaterFill(
+  floors: readonly number[],
+  caps: readonly number[],
+  budget: number,
+): number[] {
+  const n = floors.length;
+  if (n === 0) return [];
+  const floorSum = floors.reduce((sum, v) => sum + v, 0);
+  if (budget <= floorSum + 1e-6) {
+    return [...floors];
+  }
+  const capSum = caps.reduce((sum, v) => sum + v, 0);
+  if (budget >= capSum - 1e-6) {
+    return [...caps];
+  }
+
+  const breakpoints = Array.from(new Set([...floors, ...caps])).sort((a, b) => a - b);
+  let targetLevel = breakpoints[0];
+  for (let i = 0; i < breakpoints.length - 1; i += 1) {
+    const b0 = breakpoints[i];
+    const b1 = breakpoints[i + 1];
+    let sumAtB0 = 0;
+    let sumAtB1 = 0;
+    let activeCount = 0;
+    for (let j = 0; j < n; j += 1) {
+      const v0 = Math.max(floors[j], Math.min(caps[j], b0));
+      const v1 = Math.max(floors[j], Math.min(caps[j], b1));
+      sumAtB0 += v0;
+      sumAtB1 += v1;
+      if (floors[j] <= b0 + 1e-9 && caps[j] >= b1 - 1e-9 && b1 > b0 + 1e-9) {
+        activeCount += 1;
+      }
+    }
+    if (budget >= sumAtB0 - 1e-6 && budget <= sumAtB1 + 1e-6) {
+      targetLevel = activeCount > 0 ? b0 + (budget - sumAtB0) / activeCount : b0;
+      break;
+    }
+  }
+
+  return floors.map((fl, j) => {
+    const raw = Math.max(fl, Math.min(caps[j], targetLevel));
+    const floored = Math.floor((raw + 1e-9) * 100) / 100;
+    return Math.max(fl, Math.min(caps[j], floored));
+  });
+}
+
+/**
+ * Deterministic weighted Fill allocator: iteratively freezes `minWidth`/`minHeight`-violating
+ * Fill items so multi-Fill rows/columns never overflow available space when `sum(mins) <= budget`,
+ * while preserving FOLIO's proportional `fr` split with independent `maxWidth`/`maxHeight` clamping.
+ */
+function allocateWeightedFillSizes(
+  weights: readonly number[],
+  mins: readonly number[],
+  maxes: readonly number[],
+  budget: number,
+): number[] {
+  const n = weights.length;
+  if (n === 0) return [];
+  const totalMin = mins.reduce((sum, v) => sum + v, 0);
+  if (budget <= totalMin + 1e-6) {
+    return [...mins];
+  }
+
+  const resolved = new Array<number>(n).fill(0);
+  const frozen = new Array<boolean>(n).fill(false);
+  let remaining = budget;
+
+  for (let pass = 0; pass < n; pass += 1) {
+    let weightSum = 0;
+    let unfrozenCount = 0;
+    for (let i = 0; i < n; i += 1) {
+      if (!frozen[i]) {
+        weightSum += weights[i];
+        unfrozenCount += 1;
+      }
+    }
+    if (unfrozenCount === 0) break;
+
+    let frozeMin = false;
+    const shares = new Array<number>(n).fill(0);
+    for (let i = 0; i < n; i += 1) {
+      if (frozen[i]) continue;
+      const share = weightSum > 0 ? (remaining * weights[i]) / weightSum : remaining / unfrozenCount;
+      shares[i] = share;
+      if (share < mins[i] - 1e-9) {
+        resolved[i] = mins[i];
+        remaining = Math.max(0, remaining - mins[i]);
+        frozen[i] = true;
+        frozeMin = true;
+      }
+    }
+
+    if (!frozeMin) {
+      for (let i = 0; i < n; i += 1) {
+        if (!frozen[i]) {
+          const capped = Math.min(maxes[i], shares[i]);
+          const floored = Math.floor((capped + 1e-9) * 100) / 100;
+          resolved[i] = Math.max(mins[i], Math.min(maxes[i], floored));
+          frozen[i] = true;
+        }
+      }
+      break;
+    }
+  }
+
+  return resolved;
+}
+
 function solveFlexContainer(
   container: DesignNode,
   allVisibleChildren: DesignNode[],
@@ -593,10 +707,21 @@ function solveFlexContainer(
     const totalGaps = Math.max(0, line.length - 1) * mainGap;
 
     if (isRow) {
-      // 1. In a fixed-width horizontal Flex container, width-hug text items sharing a line
-      // with siblings must wrap within the remaining content width after non-hug siblings,
-      // fill minimum widths, and gaps rather than overflowing past the right padding.
-      if (containerWidthMode !== 'hug') {
+      // 1. In a bounded horizontal Flex container (fixed-width, or hug-width with maxWidth),
+      // allocate remaining content width across width-hug text items using exact bounded
+      // water-filling after accounting for fixed siblings, fill minimums, gaps, and each
+      // child's minWidth/maxWidth. When space is genuinely insufficient (rawBudget < totalFloorW),
+      // never force minReadableW past bounds, never crush text to 1px, and never silently shrink
+      // fixed siblings—existing layouts keep FOLIO's overflow semantics while new transactions
+      // are rejected atomically by `planLayerMoveTransaction()`.
+      const rowMaxAvailable =
+        containerWidthMode !== 'hug'
+          ? mainAvailable
+          : container.layoutChild?.maxWidth !== undefined &&
+              Number.isFinite(container.layoutChild.maxWidth)
+            ? Math.max(1, container.layoutChild.maxWidth - pad.left - pad.right)
+            : undefined;
+      if (rowMaxAvailable !== undefined) {
         const hugTextItems = line.filter(
           (item) => item.isTextWidthHug && !item.isFillMain && item.node.type === 'text',
         );
@@ -618,74 +743,77 @@ function solveFlexContainer(
             0,
           );
           const totalHugNatural = hugTextItems.reduce((sum, item) => sum + item.mainSize, 0);
-          const rawBudget = mainAvailable - nonHugNonFillMain - fillMinMain - totalGaps;
+          const rawBudget = rowMaxAvailable - nonHugNonFillMain - fillMinMain - totalGaps;
           if (
-            rawBudget > 0 &&
             nonHugNonFillMain + fillMinMain + totalHugNatural + totalGaps >
-              mainAvailable + 0.5
+            rowMaxAvailable + 0.5
           ) {
-            const budgetForHugText = Math.max(1, rawBudget);
-            let unsettled = [...hugTextItems];
-            let remainingBudget = budgetForHugText;
-            while (unsettled.length > 0) {
-              const fairShare = remainingBudget / unsettled.length;
-              const fitsNaturally = unsettled.filter((it) => it.mainSize <= fairShare + 0.5);
-              if (fitsNaturally.length === 0 || fitsNaturally.length === unsettled.length) {
-                break;
-              }
-              for (const fitItem of fitsNaturally) {
-                remainingBudget = Math.max(1, remainingBudget - fitItem.mainSize);
-              }
-              unsettled = unsettled.filter((it) => it.mainSize > fairShare + 0.5);
-            }
-            const unsettledTotal = unsettled.reduce((sum, it) => sum + it.mainSize, 0);
-            for (const item of unsettled) {
-              if (item.node.type !== 'text') continue;
+            const floors: number[] = [];
+            const caps: number[] = [];
+            for (const item of hugTextItems) {
               const cfg = item.node.layoutChild;
-              const proportional =
-                unsettledTotal > 0
-                  ? (remainingBudget * item.mainSize) / unsettledTotal
-                  : remainingBudget / Math.max(1, unsettled.length);
-              const minReadableW = Math.min(
-                item.mainSize,
-                Math.max(cfg?.minWidth ?? 0, Math.ceil((item.node.style.fontSize || 16) * 1.5)),
+              const naturalW = item.mainSize;
+              const explicitMinW =
+                cfg?.minWidth !== undefined && Number.isFinite(cfg.minWidth) && cfg.minWidth > 0
+                  ? clampSize(cfg.minWidth, cfg.minWidth, cfg.maxWidth)
+                  : 0;
+              const fontSize = item.node.type === 'text' ? item.node.style.fontSize || 16 : 16;
+              const isTextNowrap = item.node.type === 'text' && item.node.style.textWrap === 'nowrap';
+              const readableFloorW = isTextNowrap
+                ? naturalW
+                : Math.min(naturalW, Math.max(explicitMinW, Math.ceil(fontSize * 1.5)));
+              const floorW = Math.min(naturalW, Math.max(explicitMinW, readableFloorW));
+              floors.push(floorW);
+              caps.push(naturalW);
+            }
+            const totalFloorW = floors.reduce((sum, v) => sum + v, 0);
+            if (totalFloorW > 0 && rawBudget >= totalFloorW - 0.5) {
+              const allocatedWidths = solveBoundedWaterFill(
+                floors,
+                caps,
+                Math.min(rawBudget, totalHugNatural),
               );
-              const allocatedW = clampSize(
-                Math.max(minReadableW, proportional),
-                cfg?.minWidth,
-                cfg?.maxWidth,
-              );
-              const wrapped = measureTextIntrinsicBounds(item.node.text, {
-                ...item.node.style,
-                maxWidth: allocatedW,
-              });
-              item.mainSize = clampSize(
-                Math.min(allocatedW, wrapped.width),
-                cfg?.minWidth,
-                cfg?.maxWidth,
-              );
-              item.initialResolvedWidth = item.mainSize;
-              if (item.isTextHeightHug && !item.isFillCross) {
-                item.crossSize = clampSize(wrapped.height, cfg?.minHeight, cfg?.maxHeight);
+              for (let idx = 0; idx < hugTextItems.length; idx += 1) {
+                const item = hugTextItems[idx];
+                if (item.node.type !== 'text') continue;
+                const cfg = item.node.layoutChild;
+                const allocatedW = allocatedWidths[idx];
+                const wrapped = measureTextIntrinsicBounds(item.node.text, {
+                  ...item.node.style,
+                  maxWidth: allocatedW,
+                });
+                item.mainSize = clampSize(
+                  Math.min(allocatedW, wrapped.width),
+                  cfg?.minWidth,
+                  cfg?.maxWidth,
+                );
+                item.initialResolvedWidth = item.mainSize;
+                if (item.isTextHeightHug && !item.isFillCross) {
+                  item.crossSize = clampSize(wrapped.height, cfg?.minHeight, cfg?.maxHeight);
+                }
               }
             }
           }
         }
       }
 
-      // 2. Distribute remaining horizontal main-axis space to Fill items
-      const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
-      const totalGrow = line.reduce(
-        (sum, item) => sum + (item.isFillMain ? Math.max(1, item.grow) : 0),
-        0,
-      );
-      const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
-
-      for (const item of line) {
-        if (item.isFillMain && totalGrow > 0) {
-          const share = (remainingForFill * Math.max(1, item.grow)) / totalGrow;
-          const cfg = item.node.layoutChild;
-          item.mainSize = clampSize(share, cfg?.minWidth, cfg?.maxWidth);
+      // 2. Distribute remaining horizontal main-axis space to Fill items deterministically
+      const fillItems = line.filter((item) => item.isFillMain);
+      if (fillItems.length > 0) {
+        const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
+        const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
+        const weights = fillItems.map((item) => Math.max(1, item.grow));
+        const mins = fillItems.map((item) =>
+          clampSize(1, item.node.layoutChild?.minWidth, item.node.layoutChild?.maxWidth),
+        );
+        const maxes = fillItems.map((item, idx) => {
+          const mx = item.node.layoutChild?.maxWidth;
+          return mx !== undefined && Number.isFinite(mx) ? Math.max(mins[idx], mx) : Infinity;
+        });
+        const allocatedFill = allocateWeightedFillSizes(weights, mins, maxes, remainingForFill);
+        for (let i = 0; i < fillItems.length; i += 1) {
+          const cfg = fillItems[i].node.layoutChild;
+          fillItems[i].mainSize = clampSize(allocatedFill[i], cfg?.minWidth, cfg?.maxWidth);
         }
       }
 
@@ -765,19 +893,23 @@ function solveFlexContainer(
         }
       }
 
-      // 2. Distribute remaining vertical main-axis space to Fill-height items
-      const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
-      const totalGrow = line.reduce(
-        (sum, item) => sum + (item.isFillMain ? Math.max(1, item.grow) : 0),
-        0,
-      );
-      const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
-
-      for (const item of line) {
-        if (item.isFillMain && totalGrow > 0) {
-          const share = (remainingForFill * Math.max(1, item.grow)) / totalGrow;
-          const cfg = item.node.layoutChild;
-          item.mainSize = clampSize(share, cfg?.minHeight, cfg?.maxHeight);
+      // 2. Distribute remaining vertical main-axis space to Fill-height items deterministically
+      const fillItems = line.filter((item) => item.isFillMain);
+      if (fillItems.length > 0) {
+        const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
+        const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
+        const weights = fillItems.map((item) => Math.max(1, item.grow));
+        const mins = fillItems.map((item) =>
+          clampSize(1, item.node.layoutChild?.minHeight, item.node.layoutChild?.maxHeight),
+        );
+        const maxes = fillItems.map((item, idx) => {
+          const mx = item.node.layoutChild?.maxHeight;
+          return mx !== undefined && Number.isFinite(mx) ? Math.max(mins[idx], mx) : Infinity;
+        });
+        const allocatedFill = allocateWeightedFillSizes(weights, mins, maxes, remainingForFill);
+        for (let i = 0; i < fillItems.length; i += 1) {
+          const cfg = fillItems[i].node.layoutChild;
+          fillItems[i].mainSize = clampSize(allocatedFill[i], cfg?.minHeight, cfg?.maxHeight);
         }
       }
     }

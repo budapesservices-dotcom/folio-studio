@@ -15,6 +15,8 @@ const hookMocks = vi.hoisted(() => ({
 
 vi.mock('preact/hooks', () => hookMocks);
 import {
+  createEllipseNode,
+  createEmptyDocument,
   createFrameNode,
   createInitialProject,
   createRectNode,
@@ -23,8 +25,12 @@ import {
 } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
 import type {
+  ComponentInstanceNode,
   DesignNode,
+  EllipseNode,
   FrameNode,
+  GroupNode,
+  ImageNode,
   PathNode,
   RectNode,
   TextNode,
@@ -2147,6 +2153,799 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
       (inspFitBtn.props?.onClick as () => void)();
       expect(inspectorPatches[0]).toEqual({ heightMode: 'auto', minHeight: 1360 });
       expect(inspectorCommits).toBe(1);
+    });
+  });
+
+  describe('7. Stage 1 Final Hardening: Flex Overflow Safety & Layer Panel Non-Container Drop Safety', () => {
+    const makeRowFlex = (
+      id: string,
+      opts: {
+        width?: number;
+        height?: number;
+        gap?: number;
+        wrap?: 'nowrap' | 'wrap';
+        padding?: { top: number; right: number; bottom: number; left: number };
+        widthMode?: 'fixed' | 'hug';
+        heightMode?: 'fixed' | 'hug';
+        maxWidth?: number;
+      } = {},
+    ): FrameNode => ({
+      ...createFrameNode(0),
+      id,
+      name: `Flex ${id}`,
+      x: 40,
+      y: 40,
+      width: opts.width ?? 320,
+      height: opts.height ?? 200,
+      clipContent: true,
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        wrap: opts.wrap ?? 'nowrap',
+        justifyContent: 'start',
+        alignItems: 'start',
+        gap: opts.gap ?? 12,
+        padding: opts.padding ?? { top: 14, right: 34, bottom: 26, left: 18 },
+      },
+      layoutChild:
+        opts.widthMode || opts.heightMode || opts.maxWidth !== undefined
+          ? {
+              widthMode: opts.widthMode ?? 'fixed',
+              heightMode: opts.heightMode ?? 'fixed',
+              ...(opts.maxWidth !== undefined ? { maxWidth: opts.maxWidth } : {}),
+            }
+          : undefined,
+    });
+
+    it('allocates row width deterministically for 1 fixed sibling + 1 Hug Text and multiple Hug Texts with differing minWidth/maxWidth, asymmetric padding, and long multiline paragraphs', () => {
+      const baseText = createTextNode(0);
+      // Asymmetric padding: left=18, right=34 => innerWidth = 320 - 52 = 268
+      const pad = { top: 14, right: 34, bottom: 26, left: 18 };
+
+      // 1. One fixed sibling (100px) + one long multiline Hug Text (gap=12 => budget=156px)
+      const rowSingle = makeRowFlex('row-single', { width: 320, height: 240, gap: 12, padding: pad });
+      const fixedBox: RectNode = {
+        ...createRectNode(0),
+        id: 'fixed-box',
+        parentId: rowSingle.id,
+        width: 100,
+        height: 44,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const longPara: TextNode = {
+        ...baseText,
+        id: 'long-para',
+        parentId: rowSingle.id,
+        width: 560,
+        height: 100,
+        text: 'First line of a detailed paragraph\nSecond line continues with extra words that must wrap cleanly inside asymmetric padding',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.35 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+
+      const solvedSingle = applyAutoLayoutToNodes([rowSingle, fixedBox, longPara], rowSingle.id);
+      const sFixed = solvedSingle.find((n) => n.id === 'fixed-box') as RectNode;
+      const sPara = solvedSingle.find((n) => n.id === 'long-para') as TextNode;
+      expect(sFixed.width).toBe(100); // fixed sibling never silently shrunk
+      expect(sPara.x).toBe(40 + 18 + 100 + 12);
+      expect(sPara.x + sPara.width).toBeLessThanOrEqual(40 + 320 - 34 + 0.5);
+      expect(sPara.width).toBeGreaterThanOrEqual(24);
+      expect(sPara.height).toBeGreaterThan(60); // re-measured wrapped height
+
+      // 2. Multiple Hug Texts in one row with differing minWidth & maxWidth (innerWidth=300, gap=10, totalGaps=20 => budget=280)
+      const rowMulti = makeRowFlex('row-multi', {
+        width: 352,
+        height: 260,
+        gap: 10,
+        padding: pad,
+      });
+      const textA: TextNode = {
+        ...baseText,
+        id: 'hug-a',
+        parentId: rowMulti.id,
+        width: 240,
+        height: 24,
+        text: 'Primary constrained label with explicit minimum width',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.3 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug', minWidth: 120, maxWidth: 140 },
+      };
+      const textB: TextNode = {
+        ...baseText,
+        id: 'hug-b',
+        parentId: rowMulti.id,
+        width: 240,
+        height: 24,
+        text: 'Compact capped badge description text',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.3 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug', minWidth: 40, maxWidth: 70 },
+      };
+      const textC: TextNode = {
+        ...baseText,
+        id: 'hug-c',
+        parentId: rowMulti.id,
+        width: 240,
+        height: 24,
+        text: 'Flexible third hug text column absorbing remaining width safely',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.3 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug', minWidth: 30, maxWidth: 200 },
+      };
+
+      const solvedMulti = applyAutoLayoutToNodes([rowMulti, textA, textB, textC], rowMulti.id);
+      const outA = solvedMulti.find((n) => n.id === 'hug-a') as TextNode;
+      const outB = solvedMulti.find((n) => n.id === 'hug-b') as TextNode;
+      const outC = solvedMulti.find((n) => n.id === 'hug-c') as TextNode;
+      const multiContentRight = 40 + 352 - 34;
+
+      expect(outA.width).toBeGreaterThanOrEqual(120);
+      expect(outA.width).toBeLessThanOrEqual(140);
+      expect(outB.width).toBeGreaterThanOrEqual(40);
+      expect(outB.width).toBeLessThanOrEqual(70);
+      expect(outC.width).toBeGreaterThanOrEqual(30);
+      expect(outC.width).toBeLessThanOrEqual(200);
+      expect(outC.x + outC.width).toBeLessThanOrEqual(multiContentRight + 0.5);
+      // All 3 wrapped and re-measured height cleanly
+      expect(outA.height).toBeGreaterThan(30);
+      expect(outB.height).toBeGreaterThan(30);
+      expect(outC.height).toBeGreaterThan(30);
+
+      // 3. Multi-Fill items with differing minWidth & grow never overflow when sum(minWidth) <= remaining
+      const rowFill = makeRowFlex('row-fill', { width: 252, height: 120, gap: 10, padding: pad }); // innerWidth=200
+      const fillA: RectNode = {
+        ...createRectNode(0),
+        id: 'fill-min-a',
+        parentId: rowFill.id,
+        width: 40,
+        height: 40,
+        layoutChild: { widthMode: 'fill', flexGrow: 1, minWidth: 110, heightMode: 'fixed' },
+      };
+      const fillB: RectNode = {
+        ...createRectNode(1),
+        id: 'fill-min-b',
+        parentId: rowFill.id,
+        width: 40,
+        height: 40,
+        layoutChild: { widthMode: 'fill', flexGrow: 3, heightMode: 'fixed' },
+      };
+      const solvedFill = applyAutoLayoutToNodes([rowFill, fillA, fillB], rowFill.id);
+      const outFillA = solvedFill.find((n) => n.id === 'fill-min-a')!;
+      const outFillB = solvedFill.find((n) => n.id === 'fill-min-b')!;
+      expect(outFillA.width).toBe(110);
+      expect(outFillB.width).toBe(80); // remaining 190 - 110 = 80, exact zero overflow
+      expect(outFillB.x + outFillB.width).toBeLessThanOrEqual(40 + 252 - 34 + 0.5);
+
+      // 4. Multiple Hug Texts with large fontSize (minReadableW=48 + 24 = 72) in tight 80px budget must NOT overflow
+      const rowTight = makeRowFlex('row-tight', { width: 242, height: 220, gap: 10, padding: pad }); // innerWidth=190
+      const fixedSide: RectNode = {
+        ...createRectNode(0),
+        id: 'tight-fixed',
+        parentId: rowTight.id,
+        width: 90,
+        height: 40,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      // Remaining after fixed(90) + 2 gaps(20) = 80px; bigText minReadable=48, smallText minReadable=24 => 72 <= 80
+      const bigText: TextNode = {
+        ...baseText,
+        id: 'tight-big',
+        parentId: rowTight.id,
+        width: 200,
+        height: 40,
+        text: 'Big Heading Words',
+        style: { ...baseText.style, fontSize: 32, lineHeight: 1.2 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const smallText: TextNode = {
+        ...baseText,
+        id: 'tight-small',
+        parentId: rowTight.id,
+        width: 240,
+        height: 24,
+        text: 'Longer secondary copy that previously caused overflow when bigText hit minReadableW',
+        style: { ...baseText.style, fontSize: 16, lineHeight: 1.2 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const solvedTight = applyAutoLayoutToNodes([rowTight, fixedSide, bigText, smallText], rowTight.id);
+      const outTightFixed = solvedTight.find((n) => n.id === 'tight-fixed')!;
+      const outTightBig = solvedTight.find((n) => n.id === 'tight-big')!;
+      const outTightSmall = solvedTight.find((n) => n.id === 'tight-small')!;
+      expect(outTightFixed.width).toBe(90);
+      expect(outTightBig.width).toBeGreaterThanOrEqual(48);
+      expect(outTightSmall.width).toBeGreaterThanOrEqual(24);
+      expect(outTightSmall.x + outTightSmall.width).toBeLessThanOrEqual(40 + 242 - 34 + 0.5);
+    });
+
+    it('rejects reparenting atomically with LAYOUT_OVERFLOW_UNSAFE when fixed siblings, gaps, or Hug Text minWidth leave insufficient space in row nowrap (preserving document, fixed sibling, and history)', () => {
+      const baseText = createTextNode(0);
+      const pad = { top: 14, right: 34, bottom: 26, left: 18 }; // horizontal pad = 52
+
+      const runRejectedMove = (
+        label: string,
+        row: FrameNode,
+        existing: DesignNode[],
+        incoming: TextNode,
+      ) => {
+        const project = createInitialProject();
+        const page = getActivePage(project);
+        page.document.nodes = [row, ...existing, incoming];
+
+        const store = createCanonicalEditorStore(createEditorState(project));
+        const rejectedMessages: string[] = [];
+        const client = createMainCanvasCommandClient(store, {
+          onRejected: (res) => rejectedMessages.push(res.message),
+        });
+
+        const beforeSnapshot = JSON.stringify(store.getSnapshot().editorState.project.pages[0].document.nodes);
+        const res = client.moveLayers([incoming.id], row.id, 'inside');
+
+        expect(res.status, label).toBe('rejected');
+        expect(res.code, label).toBe('LAYOUT_OVERFLOW_UNSAFE');
+        expect(res.changed, label).toBe(false);
+        expect(rejectedMessages.length, label).toBe(1);
+        expect(store.getSnapshot().editorState.past.length, label).toBe(0);
+        expect(
+          JSON.stringify(store.getSnapshot().editorState.project.pages[0].document.nodes),
+          label,
+        ).toBe(beforeSnapshot);
+      };
+
+      // Case A: Fixed sibling EXACTLY consumes content width (innerWidth = 268, fixed = 268)
+      runRejectedMove(
+        'exact fixed width',
+        makeRowFlex('row-exact', { width: 320, height: 180, gap: 12, padding: pad }),
+        [
+          {
+            ...createRectNode(0),
+            id: 'exact-fixed',
+            parentId: 'row-exact',
+            width: 268,
+            height: 44,
+            layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+          },
+        ],
+        {
+          ...baseText,
+          id: 'inc-exact',
+          name: 'Incoming Label',
+          x: 600,
+          y: 300,
+          width: 560,
+          height: 100,
+          text: 'Cannot squeeze here',
+          style: { ...baseText.style, fontSize: 16 },
+        },
+      );
+
+      // Case B: Fixed sibling EXCEEDS content width (innerWidth = 268, fixed = 300)
+      runRejectedMove(
+        'fixed exceeds content width',
+        makeRowFlex('row-over', { width: 320, height: 180, gap: 12, padding: pad }),
+        [
+          {
+            ...createRectNode(0),
+            id: 'over-fixed',
+            parentId: 'row-over',
+            width: 300,
+            height: 44,
+            layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+          },
+        ],
+        {
+          ...baseText,
+          id: 'inc-over',
+          name: 'Overflowing Text',
+          x: 600,
+          y: 300,
+          width: 560,
+          height: 100,
+          text: 'Blocked safely',
+          style: { ...baseText.style, fontSize: 16 },
+        },
+      );
+
+      // Case C: Gap consumes remaining space (innerWidth = 268, fixed = 240, gap = 28 => remaining = 0)
+      runRejectedMove(
+        'gap consumes remaining space',
+        makeRowFlex('row-gap', { width: 320, height: 180, gap: 28, padding: pad }),
+        [
+          {
+            ...createRectNode(0),
+            id: 'gap-fixed',
+            parentId: 'row-gap',
+            width: 240,
+            height: 44,
+            layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+          },
+        ],
+        {
+          ...baseText,
+          id: 'inc-gap',
+          name: 'Gap Blocked Text',
+          x: 600,
+          y: 300,
+          width: 560,
+          height: 100,
+          text: 'No width left after gap',
+          style: { ...baseText.style, fontSize: 16 },
+        },
+      );
+
+      // Case D: Combined Hug Text minWidth exceeds available width (innerWidth = 268, gap = 12, 150 + 12 + 130 = 292 > 268)
+      runRejectedMove(
+        'combined Hug Text minWidth exceeds content width',
+        makeRowFlex('row-minw', { width: 320, height: 220, gap: 12, padding: pad }),
+        [
+          {
+            ...baseText,
+            id: 'existing-minw',
+            parentId: 'row-minw',
+            width: 150,
+            height: 28,
+            text: 'Existing minWidth 150',
+            style: { ...baseText.style, fontSize: 16 },
+            layoutChild: { widthMode: 'hug', heightMode: 'hug', minWidth: 150 },
+          },
+        ],
+        {
+          ...baseText,
+          id: 'inc-minw',
+          name: 'MinWidth Text',
+          x: 600,
+          y: 300,
+          width: 140,
+          height: 28,
+          text: 'Incoming minWidth 130',
+          style: { ...baseText.style, fontSize: 16 },
+          layoutChild: { widthMode: 'hug', heightMode: 'hug', minWidth: 130 },
+        },
+      );
+
+      // Case E: Positive rawBudget that is still below combined readable minimum (innerWidth = 268, fixed = 216, 2 gaps = 24 => budget = 28 < 24+24 = 48)
+      runRejectedMove(
+        'positive rawBudget smaller than combined minReadableW',
+        makeRowFlex('row-submin', { width: 320, height: 220, gap: 12, padding: pad }),
+        [
+          {
+            ...createRectNode(0),
+            id: 'submin-fixed',
+            parentId: 'row-submin',
+            width: 216,
+            height: 44,
+            layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+          },
+          {
+            ...baseText,
+            id: 'submin-existing-text',
+            parentId: 'row-submin',
+            width: 100,
+            height: 24,
+            text: 'Existing Hug Text',
+            style: { ...baseText.style, fontSize: 16 },
+            layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+          },
+        ],
+        {
+          ...baseText,
+          id: 'inc-submin',
+          name: 'Second Hug Text',
+          x: 600,
+          y: 300,
+          width: 560,
+          height: 100,
+          text: 'Another Hug Text',
+          style: { ...baseText.style, fontSize: 16 },
+        },
+      );
+
+      // Existing non-transaction overflowing layout preserves fixed sibling width and does not crush Hug Text to 1px
+      const existingRow = makeRowFlex('row-existing', { width: 320, height: 180, gap: 28, padding: pad });
+      const existingFixed: RectNode = {
+        ...createRectNode(0),
+        id: 'exist-fixed',
+        parentId: existingRow.id,
+        width: 240,
+        height: 44,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const existingHug: TextNode = {
+        ...baseText,
+        id: 'exist-hug',
+        parentId: existingRow.id,
+        width: 120,
+        height: 24,
+        text: 'Existing Readable Copy',
+        style: { ...baseText.style, fontSize: 16 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const solvedExisting = applyAutoLayoutToNodes([existingRow, existingFixed, existingHug], existingRow.id);
+      expect(solvedExisting.find((n) => n.id === 'exist-fixed')!.width).toBe(240);
+      expect(solvedExisting.find((n) => n.id === 'exist-hug')!.width).toBeGreaterThanOrEqual(24);
+    });
+
+    it('handles row wrap vs nowrap and Hug parent vs Fixed parent cleanly without violating padding bounds', () => {
+      const baseText = createTextNode(0);
+      const pad = { top: 14, right: 34, bottom: 26, left: 18 }; // horizontal = 52, vertical = 40
+
+      // 1. Row with wrap: incoming Hug Text wraps onto line 2 cleanly inside content bounds
+      const wrapRow = makeRowFlex('row-wrap', {
+        width: 320,
+        height: 220,
+        gap: 12,
+        wrap: 'wrap',
+        padding: pad,
+      });
+      const line1Fixed: RectNode = {
+        ...createRectNode(0),
+        id: 'wrap-fixed',
+        parentId: wrapRow.id,
+        width: 240,
+        height: 44,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const incomingWrapText: TextNode = {
+        ...baseText,
+        id: 'wrap-text',
+        x: 600,
+        y: 300,
+        width: 560,
+        height: 100,
+        text: 'Wraps cleanly onto second line within asymmetric padding',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.35 },
+      };
+      const wrapPlan = planLayerMoveTransaction(
+        [wrapRow, line1Fixed, incomingWrapText],
+        ['wrap-text'],
+        wrapRow.id,
+        'inside',
+      );
+      expect(wrapPlan.moved).toBe(true);
+      expect(wrapPlan.blocked).toBe(false);
+      const placedWrapText = wrapPlan.nextNodes.find((n) => n.id === 'wrap-text') as TextNode;
+      expect(placedWrapText.y).toBeGreaterThanOrEqual(40 + 14 + 44 + 12 - 0.5);
+      expect(placedWrapText.x).toBe(40 + 18);
+      expect(placedWrapText.x + placedWrapText.width).toBeLessThanOrEqual(40 + 320 - 34 + 0.5);
+      expect(placedWrapText.y + placedWrapText.height).toBeLessThanOrEqual(40 + 220 - 26 + 0.5);
+
+      // 2. Unbounded Hug parent expands horizontally & vertically to fit fixed sibling + Hug Text
+      const hugParent = makeRowFlex('row-hug-parent', {
+        width: 120,
+        height: 60,
+        gap: 12,
+        padding: pad,
+        widthMode: 'hug',
+        heightMode: 'hug',
+      });
+      const hugSibling: RectNode = {
+        ...createRectNode(0),
+        id: 'hug-sibling',
+        parentId: hugParent.id,
+        width: 160,
+        height: 44,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const hugIncoming: TextNode = {
+        ...baseText,
+        id: 'hug-incoming',
+        x: 600,
+        y: 300,
+        width: 560,
+        height: 100,
+        text: 'Expands Hug Parent Cleanly',
+        style: { ...baseText.style, fontSize: 16 },
+      };
+      const hugPlan = planLayerMoveTransaction(
+        [hugParent, hugSibling, hugIncoming],
+        ['hug-incoming'],
+        hugParent.id,
+        'inside',
+      );
+      expect(hugPlan.moved).toBe(true);
+      const solvedHugParent = hugPlan.nextNodes.find((n) => n.id === hugParent.id) as FrameNode;
+      const solvedHugIncoming = hugPlan.nextNodes.find((n) => n.id === 'hug-incoming') as TextNode;
+      expect(solvedHugParent.width).toBeGreaterThan(260);
+      expect(solvedHugIncoming.x + solvedHugIncoming.width).toBeLessThanOrEqual(
+        solvedHugParent.x + solvedHugParent.width - 34 + 0.5,
+      );
+
+      // 3. MaxWidth-bounded Hug parent wraps Hug Text within maxWidth when feasible, and blocks when infeasible
+      const boundedHug = makeRowFlex('row-bounded-hug', {
+        width: 120,
+        height: 60,
+        gap: 12,
+        padding: pad,
+        widthMode: 'hug',
+        heightMode: 'hug',
+        maxWidth: 320, // max innerWidth = 268
+      });
+      const boundedFixedOk: RectNode = {
+        ...createRectNode(0),
+        id: 'bounded-fixed-ok',
+        parentId: boundedHug.id,
+        width: 120,
+        height: 44,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const boundedPlanOk = planLayerMoveTransaction(
+        [boundedHug, boundedFixedOk, hugIncoming],
+        ['hug-incoming'],
+        boundedHug.id,
+        'inside',
+      );
+      expect(boundedPlanOk.moved).toBe(true);
+      const solvedBoundedHug = boundedPlanOk.nextNodes.find((n) => n.id === boundedHug.id) as FrameNode;
+      const solvedBoundedText = boundedPlanOk.nextNodes.find((n) => n.id === 'hug-incoming') as TextNode;
+      expect(solvedBoundedHug.width).toBeLessThanOrEqual(320);
+      expect(solvedBoundedText.x + solvedBoundedText.width).toBeLessThanOrEqual(
+        solvedBoundedHug.x + solvedBoundedHug.width - 34 + 0.5,
+      );
+
+      const boundedFixedTooWide: RectNode = {
+        ...boundedFixedOk,
+        id: 'bounded-fixed-wide',
+        width: 268,
+      };
+      const boundedPlanBlocked = planLayerMoveTransaction(
+        [boundedHug, boundedFixedTooWide, hugIncoming],
+        ['hug-incoming'],
+        boundedHug.id,
+        'inside',
+      );
+      expect(boundedPlanBlocked.blocked).toBe(true);
+      expect(boundedPlanBlocked.moved).toBe(false);
+    });
+
+    it('forbids Layer Panel inside drop on ALL non-container node types (Text, Image, ComponentInstance, plain Rect, plain Ellipse, plain Path, and missing target) while allowing Shape Container, Group, and Frame with valid hierarchy and Undo/Redo', () => {
+      const project = createInitialProject();
+      const page = getActivePage(project);
+
+      const draggedText: TextNode = {
+        ...createTextNode(0),
+        id: 'drag-text',
+        name: 'Dragged Text',
+        x: 60,
+        y: 60,
+        width: 160,
+        height: 36,
+        text: 'Movable Label',
+      };
+      const targetText: TextNode = {
+        ...createTextNode(1),
+        id: 'target-text',
+        name: 'Plain Text',
+        x: 60,
+        y: 120,
+        width: 160,
+        height: 36,
+        text: 'Target Text',
+      };
+      const targetImage: ImageNode = {
+        id: 'target-image',
+        type: 'image',
+        name: 'Photo',
+        x: 60,
+        y: 180,
+        width: 120,
+        height: 80,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        assetId: 'asset-demo-1',
+        style: { fit: 'cover' },
+      };
+      const targetInstance: ComponentInstanceNode = {
+        id: 'target-instance',
+        type: 'component-instance',
+        name: 'Button Instance',
+        x: 60,
+        y: 280,
+        width: 140,
+        height: 44,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+        componentId: 'comp-demo-1',
+        overrides: {},
+      };
+      const targetPlainRect: RectNode = {
+        ...createRectNode(0),
+        id: 'target-plain-rect',
+        name: 'Plain Rect',
+        x: 60,
+        y: 340,
+        width: 140,
+        height: 60,
+      };
+      const targetPlainEllipse: EllipseNode = {
+        ...createEllipseNode(0),
+        id: 'target-plain-ellipse',
+        name: 'Plain Ellipse',
+        x: 60,
+        y: 420,
+        width: 100,
+        height: 100,
+      };
+      const targetPlainPath: PathNode = {
+        ...createTriangleNode(60, 540, 100, 80),
+        id: 'target-plain-path',
+        name: 'Plain Path',
+      };
+      const targetShapeContainer: RectNode = {
+        ...createRectNode(1),
+        id: 'target-shape-container',
+        name: 'Shape Container',
+        isContainer: true,
+        clipContent: true,
+        x: 280,
+        y: 60,
+        width: 220,
+        height: 160,
+      };
+      const targetGroup: GroupNode = {
+        id: 'target-group',
+        type: 'group',
+        name: 'Card Group',
+        x: 280,
+        y: 260,
+        width: 220,
+        height: 160,
+        rotation: 0,
+        opacity: 1,
+        visible: true,
+        locked: false,
+      };
+      const targetFrame: FrameNode = {
+        ...createFrameNode(0),
+        id: 'target-frame',
+        name: 'Target Frame',
+        x: 280,
+        y: 460,
+        width: 260,
+        height: 180,
+      };
+      const untouchedExternal: RectNode = {
+        ...createRectNode(2),
+        id: 'untouched-sibling',
+        name: 'Untouched Sibling',
+        x: 700,
+        y: 400,
+        width: 120,
+        height: 70,
+      };
+
+      const initialNodes: DesignNode[] = [
+        draggedText,
+        targetText,
+        targetImage,
+        targetInstance,
+        targetPlainRect,
+        targetPlainEllipse,
+        targetPlainPath,
+        targetShapeContainer,
+        targetGroup,
+        targetFrame,
+        untouchedExternal,
+      ];
+
+      const rowRect = { top: 100, height: 40 };
+
+      // 1. All 6 non-container types + missing target NEVER resolve to 'inside'
+      const nonContainerIds = [
+        'target-text',
+        'target-image',
+        'target-instance',
+        'target-plain-rect',
+        'target-plain-ellipse',
+        'target-plain-path',
+        'missing-target-id',
+      ];
+      for (const id of nonContainerIds) {
+        expect(resolveLayerPanelDropPosition(initialNodes, id, rowRect, 110), `${id} upper`).toBe('before');
+        expect(resolveLayerPanelDropPosition(initialNodes, id, rowRect, 119), `${id} upper-mid`).toBe('before');
+        expect(resolveLayerPanelDropPosition(initialNodes, id, rowRect, 120), `${id} exact-mid`).toBe('after');
+        expect(resolveLayerPanelDropPosition(initialNodes, id, rowRect, 130), `${id} lower`).toBe('after');
+      }
+
+      // 2. All 3 valid container types resolve to 'inside' in middle zone and 'before'/'after' at edges
+      const validContainerIds = ['target-shape-container', 'target-group', 'target-frame'];
+      for (const id of validContainerIds) {
+        expect(resolveLayerPanelDropPosition(initialNodes, id, rowRect, 105), `${id} before`).toBe('before');
+        expect(resolveLayerPanelDropPosition(initialNodes, id, rowRect, 120), `${id} inside`).toBe('inside');
+        expect(resolveLayerPanelDropPosition(initialNodes, id, rowRect, 136), `${id} after`).toBe('after');
+      }
+
+      // 3. End-to-end Layer Panel move execution + Undo/Redo across non-containers and containers
+      const nowIso = new Date().toISOString();
+      project.assets = [
+        ...project.assets,
+        {
+          id: 'asset-demo-1',
+          name: 'photo.png',
+          kind: 'image',
+          mimeType: 'image/png',
+          source: 'data:image/png;base64,iVBORw0KGgo=',
+          createdAt: nowIso,
+        },
+      ];
+      project.components = [
+        ...project.components,
+        {
+          id: 'comp-demo-1',
+          name: 'Demo Button',
+          document: createEmptyDocument('Demo Button', 140, 44),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      ];
+      page.document.nodes = initialNodes;
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+
+      const assertNoOrphansAndUntouched = () => {
+        const nodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+        const idSet = new Set(nodes.map((n) => n.id));
+        expect(nodes.length).toBe(initialNodes.length);
+        for (const n of nodes) {
+          if (n.parentId) {
+            expect(idSet.has(n.parentId)).toBe(true);
+            expect(n.parentId).not.toBe(n.id);
+          }
+        }
+        const ext = nodes.find((n) => n.id === 'untouched-sibling')!;
+        expect(ext.parentId).toBeUndefined();
+        expect(ext.x).toBe(700);
+        expect(ext.y).toBe(400);
+        expect(ext.width).toBe(120);
+        expect(ext.height).toBe(70);
+      };
+
+      // Dropping draggedText onto the middle of every non-container reorders before/after, NEVER nests as child
+      for (const id of nonContainerIds.filter((x) => x !== 'missing-target-id')) {
+        const currentNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+        const pos = resolveLayerPanelDropPosition(currentNodes, id, rowRect, 120);
+        expect(pos).toBe('after');
+        const moveRes = client.moveLayers(['drag-text'], id, pos);
+        expect(moveRes.status).toBe('applied');
+
+        const afterMove = store.getSnapshot().editorState.project.pages[0].document.nodes;
+        const moved = afterMove.find((n) => n.id === 'drag-text')!;
+        expect(moved.parentId).toBeUndefined();
+        expect(afterMove.some((n) => n.parentId === id)).toBe(false);
+        assertNoOrphansAndUntouched();
+
+        expect(client.undo().status).toBe('applied');
+        const afterUndo = store.getSnapshot().editorState.project.pages[0].document.nodes;
+        expect(afterUndo[0].id).toBe('drag-text');
+        expect(afterUndo[0].parentId).toBeUndefined();
+      }
+
+      // Dropping draggedText onto the middle of Shape Container, Group, and Frame nests inside & cleanly Undoes/Redoes
+      for (const id of validContainerIds) {
+        const currentNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+        const pos = resolveLayerPanelDropPosition(currentNodes, id, rowRect, 120);
+        expect(pos).toBe('inside');
+        const moveRes = client.moveLayers(['drag-text'], id, pos);
+        expect(moveRes.status).toBe('applied');
+
+        const afterMove = store.getSnapshot().editorState.project.pages[0].document.nodes;
+        const moved = afterMove.find((n) => n.id === 'drag-text')!;
+        expect(moved.parentId).toBe(id);
+        assertNoOrphansAndUntouched();
+
+        expect(client.undo().status).toBe('applied');
+        const afterUndo = store.getSnapshot().editorState.project.pages[0].document.nodes;
+        expect(afterUndo.find((n) => n.id === 'drag-text')!.parentId).toBeUndefined();
+
+        expect(client.redo().status).toBe('applied');
+        expect(
+          store.getSnapshot().editorState.project.pages[0].document.nodes.find(
+            (n) => n.id === 'drag-text',
+          )!.parentId,
+        ).toBe(id);
+
+        // Reset back for next container check
+        expect(client.undo().status).toBe('applied');
+      }
     });
   });
 });
