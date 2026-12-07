@@ -3,7 +3,6 @@ import type {
   CssLengthValue,
   DesignNode,
   DesignTokenCollection,
-  LayoutDirection,
   LayoutMode,
   NodeLayoutConfig,
   NodePadding,
@@ -11,6 +10,17 @@ import type {
 import { parseAspectRatioNumeric } from '../../core/document/cssUnits';
 import { resolveNodeWithTokens } from '../../core/document/tokens';
 import { measureTextIntrinsicBounds } from '../../core/document/typography';
+import {
+  applySolvedGeometryToNode,
+  isOutOfFlowPosition,
+  isUnconfiguredDefaultTextNode,
+} from './childNormalization';
+import {
+  computeFrameModeConversionWithSolver,
+  type FrameModeConversionResult,
+} from './frameConversion';
+
+export { isUnconfiguredDefaultTextNode, type FrameModeConversionResult };
 
 export const BREAKPOINT_PRESETS: Record<BreakpointId, { id: BreakpointId; label: string; width: number }> = {
   desktop: { id: 'desktop', label: 'Desktop', width: 1440 },
@@ -258,30 +268,13 @@ function resolveAbsolutePinnedChildren(
     const dx = nextX - prev.x;
     const dy = nextY - prev.y;
     if (dx !== 0 || dy !== 0 || nextW !== prev.width || nextH !== prev.height) {
-      nodeById.set(prev.id, {
-        ...prev,
-        x: nextX,
-        y: nextY,
-        width: Math.max(1, nextW),
-        height: Math.max(1, nextH),
-      });
+      nodeById.set(
+        prev.id,
+        applySolvedGeometryToNode(prev, nextX, nextY, Math.max(1, nextW), Math.max(1, nextH)),
+      );
       shiftSubtree(nodeById, childrenByParent, prev.id, dx, dy);
     }
   }
-}
-
-function isOutOfFlowPosition(position: string | undefined): boolean {
-  return position === 'absolute' || position === 'fixed';
-}
-
-export function isUnconfiguredDefaultTextNode(node: DesignNode): boolean {
-  if (node.type !== 'text') return false;
-  return (
-    (node.width === 560 && node.height === 100) ||
-    (node.width === 180 && node.height === 56) ||
-    (node.width === 110 && node.height === 56) ||
-    (node.width === 120 && node.height === 56)
-  );
 }
 
 function resolveCssLengthToPx(val: CssLengthValue | undefined, referencePx: number, fallbackPx: number): number {
@@ -366,6 +359,78 @@ function parseCustomGridTrackWidths(
     const fixed = fixedPx[idx];
     if (fixed !== null) return fixed;
     return Math.max(1, (remaining * frWeights[idx]) / Math.max(1, totalFr));
+  });
+}
+
+function parseCustomGridRowHeights(
+  template: string | undefined,
+  innerHeight: number,
+  rowGap: number,
+  naturalHeights: readonly number[],
+): number[] | null {
+  if (!template) return null;
+  const trimmed = template.trim();
+  if (!trimmed) return null;
+
+  const repeatMatch = /^repeat\(\s*(\d+)\s*,\s*([^)]+)\)$/.exec(trimmed);
+  const rawTokens = repeatMatch
+    ? Array.from({ length: Math.max(1, Math.min(24, Number(repeatMatch[1]))) }, () => repeatMatch[2].trim())
+    : trimmed.split(/\s+/).filter(Boolean);
+
+  if (rawTokens.length === 0 || rawTokens.length > 24) return null;
+
+  const rowCount = Math.max(rawTokens.length, naturalHeights.length);
+  const totalGap = Math.max(0, rowCount - 1) * rowGap;
+  const available = Math.max(1, innerHeight - totalGap);
+
+  const fixedPx: Array<number | null> = [];
+  const frWeights: number[] = [];
+  let usedFixed = 0;
+  let totalFr = 0;
+
+  for (let r = 0; r < rowCount; r += 1) {
+    const token = rawTokens[r] ?? 'auto';
+    const natural = Math.max(1, naturalHeights[r] ?? 1);
+    if (token.endsWith('fr')) {
+      const weight = Number(token.slice(0, -2));
+      const safeWeight = Number.isFinite(weight) && weight > 0 ? weight : 1;
+      fixedPx.push(null);
+      frWeights.push(safeWeight);
+      totalFr += safeWeight;
+    } else if (token.endsWith('px')) {
+      const px = Math.max(1, Number(token.slice(0, -2)) || natural);
+      fixedPx.push(px);
+      frWeights.push(0);
+      usedFixed += px;
+    } else if (token.endsWith('%')) {
+      const pct = Math.max(1, Number(token.slice(0, -1)) || 50);
+      const px = Math.max(1, (pct / 100) * available);
+      fixedPx.push(px);
+      frWeights.push(0);
+      usedFixed += px;
+    } else if (token.endsWith('rem') || token.endsWith('em')) {
+      const val = Math.max(0.5, Number(token.replace(/r?em$/, '')) || 2);
+      const px = val * 16;
+      fixedPx.push(px);
+      frWeights.push(0);
+      usedFixed += px;
+    } else if (token === 'auto' || token.startsWith('minmax(')) {
+      fixedPx.push(natural);
+      frWeights.push(0);
+      usedFixed += natural;
+    } else {
+      fixedPx.push(null);
+      frWeights.push(1);
+      totalFr += 1;
+    }
+  }
+
+  const remaining = Math.max(0, available - usedFixed);
+  return Array.from({ length: rowCount }, (_, r) => {
+    const fixed = fixedPx[r];
+    if (fixed !== null) return fixed;
+    const share = totalFr > 0 ? (remaining * frWeights[r]) / totalFr : 0;
+    return Math.max(naturalHeights[r] ?? 1, share, 1);
   });
 }
 
@@ -596,13 +661,10 @@ function solveFlexContainer(
       const prev = nodeById.get(item.node.id) ?? item.node;
       const dx = nextX - prev.x;
       const dy = nextY - prev.y;
-      nodeById.set(prev.id, {
-        ...prev,
-        x: nextX,
-        y: nextY,
-        width: Math.max(1, nextW),
-        height: Math.max(1, nextH),
-      });
+      nodeById.set(
+        prev.id,
+        applySolvedGeometryToNode(prev, nextX, nextY, Math.max(1, nextW), Math.max(1, nextH)),
+      );
       shiftSubtree(nodeById, childrenByParent, prev.id, dx, dy);
 
       mainCursor += item.mainSize + itemStepGap;
@@ -629,7 +691,7 @@ function solveFlexContainer(
   const latestContainer = nodeById.get(container.id) ?? container;
   const resolvedContainer =
     nextContainerW !== container.width || nextContainerH !== container.height
-      ? { ...latestContainer, width: nextContainerW, height: nextContainerH }
+      ? applySolvedGeometryToNode(latestContainer, latestContainer.x, latestContainer.y, nextContainerW, nextContainerH)
       : latestContainer;
   if (resolvedContainer !== latestContainer) {
     nodeById.set(container.id, resolvedContainer);
@@ -759,21 +821,54 @@ function solveGridContainer(
 
         const widthMode = childCfg?.widthMode ?? 'fill';
         const heightMode = childCfg?.heightMode ?? 'fixed';
+        const isTextWidthHug = child.type === 'text' && widthMode === 'hug';
+        const isTextHeightHug =
+          child.type === 'text' &&
+          (heightMode === 'hug' ||
+            (childCfg?.heightMode === undefined &&
+              childCfg?.heightValue === undefined &&
+              isUnconfiguredDefaultTextNode(child)));
+
         let nextW: number;
         if (widthMode === 'fixed') {
-          nextW = clampSize(child.width, childCfg?.minWidth, childCfg?.maxWidth);
+          const rawW = childCfg?.widthValue
+            ? resolveCssLengthToPx(childCfg.widthValue, spanWidth, child.width)
+            : child.width;
+          nextW = clampSize(rawW, childCfg?.minWidth, childCfg?.maxWidth);
         } else if (widthMode === 'relative') {
           const pct = Math.max(1, childCfg?.widthPercent ?? 100) / 100;
           nextW = clampSize(spanWidth * pct, childCfg?.minWidth, childCfg?.maxWidth);
+        } else if (widthMode === 'hug') {
+          if (isTextWidthHug && child.type === 'text') {
+            const intrinsic = measureTextIntrinsicBounds(child.text, {
+              ...child.style,
+              maxWidth: spanWidth,
+            });
+            nextW = clampSize(Math.min(spanWidth, intrinsic.width), childCfg?.minWidth, childCfg?.maxWidth);
+          } else {
+            nextW = clampSize(Math.min(spanWidth, child.width), childCfg?.minWidth, childCfg?.maxWidth);
+          }
         } else {
           nextW = clampSize(spanWidth, childCfg?.minWidth, childCfg?.maxWidth);
         }
 
+        const innerHeight = Math.max(1, container.height - pad.top - pad.bottom);
         const ratio = parseAspectRatioNumeric(childCfg?.aspectRatio);
-        const intrinsicH =
-          ratio && heightMode !== 'fill'
-            ? clampSize(nextW / ratio, childCfg?.minHeight, childCfg?.maxHeight)
-            : clampSize(child.height, childCfg?.minHeight, childCfg?.maxHeight);
+        let intrinsicH: number;
+        if (ratio && heightMode !== 'fill') {
+          intrinsicH = clampSize(nextW / ratio, childCfg?.minHeight, childCfg?.maxHeight);
+        } else if (isTextHeightHug && child.type === 'text') {
+          const intrinsic = measureTextIntrinsicBounds(child.text, {
+            ...child.style,
+            maxWidth: nextW,
+          });
+          intrinsicH = clampSize(intrinsic.height, childCfg?.minHeight, childCfg?.maxHeight);
+        } else if (heightMode === 'fixed' && childCfg?.heightValue) {
+          const rawH = resolveCssLengthToPx(childCfg.heightValue, innerHeight, child.height);
+          intrinsicH = clampSize(rawH, childCfg?.minHeight, childCfg?.maxHeight);
+        } else {
+          intrinsicH = clampSize(child.height, childCfg?.minHeight, childCfg?.maxHeight);
+        }
 
         placements.push({ child, rowStart: r, colStart: c, colSpan, rowSpan, spanWidth, nextW, intrinsicH });
         scanRow = r;
@@ -793,13 +888,19 @@ function solveGridContainer(
     }
   }
 
+  const innerHeight = Math.max(1, container.height - pad.top - pad.bottom);
+  const customRowTokenCount =
+    layout.gridRowsMode === 'custom' && layout.gridTemplateRows
+      ? (parseCustomGridRowHeights(layout.gridTemplateRows, innerHeight, rowGap, [])?.length ?? 0)
+      : 0;
   const totalRows = Math.max(
     occupied.length,
     layout.gridRowsMode === 'fixed' && layout.gridRows ? Math.round(layout.gridRows) : 0,
+    customRowTokenCount,
   );
-  const rowHeights: number[] = Array.from({ length: totalRows }, () => 1);
+  let rowHeights: number[] = Array.from({ length: totalRows }, () => 1);
 
-  // Pass A: single-row children establish natural row heights (including aspectRatio heights)
+  // Pass A: single-row children establish natural row heights (including aspectRatio and hug text heights)
   for (const p of placements) {
     if (p.rowSpan === 1) {
       rowHeights[p.rowStart] = Math.max(rowHeights[p.rowStart] ?? 1, p.intrinsicH);
@@ -822,6 +923,29 @@ function solveGridContainer(
     }
   }
 
+  // Pass C: resolve explicit fixed or custom row tracks when container height is not hug
+  if (container.layoutChild?.heightMode !== 'hug' && totalRows > 0) {
+    if (layout.gridRowsMode === 'custom' && layout.gridTemplateRows) {
+      const parsedRows = parseCustomGridRowHeights(
+        layout.gridTemplateRows,
+        innerHeight,
+        rowGap,
+        rowHeights,
+      );
+      if (parsedRows && parsedRows.length > 0) {
+        rowHeights = parsedRows;
+      }
+    } else if (layout.gridRowsMode === 'fixed' && (layout.gridRows ?? 0) >= 1) {
+      const totalRowGaps = Math.max(0, totalRows - 1) * rowGap;
+      const availableRowH = Math.max(1, innerHeight - totalRowGaps);
+      const equalRowH = Math.max(1, availableRowH / totalRows);
+      const naturalSum = rowHeights.reduce((sum, h) => sum + h, 0);
+      if (naturalSum < availableRowH) {
+        rowHeights = rowHeights.map((h) => Math.max(h, equalRowH));
+      }
+    }
+  }
+
   const rowOffsets: number[] = [];
   let yAcc = 0;
   for (let r = 0; r < totalRows; r += 1) {
@@ -829,7 +953,7 @@ function solveGridContainer(
     yAcc += rowHeights[r] + rowGap;
   }
 
-  for (const { child, rowStart, colStart, rowSpan, spanWidth, nextW } of placements) {
+  for (const { child, rowStart, colStart, rowSpan, spanWidth, nextW, intrinsicH } of placements) {
     const childCfg = child.layoutChild;
 
     let spanHeight = 0;
@@ -851,7 +975,7 @@ function solveGridContainer(
       const pct = Math.max(1, childCfg?.heightPercent ?? 100) / 100;
       nextH = clampSize(spanHeight * pct, childCfg?.minHeight, childCfg?.maxHeight);
     } else {
-      nextH = clampSize(child.height, childCfg?.minHeight, childCfg?.maxHeight);
+      nextH = intrinsicH;
     }
 
     let cellX = container.x + pad.left + (trackOffsets[colStart] ?? 0);
@@ -866,26 +990,45 @@ function solveGridContainer(
     else if (effectiveAlign === 'end') nextY = rowY + (spanHeight - nextH);
 
     const prev = nodeById.get(child.id) ?? child;
-    const dx = roundPx(cellX) - prev.x;
-    const dy = roundPx(nextY) - prev.y;
-    nodeById.set(prev.id, {
-      ...prev,
-      x: roundPx(cellX),
-      y: roundPx(nextY),
-      width: nextW,
-      height: nextH,
-    });
+    const nextCellX = roundPx(cellX);
+    const nextCellY = roundPx(nextY);
+    const dx = nextCellX - prev.x;
+    const dy = nextCellY - prev.y;
+    nodeById.set(
+      prev.id,
+      applySolvedGeometryToNode(prev, nextCellX, nextCellY, nextW, nextH),
+    );
     shiftSubtree(nodeById, childrenByParent, prev.id, dx, dy);
   }
 
   const latest = nodeById.get(container.id) ?? container;
-  let resolvedContainer = latest;
+  let nextContainerW = latest.width;
+  let nextContainerH = latest.height;
+  if (container.layoutChild?.widthMode === 'hug' && placements.length > 0) {
+    const maxUsedRight = Math.max(
+      ...placements.map((p) => (trackOffsets[p.colStart] ?? 0) + p.nextW),
+      1,
+    );
+    nextContainerW = clampSize(
+      maxUsedRight + pad.left + pad.right,
+      container.layoutChild?.minWidth,
+      container.layoutChild?.maxWidth,
+    );
+  }
   if (container.layoutChild?.heightMode === 'hug' && totalRows > 0) {
     const usedH = yAcc - rowGap + pad.top + pad.bottom;
-    resolvedContainer = {
-      ...latest,
-      height: clampSize(usedH, container.layoutChild?.minHeight, container.layoutChild?.maxHeight),
-    };
+    nextContainerH = clampSize(
+      usedH,
+      container.layoutChild?.minHeight,
+      container.layoutChild?.maxHeight,
+    );
+  }
+
+  const resolvedContainer =
+    nextContainerW !== latest.width || nextContainerH !== latest.height
+      ? applySolvedGeometryToNode(latest, latest.x, latest.y, nextContainerW, nextContainerH)
+      : latest;
+  if (resolvedContainer !== latest) {
     nodeById.set(container.id, resolvedContainer);
   }
 
@@ -1043,40 +1186,23 @@ export function applyAutoLayoutToNodes(
     tokens,
     onlyContainerId: containerId,
   });
-  // Preserve original tokenBindings & literal styles (only commit solved x/y/width/height geometry)
+  // Preserve original tokenBindings & literal styles while committing solved x/y/width/height
+  // and scaled PathNode vector geometry when dimensions change.
   return nodes.map((original, index) => {
     const computed = solved[index];
-    if (
-      original.x === computed.x &&
-      original.y === computed.y &&
-      original.width === computed.width &&
-      original.height === computed.height
-    ) {
-      return original;
-    }
-    return {
-      ...original,
-      x: computed.x,
-      y: computed.y,
-      width: computed.width,
-      height: computed.height,
-    };
+    return applySolvedGeometryToNode(
+      original,
+      computed.x,
+      computed.y,
+      computed.width,
+      computed.height,
+    );
   });
-}
-
-export interface FrameModeConversionResult {
-  readonly nextNodes: DesignNode[];
-  readonly detectedDirection: LayoutDirection;
-  readonly estimatedGap: number;
-  readonly childOrderIds: string[];
 }
 
 /**
  * Pure deterministic converter for switching a Frame between Freeform ('none'),
  * Stack ('flex'), and Grid ('grid').
- * When converting Freeform -> Stack, detects dominant visual axis, sorts children
- * by visual order, estimates initial positive gap, and solves layout so the caller
- * can commit the entire transition in ONE atomic Native Command transaction.
  */
 export function computeFrameModeConversion(
   nodes: readonly DesignNode[],
@@ -1084,149 +1210,11 @@ export function computeFrameModeConversion(
   targetMode: LayoutMode,
   tokens?: DesignTokenCollection,
 ): FrameModeConversionResult | null {
-  const container = nodes.find((n) => n.id === containerId);
-  if (!container) return null;
-
-  const existingLayout = container.layout;
-  const basePadding: NodePadding = existingLayout?.padding ?? { top: 16, right: 16, bottom: 16, left: 16 };
-  const directChildren = nodes.filter(
-    (n) => n.parentId === containerId && n.visible && n.onCanvas !== false && !isOutOfFlowPosition(n.layoutChild?.position),
+  return computeFrameModeConversionWithSolver(
+    nodes,
+    containerId,
+    targetMode,
+    applyAutoLayoutToNodes,
+    tokens,
   );
-
-  if (targetMode === 'none') {
-    const nextNodes = nodes.map((node) =>
-      node.id === containerId
-        ? {
-            ...node,
-            layout: {
-              ...(existingLayout ?? {
-                direction: 'column' as const,
-                gap: 12,
-                padding: basePadding,
-              }),
-              mode: 'none' as const,
-            },
-          }
-        : node,
-    );
-    return {
-      nextNodes,
-      detectedDirection: existingLayout?.direction ?? 'column',
-      estimatedGap: existingLayout?.gap ?? 12,
-      childOrderIds: directChildren.map((c) => c.id),
-    };
-  }
-
-  let detectedDirection: LayoutDirection = existingLayout?.direction ?? 'column';
-  let estimatedGap = existingLayout?.gap ?? 12;
-  let orderedChildren = [...directChildren];
-
-  if (targetMode === 'flex' && (!existingLayout || existingLayout.mode === 'none') && directChildren.length >= 2) {
-    const centersX = directChildren.map((c) => c.x + c.width / 2);
-    const centersY = directChildren.map((c) => c.y + c.height / 2);
-    const spreadX = Math.max(...centersX) - Math.min(...centersX);
-    const spreadY = Math.max(...centersY) - Math.min(...centersY);
-    detectedDirection = spreadX > spreadY ? 'row' : 'column';
-
-    orderedChildren.sort((a, b) =>
-      detectedDirection === 'row'
-        ? (a.x - b.x) || (a.y - b.y)
-        : (a.y - b.y) || (a.x - b.x),
-    );
-
-    const positiveGaps: number[] = [];
-    for (let i = 1; i < orderedChildren.length; i += 1) {
-      const prev = orderedChildren[i - 1];
-      const curr = orderedChildren[i];
-      const delta = detectedDirection === 'row'
-        ? curr.x - (prev.x + prev.width)
-        : curr.y - (prev.y + prev.height);
-      if (delta >= 0) positiveGaps.push(delta);
-    }
-    if (positiveGaps.length > 0) {
-      const avg = positiveGaps.reduce((acc, g) => acc + g, 0) / positiveGaps.length;
-      estimatedGap = Math.max(0, Math.min(96, Math.round(avg / 2) * 2));
-    } else {
-      estimatedGap = 12;
-    }
-  } else if (targetMode === 'grid') {
-    orderedChildren.sort((a, b) => (Math.round(a.y / 16) - Math.round(b.y / 16)) || (a.x - b.x));
-  }
-
-  const nextLayout: NodeLayoutConfig =
-    targetMode === 'flex'
-      ? {
-          ...(existingLayout ?? {
-            direction: detectedDirection,
-            gap: estimatedGap,
-            padding: basePadding,
-          }),
-          mode: 'flex',
-          direction: (!existingLayout || existingLayout.mode === 'none') ? detectedDirection : existingLayout.direction,
-          gap: (!existingLayout || existingLayout.mode === 'none') ? estimatedGap : existingLayout.gap,
-          justifyContent: existingLayout?.justifyContent ?? 'start',
-          alignItems:
-            existingLayout?.mode === 'flex' && existingLayout.alignItems && existingLayout.alignItems !== 'stretch'
-              ? existingLayout.alignItems
-              : 'start',
-          padding: basePadding,
-        }
-      : {
-          ...(existingLayout ?? {
-            direction: 'row',
-            gap: 16,
-            padding: basePadding,
-          }),
-          mode: 'grid',
-          gridColumnsMode: existingLayout?.gridColumnsMode ?? 'fixed',
-          gridColumns: existingLayout?.gridColumns ?? 2,
-          gridRowsMode: existingLayout?.gridRowsMode ?? 'auto',
-          gap: existingLayout?.gap ?? 16,
-          columnGap: existingLayout?.columnGap ?? existingLayout?.gap ?? 16,
-          rowGap: existingLayout?.rowGap ?? existingLayout?.gap ?? 16,
-          alignItems: existingLayout?.alignItems ?? 'stretch',
-          padding: basePadding,
-        };
-
-  // Reorder direct children slots in-place so visual order becomes DOM/AST order
-  const orderedIds = orderedChildren.map((c) => c.id);
-  const orderedSet = new Set(orderedIds);
-  let childInsertCursor = 0;
-  const reorderedWithLayout: DesignNode[] = nodes.map((node) => {
-    if (node.id === containerId) {
-      return { ...node, layout: nextLayout };
-    }
-    if (orderedSet.has(node.id)) {
-      const replacement = orderedChildren[childInsertCursor] ?? node;
-      childInsertCursor += 1;
-      if (
-        targetMode === 'flex' &&
-        isUnconfiguredDefaultTextNode(replacement) &&
-        replacement.layoutChild?.widthMode === undefined &&
-        replacement.layoutChild?.widthValue === undefined &&
-        replacement.layoutChild?.heightMode === undefined &&
-        replacement.layoutChild?.heightValue === undefined
-      ) {
-        return {
-          ...replacement,
-          layoutChild: {
-            ...(replacement.layoutChild ?? {}),
-            widthMode: 'hug',
-            heightMode: 'hug',
-          },
-        };
-      }
-      return replacement;
-    }
-    return node;
-  });
-
-  const solvedNodes = applyAutoLayoutToNodes(reorderedWithLayout, containerId, tokens);
-
-  return {
-    nextNodes: solvedNodes,
-    detectedDirection: nextLayout.direction,
-    estimatedGap: nextLayout.gap,
-    childOrderIds: orderedIds,
-  };
 }

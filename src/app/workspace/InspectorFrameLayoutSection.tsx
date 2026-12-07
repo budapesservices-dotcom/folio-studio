@@ -192,6 +192,11 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
     },
   };
 
+  const isInFlowGridChild =
+    parentLayout?.mode === 'grid' &&
+    selectedNode.layoutChild?.position !== 'absolute' &&
+    selectedNode.layoutChild?.position !== 'fixed';
+
   const isDefaultUnconfiguredText =
     isUnconfiguredDefaultTextNode(selectedNode) &&
     selectedNode.layoutChild?.widthMode === undefined &&
@@ -201,7 +206,13 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
 
   const layoutChild: NodeLayoutChildConfig = {
     ...DEFAULT_LAYOUT_CHILD,
-    ...(isDefaultUnconfiguredText ? { widthMode: 'hug', heightMode: 'hug' } : {}),
+    ...(isInFlowGridChild ? { widthMode: 'fill' } : {}),
+    ...(isDefaultUnconfiguredText
+      ? {
+          widthMode: isInFlowGridChild ? 'fill' : 'hug',
+          heightMode: 'hug',
+        }
+      : {}),
     ...(selectedNode.layoutChild ?? {}),
   };
 
@@ -546,7 +557,9 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
                     commitContainerLayout(
                       {
                         gap: p.value,
-                        ...(layout.wrap === 'wrap' ? { columnGap: p.value } : {}),
+                        ...(layout.wrap === 'wrap'
+                          ? { columnGap: p.value }
+                          : { columnGap: undefined, rowGap: undefined }),
                         gapUnit: toLengthUnit(p.unit, gapUnit),
                       },
                       undefined,
@@ -556,7 +569,9 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
                   onChange={(p) =>
                     commitContainerLayout({
                       gap: p.value,
-                      ...(layout.wrap === 'wrap' ? { columnGap: p.value } : {}),
+                      ...(layout.wrap === 'wrap'
+                        ? { columnGap: p.value }
+                        : { columnGap: undefined, rowGap: undefined }),
                       gapUnit: toLengthUnit(p.unit, gapUnit),
                     })
                   }

@@ -36,6 +36,7 @@ import type {
 import type { TemplateApplyPlan } from '../core/templates/templateApply';
 import type { CanonicalEditorStore, CanonicalEditorStoreWorkspace } from './editorStore';
 import { executeNativeCommand, executeNativeCommandTransaction } from './nativeCommandExecutor';
+import { planLayerMoveTransaction } from '../engines/layout/reparentingTransaction';
 
 export const WORKSPACE_USER_CAPABILITIES: readonly NativePermission[] = Object.freeze([
   'project.read',
@@ -1426,45 +1427,120 @@ export function createWorkspaceCommandClient(
     },
 
     moveLayer(nodeId, targetId, position) {
-      const astView = getActiveAstView();
-      return submit(
-        'layer.move',
-        { kind: 'document', address: astView.address },
-        {
-          node: makeNodeRef(astView, nodeId),
-          target: makeNodeRef(astView, targetId),
-          position,
-        },
-        'Move layer',
-      );
+      return this.moveLayers([nodeId], targetId, position);
     },
 
     moveLayers(nodeIds, targetId, position) {
       const astView = getActiveAstView();
       const uniqueIds = [...new Set(nodeIds)];
       if (uniqueIds.length === 0) return makeNoOpResult('No layers selected to move.', astView.address);
-      if (uniqueIds.length === 1) {
+
+      const snapshot = store.getSnapshot();
+      const liveNodes = astView.getPaintOrder();
+      const plan = planLayerMoveTransaction(
+        liveNodes,
+        uniqueIds,
+        targetId,
+        position,
+        snapshot.editorState.project.designTokens,
+      );
+
+      if (plan.updatedNodes.length === 0) {
+        if (uniqueIds.length === 1) {
+          return submit(
+            'layer.move',
+            { kind: 'document', address: astView.address },
+            {
+              node: makeNodeRef(astView, uniqueIds[0]),
+              target: makeNodeRef(astView, targetId),
+              position,
+            },
+            'Move layer',
+          );
+        }
         return submit(
-          'layer.move',
+          'layer.move-many',
           { kind: 'document', address: astView.address },
           {
-            node: makeNodeRef(astView, uniqueIds[0]),
+            nodes: uniqueIds.map((id) => makeNodeRef(astView, id)),
             target: makeNodeRef(astView, targetId),
             position,
           },
-          'Move layer',
+          'Move layers',
         );
       }
-      return submit(
-        'layer.move-many',
-        { kind: 'document', address: astView.address },
-        {
-          nodes: uniqueIds.map((id) => makeNodeRef(astView, id)),
-          target: makeNodeRef(astView, targetId),
-          position,
-        },
-        'Move layers',
+
+      const transactionId = createCommandId();
+      const description = uniqueIds.length === 1 ? 'Move layer' : 'Move layers';
+      const moveCommand =
+        uniqueIds.length === 1
+          ? createEnvelope(
+              'layer.move',
+              { kind: 'document', address: astView.address },
+              {
+                node: makeNodeRef(astView, uniqueIds[0]),
+                target: makeNodeRef(astView, targetId),
+                position,
+              },
+              description,
+              transactionId,
+            )
+          : createEnvelope(
+              'layer.move-many',
+              { kind: 'document', address: astView.address },
+              {
+                nodes: uniqueIds.map((id) => makeNodeRef(astView, id)),
+                target: makeNodeRef(astView, targetId),
+                position,
+              },
+              description,
+              transactionId,
+            );
+
+      const updateCommand =
+        plan.updatedNodes.length === 1
+          ? createEnvelope(
+              'node.replace',
+              { kind: 'node', ref: makeNodeRef(astView, plan.updatedNodes[0].id) },
+              { node: stripUndefinedEntries(plan.updatedNodes[0]) },
+              description,
+              transactionId,
+            )
+          : createEnvelope(
+              'node.update-many',
+              { kind: 'document', address: astView.address },
+              { nodes: plan.updatedNodes.map((n) => stripUndefinedEntries(n)) },
+              description,
+              transactionId,
+            );
+
+      const txResult = executeNativeCommandTransaction(
+        store,
+        [moveCommand, updateCommand],
+        buildContext(),
       );
+      if (txResult.status === 'rejected' && txResult.commandResults.length > 0) {
+        const failed =
+          txResult.commandResults[txResult.failedCommandIndex ?? txResult.commandResults.length - 1];
+        if (failed) {
+          options.onRejected?.(failed);
+          return failed;
+        }
+      }
+      const primaryResult = txResult.commandResults[0];
+      if (primaryResult) {
+        return {
+          ...primaryResult,
+          status: txResult.status,
+          code: txResult.code,
+          changed: txResult.changed,
+          projectRevisionBefore: txResult.projectRevisionBefore,
+          projectRevisionAfter: txResult.projectRevisionAfter,
+          affectedDocuments: txResult.affectedDocuments,
+          affectedNodes: txResult.affectedNodes,
+        };
+      }
+      return makeNoOpResult(txResult.message, astView.address);
     },
 
     groupLayers(nodeIds) {

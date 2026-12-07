@@ -42,6 +42,7 @@ import {
   stripUndefinedEntries,
   type WorkspaceCommandClient,
 } from './mainCanvasCommandClient';
+import { planLayerMoveTransaction } from '../engines/layout/reparentingTransaction';
 
 export type SupportedToolOperationKind = ValidatedToolOperationPayload['kind'];
 
@@ -907,6 +908,13 @@ export function createToolOperationExecutor(options: ToolOperationExecutorOption
             opHydrationSkipReason.set(i, 'Skipped layer reorder while hydrating.');
             break;
           }
+          const currentOrderedNodes = [...projectedNodesById.values()];
+          const plan = planLayerMoveTransaction(
+            currentOrderedNodes,
+            [payload.nodeId],
+            payload.targetId,
+            payload.position,
+          );
           const envelope = options.commandClient.createEnvelope(
             'layer.move',
             { kind: 'document', address: astView.address },
@@ -921,6 +929,33 @@ export function createToolOperationExecutor(options: ToolOperationExecutorOption
           opCommandIndex.set(i, commandEnvelopes.length);
           opMutationKind.set(i, 'transform');
           commandEnvelopes.push(envelope);
+          if (plan.updatedNodes.length === 1) {
+            commandEnvelopes.push(
+              options.commandClient.createEnvelope(
+                'node.replace',
+                { kind: 'node', ref: { document: astView.address, nodeId: plan.updatedNodes[0].id } },
+                { node: stripUndefinedEntries(plan.updatedNodes[0]) },
+                description ?? 'Reorder layer on canvas',
+                batchTransactionId,
+              ),
+            );
+          } else if (plan.updatedNodes.length > 1) {
+            commandEnvelopes.push(
+              options.commandClient.createEnvelope(
+                'node.update-many',
+                { kind: 'document', address: astView.address },
+                { nodes: plan.updatedNodes.map((n) => stripUndefinedEntries(n)) },
+                description ?? 'Reorder layer on canvas',
+                batchTransactionId,
+              ),
+            );
+          }
+          if (plan.moved) {
+            projectedNodesById.clear();
+            for (const node of plan.nextNodes) {
+              projectedNodesById.set(node.id, node);
+            }
+          }
           break;
         }
 

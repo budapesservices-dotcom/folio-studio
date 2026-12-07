@@ -14,6 +14,7 @@ import type {
   NodeLayoutChildConfig,
 } from '../../core/document/types';
 import { computeProportionalDimensions } from '../../engines/canvas/geometry';
+import { isUnconfiguredDefaultTextNode } from '../../engines/layout/autoLayout';
 import { normalizePositiveDimension } from '../editorReducer';
 import {
   computePositionPatchForOrigin,
@@ -239,19 +240,34 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
 
   const parentLayout = parentNode?.layout;
   const isInsideAutoLayout = Boolean(parentLayout && parentLayout.mode !== 'none');
+  const isInFlowGridChild =
+    parentLayout?.mode === 'grid' &&
+    selectedNode.layoutChild?.position !== 'absolute' &&
+    selectedNode.layoutChild?.position !== 'fixed';
+  const isDefaultUnconfiguredText =
+    isInsideAutoLayout &&
+    isUnconfiguredDefaultTextNode(selectedNode) &&
+    selectedNode.layoutChild?.widthMode === undefined &&
+    selectedNode.layoutChild?.widthValue === undefined &&
+    selectedNode.layoutChild?.heightMode === undefined &&
+    selectedNode.layoutChild?.heightValue === undefined;
 
   const layoutChild: NodeLayoutChildConfig = {
-    widthMode: 'fixed',
+    widthMode: isInFlowGridChild ? 'fill' : 'fixed',
     heightMode: 'fixed',
     flexGrow: 1,
     position: 'relative',
     alignSelf: 'auto',
+    ...(isDefaultUnconfiguredText
+      ? {
+          widthMode: isInFlowGridChild ? 'fill' : 'hug',
+          heightMode: 'hug',
+        }
+      : {}),
     ...(selectedNode.layoutChild ?? {}),
   };
 
-  const commitLayoutChild = (patch: Partial<NodeLayoutChildConfig>, commit = true) => {
-    const nextChild: NodeLayoutChildConfig = { ...layoutChild, ...patch };
-    onUpdateSelected({ layoutChild: nextChild });
+  const triggerAutoLayoutReflowIfNeeded = () => {
     if (
       (selectedNode.type === 'frame' || selectedNode.type === 'group') &&
       selectedNode.layout?.mode &&
@@ -262,13 +278,19 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
     if (parentNode && isInsideAutoLayout) {
       onApplyAutoLayout(parentNode.id);
     }
+  };
+
+  const commitLayoutChild = (patch: Partial<NodeLayoutChildConfig>, commit = true) => {
+    const nextChild: NodeLayoutChildConfig = { ...layoutChild, ...patch };
+    onUpdateSelected({ layoutChild: nextChild });
+    triggerAutoLayoutReflowIfNeeded();
     if (commit) onCommitEdit();
   };
 
   const isAspectRatioLocked = Boolean(selectedNode.aspectRatioLocked);
   const anchorCoords = getAnchorCoordinates(selectedNode, transformOrigin);
 
-  const handleDimensionChange = (axis: 'width' | 'height', nextValue: number) => {
+  const buildDimensionPatch = (axis: 'width' | 'height', nextValue: number): Partial<DesignNode> => {
     const currentAxisValue = axis === 'width' ? selectedNode.width : selectedNode.height;
     const safeNext = normalizePositiveDimension(nextValue, currentAxisValue);
     let nextW = axis === 'width' ? safeNext : selectedNode.width;
@@ -288,16 +310,13 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
       nextH = next.height;
     }
     if (transformOrigin === 'tl') {
-      onUpdateSelected(
-        isAspectRatioLocked
-          ? { width: nextW, height: nextH }
-          : axis === 'width'
-            ? { width: nextW }
-            : { height: nextH },
-      );
-      return;
+      return isAspectRatioLocked
+        ? { width: nextW, height: nextH }
+        : axis === 'width'
+          ? { width: nextW }
+          : { height: nextH };
     }
-    onUpdateSelected(computeResizePatchForOrigin(selectedNode, transformOrigin, nextW, nextH));
+    return computeResizePatchForOrigin(selectedNode, transformOrigin, nextW, nextH);
   };
 
   const applyDimensionPayload = (
@@ -331,10 +350,24 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
     const lenUnit = toLengthUnit(payload.unit, 'px');
     const nextCssVal: CssLengthValue = { value: payload.value, unit: lenUnit };
     if (lenUnit === 'px') {
-      handleDimensionChange(axis, payload.value);
-      if (layoutChild[modeKey] !== 'fixed' || layoutChild[cssValKey]) {
-        commitLayoutChild({ [modeKey]: 'fixed', [cssValKey]: undefined }, false);
+      const dimPatch = buildDimensionPatch(axis, payload.value);
+      const needsExplicitFixedMode =
+        layoutChild[modeKey] !== 'fixed' ||
+        Boolean(layoutChild[cssValKey]) ||
+        (isInFlowGridChild && axis === 'width' && selectedNode.layoutChild?.widthMode !== 'fixed');
+      if (needsExplicitFixedMode) {
+        onUpdateSelected({
+          ...dimPatch,
+          layoutChild: {
+            ...layoutChild,
+            [modeKey]: 'fixed',
+            [cssValKey]: undefined,
+          },
+        });
+      } else {
+        onUpdateSelected(dimPatch);
       }
+      triggerAutoLayoutReflowIfNeeded();
       if (commit) onCommitEdit();
       return;
     }
