@@ -1,6 +1,7 @@
 import { createDocumentAstView, type DocumentAddress, type NativeAstDocumentView, type NativeNodeRef } from '../core/document/ast';
 import { classifyNodeChange, hasExtendedNodeChange } from '../core/document/nodeChanges';
 import { getActivePage } from '../core/document/project';
+import { getProjectDesignTokens } from '../core/document/tokens';
 import type { LayerDropPosition } from '../core/document/layers';
 import type { SelectSimilarCriterion } from '../core/document/selectionQueries';
 import type {
@@ -1200,7 +1201,7 @@ export function createWorkspaceCommandClient(
       const snapshot = store.getSnapshot();
       const liveNodes = astView.getPaintOrder();
       const validation = validateAutoLayoutConstructionCommit(liveNodes, plan, {
-        tokens: snapshot.editorState.project.designTokens,
+        tokens: getProjectDesignTokens(snapshot.editorState.project),
       });
 
       if (!validation.ok) {

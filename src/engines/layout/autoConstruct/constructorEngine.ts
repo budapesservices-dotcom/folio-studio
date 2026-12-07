@@ -1,6 +1,10 @@
 import { createFrameNode } from '../../../core/document/factory';
+import { resolveDesignTokenValue } from '../../../core/document/tokens';
 import type {
   DesignNode,
+  DesignTokenCollection,
+  DesignTokenDefinition,
+  DesignTokenValue,
   FrameNode,
   LayoutDirection,
   NodeLayoutConfig,
@@ -26,54 +30,198 @@ import type {
 } from './types';
 import { inspectAutoLayoutConstruction } from './visualInspector';
 
-function roundSig(value: number): number {
-  return Math.round(value * 100) / 100;
+const AUTO_LAYOUT_SOURCE_SIGNATURE_PREFIX = 'al-sig-v2:';
+
+/**
+ * Deterministic canonical serializer for persistent node & token snapshots.
+ * Produces identical output regardless of object key insertion order and
+ * treats omitted keys identically to keys explicitly assigned `undefined`.
+ */
+function serializeCanonicalValue(value: unknown, seen: WeakSet<object> = new WeakSet()): string {
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+
+  const kind = typeof value;
+  if (kind === 'boolean') return value ? 'true' : 'false';
+  if (kind === 'string') return JSON.stringify(value);
+  if (kind === 'number') {
+    if (Object.is(value, -0)) return '0';
+    if (Number.isNaN(value)) return '"[NaN]"';
+    if (!Number.isFinite(value)) return (value as number) > 0 ? '"[Infinity]"' : '"[-Infinity]"';
+    return String(value);
+  }
+  if (kind === 'bigint') return JSON.stringify(`${value}n`);
+  if (kind !== 'object') return 'null';
+
+  const obj = value as object;
+  if (seen.has(obj)) return '"[Circular]"';
+  seen.add(obj);
+
+  try {
+    if (Array.isArray(obj)) {
+      return `[${obj.map((item) => serializeCanonicalValue(item, seen)).join(',')}]`;
+    }
+    if (obj instanceof Date) {
+      return JSON.stringify(obj.toISOString());
+    }
+    if (obj instanceof Set) {
+      const items = [...obj].map((item) => serializeCanonicalValue(item, seen)).sort();
+      return `Set[${items.join(',')}]`;
+    }
+    if (obj instanceof Map) {
+      const entries = [...obj.entries()]
+        .map(([k, v]) => `${serializeCanonicalValue(k, seen)}:${serializeCanonicalValue(v, seen)}`)
+        .sort();
+      return `Map{${entries.join(',')}}`;
+    }
+
+    const record = obj as Record<string, unknown>;
+    const keys = Object.keys(record).sort();
+    const parts: string[] = [];
+    for (const key of keys) {
+      const propValue = record[key];
+      if (propValue === undefined) continue;
+      parts.push(`${JSON.stringify(key)}:${serializeCanonicalValue(propValue, seen)}`);
+    }
+    return `{${parts.join(',')}}`;
+  } finally {
+    seen.delete(obj);
+  }
+}
+
+function collectVisibleSubtreeNodes(
+  nodes: readonly DesignNode[],
+  container: DesignNode,
+  visibleDirectChildren: readonly DesignNode[],
+): DesignNode[] {
+  const result: DesignNode[] = [container, ...visibleDirectChildren];
+  if (visibleDirectChildren.length === 0) return result;
+
+  const visitedIds = new Set<string>(result.map((n) => n.id));
+  const queue: string[] = visibleDirectChildren.map((n) => n.id);
+
+  while (queue.length > 0) {
+    const parentId = queue.shift()!;
+    for (const node of nodes) {
+      if (
+        node.parentId === parentId &&
+        node.visible &&
+        node.onCanvas !== false &&
+        !visitedIds.has(node.id)
+      ) {
+        visitedIds.add(node.id);
+        result.push(node);
+        queue.push(node.id);
+      }
+    }
+  }
+
+  return result;
+}
+
+function buildRelevantTokenSnapshot(
+  scopedNodes: readonly DesignNode[],
+  tokens?: DesignTokenCollection,
+): unknown {
+  const boundTokenIdSet = new Set<string>();
+  for (const node of scopedNodes) {
+    if (!node.tokenBindings) continue;
+    for (const tokenId of Object.values(node.tokenBindings)) {
+      if (typeof tokenId === 'string' && tokenId.length > 0) {
+        boundTokenIdSet.add(tokenId);
+      }
+    }
+  }
+
+  const boundTokenIds = [...boundTokenIdSet].sort();
+  if (boundTokenIds.length === 0) {
+    return null;
+  }
+
+  if (!tokens) {
+    return {
+      hasCollection: false,
+      boundTokenIds,
+    };
+  }
+
+  const byId = new Map<string, DesignTokenDefinition>(tokens.tokens.map((t) => [t.id, t]));
+  const activeThemeId = tokens.activeThemeId;
+
+  const entries = boundTokenIds.map((tokenId) => {
+    const resolution = resolveDesignTokenValue(tokens, tokenId, activeThemeId);
+    const chainDefinitions: Array<DesignTokenDefinition | null> = [];
+    const visited = new Set<string>();
+    let cursorId: string | null = tokenId;
+
+    while (cursorId && !visited.has(cursorId)) {
+      visited.add(cursorId);
+      const def: DesignTokenDefinition | null = byId.get(cursorId) ?? null;
+      chainDefinitions.push(def);
+      if (!def) break;
+      const activeVal: DesignTokenValue = def.themeValues?.[activeThemeId] ?? def.value;
+      cursorId = activeVal.kind === 'alias' ? activeVal.tokenId : null;
+    }
+
+    return {
+      tokenId,
+      resolution: resolution.ok
+        ? {
+            ok: true,
+            category: resolution.category,
+            rawValue: resolution.rawValue,
+            numericValue: resolution.numericValue,
+            cssValue: resolution.cssValue,
+            chain: resolution.chain,
+          }
+        : {
+            ok: false,
+            code: resolution.code,
+          },
+      chainDefinitions,
+    };
+  });
+
+  return {
+    hasCollection: true,
+    activeThemeId,
+    entries,
+  };
+}
+
+function isValidAutoLayoutSourceSignature(signature: unknown): signature is string {
+  return (
+    typeof signature === 'string' &&
+    signature.startsWith(AUTO_LAYOUT_SOURCE_SIGNATURE_PREFIX) &&
+    signature.length > AUTO_LAYOUT_SOURCE_SIGNATURE_PREFIX.length
+  );
 }
 
 /**
- * Computes a deterministic structural & geometric fingerprint of the source container
- * and its visible direct children so commit-time validation can detect stale plans.
+ * Computes a deterministic canonical fingerprint of the source container,
+ * all visible direct children that would be replaced on commit (every persistent
+ * property: geometry, style, typography, rotation, metadata, token bindings, and
+ * full layout configuration), plus the resolved Design Tokens affecting them.
  */
 export function computeAutoLayoutSourceSignature(
   nodes: readonly DesignNode[],
   containerId: string,
+  tokens?: DesignTokenCollection,
 ): string | null {
   const container = nodes.find((n) => n.id === containerId);
   if (!container) return null;
-  const pad = container.layout?.padding;
-  const containerPart = [
-    container.id,
-    roundSig(container.x),
-    roundSig(container.y),
-    roundSig(container.width),
-    roundSig(container.height),
-    container.layout?.mode ?? 'none',
-    container.layout?.direction ?? 'row',
-    container.layout?.gap ?? 0,
-    pad ? `${pad.top},${pad.right},${pad.bottom},${pad.left}` : '0,0,0,0',
-  ].join('|');
 
   const visibleDirectChildren = nodes.filter(
     (n) => n.parentId === containerId && n.visible && n.onCanvas !== false,
   );
-  const childrenPart = visibleDirectChildren
-    .map((child) =>
-      [
-        child.id,
-        child.type,
-        roundSig(child.x),
-        roundSig(child.y),
-        roundSig(child.width),
-        roundSig(child.height),
-        child.layoutChild?.position ?? 'flow',
-        child.layoutChild?.widthMode ?? '',
-        child.layoutChild?.heightMode ?? '',
-        child.type === 'text' ? child.text : '',
-      ].join('|'),
-    )
-    .join(';');
+  const scopedNodes = collectVisibleSubtreeNodes(nodes, container, visibleDirectChildren);
+  const tokenSnapshot = buildRelevantTokenSnapshot(scopedNodes, tokens);
 
-  return `${containerPart}::${childrenPart}`;
+  return `${AUTO_LAYOUT_SOURCE_SIGNATURE_PREFIX}${serializeCanonicalValue({
+    container,
+    visibleDirectChildren,
+    tokens: tokenSnapshot,
+  })}`;
 }
 
 function defaultCreateSynthesizedFrameId(
@@ -140,7 +288,8 @@ export function planAutoLayoutConstruction(
   const container = nodes.find((n) => n.id === containerId);
   if (!container) return null;
 
-  const sourceSignature = computeAutoLayoutSourceSignature(nodes, containerId) ?? undefined;
+  const sourceSignature =
+    computeAutoLayoutSourceSignature(nodes, containerId, options.tokens) ?? undefined;
   const allowNested = options.allowNestedConstruction !== false;
   const tolerancePx = options.maxDisplacementTolerancePx ?? 4;
   const existingLayout = container.layout;
@@ -565,35 +714,32 @@ export function validateAutoLayoutConstructionCommit(
     };
   }
 
-  const currentSignature = computeAutoLayoutSourceSignature(beforeNodes, plan.containerId);
-  if (plan.sourceSignature !== undefined && currentSignature !== plan.sourceSignature) {
+  if (!isValidAutoLayoutSourceSignature(plan.sourceSignature)) {
     return {
       ok: false,
       code: 'STALE_PLAN',
       reason:
-        'Cannot commit Auto-Layout construction: container or child layers changed since the preview was generated. Please run Preview Auto-Layout again.',
+        'Cannot commit Auto-Layout construction: preview plan is missing a valid source signature. Please run Preview Auto-Layout again.',
+    };
+  }
+
+  const currentSignature = computeAutoLayoutSourceSignature(
+    beforeNodes,
+    plan.containerId,
+    options.tokens,
+  );
+  if (currentSignature === null || currentSignature !== plan.sourceSignature) {
+    return {
+      ok: false,
+      code: 'STALE_PLAN',
+      reason:
+        'Cannot commit Auto-Layout construction: container, child layers, or design tokens changed since the preview was generated. Please run Preview Auto-Layout again.',
     };
   }
 
   const visibleDirectChildren = beforeNodes.filter(
     (n) => n.parentId === plan.containerId && n.visible && n.onCanvas !== false,
   );
-
-  // Even if sourceSignature was omitted on a synthetic plan, verify child membership & pre-normalized bounds match
-  if (plan.sourceSignature === undefined && plan.visualInspection.displacements.length > 0) {
-    const inspectedIds = new Set(plan.visualInspection.displacements.map((d) => d.nodeId));
-    if (
-      visibleDirectChildren.length !== inspectedIds.size ||
-      visibleDirectChildren.some((c) => !inspectedIds.has(c.id))
-    ) {
-      return {
-        ok: false,
-        code: 'STALE_PLAN',
-        reason:
-          'Cannot commit Auto-Layout construction: child layers changed since the preview was generated.',
-      };
-    }
-  }
 
   const existingLayout = currentContainer.layout;
   const previousMode = existingLayout?.mode ?? 'none';
@@ -682,8 +828,9 @@ export function validateAutoLayoutConstructionCommit(
 export function buildAutoLayoutConstructionReplacementPayload(
   beforeNodes: readonly DesignNode[],
   plan: AutoLayoutConstructionPlan,
+  options?: AutoLayoutConstructionOptions,
 ): AutoLayoutConstructionReplacementPayload {
-  const validation = validateAutoLayoutConstructionCommit(beforeNodes, plan);
+  const validation = validateAutoLayoutConstructionCommit(beforeNodes, plan, options);
   if (!validation.ok) {
     return {
       removeIds: [],

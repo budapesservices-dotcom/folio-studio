@@ -23,6 +23,7 @@ import {
   createTextNode,
 } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
+import { getProjectDesignTokens } from '../src/core/document/tokens';
 import type {
   DesignNode,
   EllipseNode,
@@ -31,18 +32,24 @@ import type {
   TextNode,
 } from '../src/core/document/types';
 import { createEditorState } from '../src/app/editorReducer';
-import { createCanonicalEditorStore } from '../src/app/editorStore';
+import {
+  createCanonicalEditorStore,
+  type CanonicalEditorStore,
+} from '../src/app/editorStore';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+import { computeProjectDelta } from '../src/engines/history/deltaHistory';
 import {
   buildAutoLayoutConstructionReplacementPayload,
   classifyChildrenFlowRoles,
   computeAutoLayoutNodes,
+  computeAutoLayoutSourceSignature,
   computeFrameModeConversion,
   inspectAutoLayoutConstruction,
   normalizeChildForFlex,
   planAutoLayoutConstruction,
   planLayerMoveTransaction,
   previewAutoLayoutConstruction,
+  validateAutoLayoutConstructionCommit,
 } from '../src/engines/layout';
 import { AutoLayoutConstructionPreviewCard } from '../src/app/workspace/AutoLayoutConstructionPreviewCard';
 
@@ -974,6 +981,774 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
       expect(store.getSnapshot().editorState.past.length).toBe(0);
       expect(client.redo().status).toBe('applied');
       expect(store.getSnapshot().editorState.past.length).toBe(1);
+    });
+  });
+
+  describe('4. Stale Plan Protection (Full Persistent Node, Layout & Design Token Guard)', () => {
+    function createStaleProtectionFixture() {
+      const project = createInitialProject();
+      const page = getActivePage(project);
+      const baseTokens = project.designTokens!;
+      const primaryColorToken = baseTokens.tokens.find((t) => t.category === 'color')!;
+      const secondaryColorToken =
+        baseTokens.tokens.find((t) => t.category === 'color' && t.id !== primaryColorToken.id) ??
+        primaryColorToken;
+
+      const container: FrameNode = {
+        ...createFrameNode(100, 100, 320, 260),
+        id: 'stale-card',
+        name: 'Stale Guard Card',
+        clipContent: false,
+        layout: {
+          mode: 'none',
+          direction: 'column',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 12,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+
+      const boxA: RectNode = {
+        ...createRectNode(0),
+        id: 'stale-box',
+        name: 'Color Box',
+        parentId: 'stale-card',
+        x: 120,
+        y: 120,
+        width: 280,
+        height: 48,
+        rotation: 0,
+        tokenBindings: {
+          fill: primaryColorToken.id,
+        },
+      };
+
+      const baseText = createTextNode(0);
+      const heading: TextNode = {
+        ...baseText,
+        id: 'stale-heading',
+        name: 'Heading Text',
+        parentId: 'stale-card',
+        x: 120,
+        y: 180,
+        width: 220,
+        height: 32,
+        text: 'Stable Title',
+        style: {
+          ...baseText.style,
+          fontFamily: 'Inter',
+          fontSize: 16,
+          fontWeight: 500,
+          lineHeight: 1.4,
+        },
+        layoutChild: {
+          widthMode: 'fixed',
+          heightMode: 'fixed',
+          constraints: { horizontal: 'left', vertical: 'top' },
+          zIndex: 1,
+        },
+      };
+
+      const nestedFrame: FrameNode = {
+        ...createFrameNode(120, 224, 280, 36),
+        id: 'stale-nested',
+        name: 'Nested Row',
+        parentId: 'stale-card',
+        layout: {
+          mode: 'flex',
+          direction: 'row',
+          justifyContent: 'start',
+          alignItems: 'center',
+          gap: 8,
+          padding: { top: 4, right: 4, bottom: 4, left: 4 },
+        },
+      };
+
+      page.document.nodes = [container, boxA, heading, nestedFrame];
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+
+      const liveNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      const plan = previewAutoLayoutConstruction(liveNodes, 'stale-card', {
+        tokens: store.getSnapshot().editorState.project.designTokens,
+      })!;
+      expect(plan).not.toBeNull();
+      expect(plan.visualInspection.passed).toBe(true);
+
+      return {
+        store,
+        client,
+        plan,
+        container,
+        boxA,
+        heading,
+        nestedFrame,
+        primaryColorToken,
+        secondaryColorToken,
+      };
+    }
+
+    it('produces deterministic signatures regardless of object key order and explicit undefined properties', () => {
+      const containerA: FrameNode = {
+        ...createFrameNode(10, 20, 300, 200),
+        id: 'det-card',
+        style: {
+          fill: '#ffffff',
+          stroke: '#111111',
+          strokeWidth: 1,
+          radius: 8,
+          opacity: undefined,
+        } as FrameNode['style'],
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          gap: 12,
+          padding: { top: 16, right: 16, bottom: 16, left: 16 },
+          alignItems: 'start',
+        },
+      };
+      const containerB: FrameNode = {
+        ...createFrameNode(10, 20, 300, 200),
+        id: 'det-card',
+        style: {
+          radius: 8,
+          strokeWidth: 1,
+          stroke: '#111111',
+          fill: '#ffffff',
+        },
+        layout: {
+          alignItems: 'start',
+          padding: { left: 16, bottom: 16, right: 16, top: 16 },
+          gap: 12,
+          direction: 'column',
+          mode: 'flex',
+        },
+      };
+      const childA: RectNode = {
+        ...createRectNode(0),
+        id: 'det-child',
+        parentId: 'det-card',
+        x: 26,
+        y: 36,
+        width: 100,
+        height: 40,
+      };
+
+      const sigA = computeAutoLayoutSourceSignature([containerA, childA], 'det-card');
+      const sigB = computeAutoLayoutSourceSignature([containerB, childA], 'det-card');
+      expect(sigA).not.toBeNull();
+      expect(sigA).toBe(sigB);
+    });
+
+    it('rejects Commit with STALE_PLAN when color/style changes after Preview without overwriting document or history', () => {
+      const { store, client, plan, boxA } = createStaleProtectionFixture();
+      const updatedBox: RectNode = {
+        ...boxA,
+        style: { ...boxA.style, fill: '#ef4444', stroke: '#991b1b' },
+      };
+      expect(client.replaceNode(updatedBox, 'Change box fill color').status).toBe('applied');
+      const historyBefore = store.getSnapshot().editorState.past.length;
+      const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+      const commitRes = client.commitAutoLayoutConstruction(plan);
+      expect(commitRes.status).toBe('rejected');
+      expect(commitRes.code).toBe('STALE_PLAN');
+      expect(commitRes.changed).toBe(false);
+      expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+      expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      const liveBox = store
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find((n) => n.id === 'stale-box') as RectNode;
+      expect(liveBox.style.fill).toBe('#ef4444');
+      expect(liveBox.style.stroke).toBe('#991b1b');
+    });
+
+    it('rejects Commit with STALE_PLAN when font/typography changes after Preview without overwriting document or history', () => {
+      const { store, client, plan, heading } = createStaleProtectionFixture();
+      const updatedHeading: TextNode = {
+        ...heading,
+        style: {
+          ...heading.style,
+          fontFamily: 'Playfair Display',
+          fontWeight: 700,
+          fontSize: 20,
+        },
+      };
+      expect(client.replaceNode(updatedHeading, 'Change heading font').status).toBe('applied');
+      const historyBefore = store.getSnapshot().editorState.past.length;
+      const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+      const commitRes = client.commitAutoLayoutConstruction(plan);
+      expect(commitRes.status).toBe('rejected');
+      expect(commitRes.code).toBe('STALE_PLAN');
+      expect(commitRes.changed).toBe(false);
+      expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+      expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      const liveHeading = store
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find(
+          (n) => n.id === 'stale-heading',
+        ) as TextNode;
+      expect(liveHeading.style.fontFamily).toBe('Playfair Display');
+      expect(liveHeading.style.fontWeight).toBe(700);
+      expect(liveHeading.style.fontSize).toBe(20);
+    });
+
+    it('rejects Commit with STALE_PLAN when rotation changes after Preview without overwriting document or history', () => {
+      const { store, client, plan, boxA } = createStaleProtectionFixture();
+      const rotatedBox: RectNode = {
+        ...boxA,
+        rotation: 18,
+      };
+      expect(client.replaceNode(rotatedBox, 'Rotate box').status).toBe('applied');
+      const historyBefore = store.getSnapshot().editorState.past.length;
+      const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+      const commitRes = client.commitAutoLayoutConstruction(plan);
+      expect(commitRes.status).toBe('rejected');
+      expect(commitRes.code).toBe('STALE_PLAN');
+      expect(commitRes.changed).toBe(false);
+      expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+      expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      const liveBox = store
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find((n) => n.id === 'stale-box') as RectNode;
+      expect(liveBox.rotation).toBe(18);
+    });
+
+    it('rejects Commit with STALE_PLAN when node tokenBindings or bound Design Token values / active theme change after Preview', () => {
+      // Subcase A: Node tokenBindings changed after Preview
+      {
+        const { store, client, plan, boxA, secondaryColorToken } = createStaleProtectionFixture();
+        const reboundBox: RectNode = {
+          ...boxA,
+          tokenBindings: {
+            ...boxA.tokenBindings,
+            stroke: secondaryColorToken.id,
+          },
+        };
+        expect(client.replaceNode(reboundBox, 'Bind stroke token').status).toBe('applied');
+        const historyBefore = store.getSnapshot().editorState.past.length;
+        const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      }
+
+      // Subcase B: Bound Design Token value mutated via updateDesignTokens (node untouched)
+      {
+        const { store, client, plan, primaryColorToken } = createStaleProtectionFixture();
+        const currentTokens = store.getSnapshot().editorState.project.designTokens!;
+        const mutatedTokens = {
+          ...currentTokens,
+          tokens: currentTokens.tokens.map((token) =>
+            token.id === primaryColorToken.id
+              ? {
+                  ...token,
+                  value: { kind: 'literal' as const, value: '#10b981' },
+                }
+              : token,
+          ),
+        };
+        expect(client.updateDesignTokens(mutatedTokens, undefined, 'Update primary color token').status).toBe(
+          'applied',
+        );
+        const historyBefore = store.getSnapshot().editorState.past.length;
+        const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      }
+
+      // Subcase C: Active theme switched in Design Tokens (node untouched)
+      {
+        const { store, client, plan } = createStaleProtectionFixture();
+        const currentTokens = store.getSnapshot().editorState.project.designTokens!;
+        const alternateTheme = currentTokens.themes.find(
+          (theme) => theme.id !== currentTokens.activeThemeId,
+        );
+        const nextThemeId = alternateTheme ? alternateTheme.id : 'theme-alt';
+        const themedTokens = {
+          ...currentTokens,
+          activeThemeId: nextThemeId,
+          themes: alternateTheme
+            ? currentTokens.themes
+            : [...currentTokens.themes, { id: nextThemeId, name: 'Alt Theme' }],
+        };
+        expect(client.updateDesignTokens(themedTokens, undefined, 'Switch active theme').status).toBe(
+          'applied',
+        );
+        const historyBefore = store.getSnapshot().editorState.past.length;
+        const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      }
+    });
+
+    it('rejects Commit with STALE_PLAN when layout properties or metadata change after Preview without overwriting document or history', () => {
+      // Subcase A: Container layout property not covered by geometry-only signatures (alignItems / justifyContent)
+      {
+        const { store, client, plan, container } = createStaleProtectionFixture();
+        const updatedContainer: FrameNode = {
+          ...container,
+          layout: {
+            ...container.layout!,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          },
+        };
+        expect(client.replaceNode(updatedContainer, 'Update container alignment').status).toBe(
+          'applied',
+        );
+        const historyBefore = store.getSnapshot().editorState.past.length;
+        const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      }
+
+      // Subcase B: Child layoutChild constraints & zIndex changed after Preview
+      {
+        const { store, client, plan, heading } = createStaleProtectionFixture();
+        const updatedHeading: TextNode = {
+          ...heading,
+          layoutChild: {
+            ...heading.layoutChild,
+            constraints: { horizontal: 'right', vertical: 'bottom' },
+            zIndex: 9,
+          },
+        };
+        expect(client.replaceNode(updatedHeading, 'Update child constraints').status).toBe('applied');
+        const historyBefore = store.getSnapshot().editorState.past.length;
+        const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      }
+
+      // Subcase C: Direct child nested Frame layout changed after Preview
+      {
+        const { store, client, plan, nestedFrame } = createStaleProtectionFixture();
+        const updatedNested: FrameNode = {
+          ...nestedFrame,
+          layout: {
+            ...nestedFrame.layout!,
+            gap: 24,
+            justifyContent: 'end',
+          },
+        };
+        expect(client.replaceNode(updatedNested, 'Update nested child layout').status).toBe('applied');
+        const historyBefore = store.getSnapshot().editorState.past.length;
+        const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      }
+
+      // Subcase D: Metadata (name / clipContent) changed after Preview
+      {
+        const { store, client, plan, container } = createStaleProtectionFixture();
+        const renamedContainer: FrameNode = {
+          ...container,
+          name: 'Renamed Card',
+          clipContent: true,
+        };
+        expect(client.replaceNode(renamedContainer, 'Rename container').status).toBe('applied');
+        const historyBefore = store.getSnapshot().editorState.past.length;
+        const nodesBefore = store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(store.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(nodesBefore);
+      }
+    });
+
+    it('rejects plans with missing, empty, or malformed sourceSignature with STALE_PLAN instead of falling back to weak validation', () => {
+      const { store, client, plan } = createStaleProtectionFixture();
+      const liveNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      const liveTokens = store.getSnapshot().editorState.project.designTokens;
+
+      const invalidPlans = [
+        { ...plan, sourceSignature: undefined },
+        { ...plan, sourceSignature: '' },
+        { ...plan, sourceSignature: 'stale-card|100|100|320|260::legacy-format' },
+      ];
+
+      for (const badPlan of invalidPlans) {
+        const directValidation = validateAutoLayoutConstructionCommit(liveNodes, badPlan, {
+          tokens: liveTokens,
+        });
+        expect(directValidation.ok).toBe(false);
+        if (!directValidation.ok) {
+          expect(directValidation.code).toBe('STALE_PLAN');
+        }
+
+        const payload = buildAutoLayoutConstructionReplacementPayload(liveNodes, badPlan, {
+          tokens: liveTokens,
+        });
+        expect(payload.removeIds).toEqual([]);
+        expect(payload.insertNodes).toEqual([]);
+
+        const commitRes = client.commitAutoLayoutConstruction(badPlan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(store.getSnapshot().editorState.past.length).toBe(0);
+      }
+    });
+
+    it('commits cleanly in 1 atomic Undo/Redo step when neither nodes nor bound Design Tokens changed after Preview', () => {
+      const { store, client, plan } = createStaleProtectionFixture();
+
+      const commitRes = client.commitAutoLayoutConstruction(plan);
+      expect(commitRes.status).toBe('applied');
+      expect(commitRes.changed).toBe(true);
+      expect(store.getSnapshot().editorState.past.length).toBe(1);
+      const committedContainer = store
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find((n) => n.id === 'stale-card');
+      expect(committedContainer?.layout?.mode).toBe('flex');
+
+      expect(client.undo().status).toBe('applied');
+      expect(store.getSnapshot().editorState.past.length).toBe(0);
+      const undoneContainer = store
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find((n) => n.id === 'stale-card');
+      expect(undoneContainer?.layout?.mode).toBe('none');
+      expect(client.redo().status).toBe('applied');
+      expect(store.getSnapshot().editorState.past.length).toBe(1);
+    });
+
+    it('uses consistent fallback Design Tokens on legacy projects without project.designTokens (allows unchanged Commit, rejects post-Preview token changes with STALE_PLAN)', () => {
+      function createLegacyTokenBoundFixture() {
+        const project = createInitialProject();
+        delete project.designTokens;
+        expect(project.designTokens).toBeUndefined();
+
+        const fallbackTokens = getProjectDesignTokens(project);
+        const primaryColorToken = fallbackTokens.tokens.find((t) => t.category === 'color')!;
+        const secondaryColorToken =
+          fallbackTokens.tokens.find(
+            (t) => t.category === 'color' && t.id !== primaryColorToken.id,
+          ) ?? primaryColorToken;
+
+        const container: FrameNode = {
+          ...createFrameNode(80, 80, 320, 180),
+          id: 'legacy-card',
+          name: 'Legacy Card',
+          layout: {
+            mode: 'none',
+            direction: 'column',
+            wrap: 'nowrap',
+            justifyContent: 'start',
+            alignItems: 'start',
+            gap: 12,
+            padding: { top: 20, right: 20, bottom: 20, left: 20 },
+          },
+        };
+        const tokenBoundChild: RectNode = {
+          ...createRectNode(0),
+          id: 'legacy-token-box',
+          name: 'Token Box',
+          parentId: 'legacy-card',
+          x: 100,
+          y: 100,
+          width: 280,
+          height: 48,
+          tokenBindings: {
+            fill: primaryColorToken.id,
+          },
+        };
+        const sibling: RectNode = {
+          ...createRectNode(1),
+          id: 'legacy-sibling',
+          name: 'Sibling Box',
+          parentId: 'legacy-card',
+          x: 100,
+          y: 160,
+          width: 280,
+          height: 48,
+        };
+
+        const page = getActivePage(project);
+        page.document.nodes = [container, tokenBoundChild, sibling];
+
+        // Lightweight legacy store snapshot mirroring a pre-token-collection project
+        // that carries node tokenBindings while project.designTokens is undefined.
+        let currentState = createEditorState(project);
+        let revision = 0;
+        const legacyStore: CanonicalEditorStore = {
+          workspace: 'main',
+          getSnapshot: () => ({ editorState: currentState, projectRevision: revision }),
+          subscribe: () => () => {},
+          subscribeChanges: () => () => {},
+          commitEditorTransition: () => ({
+            status: 'committed',
+            snapshot: { editorState: currentState, projectRevision: revision },
+          }),
+          dispatchLegacyAction: () => ({
+            status: 'committed',
+            snapshot: { editorState: currentState, projectRevision: revision },
+          }),
+          withMutationLock: async (op) => op({}),
+        };
+
+        const client = createMainCanvasCommandClient(legacyStore);
+        const replaceSpy = vi.fn(
+          (
+            removeIds: readonly string[],
+            insertNodes: readonly DesignNode[],
+          ) => {
+            const removeSet = new Set(removeIds);
+            const activePage = getActivePage(currentState.project);
+            const remaining = activePage.document.nodes.filter((n) => !removeSet.has(n.id));
+            const nextNodes = [...remaining, ...insertNodes];
+            const nextProject = {
+              ...currentState.project,
+              pages: currentState.project.pages.map((p) =>
+                p.id === activePage.id
+                  ? { ...p, document: { ...p.document, nodes: nextNodes } }
+                  : p,
+              ),
+            };
+            currentState = {
+              ...currentState,
+              past: [...currentState.past, computeProjectDelta(currentState.project, nextProject)],
+              project: nextProject,
+            };
+            revision += 1;
+            return {
+              protocolVersion: 1 as const,
+              commandId: 'legacy-replace',
+              status: 'applied' as const,
+              code: 'APPLIED',
+              message: 'Applied legacy replacement.',
+              projectId: currentState.project.metadata.id,
+              projectRevisionBefore: revision - 1,
+              projectRevisionAfter: revision,
+              changed: true,
+              affectedDocuments: [],
+              affectedNodes: [],
+              warnings: [],
+            };
+          },
+        );
+        client.replaceNodes = replaceSpy;
+
+        const liveProject = legacyStore.getSnapshot().editorState.project;
+        expect(liveProject.designTokens).toBeUndefined();
+        const liveNodes = liveProject.pages[0].document.nodes;
+
+        // Mirrors useDesignSystemActions Preview token resolution via getProjectDesignTokens(project)
+        const plan = previewAutoLayoutConstruction(liveNodes, 'legacy-card', {
+          tokens: getProjectDesignTokens(liveProject),
+        })!;
+        expect(plan).not.toBeNull();
+        expect(plan.visualInspection.passed).toBe(true);
+
+        return {
+          legacyStore,
+          client,
+          replaceSpy,
+          plan,
+          tokenBoundChild,
+          fallbackTokens,
+          primaryColorToken,
+          secondaryColorToken,
+          setProject(nextProject: typeof currentState.project) {
+            currentState = {
+              ...currentState,
+              past: [...currentState.past, computeProjectDelta(currentState.project, nextProject)],
+              project: nextProject,
+            };
+            revision += 1;
+          },
+        };
+      }
+
+      // 1. Legacy project without project.designTokens (with token-bound node) commits cleanly when unchanged
+      {
+        const { legacyStore, client, replaceSpy, plan } = createLegacyTokenBoundFixture();
+        const liveProject = legacyStore.getSnapshot().editorState.project;
+        const liveNodes = liveProject.pages[0].document.nodes;
+
+        // Passing undefined tokens still fails closed with STALE_PLAN (protection intact)
+        const undefinedTokensValidation = validateAutoLayoutConstructionCommit(liveNodes, plan, {
+          tokens: undefined,
+        });
+        expect(undefinedTokensValidation.ok).toBe(false);
+        if (!undefinedTokensValidation.ok) {
+          expect(undefinedTokensValidation.code).toBe('STALE_PLAN');
+        }
+
+        // MainCanvasCommandClient uses getProjectDesignTokens(project) -> matches Preview & commits
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('applied');
+        expect(commitRes.changed).toBe(true);
+        expect(replaceSpy).toHaveBeenCalledTimes(1);
+        expect(legacyStore.getSnapshot().editorState.past.length).toBe(1);
+        const committedContainer = legacyStore
+          .getSnapshot()
+          .editorState.project.pages[0].document.nodes.find((n) => n.id === 'legacy-card');
+        expect(committedContainer?.layout?.mode).toBe('flex');
+      }
+
+      // 2. Legacy project rejects Commit with STALE_PLAN if bound Design Token value changes after Preview
+      {
+        const { legacyStore, client, replaceSpy, plan, fallbackTokens, primaryColorToken, setProject } =
+          createLegacyTokenBoundFixture();
+        const mutatedTokens = {
+          ...fallbackTokens,
+          tokens: fallbackTokens.tokens.map((token) =>
+            token.id === primaryColorToken.id
+              ? {
+                  ...token,
+                  value: { kind: 'literal' as const, value: '#f97316' },
+                }
+              : token,
+          ),
+        };
+        setProject({
+          ...legacyStore.getSnapshot().editorState.project,
+          designTokens: mutatedTokens,
+        });
+        const historyBefore = legacyStore.getSnapshot().editorState.past.length;
+        const nodesBefore = legacyStore.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(replaceSpy).not.toHaveBeenCalled();
+        expect(legacyStore.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(legacyStore.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(
+          nodesBefore,
+        );
+      }
+
+      // 3. Legacy project rejects Commit with STALE_PLAN if node tokenBindings change after Preview
+      {
+        const {
+          legacyStore,
+          client,
+          replaceSpy,
+          plan,
+          tokenBoundChild,
+          secondaryColorToken,
+          setProject,
+        } = createLegacyTokenBoundFixture();
+        const currentProject = legacyStore.getSnapshot().editorState.project;
+        const activePage = getActivePage(currentProject);
+        const reboundChild: RectNode = {
+          ...tokenBoundChild,
+          tokenBindings: {
+            fill: secondaryColorToken.id,
+          },
+        };
+        setProject({
+          ...currentProject,
+          pages: currentProject.pages.map((p) =>
+            p.id === activePage.id
+              ? {
+                  ...p,
+                  document: {
+                    ...p.document,
+                    nodes: p.document.nodes.map((n) =>
+                      n.id === reboundChild.id ? reboundChild : n,
+                    ),
+                  },
+                }
+              : p,
+          ),
+        });
+        const historyBefore = legacyStore.getSnapshot().editorState.past.length;
+        const nodesBefore = legacyStore.getSnapshot().editorState.project.pages[0].document.nodes;
+
+        const commitRes = client.commitAutoLayoutConstruction(plan);
+        expect(commitRes.status).toBe('rejected');
+        expect(commitRes.code).toBe('STALE_PLAN');
+        expect(commitRes.changed).toBe(false);
+        expect(replaceSpy).not.toHaveBeenCalled();
+        expect(legacyStore.getSnapshot().editorState.past.length).toBe(historyBefore);
+        expect(legacyStore.getSnapshot().editorState.project.pages[0].document.nodes).toEqual(
+          nodesBefore,
+        );
+      }
+
+      // 4. Real CanonicalEditorStore with legacy project (project.designTokens === undefined) commits cleanly end-to-end
+      {
+        const legacyUnboundProject = createInitialProject();
+        delete legacyUnboundProject.designTokens;
+        const container: FrameNode = {
+          ...createFrameNode(60, 60, 300, 160),
+          id: 'legacy-real-card',
+          name: 'Legacy Real Card',
+        };
+        const childA: RectNode = {
+          ...createRectNode(0),
+          id: 'legacy-real-a',
+          parentId: 'legacy-real-card',
+          x: 80,
+          y: 80,
+          width: 260,
+          height: 44,
+        };
+        const childB: RectNode = {
+          ...createRectNode(1),
+          id: 'legacy-real-b',
+          parentId: 'legacy-real-card',
+          x: 80,
+          y: 136,
+          width: 260,
+          height: 44,
+        };
+        getActivePage(legacyUnboundProject).document.nodes = [container, childA, childB];
+
+        const realStore = createCanonicalEditorStore(createEditorState(legacyUnboundProject));
+        const realClient = createMainCanvasCommandClient(realStore);
+        const liveProject = realStore.getSnapshot().editorState.project;
+        expect(liveProject.designTokens).toBeUndefined();
+
+        const plan = previewAutoLayoutConstruction(
+          liveProject.pages[0].document.nodes,
+          'legacy-real-card',
+          { tokens: getProjectDesignTokens(liveProject) },
+        )!;
+        const res = realClient.commitAutoLayoutConstruction(plan);
+        expect(res.status).toBe('applied');
+        expect(res.changed).toBe(true);
+        expect(realStore.getSnapshot().editorState.past.length).toBe(1);
+      }
     });
   });
 });
