@@ -70,6 +70,16 @@ export interface InspectorPanelProps {
   autoOrientByMotionPath?: boolean;
   onApplyAutoLayout: (containerId: string) => void;
   onConvertFrameLayoutMode?: (containerId: string, mode: LayoutMode) => void;
+  autoLayoutConstructionPlan?: import('../../engines/layout').AutoLayoutConstructionPlan | null;
+  allowNestedAutoConstruct?: boolean;
+  onPreviewAutoLayoutConstruct?: (
+    containerId: string,
+    options?: { allowNestedConstruction?: boolean },
+  ) => void;
+  onCommitAutoLayoutConstruct?: (
+    plan: import('../../engines/layout').AutoLayoutConstructionPlan,
+  ) => void;
+  onCancelAutoLayoutConstruct?: () => void;
   onSwitchBreakpoint?: (bp: BreakpointId) => void;
   onUpdateInstanceOverride: (
     childNodeId: string,

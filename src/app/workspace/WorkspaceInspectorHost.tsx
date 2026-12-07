@@ -237,6 +237,11 @@ export function WorkspaceInspectorHost({
       autoOrientByMotionPath={pathStudio.autoOrientByMotionPath}
       onApplyAutoLayout={designSystem.applyAutoLayout}
       onConvertFrameLayoutMode={designSystem.convertFrameLayoutMode}
+      autoLayoutConstructionPlan={designSystem.autoLayoutConstructionPlan}
+      allowNestedAutoConstruct={designSystem.allowNestedAutoConstruct}
+      onPreviewAutoLayoutConstruct={designSystem.previewAutoLayoutConstruct}
+      onCommitAutoLayoutConstruct={designSystem.commitAutoLayoutConstruct}
+      onCancelAutoLayoutConstruct={designSystem.cancelAutoLayoutConstruct}
       onSwitchBreakpoint={designSystem.setActiveBreakpoint}
       onUpdateInstanceOverride={selectionActions.updateInstanceOverride}
       onUpdateInstanceVariant={designSystem.updateInstanceVariant}

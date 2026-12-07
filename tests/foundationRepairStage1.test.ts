@@ -303,47 +303,84 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
   });
 
   describe('2. Normalization of Children Inserted into Flex & PathNode Scaling', () => {
-    it('normalizes unconfigured text nodes, strips stale Grid spans, and resets Freeform out-of-flow positioning when entering Flex', () => {
-      const baseCompactText = createTextNode(0);
-      const compactText: TextNode = {
-        ...baseCompactText,
-        id: 'txt-compact',
-        width: 240,
-        height: 64,
+    it('normalizes unconfigured factory text nodes, preserves manually resized text and explicit absolute positioning, and strips stale Grid spans when entering Flex', () => {
+      const baseText = createTextNode(0);
+      const factoryText: TextNode = {
+        ...baseText,
+        id: 'txt-factory',
+        width: 560,
+        height: 100,
         text: 'Compact Title',
-        style: { ...baseCompactText.style, fontSize: 18 },
+        style: { ...baseText.style, fontSize: 18 },
         layoutChild: {
           gridColumnSpan: 2,
           gridRowSpan: 1,
-          position: 'absolute',
-          constraints: { horizontal: 'left', vertical: 'top' },
         },
       };
 
-      const normalized = normalizeChildForFlex(compactText, {
+      const normalizedFactory = normalizeChildForFlex(factoryText, {
         fromDifferentParent: true,
         previousParentMode: 'none',
         maxMeasureWidth: 300,
       });
 
-      expect(normalized.layoutChild?.widthMode).toBe('hug');
-      expect(normalized.layoutChild?.heightMode).toBe('hug');
-      expect(normalized.layoutChild?.gridColumnSpan).toBeUndefined();
-      expect(normalized.layoutChild?.gridRowSpan).toBeUndefined();
-      expect(normalized.layoutChild?.position).toBeUndefined();
-      expect(normalized.layoutChild?.constraints).toBeUndefined();
-      expect(normalized.width).toBeLessThan(240);
-      expect(normalized.height).toBeLessThan(64);
+      expect(normalizedFactory.layoutChild?.widthMode).toBe('hug');
+      expect(normalizedFactory.layoutChild?.heightMode).toBe('hug');
+      expect(normalizedFactory.layoutChild?.gridColumnSpan).toBeUndefined();
+      expect(normalizedFactory.layoutChild?.gridRowSpan).toBeUndefined();
+      expect(normalizedFactory.width).toBeLessThan(240);
+      expect(normalizedFactory.height).toBeLessThan(64);
 
-      const gridNormalized = normalizeChildForGrid(compactText, {
+      // Manually resized text box (240x64) preserves its user-chosen dimensions
+      const manualText: TextNode = {
+        ...baseText,
+        id: 'txt-manual',
+        width: 240,
+        height: 64,
+        text: 'Compact Title',
+        style: { ...baseText.style, fontSize: 18 },
+      };
+      const normalizedManual = normalizeChildForFlex(manualText, {
+        fromDifferentParent: true,
+        previousParentMode: 'none',
+        maxMeasureWidth: 300,
+      });
+      expect(normalizedManual.width).toBe(240);
+      expect(normalizedManual.height).toBe(64);
+      expect(normalizedManual.layoutChild?.widthMode).toBe('fixed');
+      expect(normalizedManual.layoutChild?.heightMode).toBe('fixed');
+
+      // Explicit absolute child preserves position: 'absolute' and constraints
+      const absoluteBadge: RectNode = {
+        ...createRectNode(0),
+        id: 'abs-badge',
+        width: 48,
+        height: 22,
+        layoutChild: {
+          position: 'absolute',
+          constraints: { horizontal: 'right', vertical: 'top' },
+          gridColumnSpan: 2,
+        },
+      };
+      const normalizedAbs = normalizeChildForFlex(absoluteBadge, {
+        fromDifferentParent: true,
+        previousParentMode: 'none',
+      });
+      expect(normalizedAbs.layoutChild?.position).toBe('absolute');
+      expect(normalizedAbs.layoutChild?.constraints).toEqual({
+        horizontal: 'right',
+        vertical: 'top',
+      });
+      expect(normalizedAbs.layoutChild?.gridColumnSpan).toBeUndefined();
+
+      const gridNormalized = normalizeChildForGrid(factoryText, {
         fromDifferentParent: true,
         previousParentMode: 'none',
       });
       expect(gridNormalized.layoutChild?.heightMode).toBe('hug');
-      expect(gridNormalized.layoutChild?.position).toBeUndefined();
 
       const freeformNormalized = normalizeChildForFreeform({
-        ...compactText,
+        ...manualText,
         layoutChild: { widthMode: 'fill', heightMode: 'relative', gridColumnSpan: 2 },
       });
       expect(freeformNormalized.layoutChild?.widthMode).toBe('fixed');

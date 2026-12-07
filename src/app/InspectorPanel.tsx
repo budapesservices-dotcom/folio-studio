@@ -297,12 +297,10 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
       case 'layout-frame':
         return (
           <InspectorFrameLayoutSection
-            selectedNode={selectedNode}
-            parentNode={parentNode}
-            onUpdateSelected={onUpdateSelected}
-            onApplyAutoLayout={onApplyAutoLayout}
-            onConvertFrameLayoutMode={onConvertFrameLayoutMode}
-            onCommitEdit={onCommitEdit}
+            selectedNode={selectedNode} parentNode={parentNode}
+            autoLayoutConstructionPlan={panel.autoLayoutConstructionPlan} allowNestedAutoConstruct={panel.allowNestedAutoConstruct}
+            onPreviewAutoLayoutConstruct={panel.onPreviewAutoLayoutConstruct} onCommitAutoLayoutConstruct={panel.onCommitAutoLayoutConstruct} onCancelAutoLayoutConstruct={panel.onCancelAutoLayoutConstruct}
+            onUpdateSelected={onUpdateSelected} onApplyAutoLayout={onApplyAutoLayout} onConvertFrameLayoutMode={onConvertFrameLayoutMode} onCommitEdit={onCommitEdit}
           />
         );
       case 'modern-effects':

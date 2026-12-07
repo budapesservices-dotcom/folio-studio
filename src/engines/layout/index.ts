@@ -15,12 +15,15 @@ export {
 export {
   isOutOfFlowPosition,
   hasExplicitChildSizing,
+  classifyChildrenFlowRoles,
   normalizeChildForFlex,
   normalizeChildForGrid,
   normalizeChildForFreeform,
   applySolvedGeometryToNode,
+  type ChildFlowClassification,
   type NormalizeChildForFlexOptions,
   type NormalizeChildForGridOptions,
+  type OutOfFlowClassificationRole,
 } from './childNormalization';
 
 export {
@@ -36,3 +39,23 @@ export {
   planLayerMoveTransaction,
   type LayerMoveTransactionPlan,
 } from './reparentingTransaction';
+
+export {
+  analyzeContainerSpatialStructure,
+  buildAutoLayoutConstructionReplacementPayload,
+  computeNodeListBounds,
+  inferClusterCrossAlign,
+  inspectAutoLayoutConstruction,
+  planAutoLayoutConstruction,
+  previewAutoLayoutConstruction,
+  type AutoLayoutBounds,
+  type AutoLayoutConstructedGroup,
+  type AutoLayoutConstructionOptions,
+  type AutoLayoutConstructionPlan,
+  type AutoLayoutConstructionReplacementPayload,
+  type AutoLayoutNodeDisplacement,
+  type AutoLayoutOutOfFlowPin,
+  type AutoLayoutVisualInspectionReport,
+  type SpatialSliceCluster,
+  type SpatialStructureAnalysis,
+} from './autoConstruct';

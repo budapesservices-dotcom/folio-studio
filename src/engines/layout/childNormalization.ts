@@ -11,22 +11,18 @@ export function isOutOfFlowPosition(position: string | undefined): boolean {
 }
 
 /**
- * Detects factory-default text boxes created by the Text tool or starter templates
- * before they have been given explicit user dimensions or Auto-Layout sizing modes.
+ * Detects strictly unmodified factory-default text boxes created by the Text tool
+ * (`560x100`) or starter component presets (`180x56`, `110x56`, `120x56`) before the user
+ * has manually resized the text box or configured explicit Auto-Layout child sizing.
+ * Any text node with custom user-adjusted dimensions is treated as manually sized.
  */
 export function isUnconfiguredDefaultTextNode(node: DesignNode): boolean {
   if (node.type !== 'text') return false;
   return (
     (node.width === 560 && node.height === 100) ||
-    (node.width === 560 && node.height === 64) ||
     (node.width === 180 && node.height === 56) ||
-    (node.width === 180 && node.height === 64) ||
     (node.width === 110 && node.height === 56) ||
-    (node.width === 120 && node.height === 56) ||
-    (node.width === 220 && node.height === 60) ||
-    (node.width === 240 && node.height === 56) ||
-    (node.width === 260 && node.height === 96) ||
-    (node.height === 64 && node.width >= 110 && node.width <= 560)
+    (node.width === 120 && node.height === 56)
   );
 }
 
@@ -45,6 +41,183 @@ export function hasExplicitChildSizing(node: DesignNode): boolean {
     lc.heightValue !== undefined ||
     lc.heightPercent !== undefined
   );
+}
+
+export type OutOfFlowClassificationRole =
+  | 'in-flow'
+  | 'explicit-absolute'
+  | 'background-decoration'
+  | 'floating-decoration'
+  | 'corner-badge';
+
+export interface ChildFlowClassification {
+  readonly nodeId: string;
+  readonly isOutOfFlow: boolean;
+  readonly role: OutOfFlowClassificationRole;
+}
+
+const DECORATION_NAME_PATTERN =
+  /\b(bg|background|backdrop|deco|decoration|dekorasi|ornament|glow|blob|orb|watermark)\b/i;
+const BADGE_NAME_PATTERN =
+  /\b(badge|tag|pill|dot|indicator|status|notification|ribbon|pin)\b/i;
+
+function computeIntersectionArea(a: DesignNode, b: DesignNode): number {
+  const xOverlap = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+  const yOverlap = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  return xOverlap * yOverlap;
+}
+
+function containsPoint(box: DesignNode, px: number, py: number): boolean {
+  return (
+    px >= box.x &&
+    px <= box.x + box.width &&
+    py >= box.y &&
+    py <= box.y + box.height
+  );
+}
+
+/**
+ * Classifies direct children of a container into in-flow participants vs out-of-flow
+ * (`position: 'absolute'`) layers such as explicit absolute nodes, full-bleed background
+ * decorations, overlapping floating decorations, and corner/overlay badges.
+ */
+export function classifyChildrenFlowRoles(
+  container: DesignNode,
+  children: readonly DesignNode[],
+): Map<string, ChildFlowClassification> {
+  const result = new Map<string, ChildFlowClassification>();
+  const visibleChildren = children.filter((c) => c.visible && c.onCanvas !== false);
+
+  for (const child of children) {
+    if (isOutOfFlowPosition(child.layoutChild?.position)) {
+      result.set(child.id, {
+        nodeId: child.id,
+        isOutOfFlow: true,
+        role: 'explicit-absolute',
+      });
+    }
+  }
+
+  const candidates = visibleChildren.filter((c) => !result.has(c.id));
+  if (candidates.length < 2) {
+    for (const c of candidates) {
+      result.set(c.id, { nodeId: c.id, isOutOfFlow: false, role: 'in-flow' });
+    }
+    return result;
+  }
+
+  const containerArea = Math.max(1, container.width * container.height);
+
+  // Pass 1: Detect full-bleed / backdrop decorations that sit behind or enclose siblings
+  for (const candidate of candidates) {
+    if (result.has(candidate.id)) continue;
+    const area = Math.max(1, candidate.width * candidate.height);
+    const others = candidates.filter((o) => o.id !== candidate.id && !result.has(o.id));
+    if (others.length === 0) continue;
+
+    const enclosedCenters = others.filter((o) =>
+      containsPoint(candidate, o.x + o.width / 2, o.y + o.height / 2),
+    ).length;
+
+    const isBackdropGeometry =
+      candidate.type !== 'text' &&
+      ((area >= containerArea * 0.65 && enclosedCenters >= 1) ||
+        (others.length >= 2 && enclosedCenters >= Math.min(2, others.length) && area >= containerArea * 0.4));
+
+    const isNamedDecorationOverlapping =
+      DECORATION_NAME_PATTERN.test(candidate.name) &&
+      others.some((o) => computeIntersectionArea(candidate, o) > 0);
+
+    if (isBackdropGeometry || isNamedDecorationOverlapping) {
+      result.set(candidate.id, {
+        nodeId: candidate.id,
+        isOutOfFlow: true,
+        role: 'background-decoration',
+      });
+    }
+  }
+
+  // Pass 2: Detect overlapping badges & floating decorations on remaining candidates
+  const remainingAfterBackdrop = candidates.filter((c) => !result.has(c.id));
+  if (remainingAfterBackdrop.length >= 2) {
+    for (const candidate of remainingAfterBackdrop) {
+      if (result.has(candidate.id)) continue;
+      const area = Math.max(1, candidate.width * candidate.height);
+      const isNamedBadge = BADGE_NAME_PATTERN.test(candidate.name);
+      const isNamedDeco = DECORATION_NAME_PATTERN.test(candidate.name);
+      const isCompactBadgeSize = candidate.width <= 110 && candidate.height <= 44;
+
+      let overlapsLargerSibling = false;
+      for (const other of remainingAfterBackdrop) {
+        if (other.id === candidate.id || result.has(other.id)) continue;
+        // Skip unconfigured 560x100 text boxes when testing physical overlap
+        if (isUnconfiguredDefaultTextNode(other) || isUnconfiguredDefaultTextNode(candidate)) {
+          continue;
+        }
+        const otherArea = Math.max(1, other.width * other.height);
+        const intersection = computeIntersectionArea(candidate, other);
+        if (intersection <= 0) continue;
+
+        const overlapRatioSelf = intersection / area;
+        if (area <= otherArea * 0.55 && overlapRatioSelf >= 0.2) {
+          overlapsLargerSibling = true;
+          break;
+        }
+        if ((isNamedBadge || isNamedDeco) && area < otherArea && overlapRatioSelf >= 0.1) {
+          overlapsLargerSibling = true;
+          break;
+        }
+      }
+
+      if (overlapsLargerSibling) {
+        result.set(candidate.id, {
+          nodeId: candidate.id,
+          isOutOfFlow: true,
+          role: isNamedDeco && !isNamedBadge ? 'floating-decoration' : 'corner-badge',
+        });
+        continue;
+      }
+
+      // Check for a floating corner badge or decoration displaced off to the corner
+      // of an otherwise aligned column of >= 2 content items
+      const flowPeers = remainingAfterBackdrop.filter(
+        (o) => o.id !== candidate.id && !result.has(o.id),
+      );
+      if (flowPeers.length >= 2 && (isNamedBadge || isNamedDeco || isCompactBadgeSize)) {
+        const peerLefts = flowPeers.map((p) => p.x);
+        const peerLeftSpread = Math.max(...peerLefts) - Math.min(...peerLefts);
+        const peerTops = flowPeers.map((p) => p.y);
+        const peerVerticalSpan = Math.max(...peerTops) - Math.min(...peerTops);
+
+        const isPeerColumn = peerVerticalSpan > 24 && peerLeftSpread <= 28;
+        const candidateFarRightOfColumn =
+          candidate.x >= Math.min(...peerLefts) + 64 &&
+          candidate.x + candidate.width >= container.x + container.width - 48;
+        const overlapsPeerYBand = flowPeers.some((p) => {
+          const yOverlap =
+            Math.min(candidate.y + candidate.height, p.y + p.height) -
+            Math.max(candidate.y, p.y);
+          return yOverlap > -8;
+        });
+
+        if (isPeerColumn && candidateFarRightOfColumn && overlapsPeerYBand && (isNamedBadge || isNamedDeco)) {
+          result.set(candidate.id, {
+            nodeId: candidate.id,
+            isOutOfFlow: true,
+            role: isNamedDeco ? 'floating-decoration' : 'corner-badge',
+          });
+        }
+      }
+    }
+  }
+
+  for (const c of children) {
+    if (!result.has(c.id)) {
+      result.set(c.id, { nodeId: c.id, isOutOfFlow: false, role: 'in-flow' });
+    }
+  }
+
+  return result;
 }
 
 /**
@@ -81,14 +254,22 @@ export interface NormalizeChildForFlexOptions {
 /**
  * Normalizes a child node when inserted into a Flex (`Stack`) container or when
  * its parent Frame is converted to Flex mode:
- * 1. Unconfigured default `TextNode`s (or unconfigured `TextNode`s reparented from
- *    Freeform/root) are normalized to `widthMode: 'hug', heightMode: 'hug'` and have
- *    their bounding box immediately measured to tight intrinsic text dimensions so
- *    oversized Freeform boxes (`560x100`) never distort Flex direction, gap, or alignment.
- * 2. Stale Grid span properties (`gridColumnSpan`, `gridRowSpan`, `gridColumnSpanFull`)
+ * 1. Explicit out-of-flow layers (`position: 'absolute' | 'fixed'`) preserve their
+ *    `position` and `constraints` so floating badges, overlays, and pinned items
+ *    never get pulled into flow or disrupt sibling spacing.
+ * 2. Unconfigured factory-default `TextNode`s (`560x100`, `180x56`, `110x56`, `120x56`)
+ *    are normalized to intrinsic text bounds:
+ *    - Short labels become `widthMode: 'hug', heightMode: 'hug'` with tight bounds.
+ *    - Long paragraphs (`paragraf panjang`) whose single-line width exceeds the available
+ *      measure width wrap cleanly within `min(node.width, maxMeasureWidth)` with
+ *      `heightMode: 'hug'` so they never overflow horizontally.
+ * 3. Manually resized `TextNode`s (`!isUnconfiguredDefaultTextNode`) preserve their
+ *    user-authored width (`widthMode: 'fixed'`); if they contain a long paragraph
+ *    whose wrapped height at that manual width exceeds the current box height, their
+ *    height expands with `heightMode: 'hug'` so multi-line text never clips or collides,
+ *    otherwise their manual height is preserved intact.
+ * 4. Stale Grid span properties (`gridColumnSpan`, `gridRowSpan`, `gridColumnSpanFull`)
  *    are stripped.
- * 3. Children reparented from a Freeform/root parent (`previousParentMode === 'none'`)
- *    that had `position: 'absolute' | 'fixed'` are normalized to in-flow participation.
  */
 export function normalizeChildForFlex(
   node: DesignNode,
@@ -100,50 +281,94 @@ export function normalizeChildForFlex(
       ? node
       : { ...node, layoutChild: nextLayoutChild };
 
-  const fromFreeformParent =
-    options.fromDifferentParent === true &&
-    (options.previousParentMode === undefined || options.previousParentMode === 'none');
-
-  if (fromFreeformParent && isOutOfFlowPosition(nextLayoutChild?.position)) {
-    const cleaned: NodeLayoutChildConfig = { ...(nextLayoutChild ?? {}) };
-    delete cleaned.position;
-    delete cleaned.constraints;
-    nextLayoutChild = Object.keys(cleaned).length > 0 ? cleaned : undefined;
-    nextNode = { ...nextNode, layoutChild: nextLayoutChild };
+  // Preserve explicit out-of-flow (position: 'absolute' | 'fixed') objects and their constraints
+  if (isOutOfFlowPosition(nextLayoutChild?.position)) {
+    return nextNode;
   }
 
-  // If moving from Grid to Flex, a child that had Grid span props and widthMode: 'fill'
-  // without explicit widthPercent/widthValue should remain clean in Flex.
-  const shouldHugUnconfiguredText =
-    nextNode.type === 'text' &&
-    !hasExplicitChildSizing(nextNode) &&
-    (isUnconfiguredDefaultTextNode(nextNode) || fromFreeformParent);
-
-  if (shouldHugUnconfiguredText && nextNode.type === 'text') {
+  if (nextNode.type === 'text' && !hasExplicitChildSizing(nextNode)) {
     const maxW =
       options.maxMeasureWidth !== undefined && options.maxMeasureWidth > 0
         ? options.maxMeasureWidth
         : undefined;
-    const intrinsic = measureTextIntrinsicBounds(nextNode.text, {
-      ...nextNode.style,
-      ...(maxW ? { maxWidth: maxW } : {}),
-    });
-    const resolvedW = Math.max(
-      1,
-      Math.round((maxW ? Math.min(maxW, intrinsic.width) : intrinsic.width) * 100) / 100,
-    );
-    const resolvedH = Math.max(1, Math.round(intrinsic.height * 100) / 100);
-    nextLayoutChild = {
-      ...(nextLayoutChild ?? {}),
-      widthMode: 'hug',
-      heightMode: 'hug',
-    };
-    nextNode = {
-      ...nextNode,
-      width: resolvedW,
-      height: resolvedH,
-      layoutChild: nextLayoutChild,
-    };
+
+    if (isUnconfiguredDefaultTextNode(nextNode)) {
+      const singleLine = measureTextIntrinsicBounds(nextNode.text, nextNode.style);
+      const wrapLimit = maxW ? Math.min(nextNode.width, maxW) : nextNode.width;
+      const isLongParagraph =
+        singleLine.width > wrapLimit + 1 || nextNode.text.includes('\n');
+
+      if (isLongParagraph) {
+        const wrapped = measureTextIntrinsicBounds(nextNode.text, {
+          ...nextNode.style,
+          maxWidth: wrapLimit,
+        });
+        const resolvedW = Math.max(1, Math.round(wrapLimit * 100) / 100);
+        const resolvedH = Math.max(1, Math.round(wrapped.height * 100) / 100);
+        nextLayoutChild = {
+          ...(nextLayoutChild ?? {}),
+          widthMode: maxW && maxW < nextNode.width ? 'hug' : 'fixed',
+          heightMode: 'hug',
+        };
+        nextNode = {
+          ...nextNode,
+          width: resolvedW,
+          height: resolvedH,
+          layoutChild: nextLayoutChild,
+        };
+      } else {
+        const resolvedW = Math.max(
+          1,
+          Math.round((maxW ? Math.min(maxW, singleLine.width) : singleLine.width) * 100) / 100,
+        );
+        const resolvedH = Math.max(1, Math.round(singleLine.height * 100) / 100);
+        nextLayoutChild = {
+          ...(nextLayoutChild ?? {}),
+          widthMode: 'hug',
+          heightMode: 'hug',
+        };
+        nextNode = {
+          ...nextNode,
+          width: resolvedW,
+          height: resolvedH,
+          layoutChild: nextLayoutChild,
+        };
+      }
+    } else {
+      // Manually resized text node: preserve the user's manual width!
+      // Only expand height if it holds a long wrapping paragraph that exceeds its box height.
+      const singleLine = measureTextIntrinsicBounds(nextNode.text, nextNode.style);
+      const wrappedAtManualW = measureTextIntrinsicBounds(nextNode.text, {
+        ...nextNode.style,
+        maxWidth: nextNode.width,
+      });
+      const isWrappingLongParagraph =
+        (singleLine.width > nextNode.width * 1.05 || nextNode.text.includes('\n')) &&
+        wrappedAtManualW.height > nextNode.height + 2;
+
+      if (isWrappingLongParagraph) {
+        nextLayoutChild = {
+          ...(nextLayoutChild ?? {}),
+          widthMode: 'fixed',
+          heightMode: 'hug',
+        };
+        nextNode = {
+          ...nextNode,
+          height: Math.max(nextNode.height, Math.round(wrappedAtManualW.height * 100) / 100),
+          layoutChild: nextLayoutChild,
+        };
+      } else {
+        nextLayoutChild = {
+          ...(nextLayoutChild ?? {}),
+          widthMode: 'fixed',
+          heightMode: 'fixed',
+        };
+        nextNode = {
+          ...nextNode,
+          layoutChild: nextLayoutChild,
+        };
+      }
+    }
   }
 
   return nextNode;
@@ -156,42 +381,38 @@ export interface NormalizeChildForGridOptions {
 
 /**
  * Normalizes a child node when inserted into a Grid container:
- * - Resets out-of-flow positioning if dragged in from a Freeform/root parent.
+ * - Preserves out-of-flow positioning (`position: 'absolute' | 'fixed'`) and constraints.
  * - Normalizes unconfigured default `TextNode` height to `'hug'` with tight
  *   intrinsic height so `560x100` text boxes don't inflate Grid row heights.
+ * - Preserves manually resized `TextNode` dimensions.
  */
 export function normalizeChildForGrid(
   node: DesignNode,
-  options: NormalizeChildForGridOptions = {},
+  _options: NormalizeChildForGridOptions = {},
 ): DesignNode {
   let nextLayoutChild = node.layoutChild;
   let nextNode = node;
 
-  const fromFreeformParent =
-    options.fromDifferentParent === true &&
-    (options.previousParentMode === undefined || options.previousParentMode === 'none');
-
-  if (fromFreeformParent && isOutOfFlowPosition(nextLayoutChild?.position)) {
-    const cleaned: NodeLayoutChildConfig = { ...(nextLayoutChild ?? {}) };
-    delete cleaned.position;
-    delete cleaned.constraints;
-    nextLayoutChild = Object.keys(cleaned).length > 0 ? cleaned : undefined;
-    nextNode = { ...nextNode, layoutChild: nextLayoutChild };
+  if (isOutOfFlowPosition(nextLayoutChild?.position)) {
+    return nextNode;
   }
 
   if (
     nextNode.type === 'text' &&
     !hasExplicitChildSizing(nextNode) &&
-    (isUnconfiguredDefaultTextNode(nextNode) || fromFreeformParent)
+    isUnconfiguredDefaultTextNode(nextNode)
   ) {
-    const intrinsic = measureTextIntrinsicBounds(nextNode.text, nextNode.style);
+    const intrinsic = measureTextIntrinsicBounds(nextNode.text, {
+      ...nextNode.style,
+      maxWidth: nextNode.width,
+    });
     nextLayoutChild = {
       ...(nextLayoutChild ?? {}),
       heightMode: 'hug',
     };
     nextNode = {
       ...nextNode,
-      width: Math.max(1, Math.round(intrinsic.width * 100) / 100),
+      width: Math.max(1, Math.round(Math.min(nextNode.width, intrinsic.width) * 100) / 100),
       height: Math.max(1, Math.round(intrinsic.height * 100) / 100),
       layoutChild: nextLayoutChild,
     };

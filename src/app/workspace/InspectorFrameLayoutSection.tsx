@@ -23,6 +23,8 @@ import type {
 } from '../../core/document/types';
 import { isShapeContainerNode } from '../../core/document/layers';
 import { isUnconfiguredDefaultTextNode } from '../../engines/layout/autoLayout';
+import type { AutoLayoutConstructionPlan } from '../../engines/layout';
+import { AutoLayoutConstructionPreviewCard } from './AutoLayoutConstructionPreviewCard';
 import { NumericUnitInput, type NumericUnitPreset } from './NumericUnitInput';
 
 const SPACING_UNITS: readonly CssUnitOption[] = ['px', 'rem', 'em', '%'];
@@ -106,6 +108,14 @@ export interface InspectorFrameLayoutSectionProps {
   parentNode: DesignNode | null;
   /** Web Interaction controls (cursor, pointerEvents, userSelect) now live in Advanced by default. */
   showWebInteraction?: boolean;
+  autoLayoutConstructionPlan?: AutoLayoutConstructionPlan | null;
+  allowNestedAutoConstruct?: boolean;
+  onPreviewAutoLayoutConstruct?: (
+    containerId: string,
+    options?: { allowNestedConstruction?: boolean },
+  ) => void;
+  onCommitAutoLayoutConstruct?: (plan: AutoLayoutConstructionPlan) => void;
+  onCancelAutoLayoutConstruct?: () => void;
   onUpdateSelected: (patch: Partial<DesignNode>) => void;
   onApplyAutoLayout: (containerId: string) => void;
   onConvertFrameLayoutMode?: (containerId: string, mode: LayoutMode) => void;
@@ -407,6 +417,20 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
               </button>
             ))}
           </div>
+
+          {mode === 'none' &&
+            props.onPreviewAutoLayoutConstruct &&
+            props.onCommitAutoLayoutConstruct &&
+            props.onCancelAutoLayoutConstruct && (
+              <AutoLayoutConstructionPreviewCard
+                containerId={selectedNode.id}
+                plan={props.autoLayoutConstructionPlan ?? null}
+                allowNestedConstruction={props.allowNestedAutoConstruct ?? true}
+                onPreview={(id, opts) => propsRef.current.onPreviewAutoLayoutConstruct?.(id, opts)}
+                onCommit={(plan) => propsRef.current.onCommitAutoLayoutConstruct?.(plan)}
+                onCancel={() => propsRef.current.onCancelAutoLayoutConstruct?.()}
+              />
+            )}
 
           {/* STACK (FLEXBOX) CONTROLS */}
           {mode === 'flex' && (
@@ -1323,7 +1347,10 @@ export function areInspectorFrameLayoutPropsEqual(
   if (
     prev.parentNode?.id !== next.parentNode?.id ||
     prev.parentNode?.layout !== next.parentNode?.layout ||
-    Boolean(prev.onConvertFrameLayoutMode) !== Boolean(next.onConvertFrameLayoutMode)
+    Boolean(prev.onConvertFrameLayoutMode) !== Boolean(next.onConvertFrameLayoutMode) ||
+    prev.autoLayoutConstructionPlan !== next.autoLayoutConstructionPlan ||
+    prev.allowNestedAutoConstruct !== next.allowNestedAutoConstruct ||
+    Boolean(prev.onPreviewAutoLayoutConstruct) !== Boolean(next.onPreviewAutoLayoutConstruct)
   ) {
     return false;
   }

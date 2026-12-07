@@ -13,7 +13,14 @@ import type {
 } from '../../core/document/types';
 import { classifyNodeChange } from '../../core/document/nodeChanges';
 import { getProjectDesignTokens } from '../../core/document/tokens';
-import { applyAutoLayoutToNodes, computeFrameModeConversion } from '../../engines/layout/autoLayout';
+import {
+  applyAutoLayoutToNodes,
+  buildAutoLayoutConstructionReplacementPayload,
+  computeFrameModeConversion,
+  planAutoLayoutConstruction,
+  type AutoLayoutConstructionOptions,
+  type AutoLayoutConstructionPlan,
+} from '../../engines/layout';
 import { stripUndefinedEntries, type WorkspaceCommandClient } from '../mainCanvasCommandClient';
 
 export interface UseDesignSystemActionsArgs {
@@ -39,6 +46,9 @@ export function useDesignSystemActions({
 }: UseDesignSystemActionsArgs) {
   const [activeBreakpoint, setActiveBreakpoint] = useState<BreakpointId>('desktop');
   const [tokensRackOpen, setTokensRackOpen] = useState(false);
+  const [autoLayoutConstructionPlan, setAutoLayoutConstructionPlan] =
+    useState<AutoLayoutConstructionPlan | null>(null);
+  const [allowNestedAutoConstruct, setAllowNestedAutoConstruct] = useState(true);
   const tokensRackRef = useRef<HTMLElement | null>(null);
   const tokensRackToggleRef = useRef<HTMLButtonElement | null>(null);
 
@@ -98,6 +108,8 @@ export function useDesignSystemActions({
       const sourceNodes = liveNodes.length > 0 ? liveNodes : focusedDocument.nodes;
       const result = computeFrameModeConversion(sourceNodes, containerId, targetMode, designTokens);
       if (!result) return;
+
+      setAutoLayoutConstructionPlan(null);
 
       const beforeById = new Map(sourceNodes.map((n) => [n.id, n]));
       const changedNodes = result.nextNodes.filter((node) => {
@@ -168,6 +180,58 @@ export function useDesignSystemActions({
     },
     [focusedDocument, designTokens, focusedCommandClient, setNotice],
   );
+
+  const previewAutoLayoutConstruct = useCallback(
+    (containerId: string, options?: AutoLayoutConstructionOptions) => {
+      const liveNodes = focusedCommandClient.getActiveAstView().getPaintOrder();
+      const sourceNodes = liveNodes.length > 0 ? liveNodes : focusedDocument.nodes;
+      const allowNested =
+        options?.allowNestedConstruction !== undefined
+          ? options.allowNestedConstruction
+          : allowNestedAutoConstruct;
+      setAllowNestedAutoConstruct(allowNested);
+      const plan = planAutoLayoutConstruction(sourceNodes, containerId, {
+        ...options,
+        allowNestedConstruction: allowNested,
+        tokens: designTokens,
+      });
+      if (!plan) return null;
+      setAutoLayoutConstructionPlan(plan);
+      setNotice(plan.visualInspection.summaryText);
+      return plan;
+    },
+    [focusedDocument, allowNestedAutoConstruct, designTokens, focusedCommandClient, setNotice],
+  );
+
+  const commitAutoLayoutConstruct = useCallback(
+    (plan: AutoLayoutConstructionPlan) => {
+      const liveNodes = focusedCommandClient.getActiveAstView().getPaintOrder();
+      const sourceNodes = liveNodes.length > 0 ? liveNodes : focusedDocument.nodes;
+      const payload = buildAutoLayoutConstructionReplacementPayload(sourceNodes, plan);
+      const res = focusedCommandClient.replaceNodes(
+        [...payload.removeIds],
+        [...payload.insertNodes],
+        plan.isMultiLevel
+          ? `Construct multi-level Auto-Layout (${plan.synthesizedFrames.length} nested groups)`
+          : `Construct ${plan.rootMode === 'grid' ? 'Grid' : 'Stack'} Auto-Layout`,
+        [...payload.selectIds],
+      );
+      if (res.status === 'applied') {
+        setAutoLayoutConstructionPlan(null);
+        setNotice(
+          plan.isMultiLevel
+            ? `Committed multi-level Auto-Layout (${plan.synthesizedFrames.length} nested groups · Δ max ${plan.visualInspection.maxDisplacementPx}px).`
+            : `Committed Auto-Layout (Δ max ${plan.visualInspection.maxDisplacementPx}px).`,
+        );
+      }
+      return res;
+    },
+    [focusedDocument, focusedCommandClient, setNotice],
+  );
+
+  const cancelAutoLayoutConstruct = useCallback(() => {
+    setAutoLayoutConstructionPlan(null);
+  }, []);
 
   const updateInstanceVariant = useCallback(
     (axisId: string, optionId: string) => {
@@ -260,6 +324,11 @@ export function useDesignSystemActions({
     updateDesignTokens,
     applyAutoLayout,
     convertFrameLayoutMode,
+    autoLayoutConstructionPlan,
+    allowNestedAutoConstruct,
+    previewAutoLayoutConstruct,
+    commitAutoLayoutConstruct,
+    cancelAutoLayoutConstruct,
     updateInstanceVariant,
     updateInstanceSlot,
     updateMasterContract,

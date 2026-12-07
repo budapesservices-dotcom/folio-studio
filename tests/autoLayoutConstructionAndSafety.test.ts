@@ -1,0 +1,705 @@
+import { describe, expect, it, vi } from 'vitest';
+import { h } from 'preact';
+
+const hookMocks = vi.hoisted(() => ({
+  useState: vi.fn((initial: unknown) => [
+    typeof initial === 'function' ? (initial as () => unknown)() : initial,
+    vi.fn(),
+  ]),
+  useEffect: vi.fn(),
+  useLayoutEffect: vi.fn(),
+  useRef: vi.fn((initial: unknown) => ({ current: initial })),
+  useMemo: vi.fn((factory: () => unknown) => factory()),
+  useCallback: vi.fn((fn: unknown) => fn),
+}));
+
+vi.mock('preact/hooks', () => hookMocks);
+
+import {
+  createEllipseNode,
+  createFrameNode,
+  createInitialProject,
+  createRectNode,
+  createTextNode,
+} from '../src/core/document/factory';
+import { getActivePage } from '../src/core/document/project';
+import type {
+  DesignNode,
+  EllipseNode,
+  FrameNode,
+  RectNode,
+  TextNode,
+} from '../src/core/document/types';
+import { createEditorState } from '../src/app/editorReducer';
+import { createCanonicalEditorStore } from '../src/app/editorStore';
+import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+import {
+  buildAutoLayoutConstructionReplacementPayload,
+  classifyChildrenFlowRoles,
+  computeAutoLayoutNodes,
+  computeFrameModeConversion,
+  inspectAutoLayoutConstruction,
+  normalizeChildForFlex,
+  planAutoLayoutConstruction,
+  planLayerMoveTransaction,
+  previewAutoLayoutConstruction,
+} from '../src/engines/layout';
+import { AutoLayoutConstructionPreviewCard } from '../src/app/workspace/AutoLayoutConstructionPreviewCard';
+
+describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic Layout Construction', () => {
+  describe('1. Flex & Reparenting Safety (Manually Resized Text, Long Paragraphs, Absolute Objects, Badges & Decorations)', () => {
+    it('preserves user-authored width and height on manually resized text nodes when reparenting into Flex or converting to Flex', () => {
+      const flexCard: FrameNode = {
+        ...createFrameNode(100, 100, 360, 240),
+        id: 'flex-card',
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 12,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+
+      const baseText = createTextNode(0);
+      // User manually resized this text box in Freeform to 260x64
+      const manualText: TextNode = {
+        ...baseText,
+        id: 'manual-heading',
+        x: 500,
+        y: 300,
+        width: 260,
+        height: 64,
+        text: 'Custom Box',
+        style: { ...baseText.style, fontSize: 18 },
+      };
+
+      const movePlan = planLayerMoveTransaction(
+        [flexCard, manualText],
+        ['manual-heading'],
+        'flex-card',
+        'inside',
+      );
+      expect(movePlan.moved).toBe(true);
+      const movedManual = movePlan.nextNodes.find((n) => n.id === 'manual-heading') as TextNode;
+      expect(movedManual.parentId).toBe('flex-card');
+      expect(movedManual.width).toBe(260);
+      expect(movedManual.height).toBe(64);
+      expect(movedManual.layoutChild?.widthMode).toBe('fixed');
+      expect(movedManual.layoutChild?.heightMode).toBe('fixed');
+      expect(movedManual.x).toBe(120);
+      expect(movedManual.y).toBe(120);
+    });
+
+    it('wraps long paragraphs cleanly inside narrower Flex containers and expands height on manually constrained paragraph boxes', () => {
+      const narrowStack: FrameNode = {
+        ...createFrameNode(80, 80, 300, 320),
+        id: 'narrow-stack',
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 16,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+
+      const baseText = createTextNode(0);
+      const paragraphContent =
+        'This is a long multi-line paragraph that must wrap cleanly within the target Flex container width without exploding into a single wide horizontal line or overlapping the button below.';
+
+      // Case A: Factory 560x100 text box holding a long paragraph reparented into a 300px stack (innerWidth = 260)
+      const factoryParagraph: TextNode = {
+        ...baseText,
+        id: 'factory-para',
+        x: 500,
+        y: 200,
+        width: 560,
+        height: 100,
+        text: paragraphContent,
+        style: { ...baseText.style, fontSize: 16, lineHeight: 1.4 },
+      };
+
+      const movePlanA = planLayerMoveTransaction(
+        [narrowStack, factoryParagraph],
+        ['factory-para'],
+        'narrow-stack',
+        'inside',
+      );
+      const solvedFactoryPara = movePlanA.nextNodes.find((n) => n.id === 'factory-para') as TextNode;
+      expect(solvedFactoryPara.width).toBeLessThanOrEqual(260);
+      expect(solvedFactoryPara.height).toBeGreaterThan(60);
+      expect(solvedFactoryPara.layoutChild?.heightMode).toBe('hug');
+
+      // Case B: Manually narrowed 220x32 text box holding a long paragraph
+      const manualParagraph: TextNode = {
+        ...baseText,
+        id: 'manual-para',
+        width: 220,
+        height: 32,
+        text: paragraphContent,
+        style: { ...baseText.style, fontSize: 16, lineHeight: 1.4 },
+      };
+      const normalizedManualPara = normalizeChildForFlex(manualParagraph, {
+        fromDifferentParent: true,
+        previousParentMode: 'none',
+        maxMeasureWidth: 260,
+      });
+      // Preserves manual 220px width while expanding height to fit wrapped lines
+      expect(normalizedManualPara.width).toBe(220);
+      expect(normalizedManualPara.layoutChild?.widthMode).toBe('fixed');
+      expect(normalizedManualPara.layoutChild?.heightMode).toBe('hug');
+      expect(normalizedManualPara.height).toBeGreaterThan(60);
+    });
+
+    it('preserves explicit position:absolute and constraints when reparenting an absolute object into Flex or Grid', () => {
+      const targetFlex: FrameNode = {
+        ...createFrameNode(100, 100, 340, 220),
+        id: 'flex-host',
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          gap: 12,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+      const inFlowCard: RectNode = {
+        ...createRectNode(0),
+        id: 'flow-card',
+        parentId: 'flex-host',
+        x: 120,
+        y: 120,
+        width: 200,
+        height: 60,
+      };
+      const pinnedRibbon: RectNode = {
+        ...createRectNode(1),
+        id: 'abs-ribbon',
+        x: 380,
+        y: 120,
+        width: 48,
+        height: 24,
+        layoutChild: {
+          position: 'absolute',
+          constraints: { horizontal: 'right', vertical: 'top' },
+          zIndex: 10,
+        },
+      };
+
+      const plan = planLayerMoveTransaction(
+        [targetFlex, inFlowCard, pinnedRibbon],
+        ['abs-ribbon'],
+        'flex-host',
+        'inside',
+      );
+      expect(plan.moved).toBe(true);
+      const solvedCard = plan.nextNodes.find((n) => n.id === 'flow-card')!;
+      const solvedRibbon = plan.nextNodes.find((n) => n.id === 'abs-ribbon')!;
+
+      expect(solvedRibbon.parentId).toBe('flex-host');
+      expect(solvedRibbon.layoutChild?.position).toBe('absolute');
+      expect(solvedRibbon.layoutChild?.constraints).toEqual({
+        horizontal: 'right',
+        vertical: 'top',
+      });
+      // Pinned to top-right inside padding box: 100 + 340 - 20 - 48 = 372, y = 120
+      expect(solvedRibbon.x).toBe(372);
+      expect(solvedRibbon.y).toBe(120);
+      // In-flow sibling was not pushed or displaced
+      expect(solvedCard.x).toBe(120);
+      expect(solvedCard.y).toBe(120);
+    });
+
+    it('classifies and pins background decorations, floating decorations, and corner badges as position:absolute without disturbing flow siblings', () => {
+      const cardFrame: FrameNode = {
+        ...createFrameNode(100, 100, 320, 220),
+        id: 'profile-card',
+      };
+      // 1. Full-bleed background backdrop decoration covering 100% of the card behind content
+      const bgDeco: RectNode = {
+        ...createRectNode(0),
+        id: 'bg-backdrop',
+        name: 'Background Decoration',
+        parentId: 'profile-card',
+        x: 100,
+        y: 100,
+        width: 320,
+        height: 220,
+      };
+      // 2. Avatar image box at (124, 124, 64x64)
+      const avatar: RectNode = {
+        ...createRectNode(1),
+        id: 'avatar-box',
+        name: 'Avatar',
+        parentId: 'profile-card',
+        x: 124,
+        y: 124,
+        width: 64,
+        height: 64,
+      };
+      // 3. Status notification badge overlapping top-right corner of Avatar at (174, 118, 18x18)
+      const statusBadge: EllipseNode = {
+        ...createEllipseNode(0),
+        id: 'status-badge',
+        name: 'Status Badge',
+        parentId: 'profile-card',
+        x: 174,
+        y: 118,
+        width: 18,
+        height: 18,
+      };
+      // 4. Action button below Avatar at (124, 204, 140x40)
+      const followBtn: RectNode = {
+        ...createRectNode(2),
+        id: 'follow-btn',
+        name: 'Follow Button',
+        parentId: 'profile-card',
+        x: 124,
+        y: 204,
+        width: 140,
+        height: 40,
+      };
+      // 5. Floating corner badge pinned near top-right of card at (356, 116, 48x20)
+      const cornerTag: RectNode = {
+        ...createRectNode(3),
+        id: 'pro-badge',
+        name: 'PRO Badge',
+        parentId: 'profile-card',
+        x: 356,
+        y: 116,
+        width: 48,
+        height: 20,
+      };
+
+      const roles = classifyChildrenFlowRoles(cardFrame, [
+        bgDeco,
+        avatar,
+        statusBadge,
+        followBtn,
+        cornerTag,
+      ]);
+
+      expect(roles.get('bg-backdrop')?.role).toBe('background-decoration');
+      expect(roles.get('status-badge')?.role).toBe('corner-badge');
+      expect(roles.get('pro-badge')?.role).toBe('corner-badge');
+      expect(roles.get('avatar-box')?.isOutOfFlow).toBe(false);
+      expect(roles.get('follow-btn')?.isOutOfFlow).toBe(false);
+
+      const converted = computeFrameModeConversion(
+        [cardFrame, bgDeco, avatar, statusBadge, followBtn, cornerTag],
+        'profile-card',
+        'flex',
+      );
+      expect(converted).not.toBeNull();
+      expect(converted!.detectedDirection).toBe('column');
+      expect(converted!.estimatedGap).toBe(16); // 204 - (124 + 64) = 16
+      expect(converted!.pinnedOutOfFlowIds).toEqual([
+        'bg-backdrop',
+        'status-badge',
+        'pro-badge',
+      ]);
+
+      const byId = new Map(converted!.nextNodes.map((n) => [n.id, n]));
+      // Zero jump on all 5 children (both in-flow and out-of-flow pinned)!
+      expect(byId.get('bg-backdrop')?.x).toBe(100);
+      expect(byId.get('bg-backdrop')?.y).toBe(100);
+      expect(byId.get('bg-backdrop')?.layoutChild?.position).toBe('absolute');
+
+      expect(byId.get('avatar-box')?.x).toBe(124);
+      expect(byId.get('avatar-box')?.y).toBe(124);
+
+      expect(byId.get('status-badge')?.x).toBe(174);
+      expect(byId.get('status-badge')?.y).toBe(118);
+      expect(byId.get('status-badge')?.layoutChild?.position).toBe('absolute');
+
+      expect(byId.get('follow-btn')?.x).toBe(124);
+      expect(byId.get('follow-btn')?.y).toBe(204);
+
+      expect(byId.get('pro-badge')?.x).toBe(356);
+      expect(byId.get('pro-badge')?.y).toBe(116);
+      expect(byId.get('pro-badge')?.layoutChild?.position).toBe('absolute');
+    });
+  });
+
+  describe('2. Zero-Jump Base Conversion (Exact 4-Side Padding, Gap, Alignment & Position Invariance)', () => {
+    it('preserves exact 0px jump for start, center, and end cross-axis alignments even with asymmetric container padding', () => {
+      // Column frame where children are centered around x = 230 inside [100..420] (leftInset = 50, rightInset = 90)
+      const colFrame: FrameNode = {
+        ...createFrameNode(100, 100, 320, 240),
+        id: 'asym-center-col',
+      };
+      const pill: RectNode = {
+        ...createRectNode(0),
+        id: 'pill',
+        parentId: 'asym-center-col',
+        x: 190, // center = 190 + 40 = 230
+        y: 128,
+        width: 80,
+        height: 28,
+      };
+      const cta: RectNode = {
+        ...createRectNode(1),
+        id: 'cta',
+        parentId: 'asym-center-col',
+        x: 150, // center = 150 + 80 = 230
+        y: 176, // gap = 176 - 156 = 20
+        width: 160,
+        height: 44,
+      };
+
+      const res = computeFrameModeConversion([colFrame, pill, cta], 'asym-center-col', 'flex')!;
+      const solvedFrame = res.nextNodes.find((n) => n.id === 'asym-center-col') as FrameNode;
+      const solvedPill = res.nextNodes.find((n) => n.id === 'pill')!;
+      const solvedCta = res.nextNodes.find((n) => n.id === 'cta')!;
+
+      expect(solvedFrame.layout?.alignItems).toBe('center');
+      expect(solvedFrame.layout?.padding).toEqual({
+        top: 28,
+        right: 110,
+        bottom: 120,
+        left: 50,
+      });
+      // Exact 0px jump despite asymmetric left (50) and right (90) insets
+      expect(solvedPill.x).toBe(190);
+      expect(solvedPill.y).toBe(128);
+      expect(solvedCta.x).toBe(150);
+      expect(solvedCta.y).toBe(176);
+
+      // And if container is switched to hug on both axes, its width and height remain 320x240 (0px container jump)
+      const hugFrame: FrameNode = {
+        ...solvedFrame,
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const solvedHug = computeAutoLayoutNodes([hugFrame, solvedPill, solvedCta]);
+      const hugOut = solvedHug.find((n) => n.id === 'asym-center-col')!;
+      expect(hugOut.width).toBe(320);
+      expect(hugOut.height).toBe(240);
+    });
+  });
+
+  describe('3. Automatic Layout Construction Engine, Visual Inspection & Atomic Commit', () => {
+    it('constructs a multi-level nested Auto-Layout hierarchy (Column + 2 nested Rows + pinned badge/backdrop) with 0px visual displacement', () => {
+      const project = createInitialProject();
+      const page = getActivePage(project);
+
+      const card: FrameNode = {
+        ...createFrameNode(100, 100, 360, 260),
+        id: 'feature-card',
+        name: 'Feature Card',
+      };
+      // Background decoration
+      const backdrop: RectNode = {
+        ...createRectNode(0),
+        id: 'card-bg',
+        name: 'Card Backdrop',
+        parentId: 'feature-card',
+        x: 100,
+        y: 100,
+        width: 360,
+        height: 260,
+      };
+      // Header Row items at y = 124 (center-aligned vertically: icon 32x32 at y=124, title 160x24 at y=128)
+      const headerIcon: RectNode = {
+        ...createRectNode(1),
+        id: 'hdr-icon',
+        name: 'Header Icon',
+        parentId: 'feature-card',
+        x: 124,
+        y: 124,
+        width: 32,
+        height: 32,
+      };
+      const headerTitle: RectNode = {
+        ...createRectNode(2),
+        id: 'hdr-title',
+        name: 'Header Title',
+        parentId: 'feature-card',
+        x: 168, // gap = 12
+        y: 128,
+        width: 160,
+        height: 24,
+      };
+      // Overlapping badge on Header Icon at (144, 118, 16x16)
+      const iconBadge: EllipseNode = {
+        ...createEllipseNode(0),
+        id: 'hdr-badge',
+        name: 'Notification Badge',
+        parentId: 'feature-card',
+        x: 144,
+        y: 118,
+        width: 16,
+        height: 16,
+      };
+      // Body block at y = 176 (vertical gap from header [124..156] is 20px)
+      const bodyBlock: RectNode = {
+        ...createRectNode(3),
+        id: 'body-copy',
+        name: 'Body Copy',
+        parentId: 'feature-card',
+        x: 124,
+        y: 176,
+        width: 312,
+        height: 60,
+      };
+      // Footer Row buttons at y = 256 (vertical gap from body [176..236] is 20px)
+      const cancelBtn: RectNode = {
+        ...createRectNode(4),
+        id: 'btn-cancel',
+        name: 'Cancel Button',
+        parentId: 'feature-card',
+        x: 124,
+        y: 256,
+        width: 100,
+        height: 40,
+      };
+      const confirmBtn: RectNode = {
+        ...createRectNode(5),
+        id: 'btn-confirm',
+        name: 'Confirm Button',
+        parentId: 'feature-card',
+        x: 238, // gap = 14
+        y: 256,
+        width: 120,
+        height: 40,
+      };
+
+      const initialNodes: DesignNode[] = [
+        card,
+        backdrop,
+        headerIcon,
+        headerTitle,
+        iconBadge,
+        bodyBlock,
+        cancelBtn,
+        confirmBtn,
+      ];
+      page.document.nodes = initialNodes;
+
+      // 1. Preview & inspect before commit
+      const plan = previewAutoLayoutConstruction(initialNodes, 'feature-card', {
+        allowNestedConstruction: true,
+      });
+      expect(plan).not.toBeNull();
+      expect(plan!.isMultiLevel).toBe(true);
+      expect(plan!.rootMode).toBe('flex');
+      expect(plan!.rootDirection).toBe('column');
+      expect(plan!.rootGap).toBe(20);
+      expect(plan!.synthesizedFrames.length).toBe(2);
+      expect(plan!.pinnedOutOfFlow.map((p) => p.nodeId)).toEqual(['card-bg', 'hdr-badge']);
+
+      // Visual inspection MUST pass with 0px displacement across all 7 children!
+      expect(plan!.visualInspection.passed).toBe(true);
+      expect(plan!.visualInspection.maxDisplacementPx).toBe(0);
+      expect(plan!.visualInspection.zeroJumpNodeCount).toBe(7);
+      expect(plan!.visualInspection.totalInspectedNodeCount).toBe(7);
+      expect(plan!.visualInspection.containerBoundsStable).toBe(true);
+      expect(plan!.visualInspection.noUnintendedOverlaps).toBe(true);
+
+      // 2. Commit atomically via Native Command Engine and verify 1-step Undo/Redo
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+      const payload = buildAutoLayoutConstructionReplacementPayload(initialNodes, plan!);
+
+      const commitRes = client.replaceNodes(
+        [...payload.removeIds],
+        [...payload.insertNodes],
+        'Construct multi-level Auto-Layout',
+        [...payload.selectIds],
+      );
+      expect(commitRes.status).toBe('applied');
+      expect(store.getSnapshot().editorState.past.length).toBe(1);
+
+      const committedNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      expect(committedNodes.length).toBe(initialNodes.length + 2);
+      const headerRowFrame = plan!.synthesizedFrames[0];
+      const footerRowFrame = plan!.synthesizedFrames[1];
+      expect(committedNodes.find((n) => n.id === 'hdr-icon')?.parentId).toBe(headerRowFrame.id);
+      expect(committedNodes.find((n) => n.id === 'hdr-title')?.parentId).toBe(headerRowFrame.id);
+      expect(committedNodes.find((n) => n.id === 'btn-cancel')?.parentId).toBe(footerRowFrame.id);
+      expect(committedNodes.find((n) => n.id === 'btn-confirm')?.parentId).toBe(footerRowFrame.id);
+
+      // 1 Undo restores the exact original 8 Freeform nodes
+      expect(client.undo().status).toBe('applied');
+      const undoneNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      expect(undoneNodes.length).toBe(initialNodes.length);
+      expect(undoneNodes.find((n) => n.id === 'feature-card')?.layout).toBeUndefined();
+      expect(undoneNodes.find((n) => n.id === 'hdr-icon')?.parentId).toBe('feature-card');
+    });
+
+    it('recognizes a 2x2 uniform Freeform card arrangement as a 2-column CSS Grid with 0px visual displacement', () => {
+      const gridBox: FrameNode = {
+        ...createFrameNode(50, 50, 360, 260),
+        id: 'bento-freeform',
+      };
+      // 2x2 grid inside 20px padding, 20px columnGap, 20px rowGap: each card 150x100
+      const c1: RectNode = {
+        ...createRectNode(0),
+        id: 'g1',
+        parentId: 'bento-freeform',
+        x: 70,
+        y: 70,
+        width: 150,
+        height: 100,
+      };
+      const c2: RectNode = {
+        ...createRectNode(1),
+        id: 'g2',
+        parentId: 'bento-freeform',
+        x: 240,
+        y: 70,
+        width: 150,
+        height: 100,
+      };
+      const c3: RectNode = {
+        ...createRectNode(2),
+        id: 'g3',
+        parentId: 'bento-freeform',
+        x: 70,
+        y: 190,
+        width: 150,
+        height: 100,
+      };
+      const c4: RectNode = {
+        ...createRectNode(3),
+        id: 'g4',
+        parentId: 'bento-freeform',
+        x: 240,
+        y: 190,
+        width: 150,
+        height: 100,
+      };
+
+      const plan = planAutoLayoutConstruction([gridBox, c1, c2, c3, c4], 'bento-freeform')!;
+      expect(plan.rootMode).toBe('grid');
+      expect(plan.gridColumns).toBe(2);
+      expect(plan.columnGap).toBe(20);
+      expect(plan.rowGap).toBe(20);
+      expect(plan.visualInspection.passed).toBe(true);
+      expect(plan.visualInspection.maxDisplacementPx).toBe(0);
+    });
+
+    it('flags visual inspection warnings when a forced layout shifts a layer beyond the displacement tolerance', () => {
+      const container: FrameNode = {
+        ...createFrameNode(0, 0, 300, 200),
+        id: 'warn-box',
+      };
+      const childA: RectNode = {
+        ...createRectNode(0),
+        id: 'a',
+        name: 'Card A',
+        parentId: 'warn-box',
+        x: 20,
+        y: 20,
+        width: 100,
+        height: 50,
+      };
+      const shiftedChildA: RectNode = {
+        ...childA,
+        x: 45, // shifted 25px right
+      };
+
+      const report = inspectAutoLayoutConstruction(
+        container,
+        [childA],
+        [container, shiftedChildA],
+        4,
+      );
+      expect(report.passed).toBe(false);
+      expect(report.maxDisplacementPx).toBe(25);
+      expect(report.warnings.length).toBeGreaterThan(0);
+      expect(report.warnings[0]).toContain('Card A');
+    });
+
+    it('renders AutoLayoutConstructionPreviewCard with visual inspection status and triggers preview, commit, and cancel callbacks', () => {
+      const card: FrameNode = {
+        ...createFrameNode(0, 0, 300, 200),
+        id: 'ui-card',
+        name: 'UI Card',
+      };
+      const item1: RectNode = {
+        ...createRectNode(0),
+        id: 'i1',
+        parentId: 'ui-card',
+        x: 20,
+        y: 20,
+        width: 100,
+        height: 40,
+      };
+      const item2: RectNode = {
+        ...createRectNode(1),
+        id: 'i2',
+        parentId: 'ui-card',
+        x: 20,
+        y: 76,
+        width: 100,
+        height: 40,
+      };
+
+      const plan = planAutoLayoutConstruction([card, item1, item2], 'ui-card')!;
+
+      const previewCalls: Array<{ id: string; nested?: boolean }> = [];
+      const committedPlans: unknown[] = [];
+      let cancelledCount = 0;
+
+      interface VNodeLike {
+        type?: unknown;
+        props?: Record<string, unknown> & { children?: unknown };
+      }
+
+      const collectByTestId = (
+        node: unknown,
+        testId: string,
+        out: VNodeLike[] = [],
+      ): VNodeLike[] => {
+        if (!node || typeof node !== 'object') return out;
+        if (Array.isArray(node)) {
+          for (const item of node) collectByTestId(item, testId, out);
+          return out;
+        }
+        const vnode = node as VNodeLike;
+        if (vnode.props?.['data-testid'] === testId) out.push(vnode);
+        if (typeof vnode.type === 'function') {
+          const rendered = (vnode.type as (props: Record<string, unknown>) => unknown)(
+            vnode.props ?? {},
+          );
+          collectByTestId(rendered, testId, out);
+          return out;
+        }
+        if (vnode.props?.children !== undefined) {
+          collectByTestId(vnode.props.children, testId, out);
+        }
+        return out;
+      };
+
+      const activeVNode = h(AutoLayoutConstructionPreviewCard, {
+        containerId: 'ui-card',
+        plan,
+        allowNestedConstruction: true,
+        onPreview: (id, opts) => previewCalls.push({ id, nested: opts?.allowNestedConstruction }),
+        onCommit: (p) => committedPlans.push(p),
+        onCancel: () => {
+          cancelledCount += 1;
+        },
+      });
+
+      const badge = collectByTestId(activeVNode, 'autolayout-visual-status-badge')[0];
+      expect(badge?.props?.children).toBe('ZERO JUMP · PASS');
+
+      const flatBtn = collectByTestId(activeVNode, 'autolayout-depth-flat-btn')[0];
+      (flatBtn?.props?.onClick as () => void)();
+      expect(previewCalls).toEqual([{ id: 'ui-card', nested: false }]);
+
+      const commitBtn = collectByTestId(activeVNode, 'autolayout-commit-btn')[0];
+      (commitBtn?.props?.onClick as () => void)();
+      expect(committedPlans).toHaveLength(1);
+
+      const cancelBtn = collectByTestId(activeVNode, 'autolayout-cancel-btn')[0];
+      (cancelBtn?.props?.onClick as () => void)();
+      expect(cancelledCount).toBe(1);
+    });
+  });
+});

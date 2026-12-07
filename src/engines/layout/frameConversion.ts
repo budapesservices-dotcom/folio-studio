@@ -8,6 +8,7 @@ import type {
   NodePadding,
 } from '../../core/document/types';
 import {
+  classifyChildrenFlowRoles,
   isOutOfFlowPosition,
   normalizeChildForFlex,
   normalizeChildForFreeform,
@@ -26,6 +27,7 @@ export interface FrameModeConversionResult {
   readonly detectedDirection: LayoutDirection;
   readonly estimatedGap: number;
   readonly childOrderIds: string[];
+  readonly pinnedOutOfFlowIds?: readonly string[];
 }
 
 export type AutoLayoutNodesSolver = (
@@ -85,9 +87,16 @@ export interface InferredPaddingAndAlignment {
 /**
  * Infers non-jumping container `padding` and cross-axis `alignItems` from the
  * actual visual placement of in-flow children inside a Freeform frame.
- * When any child lies outside the container's bounds, falls back to standard
- * 16px padding and `'start'` alignment so out-of-bounds layers are pulled cleanly
- * into the container's top-left content box.
+ * When all in-flow children lie inside the container's bounds:
+ * - For >= 2 children, all 4 visual insets (`top`, `right`, `bottom`, `left`)
+ *   match the children's bounding box so `start`, `center`, and `end` cross-axis
+ *   alignments and `hug` container sizing produce a 0px positional jump.
+ * - For a single child inside bounds, `left` and `top` match the child's exact
+ *   inset (0px jump at `start` alignment) while keeping symmetric `right`/`bottom`
+ *   headroom so 9-box alignment remains interactive.
+ * - When any child lies outside the container's bounds, falls back to standard
+ *   16px padding and `'start'` alignment so out-of-bounds layers are pulled cleanly
+ *   into the container's top-left content box.
  */
 export function inferFreeformFlexPaddingAndAlignment(
   container: DesignNode,
@@ -169,57 +178,24 @@ export function inferFreeformFlexPaddingAndAlignment(
     };
   }
 
-  let padLeft: number;
-  let padRight: number;
-  let padTop: number;
-  let padBottom: number;
-
-  if (isRow) {
-    padLeft = leftInset;
-    padRight = Math.min(leftInset, rightInset);
-    if (inferredAlign === 'center') {
-      if (Math.abs(topInset - bottomInset) <= 4) {
-        const sym = Math.min(topInset, bottomInset);
-        padTop = sym;
-        padBottom = sym;
-      } else {
-        padTop = topInset;
-        padBottom = bottomInset;
-      }
-    } else if (inferredAlign === 'end') {
-      padBottom = bottomInset;
-      padTop = Math.min(topInset, bottomInset);
-    } else {
-      padTop = topInset;
-      padBottom = Math.min(topInset, bottomInset);
-    }
-  } else {
-    padTop = topInset;
-    padBottom = Math.min(topInset, bottomInset);
-    if (inferredAlign === 'center') {
-      if (Math.abs(leftInset - rightInset) <= 4) {
-        const sym = Math.min(leftInset, rightInset);
-        padLeft = sym;
-        padRight = sym;
-      } else {
-        padLeft = leftInset;
-        padRight = rightInset;
-      }
-    } else if (inferredAlign === 'end') {
-      padRight = rightInset;
-      padLeft = Math.min(leftInset, rightInset);
-    } else {
-      padLeft = leftInset;
-      padRight = Math.min(leftInset, rightInset);
-    }
+  if (orderedChildren.length === 1) {
+    return {
+      padding: {
+        top: Math.max(0, topInset),
+        right: Math.max(0, Math.min(leftInset, rightInset)),
+        bottom: Math.max(0, Math.min(topInset, bottomInset)),
+        left: Math.max(0, leftInset),
+      },
+      alignItems: 'start',
+    };
   }
 
   return {
     padding: {
-      top: Math.max(0, padTop),
-      right: Math.max(0, padRight),
-      bottom: Math.max(0, padBottom),
-      left: Math.max(0, padLeft),
+      top: Math.max(0, topInset),
+      right: Math.max(0, rightInset),
+      bottom: Math.max(0, bottomInset),
+      left: Math.max(0, leftInset),
     },
     alignItems: inferredAlign,
   };
@@ -246,19 +222,19 @@ export function computeFrameModeConversionWithSolver(
     ? { ...existingLayout.padding }
     : { ...DEFAULT_CONVERSION_PADDING };
 
-  const rawDirectChildren = nodes.filter(
-    (n) =>
-      n.parentId === containerId &&
-      n.visible &&
-      n.onCanvas !== false &&
-      !isOutOfFlowPosition(n.layoutChild?.position),
+  const allVisibleDirectChildren = nodes.filter(
+    (n) => n.parentId === containerId && n.visible && n.onCanvas !== false,
   );
 
   if (targetMode === 'none') {
     const solvedBefore =
       previousMode !== 'none' ? solveNodes(nodes, containerId, tokens) : nodes;
     const solvedById = new Map(solvedBefore.map((n) => [n.id, n]));
-    const directChildIds = new Set(rawDirectChildren.map((c) => c.id));
+    const flowChildIds = new Set(
+      allVisibleDirectChildren
+        .filter((c) => !isOutOfFlowPosition(c.layoutChild?.position))
+        .map((c) => c.id),
+    );
 
     const nextNodes = nodes.map((node) => {
       if (node.id === containerId) {
@@ -275,7 +251,7 @@ export function computeFrameModeConversionWithSolver(
           },
         };
       }
-      if (directChildIds.has(node.id) && previousMode !== 'none') {
+      if (flowChildIds.has(node.id) && previousMode !== 'none') {
         return normalizeChildForFreeform(node, solvedById.get(node.id));
       }
       return solvedById.get(node.id) ?? node;
@@ -285,8 +261,44 @@ export function computeFrameModeConversionWithSolver(
       nextNodes,
       detectedDirection: existingLayout?.direction ?? 'column',
       estimatedGap: existingLayout?.gap ?? 12,
-      childOrderIds: rawDirectChildren.map((c) => c.id),
+      childOrderIds: [...flowChildIds],
+      pinnedOutOfFlowIds: [],
     };
+  }
+
+  const isConvertingFromFreeform = !existingLayout || existingLayout.mode === 'none';
+
+  // Classify background decorations, floating decorations, and corner/overlay badges
+  // when converting from Freeform so they are pinned as position:'absolute' at their
+  // exact visual coordinates instead of jumping into the 1D Flex/Grid flow.
+  const flowRoleByChildId = isConvertingFromFreeform
+    ? classifyChildrenFlowRoles(container, allVisibleDirectChildren)
+    : new Map<string, { isOutOfFlow: boolean }>(
+        allVisibleDirectChildren.map((c) => [
+          c.id,
+          { isOutOfFlow: isOutOfFlowPosition(c.layoutChild?.position) },
+        ]),
+      );
+
+  const pinnedOutOfFlowById = new Map<string, DesignNode>();
+  const rawDirectChildren: DesignNode[] = [];
+
+  for (const child of allVisibleDirectChildren) {
+    const roleInfo = flowRoleByChildId.get(child.id);
+    if (roleInfo?.isOutOfFlow) {
+      const pinnedChild: DesignNode = isOutOfFlowPosition(child.layoutChild?.position)
+        ? child
+        : {
+            ...child,
+            layoutChild: {
+              ...(child.layoutChild ?? {}),
+              position: 'absolute',
+            },
+          };
+      pinnedOutOfFlowById.set(child.id, pinnedChild);
+    } else {
+      rawDirectChildren.push(child);
+    }
   }
 
   const preliminaryInnerWidth = Math.max(
@@ -294,7 +306,7 @@ export function computeFrameModeConversionWithSolver(
     container.width - basePadding.left - basePadding.right,
   );
 
-  // Normalize direct children BEFORE detecting axis, sorting visual order, and estimating
+  // Normalize direct in-flow children BEFORE detecting axis, sorting visual order, and estimating
   // gap/padding/alignment so oversized 560x100 default text nodes do not skew conversion.
   const normalizedDirectChildren = rawDirectChildren.map((child) =>
     targetMode === 'flex'
@@ -312,8 +324,6 @@ export function computeFrameModeConversionWithSolver(
   let detectedDirection: LayoutDirection = existingLayout?.direction ?? 'column';
   let estimatedGap = existingLayout?.gap ?? 12;
   const orderedChildren = [...normalizedDirectChildren];
-
-  const isConvertingFromFreeform = !existingLayout || existingLayout.mode === 'none';
 
   if (targetMode === 'flex' && isConvertingFromFreeform && orderedChildren.length >= 2) {
     const centersX = orderedChildren.map((c) => c.x + c.width / 2);
@@ -355,7 +365,12 @@ export function computeFrameModeConversionWithSolver(
   }
 
   let resolvedGridPadding = basePadding;
-  if (targetMode === 'grid' && isConvertingFromFreeform && !hasCustomPadding(existingLayout?.padding) && orderedChildren.length > 0) {
+  if (
+    targetMode === 'grid' &&
+    isConvertingFromFreeform &&
+    !hasCustomPadding(existingLayout?.padding) &&
+    orderedChildren.length > 0
+  ) {
     const minX = Math.min(...orderedChildren.map((c) => c.x));
     const minY = Math.min(...orderedChildren.map((c) => c.y));
     const maxRight = Math.max(...orderedChildren.map((c) => c.x + c.width));
@@ -415,13 +430,18 @@ export function computeFrameModeConversionWithSolver(
           padding: resolvedGridPadding,
         };
 
-  // Reorder direct children slots in-place so visual order becomes DOM/AST order
+  // Reorder direct in-flow children slots in-place so visual order becomes DOM/AST order,
+  // while preserving out-of-flow pinned children at their exact Z-order slots.
   const orderedIds = orderedChildren.map((c) => c.id);
   const orderedSet = new Set(orderedIds);
   let childInsertCursor = 0;
   const reorderedWithLayout: DesignNode[] = nodes.map((node) => {
     if (node.id === containerId) {
       return { ...node, layout: nextLayout };
+    }
+    const pinnedOutOfFlow = pinnedOutOfFlowById.get(node.id);
+    if (pinnedOutOfFlow) {
+      return pinnedOutOfFlow;
     }
     if (orderedSet.has(node.id)) {
       const replacement = orderedChildren[childInsertCursor] ?? node;
@@ -434,6 +454,13 @@ export function computeFrameModeConversionWithSolver(
   const solvedNodes = solveNodes(reorderedWithLayout, containerId, tokens);
   const normalizedById = new Map(orderedChildren.map((c) => [c.id, c]));
   const finalNodes = solvedNodes.map((node) => {
+    const pinnedOutOfFlow = pinnedOutOfFlowById.get(node.id);
+    if (pinnedOutOfFlow && pinnedOutOfFlow.layoutChild !== node.layoutChild) {
+      return {
+        ...node,
+        layoutChild: pinnedOutOfFlow.layoutChild,
+      };
+    }
     const normalizedChild = normalizedById.get(node.id);
     if (normalizedChild && normalizedChild.layoutChild !== node.layoutChild) {
       return {
@@ -449,5 +476,6 @@ export function computeFrameModeConversionWithSolver(
     detectedDirection: nextLayout.direction,
     estimatedGap: nextLayout.gap,
     childOrderIds: orderedIds,
+    pinnedOutOfFlowIds: [...pinnedOutOfFlowById.keys()],
   };
 }
