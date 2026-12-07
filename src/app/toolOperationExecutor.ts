@@ -42,7 +42,10 @@ import {
   stripUndefinedEntries,
   type WorkspaceCommandClient,
 } from './mainCanvasCommandClient';
-import { planLayerMoveTransaction } from '../engines/layout/reparentingTransaction';
+import {
+  formatManualTextOverflowNotice,
+  planLayerMoveTransaction,
+} from '../engines/layout/reparentingTransaction';
 
 export type SupportedToolOperationKind = ValidatedToolOperationPayload['kind'];
 
@@ -766,6 +769,7 @@ export function createToolOperationExecutor(options: ToolOperationExecutorOption
     const opCommandIndex = new Map<number, number>();
     const opMutationKind = new Map<number, MutationCommitKind>();
     const opHydrationSkipReason = new Map<number, string>();
+    const opNoticeMessage = new Map<number, string>();
 
     for (let i = 0; i < validatedOps.length; i += 1) {
       const validated = validatedOps[i];
@@ -914,7 +918,12 @@ export function createToolOperationExecutor(options: ToolOperationExecutorOption
             [payload.nodeId],
             payload.targetId,
             payload.position,
+            options.commandClient.getDesignTokens?.(),
           );
+          const overflowNotice = formatManualTextOverflowNotice(plan.overflowIssues);
+          if (overflowNotice) {
+            opNoticeMessage.set(i, overflowNotice);
+          }
           const envelope = options.commandClient.createEnvelope(
             'layer.move',
             { kind: 'document', address: astView.address },
@@ -1034,6 +1043,10 @@ export function createToolOperationExecutor(options: ToolOperationExecutorOption
         case 'move-layer': {
           if (mutationKind && commandResult?.status === 'applied') {
             options.shell.onCanvasMutationCommitted?.(mutationKind);
+            const moveNotice = opNoticeMessage.get(i);
+            if (moveNotice) {
+              options.shell.onNotice?.(moveNotice);
+            }
           }
           reports.push({
             operationId: validated.operationId,

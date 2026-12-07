@@ -5,6 +5,7 @@ import {
   type LayerDropPosition,
 } from '../../core/document/layers';
 import { classifyNodeChange } from '../../core/document/nodeChanges';
+import { resolveNodeWithTokens } from '../../core/document/tokens';
 import type {
   DesignNode,
   DesignTokenCollection,
@@ -12,10 +13,13 @@ import type {
 } from '../../core/document/types';
 import { applyAutoLayoutToNodes } from './autoLayout';
 import {
+  applySafeManualTextOverflowHandling,
   applySolvedGeometryToNode,
+  detectManualTextContentOverflow,
   normalizeChildForFlex,
   normalizeChildForFreeform,
   normalizeChildForGrid,
+  type ManualTextContentOverflow,
 } from './childNormalization';
 
 export interface LayerMoveTransactionPlan {
@@ -25,6 +29,24 @@ export interface LayerMoveTransactionPlan {
   readonly targetContainerId: string | undefined;
   readonly nextNodes: DesignNode[];
   readonly updatedNodes: DesignNode[];
+  readonly overflowIssues: readonly ManualTextContentOverflow[];
+}
+
+export function formatManualTextOverflowNotice(
+  issues: readonly ManualTextContentOverflow[],
+): string | null {
+  if (issues.length === 0) return null;
+  const first = issues[0];
+  const clippedAny = issues.some((issue) => issue.containerClipsOverflow);
+  const label =
+    issues.length === 1
+      ? `"${first.nodeName}" (${Math.round(first.manualWidth)}×${Math.round(first.manualHeight)}px)`
+      : `${issues.length} text layers`;
+  const contentLabel = `${Math.round(first.contentWidth)}×${Math.round(first.contentHeight)}px`;
+  if (clippedAny) {
+    return `${label} exceeds "${first.containerName}" content area (${contentLabel}). Preserved manual size and set container overflow to visible to prevent clipping.`;
+  }
+  return `${label} exceeds "${first.containerName}" content area (${contentLabel}). Preserved manual size without shrinking.`;
 }
 
 function getValidParentId(
@@ -57,6 +79,7 @@ function hasAutoLayoutInAncestry(
  * Pure deterministic planner for layer reorder and reparenting operations.
  * Computes the reordered layer hierarchy, normalizes children entering Flex/Grid/Freeform
  * containers, preserves visual coordinates for layers leaving Auto-Layout containers,
+ * detects manual text overflow against Flex content areas without silently clipping,
  * and solves Auto-Layout across both source and target containers so callers can commit
  * `[layer.move / layer.move-many, node.update-many]` in ONE atomic Native Command transaction.
  */
@@ -79,6 +102,7 @@ export function planLayerMoveTransaction(
       targetContainerId: undefined,
       nextNodes: [...nodes],
       updatedNodes: [],
+      overflowIssues: [],
     };
   }
 
@@ -118,6 +142,7 @@ export function planLayerMoveTransaction(
       targetContainerId: undefined,
       nextNodes: [...nodes],
       updatedNodes: [],
+      overflowIssues: [],
     };
   }
 
@@ -151,14 +176,17 @@ export function planLayerMoveTransaction(
       targetContainerId,
       nextNodes: reordered,
       updatedNodes: [],
+      overflowIssues: [],
     };
   }
 
   // Solve pre-move Auto-Layout so any layer reparented out of a Flex/Grid container
-  // retains its exact pre-move visual coordinates and dimensions.
-  const solvedBefore = sourceHasAutoLayout
-    ? applyAutoLayoutToNodes(nodes, undefined, tokens)
-    : [...nodes];
+  // retains its exact pre-move visual coordinates and dimensions, and nested target
+  // Flex containers have accurate pre-move solved dimensions.
+  const solvedBefore =
+    sourceHasAutoLayout || targetHasAutoLayout
+      ? applyAutoLayoutToNodes(nodes, undefined, tokens)
+      : [...nodes];
   const solvedBeforeById = new Map(solvedBefore.map((node) => [node.id, node]));
 
   const rootIdSet = new Set(rootIds);
@@ -176,18 +204,34 @@ export function planLayerMoveTransaction(
     }
   }
 
-  const targetParent = targetContainerId ? beforeById.get(targetContainerId) : undefined;
-  const targetMode: LayoutMode = targetParent?.layout?.mode ?? 'none';
-  const targetInnerWidth = targetParent
+  const targetParentRaw = targetContainerId
+    ? solvedBeforeById.get(targetContainerId) ?? beforeById.get(targetContainerId)
+    : undefined;
+  const resolvedTargetParent =
+    targetParentRaw && tokens && targetParentRaw.tokenBindings
+      ? resolveNodeWithTokens(targetParentRaw, tokens)
+      : targetParentRaw;
+  const targetMode: LayoutMode = resolvedTargetParent?.layout?.mode ?? 'none';
+  const targetInnerWidth = resolvedTargetParent
     ? Math.max(
         1,
-        targetParent.width -
-          (targetParent.layout?.padding.left ?? 0) -
-          (targetParent.layout?.padding.right ?? 0),
+        resolvedTargetParent.width -
+          (resolvedTargetParent.layout?.padding.left ?? 0) -
+          (resolvedTargetParent.layout?.padding.right ?? 0),
+      )
+    : undefined;
+  const targetInnerHeight = resolvedTargetParent
+    ? Math.max(
+        1,
+        resolvedTargetParent.height -
+          (resolvedTargetParent.layout?.padding.top ?? 0) -
+          (resolvedTargetParent.layout?.padding.bottom ?? 0),
       )
     : undefined;
 
-  const normalizedNodes: DesignNode[] = reordered.map((node) => {
+  const overflowIssues: ManualTextContentOverflow[] = [];
+
+  let normalizedNodes: DesignNode[] = reordered.map((node) => {
     if (rootIdSet.has(node.id)) {
       const beforeNode = beforeById.get(node.id)!;
       const oldParentId = getValidParentId(beforeNode, beforeById);
@@ -205,11 +249,34 @@ export function planLayerMoveTransaction(
       );
 
       if (targetMode === 'flex') {
-        return normalizeChildForFlex(baseCandidate, {
+        const resolvedCandidate =
+          baseCandidate.type === 'text' && tokens && baseCandidate.tokenBindings
+            ? resolveNodeWithTokens(baseCandidate, tokens)
+            : baseCandidate;
+        const measureStyleOverride =
+          resolvedCandidate.type === 'text' ? resolvedCandidate.style : undefined;
+        const normalized = normalizeChildForFlex(baseCandidate, {
           fromDifferentParent,
           previousParentMode: oldMode,
           maxMeasureWidth: targetInnerWidth,
+          measureStyleOverride,
         });
+        if (
+          resolvedTargetParent &&
+          targetInnerWidth !== undefined &&
+          targetInnerHeight !== undefined
+        ) {
+          const overflow = detectManualTextContentOverflow(
+            normalized,
+            resolvedTargetParent,
+            targetInnerWidth,
+            targetInnerHeight,
+          );
+          if (overflow) {
+            overflowIssues.push(overflow);
+          }
+        }
+        return normalized;
       }
       if (targetMode === 'grid') {
         return normalizeChildForGrid(baseCandidate, {
@@ -238,6 +305,20 @@ export function planLayerMoveTransaction(
 
     return node;
   });
+
+  // If any manually-sized text child cannot fit inside a clipping Flex container,
+  // disable silent clipping on the target container within the SAME atomic transaction
+  // so the manual size is preserved, text stays visible, and a single Undo reverts both.
+  if (
+    targetContainerId &&
+    overflowIssues.some((issue) => issue.containerClipsOverflow)
+  ) {
+    normalizedNodes = normalizedNodes.map((node) =>
+      node.id === targetContainerId
+        ? applySafeManualTextOverflowHandling(node)
+        : node,
+    );
+  }
 
   // Solve Auto-Layout across all containers (both source containers that lost children
   // and target containers that gained or reordered children).
@@ -275,5 +356,6 @@ export function planLayerMoveTransaction(
     targetContainerId,
     nextNodes: finalNodes,
     updatedNodes,
+    overflowIssues,
   };
 }

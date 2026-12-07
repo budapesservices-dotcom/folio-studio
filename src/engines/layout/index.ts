@@ -15,12 +15,16 @@ export {
 export {
   isOutOfFlowPosition,
   hasExplicitChildSizing,
+  doesContainerClipOverflow,
+  detectManualTextContentOverflow,
+  applySafeManualTextOverflowHandling,
   classifyChildrenFlowRoles,
   normalizeChildForFlex,
   normalizeChildForGrid,
   normalizeChildForFreeform,
   applySolvedGeometryToNode,
   type ChildFlowClassification,
+  type ManualTextContentOverflow,
   type NormalizeChildForFlexOptions,
   type NormalizeChildForGridOptions,
   type OutOfFlowClassificationRole,
@@ -37,6 +41,7 @@ export {
 
 export {
   planLayerMoveTransaction,
+  formatManualTextOverflowNotice,
   type LayerMoveTransactionPlan,
 } from './reparentingTransaction';
 

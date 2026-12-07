@@ -463,12 +463,16 @@ function solveFlexContainer(
   const mainAvailable = isRow ? innerWidth : innerHeight;
   const crossAvailable = isRow ? innerHeight : innerWidth;
 
+  const containerWidthMode = container.layoutChild?.widthMode ?? 'fixed';
+  const containerHeightMode = container.layoutChild?.heightMode ?? 'fixed';
+
   interface FlexItem {
     node: DesignNode;
     mainSize: number;
     crossSize: number;
     isFillMain: boolean;
     isFillCross: boolean;
+    isTextWidthHug: boolean;
     isTextHeightHug: boolean;
     initialResolvedWidth: number;
     grow: number;
@@ -534,6 +538,7 @@ function solveFlexContainer(
       crossSize: isRow ? baseHeight : baseWidth,
       isFillMain,
       isFillCross,
+      isTextWidthHug,
       isTextHeightHug,
       initialResolvedWidth: baseWidth,
       grow,
@@ -577,6 +582,52 @@ function solveFlexContainer(
         item.mainSize = isRow
           ? clampSize(share, cfg?.minWidth, cfg?.maxWidth)
           : clampSize(share, cfg?.minHeight, cfg?.maxHeight);
+      }
+    }
+
+    // In a fixed-width horizontal nowrap Flex container, width-hug text items that share a
+    // row with siblings should wrap inside the remaining content width rather than overflowing
+    // past the container's right padding.
+    if (isRow && !wrap && containerWidthMode !== 'hug') {
+      const preShrinkMainSum = line.reduce((sum, item) => sum + item.mainSize, 0) + totalGaps;
+      if (preShrinkMainSum > mainAvailable + 0.5) {
+        const hugTextItems = line.filter(
+          (item) => item.isTextWidthHug && !item.isFillMain && item.node.type === 'text',
+        );
+        if (hugTextItems.length > 0) {
+          const nonHugTextMain = line.reduce(
+            (sum, item) =>
+              sum + (item.isTextWidthHug && !item.isFillMain ? 0 : item.mainSize),
+            0,
+          );
+          const remainingForHugText = Math.max(0, mainAvailable - nonHugTextMain - totalGaps);
+          const totalHugNatural = hugTextItems.reduce((sum, item) => sum + item.mainSize, 0);
+          if (remainingForHugText > 0 && totalHugNatural > remainingForHugText + 0.5) {
+            for (const item of hugTextItems) {
+              if (item.node.type !== 'text') continue;
+              const cfg = item.node.layoutChild;
+              const proportional = (remainingForHugText * item.mainSize) / totalHugNatural;
+              const allocatedW = clampSize(
+                Math.max(1, proportional),
+                cfg?.minWidth,
+                cfg?.maxWidth,
+              );
+              const wrapped = measureTextIntrinsicBounds(item.node.text, {
+                ...item.node.style,
+                maxWidth: allocatedW,
+              });
+              item.mainSize = clampSize(
+                Math.min(allocatedW, wrapped.width),
+                cfg?.minWidth,
+                cfg?.maxWidth,
+              );
+              item.initialResolvedWidth = item.mainSize;
+              if (item.isTextHeightHug && !item.isFillCross) {
+                item.crossSize = clampSize(wrapped.height, cfg?.minHeight, cfg?.maxHeight);
+              }
+            }
+          }
+        }
       }
     }
 
@@ -674,8 +725,6 @@ function solveFlexContainer(
   }
 
   // Hug-contents (Fit Content) resizing on the container itself from in-flow children
-  const containerWidthMode = container.layoutChild?.widthMode ?? 'fixed';
-  const containerHeightMode = container.layoutChild?.heightMode ?? 'fixed';
   const totalCrossUsed = Math.max(0, crossCursor - (lines.length > 0 ? crossGap : 0));
 
   let nextContainerW = container.width;

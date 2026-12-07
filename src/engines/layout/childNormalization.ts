@@ -1,3 +1,4 @@
+import { isShapeContainerNode } from '../../core/document/layers';
 import type {
   DesignNode,
   LayoutMode,
@@ -249,6 +250,112 @@ export interface NormalizeChildForFlexOptions {
   readonly previousParentMode?: LayoutMode;
   /** Optional inner content width of the target Flex container for text wrapping measurement. */
   readonly maxMeasureWidth?: number;
+  /** Optional token-resolved text style used strictly for measurement without mutating literal node style. */
+  readonly measureStyleOverride?: Extract<DesignNode, { type: 'text' }>['style'];
+}
+
+export interface ManualTextContentOverflow {
+  readonly nodeId: string;
+  readonly nodeName: string;
+  readonly containerId: string;
+  readonly containerName: string;
+  readonly manualWidth: number;
+  readonly manualHeight: number;
+  readonly contentWidth: number;
+  readonly contentHeight: number;
+  readonly overflowsWidth: boolean;
+  readonly overflowsHeight: boolean;
+  readonly containerClipsOverflow: boolean;
+}
+
+/**
+ * Checks whether a container clips overflowing descendants (via explicit `layout.overflow`
+ * or `clipContent`), so callers can detect silent clipping of manually-sized children.
+ */
+export function doesContainerClipOverflow(container: DesignNode): boolean {
+  if (container.layout?.overflow) {
+    return container.layout.overflow !== 'visible';
+  }
+  if (container.type === 'frame') {
+    return container.clipContent !== false;
+  }
+  if (isShapeContainerNode(container)) {
+    return container.clipContent === true;
+  }
+  return false;
+}
+
+/**
+ * Detects when an in-flow, manually-sized TextNode cannot fit inside a Flex container's
+ * content area without overflow or visual clipping (ignoring axes where the container hugs
+ * its children and will automatically expand).
+ */
+export function detectManualTextContentOverflow(
+  node: DesignNode,
+  container: DesignNode,
+  contentWidth: number,
+  contentHeight: number,
+): ManualTextContentOverflow | null {
+  if (node.type !== 'text') return null;
+  if (isOutOfFlowPosition(node.layoutChild?.position)) return null;
+  if (!container.layout || container.layout.mode !== 'flex') return null;
+
+  const childWidthMode = node.layoutChild?.widthMode ?? 'fixed';
+  const childHeightMode = node.layoutChild?.heightMode ?? 'fixed';
+  const containerWidthMode = container.layoutChild?.widthMode ?? 'fixed';
+  const containerHeightMode = container.layoutChild?.heightMode ?? 'fixed';
+
+  const overflowsWidth =
+    childWidthMode === 'fixed' &&
+    containerWidthMode !== 'hug' &&
+    node.width > contentWidth + 0.5;
+  const overflowsHeight =
+    childHeightMode === 'fixed' &&
+    containerHeightMode !== 'hug' &&
+    node.height > contentHeight + 0.5;
+
+  if (!overflowsWidth && !overflowsHeight) {
+    return null;
+  }
+
+  return {
+    nodeId: node.id,
+    nodeName: node.name,
+    containerId: container.id,
+    containerName: container.name,
+    manualWidth: Math.round(node.width * 100) / 100,
+    manualHeight: Math.round(node.height * 100) / 100,
+    contentWidth: Math.round(contentWidth * 100) / 100,
+    contentHeight: Math.round(contentHeight * 100) / 100,
+    overflowsWidth,
+    overflowsHeight,
+    containerClipsOverflow: doesContainerClipOverflow(container),
+  };
+}
+
+/**
+ * Safely disables silent clipping on a Flex container when a manually-sized text child
+ * cannot fit inside its content area, preserving the child's manual size and visibility.
+ */
+export function applySafeManualTextOverflowHandling(container: DesignNode): DesignNode {
+  if (!container.layout || !doesContainerClipOverflow(container)) {
+    return container;
+  }
+  const nextLayout = {
+    ...container.layout,
+    overflow: 'visible' as const,
+  };
+  if (container.type === 'frame' || isShapeContainerNode(container)) {
+    return {
+      ...container,
+      clipContent: false,
+      layout: nextLayout,
+    };
+  }
+  return {
+    ...container,
+    layout: nextLayout,
+  };
 }
 
 /**
@@ -258,11 +365,10 @@ export interface NormalizeChildForFlexOptions {
  *    `position` and `constraints` so floating badges, overlays, and pinned items
  *    never get pulled into flow or disrupt sibling spacing.
  * 2. Unconfigured factory-default `TextNode`s (`560x100`, `180x56`, `110x56`, `120x56`)
- *    are normalized to intrinsic text bounds:
- *    - Short labels become `widthMode: 'hug', heightMode: 'hug'` with tight bounds.
- *    - Long paragraphs (`paragraf panjang`) whose single-line width exceeds the available
- *      measure width wrap cleanly within `min(node.width, maxMeasureWidth)` with
- *      `heightMode: 'hug'` so they never overflow horizontally.
+ *    are normalized to intrinsic text bounds with `widthMode: 'hug', heightMode: 'hug'`:
+ *    - Short single-line and multiline labels hug tightly to their widest line.
+ *    - Long paragraphs (`paragraf panjang`) wrap cleanly within `min(node.width, maxMeasureWidth)`
+ *      and continue re-wrapping safely if padding or container width later changes.
  * 3. Manually resized `TextNode`s (`!isUnconfiguredDefaultTextNode`) preserve their
  *    user-authored width (`widthMode: 'fixed'`); if they contain a long paragraph
  *    whose wrapped height at that manual width exceeds the current box height, their
@@ -291,55 +397,36 @@ export function normalizeChildForFlex(
       options.maxMeasureWidth !== undefined && options.maxMeasureWidth > 0
         ? options.maxMeasureWidth
         : undefined;
+    const measureStyle = options.measureStyleOverride ?? nextNode.style;
 
     if (isUnconfiguredDefaultTextNode(nextNode)) {
-      const singleLine = measureTextIntrinsicBounds(nextNode.text, nextNode.style);
       const wrapLimit = maxW ? Math.min(nextNode.width, maxW) : nextNode.width;
-      const isLongParagraph =
-        singleLine.width > wrapLimit + 1 || nextNode.text.includes('\n');
-
-      if (isLongParagraph) {
-        const wrapped = measureTextIntrinsicBounds(nextNode.text, {
-          ...nextNode.style,
-          maxWidth: wrapLimit,
-        });
-        const resolvedW = Math.max(1, Math.round(wrapLimit * 100) / 100);
-        const resolvedH = Math.max(1, Math.round(wrapped.height * 100) / 100);
-        nextLayoutChild = {
-          ...(nextLayoutChild ?? {}),
-          widthMode: maxW && maxW < nextNode.width ? 'hug' : 'fixed',
-          heightMode: 'hug',
-        };
-        nextNode = {
-          ...nextNode,
-          width: resolvedW,
-          height: resolvedH,
-          layoutChild: nextLayoutChild,
-        };
-      } else {
-        const resolvedW = Math.max(
-          1,
-          Math.round((maxW ? Math.min(maxW, singleLine.width) : singleLine.width) * 100) / 100,
-        );
-        const resolvedH = Math.max(1, Math.round(singleLine.height * 100) / 100);
-        nextLayoutChild = {
-          ...(nextLayoutChild ?? {}),
-          widthMode: 'hug',
-          heightMode: 'hug',
-        };
-        nextNode = {
-          ...nextNode,
-          width: resolvedW,
-          height: resolvedH,
-          layoutChild: nextLayoutChild,
-        };
-      }
+      const wrapped = measureTextIntrinsicBounds(nextNode.text, {
+        ...measureStyle,
+        maxWidth: wrapLimit,
+      });
+      const resolvedW = Math.max(
+        1,
+        Math.round(Math.min(wrapLimit, wrapped.width) * 100) / 100,
+      );
+      const resolvedH = Math.max(1, Math.round(wrapped.height * 100) / 100);
+      nextLayoutChild = {
+        ...(nextLayoutChild ?? {}),
+        widthMode: 'hug',
+        heightMode: 'hug',
+      };
+      nextNode = {
+        ...nextNode,
+        width: resolvedW,
+        height: resolvedH,
+        layoutChild: nextLayoutChild,
+      };
     } else {
       // Manually resized text node: preserve the user's manual width!
       // Only expand height if it holds a long wrapping paragraph that exceeds its box height.
-      const singleLine = measureTextIntrinsicBounds(nextNode.text, nextNode.style);
+      const singleLine = measureTextIntrinsicBounds(nextNode.text, measureStyle);
       const wrappedAtManualW = measureTextIntrinsicBounds(nextNode.text, {
-        ...nextNode.style,
+        ...measureStyle,
         maxWidth: nextNode.width,
       });
       const isWrappingLongParagraph =

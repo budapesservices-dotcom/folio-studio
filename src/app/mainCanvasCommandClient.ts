@@ -36,7 +36,10 @@ import type {
 import type { TemplateApplyPlan } from '../core/templates/templateApply';
 import type { CanonicalEditorStore, CanonicalEditorStoreWorkspace } from './editorStore';
 import { executeNativeCommand, executeNativeCommandTransaction } from './nativeCommandExecutor';
-import { planLayerMoveTransaction } from '../engines/layout/reparentingTransaction';
+import {
+  formatManualTextOverflowNotice,
+  planLayerMoveTransaction,
+} from '../engines/layout/reparentingTransaction';
 
 export const WORKSPACE_USER_CAPABILITIES: readonly NativePermission[] = Object.freeze([
   'project.read',
@@ -124,6 +127,7 @@ export interface MainCanvasCommandClientOptions {
 export interface MainCanvasCommandClient {
   readonly workspace: CanonicalEditorStoreWorkspace;
   getActiveAstView(): NativeAstDocumentView;
+  getDesignTokens?(): DesignTokenCollection | undefined;
   createEnvelope<TType extends string, TPayload>(
     type: TType,
     target: NativeCommandTarget,
@@ -448,6 +452,9 @@ export function createWorkspaceCommandClient(
   return {
     workspace,
     getActiveAstView,
+    getDesignTokens() {
+      return store.getSnapshot().editorState.project.designTokens;
+    },
     createEnvelope,
 
     executeTransaction(commands, mutationLease) {
@@ -1445,29 +1452,41 @@ export function createWorkspaceCommandClient(
         snapshot.editorState.project.designTokens,
       );
 
+      const overflowNotice = formatManualTextOverflowNotice(plan.overflowIssues);
+
       if (plan.updatedNodes.length === 0) {
-        if (uniqueIds.length === 1) {
-          return submit(
-            'layer.move',
-            { kind: 'document', address: astView.address },
-            {
-              node: makeNodeRef(astView, uniqueIds[0]),
-              target: makeNodeRef(astView, targetId),
-              position,
-            },
-            'Move layer',
-          );
+        const directResult =
+          uniqueIds.length === 1
+            ? submit(
+                'layer.move',
+                { kind: 'document', address: astView.address },
+                {
+                  node: makeNodeRef(astView, uniqueIds[0]),
+                  target: makeNodeRef(astView, targetId),
+                  position,
+                },
+                'Move layer',
+              )
+            : submit(
+                'layer.move-many',
+                { kind: 'document', address: astView.address },
+                {
+                  nodes: uniqueIds.map((id) => makeNodeRef(astView, id)),
+                  target: makeNodeRef(astView, targetId),
+                  position,
+                },
+                'Move layers',
+              );
+        if (overflowNotice && directResult.status === 'applied') {
+          return {
+            ...directResult,
+            warnings: [
+              ...directResult.warnings,
+              { code: 'MANUAL_TEXT_OVERFLOW_PROTECTED', message: overflowNotice },
+            ],
+          };
         }
-        return submit(
-          'layer.move-many',
-          { kind: 'document', address: astView.address },
-          {
-            nodes: uniqueIds.map((id) => makeNodeRef(astView, id)),
-            target: makeNodeRef(astView, targetId),
-            position,
-          },
-          'Move layers',
-        );
+        return directResult;
       }
 
       const transactionId = createCommandId();
@@ -1538,6 +1557,13 @@ export function createWorkspaceCommandClient(
           projectRevisionAfter: txResult.projectRevisionAfter,
           affectedDocuments: txResult.affectedDocuments,
           affectedNodes: txResult.affectedNodes,
+          warnings:
+            overflowNotice && txResult.status === 'applied'
+              ? [
+                  ...primaryResult.warnings,
+                  { code: 'MANUAL_TEXT_OVERFLOW_PROTECTED', message: overflowNotice },
+                ]
+              : primaryResult.warnings,
         };
       }
       return makeNoOpResult(txResult.message, astView.address);

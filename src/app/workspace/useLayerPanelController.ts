@@ -443,11 +443,16 @@ export function useLayerPanelController({
     const position = getLayerDropPosition(event.currentTarget.getBoundingClientRect(), event.clientY);
     if (draggedIds.length > 0) {
       const result = focusedCommandClient.moveLayers(draggedIds, targetId, position);
-      if (result.status === 'applied' && position === 'inside') {
-        setCollapsedLayers((current) => ({
-          ...current,
-          [activeEditorId]: (current[activeEditorId] ?? []).filter((id) => id !== targetId),
-        }));
+      if (result.status === 'applied') {
+        if (position === 'inside') {
+          setCollapsedLayers((current) => ({
+            ...current,
+            [activeEditorId]: (current[activeEditorId] ?? []).filter((id) => id !== targetId),
+          }));
+        }
+        if (result.warnings.length > 0) {
+          setNotice(result.warnings[0].message);
+        }
       }
     }
     layerDragSourceRef.current = null;

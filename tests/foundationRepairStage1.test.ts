@@ -32,10 +32,14 @@ import type {
 import { createEditorState } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+import { createToolOperationExecutor } from '../src/app/toolOperationExecutor';
+import { createToolOperation } from '../src/core/tools/operationContract';
+import { evaluateToolOperation } from '../src/engines/canvas/geometryEngine';
 import {
   applyAutoLayoutToNodes,
   computeAutoLayoutNodes,
   computeFrameModeConversion,
+  formatManualTextOverflowNotice,
   normalizeChildForFlex,
   normalizeChildForFreeform,
   normalizeChildForGrid,
@@ -808,6 +812,401 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
       expect(solvedC1.layoutChild?.gridColumnSpan).toBeUndefined();
       // Uses layout.gap (12px) instead of stale Grid columnGap (32px): 16 + 100 + 12 = 128
       expect(solvedC2.x).toBe(128);
+    });
+  });
+
+  describe('5. Flex Reparenting Stability: Dual-Path Design Tokens, Multiline/Row Wrapping & Manual Overflow Safety', () => {
+    it('produces identical token-resolved Flex layout geometry via mainCanvasCommandClient.moveLayers and toolOperationExecutor move-layer', () => {
+      const buildScenario = () => {
+        const project = createInitialProject();
+        const existingTokens = project.designTokens ?? {
+          activeThemeId: 'theme-light',
+          themes: [{ id: 'theme-light', name: 'Light' }],
+          tokens: [],
+        };
+        project.designTokens = {
+          ...existingTokens,
+          tokens: [
+            ...existingTokens.tokens,
+            {
+              id: 'tok-space-xl-test',
+              name: 'space.xl.test',
+              layer: 'primitive',
+              category: 'spacing',
+              value: { kind: 'literal', value: 40, unit: 'px' },
+            },
+            {
+              id: 'tok-font-display-test',
+              name: 'font.display.test',
+              layer: 'primitive',
+              category: 'typography',
+              value: { kind: 'literal', value: 36, unit: 'px' },
+            },
+          ],
+        };
+
+        const flexFrame: FrameNode = {
+          ...createFrameNode(0),
+          id: 'token-flex',
+          name: 'Token Flex',
+          x: 100,
+          y: 100,
+          width: 320,
+          height: 240,
+          layout: {
+            mode: 'flex',
+            direction: 'column',
+            wrap: 'nowrap',
+            justifyContent: 'start',
+            alignItems: 'start',
+            gap: 12,
+            padding: { top: 8, right: 8, bottom: 8, left: 8 },
+          },
+          tokenBindings: {
+            padding: 'tok-space-xl-test',
+          },
+        };
+
+        const baseText = createTextNode(0);
+        const tokenText: TextNode = {
+          ...baseText,
+          id: 'token-text',
+          name: 'Token Heading',
+          x: 520,
+          y: 220,
+          width: 560,
+          height: 100,
+          text: 'Design Token Driven Heading',
+          style: { ...baseText.style, fontSize: 14 },
+          tokenBindings: {
+            fontSize: 'tok-font-display-test',
+          },
+        };
+
+        const page = getActivePage(project);
+        page.document.nodes = [flexFrame, tokenText];
+        return project;
+      };
+
+      // Path 1: Layer Panel / mainCanvasCommandClient.moveLayers
+      const storeA = createCanonicalEditorStore(createEditorState(buildScenario()));
+      const clientA = createMainCanvasCommandClient(storeA);
+      const resA = clientA.moveLayers(['token-text'], 'token-flex', 'inside');
+      expect(resA.status).toBe('applied');
+      const nodeA = storeA
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find((n) => n.id === 'token-text') as TextNode;
+
+      // Path 2: Canvas / toolOperationExecutor move-layer
+      const projectB = buildScenario();
+      const storeB = createCanonicalEditorStore(createEditorState(projectB));
+      const clientB = createMainCanvasCommandClient(storeB);
+      const rawOp = createToolOperation(
+        'select',
+        'main',
+        {
+          kind: 'move-layer',
+          nodeId: 'token-text',
+          targetId: 'token-flex',
+          position: 'inside',
+        },
+        { description: 'Reparent token text' },
+      );
+      const evalRes = evaluateToolOperation(rawOp, {
+        document: storeB.getSnapshot().editorState.project.pages[0].document,
+        selectedNodeIds: ['token-text'],
+      });
+      expect(evalRes.status).toBe('ready');
+      if (evalRes.status !== 'ready') return;
+
+      const executor = createToolOperationExecutor({
+        workspace: 'main',
+        commandClient: clientB,
+        shell: {
+          onSelectionChange: () => {},
+          onPanChange: () => {},
+          onZoomChange: () => {},
+        },
+      });
+      const reports = executor.executeBatch([evalRes.operation]);
+      expect(reports[0].status).toBe('applied');
+      const nodeB = storeB
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find((n) => n.id === 'token-text') as TextNode;
+
+      // Both paths must use the token-resolved padding (40px -> x=140, y=140, innerWidth=240)
+      // and token-resolved typography (fontSize 36) consistently!
+      expect(nodeA.x).toBe(140);
+      expect(nodeA.y).toBe(140);
+      expect(nodeA.width).toBeLessThanOrEqual(240);
+      expect(nodeA.height).toBeGreaterThan(40);
+      expect(nodeA.style.fontSize).toBe(14); // Literal style untouched; token binding preserved
+      expect(nodeA.tokenBindings?.fontSize).toBe('tok-font-display-test');
+
+      expect(nodeB.parentId).toBe(nodeA.parentId);
+      expect(nodeB.x).toBe(nodeA.x);
+      expect(nodeB.y).toBe(nodeA.y);
+      expect(nodeB.width).toBe(nodeA.width);
+      expect(nodeB.height).toBe(nodeA.height);
+      expect(nodeB.layoutChild).toEqual(nodeA.layoutChild);
+    });
+
+    it('keeps unconfigured short multiline text tightly hugged and re-wraps long paragraphs cleanly inside padding', () => {
+      const baseText = createTextNode(0);
+      const shortMultiline: TextNode = {
+        ...baseText,
+        id: 'short-multi',
+        width: 560,
+        height: 100,
+        text: 'Line 1\nLine 2',
+        style: { ...baseText.style, fontSize: 16, lineHeight: 1.4 },
+      };
+
+      const normShort = normalizeChildForFlex(shortMultiline, {
+        fromDifferentParent: true,
+        previousParentMode: 'none',
+        maxMeasureWidth: 400,
+      });
+      expect(normShort.layoutChild?.widthMode).toBe('hug');
+      expect(normShort.layoutChild?.heightMode).toBe('hug');
+      // Must NOT inflate to 400px wrapLimit just because text contains '\n'
+      expect(normShort.width).toBeLessThan(120);
+      expect(normShort.height).toBeGreaterThan(36);
+
+      // Long paragraph moved into a wide 700px Flex Frame stays widthMode: 'hug' so
+      // later padding increases re-wrap it instead of overflowing right padding!
+      const wideFlex: FrameNode = {
+        ...createFrameNode(0),
+        id: 'wide-flex',
+        x: 50,
+        y: 50,
+        width: 700,
+        height: 260,
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          gap: 12,
+          alignItems: 'end',
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+      const longPara: TextNode = {
+        ...baseText,
+        id: 'long-para',
+        x: 800,
+        y: 80,
+        width: 560,
+        height: 100,
+        text: 'This is a long multiline paragraph intended to wrap cleanly inside the Flex container content area even when padding grows or alignment changes.',
+        style: { ...baseText.style, fontSize: 16, lineHeight: 1.4 },
+      };
+
+      const plan = planLayerMoveTransaction([wideFlex, longPara], ['long-para'], 'wide-flex', 'inside');
+      const movedPara = plan.nextNodes.find((n) => n.id === 'long-para') as TextNode;
+      expect(movedPara.layoutChild?.widthMode).toBe('hug');
+      expect(movedPara.layoutChild?.heightMode).toBe('hug');
+      expect(movedPara.x).toBeGreaterThanOrEqual(70);
+      expect(movedPara.x + movedPara.width).toBeLessThanOrEqual(730);
+
+      // Now increase container horizontal padding to 220px each side (innerWidth = 260)
+      const tighterFlex: FrameNode = {
+        ...wideFlex,
+        layout: {
+          ...wideFlex.layout!,
+          padding: { top: 20, right: 220, bottom: 20, left: 220 },
+        },
+      };
+      const reSolved = applyAutoLayoutToNodes([tighterFlex, movedPara], 'wide-flex');
+      const reSolvedPara = reSolved.find((n) => n.id === 'long-para') as TextNode;
+      expect(reSolvedPara.x).toBeGreaterThanOrEqual(50 + 220);
+      expect(reSolvedPara.x + reSolvedPara.width).toBeLessThanOrEqual(50 + 700 - 220 + 0.5);
+      expect(reSolvedPara.height).toBeGreaterThan(movedPara.height);
+    });
+
+    it('wraps width-hug text inside remaining space in a fixed-width horizontal row Flex container with siblings', () => {
+      const rowFlex: FrameNode = {
+        ...createFrameNode(0),
+        id: 'row-flex',
+        x: 100,
+        y: 100,
+        width: 360,
+        height: 180,
+        layout: {
+          mode: 'flex',
+          direction: 'row',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 16,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+      const iconBox: RectNode = {
+        ...createRectNode(0),
+        id: 'row-icon',
+        parentId: 'row-flex',
+        width: 160,
+        height: 48,
+      };
+      const baseText = createTextNode(0);
+      const rowText: TextNode = {
+        ...baseText,
+        id: 'row-text',
+        parentId: 'row-flex',
+        width: 280,
+        height: 24,
+        text: 'A descriptive horizontal label that should wrap inside remaining content space',
+        style: { ...baseText.style, fontSize: 16, lineHeight: 1.35 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+
+      const solved = applyAutoLayoutToNodes([rowFlex, iconBox, rowText], 'row-flex');
+      const solvedText = solved.find((n) => n.id === 'row-text') as TextNode;
+      // Content area is x=[120, 440], icon occupies [120, 280], gap=16 -> text starts at 296, max right edge = 440
+      expect(solvedText.x).toBe(296);
+      expect(solvedText.x + solvedText.width).toBeLessThanOrEqual(440.5);
+      expect(solvedText.height).toBeGreaterThan(40);
+    });
+
+    it('detects manual text box overflow into a clipping Flex container, preserves manual size, disables silent clipping safely, and reverts atomically in 1 Undo/Redo step', () => {
+      const project = createInitialProject();
+      const page = getActivePage(project);
+
+      const narrowFlex: FrameNode = {
+        ...createFrameNode(0),
+        id: 'narrow-flex',
+        name: 'Narrow Stack',
+        x: 100,
+        y: 100,
+        width: 340,
+        height: 200,
+        clipContent: true,
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 12,
+          padding: { top: 24, right: 24, bottom: 24, left: 24 },
+        },
+      };
+
+      // Manually resized text box (470x90) larger than narrow-flex content width (292px)
+      const baseText = createTextNode(0);
+      const manualWideText: TextNode = {
+        ...baseText,
+        id: 'manual-wide-text',
+        name: 'Description',
+        x: 500,
+        y: 300,
+        width: 470,
+        height: 90,
+        text: 'Manual width text box.',
+        style: { ...baseText.style, fontSize: 16 },
+      };
+
+      page.document.nodes = [narrowFlex, manualWideText];
+
+      const plan = planLayerMoveTransaction(
+        page.document.nodes,
+        ['manual-wide-text'],
+        'narrow-flex',
+        'inside',
+      );
+      expect(plan.overflowIssues.length).toBe(1);
+      expect(plan.overflowIssues[0].overflowsWidth).toBe(true);
+      expect(plan.overflowIssues[0].containerClipsOverflow).toBe(true);
+      expect(formatManualTextOverflowNotice(plan.overflowIssues)).toContain('Preserved manual size');
+
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+      const moveRes = client.moveLayers(['manual-wide-text'], 'narrow-flex', 'inside');
+      expect(moveRes.status).toBe('applied');
+      expect(moveRes.warnings.length).toBe(1);
+      expect(moveRes.warnings[0].code).toBe('MANUAL_TEXT_OVERFLOW_PROTECTED');
+      expect(moveRes.warnings[0].message).toContain('overflow to visible');
+
+      const afterMove = store.getSnapshot().editorState;
+      expect(afterMove.past.length).toBe(1);
+      const movedText = afterMove.project.pages[0].document.nodes.find(
+        (n) => n.id === 'manual-wide-text',
+      ) as TextNode;
+      const updatedContainer = afterMove.project.pages[0].document.nodes.find(
+        (n) => n.id === 'narrow-flex',
+      ) as FrameNode;
+
+      // Manual width & height must NOT be shrunk or forced to Hug!
+      expect(movedText.parentId).toBe('narrow-flex');
+      expect(movedText.width).toBe(470);
+      expect(movedText.height).toBe(90);
+      expect(movedText.layoutChild?.widthMode).toBe('fixed');
+      expect(movedText.layoutChild?.heightMode).toBe('fixed');
+      // Container clipping was safely relaxed to visible in the same atomic transaction
+      expect(updatedContainer.clipContent).toBe(false);
+      expect(updatedContainer.layout?.overflow).toBe('visible');
+
+      // 1 single Undo restores BOTH parent/position AND original container clipContent/overflow!
+      expect(client.undo().status).toBe('applied');
+      const afterUndoNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      const undoneText = afterUndoNodes.find((n) => n.id === 'manual-wide-text') as TextNode;
+      const undoneContainer = afterUndoNodes.find((n) => n.id === 'narrow-flex') as FrameNode;
+      expect(undoneText.parentId).toBeUndefined();
+      expect(undoneText.x).toBe(500);
+      expect(undoneText.y).toBe(300);
+      expect(undoneText.width).toBe(470);
+      expect(undoneContainer.clipContent).toBe(true);
+      expect(undoneContainer.layout?.overflow).toBeUndefined();
+
+      // 1 single Redo reapplies both cleanly
+      expect(client.redo().status).toBe('applied');
+      const afterRedoNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      const redoneContainer = afterRedoNodes.find((n) => n.id === 'narrow-flex') as FrameNode;
+      expect(redoneContainer.clipContent).toBe(false);
+      expect(redoneContainer.layout?.overflow).toBe('visible');
+    });
+
+    it('preserves explicit position: fixed and constraints when reparenting into a Flex container', () => {
+      const flexFrame: FrameNode = {
+        ...createFrameNode(0),
+        id: 'flex-pin-host',
+        x: 100,
+        y: 100,
+        width: 400,
+        height: 300,
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          gap: 12,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+      const fixedToast: RectNode = {
+        ...createRectNode(0),
+        id: 'fixed-toast',
+        x: 340,
+        y: 350,
+        width: 120,
+        height: 36,
+        layoutChild: {
+          position: 'fixed',
+          constraints: { horizontal: 'right', vertical: 'bottom' },
+        },
+      };
+
+      const plan = planLayerMoveTransaction(
+        [flexFrame, fixedToast],
+        ['fixed-toast'],
+        'flex-pin-host',
+        'inside',
+      );
+      const movedFixed = plan.nextNodes.find((n) => n.id === 'fixed-toast')!;
+      expect(movedFixed.parentId).toBe('flex-pin-host');
+      expect(movedFixed.layoutChild?.position).toBe('fixed');
+      expect(movedFixed.layoutChild?.constraints).toEqual({
+        horizontal: 'right',
+        vertical: 'bottom',
+      });
     });
   });
 });
