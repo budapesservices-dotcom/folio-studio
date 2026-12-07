@@ -444,5 +444,115 @@ describe('Native Command Client document.set-size with heightMode & minHeight', 
     expect(hasTestId(mainView, 'inspector-page-settings-section')).toBe(true);
     expect(hasTestId(compView, 'inspector-page-settings-section')).toBe(false);
   });
+
+  it('grows Auto height dynamically when new content is added via Native Commands and coalesces multi-step height drag into 1 atomic Undo/Redo without mutating any node layout', () => {
+    const project = createInitialProject();
+    const page = project.pages[0];
+    page.document.height = 900;
+    page.document.heightMode = 'auto';
+    page.document.minHeight = 900;
+    const initialHero = makeRect({ id: 'hero-top', x: 100, y: 120, width: 400, height: 220 });
+    page.document.nodes = [initialHero];
+
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+
+    expect(computeAutoPageHeight(store.getSnapshot().editorState.project.pages[0].document)).toBe(900);
+
+    // 1. Adding lower content via Native Commands increases auto effective height without altering existing node positions
+    const lowerFooter = makeRect({ id: 'lower-footer', x: 100, y: 1250, width: 400, height: 200 });
+    expect(client.createNodes([lowerFooter], 'Add footer section').status).toBe('applied');
+
+    const docAfterAdd = store.getSnapshot().editorState.project.pages[0].document;
+    expect(computeAutoPageHeight(docAfterAdd)).toBe(1450);
+    expect(docAfterAdd.nodes.find((n) => n.id === 'hero-top')?.x).toBe(100);
+    expect(docAfterAdd.nodes.find((n) => n.id === 'hero-top')?.y).toBe(120);
+
+    // 2. Coalesced multi-step bottom handle drag commits as 1 single Undo/Redo entry and leaves all node layouts intact
+    const historyBeforeDrag = store.getSnapshot().editorState.past.length;
+    expect(
+      client.setDocumentHeightConfig({
+        minHeight: 1520,
+        coalesceKey: 'canvas-bottom-height-drag',
+      }).status,
+    ).toBe('applied');
+    expect(
+      client.setDocumentHeightConfig({
+        minHeight: 1640,
+        coalesceKey: 'canvas-bottom-height-drag',
+      }).status,
+    ).toBe('applied');
+    client.commitEdit();
+
+    expect(store.getSnapshot().editorState.past.length).toBe(historyBeforeDrag + 1);
+    const docAfterDrag = store.getSnapshot().editorState.project.pages[0].document;
+    expect(docAfterDrag.minHeight).toBe(1640);
+    expect(computeAutoPageHeight(docAfterDrag)).toBe(1640);
+    // Node coordinates must remain completely untouched by document height changes
+    expect(docAfterDrag.nodes.find((n) => n.id === 'hero-top')?.y).toBe(120);
+    expect(docAfterDrag.nodes.find((n) => n.id === 'lower-footer')?.y).toBe(1250);
+
+    // 1 single Undo restores minHeight back to 900 (auto height falls back to contentBottom 1450)
+    expect(client.undo().status).toBe('applied');
+    const docUndone = store.getSnapshot().editorState.project.pages[0].document;
+    expect(docUndone.minHeight).toBe(900);
+    expect(computeAutoPageHeight(docUndone)).toBe(1450);
+
+    // 1 single Redo reapplies minHeight 1640
+    expect(client.redo().status).toBe('applied');
+    expect(store.getSnapshot().editorState.project.pages[0].document.minHeight).toBe(1640);
+
+    // 3. Switch to Fixed mode + Fit to content + Undo/Redo
+    const fitted = computeContentFitHeight(store.getSnapshot().editorState.project.pages[0].document);
+    expect(fitted).toBe(1450);
+    expect(client.setDocumentHeightConfig({ heightMode: 'fixed', height: fitted }).status).toBe('applied');
+    const fixedDoc = store.getSnapshot().editorState.project.pages[0].document;
+    expect(fixedDoc.heightMode).toBe('fixed');
+    expect(fixedDoc.height).toBe(1450);
+    expect(computeAutoPageHeight(fixedDoc)).toBe(1450);
+
+    expect(client.undo().status).toBe('applied');
+    expect(store.getSnapshot().editorState.project.pages[0].document.heightMode).toBe('auto');
+  });
+
+  it('keeps Component Canvas master documents strictly isolated from Main Canvas Auto-Grow height changes', () => {
+    const project = createInitialProject();
+    project.components = [
+      {
+        id: 'comp-card',
+        name: 'Card Master',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        document: makeDoc({
+          id: 'doc-comp-card',
+          name: 'Card Master',
+          width: 360,
+          height: 240,
+          nodes: [makeRect({ id: 'comp-bg', x: 0, y: 0, width: 360, height: 240 })],
+        }),
+      },
+    ];
+
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const mainClient = createMainCanvasCommandClient(store);
+
+    // Enable Auto-Grow and resize Main Canvas page height
+    expect(
+      mainClient.setDocumentHeightConfig({ heightMode: 'auto', minHeight: 1200 }).status,
+    ).toBe('applied');
+    mainClient.commitEdit();
+
+    const snapshot = store.getSnapshot().editorState.project;
+    expect(snapshot.pages[0].document.heightMode).toBe('auto');
+    expect(snapshot.pages[0].document.minHeight).toBe(1200);
+
+    // Component master document MUST remain completely untouched (fixed 360x240, no heightMode/minHeight mutation)
+    const masterDoc = snapshot.components[0].document;
+    expect(masterDoc.width).toBe(360);
+    expect(masterDoc.height).toBe(240);
+    expect(masterDoc.heightMode).toBeUndefined();
+    expect(masterDoc.minHeight).toBeUndefined();
+    expect(masterDoc.nodes[0].height).toBe(240);
+  });
 });
 

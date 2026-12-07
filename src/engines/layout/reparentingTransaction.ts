@@ -301,8 +301,19 @@ export function planLayerMoveTransaction(
             : baseCandidate;
         const measureStyleOverride =
           resolvedCandidate.type === 'text' ? resolvedCandidate.style : undefined;
-        const effectiveMeasureWidth =
-          targetAvailableRowWidth !== undefined && targetAvailableRowWidth > 0
+        const isTargetWidthHug = resolvedTargetParent?.layoutChild?.widthMode === 'hug';
+        const hugMaxInnerWidth =
+          isTargetWidthHug && resolvedTargetParent?.layoutChild?.maxWidth !== undefined
+            ? Math.max(
+                1,
+                resolvedTargetParent.layoutChild.maxWidth -
+                  (resolvedTargetParent.layout?.padding.left ?? 0) -
+                  (resolvedTargetParent.layout?.padding.right ?? 0),
+              )
+            : undefined;
+        const effectiveMeasureWidth = isTargetWidthHug
+          ? hugMaxInnerWidth
+          : targetAvailableRowWidth !== undefined && targetAvailableRowWidth > 0
             ? targetAvailableRowWidth
             : targetInnerWidth;
         const normalized = normalizeChildForFlex(baseCandidate, {

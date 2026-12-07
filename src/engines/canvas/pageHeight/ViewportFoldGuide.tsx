@@ -3,6 +3,7 @@ export interface ViewportFoldGuideProps {
   minHeight: number;
   effectiveHeight: number;
   zoom: number;
+  invZoom?: number;
 }
 
 /**
@@ -14,13 +15,16 @@ export function ViewportFoldGuide({
   minHeight,
   effectiveHeight,
   zoom,
+  invZoom,
 }: ViewportFoldGuideProps) {
   if (effectiveHeight <= minHeight || minHeight <= 0 || docWidth <= 0) {
     return null;
   }
 
-  const safeZoom = Math.max(zoom, 0.25);
-  const invScale = 1 / safeZoom;
+  const invScale =
+    typeof invZoom === 'number' && Number.isFinite(invZoom) && invZoom > 0
+      ? invZoom
+      : 1 / Math.max(zoom, 0.25);
   const labelText = `Fold · ${Math.round(minHeight)}px`;
   const pillHeight = 18 * invScale;
   const pillWidth = (labelText.length * 6.2 + 14) * invScale;

@@ -504,11 +504,18 @@ function solveFlexContainer(
       const pct = Math.max(1, childCfg?.widthPercent ?? 100) / 100;
       baseWidth = clampSize(innerWidth * pct, childCfg?.minWidth, childCfg?.maxWidth);
     } else if (isTextWidthHug && latestChild.type === 'text') {
+      const hugMaxW =
+        containerWidthMode === 'hug'
+          ? container.layoutChild?.maxWidth !== undefined
+            ? Math.max(1, container.layoutChild.maxWidth - pad.left - pad.right)
+            : undefined
+          : innerWidth;
       const intrinsic = measureTextIntrinsicBounds(latestChild.text, {
         ...latestChild.style,
-        maxWidth: innerWidth,
+        ...(hugMaxW !== undefined ? { maxWidth: hugMaxW } : {}),
       });
-      baseWidth = clampSize(Math.min(innerWidth, intrinsic.width), childCfg?.minWidth, childCfg?.maxWidth);
+      const boundedW = hugMaxW !== undefined ? Math.min(hugMaxW, intrinsic.width) : intrinsic.width;
+      baseWidth = clampSize(boundedW, childCfg?.minWidth, childCfg?.maxWidth);
     } else if (widthMode === 'hug') {
       baseWidth = clampSize(latestChild.width, childCfg?.minWidth, childCfg?.maxWidth);
     } else if (widthMode === 'fixed') {
@@ -570,7 +577,16 @@ function solveFlexContainer(
     if (currentLine.length > 0) lines.push(currentLine);
   }
 
-  let crossCursor = 0;
+  const isCrossHug = isRow ? containerHeightMode === 'hug' : containerWidthMode === 'hug';
+
+  interface ResolvedFlexLine {
+    readonly line: FlexItem[];
+    readonly totalGaps: number;
+    readonly lineMainSum: number;
+    readonly lineActualCross: number;
+  }
+
+  const resolvedLines: ResolvedFlexLine[] = [];
   let totalUsedMainMax = 0;
 
   for (const line of lines) {
@@ -602,14 +618,13 @@ function solveFlexContainer(
             0,
           );
           const totalHugNatural = hugTextItems.reduce((sum, item) => sum + item.mainSize, 0);
+          const rawBudget = mainAvailable - nonHugNonFillMain - fillMinMain - totalGaps;
           if (
+            rawBudget > 0 &&
             nonHugNonFillMain + fillMinMain + totalHugNatural + totalGaps >
-            mainAvailable + 0.5
+              mainAvailable + 0.5
           ) {
-            const budgetForHugText = Math.max(
-              1,
-              mainAvailable - nonHugNonFillMain - fillMinMain - totalGaps,
-            );
+            const budgetForHugText = Math.max(1, rawBudget);
             let unsettled = [...hugTextItems];
             let remainingBudget = budgetForHugText;
             while (unsettled.length > 0) {
@@ -631,8 +646,12 @@ function solveFlexContainer(
                 unsettledTotal > 0
                   ? (remainingBudget * item.mainSize) / unsettledTotal
                   : remainingBudget / Math.max(1, unsettled.length);
+              const minReadableW = Math.min(
+                item.mainSize,
+                Math.max(cfg?.minWidth ?? 0, Math.ceil((item.node.style.fontSize || 16) * 1.5)),
+              );
               const allocatedW = clampSize(
-                Math.max(1, proportional),
+                Math.max(minReadableW, proportional),
                 cfg?.minWidth,
                 cfg?.maxWidth,
               );
@@ -694,7 +713,7 @@ function solveFlexContainer(
 
       // 4. Resolve cross-axis (vertical) stretch / fill heights on the row
       const lineCrossTarget =
-        lines.length === 1
+        lines.length === 1 && !isCrossHug
           ? crossAvailable
           : Math.max(...line.map((item) => item.crossSize), 1);
 
@@ -713,7 +732,7 @@ function solveFlexContainer(
       // 1. Resolve cross-axis (horizontal) widths FIRST so Hug-height text nodes re-measure
       // their wrapped height at the final column width before main-axis heights are summed.
       const lineCrossTarget =
-        lines.length === 1
+        lines.length === 1 && !isCrossHug
           ? crossAvailable
           : Math.max(...line.map((item) => item.crossSize), 1);
 
@@ -764,8 +783,47 @@ function solveFlexContainer(
     }
 
     const lineMainSum = line.reduce((sum, item) => sum + item.mainSize, 0) + totalGaps;
+    const lineActualCross = Math.max(...line.map((item) => item.crossSize), 0);
     totalUsedMainMax = Math.max(totalUsedMainMax, lineMainSum);
-    const freeSpace = Math.max(0, mainAvailable - lineMainSum);
+    resolvedLines.push({ line, totalGaps, lineMainSum, lineActualCross });
+  }
+
+  // Hug-contents (Fit Content) container size MUST be resolved BEFORE aligning and placing children
+  // so center/end alignments inside a hugged Flex container align within its final content box
+  // instead of pushing children outside clipped bounds using stale pre-hug dimensions.
+  const totalCrossUsed =
+    resolvedLines.length > 0
+      ? resolvedLines.reduce((sum, l) => sum + l.lineActualCross, 0) +
+        Math.max(0, resolvedLines.length - 1) * crossGap
+      : 0;
+
+  let nextContainerW = container.width;
+  let nextContainerH = container.height;
+  if (containerWidthMode === 'hug' && flowChildren.length > 0) {
+    const contentW = isRow ? totalUsedMainMax : totalCrossUsed;
+    nextContainerW = clampSize(
+      contentW + pad.left + pad.right,
+      container.layoutChild?.minWidth,
+      container.layoutChild?.maxWidth,
+    );
+  }
+  if (containerHeightMode === 'hug' && flowChildren.length > 0) {
+    const contentH = isRow ? totalCrossUsed : totalUsedMainMax;
+    nextContainerH = clampSize(
+      contentH + pad.top + pad.bottom,
+      container.layoutChild?.minHeight,
+      container.layoutChild?.maxHeight,
+    );
+  }
+
+  const effectiveInnerW = Math.max(1, nextContainerW - pad.left - pad.right);
+  const effectiveInnerH = Math.max(1, nextContainerH - pad.top - pad.bottom);
+  const effectiveMainAvailable = isRow ? effectiveInnerW : effectiveInnerH;
+  const effectiveCrossAvailable = isRow ? effectiveInnerH : effectiveInnerW;
+
+  let crossCursor = 0;
+  for (const { line, lineMainSum, lineActualCross } of resolvedLines) {
+    const freeSpace = Math.max(0, effectiveMainAvailable - lineMainSum);
 
     let mainCursor = 0;
     let itemStepGap = mainGap;
@@ -786,8 +844,7 @@ function solveFlexContainer(
       itemStepGap = mainGap + extra;
     }
 
-    const lineActualCross = Math.max(...line.map((item) => item.crossSize), 0);
-    const alignBoxCross = lines.length === 1 ? crossAvailable : lineActualCross;
+    const alignBoxCross = resolvedLines.length === 1 ? effectiveCrossAvailable : lineActualCross;
 
     for (const item of line) {
       const effectiveAlign = item.node.layoutChild?.alignSelf && item.node.layoutChild.alignSelf !== 'auto'
@@ -820,19 +877,6 @@ function solveFlexContainer(
     crossCursor += lineActualCross + crossGap;
   }
 
-  // Hug-contents (Fit Content) resizing on the container itself from in-flow children
-  const totalCrossUsed = Math.max(0, crossCursor - (lines.length > 0 ? crossGap : 0));
-
-  let nextContainerW = container.width;
-  let nextContainerH = container.height;
-  if (containerWidthMode === 'hug' && flowChildren.length > 0) {
-    const contentW = isRow ? totalUsedMainMax : totalCrossUsed;
-    nextContainerW = clampSize(contentW + pad.left + pad.right, container.layoutChild?.minWidth, container.layoutChild?.maxWidth);
-  }
-  if (containerHeightMode === 'hug' && flowChildren.length > 0) {
-    const contentH = isRow ? totalCrossUsed : totalUsedMainMax;
-    nextContainerH = clampSize(contentH + pad.top + pad.bottom, container.layoutChild?.minHeight, container.layoutChild?.maxHeight);
-  }
   const latestContainer = nodeById.get(container.id) ?? container;
   const resolvedContainer =
     nextContainerW !== container.width || nextContainerH !== container.height

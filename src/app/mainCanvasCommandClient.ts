@@ -462,7 +462,7 @@ export function createWorkspaceCommandClient(
     workspace,
     getActiveAstView,
     getDesignTokens() {
-      return store.getSnapshot().editorState.project.designTokens;
+      return getProjectDesignTokens(store.getSnapshot().editorState.project);
     },
     createEnvelope,
 
@@ -1499,7 +1499,7 @@ export function createWorkspaceCommandClient(
         uniqueIds,
         targetId,
         position,
-        snapshot.editorState.project.designTokens,
+        getProjectDesignTokens(snapshot.editorState.project),
       );
 
       const overflowNotice = formatManualTextOverflowNotice(plan.overflowIssues);

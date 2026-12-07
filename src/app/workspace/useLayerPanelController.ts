@@ -18,8 +18,8 @@ import {
   createLayerRenameSession,
   filterLayerPanelRows,
   getLayerContextMenuCapabilities,
-  getLayerDropPosition,
   resolveBatchRenameNodeIds,
+  resolveLayerPanelDropPosition,
   type LayerContextMenuState,
   type LayerRenameSession,
 } from './layerOperations';
@@ -419,7 +419,12 @@ export function useLayerPanelController({
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     setLayerDropTarget({
       nodeId,
-      position: getLayerDropPosition(event.currentTarget.getBoundingClientRect(), event.clientY),
+      position: resolveLayerPanelDropPosition(
+        layerSourceNodes,
+        nodeId,
+        event.currentTarget.getBoundingClientRect(),
+        event.clientY,
+      ),
     });
   };
 
@@ -440,7 +445,12 @@ export function useLayerPanelController({
         .map((id) => id.trim())
         .filter(Boolean);
     }
-    const position = getLayerDropPosition(event.currentTarget.getBoundingClientRect(), event.clientY);
+    const position = resolveLayerPanelDropPosition(
+      layerSourceNodes,
+      targetId,
+      event.currentTarget.getBoundingClientRect(),
+      event.clientY,
+    );
     if (draggedIds.length > 0) {
       const result = focusedCommandClient.moveLayers(draggedIds, targetId, position);
       if (result.status === 'applied') {

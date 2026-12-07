@@ -3,6 +3,7 @@ import {
   getLayerAncestorIdsFromMap,
   getLayerPanelRows,
   getSelectedLayerRootIds,
+  isContainerNode,
   type LayerDropPosition,
   type LayerPanelRow,
 } from '../../core/document/layers';
@@ -183,6 +184,34 @@ export function getLayerDropPosition(
   clientY: number,
 ): LayerDropPosition {
   const relativeY = (clientY - rect.top) / Math.max(1, rect.height);
+  return getLayerDropPositionFromRatio(relativeY);
+}
+
+/**
+ * Resolves the Layers panel drop zone while preventing accidental `'inside'` nesting
+ * into non-container leaf nodes (such as Text/Image/ComponentInstance or non-container
+ * siblings inside Flex/Grid containers), which would otherwise leave reparented layers
+ * outside the Auto-Layout flow and clipped by the ancestor Frame.
+ */
+export function resolveLayerPanelDropPosition(
+  nodes: readonly DesignNode[],
+  targetId: string,
+  rect: { top: number; height: number },
+  clientY: number,
+): LayerDropPosition {
+  const relativeY = (clientY - rect.top) / Math.max(1, rect.height);
+  const target = nodes.find((node) => node.id === targetId);
+  if (target && !isContainerNode(target)) {
+    const parent = target.parentId ? nodes.find((node) => node.id === target.parentId) : undefined;
+    const isLeafInsideAutoLayout = Boolean(parent?.layout && parent.layout.mode !== 'none');
+    const isNonNestableLeaf =
+      target.type === 'text' ||
+      target.type === 'image' ||
+      target.type === 'component-instance';
+    if (isLeafInsideAutoLayout || isNonNestableLeaf) {
+      return relativeY < 0.5 ? 'before' : 'after';
+    }
+  }
   return getLayerDropPositionFromRatio(relativeY);
 }
 

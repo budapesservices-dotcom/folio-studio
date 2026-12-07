@@ -14,6 +14,7 @@ export interface CanvasBottomHeightBarProps {
   docWidth: number;
   effectiveHeight: number;
   zoom: number;
+  canvasUnitsPerPixel?: number;
   onUpdateDocumentHeight: (
     patch: PageHeightUpdatePatch,
     options?: { coalesceKey?: string; description?: string },
@@ -34,6 +35,7 @@ export function CanvasBottomHeightBar({
   docWidth,
   effectiveHeight,
   zoom,
+  canvasUnitsPerPixel,
   onUpdateDocumentHeight,
   onCommitDocumentHeight,
 }: CanvasBottomHeightBarProps) {
@@ -47,6 +49,13 @@ export function CanvasBottomHeightBar({
     startTargetHeight: number;
     mode: PageHeightMode;
   } | null>(null);
+
+  const unitsPerPixel =
+    typeof canvasUnitsPerPixel === 'number' &&
+    Number.isFinite(canvasUnitsPerPixel) &&
+    canvasUnitsPerPixel > 0
+      ? canvasUnitsPerPixel
+      : 1 / Math.max(zoom, 0.1);
 
   const handleDragPointerDown = (event: PointerEvent) => {
     if (event.button !== 0) return;
@@ -77,8 +86,7 @@ export function CanvasBottomHeightBar({
     event.preventDefault();
     event.stopPropagation();
 
-    const safeZoom = Math.max(zoom, 0.1);
-    const deltaCanvasY = (event.clientY - session.startClientY) / safeZoom;
+    const deltaCanvasY = (event.clientY - session.startClientY) * unitsPerPixel;
     const rawNext = Math.round(session.startTargetHeight + deltaCanvasY);
     const clamped = Math.max(MIN_PAGE_HEIGHT, Math.min(MAX_DOCUMENT_HEIGHT, rawNext));
 
@@ -116,6 +124,22 @@ export function CanvasBottomHeightBar({
     onCommitDocumentHeight?.();
   };
 
+  const handleDragKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const step = event.shiftKey ? 50 : 10;
+    const delta = event.key === 'ArrowDown' ? step : -step;
+    const base = mode === 'auto' ? Math.round(minHeight) : Math.round(document.height);
+    const clamped = Math.max(MIN_PAGE_HEIGHT, Math.min(MAX_DOCUMENT_HEIGHT, base + delta));
+    if (mode === 'auto') {
+      onUpdateDocumentHeight({ minHeight: clamped }, { description: 'Resize page min height' });
+    } else {
+      onUpdateDocumentHeight({ height: clamped }, { description: 'Resize page height' });
+    }
+    onCommitDocumentHeight?.();
+  };
+
   const handleSetMode = (nextMode: PageHeightMode) => {
     if (nextMode === mode) return;
     if (nextMode === 'auto') {
@@ -136,7 +160,10 @@ export function CanvasBottomHeightBar({
   };
 
   const handleFitHeight = () => {
-    const fitted = computeFitPageHeight(document, { docWidthOverride: docWidth });
+    const fitted = computeFitPageHeight(document, {
+      nodesOverride: document.nodes,
+      docWidthOverride: docWidth,
+    });
     if (mode === 'auto') {
       onUpdateDocumentHeight(
         { minHeight: fitted },
@@ -150,6 +177,8 @@ export function CanvasBottomHeightBar({
     }
   };
 
+  const currentControlHeight = mode === 'auto' ? Math.round(minHeight) : Math.round(document.height);
+
   return (
     <div
       class={`canvas-bottom-height-bar${dragging ? ' is-dragging' : ''}`}
@@ -161,7 +190,11 @@ export function CanvasBottomHeightBar({
         class="canvas-bottom-height-handle"
         data-testid="canvas-bottom-height-handle"
         role="separator"
+        tabIndex={0}
         aria-orientation="horizontal"
+        aria-valuemin={MIN_PAGE_HEIGHT}
+        aria-valuemax={MAX_DOCUMENT_HEIGHT}
+        aria-valuenow={currentControlHeight}
         aria-label={mode === 'auto' ? 'Drag to adjust minimum page height' : 'Drag to adjust page height'}
         title={
           mode === 'auto'
@@ -172,6 +205,7 @@ export function CanvasBottomHeightBar({
         onPointerMove={handleDragPointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
+        onKeyDown={handleDragKeyDown}
       >
         <span class="canvas-bottom-height-grip" aria-hidden="true" />
       </div>

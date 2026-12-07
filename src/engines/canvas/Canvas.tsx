@@ -1096,7 +1096,10 @@ export function Canvas({
               ? ` · ${activeBreakpoint === 'tablet' ? 'Tablet' : 'Mobile'}`
               : ''}
           </span>
-          <span>{effectiveDocWidth} × {Math.round(effectiveDocHeight)}</span>
+          <span class="artboard-dimensions-label">
+            {effectiveDocWidth} × {Math.round(effectiveDocHeight)}
+            {workspace === 'main' && pageHeightMetrics.mode === 'auto' ? ' · Auto' : ''}
+          </span>
         </div>
         <div class="artboard-stack">
           {gpuHybridActive && (
@@ -1131,6 +1134,7 @@ export function Canvas({
             data-workspace={workspace}
             data-breakpoint={activeBreakpoint}
             data-renderer={gpuHybridActive ? 'gpu-hybrid' : 'svg-dom'}
+            data-height-mode={pageHeightMetrics.mode}
             style={{ cursor: effectiveCursor }}
             viewBox={'0 0 ' + effectiveDocWidth + ' ' + effectiveDocHeight}
             role="application"
@@ -1176,6 +1180,7 @@ export function Canvas({
               minHeight={pageHeightMetrics.minHeight}
               effectiveHeight={effectiveDocHeight}
               zoom={zoom}
+              invZoom={invZoom}
             />
           )}
 
@@ -1294,17 +1299,18 @@ export function Canvas({
             </foreignObject>
           )}
         </svg>
+        </div>
         {workspace === 'main' && onUpdateDocumentHeight && (
           <CanvasBottomHeightBar
             document={{ ...document, nodes: sceneCanvasNodes }}
             docWidth={effectiveDocWidth}
             effectiveHeight={effectiveDocHeight}
             zoom={zoom}
+            canvasUnitsPerPixel={canvasUnitsPerPixel}
             onUpdateDocumentHeight={onUpdateDocumentHeight}
             onCommitDocumentHeight={onCommitDocumentHeight}
           />
         )}
-        </div>
       </div>
 
       {contextMenu && builtContextMenu && (

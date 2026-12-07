@@ -45,8 +45,15 @@ import {
   normalizeChildForGrid,
   planLayerMoveTransaction,
 } from '../src/engines/layout';
+import { getLayerFrameClipAncestorIds } from '../src/core/document/layers';
+import { resolveLayerPanelDropPosition } from '../src/app/workspace/layerOperations';
 import { InspectorFrameLayoutSection } from '../src/app/workspace/InspectorFrameLayoutSection';
+import { InspectorPageSettingsSection } from '../src/app/workspace/InspectorPageSettingsSection';
 import { InspectorSizePositionSection } from '../src/app/workspace/InspectorSizePositionSection';
+import {
+  CanvasBottomHeightBar,
+  ViewportFoldGuide,
+} from '../src/engines/canvas/pageHeight';
 
 describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normalization, Grid Sizing & Non-Jumping Base Conversion', () => {
   describe('1. Atomic Reparenting Transactions', () => {
@@ -1557,6 +1564,589 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
         horizontal: 'right',
         vertical: 'bottom',
       });
+    });
+  });
+
+  describe('6. Stage 1 Regression Closure: Layer Panel Text Reparenting Visibility, Hug/9-Cell Padding Safety, Nested Flex & Auto-Grow UI', () => {
+    it('keeps reparented Text visible inside Flex when dropped via Layer Panel onto Flex or onto an existing leaf sibling inside Flex (no accidental leaf nesting or clipping vanish)', () => {
+      const project = createInitialProject();
+      const page = getActivePage(project);
+
+      const flexCard: FrameNode = {
+        ...createFrameNode(0),
+        id: 'lp-flex',
+        name: 'Flex Stack',
+        x: 100,
+        y: 100,
+        width: 340,
+        height: 220,
+        clipContent: true,
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 12,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+
+      const baseText = createTextNode(0);
+      const existingTitle: TextNode = {
+        ...baseText,
+        id: 'lp-existing-title',
+        name: 'Existing Title',
+        parentId: 'lp-flex',
+        x: 120,
+        y: 120,
+        width: 140,
+        height: 28,
+        text: 'Header',
+        style: { ...baseText.style, fontSize: 18 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+
+      // Newly created separate Text outside Flex at (700, 500)
+      const outsideText: TextNode = {
+        ...baseText,
+        id: 'lp-outside-text',
+        name: 'Moved Copy',
+        x: 700,
+        y: 500,
+        width: 560,
+        height: 100,
+        text: 'Visible inside Flex',
+        style: { ...baseText.style, fontSize: 18 },
+      };
+
+      page.document.nodes = [flexCard, existingTitle, outsideText];
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+
+      const rowRect = { top: 100, height: 28 };
+      // Dropping in the middle (relativeY = 0.5) of a leaf Text sibling inside Flex MUST resolve to 'after', NOT 'inside' the Text!
+      const dropPosOnLeaf = resolveLayerPanelDropPosition(
+        store.getSnapshot().editorState.project.pages[0].document.nodes,
+        'lp-existing-title',
+        rowRect,
+        114,
+      );
+      expect(dropPosOnLeaf).toBe('after');
+
+      // Dropping in the middle of the Flex Frame itself still resolves to 'inside'
+      const dropPosOnContainer = resolveLayerPanelDropPosition(
+        store.getSnapshot().editorState.project.pages[0].document.nodes,
+        'lp-flex',
+        rowRect,
+        114,
+      );
+      expect(dropPosOnContainer).toBe('inside');
+
+      const moveRes = client.moveLayers(['lp-outside-text'], 'lp-existing-title', dropPosOnLeaf);
+      expect(moveRes.status).toBe('applied');
+      expect(store.getSnapshot().editorState.past.length).toBe(1);
+
+      const afterNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      const movedText = afterNodes.find((n) => n.id === 'lp-outside-text') as TextNode;
+      expect(movedText).toBeDefined();
+      expect(movedText.text).toBe('Visible inside Flex');
+      expect(movedText.visible).toBe(true);
+      expect(movedText.onCanvas).not.toBe(false);
+      // Parent MUST be the Flex container (not the leaf title!)
+      expect(movedText.parentId).toBe('lp-flex');
+      // Zero orphan parent references across document
+      const allIds = new Set(afterNodes.map((n) => n.id));
+      for (const n of afterNodes) {
+        if (n.parentId) expect(allIds.has(n.parentId)).toBe(true);
+      }
+      // Strictly inside the Flex container's content bounds and clip region (never clipped away!)
+      expect(getLayerFrameClipAncestorIds(afterNodes, 'lp-outside-text')).toEqual(['lp-flex']);
+      expect(movedText.x).toBeGreaterThanOrEqual(120);
+      expect(movedText.x + movedText.width).toBeLessThanOrEqual(420);
+      expect(movedText.y).toBeGreaterThanOrEqual(120);
+      expect(movedText.y + movedText.height).toBeLessThanOrEqual(300);
+      expect(movedText.width).toBeGreaterThan(20);
+      expect(movedText.height).toBeGreaterThan(14);
+    });
+
+    it('keeps reparented Text strictly visible inside a clipped Hug Flex container across all 9 alignment cells and expands small empty Hug-width Flex containers cleanly', () => {
+      const baseText = createTextNode(0);
+
+      for (const direction of ['column', 'row'] as const) {
+        for (const justifyContent of ['start', 'center', 'end'] as const) {
+          for (const alignItems of ['start', 'center', 'end'] as const) {
+            // Hug container starting at 320x220 with clipContent: true (would previously place text at stale end/center offset and clip it to invisible!)
+            const hugFlex: FrameNode = {
+              ...createFrameNode(0),
+              id: `hug-${direction}-${justifyContent}-${alignItems}`,
+              x: 100,
+              y: 100,
+              width: 320,
+              height: 220,
+              clipContent: true,
+              layout: {
+                mode: 'flex',
+                direction,
+                wrap: 'nowrap',
+                justifyContent,
+                alignItems,
+                gap: 12,
+                padding: { top: 16, right: 24, bottom: 20, left: 18 },
+              },
+              layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+            };
+
+            const outsideText: TextNode = {
+              ...baseText,
+              id: 'hug-text',
+              x: 640,
+              y: 480,
+              width: 560,
+              height: 100,
+              text: 'Stay Visible',
+              style: { ...baseText.style, fontSize: 18 },
+            };
+
+            const plan = planLayerMoveTransaction(
+              [hugFlex, outsideText],
+              ['hug-text'],
+              hugFlex.id,
+              'inside',
+            );
+            expect(plan.moved).toBe(true);
+            const solvedContainer = plan.nextNodes.find((n) => n.id === hugFlex.id) as FrameNode;
+            const solvedText = plan.nextNodes.find((n) => n.id === 'hug-text') as TextNode;
+
+            const contentLeft = solvedContainer.x + 18;
+            const contentRight = solvedContainer.x + solvedContainer.width - 24;
+            const contentTop = solvedContainer.y + 16;
+            const contentBottom = solvedContainer.y + solvedContainer.height - 20;
+
+            expect(solvedText.x).toBeGreaterThanOrEqual(contentLeft - 0.5);
+            expect(solvedText.x + solvedText.width).toBeLessThanOrEqual(contentRight + 0.5);
+            expect(solvedText.y).toBeGreaterThanOrEqual(contentTop - 0.5);
+            expect(solvedText.y + solvedText.height).toBeLessThanOrEqual(contentBottom + 0.5);
+          }
+        }
+      }
+
+      // Small empty Hug-width Flex container (width=50) must expand horizontally to fit incoming text instead of crushing it to 18px wide!
+      const tinyHugFlex: FrameNode = {
+        ...createFrameNode(0),
+        id: 'tiny-hug-flex',
+        x: 100,
+        y: 100,
+        width: 50,
+        height: 44,
+        clipContent: true,
+        layout: {
+          mode: 'flex',
+          direction: 'row',
+          wrap: 'nowrap',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 8,
+          padding: { top: 12, right: 16, bottom: 12, left: 16 },
+        },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const buttonLabel: TextNode = {
+        ...baseText,
+        id: 'btn-label',
+        x: 500,
+        y: 300,
+        width: 560,
+        height: 100,
+        text: 'Get Started Now',
+        style: { ...baseText.style, fontSize: 16 },
+      };
+
+      const tinyPlan = planLayerMoveTransaction(
+        [tinyHugFlex, buttonLabel],
+        ['btn-label'],
+        'tiny-hug-flex',
+        'inside',
+      );
+      expect(tinyPlan.moved).toBe(true);
+      const grownFlex = tinyPlan.nextNodes.find((n) => n.id === 'tiny-hug-flex') as FrameNode;
+      const placedLabel = tinyPlan.nextNodes.find((n) => n.id === 'btn-label') as TextNode;
+      expect(placedLabel.width).toBeGreaterThan(80);
+      expect(grownFlex.width).toBeGreaterThanOrEqual(placedLabel.width + 32 - 0.5);
+      expect(placedLabel.x).toBe(116);
+      expect(placedLabel.x + placedLabel.width).toBeLessThanOrEqual(
+        grownFlex.x + grownFlex.width - 16 + 0.5,
+      );
+    });
+
+    it('enforces all 9 Flex placement cells strictly within asymmetric padding bounds for both short and long/multiline text in column and row directions', () => {
+      const baseText = createTextNode(0);
+      const pad = { top: 16, right: 32, bottom: 24, left: 20 };
+
+      for (const direction of ['column', 'row'] as const) {
+        const flex: FrameNode = {
+          ...createFrameNode(0),
+          id: `nine-cell-${direction}`,
+          x: 80,
+          y: 60,
+          width: 360,
+          height: 240,
+          layout: {
+            mode: 'flex',
+            direction,
+            wrap: 'nowrap',
+            justifyContent: 'start',
+            alignItems: 'start',
+            gap: 12,
+            padding: pad,
+          },
+        };
+        const multilineText: TextNode = {
+          ...baseText,
+          id: 'nine-cell-text',
+          parentId: flex.id,
+          x: 0,
+          y: 0,
+          width: 560,
+          height: 100,
+          text: 'Line one of multiline copy\nLine two wraps safely within padding bounds',
+          style: { ...baseText.style, fontSize: 15, lineHeight: 1.35 },
+          layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+        };
+
+        const contentLeft = flex.x + pad.left;
+        const contentRight = flex.x + flex.width - pad.right;
+        const contentTop = flex.y + pad.top;
+        const contentBottom = flex.y + flex.height - pad.bottom;
+
+        const positions = new Set<string>();
+        for (const justifyContent of ['start', 'center', 'end'] as const) {
+          for (const alignItems of ['start', 'center', 'end'] as const) {
+            const nextFlex: FrameNode = {
+              ...flex,
+              layout: { ...flex.layout!, justifyContent, alignItems },
+            };
+            const solved = applyAutoLayoutToNodes([nextFlex, multilineText], nextFlex.id);
+            const txt = solved.find((n) => n.id === 'nine-cell-text') as TextNode;
+
+            expect(txt.x).toBeGreaterThanOrEqual(contentLeft - 0.5);
+            expect(txt.x + txt.width).toBeLessThanOrEqual(contentRight + 0.5);
+            expect(txt.y).toBeGreaterThanOrEqual(contentTop - 0.5);
+            expect(txt.y + txt.height).toBeLessThanOrEqual(contentBottom + 0.5);
+            positions.add(`${Math.round(txt.x)},${Math.round(txt.y)}`);
+          }
+        }
+        // Multiline text fits inside 308x200 content area with distinct placement coordinates across cells
+        expect(positions.size).toBe(9);
+      }
+
+      // Crowded horizontal row where a fixed sibling already exceeds content width must not collapse hug text to 1px
+      const crowdedRow: FrameNode = {
+        ...createFrameNode(0),
+        id: 'crowded-row',
+        x: 50,
+        y: 50,
+        width: 300,
+        height: 140,
+        layout: {
+          mode: 'flex',
+          direction: 'row',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 12,
+          padding: { top: 16, right: 16, bottom: 16, left: 16 },
+        },
+      };
+      const wideSibling: RectNode = {
+        ...createRectNode(0),
+        id: 'wide-sibling',
+        parentId: 'crowded-row',
+        width: 280,
+        height: 48,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const crowdText: TextNode = {
+        ...baseText,
+        id: 'crowd-text',
+        parentId: 'crowded-row',
+        width: 120,
+        height: 24,
+        text: 'Readable Label',
+        style: { ...baseText.style, fontSize: 16 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const solvedCrowded = applyAutoLayoutToNodes([crowdedRow, wideSibling, crowdText], 'crowded-row');
+      const sCrowdText = solvedCrowded.find((n) => n.id === 'crowd-text') as TextNode;
+      expect(sCrowdText.width).toBeGreaterThanOrEqual(24);
+    });
+
+    it('preserves unrelated external siblings and overlay items during Freeform -> Flex conversion and maintains nested Flex parent-child integrity on Layer Panel reparenting', () => {
+      const project = createInitialProject();
+      const page = getActivePage(project);
+
+      const outerFlex: FrameNode = {
+        ...createFrameNode(0),
+        id: 'outer-flex',
+        name: 'Outer Stack',
+        x: 80,
+        y: 80,
+        width: 420,
+        height: 320,
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 16,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+      const innerFlex: FrameNode = {
+        ...createFrameNode(1),
+        id: 'inner-flex',
+        name: 'Inner Row',
+        x: 620,
+        y: 120,
+        width: 260,
+        height: 80,
+        layout: {
+          mode: 'flex',
+          direction: 'row',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'center',
+          gap: 12,
+          padding: { top: 12, right: 12, bottom: 12, left: 12 },
+        },
+      };
+      const innerBadge: RectNode = {
+        ...createRectNode(0),
+        id: 'inner-badge',
+        parentId: 'inner-flex',
+        x: 632,
+        y: 140,
+        width: 40,
+        height: 40,
+      };
+      const baseText = createTextNode(0);
+      const innerLabel: TextNode = {
+        ...baseText,
+        id: 'inner-label',
+        parentId: 'inner-flex',
+        x: 684,
+        y: 148,
+        width: 120,
+        height: 24,
+        text: 'Nested Label',
+        style: { ...baseText.style, fontSize: 16 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const untouchedExternal: RectNode = {
+        ...createRectNode(1),
+        id: 'untouched-external',
+        x: 960,
+        y: 420,
+        width: 110,
+        height: 55,
+      };
+
+      page.document.nodes = [outerFlex, innerFlex, innerBadge, innerLabel, untouchedExternal];
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+
+      const moveNestedRes = client.moveLayers(['inner-flex'], 'outer-flex', 'inside');
+      expect(moveNestedRes.status).toBe('applied');
+      expect(store.getSnapshot().editorState.past.length).toBe(1);
+
+      const afterMove = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      const movedInner = afterMove.find((n) => n.id === 'inner-flex') as FrameNode;
+      const movedBadge = afterMove.find((n) => n.id === 'inner-badge') as RectNode;
+      const movedLabel = afterMove.find((n) => n.id === 'inner-label') as TextNode;
+      const externalAfter = afterMove.find((n) => n.id === 'untouched-external') as RectNode;
+
+      // Nested parent-child chain stays intact with zero orphans
+      expect(movedInner.parentId).toBe('outer-flex');
+      expect(movedBadge.parentId).toBe('inner-flex');
+      expect(movedLabel.parentId).toBe('inner-flex');
+
+      // Geometry solved inside outerFlex and innerFlex padding bounds
+      expect(movedInner.x).toBe(100);
+      expect(movedInner.y).toBe(100);
+      expect(movedBadge.x).toBe(112);
+      expect(movedLabel.x).toBe(112 + 40 + 12);
+      expect(movedLabel.x + movedLabel.width).toBeLessThanOrEqual(movedInner.x + movedInner.width - 12 + 0.5);
+
+      // Unrelated node outside the Flex operation is completely untouched
+      expect(externalAfter.x).toBe(960);
+      expect(externalAfter.y).toBe(420);
+      expect(externalAfter.width).toBe(110);
+      expect(externalAfter.height).toBe(55);
+
+      // 1-step Undo restores original hierarchy & coordinates
+      expect(client.undo().status).toBe('applied');
+      const undoneNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      expect(undoneNodes.find((n) => n.id === 'inner-flex')?.parentId).toBeUndefined();
+      expect(undoneNodes.find((n) => n.id === 'inner-badge')?.parentId).toBe('inner-flex');
+      expect(undoneNodes.find((n) => n.id === 'inner-label')?.parentId).toBe('inner-flex');
+    });
+
+    it('wires CanvasBottomHeightBar (drag scale, Auto/Fixed toggle, Fit, keyboard), ViewportFoldGuide, and InspectorPageSettingsSection accurately', () => {
+      interface VNodeLike {
+        type?: unknown;
+        props?: Record<string, unknown> & { children?: unknown };
+      }
+
+      const collectByTestId = (
+        node: unknown,
+        testId: string,
+        out: VNodeLike[] = [],
+      ): VNodeLike[] => {
+        if (!node || typeof node !== 'object') return out;
+        if (Array.isArray(node)) {
+          for (const item of node) collectByTestId(item, testId, out);
+          return out;
+        }
+        const vnode = node as VNodeLike;
+        if (vnode.props?.['data-testid'] === testId) out.push(vnode);
+        if (typeof vnode.type === 'function') {
+          const rendered = (vnode.type as (props: Record<string, unknown>) => unknown)(
+            vnode.props ?? {},
+          );
+          collectByTestId(rendered, testId, out);
+          return out;
+        }
+        if (vnode.props?.children !== undefined) {
+          collectByTestId(vnode.props.children, testId, out);
+        }
+        return out;
+      };
+
+      const project = createInitialProject();
+      const doc = getActivePage(project).document;
+      doc.heightMode = 'auto';
+      doc.minHeight = 900;
+      doc.nodes = [
+        {
+          ...createRectNode(0),
+          id: 'low-card',
+          x: 120,
+          y: 1120,
+          width: 400,
+          height: 240,
+        },
+      ];
+
+      // 1. ViewportFoldGuide renders fold guide when expanded (1360 > 900) and hides when not expanded
+      const expandedGuide = ViewportFoldGuide({
+        docWidth: 1440,
+        minHeight: 900,
+        effectiveHeight: 1360,
+        zoom: 1,
+        invZoom: 2,
+      });
+      expect(expandedGuide).not.toBeNull();
+      expect(collectByTestId(expandedGuide, 'viewport-fold-guide')).toHaveLength(1);
+
+      const hiddenGuide = ViewportFoldGuide({
+        docWidth: 1440,
+        minHeight: 900,
+        effectiveHeight: 900,
+        zoom: 1,
+        invZoom: 2,
+      });
+      expect(hiddenGuide).toBeNull();
+
+      // 2. CanvasBottomHeightBar: Auto -> Fixed, Fit, drag handle with canvasUnitsPerPixel = 2, and keyboard ArrowDown
+      const barUpdates: Array<{ patch: Record<string, unknown>; coalesceKey?: string }> = [];
+      let barCommits = 0;
+      // Use a persistent ref object for dragSessionRef across pointerDown/Move/Up in this render
+      const dragRef = { current: null as unknown };
+      hookMocks.useRef.mockReturnValueOnce(dragRef);
+
+      const barVNode = h(CanvasBottomHeightBar, {
+        document: doc,
+        docWidth: 1440,
+        effectiveHeight: 1360,
+        zoom: 1,
+        canvasUnitsPerPixel: 2,
+        onUpdateDocumentHeight: (patch, opts) =>
+          barUpdates.push({ patch: patch as Record<string, unknown>, coalesceKey: opts?.coalesceKey }),
+        onCommitDocumentHeight: () => {
+          barCommits += 1;
+        },
+      });
+
+      const handleEl = collectByTestId(barVNode, 'canvas-bottom-height-handle')[0];
+      expect(handleEl).toBeDefined();
+      expect(handleEl.props?.tabIndex).toBe(0);
+
+      // Drag down by 50 screen px with canvasUnitsPerPixel = 2 => +100 canvas px (1360 + 100 = 1460)
+      (handleEl.props?.onPointerDown as (e: unknown) => void)({
+        button: 0,
+        pointerId: 1,
+        clientY: 500,
+        currentTarget: null,
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      });
+      (handleEl.props?.onPointerMove as (e: unknown) => void)({
+        pointerId: 1,
+        clientY: 550,
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      });
+      (handleEl.props?.onPointerUp as (e: unknown) => void)({
+        pointerId: 1,
+        currentTarget: null,
+        stopPropagation: () => {},
+      });
+
+      expect(barUpdates[0]).toEqual({
+        patch: { minHeight: 1460 },
+        coalesceKey: 'canvas-bottom-height-drag',
+      });
+      expect(barCommits).toBe(1);
+
+      // Click Fit -> fits minHeight to 1360 (1120 + 240)
+      const fitBtn = collectByTestId(barVNode, 'canvas-height-fit')[0];
+      (fitBtn.props?.onClick as () => void)();
+      expect(barUpdates[1].patch).toEqual({ minHeight: 1360 });
+
+      // Click Fixed -> switches to fixed mode locking height at effectiveHeight (1360)
+      const fixedBtn = collectByTestId(barVNode, 'canvas-height-mode-fixed')[0];
+      (fixedBtn.props?.onClick as () => void)();
+      expect(barUpdates[2].patch).toEqual({ heightMode: 'fixed', height: 1360 });
+
+      // Keyboard ArrowDown with Shift (+50px from minHeight 900 => 950)
+      (handleEl.props?.onKeyDown as (e: unknown) => void)({
+        key: 'ArrowDown',
+        shiftKey: true,
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      });
+      expect(barUpdates[3].patch).toEqual({ minHeight: 950 });
+      expect(barCommits).toBe(2);
+
+      // 3. InspectorPageSettingsSection: renders Auto-Grow summary and triggers Fixed switch & Fit Height
+      const inspectorPatches: Array<Record<string, unknown>> = [];
+      let inspectorCommits = 0;
+      const inspVNode = h(InspectorPageSettingsSection, {
+        document: doc,
+        onUpdatePageHeight: (patch) => inspectorPatches.push(patch as Record<string, unknown>),
+        onCommitEdit: () => {
+          inspectorCommits += 1;
+        },
+      });
+      const summary = collectByTestId(inspVNode, 'inspector-page-effective-height')[0];
+      expect(String(summary?.props?.children)).toContain('1360px');
+      expect(String(summary?.props?.children)).toContain('900px');
+
+      const inspFitBtn = collectByTestId(inspVNode, 'inspector-page-height-fit-btn')[0];
+      (inspFitBtn.props?.onClick as () => void)();
+      expect(inspectorPatches[0]).toEqual({ heightMode: 'auto', minHeight: 1360 });
+      expect(inspectorCommits).toBe(1);
     });
   });
 });
