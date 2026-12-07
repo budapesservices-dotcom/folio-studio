@@ -15,7 +15,6 @@ import { classifyNodeChange } from '../../core/document/nodeChanges';
 import { getProjectDesignTokens } from '../../core/document/tokens';
 import {
   applyAutoLayoutToNodes,
-  buildAutoLayoutConstructionReplacementPayload,
   computeFrameModeConversion,
   planAutoLayoutConstruction,
   type AutoLayoutConstructionOptions,
@@ -205,17 +204,7 @@ export function useDesignSystemActions({
 
   const commitAutoLayoutConstruct = useCallback(
     (plan: AutoLayoutConstructionPlan) => {
-      const liveNodes = focusedCommandClient.getActiveAstView().getPaintOrder();
-      const sourceNodes = liveNodes.length > 0 ? liveNodes : focusedDocument.nodes;
-      const payload = buildAutoLayoutConstructionReplacementPayload(sourceNodes, plan);
-      const res = focusedCommandClient.replaceNodes(
-        [...payload.removeIds],
-        [...payload.insertNodes],
-        plan.isMultiLevel
-          ? `Construct multi-level Auto-Layout (${plan.synthesizedFrames.length} nested groups)`
-          : `Construct ${plan.rootMode === 'grid' ? 'Grid' : 'Stack'} Auto-Layout`,
-        [...payload.selectIds],
-      );
+      const res = focusedCommandClient.commitAutoLayoutConstruction(plan);
       if (res.status === 'applied') {
         setAutoLayoutConstructionPlan(null);
         setNotice(
@@ -223,10 +212,12 @@ export function useDesignSystemActions({
             ? `Committed multi-level Auto-Layout (${plan.synthesizedFrames.length} nested groups · Δ max ${plan.visualInspection.maxDisplacementPx}px).`
             : `Committed Auto-Layout (Δ max ${plan.visualInspection.maxDisplacementPx}px).`,
         );
+      } else if (res.status === 'rejected' && res.message) {
+        setNotice(res.message);
       }
       return res;
     },
-    [focusedDocument, focusedCommandClient, setNotice],
+    [focusedCommandClient, setNotice],
   );
 
   const cancelAutoLayoutConstruct = useCallback(() => {

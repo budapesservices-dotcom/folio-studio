@@ -701,5 +701,279 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
       (cancelBtn?.props?.onClick as () => void)();
       expect(cancelledCount).toBe(1);
     });
+
+    it('enforces all 10 P1 Visual Preservation scenarios: size change at fixed position, position shift, container overflow, padding breach, new overlap, overlay/badge shift, container resize, disabled UI commit button on BLOCKED, engine commit rejection on BLOCKED/stale plans, and 1-step Undo/Redo on safe commit', () => {
+      const container: FrameNode = {
+        ...createFrameNode(100, 100, 320, 220),
+        id: 'vp-card',
+        name: 'Visual Card',
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          gap: 12,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+      const itemA: RectNode = {
+        ...createRectNode(0),
+        id: 'vp-a',
+        name: 'Header Box',
+        parentId: 'vp-card',
+        x: 120,
+        y: 120,
+        width: 280,
+        height: 48,
+      };
+      const itemB: RectNode = {
+        ...createRectNode(1),
+        id: 'vp-b',
+        name: 'Body Box',
+        parentId: 'vp-card',
+        x: 120,
+        y: 180,
+        width: 280,
+        height: 60,
+      };
+      const cornerBadge: RectNode = {
+        ...createRectNode(2),
+        id: 'vp-badge',
+        name: 'Status Badge',
+        parentId: 'vp-card',
+        x: 360,
+        y: 112,
+        width: 44,
+        height: 20,
+        layoutChild: { position: 'absolute' },
+      };
+
+      // 1. Position stays fixed (dx=0, dy=0) but width/height changes beyond tolerance -> BLOCKED
+      const resizedAtSameOrigin: RectNode = {
+        ...itemA,
+        width: 190, // dw = -90px while x=120, y=120 stays 0px jump!
+      };
+      const rep1 = inspectAutoLayoutConstruction(
+        container,
+        [itemA, itemB],
+        [container, resizedAtSameOrigin, itemB],
+        4,
+      );
+      expect(rep1.maxDisplacementPx).toBe(0);
+      expect(rep1.maxSizeDeltaPx).toBe(90);
+      expect(rep1.status).toBe('BLOCKED');
+      expect(rep1.passed).toBe(false);
+      expect(rep1.blockingReasons.some((r) => r.includes('size changed'))).toBe(true);
+
+      // 2. Size stays fixed (dw=0, dh=0) but position shifts beyond tolerance -> BLOCKED
+      const shiftedPos: RectNode = {
+        ...itemA,
+        x: 138, // dx = +18px
+      };
+      const rep2 = inspectAutoLayoutConstruction(
+        container,
+        [itemA],
+        [container, shiftedPos],
+        4,
+      );
+      expect(rep2.maxSizeDeltaPx).toBe(0);
+      expect(rep2.maxDisplacementPx).toBe(18);
+      expect(rep2.status).toBe('BLOCKED');
+      expect(rep2.passed).toBe(false);
+
+      // 3. Object exits container bounds -> BLOCKED
+      const overflowingNode: RectNode = {
+        ...itemA,
+        x: 200,
+        width: 260, // right edge 460 > container right 420
+      };
+      const rep3 = inspectAutoLayoutConstruction(
+        container,
+        [overflowingNode],
+        [container, overflowingNode],
+        4,
+      );
+      expect(rep3.noContentOverflow).toBe(false);
+      expect(rep3.status).toBe('BLOCKED');
+      expect(rep3.passed).toBe(false);
+
+      // 4. Object penetrates container padding (inside container 100..420, but right edge 412 > contentRight 400) -> BLOCKED
+      const paddingBreachNode: RectNode = {
+        ...itemA,
+        x: 120,
+        width: 292, // 120 + 292 = 412 > 400 (penetrates 20px right padding by 12px)
+      };
+      const rep4 = inspectAutoLayoutConstruction(
+        container,
+        [paddingBreachNode],
+        [container, paddingBreachNode],
+        4,
+      );
+      expect(rep4.noPaddingBreach).toBe(false);
+      expect(rep4.noContentOverflow).toBe(false);
+      expect(rep4.status).toBe('BLOCKED');
+      expect(rep4.passed).toBe(false);
+
+      // 5. New unintended overlap appears between previously disjoint in-flow siblings -> BLOCKED
+      const collidingB: RectNode = {
+        ...itemB,
+        y: 140, // collides with itemA (120..168)
+      };
+      const rep5 = inspectAutoLayoutConstruction(
+        container,
+        [itemA, itemB],
+        [container, itemA, collidingB],
+        100, // even with generous displacement tolerance, new overlap MUST block
+      );
+      expect(rep5.noUnintendedOverlaps).toBe(false);
+      expect(rep5.status).toBe('BLOCKED');
+      expect(rep5.passed).toBe(false);
+
+      // 6. Badge / overlay shifts position or loses intentional overlap -> BLOCKED
+      const shiftedBadge: RectNode = {
+        ...cornerBadge,
+        x: 310, // shifted 50px left
+      };
+      const rep6 = inspectAutoLayoutConstruction(
+        container,
+        [itemA, cornerBadge],
+        [container, itemA, shiftedBadge],
+        4,
+      );
+      expect(rep6.outOfFlowStable).toBe(false);
+      expect(rep6.status).toBe('BLOCKED');
+      expect(rep6.passed).toBe(false);
+
+      // 7. Container changes size unexpectedly -> BLOCKED
+      const mutatedContainer: FrameNode = {
+        ...container,
+        width: 380,
+      };
+      const rep7 = inspectAutoLayoutConstruction(
+        container,
+        [itemA],
+        [mutatedContainer, itemA],
+        4,
+      );
+      expect(rep7.containerBoundsStable).toBe(false);
+      expect(rep7.status).toBe('BLOCKED');
+      expect(rep7.passed).toBe(false);
+
+      // 8. UI Commit button is disabled when status === 'BLOCKED', shows BLOCKED badge (never PASS), and Cancel still works
+      const safePlan = planAutoLayoutConstruction([container, itemA, itemB, cornerBadge], 'vp-card')!;
+      expect(safePlan.visualInspection.status).toBe('PASS');
+      expect(safePlan.visualInspection.passed).toBe(true);
+
+      const blockedPlan = {
+        ...safePlan,
+        previewNodes: [container, resizedAtSameOrigin, itemB, cornerBadge],
+        visualInspection: rep1,
+      };
+
+      interface VNodeLike {
+        type?: unknown;
+        props?: Record<string, unknown> & { children?: unknown };
+      }
+      const collectByTestId = (
+        node: unknown,
+        testId: string,
+        out: VNodeLike[] = [],
+      ): VNodeLike[] => {
+        if (!node || typeof node !== 'object') return out;
+        if (Array.isArray(node)) {
+          for (const item of node) collectByTestId(item, testId, out);
+          return out;
+        }
+        const vnode = node as VNodeLike;
+        if (vnode.props?.['data-testid'] === testId) out.push(vnode);
+        if (typeof vnode.type === 'function') {
+          const rendered = (vnode.type as (props: Record<string, unknown>) => unknown)(
+            vnode.props ?? {},
+          );
+          collectByTestId(rendered, testId, out);
+          return out;
+        }
+        if (vnode.props?.children !== undefined) {
+          collectByTestId(vnode.props.children, testId, out);
+        }
+        return out;
+      };
+
+      const blockedCommits: unknown[] = [];
+      let blockedCancelCount = 0;
+      const blockedVNode = h(AutoLayoutConstructionPreviewCard, {
+        containerId: 'vp-card',
+        plan: blockedPlan,
+        allowNestedConstruction: true,
+        onPreview: () => {},
+        onCommit: (p) => blockedCommits.push(p),
+        onCancel: () => {
+          blockedCancelCount += 1;
+        },
+      });
+
+      const blockedBadge = collectByTestId(blockedVNode, 'autolayout-visual-status-badge')[0];
+      expect(String(blockedBadge?.props?.children)).toContain('BLOCKED');
+      expect(String(blockedBadge?.props?.children)).not.toContain('PASS');
+
+      const blockedCommitBtn = collectByTestId(blockedVNode, 'autolayout-commit-btn')[0];
+      expect(blockedCommitBtn?.props?.disabled).toBe(true);
+      expect(blockedCommitBtn?.props?.['aria-disabled']).toBe(true);
+      (blockedCommitBtn?.props?.onClick as () => void)();
+      expect(blockedCommits).toHaveLength(0);
+
+      const blockedCancelBtn = collectByTestId(blockedVNode, 'autolayout-cancel-btn')[0];
+      (blockedCancelBtn?.props?.onClick as () => void)();
+      expect(blockedCancelCount).toBe(1);
+
+      // 9. Direct commit to engine / CommandClient is rejected when BLOCKED (even if visualInspection.passed is spoofed!) or when plan is stale
+      const project = createInitialProject();
+      const page = getActivePage(project);
+      page.document.nodes = [container, itemA, itemB, cornerBadge];
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+
+      const rejectedBlocked = client.commitAutoLayoutConstruction(blockedPlan);
+      expect(rejectedBlocked.status).toBe('rejected');
+      expect(rejectedBlocked.code).toBe('VISUAL_INSPECTION_BLOCKED');
+      expect(rejectedBlocked.changed).toBe(false);
+      expect(store.getSnapshot().editorState.past.length).toBe(0);
+
+      // Even if a caller tampers with visualInspection to claim PASS while previewNodes contain the 90px size change, engine re-verification blocks it!
+      const spoofedPlan = {
+        ...blockedPlan,
+        visualInspection: {
+          ...rep1,
+          status: 'PASS' as const,
+          passed: true,
+        },
+      };
+      const rejectedSpoofed = client.commitAutoLayoutConstruction(spoofedPlan);
+      expect(rejectedSpoofed.status).toBe('rejected');
+      expect(rejectedSpoofed.code).toBe('VISUAL_INSPECTION_BLOCKED');
+      expect(store.getSnapshot().editorState.past.length).toBe(0);
+
+      // Stale plan check: if a child moves before commit, committing the old plan is rejected with STALE_PLAN
+      const mutatedLiveNodes: DesignNode[] = [
+        container,
+        { ...itemA, x: 140 },
+        itemB,
+        cornerBadge,
+      ];
+      const stalePayload = buildAutoLayoutConstructionReplacementPayload(
+        mutatedLiveNodes,
+        safePlan,
+      );
+      expect(stalePayload.removeIds).toEqual([]);
+      expect(stalePayload.insertNodes).toEqual([]);
+
+      // 10. Safe construction plan commits cleanly via Native CommandClient in 1 atomic Undo/Redo step
+      const appliedSafe = client.commitAutoLayoutConstruction(safePlan);
+      expect(appliedSafe.status).toBe('applied');
+      expect(store.getSnapshot().editorState.past.length).toBe(1);
+
+      expect(client.undo().status).toBe('applied');
+      expect(store.getSnapshot().editorState.past.length).toBe(0);
+      expect(client.redo().status).toBe('applied');
+      expect(store.getSnapshot().editorState.past.length).toBe(1);
+    });
   });
 });

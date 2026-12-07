@@ -334,28 +334,13 @@ export function detectManualTextContentOverflow(
 }
 
 /**
- * Safely disables silent clipping on a Flex container when a manually-sized text child
- * cannot fit inside its content area, preserving the child's manual size and visibility.
+ * Preserves the container's user-configured clipping and overflow rules (`clipContent` and
+ * `layout.overflow`) intact instead of disabling clipping across the entire container when a
+ * manually-sized text child overflows—preventing clipped badges, ornaments, images, and
+ * background decorations from leaking outside the container.
  */
 export function applySafeManualTextOverflowHandling(container: DesignNode): DesignNode {
-  if (!container.layout || !doesContainerClipOverflow(container)) {
-    return container;
-  }
-  const nextLayout = {
-    ...container.layout,
-    overflow: 'visible' as const,
-  };
-  if (container.type === 'frame' || isShapeContainerNode(container)) {
-    return {
-      ...container,
-      clipContent: false,
-      layout: nextLayout,
-    };
-  }
-  return {
-    ...container,
-    layout: nextLayout,
-  };
+  return container;
 }
 
 /**

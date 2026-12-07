@@ -509,6 +509,8 @@ function solveFlexContainer(
         maxWidth: innerWidth,
       });
       baseWidth = clampSize(Math.min(innerWidth, intrinsic.width), childCfg?.minWidth, childCfg?.maxWidth);
+    } else if (widthMode === 'hug') {
+      baseWidth = clampSize(latestChild.width, childCfg?.minWidth, childCfg?.maxWidth);
     } else if (widthMode === 'fixed') {
       const rawW = childCfg?.widthValue?.unit === 'px' ? childCfg.widthValue.value : latestChild.width;
       baseWidth = clampSize(rawW, childCfg?.minWidth, childCfg?.maxWidth);
@@ -527,6 +529,8 @@ function solveFlexContainer(
         maxWidth: baseWidth,
       });
       baseHeight = clampSize(intrinsic.height, childCfg?.minHeight, childCfg?.maxHeight);
+    } else if (heightMode === 'hug') {
+      baseHeight = clampSize(latestChild.height, childCfg?.minHeight, childCfg?.maxHeight);
     } else if (heightMode === 'fixed') {
       const rawH = childCfg?.heightValue?.unit === 'px' ? childCfg.heightValue.value : latestChild.height;
       baseHeight = clampSize(rawH, childCfg?.minHeight, childCfg?.maxHeight);
@@ -571,42 +575,62 @@ function solveFlexContainer(
 
   for (const line of lines) {
     const totalGaps = Math.max(0, line.length - 1) * mainGap;
-    const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
-    const totalGrow = line.reduce((sum, item) => sum + (item.isFillMain ? Math.max(1, item.grow) : 0), 0);
-    const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
 
-    for (const item of line) {
-      if (item.isFillMain && totalGrow > 0) {
-        const share = (remainingForFill * Math.max(1, item.grow)) / totalGrow;
-        const cfg = item.node.layoutChild;
-        item.mainSize = isRow
-          ? clampSize(share, cfg?.minWidth, cfg?.maxWidth)
-          : clampSize(share, cfg?.minHeight, cfg?.maxHeight);
-      }
-    }
-
-    // In a fixed-width horizontal nowrap Flex container, width-hug text items that share a
-    // row with siblings should wrap inside the remaining content width rather than overflowing
-    // past the container's right padding.
-    if (isRow && !wrap && containerWidthMode !== 'hug') {
-      const preShrinkMainSum = line.reduce((sum, item) => sum + item.mainSize, 0) + totalGaps;
-      if (preShrinkMainSum > mainAvailable + 0.5) {
+    if (isRow) {
+      // 1. In a fixed-width horizontal Flex container, width-hug text items sharing a line
+      // with siblings must wrap within the remaining content width after non-hug siblings,
+      // fill minimum widths, and gaps rather than overflowing past the right padding.
+      if (containerWidthMode !== 'hug') {
         const hugTextItems = line.filter(
           (item) => item.isTextWidthHug && !item.isFillMain && item.node.type === 'text',
         );
         if (hugTextItems.length > 0) {
-          const nonHugTextMain = line.reduce(
+          const nonHugNonFillMain = line.reduce(
             (sum, item) =>
-              sum + (item.isTextWidthHug && !item.isFillMain ? 0 : item.mainSize),
+              sum +
+              (item.isFillMain || (item.isTextWidthHug && item.node.type === 'text')
+                ? 0
+                : item.mainSize),
             0,
           );
-          const remainingForHugText = Math.max(0, mainAvailable - nonHugTextMain - totalGaps);
+          const fillMinMain = line.reduce(
+            (sum, item) =>
+              sum +
+              (item.isFillMain
+                ? clampSize(1, item.node.layoutChild?.minWidth, item.node.layoutChild?.maxWidth)
+                : 0),
+            0,
+          );
           const totalHugNatural = hugTextItems.reduce((sum, item) => sum + item.mainSize, 0);
-          if (remainingForHugText > 0 && totalHugNatural > remainingForHugText + 0.5) {
-            for (const item of hugTextItems) {
+          if (
+            nonHugNonFillMain + fillMinMain + totalHugNatural + totalGaps >
+            mainAvailable + 0.5
+          ) {
+            const budgetForHugText = Math.max(
+              1,
+              mainAvailable - nonHugNonFillMain - fillMinMain - totalGaps,
+            );
+            let unsettled = [...hugTextItems];
+            let remainingBudget = budgetForHugText;
+            while (unsettled.length > 0) {
+              const fairShare = remainingBudget / unsettled.length;
+              const fitsNaturally = unsettled.filter((it) => it.mainSize <= fairShare + 0.5);
+              if (fitsNaturally.length === 0 || fitsNaturally.length === unsettled.length) {
+                break;
+              }
+              for (const fitItem of fitsNaturally) {
+                remainingBudget = Math.max(1, remainingBudget - fitItem.mainSize);
+              }
+              unsettled = unsettled.filter((it) => it.mainSize > fairShare + 0.5);
+            }
+            const unsettledTotal = unsettled.reduce((sum, it) => sum + it.mainSize, 0);
+            for (const item of unsettled) {
               if (item.node.type !== 'text') continue;
               const cfg = item.node.layoutChild;
-              const proportional = (remainingForHugText * item.mainSize) / totalHugNatural;
+              const proportional =
+                unsettledTotal > 0
+                  ? (remainingBudget * item.mainSize) / unsettledTotal
+                  : remainingBudget / Math.max(1, unsettled.length);
               const allocatedW = clampSize(
                 Math.max(1, proportional),
                 cfg?.minWidth,
@@ -629,40 +653,112 @@ function solveFlexContainer(
           }
         }
       }
-    }
 
-    const lineCrossTarget = lines.length === 1
-      ? crossAvailable
-      : Math.max(...line.map((item) => item.crossSize), 1);
+      // 2. Distribute remaining horizontal main-axis space to Fill items
+      const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
+      const totalGrow = line.reduce(
+        (sum, item) => sum + (item.isFillMain ? Math.max(1, item.grow) : 0),
+        0,
+      );
+      const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
 
-    for (const item of line) {
-      const effectiveAlign = item.node.layoutChild?.alignSelf && item.node.layoutChild.alignSelf !== 'auto'
-        ? item.node.layoutChild.alignSelf
-        : align;
-      if (item.isFillCross || effectiveAlign === 'stretch') {
-        const cfg = item.node.layoutChild;
-        item.crossSize = isRow
-          ? clampSize(lineCrossTarget, cfg?.minHeight, cfg?.maxHeight)
-          : clampSize(lineCrossTarget, cfg?.minWidth, cfg?.maxWidth);
+      for (const item of line) {
+        if (item.isFillMain && totalGrow > 0) {
+          const share = (remainingForFill * Math.max(1, item.grow)) / totalGrow;
+          const cfg = item.node.layoutChild;
+          item.mainSize = clampSize(share, cfg?.minWidth, cfg?.maxWidth);
+        }
       }
 
-      // If a Hug-height text node's width changed due to fill or stretch, re-measure its wrapped height
-      if (item.isTextHeightHug && item.node.type === 'text') {
-        const resolvedW = Math.max(1, isRow ? item.mainSize : item.crossSize);
-        if (Math.abs(resolvedW - item.initialResolvedWidth) > 0.5) {
-          const cfg = item.node.layoutChild;
-          const intrinsicH = measureTextIntrinsicBounds(item.node.text, {
-            ...item.node.style,
-            maxWidth: resolvedW,
-          }).height;
-          const nextH = clampSize(intrinsicH, cfg?.minHeight, cfg?.maxHeight);
-          if (isRow) {
+      // 3. Re-measure Hug-height text nodes whose width changed (e.g. Fill-width text) before computing line cross height
+      for (const item of line) {
+        const effectiveAlign =
+          item.node.layoutChild?.alignSelf && item.node.layoutChild.alignSelf !== 'auto'
+            ? item.node.layoutChild.alignSelf
+            : align;
+        if (item.isTextHeightHug && item.node.type === 'text') {
+          const resolvedW = Math.max(1, item.mainSize);
+          if (Math.abs(resolvedW - item.initialResolvedWidth) > 0.5) {
+            const cfg = item.node.layoutChild;
+            const intrinsicH = measureTextIntrinsicBounds(item.node.text, {
+              ...item.node.style,
+              maxWidth: resolvedW,
+            }).height;
+            item.initialResolvedWidth = resolvedW;
             if (!item.isFillCross && effectiveAlign !== 'stretch') {
-              item.crossSize = nextH;
+              item.crossSize = clampSize(intrinsicH, cfg?.minHeight, cfg?.maxHeight);
             }
-          } else if (!item.isFillMain) {
-            item.mainSize = nextH;
           }
+        }
+      }
+
+      // 4. Resolve cross-axis (vertical) stretch / fill heights on the row
+      const lineCrossTarget =
+        lines.length === 1
+          ? crossAvailable
+          : Math.max(...line.map((item) => item.crossSize), 1);
+
+      for (const item of line) {
+        const effectiveAlign =
+          item.node.layoutChild?.alignSelf && item.node.layoutChild.alignSelf !== 'auto'
+            ? item.node.layoutChild.alignSelf
+            : align;
+        if (item.isFillCross || effectiveAlign === 'stretch') {
+          const cfg = item.node.layoutChild;
+          item.crossSize = clampSize(lineCrossTarget, cfg?.minHeight, cfg?.maxHeight);
+        }
+      }
+    } else {
+      // Vertical Flex (column / column-reverse):
+      // 1. Resolve cross-axis (horizontal) widths FIRST so Hug-height text nodes re-measure
+      // their wrapped height at the final column width before main-axis heights are summed.
+      const lineCrossTarget =
+        lines.length === 1
+          ? crossAvailable
+          : Math.max(...line.map((item) => item.crossSize), 1);
+
+      for (const item of line) {
+        const effectiveAlign =
+          item.node.layoutChild?.alignSelf && item.node.layoutChild.alignSelf !== 'auto'
+            ? item.node.layoutChild.alignSelf
+            : align;
+        const cfg = item.node.layoutChild;
+        if (item.isFillCross || effectiveAlign === 'stretch') {
+          item.crossSize = clampSize(lineCrossTarget, cfg?.minWidth, cfg?.maxWidth);
+        } else if (
+          item.isTextWidthHug &&
+          containerWidthMode !== 'hug' &&
+          item.crossSize > crossAvailable
+        ) {
+          item.crossSize = clampSize(crossAvailable, cfg?.minWidth, cfg?.maxWidth);
+        }
+
+        if (item.isTextHeightHug && item.node.type === 'text' && !item.isFillMain) {
+          const resolvedW = Math.max(1, item.crossSize);
+          if (Math.abs(resolvedW - item.initialResolvedWidth) > 0.5) {
+            const intrinsicH = measureTextIntrinsicBounds(item.node.text, {
+              ...item.node.style,
+              maxWidth: resolvedW,
+            }).height;
+            item.mainSize = clampSize(intrinsicH, cfg?.minHeight, cfg?.maxHeight);
+            item.initialResolvedWidth = resolvedW;
+          }
+        }
+      }
+
+      // 2. Distribute remaining vertical main-axis space to Fill-height items
+      const fixedMain = line.reduce((sum, item) => sum + (item.isFillMain ? 0 : item.mainSize), 0);
+      const totalGrow = line.reduce(
+        (sum, item) => sum + (item.isFillMain ? Math.max(1, item.grow) : 0),
+        0,
+      );
+      const remainingForFill = Math.max(0, mainAvailable - fixedMain - totalGaps);
+
+      for (const item of line) {
+        if (item.isFillMain && totalGrow > 0) {
+          const share = (remainingForFill * Math.max(1, item.grow)) / totalGrow;
+          const cfg = item.node.layoutChild;
+          item.mainSize = clampSize(share, cfg?.minHeight, cfg?.maxHeight);
         }
       }
     }
@@ -1197,8 +1293,29 @@ export function computeAutoLayoutNodes(
     visited.add(containerId);
     solveContainerNode(containerId);
     const childIds = childrenByParent.get(containerId) ?? [];
+    if (childIds.length === 0) return;
+
+    const preChildSizes = childIds.map((childId) => {
+      const child = nodeById.get(childId);
+      return child ? { id: childId, width: child.width, height: child.height } : null;
+    });
+
     for (const childId of childIds) {
       solveTopDown(childId, visited);
+    }
+
+    const childSizeChanged = preChildSizes.some((before) => {
+      if (!before) return false;
+      const after = nodeById.get(before.id);
+      if (!after) return false;
+      return (
+        Math.abs(after.width - before.width) > 0.5 ||
+        Math.abs(after.height - before.height) > 0.5
+      );
+    });
+
+    if (childSizeChanged) {
+      solveContainerNode(containerId);
     }
   };
 

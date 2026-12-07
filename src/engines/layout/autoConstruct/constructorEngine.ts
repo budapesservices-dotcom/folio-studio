@@ -19,11 +19,62 @@ import {
 import { analyzeContainerSpatialStructure } from './spatialAnalyzer';
 import type {
   AutoLayoutConstructedGroup,
+  AutoLayoutConstructionCommitValidationResult,
   AutoLayoutConstructionOptions,
   AutoLayoutConstructionPlan,
   AutoLayoutConstructionReplacementPayload,
 } from './types';
 import { inspectAutoLayoutConstruction } from './visualInspector';
+
+function roundSig(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Computes a deterministic structural & geometric fingerprint of the source container
+ * and its visible direct children so commit-time validation can detect stale plans.
+ */
+export function computeAutoLayoutSourceSignature(
+  nodes: readonly DesignNode[],
+  containerId: string,
+): string | null {
+  const container = nodes.find((n) => n.id === containerId);
+  if (!container) return null;
+  const pad = container.layout?.padding;
+  const containerPart = [
+    container.id,
+    roundSig(container.x),
+    roundSig(container.y),
+    roundSig(container.width),
+    roundSig(container.height),
+    container.layout?.mode ?? 'none',
+    container.layout?.direction ?? 'row',
+    container.layout?.gap ?? 0,
+    pad ? `${pad.top},${pad.right},${pad.bottom},${pad.left}` : '0,0,0,0',
+  ].join('|');
+
+  const visibleDirectChildren = nodes.filter(
+    (n) => n.parentId === containerId && n.visible && n.onCanvas !== false,
+  );
+  const childrenPart = visibleDirectChildren
+    .map((child) =>
+      [
+        child.id,
+        child.type,
+        roundSig(child.x),
+        roundSig(child.y),
+        roundSig(child.width),
+        roundSig(child.height),
+        child.layoutChild?.position ?? 'flow',
+        child.layoutChild?.widthMode ?? '',
+        child.layoutChild?.heightMode ?? '',
+        child.type === 'text' ? child.text : '',
+      ].join('|'),
+    )
+    .join(';');
+
+  return `${containerPart}::${childrenPart}`;
+}
 
 function defaultCreateSynthesizedFrameId(
   containerId: string,
@@ -89,6 +140,7 @@ export function planAutoLayoutConstruction(
   const container = nodes.find((n) => n.id === containerId);
   if (!container) return null;
 
+  const sourceSignature = computeAutoLayoutSourceSignature(nodes, containerId) ?? undefined;
   const allowNested = options.allowNestedConstruction !== false;
   const tolerancePx = options.maxDisplacementTolerancePx ?? 4;
   const existingLayout = container.layout;
@@ -264,6 +316,7 @@ export function planAutoLayoutConstruction(
       pinnedOutOfFlow: analysis.pinnedOutOfFlow,
       previewNodes: solvedNodes,
       visualInspection,
+      sourceSignature,
     };
   }
 
@@ -466,6 +519,7 @@ export function planAutoLayoutConstruction(
     pinnedOutOfFlow: analysis.pinnedOutOfFlow,
     previewNodes: finalPreviewNodes,
     visualInspection,
+    sourceSignature,
   };
 }
 
@@ -476,19 +530,117 @@ export function planAutoLayoutConstruction(
 export const previewAutoLayoutConstruction = planAutoLayoutConstruction;
 
 /**
- * Builds an atomic `node.replace-many` payload (`removeIds`, `insertNodes`, `selectIds`)
- * from an `AutoLayoutConstructionPlan` so committing a single-level or multi-level
- * Automatic Layout Construction executes in 1 atomic Undo/Redo step without
- * orphan references.
+ * Validates an `AutoLayoutConstructionPlan` against the live document nodes right before
+ * committing via Native Commands. Rejects null/malformed plans, stale plans where the
+ * container or direct children changed since preview, and plans whose visual inspection
+ * status is `BLOCKED` (re-verifying `inspectAutoLayoutConstruction` against `plan.previewNodes`
+ * so tampered plans cannot bypass the guard).
  */
-export function buildAutoLayoutConstructionReplacementPayload(
+export function validateAutoLayoutConstructionCommit(
   beforeNodes: readonly DesignNode[],
-  plan: AutoLayoutConstructionPlan,
-): AutoLayoutConstructionReplacementPayload {
-  const directChildIds = beforeNodes
-    .filter((n) => n.parentId === plan.containerId && n.visible && n.onCanvas !== false)
-    .map((n) => n.id);
+  plan: AutoLayoutConstructionPlan | null | undefined,
+  options: AutoLayoutConstructionOptions = {},
+): AutoLayoutConstructionCommitValidationResult {
+  if (
+    !plan ||
+    typeof plan.containerId !== 'string' ||
+    !plan.containerId ||
+    !Array.isArray(plan.previewNodes) ||
+    plan.previewNodes.length === 0 ||
+    !plan.visualInspection
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_PLAN',
+      reason: 'Cannot commit Auto-Layout construction: plan is missing or invalid.',
+    };
+  }
 
+  const currentContainer = beforeNodes.find((n) => n.id === plan.containerId);
+  if (!currentContainer) {
+    return {
+      ok: false,
+      code: 'STALE_PLAN',
+      reason: `Cannot commit Auto-Layout construction: container "${plan.containerId}" no longer exists in the document.`,
+    };
+  }
+
+  const currentSignature = computeAutoLayoutSourceSignature(beforeNodes, plan.containerId);
+  if (plan.sourceSignature !== undefined && currentSignature !== plan.sourceSignature) {
+    return {
+      ok: false,
+      code: 'STALE_PLAN',
+      reason:
+        'Cannot commit Auto-Layout construction: container or child layers changed since the preview was generated. Please run Preview Auto-Layout again.',
+    };
+  }
+
+  const visibleDirectChildren = beforeNodes.filter(
+    (n) => n.parentId === plan.containerId && n.visible && n.onCanvas !== false,
+  );
+
+  // Even if sourceSignature was omitted on a synthetic plan, verify child membership & pre-normalized bounds match
+  if (plan.sourceSignature === undefined && plan.visualInspection.displacements.length > 0) {
+    const inspectedIds = new Set(plan.visualInspection.displacements.map((d) => d.nodeId));
+    if (
+      visibleDirectChildren.length !== inspectedIds.size ||
+      visibleDirectChildren.some((c) => !inspectedIds.has(c.id))
+    ) {
+      return {
+        ok: false,
+        code: 'STALE_PLAN',
+        reason:
+          'Cannot commit Auto-Layout construction: child layers changed since the preview was generated.',
+      };
+    }
+  }
+
+  const existingLayout = currentContainer.layout;
+  const previousMode = existingLayout?.mode ?? 'none';
+  const basePadding = existingLayout?.padding
+    ? { ...existingLayout.padding }
+    : { ...DEFAULT_CONVERSION_PADDING };
+  const preliminaryInnerWidth = Math.max(
+    1,
+    currentContainer.width - basePadding.left - basePadding.right,
+  );
+  const preNormalizedChildren = visibleDirectChildren.map((child) =>
+    normalizeChildForFlex(child, {
+      fromDifferentParent: false,
+      previousParentMode: previousMode,
+      maxMeasureWidth: preliminaryInnerWidth,
+    }),
+  );
+
+  const tolerancePx =
+    options.maxDisplacementTolerancePx ?? plan.visualInspection.tolerancePx ?? 4;
+  const liveInspection = inspectAutoLayoutConstruction(
+    currentContainer,
+    preNormalizedChildren,
+    plan.previewNodes,
+    tolerancePx,
+  );
+
+  const planBlocked =
+    !plan.visualInspection.passed || plan.visualInspection.status === 'BLOCKED';
+  const liveBlocked = !liveInspection.passed || liveInspection.status === 'BLOCKED';
+
+  if (planBlocked || liveBlocked) {
+    const blockingReport = planBlocked ? plan.visualInspection : liveInspection;
+    const primaryReason =
+      blockingReport.blockingReasons?.[0] ??
+      blockingReport.warnings?.[0] ??
+      blockingReport.summaryText ??
+      'Visual preservation inspection failed.';
+    return {
+      ok: false,
+      code: 'VISUAL_INSPECTION_BLOCKED',
+      reason: `Auto-Layout construction blocked: ${primaryReason}`,
+      visualInspection: blockingReport,
+    };
+  }
+
+  const directChildIds = visibleDirectChildren.map((n) => n.id);
   const removeIdSet = new Set<string>([plan.containerId, ...directChildIds]);
   const synthesizedIdSet = new Set<string>(plan.synthesizedFrames.map((f) => f.id));
 
@@ -496,9 +648,48 @@ export function buildAutoLayoutConstructionReplacementPayload(
     (n) => removeIdSet.has(n.id) || synthesizedIdSet.has(n.id),
   );
 
+  const insertedIdSet = new Set(insertNodes.map((n) => n.id));
+  if (
+    !insertedIdSet.has(plan.containerId) ||
+    directChildIds.some((id) => !insertedIdSet.has(id))
+  ) {
+    return {
+      ok: false,
+      code: 'INVALID_PLAN',
+      reason:
+        'Cannot commit Auto-Layout construction: preview payload is missing the container or one or more child layers.',
+    };
+  }
+
   return {
-    removeIds: [...removeIdSet],
-    insertNodes,
-    selectIds: [plan.containerId],
+    ok: true,
+    payload: {
+      removeIds: [...removeIdSet],
+      insertNodes,
+      selectIds: [plan.containerId],
+    },
+    visualInspection: liveInspection,
   };
+}
+
+/**
+ * Builds an atomic `node.replace-many` payload (`removeIds`, `insertNodes`, `selectIds`)
+ * from an `AutoLayoutConstructionPlan` so committing a single-level or multi-level
+ * Automatic Layout Construction executes in 1 atomic Undo/Redo step without
+ * orphan references. Fail-closed: returns an empty no-op payload if the plan is
+ * invalid, stale, or blocked by visual inspection.
+ */
+export function buildAutoLayoutConstructionReplacementPayload(
+  beforeNodes: readonly DesignNode[],
+  plan: AutoLayoutConstructionPlan,
+): AutoLayoutConstructionReplacementPayload {
+  const validation = validateAutoLayoutConstructionCommit(beforeNodes, plan);
+  if (!validation.ok) {
+    return {
+      removeIds: [],
+      insertNodes: [],
+      selectIds: [],
+    };
+  }
+  return validation.payload;
 }

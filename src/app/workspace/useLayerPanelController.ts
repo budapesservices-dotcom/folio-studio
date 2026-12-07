@@ -453,6 +453,8 @@ export function useLayerPanelController({
         if (result.warnings.length > 0) {
           setNotice(result.warnings[0].message);
         }
+      } else if (result.status === 'rejected' && result.message) {
+        setNotice(result.message);
       }
     }
     layerDragSourceRef.current = null;

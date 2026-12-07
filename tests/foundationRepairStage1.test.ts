@@ -1068,7 +1068,7 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
       expect(solvedText.height).toBeGreaterThan(40);
     });
 
-    it('detects manual text box overflow into a clipping Flex container, preserves manual size, disables silent clipping safely, and reverts atomically in 1 Undo/Redo step', () => {
+    it('blocks unsafe manual fixed-size text reparenting into a smaller Flex container, preserving manual size, container clipping, document, and history while valid moves commit in 1 Undo/Redo step', () => {
       const project = createInitialProject();
       const page = getActivePage(project);
 
@@ -1106,7 +1106,20 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
         style: { ...baseText.style, fontSize: 16 },
       };
 
-      page.document.nodes = [narrowFlex, manualWideText];
+      // Valid manually resized text box (220x48) that fits safely inside 292x152 content area
+      const manualFittingText: TextNode = {
+        ...baseText,
+        id: 'manual-fit-text',
+        name: 'Subheading',
+        x: 500,
+        y: 420,
+        width: 220,
+        height: 48,
+        text: 'Manual fitting subheading.',
+        style: { ...baseText.style, fontSize: 16 },
+      };
+
+      page.document.nodes = [narrowFlex, manualWideText, manualFittingText];
 
       const plan = planLayerMoveTransaction(
         page.document.nodes,
@@ -1114,56 +1127,393 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
         'narrow-flex',
         'inside',
       );
+      expect(plan.moved).toBe(false);
+      expect(plan.blocked).toBe(true);
       expect(plan.overflowIssues.length).toBe(1);
       expect(plan.overflowIssues[0].overflowsWidth).toBe(true);
       expect(plan.overflowIssues[0].containerClipsOverflow).toBe(true);
-      expect(formatManualTextOverflowNotice(plan.overflowIssues)).toContain('Preserved manual size');
+      expect(formatManualTextOverflowNotice(plan.overflowIssues)).toContain(
+        'Operation blocked to preserve manual size and container clipping',
+      );
 
+      const rejectedNotices: string[] = [];
       const store = createCanonicalEditorStore(createEditorState(project));
-      const client = createMainCanvasCommandClient(store);
-      const moveRes = client.moveLayers(['manual-wide-text'], 'narrow-flex', 'inside');
-      expect(moveRes.status).toBe('applied');
-      expect(moveRes.warnings.length).toBe(1);
-      expect(moveRes.warnings[0].code).toBe('MANUAL_TEXT_OVERFLOW_PROTECTED');
-      expect(moveRes.warnings[0].message).toContain('overflow to visible');
+      const client = createMainCanvasCommandClient(store, {
+        onRejected: (res) => rejectedNotices.push(res.message),
+      });
 
-      const afterMove = store.getSnapshot().editorState;
-      expect(afterMove.past.length).toBe(1);
-      const movedText = afterMove.project.pages[0].document.nodes.find(
+      // Scenario 12, 13, 14: Unsafe fixed-size text is rejected; manual size is NOT forced to Hug,
+      // container clipping is preserved, and document + history are untouched.
+      const moveRes = client.moveLayers(['manual-wide-text'], 'narrow-flex', 'inside');
+      expect(moveRes.status).toBe('rejected');
+      expect(moveRes.code).toBe('LAYOUT_OVERFLOW_UNSAFE');
+      expect(moveRes.changed).toBe(false);
+      expect(rejectedNotices.length).toBe(1);
+      expect(rejectedNotices[0]).toContain('Cannot move "Description"');
+
+      const afterReject = store.getSnapshot().editorState;
+      expect(afterReject.past.length).toBe(0);
+      const unchangedText = afterReject.project.pages[0].document.nodes.find(
         (n) => n.id === 'manual-wide-text',
       ) as TextNode;
-      const updatedContainer = afterMove.project.pages[0].document.nodes.find(
+      const unchangedContainer = afterReject.project.pages[0].document.nodes.find(
         (n) => n.id === 'narrow-flex',
       ) as FrameNode;
 
-      // Manual width & height must NOT be shrunk or forced to Hug!
-      expect(movedText.parentId).toBe('narrow-flex');
-      expect(movedText.width).toBe(470);
-      expect(movedText.height).toBe(90);
-      expect(movedText.layoutChild?.widthMode).toBe('fixed');
-      expect(movedText.layoutChild?.heightMode).toBe('fixed');
-      // Container clipping was safely relaxed to visible in the same atomic transaction
-      expect(updatedContainer.clipContent).toBe(false);
-      expect(updatedContainer.layout?.overflow).toBe('visible');
+      expect(unchangedText.parentId).toBeUndefined();
+      expect(unchangedText.x).toBe(500);
+      expect(unchangedText.y).toBe(300);
+      expect(unchangedText.width).toBe(470);
+      expect(unchangedText.height).toBe(90);
+      expect(unchangedContainer.clipContent).toBe(true);
+      expect(unchangedContainer.layout?.overflow).toBeUndefined();
 
-      // 1 single Undo restores BOTH parent/position AND original container clipContent/overflow!
+      // Scenario 15: Valid manual text move succeeds in 1 atomic Undo/Redo step while preserving manual size & container clipping
+      const validRes = client.moveLayers(['manual-fit-text'], 'narrow-flex', 'inside');
+      expect(validRes.status).toBe('applied');
+      const afterValid = store.getSnapshot().editorState;
+      expect(afterValid.past.length).toBe(1);
+      const movedFit = afterValid.project.pages[0].document.nodes.find(
+        (n) => n.id === 'manual-fit-text',
+      ) as TextNode;
+      const containerAfterValid = afterValid.project.pages[0].document.nodes.find(
+        (n) => n.id === 'narrow-flex',
+      ) as FrameNode;
+      expect(movedFit.parentId).toBe('narrow-flex');
+      expect(movedFit.width).toBe(220);
+      expect(movedFit.height).toBe(48);
+      expect(movedFit.layoutChild?.widthMode).toBe('fixed');
+      expect(containerAfterValid.clipContent).toBe(true);
+
       expect(client.undo().status).toBe('applied');
-      const afterUndoNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
-      const undoneText = afterUndoNodes.find((n) => n.id === 'manual-wide-text') as TextNode;
-      const undoneContainer = afterUndoNodes.find((n) => n.id === 'narrow-flex') as FrameNode;
-      expect(undoneText.parentId).toBeUndefined();
-      expect(undoneText.x).toBe(500);
-      expect(undoneText.y).toBe(300);
-      expect(undoneText.width).toBe(470);
-      expect(undoneContainer.clipContent).toBe(true);
-      expect(undoneContainer.layout?.overflow).toBeUndefined();
+      const undoneFit = store
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find(
+          (n) => n.id === 'manual-fit-text',
+        ) as TextNode;
+      expect(undoneFit.parentId).toBeUndefined();
+      expect(undoneFit.x).toBe(500);
+      expect(undoneFit.y).toBe(420);
 
-      // 1 single Redo reapplies both cleanly
       expect(client.redo().status).toBe('applied');
-      const afterRedoNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
-      const redoneContainer = afterRedoNodes.find((n) => n.id === 'narrow-flex') as FrameNode;
-      expect(redoneContainer.clipContent).toBe(false);
-      expect(redoneContainer.layout?.overflow).toBe('visible');
+      const redoneFit = store
+        .getSnapshot()
+        .editorState.project.pages[0].document.nodes.find(
+          (n) => n.id === 'manual-fit-text',
+        ) as TextNode;
+      expect(redoneFit.parentId).toBe('narrow-flex');
+      expect(redoneFit.x).toBe(124);
+      expect(redoneFit.y).toBe(124);
+    });
+
+    it('covers all P1 Flex overflow safety scenarios: exact 360px/160px/16px/144px sharing, multiple siblings, wrap, vertical long text, asymmetric padding, alignments, fixed/fill/relative + hug, minWidth/maxWidth, and nested Flex', () => {
+      const baseText = createTextNode(0);
+
+      // Scenario 1 & 7: Exact audit case — Container 360px, L/R padding 20px (content 320px), Image 160px (fixed), Gap 16px, Text 240px (hug) -> Text gets <= 144px and never crosses x = 100 + 360 - 20 = 440
+      const auditRow: FrameNode = {
+        ...createFrameNode(0),
+        id: 'audit-row',
+        x: 100,
+        y: 100,
+        width: 360,
+        height: 180,
+        layout: {
+          mode: 'flex',
+          direction: 'row',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 16,
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
+        },
+      };
+      const auditImg: RectNode = {
+        ...createRectNode(0),
+        id: 'audit-img',
+        parentId: 'audit-row',
+        width: 160,
+        height: 90,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const auditText: TextNode = {
+        ...baseText,
+        id: 'audit-txt',
+        parentId: 'audit-row',
+        width: 240,
+        height: 24,
+        text: 'Long title text that initially wants 240px width in a 320px content box',
+        style: { ...baseText.style, fontSize: 16, lineHeight: 1.35 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const solved1 = applyAutoLayoutToNodes([auditRow, auditImg, auditText], 'audit-row');
+      const s1Text = solved1.find((n) => n.id === 'audit-txt') as TextNode;
+      expect(s1Text.x).toBe(296); // 100 + 20 + 160 + 16
+      expect(s1Text.width).toBeLessThanOrEqual(144);
+      expect(s1Text.x + s1Text.width).toBeLessThanOrEqual(440);
+      expect(s1Text.height).toBeGreaterThan(24);
+
+      // Scenario 2: Horizontal Flex with multiple siblings + short hug tag + long hug text (water-filling keeps short tag single-line and wraps long text)
+      const iconA: RectNode = {
+        ...createRectNode(0),
+        id: 'icon-a',
+        parentId: 'audit-row',
+        width: 48,
+        height: 48,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const shortTag: TextNode = {
+        ...baseText,
+        id: 'short-tag',
+        parentId: 'audit-row',
+        width: 44,
+        height: 20,
+        text: 'PRO',
+        style: { ...baseText.style, fontSize: 14 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const longCopy: TextNode = {
+        ...baseText,
+        id: 'long-copy',
+        parentId: 'audit-row',
+        width: 260,
+        height: 24,
+        text: 'Detailed multi-word description sharing row space with multiple siblings cleanly',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.35 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const solved2 = applyAutoLayoutToNodes([auditRow, iconA, shortTag, longCopy], 'audit-row');
+      const s2Tag = solved2.find((n) => n.id === 'short-tag') as TextNode;
+      const s2Long = solved2.find((n) => n.id === 'long-copy') as TextNode;
+      expect(s2Tag.width).toBeLessThanOrEqual(48);
+      expect(s2Long.x + s2Long.width).toBeLessThanOrEqual(440);
+
+      // Scenario 3: Horizontal Flex with wrap === 'wrap'
+      const wrapRow: FrameNode = {
+        ...auditRow,
+        id: 'wrap-row',
+        layout: {
+          ...auditRow.layout!,
+          wrap: 'wrap',
+          rowGap: 12,
+        },
+        layoutChild: { widthMode: 'fixed', heightMode: 'hug' },
+      };
+      const wrapImg: RectNode = { ...auditImg, parentId: 'wrap-row' };
+      const wrapTxt: TextNode = { ...auditText, parentId: 'wrap-row' };
+      const solved3 = applyAutoLayoutToNodes([wrapRow, wrapImg, wrapTxt], 'wrap-row');
+      const s3Img = solved3.find((n) => n.id === 'audit-img') as RectNode;
+      const s3Txt = solved3.find((n) => n.id === 'audit-txt') as TextNode;
+      // In wrap mode, 160 + 16 + 240 > 320 wraps the text onto line 2 at x = 120, y = 120 + 90 + 12 = 222
+      expect(s3Img.x).toBe(120);
+      expect(s3Img.y).toBe(120);
+      expect(s3Txt.x).toBe(120);
+      expect(s3Txt.y).toBe(222);
+      expect(s3Txt.x + s3Txt.width).toBeLessThanOrEqual(440);
+
+      // Scenario 4 & 5: Vertical Flex with long text + asymmetric padding (top: 12, right: 44, bottom: 28, left: 16)
+      const asymCol: FrameNode = {
+        ...createFrameNode(0),
+        id: 'asym-col',
+        x: 50,
+        y: 50,
+        width: 300,
+        height: 240,
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'stretch',
+          gap: 10,
+          padding: { top: 12, right: 44, bottom: 28, left: 16 },
+        },
+      };
+      const colPara: TextNode = {
+        ...baseText,
+        id: 'col-para',
+        parentId: 'asym-col',
+        width: 480,
+        height: 24,
+        text: 'Vertical stack long text that stretches to asymmetric content width 240px and recalculates its wrapped height before positioning the fill sibling below.',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.4 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const colFillBox: RectNode = {
+        ...createRectNode(0),
+        id: 'col-fill',
+        parentId: 'asym-col',
+        width: 100,
+        height: 20,
+        layoutChild: { widthMode: 'fill', heightMode: 'fill' },
+      };
+      const solved4 = applyAutoLayoutToNodes([asymCol, colPara, colFillBox], 'asym-col');
+      const s4Para = solved4.find((n) => n.id === 'col-para') as TextNode;
+      const s4Fill = solved4.find((n) => n.id === 'col-fill') as RectNode;
+      // Content box: x in [66, 306], y in [62, 262], innerWidth = 240, innerHeight = 200
+      expect(s4Para.x).toBe(66);
+      expect(s4Para.y).toBe(62);
+      expect(s4Para.width).toBe(240);
+      expect(s4Para.height).toBeGreaterThan(48);
+      // Fill sibling starts immediately after wrapped paragraph + 10px gap and fills remaining height up to y = 262
+      expect(s4Fill.x).toBe(66);
+      expect(s4Fill.width).toBe(240);
+      expect(s4Fill.y).toBe(62 + s4Para.height + 10);
+      expect(s4Fill.y + s4Fill.height).toBeCloseTo(262, 0);
+
+      // Scenario 6: Alignments start, center, end, stretch stay strictly within content box
+      for (const alignMode of ['start', 'center', 'end', 'stretch'] as const) {
+        const alignedFrame: FrameNode = {
+          ...asymCol,
+          id: `align-${alignMode}`,
+          layout: { ...asymCol.layout!, alignItems: alignMode },
+        };
+        const childBox: RectNode = {
+          ...createRectNode(0),
+          id: 'child-box',
+          parentId: alignedFrame.id,
+          width: 120,
+          height: 40,
+          layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+        };
+        const solvedAlign = applyAutoLayoutToNodes([alignedFrame, childBox], alignedFrame.id);
+        const sChild = solvedAlign.find((n) => n.id === 'child-box') as RectNode;
+        expect(sChild.x).toBeGreaterThanOrEqual(66);
+        expect(sChild.x + sChild.width).toBeLessThanOrEqual(306);
+        if (alignMode === 'start') expect(sChild.x).toBe(66);
+        if (alignMode === 'center') expect(sChild.x).toBe(66 + (240 - 120) / 2);
+        if (alignMode === 'end') expect(sChild.x).toBe(306 - 120);
+        if (alignMode === 'stretch') expect(sChild.width).toBe(240);
+      }
+
+      // Scenario 8, 9, 10: Fill + Hug, Relative + Hug, and minWidth/maxWidth in horizontal Flex
+      const comboRow: FrameNode = {
+        ...auditRow,
+        id: 'combo-row',
+      };
+      const relChild: RectNode = {
+        ...createRectNode(0),
+        id: 'rel-child',
+        parentId: 'combo-row',
+        width: 80,
+        height: 40,
+        layoutChild: { widthMode: 'relative', widthPercent: 25, heightMode: 'fixed' }, // 25% of 320 = 80px
+      };
+      const fillChild: RectNode = {
+        ...createRectNode(1),
+        id: 'fill-child',
+        parentId: 'combo-row',
+        width: 50,
+        height: 40,
+        layoutChild: { widthMode: 'fill', minWidth: 64, maxWidth: 120, heightMode: 'fixed' },
+      };
+      const hugTextCombo: TextNode = {
+        ...baseText,
+        id: 'hug-combo',
+        parentId: 'combo-row',
+        width: 260,
+        height: 24,
+        text: 'Wrapping text combined with relative and fill siblings respecting minWidth and maxWidth',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.35 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug', minWidth: 80, maxWidth: 160 },
+      };
+      const solvedCombo = applyAutoLayoutToNodes(
+        [comboRow, relChild, fillChild, hugTextCombo],
+        'combo-row',
+      );
+      const sRel = solvedCombo.find((n) => n.id === 'rel-child') as RectNode;
+      const sFill = solvedCombo.find((n) => n.id === 'fill-child') as RectNode;
+      const sHug = solvedCombo.find((n) => n.id === 'hug-combo') as TextNode;
+      expect(sRel.width).toBe(80);
+      expect(sFill.width).toBeGreaterThanOrEqual(64);
+      expect(sHug.width).toBeGreaterThanOrEqual(80);
+      expect(sHug.width).toBeLessThanOrEqual(144); // 320 - 80 (rel) - 64 (fill min) - 32 (2 gaps) = 144
+      expect(sHug.x + sHug.width).toBeLessThanOrEqual(440);
+
+      // Scenario 11: Nested Flex container (outer column constrains inner fill-width row, inner text wraps and expands inner hug height, outer column repositions footer below inner row and updates outer hug height)
+      const outerStack: FrameNode = {
+        ...createFrameNode(0),
+        id: 'outer-stack',
+        x: 0,
+        y: 0,
+        width: 320,
+        height: 120,
+        layout: {
+          mode: 'flex',
+          direction: 'column',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'stretch',
+          gap: 16,
+          padding: { top: 16, right: 16, bottom: 16, left: 16 },
+        },
+        layoutChild: { widthMode: 'fixed', heightMode: 'hug' },
+      };
+      const innerRow: FrameNode = {
+        ...createFrameNode(1),
+        id: 'inner-row',
+        parentId: 'outer-stack',
+        x: 16,
+        y: 16,
+        width: 600, // initially wide before top-down fill constraint (288px)
+        height: 40,
+        layout: {
+          mode: 'flex',
+          direction: 'row',
+          wrap: 'nowrap',
+          justifyContent: 'start',
+          alignItems: 'start',
+          gap: 12,
+          padding: { top: 8, right: 8, bottom: 8, left: 8 },
+        },
+        layoutChild: { widthMode: 'fill', heightMode: 'hug' },
+      };
+      const innerAvatar: RectNode = {
+        ...createRectNode(0),
+        id: 'inner-avatar',
+        parentId: 'inner-row',
+        width: 48,
+        height: 48,
+        layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+      };
+      const innerBio: TextNode = {
+        ...baseText,
+        id: 'inner-bio',
+        parentId: 'inner-row',
+        width: 380,
+        height: 22,
+        text: 'Nested row biography text that wraps once the outer column constrains the inner row width to 288px.',
+        style: { ...baseText.style, fontSize: 15, lineHeight: 1.4 },
+        layoutChild: { widthMode: 'hug', heightMode: 'hug' },
+      };
+      const outerFooter: RectNode = {
+        ...createRectNode(1),
+        id: 'outer-footer',
+        parentId: 'outer-stack',
+        width: 288,
+        height: 36,
+        layoutChild: { widthMode: 'fill', heightMode: 'fixed' },
+      };
+
+      const solvedNested = applyAutoLayoutToNodes([
+        outerStack,
+        innerRow,
+        innerAvatar,
+        innerBio,
+        outerFooter,
+      ]);
+      const sOuter = solvedNested.find((n) => n.id === 'outer-stack') as FrameNode;
+      const sInner = solvedNested.find((n) => n.id === 'inner-row') as FrameNode;
+      const sBio = solvedNested.find((n) => n.id === 'inner-bio') as TextNode;
+      const sFooter = solvedNested.find((n) => n.id === 'outer-footer') as RectNode;
+
+      expect(sInner.width).toBe(288);
+      // Inner row content width = 288 - 16 = 272; avatar = 48, gap = 12 -> bio width <= 212
+      expect(sBio.width).toBeLessThanOrEqual(212);
+      expect(sBio.x + sBio.width).toBeLessThanOrEqual(sInner.x + sInner.width - 8);
+      expect(sInner.height).toBe(Math.max(48, sBio.height) + 16);
+      // Footer sits strictly below the expanded inner row + 16px gap
+      expect(sFooter.y).toBe(sInner.y + sInner.height + 16);
+      expect(sOuter.height).toBe(16 + sInner.height + 16 + 36 + 16);
     });
 
     it('preserves explicit position: fixed and constraints when reparenting into a Flex container', () => {

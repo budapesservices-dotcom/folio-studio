@@ -40,6 +40,10 @@ import {
   formatManualTextOverflowNotice,
   planLayerMoveTransaction,
 } from '../engines/layout/reparentingTransaction';
+import {
+  validateAutoLayoutConstructionCommit,
+  type AutoLayoutConstructionPlan,
+} from '../engines/layout/autoConstruct';
 
 export const WORKSPACE_USER_CAPABILITIES: readonly NativePermission[] = Object.freeze([
   'project.read',
@@ -301,6 +305,10 @@ export interface MainCanvasCommandClient {
     insertNodes: readonly DesignNode[],
     description?: string,
     selectIds?: readonly string[],
+  ): NativeCommandResult;
+  commitAutoLayoutConstruction(
+    plan: AutoLayoutConstructionPlan | null | undefined,
+    description?: string,
   ): NativeCommandResult;
   replaceNodesWithAsset(
     asset: AssetReference,
@@ -1187,6 +1195,47 @@ export function createWorkspaceCommandClient(
       );
     },
 
+    commitAutoLayoutConstruction(plan, description) {
+      const astView = getActiveAstView();
+      const snapshot = store.getSnapshot();
+      const liveNodes = astView.getPaintOrder();
+      const validation = validateAutoLayoutConstructionCommit(liveNodes, plan, {
+        tokens: snapshot.editorState.project.designTokens,
+      });
+
+      if (!validation.ok) {
+        const rejectedResult: NativeCommandResult = {
+          protocolVersion: 1,
+          commandId: createCommandId(),
+          status: 'rejected',
+          code: validation.code,
+          message: validation.reason,
+          projectId: snapshot.editorState.project.metadata.id,
+          projectRevisionBefore: snapshot.projectRevision,
+          projectRevisionAfter: snapshot.projectRevision,
+          changed: false,
+          affectedDocuments: [astView.address],
+          affectedNodes: [],
+          warnings: [{ code: validation.code, message: validation.reason }],
+        };
+        options.onRejected?.(rejectedResult);
+        return rejectedResult;
+      }
+
+      const resolvedDescription =
+        description ??
+        (plan?.isMultiLevel
+          ? `Construct multi-level Auto-Layout (${plan.synthesizedFrames.length} nested groups)`
+          : `Construct ${plan?.rootMode === 'grid' ? 'Grid' : 'Stack'} Auto-Layout`);
+
+      return this.replaceNodes(
+        [...validation.payload.removeIds],
+        [...validation.payload.insertNodes],
+        resolvedDescription,
+        [...validation.payload.selectIds],
+      );
+    },
+
     replaceNodesWithAsset(
       asset,
       removeIds,
@@ -1453,6 +1502,29 @@ export function createWorkspaceCommandClient(
       );
 
       const overflowNotice = formatManualTextOverflowNotice(plan.overflowIssues);
+      if (plan.blocked) {
+        const rejectedResult: NativeCommandResult = {
+          protocolVersion: 1,
+          commandId: createCommandId(),
+          status: 'rejected',
+          code: 'LAYOUT_OVERFLOW_UNSAFE',
+          message:
+            plan.blockReason ??
+            overflowNotice ??
+            'Operation blocked: manual fixed size exceeds target Flex container content area.',
+          projectId: snapshot.editorState.project.metadata.id,
+          projectRevisionBefore: snapshot.projectRevision,
+          projectRevisionAfter: snapshot.projectRevision,
+          changed: false,
+          affectedDocuments: [astView.address],
+          affectedNodes: [],
+          warnings: overflowNotice
+            ? [{ code: 'LAYOUT_OVERFLOW_UNSAFE', message: overflowNotice }]
+            : [],
+        };
+        options.onRejected?.(rejectedResult);
+        return rejectedResult;
+      }
 
       if (plan.updatedNodes.length === 0) {
         const directResult =

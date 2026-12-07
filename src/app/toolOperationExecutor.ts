@@ -920,7 +920,20 @@ export function createToolOperationExecutor(options: ToolOperationExecutorOption
             payload.position,
             options.commandClient.getDesignTokens?.(),
           );
-          const overflowNotice = formatManualTextOverflowNotice(plan.overflowIssues);
+          const overflowNotice =
+            plan.blockReason ?? formatManualTextOverflowNotice(plan.overflowIssues);
+          if (plan.blocked) {
+            const rejectReason =
+              overflowNotice ??
+              'Operation blocked: manual fixed size exceeds target Flex container content area.';
+            options.shell.onNotice?.(rejectReason);
+            return operations.map((op) => ({
+              operationId: op.operationId,
+              workspace: options.workspace,
+              status: 'rejected' as const,
+              reason: rejectReason,
+            }));
+          }
           if (overflowNotice) {
             opNoticeMessage.set(i, overflowNotice);
           }

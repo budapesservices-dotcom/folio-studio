@@ -52,11 +52,21 @@ export function AutoLayoutConstructionPreviewCard({
   }
 
   const { visualInspection } = plan;
-  const statusLabel = visualInspection.passed
-    ? visualInspection.maxDisplacementPx <= 1
-      ? 'ZERO JUMP · PASS'
-      : `PASS · Δ ${visualInspection.maxDisplacementPx}px`
-    : `SHIFT · Δ ${visualInspection.maxDisplacementPx}px`;
+  const effectiveStatus =
+    visualInspection.status ?? (visualInspection.passed ? 'PASS' : 'BLOCKED');
+  const isBlocked = effectiveStatus === 'BLOCKED' || !visualInspection.passed;
+  const maxDelta = Math.max(
+    visualInspection.maxDisplacementPx,
+    visualInspection.maxSizeDeltaPx ?? 0,
+  );
+
+  const statusLabel = isBlocked
+    ? `BLOCKED · Δ ${maxDelta}px`
+    : effectiveStatus === 'WARNING'
+      ? `WARNING · Δ ${maxDelta}px`
+      : maxDelta <= 1
+        ? 'ZERO JUMP · PASS'
+        : `PASS · Δ ${maxDelta}px`;
 
   const rootTitle =
     plan.rootMode === 'grid'
@@ -64,6 +74,11 @@ export function AutoLayoutConstructionPreviewCard({
       : plan.isMultiLevel
         ? `Multi-Level ${plan.rootDirection === 'row' ? 'Row' : 'Column'} (${plan.synthesizedFrames.length} nested group${plan.synthesizedFrames.length === 1 ? '' : 's'})`
         : `${plan.rootDirection === 'row' ? 'Row' : 'Column'} Stack (gap ${plan.rootGap}px)`;
+
+  const messagesToDisplay =
+    visualInspection.blockingReasons && visualInspection.blockingReasons.length > 0
+      ? visualInspection.blockingReasons
+      : visualInspection.warnings;
 
   return (
     <div
@@ -75,8 +90,9 @@ export function AutoLayoutConstructionPreviewCard({
       <div class="framer-sublabel-inline">
         <span class="framer-mini-kicker">Layout Preview &amp; Visual Check</span>
         <span
-          class={`inspector-accordion-badge${visualInspection.passed ? ' is-live' : ''}`}
+          class={`inspector-accordion-badge${!isBlocked ? ' is-live' : ''}`}
           data-testid="autolayout-visual-status-badge"
+          data-status={effectiveStatus}
         >
           {statusLabel}
         </span>
@@ -141,9 +157,9 @@ export function AutoLayoutConstructionPreviewCard({
         </div>
       )}
 
-      {visualInspection.warnings.length > 0 && (
+      {messagesToDisplay.length > 0 && (
         <div data-testid="autolayout-visual-warnings">
-          {visualInspection.warnings.map((warning, idx) => (
+          {messagesToDisplay.map((warning, idx) => (
             <div key={idx} class="inspector-sublabel">
               {warning}
             </div>
@@ -154,9 +170,20 @@ export function AutoLayoutConstructionPreviewCard({
       <div class="framer-seg-row cols-2" role="group" aria-label="Commit or cancel Auto-Layout construction">
         <button
           type="button"
-          class="framer-seg-btn is-active"
+          class={`framer-seg-btn${isBlocked ? '' : ' is-active'}`}
           data-testid="autolayout-commit-btn"
-          onClick={() => onCommit(plan)}
+          disabled={isBlocked}
+          aria-disabled={isBlocked}
+          title={
+            isBlocked
+              ? visualInspection.summaryText
+              : 'Commit Auto-Layout construction in one atomic Undo step'
+          }
+          onClick={() => {
+            if (!isBlocked) {
+              onCommit(plan);
+            }
+          }}
         >
           Commit Layout
         </button>

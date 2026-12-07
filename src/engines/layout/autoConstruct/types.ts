@@ -54,6 +54,8 @@ export interface AutoLayoutOutOfFlowPin {
   readonly role: OutOfFlowClassificationRole;
 }
 
+export type AutoLayoutVisualInspectionStatus = 'PASS' | 'WARNING' | 'BLOCKED';
+
 export interface AutoLayoutNodeDisplacement {
   readonly nodeId: string;
   readonly nodeName: string;
@@ -64,20 +66,32 @@ export interface AutoLayoutNodeDisplacement {
   readonly dw: number;
   readonly dh: number;
   readonly distancePx: number;
+  readonly sizeDeltaPx: number;
+  readonly scaleX: number;
+  readonly scaleY: number;
   readonly isOutOfFlow: boolean;
+  readonly overflowsContentArea: boolean;
+  readonly penetratesPadding: boolean;
 }
 
 export interface AutoLayoutVisualInspectionReport {
+  readonly status: AutoLayoutVisualInspectionStatus;
   readonly passed: boolean;
   readonly tolerancePx: number;
   readonly maxDisplacementPx: number;
+  readonly maxSizeDeltaPx: number;
   readonly meanDisplacementPx: number;
   readonly zeroJumpNodeCount: number;
   readonly totalInspectedNodeCount: number;
   readonly containerBoundsStable: boolean;
   readonly noUnintendedOverlaps: boolean;
+  readonly intentionalOverlapsPreserved: boolean;
+  readonly noContentOverflow: boolean;
+  readonly noPaddingBreach: boolean;
+  readonly outOfFlowStable: boolean;
   readonly displacements: readonly AutoLayoutNodeDisplacement[];
   readonly warnings: readonly string[];
+  readonly blockingReasons: readonly string[];
   readonly summaryText: string;
 }
 
@@ -97,6 +111,7 @@ export interface AutoLayoutConstructionPlan {
   readonly pinnedOutOfFlow: readonly AutoLayoutOutOfFlowPin[];
   readonly previewNodes: readonly DesignNode[];
   readonly visualInspection: AutoLayoutVisualInspectionReport;
+  readonly sourceSignature?: string;
 }
 
 export interface AutoLayoutConstructionReplacementPayload {
@@ -104,3 +119,21 @@ export interface AutoLayoutConstructionReplacementPayload {
   readonly insertNodes: readonly DesignNode[];
   readonly selectIds: readonly string[];
 }
+
+export type AutoLayoutCommitRejectionCode =
+  | 'INVALID_PLAN'
+  | 'STALE_PLAN'
+  | 'VISUAL_INSPECTION_BLOCKED';
+
+export type AutoLayoutConstructionCommitValidationResult =
+  | {
+      readonly ok: true;
+      readonly payload: AutoLayoutConstructionReplacementPayload;
+      readonly visualInspection: AutoLayoutVisualInspectionReport;
+    }
+  | {
+      readonly ok: false;
+      readonly code: AutoLayoutCommitRejectionCode;
+      readonly reason: string;
+      readonly visualInspection?: AutoLayoutVisualInspectionReport;
+    };

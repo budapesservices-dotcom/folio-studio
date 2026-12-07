@@ -1,7 +1,9 @@
 export {
   buildAutoLayoutConstructionReplacementPayload,
+  computeAutoLayoutSourceSignature,
   planAutoLayoutConstruction,
   previewAutoLayoutConstruction,
+  validateAutoLayoutConstructionCommit,
 } from './constructorEngine';
 export {
   analyzeContainerSpatialStructure,
@@ -12,12 +14,15 @@ export {
 } from './spatialAnalyzer';
 export type {
   AutoLayoutBounds,
+  AutoLayoutCommitRejectionCode,
   AutoLayoutConstructedGroup,
+  AutoLayoutConstructionCommitValidationResult,
   AutoLayoutConstructionOptions,
   AutoLayoutConstructionPlan,
   AutoLayoutConstructionReplacementPayload,
   AutoLayoutNodeDisplacement,
   AutoLayoutOutOfFlowPin,
   AutoLayoutVisualInspectionReport,
+  AutoLayoutVisualInspectionStatus,
 } from './types';
 export { inspectAutoLayoutConstruction } from './visualInspector';
