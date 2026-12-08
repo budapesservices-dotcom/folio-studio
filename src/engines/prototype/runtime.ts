@@ -23,8 +23,13 @@ import {
   resolvePageMotionClipIndex,
 } from '../animation/clipResolver';
 import { isBuiltInLogicNodeType } from './catalog';
-import { COMPONENT_INSTANCE_NODE_SEP } from './componentScope';
-import { evaluateComputedExpression } from './computedExpr';
+import { COMPONENT_INSTANCE_NODE_SEP, COMPONENT_INSTANCE_VAR_SEP } from './componentScope';
+import {
+  evaluateComputedExpression,
+  planComputedVariables,
+  type ComputedVariablePlan,
+  type ComputedVariablePlanInputItem,
+} from './computedExpr';
 import {
   evaluateLayerTransitionProgress,
   interpolateFillColor,
@@ -146,8 +151,10 @@ export function createPrototypeRuntime(
   let variableTypes = new Map<string, LogicValueType>();
   let variableInitialValues = new Map<string, LogicVariableValue>();
   let variableNameToId = new Map<string, string>();
+  let variableScopedNameToId = new Map<string, Map<string, string>>();
   let variablePersist = new Map<string, 'local' | 'session'>();
   let variableComputed = new Map<string, string>();
+  let computedPlan: ComputedVariablePlan = planComputedVariables([]);
   let variables: Record<string, LogicVariableValue> = {};
   let privateMemory: Record<string, boolean> = {};
   let memoryStorage: RuntimeMemoryStorage = {
@@ -222,48 +229,41 @@ export function createPrototypeRuntime(
   const recomputeComputedVariables = (
     onChanged?: (variableId: string, nextValue: LogicVariableValue) => void,
   ) => {
-    if (variableComputed.size === 0) return;
-    const maxPasses = Math.min(variableComputed.size, 6);
-    for (let pass = 0; pass < maxPasses; pass += 1) {
-      let anyChanged = false;
-      for (const [varId, expr] of variableComputed.entries()) {
-        const expectedType = variableTypes.get(varId);
-        if (!expectedType) continue;
-        const result = evaluateComputedExpression(expr, variables, variableNameToId);
-        if (!result.ok) continue;
-        const prev = variables[varId];
-        const fallback = variableInitialValues.get(varId) ?? prev;
-        const nextVal = coerceVariableValue(result.value, expectedType, fallback);
-        if (JSON.stringify(nextVal) !== JSON.stringify(prev)) {
-          variables[varId] = nextVal;
-          writePersistedVariable(varId, nextVal);
-          anyChanged = true;
-          onChanged?.(varId, nextVal);
-        }
+    if (computedPlan.evaluationOrder.length === 0) return;
+    for (const varId of computedPlan.evaluationOrder) {
+      const expr = variableComputed.get(varId);
+      const expectedType = variableTypes.get(varId);
+      if (!expr || !expectedType) continue;
+      const sepIdx = varId.lastIndexOf(COMPONENT_INSTANCE_VAR_SEP);
+      const scopeMap = sepIdx > 0 ? variableScopedNameToId.get(varId.slice(0, sepIdx)) : undefined;
+      const result = evaluateComputedExpression(expr, variables, variableNameToId, scopeMap);
+      if (!result.ok) continue;
+      const prev = variables[varId];
+      const fallback = variableInitialValues.get(varId) ?? prev;
+      const nextVal = coerceVariableValue(result.value, expectedType, fallback);
+      if (JSON.stringify(nextVal) !== JSON.stringify(prev)) {
+        variables[varId] = nextVal;
+        writePersistedVariable(varId, nextVal);
+        onChanged?.(varId, nextVal);
       }
-      if (!anyChanged) break;
     }
   };
 
-  const loadPageContext = (page: FolioPage, preserveVariables: boolean) => {
-    activePageId = page.id;
-    activeScopeKind = 'page';
-    activeScopedAnimations = resolvePageMotionClipIndex(project, page).allClips;
-    activeRoute = page.route;
-    astNodesById = new Map(page.document.nodes.map((node) => [node.id, node]));
-    const applicable = getApplicableGraphsForPage(project, page.id);
-    indexedGraphs = applicable.map(indexGraph);
-
+  const loadVariablesFromGraphs = (preserveVariables: boolean) => {
     if (!preserveVariables) {
       variables = {};
       variableTypes = new Map();
       variableInitialValues = new Map();
       variableNameToId = new Map();
+      variableScopedNameToId = new Map();
       variablePersist = new Map();
       variableComputed = new Map();
     }
 
+    const planInputById = new Map<string, ComputedVariablePlanInputItem>();
     for (const entry of indexedGraphs) {
+      const instanceId = entry.instanceId;
+      const instancePrefix = instanceId ? `${instanceId}${COMPONENT_INSTANCE_VAR_SEP}` : '';
       for (const variable of entry.graph.variables ?? []) {
         variableTypes.set(variable.id, variable.valueType);
         const normalizedInitial = coerceVariableValue(
@@ -272,8 +272,22 @@ export function createPrototypeRuntime(
           variable.initialValue,
         );
         variableInitialValues.set(variable.id, normalizedInitial);
-        variableNameToId.set(variable.name, variable.id);
-        variableNameToId.set(variable.name.toLowerCase(), variable.id);
+        const isInstanceLocal = Boolean(instanceId && variable.id.startsWith(instancePrefix));
+        if (isInstanceLocal && instanceId) {
+          const origId = variable.id.slice(instancePrefix.length);
+          let scopeMap = variableScopedNameToId.get(instanceId);
+          if (!scopeMap) {
+            scopeMap = new Map();
+            variableScopedNameToId.set(instanceId, scopeMap);
+          }
+          scopeMap.set(origId, variable.id);
+          scopeMap.set(origId.toLowerCase(), variable.id);
+          scopeMap.set(variable.name, variable.id);
+          scopeMap.set(variable.name.toLowerCase(), variable.id);
+        } else {
+          variableNameToId.set(variable.name, variable.id);
+          variableNameToId.set(variable.name.toLowerCase(), variable.id);
+        }
         if (variable.persist === 'local' || variable.persist === 'session') {
           variablePersist.set(variable.id, variable.persist);
         }
@@ -287,9 +301,39 @@ export function createPrototypeRuntime(
               : undefined;
           variables[variable.id] = persisted !== undefined ? persisted : normalizedInitial;
         }
+        planInputById.set(variable.id, {
+          id: variable.id,
+          name: variable.name,
+          computed: variable.computed,
+          computedExpression: variable.computedExpression,
+          ...(isInstanceLocal && instanceId ? { scopeKey: instanceId } : {}),
+        });
+      }
+    }
+
+    computedPlan = planComputedVariables(Array.from(planInputById.values()), {
+      variableNameToId,
+      scopedNameToIdByScope: variableScopedNameToId,
+    });
+    for (const diag of computedPlan.diagnostics) {
+      const msg = `${diag.code}: ${diag.message}`;
+      if (!warnings.includes(msg)) {
+        warnings.push(msg);
       }
     }
     recomputeComputedVariables();
+  };
+
+  const loadPageContext = (page: FolioPage, preserveVariables: boolean) => {
+    activePageId = page.id;
+    activeScopeKind = 'page';
+    activeScopedAnimations = resolvePageMotionClipIndex(project, page).allClips;
+    activeRoute = page.route;
+    astNodesById = new Map(page.document.nodes.map((node) => [node.id, node]));
+    const applicable = getApplicableGraphsForPage(project, page.id);
+    indexedGraphs = applicable.map(indexGraph);
+
+    loadVariablesFromGraphs(preserveVariables);
   };
 
   const targetComponent = options.componentId
@@ -308,43 +352,7 @@ export function createPrototypeRuntime(
         (graph.scope === 'component' && graph.targetId === component.id),
     );
     indexedGraphs = applicable.map(indexGraph);
-
-    if (!preserveVariables) {
-      variables = {};
-      variableTypes = new Map();
-      variableInitialValues = new Map();
-      variableNameToId = new Map();
-      variablePersist = new Map();
-      variableComputed = new Map();
-    }
-
-    for (const entry of indexedGraphs) {
-      for (const variable of entry.graph.variables ?? []) {
-        variableTypes.set(variable.id, variable.valueType);
-        const normalizedInitial = coerceVariableValue(
-          variable.initialValue,
-          variable.valueType,
-          variable.initialValue,
-        );
-        variableInitialValues.set(variable.id, normalizedInitial);
-        variableNameToId.set(variable.name, variable.id);
-        variableNameToId.set(variable.name.toLowerCase(), variable.id);
-        if (variable.persist === 'local' || variable.persist === 'session') {
-          variablePersist.set(variable.id, variable.persist);
-        }
-        if (variable.computed && typeof variable.computedExpression === 'string' && variable.computedExpression.trim()) {
-          variableComputed.set(variable.id, variable.computedExpression.trim());
-        }
-        if (!Object.prototype.hasOwnProperty.call(variables, variable.id)) {
-          const persisted =
-            variable.persist === 'local' || variable.persist === 'session'
-              ? readPersistedVariable(variable.id, variable.persist, variable.valueType, normalizedInitial)
-              : undefined;
-          variables[variable.id] = persisted !== undefined ? persisted : normalizedInitial;
-        }
-      }
-    }
-    recomputeComputedVariables();
+    loadVariablesFromGraphs(preserveVariables);
   };
 
   let activeTransitions = new Map<string, ActiveLayerTransition>();

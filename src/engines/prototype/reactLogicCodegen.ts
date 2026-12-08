@@ -167,11 +167,13 @@ export function buildReactPageLogicPlan(
     || targets.scrollViewTargets.size > 0
     || needsDomTargetLookup;
 
+  const hasScopedComputedNames = Object.keys(config.variableScopedNameToId).length > 0;
   const flags = analyzeReactLogicUsage({
     graphs: config.graphs,
     variableTypes: config.variableTypes,
     variablePersist: config.variablePersist,
     variableComputed: config.variableComputed,
+    variableComputedOrder: config.variableComputedOrder,
     hasSetLayerTimingFns: Object.keys(setLayerTimingFnByNodeId).length > 0,
     hasToastAction: targets.hasToastAction,
     hasThemeAction: targets.hasThemeAction,
@@ -219,6 +221,10 @@ export function buildReactPageLogicPlan(
     ...(flags.hasComputedVariables
       ? [
           `  const logicVarComputed: Record<string, string> = ${JSON.stringify(config.variableComputed)};`,
+          `  const logicComputedOrder: readonly string[] = ${JSON.stringify(config.variableComputedOrder)};`,
+          ...(hasScopedComputedNames
+            ? [`  const logicVarScopedNameToId: Record<string, Record<string, string>> = ${JSON.stringify(config.variableScopedNameToId)};`]
+            : []),
           ...emitComputedExprEvaluatorLines('ts', '  '),
         ]
       : []),
@@ -240,10 +246,11 @@ export function buildReactPageLogicPlan(
                   '      try {',
                   '        const raw = (scope === "session" ? window.sessionStorage : window.localStorage).getItem(`folio:var:${vid}`);',
                   '        if (raw !== null) {',
-                  '          const parsed = JSON.parse(raw);',
+                  '          let parsed: unknown = raw;',
+                  '          try { parsed = JSON.parse(raw); } catch { parsed = raw; }',
                   '          if (vt === "number") { const n = Number(parsed); if (Number.isFinite(n)) init[vid] = n; }',
-                  '          else if (vt === "boolean") init[vid] = Boolean(parsed);',
-                  '          else if (vt === "string") init[vid] = String(parsed);',
+                  '          else if (vt === "boolean") init[vid] = typeof parsed === "string" ? (parsed.trim().toLowerCase() !== "" && parsed.trim().toLowerCase() !== "false" && parsed.trim().toLowerCase() !== "0") : Boolean(parsed);',
+                  '          else if (vt === "string") init[vid] = parsed == null ? "" : String(parsed);',
                   '          else if (vt === "list" && Array.isArray(parsed)) init[vid] = parsed;',
                   '          else if (vt === "object" && parsed && typeof parsed === "object" && !Array.isArray(parsed)) init[vid] = parsed as Record<string, unknown>;',
                   '        }',
@@ -253,19 +260,29 @@ export function buildReactPageLogicPlan(
               : []),
             ...(flags.hasComputedVariables
               ? [
-                  '    const compIds = Object.keys(logicVarComputed);',
-                  '    for (let pass = 0; pass < Math.min(compIds.length, 6); pass += 1) {',
-                  '      let changed = false;',
-                  '      for (const cid of compIds) {',
-                  '        const ct = logicVarTypes[cid];',
-                  '        if (!ct) continue;',
-                  '        const ev = evalComputedExpr(logicVarComputed[cid], init, logicVarNameToId);',
-                  '        if (!ev.ok) continue;',
-                  '        const raw = ev.value;',
-                  '        const nextC = ct === "string" ? (raw == null ? "" : String(raw)) : ct === "number" ? (Number.isFinite(Number(raw)) ? Number(raw) : Number(init[cid] ?? 0)) : ct === "boolean" ? (typeof raw === "string" ? (raw.trim().toLowerCase() !== "" && raw.trim().toLowerCase() !== "false" && raw.trim().toLowerCase() !== "0") : Boolean(raw)) : (init[cid] ?? "");',
-                  '        if (JSON.stringify(nextC) !== JSON.stringify(init[cid])) { init[cid] = nextC; changed = true; }',
+                  '    for (const cid of logicComputedOrder) {',
+                  '      const ct = logicVarTypes[cid];',
+                  '      const expr = logicVarComputed[cid];',
+                  '      if (!ct || !expr) continue;',
+                  ...(hasScopedComputedNames
+                    ? [
+                        '      const sepIdx = cid.lastIndexOf("::");',
+                        '      const scopeMap = sepIdx > 0 ? logicVarScopedNameToId[cid.slice(0, sepIdx)] : undefined;',
+                        '      const ev = evalComputedExpr(expr, init, logicVarNameToId, scopeMap);',
+                      ]
+                    : ['      const ev = evalComputedExpr(expr, init, logicVarNameToId);']),
+                  '      if (!ev.ok) continue;',
+                  '      const raw = ev.value;',
+                  `      const nextC: ${varValType} = ct === "string" ? (raw == null ? "" : String(raw)) : ct === "number" ? (Number.isFinite(Number(raw)) ? Number(raw) : (typeof init[cid] === "number" ? init[cid] : 0)) : ct === "boolean" ? (typeof raw === "string" ? (raw.trim().toLowerCase() !== "" && raw.trim().toLowerCase() !== "false" && raw.trim().toLowerCase() !== "0") : Boolean(raw)) : ct === "list" ? (Array.isArray(raw) ? [...raw] : (Array.isArray(init[cid]) ? init[cid] : [])) : ct === "object" ? (raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : (init[cid] ?? {})) : (init[cid] ?? "");`,
+                  '      if (JSON.stringify(nextC) !== JSON.stringify(init[cid])) {',
+                  '        init[cid] = nextC;',
+                  ...(flags.hasPersistedVariables
+                    ? [
+                        '        const pScope = logicVarPersist[cid];',
+                        '        if (pScope && typeof window !== "undefined") { try { (pScope === "session" ? window.sessionStorage : window.localStorage).setItem(`folio:var:${cid}`, JSON.stringify(nextC)); } catch { /* ignore */ } }',
+                      ]
+                    : []),
                   '      }',
-                  '      if (!changed) break;',
                   '    }',
                 ]
               : []),
@@ -374,7 +391,7 @@ export function buildReactPageLogicPlan(
       ? ['    const emittedToasts: Array<{ id: string; message: string; tone: string }> = [];']
       : []),
     `    const maxSteps = ${config.maxSteps};`,
-    ...emitReactLogicRunTriggerHelpersLines({ varValType, usesStorage, flags }),
+    ...emitReactLogicRunTriggerHelpersLines({ varValType, usesStorage, hasScopedComputedNames, flags }),
     ...emitReactLogicDrainQueueLines({
       varValType,
       usesStorage,

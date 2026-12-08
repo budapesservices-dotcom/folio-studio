@@ -207,46 +207,73 @@ const ALLOWED_BUILTINS = new Set([
   'bool',
 ]);
 
+type NameToIdLookup = ReadonlyMap<string, string> | Readonly<Record<string, string>>;
+
+function lookupNameToId(
+  key: string,
+  map: NameToIdLookup | undefined,
+): string | undefined {
+  if (!map) return undefined;
+  if (map instanceof Map) {
+    return map.get(key) ?? map.get(key.toLowerCase());
+  }
+  const rec = map as Readonly<Record<string, string>>;
+  if (Object.prototype.hasOwnProperty.call(rec, key)) return rec[key];
+  const lower = key.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(rec, lower)) return rec[lower];
+  return undefined;
+}
+
+function resolveVariableIdForKey(
+  rawKey: string,
+  hasVarId: (id: string) => boolean,
+  variableNameToId: NameToIdLookup,
+  scopedNameToId?: NameToIdLookup,
+): string | undefined {
+  const scopedMapped = lookupNameToId(rawKey, scopedNameToId);
+  if (scopedMapped && hasVarId(scopedMapped)) {
+    return scopedMapped;
+  }
+  if (hasVarId(rawKey)) {
+    return rawKey;
+  }
+  const mappedId = lookupNameToId(rawKey, variableNameToId);
+  if (mappedId && hasVarId(mappedId)) {
+    return mappedId;
+  }
+  return undefined;
+}
+
 function resolveVarByIdent(
   ident: string,
   variables: Readonly<Record<string, LogicVariableValue>>,
-  variableNameToId: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
+  variableNameToId: NameToIdLookup,
+  scopedNameToId?: NameToIdLookup,
 ): unknown {
-  if (Object.prototype.hasOwnProperty.call(variables, ident)) {
-    return variables[ident];
-  }
-  const mappedId =
-    variableNameToId instanceof Map
-      ? (variableNameToId.get(ident) ?? variableNameToId.get(ident.toLowerCase()))
-      : (
-          (variableNameToId as Readonly<Record<string, string>>)[ident] ??
-          (variableNameToId as Readonly<Record<string, string>>)[ident.toLowerCase()]
-        );
-  if (mappedId && Object.prototype.hasOwnProperty.call(variables, mappedId)) {
-    return variables[mappedId];
-  }
-  return 0;
+  const resolvedId = resolveVariableIdForKey(
+    ident,
+    (id) => Object.prototype.hasOwnProperty.call(variables, id),
+    variableNameToId,
+    scopedNameToId,
+  );
+  return resolvedId !== undefined ? variables[resolvedId] : 0;
 }
 
 function interpolateTemplateOnly(
   expr: string,
   variables: Readonly<Record<string, LogicVariableValue>>,
-  variableNameToId: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
+  variableNameToId: NameToIdLookup,
+  scopedNameToId?: NameToIdLookup,
 ): string {
   return expr.replace(/\{\{\s*([a-zA-Z0-9_.:-]+)\s*\}\}/g, (_match, rawKey: string) => {
-    if (Object.prototype.hasOwnProperty.call(variables, rawKey)) {
-      const v = variables[rawKey];
-      return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v);
-    }
-    const mappedId =
-      variableNameToId instanceof Map
-        ? (variableNameToId.get(rawKey) ?? variableNameToId.get(rawKey.toLowerCase()))
-        : (
-            (variableNameToId as Readonly<Record<string, string>>)[rawKey] ??
-            (variableNameToId as Readonly<Record<string, string>>)[rawKey.toLowerCase()]
-          );
-    if (mappedId && Object.prototype.hasOwnProperty.call(variables, mappedId)) {
-      const v = variables[mappedId];
+    const resolvedId = resolveVariableIdForKey(
+      rawKey,
+      (id) => Object.prototype.hasOwnProperty.call(variables, id),
+      variableNameToId,
+      scopedNameToId,
+    );
+    if (resolvedId !== undefined) {
+      const v = variables[resolvedId];
       return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v);
     }
     return '';
@@ -257,7 +284,9 @@ function runParser(
   tokens: readonly ExprToken[],
   evaluate: boolean,
   variables: Readonly<Record<string, LogicVariableValue>>,
-  variableNameToId: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
+  variableNameToId: NameToIdLookup,
+  scopedNameToId?: NameToIdLookup,
+  onIdentRef?: (ident: string) => void,
 ): { ok: true; value: unknown } | { ok: false; error: string } {
   let pos = 0;
   let depth = 0;
@@ -444,7 +473,8 @@ function runParser(
         consume();
         return evaluate ? callSafeBuiltin(tok.value, args) : null;
       }
-      return evaluate ? resolveVarByIdent(tok.value, variables, variableNameToId) : null;
+      onIdentRef?.(tok.value);
+      return evaluate ? resolveVarByIdent(tok.value, variables, variableNameToId, scopedNameToId) : null;
     }
     if (tok.kind === 'punct' && tok.value === '(') {
       consume();
@@ -494,20 +524,469 @@ export function validateComputedExpression(expr: string): { valid: boolean; erro
 export function evaluateComputedExpression(
   expr: string,
   variables: Readonly<Record<string, LogicVariableValue>>,
-  variableNameToId: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
+  variableNameToId: NameToIdLookup,
+  scopedNameToId?: NameToIdLookup,
 ): { ok: true; value: unknown } | { ok: false; error: string } {
   const trimmed = expr.trim();
   if (!trimmed) {
     return { ok: false, error: 'Computed expression is empty.' };
   }
   if (trimmed.includes('{{')) {
-    return { ok: true, value: interpolateTemplateOnly(trimmed, variables, variableNameToId) };
+    return { ok: true, value: interpolateTemplateOnly(trimmed, variables, variableNameToId, scopedNameToId) };
   }
   const tokenized = tokenizeExpression(trimmed);
   if (!tokenized.ok) {
     return { ok: false, error: tokenized.error };
   }
-  return runParser(tokenized.tokens, true, variables, variableNameToId);
+  return runParser(tokenized.tokens, true, variables, variableNameToId, scopedNameToId);
+}
+
+/**
+ * Extracts resolved variable ID dependencies from a computed expression using
+ * FOLIO's exact template and recursive-descent parser rules (ignoring string
+ * literals, boolean/null literals, and built-in function call names).
+ */
+export function extractComputedExpressionDependencies(
+  expr: string,
+  declaredVariableIds: ReadonlySet<string>,
+  variableNameToId: NameToIdLookup,
+  scopedNameToId?: NameToIdLookup,
+): { readonly ok: true; readonly dependencies: readonly string[] } | { readonly ok: false; readonly error: string; readonly dependencies: readonly string[] } {
+  const trimmed = expr.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Computed expression is empty.', dependencies: [] };
+  }
+  if (trimmed.length > MAX_COMPUTED_EXPR_LENGTH) {
+    return {
+      ok: false,
+      error: `Computed expression exceeds ${MAX_COMPUTED_EXPR_LENGTH} characters.`,
+      dependencies: [],
+    };
+  }
+
+  const deps: string[] = [];
+  const seen = new Set<string>();
+  const recordKey = (rawKey: string) => {
+    const resolvedId = resolveVariableIdForKey(
+      rawKey,
+      (id) => declaredVariableIds.has(id),
+      variableNameToId,
+      scopedNameToId,
+    );
+    if (resolvedId && !seen.has(resolvedId)) {
+      seen.add(resolvedId);
+      deps.push(resolvedId);
+    }
+  };
+
+  if (trimmed.includes('{{')) {
+    const re = /\{\{\s*([a-zA-Z0-9_.:-]+)\s*\}\}/g;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(trimmed)) !== null) {
+      recordKey(match[1]);
+    }
+    return { ok: true, dependencies: deps };
+  }
+
+  const tokenized = tokenizeExpression(trimmed);
+  if (!tokenized.ok) {
+    return { ok: false, error: tokenized.error, dependencies: [] };
+  }
+  const parsed = runParser(tokenized.tokens, false, {}, variableNameToId, scopedNameToId, recordKey);
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error, dependencies: [] };
+  }
+  return { ok: true, dependencies: deps };
+}
+
+export interface ComputedVariablePlanInputItem {
+  readonly id: string;
+  readonly name: string;
+  readonly computed?: boolean;
+  readonly computedExpression?: string;
+  /** Optional component instance scope ID owning this variable. */
+  readonly scopeKey?: string;
+}
+
+export interface ComputedVariablePlanDiagnostic {
+  readonly severity: 'error' | 'warning';
+  readonly code: 'COMPUTED_VARIABLE_CYCLE' | 'COMPUTED_VARIABLE_BLOCKED_BY_CYCLE';
+  readonly message: string;
+  readonly variableIds: readonly string[];
+}
+
+export interface ComputedVariablePlan {
+  /** Safe, deterministic evaluation order for all non-cyclic, non-blocked computed variables. */
+  readonly evaluationOrder: readonly string[];
+  /** Groups of computed variable IDs forming true cycles (self-loop or SCC size >= 2). */
+  readonly cycleGroups: readonly (readonly string[])[];
+  /** Flat list of all variable IDs participating in a cycle. */
+  readonly cycleIds: readonly string[];
+  /** Non-cyclic computed variables transitively blocked by one or more cyclic variables. */
+  readonly blockedIds: readonly string[];
+  /** For each blocked variable ID, the cyclic variable IDs that block it. */
+  readonly blockedByById: Readonly<Record<string, readonly string[]>>;
+  /** All resolved variable ID dependencies (base + computed) per computed variable ID. */
+  readonly dependenciesById: Readonly<Record<string, readonly string[]>>;
+  /** Resolved computed-only variable ID dependencies per computed variable ID. */
+  readonly computedDependenciesById: Readonly<Record<string, readonly string[]>>;
+  /** Computed variables whose expressions failed syntax validation. */
+  readonly invalidIds: readonly string[];
+  /** Informative cycle and downstream-blocked diagnostics naming involved variables. */
+  readonly diagnostics: readonly ComputedVariablePlanDiagnostic[];
+}
+
+export interface PlanComputedVariablesOptions {
+  /** Global variable name/lowercase -> ID map (auto-built from `variables` when omitted). */
+  readonly variableNameToId?: NameToIdLookup;
+  /** Optional per-scope (component instance) name/origId -> scopedId map. */
+  readonly scopedNameToIdByScope?: ReadonlyMap<string, NameToIdLookup> | Readonly<Record<string, NameToIdLookup>>;
+}
+
+function getScopeLookup(
+  scopeKey: string | undefined,
+  map: PlanComputedVariablesOptions['scopedNameToIdByScope'],
+): NameToIdLookup | undefined {
+  if (!scopeKey || !map) return undefined;
+  if (map instanceof Map) return map.get(scopeKey);
+  const rec = map as Readonly<Record<string, NameToIdLookup>>;
+  return Object.prototype.hasOwnProperty.call(rec, scopeKey) ? rec[scopeKey] : undefined;
+}
+
+class OrderIndexMinHeap {
+  private readonly items: number[] = [];
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  push(val: number): void {
+    const arr = this.items;
+    arr.push(val);
+    let idx = arr.length - 1;
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (arr[parent] <= arr[idx]) break;
+      const tmp = arr[parent];
+      arr[parent] = arr[idx];
+      arr[idx] = tmp;
+      idx = parent;
+    }
+  }
+
+  pop(): number | undefined {
+    const arr = this.items;
+    if (arr.length === 0) return undefined;
+    const min = arr[0];
+    const last = arr.pop()!;
+    if (arr.length > 0) {
+      arr[0] = last;
+      let idx = 0;
+      const len = arr.length;
+      while (true) {
+        const left = idx * 2 + 1;
+        const right = left + 1;
+        let smallest = idx;
+        if (left < len && arr[left] < arr[smallest]) smallest = left;
+        if (right < len && arr[right] < arr[smallest]) smallest = right;
+        if (smallest === idx) break;
+        const tmp = arr[idx];
+        arr[idx] = arr[smallest];
+        arr[smallest] = tmp;
+        idx = smallest;
+      }
+    }
+    return min;
+  }
+}
+
+/**
+ * Canonical pure-TypeScript Computed Variable Dependency Planner shared across
+ * Validator, Headless Prototype Runtime, Live Preview, and React TSX Codegen.
+ *
+ * Uses iterative Tarjan's SCC (no call-stack recursion), iterative BFS downstream
+ * blockage propagation, and a deterministic Kahn topological sort backed by a
+ * declaration-order min-heap. Complexity is O((V + E) log V) with zero fixed pass cap.
+ */
+export function planComputedVariables(
+  variables: readonly ComputedVariablePlanInputItem[],
+  options: PlanComputedVariablesOptions = {},
+): ComputedVariablePlan {
+  const declaredIds = new Set<string>();
+  const varNameById = new Map<string, string>();
+  const computedItems: ComputedVariablePlanInputItem[] = [];
+  const computedIdSet = new Set<string>();
+  const autoNameToId = new Map<string, string>();
+
+  for (const v of variables) {
+    declaredIds.add(v.id);
+    varNameById.set(v.id, v.name);
+    if (!v.scopeKey) {
+      autoNameToId.set(v.name, v.id);
+      autoNameToId.set(v.name.toLowerCase(), v.id);
+    }
+    if (v.computed && typeof v.computedExpression === 'string' && v.computedExpression.trim().length > 0) {
+      if (!computedIdSet.has(v.id)) {
+        computedIdSet.add(v.id);
+        computedItems.push(v);
+      }
+    }
+  }
+
+  if (computedItems.length === 0) {
+    return {
+      evaluationOrder: [],
+      cycleGroups: [],
+      cycleIds: [],
+      blockedIds: [],
+      blockedByById: {},
+      dependenciesById: {},
+      computedDependenciesById: {},
+      invalidIds: [],
+      diagnostics: [],
+    };
+  }
+
+  const globalNameToId = options.variableNameToId ?? autoNameToId;
+  const orderIndex = new Map<string, number>();
+  const idByOrderIndex: string[] = [];
+  for (let i = 0; i < computedItems.length; i += 1) {
+    orderIndex.set(computedItems[i].id, i);
+    idByOrderIndex.push(computedItems[i].id);
+  }
+
+  const dependenciesById: Record<string, readonly string[]> = {};
+  const computedDependenciesById: Record<string, readonly string[]> = {};
+  const reverseAdj = new Map<string, string[]>(); // dep -> dependents
+  const invalidIds: string[] = [];
+
+  for (const item of computedItems) {
+    reverseAdj.set(item.id, []);
+  }
+
+  for (const item of computedItems) {
+    const scopeLookup = getScopeLookup(item.scopeKey, options.scopedNameToIdByScope);
+    const extracted = extractComputedExpressionDependencies(
+      item.computedExpression ?? '',
+      declaredIds,
+      globalNameToId,
+      scopeLookup,
+    );
+    if (!extracted.ok) {
+      invalidIds.push(item.id);
+      dependenciesById[item.id] = [];
+      computedDependenciesById[item.id] = [];
+      continue;
+    }
+    dependenciesById[item.id] = extracted.dependencies;
+    const compDeps = extracted.dependencies.filter((depId) => computedIdSet.has(depId));
+    computedDependenciesById[item.id] = compDeps;
+    for (const depId of compDeps) {
+      reverseAdj.get(depId)!.push(item.id);
+    }
+  }
+
+  // 1. Iterative Tarjan's SCC over computed variables (directed edge: var -> computed dependency)
+  const indexMap = new Map<string, number>();
+  const lowlinkMap = new Map<string, number>();
+  const onStack = new Set<string>();
+  const tarjanStack: string[] = [];
+  const sccs: string[][] = [];
+  let nextTarjanIndex = 0;
+
+  interface Frame {
+    readonly id: string;
+    edgeIdx: number;
+  }
+
+  for (const startItem of computedItems) {
+    if (indexMap.has(startItem.id)) continue;
+    const callStack: Frame[] = [{ id: startItem.id, edgeIdx: 0 }];
+    indexMap.set(startItem.id, nextTarjanIndex);
+    lowlinkMap.set(startItem.id, nextTarjanIndex);
+    nextTarjanIndex += 1;
+    tarjanStack.push(startItem.id);
+    onStack.add(startItem.id);
+
+    while (callStack.length > 0) {
+      const top = callStack[callStack.length - 1];
+      const deps = computedDependenciesById[top.id] ?? [];
+      if (top.edgeIdx < deps.length) {
+        const depId = deps[top.edgeIdx];
+        top.edgeIdx += 1;
+        if (!indexMap.has(depId)) {
+          indexMap.set(depId, nextTarjanIndex);
+          lowlinkMap.set(depId, nextTarjanIndex);
+          nextTarjanIndex += 1;
+          tarjanStack.push(depId);
+          onStack.add(depId);
+          callStack.push({ id: depId, edgeIdx: 0 });
+        } else if (onStack.has(depId)) {
+          const curLow = lowlinkMap.get(top.id)!;
+          const depIdx = indexMap.get(depId)!;
+          if (depIdx < curLow) {
+            lowlinkMap.set(top.id, depIdx);
+          }
+        }
+      } else {
+        callStack.pop();
+        const topLow = lowlinkMap.get(top.id)!;
+        const topIdx = indexMap.get(top.id)!;
+        if (callStack.length > 0) {
+          const parentId = callStack[callStack.length - 1].id;
+          const parentLow = lowlinkMap.get(parentId)!;
+          if (topLow < parentLow) {
+            lowlinkMap.set(parentId, topLow);
+          }
+        }
+        if (topLow === topIdx) {
+          const component: string[] = [];
+          while (tarjanStack.length > 0) {
+            const member = tarjanStack.pop()!;
+            onStack.delete(member);
+            component.push(member);
+            if (member === top.id) break;
+          }
+          sccs.push(component);
+        }
+      }
+    }
+  }
+
+  // Identify true cycles (SCC size > 1 or self-loop) deterministically
+  const cycleSet = new Set<string>();
+  const cycleGroups: string[][] = [];
+  for (const scc of sccs) {
+    const isSelfLoop =
+      scc.length === 1 && (computedDependenciesById[scc[0]] ?? []).includes(scc[0]);
+    if (scc.length > 1 || isSelfLoop) {
+      const sortedGroup = [...scc].sort((a, b) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0));
+      cycleGroups.push(sortedGroup);
+      for (const id of sortedGroup) {
+        cycleSet.add(id);
+      }
+    }
+  }
+  cycleGroups.sort((a, b) => (orderIndex.get(a[0]) ?? 0) - (orderIndex.get(b[0]) ?? 0));
+  const cycleIds = computedItems.map((i) => i.id).filter((id) => cycleSet.has(id));
+
+  // 2. Iterative BFS forward along reverse edges (dep -> dependent) to mark blocked downstream variables
+  const blockedBySets = new Map<string, Set<string>>();
+  const bfsQueue: string[] = [];
+  for (const cid of cycleIds) {
+    bfsQueue.push(cid);
+  }
+  let bfsHead = 0;
+  while (bfsHead < bfsQueue.length) {
+    const cur = bfsQueue[bfsHead];
+    bfsHead += 1;
+    const sources: readonly string[] = cycleSet.has(cur)
+      ? [cur]
+      : Array.from(blockedBySets.get(cur) ?? []);
+    for (const dependentId of reverseAdj.get(cur) ?? []) {
+      if (cycleSet.has(dependentId)) continue;
+      let blockerSet = blockedBySets.get(dependentId);
+      const isNew = !blockerSet;
+      if (!blockerSet) {
+        blockerSet = new Set<string>();
+        blockedBySets.set(dependentId, blockerSet);
+      }
+      let addedAny = false;
+      for (const src of sources) {
+        if (!blockerSet.has(src)) {
+          blockerSet.add(src);
+          addedAny = true;
+        }
+      }
+      if (isNew || addedAny) {
+        bfsQueue.push(dependentId);
+      }
+    }
+  }
+
+  const blockedIds = computedItems.map((i) => i.id).filter((id) => blockedBySets.has(id));
+  const blockedByById: Record<string, readonly string[]> = {};
+  for (const bid of blockedIds) {
+    blockedByById[bid] = Array.from(blockedBySets.get(bid)!).sort(
+      (a, b) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0),
+    );
+  }
+
+  // 3. Deterministic Kahn topological sort on remaining valid DAG (dependencies evaluated first)
+  const inDegree = new Map<string, number>();
+  const readyHeap = new OrderIndexMinHeap();
+  for (const item of computedItems) {
+    if (cycleSet.has(item.id) || blockedBySets.has(item.id)) continue;
+    const deps = computedDependenciesById[item.id] ?? [];
+    inDegree.set(item.id, deps.length);
+    if (deps.length === 0) {
+      readyHeap.push(orderIndex.get(item.id)!);
+    }
+  }
+
+  const evaluationOrder: string[] = [];
+  while (readyHeap.size > 0) {
+    const idx = readyHeap.pop()!;
+    const currentId = idByOrderIndex[idx];
+    evaluationOrder.push(currentId);
+    for (const dependentId of reverseAdj.get(currentId) ?? []) {
+      const deg = inDegree.get(dependentId);
+      if (deg === undefined) continue;
+      const nextDeg = deg - 1;
+      inDegree.set(dependentId, nextDeg);
+      if (nextDeg === 0) {
+        readyHeap.push(orderIndex.get(dependentId)!);
+      }
+    }
+  }
+
+  // 4. Build clear, human-readable diagnostics
+  const formatVarLabel = (id: string): string => {
+    const name = varNameById.get(id);
+    return name && name !== id ? `"${name}" (${id})` : `"${id}"`;
+  };
+
+  const diagnostics: ComputedVariablePlanDiagnostic[] = [];
+  for (const group of cycleGroups) {
+    if (group.length === 1) {
+      const label = formatVarLabel(group[0]);
+      diagnostics.push({
+        severity: 'error',
+        code: 'COMPUTED_VARIABLE_CYCLE',
+        variableIds: group,
+        message: `Circular dependency detected in computed variable ${label}: self-referencing expression cannot be evaluated.`,
+      });
+    } else {
+      const chainLabels = [...group, group[0]].map(formatVarLabel).join(' -> ');
+      diagnostics.push({
+        severity: 'error',
+        code: 'COMPUTED_VARIABLE_CYCLE',
+        variableIds: group,
+        message: `Circular dependency detected across computed variables: ${chainLabels}.`,
+      });
+    }
+  }
+  for (const bid of blockedIds) {
+    const blockers = (blockedByById[bid] ?? []).map(formatVarLabel).join(', ');
+    diagnostics.push({
+      severity: 'warning',
+      code: 'COMPUTED_VARIABLE_BLOCKED_BY_CYCLE',
+      variableIds: [bid],
+      message: `Computed variable ${formatVarLabel(bid)} cannot be evaluated because it depends on cyclic variable(s): ${blockers}.`,
+    });
+  }
+
+  return {
+    evaluationOrder,
+    cycleGroups,
+    cycleIds,
+    blockedIds,
+    blockedByById,
+    dependenciesById,
+    computedDependenciesById,
+    invalidIds,
+    diagnostics,
+  };
 }
 
 /**
@@ -519,8 +998,8 @@ export function emitComputedExprEvaluatorLines(mode: 'js' | 'ts', indent: string
   const c = isTs ? 'const' : 'var';
   const l = isTs ? 'let' : 'var';
   const fnHdr = isTs
-    ? `${indent}const evalComputedExpr = (expr: string, vars: Record<string, string | number | boolean | unknown[] | Record<string, unknown>>, nameToId: Record<string, string>): { ok: boolean; value: unknown } => {`
-    : `${indent}function evalComputedExpr(expr, vars, nameToId) {`;
+    ? `${indent}const evalComputedExpr = (expr: string, vars: Record<string, string | number | boolean | unknown[] | Record<string, unknown>>, nameToId: Record<string, string>, scopedNameToId?: Record<string, string>): { ok: boolean; value: unknown } => {`
+    : `${indent}function evalComputedExpr(expr, vars, nameToId, scopedNameToId) {`;
   const fnEnd = isTs ? `${indent}};` : `${indent}}`;
   const tokArrType = isTs ? ': Array<{ k: string; v: string }>' : '';
   const unkType = isTs ? ': unknown' : '';
@@ -533,6 +1012,8 @@ export function emitComputedExprEvaluatorLines(mode: 'js' | 'ts', indent: string
     `${indent}  if (!trimmed || trimmed.length > ${MAX_COMPUTED_EXPR_LENGTH}) return { ok: false, value: null };`,
     `${indent}  if (trimmed.indexOf("{{") !== -1) {`,
     `${indent}    ${c} out = trimmed.replace(/\\{\\{\\s*([a-zA-Z0-9_.:-]+)\\s*\\}\\}/g, function (_${isTs ? ': string' : ''}, rawKey${strType}) {`,
+    `${indent}      ${c} sm = scopedNameToId && (scopedNameToId[rawKey] || scopedNameToId[rawKey.toLowerCase()]);`,
+    `${indent}      if (sm && Object.prototype.hasOwnProperty.call(vars, sm)) { ${c} vs = vars[sm]; return typeof vs === "object" && vs !== null ? JSON.stringify(vs) : String(vs); }`,
     `${indent}      if (Object.prototype.hasOwnProperty.call(vars, rawKey)) { ${c} v = vars[rawKey]; return typeof v === "object" && v !== null ? JSON.stringify(v) : String(v); }`,
     `${indent}      ${c} mid = nameToId[rawKey] || nameToId[rawKey.toLowerCase()];`,
     `${indent}      if (mid && Object.prototype.hasOwnProperty.call(vars, mid)) { ${c} v2 = vars[mid]; return typeof v2 === "object" && v2 !== null ? JSON.stringify(v2) : String(v2); }`,
@@ -617,6 +1098,8 @@ export function emitComputedExprEvaluatorLines(mode: 'js' | 'ts', indent: string
     `${indent}        if (pk().k !== "p" || pk().v !== ")") throw new Error("rparen");`,
     `${indent}        nxTok(); return callFn(t.v, args);`,
     `${indent}      }`,
+    `${indent}      ${c} sm = scopedNameToId && (scopedNameToId[t.v] || scopedNameToId[t.v.toLowerCase()]);`,
+    `${indent}      if (sm && Object.prototype.hasOwnProperty.call(vars, sm)) return vars[sm];`,
     `${indent}      if (Object.prototype.hasOwnProperty.call(vars, t.v)) return vars[t.v];`,
     `${indent}      ${c} m = nameToId[t.v] || nameToId[t.v.toLowerCase()];`,
     `${indent}      return m && Object.prototype.hasOwnProperty.call(vars, m) ? vars[m] : 0;`,

@@ -38,7 +38,11 @@ import {
   resolveAstNodeById,
   type PipelineOriginRef,
 } from './pipeline';
-import { validateComputedExpression } from './computedExpr';
+import {
+  planComputedVariables,
+  validateComputedExpression,
+  type ComputedVariablePlanInputItem,
+} from './computedExpr';
 import { validateAndSanitizeTransform } from './layerTransition';
 import {
   parseSetLayerActionsConfig,
@@ -198,7 +202,7 @@ export function validateLogicGraphSemantics(
     }
   }
 
-  // Validate computed variable expressions under FOLIO's zero-eval evaluator
+  // Validate computed variable expressions and dependency acyclicity within this graph's runtime scope
   for (const variable of graph.variables ?? []) {
     if (variable.computed) {
       const expr = typeof variable.computedExpression === 'string' ? variable.computedExpression : '';
@@ -209,6 +213,53 @@ export function validateLogicGraphSemantics(
           'INVALID_COMPUTED_EXPRESSION',
           `Computed variable "${variable.name}" has an invalid expression: ${exprCheck.error ?? 'syntax error.'}`,
         );
+      }
+    }
+  }
+
+  // Collect only graphs that actually share runtime variable scope with `graph`:
+  // - project graphs: project-scoped graphs only
+  // - page graphs: project-scoped graphs + graphs targeting the same page
+  // - component graphs: project-scoped graphs + graphs targeting the same component
+  const scopeGraphs = project.logicGraphs.filter((other) => {
+    if (other.id === graph.id) return false;
+    if (other.scope === 'project') return true;
+    if (graph.scope === 'page' && other.scope === 'page' && other.targetId === graph.targetId) return true;
+    if (graph.scope === 'component' && other.scope === 'component' && other.targetId === graph.targetId) return true;
+    return false;
+  });
+  // Load project graphs first, then local-scope graphs, with `graph` included so name resolution matches runtime.
+  const orderedScopeGraphs: LogicGraph[] = [
+    ...scopeGraphs.filter((g) => g.scope === 'project'),
+    ...scopeGraphs.filter((g) => g.scope !== 'project'),
+    graph,
+  ];
+  const scopedVarItems: ComputedVariablePlanInputItem[] = [];
+  const scopedVarById = new Map<string, LogicVariableDefinition>();
+  const scopedNameToId = new Map<string, string>();
+  for (const sg of orderedScopeGraphs) {
+    for (const variable of sg.variables ?? []) {
+      scopedVarById.set(variable.id, variable);
+      scopedNameToId.set(variable.name, variable.id);
+      scopedNameToId.set(variable.name.toLowerCase(), variable.id);
+    }
+  }
+  for (const variable of scopedVarById.values()) {
+    scopedVarItems.push({
+      id: variable.id,
+      name: variable.name,
+      computed: variable.computed,
+      computedExpression: variable.computedExpression,
+    });
+  }
+  const graphVarIds = new Set((graph.variables ?? []).map((v) => v.id));
+  if (graphVarIds.size > 0) {
+    const computedPlan = planComputedVariables(scopedVarItems, {
+      variableNameToId: scopedNameToId,
+    });
+    for (const diag of computedPlan.diagnostics) {
+      if (diag.variableIds.some((vid) => graphVarIds.has(vid))) {
+        push(diag.severity, diag.code, diag.message);
       }
     }
   }

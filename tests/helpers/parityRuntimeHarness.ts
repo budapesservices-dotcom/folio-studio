@@ -43,6 +43,8 @@ export interface PreviewHarnessOptions {
   readonly initialDisplayById?: Readonly<Record<string, string>>;
   readonly tagNameById?: Readonly<Record<string, string>>;
   readonly initialAttrsById?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly initialLocalStorage?: Readonly<Record<string, string>>;
+  readonly initialSessionStorage?: Readonly<Record<string, string>>;
   readonly fetchMock?: (url: string, init?: Record<string, unknown>) => Promise<{
     ok: boolean;
     status: number;
@@ -160,10 +162,29 @@ export function createPreviewDomHarness(
     },
   };
 
+  const makeMockStorage = (initial?: Readonly<Record<string, string>>) => {
+    const store = new Map<string, string>(Object.entries(initial ?? {}));
+    return {
+      store,
+      api: {
+        get length() { return store.size; },
+        getItem(k: string) { return store.has(k) ? store.get(k)! : null; },
+        setItem(k: string, v: string) { store.set(k, String(v)); },
+        removeItem(k: string) { store.delete(k); },
+        clear() { store.clear(); },
+        key(i: number) { return Array.from(store.keys())[i] ?? null; },
+      },
+    };
+  };
+  const localStore = makeMockStorage(options.initialLocalStorage);
+  const sessionStore = makeMockStorage(options.initialSessionStorage);
+
   const mockWindow = {
     innerWidth: 1440,
     innerHeight: 900,
     scrollY: 0,
+    localStorage: localStore.api,
+    sessionStorage: sessionStore.api,
     location: { href: 'http://localhost/?tab=pricing', search: '?tab=pricing', pathname: '/' },
     history: { back: () => {}, forward: () => {}, replaceState: () => {} },
     addEventListener: (type: string, cb: (ev: unknown) => void) => {
@@ -210,6 +231,8 @@ export function createPreviewDomHarness(
     docElementAttrs,
     docClassList,
     navigatedRoutes,
+    localStorageStore: localStore.store,
+    sessionStorageStore: sessionStore.store,
     click(id: string) {
       elements.get(id)?.dispatch('click');
     },
@@ -394,6 +417,8 @@ export function createReactTsxHarness(
   options: {
     readonly onNavigate?: (route: string) => void;
     readonly fetchMock?: PreviewHarnessOptions['fetchMock'];
+    readonly initialLocalStorage?: Readonly<Record<string, string>>;
+    readonly initialSessionStorage?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const reactFiles: readonly CompiledCodeFile[] = compileReactProjectFiles(project);
@@ -549,10 +574,29 @@ export function createReactTsxHarness(
     },
   };
 
+  const makeReactMockStorage = (initial?: Readonly<Record<string, string>>) => {
+    const store = new Map<string, string>(Object.entries(initial ?? {}));
+    return {
+      store,
+      api: {
+        get length() { return store.size; },
+        getItem(k: string) { return store.has(k) ? store.get(k)! : null; },
+        setItem(k: string, v: string) { store.set(k, String(v)); },
+        removeItem(k: string) { store.delete(k); },
+        clear() { store.clear(); },
+        key(i: number) { return Array.from(store.keys())[i] ?? null; },
+      },
+    };
+  };
+  const reactLocalStore = makeReactMockStorage(options.initialLocalStorage);
+  const reactSessionStore = makeReactMockStorage(options.initialSessionStorage);
+
   const mockWindow = {
     innerWidth: 1440,
     innerHeight: 900,
     scrollY: 0,
+    localStorage: reactLocalStore.api,
+    sessionStorage: reactSessionStore.api,
     location: { href: 'http://localhost/?tab=pricing', search: '?tab=pricing', pathname: '/' },
     history: { back: () => {}, forward: () => {}, replaceState: () => {} },
     addEventListener: (type: string, cb: (ev: unknown) => void) => {
@@ -742,6 +786,8 @@ export function createReactTsxHarness(
     docClassList,
     navigatedRoutes,
     domActions,
+    localStorageStore: reactLocalStore.store,
+    sessionStorageStore: reactSessionStore.store,
     getTree: () => currentTree,
     getByFolioId,
     getText(id: string): string {

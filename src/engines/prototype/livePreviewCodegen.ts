@@ -37,8 +37,10 @@ export function buildLivePreviewLogicScript(
     variableInitialValues: config.variableInitialValues,
     variableTypes: config.variableTypes,
     variableNameToId: config.variableNameToId,
+    variableScopedNameToId: config.variableScopedNameToId,
     variablePersist: config.variablePersist,
     variableComputed: config.variableComputed,
+    variableComputedOrder: config.variableComputedOrder,
     networkSettingsByGraphId: config.networkSettingsByGraphId,
     nodeMeta: config.nodeMeta,
     pageRouteById: config.pageRouteById,
@@ -50,7 +52,7 @@ export function buildLivePreviewLogicScript(
 
   const safePayloadJson = sanitizeJsText(JSON.stringify(payload));
   const usesStorage = graphsUseStorage(graphs);
-  const usesComputed = graphsUseComputed(graphs);
+  const usesComputed = graphsUseComputed(graphs) && config.variableComputedOrder.length > 0;
   const usesLiveHttp = graphsUseLiveHttp(graphs);
 
   return [

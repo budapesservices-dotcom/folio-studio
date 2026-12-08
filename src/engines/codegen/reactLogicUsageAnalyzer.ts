@@ -43,6 +43,7 @@ export interface AnalyzeReactLogicUsageInput {
   readonly variableTypes: Readonly<Record<string, string>>;
   readonly variablePersist: Readonly<Record<string, 'local' | 'session'>>;
   readonly variableComputed: Readonly<Record<string, string>>;
+  readonly variableComputedOrder?: readonly string[];
   readonly hasSetLayerTimingFns: boolean;
   readonly hasToastAction: boolean;
   readonly hasThemeAction: boolean;
@@ -161,6 +162,7 @@ export function analyzeReactLogicUsage(
     variableTypes,
     variablePersist,
     variableComputed,
+    variableComputedOrder,
     hasSetLayerTimingFns,
     hasToastAction,
     hasThemeAction,
@@ -407,7 +409,8 @@ export function analyzeReactLogicUsage(
   const hasListVariables = varTypeValues.includes('list');
   const hasObjectVariables = varTypeValues.includes('object');
   const hasPersistedVariables = usesStorage && Object.keys(variablePersist).length > 0;
-  const hasComputedVariables = usesComputed && Object.keys(variableComputed).length > 0;
+  const evaluableComputedCount = variableComputedOrder ? variableComputedOrder.length : Object.keys(variableComputed).length;
+  const hasComputedVariables = usesComputed && evaluableComputedCount > 0;
 
   const hasStateMutationNodes =
     hasVariableToggle

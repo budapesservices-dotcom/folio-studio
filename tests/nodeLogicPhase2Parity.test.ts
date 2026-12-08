@@ -1437,5 +1437,62 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     reactHarness.click(fx.triggerBtnId);
     expect(reactHarness.getText(fx.statusTextId)).toBe('pricing:0');
   });
+  it('achieves 3-way parity for deep reverse-declared computed variables and cycle isolation without a 6-pass limit', () => {
+    const fx = createParityFixture();
+    const baseVar = createLogicVariable({ id: 'p2-base', name: 'seed', valueType: 'number', initialValue: 3 });
+    const chain = Array.from({ length: 10 }, (_, idx) => {
+      const n = 10 - idx;
+      return createLogicVariable({
+        id: `p2-c${n}`,
+        name: `step${n}`,
+        valueType: 'number',
+        initialValue: 0,
+        computed: true,
+        computedExpression: n === 1 ? 'seed + 2' : `step${n - 1} + 2`,
+      });
+    });
+    const badCycle = createLogicVariable({
+      id: 'p2-cyc',
+      name: 'badCyc',
+      valueType: 'number',
+      initialValue: 42,
+      computed: true,
+      computedExpression: 'badCyc + 1',
+    });
+    const onLoad = createLogicNode({ id: 'p2-load', type: 'event.on-page-load', data: {} });
+    const tpl = createLogicNode({ id: 'p2-tpl', type: 'logic.template', data: { template: '{{step10}}|{{badCyc}}' } });
+    const setStatus = createLogicNode({
+      id: 'p2-set-txt',
+      type: 'action.set-layer',
+      data: { targetMode: 'override', targetNodeId: fx.statusTextId, property: 'text' },
+    });
+
+    const graph = createLogicGraph({
+      id: 'graph-computed-parity-p2',
+      name: 'Computed Parity',
+      scope: 'page',
+      targetId: fx.pageId,
+      variables: [...chain, badCycle, baseVar],
+      nodes: [onLoad, tpl, setStatus],
+      connections: [
+        createLogicConnection({ id: 'p2e1', sourceNodeId: onLoad.id, sourcePortId: 'exec', targetNodeId: setStatus.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'p2d1', sourceNodeId: tpl.id, sourcePortId: 'text', targetNodeId: setStatus.id, targetPortId: 'value' }),
+      ],
+    });
+    const project: FolioProject = { ...fx.project, logicGraphs: [graph] };
+    const page = getActivePage(project);
+    const expected = '23|42'; // 3 + 10*2 = 23, badCyc untouched at 42
+
+    const rt = createPrototypeRuntime(project);
+    expect(rt.mount().nodeOverrides[fx.statusTextId]?.text).toBe(expected);
+
+    const script = buildLivePreviewLogicScript(project, page)!;
+    const preview = createPreviewDomHarness(script, [fx.statusTextId]);
+    expect(preview.elements.get(fx.statusTextId)?.textContent).toBe(expected);
+
+    const react = createReactTsxHarness(project, page.id);
+    expect(react.getText(fx.statusTextId)).toBe(expected);
+  });
+
 });
 

@@ -4,13 +4,14 @@ import { emitSafeRegexTestLines } from './codegenHelpers';
 export interface ReactLogicRunTriggerHelpersOptions {
   readonly varValType: string;
   readonly usesStorage: boolean;
+  readonly hasScopedComputedNames?: boolean;
   readonly flags: LogicRuntimeFeatureFlags;
 }
 
 export function emitReactLogicRunTriggerHelpersLines(
   options: ReactLogicRunTriggerHelpersOptions,
 ): string[] {
-  const { varValType, usesStorage, flags } = options;
+  const { varValType, usesStorage, hasScopedComputedNames = false, flags } = options;
   const { usedNodeTypes, usedTriggerKinds } = flags;
 
   return [
@@ -333,24 +334,25 @@ export function emitReactLogicRunTriggerHelpersLines(
     ...(flags.usesRecomputeComputedVars
       ? [
           '    const recomputeComputedVars = () => {',
-          '      const cids = Object.keys(logicVarComputed);',
-          '      for (let pass = 0; pass < Math.min(cids.length, 6); pass += 1) {',
-          '        let changed = false;',
-          '        for (const cid of cids) {',
-          '          const ct = logicVarTypes[cid];',
-          '          if (!ct) continue;',
-          '          const ev = evalComputedExpr(logicVarComputed[cid], nextVars, logicVarNameToId);',
-          '          if (!ev.ok) continue;',
-          '          const prevC = nextVars[cid];',
-          '          const nextC = coerceVar(ev.value, ct, logicInitialVars[cid] ?? prevC);',
-          '          if (JSON.stringify(nextC) !== JSON.stringify(prevC)) {',
-          '            nextVars[cid] = nextC;',
-          ...(flags.usesPersistVarValue ? ['            persistVarValue(cid, nextC);'] : []),
-          ...(flags.usesNotifyStateChange ? ['            notifyStateChange(cid, nextC);'] : []),
-          '            changed = true;',
-          '          }',
+          '      for (const cid of logicComputedOrder) {',
+          '        const ct = logicVarTypes[cid];',
+          '        const expr = logicVarComputed[cid];',
+          '        if (!ct || !expr) continue;',
+          ...(hasScopedComputedNames
+            ? [
+                '        const sepIdx = cid.lastIndexOf("::");',
+                '        const scopeMap = sepIdx > 0 ? logicVarScopedNameToId[cid.slice(0, sepIdx)] : undefined;',
+                '        const ev = evalComputedExpr(expr, nextVars, logicVarNameToId, scopeMap);',
+              ]
+            : ['        const ev = evalComputedExpr(expr, nextVars, logicVarNameToId);']),
+          '        if (!ev.ok) continue;',
+          '        const prevC = nextVars[cid];',
+          '        const nextC = coerceVar(ev.value, ct, logicInitialVars[cid] ?? prevC);',
+          '        if (JSON.stringify(nextC) !== JSON.stringify(prevC)) {',
+          '          nextVars[cid] = nextC;',
+          ...(flags.usesPersistVarValue ? ['          persistVarValue(cid, nextC);'] : []),
+          ...(flags.usesNotifyStateChange ? ['          notifyStateChange(cid, nextC);'] : []),
           '        }',
-          '        if (!changed) break;',
           '      }',
           '    };',
         ]

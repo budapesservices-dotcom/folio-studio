@@ -40,9 +40,14 @@ import {
 import { isBuiltInLogicNodeType, type BuiltInLogicNodeType } from './catalog';
 import {
   COMPONENT_INSTANCE_NODE_SEP,
+  COMPONENT_INSTANCE_VAR_SEP,
   collectPageComponentInstances,
   getInstanceIdFromExpandedGraphId,
 } from './componentScope';
+import {
+  planComputedVariables,
+  type ComputedVariablePlanInputItem,
+} from './computedExpr';
 import { buildPipelineOriginRef, getNodeTargetMode, getUpstreamPipelineOrigins } from './pipeline';
 import { MAX_LOGIC_EXECUTION_STEPS } from './runtime';
 import {
@@ -268,8 +273,12 @@ export interface CompiledPageLogicRuntimeConfig {
   readonly variableInitialValues: Record<string, LogicVariableValue>;
   readonly variableTypes: Record<string, string>;
   readonly variableNameToId: Record<string, string>;
+  readonly variableScopedNameToId: Record<string, Record<string, string>>;
   readonly variablePersist: Record<string, 'local' | 'session'>;
   readonly variableComputed: Record<string, string>;
+  readonly variableComputedOrder: readonly string[];
+  readonly variableComputedCycleGroups: readonly (readonly string[])[];
+  readonly variableComputedBlockedIds: readonly string[];
   readonly networkSettingsByGraphId: Record<
     string,
     {
@@ -354,8 +363,10 @@ export function compilePageLogicRuntimeConfig(
   const variableInitialValues: Record<string, LogicVariableValue> = {};
   const variableTypes: Record<string, string> = {};
   const variableNameToId: Record<string, string> = {};
+  const variableScopedNameToId: Record<string, Record<string, string>> = {};
   const variablePersist: Record<string, 'local' | 'session'> = {};
   const variableComputed: Record<string, string> = {};
+  const planInputById = new Map<string, ComputedVariablePlanInputItem>();
   const networkSettingsByGraphId: Record<
     string,
     {
@@ -366,7 +377,7 @@ export function compilePageLogicRuntimeConfig(
   > = {};
 
   for (const graph of graphs) {
-    const isInstanceGraph = Boolean(getInstanceIdFromExpandedGraphId(graph.id));
+    const instanceId = getInstanceIdFromExpandedGraphId(graph.id);
     if (graph.networkSettings) {
       const parsedHeaders = parseSafeRuntimeHeaders(graph.networkSettings.globalHeaders);
       if (graph.networkSettings.baseUrl || graph.networkSettings.authSecretRef || parsedHeaders) {
@@ -385,7 +396,20 @@ export function compilePageLogicRuntimeConfig(
       if (variable.computed && typeof variable.computedExpression === 'string' && variable.computedExpression.trim()) {
         variableComputed[variable.id] = variable.computedExpression.trim();
       }
-      if (!isInstanceGraph || !Object.prototype.hasOwnProperty.call(variableNameToId, variable.name)) {
+      const instancePrefix = instanceId ? `${instanceId}${COMPONENT_INSTANCE_VAR_SEP}` : '';
+      const isInstanceLocal = Boolean(instanceId && variable.id.startsWith(instancePrefix));
+      if (isInstanceLocal && instanceId) {
+        const origId = variable.id.slice(instancePrefix.length);
+        let scopeMap = variableScopedNameToId[instanceId];
+        if (!scopeMap) {
+          scopeMap = {};
+          variableScopedNameToId[instanceId] = scopeMap;
+        }
+        scopeMap[origId] = variable.id;
+        scopeMap[origId.toLowerCase()] = variable.id;
+        scopeMap[variable.name] = variable.id;
+        scopeMap[variable.name.toLowerCase()] = variable.id;
+      } else {
         variableNameToId[variable.name] = variable.id;
         variableNameToId[variable.name.toLowerCase()] = variable.id;
       }
@@ -393,8 +417,20 @@ export function compilePageLogicRuntimeConfig(
         variables[variable.id] = variable.initialValue;
         variableInitialValues[variable.id] = variable.initialValue;
       }
+      planInputById.set(variable.id, {
+        id: variable.id,
+        name: variable.name,
+        computed: variable.computed,
+        computedExpression: variable.computedExpression,
+        ...(isInstanceLocal && instanceId ? { scopeKey: instanceId } : {}),
+      });
     }
   }
+
+  const computedPlan = planComputedVariables(Array.from(planInputById.values()), {
+    variableNameToId,
+    scopedNameToIdByScope: variableScopedNameToId,
+  });
 
   const astNodesById = new Map(page.document.nodes.map((node) => [node.id, node]));
   const componentsById = new Map(project.components.map((comp) => [comp.id, comp]));
@@ -630,8 +666,12 @@ export function compilePageLogicRuntimeConfig(
     variableInitialValues,
     variableTypes,
     variableNameToId,
+    variableScopedNameToId,
     variablePersist,
     variableComputed,
+    variableComputedOrder: computedPlan.evaluationOrder,
+    variableComputedCycleGroups: computedPlan.cycleGroups,
+    variableComputedBlockedIds: computedPlan.blockedIds,
     networkSettingsByGraphId,
     nodeMeta,
     pageRouteById,
