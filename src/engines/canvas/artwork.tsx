@@ -1428,6 +1428,7 @@ export function ClipMaskArtwork({
                     assetById={assetById}
                     nodeOverrides={nodeOverrides}
                     overrideIdPrefix={childOverridePrefix}
+                    nodeById={childNodeById}
                   />
                 );
               const shape = childAncestorTransforms.reduceRight(
@@ -1457,6 +1458,7 @@ export function ClipMaskArtwork({
       assetById={assetById}
       nodeOverrides={nodeOverrides}
       overrideIdPrefix={overrideIdPrefix}
+      nodeById={nodeById}
     />
   );
 }
@@ -2011,10 +2013,14 @@ export function MaskedNodeArtwork({
       nodeOverrides,
       overrideIdPrefix,
     );
+  const effectiveNodeById =
+    nodeById ??
+    resolvedNodeById ??
+    (node.parentId ? new Map(nodes.map((item) => [item.id, item])) : undefined);
   const baseArtwork = (
     <NodeArtwork
       node={node}
-      nodeById={resolvedNodeById ?? nodeById}
+      nodeById={effectiveNodeById}
       components={components}
       assets={assets}
       maskPrefix={maskPrefix}

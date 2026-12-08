@@ -80,7 +80,9 @@ export {
 } from './hierarchy';
 
 export {
+  applyCompositionScaleToNodes,
   scaleNodeHierarchy,
+  type CompositionScaleOptions,
   type ScaleHierarchyOptions,
 } from './scaleHierarchy';
 

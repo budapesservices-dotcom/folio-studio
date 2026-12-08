@@ -1,10 +1,22 @@
 import type { DesignNode } from '../../core/document/types';
 import { scalePathNodeGeometry } from '../../core/document/vector';
 import {
+  IDENTITY_MATRIX,
+  applyCompositionScaleToNodes,
   applyMatrixToPoint,
   composeTransformAroundPivot,
+  computeAncestorChainMatrix,
+  computeNodeWorldMatrix,
+  getReferenceOriginFactors,
+  hasPersistentTransformInChain,
+  hasPersistentVisualTransform,
+  invertMatrix,
+  isIdentityMatrix,
+  resolveNodePivot,
   resolveOriginPointInBox,
-  scaleNodeHierarchy,
+  transformBoxToWorldAABB,
+  worldDeltaToParentLocal,
+  worldPointToLocal,
   type ReferenceOriginInput,
 } from '../../core/transform';
 import {
@@ -71,6 +83,46 @@ export function getBounds(nodes: readonly Pick<DesignNode, 'x' | 'y' | 'width' |
   const right = Math.max(...nodes.map((node) => node.x + node.width));
   const bottom = Math.max(...nodes.map((node) => node.y + node.height));
   return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/**
+ * Returns the visual world-space bounding box enclosing `nodes`, accounting for
+ * persistent `scaleX`, `scaleY`, `visualOffset`, and scaled ancestor chains.
+ * Falls back to `getBounds` when no persistent transforms are active (zero overhead).
+ */
+export function getVisualSelectionBounds(
+  nodes: readonly DesignNode[],
+  nodeById?: ReadonlyMap<string, DesignNode>,
+): Bounds | null {
+  if (nodes.length === 0) return null;
+  const resolvedMap: ReadonlyMap<string, DesignNode> =
+    nodeById ?? new Map(nodes.map((n) => [n.id, n]));
+  const hasPersistent = nodes.some((node) => hasPersistentTransformInChain(node, resolvedMap));
+  if (!hasPersistent) {
+    return getBounds(nodes);
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const node of nodes) {
+    const worldMatrix = computeNodeWorldMatrix(node, resolvedMap);
+    const aabb = transformBoxToWorldAABB(
+      { x: node.x, y: node.y, width: node.width, height: node.height },
+      worldMatrix,
+    );
+    if (aabb.x < minX) minX = aabb.x;
+    if (aabb.y < minY) minY = aabb.y;
+    if (aabb.x + aabb.width > maxX) maxX = aabb.x + aabb.width;
+    if (aabb.y + aabb.height > maxY) maxY = aabb.y + aabb.height;
+  }
+  if (!Number.isFinite(minX)) return getBounds(nodes);
+  return {
+    x: roundGeom(minX),
+    y: roundGeom(minY),
+    width: roundGeom(Math.max(1, maxX - minX)),
+    height: roundGeom(Math.max(1, maxY - minY)),
+  };
 }
 
 export function snapTranslation(
@@ -171,21 +223,28 @@ export function nodesGeometryChanged(
   return false;
 }
 
-export function resizeNodes(
-  nodes: readonly DesignNode[],
+function solveBoxResize(
   bounds: Bounds,
   handle: ResizeHandle,
   dx: number,
   dy: number,
   options: {
-    uniformScale?: boolean;
+    lockAspect: boolean;
     fromCenter?: boolean;
-    constrainAspect?: boolean;
-    origin?: ReferenceOriginInput;
-    pivot?: { x: number; y: number };
-  } = {},
-): DesignNode[] {
-  const minimum = 8;
+    explicitPivot?: { x: number; y: number } | null;
+    minimum: number;
+  },
+): {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  scaleX: number;
+  scaleY: number;
+  pivotX: number;
+  pivotY: number;
+} {
+  const { lockAspect, fromCenter, explicitPivot, minimum } = options;
   const safeBoundsW = Math.max(1, bounds.width);
   const safeBoundsH = Math.max(1, bounds.height);
   const minW = Math.min(minimum, safeBoundsW);
@@ -197,19 +256,7 @@ export function resizeNodes(
   const centerX = bounds.x + bounds.width / 2;
   const centerY = bounds.y + bounds.height / 2;
 
-  const isCorner = handle === 'nw' || handle === 'ne' || handle === 'se' || handle === 'sw';
-  const lockAspect = isCorner || Boolean(options.uniformScale) || Boolean(options.constrainAspect);
-  const explicitPivot =
-    options.pivot ??
-    (options.origin ? resolveOriginPointInBox(bounds, options.origin) : null);
-  const useAnchoredOrigin = Boolean(options.fromCenter || explicitPivot);
-  const pivotX = options.fromCenter ? centerX : (explicitPivot?.x ?? centerX);
-  const pivotY = options.fromCenter ? centerY : (explicitPivot?.y ?? centerY);
-
-  if (useAnchoredOrigin && explicitPivot && !options.fromCenter) {
-    // Anchor scaling/resizing around the chosen 9-point Reference Origin (or custom pivot).
-    // If the dragged handle lies directly on the pivot along an axis (dist ~ 0), fall back
-    // to the opposite edge along that coincident axis so dragging never freezes.
+  if (explicitPivot && !fromCenter) {
     const handleX = handle.includes('e')
       ? bounds.x + bounds.width
       : handle.includes('w')
@@ -220,8 +267,8 @@ export function resizeNodes(
       : handle.includes('n')
         ? bounds.y
         : centerY;
-    let effectivePivotX = pivotX;
-    let effectivePivotY = pivotY;
+    let effectivePivotX = explicitPivot.x;
+    let effectivePivotY = explicitPivot.y;
     if ((handle.includes('e') || handle.includes('w')) && Math.abs(handleX - effectivePivotX) <= 1e-3) {
       effectivePivotX = handle.includes('e') ? bounds.x : bounds.x + bounds.width;
     }
@@ -250,17 +297,21 @@ export function resizeNodes(
       sx = uniform;
       sy = uniform;
     }
-    return scaleNodeHierarchy(nodes, bounds, {
+    const nextLeft = effectivePivotX + (bounds.x - effectivePivotX) * sx;
+    const nextTop = effectivePivotY + (bounds.y - effectivePivotY) * sy;
+    return {
+      left: nextLeft,
+      right: nextLeft + bounds.width * sx,
+      top: nextTop,
+      bottom: nextTop + bounds.height * sy,
       scaleX: sx,
       scaleY: sy,
-      pivot: { x: effectivePivotX, y: effectivePivotY },
-      scaleVisualProps: Boolean(options.uniformScale),
-      minDimension: minimum,
-    });
+      pivotX: effectivePivotX,
+      pivotY: effectivePivotY,
+    };
   }
 
-  const multiplier = options.fromCenter ? 2 : 1;
-
+  const multiplier = fromCenter ? 2 : 1;
   if (lockAspect) {
     const signedWidthChange =
       ((handle.includes('e') ? dx : handle.includes('w') ? -dx : 0) * multiplier) /
@@ -272,15 +323,12 @@ export function resizeNodes(
       Math.abs(signedWidthChange) >= Math.abs(signedHeightChange)
         ? signedWidthChange
         : signedHeightChange;
-    const minimumScale = Math.max(
-      minW / safeBoundsW,
-      minH / safeBoundsH,
-    );
+    const minimumScale = Math.max(minW / safeBoundsW, minH / safeBoundsH);
     const scale = Math.max(minimumScale, 1 + scaleChange);
     const nextWidth = bounds.width * scale;
     const nextHeight = bounds.height * scale;
 
-    if (options.fromCenter) {
+    if (fromCenter) {
       left = centerX - nextWidth / 2;
       right = centerX + nextWidth / 2;
       top = centerY - nextHeight / 2;
@@ -300,7 +348,7 @@ export function resizeNodes(
         bottom = centerY + nextHeight / 2;
       }
     }
-  } else if (options.fromCenter) {
+  } else if (fromCenter) {
     if (handle.includes('w') || handle.includes('e')) {
       const signedDx = handle.includes('e') ? dx : -dx;
       const nextWidth = Math.max(minW, bounds.width + signedDx * 2);
@@ -323,117 +371,249 @@ export function resizeNodes(
 
   const scaleX = (right - left) / safeBoundsW;
   const scaleY = (bottom - top) / safeBoundsH;
+  const pivotX = fromCenter
+    ? centerX
+    : Math.abs(scaleX - 1) > 1e-6
+      ? (left - bounds.x * scaleX) / (1 - scaleX)
+      : centerX;
+  const pivotY = fromCenter
+    ? centerY
+    : Math.abs(scaleY - 1) > 1e-6
+      ? (top - bounds.y * scaleY) / (1 - scaleY)
+      : centerY;
+  return { left, right, top, bottom, scaleX, scaleY, pivotX, pivotY };
+}
 
+function applySlotGeometryToNode(
+  node: DesignNode,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  fontScale: number,
+): DesignNode {
+  if (node.type === 'text') {
+    return {
+      ...node,
+      x,
+      y,
+      width,
+      height,
+      style: {
+        ...node.style,
+        fontSize: Math.max(8, roundGeom(node.style.fontSize * fontScale)),
+      },
+    };
+  }
+
+  if (node.type === 'rect' || node.type === 'frame') {
+    return {
+      ...node,
+      x,
+      y,
+      width,
+      height,
+      style: {
+        ...node.style,
+        radius: node.style.radius === undefined ? undefined : roundGeom(node.style.radius * fontScale),
+        strokeWidth: node.style.strokeWidth,
+      },
+    };
+  }
+
+  if (node.type === 'ellipse') {
+    return { ...node, x, y, width, height, style: node.style };
+  }
+
+  if (node.type === 'path') {
+    return scalePathNodeGeometry(node, x, y, width, height, undefined);
+  }
+
+  return { ...node, x, y, width, height };
+}
+
+export function resizeNodes(
+  nodes: readonly DesignNode[],
+  bounds: Bounds,
+  handle: ResizeHandle,
+  dx: number,
+  dy: number,
+  options: {
+    uniformScale?: boolean;
+    fromCenter?: boolean;
+    constrainAspect?: boolean;
+    origin?: ReferenceOriginInput;
+    pivot?: { x: number; y: number };
+    nodeById?: ReadonlyMap<string, DesignNode>;
+  } = {},
+): DesignNode[] {
+  const minimum = 8;
+  const isCorner = handle === 'nw' || handle === 'ne' || handle === 'se' || handle === 'sw';
+  const lockAspect = isCorner || Boolean(options.uniformScale) || Boolean(options.constrainAspect);
+  const explicitPivot =
+    options.pivot ??
+    (options.origin ? resolveOriginPointInBox(bounds, options.origin) : null);
+
+  // Composition Scale (Scale Tool `K`): updates hierarchical `scaleX`/`scaleY` + pivot-compensated
+  // `visualOffset` on top-most roots only; never bakes scale into child geometry or master Components.
   if (options.uniformScale) {
-    // Scale Tool (K): scale entire selected hierarchy (positions, sizes, nested frames,
-    // Stack/Grid gap & padding, fontSize, radii, strokeWidth, vector paths) as one unit.
-    const anchorX = Math.abs(scaleX - 1) > 1e-6 ? (left - bounds.x * scaleX) / (1 - scaleX) : centerX;
-    const anchorY = Math.abs(scaleY - 1) > 1e-6 ? (top - bounds.y * scaleY) / (1 - scaleY) : centerY;
-    return scaleNodeHierarchy(nodes, bounds, {
-      scaleX,
-      scaleY,
-      pivot: { x: anchorX, y: anchorY },
-      scaleVisualProps: true,
-      minDimension: minimum,
+    const solved = solveBoxResize(bounds, handle, dx, dy, {
+      lockAspect: true,
+      fromCenter: options.fromCenter,
+      explicitPivot,
+      minimum,
+    });
+    return applyCompositionScaleToNodes(nodes, bounds, {
+      factorX: solved.scaleX,
+      factorY: solved.scaleY,
+      pivot: { x: solved.pivotX, y: solved.pivotY },
+      nodeById: options.nodeById,
     });
   }
 
+  // Frame Resize (Select Tool `V`): updates slot `x`/`y`/`width`/`height` only,
+  // preserving `scaleX`/`scaleY`/`visualOffset` and accounting for scaled nodes & ancestor chains.
+  const lookupMap: ReadonlyMap<string, DesignNode> =
+    options.nodeById ?? new Map(nodes.map((n) => [n.id, n]));
+  const hasPersistentInSelection = nodes.some((node) =>
+    hasPersistentTransformInChain(node, lookupMap),
+  );
+
+  if (hasPersistentInSelection) {
+    return nodes.map((node): DesignNode => {
+      const ancMatrix = options.nodeById
+        ? computeAncestorChainMatrix(node, options.nodeById)
+        : IDENTITY_MATRIX;
+      const hasAnc = !isIdentityMatrix(ancMatrix);
+      const localDelta = hasAnc
+        ? (worldDeltaToParentLocal(ancMatrix, { x: dx, y: dy }) ?? { x: dx, y: dy })
+        : { x: dx, y: dy };
+      const invAnc = hasAnc ? invertMatrix(ancMatrix) : null;
+      const localBounds = invAnc ? transformBoxToWorldAABB(bounds, invAnc) : bounds;
+      const localPivot = explicitPivot
+        ? (hasAnc ? (worldPointToLocal(ancMatrix, explicitPivot) ?? explicitPivot) : explicitPivot)
+        : null;
+
+      const solved = solveBoxResize(localBounds, handle, localDelta.x, localDelta.y, {
+        lockAspect,
+        fromCenter: options.fromCenter,
+        explicitPivot: localPivot,
+        minimum,
+      });
+
+      const sxMag = Math.max(1e-4, Math.abs(node.scaleX ?? 1));
+      const syMag = Math.max(1e-4, Math.abs(node.scaleY ?? 1));
+      const vx = node.visualOffset?.x ?? 0;
+      const vy = node.visualOffset?.y ?? 0;
+      const pivotFactors = node.customPivot
+        ? { fx: node.customPivot.x, fy: node.customPivot.y }
+        : getReferenceOriginFactors(node.transformOrigin ?? 'center');
+
+      const visW0 = node.width * sxMag;
+      const visH0 = node.height * syMag;
+      const visL0 = node.x + vx + node.width * pivotFactors.fx * (1 - sxMag);
+      const visT0 = node.y + vy + node.height * pivotFactors.fy * (1 - syMag);
+
+      const nextVisL = solved.left + (visL0 - localBounds.x) * solved.scaleX;
+      const nextVisT = solved.top + (visT0 - localBounds.y) * solved.scaleY;
+      const nextVisW = visW0 * solved.scaleX;
+      const nextVisH = visH0 * solved.scaleY;
+
+      const nodeMinW = Math.min(minimum, Math.max(1, node.width));
+      const nodeMinH = Math.min(minimum, Math.max(1, node.height));
+      const width = roundGeom(Math.max(nodeMinW, nextVisW / sxMag));
+      const height = roundGeom(Math.max(nodeMinH, nextVisH / syMag));
+      const x = roundGeom(nextVisL - vx - width * pivotFactors.fx * (1 - sxMag));
+      const y = roundGeom(nextVisT - vy - height * pivotFactors.fy * (1 - syMag));
+
+      const fontScale =
+        !lockAspect && (handle === 'e' || handle === 'w')
+          ? solved.scaleX
+          : !lockAspect && (handle === 'n' || handle === 's')
+            ? solved.scaleY
+            : Math.min(solved.scaleX, solved.scaleY);
+
+      return applySlotGeometryToNode(node, x, y, width, height, fontScale);
+    });
+  }
+
+  const solved = solveBoxResize(bounds, handle, dx, dy, {
+    lockAspect,
+    fromCenter: options.fromCenter,
+    explicitPivot,
+    minimum,
+  });
   const fontScale =
     !lockAspect && (handle === 'e' || handle === 'w')
-      ? scaleX
+      ? solved.scaleX
       : !lockAspect && (handle === 'n' || handle === 's')
-        ? scaleY
-        : Math.min(scaleX, scaleY);
+        ? solved.scaleY
+        : Math.min(solved.scaleX, solved.scaleY);
 
   return nodes.map((node): DesignNode => {
     const nodeMinW = Math.min(minimum, Math.max(1, node.width));
     const nodeMinH = Math.min(minimum, Math.max(1, node.height));
-    const x = roundGeom(left + (node.x - bounds.x) * scaleX);
-    const y = roundGeom(top + (node.y - bounds.y) * scaleY);
-    const width = roundGeom(Math.max(nodeMinW, node.width * scaleX));
-    const height = roundGeom(Math.max(nodeMinH, node.height * scaleY));
-
-    if (node.type === 'text') {
-      return {
-        ...node,
-        x,
-        y,
-        width,
-        height,
-        style: {
-          ...node.style,
-          fontSize: Math.max(8, roundGeom(node.style.fontSize * fontScale)),
-        },
-      };
-    }
-
-    if (node.type === 'rect' || node.type === 'frame') {
-      return {
-        ...node,
-        x,
-        y,
-        width,
-        height,
-        style: {
-          ...node.style,
-          radius: node.style.radius === undefined ? undefined : roundGeom(node.style.radius * fontScale),
-          strokeWidth: node.style.strokeWidth,
-        },
-      };
-    }
-
-    if (node.type === 'ellipse') {
-      return {
-        ...node,
-        x,
-        y,
-        width,
-        height,
-        style: node.style,
-      };
-    }
-
-    if (node.type === 'path') {
-      return scalePathNodeGeometry(
-        node,
-        x,
-        y,
-        width,
-        height,
-        undefined,
-      );
-    }
-
-    return { ...node, x, y, width, height };
+    const x = roundGeom(solved.left + (node.x - bounds.x) * solved.scaleX);
+    const y = roundGeom(solved.top + (node.y - bounds.y) * solved.scaleY);
+    const width = roundGeom(Math.max(nodeMinW, node.width * solved.scaleX));
+    const height = roundGeom(Math.max(nodeMinH, node.height * solved.scaleY));
+    return applySlotGeometryToNode(node, x, y, width, height, fontScale);
   });
 }
 
 /**
  * Rotates one or more layers around a shared world pivot point, orbiting each
- * layer's center around the pivot while incrementing its rotation angle cleanly
- * using the Unified Transform Kernel.
+ * layer's pivot around `pivot` while incrementing its rotation angle cleanly
+ * using the Unified Transform Kernel (respecting `scaleX`/`scaleY`/`visualOffset` & ancestor chains).
  */
 export function rotateNodesAroundPivot(
   nodes: readonly DesignNode[],
   deltaDeg: number,
   pivot: { x: number; y: number },
+  nodeById?: ReadonlyMap<string, DesignNode>,
 ): DesignNode[] {
-  const orbitMatrix = composeTransformAroundPivot({
-    pivotX: pivot.x,
-    pivotY: pivot.y,
-    rotationDeg: deltaDeg,
-  });
+  const lookupMap: ReadonlyMap<string, DesignNode> =
+    nodeById ?? new Map(nodes.map((n) => [n.id, n]));
 
   return nodes.map((node) => {
-    const nodeStaticPivot = resolveOriginPointInBox(node, node.transformOrigin ?? 'center');
-    const localOffsetX = nodeStaticPivot.x - node.x;
-    const localOffsetY = nodeStaticPivot.y - node.y;
-    const nextStaticPivot = applyMatrixToPoint(orbitMatrix, nodeStaticPivot);
     const nextRotation = Math.round((((node.rotation || 0) + deltaDeg) % 360) * 10) / 10;
+    const ancMatrix = nodeById
+      ? computeAncestorChainMatrix(node, lookupMap)
+      : IDENTITY_MATRIX;
+    const localPivot = !isIdentityMatrix(ancMatrix)
+      ? (worldPointToLocal(ancMatrix, pivot) ?? pivot)
+      : pivot;
+    const orbitMatrix = composeTransformAroundPivot({
+      pivotX: localPivot.x,
+      pivotY: localPivot.y,
+      rotationDeg: deltaDeg,
+    });
+    const nodePivot = resolveNodePivot(node);
+    const landedPivot = {
+      x: nodePivot.x + (node.visualOffset?.x ?? 0),
+      y: nodePivot.y + (node.visualOffset?.y ?? 0),
+    };
+    const nextLandedPivot = applyMatrixToPoint(orbitMatrix, landedPivot);
+    const dpx = nextLandedPivot.x - landedPivot.x;
+    const dpy = nextLandedPivot.y - landedPivot.y;
+
+    if (hasPersistentVisualTransform(node) || node.customPivot) {
+      const nextVx = Math.round(((node.visualOffset?.x ?? 0) + dpx) * 100) / 100;
+      const nextVy = Math.round(((node.visualOffset?.y ?? 0) + dpy) * 100) / 100;
+      return {
+        ...node,
+        rotation: nextRotation,
+        visualOffset:
+          Math.abs(nextVx) < 1e-4 && Math.abs(nextVy) < 1e-4
+            ? undefined
+            : { x: nextVx, y: nextVy },
+      };
+    }
+
     return {
       ...node,
-      x: Math.round((nextStaticPivot.x - localOffsetX) * 100) / 100,
-      y: Math.round((nextStaticPivot.y - localOffsetY) * 100) / 100,
+      x: Math.round((node.x + dpx) * 100) / 100,
+      y: Math.round((node.y + dpy) * 100) / 100,
       rotation: nextRotation,
     };
   });

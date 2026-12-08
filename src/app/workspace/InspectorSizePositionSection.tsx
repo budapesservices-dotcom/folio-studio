@@ -19,10 +19,13 @@ import { computeProportionalDimensions } from '../../engines/canvas/geometry';
 import { isUnconfiguredDefaultTextNode } from '../../engines/layout/autoLayout';
 import { normalizePositiveDimension } from '../editorReducer';
 import {
+  computeCompositionScalePatch,
+  computeCustomPivotPatch,
   computeOriginSwitchPatch,
   computePositionPatchForOrigin,
   computeResizePatchForOrigin,
   computeRotationPatchForOrigin,
+  computeVisualOffsetPatch,
   getAnchorCoordinates,
   type StudioVectorActions,
   type TransformOriginAnchor,
@@ -35,6 +38,7 @@ const BOUND_UNITS: readonly CssUnitOption[] = ['auto', 'px', '%', 'vw', 'vh', 'd
 const INSET_UNITS: readonly CssUnitOption[] = ['auto', 'px', '%', 'rem'];
 const POSITION_UNITS: readonly CssUnitOption[] = ['px'];
 const ROTATION_UNITS: readonly CssUnitOption[] = ['deg'];
+const SCALE_UNITS: readonly CssUnitOption[] = ['%'];
 
 const CONTAINER_MAX_WIDTH_PRESETS: readonly NumericUnitPreset[] = [
   { label: 'Auto (None)', value: 0, keyword: 'auto' },
@@ -218,6 +222,12 @@ function areSizePositionPropsEqual(
     a.height === b.height &&
     a.rotation === b.rotation &&
     a.transformOrigin === b.transformOrigin &&
+    a.scaleX === b.scaleX &&
+    a.scaleY === b.scaleY &&
+    a.visualOffset?.x === b.visualOffset?.x &&
+    a.visualOffset?.y === b.visualOffset?.y &&
+    a.customPivot?.x === b.customPivot?.x &&
+    a.customPivot?.y === b.customPivot?.y &&
     a.opacity === b.opacity &&
     a.aspectRatioLocked === b.aspectRatioLocked &&
     a.layoutChild === b.layoutChild &&
@@ -252,6 +262,13 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
     onCommitEdit();
   };
   const [showMinMax, setShowMinMax] = useState(false);
+  const [scaleUniformLocked, setScaleUniformLocked] = useState(true);
+  const hasCompositionScale =
+    Math.abs((selectedNode.scaleX ?? 1) - 1) > 0.001 ||
+    Math.abs((selectedNode.scaleY ?? 1) - 1) > 0.001;
+  const hasVisualOffset =
+    Math.abs(selectedNode.visualOffset?.x ?? 0) > 0.01 ||
+    Math.abs(selectedNode.visualOffset?.y ?? 0) > 0.01;
 
   const isInsideAutoLayout = isAutoLayoutContainerNode(parentNode);
   const parentLayout = isInsideAutoLayout ? parentNode?.layout : undefined;
@@ -825,6 +842,157 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
                 onChange={(p) => commitLayoutChild({ zIndex: Math.round(p.value) })}
               />
             )}
+          </div>
+        )}
+
+        {/* V2.3 Composition Scale (hierarchical scaleX/scaleY, separate from slot W/H) */}
+        <div class="framer-subcontrol" data-testid="inspector-composition-scale">
+          <div class="inspector-sublabel-row">
+            <span class="framer-mini-kicker">Composition Scale</span>
+            <div class="folio-bp-field-actions">
+              <button
+                type="button"
+                class={`inspector-mini-btn${scaleUniformLocked ? ' is-accent' : ''}`}
+                data-testid="inspector-scale-lock-btn"
+                aria-pressed={scaleUniformLocked}
+                title={scaleUniformLocked ? 'Uniform scale locked (click to unlock X/Y)' : 'Independent X/Y scale (click to lock)'}
+                onClick={() => setScaleUniformLocked((prev) => !prev)}
+              >
+                {scaleUniformLocked ? '🔒' : '🔓'}
+              </button>
+              {hasCompositionScale && (
+                <button
+                  type="button"
+                  class="folio-bp-reset-btn"
+                  data-testid="inspector-reset-scale-btn"
+                  title="Reset Composition Scale to 100%"
+                  aria-label="Reset Composition Scale"
+                  onClick={() => {
+                    onUpdateSelected({ scaleX: undefined, scaleY: undefined });
+                    onCommitEdit();
+                  }}
+                >
+                  ↺
+                </button>
+              )}
+            </div>
+          </div>
+          <div class="folio-dual-grid">
+            <NumericUnitInput
+              label="SX"
+              ariaLabel="Composition Scale X"
+              value={Math.round((selectedNode.scaleX ?? 1) * 100)}
+              unit="%"
+              units={SCALE_UNITS}
+              min={5}
+              max={1000}
+              step={5}
+              onPreview={(p) =>
+                onUpdateSelected(computeCompositionScalePatch(selectedNode, 'x', p.value, scaleUniformLocked))
+              }
+              onChange={(p) => {
+                onUpdateSelected(computeCompositionScalePatch(selectedNode, 'x', p.value, scaleUniformLocked));
+                onCommitEdit();
+              }}
+            />
+            <NumericUnitInput
+              label="SY"
+              ariaLabel="Composition Scale Y"
+              value={Math.round((selectedNode.scaleY ?? 1) * 100)}
+              unit="%"
+              units={SCALE_UNITS}
+              min={5}
+              max={1000}
+              step={5}
+              onPreview={(p) =>
+                onUpdateSelected(computeCompositionScalePatch(selectedNode, 'y', p.value, scaleUniformLocked))
+              }
+              onChange={(p) => {
+                onUpdateSelected(computeCompositionScalePatch(selectedNode, 'y', p.value, scaleUniformLocked));
+                onCommitEdit();
+              }}
+            />
+          </div>
+        </div>
+
+        {/* V2.3 Visual Offset (freeform parent-local offset, separate from layout slot X/Y) */}
+        <div class="framer-subcontrol" data-testid="inspector-visual-offset">
+          <div class="inspector-sublabel-row">
+            <span class="framer-mini-kicker">Visual Offset</span>
+            {hasVisualOffset && (
+              <button
+                type="button"
+                class="folio-bp-reset-btn"
+                data-testid="inspector-reset-visual-offset-btn"
+                title="Reset Visual Offset to 0, 0"
+                aria-label="Reset Visual Offset"
+                onClick={() => {
+                  onUpdateSelected({ visualOffset: undefined });
+                  onCommitEdit();
+                }}
+              >
+                ↺
+              </button>
+            )}
+          </div>
+          <div class="folio-dual-grid">
+            <NumericUnitInput
+              label="OX"
+              ariaLabel="Visual Offset X"
+              value={Math.round(selectedNode.visualOffset?.x ?? 0)}
+              unit="px"
+              units={POSITION_UNITS}
+              min={-4000}
+              max={4000}
+              step={1}
+              allowNegative
+              onPreview={(p) =>
+                onUpdateSelected(computeVisualOffsetPatch(selectedNode, 'x', p.value))
+              }
+              onChange={(p) => {
+                onUpdateSelected(computeVisualOffsetPatch(selectedNode, 'x', p.value));
+                onCommitEdit();
+              }}
+            />
+            <NumericUnitInput
+              label="OY"
+              ariaLabel="Visual Offset Y"
+              value={Math.round(selectedNode.visualOffset?.y ?? 0)}
+              unit="px"
+              units={POSITION_UNITS}
+              min={-4000}
+              max={4000}
+              step={1}
+              allowNegative
+              onPreview={(p) =>
+                onUpdateSelected(computeVisualOffsetPatch(selectedNode, 'y', p.value))
+              }
+              onChange={(p) => {
+                onUpdateSelected(computeVisualOffsetPatch(selectedNode, 'y', p.value));
+                onCommitEdit();
+              }}
+            />
+          </div>
+        </div>
+
+        {selectedNode.customPivot && (
+          <div class="inspector-sublabel-row" data-testid="inspector-custom-pivot-row">
+            <span class="framer-mini-kicker">
+              Custom Pivot · {Math.round(selectedNode.customPivot.x * 100)}%, {Math.round(selectedNode.customPivot.y * 100)}%
+            </span>
+            <button
+              type="button"
+              class="folio-bp-reset-btn"
+              data-testid="inspector-reset-custom-pivot-btn"
+              title="Clear custom pivot (zero visual jump)"
+              aria-label="Reset custom pivot"
+              onClick={() => {
+                onUpdateSelected(computeCustomPivotPatch(selectedNode, null));
+                onCommitEdit();
+              }}
+            >
+              ↺
+            </button>
           </div>
         )}
 

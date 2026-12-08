@@ -11,7 +11,9 @@
 
 import type { DesignNode, NodeLayoutConfig } from '../document/types';
 import { scalePathNodeGeometry } from '../document/vector';
+import { computeAncestorChainMatrix } from './hierarchy';
 import { roundTransformNum } from './matrix2d';
+import { resolveNodePivot, worldPointToLocal } from './nodeVisualTransform';
 import { resolveOriginPointInBox } from './referenceOrigin';
 import type { Bounds2D, Point2D, ReferenceOriginInput } from './types';
 
@@ -187,5 +189,111 @@ export function scaleNodeHierarchy(
     }
 
     return { ...node, x, y, width, height };
+  });
+}
+
+export interface CompositionScaleOptions {
+  /** Multiplicative scale factor along X (> 0). */
+  readonly factorX: number;
+  /** Multiplicative scale factor along Y (> 0). Defaults to `factorX`. */
+  readonly factorY?: number;
+  /** Explicit world pivot point. Takes precedence over `origin` when provided. */
+  readonly pivot?: Point2D;
+  /** 9-point Reference Origin within `bounds` when `pivot` is omitted (default `'center'`). */
+  readonly origin?: ReferenceOriginInput;
+  /** Optional document node map so scaled ancestor chains are inverted cleanly. */
+  readonly nodeById?: ReadonlyMap<string, DesignNode>;
+  /** Minimum absolute scale factor floor (default 0.05). */
+  readonly minScale?: number;
+  /** Maximum absolute scale factor ceiling (default 100). */
+  readonly maxScale?: number;
+}
+
+const COMP_SCALE_EPS = 1e-4;
+
+function hasAncestorInSet(
+  node: DesignNode,
+  idSet: ReadonlySet<string>,
+  nodeById?: ReadonlyMap<string, DesignNode>,
+): boolean {
+  let pid = node.parentId;
+  const seen = new Set<string>([node.id]);
+  while (pid && !seen.has(pid)) {
+    if (idSet.has(pid)) return true;
+    seen.add(pid);
+    pid = nodeById?.get(pid)?.parentId ?? null;
+  }
+  return false;
+}
+
+/**
+ * V2.3 Composition Scale (Scale Tool `K`):
+ * Updates hierarchical `scaleX`/`scaleY` (and `visualOffset` for zero-jump pivot compensation)
+ * on top-most selected roots ONLY. Never bakes scale into child `x`/`y`/`width`/`height`,
+ * typography `fontSize`, radii, strokes, Stack/Grid gap/padding, or master Components.
+ */
+export function applyCompositionScaleToNodes(
+  nodes: readonly DesignNode[],
+  bounds: Bounds2D,
+  options: CompositionScaleOptions,
+): DesignNode[] {
+  if (nodes.length === 0) return [];
+  const rawFx = Math.max(0.001, options.factorX);
+  const rawFy = Math.max(0.001, options.factorY ?? options.factorX);
+  const minScale = options.minScale ?? 0.05;
+  const maxScale = options.maxScale ?? 100;
+  const worldPivot = options.pivot ?? resolveOriginPointInBox(bounds, options.origin ?? 'center');
+
+  const inputIdSet = new Set<string>(nodes.map((n) => n.id));
+  const lookupMap: ReadonlyMap<string, DesignNode> =
+    options.nodeById ?? new Map(nodes.map((n) => [n.id, n]));
+
+  return nodes.map((node): DesignNode => {
+    // Guard against double-scaling: if an ancestor is also being composition-scaled,
+    // leave descendants untouched so hierarchical world matrices compose strictly once.
+    if (hasAncestorInSet(node, inputIdSet, lookupMap)) {
+      return node;
+    }
+
+    const oldSx = node.scaleX ?? 1;
+    const oldSy = node.scaleY ?? 1;
+    const signX = oldSx < 0 ? -1 : 1;
+    const signY = oldSy < 0 ? -1 : 1;
+    const clampedMagX = Math.max(minScale, Math.min(maxScale, Math.abs(oldSx) * rawFx));
+    const clampedMagY = Math.max(minScale, Math.min(maxScale, Math.abs(oldSy) * rawFy));
+    const nextSx = roundTransformNum(clampedMagX * signX, 4);
+    const nextSy = roundTransformNum(clampedMagY * signY, 4);
+
+    const effFx = nextSx / oldSx;
+    const effFy = nextSy / oldSy;
+
+    const ancMatrix = options.nodeById
+      ? computeAncestorChainMatrix(node, options.nodeById)
+      : null;
+    const localPivot = ancMatrix
+      ? (worldPointToLocal(ancMatrix, worldPivot) ?? worldPivot)
+      : worldPivot;
+
+    const nodePivot = resolveNodePivot(node);
+    const oldLandedX = nodePivot.x + (node.visualOffset?.x ?? 0);
+    const oldLandedY = nodePivot.y + (node.visualOffset?.y ?? 0);
+    const newLandedX = localPivot.x + (oldLandedX - localPivot.x) * effFx;
+    const newLandedY = localPivot.y + (oldLandedY - localPivot.y) * effFy;
+    const nextVx = roundTransformNum(newLandedX - nodePivot.x, 4);
+    const nextVy = roundTransformNum(newLandedY - nodePivot.y, 4);
+
+    const cleanScaleX = Math.abs(nextSx - 1) < COMP_SCALE_EPS ? undefined : nextSx;
+    const cleanScaleY = Math.abs(nextSy - 1) < COMP_SCALE_EPS ? undefined : nextSy;
+    const cleanVisualOffset =
+      Math.abs(nextVx) < COMP_SCALE_EPS && Math.abs(nextVy) < COMP_SCALE_EPS
+        ? undefined
+        : { x: nextVx, y: nextVy };
+
+    return {
+      ...node,
+      scaleX: cleanScaleX,
+      scaleY: cleanScaleY,
+      visualOffset: cleanVisualOffset,
+    };
   });
 }

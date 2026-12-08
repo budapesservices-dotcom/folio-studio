@@ -104,6 +104,8 @@ import {
   computeRotationPatchForReferenceOrigin,
   getAnchorCoordinatesForOrigin,
   getReferenceOriginFactors,
+  roundTransformNum,
+  type Point2D,
   type ReferenceOrigin,
 } from '../../core/transform';
 
@@ -185,6 +187,75 @@ export function computeOriginSwitchPatch(
   nextOrigin: TransformOriginAnchor,
 ): PivotSwitchPatch {
   return computePivotSwitchPatch(node, { origin: nextOrigin });
+}
+
+/**
+ * Computes a zero-jump custom pivot patch (or resets `customPivot` when `null` is passed).
+ */
+export function computeCustomPivotPatch(
+  node: Pick<
+    DesignNode,
+    'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin' | 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot'
+  >,
+  customPivot: Point2D | null,
+): PivotSwitchPatch {
+  return computePivotSwitchPatch(node, { customPivot });
+}
+
+/**
+ * Computes a hierarchical Composition Scale (`scaleX`/`scaleY`) patch from a percentage input
+ * (e.g. `50` -> `0.5`, `200` -> `2`). Never mutates slot `width`/`height`.
+ */
+export function computeCompositionScalePatch(
+  node: Pick<DesignNode, 'scaleX' | 'scaleY'>,
+  axis: 'x' | 'y',
+  nextPercent: number,
+  uniformLock: boolean,
+): Partial<Pick<DesignNode, 'scaleX' | 'scaleY'>> {
+  const safePct = Number.isFinite(nextPercent) ? Math.max(5, Math.min(10000, nextPercent)) : 100;
+  const nextFactor = roundTransformNum(safePct / 100, 4);
+  const curSx = node.scaleX ?? 1;
+  const curSy = node.scaleY ?? 1;
+  let nextSx = curSx;
+  let nextSy = curSy;
+
+  if (uniformLock) {
+    if (axis === 'x') {
+      const ratio = Math.abs(curSx) > 1e-4 ? curSy / curSx : 1;
+      nextSx = nextFactor * (curSx < 0 ? -1 : 1);
+      nextSy = roundTransformNum(Math.max(0.05, Math.min(100, Math.abs(nextFactor * ratio))) * (curSy < 0 ? -1 : 1), 4);
+    } else {
+      const ratio = Math.abs(curSy) > 1e-4 ? curSx / curSy : 1;
+      nextSy = nextFactor * (curSy < 0 ? -1 : 1);
+      nextSx = roundTransformNum(Math.max(0.05, Math.min(100, Math.abs(nextFactor * ratio))) * (curSx < 0 ? -1 : 1), 4);
+    }
+  } else if (axis === 'x') {
+    nextSx = nextFactor * (curSx < 0 ? -1 : 1);
+  } else {
+    nextSy = nextFactor * (curSy < 0 ? -1 : 1);
+  }
+
+  return {
+    scaleX: Math.abs(nextSx - 1) < 1e-4 ? undefined : nextSx,
+    scaleY: Math.abs(nextSy - 1) < 1e-4 ? undefined : nextSy,
+  };
+}
+
+/**
+ * Computes a freeform `visualOffset` patch in parent-local pixels, cleaning `{0, 0}` to `undefined`.
+ */
+export function computeVisualOffsetPatch(
+  node: Pick<DesignNode, 'visualOffset'>,
+  axis: 'x' | 'y',
+  nextValue: number,
+): Partial<Pick<DesignNode, 'visualOffset'>> {
+  const safeVal = Number.isFinite(nextValue) ? roundTransformNum(nextValue, 2) : 0;
+  const nextX = axis === 'x' ? safeVal : roundTransformNum(node.visualOffset?.x ?? 0, 2);
+  const nextY = axis === 'y' ? safeVal : roundTransformNum(node.visualOffset?.y ?? 0, 2);
+  if (Math.abs(nextX) < 1e-4 && Math.abs(nextY) < 1e-4) {
+    return { visualOffset: undefined };
+  }
+  return { visualOffset: { x: nextX, y: nextY } };
 }
 
 /**

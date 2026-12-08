@@ -1,7 +1,15 @@
 import { expandSelectedLayerIds, getCanvasClickSelectionIds } from '../../../core/document/layers';
 import { classifyNodeChange } from '../../../core/document/nodeChanges';
 import type { DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
-import { resolveOriginPointInBox } from '../../../core/transform';
+import {
+  applyMatrixToPoint,
+  computeAncestorChainMatrix,
+  computeNodeWorldMatrix,
+  isIdentityMatrix,
+  resolveNodePivot,
+  resolveOriginPointInBox,
+  worldDeltaToParentLocal,
+} from '../../../core/transform';
 import {
   deleteAnchorPoint,
   normalizePathNode,
@@ -23,6 +31,7 @@ import {
 } from '../autoLayoutHandles';
 import {
   getBounds,
+  getVisualSelectionBounds,
   nodesGeometryChanged,
   resizeNodes,
   rotateNodesAroundPivot,
@@ -142,19 +151,40 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       return selectableNodes.filter((node) => selectedSet.has(node.id));
     }
     const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
+    const selectableIdSet = new Set(selectableNodes.map((node) => node.id));
+    // V2.3 Composition Scale (Scale Tool `K`): scale ONLY top-most selected roots via
+    // persistent `scaleX`/`scaleY` so descendants inherit hierarchically without double-scaling
+    // and without mutating child slots, typography, gap/padding, or master Components.
+    if (isUniformScale) {
+      const hasSelectedAncestor = (node: DesignNode): boolean => {
+        let pid = node.parentId;
+        const seen = new Set<string>([node.id]);
+        while (pid && !seen.has(pid)) {
+          if (selectedSet.has(pid)) return true;
+          seen.add(pid);
+          pid = nodeById.get(pid)?.parentId ?? null;
+        }
+        return false;
+      };
+      return canvasNodes.filter(
+        (node) =>
+          selectedSet.has(node.id) &&
+          selectableIdSet.has(node.id) &&
+          !hasSelectedAncestor(node),
+      );
+    }
     const scopeIds = new Set<string>(selectedIds);
     for (const id of selectedIds) {
       const node = nodeById.get(id);
       if (!node) continue;
-      // Scale tool (K) and logical Group containers scale their entire hierarchy together.
-      // Regular and Auto-Layout Frames resize their own container bounds without warping child typography/shapes.
-      if (isUniformScale || node.type === 'group') {
+      // Logical Group containers resize their descendants together; regular and Auto-Layout
+      // Frames resize their own container bounds without warping child typography/shapes.
+      if (node.type === 'group') {
         for (const descendantId of expandSelectedLayerIds(canvasNodes, [id])) {
           scopeIds.add(descendantId);
         }
       }
     }
-    const selectableIdSet = new Set(selectableNodes.map((node) => node.id));
     return canvasNodes.filter(
       (node) =>
         scopeIds.has(node.id)
@@ -393,13 +423,19 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
       // Corner rotation zone (orbits around custom pivot, active 9-point Reference Origin, or bounds center)
       if (event.rotateHandle && context.selectionBounds && context.selectedNodes.length) {
+        const nodeById =
+          context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
+        const visualBounds =
+          getVisualSelectionBounds(context.selectedNodes, nodeById) ?? context.selectionBounds;
         const singleSelected = context.selectedNodes.length === 1 ? context.selectedNodes[0] : null;
         const pivot =
           context.customPivot ??
-          resolveOriginPointInBox(
-            context.selectionBounds,
-            singleSelected?.transformOrigin ?? 'center',
-          );
+          (singleSelected
+            ? applyMatrixToPoint(
+                computeNodeWorldMatrix(singleSelected, nodeById),
+                resolveNodePivot(singleSelected),
+              )
+            : resolveOriginPointInBox(visualBounds, 'center'));
         const startAngle = computeAngleDeg(pivot, event.point);
         const rotatingNodes = resolveTransformScopeNodes(
           context.selectedNodeIds,
@@ -414,7 +450,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             mode: 'rotate',
             start: event.point,
             nodes: rotatingNodes.length > 0 ? rotatingNodes : context.selectedNodes,
-            bounds: context.selectionBounds,
+            bounds: visualBounds,
             ids: (rotatingNodes.length > 0 ? rotatingNodes : context.selectedNodes).map((n) => n.id),
             selectionIds: [...context.selectedNodeIds],
             pivot,
@@ -427,6 +463,10 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       if (event.resizeHandle && context.selectionBounds && context.selectedNodes.length) {
+        const nodeById =
+          context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
+        const visualBounds =
+          getVisualSelectionBounds(context.selectedNodes, nodeById) ?? context.selectionBounds;
         const resizingNodes = resolveResizeScopeNodes(
           context.selectedNodeIds,
           context.canvasNodes,
@@ -442,7 +482,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             mode: 'resize',
             start: event.point,
             nodes: targetNodes,
-            bounds: context.selectionBounds,
+            bounds: visualBounds,
             ids: targetNodes.map((n) => n.id),
             selectionIds: [...context.selectedNodeIds],
             handle: event.resizeHandle,
@@ -789,6 +829,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       if (session.kind !== 'select-transform') return {};
 
       if (session.mode === 'rotate') {
+        const nodeById =
+          context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
         const pivot = session.pivot ?? {
           x: session.bounds.x + session.bounds.width / 2,
           y: session.bounds.y + session.bounds.height / 2,
@@ -798,7 +840,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           deltaAngle = Math.round(deltaAngle / 15) * 15;
         }
         const roundedDelta = Math.round(deltaAngle * 10) / 10;
-        const previewNodes = rotateNodesAroundPivot(session.nodes, roundedDelta, pivot);
+        const previewNodes = rotateNodesAroundPivot(session.nodes, roundedDelta, pivot, nodeById);
         return {
           session: { ...session, currentAngle: roundedDelta, previewNodes, snapLock: null },
           previewNodes,
@@ -845,14 +887,25 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           excludeIds: session.ids,
           previousLock: bypassSnap ? null : session.snapLock,
         });
+        const nodeById =
+          context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
         const singleSelectedRoot =
           context.selectedNodes.length === 1 ? context.selectedNodes[0] : null;
         const activePivot = context.customPivot ?? undefined;
         // Canonical pivot priority:
         // 1. Active Custom Canvas Pivot
-        // 2. Selected single node's persisted 9-point Reference Origin
-        // 3. Default Center for Scale Tool (K), Alt modifier, or multi-selection
-        const resolvedOrigin = !activePivot
+        // 2. Selected single node's persisted customPivot (mapped to world space)
+        // 3. Selected single node's persisted 9-point Reference Origin
+        // 4. Default Center for Scale Tool (K), Alt modifier, or multi-selection
+        const nodeCustomWorldPivot =
+          !activePivot && singleSelectedRoot?.customPivot
+            ? applyMatrixToPoint(
+                computeNodeWorldMatrix(singleSelectedRoot, nodeById),
+                resolveNodePivot(singleSelectedRoot),
+              )
+            : undefined;
+        const resolvedPivot = activePivot ?? nodeCustomWorldPivot;
+        const resolvedOrigin = !resolvedPivot
           ? singleSelectedRoot?.transformOrigin
             ? singleSelectedRoot.transformOrigin
             : session.uniformScale
@@ -867,51 +920,62 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           snappedResize.dy,
           {
             uniformScale: Boolean(session.uniformScale),
-            fromCenter: event.altKey && !resolvedOrigin && !activePivot,
+            fromCenter: event.altKey && !resolvedOrigin && !resolvedPivot,
             constrainAspect: event.shiftKey || nodeLocksAspect,
-            ...(activePivot ? { pivot: activePivot } : {}),
+            ...(resolvedPivot ? { pivot: resolvedPivot } : {}),
             ...(resolvedOrigin ? { origin: resolvedOrigin } : {}),
+            nodeById,
           },
         );
         const affectsWidth = session.handle !== 'n' && session.handle !== 's';
         const affectsHeight = session.handle !== 'e' && session.handle !== 'w';
-        const previewNodes = resizedRaw.map((node, index) => {
-          const orig = session.nodes[index];
-          if (!node.layoutChild || !orig) return node;
-          const widthChanged = affectsWidth && Math.abs(node.width - orig.width) > 0.01;
-          const heightChanged = affectsHeight && Math.abs(node.height - orig.height) > 0.01;
-          if (!widthChanged && !heightChanged) return node;
-          const nextChild = { ...node.layoutChild };
-          let mutated = false;
-          if (widthChanged) {
-            if (nextChild.widthValue !== undefined) {
-              delete nextChild.widthValue;
-              mutated = true;
-            }
-            if (nextChild.widthMode && nextChild.widthMode !== 'fixed') {
-              nextChild.widthMode = 'fixed';
-              mutated = true;
-            }
-          }
-          if (heightChanged) {
-            if (nextChild.heightValue !== undefined) {
-              delete nextChild.heightValue;
-              mutated = true;
-            }
-            if (nextChild.heightMode && nextChild.heightMode !== 'fixed') {
-              nextChild.heightMode = 'fixed';
-              mutated = true;
-            }
-          }
-          return mutated ? { ...node, layoutChild: nextChild } : node;
-        });
-        const nextBounds = getBounds(previewNodes);
+        const previewNodes = session.uniformScale
+          ? resizedRaw
+          : resizedRaw.map((node, index) => {
+              const orig = session.nodes[index];
+              if (!node.layoutChild || !orig) return node;
+              const widthChanged = affectsWidth && Math.abs(node.width - orig.width) > 0.01;
+              const heightChanged = affectsHeight && Math.abs(node.height - orig.height) > 0.01;
+              if (!widthChanged && !heightChanged) return node;
+              const nextChild = { ...node.layoutChild };
+              let mutated = false;
+              if (widthChanged) {
+                if (nextChild.widthValue !== undefined) {
+                  delete nextChild.widthValue;
+                  mutated = true;
+                }
+                if (nextChild.widthMode && nextChild.widthMode !== 'fixed') {
+                  nextChild.widthMode = 'fixed';
+                  mutated = true;
+                }
+              }
+              if (heightChanged) {
+                if (nextChild.heightValue !== undefined) {
+                  delete nextChild.heightValue;
+                  mutated = true;
+                }
+                if (nextChild.heightMode && nextChild.heightMode !== 'fixed') {
+                  nextChild.heightMode = 'fixed';
+                  mutated = true;
+                }
+              }
+              return mutated ? { ...node, layoutChild: nextChild } : node;
+            });
+        const previewMap = new Map(nodeById);
+        for (const p of previewNodes) previewMap.set(p.id, p);
+        const nextBounds = getVisualSelectionBounds(previewNodes, previewMap) ?? getBounds(previewNodes);
+        const scaleHud =
+          session.uniformScale && previewNodes.length === 1
+            ? `${Math.round((previewNodes[0].scaleX ?? 1) * 100)}%`
+            : nextBounds
+              ? `${Math.round(nextBounds.width)} × ${Math.round(nextBounds.height)}`
+              : undefined;
         return {
           session: {
             ...session,
             previewNodes,
             snapLock: snappedResize.nextLock,
-            hudLabel: nextBounds ? `${Math.round(nextBounds.width)} × ${Math.round(nextBounds.height)}` : undefined,
+            hudLabel: scaleHud,
           },
           previewNodes,
           guides: snappedResize.guides,
@@ -1075,11 +1139,32 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         };
       }
 
-      const previewNodes = moveBaseNodes.map((node) => ({
-        ...node,
-        x: Math.round((node.x + snapped.dx) * 100) / 100,
-        y: Math.round((node.y + snapped.dy) * 100) / 100,
-      }));
+      const moveNodeById =
+        context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
+      const moveBaseIdSet = new Set(moveBaseIds);
+      const previewNodes = moveBaseNodes.map((node) => {
+        // When dragging a child inside a scaled parent without moving that parent, convert
+        // world delta into parent-local space so pointer movement tracks 1:1 with zero drift.
+        const parentMoved = Boolean(node.parentId && moveBaseIdSet.has(node.parentId));
+        if (!parentMoved && node.parentId) {
+          const ancMatrix = computeAncestorChainMatrix(node, moveNodeById);
+          if (!isIdentityMatrix(ancMatrix)) {
+            const localDelta = worldDeltaToParentLocal(ancMatrix, { x: snapped.dx, y: snapped.dy });
+            if (localDelta) {
+              return {
+                ...node,
+                x: Math.round((node.x + localDelta.x) * 100) / 100,
+                y: Math.round((node.y + localDelta.y) * 100) / 100,
+              };
+            }
+          }
+        }
+        return {
+          ...node,
+          x: Math.round((node.x + snapped.dx) * 100) / 100,
+          y: Math.round((node.y + snapped.dy) * 100) / 100,
+        };
+      });
       return {
         session: {
           ...session,
@@ -1450,7 +1535,11 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         };
       }
       if (session?.kind === 'select-transform' && session.hudLabel && session.previewNodes?.length) {
-        const b = getBounds(session.previewNodes);
+        const overlayMap = new Map(
+          (context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]))),
+        );
+        for (const p of session.previewNodes) overlayMap.set(p.id, p);
+        const b = getVisualSelectionBounds(session.previewNodes, overlayMap) ?? getBounds(session.previewNodes);
         if (b) {
           return {
             kind: 'smart-hud',

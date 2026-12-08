@@ -704,18 +704,16 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
       const down = scaleTool.onPointerDown(makePointer({ x: 300, y: 220 }, { resizeHandle: 'se' }), ctx);
       const moved = scaleTool.onPointerMove(makePointer({ x: 400, y: 280 }), { ...ctx, session: down.session ?? null });
       const scaledFrame = moved.previewNodes!.find((n) => n.id === frame.id) as FrameNode;
-      const scaledText = moved.previewNodes!.find((n) => n.id === label.id) as TextNode;
-      const scaledPath = moved.previewNodes!.find((n) => n.id === pathNode.id) as PathNode;
-
-      expect(scaledFrame.x).toBeCloseTo(100, 1); // Top-Left pinned!
+      // V2.3 Composition Scale: updates hierarchical scaleX/scaleY on root without baking child slots/gap/padding
+      expect(scaledFrame.x).toBeCloseTo(100, 1); // Top-Left slot pinned!
       expect(scaledFrame.y).toBeCloseTo(100, 1);
-      expect(scaledFrame.width).toBeCloseTo(300, 1); // 1.5x
-      expect(scaledFrame.layout?.gap).toBeCloseTo(24, 1);
-      expect(scaledFrame.layout?.padding.top).toBeCloseTo(18, 1);
-      expect(scaledFrame.style.strokeWidth).toBeCloseTo(3, 1);
-      expect(scaledFrame.style.radius).toBeCloseTo(15, 1);
-      expect(scaledText.style.fontSize).toBeCloseTo(24, 1);
-      expect(scaledPath.width).toBeCloseTo(60, 1);
+      expect(scaledFrame.width).toBeCloseTo(200, 1);
+      expect(scaledFrame.scaleX).toBeCloseTo(1.5, 2);
+      expect(scaledFrame.scaleY).toBeCloseTo(1.5, 2);
+      expect(scaledFrame.layout?.gap).toBe(16);
+      expect(scaledFrame.layout?.padding.top).toBe(12);
+      expect(moved.previewNodes!.find((n) => n.id === label.id)).toBeUndefined();
+      expect(moved.previewNodes!.find((n) => n.id === pathNode.id)).toBeUndefined();
 
       // 2) Priority 1: Active Custom Canvas Pivot overrides node.transformOrigin!
       const customPivot = { x: 200, y: 160 };
@@ -723,9 +721,11 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
       const downCustom = scaleTool.onPointerDown(makePointer({ x: 300, y: 220 }, { resizeHandle: 'se' }), ctxCustom);
       const moveCustom = scaleTool.onPointerMove(makePointer({ x: 350, y: 250 }), { ...ctxCustom, session: downCustom.session ?? null });
       const customFrame = moveCustom.previewNodes!.find((n) => n.id === frame.id) as FrameNode;
-      // Scaling around center (200, 160) by 1.5x moves x to 200 - 150 = 50 (NOT 100!)
-      expect(customFrame.x).toBeCloseTo(50, 1);
-      expect(customFrame.width).toBeCloseTo(300, 1);
+      // Scaling around center (200, 160) by 1.5x compensates visualOffset.x to -50 so visual left lands at 50 (NOT 100!)
+      expect(customFrame.scaleX).toBeCloseTo(1.5, 2);
+      expect(customFrame.scaleY).toBeCloseTo(1.5, 2);
+      expect(customFrame.x + (customFrame.visualOffset?.x ?? 0)).toBeCloseTo(50, 1);
+      expect(customFrame.width * (customFrame.scaleX ?? 1)).toBeCloseTo(300, 1);
 
       // 3) Frame Resize (Select Tool V) changes ONLY Frame bounds; child typography stays 16px!
       const resizeDown = selectTool.onPointerDown(makePointer({ x: 300, y: 160 }, { resizeHandle: 'e' }), ctx);
@@ -747,7 +747,7 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
         origin: 'bottom-right',
         uniformScale: true,
       });
-      expect(unfrozen.width).toBeGreaterThan(100);
+      expect(unfrozen.scaleX ?? 1).toBeGreaterThan(1);
     });
   });
 

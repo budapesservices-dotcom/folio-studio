@@ -20,7 +20,7 @@ import {
   type PaddingEdge,
 } from './autoLayoutHandles';
 import { buildSmoothSvgTrailPath, planarFaceToSvgPath } from './canvasHelpers';
-import type { Bounds, ResizeHandle, SnapGuide, SpacingRedlineResult } from './geometry';
+import { getVisualSelectionBounds, type Bounds, type ResizeHandle, type SnapGuide, type SpacingRedlineResult } from './geometry';
 import type {
   CanvasToolId,
   CanvasToolOptions,
@@ -122,9 +122,13 @@ export function SelectionOverlay({
  */
 export function ShapeContourOverlay({
   nodes,
+  nodeById,
+  nodeOverrides,
   invZoom,
 }: {
   nodes: readonly DesignNode[];
+  nodeById?: ReadonlyMap<string, DesignNode>;
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   invZoom: number;
 }) {
   if (nodes.length === 0) return null;
@@ -132,7 +136,12 @@ export function ShapeContourOverlay({
     <g class="canvas-shape-contours" pointer-events="none">
       {nodes.map((node) => {
         if (node.type === 'group') return null;
-        const { svgTransform: transform } = resolveNodeEffectiveSvgTransform(node);
+        const { svgTransform: transform } = resolveNodeEffectiveSvgTransform(
+          node,
+          nodeOverrides,
+          '',
+          nodeById,
+        );
         const drawModeClass =
           node.drawMode === 'inside'
             ? ' is-draw-inside'
@@ -208,12 +217,16 @@ export function ShapeContourOverlay({
 
 export function VectorAnchorOverlay({
   nodes,
+  nodeById,
+  nodeOverrides,
   interactive,
   activeSession,
   activeAnchor,
   invZoom,
 }: {
   nodes: PathNode[];
+  nodeById?: ReadonlyMap<string, DesignNode>;
+  nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   interactive: boolean;
   activeSession: CanvasToolSession | null;
   activeAnchor: { nodeId: string; pointIndex: number } | null;
@@ -230,7 +243,12 @@ export function VectorAnchorOverlay({
   return (
     <g class="canvas-vector-overlay" pointer-events="none">
       {nodes.map((node) => {
-        const { svgTransform: transform } = resolveNodeEffectiveSvgTransform(node);
+        const { svgTransform: transform } = resolveNodeEffectiveSvgTransform(
+          node,
+          nodeOverrides,
+          '',
+          nodeById,
+        );
         const d = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
         return (
           <g key={`vec-${node.id}`} transform={transform}>
@@ -454,6 +472,12 @@ export function CanvasInteractiveOverlays({
     (toolSession?.kind === 'smart-handle' &&
       (toolSession.handle.kind === 'autolayout-padding' || toolSession.handle.kind === 'autolayout-gap'));
 
+  const canvasNodeById = new Map(canvasNodes.map((n) => [n.id, n]));
+  const effectiveSelectionBounds =
+    selectedNodes.length > 0
+      ? (getVisualSelectionBounds(selectedNodes, canvasNodeById) ?? selectionBounds)
+      : selectionBounds;
+
   const autoLayoutHandles =
     autoLayoutHandleContainer &&
     (toolId === 'select' || toolId === 'direct-selection') &&
@@ -549,6 +573,7 @@ export function CanvasInteractiveOverlays({
               components={components}
               assets={assets}
               maskPrefix={maskPrefix}
+              nodeById={canvasNodeById}
               clipMaskMap={clipMaskMap}
               frameClipMap={frameClipMap}
               componentById={componentById}
@@ -875,10 +900,15 @@ export function CanvasInteractiveOverlays({
       )}
 
       {!isAutoLayoutDirectActive && selectedNodes.length > 0 && toolId !== 'shape-builder' && (
-        <ShapeContourOverlay nodes={selectedNodes} invZoom={invZoom} />
+        <ShapeContourOverlay
+          nodes={selectedNodes}
+          nodeById={canvasNodeById}
+          nodeOverrides={nodeOverrides}
+          invZoom={invZoom}
+        />
       )}
 
-      {!isAutoLayoutDirectActive && showSelectionBox && selectionBounds && (() => {
+      {!isAutoLayoutDirectActive && showSelectionBox && effectiveSelectionBounds && (() => {
         const single = selectedNodes.length === 1 ? selectedNodes[0] : null;
         const usesShapeContourOnly = Boolean(
           single && (
@@ -897,7 +927,7 @@ export function CanvasInteractiveOverlays({
         );
         return (
           <SelectionOverlay
-            bounds={selectionBounds}
+            bounds={effectiveSelectionBounds}
             canResize={canResize && (toolId === 'select' || toolId === 'direct-selection' || toolId === 'scale')}
             canRotate={canResize && toolId === 'select'}
             isScaleTool={toolId === 'scale'}
@@ -916,9 +946,12 @@ export function CanvasInteractiveOverlays({
           const maxR = Math.min(smartHandleNode.width, smartHandleNode.height) / 2;
           const currentR = Math.max(0, Math.min(maxR, smartHandleNode.style.radius ?? 0));
           const inset = Math.min(maxR - 4 * invZoom, Math.max(11 * invZoom, currentR * 0.72 + 10 * invZoom));
-          const cx = smartHandleNode.x + smartHandleNode.width / 2;
-          const cy = smartHandleNode.y + smartHandleNode.height / 2;
-          const rot = smartHandleNode.rotation ? `rotate(${smartHandleNode.rotation} ${cx} ${cy})` : undefined;
+          const { svgTransform: rot } = resolveNodeEffectiveSvgTransform(
+            smartHandleNode,
+            nodeOverrides,
+            '',
+            canvasNodeById,
+          );
           const corners: Array<{ id: 'nw' | 'ne' | 'se' | 'sw'; x: number; y: number }> = [
             { id: 'nw', x: smartHandleNode.x + inset, y: smartHandleNode.y + inset },
             { id: 'ne', x: smartHandleNode.x + smartHandleNode.width - inset, y: smartHandleNode.y + inset },
@@ -1232,6 +1265,8 @@ export function CanvasInteractiveOverlays({
       {showVectorAnchors && (
         <VectorAnchorOverlay
           nodes={selectedPathNodes}
+          nodeById={canvasNodeById}
+          nodeOverrides={nodeOverrides}
           interactive={vectorAnchorsInteractive}
           activeSession={toolSession}
           activeAnchor={activeAnchor}

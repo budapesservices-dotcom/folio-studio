@@ -620,9 +620,11 @@ export function computeNodesVisualWorldBounds(
     if (node.type === 'component-instance' && componentsById) {
       const comp = componentsById.get(node.componentId);
       if (comp && comp.document.nodes.length > 0) {
+        const remainingComponents = options.components?.filter((c) => c.id !== comp.id);
         const innerBounds = computeNodesVisualWorldBounds(comp.document.nodes, {
           includeHidden: options.includeHidden,
           respectClipping: options.respectClipping,
+          components: remainingComponents,
         });
         if (innerBounds) {
           const sx = node.width / Math.max(1, comp.document.width);
