@@ -109,6 +109,13 @@ export function useSelectionAndVectorActions({
     const targetNode =
       focusedCommandClient.getActiveAstView().getNode(fallbackTargetNode.id) ?? fallbackTargetNode;
     const safePatch = { ...patch };
+    // Group never owns Stack/Grid container layout; strip accidental container layout writes
+    // while keeping `layoutChild` (when Group is a Stack/Grid Item) fully editable and leaving
+    // any legacy `targetNode.layout` property untouched on disk.
+    if (targetNode.type === 'group' && 'layout' in safePatch) {
+      delete safePatch.layout;
+      if (Object.keys(safePatch).length === 0) return;
+    }
     if ('width' in patch) safePatch.width = clampPositiveDimension(Number(patch.width), targetNode.width);
     if ('height' in patch) safePatch.height = clampPositiveDimension(Number(patch.height), targetNode.height);
     if ('opacity' in patch) {

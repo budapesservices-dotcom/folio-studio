@@ -448,7 +448,9 @@ export function planLayerMoveTransaction(
 
   const shouldStructureDrop =
     Boolean(targetContainerId && resolvedTargetParent && targetInnerWidth !== undefined && targetInnerHeight !== undefined) &&
-    ((targetMode === 'flex' && Boolean(resolvedTargetParent?.layout)) || isDropInsideFreeformFrame);
+    ((targetMode === 'flex' && Boolean(resolvedTargetParent?.layout)) ||
+      (targetMode === 'grid' && position === 'inside' && Boolean(resolvedTargetParent?.layout)) ||
+      isDropInsideFreeformFrame);
 
   if (
     shouldStructureDrop &&

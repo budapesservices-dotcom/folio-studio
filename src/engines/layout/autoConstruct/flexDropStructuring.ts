@@ -17,6 +17,10 @@ import {
   normalizeChildForFlex,
   normalizeChildForGrid,
 } from '../childNormalization';
+import {
+  evaluateIncrementalFreeformPlacement,
+  tryUpgradeAutoInferredFlexToGrid,
+} from './incrementalPlacement';
 import { computeBoundsUnion, inferSpatialLayoutTree } from './structureInference';
 import {
   attachExistingDescendants,
@@ -446,78 +450,85 @@ function convertFreeformFrameSubtree(
     rawChildrenUnion.y + rawChildrenUnion.height <=
       containerBounds.y + containerBounds.height + tolerancePx;
 
-  const hadExistingChildren =
-    options.preExistingChildIds !== undefined && options.preExistingChildIds.size > 0;
-  const shouldTranslateOutside =
-    options.allowOutsideTranslation && !isVisuallyInsideFrame && !hadExistingChildren;
+  // Explicitly separate pre-existing children from newly entering objects
+  const existingFlowChildren = options.preExistingChildIds
+    ? latestVisibleFlowRaw.filter((n) => options.preExistingChildIds!.has(n.id))
+    : [];
+  const enteringFlowChildren = options.preExistingChildIds
+    ? latestVisibleFlowRaw.filter((n) => !options.preExistingChildIds!.has(n.id))
+    : latestVisibleFlowRaw;
 
-  // If items came from far outside and cannot be safely translated (e.g. mixed with existing children
-  // inside the frame in an unrelated region), still check if they fit inside frame bounds; otherwise stay Freeform.
-  if (!isVisuallyInsideFrame && !shouldTranslateOutside) {
+  const existingUnion =
+    existingFlowChildren.length > 0
+      ? computeBoundsUnion(
+          existingFlowChildren.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height })),
+        )
+      : null;
+  const existingInsideFrame =
+    existingUnion !== null &&
+    existingUnion.x >= containerBounds.x - tolerancePx &&
+    existingUnion.y >= containerBounds.y - tolerancePx &&
+    existingUnion.x + existingUnion.width <=
+      containerBounds.x + containerBounds.width + tolerancePx &&
+    existingUnion.y + existingUnion.height <=
+      containerBounds.y + containerBounds.height + tolerancePx;
+
+  // Regime 1: All items already inside Frame bounds (do not shift anything)
+  // Regime 2: Empty Frame (or prior 1-item drop also outside) receiving cohesive external composition
+  // Regime 3: Frame already has anchored child(ren) inside + new object(s) arriving from outside
+  const isWholeCompositionFromOutside =
+    options.allowOutsideTranslation && !isVisuallyInsideFrame && !existingInsideFrame;
+  const isIncrementalOutsideDrop =
+    options.allowOutsideTranslation &&
+    !isVisuallyInsideFrame &&
+    existingInsideFrame &&
+    enteringFlowChildren.length > 0;
+
+  if (!isVisuallyInsideFrame && !isWholeCompositionFromOutside && !isIncrementalOutsideDrop) {
     return currentNodes;
   }
 
-  // Run spatial classifier on actual relative geometry
-  const rawInferred = inferSpatialLayoutTree(latestVisibleFlowRaw, {
-    allowNestedConstruction: true,
-    maxDepth: 4,
-    tolerancePx,
-    parentContentBounds: rawChildrenUnion,
-  });
-
-  // Ambiguous Freeform or single all-overlapping Overlay: keep Frame safely as Freeform
-  if (rawInferred.kind !== 'flex' && rawInferred.kind !== 'grid') {
-    return currentNodes;
-  }
-
-  // Compute padding and (when dropped from outside into an empty Frame) candidate translation offset
+  const flowIdSet = new Set(latestVisibleFlowRaw.map((n) => n.id));
   let pad: NodePadding;
-  let translateDx = 0;
-  let translateDy = 0;
+  let candidateBaseNodes: DesignNode[] = currentNodes;
+  let candidateFlowChildren: DesignNode[] = latestVisibleFlowRaw;
+  let candidateChildrenUnion: AutoLayoutBounds = rawChildrenUnion;
+  let inferred: InferredLayoutNode;
   let usedOutsideGridScaling = false;
 
-  if (shouldTranslateOutside) {
-    if (hasAnyNonZeroPadding(containerVisual.layout?.padding)) {
-      pad = { ...containerVisual.layout!.padding };
-    } else {
-      const slackX = Math.max(0, Math.floor((containerBounds.width - rawChildrenUnion.width) / 2));
-      const slackY = Math.max(0, Math.floor((containerBounds.height - rawChildrenUnion.height) / 2));
-      const uniformPad = Math.min(20, slackX, slackY);
-      pad = { top: uniformPad, right: uniformPad, bottom: uniformPad, left: uniformPad };
+  if (isIncrementalOutsideDrop) {
+    // Regime 3: Anchor existing children at 0px shift; rigidly place entering group relative to them
+    const placement = evaluateIncrementalFreeformPlacement({
+      frameBounds: containerBounds,
+      existingChildren: existingFlowChildren,
+      enteringChildren: enteringFlowChildren,
+      tolerancePx,
+    });
+    if (!placement) {
+      return currentNodes;
     }
 
-    const availW = Math.max(1, containerBounds.width - pad.left - pad.right);
-    const availH = Math.max(1, containerBounds.height - pad.top - pad.bottom);
+    const enteringIdSet = new Set(enteringFlowChildren.map((n) => n.id));
+    candidateBaseNodes = translateSubtreeByOffset(
+      currentNodes,
+      enteringIdSet,
+      placement.dx,
+      placement.dy,
+    );
+    candidateFlowChildren = [...existingFlowChildren, ...placement.shiftedEntering];
+    candidateChildrenUnion = computeBoundsUnion(
+      candidateFlowChildren.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height })),
+    );
+    inferred = placement.inferred;
 
-    if (rawInferred.kind === 'flex') {
-      // Fail-closed if entering Flex composition exceeds empty target Frame bounds
-      if (rawChildrenUnion.width > availW + tolerancePx || rawChildrenUnion.height > availH + tolerancePx) {
-        return currentNodes;
-      }
-    } else {
-      // Grid entering an empty target Frame from outside:
-      // If Frame inner width matches raw union width closely, zero scaling occurs;
-      // otherwise tracks cleanly scale to fill innerWidth (validated below!).
-      if (rawChildrenUnion.height > availH + tolerancePx) {
-        return currentNodes;
-      }
-      if (Math.abs(availW - rawChildrenUnion.width) > tolerancePx) {
-        usedOutsideGridScaling = true;
-      }
-    }
-
-    translateDx = containerBounds.x + pad.left - rawChildrenUnion.x;
-    translateDy = containerBounds.y + pad.top - rawChildrenUnion.y;
-  } else {
-    const exactPad = computeExactFramePadding(containerBounds, rawChildrenUnion);
+    const exactPad = computeExactFramePadding(containerBounds, candidateChildrenUnion);
     if (
-      rawInferred.kind === 'flex' &&
-      rawInferred.justifyContent === 'start' &&
-      rawInferred.alignItems === 'start' &&
+      inferred.kind === 'flex' &&
+      inferred.justifyContent === 'start' &&
+      inferred.alignItems === 'start' &&
       exactPad.right >= exactPad.left &&
       exactPad.bottom >= exactPad.top
     ) {
-      // Prefer clean symmetric padding when right/bottom slack doesn't affect start/start placement
       pad = {
         top: exactPad.top,
         right: exactPad.left,
@@ -527,37 +538,94 @@ function convertFreeformFrameSubtree(
     } else {
       pad = exactPad;
     }
+  } else {
+    // Regime 1 (all inside) or Regime 2 (cohesive external composition into empty Frame)
+    const rawInferred = inferSpatialLayoutTree(latestVisibleFlowRaw, {
+      allowNestedConstruction: true,
+      maxDepth: 4,
+      tolerancePx,
+      parentContentBounds: rawChildrenUnion,
+    });
+    if (rawInferred.kind !== 'flex' && rawInferred.kind !== 'grid') {
+      return currentNodes;
+    }
+
+    let translateDx = 0;
+    let translateDy = 0;
+
+    if (isWholeCompositionFromOutside) {
+      if (hasAnyNonZeroPadding(containerVisual.layout?.padding)) {
+        pad = { ...containerVisual.layout!.padding };
+      } else {
+        const slackX = Math.max(0, Math.floor((containerBounds.width - rawChildrenUnion.width) / 2));
+        const slackY = Math.max(0, Math.floor((containerBounds.height - rawChildrenUnion.height) / 2));
+        const uniformPad = Math.min(20, slackX, slackY);
+        pad = { top: uniformPad, right: uniformPad, bottom: uniformPad, left: uniformPad };
+      }
+
+      const availW = Math.max(1, containerBounds.width - pad.left - pad.right);
+      const availH = Math.max(1, containerBounds.height - pad.top - pad.bottom);
+
+      if (rawInferred.kind === 'flex') {
+        if (
+          rawChildrenUnion.width > availW + tolerancePx ||
+          rawChildrenUnion.height > availH + tolerancePx
+        ) {
+          return currentNodes;
+        }
+      } else {
+        if (rawChildrenUnion.height > availH + tolerancePx) {
+          return currentNodes;
+        }
+        if (Math.abs(availW - rawChildrenUnion.width) > tolerancePx) {
+          usedOutsideGridScaling = true;
+        }
+      }
+
+      translateDx = containerBounds.x + pad.left - rawChildrenUnion.x;
+      translateDy = containerBounds.y + pad.top - rawChildrenUnion.y;
+    } else {
+      const exactPad = computeExactFramePadding(containerBounds, rawChildrenUnion);
+      if (
+        rawInferred.kind === 'flex' &&
+        rawInferred.justifyContent === 'start' &&
+        rawInferred.alignItems === 'start' &&
+        exactPad.right >= exactPad.left &&
+        exactPad.bottom >= exactPad.top
+      ) {
+        pad = {
+          top: exactPad.top,
+          right: exactPad.left,
+          bottom: exactPad.top,
+          left: exactPad.left,
+        };
+      } else {
+        pad = exactPad;
+      }
+    }
+
+    if (translateDx !== 0 || translateDy !== 0) {
+      candidateBaseNodes = translateSubtreeByOffset(currentNodes, flowIdSet, translateDx, translateDy);
+      candidateFlowChildren = latestVisibleFlowRaw.map((n) =>
+        applySolvedGeometryToNode(n, n.x + translateDx, n.y + translateDy, n.width, n.height),
+      );
+      candidateChildrenUnion = {
+        x: rawChildrenUnion.x + translateDx,
+        y: rawChildrenUnion.y + translateDy,
+        width: rawChildrenUnion.width,
+        height: rawChildrenUnion.height,
+      };
+      inferred = inferSpatialLayoutTree(candidateFlowChildren, {
+        allowNestedConstruction: true,
+        maxDepth: 4,
+        tolerancePx,
+        parentContentBounds: candidateChildrenUnion,
+      });
+    } else {
+      inferred = rawInferred;
+    }
   }
 
-  // Translate candidate working nodes & flow children if dropped from outside into an empty Frame
-  const flowIdSet = new Set(latestVisibleFlowRaw.map((n) => n.id));
-  const candidateBaseNodes =
-    translateDx !== 0 || translateDy !== 0
-      ? translateSubtreeByOffset(currentNodes, flowIdSet, translateDx, translateDy)
-      : currentNodes;
-  const candidateFlowChildren =
-    translateDx !== 0 || translateDy !== 0
-      ? latestVisibleFlowRaw.map((n) =>
-          applySolvedGeometryToNode(n, n.x + translateDx, n.y + translateDy, n.width, n.height),
-        )
-      : latestVisibleFlowRaw;
-  const candidateChildrenUnion: AutoLayoutBounds = {
-    x: rawChildrenUnion.x + translateDx,
-    y: rawChildrenUnion.y + translateDy,
-    width: rawChildrenUnion.width,
-    height: rawChildrenUnion.height,
-  };
-
-  // Re-run inference on translated geometry (guaranteed identical topology with exact Frame coordinates)
-  const inferred =
-    translateDx !== 0 || translateDy !== 0
-      ? inferSpatialLayoutTree(candidateFlowChildren, {
-          allowNestedConstruction: true,
-          maxDepth: 4,
-          tolerancePx,
-          parentContentBounds: candidateChildrenUnion,
-        })
-      : rawInferred;
   if (inferred.kind !== 'flex' && inferred.kind !== 'grid') {
     return currentNodes;
   }
@@ -752,9 +820,9 @@ function convertFreeformFrameSubtree(
   };
 
   let attempt = attemptBuildAndValidate(pad);
-  if (!attempt.passed && !shouldTranslateOutside) {
+  if (!attempt.passed && !isWholeCompositionFromOutside) {
     // Retry with exact asymmetric padding if symmetric simplification caused fill/alignment delta
-    const exactPad = computeExactFramePadding(containerBounds, rawChildrenUnion);
+    const exactPad = computeExactFramePadding(containerBounds, candidateChildrenUnion);
     if (
       exactPad.top !== pad.top ||
       exactPad.right !== pad.right ||
@@ -790,15 +858,16 @@ function convertFreeformFrameSubtree(
 
 /**
  * Pure Freeform-to-Structured engine entry point for Layer Panel Drag-and-Drop
- * into any `FrameNode` (whether initially Freeform `mode: 'none'` or already active Flex).
+ * into any `FrameNode` (whether initially Freeform `mode: 'none'`, active Flex, or Grid).
  *
  * Product rules enforced:
  * 1. Dropping `inside` a Freeform `FrameNode` analyzes ALL visible children of the Frame
- *    (existing + newly dropped) and automatically classifies Stack Row, Stack Column,
- *    2D Grid (2×2, 3×2, 4×4, 4×3, ...), Recursive Nested Frames (Hero, Frame-in-Frame),
- *    or preserves Freeform when geometry is irregular/ambiguous.
- * 2. Dropping into an already-active Flex `FrameNode` recursively converts entering
- *    Freeform `FrameNode` subtrees and structures multi-root Freeform/Component drops.
+ *    (existing + newly dropped, including incremental drops from outside the Frame) and
+ *    automatically classifies Stack Row, Stack Column, 2D Grid (2×2, 3×2, 4×4, 4×3, ...),
+ *    Recursive Nested Frames (Hero, Frame-in-Frame), or preserves Freeform when ambiguous.
+ * 2. Dropping `inside` an auto-inferred Flex `FrameNode` upgrades cleanly to 2D Grid when
+ *    uniform cards form a consistent 2D Grid without moving existing Row 0 cards, or follows
+ *    standard Auto-Layout structuring otherwise.
  * 3. `GroupNode` is NEVER converted to Flex or Grid (always preserved as plain Group).
  * 4. `ComponentInstanceNode` is NEVER unpacked into master layers (preserved intact).
  * 5. Never runs on `GroupNode` targets or `before`/`after` Freeform drops.
@@ -891,6 +960,46 @@ export function structureFrameDrop(
     };
   }
 
+  // --- PATH B0: Incremental drop `inside` an auto-inferred Grid Frame -> keep `gridRows` accurate ---
+  if (targetMode === 'grid' && targetContainer.layout) {
+    if (
+      dropPosition === 'inside' &&
+      targetContainer.layout.structuredOrigin === 'grid' &&
+      (targetContainer.layout.gridRowsMode ?? 'auto') === 'auto'
+    ) {
+      const cols = Math.max(1, Math.round(targetContainer.layout.gridColumns ?? 2));
+      const directFlowCount = nodesAfterMove.filter(
+        (n) =>
+          n.parentId === targetContainer.id &&
+          n.visible &&
+          n.onCanvas !== false &&
+          !isOutOfFlowPosition(n.layoutChild?.position),
+      ).length;
+      const nextRows = Math.max(1, Math.ceil(directFlowCount / cols));
+      if (nextRows !== targetContainer.layout.gridRows) {
+        const updatedNodes = nodesAfterMove.map((n) =>
+          n.id === targetContainer.id && n.layout
+            ? { ...n, layout: { ...n.layout, gridRows: nextRows } }
+            : n,
+        );
+        return {
+          nodes: updatedNodes,
+          synthesizedFrames: [],
+          topLevelIds: [...rootIds],
+          convertedSubtreeIds: [],
+          requiresAtomicReplace: true,
+        };
+      }
+    }
+    return {
+      nodes: [...nodesAfterMove],
+      synthesizedFrames: [],
+      topLevelIds: [...rootIds],
+      convertedSubtreeIds: [],
+      requiresAtomicReplace: false,
+    };
+  }
+
   // --- PATH B: Target Frame already has `layout.mode === 'flex'` ---
   if (targetMode !== 'flex' || !targetContainer.layout) {
     return {
@@ -900,6 +1009,145 @@ export function structureFrameDrop(
       convertedSubtreeIds: [],
       requiresAtomicReplace: false,
     };
+  }
+
+  // --- PATH B1: Auto-inferred Flex Frame incremental upgrade to 2D Grid ---
+  if (dropPosition === 'inside' && targetContainer.layout.structuredOrigin === 'flex') {
+    const enteringIdSetForGrid = new Set(
+      rootIds.filter((id) => {
+        const beforeNode = beforeById.get(id);
+        if (!beforeNode) return false;
+        const oldParentId = getValidParentId(beforeNode, beforeById);
+        return (
+          oldParentId !== targetContainer.id &&
+          beforeNode.visible &&
+          beforeNode.onCanvas !== false &&
+          !isOutOfFlowPosition(beforeNode.layoutChild?.position)
+        );
+      }),
+    );
+    if (enteringIdSetForGrid.size > 0) {
+      const existingGridCandidates = nodesAfterMove
+        .filter(
+          (n) =>
+            n.parentId === targetContainer.id &&
+            !enteringIdSetForGrid.has(n.id) &&
+            n.visible &&
+            n.onCanvas !== false &&
+            !isOutOfFlowPosition(n.layoutChild?.position),
+        )
+        .map((n) => toActualVisualNode(n, solvedBeforeById));
+      const enteringGridCandidates = nodesAfterMove
+        .filter((n) => n.parentId === targetContainer.id && enteringIdSetForGrid.has(n.id))
+        .map((n) => toActualVisualNode(n, solvedBeforeById));
+
+      const upgrade = tryUpgradeAutoInferredFlexToGrid({
+        targetFrame: targetContainer,
+        existingChildren: existingGridCandidates,
+        enteringChildren: enteringGridCandidates,
+        tolerancePx,
+      });
+
+      if (upgrade) {
+        const baseTranslated =
+          upgrade.dx !== 0 || upgrade.dy !== 0
+            ? translateSubtreeByOffset(
+                nodesAfterMove,
+                enteringIdSetForGrid,
+                upgrade.dx,
+                upgrade.dy,
+              )
+            : [...nodesAfterMove];
+        const allGridRefs = [...existingGridCandidates, ...upgrade.shiftedEntering];
+        const allGridUnion = computeBoundsUnion(
+          allGridRefs.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height })),
+        );
+        const targetBounds: AutoLayoutBounds = {
+          x: targetContainer.x,
+          y: targetContainer.y,
+          width: targetContainer.width,
+          height: targetContainer.height,
+        };
+        const exactPad = computeExactFramePadding(targetBounds, allGridUnion);
+        const gridLayout: NodeLayoutConfig = {
+          mode: 'grid',
+          direction: 'row',
+          gridColumnsMode: 'fixed',
+          gridColumns: upgrade.grid.columns,
+          gridRowsMode: 'auto',
+          gridRows: upgrade.grid.rows ?? Math.ceil(allGridRefs.length / upgrade.grid.columns),
+          gap: upgrade.grid.columnGap,
+          columnGap: upgrade.grid.columnGap,
+          rowGap: upgrade.grid.rowGap,
+          alignItems: 'stretch',
+          padding: exactPad,
+          structuredOrigin: 'grid',
+        };
+
+        const orderedGridIds = upgrade.grid.children
+          .map((c) => (c.kind === 'leaf' ? c.nodeId : null))
+          .filter((id): id is string => id !== null);
+        const translatedById = new Map(baseTranslated.map((n) => [n.id, n]));
+        const orderedDirectChildren = orderedGridIds
+          .map((id) => translatedById.get(id))
+          .filter((n): n is DesignNode => n !== undefined)
+          .map((n) =>
+            normalizeChildForGrid(
+              { ...n, parentId: targetContainer.id },
+              { fromDifferentParent: false, previousParentMode: 'flex' },
+            ),
+          );
+        const orderedGridIdSet = new Set(orderedDirectChildren.map((n) => n.id));
+        const preservedDirect = baseTranslated.filter(
+          (n) => n.parentId === targetContainer.id && !orderedGridIdSet.has(n.id),
+        );
+        const upgradedTarget: DesignNode = {
+          ...targetContainer,
+          layout: gridLayout,
+        };
+        const { expanded: localSubtree, descendantIds: attachedDescIds } =
+          attachExistingDescendants(
+            [upgradedTarget, ...orderedDirectChildren, ...preservedDirect],
+            baseTranslated,
+          );
+        const detachedLocal = localSubtree.map((n) => {
+          if (n.id !== targetContainer.id) return n;
+          const copy = { ...n };
+          delete copy.parentId;
+          return copy;
+        });
+        const solvedLocal = applyAutoLayoutToNodes(detachedLocal, targetContainer.id, tokens);
+        const inspection = inspectAutoLayoutConstruction(
+          targetContainer,
+          allGridRefs,
+          solvedLocal,
+          tolerancePx,
+          { verifyHierarchyIds: detachedLocal.map((n) => n.id) },
+        );
+
+        if (inspection.passed) {
+          const directIds = new Set<string>([
+            targetContainer.id,
+            ...baseTranslated
+              .filter((n) => n.parentId === targetContainer.id)
+              .map((n) => n.id),
+          ]);
+          const nextNodes = replaceBlockInNodeList(
+            baseTranslated,
+            directIds,
+            attachedDescIds,
+            localSubtree,
+          );
+          return {
+            nodes: nextNodes,
+            synthesizedFrames: [],
+            topLevelIds: [targetContainer.id],
+            convertedSubtreeIds: [targetContainer.id],
+            requiresAtomicReplace: true,
+          };
+        }
+      }
+    }
   }
 
   const paintOrderBefore = new Map<string, number>();

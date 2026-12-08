@@ -105,6 +105,9 @@ export function useDesignSystemActions({
       const astView = focusedCommandClient.getActiveAstView();
       const liveNodes = astView.getPaintOrder();
       const sourceNodes = liveNodes.length > 0 ? liveNodes : focusedDocument.nodes;
+      const targetNode = sourceNodes.find((n) => n.id === containerId);
+      // Group is plain layer grouping — never convert Group into Stack/Grid via Inspector callbacks.
+      if (!targetNode || targetNode.type === 'group') return;
       const result = computeFrameModeConversion(sourceNodes, containerId, targetMode, designTokens);
       if (!result) return;
 
@@ -184,6 +187,8 @@ export function useDesignSystemActions({
     (containerId: string, options?: AutoLayoutConstructionOptions) => {
       const liveNodes = focusedCommandClient.getActiveAstView().getPaintOrder();
       const sourceNodes = liveNodes.length > 0 ? liveNodes : focusedDocument.nodes;
+      const targetNode = sourceNodes.find((n) => n.id === containerId);
+      if (!targetNode || targetNode.type === 'group') return null;
       const allowNested =
         options?.allowNestedConstruction !== undefined
           ? options.allowNestedConstruction

@@ -2767,3 +2767,251 @@ describe('Freeform-to-Structured V2 — Automatic Freeform Frame Inference & Rec
     expect(JSON.stringify(flopReloaded)).toBe(flopJson);
   });
 });
+
+describe('Freeform-to-Structured V2.1 — Incremental Drop Intelligence & Legacy Group Safety (Tests 1–6)', () => {
+  const makeFreeformFrame = (id: string, x = 40, y = 40, width = 520, height = 360): FrameNode => {
+    const f = createFrameNode(x, y, width, height, { name: `Freeform ${id}` });
+    return { ...f, id };
+  };
+
+  it('Test 1 — Incremental Row: Freeform Frame stays Freeform after 1st object, becomes Stack Row when 2nd object drops from outside Frame bounds, preserving existing object geometry + 1-step Undo', () => {
+    const frame = makeFreeformFrame('inc-row-f', 40, 40, 440, 160);
+    const itemA: RectNode = { ...createRectNode(0), id: 'ir-a', x: 60, y: 60, width: 120, height: 40 };
+    // Item B starts far OUTSIDE the right edge of Frame (frameRight = 480) but horizontally aligned with A (y = 60)
+    const itemB: RectNode = { ...createRectNode(1), id: 'ir-b', x: 640, y: 60, width: 120, height: 40 };
+
+    const project = createInitialProject();
+    getActivePage(project).document.nodes = [frame, itemA, itemB];
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+
+    // Step 1: Drop 1st object -> Frame MUST stay Freeform!
+    expect(client.moveLayers(['ir-a'], 'inc-row-f', 'inside').status).toBe('applied');
+    const after1 = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(after1.find((n) => n.id === 'inc-row-f')?.layout).toBeUndefined();
+    expect(after1.find((n) => n.id === 'ir-a')?.parentId).toBe('inc-row-f');
+    expect(after1.find((n) => n.id === 'ir-a')?.x).toBe(60);
+    expect(after1.find((n) => n.id === 'ir-a')?.y).toBe(60);
+
+    // Step 2: Drop 2nd object from OUTSIDE Frame bounds -> Frame automatically becomes Stack Row!
+    expect(client.moveLayers(['ir-b'], 'inc-row-f', 'inside').status).toBe('applied');
+    const after2 = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    assertValidHierarchy(after2);
+    expect(after2.length).toBe(3); // zero unnecessary wrappers
+    const outFrame = after2.find((n) => n.id === 'inc-row-f')!;
+    expect(outFrame.layout?.mode).toBe('flex');
+    expect(outFrame.layout?.direction).toBe('row');
+    expect(outFrame.layout?.gap).toBe(16);
+    expect(outFrame.layout?.padding).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+
+    // Existing object A stays at EXACT (60, 60) (0px shift!), new object B placed cleanly at (196, 60)
+    const outA = after2.find((n) => n.id === 'ir-a')!;
+    const outB = after2.find((n) => n.id === 'ir-b')!;
+    expect(Math.round(outA.x)).toBe(60);
+    expect(Math.round(outA.y)).toBe(60);
+    expect(Math.round(outB.x)).toBe(196);
+    expect(Math.round(outB.y)).toBe(60);
+    expect(Math.round(outB.x - (outA.x + outA.width))).toBe(16);
+
+    // 1-step Undo restores Freeform Frame with only itemA inside!
+    expect(client.undo().status).toBe('applied');
+    const undone = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(undone.find((n) => n.id === 'inc-row-f')?.layout).toBeUndefined();
+    expect(undone.find((n) => n.id === 'ir-b')?.parentId).toBeUndefined();
+    expect(undone.find((n) => n.id === 'ir-b')?.x).toBe(640);
+
+    // Ambiguous diagonal drop from outside (neither X-aligned nor Y-aligned) stays Freeform!
+    const diagFrame = makeFreeformFrame('inc-diag-f', 40, 40, 440, 240);
+    const dA: RectNode = { ...createRectNode(0), id: 'id-a', parentId: 'inc-diag-f', x: 60, y: 60, width: 100, height: 40 };
+    const dB: RectNode = { ...createRectNode(1), id: 'id-b', x: 660, y: 420, width: 100, height: 40 };
+    const pDiag = createInitialProject();
+    getActivePage(pDiag).document.nodes = [diagFrame, dA, dB];
+    const sDiag = createCanonicalEditorStore(createEditorState(pDiag));
+    const cDiag = createMainCanvasCommandClient(sDiag);
+    expect(cDiag.moveLayers(['id-b'], 'inc-diag-f', 'inside').status).toBe('applied');
+    const afterDiag = sDiag.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(afterDiag.find((n) => n.id === 'inc-diag-f')?.layout).toBeUndefined();
+    expect(afterDiag.find((n) => n.id === 'id-a')?.x).toBe(60);
+    expect(afterDiag.find((n) => n.id === 'id-a')?.y).toBe(60);
+  });
+
+  it('Test 2 — Incremental Column: Freeform Frame stays Freeform after 1st object, becomes Stack Column when 2nd object drops from outside bottom edge of Frame', () => {
+    const frame = makeFreeformFrame('inc-col-f', 40, 40, 320, 260);
+    const itemA: RectNode = { ...createRectNode(0), id: 'ic-a', x: 60, y: 60, width: 200, height: 40 };
+    // Item B starts OUTSIDE bottom edge of Frame (frameBottom = 300), vertically aligned with A (x = 60)
+    const itemB: RectNode = { ...createRectNode(1), id: 'ic-b', x: 60, y: 420, width: 200, height: 40 };
+
+    const project = createInitialProject();
+    getActivePage(project).document.nodes = [frame, itemA, itemB];
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+
+    expect(client.moveLayers(['ic-a'], 'inc-col-f', 'inside').status).toBe('applied');
+    expect(store.getSnapshot().editorState.project.pages[0].document.nodes.find((n) => n.id === 'inc-col-f')?.layout).toBeUndefined();
+
+    expect(client.moveLayers(['ic-b'], 'inc-col-f', 'inside').status).toBe('applied');
+    const after = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    const outFrame = after.find((n) => n.id === 'inc-col-f')!;
+    expect(outFrame.layout?.mode).toBe('flex');
+    expect(outFrame.layout?.direction).toBe('column');
+    expect(outFrame.layout?.gap).toBe(16);
+    expect(Math.round(after.find((n) => n.id === 'ic-a')!.x)).toBe(60);
+    expect(Math.round(after.find((n) => n.id === 'ic-a')!.y)).toBe(60);
+    expect(Math.round(after.find((n) => n.id === 'ic-b')!.x)).toBe(60);
+    expect(Math.round(after.find((n) => n.id === 'ic-b')!.y)).toBe(116);
+  });
+
+  it('Test 3 — Incremental Grid 4x4: builds Grid 4 cols x 4 rows cleanly both card-by-card (16 drops) AND row-by-row from outside (4 drops) with ZERO unnecessary child Frames', () => {
+    const cardW = 80;
+    const cardH = 60;
+    const colGap = 16;
+    const rowGap = 12;
+    const pad = 20;
+    const frameW = 4 * cardW + 3 * colGap + pad * 2; // 408
+    const frameH = 4 * cardH + 3 * rowGap + pad * 2; // 316
+
+    // 3A. Card-by-card (16 incremental drops inside Freeform Frame -> Freeform -> Stack Row -> Grid 4 cols -> 4x4 Grid!)
+    const fCard = makeFreeformFrame('inc-grid-1x1', 40, 40, frameW, frameH);
+    const cards16: RectNode[] = [];
+    for (let r = 0; r < 4; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        cards16.push({
+          ...createRectNode(r * 4 + c),
+          id: `ig1-${r}-${c}`,
+          x: 60 + c * (cardW + colGap),
+          y: 60 + r * (cardH + rowGap),
+          width: cardW,
+          height: cardH,
+        });
+      }
+    }
+    const p1 = createInitialProject();
+    getActivePage(p1).document.nodes = [fCard, ...cards16];
+    const s1 = createCanonicalEditorStore(createEditorState(p1));
+    const c1 = createMainCanvasCommandClient(s1);
+
+    for (let i = 0; i < cards16.length; i += 1) {
+      expect(c1.moveLayers([cards16[i].id], fCard.id, 'inside').status).toBe('applied');
+      const liveFrame = s1.getSnapshot().editorState.project.pages[0].document.nodes.find((n) => n.id === fCard.id)!;
+      if (i === 0) {
+        expect(liveFrame.layout).toBeUndefined();
+      } else if (i <= 3) {
+        expect(liveFrame.layout?.mode).toBe('flex');
+        expect(liveFrame.layout?.direction).toBe('row');
+      } else {
+        expect(liveFrame.layout?.mode).toBe('grid');
+        expect(liveFrame.layout?.gridColumns).toBe(4);
+      }
+    }
+
+    const final1x1 = s1.getSnapshot().editorState.project.pages[0].document.nodes;
+    assertValidHierarchy(final1x1);
+    expect(final1x1.length).toBe(17); // 1 Frame + 16 cards — ZERO child wrapper Frames!
+    const out1x1 = final1x1.find((n) => n.id === fCard.id)!;
+    expect(out1x1.layout?.mode).toBe('grid');
+    expect(out1x1.layout?.gridColumns).toBe(4);
+    expect(out1x1.layout?.gridRows).toBe(4);
+    expect(out1x1.layout?.columnGap).toBe(colGap);
+    expect(out1x1.layout?.rowGap).toBe(rowGap);
+    for (const card of cards16) {
+      const out = final1x1.find((n) => n.id === card.id)!;
+      expect(out.parentId).toBe(fCard.id);
+      expect(Math.round(out.width)).toBe(cardW);
+      expect(Math.round(out.height)).toBe(cardH);
+    }
+
+    // 3B. Row-by-row from OUTSIDE Frame bounds (4 batches of 4 cards each -> Stack Row -> Grid 4 cols x 4 rows!)
+    const fRowBatch = makeFreeformFrame('inc-grid-4x4-out', 40, 40, frameW, 340);
+    const outCards: RectNode[] = [];
+    for (let r = 0; r < 4; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        outCards.push({
+          ...createRectNode(r * 4 + c),
+          id: `igo-${r}-${c}`,
+          x: 600 + c * (cardW + colGap),
+          y: 60 + r * (cardH + colGap),
+          width: cardW,
+          height: cardH,
+        });
+      }
+    }
+    const p2 = createInitialProject();
+    getActivePage(p2).document.nodes = [fRowBatch, ...outCards];
+    const s2 = createCanonicalEditorStore(createEditorState(p2));
+    const c2 = createMainCanvasCommandClient(s2);
+
+    // Drop Row 0 -> Stack Row
+    expect(c2.moveLayers(['igo-0-0', 'igo-0-1', 'igo-0-2', 'igo-0-3'], fRowBatch.id, 'inside').status).toBe('applied');
+    expect(s2.getSnapshot().editorState.project.pages[0].document.nodes.find((n) => n.id === fRowBatch.id)?.layout?.mode).toBe('flex');
+
+    // Drop Row 1 from outside -> upgrades to Grid 4 cols x 2 rows!
+    expect(c2.moveLayers(['igo-1-0', 'igo-1-1', 'igo-1-2', 'igo-1-3'], fRowBatch.id, 'inside').status).toBe('applied');
+    const afterRow1 = s2.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(afterRow1.find((n) => n.id === fRowBatch.id)?.layout?.mode).toBe('grid');
+    expect(afterRow1.find((n) => n.id === fRowBatch.id)?.layout?.gridColumns).toBe(4);
+    expect(afterRow1.find((n) => n.id === fRowBatch.id)?.layout?.gridRows).toBe(2);
+
+    // Drop Row 2 & Row 3 from outside -> Grid 4 cols x 4 rows, ZERO child wrapper Frames!
+    expect(c2.moveLayers(['igo-2-0', 'igo-2-1', 'igo-2-2', 'igo-2-3'], fRowBatch.id, 'inside').status).toBe('applied');
+    expect(c2.moveLayers(['igo-3-0', 'igo-3-1', 'igo-3-2', 'igo-3-3'], fRowBatch.id, 'inside').status).toBe('applied');
+    const finalOut = s2.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(finalOut.length).toBe(17); // 1 Frame + 16 cards — ZERO extra wrapper Frames!
+    expect(finalOut.find((n) => n.id === fRowBatch.id)?.layout?.mode).toBe('grid');
+    expect(finalOut.find((n) => n.id === fRowBatch.id)?.layout?.gridColumns).toBe(4);
+    expect(finalOut.find((n) => n.id === fRowBatch.id)?.layout?.gridRows).toBe(4);
+  });
+
+  it('Test 4 & Test 6 — Adding object to an already auto-inferred Stack Frame appends cleanly with 0 redundant wrappers; Legacy Group with .layout loads and round-trips .flop intact', () => {
+    // Test 4: Freeform Frame -> inferred Stack Row -> add 3rd object -> stays Stack Row with 3 direct children!
+    const frame = makeFreeformFrame('active-stack-f', 40, 40, 560, 160);
+    const a: RectNode = { ...createRectNode(0), id: 'as-a', x: 60, y: 60, width: 100, height: 40 };
+    const b: RectNode = { ...createRectNode(1), id: 'as-b', x: 176, y: 60, width: 100, height: 40 };
+    const c: RectNode = { ...createRectNode(2), id: 'as-c', x: 700, y: 60, width: 100, height: 40 };
+
+    const p4 = createInitialProject();
+    getActivePage(p4).document.nodes = [frame, a, b, c];
+    const s4 = createCanonicalEditorStore(createEditorState(p4));
+    const c4 = createMainCanvasCommandClient(s4);
+
+    expect(c4.moveLayers(['as-a', 'as-b'], 'active-stack-f', 'inside').status).toBe('applied');
+    expect(s4.getSnapshot().editorState.project.pages[0].document.nodes.find((n) => n.id === 'active-stack-f')?.layout?.direction).toBe('row');
+
+    expect(c4.moveLayers(['as-c'], 'active-stack-f', 'inside').status).toBe('applied');
+    const after4 = s4.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(after4.length).toBe(4); // ZERO redundant wrappers!
+    expect(after4.find((n) => n.id === 'active-stack-f')?.layout?.mode).toBe('flex');
+    expect(after4.find((n) => n.id === 'active-stack-f')?.layout?.direction).toBe('row');
+    expect(after4.find((n) => n.id === 'as-c')?.parentId).toBe('active-stack-f');
+    expect(Math.round(after4.find((n) => n.id === 'as-c')!.x)).toBe(292);
+
+    // Test 6: Legacy Group carrying old `.layout` property loads cleanly via requireValidProject without deleting data
+    const legacyProj = createInitialProject();
+    const legacyGroup: GroupNode = {
+      id: 'legacy-grp-layout',
+      type: 'group',
+      name: 'Legacy Stack Group',
+      x: 40,
+      y: 40,
+      width: 240,
+      height: 60,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        gap: 12,
+        padding: { top: 8, right: 8, bottom: 8, left: 8 },
+      },
+    };
+    const legacyChild: RectNode = { ...createRectNode(0), id: 'lg-c1', parentId: 'legacy-grp-layout', x: 48, y: 48, width: 100, height: 40 };
+    getActivePage(legacyProj).document.nodes = [legacyGroup, legacyChild];
+    const serialized = JSON.stringify(legacyProj);
+    const reloaded = requireValidProject(JSON.parse(serialized));
+    const reloadedGrp = reloaded.pages[0].document.nodes.find((n) => n.id === 'legacy-grp-layout') as GroupNode;
+    expect(reloadedGrp.type).toBe('group');
+    expect(reloadedGrp.layout?.mode).toBe('flex');
+    expect(reloadedGrp.layout?.gap).toBe(12);
+  });
+});

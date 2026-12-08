@@ -12,6 +12,14 @@ export {
   type FlexDropStructuringResult,
 } from './flexDropStructuring';
 export {
+  evaluateIncrementalFreeformPlacement,
+  tryUpgradeAutoInferredFlexToGrid,
+  type AutoInferredFlexToGridUpgradeInput,
+  type AutoInferredFlexToGridUpgradeResult,
+  type IncrementalFreeformPlacementCandidate,
+  type IncrementalFreeformPlacementInput,
+} from './incrementalPlacement';
+export {
   computeSelectionSourceSignature,
   planStructuredLayoutFromSelection,
   resolveAlreadyStructuredKind,

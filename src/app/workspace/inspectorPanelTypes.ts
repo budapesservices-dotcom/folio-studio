@@ -170,7 +170,6 @@ export function getDefaultInspectorOpenSections(
     text: nodeType === 'text',
     'layout-frame':
       nodeType === 'frame' ||
-      nodeType === 'group' ||
       Boolean(options?.isShapeContainer) ||
       isAutoLayoutChild,
     'modern-effects': false,
@@ -185,7 +184,7 @@ export function resolveInspectorLayoutBadge(
   parentNode: DesignNode | null,
 ): string {
   const parentLayout = parentNode?.layout;
-  if (selectedNode.type === 'frame' || selectedNode.type === 'group' || isShapeContainerNode(selectedNode)) {
+  if (selectedNode.type === 'frame' || isShapeContainerNode(selectedNode)) {
     if (selectedNode.layout?.mode === 'flex') return 'STACK';
     if (selectedNode.layout?.mode === 'grid') return 'GRID';
     if (isShapeContainerNode(selectedNode)) {

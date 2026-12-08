@@ -185,7 +185,8 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
   }, [selectedNode.id]);
 
   const isShapeContainer = isShapeContainerNode(selectedNode);
-  const isContainer = selectedNode.type === 'frame' || selectedNode.type === 'group' || isShapeContainer;
+  // Frame (and Shape Container) own Stack/Grid layout; Group is plain grouping and never exposes Frame Mode/Stack/Grid owner controls.
+  const isContainer = selectedNode.type === 'frame' || isShapeContainer;
   const parentLayout = parentNode?.layout;
   const isInsideAutoLayout = Boolean(parentLayout && parentLayout.mode !== 'none');
 
@@ -248,6 +249,7 @@ function InspectorFrameLayoutSectionInner(props: InspectorFrameLayoutSectionInne
     extraNodePatch?: Partial<DesignNode>,
     commit = true,
   ) => {
+    if (!isContainer) return;
     const nextLayout: NodeLayoutConfig = {
       ...layout,
       ...patch,

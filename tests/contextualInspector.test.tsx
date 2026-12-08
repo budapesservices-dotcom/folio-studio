@@ -1663,6 +1663,91 @@ describe('Inspector Complete Audit — Honest A11y, Responsive Expansion, Image 
     (toggleVisBtn.props?.onClick as () => void)();
     expect(onUpdateInstanceOverride).toHaveBeenCalledWith('comp-txt', { visible: false });
   });
+
+  it('V2.1 Tests 5 & 6 — Plain Group & Legacy Group never show Frame Mode/Stack/Grid owner controls, while Group inside Stack shows only Flex Item child controls', () => {
+    // 1. Standalone plain Group: NO layout-frame section, NO Frame Mode / Stack / Grid owner controls
+    const plainGroup = makeGroupNode('grp-v21-plain');
+    const child = createRectNode(0);
+    child.parentId = plainGroup.id;
+
+    const plainCtx = resolveInspectorContext({ selectedNode: plainGroup, parentNode: null });
+    expect(plainCtx.showLayoutSection).toBe(false);
+    expect(plainCtx.visibleSectionIds).not.toContain('layout-frame');
+
+    const plainVnode = InspectorPanel(
+      createBaseInspectorProps({
+        selectedNode: plainGroup,
+        selectedNodes: [plainGroup],
+        selectedCount: 1,
+        scopedNodes: [plainGroup, child],
+      }),
+    );
+    const plainSections = collectElements(
+      plainVnode,
+      (el) => typeof el.props?.['data-accordion-id'] === 'string',
+    ).map((el) => el.props?.['data-accordion-id']);
+    expect(plainSections).not.toContain('layout-frame');
+    expect(
+      collectElements(plainVnode, (el) => el.props?.['aria-label'] === 'Dual-mode frame switch'),
+    ).toHaveLength(0);
+
+    // 2. Plain Group INSIDE a Stack Frame: shows Flex Item child controls ONLY (NO Frame Mode / Stack / Grid owner switch)
+    const stackParent = makeFlexParent();
+    const groupInStack: GroupNode = { ...plainGroup, id: 'grp-v21-in-stack', parentId: stackParent.id };
+    const inStackCtx = resolveInspectorContext({
+      selectedNode: groupInStack,
+      parentNode: stackParent,
+    });
+    expect(inStackCtx.showLayoutSection).toBe(true);
+    expect(inStackCtx.sectionMeta['layout-frame'].title).toBe('Flex Item');
+
+    const inStackVnode = InspectorPanel(
+      createBaseInspectorProps({
+        selectedNode: groupInStack,
+        selectedNodes: [groupInStack],
+        selectedCount: 1,
+        scopedNodes: [stackParent, groupInStack, { ...child, parentId: groupInStack.id }],
+      }),
+    );
+    expect(
+      collectElements(inStackVnode, (el) => el.props?.['aria-label'] === 'Dual-mode frame switch'),
+    ).toHaveLength(0);
+    expect(
+      collectElements(inStackVnode, (el) => el.props?.['aria-label'] === 'Child align self').length,
+    ).toBeGreaterThan(0);
+
+    // 3. Legacy Group carrying old `.layout` property: preserves `.layout` data, exposes ZERO Frame Mode / Stack / Grid owner controls
+    const legacyGroup: GroupNode = {
+      ...makeGroupNode('grp-v21-legacy'),
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        gap: 12,
+        padding: { top: 8, right: 8, bottom: 8, left: 8 },
+      },
+    };
+    const legacyCtx = resolveInspectorContext({ selectedNode: legacyGroup, parentNode: null });
+    expect(legacyCtx.showLayoutSection).toBe(false);
+    expect(legacyCtx.visibleSectionIds).not.toContain('layout-frame');
+
+    const legacyVnode = InspectorPanel(
+      createBaseInspectorProps({
+        selectedNode: legacyGroup,
+        selectedNodes: [legacyGroup],
+        selectedCount: 1,
+        scopedNodes: [legacyGroup, { ...child, parentId: legacyGroup.id }],
+      }),
+    );
+    expect(
+      collectElements(legacyVnode, (el) => el.props?.['aria-label'] === 'Dual-mode frame switch'),
+    ).toHaveLength(0);
+    expect(
+      collectElements(legacyVnode, (el) => el.props?.ariaLabel === 'Stack Gap'),
+    ).toHaveLength(0);
+    // Legacy `.layout` data stays untouched on the node object!
+    expect(legacyGroup.layout?.mode).toBe('flex');
+    expect(legacyGroup.layout?.gap).toBe(12);
+  });
 });
 
 

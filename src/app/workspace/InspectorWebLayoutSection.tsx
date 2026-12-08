@@ -72,7 +72,7 @@ export function InspectorWebLayoutSection({
   onUpdateSelected,
   onApplyAutoLayout,
 }: InspectorWebLayoutSectionProps) {
-  const isContainer = selectedNode.type === 'frame' || selectedNode.type === 'group';
+  const isContainer = selectedNode.type === 'frame';
   const layout: NodeLayoutConfig = selectedNode.layout ?? {
     ...createDefaultAutoLayout('flex'),
     mode: 'none',

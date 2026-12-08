@@ -92,8 +92,8 @@ export function resolveInspectorContext(input: InspectorContextInput): ResolvedI
 
   const category = resolveInspectorObjectCategory(selectedNode);
   const isShapeContainer = isShapeContainerNode(selectedNode);
-  const isContainer =
-    selectedNode.type === 'frame' || selectedNode.type === 'group' || isShapeContainer;
+  // Only Frame (and Shape Container) own Stack/Grid layout; Group is plain layer grouping.
+  const isContainer = selectedNode.type === 'frame' || isShapeContainer;
   const parentLayoutMode: 'none' | 'flex' | 'grid' =
     parentNode?.layout?.mode === 'flex'
       ? 'flex'
@@ -207,10 +207,10 @@ export function resolveInspectorContext(input: InspectorContextInput): ResolvedI
       ...(showComponentLogicSection ? (['component-logic'] as const) : []),
     ];
   } else if (category === 'group') {
-    // Group: Size & Position -> Container/Child Layout -> Responsive -> Advanced -> Logic (if available)
+    // Group: Size & Position -> Flex/Grid Item (ONLY when inside Auto-Layout) -> Responsive -> Advanced -> Logic
     visibleSectionIds = [
       'size-position',
-      'layout-frame',
+      ...(showLayoutSection ? (['layout-frame'] as const) : []),
       'responsive-semantic',
       'advanced',
       ...(showComponentLogicSection ? (['component-logic'] as const) : []),

@@ -790,4 +790,236 @@ describe('Freeform-to-Structured V2 — Automatic Freeform Frame Inference & Rec
     },
     120000,
   );
+
+  it(
+    'V2.1 Tests 1–6 (Chromium E2E): Incremental Row & Column from outside Frame bounds, Incremental 4x4 Grid (0 extra Frames), Adding to already-active Stack, strict Group Inspector ownership (plain & legacy), and Group as Stack Item',
+    async () => {
+      const ctx = await startDisposableApp();
+      const { browser, origin } = ctx;
+      try {
+        const incGridCards = [];
+        for (let r = 0; r < 4; r += 1) {
+          for (let c = 0; c < 4; c += 1) {
+            incGridCards.push(
+              makeRect(
+                `v21-g-${r}-${c}`,
+                `IncCard ${r}-${c}`,
+                600 + c * 96,
+                60 + r * 76,
+                80,
+                60,
+                '#38BDF8',
+              ),
+            );
+          }
+        }
+
+        const seedNodes = [
+          // Test 1: Incremental Row (1st inside, 2nd far OUTSIDE Frame right edge)
+          makeFreeformFrame('v21-row', 'Inc Row Frame', 40, 40, 440, 140),
+          makeRect('v21-ra', 'Row A', 60, 60, 110, 40, '#3B82F6'),
+          makeRect('v21-rb', 'Row B Outside', 640, 60, 110, 40, '#10B981'),
+          // Test 4: 3rd item added after Frame became active Stack Row
+          makeRect('v21-rc', 'Row C Extra', 770, 60, 110, 40, '#F59E0B'),
+
+          // Test 2: Incremental Column (1st inside, 2nd far OUTSIDE Frame bottom edge)
+          makeFreeformFrame('v21-col', 'Inc Col Frame', 40, 210, 260, 200),
+          makeRect('v21-ca', 'Col A', 60, 230, 180, 40, '#6366F1'),
+          makeRect('v21-cb', 'Col B Outside', 60, 520, 180, 40, '#EC4899'),
+
+          // Test 3: Incremental 4x4 Grid from outside Frame (4 batches of 4 cards)
+          makeFreeformFrame('v21-grid', 'Inc Grid 4x4', 40, 440, 408, 340),
+          ...incGridCards,
+
+          // Test 5: Plain Group (via Ctrl+G) -> verify NO Frame Mode/Stack/Grid owner controls, then drag into Stack Frame -> FLEX ITEM controls only!
+          makeRect('v21-g1', 'Grp Rect 1', 500, 460, 80, 36, '#14B8A6'),
+          makeRect('v21-g2', 'Grp Rect 2', 596, 460, 80, 36, '#0EA5E9'),
+
+          // Test 6: Legacy Group carrying old `.layout` property -> loads cleanly, keeps `.layout`, ZERO owner controls in Inspector!
+          {
+            id: 'v21-legacy-grp',
+            type: 'group',
+            name: 'Legacy Layout Group',
+            x: 500,
+            y: 540,
+            width: 180,
+            height: 60,
+            rotation: 0,
+            opacity: 1,
+            visible: true,
+            locked: false,
+            onCanvas: true,
+            layout: {
+              mode: 'flex',
+              direction: 'row',
+              gap: 12,
+              padding: { top: 8, right: 8, bottom: 8, left: 8 },
+            },
+          },
+          makeRect('v21-legacy-c1', 'Legacy Child', 508, 548, 80, 40, '#A855F7', 'v21-legacy-grp'),
+        ];
+
+        await seedMainProject(browser, { nodes: seedNodes, components: [] });
+        await browser.navigate(origin);
+        await waitForApp(
+          browser,
+          'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false" && document.querySelectorAll(".layer-row").length >= 25',
+          'V2.1 E2E project hydrated',
+        );
+
+        // --- TEST 1: Incremental Row (1st object -> stays FREE; 2nd from OUTSIDE -> STACK Row!) ---
+        await selectLayerRowsByIds(browser, ['v21-ra']);
+        await dragLayerRowInsideTarget(browser, 'v21-ra', 'v21-row');
+        const after1a = await waitForMainNodes(
+          browser,
+          (nodes) => nodes.find((n) => n.id === 'v21-ra')?.parentId === 'v21-row',
+          'Test 1a: First object inside Inc Row Frame',
+        );
+        expect(after1a.find((n) => n.id === 'v21-row')?.layout).toBeUndefined();
+
+        await selectLayerRowsByIds(browser, ['v21-rb']);
+        await dragLayerRowInsideTarget(browser, 'v21-rb', 'v21-row');
+        const after1b = await waitForMainNodes(
+          browser,
+          (nodes) => nodes.find((n) => n.id === 'v21-row')?.layout?.direction === 'row',
+          'Test 1b: 2nd object from OUTSIDE triggered Stack Row',
+        );
+        expect(after1b.find((n) => n.id === 'v21-row')?.layout?.gap).toBe(16);
+        expect(Math.round(after1b.find((n) => n.id === 'v21-ra').x)).toBe(60);
+        expect(Math.round(after1b.find((n) => n.id === 'v21-ra').y)).toBe(60);
+        expect(Math.round(after1b.find((n) => n.id === 'v21-rb').x)).toBe(186); // 60 + 110 + 16
+
+        // --- TEST 4: Add 3rd object to already-active auto-inferred Stack Row -> 0 redundant wrappers ---
+        const countBeforeT4 = after1b.length;
+        await selectLayerRowsByIds(browser, ['v21-rc']);
+        await dragLayerRowInsideTarget(browser, 'v21-rc', 'v21-row');
+        const afterT4 = await waitForMainNodes(
+          browser,
+          (nodes) => nodes.find((n) => n.id === 'v21-rc')?.parentId === 'v21-row',
+          'Test 4: 3rd object appended directly into active Stack Row',
+        );
+        expect(afterT4.length).toBe(countBeforeT4);
+        expect(afterT4.find((n) => n.id === 'v21-row')?.layout?.direction).toBe('row');
+        expect(Math.round(afterT4.find((n) => n.id === 'v21-rc').x)).toBe(312); // 186 + 110 + 16
+
+        // --- TEST 2: Incremental Column (1st object -> stays FREE; 2nd from OUTSIDE bottom -> STACK Column!) ---
+        await selectLayerRowsByIds(browser, ['v21-ca']);
+        await dragLayerRowInsideTarget(browser, 'v21-ca', 'v21-col');
+        const after2a = await waitForMainNodes(
+          browser,
+          (nodes) => nodes.find((n) => n.id === 'v21-ca')?.parentId === 'v21-col',
+          'Test 2a: First object inside Inc Col Frame',
+        );
+        expect(after2a.find((n) => n.id === 'v21-col')?.layout).toBeUndefined();
+
+        await selectLayerRowsByIds(browser, ['v21-cb']);
+        await dragLayerRowInsideTarget(browser, 'v21-cb', 'v21-col');
+        const after2b = await waitForMainNodes(
+          browser,
+          (nodes) => nodes.find((n) => n.id === 'v21-col')?.layout?.direction === 'column',
+          'Test 2b: 2nd object from OUTSIDE bottom triggered Stack Column',
+        );
+        expect(after2b.find((n) => n.id === 'v21-col')?.layout?.gap).toBe(16);
+        expect(Math.round(after2b.find((n) => n.id === 'v21-ca').y)).toBe(230);
+        expect(Math.round(after2b.find((n) => n.id === 'v21-cb').y)).toBe(286); // 230 + 40 + 16
+
+        // --- TEST 3: Incremental 4x4 Grid via real Layers Panel Drag-and-Drop (0 child wrapper Frames!) ---
+        const countBeforeT3 = after2b.length;
+        for (let r = 0; r < 4; r += 1) {
+          const rowIds = [0, 1, 2, 3].map((c) => `v21-g-${r}-${c}`);
+          await selectLayerRowsByIds(browser, rowIds);
+          await dragLayerRowInsideTarget(browser, rowIds[0], 'v21-grid');
+          await waitForMainNodes(
+            browser,
+            (nodes) => nodes.filter((n) => n.parentId === 'v21-grid').length === (r + 1) * 4,
+            `Test 3: Grid row ${r} dropped into Inc Grid 4x4`,
+          );
+        }
+        const afterT3 = await readMainNodes(browser);
+        expect(afterT3.length).toBe(countBeforeT3); // ZERO child wrapper Frames created!
+        const outGrid = afterT3.find((n) => n.id === 'v21-grid');
+        expect(outGrid.layout?.mode).toBe('grid');
+        expect(outGrid.layout?.gridColumns).toBe(4);
+        expect(outGrid.layout?.gridRows).toBe(4);
+        expect(afterT3.filter((n) => n.parentId === 'v21-grid')).toHaveLength(16);
+
+        // --- TEST 5: Group Inspector strict ownership (standalone + inside Stack Frame) ---
+        await selectLayerRowsByIds(browser, ['v21-g1', 'v21-g2']);
+        await browser.evaluate(`(() => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', ctrlKey: true, bubbles: true, cancelable: true }));
+        })()`);
+        const afterGrp = await waitForMainNodes(
+          browser,
+          (nodes) => {
+            const g1 = nodes.find((n) => n.id === 'v21-g1');
+            const g2 = nodes.find((n) => n.id === 'v21-g2');
+            return Boolean(g1?.parentId && g1.parentId === g2?.parentId);
+          },
+          'Test 5: Plain Group created via Ctrl+G',
+        );
+        const plainGroupId = afterGrp.find((n) => n.id === 'v21-g1').parentId;
+
+        // Standalone Group MUST NOT show layout-frame section or Freeform/Stack/Grid owner switch!
+        await selectLayerRowsByIds(browser, [plainGroupId]);
+        await waitForApp(
+          browser,
+          'document.querySelector("[data-accordion-id=\\"layout-frame\\"]") === null',
+          'Test 5a: Standalone plain Group hides layout-frame owner section',
+        );
+        const standaloneSwitchCount = await browser.evaluate(
+          'document.querySelectorAll("[aria-label=\\"Dual-mode frame switch\\"]").length',
+        );
+        expect(standaloneSwitchCount).toBe(0);
+
+        // Drop plain Group inside Stack Column (`v21-col`) -> Group stays plain Group, Inspector shows FLEX ITEM child controls ONLY!
+        await dragLayerRowInsideTarget(browser, plainGroupId, 'v21-col');
+        const afterGrpInStack = await waitForMainNodes(
+          browser,
+          (nodes) => nodes.find((n) => n.id === plainGroupId)?.parentId === 'v21-col',
+          'Test 5b: Plain Group dropped inside Stack Column',
+        );
+        expect(afterGrpInStack.find((n) => n.id === plainGroupId)?.type).toBe('group');
+        expect(afterGrpInStack.find((n) => n.id === plainGroupId)?.layout).toBeUndefined();
+
+        await selectLayerRowsByIds(browser, [plainGroupId]);
+        await waitForApp(
+          browser,
+          'document.querySelector("[data-accordion-id=\\"layout-frame\\"] .inspector-accordion-badge")?.textContent?.trim()==="FLEX ITEM"',
+          'Test 5b: Group inside Stack shows FLEX ITEM badge',
+        );
+        await openLayoutAccordion(browser);
+        await waitForApp(
+          browser,
+          'Boolean(document.querySelector("[aria-label=\\"Child align self\\"]"))',
+          'Test 5b: Group inside Stack exposes Child Align Self controls',
+        );
+        const inStackSwitchCount = await browser.evaluate(
+          'document.querySelectorAll("[aria-label=\\"Dual-mode frame switch\\"]").length',
+        );
+        expect(inStackSwitchCount).toBe(0);
+
+        // --- TEST 6: Legacy Group carrying `.layout` opens cleanly, keeps `.layout`, shows ZERO owner controls! ---
+        await selectLayerRowsByIds(browser, ['v21-legacy-grp']);
+        await waitForApp(
+          browser,
+          'document.querySelector("[data-accordion-id=\\"layout-frame\\"]") === null',
+          'Test 6: Legacy Group hides layout-frame owner section',
+        );
+        const legacySwitchCount = await browser.evaluate(
+          'document.querySelectorAll("[aria-label=\\"Dual-mode frame switch\\"]").length',
+        );
+        expect(legacySwitchCount).toBe(0);
+        const liveNodesAfterLegacy = await readMainNodes(browser);
+        expect(liveNodesAfterLegacy.find((n) => n.id === 'v21-legacy-grp')?.layout?.mode).toBe('flex');
+        expect(liveNodesAfterLegacy.find((n) => n.id === 'v21-legacy-grp')?.layout?.gap).toBe(12);
+
+        expect(browser.consoleErrors).toEqual([]);
+        expect(browser.pageErrors).toEqual([]);
+      } finally {
+        await closeDisposableApp(ctx);
+      }
+    },
+    120000,
+  );
 });
