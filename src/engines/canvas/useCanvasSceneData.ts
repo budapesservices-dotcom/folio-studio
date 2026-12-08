@@ -20,6 +20,7 @@ import {
 } from '../../core/document/layers';
 import { getAssetCacheRevision, subscribeAssetCacheUpdates } from '../../core/persistence/assetStore';
 import { computeAutoLayoutNodes } from '../layout/autoLayout';
+import { isMotionEvaluatedNodes } from '../animation/evaluator';
 import { decomposeNodesForShapeBuilder } from '../../core/document/vector';
 import { sanitizeMaskIdSegment } from './artwork';
 import { findVisualStyleOnlyChangedIndices } from './sceneDiff';
@@ -148,6 +149,10 @@ export function useCanvasSceneData({
         };
         return patched;
       }
+    }
+
+    if (isMotionEvaluatedNodes(document.nodes)) {
+      return document.nodes;
     }
 
     const computed = computeAutoLayoutNodes(document.nodes, {

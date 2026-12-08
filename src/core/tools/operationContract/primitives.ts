@@ -33,6 +33,7 @@ export const COMMON_NODE_KEYS = [
   'visible',
   'locked',
   'aspectRatioLocked',
+  'transformOrigin',
   'layerColor',
   'parentId',
   'onCanvas',

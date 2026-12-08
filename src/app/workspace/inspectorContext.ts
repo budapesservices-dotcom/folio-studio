@@ -8,7 +8,11 @@
  * Keep this module strictly Preact-free and side-effect-free for fast unit testing.
  */
 
-import { isShapeContainerNode } from '../../core/document/layers';
+import {
+  canNodeOwnAutoLayout,
+  isAutoLayoutContainerNode,
+  isShapeContainerNode,
+} from '../../core/document/layers';
 import type { ComponentDefinition, DesignNode } from '../../core/document/types';
 import type { InspectorAccordionSectionId } from './inspectorPanelTypes';
 
@@ -93,13 +97,12 @@ export function resolveInspectorContext(input: InspectorContextInput): ResolvedI
   const category = resolveInspectorObjectCategory(selectedNode);
   const isShapeContainer = isShapeContainerNode(selectedNode);
   // Only Frame (and Shape Container) own Stack/Grid layout; Group is plain layer grouping.
-  const isContainer = selectedNode.type === 'frame' || isShapeContainer;
-  const parentLayoutMode: 'none' | 'flex' | 'grid' =
-    parentNode?.layout?.mode === 'flex'
+  const isContainer = canNodeOwnAutoLayout(selectedNode);
+  const parentLayoutMode: 'none' | 'flex' | 'grid' = isAutoLayoutContainerNode(parentNode)
+    ? parentNode.layout.mode === 'flex'
       ? 'flex'
-      : parentNode?.layout?.mode === 'grid'
-        ? 'grid'
-        : 'none';
+      : 'grid'
+    : 'none';
   const isInsideAutoLayout = parentLayoutMode !== 'none';
 
   const isConvertibleVector =

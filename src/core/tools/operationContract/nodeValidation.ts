@@ -1,6 +1,7 @@
 import { isSafeHtmlClassName, isSafeHtmlId } from '../../document/cssUnits';
 import { isBlendMode, isVisualEffect } from '../../document/styling';
 import type { DesignNode } from '../../document/types';
+import { isReferenceOrigin } from '../../transform';
 import {
   isNodeCssFilters,
   isNodeLayoutChildConfig,
@@ -308,6 +309,13 @@ export function validateDesignNodePayload(
   }
   if (value.aspectRatioLocked !== undefined && typeof value.aspectRatioLocked !== 'boolean') {
     return fail('INVALID_NODE', `${path}.aspectRatioLocked must be a boolean.`, `${path}.aspectRatioLocked`);
+  }
+  if (value.transformOrigin !== undefined && !isReferenceOrigin(value.transformOrigin)) {
+    return fail(
+      'INVALID_NODE',
+      `${path}.transformOrigin must be a valid 9-point ReferenceOrigin.`,
+      `${path}.transformOrigin`,
+    );
   }
   if (
     value.layerColor !== undefined &&

@@ -8,6 +8,7 @@ import type {
   NodePadding,
 } from '../../core/document/types';
 import { parseAspectRatioNumeric } from '../../core/document/cssUnits';
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import { resolveNodeWithTokens } from '../../core/document/tokens';
 import { measureTextIntrinsicBounds } from '../../core/document/typography';
 import {
@@ -1431,7 +1432,7 @@ export function computeAutoLayoutNodes(
   const checkResponsive = breakpoint !== 'desktop';
   for (let i = 0; i < nodes.length; i += 1) {
     const raw = nodes[i];
-    if (!hasAnyLayout && raw.layout && raw.layout.mode !== 'none') {
+    if (!hasAnyLayout && isAutoLayoutContainerNode(raw)) {
       hasAnyLayout = true;
     }
     if (!hasAnyTokenOrResponsive) {
@@ -1456,8 +1457,7 @@ export function computeAutoLayoutNodes(
       options.canvasWidth !== undefined &&
       breakpoint !== 'desktop' &&
       !withResponsive.parentId &&
-      withResponsive.layout &&
-      withResponsive.layout.mode !== 'none' &&
+      isAutoLayoutContainerNode(withResponsive) &&
       withResponsive.width > options.canvasWidth - 32
     ) {
       return {
@@ -1486,7 +1486,7 @@ export function computeAutoLayoutNodes(
 
   const solveContainerNode = (containerId: string) => {
     const container = nodeById.get(containerId);
-    if (!container || !container.layout || container.layout.mode === 'none') return;
+    if (!isAutoLayoutContainerNode(container)) return;
     const childIds = childrenByParent.get(containerId) ?? [];
     const visibleChildren = childIds
       .map((id) => nodeById.get(id))
@@ -1510,9 +1510,7 @@ export function computeAutoLayoutNodes(
     }
     const container = nodeById.get(containerId);
     if (
-      container &&
-      container.layout &&
-      container.layout.mode !== 'none' &&
+      isAutoLayoutContainerNode(container) &&
       (container.layoutChild?.widthMode === 'hug' || container.layoutChild?.heightMode === 'hug')
     ) {
       solveContainerNode(containerId);

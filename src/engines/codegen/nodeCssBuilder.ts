@@ -18,6 +18,8 @@ import type {
   NodeLayoutConfig,
   NodePadding,
 } from '../../core/document/types';
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
+import { toCssTransformOrigin } from '../../core/transform';
 import { hasActiveTrimPath } from '../../core/document/pathStudio';
 import { sanitizeCssValue } from './sanitize';
 import {
@@ -270,9 +272,11 @@ export function buildNodeCssDeclarations(
   const clipMaskChain = node.clipMaskBaseId && nodeById ? resolveNodeClipMaskChain(node, nodeById) : [];
   const hiddenByMaskBase = isAnyClipMaskBaseHidden(clipMaskChain, allNodes, nodeById);
 
+  const nodeIsAutoLayoutContainer = isAutoLayoutContainerNode(node);
+
   if (!node.visible || hiddenByMaskBase) {
     declarations.push('display: none;');
-  } else if (node.layout && node.layout.mode === 'flex') {
+  } else if (nodeIsAutoLayoutContainer && node.layout.mode === 'flex') {
     declarations.push('display: flex;');
     declarations.push(`flex-direction: ${node.layout.direction};`);
     if (node.layout.wrap === 'wrap') {
@@ -300,7 +304,7 @@ export function buildNodeCssDeclarations(
       `padding: ${padVar ?? formatPaddingWithUnit(node.layout.padding, node.layout.paddingUnit ?? 'px')};`,
     );
     emitOverflowAndScrollSnap(node.layout, declarations);
-  } else if (node.layout && node.layout.mode === 'grid') {
+  } else if (nodeIsAutoLayoutContainer && node.layout.mode === 'grid') {
     declarations.push('display: grid;');
     const colMode = node.layout.gridColumnsMode ?? 'fixed';
     if (colMode === 'auto-fit') {
@@ -356,7 +360,7 @@ export function buildNodeCssDeclarations(
       `padding: ${padVar ?? formatPaddingWithUnit(node.layout.padding, node.layout.paddingUnit ?? 'px')};`,
     );
     emitOverflowAndScrollSnap(node.layout, declarations);
-  } else if (node.layout && node.layout.mode === 'none') {
+  } else if (node.type !== 'group' && node.layout && node.layout.mode === 'none') {
     emitOverflowAndScrollSnap(node.layout, declarations);
   }
 
@@ -588,6 +592,9 @@ export function buildNodeCssDeclarations(
   }
   if (transformParts.length > 0) {
     declarations.push(`transform: ${transformParts.join(' ')};`);
+  }
+  if (node.transformOrigin && node.transformOrigin !== 'center') {
+    declarations.push(`transform-origin: ${toCssTransformOrigin(node.transformOrigin)};`);
   }
   if (node.opacity < 0.999) {
     declarations.push(`opacity: ${roundCss(node.opacity)};`);

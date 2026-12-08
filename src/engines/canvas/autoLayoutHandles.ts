@@ -1,5 +1,5 @@
 import type { EffectiveLayerState } from '../../core/document/layers';
-import { moveLayer, type LayerDropPosition } from '../../core/document/layers';
+import { isAutoLayoutContainerNode, moveLayer, type LayerDropPosition } from '../../core/document/layers';
 import type {
   DesignNode,
   DesignTokenCollection,
@@ -126,7 +126,7 @@ function clampSpacing(raw: number, snapKey?: boolean): number {
 export function isAutoLayoutContainer(
   node: DesignNode | null | undefined,
 ): node is DesignNode & { layout: NodeLayoutConfig } {
-  return Boolean(node && node.layout && (node.layout.mode === 'flex' || node.layout.mode === 'grid'));
+  return isAutoLayoutContainerNode(node);
 }
 
 /**

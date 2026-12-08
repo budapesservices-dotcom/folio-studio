@@ -19,6 +19,7 @@ import {
   sanitizeGlobalHeadersForPersistence,
   sanitizeLogicNodeDataRecord,
 } from '../../core/document/networkSecrets';
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import { getProjectDesignTokens, toDesignTokenThemeSlug } from '../../core/document/tokens';
 import type {
   AnimationClip,
@@ -414,7 +415,11 @@ export function compilePageLogicRuntimeConfig(
       name: node.name,
       type: node.type,
       visible: node.visible,
-      display: node.layout?.mode === 'flex' ? 'flex' : node.layout?.mode === 'grid' ? 'grid' : 'block',
+      display: isAutoLayoutContainerNode(node)
+        ? node.layout.mode === 'flex'
+          ? 'flex'
+          : 'grid'
+        : 'block',
       ...(node.type === 'text' ? { text: node.text } : {}),
       ...(fill !== undefined ? { fill } : {}),
       opacity: node.opacity,
@@ -474,12 +479,11 @@ export function compilePageLogicRuntimeConfig(
         name: resolvedChild.name,
         type: resolvedChild.type,
         visible: resolvedChild.visible,
-        display:
-          resolvedChild.layout?.mode === 'flex'
+        display: isAutoLayoutContainerNode(resolvedChild)
+          ? resolvedChild.layout.mode === 'flex'
             ? 'flex'
-            : resolvedChild.layout?.mode === 'grid'
-              ? 'grid'
-              : 'block',
+            : 'grid'
+          : 'block',
         ...(resolvedChild.type === 'text' ? { text: resolvedChild.text } : {}),
         ...(childFill !== undefined ? { fill: childFill } : {}),
         opacity: resolvedChild.opacity,

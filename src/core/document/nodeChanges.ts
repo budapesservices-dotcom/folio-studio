@@ -323,6 +323,7 @@ export function classifyNodeChange(
     before.visible !== after.visible ||
     before.locked !== after.locked ||
     Boolean(before.aspectRatioLocked) !== Boolean(after.aspectRatioLocked) ||
+    (before.transformOrigin ?? undefined) !== (after.transformOrigin ?? undefined) ||
     (before.layerColor ?? undefined) !== (after.layerColor ?? undefined) ||
     (before.parentId ?? null) !== (after.parentId ?? null) ||
     (before.clipMaskBaseId ?? undefined) !== (after.clipMaskBaseId ?? undefined) ||

@@ -1,3 +1,4 @@
+import { canNodeOwnAutoLayout } from '../../core/document/layers';
 import type {
   DesignNode,
   DesignTokenCollection,
@@ -214,7 +215,7 @@ export function computeFrameModeConversionWithSolver(
   tokens?: DesignTokenCollection,
 ): FrameModeConversionResult | null {
   const container = nodes.find((n) => n.id === containerId);
-  if (!container) return null;
+  if (!container || !canNodeOwnAutoLayout(container)) return null;
 
   const existingLayout = container.layout;
   const previousMode: LayoutMode = existingLayout?.mode ?? 'none';

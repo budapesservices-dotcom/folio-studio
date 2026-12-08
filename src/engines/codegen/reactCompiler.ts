@@ -1,3 +1,4 @@
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import { sanitizeProjectNetworkSecrets } from '../../core/document/networkSecrets';
 import {
   applyMorphGeometryToDesignNode,
@@ -603,7 +604,11 @@ function buildPageReactFile(
 
     const logicStyleParts: string[] = [];
     if (logicPlan.hasDynamicVisible(node.id)) {
-      const shownDisplay = node.layout?.mode === 'flex' ? 'flex' : node.layout?.mode === 'grid' ? 'grid' : 'block';
+      const shownDisplay = isAutoLayoutContainerNode(node)
+        ? node.layout.mode === 'flex'
+          ? 'flex'
+          : 'grid'
+        : 'block';
       logicStyleParts.push(
         `...(logicOverrides[${escapeTsString(node.id)}]?.visible === false ? { display: "none" } : logicOverrides[${escapeTsString(node.id)}]?.visible === true ? { display: ${escapeTsString(shownDisplay)} } : {})`,
       );

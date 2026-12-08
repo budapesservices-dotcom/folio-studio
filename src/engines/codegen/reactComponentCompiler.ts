@@ -1,3 +1,4 @@
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import {
   applyMorphGeometryToDesignNode,
   extractMorphSnapshotFromNode,
@@ -827,8 +828,11 @@ export function buildComponentFiles(
       ? `${dynOvExpr}?.fill ?? ${baseFillExpr}`
       : baseFillExpr;
 
-    const shownDisplay: 'flex' | 'grid' | 'block' =
-      node.layout?.mode === 'flex' ? 'flex' : node.layout?.mode === 'grid' ? 'grid' : 'block';
+    const shownDisplay: 'flex' | 'grid' | 'block' = isAutoLayoutContainerNode(node)
+      ? node.layout.mode === 'flex'
+        ? 'flex'
+        : 'grid'
+      : 'block';
     const extraStyleEntries: string[] = [];
     const baseMaskId = svgMaskIdsByNodeId.get(node.id);
     if (baseMaskId && !usesClipHost) {

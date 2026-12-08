@@ -3,6 +3,7 @@
  */
 
 import { isSafeCssColorValue } from '../../core/document/tokens';
+import { toCssTransformOrigin } from '../../core/transform';
 import type {
   ComponentDefinition,
   DesignNode,
@@ -260,6 +261,9 @@ export function executeSetLayerNodeAction(
           }
           dispatch.transformedTargets.add(op.targetNodeId);
           ov.transform = String(op.appliedValue ?? '');
+          if (typeof op.prop.transformOrigin === 'string' && op.prop.transformOrigin.trim()) {
+            ov.transformOrigin = toCssTransformOrigin(op.prop.transformOrigin);
+          }
           break;
         case 'text':
           ov.text = String(op.appliedValue ?? '');
@@ -390,6 +394,9 @@ export function executeSetLayerNodeAction(
           : validation.value;
         dispatch.transformedTargets.add(targetNodeId);
         ov.transform = nextTransform;
+        if (typeof node.data.transformOrigin === 'string' && node.data.transformOrigin.trim()) {
+          ov.transformOrigin = toCssTransformOrigin(node.data.transformOrigin);
+        }
         appliedValue = nextTransform;
       }
     }

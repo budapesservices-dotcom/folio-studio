@@ -13,12 +13,18 @@ import type {
   NodeInsetOffsets,
   NodeLayoutChildConfig,
 } from '../../core/document/types';
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
+import {
+  normalizeReferenceOrigin,
+  toReferenceOriginCode,
+} from '../../core/transform';
 import { computeProportionalDimensions } from '../../engines/canvas/geometry';
 import { isUnconfiguredDefaultTextNode } from '../../engines/layout/autoLayout';
 import { normalizePositiveDimension } from '../editorReducer';
 import {
   computePositionPatchForOrigin,
   computeResizePatchForOrigin,
+  computeRotationPatchForOrigin,
   getAnchorCoordinates,
   type StudioVectorActions,
   type TransformOriginAnchor,
@@ -213,6 +219,7 @@ function areSizePositionPropsEqual(
     a.width === b.width &&
     a.height === b.height &&
     a.rotation === b.rotation &&
+    a.transformOrigin === b.transformOrigin &&
     a.opacity === b.opacity &&
     a.aspectRatioLocked === b.aspectRatioLocked &&
     a.layoutChild === b.layoutChild &&
@@ -235,11 +242,22 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
   const onCommitEdit = () => propsRef.current.onCommitEdit();
   const isGroupNode = selectedNode.type === 'group';
 
-  const [transformOrigin, setTransformOrigin] = useState<TransformOriginAnchor>('tl');
+  const [fallbackOrigin, setFallbackOrigin] = useState<TransformOriginAnchor>('tl');
+  const transformOrigin: TransformOriginAnchor = selectedNode.transformOrigin
+    ? toReferenceOriginCode(selectedNode.transformOrigin, 'top-left')
+    : fallbackOrigin;
+  const handleChangeTransformOrigin = (nextCode: TransformOriginAnchor) => {
+    setFallbackOrigin(nextCode);
+    const canonicalOrigin = normalizeReferenceOrigin(nextCode, 'top-left');
+    // Switching Reference Origin preserves visual geometry with 0px jump while persisting
+    // the authoritative 9-point anchor for Inspector, Canvas Rotate/Scale, Motion, and Export.
+    onUpdateSelected({ transformOrigin: canonicalOrigin });
+    onCommitEdit();
+  };
   const [showMinMax, setShowMinMax] = useState(false);
 
-  const parentLayout = parentNode?.layout;
-  const isInsideAutoLayout = Boolean(parentLayout && parentLayout.mode !== 'none');
+  const isInsideAutoLayout = isAutoLayoutContainerNode(parentNode);
+  const parentLayout = isInsideAutoLayout ? parentNode?.layout : undefined;
   const isInFlowGridChild =
     parentLayout?.mode === 'grid' &&
     selectedNode.layoutChild?.position !== 'absolute' &&
@@ -268,11 +286,7 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
   };
 
   const triggerAutoLayoutReflowIfNeeded = () => {
-    if (
-      (selectedNode.type === 'frame' || selectedNode.type === 'group') &&
-      selectedNode.layout?.mode &&
-      selectedNode.layout.mode !== 'none'
-    ) {
+    if (isAutoLayoutContainerNode(selectedNode)) {
       onApplyAutoLayout(selectedNode.id);
     }
     if (parentNode && isInsideAutoLayout) {
@@ -751,9 +765,19 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
                     max={360}
                     step={1}
                     allowNegative
-                    onPreview={(p) => onUpdateSelected({ rotation: p.value })}
+                    onPreview={(p) =>
+                      onUpdateSelected(
+                        selectedNode.transformOrigin
+                          ? computeRotationPatchForOrigin(selectedNode, transformOrigin, p.value)
+                          : { rotation: p.value },
+                      )
+                    }
                     onChange={(p) => {
-                      onUpdateSelected({ rotation: p.value });
+                      onUpdateSelected(
+                        selectedNode.transformOrigin
+                          ? computeRotationPatchForOrigin(selectedNode, transformOrigin, p.value)
+                          : { rotation: p.value },
+                      );
                       onCommitEdit();
                     }}
                   />
@@ -765,7 +789,11 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
                       title="Reset rotation to 0°"
                       aria-label="Reset rotation"
                       onClick={() => {
-                        onUpdateSelected({ rotation: 0 });
+                        onUpdateSelected(
+                          selectedNode.transformOrigin
+                            ? computeRotationPatchForOrigin(selectedNode, transformOrigin, 0)
+                            : { rotation: 0 },
+                        );
                         onCommitEdit();
                       }}
                     >
@@ -804,7 +832,7 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
         )}
 
         <div class="folio-origin-flip-row">
-          <TransformOriginSelector value={transformOrigin} onChange={setTransformOrigin} />
+          <TransformOriginSelector value={transformOrigin} onChange={handleChangeTransformOrigin} />
           <div class="folio-flip-col">
             {studioActions && !isGroupNode && (
               <div class="inspector-quick-row cols-2">

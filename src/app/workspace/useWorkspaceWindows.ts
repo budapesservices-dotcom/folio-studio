@@ -13,9 +13,11 @@ import {
   type WorkspaceLayoutV1,
   type WorkspacePreferencesLoadResult,
 } from '../workspacePreferences';
+import type { FolioDocument } from '../../core/document/types';
 import {
   DEFAULT_CANVAS_ZOOM,
   computeCenteredComponentView,
+  computeFitContentComponentView,
   readCanvasViewState,
   type CanvasViewState,
 } from './canvasViewState';
@@ -147,6 +149,33 @@ export function useWorkspaceWindows({
     applyCenteredView();
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => applyCenteredView());
+    }
+  }, []);
+
+  const fitComponentCanvasContent = useCallback((doc: FolioDocument | null | undefined) => {
+    const applyFitContentView = () => {
+      let vpW = 900;
+      let vpH = 560;
+      if (typeof document !== 'undefined') {
+        const animStage = document.querySelector<HTMLElement>('.animation-workspace-stage .canvas-scroll-area');
+        const compStage = document.querySelector<HTMLElement>('.component-canvas-window .canvas-scroll-area');
+        const fallbackStage = document.querySelector<HTMLElement>('.workspace-center');
+        const rect = animStage?.getBoundingClientRect()
+          ?? compStage?.getBoundingClientRect()
+          ?? fallbackStage?.getBoundingClientRect();
+        if (rect && rect.width > 160 && rect.height > 140) {
+          vpW = rect.width;
+          vpH = rect.height;
+        } else if (typeof window !== 'undefined') {
+          vpW = Math.max(480, window.innerWidth - 520);
+          vpH = Math.max(320, window.innerHeight - 160);
+        }
+      }
+      setComponentView(computeFitContentComponentView(doc, vpW, vpH));
+    };
+    applyFitContentView();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => applyFitContentView());
     }
   }, []);
 
@@ -702,6 +731,7 @@ export function useWorkspaceWindows({
     setComponentCanvasZoom,
     setComponentCanvasPan,
     centerComponentCanvasView,
+    fitComponentCanvasContent,
     canvasMinimized,
     setCanvasMinimized,
     canvasClosed,

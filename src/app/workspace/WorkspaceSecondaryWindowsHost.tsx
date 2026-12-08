@@ -191,6 +191,9 @@ export function WorkspaceSecondaryWindowsHost({
         onResetView={() =>
           windows.centerComponentCanvasView(componentDocument?.width ?? 420, componentDocument?.height ?? 280)
         }
+        onFitContent={() =>
+          windows.fitComponentCanvasContent(componentDocument)
+        }
         onMinimize={() => {
           windows.setComponentCanvasMinimized(true);
           onSetActiveEditorId('main');

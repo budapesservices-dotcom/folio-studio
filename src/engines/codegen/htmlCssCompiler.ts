@@ -1,4 +1,5 @@
 import { resolveComponentInstanceNodes } from '../../core/document/components';
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import {
   buildCustomFontFaceCss,
   buildGoogleFontsStylesheetUrl,
@@ -306,7 +307,7 @@ export function compilePageHtmlCss(
     project.assets.map((asset) => [asset.id, asset]),
   );
 
-  const solvedNodes = page.document.nodes.some((n) => n.layout && n.layout.mode !== 'none')
+  const solvedNodes = page.document.nodes.some((n) => isAutoLayoutContainerNode(n))
     ? applyAutoLayoutToNodes(page.document.nodes, undefined, tokens)
     : page.document.nodes;
 
@@ -331,13 +332,13 @@ export function compilePageHtmlCss(
     roots.length > 0
     && roots.every(
       (node) =>
-        Boolean(node.layout && node.layout.mode !== 'none')
+        isAutoLayoutContainerNode(node)
         || node.layoutChild?.widthMode === 'fill'
         || node.layoutChild?.widthMode === 'relative',
     );
   const hasFullWidthFluidRoot = roots.some(
     (node) =>
-      (Boolean(node.layout && node.layout.mode !== 'none') && node.width >= docWidth * 0.85)
+      (isAutoLayoutContainerNode(node) && node.width >= docWidth * 0.85)
       || node.layoutChild?.widthMode === 'fill'
       || node.layoutChild?.widthMode === 'relative',
   );
@@ -500,11 +501,14 @@ export function compilePageHtmlCss(
       pushCssRule(cssLines, rule.selector, rule.declarations);
     }
 
-    const restoreDisplay =
-      node.layout?.mode === 'flex' ? 'flex' : node.layout?.mode === 'grid' ? 'grid' : 'block';
+    const restoreDisplay = isAutoLayoutContainerNode(node)
+      ? node.layout.mode === 'flex'
+        ? 'flex'
+        : 'grid'
+      : 'block';
 
     const isRootAutoLayoutContainer =
-      !parent && !isInstanceChild && Boolean(node.layout && node.layout.mode !== 'none');
+      !parent && !isInstanceChild && isAutoLayoutContainerNode(node);
 
     const appendResponsiveDecls = (
       ov: NonNullable<DesignNode['responsive']>['tablet'],
@@ -950,7 +954,7 @@ export function compilePageHtmlCss(
       }
     } else {
       const children = activeChildrenByParent.get(node.id) ?? [];
-      const selfIsAutoLayout = Boolean(node.layout && node.layout.mode !== 'none');
+      const selfIsAutoLayout = isAutoLayoutContainerNode(node);
       const trimOverlayLines =
         (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') &&
         (trimNodeIds.has(emittedId) || hasActiveTrimPath(node.style))

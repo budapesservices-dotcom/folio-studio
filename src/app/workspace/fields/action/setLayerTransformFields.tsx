@@ -1,6 +1,11 @@
 import type { JSX } from 'preact';
 import type { Dispatch, StateUpdater } from 'preact/hooks';
 import {
+  REFERENCE_ORIGIN_LIST,
+  getReferenceOriginLabel,
+  normalizeReferenceOrigin,
+} from '../../../../core/transform';
+import {
   parseCssTransformForVisual,
   serializeVisualTransformToCss,
   validateAndSanitizeTransform,
@@ -205,6 +210,35 @@ export function renderSetLayerTransformEditor({
             </label>
           )}
 
+          <div class="nl-transform-origin-row" role="group" aria-label="Transform Reference Origin">
+            <span class="nl-transform-origin-label">Origin</span>
+            <div class="nl-transform-origin-grid">
+              {REFERENCE_ORIGIN_LIST.map((originKey) => {
+                const activeOrigin = normalizeReferenceOrigin(propItem.transformOrigin, 'center');
+                const isSelected = activeOrigin === originKey;
+                return (
+                  <button
+                    key={originKey}
+                    type="button"
+                    class={`nl-transform-origin-dot${isSelected ? ' is-active' : ''}`}
+                    data-testid={
+                      isPrimaryRow
+                        ? `nl-transform-origin-${originKey}`
+                        : `nl-transform-origin-${groupId}-${originKey}`
+                    }
+                    title={`Reference Origin: ${getReferenceOriginLabel(originKey)}`}
+                    aria-label={`Reference Origin ${getReferenceOriginLabel(originKey)}`}
+                    aria-pressed={isSelected}
+                    onClick={() => onUpdateProperty({ transformOrigin: originKey })}
+                  />
+                );
+              })}
+            </div>
+            <span class="nl-transform-origin-value">
+              {getReferenceOriginLabel(propItem.transformOrigin, 'center')}
+            </span>
+          </div>
+
           <div class="nl-transform-footer-row">
             <label class="nl-checkbox-row">
               <input
@@ -228,6 +262,7 @@ export function renderSetLayerTransformEditor({
               onClick={() =>
                 onUpdateProperty({
                   transform: 'scale(1)',
+                  transformOrigin: 'center',
                 })
               }
             >

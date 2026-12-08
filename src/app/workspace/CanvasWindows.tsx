@@ -1035,6 +1035,7 @@ export interface ComponentCanvasWindowProps {
   onRedo: () => void;
   onZoomChange: (next: number | ((current: number) => number)) => void;
   onResetView?: () => void;
+  onFitContent?: () => void;
   onMinimize: () => void;
   onRestore: () => void;
   onToggleFloating: () => void;
@@ -1116,6 +1117,7 @@ export function ComponentCanvasWindow({
   onRedo,
   onZoomChange,
   onResetView,
+  onFitContent,
   onMinimize,
   onRestore,
   onToggleFloating,
@@ -1316,6 +1318,18 @@ export function ComponentCanvasWindow({
                 <button class="zoom-button" title="Zoom in" onClick={() => onZoomChange((value) => stepCanvasZoom(value, 'in'))}>
                   <StudioIcon name="plus" />
                 </button>
+                {onFitContent && (
+                  <button
+                    type="button"
+                    class="zoom-fit-content-button"
+                    data-testid="component-fit-content-btn"
+                    title="Fit and center visible component content (without resizing artboard)"
+                    aria-label="Fit Content"
+                    onClick={onFitContent}
+                  >
+                    Fit Content
+                  </button>
+                )}
               </div>
               <div class="workspace-window-controls" aria-label="Component Canvas window controls">
                 {onToggleLocked && (

@@ -1,4 +1,4 @@
-import type { DesignNode, EllipseNode, PathNode, RectNode, ShapeContainerNode } from './types';
+import type { DesignNode, EllipseNode, NodeLayoutConfig, PathNode, RectNode, ShapeContainerNode } from './types';
 
 export function isShapeContainerCapable(node: DesignNode): node is RectNode | EllipseNode | PathNode {
   return node.type === 'rect' || node.type === 'ellipse' || node.type === 'path';
@@ -10,6 +10,35 @@ export function isShapeContainerNode(node: DesignNode): node is ShapeContainerNo
 
 export function isContainerNode(node: DesignNode): boolean {
   return node.type === 'frame' || node.type === 'group' || isShapeContainerNode(node);
+}
+
+/**
+ * Single authoritative predicate defining which node types may own Stack (Flex) or Grid
+ * Auto-Layout container behavior: ONLY `FrameNode` and supported `ShapeContainerNode`.
+ * `GroupNode` is strictly plain grouping and NEVER owns Stack/Grid container layout
+ * (even when legacy `.flop` files preserve a `group.layout` field on disk).
+ */
+export function canNodeOwnAutoLayout(node: DesignNode | null | undefined): boolean {
+  if (!node) return false;
+  return node.type === 'frame' || isShapeContainerNode(node);
+}
+
+/**
+ * Returns true iff `node` is an active Auto-Layout (`flex` or `grid`) container
+ * that is legally allowed to own container layout (`FrameNode` or `ShapeContainerNode`).
+ */
+export function isAutoLayoutContainerNode(
+  node: DesignNode | null | undefined,
+): node is DesignNode & { layout: NodeLayoutConfig } {
+  if (!node || node.type === 'group') return false;
+  if (!node.layout || (node.layout.mode !== 'flex' && node.layout.mode !== 'grid')) {
+    return false;
+  }
+  // FrameNode and ShapeContainerNode are the canonical Auto-Layout containers.
+  // Legacy shape-container-capable nodes (rect/ellipse/path) carrying an explicit
+  // flex/grid layout remain supported for backward compatibility, while GroupNode
+  // is strictly excluded forever.
+  return canNodeOwnAutoLayout(node) || isShapeContainerCapable(node);
 }
 
 export function doesNodeClipChildren(node: DesignNode): boolean {

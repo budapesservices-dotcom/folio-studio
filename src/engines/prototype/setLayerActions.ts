@@ -49,6 +49,7 @@ export interface SetLayerPropertyAction {
   readonly fill?: string;
   readonly opacity?: number;
   readonly transform?: string;
+  readonly transformOrigin?: string;
   readonly text?: string;
   readonly imageUrl?: string;
   readonly disabled?: boolean;
@@ -408,6 +409,7 @@ function parseActionsJsonUncached(rawJson: string): ParsedSetLayerActionsResult 
       const fill = parseOptionalString(rawProp.fill, 'fill', errors, groupId, propId);
       const opacity = parseFiniteOptionalNumber(rawProp.opacity, 'opacity', errors, groupId, propId);
       const transform = parseOptionalString(rawProp.transform, 'transform', errors, groupId, propId);
+      const transformOrigin = parseOptionalString(rawProp.transformOrigin, 'transformOrigin', errors, groupId, propId);
       const text = parseOptionalString(rawProp.text, 'text', errors, groupId, propId);
       const imageUrl = parseOptionalString(rawProp.imageUrl, 'imageUrl', errors, groupId, propId);
       const transitionMs = parseFiniteOptionalNumber(rawProp.transitionMs, 'transitionMs', errors, groupId, propId);
@@ -424,6 +426,7 @@ function parseActionsJsonUncached(rawJson: string): ParsedSetLayerActionsResult 
         ...(fill !== undefined ? { fill } : {}),
         ...(opacity !== undefined ? { opacity } : {}),
         ...(transform !== undefined ? { transform } : {}),
+        ...(transformOrigin !== undefined ? { transformOrigin } : {}),
         ...(text !== undefined ? { text } : {}),
         ...(imageUrl !== undefined ? { imageUrl } : {}),
         ...(disabledVal !== undefined ? { disabled: disabledVal } : {}),
@@ -527,6 +530,7 @@ export function serializeSetLayerActionsConfig(config: SetLayerMultiActionConfig
         if (prop.fill !== undefined) cleaned.fill = prop.fill;
         if (prop.opacity !== undefined) cleaned.opacity = prop.opacity;
         if (prop.transform !== undefined) cleaned.transform = prop.transform;
+        if (prop.transformOrigin !== undefined) cleaned.transformOrigin = prop.transformOrigin;
         if (prop.text !== undefined) cleaned.text = prop.text;
         if (prop.imageUrl !== undefined) cleaned.imageUrl = prop.imageUrl;
         if (prop.disabled !== undefined) cleaned.disabled = prop.disabled;
@@ -629,6 +633,9 @@ export function buildLegacySetLayerAsMultiConfig(
     fill: typeof data.fill === 'string' ? data.fill : '#2563eb',
     opacity: typeof data.opacity === 'number' && Number.isFinite(data.opacity) ? data.opacity : 1,
     transform: typeof data.transform === 'string' ? data.transform : '',
+    ...(typeof data.transformOrigin === 'string' && data.transformOrigin.trim().length > 0
+      ? { transformOrigin: data.transformOrigin.trim() }
+      : {}),
     text: typeof data.text === 'string' ? data.text : '',
     imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
     disabled: Boolean(data.disabled),

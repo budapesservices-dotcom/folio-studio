@@ -25,7 +25,11 @@ export {
   sortKeyframes,
 } from './evaluator/interpolation';
 
-export { applyAnimatedPosesToDocument } from './evaluator/poseApplication';
+export {
+  applyAnimatedPosesToDocument,
+  isMotionEvaluatedNodes,
+  markMotionEvaluatedNodes,
+} from './evaluator/poseApplication';
 
 export {
   addTrackToClip,

@@ -1,5 +1,9 @@
 import { getActivePage } from '../../core/document/project';
 import type { FolioDocument, FolioProject } from '../../core/document/types';
+import {
+  computeNodesVisualWorldBounds,
+  type VisualBoundsOptions,
+} from '../../core/transform';
 import type { EditorTarget } from '../editorContext';
 
 export interface CanvasViewState {
@@ -54,6 +58,61 @@ export function computeCenteredComponentView(
   return {
     zoom: clampCanvasZoom(Number(rawZoom.toFixed(2))),
     pan: { x: 0, y: 0 },
+  };
+}
+
+/**
+ * Computes a viewport-only `CanvasViewState` (`zoom` + `pan`) that frames and centers
+ * all visible Component Canvas content using the Unified Transform Kernel's exact
+ * transformed visual bounding box (accounting for rotation, scale, nested transforms,
+ * off-center objects, and negative/outside-artboard coordinates).
+ *
+ * Pure & read-only: NEVER mutates artboard size, component dimensions, node coordinates,
+ * or `.flop` state. Falls back to `computeCenteredComponentView` (Fit Artboard) when empty.
+ */
+export function computeFitContentComponentView(
+  document: Pick<FolioDocument, 'width' | 'height' | 'nodes'> | null | undefined,
+  viewportWidth = 900,
+  viewportHeight = 560,
+  options?: VisualBoundsOptions,
+): CanvasViewState {
+  const safeDocW = Math.max(1, Number.isFinite(document?.width) ? document!.width : 420);
+  const safeDocH = Math.max(1, Number.isFinite(document?.height) ? document!.height : 280);
+  if (!document || !Array.isArray(document.nodes) || document.nodes.length === 0) {
+    return computeCenteredComponentView(safeDocW, safeDocH, viewportWidth, viewportHeight);
+  }
+
+  const contentBounds = computeNodesVisualWorldBounds(document.nodes, options);
+  if (!contentBounds) {
+    return computeCenteredComponentView(safeDocW, safeDocH, viewportWidth, viewportHeight);
+  }
+
+  const availW = Math.max(240, (Number.isFinite(viewportWidth) ? viewportWidth : 900) - 64);
+  const availH = Math.max(200, (Number.isFinite(viewportHeight) ? viewportHeight : 560) - 116);
+  const contentW = Math.max(1, contentBounds.width);
+  const contentH = Math.max(1, contentBounds.height);
+
+  // `.canvas-stage` has width = zoom * availW, so pxPerDocUnit = (zoom * availW) / safeDocW.
+  // Target: contentW * pxPerDocUnit <= 0.76 * availW and contentH * pxPerDocUnit <= 0.72 * availH.
+  const zoomByWidth = (0.76 * safeDocW) / contentW;
+  const zoomByHeight = (0.72 * availH * safeDocW) / (contentH * availW);
+  const zoom = clampCanvasZoom(Number(Math.min(zoomByWidth, zoomByHeight).toFixed(2)));
+
+  const pxPerDocUnit = (zoom * availW) / safeDocW;
+  const contentCenterX = contentBounds.x + contentBounds.width / 2;
+  const contentCenterY = contentBounds.y + contentBounds.height / 2;
+  const artboardCenterX = safeDocW / 2;
+  const artboardCenterY = safeDocH / 2;
+
+  const panX = Math.round((artboardCenterX - contentCenterX) * pxPerDocUnit);
+  const panY = Math.round((artboardCenterY - contentCenterY) * pxPerDocUnit);
+
+  return {
+    zoom,
+    pan: {
+      x: Object.is(panX, -0) ? 0 : panX,
+      y: Object.is(panY, -0) ? 0 : panY,
+    },
   };
 }
 

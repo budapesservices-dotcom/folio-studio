@@ -37,6 +37,8 @@ import {
   extractMorphSnapshotFromNode,
   type MorphShapePresetId,
 } from '../../core/document/pathMorph';
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
+import { computeAutoLayoutNodes } from '../../engines/layout/autoLayout';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 
 export interface UseMotionPlaybackOptions {
@@ -96,8 +98,13 @@ export function evaluateWorkspacePlaybackDocumentWithRigs({
   if (!shouldEvaluateClips && !hasDocumentRigs) {
     return { document, rigs: null };
   }
+  // Layer 1 (Layout Geometry) runs strictly BEFORE Layer 2/3 (Motion Transform):
+  // resolve any Flex/Grid base layout slots first, then apply visual motion poses on top.
+  const baseDoc: FolioDocument = document.nodes.some(isAutoLayoutContainerNode)
+    ? { ...document, nodes: computeAutoLayoutNodes(document.nodes) }
+    : document;
   const clips = shouldEvaluateClips && activeClip ? [activeClip] : undefined;
-  const evaluated = evaluateDocumentWithRigsAtTime(document, clips, playheadMs, rigPosesByRigId, {
+  const evaluated = evaluateDocumentWithRigsAtTime(baseDoc, clips, playheadMs, rigPosesByRigId, {
     exactTime: true,
   });
   return {

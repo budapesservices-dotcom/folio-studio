@@ -1,6 +1,13 @@
 import type { DesignNode } from '../../core/document/types';
 import { scalePathNodeGeometry } from '../../core/document/vector';
 import {
+  applyMatrixToPoint,
+  composeTransformAroundPivot,
+  resolveOriginPointInBox,
+  scaleNodeHierarchy,
+  type ReferenceOriginInput,
+} from '../../core/transform';
+import {
   areSnapGuidesEqual,
   getNodeWorldGeometry,
   getWorldBounds,
@@ -166,7 +173,13 @@ export function resizeNodes(
   handle: ResizeHandle,
   dx: number,
   dy: number,
-  options: { uniformScale?: boolean; fromCenter?: boolean; constrainAspect?: boolean } = {},
+  options: {
+    uniformScale?: boolean;
+    fromCenter?: boolean;
+    constrainAspect?: boolean;
+    origin?: ReferenceOriginInput;
+    pivot?: { x: number; y: number };
+  } = {},
 ): DesignNode[] {
   const minimum = 8;
   const safeBoundsW = Math.max(1, bounds.width);
@@ -182,6 +195,56 @@ export function resizeNodes(
 
   const isCorner = handle === 'nw' || handle === 'ne' || handle === 'se' || handle === 'sw';
   const lockAspect = isCorner || Boolean(options.uniformScale) || Boolean(options.constrainAspect);
+  const explicitPivot =
+    options.pivot ??
+    (options.origin ? resolveOriginPointInBox(bounds, options.origin) : null);
+  const useAnchoredOrigin = Boolean(options.fromCenter || explicitPivot);
+  const pivotX = options.fromCenter ? centerX : (explicitPivot?.x ?? centerX);
+  const pivotY = options.fromCenter ? centerY : (explicitPivot?.y ?? centerY);
+
+  if (useAnchoredOrigin && explicitPivot && !options.fromCenter) {
+    // Anchor scaling/resizing around the chosen 9-point Reference Origin (or custom pivot)
+    const handleX = handle.includes('e')
+      ? bounds.x + bounds.width
+      : handle.includes('w')
+        ? bounds.x
+        : centerX;
+    const handleY = handle.includes('s')
+      ? bounds.y + bounds.height
+      : handle.includes('n')
+        ? bounds.y
+        : centerY;
+    const distX = handleX - pivotX;
+    const distY = handleY - pivotY;
+    const rawScaleX = Math.abs(distX) > 1e-3 ? (distX + dx) / distX : 1;
+    const rawScaleY = Math.abs(distY) > 1e-3 ? (distY + dy) / distY : 1;
+    const minimumScaleX = minW / safeBoundsW;
+    const minimumScaleY = minH / safeBoundsH;
+    let sx = handle.includes('e') || handle.includes('w') ? Math.max(minimumScaleX, rawScaleX) : 1;
+    let sy = handle.includes('n') || handle.includes('s') ? Math.max(minimumScaleY, rawScaleY) : 1;
+    if (lockAspect) {
+      const minUniform = Math.max(minimumScaleX, minimumScaleY);
+      const chosen =
+        handle === 'n' || handle === 's'
+          ? sy
+          : handle === 'e' || handle === 'w'
+            ? sx
+            : Math.abs(sx - 1) >= Math.abs(sy - 1)
+              ? sx
+              : sy;
+      const uniform = Math.max(minUniform, chosen);
+      sx = uniform;
+      sy = uniform;
+    }
+    return scaleNodeHierarchy(nodes, bounds, {
+      scaleX: sx,
+      scaleY: sy,
+      pivot: { x: pivotX, y: pivotY },
+      scaleVisualProps: Boolean(options.uniformScale),
+      minDimension: minimum,
+    });
+  }
+
   const multiplier = options.fromCenter ? 2 : 1;
 
   if (lockAspect) {
@@ -246,6 +309,21 @@ export function resizeNodes(
 
   const scaleX = (right - left) / safeBoundsW;
   const scaleY = (bottom - top) / safeBoundsH;
+
+  if (options.uniformScale) {
+    // Scale Tool (K): scale entire selected hierarchy (positions, sizes, nested frames,
+    // Stack/Grid gap & padding, fontSize, radii, strokeWidth, vector paths) as one unit.
+    const anchorX = Math.abs(scaleX - 1) > 1e-6 ? (left - bounds.x * scaleX) / (1 - scaleX) : centerX;
+    const anchorY = Math.abs(scaleY - 1) > 1e-6 ? (top - bounds.y * scaleY) / (1 - scaleY) : centerY;
+    return scaleNodeHierarchy(nodes, bounds, {
+      scaleX,
+      scaleY,
+      pivot: { x: anchorX, y: anchorY },
+      scaleVisualProps: true,
+      minDimension: minimum,
+    });
+  }
+
   const fontScale =
     !lockAspect && (handle === 'e' || handle === 'w')
       ? scaleX
@@ -285,9 +363,7 @@ export function resizeNodes(
         style: {
           ...node.style,
           radius: node.style.radius === undefined ? undefined : roundGeom(node.style.radius * fontScale),
-          strokeWidth: options.uniformScale
-            ? Math.max(0, roundGeom(node.style.strokeWidth * fontScale))
-            : node.style.strokeWidth,
+          strokeWidth: node.style.strokeWidth,
         },
       };
     }
@@ -299,9 +375,7 @@ export function resizeNodes(
         y,
         width,
         height,
-        style: options.uniformScale
-          ? { ...node.style, strokeWidth: Math.max(0, roundGeom(node.style.strokeWidth * fontScale)) }
-          : node.style,
+        style: node.style,
       };
     }
 
@@ -312,7 +386,7 @@ export function resizeNodes(
         y,
         width,
         height,
-        options.uniformScale ? fontScale : undefined,
+        undefined,
       );
     }
 
@@ -322,29 +396,29 @@ export function resizeNodes(
 
 /**
  * Rotates one or more layers around a shared world pivot point, orbiting each
- * layer's center around the pivot while incrementing its rotation angle cleanly.
+ * layer's center around the pivot while incrementing its rotation angle cleanly
+ * using the Unified Transform Kernel.
  */
 export function rotateNodesAroundPivot(
   nodes: readonly DesignNode[],
   deltaDeg: number,
   pivot: { x: number; y: number },
 ): DesignNode[] {
-  const rad = (deltaDeg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
+  const orbitMatrix = composeTransformAroundPivot({
+    pivotX: pivot.x,
+    pivotY: pivot.y,
+    rotationDeg: deltaDeg,
+  });
 
   return nodes.map((node) => {
     const cx = node.x + node.width / 2;
     const cy = node.y + node.height / 2;
-    const relX = cx - pivot.x;
-    const relY = cy - pivot.y;
-    const nextCx = pivot.x + relX * cos - relY * sin;
-    const nextCy = pivot.y + relX * sin + relY * cos;
+    const nextCenter = applyMatrixToPoint(orbitMatrix, { x: cx, y: cy });
     const nextRotation = Math.round((((node.rotation || 0) + deltaDeg) % 360) * 10) / 10;
     return {
       ...node,
-      x: Math.round((nextCx - node.width / 2) * 100) / 100,
-      y: Math.round((nextCy - node.height / 2) * 100) / 100,
+      x: Math.round((nextCenter.x - node.width / 2) * 100) / 100,
+      y: Math.round((nextCenter.y - node.height / 2) * 100) / 100,
       rotation: nextRotation,
     };
   });

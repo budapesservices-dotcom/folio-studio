@@ -96,35 +96,27 @@ export const STUDIO_COLOR_SWATCHES: readonly { readonly name: string; readonly h
   { name: 'Rose', hex: '#F43F5E' },
 ]);
 
-const ORIGIN_FACTORS: Record<TransformOriginAnchor, { readonly fx: number; readonly fy: number }> = {
-  tl: { fx: 0, fy: 0 },
-  tc: { fx: 0.5, fy: 0 },
-  tr: { fx: 1, fy: 0 },
-  ml: { fx: 0, fy: 0.5 },
-  c: { fx: 0.5, fy: 0.5 },
-  mr: { fx: 1, fy: 0.5 },
-  bl: { fx: 0, fy: 1 },
-  bc: { fx: 0.5, fy: 1 },
-  br: { fx: 1, fy: 1 },
-};
+import {
+  computePositionPatchForReferenceOrigin,
+  computeResizePatchForReferenceOrigin,
+  computeRotationPatchForReferenceOrigin,
+  getAnchorCoordinatesForOrigin,
+  getReferenceOriginFactors,
+} from '../../core/transform';
 
 export function getOriginFactors(origin: TransformOriginAnchor): { readonly fx: number; readonly fy: number } {
-  return ORIGIN_FACTORS[origin];
+  return getReferenceOriginFactors(origin, 'top-left');
 }
 
 /**
  * Returns the displayed X/Y coordinates of a node relative to the chosen 9-point
- * Illustrator/CorelDRAW reference origin (e.g. Top-Left, Center, Bottom-Right).
+ * reference origin via FOLIO's Unified Transform Kernel.
  */
 export function getAnchorCoordinates(
   node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height'>,
   origin: TransformOriginAnchor,
 ): { readonly x: number; readonly y: number } {
-  const { fx, fy } = ORIGIN_FACTORS[origin];
-  return {
-    x: Math.round((node.x + node.width * fx) * 100) / 100,
-    y: Math.round((node.y + node.height * fy) * 100) / 100,
-  };
+  return getAnchorCoordinatesForOrigin(node, origin);
 }
 
 /** Converts an edited reference-origin X or Y coordinate back into top-left node x/y. */
@@ -134,34 +126,32 @@ export function computePositionPatchForOrigin(
   axis: 'x' | 'y',
   referenceValue: number,
 ): Partial<Pick<DesignNode, 'x' | 'y'>> {
-  const { fx, fy } = ORIGIN_FACTORS[origin];
-  if (axis === 'x') {
-    return { x: Math.round((referenceValue - node.width * fx) * 100) / 100 };
-  }
-  return { y: Math.round((referenceValue - node.height * fy) * 100) / 100 };
+  return computePositionPatchForReferenceOrigin(node, origin, axis, referenceValue);
 }
 
 /**
  * Computes `{ x, y, width, height }` when resizing a node so the selected 9-point
- * reference origin stays pinned in place (just like Illustrator Transform & CorelDRAW).
+ * reference origin stays pinned in world space (even when rotated).
  */
 export function computeResizePatchForOrigin(
-  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height'>,
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height'> & { readonly rotation?: number },
   origin: TransformOriginAnchor,
   nextWidth: number,
   nextHeight: number,
 ): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
-  const { fx, fy } = ORIGIN_FACTORS[origin];
-  const anchorX = node.x + node.width * fx;
-  const anchorY = node.y + node.height * fy;
-  const safeW = Math.max(1, nextWidth);
-  const safeH = Math.max(1, nextHeight);
-  return {
-    x: Math.round((anchorX - safeW * fx) * 100) / 100,
-    y: Math.round((anchorY - safeH * fy) * 100) / 100,
-    width: Math.round(safeW * 100) / 100,
-    height: Math.round(safeH * 100) / 100,
-  };
+  return computeResizePatchForReferenceOrigin(node, origin, nextWidth, nextHeight, node.rotation ?? 0);
+}
+
+/**
+ * Computes `{ x, y, rotation }` when rotating a node around its selected 9-point
+ * reference origin so the origin stays pinned in world space.
+ */
+export function computeRotationPatchForOrigin(
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'rotation'>,
+  origin: TransformOriginAnchor,
+  nextRotationDeg: number,
+): { readonly x: number; readonly y: number; readonly rotation: number } {
+  return computeRotationPatchForReferenceOrigin(node, node.rotation || 0, nextRotationDeg, origin);
 }
 
 /**

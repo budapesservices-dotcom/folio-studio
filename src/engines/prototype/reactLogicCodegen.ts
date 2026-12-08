@@ -24,7 +24,7 @@ import { emitReactLogicRunTriggerHelpersLines } from './reactLogicRuntimeHelpers
 import { parseSetLayerActionsConfig } from './setLayerActions';
 
 export const REACT_LOGIC_OVERRIDE_TYPE =
-  '{ visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }';
+  '{ visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; transformOrigin?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }';
 
 export const REACT_LOGIC_EVENT_KIND_UNION =
   '"click" | "double-click" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop"';

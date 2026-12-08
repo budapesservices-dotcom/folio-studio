@@ -1,5 +1,5 @@
 import type { ComponentInstanceNode, DesignNode, DrawMaskMode, VectorShapeMeta } from '../../core/document/types';
-import { expandSelectedLayerIds, getEffectiveLayerStates } from '../../core/document/layers';
+import { expandSelectedLayerIds, getEffectiveLayerStates, isAutoLayoutContainerNode } from '../../core/document/layers';
 import type { SelectSimilarCriterion } from '../../core/document/selectionQueries';
 import { detachComponentInstanceWithAnimations } from '../../core/document/components';
 import { getActiveDocument } from '../../core/document/project';
@@ -140,8 +140,8 @@ export function useSelectionAndVectorActions({
         ? liveNodes.find((n) => n.id === nextNode.parentId)
         : undefined;
       const affectsAutoLayout =
-        Boolean(nextNode.layout && nextNode.layout.mode !== 'none') ||
-        Boolean(parentInLive?.layout && parentInLive.layout.mode !== 'none');
+        isAutoLayoutContainerNode(nextNode) ||
+        isAutoLayoutContainerNode(parentInLive);
       if (affectsAutoLayout && liveNodes.length > 0) {
         const patchedNodes = liveNodes.map((n) => (n.id === nextNode.id ? nextNode : n));
         const activeTokens = getProjectDesignTokens(

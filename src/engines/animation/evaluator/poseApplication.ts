@@ -10,6 +10,14 @@ import {
 } from '../../../core/document/styling';
 import { scalePathNodeGeometry } from '../../../core/document/vector';
 import { applyMorphGeometryToDesignNode } from '../../../core/document/pathMorph';
+import {
+  IDENTITY_MATRIX,
+  applyHierarchicalTransformToNodeBounds,
+  buildHierarchicalDeltaMatrix,
+  isIdentityMatrix,
+  multiplyMatrices,
+  type Matrix2D,
+} from '../../../core/transform';
 import type { AnimatedNodePose } from '../runtimeContracts';
 import {
   collectAffectedNodeIndices,
@@ -18,11 +26,28 @@ import {
 import { clamp, roundTo2, roundTo3 } from './math';
 
 /**
+ * Tracks node arrays produced by Motion/Rig pose evaluation so Canvas scene data
+ * never feeds animated visual transforms back into the Auto-Layout solver (preventing
+ * Auto-Layout from resetting or clamping motion across Flex/Grid gaps).
+ */
+const motionEvaluatedNodeArrays = new WeakSet<readonly DesignNode[]>();
+
+export function markMotionEvaluatedNodes(nodes: readonly DesignNode[]): void {
+  motionEvaluatedNodeArrays.add(nodes);
+}
+
+export function isMotionEvaluatedNodes(nodes: readonly DesignNode[]): boolean {
+  return motionEvaluatedNodeArrays.has(nodes);
+}
+
+/**
  * Applies evaluated poses as a pure non-destructive visual overlay onto a FolioDocument
  * for live Main Canvas playback and scrubbing without mutating canonical AST state.
  *
- * Uses WeakMap-cached `PreparedTransformHierarchy` so static subtrees are skipped
- * in O(1) without per-frame map/ancestor allocations.
+ * Uses FOLIO's Unified Transform Kernel (`src/core/transform`) for deterministic
+ * parent -> child 2D affine matrix composition (translate, rotate, scale, and 9-point
+ * Reference Origin) across arbitrary nesting depths, plus WeakMap-cached
+ * `PreparedTransformHierarchy` so static subtrees are skipped in O(1).
  */
 export function applyAnimatedPosesToDocument(
   document: FolioDocument,
@@ -46,20 +71,19 @@ export function applyAnimatedPosesToDocument(
     const pose = poses[node.id];
     const ancestors = hierarchy.ancestorsByNodeId.get(node.id);
 
-    // Nearest animated ancestor provides inherited world displacement & frame rotation/opacity
-    let inheritedDx = 0;
-    let inheritedDy = 0;
-    let inheritedRotDelta = 0;
+    // Compose ALL animated ancestors outermost -> direct parent using 2D affine matrices.
+    // Handles parent translate, rotate, scale, 9-point Reference Origin, and multi-level nesting.
+    let ancestorDeltaMatrix: Matrix2D = IDENTITY_MATRIX;
+    let ancestorHasScaleOrRot = false;
+    let ancestorEffectiveScale = 1;
     let inheritedOpacityMul = 1;
-    let orbitOriginX = 0;
-    let orbitOriginY = 0;
-    let hasOrbit = false;
 
     if (ancestors) {
-      for (let a = 0; a < ancestors.length; a += 1) {
+      for (let a = ancestors.length - 1; a >= 0; a -= 1) {
         const anc = ancestors[a];
         const ancPose = poses[anc.id];
         if (!ancPose) continue;
+
         const ancW = ancPose.width !== undefined ? Math.max(1, roundTo2(ancPose.width)) : anc.width;
         const ancH = ancPose.height !== undefined ? Math.max(1, roundTo2(ancPose.height)) : anc.height;
         const ancX = ancPose.motionPathCenterX !== undefined
@@ -68,24 +92,39 @@ export function applyAnimatedPosesToDocument(
         const ancY = ancPose.motionPathCenterY !== undefined
           ? roundTo2(ancPose.motionPathCenterY - ancH / 2)
           : ancPose.y;
-        if (inheritedDx === 0 && ancX !== undefined) {
-          inheritedDx = ancX - anc.x;
-        }
-        if (inheritedDy === 0 && ancY !== undefined) {
-          inheritedDy = ancY - anc.y;
-        }
+        const ancDx = ancX !== undefined ? ancX - anc.x : 0;
+        const ancDy = ancY !== undefined ? ancY - anc.y : 0;
+
         const ancEffectiveRot = ancPose.motionPathAutoOrient && ancPose.motionPathRotationDeg !== undefined
-          ? roundTo2(ancPose.motionPathRotationDeg + (ancPose.rotation !== undefined ? ancPose.rotation - (anc.rotation || 0) : 0))
+          ? roundTo2(
+              ancPose.motionPathRotationDeg +
+                (ancPose.rotation !== undefined ? ancPose.rotation - (anc.rotation || 0) : 0),
+            )
           : ancPose.rotation;
-        if (!hasOrbit && anc.type !== 'group' && ancEffectiveRot !== undefined) {
-          const dRot = ancEffectiveRot - (anc.rotation || 0);
-          if (Math.abs(dRot) > 0.001) {
-            inheritedRotDelta = dRot;
-            orbitOriginX = (ancX ?? anc.x) + ancW / 2;
-            orbitOriginY = (ancY ?? anc.y) + ancH / 2;
-            hasOrbit = true;
-          }
+        const ancRotDelta =
+          anc.type !== 'group' && ancEffectiveRot !== undefined
+            ? ancEffectiveRot - (anc.rotation || 0)
+            : 0;
+        const ancScale = ancPose.scale !== undefined ? ancPose.scale : 1;
+
+        if (Math.abs(ancScale - 1) > 1e-4 || Math.abs(ancRotDelta) > 1e-3) {
+          ancestorHasScaleOrRot = true;
         }
+        ancestorEffectiveScale *= ancScale;
+
+        const stepMatrix = buildHierarchicalDeltaMatrix({
+          baseBounds: { x: anc.x, y: anc.y, width: ancW, height: ancH },
+          translateX: ancDx,
+          translateY: ancDy,
+          rotationDeltaDeg: ancRotDelta,
+          scaleX: ancScale,
+          scaleY: ancScale,
+          origin: anc.transformOrigin ?? 'center',
+        });
+        if (!isIdentityMatrix(stepMatrix)) {
+          ancestorDeltaMatrix = multiplyMatrices(ancestorDeltaMatrix, stepMatrix);
+        }
+
         if (ancPose.opacity !== undefined) {
           const baseAncOp = anc.opacity > 0.001 ? anc.opacity : 1;
           inheritedOpacityMul *= clamp(ancPose.opacity, 0, 1) / baseAncOp;
@@ -94,55 +133,74 @@ export function applyAnimatedPosesToDocument(
     }
 
     const hasInheritedTransform =
-      inheritedDx !== 0 || inheritedDy !== 0 || hasOrbit || Math.abs(inheritedOpacityMul - 1) > 0.001;
+      !isIdentityMatrix(ancestorDeltaMatrix) || Math.abs(inheritedOpacityMul - 1) > 0.001;
     if (!pose && !hasInheritedTransform) continue;
 
     const baseWidth = pose?.width !== undefined ? Math.max(1, roundTo2(pose.width)) : node.width;
     const baseHeight = pose?.height !== undefined ? Math.max(1, roundTo2(pose.height)) : node.height;
-    let baseX = pose?.motionPathCenterX !== undefined
-      ? roundTo2(pose.motionPathCenterX - baseWidth / 2)
+    const childHasExplicitPos =
+      pose?.motionPathCenterX !== undefined ||
+      pose?.motionPathCenterY !== undefined ||
+      pose?.x !== undefined ||
+      pose?.y !== undefined;
+
+    const localDx = pose?.motionPathCenterX !== undefined
+      ? roundTo2(pose.motionPathCenterX - baseWidth / 2 - node.x)
       : pose?.x !== undefined
-        ? pose.x
-        : roundTo2(node.x + inheritedDx);
-    let baseY = pose?.motionPathCenterY !== undefined
-      ? roundTo2(pose.motionPathCenterY - baseHeight / 2)
+        ? pose.x - node.x
+        : 0;
+    const localDy = pose?.motionPathCenterY !== undefined
+      ? roundTo2(pose.motionPathCenterY - baseHeight / 2 - node.y)
       : pose?.y !== undefined
-        ? pose.y
-        : roundTo2(node.y + inheritedDy);
+        ? pose.y - node.y
+        : 0;
 
-    // Orbit un-keyed child center around animated rotated Frame parent's center to match CSS DOM nesting
-    if (
-      hasOrbit &&
-      pose?.motionPathCenterX === undefined &&
-      pose?.motionPathCenterY === undefined &&
-      pose?.x === undefined &&
-      pose?.y === undefined
-    ) {
-      const childCx = baseX + baseWidth / 2;
-      const childCy = baseY + baseHeight / 2;
-      const rad = (inheritedRotDelta * Math.PI) / 180;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      const relX = childCx - orbitOriginX;
-      const relY = childCy - orbitOriginY;
-      const rotatedCx = orbitOriginX + relX * cos - relY * sin;
-      const rotatedCy = orbitOriginY + relX * sin + relY * cos;
-      baseX = roundTo2(rotatedCx - baseWidth / 2);
-      baseY = roundTo2(rotatedCy - baseHeight / 2);
-    }
-
-    const scale = pose?.scale ?? 1;
-    const scaledWidth = scale !== 1 ? Math.max(1, roundTo2(baseWidth * scale)) : baseWidth;
-    const scaledHeight = scale !== 1 ? Math.max(1, roundTo2(baseHeight * scale)) : baseHeight;
-    const centeredX = scale !== 1 ? roundTo2(baseX + (baseWidth - scaledWidth) / 2) : baseX;
-    const centeredY = scale !== 1 ? roundTo2(baseY + (baseHeight - scaledHeight) / 2) : baseY;
-
-    const effectiveRotation =
+    const childHasExplicitRot =
+      (pose?.motionPathAutoOrient && pose.motionPathRotationDeg !== undefined) ||
+      pose?.rotation !== undefined;
+    const childOwnRot =
       pose?.motionPathAutoOrient && pose.motionPathRotationDeg !== undefined
-        ? roundTo2(pose.motionPathRotationDeg + (pose.rotation !== undefined ? pose.rotation - (node.rotation || 0) : 0))
+        ? roundTo2(
+            pose.motionPathRotationDeg +
+              (pose.rotation !== undefined ? pose.rotation - (node.rotation || 0) : 0),
+          )
         : pose?.rotation !== undefined
           ? pose.rotation
-          : roundTo2((node.rotation || 0) + (hasOrbit ? inheritedRotDelta : 0));
+          : (node.rotation || 0);
+
+    const localScale = pose?.scale ?? 1;
+
+    // When a child has explicit world x/y keyframes and ancestors ONLY translated (no parent
+    // scale or rotation), preserve the child's explicit world x/y coordinate (preventing double
+    // translation when parent & child were keyed together). When any ancestor scales or rotates,
+    // compose the full 2D affine hierarchy so parent scale/rotate/origin inherit deterministically.
+    const effectiveAncestorMatrix: Matrix2D =
+      childHasExplicitPos && !ancestorHasScaleOrRot ? IDENTITY_MATRIX : ancestorDeltaMatrix;
+
+    const hierarchical = applyHierarchicalTransformToNodeBounds({
+      baseBounds: { x: node.x, y: node.y, width: node.width, height: node.height },
+      baseRotationDeg: node.rotation || 0,
+      ancestorDeltaMatrix: effectiveAncestorMatrix,
+      localTranslateX: localDx,
+      localTranslateY: localDy,
+      localWidth: baseWidth,
+      localHeight: baseHeight,
+      localRotationDeg: childOwnRot,
+      localScaleX: localScale,
+      localScaleY: localScale,
+      origin: node.transformOrigin ?? 'center',
+    });
+
+    const centeredX = hierarchical.x;
+    const centeredY = hierarchical.y;
+    const scaledWidth = hierarchical.width;
+    const scaledHeight = hierarchical.height;
+    const totalVisualScale = Math.abs(
+      (childHasExplicitPos && !ancestorHasScaleOrRot ? localScale : localScale * ancestorEffectiveScale),
+    );
+    const effectiveRotation = childHasExplicitRot && !ancestorHasScaleOrRot
+      ? childOwnRot
+      : hierarchical.rotation;
     const effectiveOpacity =
       pose?.opacity !== undefined
         ? roundTo3(clamp(pose.opacity, 0, 1))
@@ -181,9 +239,44 @@ export function applyAnimatedPosesToDocument(
       }
     } else if (node.type === 'path' && (scaledWidth !== node.width || scaledHeight !== node.height)) {
       nextNode = {
-        ...scalePathNodeGeometry(node, centeredX, centeredY, scaledWidth, scaledHeight),
+        ...scalePathNodeGeometry(
+          node,
+          centeredX,
+          centeredY,
+          scaledWidth,
+          scaledHeight,
+          Math.abs(totalVisualScale - 1) > 1e-3 ? totalVisualScale : undefined,
+        ),
         rotation: basePatch.rotation,
         opacity: basePatch.opacity,
+      };
+    } else if (
+      node.type === 'text' &&
+      Math.abs(ancestorEffectiveScale - 1) > 1e-3 &&
+      !pose?.width &&
+      !pose?.height
+    ) {
+      nextNode = {
+        ...node,
+        ...basePatch,
+        style: {
+          ...node.style,
+          fontSize: Math.max(4, roundTo2(node.style.fontSize * totalVisualScale)),
+        },
+      };
+    } else if (
+      (node.type === 'rect' || node.type === 'frame') &&
+      Math.abs(ancestorEffectiveScale - 1) > 1e-3 &&
+      pose?.radius === undefined &&
+      node.style.radius !== undefined
+    ) {
+      nextNode = {
+        ...node,
+        ...basePatch,
+        style: {
+          ...node.style,
+          radius: roundTo2(node.style.radius * totalVisualScale),
+        },
       };
     } else {
       nextNode = { ...node, ...basePatch } as DesignNode;
@@ -357,6 +450,7 @@ export function applyAnimatedPosesToDocument(
   }
 
   if (!nextNodes) return document;
+  markMotionEvaluatedNodes(nextNodes);
   return {
     ...document,
     nodes: nextNodes,

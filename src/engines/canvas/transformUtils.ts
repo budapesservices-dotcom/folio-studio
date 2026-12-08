@@ -1,5 +1,6 @@
 import type { DesignNode } from '../../core/document/types';
 import { isContainerNode } from '../../core/document/layers';
+import { resolveOriginPointInBox } from '../../core/transform';
 import { computeCanvasTiltTransformProps } from '../effects3d';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 
@@ -179,18 +180,21 @@ export function cssTransformToSvgTransform(
  * When an override is explicitly cleared (`""` or `"none"`), returns `undefined`.
  */
 export function resolveNodeRuntimeSvgTransform(
-  node: Pick<DesignNode, 'id' | 'x' | 'y' | 'width' | 'height'>,
+  node: Pick<DesignNode, 'id' | 'x' | 'y' | 'width' | 'height' | 'transformOrigin'>,
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
   overrideIdPrefix = '',
 ): string | undefined {
   if (!nodeOverrides) return undefined;
   const key = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
-  const raw = nodeOverrides[key]?.transform;
+  const override = nodeOverrides[key];
+  const raw = override?.transform;
   if (!raw) return undefined;
+  const origin = override?.transformOrigin ?? node.transformOrigin ?? 'center';
+  const pivot = resolveOriginPointInBox(node, origin);
   return cssTransformToSvgTransform(
     raw,
-    node.x + node.width / 2,
-    node.y + node.height / 2,
+    pivot.x,
+    pivot.y,
     node.width,
     node.height,
   );
@@ -200,12 +204,12 @@ export function resolveNodeRuntimeSvgTransform(
  * Computes the effective SVG transform for a node (visual artwork or clip-mask silhouette).
  * Matches CSS inline `style.transform` semantics used in Live Preview and React export:
  * - When a non-empty runtime `transform` override is active, it governs the node's transform
- *   around its center (preventing double-rotation with static `node.rotation`).
+ *   around its active Reference Origin (preventing double-rotation with static `node.rotation`).
  * - When no runtime `transform` override is active (or it was cleared back to `""`),
  *   the node cleanly falls back to its static `node.rotation`.
  */
 export function resolveNodeEffectiveSvgTransform(
-  node: Pick<DesignNode, 'id' | 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation'>,
+  node: Pick<DesignNode, 'id' | 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>,
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
   overrideIdPrefix = '',
 ): { readonly svgTransform: string | undefined; readonly hasOverrideTransform: boolean } {

@@ -9,6 +9,8 @@ import type {
   TrimPathMode,
   VisualEffect,
 } from '../../core/document/types';
+import { isAutoLayoutContainerNode } from '../../core/document/layers';
+import { toCssTransformOrigin } from '../../core/transform';
 import { getProjectDesignTokens } from '../../core/document/tokens';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import {
@@ -716,7 +718,7 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
       const dominantEasing = useDenseWrapperLinear ? 'linear' : pickDominantEasing(wrapperTracks);
 
       // Determine whether this node has static constraint centering that must be preserved in transform
-      const parentIsAutoLayout = Boolean(directParent?.layout && directParent.layout.mode !== 'none');
+      const parentIsAutoLayout = isAutoLayoutContainerNode(directParent);
       const isOutOfFlowInAutoLayout =
         parentIsAutoLayout &&
         (node.layoutChild?.position === 'absolute' || node.layoutChild?.position === 'fixed');
@@ -1226,8 +1228,11 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
           willChangeParts,
         });
       } else {
+        const originRule = node.transformOrigin
+          ? ` transform-origin: ${toCssTransformOrigin(node.transformOrigin)};`
+          : '';
         lines.push(
-          `.${playClass} ${attrSelector}, ${attrSelector}.${playClass} { animation: ${animSpec}; will-change: ${willChangeParts.join(', ')}; }`,
+          `.${playClass} ${attrSelector}, ${attrSelector}.${playClass} { animation: ${animSpec}; will-change: ${willChangeParts.join(', ')};${originRule} }`,
         );
         lines.push(
           `.${playClass}--reverse ${attrSelector}, ${attrSelector}.${playClass}--reverse { animation-direction: reverse; }`,

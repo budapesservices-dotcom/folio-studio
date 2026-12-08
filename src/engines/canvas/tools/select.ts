@@ -1,6 +1,7 @@
 import { expandSelectedLayerIds, getCanvasClickSelectionIds } from '../../../core/document/layers';
 import { classifyNodeChange } from '../../../core/document/nodeChanges';
 import type { DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
+import { resolveOriginPointInBox } from '../../../core/transform';
 import {
   deleteAnchorPoint,
   normalizePathNode,
@@ -386,12 +387,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
       }
 
-      // Corner rotation zone (orbits around shared selection pivot or custom pivot!)
+      // Corner rotation zone (orbits around custom pivot, active 9-point Reference Origin, or bounds center)
       if (event.rotateHandle && context.selectionBounds && context.selectedNodes.length) {
-        const pivot = context.customPivot ?? {
-          x: context.selectionBounds.x + context.selectionBounds.width / 2,
-          y: context.selectionBounds.y + context.selectionBounds.height / 2,
-        };
+        const singleSelected = context.selectedNodes.length === 1 ? context.selectedNodes[0] : null;
+        const pivot =
+          context.customPivot ??
+          resolveOriginPointInBox(
+            context.selectionBounds,
+            singleSelected?.transformOrigin ?? 'center',
+          );
         const startAngle = computeAngleDeg(pivot, event.point);
         const rotatingNodes = resolveTransformScopeNodes(
           context.selectedNodeIds,
@@ -831,6 +835,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           excludeIds: session.ids,
           previousLock: bypassSnap ? null : session.snapLock,
         });
+        const singleSelectedRoot =
+          context.selectedNodes.length === 1 ? context.selectedNodes[0] : null;
+        const activePivot = context.customPivot ?? undefined;
+        const altOrigin =
+          event.altKey && !activePivot && singleSelectedRoot?.transformOrigin
+            ? singleSelectedRoot.transformOrigin
+            : undefined;
         const resizedRaw = resizeNodes(
           session.nodes,
           session.bounds,
@@ -839,8 +850,10 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           snappedResize.dy,
           {
             uniformScale: Boolean(session.uniformScale),
-            fromCenter: event.altKey,
+            fromCenter: event.altKey && !altOrigin && !activePivot,
             constrainAspect: event.shiftKey || nodeLocksAspect,
+            ...(activePivot ? { pivot: activePivot } : {}),
+            ...(altOrigin ? { origin: altOrigin } : {}),
           },
         );
         const affectsWidth = session.handle !== 'n' && session.handle !== 's';

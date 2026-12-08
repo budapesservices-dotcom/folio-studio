@@ -474,13 +474,17 @@ function convertFreeformFrameSubtree(
       containerBounds.y + containerBounds.height + tolerancePx;
 
   // Regime 1: All items already inside Frame bounds (do not shift anything)
-  // Regime 2: Empty Frame (or prior 1-item drop also outside) receiving cohesive external composition
-  // Regime 3: Frame already has anchored child(ren) inside + new object(s) arriving from outside
+  // Regime 2: Strictly EMPTY Frame (`existingFlowChildren.length === 0`) receiving cohesive external composition
+  // Regime 3: Frame already has existing child(ren) + new object(s) arriving from outside
+  //           Existing children are NEVER shifted — even if an existing child sits partially or fully outside Frame bounds.
   const isWholeCompositionFromOutside =
-    options.allowOutsideTranslation && !isVisuallyInsideFrame && !existingInsideFrame;
+    options.allowOutsideTranslation &&
+    !isVisuallyInsideFrame &&
+    existingFlowChildren.length === 0;
   const isIncrementalOutsideDrop =
     options.allowOutsideTranslation &&
     !isVisuallyInsideFrame &&
+    existingFlowChildren.length > 0 &&
     existingInsideFrame &&
     enteringFlowChildren.length > 0;
 

@@ -35,6 +35,8 @@ export interface PrototypeNodeOverride {
   stroke?: string;
   opacity?: number;
   transform?: string;
+  /** Optional 9-point CSS transform-origin (e.g. "0% 0%", "50% 50%", or ReferenceOrigin). */
+  transformOrigin?: string;
   imageUrl?: string;
   disabled?: boolean;
   variantSelection?: Record<string, string>;

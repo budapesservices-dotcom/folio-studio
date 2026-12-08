@@ -34,6 +34,8 @@ import type {
   VectorSubpath,
 } from './vector';
 
+import type { ReferenceOrigin } from '../../transform/types';
+
 export interface NodeBase {
   id: string;
   name: string;
@@ -42,6 +44,8 @@ export interface NodeBase {
   width: number;
   height: number;
   rotation: number;
+  /** Optional 9-point Reference Origin governing transforms, scaling, rotation, animation, and CSS transform-origin. */
+  transformOrigin?: ReferenceOrigin;
   opacity: number;
   visible: boolean;
   locked: boolean;

@@ -8,6 +8,11 @@ import type {
   LogicNode,
 } from '../../core/document/types';
 import { getEffectiveLayerStates, getLayerRenderOrder, type EffectiveLayerState } from '../../core/document/layers';
+import {
+  normalizeReferenceOrigin,
+  toCssTransformOrigin,
+  type ReferenceOrigin,
+} from '../../core/transform';
 import { DocumentArtworkContent } from '../../engines/canvas/artwork';
 import { hitTestNodesAtPoint } from '../../engines/canvas/hitTest';
 import {
@@ -25,7 +30,15 @@ import {
   serializeVisualTransformToCss,
   SET_LAYER_ACTIONS_FIELD,
   type PrototypeNodeOverride,
+  type TransformVisualValues,
 } from '../../engines/prototype';
+import {
+  computeTransformPreviewOverlayGeometry,
+  hitTestTransformPreviewTarget,
+  solveTransformPreviewRotateDrag,
+  solveTransformPreviewScaleDrag,
+  type TransformPreviewScaleHandle,
+} from './nodeLogicTransformHandles';
 import { StudioIcon } from './StudioIcon';
 
 export interface NodeLogicTransformPreviewProps {
@@ -42,13 +55,19 @@ export interface NodeLogicTransformPreviewProps {
   onClose: () => void;
 }
 
+type PreviewDragMode =
+  | { readonly kind: 'move' }
+  | { readonly kind: 'scale'; readonly handle: TransformPreviewScaleHandle }
+  | { readonly kind: 'rotate' };
+
 interface DragSession {
   pointerId: number;
+  mode: PreviewDragMode;
   targetNode: DesignNode;
   startDocX: number;
   startDocY: number;
-  baseTranslateX: number;
-  baseTranslateY: number;
+  startValues: TransformVisualValues;
+  origin: ReferenceOrigin;
   snapLock: SnapLockState | null;
 }
 
@@ -173,12 +192,12 @@ function formatCompactCoord(value: number): string {
 }
 
 /**
- * Lightweight contextual canvas preview rendered inside Node Logic Workspace when
- * the user clicks "Set in Canvas" on a Transform node.
+ * Contextual direct-manipulation canvas preview rendered inside Node Logic Workspace
+ * when the user clicks "Set in Canvas" on a Transform node.
  *
- * Reuses Folio's existing `DocumentArtworkContent` SVG renderer, `hitTestNodesAtPoint`
- * hit-testing, and `solveTranslationSnap` smart-guide snapping engine directly —
- * identical snapping to Main/Component Canvas with zero duplicate canvas engine.
+ * Reuses Folio's `DocumentArtworkContent`, Unified Transform Kernel, `hitTestNodesAtPoint`,
+ * and `solveTranslationSnap` directly — supporting Drag Move, Drag Scale/Resize (8 handles),
+ * Drag Rotate (rotate handle), and 9-point Reference Origin with live bidirectional sync.
  */
 export function NodeLogicTransformPreview({
   document,
@@ -211,7 +230,11 @@ export function NodeLogicTransformPreview({
     return activeMultiGroup.properties.find((p) => p.id === multiActionPropId) ?? null;
   }, [activeMultiGroup, multiActionPropId]);
 
-  const commitTransformPreviewPatch = (nextTargetNodeId: string | null, nextTransform: string | null) => {
+  const commitTransformPreviewPatch = (
+    nextTargetNodeId: string | null,
+    nextTransform: string | null,
+    nextOrigin?: ReferenceOrigin | null,
+  ) => {
     if (parsedMulti.mode === 'multi' && activeMultiGroup && activeMultiProp) {
       const nextTargets = parsedMulti.config.targets.map((group) => {
         if (group.id !== activeMultiGroup.id) return group;
@@ -227,8 +250,12 @@ export function NodeLogicTransformPreview({
               }
             : {}),
           properties: group.properties.map((prop) => {
-            if (prop.id !== activeMultiProp.id || nextTransform === null) return prop;
-            return { ...prop, transform: nextTransform };
+            if (prop.id !== activeMultiProp.id) return prop;
+            return {
+              ...prop,
+              ...(nextTransform !== null ? { transform: nextTransform } : {}),
+              ...(nextOrigin !== undefined && nextOrigin !== null ? { transformOrigin: nextOrigin } : {}),
+            };
           }),
         };
       });
@@ -249,12 +276,19 @@ export function NodeLogicTransformPreview({
     if (nextTransform !== null) {
       patch.transform = nextTransform;
     }
+    if (nextOrigin !== undefined && nextOrigin !== null) {
+      patch.transformOrigin = nextOrigin;
+    }
     onUpdateNodeData(logicNode.id, patch);
   };
 
   const rawTransform = activeMultiProp
     ? (typeof activeMultiProp.transform === 'string' ? activeMultiProp.transform : '')
     : (typeof logicNode.data.transform === 'string' ? logicNode.data.transform : '');
+  const rawOrigin = activeMultiProp
+    ? activeMultiProp.transformOrigin
+    : (typeof logicNode.data.transformOrigin === 'string' ? logicNode.data.transformOrigin : undefined);
+
   const activeCss = draftCss ?? rawTransform;
   const parsed = useMemo(() => parseCssTransformForVisual(activeCss), [activeCss]);
 
@@ -286,12 +320,64 @@ export function NodeLogicTransformPreview({
     [document.nodes, targetNodeId],
   );
 
+  const effectiveOrigin: ReferenceOrigin = useMemo(
+    () => normalizeReferenceOrigin(rawOrigin ?? targetNode?.transformOrigin, 'center'),
+    [rawOrigin, targetNode?.transformOrigin],
+  );
+
   const previewOverrides = useMemo<Readonly<Record<string, PrototypeNodeOverride>> | undefined>(() => {
     if (!targetNode || !activeCss.trim() || activeCss.trim().toLowerCase() === 'none') return undefined;
     return {
-      [targetNode.id]: { transform: activeCss },
+      [targetNode.id]: {
+        transform: activeCss,
+        transformOrigin: toCssTransformOrigin(effectiveOrigin),
+      },
     };
-  }, [targetNode, activeCss]);
+  }, [targetNode, activeCss, effectiveOrigin]);
+
+  const overlayGeom = useMemo(
+    () =>
+      targetNode
+        ? computeTransformPreviewOverlayGeometry(targetNode, parsed.values, effectiveOrigin, invZoom)
+        : null,
+    [targetNode, parsed.values, effectiveOrigin, invZoom],
+  );
+
+  const startHandleDrag = (
+    event: PointerEvent,
+    mode: PreviewDragMode,
+    pickedNode: DesignNode,
+  ) => {
+    if (!svgRef.current) return;
+    const svg = svgRef.current;
+    const docPoint = getSvgDocumentPoint(svg, event.clientX, event.clientY, document.width, document.height);
+    setInvZoom(docPoint.unitsPerPixel);
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      svg.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Synthetic or already-released pointer IDs may reject capture; drag still proceeds cleanly.
+    }
+
+    const startValues = pickedNode.id === targetNodeId
+      ? parsed.values
+      : parseCssTransformForVisual(rawTransform).values;
+
+    dragRef.current = {
+      pointerId: event.pointerId,
+      mode,
+      targetNode: pickedNode,
+      startDocX: docPoint.x,
+      startDocY: docPoint.y,
+      startValues,
+      origin: effectiveOrigin,
+      snapLock: null,
+    };
+    draftCssRef.current = null;
+    setDragging(true);
+    setGuides([]);
+  };
 
   const handlePointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || !svgRef.current) return;
@@ -299,19 +385,22 @@ export function NodeLogicTransformPreview({
     const docPoint = getSvgDocumentPoint(svg, event.clientX, event.clientY, document.width, document.height);
     setInvZoom(docPoint.unitsPerPixel);
 
-    // Check if the user grabbed the currently targeted layer at its transformed position first.
+    // Check if the user grabbed a direct Scale/Resize or Rotate handle via data attributes
+    const rawEl = event.target as Element | null;
+    const scaleHandleAttr = rawEl?.getAttribute?.('data-nl-scale-handle') as TransformPreviewScaleHandle | null;
+    if (targetNode && scaleHandleAttr) {
+      startHandleDrag(event, { kind: 'scale', handle: scaleHandleAttr }, targetNode);
+      return;
+    }
+    if (targetNode && rawEl?.getAttribute?.('data-nl-rotate-handle') === 'true') {
+      startHandleDrag(event, { kind: 'rotate' }, targetNode);
+      return;
+    }
+
+    // Check if the user grabbed the currently targeted layer at its transformed position first (rotation/scale-safe!).
     let pickedNode: DesignNode | null = null;
-    if (targetNode) {
-      const tx = parsed.values.translateX;
-      const ty = parsed.values.translateY;
-      const hitAtTranslated =
-        docPoint.x >= targetNode.x + tx
-        && docPoint.x <= targetNode.x + tx + targetNode.width
-        && docPoint.y >= targetNode.y + ty
-        && docPoint.y <= targetNode.y + ty + targetNode.height;
-      if (hitAtTranslated) {
-        pickedNode = targetNode;
-      }
+    if (targetNode && hitTestTransformPreviewTarget(docPoint, targetNode, parsed.values, effectiveOrigin)) {
+      pickedNode = targetNode;
     }
 
     if (!pickedNode) {
@@ -326,27 +415,7 @@ export function NodeLogicTransformPreview({
     }
 
     if (!pickedNode) return;
-
-    event.preventDefault();
-    event.stopPropagation();
-    svg.setPointerCapture?.(event.pointerId);
-
-    const baseVals = pickedNode.id === targetNodeId
-      ? parsed.values
-      : parseCssTransformForVisual(rawTransform).values;
-
-    dragRef.current = {
-      pointerId: event.pointerId,
-      targetNode: pickedNode,
-      startDocX: docPoint.x,
-      startDocY: docPoint.y,
-      baseTranslateX: baseVals.translateX,
-      baseTranslateY: baseVals.translateY,
-      snapLock: null,
-    };
-    draftCssRef.current = null;
-    setDragging(true);
-    setGuides([]);
+    startHandleDrag(event, { kind: 'move' }, pickedNode);
   };
 
   const handlePointerMove = (event: PointerEvent) => {
@@ -362,6 +431,37 @@ export function NodeLogicTransformPreview({
     );
     setInvZoom(current.unitsPerPixel);
 
+    if (session.mode.kind === 'scale') {
+      const nextValues = solveTransformPreviewScaleDrag({
+        targetNode: session.targetNode,
+        startValues: session.startValues,
+        origin: session.origin,
+        handle: session.mode.handle,
+        startWorldPoint: { x: session.startDocX, y: session.startDocY },
+        currentWorldPoint: current,
+        shiftKey: event.shiftKey,
+      });
+      const nextCss = serializeVisualTransformToCss(nextValues);
+      draftCssRef.current = nextCss;
+      setDraftCss(nextCss);
+      return;
+    }
+
+    if (session.mode.kind === 'rotate') {
+      const nextValues = solveTransformPreviewRotateDrag({
+        targetNode: session.targetNode,
+        startValues: session.startValues,
+        origin: session.origin,
+        startWorldPoint: { x: session.startDocX, y: session.startDocY },
+        currentWorldPoint: current,
+        shiftKey: event.shiftKey,
+      });
+      const nextCss = serializeVisualTransformToCss(nextValues);
+      draftCssRef.current = nextCss;
+      setDraftCss(nextCss);
+      return;
+    }
+
     const delta = computeVisualTransformDelta(
       { x: session.startDocX, y: session.startDocY },
       current,
@@ -369,8 +469,8 @@ export function NodeLogicTransformPreview({
 
     const snapped = solveTransformPreviewDragSnap({
       targetNode: session.targetNode,
-      baseTranslateX: session.baseTranslateX,
-      baseTranslateY: session.baseTranslateY,
+      baseTranslateX: session.startValues.translateX,
+      baseTranslateY: session.startValues.translateY,
       dragDeltaX: delta.translateX,
       dragDeltaY: delta.translateY,
       documentWidth: document.width,
@@ -388,8 +488,8 @@ export function NodeLogicTransformPreview({
     session.snapLock = snapped.nextLock;
     setGuides((prev) => (areSnapGuidesEqual(prev, snapped.guides) ? prev : snapped.guides));
 
-    const nextValues = {
-      ...parsed.values,
+    const nextValues: TransformVisualValues = {
+      ...session.startValues,
       translateX: snapped.translateX,
       translateY: snapped.translateY,
     };
@@ -404,7 +504,11 @@ export function NodeLogicTransformPreview({
     dragRef.current = null;
     setDragging(false);
     setGuides([]);
-    svgRef.current?.releasePointerCapture?.(event.pointerId);
+    try {
+      svgRef.current?.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore release errors when pointer capture was never active or already lost.
+    }
 
     const committedCss = draftCssRef.current ?? draftCss;
     draftCssRef.current = null;
@@ -420,6 +524,9 @@ export function NodeLogicTransformPreview({
   const destY = targetNode ? targetNode.y + parsed.values.translateY : 0;
   const tickHalf = 4 * invZoom;
   const markerRadius = 3.2 * invZoom;
+  const handleHalf = Math.max(3.5, 4.5 * invZoom);
+  const rotateHandleR = Math.max(4.5, 5.5 * invZoom);
+  const strokeUnit = Math.max(1, Math.min(docWidth, docHeight) * 0.003);
 
   return (
     <section
@@ -437,12 +544,12 @@ export function NodeLogicTransformPreview({
             type="button"
             class="nl-bar-btn"
             data-testid="nl-transform-preview-reset"
-            title="Reset transform delta to 0"
+            title="Reset transform delta, scale, and rotation"
             onClick={() => {
               draftCssRef.current = null;
               setDraftCss(null);
               setGuides([]);
-              commitTransformPreviewPatch(null, 'scale(1)');
+              commitTransformPreviewPatch(null, 'scale(1)', rawOrigin ? 'center' : null);
             }}
           >
             Reset
@@ -466,12 +573,16 @@ export function NodeLogicTransformPreview({
               <span class="nl-transform-preview-meta-target" title={targetNode.name}>
                 Target: <strong>{targetNode.name}</strong>
               </span>
-              <span class="nl-transform-preview-meta-hint">Shift: axis · Ctrl: free</span>
+              <span class="nl-transform-preview-meta-hint">Drag: Move · Handles: Scale · Top: Rotate</span>
             </div>
             <div class="nl-transform-preview-meta-coords">
-              <span>Start {Math.round(targetNode.x)}, {Math.round(targetNode.y)}</span>
               <span>End {formatCompactCoord(destX)}, {formatCompactCoord(destY)}</span>
               <span>Δ {formatCompactCoord(parsed.values.translateX)}, {formatCompactCoord(parsed.values.translateY)}</span>
+              <span>Rot {formatCompactCoord(parsed.values.rotate)}°</span>
+              <span>
+                Scale {formatCompactCoord(parsed.values.scaleX)}
+                {parsed.values.uniformScale ? '×' : `×${formatCompactCoord(parsed.values.scaleY)}`}
+              </span>
             </div>
           </>
         ) : (
@@ -480,7 +591,7 @@ export function NodeLogicTransformPreview({
               <span class="nl-transform-preview-meta-target">Click a layer on the preview to select</span>
             </div>
             <div class="nl-transform-preview-meta-row">
-              <span class="nl-transform-preview-meta-hint">Drag to set destination · Shift: axis · Ctrl: free move</span>
+              <span class="nl-transform-preview-meta-hint">Drag body to move · Handles to scale · Top handle to rotate</span>
             </div>
           </>
         )}
@@ -507,8 +618,8 @@ export function NodeLogicTransformPreview({
             tokens={tokens}
             nodeOverrides={previewOverrides}
           />
-          {targetNode && (
-            <g class="nl-transform-preview-guides" pointer-events="none">
+          {targetNode && overlayGeom && (
+            <g class="nl-transform-preview-guides">
               {/* Dashed outline at the original AST position */}
               <rect
                 x={targetNode.x}
@@ -517,8 +628,9 @@ export function NodeLogicTransformPreview({
                 height={targetNode.height}
                 fill="none"
                 stroke="#94A3B8"
-                stroke-width={Math.max(1, Math.min(docWidth, docHeight) * 0.003)}
+                stroke-width={strokeUnit}
                 stroke-dasharray="5 4"
+                pointer-events="none"
                 data-testid="nl-transform-ghost-origin"
               />
               {/* Vector connector line from original center to destination center */}
@@ -526,24 +638,102 @@ export function NodeLogicTransformPreview({
                 <line
                   x1={targetNode.x + targetNode.width / 2}
                   y1={targetNode.y + targetNode.height / 2}
-                  x2={targetNode.x + targetNode.width / 2 + parsed.values.translateX}
-                  y2={targetNode.y + targetNode.height / 2 + parsed.values.translateY}
+                  x2={overlayGeom.transformedCenter.x}
+                  y2={overlayGeom.transformedCenter.y}
                   stroke="#38BDF8"
-                  stroke-width={Math.max(1.5, Math.min(docWidth, docHeight) * 0.004)}
+                  stroke-width={Math.max(1.5, strokeUnit * 1.25)}
                   stroke-dasharray="4 3"
+                  pointer-events="none"
                 />
               )}
-              {/* Highlight box at the transformed destination */}
+              {/* Highlight box at the transformed destination (preserves x/y attrs & applies rotation/scale around Reference Origin) */}
               <rect
-                x={targetNode.x + parsed.values.translateX}
-                y={targetNode.y + parsed.values.translateY}
+                x={destX}
+                y={destY}
                 width={targetNode.width}
                 height={targetNode.height}
+                transform={
+                  parsed.values.rotate !== 0 ||
+                  Math.abs(parsed.values.scaleX - 1) > 0.0005 ||
+                  Math.abs(parsed.values.scaleY - 1) > 0.0005
+                    ? `translate(${overlayGeom.transformedOriginPoint.x} ${overlayGeom.transformedOriginPoint.y}) rotate(${parsed.values.rotate}) scale(${parsed.values.scaleX} ${parsed.values.uniformScale ? parsed.values.scaleX : parsed.values.scaleY}) translate(${-overlayGeom.transformedOriginPoint.x} ${-overlayGeom.transformedOriginPoint.y})`
+                    : undefined
+                }
                 fill="rgba(56, 189, 248, 0.08)"
                 stroke="#38BDF8"
-                stroke-width={Math.max(1.5, Math.min(docWidth, docHeight) * 0.004)}
+                stroke-width={Math.max(1.5, strokeUnit * 1.25)}
+                pointer-events="none"
                 data-testid="nl-transform-target-box"
               />
+              {/* Reference Origin crosshair pin */}
+              <g
+                class="nl-transform-origin-pin"
+                pointer-events="none"
+                data-testid="nl-transform-origin-pin"
+              >
+                <circle
+                  cx={overlayGeom.transformedOriginPoint.x}
+                  cy={overlayGeom.transformedOriginPoint.y}
+                  r={Math.max(3.5, 4 * invZoom)}
+                  fill="#0F172A"
+                  stroke="#F59E0B"
+                  stroke-width={Math.max(1.25, 1.5 * invZoom)}
+                />
+                <line
+                  x1={overlayGeom.transformedOriginPoint.x - 6 * invZoom}
+                  y1={overlayGeom.transformedOriginPoint.y}
+                  x2={overlayGeom.transformedOriginPoint.x + 6 * invZoom}
+                  y2={overlayGeom.transformedOriginPoint.y}
+                  stroke="#F59E0B"
+                  stroke-width={Math.max(1, 1.2 * invZoom)}
+                />
+                <line
+                  x1={overlayGeom.transformedOriginPoint.x}
+                  y1={overlayGeom.transformedOriginPoint.y - 6 * invZoom}
+                  x2={overlayGeom.transformedOriginPoint.x}
+                  y2={overlayGeom.transformedOriginPoint.y + 6 * invZoom}
+                  stroke="#F59E0B"
+                  stroke-width={Math.max(1, 1.2 * invZoom)}
+                />
+              </g>
+              {/* Rotate handle stem & interactive knob */}
+              <line
+                x1={overlayGeom.rotateStemStart.x}
+                y1={overlayGeom.rotateStemStart.y}
+                x2={overlayGeom.rotateHandlePoint.x}
+                y2={overlayGeom.rotateHandlePoint.y}
+                stroke="#38BDF8"
+                stroke-width={Math.max(1.2, 1.4 * invZoom)}
+                pointer-events="none"
+              />
+              <circle
+                cx={overlayGeom.rotateHandlePoint.x}
+                cy={overlayGeom.rotateHandlePoint.y}
+                r={rotateHandleR}
+                fill="#FFFFFF"
+                stroke="#38BDF8"
+                stroke-width={Math.max(1.5, 1.75 * invZoom)}
+                style={{ cursor: 'grab' }}
+                data-nl-rotate-handle="true"
+                data-testid="nl-transform-rotate-handle"
+              />
+              {/* 8 interactive Scale/Resize handles */}
+              {overlayGeom.scaleHandles.map(({ id, point }) => (
+                <rect
+                  key={`nl-scale-${id}`}
+                  x={point.x - handleHalf}
+                  y={point.y - handleHalf}
+                  width={handleHalf * 2}
+                  height={handleHalf * 2}
+                  rx={Math.max(1, 1.5 * invZoom)}
+                  fill="#FFFFFF"
+                  stroke="#38BDF8"
+                  stroke-width={Math.max(1.25, 1.5 * invZoom)}
+                  style={{ cursor: id === 'n' || id === 's' ? 'ns-resize' : id === 'e' || id === 'w' ? 'ew-resize' : 'nwse-resize' }}
+                  data-nl-scale-handle={id}
+                  data-testid={`nl-transform-scale-handle-${id}`}
+                />
+              ))}
             </g>
           )}
           {guides.length > 0 && (

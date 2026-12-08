@@ -211,6 +211,7 @@ export function emitScopedComponentHelperLines(options: {
       '      out.opacity = ov.opacity;',
       '    }',
       '    if (ov?.transform) out.transform = ov.transform;',
+      '    if (ov?.transformOrigin) out.transformOrigin = ov.transformOrigin;',
       '    if (opts?.allowImageBg && ov?.imageUrl) out.backgroundImage = `url(${JSON.stringify(ov.imageUrl)})`;',
       '    if (ov?.clearAnimation) out.animation = "none";',
       '    if (ov?.transitionCss) {',

@@ -30,6 +30,7 @@ import {
   isRigList,
 } from '../../document/validation';
 import { STATE_MACHINE_LIMITS } from '../../document/stateMachineModel';
+import { isReferenceOrigin } from '../../transform';
 import {
   hasOnlyKeys,
   isFiniteNumber,
@@ -40,7 +41,7 @@ import {
 
 const COMMON_NODE_KEYS = [
   'id', 'name', 'type', 'x', 'y', 'width', 'height', 'rotation',
-  'opacity', 'blendMode', 'effects', 'cssFilters', 'visible', 'locked', 'aspectRatioLocked', 'excludeFromAutoHeight', 'layerColor', 'parentId', 'onCanvas', 'clipMaskBaseId',
+  'opacity', 'blendMode', 'effects', 'cssFilters', 'visible', 'locked', 'aspectRatioLocked', 'excludeFromAutoHeight', 'transformOrigin', 'layerColor', 'parentId', 'onCanvas', 'clipMaskBaseId',
   'clipMaskMode', 'drawMode',
   'semanticTag', 'ariaLabel', 'href', 'linkTarget', 'htmlId', 'className',
   'cursor', 'pointerEvents', 'userSelect', 'transition', 'stateOverrides', 'surface3d',
@@ -105,6 +106,7 @@ export function isDesignNodeData(value: unknown): value is DesignNode {
     typeof value.locked !== 'boolean' ||
     (value.aspectRatioLocked !== undefined && typeof value.aspectRatioLocked !== 'boolean') ||
     (value.excludeFromAutoHeight !== undefined && typeof value.excludeFromAutoHeight !== 'boolean') ||
+    (value.transformOrigin !== undefined && !isReferenceOrigin(value.transformOrigin)) ||
     (value.layerColor !== undefined && (typeof value.layerColor !== 'string' || value.layerColor.length > 128)) ||
     (value.onCanvas !== undefined && typeof value.onCanvas !== 'boolean') ||
     (value.parentId !== undefined && value.parentId !== null && !isNonEmptyString(value.parentId)) ||
