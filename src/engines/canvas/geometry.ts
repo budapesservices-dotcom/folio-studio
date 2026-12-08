@@ -134,7 +134,11 @@ export function nodesGeometryChanged(
       Math.abs(a.y - b.y) > 0.005 ||
       Math.abs(a.width - b.width) > 0.005 ||
       Math.abs(a.height - b.height) > 0.005 ||
-      Math.abs((a.rotation || 0) - (b.rotation || 0)) > 0.005
+      Math.abs((a.rotation || 0) - (b.rotation || 0)) > 0.005 ||
+      Math.abs((a.visualOffset?.x ?? 0) - (b.visualOffset?.x ?? 0)) > 0.005 ||
+      Math.abs((a.visualOffset?.y ?? 0) - (b.visualOffset?.y ?? 0)) > 0.005 ||
+      Math.abs((a.scaleX ?? 1) - (b.scaleX ?? 1)) > 1e-6 ||
+      Math.abs((a.scaleY ?? 1) - (b.scaleY ?? 1)) > 1e-6
     ) {
       return true;
     }

@@ -1,7 +1,11 @@
 import type { DesignNode } from '../../core/document/types';
 import { isContainerNode } from '../../core/document/layers';
 import {
+  computeNodeStaticMatrix,
+  computeNodeWorldMatrix,
   getNodeVisualTransform,
+  hasPersistentTransformInChain,
+  hasPersistentVisualTransform,
   matrixToSvgAttribute,
   resolveNodeStaticTransformPivot,
   resolveOriginPointInBox,
@@ -214,9 +218,11 @@ export function resolveNodeRuntimeSvgTransform(
  *   the node cleanly falls back to its static `node.rotation`.
  */
 export function resolveNodeEffectiveSvgTransform(
-  node: Pick<DesignNode, 'id' | 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>,
+  node: Pick<DesignNode, 'id' | 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot' | 'parentId'>>,
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
   overrideIdPrefix = '',
+  nodeById?: ReadonlyMap<string, DesignNode>,
 ): { readonly svgTransform: string | undefined; readonly hasOverrideTransform: boolean } {
   const runtimeTransform = resolveNodeRuntimeSvgTransform(node, nodeOverrides, overrideIdPrefix);
   if (runtimeTransform) {
@@ -228,6 +234,16 @@ export function resolveNodeEffectiveSvgTransform(
       svgTransform: matrixToSvgAttribute(visualTransform.worldMatrix),
       hasOverrideTransform: false,
     };
+  }
+  // V2.3: persistent scale / visual offset (own or inherited) renders the FULL affine matrix (keeps shear).
+  if (nodeById && hasPersistentTransformInChain(node as DesignNode, nodeById)) {
+    return {
+      svgTransform: matrixToSvgAttribute(computeNodeWorldMatrix(node as DesignNode, nodeById)),
+      hasOverrideTransform: false,
+    };
+  }
+  if (hasPersistentVisualTransform(node)) {
+    return { svgTransform: matrixToSvgAttribute(computeNodeStaticMatrix(node)), hasOverrideTransform: false };
   }
   if (node.type !== 'group' && node.rotation) {
     const pivot = resolveNodeStaticTransformPivot(node);

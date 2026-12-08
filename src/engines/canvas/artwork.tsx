@@ -552,6 +552,7 @@ export function NodeShape({
   assetById,
   nodeOverrides,
   overrideIdPrefix = '',
+  nodeById,
 }: {
   node: PrimitiveNode;
   mask?: boolean;
@@ -560,6 +561,8 @@ export function NodeShape({
   assetById?: ReadonlyMap<string, AssetReference>;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   overrideIdPrefix?: string;
+  /** Optional document node map so persistent ancestor scale/offset composes into the SVG transform. */
+  nodeById?: ReadonlyMap<string, DesignNode>;
 }) {
   const scopedNodeId = overrideIdPrefix ? `${overrideIdPrefix}${rawNode.id}` : rawNode.id;
   const activeOverride = nodeOverrides?.[scopedNodeId];
@@ -568,6 +571,7 @@ export function NodeShape({
     node,
     nodeOverrides,
     overrideIdPrefix,
+    nodeById,
   );
   const scopedMaskBaseId = mask ? scopedNodeId : undefined;
   const filterAttr = !mask && hasSvgFilterEffects(node)
@@ -1244,6 +1248,7 @@ export function ClipMaskArtwork({
       node,
       nodeOverrides,
       overrideIdPrefix,
+      resolvedNodeById,
     );
     const visibleLeafDescendants = [...getLayerDescendantIds(nodes, node.id)]
       .map((id) => resolvedNodeById.get(id))
@@ -1305,6 +1310,7 @@ export function ClipMaskArtwork({
       node,
       nodeOverrides,
       overrideIdPrefix,
+      nodeById,
     );
     if (!component || visited.has(node.componentId) || depth >= MAX_COMPONENT_RECURSION_DEPTH) {
       return (
@@ -1677,6 +1683,7 @@ export function DocumentMaskDefs({
           candidate,
           nodeOverrides,
           overrideIdPrefix,
+          resolvedNodeById,
         );
         const ancestorTransforms = getAncestorGroupSvgTransforms(
           candidate,
@@ -1766,11 +1773,13 @@ export function NodeArtwork({
   nodeOverrides,
   instanceRigPosesByPath,
   overrideIdPrefix = '',
+  nodeById,
 }: {
   node: DesignNode;
   components?: ComponentDefinition[];
   assets?: readonly AssetReference[];
   maskPrefix: string;
+  nodeById?: ReadonlyMap<string, DesignNode>;
   emitNodeId?: boolean;
   componentById?: ReadonlyMap<string, ComponentDefinition>;
   assetById?: ReadonlyMap<string, AssetReference>;
@@ -1795,6 +1804,7 @@ export function NodeArtwork({
       node,
       nodeOverrides,
       overrideIdPrefix,
+      nodeById,
     );
     const scopedInstanceId = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
     const childOverridePrefix = `${scopedInstanceId}__`;
@@ -1932,6 +1942,7 @@ export function NodeArtwork({
         assetById={resolvedAssets}
         nodeOverrides={nodeOverrides}
         overrideIdPrefix={overrideIdPrefix}
+        nodeById={nodeById}
       />
     </g>
   );
@@ -2003,6 +2014,7 @@ export function MaskedNodeArtwork({
   const baseArtwork = (
     <NodeArtwork
       node={node}
+      nodeById={resolvedNodeById ?? nodeById}
       components={components}
       assets={assets}
       maskPrefix={maskPrefix}

@@ -4,6 +4,8 @@ import type { CornerRadiiConfig, DesignNode, PathNode, VectorAnchorPoint } from 
 import { applyCornerRoundingToAnchors } from '../../core/document/vector';
 import {
   applyMatrixToPoint,
+  computeAncestorChainMatrix,
+  hasPersistentTransformInChain,
   computeNodeStaticMatrix,
   getNodeVisualTransform,
   invertMatrix,
@@ -526,6 +528,17 @@ function isWorldPointInsideClipAncestor(ancestor: DesignNode, worldPoint: Canvas
   );
 }
 
+/** Maps a world point into the space in which `node`'s own static transform operates (inverse ancestor chain). */
+function toOwnTransformSpace(
+  node: DesignNode,
+  worldPoint: CanvasPoint2D,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): CanvasPoint2D {
+  if (!node.parentId || !hasPersistentTransformInChain(node, nodeById)) return worldPoint;
+  const inv = invertMatrix(computeAncestorChainMatrix(node, nodeById));
+  return inv ? applyMatrixToPoint(inv, worldPoint) : worldPoint;
+}
+
 function isClippedOutByAncestor(
   node: DesignNode,
   worldPoint: CanvasPoint2D,
@@ -537,7 +550,10 @@ function isClippedOutByAncestor(
     guard += 1;
     const ancestor = nodeById.get(currentParentId);
     if (!ancestor) break;
-    if (doesNodeClipChildren(ancestor) && !isWorldPointInsideClipAncestor(ancestor, worldPoint)) {
+    if (
+      doesNodeClipChildren(ancestor) &&
+      !isWorldPointInsideClipAncestor(ancestor, toOwnTransformSpace(ancestor, worldPoint, nodeById))
+    ) {
       return true;
     }
     currentParentId = ancestor.parentId;
@@ -577,7 +593,8 @@ export function hitTestNodesAtPoint(
     const state = layerStates.get(node.id);
     if (!state?.visible || state.locked) continue;
     if (node.parentId && isClippedOutByAncestor(node, worldPoint, getNodeMap())) continue;
-    const detail = evaluateDetailedNodeHit(node, worldPoint, strokeTolerance);
+    const ownPoint = node.parentId ? toOwnTransformSpace(node, worldPoint, getNodeMap()) : worldPoint;
+    const detail = evaluateDetailedNodeHit(node, ownPoint, strokeTolerance);
     if (detail) {
       hits.push({ id: node.id, paintIndex: i, detail });
     }

@@ -46,6 +46,13 @@ export interface NodeBase {
   rotation: number;
   /** Optional 9-point Reference Origin governing transforms, scaling, rotation, animation, and CSS transform-origin. */
   transformOrigin?: ReferenceOrigin;
+  /** Optional persistent hierarchical scale (default 1,1); composed via world matrices, never baked into children. */
+  scaleX?: number;
+  scaleY?: number;
+  /** Optional freeform visual offset in parent-local space (default 0,0); separate from layout slot `x`/`y`. */
+  visualOffset?: { x: number; y: number };
+  /** Optional custom pivot as box fractions (0..1); overrides 9-point `transformOrigin` when set. */
+  customPivot?: { x: number; y: number };
   opacity: number;
   visible: boolean;
   locked: boolean;

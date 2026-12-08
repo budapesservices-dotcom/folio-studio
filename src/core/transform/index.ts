@@ -63,6 +63,7 @@ export {
   applyHierarchicalTransformToNodeBounds,
   buildHierarchicalDeltaMatrix,
   computeChildCssRelativePlacement,
+  computeAncestorChainMatrix,
   computeNodeStaticMatrix,
   computeNodeWorldMatrix,
   computeNodesVisualWorldBounds,
@@ -89,3 +90,19 @@ export {
   setNodeVisualTransform,
   type VisualAffineTransform,
 } from './visualTransform';
+
+export {
+  computeNodeLocalVisualMatrix,
+  computePivotSwitchPatch,
+  hasPersistentTransformInChain,
+  hasPersistentVisualTransform,
+  invertWorldMatrix,
+  isNodeVisualTransformFieldsValid,
+  resolveNodePivot,
+  resolveSelectionPivot,
+  worldDeltaToParentLocal,
+  worldPointToLocal,
+  type NodeVisualTransformFields,
+  type PivotSwitchPatch,
+  type PivotSwitchTarget,
+} from './nodeVisualTransform';
