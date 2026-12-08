@@ -15,6 +15,7 @@ import type {
   VectorShapeMeta,
   VectorSubpath,
 } from './types';
+import { resolveOriginPointInBox } from '../transform/referenceOrigin';
 import {
   applyMergedColorBlendToPathNode,
   type ShapeColorBlendMode,
@@ -370,11 +371,11 @@ export function worldPointToNodeLocal(
 
 /** Transforms a node-local point into world/canvas coordinates accounting for rotation. */
 export function nodeLocalPointToWorld(
-  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'rotation'>,
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>,
   localPt: Point2D,
 ): Point2D {
-  const center = { x: node.x + node.width / 2, y: node.y + node.height / 2 };
-  return rotatePointAround({ x: node.x + localPt.x, y: node.y + localPt.y }, center, node.rotation || 0);
+  const pivot = resolveOriginPointInBox(node, node.transformOrigin ?? 'center');
+  return rotatePointAround({ x: node.x + localPt.x, y: node.y + localPt.y }, pivot, node.rotation || 0);
 }
 
 /** Rotates a world-space drag delta into a node's rotated local axes. */

@@ -329,6 +329,10 @@ describe('FOLIO V2.2 — Real Chromium E2E (Origin, Fit Content, Node Logic Set 
       const now = new Date().toISOString();
 
       const originCard = makeRect('origin-card', 'Origin Card', 120, 140, 120, 80, '#3B82F6');
+      const rotatedCard = makeRect('rotated-origin-card', 'Rotated Origin Card', 120, 280, 120, 70, '#0EA5E9', {
+        rotation: 30,
+        transformOrigin: 'center',
+      });
       const legacyGroup = {
         id: 'legacy-group',
         type: 'group',
@@ -407,6 +411,7 @@ describe('FOLIO V2.2 — Real Chromium E2E (Origin, Fit Content, Node Logic Set 
       await seedProject(browser, {
         nodes: [
           originCard,
+          rotatedCard,
           legacyGroup,
           legacyChildA,
           legacyChildB,
@@ -425,7 +430,7 @@ describe('FOLIO V2.2 — Real Chromium E2E (Origin, Fit Content, Node Logic Set 
         'reloaded app hydration with seeded layers',
       );
 
-      // 1) Select Origin Card, switch 9-point Reference Origin to Bottom-Right, verify 0px visual jump & persisted transformOrigin
+      // 1A) Select unrotated Origin Card, switch 9-point Reference Origin to Bottom-Right, verify 0px visual jump & persisted transformOrigin
       await selectLayerRowById(browser, 'origin-card');
       await waitForApp(
         browser,
@@ -442,6 +447,38 @@ describe('FOLIO V2.2 — Real Chromium E2E (Origin, Fit Content, Node Logic Set 
       expect(persistedCard.x).toBe(120); // 0px visual jump!
       expect(persistedCard.y).toBe(140);
       expect(persistedCard.transformOrigin).toBe('bottom-right');
+
+      // 1B) V2.2.1 H2: Select 30-degree ROTATED card, measure real Chromium SVG bounding box,
+      // switch Reference Origin Center -> Bottom-Right, verify < 1px visual jump & compensated AST persisted!
+      await selectLayerRowById(browser, 'rotated-origin-card');
+      await delay(150);
+      const rectBeforeSwitch = await browser.evaluate(`(() => {
+        const el = document.querySelector('svg.artboard [data-node-id="rotated-origin-card"]');
+        if (!el) throw new Error('rotated-origin-card SVG node missing');
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+      })()`);
+      await browser.click('.transform-origin-dot[title*="Bottom-Right"]');
+      const nodesAfterRotOrigin = await waitForNodesInIdb(
+        browser,
+        (nodes) => nodes.find((n) => n.id === 'rotated-origin-card')?.transformOrigin === 'bottom-right',
+        'rotated-origin-card transformOrigin saved to IndexedDB',
+      );
+      await delay(120);
+      const rectAfterSwitch = await browser.evaluate(`(() => {
+        const el = document.querySelector('svg.artboard [data-node-id="rotated-origin-card"]');
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+      })()`);
+      expect(Math.abs(rectAfterSwitch.left - rectBeforeSwitch.left)).toBeLessThan(1);
+      expect(Math.abs(rectAfterSwitch.top - rectBeforeSwitch.top)).toBeLessThan(1);
+      expect(Math.abs(rectAfterSwitch.width - rectBeforeSwitch.width)).toBeLessThan(1);
+      expect(Math.abs(rectAfterSwitch.height - rectBeforeSwitch.height)).toBeLessThan(1);
+      const persistedRotCard = nodesAfterRotOrigin.find((n) => n.id === 'rotated-origin-card');
+      expect(persistedRotCard.rotation).toBe(30);
+      expect(persistedRotCard.transformOrigin).toBe('bottom-right');
+      // Coordinates were mathematically compensated (not left raw at 120, 280!)
+      expect(persistedRotCard.x).not.toBe(120);
 
       // 2) Legacy Group with .layout is NOT shown as Auto-Layout container & children keep exact coordinates
       await selectLayerRowById(browser, 'legacy-group');
@@ -566,8 +603,19 @@ describe('FOLIO V2.2 — Real Chromium E2E (Origin, Fit Content, Node Logic Set 
         'Set in Canvas button visible in Node Logic inspector',
       );
 
-      // Switch 9-point origin in Node Logic inspector to Top-Left
+      // Switch 9-point origin in Node Logic inspector to Top-Left while rotated+scaled:
+      // V2.2.1 zero-jump compensation MUST adjust Move X/Y so the visual box doesn't jump!
+      const moveXBeforeOriginSwitch = await browser.evaluate(
+        'Number(document.querySelector("[data-testid=\\"nl-transform-move-x\\"]")?.value)',
+      );
+      expect(moveXBeforeOriginSwitch).toBe(20);
       await browser.click('[data-testid="nl-transform-origin-top-left"]');
+      await delay(100);
+      const moveXAfterOriginSwitch = await browser.evaluate(
+        'Number(document.querySelector("[data-testid=\\"nl-transform-move-x\\"]")?.value)',
+      );
+      expect(moveXAfterOriginSwitch).not.toBe(20); // Mathematically compensated for zero-jump!
+
       // Open Set in Canvas preview
       await browser.click('[data-testid="nl-transform-set-in-canvas-btn"]');
       await waitForApp(
@@ -589,6 +637,20 @@ describe('FOLIO V2.2 — Real Chromium E2E (Origin, Fit Content, Node Logic Set 
       expect(handlesPresent.hasScaleSE).toBe(true);
       expect(handlesPresent.readout).toContain('Rot 15°');
       expect(handlesPresent.readout).toContain('Scale 1.1×');
+
+      // Numerical Inspector edit -> immediately updates Set in Canvas preview readout!
+      await browser.evaluate(`(() => {
+        const input = document.querySelector('[data-testid="nl-transform-rotate"]');
+        if (!input) throw new Error('nl-transform-rotate input missing');
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(input, '30');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await delay(120);
+      const readoutAfterNumericalEdit = await browser.evaluate(
+        'document.querySelector("[data-testid=\\"nl-transform-preview-readout\\"]")?.textContent || ""',
+      );
+      expect(readoutAfterNumericalEdit).toContain('Rot 30°');
 
       // Direct pointer drag on SE Scale handle -> updates live readout scale!
       await browser.evaluate(`(() => {
@@ -622,7 +684,7 @@ describe('FOLIO V2.2 — Real Chromium E2E (Origin, Fit Content, Node Logic Set 
       const readoutAfterRotateDrag = await browser.evaluate(
         'document.querySelector("[data-testid=\\"nl-transform-preview-readout\\"]")?.textContent || ""',
       );
-      expect(readoutAfterRotateDrag).not.toContain('Rot 15°');
+      expect(readoutAfterRotateDrag).not.toContain('Rot 30°');
     } finally {
       await closeDisposableApp(ctx);
     }

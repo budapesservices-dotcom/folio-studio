@@ -44,6 +44,7 @@ export {
   DEFAULT_TRANSFORM_ORIGIN,
   REFERENCE_ORIGIN_LIST,
   compensateLocalTransformForOriginSwitch,
+  compensateStaticNodeForOriginSwitch,
   computePositionPatchForReferenceOrigin,
   computeResizePatchForReferenceOrigin,
   computeRotationPatchForReferenceOrigin,
@@ -61,11 +62,14 @@ export {
 export {
   applyHierarchicalTransformToNodeBounds,
   buildHierarchicalDeltaMatrix,
+  computeChildCssRelativePlacement,
+  computeNodeStaticMatrix,
   computeNodeWorldMatrix,
   computeNodesVisualWorldBounds,
   documentToViewportOffset,
   isWorldPointInsideTransformedBox,
   parseCssTransformToMatrix,
+  resolveNodeStaticTransformPivot,
   transformBoxToWorldAABB,
   transformBoxToWorldCorners,
   viewportOffsetToDocument,
@@ -78,3 +82,10 @@ export {
   scaleNodeHierarchy,
   type ScaleHierarchyOptions,
 } from './scaleHierarchy';
+
+export {
+  getNodeVisualTransform,
+  hasNodeVisualTransform,
+  setNodeVisualTransform,
+  type VisualAffineTransform,
+} from './visualTransform';

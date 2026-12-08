@@ -2,6 +2,13 @@ import { isTransparentColor } from '../../core/document/styling';
 import { doesNodeClipChildren, type EffectiveLayerState } from '../../core/document/layers';
 import type { CornerRadiiConfig, DesignNode, PathNode, VectorAnchorPoint } from '../../core/document/types';
 import { applyCornerRoundingToAnchors } from '../../core/document/vector';
+import {
+  applyMatrixToPoint,
+  computeNodeStaticMatrix,
+  getNodeVisualTransform,
+  invertMatrix,
+  isIdentityMatrix,
+} from '../../core/transform';
 
 export interface CanvasPoint2D {
   readonly x: number;
@@ -14,26 +21,27 @@ interface PolylineContour {
 }
 
 /**
- * Converts a world-space point into node-local coordinates [0..width, 0..height],
- * undoing the node's rotation around its center.
+ * Converts a world-space point into node-local coordinates `[0..width, 0..height]`,
+ * inverting the node's canonical static transform (around `node.transformOrigin ?? 'center'`)
+ * or transient playback affine matrix (including shear).
  */
 export function toNodeLocalPoint(node: DesignNode, worldPoint: CanvasPoint2D): CanvasPoint2D {
-  const cx = node.x + node.width * 0.5;
-  const cy = node.y + node.height * 0.5;
-  let dx = worldPoint.x - cx;
-  let dy = worldPoint.y - cy;
-  if (node.rotation) {
-    const rad = (-node.rotation * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const rx = dx * cos - dy * sin;
-    const ry = dx * sin + dy * cos;
-    dx = rx;
-    dy = ry;
+  const visual = getNodeVisualTransform(node);
+  const matrix = visual ? visual.worldMatrix : computeNodeStaticMatrix(node);
+  const baseBox = visual ? visual.sourceBounds : node;
+  if (!isIdentityMatrix(matrix)) {
+    const inv = invertMatrix(matrix);
+    if (inv) {
+      const localDoc = applyMatrixToPoint(inv, worldPoint);
+      return {
+        x: localDoc.x - baseBox.x,
+        y: localDoc.y - baseBox.y,
+      };
+    }
   }
   return {
-    x: dx + node.width * 0.5,
-    y: dy + node.height * 0.5,
+    x: worldPoint.x - baseBox.x,
+    y: worldPoint.y - baseBox.y,
   };
 }
 

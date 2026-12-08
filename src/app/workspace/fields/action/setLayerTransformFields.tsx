@@ -2,8 +2,10 @@ import type { JSX } from 'preact';
 import type { Dispatch, StateUpdater } from 'preact/hooks';
 import {
   REFERENCE_ORIGIN_LIST,
+  compensateLocalTransformForOriginSwitch,
   getReferenceOriginLabel,
   normalizeReferenceOrigin,
+  type Bounds2D,
 } from '../../../../core/transform';
 import {
   parseCssTransformForVisual,
@@ -22,6 +24,7 @@ export interface SetLayerTransformEditorParams {
   readonly transformModeByNodeId: Record<string, 'visual' | 'css'>;
   readonly setTransformModeByNodeId: Dispatch<StateUpdater<Record<string, 'visual' | 'css'>>>;
   readonly activeTransformPreviewNodeId?: string | null;
+  readonly targetNodeBounds?: Bounds2D;
   readonly onToggleTransformPreview?: (logicNodeId: string | null) => void;
   readonly onUpdateProperty: (patch: Partial<SetLayerPropertyAction>) => void;
 }
@@ -35,6 +38,7 @@ export function renderSetLayerTransformEditor({
   transformModeByNodeId,
   setTransformModeByNodeId,
   activeTransformPreviewNodeId,
+  targetNodeBounds,
   onToggleTransformPreview,
   onUpdateProperty,
 }: SetLayerTransformEditorParams): JSX.Element {
@@ -229,7 +233,35 @@ export function renderSetLayerTransformEditor({
                     title={`Reference Origin: ${getReferenceOriginLabel(originKey)}`}
                     aria-label={`Reference Origin ${getReferenceOriginLabel(originKey)}`}
                     aria-pressed={isSelected}
-                    onClick={() => onUpdateProperty({ transformOrigin: originKey })}
+                    onClick={() => {
+                      if (originKey === activeOrigin) return;
+                      const hasNonIdentityTransform =
+                        Math.abs(visualVals.rotate) > 1e-4 ||
+                        Math.abs(visualVals.scaleX - 1) > 1e-4 ||
+                        Math.abs(visualVals.scaleY - 1) > 1e-4;
+                      if (targetNodeBounds && hasNonIdentityTransform) {
+                        const compensated = compensateLocalTransformForOriginSwitch({
+                          bounds: targetNodeBounds,
+                          translateX: visualVals.translateX,
+                          translateY: visualVals.translateY,
+                          rotationDeg: visualVals.rotate,
+                          scaleX: visualVals.scaleX,
+                          scaleY: visualVals.scaleY,
+                          fromOrigin: activeOrigin,
+                          toOrigin: originKey,
+                        });
+                        onUpdateProperty({
+                          transform: serializeVisualTransformToCss({
+                            ...visualVals,
+                            translateX: compensated.translateX,
+                            translateY: compensated.translateY,
+                          }),
+                          transformOrigin: originKey,
+                        });
+                        return;
+                      }
+                      onUpdateProperty({ transformOrigin: originKey });
+                    }}
                   />
                 );
               })}

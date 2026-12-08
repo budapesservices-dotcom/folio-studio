@@ -19,7 +19,10 @@ import type {
   NodePadding,
 } from '../../core/document/types';
 import { isAutoLayoutContainerNode } from '../../core/document/layers';
-import { toCssTransformOrigin } from '../../core/transform';
+import {
+  computeChildCssRelativePlacement,
+  toCssTransformOrigin,
+} from '../../core/transform';
 import { hasActiveTrimPath } from '../../core/document/pathStudio';
 import { sanitizeCssValue } from './sanitize';
 import {
@@ -486,27 +489,16 @@ export function buildNodeCssDeclarations(
     }
   } else {
     void hasRootAutoLayout;
-    const parentWorldRot = parent && parent.type !== 'group' && parent.type !== 'component-instance' && !isChildOfAutoLayout
-      ? (parent.rotation || 0)
-      : 0;
-    let relX = roundCss(node.x - originOffset.x);
-    let relY = roundCss(node.y - originOffset.y);
-    if (parent && Math.abs(parentWorldRot) > 0.01) {
-      const borderInset = getNodeBorderInset(parent);
-      const pcx = parent.x + parent.width / 2;
-      const pcy = parent.y + parent.height / 2;
-      const ccx = node.x + node.width / 2;
-      const ccy = node.y + node.height / 2;
-      const dx = ccx - pcx;
-      const dy = ccy - pcy;
-      const rad = (parentWorldRot * Math.PI) / 180;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      const localDx = dx * cos + dy * sin;
-      const localDy = -dx * sin + dy * cos;
-      relX = roundCss((parent.width / 2 - borderInset.left) + localDx - node.width / 2);
-      relY = roundCss((parent.height / 2 - borderInset.top) + localDy - node.height / 2);
-    }
+    const borderInset = parent ? getNodeBorderInset(parent) : { left: 0, top: 0 };
+    const relativePlacement = computeChildCssRelativePlacement({
+      node,
+      parent,
+      originOffset,
+      borderInset,
+      isChildOfAutoLayout,
+    });
+    const relX = roundCss(relativePlacement.left);
+    const relY = roundCss(relativePlacement.top);
     const isExplicitRelative = !parent && !isInstanceChild && explicitPosition === 'relative';
     const pos = isExplicitRelative
       ? 'relative'

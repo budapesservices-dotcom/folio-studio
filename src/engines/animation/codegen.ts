@@ -1266,8 +1266,11 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
             maskAnimSpec,
           });
         } else {
+          const maskOriginCss = node.transformOrigin
+            ? toCssTransformOrigin(node.transformOrigin)
+            : 'center';
           lines.push(
-            `.${playClass} ${maskSel} { transform-box: fill-box; transform-origin: center; animation: ${maskAnimSpec}; }`,
+            `.${playClass} ${maskSel} { transform-box: fill-box; transform-origin: ${maskOriginCss}; animation: ${maskAnimSpec}; }`,
           );
           lines.push(`.${playClass}--reverse ${maskSel} { animation-direction: reverse; }`);
           lines.push(`.${playClass}--paused ${maskSel} { animation-play-state: paused; }`);
@@ -1480,8 +1483,12 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
     );
     if (cfg.isMaskBase) {
       const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
+      const maskNode = nodesById.get(nodeId);
+      const maskOriginCss = maskNode?.transformOrigin
+        ? toCssTransformOrigin(maskNode.transformOrigin)
+        : 'center';
       lines.push(
-        `${maskSel} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform-box: fill-box; transform-origin: center; transform: translate(var(--folio-tx), var(--folio-ty)) rotate(var(--folio-rot)) scale(var(--folio-sx), var(--folio-sy)); }`,
+        `${maskSel} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform-box: fill-box; transform-origin: ${maskOriginCss}; transform: translate(var(--folio-tx), var(--folio-ty)) rotate(var(--folio-rot)) scale(var(--folio-sx), var(--folio-sy)); }`,
       );
     }
   }
@@ -1495,8 +1502,12 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
   }
   for (const [nodeId, entries] of autoplayMaskBaseSpecEntries.entries()) {
     const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
+    const maskNode = nodesById.get(nodeId);
+    const maskOriginCss = maskNode?.transformOrigin
+      ? toCssTransformOrigin(maskNode.transformOrigin)
+      : 'center';
     const specs = entries.map((entry) => entry.spec);
-    lines.push(`${maskSel} { transform-box: fill-box; transform-origin: center; animation: ${specs.join(', ')}; }`);
+    lines.push(`${maskSel} { transform-box: fill-box; transform-origin: ${maskOriginCss}; animation: ${specs.join(', ')}; }`);
   }
 
   // Emit deferred triggered rules for multi-transform-clip nodes so triggering a clip via
@@ -1524,8 +1535,12 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
       .filter((entry) => entry.clipId !== rule.clipId)
       .map((entry) => entry.spec);
     const layeredSpecs = [...otherAutoplaySpecs, rule.maskAnimSpec];
+    const maskNode = nodesById.get(rule.nodeId);
+    const maskOriginCss = maskNode?.transformOrigin
+      ? toCssTransformOrigin(maskNode.transformOrigin)
+      : 'center';
     lines.push(
-      `.${rule.playClass} ${rule.maskSel} { transform-box: fill-box; transform-origin: center; animation: ${layeredSpecs.join(', ')}; }`,
+      `.${rule.playClass} ${rule.maskSel} { transform-box: fill-box; transform-origin: ${maskOriginCss}; animation: ${layeredSpecs.join(', ')}; }`,
     );
     lines.push(`.${rule.playClass}--reverse ${rule.maskSel} { animation-direction: reverse; }`);
     lines.push(`.${rule.playClass}--paused ${rule.maskSel} { animation-play-state: paused; }`);

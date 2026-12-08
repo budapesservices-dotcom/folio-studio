@@ -240,6 +240,7 @@ export function computeResizePatchForReferenceOrigin(
   nextWidth: number,
   nextHeight: number,
   rotationDeg = 0,
+  rotationOrigin?: ReferenceOriginInput | null,
 ): Bounds2D {
   const { fx, fy } = getReferenceOriginFactors(origin, DEFAULT_INSPECTOR_ORIGIN);
   const safeW = Math.max(1, nextWidth);
@@ -256,36 +257,42 @@ export function computeResizePatchForReferenceOrigin(
     };
   }
 
-  // When rotated around center (canonical SVG/CSS rotation), pin the world position
-  // of the selected 9-point anchor point so resizing never drifts the pinned anchor!
-  const oldCenterX = bounds.x + bounds.width / 2;
-  const oldCenterY = bounds.y + bounds.height / 2;
+  // Canonical static rotation pivots around `rotationOrigin` (callers pass `node.transformOrigin ?? 'center'`;
+  // defaults to `'center'` when omitted for backward compatibility with center-rotated boxes).
+  // Pin the world position of `origin` so resizing never drifts the pinned anchor!
+  const rotFactors = getReferenceOriginFactors(rotationOrigin ?? DEFAULT_TRANSFORM_ORIGIN, DEFAULT_TRANSFORM_ORIGIN);
+  const rfx = rotFactors.fx;
+  const rfy = rotFactors.fy;
+
+  const oldRotPivotX = bounds.x + bounds.width * rfx;
+  const oldRotPivotY = bounds.y + bounds.height * rfy;
   const oldLocalAnchor: Point2D = {
     x: bounds.x + bounds.width * fx,
     y: bounds.y + bounds.height * fy,
   };
   const oldRotMatrix = composeTransformAroundPivot({
-    pivotX: oldCenterX,
-    pivotY: oldCenterY,
+    pivotX: oldRotPivotX,
+    pivotY: oldRotPivotY,
     rotationDeg,
   });
   const pinnedWorldAnchor = applyMatrixToPoint(oldRotMatrix, oldLocalAnchor);
 
-  // For the new box centered at (newCx, newCy), the anchor offset from center is:
-  const newOffsetFromCenterX = (fx - 0.5) * safeW;
-  const newOffsetFromCenterY = (fy - 0.5) * safeH;
+  // In the resized box `[newX..newX+safeW, newY..newY+safeH]` rotated around `(rfx, rfy)`,
+  // the vector from the rotation pivot `(rfx, rfy)` to the pinned anchor `(fx, fy)` is:
+  const newOffsetFromPivotX = (fx - rfx) * safeW;
+  const newOffsetFromPivotY = (fy - rfy) * safeH;
   const rad = (rotationDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  const rotatedOffsetX = newOffsetFromCenterX * cos - newOffsetFromCenterY * sin;
-  const rotatedOffsetY = newOffsetFromCenterX * sin + newOffsetFromCenterY * cos;
+  const rotatedOffsetX = newOffsetFromPivotX * cos - newOffsetFromPivotY * sin;
+  const rotatedOffsetY = newOffsetFromPivotX * sin + newOffsetFromPivotY * cos;
 
-  const newCenterX = pinnedWorldAnchor.x - rotatedOffsetX;
-  const newCenterY = pinnedWorldAnchor.y - rotatedOffsetY;
+  const newRotPivotX = pinnedWorldAnchor.x - rotatedOffsetX;
+  const newRotPivotY = pinnedWorldAnchor.y - rotatedOffsetY;
 
   return {
-    x: roundTransformNum(newCenterX - safeW / 2, 2),
-    y: roundTransformNum(newCenterY - safeH / 2, 2),
+    x: roundTransformNum(newRotPivotX - safeW * rfx, 2),
+    y: roundTransformNum(newRotPivotY - safeH * rfy, 2),
     width: roundTransformNum(safeW, 2),
     height: roundTransformNum(safeH, 2),
   };
@@ -293,18 +300,30 @@ export function computeResizePatchForReferenceOrigin(
 
 /**
  * Computes `{ x, y, rotation }` when rotating a node from `currentRotationDeg` to
- * `nextRotationDeg` around the active 9-point Reference Origin, preserving the world
- * position of that Reference Origin point with zero drift.
+ * `nextRotationDeg` around `origin`, preserving the world position of `origin`
+ * with zero drift.
+ *
+ * When `nodeRotationOrigin` matches `origin` (canonical static rotation around the
+ * node's own Reference Origin), `origin` is already the static rotation pivot so
+ * `(x, y)` remains exact with zero drift. When rotating around a different pivot
+ * (e.g. a legacy center-rotated node rotated around a corner), orbits the static
+ * rotation pivot around `origin` cleanly.
  */
 export function computeRotationPatchForReferenceOrigin(
   bounds: Bounds2D,
   currentRotationDeg: number,
   nextRotationDeg: number,
   origin: ReferenceOriginInput,
+  nodeRotationOrigin?: ReferenceOriginInput | null,
 ): { readonly x: number; readonly y: number; readonly rotation: number } {
-  const { fx, fy } = getReferenceOriginFactors(origin, DEFAULT_TRANSFORM_ORIGIN);
+  const targetOrigin = normalizeReferenceOrigin(origin, DEFAULT_TRANSFORM_ORIGIN);
+  const staticOrigin = normalizeReferenceOrigin(
+    nodeRotationOrigin ?? DEFAULT_TRANSFORM_ORIGIN,
+    DEFAULT_TRANSFORM_ORIGIN,
+  );
   const deltaDeg = nextRotationDeg - currentRotationDeg;
-  if (Math.abs(deltaDeg) < 1e-6 || (Math.abs(fx - 0.5) < 1e-6 && Math.abs(fy - 0.5) < 1e-6)) {
+
+  if (Math.abs(deltaDeg) < 1e-6 || targetOrigin === staticOrigin) {
     return {
       x: roundTransformNum(bounds.x, 2),
       y: roundTransformNum(bounds.y, 2),
@@ -312,45 +331,43 @@ export function computeRotationPatchForReferenceOrigin(
     };
   }
 
-  // Compute current world position of the selected 9-point Reference Origin
-  const oldCenterX = bounds.x + bounds.width / 2;
-  const oldCenterY = bounds.y + bounds.height / 2;
+  const targetFactors = getReferenceOriginFactors(targetOrigin, DEFAULT_TRANSFORM_ORIGIN);
+  const staticFactors = getReferenceOriginFactors(staticOrigin, DEFAULT_TRANSFORM_ORIGIN);
+
+  const oldStaticPivotX = bounds.x + bounds.width * staticFactors.fx;
+  const oldStaticPivotY = bounds.y + bounds.height * staticFactors.fy;
   const curMatrix = composeTransformAroundPivot({
-    pivotX: oldCenterX,
-    pivotY: oldCenterY,
+    pivotX: oldStaticPivotX,
+    pivotY: oldStaticPivotY,
     rotationDeg: currentRotationDeg,
   });
   const worldPivot = applyMatrixToPoint(curMatrix, {
-    x: bounds.x + bounds.width * fx,
-    y: bounds.y + bounds.height * fy,
+    x: bounds.x + bounds.width * targetFactors.fx,
+    y: bounds.y + bounds.height * targetFactors.fy,
   });
 
-  // Orbit center around worldPivot by deltaDeg
+  // Orbit the static rotation pivot around `worldPivot` by `deltaDeg`
   const orbitMatrix = composeTransformAroundPivot({
     pivotX: worldPivot.x,
     pivotY: worldPivot.y,
     rotationDeg: deltaDeg,
   });
-  const nextCenter = applyMatrixToPoint(orbitMatrix, { x: oldCenterX, y: oldCenterY });
+  const nextStaticPivot = applyMatrixToPoint(orbitMatrix, {
+    x: oldStaticPivotX,
+    y: oldStaticPivotY,
+  });
 
   return {
-    x: roundTransformNum(nextCenter.x - bounds.width / 2, 2),
-    y: roundTransformNum(nextCenter.y - bounds.height / 2, 2),
+    x: roundTransformNum(nextStaticPivot.x - bounds.width * staticFactors.fx, 2),
+    y: roundTransformNum(nextStaticPivot.y - bounds.height * staticFactors.fy, 2),
     rotation: roundTransformNum(nextRotationDeg, 2),
   };
 }
 
 /**
- * Computes the exact `(x, y)` compensation when switching a node's CSS/SVG
- * `transform-origin` from `fromOrigin` to `toOrigin` while keeping all four
+ * Computes the exact `(translateX, translateY)` compensation when switching a local
+ * transform's `transform-origin` from `fromOrigin` to `toOrigin` while keeping all four
  * visual corners at identical world coordinates (zero visual jump!).
- *
- * Note: Because FOLIO stores canonical AST geometry with center-based rotation
- * and applies `transformOrigin` as the pivot for edits/animations/Node Logic,
- * switching `transformOrigin` on a static node produces 0px visual jump.
- * When an explicit local transform (rotation + scale) is evaluated around
- * `fromOrigin`, this helper computes the exact compensating `(translateX, translateY)`
- * so the visual shape stays 100% stationary after switching to `toOrigin`.
  */
 export function compensateLocalTransformForOriginSwitch(params: {
   readonly bounds: Bounds2D;
@@ -390,5 +407,44 @@ export function compensateLocalTransformForOriginSwitch(params: {
   return {
     translateX: roundTransformNum(worldToPivot.x - toPivot.x, 2),
     translateY: roundTransformNum(worldToPivot.y - toPivot.y, 2),
+  };
+}
+
+/**
+ * Computes the exact zero-jump `{ x, y, transformOrigin }` AST patch when switching
+ * a static node's Reference Origin from `fromOrigin` to `toOrigin`.
+ *
+ * Guarantees that all 4 world-space visual corners remain identical (< 0.01px) before
+ * and after switching origin on both unrotated and rotated nodes across Canvas and Export.
+ */
+export function compensateStaticNodeForOriginSwitch(
+  bounds: Bounds2D,
+  rotationDeg: number,
+  fromOrigin: ReferenceOriginInput | null | undefined,
+  toOrigin: ReferenceOriginInput,
+): { readonly x: number; readonly y: number; readonly transformOrigin: ReferenceOrigin } {
+  const normalizedFrom = normalizeReferenceOrigin(fromOrigin, DEFAULT_TRANSFORM_ORIGIN);
+  const normalizedTo = normalizeReferenceOrigin(toOrigin, DEFAULT_TRANSFORM_ORIGIN);
+  if (Math.abs(rotationDeg) < 1e-6 || normalizedFrom === normalizedTo) {
+    return {
+      x: roundTransformNum(bounds.x, 2),
+      y: roundTransformNum(bounds.y, 2),
+      transformOrigin: normalizedTo,
+    };
+  }
+  const delta = compensateLocalTransformForOriginSwitch({
+    bounds,
+    translateX: 0,
+    translateY: 0,
+    rotationDeg,
+    scaleX: 1,
+    scaleY: 1,
+    fromOrigin: normalizedFrom,
+    toOrigin: normalizedTo,
+  });
+  return {
+    x: roundTransformNum(bounds.x + delta.translateX, 2),
+    y: roundTransformNum(bounds.y + delta.translateY, 2),
+    transformOrigin: normalizedTo,
   };
 }

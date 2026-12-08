@@ -1,4 +1,11 @@
 import type { DesignNode, FolioDocument } from '../../core/document/types';
+import {
+  IDENTITY_MATRIX,
+  buildHierarchicalDeltaMatrix,
+  isIdentityMatrix,
+  multiplyMatrices,
+  type Matrix2D,
+} from '../../core/transform';
 import type { AnimatedNodePose } from './runtimeContracts';
 
 /**
@@ -187,4 +194,113 @@ export function collectAffectedNodeIndices(
   }
 
   return indices;
+}
+
+export interface AncestorPoseChainResult {
+  readonly deltaMatrix: Matrix2D;
+  readonly hasScaleOrRot: boolean;
+  readonly effectiveScaleX: number;
+  readonly effectiveScaleY: number;
+  readonly effectiveScale: number;
+  readonly inheritedOpacityMul: number;
+  readonly hasInheritedTransform: boolean;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+/**
+ * Composes ALL animated ancestors (outermost -> direct parent) into a single
+ * 2D affine delta matrix (`Matrix2D`) plus aggregate scale and opacity multipliers.
+ * Preserves translate, rotate, uniform & non-uniform scale, 9-point Reference Origin,
+ * and multi-level nesting across arbitrary depth.
+ */
+export function composeAncestorPoseChain(
+  ancestors: readonly DesignNode[] | undefined,
+  poses: Readonly<Record<string, AnimatedNodePose>>,
+): AncestorPoseChainResult {
+  let deltaMatrix: Matrix2D = IDENTITY_MATRIX;
+  let hasScaleOrRot = false;
+  let effectiveScaleX = 1;
+  let effectiveScaleY = 1;
+  let inheritedOpacityMul = 1;
+
+  if (ancestors) {
+    for (let a = ancestors.length - 1; a >= 0; a -= 1) {
+      const anc = ancestors[a];
+      const ancPose = poses[anc.id];
+      if (!ancPose) continue;
+
+      const ancW = ancPose.width !== undefined ? Math.max(1, round2(ancPose.width)) : anc.width;
+      const ancH = ancPose.height !== undefined ? Math.max(1, round2(ancPose.height)) : anc.height;
+      const ancX = ancPose.motionPathCenterX !== undefined
+        ? round2(ancPose.motionPathCenterX - ancW / 2)
+        : ancPose.x;
+      const ancY = ancPose.motionPathCenterY !== undefined
+        ? round2(ancPose.motionPathCenterY - ancH / 2)
+        : ancPose.y;
+      const ancDx = ancX !== undefined ? ancX - anc.x : 0;
+      const ancDy = ancY !== undefined ? ancY - anc.y : 0;
+
+      const ancEffectiveRot = ancPose.motionPathAutoOrient && ancPose.motionPathRotationDeg !== undefined
+        ? round2(
+            ancPose.motionPathRotationDeg +
+              (ancPose.rotation !== undefined ? ancPose.rotation - (anc.rotation || 0) : 0),
+          )
+        : ancPose.rotation;
+      const ancRotDelta =
+        anc.type !== 'group' && ancEffectiveRot !== undefined
+          ? ancEffectiveRot - (anc.rotation || 0)
+          : 0;
+      const ancScaleX = ancPose.scaleX ?? ancPose.scale ?? 1;
+      const ancScaleY = ancPose.scaleY ?? ancPose.scale ?? 1;
+
+      if (
+        Math.abs(ancScaleX - 1) > 1e-4 ||
+        Math.abs(ancScaleY - 1) > 1e-4 ||
+        Math.abs(ancRotDelta) > 1e-3
+      ) {
+        hasScaleOrRot = true;
+      }
+      effectiveScaleX *= ancScaleX;
+      effectiveScaleY *= ancScaleY;
+
+      const stepMatrix = buildHierarchicalDeltaMatrix({
+        baseBounds: { x: anc.x, y: anc.y, width: ancW, height: ancH },
+        translateX: ancDx,
+        translateY: ancDy,
+        rotationDeltaDeg: ancRotDelta,
+        scaleX: ancScaleX,
+        scaleY: ancScaleY,
+        origin: anc.transformOrigin ?? 'center',
+      });
+      if (!isIdentityMatrix(stepMatrix)) {
+        deltaMatrix = multiplyMatrices(deltaMatrix, stepMatrix);
+      }
+
+      if (ancPose.opacity !== undefined) {
+        const baseAncOp = anc.opacity > 0.001 ? anc.opacity : 1;
+        inheritedOpacityMul *= clamp01(ancPose.opacity) / baseAncOp;
+      }
+    }
+  }
+
+  const effectiveScale = Math.sqrt(Math.abs(effectiveScaleX * effectiveScaleY));
+  const hasInheritedTransform =
+    !isIdentityMatrix(deltaMatrix) || Math.abs(inheritedOpacityMul - 1) > 0.001;
+
+  return {
+    deltaMatrix,
+    hasScaleOrRot,
+    effectiveScaleX,
+    effectiveScaleY,
+    effectiveScale,
+    inheritedOpacityMul,
+    hasInheritedTransform,
+  };
 }

@@ -838,10 +838,17 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const singleSelectedRoot =
           context.selectedNodes.length === 1 ? context.selectedNodes[0] : null;
         const activePivot = context.customPivot ?? undefined;
-        const altOrigin =
-          event.altKey && !activePivot && singleSelectedRoot?.transformOrigin
+        // Canonical pivot priority:
+        // 1. Active Custom Canvas Pivot
+        // 2. Selected single node's persisted 9-point Reference Origin
+        // 3. Default Center for Scale Tool (K), Alt modifier, or multi-selection
+        const resolvedOrigin = !activePivot
+          ? singleSelectedRoot?.transformOrigin
             ? singleSelectedRoot.transformOrigin
-            : undefined;
+            : session.uniformScale
+              ? 'center'
+              : undefined
+          : undefined;
         const resizedRaw = resizeNodes(
           session.nodes,
           session.bounds,
@@ -850,10 +857,10 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           snappedResize.dy,
           {
             uniformScale: Boolean(session.uniformScale),
-            fromCenter: event.altKey && !altOrigin && !activePivot,
+            fromCenter: event.altKey && !resolvedOrigin && !activePivot,
             constrainAspect: event.shiftKey || nodeLocksAspect,
             ...(activePivot ? { pivot: activePivot } : {}),
-            ...(altOrigin ? { origin: altOrigin } : {}),
+            ...(resolvedOrigin ? { origin: resolvedOrigin } : {}),
           },
         );
         const affectsWidth = session.handle !== 'n' && session.handle !== 's';

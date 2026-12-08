@@ -9,6 +9,7 @@ import type {
   RigDefinition,
 } from '../../core/document/types';
 import { buildRoundedRectSvgPath, serializePathPointsToSvgD } from '../../core/document/vector';
+import { resolveOriginPointLocal } from '../../core/transform';
 import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import { escapeAttr } from './sanitize';
@@ -744,8 +745,13 @@ export function buildVectorMaskDefsLines(
     const dy = roundCss(targetNode.y - anchor.y);
     const w = roundCss(Math.max(1, targetNode.width));
     const h = roundCss(Math.max(1, targetNode.height));
-    const cx = roundCss(dx + targetNode.width / 2);
-    const cy = roundCss(dy + targetNode.height / 2);
+    const localOrigin = resolveOriginPointLocal(
+      targetNode.width,
+      targetNode.height,
+      targetNode.transformOrigin ?? 'center',
+    );
+    const cx = roundCss(dx + localOrigin.x);
+    const cy = roundCss(dy + localOrigin.y);
     const staticTransform =
       includeStaticRotation && targetNode.type !== 'group' && Math.abs(targetNode.rotation) > 0.01
         ? `rotate(${roundCss(targetNode.rotation)} ${cx} ${cy})`
@@ -990,16 +996,27 @@ export function buildVectorMaskDefsLines(
         const parent = node.parentId ? nodeById.get(node.parentId) : undefined;
         if (parent && parent.type !== 'group' && Math.abs(parent.rotation) > 0.01) {
           const borderInset = getNodeBorderInset(parent);
-          const pcxLocal = roundCss(parent.width / 2 - borderInset.left);
-          const pcyLocal = roundCss(parent.height / 2 - borderInset.top);
+          const parentOrigin = resolveOriginPointLocal(
+            parent.width,
+            parent.height,
+            parent.transformOrigin ?? 'center',
+          );
+          const pcxLocal = roundCss(parentOrigin.x - borderInset.left);
+          const pcyLocal = roundCss(parentOrigin.y - borderInset.top);
           return `<g transform="${escapeAttr(`rotate(${roundCss(-parent.rotation)} ${pcxLocal} ${pcyLocal})`)}">${rawShapeEl}</g>`;
         }
         return rawShapeEl;
       }
       const nodeRot = node.type === 'group' ? 0 : (node.rotation || 0);
-      return Math.abs(nodeRot) > 0.01
-        ? `<g transform="${escapeAttr(`rotate(${roundCss(-nodeRot)} ${roundCss(node.width / 2)} ${roundCss(node.height / 2)})`)}">${rawShapeEl}</g>`
-        : rawShapeEl;
+      if (Math.abs(nodeRot) > 0.01) {
+        const nodeOrigin = resolveOriginPointLocal(
+          node.width,
+          node.height,
+          node.transformOrigin ?? 'center',
+        );
+        return `<g transform="${escapeAttr(`rotate(${roundCss(-nodeRot)} ${roundCss(nodeOrigin.x)} ${roundCss(nodeOrigin.y)})`)}">${rawShapeEl}</g>`;
+      }
+      return rawShapeEl;
     };
 
     // Emit masks from outermost ancestor base down to direct base so chained masks

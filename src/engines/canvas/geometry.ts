@@ -203,7 +203,9 @@ export function resizeNodes(
   const pivotY = options.fromCenter ? centerY : (explicitPivot?.y ?? centerY);
 
   if (useAnchoredOrigin && explicitPivot && !options.fromCenter) {
-    // Anchor scaling/resizing around the chosen 9-point Reference Origin (or custom pivot)
+    // Anchor scaling/resizing around the chosen 9-point Reference Origin (or custom pivot).
+    // If the dragged handle lies directly on the pivot along an axis (dist ~ 0), fall back
+    // to the opposite edge along that coincident axis so dragging never freezes.
     const handleX = handle.includes('e')
       ? bounds.x + bounds.width
       : handle.includes('w')
@@ -214,8 +216,16 @@ export function resizeNodes(
       : handle.includes('n')
         ? bounds.y
         : centerY;
-    const distX = handleX - pivotX;
-    const distY = handleY - pivotY;
+    let effectivePivotX = pivotX;
+    let effectivePivotY = pivotY;
+    if ((handle.includes('e') || handle.includes('w')) && Math.abs(handleX - effectivePivotX) <= 1e-3) {
+      effectivePivotX = handle.includes('e') ? bounds.x : bounds.x + bounds.width;
+    }
+    if ((handle.includes('n') || handle.includes('s')) && Math.abs(handleY - effectivePivotY) <= 1e-3) {
+      effectivePivotY = handle.includes('s') ? bounds.y : bounds.y + bounds.height;
+    }
+    const distX = handleX - effectivePivotX;
+    const distY = handleY - effectivePivotY;
     const rawScaleX = Math.abs(distX) > 1e-3 ? (distX + dx) / distX : 1;
     const rawScaleY = Math.abs(distY) > 1e-3 ? (distY + dy) / distY : 1;
     const minimumScaleX = minW / safeBoundsW;
@@ -239,7 +249,7 @@ export function resizeNodes(
     return scaleNodeHierarchy(nodes, bounds, {
       scaleX: sx,
       scaleY: sy,
-      pivot: { x: pivotX, y: pivotY },
+      pivot: { x: effectivePivotX, y: effectivePivotY },
       scaleVisualProps: Boolean(options.uniformScale),
       minDimension: minimum,
     });
@@ -411,14 +421,15 @@ export function rotateNodesAroundPivot(
   });
 
   return nodes.map((node) => {
-    const cx = node.x + node.width / 2;
-    const cy = node.y + node.height / 2;
-    const nextCenter = applyMatrixToPoint(orbitMatrix, { x: cx, y: cy });
+    const nodeStaticPivot = resolveOriginPointInBox(node, node.transformOrigin ?? 'center');
+    const localOffsetX = nodeStaticPivot.x - node.x;
+    const localOffsetY = nodeStaticPivot.y - node.y;
+    const nextStaticPivot = applyMatrixToPoint(orbitMatrix, nodeStaticPivot);
     const nextRotation = Math.round((((node.rotation || 0) + deltaDeg) % 360) * 10) / 10;
     return {
       ...node,
-      x: Math.round((nextCenter.x - node.width / 2) * 100) / 100,
-      y: Math.round((nextCenter.y - node.height / 2) * 100) / 100,
+      x: Math.round((nextStaticPivot.x - localOffsetX) * 100) / 100,
+      y: Math.round((nextStaticPivot.y - localOffsetY) * 100) / 100,
       rotation: nextRotation,
     };
   });

@@ -28,6 +28,7 @@ export interface SetLayerPropertyCardProps {
   readonly transformModeByNodeId: Record<string, 'visual' | 'css'>;
   readonly setTransformModeByNodeId: Dispatch<StateUpdater<Record<string, 'visual' | 'css'>>>;
   readonly activeTransformPreviewNodeId?: string | null;
+  readonly targetNodeBounds?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   readonly onToggleTransformPreview?: (logicNodeId: string | null) => void;
   readonly onToggleCollapse: () => void;
   readonly onRemoveProperty: () => void;
@@ -48,6 +49,7 @@ export function renderSetLayerPropertyCard({
   transformModeByNodeId,
   setTransformModeByNodeId,
   activeTransformPreviewNodeId,
+  targetNodeBounds,
   onToggleTransformPreview,
   onToggleCollapse,
   onRemoveProperty,
@@ -267,6 +269,7 @@ export function renderSetLayerPropertyCard({
             transformModeByNodeId,
             setTransformModeByNodeId,
             activeTransformPreviewNodeId,
+            targetNodeBounds,
             onToggleTransformPreview,
             onUpdateProperty,
           })}

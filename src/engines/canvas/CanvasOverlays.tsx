@@ -13,6 +13,7 @@ import {
   type PlanarFace,
 } from '../../core/document/vector';
 import { MaskedNodeArtwork, NodeShape, type PrimitiveNode } from './artwork';
+import { resolveNodeEffectiveSvgTransform } from './transformUtils';
 import {
   computeAutoLayoutHandles,
   type GapAxis,
@@ -131,9 +132,7 @@ export function ShapeContourOverlay({
     <g class="canvas-shape-contours" pointer-events="none">
       {nodes.map((node) => {
         if (node.type === 'group') return null;
-        const transform = node.rotation
-          ? `rotate(${node.rotation} ${node.x + node.width / 2} ${node.y + node.height / 2})`
-          : undefined;
+        const { svgTransform: transform } = resolveNodeEffectiveSvgTransform(node);
         const drawModeClass =
           node.drawMode === 'inside'
             ? ' is-draw-inside'
@@ -231,9 +230,7 @@ export function VectorAnchorOverlay({
   return (
     <g class="canvas-vector-overlay" pointer-events="none">
       {nodes.map((node) => {
-        const transform = node.rotation
-          ? `rotate(${node.rotation} ${node.x + node.width / 2} ${node.y + node.height / 2})`
-          : undefined;
+        const { svgTransform: transform } = resolveNodeEffectiveSvgTransform(node);
         const d = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
         return (
           <g key={`vec-${node.id}`} transform={transform}>

@@ -14,14 +14,12 @@ import type {
   NodeLayoutChildConfig,
 } from '../../core/document/types';
 import { isAutoLayoutContainerNode } from '../../core/document/layers';
-import {
-  normalizeReferenceOrigin,
-  toReferenceOriginCode,
-} from '../../core/transform';
+import { toReferenceOriginCode } from '../../core/transform';
 import { computeProportionalDimensions } from '../../engines/canvas/geometry';
 import { isUnconfiguredDefaultTextNode } from '../../engines/layout/autoLayout';
 import { normalizePositiveDimension } from '../editorReducer';
 import {
+  computeOriginSwitchPatch,
   computePositionPatchForOrigin,
   computeResizePatchForOrigin,
   computeRotationPatchForOrigin,
@@ -242,16 +240,15 @@ const InspectorSizePositionSectionInner = memo(function InspectorSizePositionSec
   const onCommitEdit = () => propsRef.current.onCommitEdit();
   const isGroupNode = selectedNode.type === 'group';
 
-  const [fallbackOrigin, setFallbackOrigin] = useState<TransformOriginAnchor>('tl');
+  const [fallbackOrigin, setFallbackOrigin] = useState<TransformOriginAnchor>('c');
   const transformOrigin: TransformOriginAnchor = selectedNode.transformOrigin
-    ? toReferenceOriginCode(selectedNode.transformOrigin, 'top-left')
+    ? toReferenceOriginCode(selectedNode.transformOrigin, 'center')
     : fallbackOrigin;
   const handleChangeTransformOrigin = (nextCode: TransformOriginAnchor) => {
     setFallbackOrigin(nextCode);
-    const canonicalOrigin = normalizeReferenceOrigin(nextCode, 'top-left');
-    // Switching Reference Origin preserves visual geometry with 0px jump while persisting
-    // the authoritative 9-point anchor for Inspector, Canvas Rotate/Scale, Motion, and Export.
-    onUpdateSelected({ transformOrigin: canonicalOrigin });
+    // Zero-jump matrix compensation: keeps all 4 visual corners stationary (< 0.01px)
+    // even when switching Reference Origin on a rotated shape, and persists to `.flop`.
+    onUpdateSelected(computeOriginSwitchPatch(selectedNode, nextCode));
     onCommitEdit();
   };
   const [showMinMax, setShowMinMax] = useState(false);

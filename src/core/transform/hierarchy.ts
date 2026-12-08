@@ -9,7 +9,8 @@
  *   - Document <-> Viewport coordinate mapping
  */
 
-import type { DesignNode } from '../document/types';
+import type { ComponentDefinition, DesignNode } from '../document/types';
+import { doesNodeClipChildren } from '../document/layers';
 import {
   IDENTITY_MATRIX,
   applyMatrixToPoint,
@@ -24,14 +25,17 @@ import {
   DEFAULT_TRANSFORM_ORIGIN,
   normalizeReferenceOrigin,
   resolveOriginPointInBox,
+  resolveOriginPointLocal,
 } from './referenceOrigin';
 import type {
   Bounds2D,
+  DecomposedMatrix2D,
   Matrix2D,
   Point2D,
   ReferenceOriginInput,
   ViewportTransform,
 } from './types';
+import { getNodeVisualTransform } from './visualTransform';
 
 export interface CssTransformMatrixParams {
   readonly translateX: number;
@@ -159,6 +163,94 @@ export function parseCssTransformToMatrix(
 }
 
 /**
+ * Returns the canonical static transform pivot point for `node` in document coordinates.
+ * Static rotation, Canvas SVG, Hit-Test, Overlays, Clip-Masks, and CSS/React Export ALL
+ * evaluate around `node.transformOrigin ?? 'center'` so Canvas and Export agree to < 0.01px.
+ */
+export function resolveNodeStaticTransformPivot(
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'transformOrigin'>,
+): Point2D {
+  return resolveOriginPointInBox(node, node.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN);
+}
+
+/**
+ * Computes the canonical static 2D affine matrix of `node` in document space
+ * (rotation around `node.transformOrigin ?? 'center'`, identity for `group` or 0°).
+ */
+export function computeNodeStaticMatrix(
+  node: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>,
+): Matrix2D {
+  if (node.type === 'group' || Math.abs(node.rotation || 0) <= 1e-6) {
+    return IDENTITY_MATRIX;
+  }
+  const pivot = resolveNodeStaticTransformPivot(node);
+  return composeTransformAroundPivot({
+    pivotX: pivot.x,
+    pivotY: pivot.y,
+    rotationDeg: node.rotation || 0,
+  });
+}
+
+/**
+ * Computes exact CSS child `{ left, top, localRotationDeg }` relative to `parent` so
+ * nested DOM elements (HTML/CSS Export & React Export) reproduce the EXACT world-space
+ * position and orientation rendered on FOLIO's SVG Canvas across ALL 9 Reference Origins
+ * and arbitrary nested Frame/Shape Container depths.
+ */
+export function computeChildCssRelativePlacement(params: {
+  readonly node: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>;
+  readonly parent: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> | null;
+  readonly originOffset: Point2D;
+  readonly borderInset: { readonly left: number; readonly top: number };
+  readonly isChildOfAutoLayout: boolean;
+}): { readonly left: number; readonly top: number; readonly localRotationDeg: number } {
+  const { node, parent, originOffset, borderInset, isChildOfAutoLayout } = params;
+  const parentWorldRot =
+    parent && parent.type !== 'group' && parent.type !== 'component-instance' && !isChildOfAutoLayout
+      ? (parent.rotation || 0)
+      : 0;
+  const nodeWorldRot = node.type === 'group' ? 0 : (node.rotation || 0);
+  const localRotationDeg = roundTransformNum(nodeWorldRot - parentWorldRot, 2);
+
+  if (!parent || Math.abs(parentWorldRot) <= 0.01) {
+    return {
+      left: roundTransformNum(node.x - originOffset.x, 2),
+      top: roundTransformNum(node.y - originOffset.y, 2),
+      localRotationDeg,
+    };
+  }
+
+  // Exact matrix inversion: solve child CSS (left, top) so that
+  // M_parent * T(parentOrigin + left, top) * R(localRot, childOriginLocal) === M_childWorld.
+  const parentMatrix = computeNodeStaticMatrix(parent);
+  const invParent = invertMatrix(parentMatrix);
+  if (!invParent) {
+    return {
+      left: roundTransformNum(node.x - originOffset.x, 2),
+      top: roundTransformNum(node.y - originOffset.y, 2),
+      localRotationDeg,
+    };
+  }
+
+  // Child's own static pivot in world space is invariant under M_childStatic!
+  const childWorldPivot = resolveNodeStaticTransformPivot(node);
+  const childPivotInParentDoc = applyMatrixToPoint(invParent, childWorldPivot);
+  const childLocalOrigin = resolveOriginPointLocal(
+    node.width,
+    node.height,
+    node.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN,
+  );
+  const left = childPivotInParentDoc.x - (parent.x + borderInset.left) - childLocalOrigin.x;
+  const top = childPivotInParentDoc.y - (parent.y + borderInset.top) - childLocalOrigin.y;
+
+  return {
+    left: roundTransformNum(left, 2),
+    top: roundTransformNum(top, 2),
+    localRotationDeg,
+  };
+}
+
+/**
  * Returns the 4 world-space corner points of an axis-aligned box after applying `matrix`.
  */
 export function transformBoxToWorldCorners(
@@ -204,7 +296,7 @@ export function transformBoxToWorldAABB(bounds: Bounds2D, matrix: Matrix2D): Bou
 
 /**
  * Tests whether a document/world-space point lies inside `bounds` transformed by `matrix`
- * using the inverse affine transform (exact for rotated & scaled layers).
+ * using the inverse affine transform (exact for rotated, scaled, and sheared layers).
  */
 export function isWorldPointInsideTransformedBox(
   worldPoint: Point2D,
@@ -261,20 +353,20 @@ export interface HierarchicalPoseResult {
   readonly rotation: number;
   readonly effectiveScaleX: number;
   readonly effectiveScaleY: number;
+  readonly skewXDeg: number;
+  readonly hasShear: boolean;
+  readonly decomposed: DecomposedMatrix2D;
+  /** Exact 2D affine matrix mapping the node's local base box `[baseBounds]` into world space (including shear!). */
   readonly worldMatrix: Matrix2D;
 }
 
 /**
  * Applies a composed ancestor delta matrix (`ancestorDeltaMatrix`, ordered outermost -> parent)
  * together with a node's own local pose (`localWidth`, `localHeight`, `localDx`, `localDy`,
- * `localRotationDeg`, `localScaleX`, `localScaleY`, `origin`) to produce exact world-space
- * `x, y, width, height, rotation` for FOLIO's flat AST rendering pipeline.
- *
- * Handles:
- *   - Parent scale (uniform & non-uniform) inheriting to child positions & sizes
- *   - Parent rotation orbiting child centers and composing rotation angles
- *   - Multi-level nesting (grandparent -> parent -> child) without losing any ancestor
- *   - Simultaneous parent transform + child local transform composition!
+ * `localRotationDeg`, `localScaleX`, `localScaleY`, `origin`) to produce BOTH:
+ *   1. Exact flat-AST `{ x, y, width, height, rotation }` for non-sheared transforms, AND
+ *   2. Exact 2D affine `worldMatrix` + `hasShear` flag so non-uniform parent scale × rotated child
+ *      preserves true mathematical shear without loss!
  */
 export function applyHierarchicalTransformToNodeBounds(params: {
   readonly baseBounds: Bounds2D;
@@ -298,30 +390,38 @@ export function applyHierarchicalTransformToNodeBounds(params: {
   const tyLocal = params.localTranslateY ?? 0;
   const rotLocal = params.localRotationDeg ?? params.baseRotationDeg;
 
-  // Compute node box after its own local scale & translation around its Reference Origin
-  const localPivot = resolveOriginPointInBox(
-    { x: params.baseBounds.x, y: params.baseBounds.y, width: w0, height: h0 },
-    origin,
-  );
+  const localBaseBox: Bounds2D = { x: params.baseBounds.x, y: params.baseBounds.y, width: w0, height: h0 };
+  const localPivot = resolveOriginPointInBox(localBaseBox, origin);
+
+  // Exact local affine matrix transforming `localBaseBox` around `localPivot`:
+  // T(pivot + tx, ty) * R(rotLocal) * S(sxLocal, syLocal) * T(-pivot)
+  const localMatrix = composeTransformAroundPivot({
+    pivotX: localPivot.x,
+    pivotY: localPivot.y,
+    translateX: txLocal,
+    translateY: tyLocal,
+    rotationDeg: rotLocal,
+    scaleX: sxLocal,
+    scaleY: syLocal,
+  });
+
+  // Exact world affine matrix mapping `localBaseBox` -> world space (preserves ALL shear/scale/rotation!)
+  const exactWorldMatrix = isIdentityMatrix(params.ancestorDeltaMatrix)
+    ? localMatrix
+    : multiplyMatrices(params.ancestorDeltaMatrix, localMatrix);
+
+  const decomposed = decomposeMatrix2D(exactWorldMatrix);
+  const hasShear = Math.abs(decomposed.skewXDeg) > 0.05;
+
+  // Flat-AST projection (exact when `hasShear === false`!):
+  // Position the scaled box so its canonical Reference Origin lands at `exactWorldMatrix(localPivot)`.
   const scaledW = Math.max(1, w0 * Math.abs(sxLocal));
   const scaledH = Math.max(1, h0 * Math.abs(syLocal));
-  const localOriginOffset = resolveOriginPointInBox(
-    { x: 0, y: 0, width: scaledW, height: scaledH },
-    origin,
-  );
-  const localBoxX = localPivot.x + txLocal - localOriginOffset.x;
-  const localBoxY = localPivot.y + tyLocal - localOriginOffset.y;
-  const localCenter: Point2D = {
-    x: localBoxX + scaledW / 2,
-    y: localBoxY + scaledH / 2,
-  };
 
   if (isIdentityMatrix(params.ancestorDeltaMatrix)) {
-    const worldMatrix = composeTransformAroundPivot({
-      pivotX: localCenter.x,
-      pivotY: localCenter.y,
-      rotationDeg: rotLocal,
-    });
+    const localOriginOffset = resolveOriginPointLocal(scaledW, scaledH, origin);
+    const localBoxX = localPivot.x + txLocal - localOriginOffset.x;
+    const localBoxY = localPivot.y + tyLocal - localOriginOffset.y;
     return {
       x: roundTransformNum(localBoxX, 2),
       y: roundTransformNum(localBoxY, 2),
@@ -330,42 +430,20 @@ export function applyHierarchicalTransformToNodeBounds(params: {
       rotation: roundTransformNum(rotLocal, 2),
       effectiveScaleX: roundTransformNum(sxLocal, 4),
       effectiveScaleY: roundTransformNum(syLocal, 4),
-      worldMatrix,
+      skewXDeg: 0,
+      hasShear: false,
+      decomposed,
+      worldMatrix: exactWorldMatrix,
     };
   }
 
-  // Transform the child's local center AND basis vectors through the composed ancestor delta matrix!
-  const worldCenter = applyMatrixToPoint(params.ancestorDeltaMatrix, localCenter);
-  const localRotMatrix = composeTransformAroundPivot({
-    pivotX: 0,
-    pivotY: 0,
-    rotationDeg: rotLocal,
-  });
-  const combinedLinear = multiplyMatrices(
-    [
-      params.ancestorDeltaMatrix[0],
-      params.ancestorDeltaMatrix[1],
-      params.ancestorDeltaMatrix[2],
-      params.ancestorDeltaMatrix[3],
-      0,
-      0,
-    ],
-    localRotMatrix,
-  );
-  const decomposed = decomposeMatrix2D(combinedLinear);
-  const ancestorScaleX = Math.abs(decomposed.scaleX);
-  const ancestorScaleY = Math.abs(decomposed.scaleY);
-
-  const worldWidth = Math.max(1, scaledW * ancestorScaleX);
-  const worldHeight = Math.max(1, scaledH * ancestorScaleY);
-  const worldX = worldCenter.x - worldWidth / 2;
-  const worldY = worldCenter.y - worldHeight / 2;
-
-  const worldMatrix = composeTransformAroundPivot({
-    pivotX: worldCenter.x,
-    pivotY: worldCenter.y,
-    rotationDeg: decomposed.rotationDeg,
-  });
+  // Ancestor transform active: compute decomposed world width/height and pin canonical Reference Origin
+  const worldPivot = applyMatrixToPoint(exactWorldMatrix, localPivot);
+  const worldWidth = Math.max(1, w0 * Math.abs(decomposed.scaleX));
+  const worldHeight = Math.max(1, h0 * Math.abs(decomposed.scaleY));
+  const worldOriginOffset = resolveOriginPointLocal(worldWidth, worldHeight, origin);
+  const worldX = worldPivot.x - worldOriginOffset.x;
+  const worldY = worldPivot.y - worldOriginOffset.y;
 
   return {
     x: roundTransformNum(worldX, 2),
@@ -373,9 +451,12 @@ export function applyHierarchicalTransformToNodeBounds(params: {
     width: roundTransformNum(worldWidth, 2),
     height: roundTransformNum(worldHeight, 2),
     rotation: roundTransformNum(decomposed.rotationDeg, 2),
-    effectiveScaleX: roundTransformNum(sxLocal * ancestorScaleX, 4),
-    effectiveScaleY: roundTransformNum(syLocal * ancestorScaleY, 4),
-    worldMatrix,
+    effectiveScaleX: roundTransformNum(decomposed.scaleX, 4),
+    effectiveScaleY: roundTransformNum(decomposed.scaleY, 4),
+    skewXDeg: roundTransformNum(decomposed.skewXDeg, 3),
+    hasShear,
+    decomposed,
+    worldMatrix: exactWorldMatrix,
   };
 }
 
@@ -384,13 +465,19 @@ export interface VisualBoundsOptions {
   readonly cssTransformsById?: Readonly<Record<string, string | undefined>>;
   /** Optional explicit transform origins keyed by nodeId. */
   readonly transformOriginsById?: Readonly<Record<string, ReferenceOriginInput | undefined>>;
+  /** Optional component definitions for resolving ComponentInstance internal visual bounds. */
+  readonly components?: readonly ComponentDefinition[];
   /** Include hidden nodes (default false). */
   readonly includeHidden?: boolean;
+  /** Respect container clipping bounds (default true). */
+  readonly respectClipping?: boolean;
 }
 
 /**
- * Computes the effective world affine matrix of `node`, composing ancestor runtime
- * transforms (outermost -> parent) with the node's own rotation or runtime CSS transform.
+ * Computes the effective world affine matrix of `node`, composing:
+ *   1. Ancestor runtime CSS overrides (outermost -> nearest parent)
+ *   2. Transient non-destructive playback visual affine matrix (if attached via WeakMap)
+ *   3. Node's own runtime CSS override OR canonical static rotation around `node.transformOrigin ?? 'center'`
  */
 export function computeNodeWorldMatrix(
   node: DesignNode,
@@ -411,7 +498,7 @@ export function computeNodeWorldMatrix(
   for (let i = ancestors.length - 1; i >= 0; i -= 1) {
     const anc = ancestors[i];
     const ancCss = options.cssTransformsById?.[anc.id];
-    if (ancCss) {
+    if (ancCss && ancCss.trim() && ancCss.trim().toLowerCase() !== 'none') {
       const ancOrigin = options.transformOriginsById?.[anc.id] ?? anc.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN;
       const ancPivot = resolveOriginPointInBox(anc, ancOrigin);
       const ancMatrix = parseCssTransformToMatrix(ancCss, ancPivot.x, ancPivot.y, anc.width, anc.height);
@@ -419,7 +506,8 @@ export function computeNodeWorldMatrix(
     }
   }
 
-  // Own transform: runtime CSS override replaces static rotation (matching Canvas & CSS parity)
+  // Own transform:
+  // 1) Runtime CSS override replaces static rotation (matching Canvas & CSS parity)
   const ownCss = options.cssTransformsById?.[node.id];
   const ownOrigin = options.transformOriginsById?.[node.id] ?? node.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN;
   if (ownCss && ownCss.trim() && ownCss.trim().toLowerCase() !== 'none') {
@@ -428,22 +516,34 @@ export function computeNodeWorldMatrix(
     return multiplyMatrices(acc, ownMatrix);
   }
 
+  // 2) Transient playback affine matrix (exact shear + multi-level ancestor composition!)
+  const visualTransform = getNodeVisualTransform(node);
+  if (visualTransform) {
+    return multiplyMatrices(acc, visualTransform.worldMatrix);
+  }
+
+  // 3) Canonical static rotation around `node.transformOrigin ?? 'center'`
   if (node.type !== 'group' && Math.abs(node.rotation || 0) > 1e-6) {
-    const rotPivot = resolveOriginPointInBox(node, 'center');
-    const ownRot = composeTransformAroundPivot({
-      pivotX: rotPivot.x,
-      pivotY: rotPivot.y,
-      rotationDeg: node.rotation || 0,
-    });
-    return multiplyMatrices(acc, ownRot);
+    return multiplyMatrices(acc, computeNodeStaticMatrix(node));
   }
 
   return acc;
 }
 
+function intersectBounds2D(a: Bounds2D, b: Bounds2D): Bounds2D | null {
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.width, b.x + b.width);
+  const y1 = Math.min(a.y + a.height, b.y + b.height);
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
 /**
  * Computes the exact visual world bounding box enclosing all visible `nodes`,
- * accounting for rotation, scale, nested transforms, and off-artboard/negative coordinates.
+ * accounting for rotation, uniform & non-uniform scale, shear, nested Frames,
+ * Shape Containers, Component Instances, runtime CSS transforms, active playhead poses,
+ * container clipping, visibility, and off-artboard / negative coordinates.
  *
  * Returns `null` when no visible renderable nodes exist.
  */
@@ -456,6 +556,10 @@ export function computeNodesVisualWorldBounds(
   for (let i = 0; i < nodes.length; i += 1) {
     nodeById.set(nodes[i].id, nodes[i]);
   }
+  const componentsById = options.components
+    ? new Map<string, ComponentDefinition>(options.components.map((c) => [c.id, c]))
+    : null;
+  const respectClipping = options.respectClipping !== false;
 
   const isEffectivelyVisible = (node: DesignNode): boolean => {
     if (options.includeHidden) return node.onCanvas !== false;
@@ -470,6 +574,45 @@ export function computeNodesVisualWorldBounds(
       parentId = parent.parentId;
     }
     return true;
+  };
+
+  // Cache computed world AABB per node for clipping intersection without duplicate matrix work
+  const worldAabbById = new Map<string, Bounds2D>();
+  const getRawWorldAabb = (node: DesignNode): Bounds2D => {
+    const cached = worldAabbById.get(node.id);
+    if (cached) return cached;
+    const visual = getNodeVisualTransform(node);
+    const sourceBounds: Bounds2D = visual
+      ? visual.sourceBounds
+      : { x: node.x, y: node.y, width: Math.max(0, node.width), height: Math.max(0, node.height) };
+    const worldMatrix = computeNodeWorldMatrix(node, nodeById, options);
+    let aabb = transformBoxToWorldAABB(sourceBounds, worldMatrix);
+
+    // For ComponentInstance nodes, include non-clipped master content bounds transformed into instance world space
+    if (node.type === 'component-instance' && componentsById) {
+      const comp = componentsById.get(node.componentId);
+      if (comp && comp.document.nodes.length > 0) {
+        const innerBounds = computeNodesVisualWorldBounds(comp.document.nodes, {
+          includeHidden: options.includeHidden,
+          respectClipping: options.respectClipping,
+        });
+        if (innerBounds) {
+          const sx = node.width / Math.max(1, comp.document.width);
+          const sy = node.height / Math.max(1, comp.document.height);
+          const instLocalMatrix: Matrix2D = [sx, 0, 0, sy, node.x, node.y];
+          const instWorldMatrix = multiplyMatrices(worldMatrix, instLocalMatrix);
+          const innerWorldAabb = transformBoxToWorldAABB(innerBounds, instWorldMatrix);
+          const minX = Math.min(aabb.x, innerWorldAabb.x);
+          const minY = Math.min(aabb.y, innerWorldAabb.y);
+          const maxX = Math.max(aabb.x + aabb.width, innerWorldAabb.x + innerWorldAabb.width);
+          const maxY = Math.max(aabb.y + aabb.height, innerWorldAabb.y + innerWorldAabb.height);
+          aabb = { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) };
+        }
+      }
+    }
+
+    worldAabbById.set(node.id, aabb);
+    return aabb;
   };
 
   // Track which groups have visible leaf descendants so empty groups don't distort bounds
@@ -495,14 +638,26 @@ export function computeNodesVisualWorldBounds(
 
   for (const node of nodes) {
     if (!isEffectivelyVisible(node)) continue;
-    // Skip structural group wrappers when their visible children already provide exact transformed bounds
     if (node.type === 'group' && groupHasVisibleDescendant.has(node.id)) continue;
 
-    const worldMatrix = computeNodeWorldMatrix(node, nodeById, options);
-    const aabb = transformBoxToWorldAABB(
-      { x: node.x, y: node.y, width: Math.max(0, node.width), height: Math.max(0, node.height) },
-      worldMatrix,
-    );
+    let aabb: Bounds2D | null = getRawWorldAabb(node);
+
+    // Intersect with any clipping ancestors (Frames / Shape Containers with clipContent/overflow:hidden)
+    if (respectClipping && node.parentId) {
+      let pid: string | null | undefined = node.parentId;
+      const seen = new Set<string>([node.id]);
+      while (pid && !seen.has(pid) && aabb) {
+        seen.add(pid);
+        const anc = nodeById.get(pid);
+        if (!anc) break;
+        if (doesNodeClipChildren(anc)) {
+          aabb = intersectBounds2D(aabb, getRawWorldAabb(anc));
+        }
+        pid = anc.parentId;
+      }
+    }
+
+    if (!aabb) continue;
     if (aabb.x < minX) minX = aabb.x;
     if (aabb.y < minY) minY = aabb.y;
     if (aabb.x + aabb.width > maxX) maxX = aabb.x + aabb.width;

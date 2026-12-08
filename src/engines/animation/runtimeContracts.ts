@@ -28,6 +28,8 @@ export interface AnimatedNodePose {
   opacity?: number;
   rotation?: number;
   scale?: number;
+  scaleX?: number;
+  scaleY?: number;
   radius?: number;
   fill?: string;
   stroke?: string;

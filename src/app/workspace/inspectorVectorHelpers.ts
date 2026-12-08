@@ -97,11 +97,13 @@ export const STUDIO_COLOR_SWATCHES: readonly { readonly name: string; readonly h
 ]);
 
 import {
+  compensateStaticNodeForOriginSwitch,
   computePositionPatchForReferenceOrigin,
   computeResizePatchForReferenceOrigin,
   computeRotationPatchForReferenceOrigin,
   getAnchorCoordinatesForOrigin,
   getReferenceOriginFactors,
+  type ReferenceOrigin,
 } from '../../core/transform';
 
 export function getOriginFactors(origin: TransformOriginAnchor): { readonly fx: number; readonly fy: number } {
@@ -131,27 +133,67 @@ export function computePositionPatchForOrigin(
 
 /**
  * Computes `{ x, y, width, height }` when resizing a node so the selected 9-point
- * reference origin stays pinned in world space (even when rotated).
+ * reference origin stays pinned in world space (even when rotated around `node.transformOrigin`).
  */
 export function computeResizePatchForOrigin(
-  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height'> & { readonly rotation?: number },
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height'> & {
+    readonly rotation?: number;
+    readonly transformOrigin?: ReferenceOrigin;
+  },
   origin: TransformOriginAnchor,
   nextWidth: number,
   nextHeight: number,
 ): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
-  return computeResizePatchForReferenceOrigin(node, origin, nextWidth, nextHeight, node.rotation ?? 0);
+  return computeResizePatchForReferenceOrigin(
+    node,
+    origin,
+    nextWidth,
+    nextHeight,
+    node.rotation ?? 0,
+    node.transformOrigin ?? 'center',
+  );
 }
 
 /**
  * Computes `{ x, y, rotation }` when rotating a node around its selected 9-point
- * reference origin so the origin stays pinned in world space.
+ * reference origin so the origin stays pinned in world space with zero drift.
  */
 export function computeRotationPatchForOrigin(
-  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'rotation'>,
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>,
   origin: TransformOriginAnchor,
   nextRotationDeg: number,
 ): { readonly x: number; readonly y: number; readonly rotation: number } {
-  return computeRotationPatchForReferenceOrigin(node, node.rotation || 0, nextRotationDeg, origin);
+  return computeRotationPatchForReferenceOrigin(
+    node,
+    node.rotation || 0,
+    nextRotationDeg,
+    origin,
+    node.transformOrigin ?? 'center',
+  );
+}
+
+/**
+ * Computes the exact zero-jump `{ x, y, transformOrigin }` patch when switching a
+ * node's 9-point Reference Origin in the Inspector so rotated shapes never visually jump.
+ */
+export function computeOriginSwitchPatch(
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>,
+  nextOrigin: TransformOriginAnchor,
+): { readonly x?: number; readonly y?: number; readonly transformOrigin: ReferenceOrigin } {
+  const compensated = compensateStaticNodeForOriginSwitch(
+    node,
+    node.rotation || 0,
+    node.transformOrigin ?? 'center',
+    nextOrigin,
+  );
+  if (Math.abs(compensated.x - node.x) < 1e-4 && Math.abs(compensated.y - node.y) < 1e-4) {
+    return { transformOrigin: compensated.transformOrigin };
+  }
+  return {
+    x: compensated.x,
+    y: compensated.y,
+    transformOrigin: compensated.transformOrigin,
+  };
 }
 
 /**

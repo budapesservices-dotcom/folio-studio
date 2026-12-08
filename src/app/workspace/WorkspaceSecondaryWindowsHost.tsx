@@ -191,9 +191,25 @@ export function WorkspaceSecondaryWindowsHost({
         onResetView={() =>
           windows.centerComponentCanvasView(componentDocument?.width ?? 420, componentDocument?.height ?? 280)
         }
-        onFitContent={() =>
-          windows.fitComponentCanvasContent(componentDocument)
-        }
+        onFitContent={() => {
+          const cssTransformsById: Record<string, string | undefined> = {};
+          const transformOriginsById: Record<string, string | undefined> = {};
+          if (componentNodeOverrides) {
+            for (const [id, ov] of Object.entries(componentNodeOverrides)) {
+              if (ov?.transform) cssTransformsById[id] = ov.transform;
+              if (ov?.transformOrigin) transformOriginsById[id] = ov.transformOrigin;
+            }
+          }
+          windows.fitComponentCanvasContent(componentCanvasDocument ?? componentDocument, {
+            components: project.components,
+            cssTransformsById,
+            transformOriginsById: transformOriginsById as Parameters<
+              typeof windows.fitComponentCanvasContent
+            >[1] extends { transformOriginsById?: infer T }
+              ? T
+              : never,
+          });
+        }}
         onMinimize={() => {
           windows.setComponentCanvasMinimized(true);
           onSetActiveEditorId('main');

@@ -1328,17 +1328,19 @@ export function ClipMaskArtwork({
       node,
       nodeOverrides?.[scopedMaskBaseId],
     );
-    const resolvedBase = resolveComponentInstanceNodes(effectiveInstanceNode, component, tokens);
-    const resolvedRaw = evaluateCanvasComponentInstanceNodes(
+    const resolvedBaseRaw = resolveComponentInstanceNodes(effectiveInstanceNode, component, tokens);
+    // Layer 1 (Auto-Layout) MUST resolve base slot geometry BEFORE Layer 2/3 (Motion/Rig)
+    // so animated children inside a Component Instance's Stack/Grid are never reset by layout.
+    const resolvedLayoutBase = resolvedBaseRaw.some((child) => child.layout && child.layout.mode !== 'none')
+      ? computeAutoLayoutNodes(resolvedBaseRaw, { breakpoint: 'desktop', tokens, canvasWidth: component.document.width })
+      : resolvedBaseRaw;
+    const resolved = evaluateCanvasComponentInstanceNodes(
       component,
-      resolvedBase,
+      resolvedLayoutBase,
       scopedMaskBaseId,
       animationTimeMs,
       instanceRigPosesByPath,
     );
-    const resolved = resolvedRaw.some((child) => child.layout && child.layout.mode !== 'none')
-      ? computeAutoLayoutNodes(resolvedRaw, { breakpoint: 'desktop', tokens, canvasWidth: component.document.width })
-      : resolvedRaw;
     const childOverridePrefix = `${scopedMaskBaseId}__`;
     const visibleChildren = applyPrototypeOverridesToNodes(
       resolved.filter((child) => child.onCanvas !== false),

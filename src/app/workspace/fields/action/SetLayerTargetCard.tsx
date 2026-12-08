@@ -238,6 +238,9 @@ export function renderSetLayerTargetCard({
           <div class="nl-sl-prop-list">
             {group.properties.map((propItem, propIndex) => {
               const propCollapseKey = `${nodeId}:${group.id}:${propItem.id}`;
+              const targetNode = group.target.targetNodeId
+                ? overrideCandidates.find((candidate) => candidate.id === group.target.targetNodeId)
+                : undefined;
               return renderSetLayerPropertyCard({
                 nodeId,
                 groupId: group.id,
@@ -252,6 +255,9 @@ export function renderSetLayerTargetCard({
                 transformModeByNodeId,
                 setTransformModeByNodeId,
                 activeTransformPreviewNodeId,
+                targetNodeBounds: targetNode
+                  ? { x: targetNode.x, y: targetNode.y, width: targetNode.width, height: targetNode.height }
+                  : undefined,
                 onToggleTransformPreview,
                 onToggleCollapse: () => onTogglePropertyCollapse(propCollapseKey),
                 onRemoveProperty: () => onRemoveProperty(propItem.id),

@@ -1,6 +1,11 @@
 import type { DesignNode } from '../../core/document/types';
 import { isContainerNode } from '../../core/document/layers';
-import { resolveOriginPointInBox } from '../../core/transform';
+import {
+  getNodeVisualTransform,
+  matrixToSvgAttribute,
+  resolveNodeStaticTransformPivot,
+  resolveOriginPointInBox,
+} from '../../core/transform';
 import { computeCanvasTiltTransformProps } from '../effects3d';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 
@@ -217,10 +222,21 @@ export function resolveNodeEffectiveSvgTransform(
   if (runtimeTransform) {
     return { svgTransform: runtimeTransform, hasOverrideTransform: true };
   }
-  const staticTransform = node.type !== 'group' && node.rotation
-    ? `rotate(${node.rotation} ${node.x + node.width / 2} ${node.y + node.height / 2})`
-    : undefined;
-  return { svgTransform: staticTransform, hasOverrideTransform: false };
+  const visualTransform = getNodeVisualTransform(node as DesignNode);
+  if (visualTransform) {
+    return {
+      svgTransform: matrixToSvgAttribute(visualTransform.worldMatrix),
+      hasOverrideTransform: false,
+    };
+  }
+  if (node.type !== 'group' && node.rotation) {
+    const pivot = resolveNodeStaticTransformPivot(node);
+    return {
+      svgTransform: `rotate(${node.rotation} ${roundSvgNum(pivot.x)} ${roundSvgNum(pivot.y)})`,
+      hasOverrideTransform: false,
+    };
+  }
+  return { svgTransform: undefined, hasOverrideTransform: false };
 }
 
 /**
