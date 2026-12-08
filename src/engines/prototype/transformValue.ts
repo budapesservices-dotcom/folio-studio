@@ -7,6 +7,19 @@
  * preserving unsupported/advanced CSS transform syntax losslessly in CSS Mode.
  */
 
+import {
+  applyMatrixToPoint,
+  composeTransformAroundPivot,
+  isIdentityMatrix,
+  resolveCssOrReferenceOriginPoint,
+  resolveNodePivot,
+  worldDeltaToParentLocal,
+  type Bounds2D,
+  type Matrix2D,
+  type Point2D,
+  type ReferenceOrigin,
+} from '../../core/transform';
+
 export interface TransformVisualValues {
   readonly translateX: number;
   readonly translateY: number;
@@ -242,13 +255,80 @@ export function serializeVisualTransformToCss(values: TransformVisualValues): st
 
 /**
  * Computes pixel delta from an initial canvas position to a dragged target position.
+ * When `parentWorldMatrix` is provided (e.g. target node lives inside a scaled/rotated/sheared
+ * V2.3 ancestor), converts the world delta cleanly into parent-local space with zero drift.
  */
 export function computeVisualTransformDelta(
   startPos: { readonly x: number; readonly y: number },
   endPos: { readonly x: number; readonly y: number },
+  parentWorldMatrix?: Matrix2D | null,
 ): { readonly translateX: number; readonly translateY: number } {
+  const worldDelta = { x: endPos.x - startPos.x, y: endPos.y - startPos.y };
+  const effectiveDelta =
+    parentWorldMatrix && !isIdentityMatrix(parentWorldMatrix)
+      ? (worldDeltaToParentLocal(parentWorldMatrix, worldDelta) ?? worldDelta)
+      : worldDelta;
   return {
-    translateX: roundTransformNumber(endPos.x - startPos.x, 1),
-    translateY: roundTransformNumber(endPos.y - startPos.y, 1),
+    translateX: roundTransformNumber(effectiveDelta.x, 1),
+    translateY: roundTransformNumber(effectiveDelta.y, 1),
+  };
+}
+
+/**
+ * Zero-jump origin switch for a Node Logic runtime CSS `transform` string.
+ * Preserves all 4 world-space corners (< 0.01px) even when `node` carries persistent
+ * V2.3 `scaleX`, `scaleY`, `visualOffset`, `customPivot`, or lives inside scaled ancestors.
+ */
+export function compensateRuntimeTransformForOriginSwitch(params: {
+  readonly node: Bounds2D & {
+    readonly transformOrigin?: ReferenceOrigin;
+    readonly customPivot?: Point2D;
+  };
+  readonly rawTransform: string | undefined | null;
+  readonly fromOrigin?: string | null;
+  readonly toOrigin: string;
+}): { readonly supported: boolean; readonly transform: string; readonly transformOrigin: string } {
+  const parsed = parseCssTransformForVisual(params.rawTransform);
+  if (!parsed.supported) {
+    return {
+      supported: false,
+      transform: typeof params.rawTransform === 'string' ? params.rawTransform : '',
+      transformOrigin: params.toOrigin,
+    };
+  }
+  const fromPivot =
+    typeof params.fromOrigin === 'string' && params.fromOrigin.trim().length > 0
+      ? resolveCssOrReferenceOriginPoint(params.node, params.fromOrigin, params.node.customPivot)
+      : resolveNodePivot(params.node);
+  const toPivot = resolveCssOrReferenceOriginPoint(params.node, params.toOrigin, params.node.customPivot);
+
+  if (Math.abs(fromPivot.x - toPivot.x) < 1e-6 && Math.abs(fromPivot.y - toPivot.y) < 1e-6) {
+    return {
+      supported: true,
+      transform: serializeVisualTransformToCss(parsed.values),
+      transformOrigin: params.toOrigin,
+    };
+  }
+
+  const v = parsed.values;
+  const oldRtMatrix = composeTransformAroundPivot({
+    pivotX: fromPivot.x,
+    pivotY: fromPivot.y,
+    translateX: v.translateX,
+    translateY: v.translateY,
+    rotationDeg: v.rotate,
+    scaleX: v.scaleX,
+    scaleY: v.scaleY,
+  });
+  const landed = applyMatrixToPoint(oldRtMatrix, toPivot);
+  const compensated: TransformVisualValues = {
+    ...v,
+    translateX: roundTransformNumber(landed.x - toPivot.x, 2),
+    translateY: roundTransformNumber(landed.y - toPivot.y, 2),
+  };
+  return {
+    supported: true,
+    transform: serializeVisualTransformToCss(compensated),
+    transformOrigin: params.toOrigin,
   };
 }

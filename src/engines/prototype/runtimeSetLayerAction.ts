@@ -47,6 +47,29 @@ import {
   type SetLayerPropertyAction,
 } from './setLayerActions';
 
+const CUSTOM_CSS_ORIGIN_PAIR_RE =
+  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:%|px)|left|center|right)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:%|px)|top|center|bottom)$/i;
+
+/**
+ * Normalizes a runtime `transformOrigin` for `action.set-layer`: preserves exact custom
+ * CSS percentage/pixel pairs (e.g. `"25% 75%"` from `customPivot`) while mapping canonical
+ * 9-point names/codes through `toCssTransformOrigin`.
+ */
+export function normalizeRuntimeTransformOriginCss(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '50% 50%';
+  const match = CUSTOM_CSS_ORIGIN_PAIR_RE.exec(trimmed);
+  if (match) {
+    const xTok = match[1].toLowerCase();
+    const yTok = match[2].toLowerCase();
+    const isStandardPair =
+      (xTok === 'left' || xTok === 'center' || xTok === 'right' || xTok === '0%' || xTok === '50%' || xTok === '100%') &&
+      (yTok === 'top' || yTok === 'center' || yTok === 'bottom' || yTok === '0%' || yTok === '50%' || yTok === '100%');
+    return isStandardPair ? toCssTransformOrigin(trimmed) : `${match[1]} ${match[2]}`;
+  }
+  return toCssTransformOrigin(trimmed);
+}
+
 export interface SetLayerActionEnv {
   readonly tokens: DesignTokenCollection;
   readonly astNodesById: ReadonlyMap<string, DesignNode>;
@@ -255,16 +278,20 @@ export function executeSetLayerNodeAction(
         case 'opacity':
           ov.opacity = Number(op.appliedValue);
           break;
-        case 'transform':
+        case 'transform': {
           if (!dispatch.initialTransformByTarget.has(op.targetNodeId)) {
             dispatch.initialTransformByTarget.set(op.targetNodeId, String(op.fromValue ?? ''));
           }
           dispatch.transformedTargets.add(op.targetNodeId);
-          ov.transform = String(op.appliedValue ?? '');
+          const appliedTr = String(op.appliedValue ?? '');
+          ov.transform = appliedTr;
           if (typeof op.prop.transformOrigin === 'string' && op.prop.transformOrigin.trim()) {
-            ov.transformOrigin = toCssTransformOrigin(op.prop.transformOrigin);
+            ov.transformOrigin = normalizeRuntimeTransformOriginCss(op.prop.transformOrigin);
+          } else if (!appliedTr.trim() || appliedTr.trim().toLowerCase() === 'none') {
+            delete ov.transformOrigin;
           }
           break;
+        }
         case 'text':
           ov.text = String(op.appliedValue ?? '');
           break;
@@ -395,7 +422,9 @@ export function executeSetLayerNodeAction(
         dispatch.transformedTargets.add(targetNodeId);
         ov.transform = nextTransform;
         if (typeof node.data.transformOrigin === 'string' && node.data.transformOrigin.trim()) {
-          ov.transformOrigin = toCssTransformOrigin(node.data.transformOrigin);
+          ov.transformOrigin = normalizeRuntimeTransformOriginCss(node.data.transformOrigin);
+        } else if (!nextTransform.trim() || nextTransform.trim().toLowerCase() === 'none') {
+          delete ov.transformOrigin;
         }
         appliedValue = nextTransform;
       }

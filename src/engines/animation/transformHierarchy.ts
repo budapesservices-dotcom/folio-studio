@@ -278,6 +278,7 @@ export function composeAncestorPoseChain(
         scaleX: ancScaleX,
         scaleY: ancScaleY,
         origin: anc.transformOrigin ?? 'center',
+        customPivot: anc.customPivot,
       });
       if (!isIdentityMatrix(stepMatrix)) {
         deltaMatrix = multiplyMatrices(deltaMatrix, stepMatrix);

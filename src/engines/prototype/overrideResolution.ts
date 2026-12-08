@@ -25,8 +25,10 @@ import type {
   DesignNode,
   DesignTokenCollection,
 } from '../../core/document/types';
+import { hasPersistentVisualTransform } from '../../core/transform';
 import { COMPONENT_INSTANCE_NODE_SEP } from './componentScope';
 import type { LayerPropertyTransitionSpec } from './layerTransition';
+import { serializeVisualTransformToCss } from './transformValue';
 
 export interface PrototypeNodeOverride {
   visible?: boolean;
@@ -175,8 +177,21 @@ export function getNodeBasePropertyValue(node: DesignNode | undefined, property:
         return node.style.stroke;
       }
       return undefined;
-    case 'transform':
+    case 'transform': {
+      if (hasPersistentVisualTransform(node)) {
+        const sx = node.scaleX ?? 1;
+        const sy = node.scaleY ?? 1;
+        return serializeVisualTransformToCss({
+          translateX: node.visualOffset?.x ?? 0,
+          translateY: node.visualOffset?.y ?? 0,
+          rotate: node.type === 'group' ? 0 : (node.rotation || 0),
+          scaleX: sx,
+          scaleY: sy,
+          uniformScale: Math.abs(sx - sy) < 0.0005,
+        });
+      }
       return node.rotation ? `rotate(${node.rotation}deg)` : '';
+    }
     case 'imageUrl':
       return node.type === 'image' ? node.assetId : '';
     case 'disabled':

@@ -15,6 +15,7 @@ import {
   IDENTITY_MATRIX,
   applyMatrixToPoint,
   composeTransformAroundPivot,
+  createTranslationMatrix,
   decomposeMatrix2D,
   invertMatrix,
   isIdentityMatrix,
@@ -25,6 +26,7 @@ import { computeNodeLocalVisualMatrix, hasPersistentVisualTransform, resolveNode
 import {
   DEFAULT_TRANSFORM_ORIGIN,
   normalizeReferenceOrigin,
+  resolveCssOrReferenceOriginPoint,
   resolveOriginPointInBox,
   resolveOriginPointLocal,
 } from './referenceOrigin';
@@ -336,9 +338,15 @@ export function buildHierarchicalDeltaMatrix(params: {
   readonly scaleX?: number;
   readonly scaleY?: number;
   readonly origin?: ReferenceOriginInput | null;
+  readonly customPivot?: Point2D | null;
 }): Matrix2D {
   const origin = normalizeReferenceOrigin(params.origin, DEFAULT_TRANSFORM_ORIGIN);
-  const pivot = resolveOriginPointInBox(params.baseBounds, origin);
+  const pivot = params.customPivot
+    ? {
+        x: params.baseBounds.x + params.baseBounds.width * params.customPivot.x,
+        y: params.baseBounds.y + params.baseBounds.height * params.customPivot.y,
+      }
+    : resolveOriginPointInBox(params.baseBounds, origin);
   return composeTransformAroundPivot({
     pivotX: pivot.x,
     pivotY: pivot.y,
@@ -385,6 +393,7 @@ export function applyHierarchicalTransformToNodeBounds(params: {
   readonly localScaleX?: number;
   readonly localScaleY?: number;
   readonly origin?: ReferenceOriginInput | null;
+  readonly customPivot?: Point2D | null;
 }): HierarchicalPoseResult {
   const origin = normalizeReferenceOrigin(params.origin, DEFAULT_TRANSFORM_ORIGIN);
   const w0 = Math.max(1, params.localWidth ?? params.baseBounds.width);
@@ -396,7 +405,12 @@ export function applyHierarchicalTransformToNodeBounds(params: {
   const rotLocal = params.localRotationDeg ?? params.baseRotationDeg;
 
   const localBaseBox: Bounds2D = { x: params.baseBounds.x, y: params.baseBounds.y, width: w0, height: h0 };
-  const localPivot = resolveOriginPointInBox(localBaseBox, origin);
+  const localPivot = params.customPivot
+    ? {
+        x: localBaseBox.x + localBaseBox.width * params.customPivot.x,
+        y: localBaseBox.y + localBaseBox.height * params.customPivot.y,
+      }
+    : resolveOriginPointInBox(localBaseBox, origin);
 
   // Exact local affine matrix transforming `localBaseBox` around `localPivot`:
   // T(pivot + tx, ty) * R(rotLocal) * S(sxLocal, syLocal) * T(-pivot)
@@ -424,7 +438,9 @@ export function applyHierarchicalTransformToNodeBounds(params: {
   const scaledH = Math.max(1, h0 * Math.abs(syLocal));
 
   if (isIdentityMatrix(params.ancestorDeltaMatrix)) {
-    const localOriginOffset = resolveOriginPointLocal(scaledW, scaledH, origin);
+    const localOriginOffset = params.customPivot
+      ? { x: scaledW * params.customPivot.x, y: scaledH * params.customPivot.y }
+      : resolveOriginPointLocal(scaledW, scaledH, origin);
     const localBoxX = localPivot.x + txLocal - localOriginOffset.x;
     const localBoxY = localPivot.y + tyLocal - localOriginOffset.y;
     return {
@@ -446,7 +462,9 @@ export function applyHierarchicalTransformToNodeBounds(params: {
   const worldPivot = applyMatrixToPoint(exactWorldMatrix, localPivot);
   const worldWidth = Math.max(1, w0 * Math.abs(decomposed.scaleX));
   const worldHeight = Math.max(1, h0 * Math.abs(decomposed.scaleY));
-  const worldOriginOffset = resolveOriginPointLocal(worldWidth, worldHeight, origin);
+  const worldOriginOffset = params.customPivot
+    ? { x: worldWidth * params.customPivot.x, y: worldHeight * params.customPivot.y }
+    : resolveOriginPointLocal(worldWidth, worldHeight, origin);
   const worldX = worldPivot.x - worldOriginOffset.x;
   const worldY = worldPivot.y - worldOriginOffset.y;
 
@@ -484,6 +502,52 @@ export interface VisualBoundsOptions {
  *   2. Transient non-destructive playback visual affine matrix (if attached via WeakMap)
  *   3. Node's own runtime CSS override OR canonical static rotation around `node.transformOrigin ?? 'center'`
  */
+/**
+ * Composes a node's persistent V2.3 visual transform (`scaleX`, `scaleY`, `visualOffset`,
+ * `rotation`, `customPivot`/`transformOrigin`) with an active runtime CSS `transform` override.
+ *
+ * - Legacy nodes without persistent `scaleX`/`scaleY`/`visualOffset` preserve exact V2.2.1
+ *   replacement semantics (while honoring `customPivot` when no override origin is supplied).
+ * - Persistent V2.3 nodes compose cleanly: `visualOffset` adds to runtime translation,
+ *   runtime scale multiplies persistent scale, and affine shear is preserved losslessly.
+ */
+export function composeNodePersistentAndRuntimeMatrix(
+  node: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot'>>,
+  cssTransform: string | null | undefined,
+  overrideOrigin?: string | null,
+): Matrix2D {
+  const basePivot = resolveNodePivot(node);
+  const runtimePivot =
+    typeof overrideOrigin === 'string' && overrideOrigin.trim().length > 0
+      ? resolveCssOrReferenceOriginPoint(node, overrideOrigin, node.customPivot)
+      : basePivot;
+  const runtimeMatrix = parseCssTransformToMatrix(
+    cssTransform,
+    runtimePivot.x,
+    runtimePivot.y,
+    node.width,
+    node.height,
+  );
+  if (!hasPersistentVisualTransform(node)) {
+    return runtimeMatrix;
+  }
+  const persistentNoOffset = composeTransformAroundPivot({
+    pivotX: basePivot.x,
+    pivotY: basePivot.y,
+    rotationDeg: node.type === 'group' ? 0 : (node.rotation ?? 0),
+    scaleX: node.scaleX ?? 1,
+    scaleY: node.scaleY ?? 1,
+  });
+  const vx = node.visualOffset?.x ?? 0;
+  const vy = node.visualOffset?.y ?? 0;
+  const offsetMatrix =
+    Math.abs(vx) > 1e-9 || Math.abs(vy) > 1e-9
+      ? createTranslationMatrix(vx, vy)
+      : IDENTITY_MATRIX;
+  return multiplyMatrices(offsetMatrix, multiplyMatrices(runtimeMatrix, persistentNoOffset));
+}
+
 export function computeNodeWorldMatrix(
   node: DesignNode,
   nodeById: ReadonlyMap<string, DesignNode>,
@@ -499,15 +563,30 @@ export function computeNodeWorldMatrix(
   }
 
   let acc: Matrix2D = IDENTITY_MATRIX;
-  // Compose ancestor runtime CSS transforms outermost -> nearest parent
+  let accRuntimeCss: Matrix2D = IDENTITY_MATRIX;
+  // Compose ancestor runtime CSS & persistent V2.3 transforms outermost -> nearest parent
   for (let i = ancestors.length - 1; i >= 0; i -= 1) {
     const anc = ancestors[i];
     const ancCss = options.cssTransformsById?.[anc.id];
+    const ancOverrideOrigin = options.transformOriginsById?.[anc.id];
     if (ancCss && ancCss.trim() && ancCss.trim().toLowerCase() !== 'none') {
-      const ancOrigin = options.transformOriginsById?.[anc.id] ?? anc.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN;
-      const ancPivot = resolveOriginPointInBox(anc, ancOrigin);
-      const ancMatrix = parseCssTransformToMatrix(ancCss, ancPivot.x, ancPivot.y, anc.width, anc.height);
+      const ancMatrix = composeNodePersistentAndRuntimeMatrix(anc, ancCss, ancOverrideOrigin);
       acc = multiplyMatrices(acc, ancMatrix);
+      const ancRtPivot =
+        typeof ancOverrideOrigin === 'string' && ancOverrideOrigin.trim().length > 0
+          ? resolveCssOrReferenceOriginPoint(anc, ancOverrideOrigin, anc.customPivot)
+          : resolveNodePivot(anc);
+      const ancLandedPivot = hasPersistentVisualTransform(anc)
+        ? { x: ancRtPivot.x + (anc.visualOffset?.x ?? 0), y: ancRtPivot.y + (anc.visualOffset?.y ?? 0) }
+        : ancRtPivot;
+      const ancRtOnly = parseCssTransformToMatrix(
+        ancCss,
+        ancLandedPivot.x,
+        ancLandedPivot.y,
+        anc.width,
+        anc.height,
+      );
+      accRuntimeCss = multiplyMatrices(accRuntimeCss, ancRtOnly);
     } else if (hasPersistentVisualTransform(anc)) {
       // V2.3: persistent scale / visual offset on ancestors composes down the chain (legacy ancestors unchanged).
       acc = multiplyMatrices(acc, computeNodeStaticMatrix(anc));
@@ -515,22 +594,22 @@ export function computeNodeWorldMatrix(
   }
 
   // Own transform:
-  // 1) Runtime CSS override replaces static rotation (matching Canvas & CSS parity)
+  // 1) Runtime CSS override (composes over persistent V2.3 transforms; replaces static rotation on legacy nodes)
   const ownCss = options.cssTransformsById?.[node.id];
-  const ownOrigin = options.transformOriginsById?.[node.id] ?? node.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN;
+  const ownOverrideOrigin = options.transformOriginsById?.[node.id];
   if (ownCss && ownCss.trim() && ownCss.trim().toLowerCase() !== 'none') {
-    const ownPivot = resolveOriginPointInBox(node, ownOrigin);
-    const ownMatrix = parseCssTransformToMatrix(ownCss, ownPivot.x, ownPivot.y, node.width, node.height);
+    const ownMatrix = composeNodePersistentAndRuntimeMatrix(node, ownCss, ownOverrideOrigin);
     return multiplyMatrices(acc, ownMatrix);
   }
 
   // 2) Transient playback affine matrix (exact shear + multi-level ancestor composition!)
+  // Already includes persistent & animated ancestor chains, so only layer ancestor runtime CSS overrides on top.
   const visualTransform = getNodeVisualTransform(node);
   if (visualTransform) {
-    return multiplyMatrices(acc, visualTransform.worldMatrix);
+    return multiplyMatrices(accRuntimeCss, visualTransform.worldMatrix);
   }
 
-  // 3) Canonical static rotation around `node.transformOrigin ?? 'center'`
+  // 3) Canonical static transform around `customPivot > transformOrigin > 'center'`
   if (hasPersistentVisualTransform(node) || (node.type !== 'group' && Math.abs(node.rotation || 0) > 1e-6)) {
     return multiplyMatrices(acc, computeNodeStaticMatrix(node));
   }

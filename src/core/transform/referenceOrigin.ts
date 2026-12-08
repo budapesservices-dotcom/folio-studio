@@ -448,3 +448,71 @@ export function compensateStaticNodeForOriginSwitch(
     transformOrigin: normalizedTo,
   };
 }
+
+function parseOriginAxisToken(token: string, size: number, axis: 'x' | 'y'): number | null {
+  const t = token.trim().toLowerCase();
+  if (!t) return null;
+  if (t === 'center') return size * 0.5;
+  if (axis === 'x' && t === 'left') return 0;
+  if (axis === 'x' && t === 'right') return size;
+  if (axis === 'y' && t === 'top') return 0;
+  if (axis === 'y' && t === 'bottom') return size;
+  const pct = /^([+-]?(?:\d+\.?\d*|\.\d+))%$/.exec(t);
+  if (pct) {
+    const n = Number(pct[1]);
+    return Number.isFinite(n) ? (n / 100) * size : null;
+  }
+  const px = /^([+-]?(?:\d+\.?\d*|\.\d+))(px)?$/.exec(t);
+  if (px) {
+    const n = Number(px[1]);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/**
+ * Resolves a Reference Origin name/code OR arbitrary CSS `transform-origin` pair
+ * (e.g. `"25% 75%"`, `"30px 10px"`) into document coordinates inside `bounds`,
+ * falling back to `customPivot` (box fractions) and finally `'center'`.
+ */
+export function resolveCssOrReferenceOriginPoint(
+  bounds: Bounds2D,
+  origin: ReferenceOriginInput | string | null | undefined,
+  customPivot?: Point2D | null,
+): Point2D {
+  if (typeof origin === 'string' && origin.trim().length > 0) {
+    const trimmed = origin.trim().toLowerCase();
+    if (isReferenceOrigin(trimmed) || trimmed in CODE_TO_ORIGIN) {
+      return resolveOriginPointInBox(bounds, trimmed);
+    }
+    const parts = trimmed.split(/\s+/);
+    if (parts.length >= 2) {
+      const ox = parseOriginAxisToken(parts[0], bounds.width, 'x');
+      const oy = parseOriginAxisToken(parts[1], bounds.height, 'y');
+      if (ox !== null && oy !== null) {
+        return { x: bounds.x + ox, y: bounds.y + oy };
+      }
+    }
+    return resolveOriginPointInBox(bounds, trimmed);
+  }
+  if (customPivot) {
+    return {
+      x: bounds.x + bounds.width * customPivot.x,
+      y: bounds.y + bounds.height * customPivot.y,
+    };
+  }
+  return resolveOriginPointInBox(bounds, DEFAULT_TRANSFORM_ORIGIN);
+}
+
+/**
+ * Formats a node's effective CSS `transform-origin` string (`customPivot` > `transformOrigin` > `50% 50%`).
+ */
+export function formatNodeCssTransformOrigin(node: {
+  readonly transformOrigin?: ReferenceOrigin;
+  readonly customPivot?: Point2D;
+}): string {
+  if (node.customPivot) {
+    return `${roundTransformNum(node.customPivot.x * 100, 2)}% ${roundTransformNum(node.customPivot.y * 100, 2)}%`;
+  }
+  return toCssTransformOrigin(node.transformOrigin);
+}

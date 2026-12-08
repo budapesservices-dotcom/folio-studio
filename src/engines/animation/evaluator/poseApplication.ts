@@ -13,6 +13,13 @@ import { applyMorphGeometryToDesignNode } from '../../../core/document/pathMorph
 import {
   IDENTITY_MATRIX,
   applyHierarchicalTransformToNodeBounds,
+  composeTransformAroundPivot,
+  computeNodeLocalVisualMatrix,
+  decomposeMatrix2D,
+  hasPersistentTransformInChain,
+  isIdentityMatrix,
+  multiplyMatrices,
+  resolveNodePivot,
   setNodeVisualTransform,
   type Matrix2D,
 } from '../../../core/transform';
@@ -116,42 +123,118 @@ export function applyAnimatedPosesToDocument(
     const localScaleY = pose?.scaleY ?? pose?.scale ?? 1;
     const localScaleAvg = Math.sqrt(Math.abs(localScaleX * localScaleY));
 
-    // When a child has explicit world x/y keyframes and ancestors ONLY translated (no parent
-    // scale or rotation), preserve the child's explicit world x/y coordinate (preventing double
-    // translation when parent & child were keyed together). When any ancestor scales or rotates,
-    // compose the full 2D affine hierarchy so parent scale/rotate/origin/shear inherit deterministically.
+    // V2.3 Persistent Transform Chain: when `node` or any ancestor carries persistent
+    // `scaleX`/`scaleY`/`visualOffset`/`customPivot`, compose the full outermost->node
+    // 2D affine world matrix non-destructively (additive visualOffset + pose translation,
+    // multiplicative persistent × animated scale, exact shear preservation, zero double-rotation).
+    const usesV23AffineChain =
+      hasPersistentTransformInChain(node, hierarchy.nodeById) ||
+      Boolean(node.customPivot) ||
+      Boolean(ancestors?.some((anc) => Boolean(anc.customPivot)));
+
+    let v23WorldMatrix: Matrix2D | null = null;
+    let v23Decomposed = null as ReturnType<typeof decomposeMatrix2D> | null;
+    let v23HasShear = false;
+
+    if (usesV23AffineChain) {
+      let accWorld: Matrix2D = IDENTITY_MATRIX;
+      const chainLen = (ancestors?.length ?? 0) + 1;
+      for (let cIdx = 0; cIdx < chainLen; cIdx += 1) {
+        const item =
+          ancestors && cIdx < ancestors.length
+            ? ancestors[ancestors.length - 1 - cIdx]
+            : node;
+        const itemPose = poses[item.id];
+        let step: Matrix2D;
+        if (!itemPose) {
+          step = computeNodeLocalVisualMatrix({
+            ...item,
+            rotation: item.type === 'group' ? 0 : (item.rotation || 0),
+          });
+        } else {
+          const itemW = itemPose.width !== undefined ? Math.max(1, roundTo2(itemPose.width)) : item.width;
+          const itemH = itemPose.height !== undefined ? Math.max(1, roundTo2(itemPose.height)) : item.height;
+          const itemDx = itemPose.motionPathCenterX !== undefined
+            ? roundTo2(itemPose.motionPathCenterX - itemW / 2 - item.x)
+            : itemPose.x !== undefined
+              ? itemPose.x - item.x
+              : 0;
+          const itemDy = itemPose.motionPathCenterY !== undefined
+            ? roundTo2(itemPose.motionPathCenterY - itemH / 2 - item.y)
+            : itemPose.y !== undefined
+              ? itemPose.y - item.y
+              : 0;
+          const itemRot =
+            item.type === 'group'
+              ? 0
+              : itemPose.motionPathAutoOrient && itemPose.motionPathRotationDeg !== undefined
+                ? roundTo2(
+                    itemPose.motionPathRotationDeg +
+                      (itemPose.rotation !== undefined ? itemPose.rotation - (item.rotation || 0) : 0),
+                  )
+                : itemPose.rotation !== undefined
+                  ? itemPose.rotation
+                  : (item.rotation || 0);
+          const itemPoseSx = itemPose.scaleX ?? itemPose.scale ?? 1;
+          const itemPoseSy = itemPose.scaleY ?? itemPose.scale ?? 1;
+          const itemPivot = resolveNodePivot({ ...item, width: itemW, height: itemH });
+          step = composeTransformAroundPivot({
+            pivotX: itemPivot.x,
+            pivotY: itemPivot.y,
+            translateX: (item.visualOffset?.x ?? 0) + itemDx,
+            translateY: (item.visualOffset?.y ?? 0) + itemDy,
+            rotationDeg: itemRot,
+            scaleX: (item.scaleX ?? 1) * itemPoseSx,
+            scaleY: (item.scaleY ?? 1) * itemPoseSy,
+          });
+        }
+        if (!isIdentityMatrix(step)) {
+          accWorld = multiplyMatrices(accWorld, step);
+        }
+      }
+      v23WorldMatrix = accWorld;
+      v23Decomposed = decomposeMatrix2D(accWorld);
+      v23HasShear = Math.abs(v23Decomposed.skewXDeg) > 0.05;
+    }
+
+    // Legacy V2.2 path (unchanged when no V2.3 persistent transforms/customPivot exist in chain)
     const effectiveAncestorMatrix: Matrix2D =
       childHasExplicitPos && !ancestorHasScaleOrRot ? IDENTITY_MATRIX : ancestorDeltaMatrix;
 
-    const hierarchical = applyHierarchicalTransformToNodeBounds({
-      baseBounds: { x: node.x, y: node.y, width: node.width, height: node.height },
-      baseRotationDeg: node.rotation || 0,
-      ancestorDeltaMatrix: effectiveAncestorMatrix,
-      localTranslateX: localDx,
-      localTranslateY: localDy,
-      localWidth: baseWidth,
-      localHeight: baseHeight,
-      localRotationDeg: childOwnRot,
-      localScaleX,
-      localScaleY,
-      origin: node.transformOrigin ?? 'center',
-    });
+    const hierarchical = usesV23AffineChain
+      ? null
+      : applyHierarchicalTransformToNodeBounds({
+          baseBounds: { x: node.x, y: node.y, width: node.width, height: node.height },
+          baseRotationDeg: node.rotation || 0,
+          ancestorDeltaMatrix: effectiveAncestorMatrix,
+          localTranslateX: localDx,
+          localTranslateY: localDy,
+          localWidth: baseWidth,
+          localHeight: baseHeight,
+          localRotationDeg: childOwnRot,
+          localScaleX,
+          localScaleY,
+          origin: node.transformOrigin ?? 'center',
+          customPivot: node.customPivot,
+        });
 
-    const preserveExactAffineMatrix = hierarchical.hasShear;
-    const centeredX = preserveExactAffineMatrix ? node.x : hierarchical.x;
-    const centeredY = preserveExactAffineMatrix ? node.y : hierarchical.y;
-    const scaledWidth = preserveExactAffineMatrix ? baseWidth : hierarchical.width;
-    const scaledHeight = preserveExactAffineMatrix ? baseHeight : hierarchical.height;
+    const preserveExactAffineMatrix = usesV23AffineChain || Boolean(hierarchical?.hasShear);
+    const centeredX = preserveExactAffineMatrix ? node.x : hierarchical!.x;
+    const centeredY = preserveExactAffineMatrix ? node.y : hierarchical!.y;
+    const scaledWidth = preserveExactAffineMatrix ? baseWidth : hierarchical!.width;
+    const scaledHeight = preserveExactAffineMatrix ? baseHeight : hierarchical!.height;
     const totalVisualScale = Math.abs(
       childHasExplicitPos && !ancestorHasScaleOrRot
         ? localScaleAvg
         : localScaleAvg * ancestorEffectiveScale,
     );
-    const effectiveRotation = preserveExactAffineMatrix
-      ? 0
-      : childHasExplicitRot && !ancestorHasScaleOrRot
-        ? childOwnRot
-        : hierarchical.rotation;
+    const effectiveRotation = usesV23AffineChain
+      ? node.rotation
+      : preserveExactAffineMatrix
+        ? 0
+        : childHasExplicitRot && !ancestorHasScaleOrRot
+          ? childOwnRot
+          : hierarchical!.rotation;
     const effectiveOpacity =
       pose?.opacity !== undefined
         ? roundTo3(clamp(pose.opacity, 0, 1))
@@ -422,12 +505,21 @@ export function applyAnimatedPosesToDocument(
     // Hit-Test, Overlays, and Fit Content render with 0.00px shear loss even when
     // style/effect/filter animations also run on the same frame.
     if (preserveExactAffineMatrix) {
-      setNodeVisualTransform(nextNode, {
-        worldMatrix: hierarchical.worldMatrix,
-        hasShear: true,
-        decomposed: hierarchical.decomposed,
-        sourceBounds: { x: node.x, y: node.y, width: baseWidth, height: baseHeight },
-      });
+      if (usesV23AffineChain && v23WorldMatrix && v23Decomposed) {
+        setNodeVisualTransform(nextNode, {
+          worldMatrix: v23WorldMatrix,
+          hasShear: v23HasShear,
+          decomposed: v23Decomposed,
+          sourceBounds: { x: node.x, y: node.y, width: baseWidth, height: baseHeight },
+        });
+      } else if (hierarchical) {
+        setNodeVisualTransform(nextNode, {
+          worldMatrix: hierarchical.worldMatrix,
+          hasShear: true,
+          decomposed: hierarchical.decomposed,
+          sourceBounds: { x: node.x, y: node.y, width: baseWidth, height: baseHeight },
+        });
+      }
     }
 
     if (!nextNodes) {

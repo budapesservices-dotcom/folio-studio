@@ -1,14 +1,20 @@
 import type { DesignNode } from '../../core/document/types';
 import { isContainerNode } from '../../core/document/layers';
 import {
+  IDENTITY_MATRIX,
+  composeNodePersistentAndRuntimeMatrix,
+  computeAncestorChainMatrix,
   computeNodeStaticMatrix,
   computeNodeWorldMatrix,
   getNodeVisualTransform,
   hasPersistentTransformInChain,
   hasPersistentVisualTransform,
+  isIdentityMatrix,
   matrixToSvgAttribute,
+  multiplyMatrices,
+  resolveCssOrReferenceOriginPoint,
+  resolveNodePivot,
   resolveNodeStaticTransformPivot,
-  resolveOriginPointInBox,
 } from '../../core/transform';
 import { computeCanvasTiltTransformProps } from '../effects3d';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
@@ -189,7 +195,8 @@ export function cssTransformToSvgTransform(
  * When an override is explicitly cleared (`""` or `"none"`), returns `undefined`.
  */
 export function resolveNodeRuntimeSvgTransform(
-  node: Pick<DesignNode, 'id' | 'x' | 'y' | 'width' | 'height' | 'transformOrigin'>,
+  node: Pick<DesignNode, 'id' | 'x' | 'y' | 'width' | 'height' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot'>>,
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>,
   overrideIdPrefix = '',
 ): string | undefined {
@@ -198,12 +205,16 @@ export function resolveNodeRuntimeSvgTransform(
   const override = nodeOverrides[key];
   const raw = override?.transform;
   if (!raw) return undefined;
-  const origin = override?.transformOrigin ?? node.transformOrigin ?? 'center';
-  const pivot = resolveOriginPointInBox(node, origin);
+  const basePivot =
+    typeof override?.transformOrigin === 'string' && override.transformOrigin.trim().length > 0
+      ? resolveCssOrReferenceOriginPoint(node, override.transformOrigin, node.customPivot)
+      : resolveNodePivot(node);
+  const vx = node.visualOffset?.x ?? 0;
+  const vy = node.visualOffset?.y ?? 0;
   return cssTransformToSvgTransform(
     raw,
-    pivot.x,
-    pivot.y,
+    basePivot.x + vx,
+    basePivot.y + vy,
     node.width,
     node.height,
   );
@@ -212,10 +223,10 @@ export function resolveNodeRuntimeSvgTransform(
 /**
  * Computes the effective SVG transform for a node (visual artwork or clip-mask silhouette).
  * Matches CSS inline `style.transform` semantics used in Live Preview and React export:
- * - When a non-empty runtime `transform` override is active, it governs the node's transform
- *   around its active Reference Origin (preventing double-rotation with static `node.rotation`).
- * - When no runtime `transform` override is active (or it was cleared back to `""`),
- *   the node cleanly falls back to its static `node.rotation`.
+ * - When a non-empty runtime `transform` override is active on a persistent V2.3 node or
+ *   descendant of a scaled/offset ancestor, composes full 2D affine matrices cleanly.
+ * - On legacy nodes without persistent V2.3 transforms, replaces static rotation cleanly.
+ * - When cleared back to `""` / `"none"`, cleanly falls back to static / V2.3 transform.
  */
 export function resolveNodeEffectiveSvgTransform(
   node: Pick<DesignNode, 'id' | 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> &
@@ -224,9 +235,37 @@ export function resolveNodeEffectiveSvgTransform(
   overrideIdPrefix = '',
   nodeById?: ReadonlyMap<string, DesignNode>,
 ): { readonly svgTransform: string | undefined; readonly hasOverrideTransform: boolean } {
-  const runtimeTransform = resolveNodeRuntimeSvgTransform(node, nodeOverrides, overrideIdPrefix);
-  if (runtimeTransform) {
-    return { svgTransform: runtimeTransform, hasOverrideTransform: true };
+  const key = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
+  const override = nodeOverrides?.[key];
+  const rawOverrideTransform = typeof override?.transform === 'string' ? override.transform.trim() : '';
+  const hasActiveRuntimeOverride =
+    rawOverrideTransform.length > 0 && rawOverrideTransform.toLowerCase() !== 'none';
+
+  if (hasActiveRuntimeOverride) {
+    const hasChainPersistent = Boolean(
+      nodeById && hasPersistentTransformInChain(node as DesignNode, nodeById),
+    );
+    if (hasPersistentVisualTransform(node) || hasChainPersistent || node.customPivot) {
+      const ownMatrix = composeNodePersistentAndRuntimeMatrix(
+        node,
+        rawOverrideTransform,
+        override?.transformOrigin,
+      );
+      const ancMatrix = nodeById
+        ? computeAncestorChainMatrix(node as DesignNode, nodeById)
+        : IDENTITY_MATRIX;
+      const fullMatrix = isIdentityMatrix(ancMatrix)
+        ? ownMatrix
+        : multiplyMatrices(ancMatrix, ownMatrix);
+      return {
+        svgTransform: matrixToSvgAttribute(fullMatrix),
+        hasOverrideTransform: true,
+      };
+    }
+    const runtimeTransform = resolveNodeRuntimeSvgTransform(node, nodeOverrides, overrideIdPrefix);
+    if (runtimeTransform) {
+      return { svgTransform: runtimeTransform, hasOverrideTransform: true };
+    }
   }
   const visualTransform = getNodeVisualTransform(node as DesignNode);
   if (visualTransform) {

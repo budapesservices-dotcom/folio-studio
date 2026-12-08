@@ -70,6 +70,37 @@ export function computeCenteredComponentView(
  * Pure & read-only: NEVER mutates artboard size, component dimensions, node coordinates,
  * or `.flop` state. Falls back to `computeCenteredComponentView` (Fit Artboard) when empty.
  */
+/**
+ * Builds `VisualBoundsOptions` from active runtime `PrototypeNodeOverride` records
+ * (and optional `components`) so Fit Content frames persistent V2.3 transforms AND
+ * active runtime transforms together without mutating AST slots.
+ */
+export function buildVisualBoundsOptionsFromOverrides(
+  nodeOverrides?: Readonly<Record<string, { readonly transform?: string; readonly transformOrigin?: string }>>,
+  components?: VisualBoundsOptions['components'],
+): VisualBoundsOptions {
+  const cssTransformsById: Record<string, string | undefined> = {};
+  const transformOriginsById: Record<string, string | undefined> = {};
+  if (nodeOverrides) {
+    for (const [id, ov] of Object.entries(nodeOverrides)) {
+      if (!ov) continue;
+      if (typeof ov.transform === 'string' && ov.transform.trim() && ov.transform.trim().toLowerCase() !== 'none') {
+        cssTransformsById[id] = ov.transform;
+      }
+      if (typeof ov.transformOrigin === 'string' && ov.transformOrigin.trim()) {
+        transformOriginsById[id] = ov.transformOrigin;
+      }
+    }
+  }
+  return {
+    ...(Object.keys(cssTransformsById).length > 0 ? { cssTransformsById } : {}),
+    ...(Object.keys(transformOriginsById).length > 0
+      ? { transformOriginsById: transformOriginsById as VisualBoundsOptions['transformOriginsById'] }
+      : {}),
+    ...(components ? { components } : {}),
+  };
+}
+
 export function computeFitContentComponentView(
   document: Pick<FolioDocument, 'width' | 'height' | 'nodes'> | null | undefined,
   viewportWidth = 900,
