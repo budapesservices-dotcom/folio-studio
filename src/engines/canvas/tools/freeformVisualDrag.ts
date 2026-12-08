@@ -16,6 +16,32 @@ import { isAutoLayoutContainer } from '../autoLayoutHandles';
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
+function isFlowChildInsideAutoLayout(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): boolean {
+  const pos = node.layoutChild?.position;
+  if (pos === 'absolute' || pos === 'fixed' || pos === 'sticky') return false;
+  if (!node.parentId) return false;
+  const parent = nodeById.get(node.parentId);
+  return Boolean(parent && isAutoLayoutContainer(parent));
+}
+
+/**
+ * Returns all moving roots when EVERY moving root is an in-flow child inside an Auto-Layout
+ * container (supports both single-child and multi-child freeform visual drag inside Stack/Grid).
+ * Returns an empty array if any root is freeform or out-of-flow (`absolute`/`fixed`/`sticky`).
+ */
+export function resolveFlowChildVisualDragRoots(
+  movingRoots: readonly DesignNode[],
+  nodeById: ReadonlyMap<string, DesignNode>,
+): DesignNode[] {
+  if (movingRoots.length === 0) return [];
+  return movingRoots.every((root) => isFlowChildInsideAutoLayout(root, nodeById))
+    ? [...movingRoots]
+    : [];
+}
+
 /**
  * Returns the single flow-child drag root inside an Auto-Layout container, else `null`.
  * Out-of-flow (absolute / fixed / sticky) children keep the legacy free-move path.
@@ -25,12 +51,8 @@ export function resolveFlowChildVisualDragRoot(
   nodeById: ReadonlyMap<string, DesignNode>,
 ): DesignNode | null {
   if (movingRoots.length !== 1) return null;
-  const root = movingRoots[0];
-  const pos = root.layoutChild?.position;
-  if (pos === 'absolute' || pos === 'fixed' || pos === 'sticky') return null;
-  if (!root.parentId) return null;
-  const parent = nodeById.get(root.parentId);
-  return parent && isAutoLayoutContainer(parent) ? root : null;
+  const roots = resolveFlowChildVisualDragRoots(movingRoots, nodeById);
+  return roots[0] ?? null;
 }
 
 /**

@@ -41,7 +41,7 @@ import {
 } from '../geometry';
 import {
   applyWorldDeltaToVisualOffset,
-  resolveFlowChildVisualDragRoot,
+  resolveFlowChildVisualDragRoots,
 } from './freeformVisualDrag';
 import type { CanvasToolHandler, CanvasToolId, CanvasToolTransition } from './types';
 import { getCanvasUnitsPerPixel, rectangleBounds } from './geometry';
@@ -566,11 +566,12 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             containerScopeNodes: DesignNode[];
           }
         | undefined;
-      // V2.3: a flow child inside Stack/Grid drags freely via `visualOffset` (slot, siblings, gap untouched)
-      // unless the drag crosses a sibling midpoint, which keeps the existing explicit drag-to-reorder.
-      const visualDragRoot = uniformScale
-        ? null
-        : resolveFlowChildVisualDragRoot(movingRoots, new Map(context.canvasNodes.map((n) => [n.id, n])));
+      // V2.3: single or multiple flow children inside Stack/Grid drag freely via `visualOffset`
+      // (slot, unselected siblings, gap/padding untouched) unless a single-child drag crosses a sibling midpoint.
+      const visualDragRoots = uniformScale
+        ? []
+        : resolveFlowChildVisualDragRoots(movingRoots, new Map(context.canvasNodes.map((n) => [n.id, n])));
+      const visualDragRoot = visualDragRoots[0] ?? null;
       if (movingRoots.length === 1 && !uniformScale) {
         const dragRoot = movingRoots[0];
         const pos = dragRoot.layoutChild?.position;
@@ -1065,10 +1066,18 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       if (!cloneMode && session.visualOffsetDrag) {
-        const startRoot = session.nodes.find((n) => n.id === session.visualOffsetDrag?.rootId);
-        if (startRoot) {
-          const nodeById = new Map(context.canvasNodes.map((n) => [n.id, n]));
-          const previewNodes = [applyWorldDeltaToVisualOffset(startRoot, nodeById, dx, dy)];
+        const nodeById = new Map(context.canvasNodes.map((n) => [n.id, n]));
+        const sessionIdSet = new Set(session.nodes.map((n) => n.id));
+        const sessionRoots = session.nodes.filter((n) => !n.parentId || !sessionIdSet.has(n.parentId));
+        const flowRoots = resolveFlowChildVisualDragRoots(sessionRoots, nodeById);
+        const targetRoots =
+          flowRoots.length > 0
+            ? flowRoots
+            : session.nodes.filter((n) => n.id === session.visualOffsetDrag?.rootId);
+        if (targetRoots.length > 0) {
+          const previewNodes = targetRoots.map((root) =>
+            applyWorldDeltaToVisualOffset(root, nodeById, dx, dy),
+          );
           return {
             session: {
               ...session,
@@ -1317,8 +1326,18 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           };
         }
         if (session.visualOffsetDrag) {
-          const root = session.nodes.find((n) => n.id === session.visualOffsetDrag?.rootId);
-          const changed = Boolean(root && session.previewNodes && nodesGeometryChanged([root], session.previewNodes));
+          const startById = new Map(session.nodes.map((n) => [n.id, n]));
+          const startRoots = session.previewNodes
+            ? session.previewNodes
+                .map((p) => startById.get(p.id))
+                .filter((n): n is DesignNode => Boolean(n))
+            : [];
+          const changed = Boolean(
+            startRoots.length > 0 &&
+            session.previewNodes &&
+            startRoots.length === session.previewNodes.length &&
+            nodesGeometryChanged(startRoots, session.previewNodes),
+          );
           return {
             ...(changed && session.previewNodes ? { commitNodes: session.previewNodes } : {}),
             session: null,

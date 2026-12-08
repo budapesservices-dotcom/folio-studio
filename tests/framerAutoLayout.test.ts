@@ -482,16 +482,36 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
       metaKey: false,
     });
 
-    const down = selectTool.onPointerDown(
+    // V2.3: dragging the single in-flow child `text-1` adjusts `visualOffset` without hijacking `flex-1` or breaking layout slot
+    const childDown = selectTool.onPointerDown(
       makePtr(solvedText1.x + 10, solvedText1.y + 10, 'text-1'),
       ctx,
     );
-    const moved = selectTool.onPointerMove(
+    const childMoved = selectTool.onPointerMove(
       makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1'),
+      { ...ctx, session: childDown.session ?? null },
+    );
+    const childUp = selectTool.onPointerUp(
+      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1'),
+      { ...ctx, session: childMoved.session ?? null },
+    );
+    expect(childUp.commitNodes).toHaveLength(1);
+    const offsetText1 = childUp.commitNodes!.find((n) => n.id === 'text-1')!;
+    expect(offsetText1.x).toBe(solvedText1.x);
+    expect(offsetText1.y).toBe(solvedText1.y);
+    expect(offsetText1.visualOffset).toEqual({ x: 100, y: 60 });
+
+    // Dragging the Flex container `flex-1` itself still moves `flex-1` and `text-1` locked together
+    const down = selectTool.onPointerDown(
+      makePtr(solvedFlex1.x + 10, solvedFlex1.y + 10, 'flex-1'),
+      ctx,
+    );
+    const moved = selectTool.onPointerMove(
+      makePtr(solvedFlex1.x + 110, solvedFlex1.y + 70, 'flex-1'),
       { ...ctx, session: down.session ?? null },
     );
     const up = selectTool.onPointerUp(
-      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1'),
+      makePtr(solvedFlex1.x + 110, solvedFlex1.y + 70, 'flex-1'),
       { ...ctx, session: moved.session ?? null },
     );
 

@@ -42,6 +42,7 @@ import {
   type CanvasToolContext,
   type CanvasToolPointerInput,
 } from '../src/engines/canvas/tools/types';
+import { computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
 import { getBounds } from '../src/engines/canvas/geometry';
 
 function makeDoc(nodes: DesignNode[]): FolioDocument {
@@ -432,7 +433,15 @@ describe('Interactive Figma & Illustrator Tool Handlers', () => {
       makeContext([poly], [poly.id], { session: sMove.session ?? null }),
     );
     expect(sUp.commitNodes).toHaveLength(1);
-    expect(sUp.commitNodes![0].width).toBeGreaterThan(poly.width);
+    const scaledPoly = sUp.commitNodes![0];
+    expect(scaledPoly.scaleX ?? 1).toBeGreaterThan(1);
+    expect(scaledPoly.scaleY ?? 1).toBeCloseTo(scaledPoly.scaleX ?? 1, 3);
+    const scaledPolyWorld = transformBoxToWorldAABB(
+      scaledPoly,
+      computeNodeWorldMatrix(scaledPoly, new Map([[scaledPoly.id, scaledPoly]])),
+    );
+    expect(scaledPolyWorld.width).toBeGreaterThan(poly.width);
+    expect(scaledPolyWorld.height).toBeGreaterThan(poly.height);
   });
 
   it('samples colors with Eyedropper (I), measures with Measure (M), and rotates with Rotate (Shift+R)', () => {

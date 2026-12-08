@@ -18,6 +18,7 @@ import { InspectorPanel, type InspectorPanelProps } from '../src/app/InspectorPa
 import { computeLayerSelection } from '../src/app/workspace/layerOperations';
 import { DEFAULT_TOOLBAR_HINT } from '../src/app/ToolbarHintBar';
 import { STUDIO_KEYBOARD_SHORTCUTS } from '../src/app/keyboardShortcuts';
+import { computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
 import { getBounds } from '../src/engines/canvas/geometry';
 import { selectTool, directSelectionTool, scaleTool } from '../src/engines/canvas/tools/select';
 import { lassoSelectionTool } from '../src/engines/canvas/tools/lasso-selection';
@@ -444,22 +445,36 @@ describe('Parent & Child Layer Selection vs Transform Scope Separation', () => {
     expect((resizedNodes.find((n) => n.id === child2.id) as TextNode).style.fontSize).toBe(18);
     expect(resizedNodes.find((n) => n.id === child3.id)?.parentId).toBe(frame.id);
 
-    // Scale tool (K) uniformly scales the Frame AND all 3 children together while keeping selection [frame.id]
+    // V2.3 Scale tool (K) applies persistent hierarchical Composition Scale on root [frame.id]
+    // so all 3 children inherit visual scale via world matrices without mutating child slots/fontSize
     const scaleDown = scaleTool.onPointerDown(
       makePointer({ x: 420, y: 340 }, { resizeHandle: 'se' }),
       makeContext(nodes, [frame.id]),
     );
     expect(scaleDown.session?.kind).toBe('select-transform');
     if (scaleDown.session?.kind === 'select-transform') {
-      expect(scaleDown.session.ids).toEqual([frame.id, child1.id, child2.id, child3.id]);
+      expect(scaleDown.session.ids).toEqual([frame.id]);
     }
     const scaleMove = scaleTool.onPointerMove(
       makePointer({ x: 580, y: 460 }),
       makeContext(nodes, [frame.id], { session: scaleDown.session ?? null }),
     );
-    expect(scaleMove.previewNodes?.find((n) => n.id === frame.id)?.width).toBeGreaterThan(frame.width);
-    expect(scaleMove.previewNodes?.find((n) => n.id === child1.id)?.width).toBeGreaterThan(child1.width);
-    expect((scaleMove.previewNodes?.find((n) => n.id === child2.id) as TextNode)?.style.fontSize).toBeGreaterThan(18);
+    const scaledFrame = scaleMove.previewNodes?.find((n) => n.id === frame.id);
+    expect(scaledFrame).toBeDefined();
+    expect(scaledFrame!.scaleX ?? 1).toBeGreaterThan(1);
+    expect(scaledFrame!.scaleY ?? 1).toBeCloseTo(scaledFrame!.scaleX ?? 1, 3);
+    expect(scaledFrame!.width).toBe(frame.width);
+    expect(scaleMove.previewNodes).toHaveLength(1);
+
+    const scaledMap = new Map<string, DesignNode>([
+      [scaledFrame!.id, scaledFrame!],
+      [child1.id, child1],
+      [child2.id, child2],
+      [child3.id, child3],
+    ]);
+    expect(transformBoxToWorldAABB(child1, computeNodeWorldMatrix(child1, scaledMap)).width).toBeGreaterThan(child1.width);
+    expect(transformBoxToWorldAABB(child2, computeNodeWorldMatrix(child2, scaledMap)).width).toBeGreaterThan(child2.width);
+    expect(transformBoxToWorldAABB(child3, computeNodeWorldMatrix(child3, scaledMap)).width).toBeGreaterThan(child3.width);
   });
 
   it('handles Layers Panel single click, child click, Shift-range, and Ctrl/Cmd toggle without subtree expansion', () => {

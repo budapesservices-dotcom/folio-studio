@@ -9,7 +9,13 @@ import {
 import { getActiveDocument, updateActiveDocument } from '../src/core/document/project';
 import type { DesignNode, FolioDocument, PathNode, RectNode } from '../src/core/document/types';
 import { createEditorState, editorReducer, type EditorState } from '../src/app/editorReducer';
-import { getBounds, nodesGeometryChanged, resizeNodes, snapResizeBounds } from '../src/engines/canvas/geometry';
+import {
+  getBounds,
+  getVisualSelectionBounds,
+  nodesGeometryChanged,
+  resizeNodes,
+  snapResizeBounds,
+} from '../src/engines/canvas/geometry';
 import { getStudioTool } from '../src/engines/canvas/tools/studioRegistry';
 import { getCanvasUnitsPerPixel } from '../src/engines/canvas/tools/geometry';
 import {
@@ -224,11 +230,20 @@ describe('P0.1 Studio Tools Stabilization', () => {
       const bounds = getBounds([rect, text, poly])!;
       expect(bounds).toEqual({ x: 100, y: 100, width: 200, height: 160 });
 
-      const resized = resizeNodes([rect, text, poly], bounds, 'se', 100, 80, { uniformScale: true });
+      // V2.3 Composition Scale (`uniformScale: true`): scales visual bounds 1.5x via persistent scaleX/scaleY without baking base slots
+      const compScaled = resizeNodes([rect, text, poly], bounds, 'se', 100, 80, { uniformScale: true });
+      const compMap = new Map(compScaled.map((n) => [n.id, n]));
+      const nextVisualBounds = getVisualSelectionBounds(compScaled, compMap)!;
+      expect(nextVisualBounds.width).toBeCloseTo(300, 1);
+      expect(nextVisualBounds.height).toBeCloseTo(240, 1);
+      expect(compScaled.every((n) => Math.abs((n.scaleX ?? 1) - 1.5) < 0.01 && Math.abs((n.scaleY ?? 1) - 1.5) < 0.01)).toBe(true);
+      expect((compScaled[1] as typeof text).style.fontSize).toBe(text.style.fontSize);
+
+      // Direct multi-selection geometry resize (`uniformScale: false`): resizes Rect + Text + PathNode bounds without drift
+      const resized = resizeNodes([rect, text, poly], bounds, 'se', 100, 80);
       const nextBounds = getBounds(resized)!;
       expect(nextBounds.width).toBeCloseTo(300, 1);
       expect(nextBounds.height).toBeCloseTo(240, 1);
-      expect((resized[1] as typeof text).style.fontSize).toBeCloseTo(text.style.fontSize * 1.5, 1);
       expect((resized[2] as PathNode).width).toBeCloseTo(120, 1);
 
       // Thin horizontal line (height = 1) resized along east handle keeps height intact without jumping

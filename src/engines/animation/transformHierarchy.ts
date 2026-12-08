@@ -2,8 +2,14 @@ import type { DesignNode, FolioDocument } from '../../core/document/types';
 import {
   IDENTITY_MATRIX,
   buildHierarchicalDeltaMatrix,
+  composeTransformAroundPivot,
+  computeNodeLocalVisualMatrix,
+  decomposeMatrix2D,
+  hasPersistentTransformInChain,
   isIdentityMatrix,
   multiplyMatrices,
+  resolveNodePivot,
+  type DecomposedMatrix2D,
   type Matrix2D,
 } from '../../core/transform';
 import type { AnimatedNodePose } from './runtimeContracts';
@@ -303,5 +309,92 @@ export function composeAncestorPoseChain(
     effectiveScale,
     inheritedOpacityMul,
     hasInheritedTransform,
+  };
+}
+
+export interface V23PersistentPoseChainResult {
+  readonly worldMatrix: Matrix2D;
+  readonly decomposed: DecomposedMatrix2D;
+  readonly hasShear: boolean;
+}
+
+/**
+ * Composes an outermost -> node 2D affine world matrix when `node` or any ancestor
+ * carries persistent V2.3 transform fields (`scaleX`, `scaleY`, `visualOffset`, `customPivot`).
+ * Returns `null` for legacy chains so existing V2.2 pose application stays untouched.
+ */
+export function evaluateV23PersistentPoseChain(
+  node: DesignNode,
+  ancestors: readonly DesignNode[] | undefined,
+  nodeById: ReadonlyMap<string, DesignNode>,
+  poses: Readonly<Record<string, AnimatedNodePose>>,
+): V23PersistentPoseChainResult | null {
+  const usesV23 =
+    hasPersistentTransformInChain(node, nodeById) ||
+    Boolean(node.customPivot) ||
+    Boolean(ancestors?.some((anc) => Boolean(anc.customPivot)));
+  if (!usesV23) return null;
+
+  let accWorld: Matrix2D = IDENTITY_MATRIX;
+  const chainLen = (ancestors?.length ?? 0) + 1;
+  for (let cIdx = 0; cIdx < chainLen; cIdx += 1) {
+    const item =
+      ancestors && cIdx < ancestors.length
+        ? ancestors[ancestors.length - 1 - cIdx]
+        : node;
+    const itemPose = poses[item.id];
+    let step: Matrix2D;
+    if (!itemPose) {
+      step = computeNodeLocalVisualMatrix({
+        ...item,
+        rotation: item.type === 'group' ? 0 : (item.rotation || 0),
+      });
+    } else {
+      const itemW = itemPose.width !== undefined ? Math.max(1, round2(itemPose.width)) : item.width;
+      const itemH = itemPose.height !== undefined ? Math.max(1, round2(itemPose.height)) : item.height;
+      const itemDx = itemPose.motionPathCenterX !== undefined
+        ? round2(itemPose.motionPathCenterX - itemW / 2 - item.x)
+        : itemPose.x !== undefined
+          ? itemPose.x - item.x
+          : 0;
+      const itemDy = itemPose.motionPathCenterY !== undefined
+        ? round2(itemPose.motionPathCenterY - itemH / 2 - item.y)
+        : itemPose.y !== undefined
+          ? itemPose.y - item.y
+          : 0;
+      const itemRot =
+        item.type === 'group'
+          ? 0
+          : itemPose.motionPathAutoOrient && itemPose.motionPathRotationDeg !== undefined
+            ? round2(
+                itemPose.motionPathRotationDeg +
+                  (itemPose.rotation !== undefined ? itemPose.rotation - (item.rotation || 0) : 0),
+              )
+            : itemPose.rotation !== undefined
+              ? itemPose.rotation
+              : (item.rotation || 0);
+      const itemPoseSx = itemPose.scaleX ?? itemPose.scale ?? 1;
+      const itemPoseSy = itemPose.scaleY ?? itemPose.scale ?? 1;
+      const itemPivot = resolveNodePivot({ ...item, width: itemW, height: itemH });
+      step = composeTransformAroundPivot({
+        pivotX: itemPivot.x,
+        pivotY: itemPivot.y,
+        translateX: (item.visualOffset?.x ?? 0) + itemDx,
+        translateY: (item.visualOffset?.y ?? 0) + itemDy,
+        rotationDeg: itemRot,
+        scaleX: (item.scaleX ?? 1) * itemPoseSx,
+        scaleY: (item.scaleY ?? 1) * itemPoseSy,
+      });
+    }
+    if (!isIdentityMatrix(step)) {
+      accWorld = multiplyMatrices(accWorld, step);
+    }
+  }
+
+  const decomposed = decomposeMatrix2D(accWorld);
+  return {
+    worldMatrix: accWorld,
+    decomposed,
+    hasShear: Math.abs(decomposed.skewXDeg) > 0.05,
   };
 }
