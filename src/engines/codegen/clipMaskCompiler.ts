@@ -9,7 +9,13 @@ import type {
   RigDefinition,
 } from '../../core/document/types';
 import { buildRoundedRectSvgPath, serializePathPointsToSvgD } from '../../core/document/vector';
-import { resolveOriginPointLocal } from '../../core/transform';
+import {
+  composeTransformAroundPivot,
+  hasPersistentVisualTransform,
+  invertMatrix,
+  matrixToSvgAttribute,
+  resolveOriginPointLocal,
+} from '../../core/transform';
 import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import { escapeAttr } from './sanitize';
@@ -625,6 +631,7 @@ export function needsSvgMaskForClip(
   ) {
     return true;
   }
+  if (hasPersistentVisualTransform(base) || hasPersistentVisualTransform(node)) return true;
   if (Math.abs(base.rotation) > 0.01) return true;
   if (Math.abs(node.rotation) > 0.01) return true;
   if (options?.isDynamicTransform) return true;
@@ -745,17 +752,30 @@ export function buildVectorMaskDefsLines(
     const dy = roundCss(targetNode.y - anchor.y);
     const w = roundCss(Math.max(1, targetNode.width));
     const h = roundCss(Math.max(1, targetNode.height));
-    const localOrigin = resolveOriginPointLocal(
-      targetNode.width,
-      targetNode.height,
-      targetNode.transformOrigin ?? 'center',
-    );
+    const localOrigin = targetNode.customPivot
+      ? { x: targetNode.width * targetNode.customPivot.x, y: targetNode.height * targetNode.customPivot.y }
+      : resolveOriginPointLocal(
+          targetNode.width,
+          targetNode.height,
+          targetNode.transformOrigin ?? 'center',
+        );
     const cx = roundCss(dx + localOrigin.x);
     const cy = roundCss(dy + localOrigin.y);
-    const staticTransform =
-      includeStaticRotation && targetNode.type !== 'group' && Math.abs(targetNode.rotation) > 0.01
-        ? `rotate(${roundCss(targetNode.rotation)} ${cx} ${cy})`
-        : '';
+    let staticTransform = '';
+    if (hasPersistentVisualTransform(targetNode)) {
+      const m = composeTransformAroundPivot({
+        pivotX: cx,
+        pivotY: cy,
+        translateX: targetNode.visualOffset?.x ?? 0,
+        translateY: targetNode.visualOffset?.y ?? 0,
+        rotationDeg: includeStaticRotation && targetNode.type !== 'group' ? (targetNode.rotation || 0) : 0,
+        scaleX: targetNode.scaleX ?? 1,
+        scaleY: targetNode.scaleY ?? 1,
+      });
+      staticTransform = matrixToSvgAttribute(m) ?? '';
+    } else if (includeStaticRotation && targetNode.type !== 'group' && Math.abs(targetNode.rotation) > 0.01) {
+      staticTransform = `rotate(${roundCss(targetNode.rotation)} ${cx} ${cy})`;
+    }
 
     const attrs: string[] = [];
     if (jsxMode && jsxMaskBaseIdExpr && allowJsxTransformExpr) {
@@ -994,26 +1014,62 @@ export function buildVectorMaskDefsLines(
     const wrapForTargetRotation = (rawShapeEl: string): string => {
       if (usesClipHost) {
         const parent = node.parentId ? nodeById.get(node.parentId) : undefined;
-        if (parent && parent.type !== 'group' && Math.abs(parent.rotation) > 0.01) {
+        if (parent && (hasPersistentVisualTransform(parent) || (parent.type !== 'group' && Math.abs(parent.rotation) > 0.01))) {
           const borderInset = getNodeBorderInset(parent);
-          const parentOrigin = resolveOriginPointLocal(
-            parent.width,
-            parent.height,
-            parent.transformOrigin ?? 'center',
-          );
+          const parentOrigin = parent.customPivot
+            ? { x: parent.width * parent.customPivot.x, y: parent.height * parent.customPivot.y }
+            : resolveOriginPointLocal(
+                parent.width,
+                parent.height,
+                parent.transformOrigin ?? 'center',
+              );
           const pcxLocal = roundCss(parentOrigin.x - borderInset.left);
           const pcyLocal = roundCss(parentOrigin.y - borderInset.top);
-          return `<g transform="${escapeAttr(`rotate(${roundCss(-parent.rotation)} ${pcxLocal} ${pcyLocal})`)}">${rawShapeEl}</g>`;
+          if (hasPersistentVisualTransform(parent)) {
+            const pm = composeTransformAroundPivot({
+              pivotX: pcxLocal,
+              pivotY: pcyLocal,
+              translateX: parent.visualOffset?.x ?? 0,
+              translateY: parent.visualOffset?.y ?? 0,
+              rotationDeg: parent.type === 'group' ? 0 : (parent.rotation || 0),
+              scaleX: parent.scaleX ?? 1,
+              scaleY: parent.scaleY ?? 1,
+            });
+            const invPm = invertMatrix(pm);
+            const invAttr = invPm ? matrixToSvgAttribute(invPm) : undefined;
+            if (invAttr) {
+              return `<g transform="${escapeAttr(invAttr)}">${rawShapeEl}</g>`;
+            }
+          } else {
+            return `<g transform="${escapeAttr(`rotate(${roundCss(-parent.rotation)} ${pcxLocal} ${pcyLocal})`)}">${rawShapeEl}</g>`;
+          }
         }
         return rawShapeEl;
       }
       const nodeRot = node.type === 'group' ? 0 : (node.rotation || 0);
-      if (Math.abs(nodeRot) > 0.01) {
-        const nodeOrigin = resolveOriginPointLocal(
-          node.width,
-          node.height,
-          node.transformOrigin ?? 'center',
-        );
+      const nodeOrigin = node.customPivot
+        ? { x: node.width * node.customPivot.x, y: node.height * node.customPivot.y }
+        : resolveOriginPointLocal(
+            node.width,
+            node.height,
+            node.transformOrigin ?? 'center',
+          );
+      if (hasPersistentVisualTransform(node)) {
+        const nm = composeTransformAroundPivot({
+          pivotX: nodeOrigin.x,
+          pivotY: nodeOrigin.y,
+          translateX: node.visualOffset?.x ?? 0,
+          translateY: node.visualOffset?.y ?? 0,
+          rotationDeg: nodeRot,
+          scaleX: node.scaleX ?? 1,
+          scaleY: node.scaleY ?? 1,
+        });
+        const invNm = invertMatrix(nm);
+        const invAttr = invNm ? matrixToSvgAttribute(invNm) : undefined;
+        if (invAttr) {
+          return `<g transform="${escapeAttr(invAttr)}">${rawShapeEl}</g>`;
+        }
+      } else if (Math.abs(nodeRot) > 0.01) {
         return `<g transform="${escapeAttr(`rotate(${roundCss(-nodeRot)} ${roundCss(nodeOrigin.x)} ${roundCss(nodeOrigin.y)})`)}">${rawShapeEl}</g>`;
       }
       return rawShapeEl;

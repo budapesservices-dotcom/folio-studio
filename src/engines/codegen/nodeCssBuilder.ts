@@ -21,7 +21,9 @@ import type {
 import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import {
   computeChildCssRelativePlacement,
-  toCssTransformOrigin,
+  formatNodeCssTransformOrigin,
+  hasPersistentVisualTransform,
+  roundTransformNum,
 } from '../../core/transform';
 import { hasActiveTrimPath } from '../../core/document/pathStudio';
 import { sanitizeCssValue } from './sanitize';
@@ -191,14 +193,34 @@ export function buildNodePseudoStateCssRules(
       decls.push(`border-radius: ${roundCss(patch.radius)}px;`);
     }
     const transforms: string[] = [];
-    if (Math.abs(node.rotation) > 0.01) {
-      transforms.push(`rotate(${roundCss(node.rotation)}deg)`);
-    }
-    if (patch.translateY !== undefined && Math.abs(patch.translateY) > 0.01) {
-      transforms.push(`translateY(${roundCss(patch.translateY)}px)`);
-    }
-    if (patch.scale !== undefined && Math.abs(patch.scale - 1) > 0.001) {
-      transforms.push(`scale(${roundCss(patch.scale)})`);
+    if (hasPersistentVisualTransform(node)) {
+      const vx = roundCss(node.visualOffset?.x ?? 0);
+      const vy = roundCss((node.visualOffset?.y ?? 0) + (patch.translateY ?? 0));
+      if (Math.abs(vx) > 0.005 && Math.abs(vy) > 0.005) {
+        transforms.push(`translate(${vx}px, ${vy}px)`);
+      } else if (Math.abs(vx) > 0.005) {
+        transforms.push(`translateX(${vx}px)`);
+      } else if (Math.abs(vy) > 0.005) {
+        transforms.push(`translateY(${vy}px)`);
+      }
+      if (node.type !== 'group' && Math.abs(node.rotation) > 0.01) {
+        transforms.push(`rotate(${roundCss(node.rotation)}deg)`);
+      }
+      const effSx = roundTransformNum((node.scaleX ?? 1) * (patch.scale ?? 1), 4);
+      const effSy = roundTransformNum((node.scaleY ?? 1) * (patch.scale ?? 1), 4);
+      if (Math.abs(effSx - 1) > 0.0001 || Math.abs(effSy - 1) > 0.0001) {
+        transforms.push(Math.abs(effSx - effSy) <= 0.0001 ? `scale(${effSx})` : `scale(${effSx}, ${effSy})`);
+      }
+    } else {
+      if (Math.abs(node.rotation) > 0.01) {
+        transforms.push(`rotate(${roundCss(node.rotation)}deg)`);
+      }
+      if (patch.translateY !== undefined && Math.abs(patch.translateY) > 0.01) {
+        transforms.push(`translateY(${roundCss(patch.translateY)}px)`);
+      }
+      if (patch.scale !== undefined && Math.abs(patch.scale - 1) > 0.001) {
+        transforms.push(`scale(${roundCss(patch.scale)})`);
+      }
     }
     if (transforms.length > 0 && (patch.translateY !== undefined || patch.scale !== undefined)) {
       const tiltFragment = emitSurface3DTransformFragment(node.surface3d);
@@ -411,6 +433,8 @@ export function buildNodeCssDeclarations(
   };
 
   const transformParts: string[] = [];
+  let resolvedLocalRotation = node.type === 'group' ? 0 : roundCss(node.rotation || 0);
+  let resolvedVisualOffset: { readonly x: number; readonly y: number } | undefined = node.visualOffset;
   const hasExplicitMinW = node.layoutChild?.minWidthValue !== undefined || node.layoutChild?.minWidth !== undefined;
   const hasExplicitMinH = node.layoutChild?.minHeightValue !== undefined || node.layoutChild?.minHeight !== undefined;
 
@@ -497,6 +521,8 @@ export function buildNodeCssDeclarations(
       borderInset,
       isChildOfAutoLayout,
     });
+    resolvedLocalRotation = roundCss(relativePlacement.localRotationDeg);
+    resolvedVisualOffset = relativePlacement.localVisualOffset;
     const relX = roundCss(relativePlacement.left);
     const relY = roundCss(relativePlacement.top);
     const isExplicitRelative = !parent && !isInstanceChild && explicitPosition === 'relative';
@@ -573,20 +599,34 @@ export function buildNodeCssDeclarations(
     }
   }
 
-  const effectiveParentWorldRot =
-    parent && parent.type !== 'group' && parent.type !== 'component-instance' && !isChildOfAutoLayout
-      ? (parent.rotation || 0)
-      : 0;
-  const effectiveNodeWorldRot = node.type === 'group' ? 0 : (node.rotation || 0);
-  const localRotation = roundCss(effectiveNodeWorldRot - effectiveParentWorldRot);
-  if (Math.abs(localRotation) > 0.01) {
-    transformParts.push(`rotate(${localRotation}deg)`);
+  // V2.3 Canonical CSS Transform Order: translate(visualOffset) -> rotate -> scale(scaleX, scaleY)
+  // Flow children inside Flex/Stack or Grid keep `position: relative` and apply `visualOffset` purely via CSS `transform`.
+  const vx = roundCss(resolvedVisualOffset?.x ?? 0);
+  const vy = roundCss(resolvedVisualOffset?.y ?? 0);
+  if (Math.abs(vx) > 0.005 && Math.abs(vy) > 0.005) {
+    transformParts.push(`translate(${vx}px, ${vy}px)`);
+  } else if (Math.abs(vx) > 0.005) {
+    transformParts.push(`translateX(${vx}px)`);
+  } else if (Math.abs(vy) > 0.005) {
+    transformParts.push(`translateY(${vy}px)`);
   }
+
+  if (Math.abs(resolvedLocalRotation) > 0.01) {
+    transformParts.push(`rotate(${resolvedLocalRotation}deg)`);
+  }
+
+  const sx = roundTransformNum(node.scaleX ?? 1, 4);
+  const sy = roundTransformNum(node.scaleY ?? 1, 4);
+  if (Math.abs(sx - 1) > 0.0001 || Math.abs(sy - 1) > 0.0001) {
+    transformParts.push(Math.abs(sx - sy) <= 0.0001 ? `scale(${sx})` : `scale(${sx}, ${sy})`);
+  }
+
   if (transformParts.length > 0) {
     declarations.push(`transform: ${transformParts.join(' ')};`);
   }
-  if (node.transformOrigin && node.transformOrigin !== 'center') {
-    declarations.push(`transform-origin: ${toCssTransformOrigin(node.transformOrigin)};`);
+  const cssTransformOrigin = formatNodeCssTransformOrigin(node);
+  if (cssTransformOrigin !== '50% 50%') {
+    declarations.push(`transform-origin: ${cssTransformOrigin};`);
   }
   if (node.opacity < 0.999) {
     declarations.push(`opacity: ${roundCss(node.opacity)};`);

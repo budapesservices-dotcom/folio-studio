@@ -14,6 +14,7 @@ import { doesNodeClipChildren } from '../document/layers';
 import {
   IDENTITY_MATRIX,
   applyMatrixToPoint,
+  applyMatrixToVector,
   composeTransformAroundPivot,
   createTranslationMatrix,
   decomposeMatrix2D,
@@ -205,18 +206,38 @@ export function computeNodeStaticMatrix(
  * and arbitrary nested Frame/Shape Container depths.
  */
 export function computeChildCssRelativePlacement(params: {
-  readonly node: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>;
-  readonly parent: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> | null;
+  readonly node: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot'>>;
+  readonly parent: (Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot'>>) | null;
   readonly originOffset: Point2D;
   readonly borderInset: { readonly left: number; readonly top: number };
   readonly isChildOfAutoLayout: boolean;
-}): { readonly left: number; readonly top: number; readonly localRotationDeg: number } {
+}): {
+  readonly left: number;
+  readonly top: number;
+  readonly localRotationDeg: number;
+  readonly localVisualOffset?: Point2D;
+} {
   const { node, parent, originOffset, borderInset, isChildOfAutoLayout } = params;
+  const nodeWorldRot = node.type === 'group' ? 0 : (node.rotation || 0);
+
+  // V2.3 Persistent Transform Parent: `computeNodeWorldMatrix` composes M_parent * M_child
+  // directly (keeping child x/y/rotation/scale/offset in parent-local pre-transform space),
+  // which matches nested DOM CSS transform inheritance 1:1 (including full affine shear!).
+  if (parent && hasPersistentVisualTransform(parent)) {
+    return {
+      left: roundTransformNum(node.x - originOffset.x, 2),
+      top: roundTransformNum(node.y - originOffset.y, 2),
+      localRotationDeg: roundTransformNum(nodeWorldRot, 2),
+      ...(node.visualOffset ? { localVisualOffset: node.visualOffset } : {}),
+    };
+  }
+
   const parentWorldRot =
     parent && parent.type !== 'group' && parent.type !== 'component-instance' && !isChildOfAutoLayout
       ? (parent.rotation || 0)
       : 0;
-  const nodeWorldRot = node.type === 'group' ? 0 : (node.rotation || 0);
   const localRotationDeg = roundTransformNum(nodeWorldRot - parentWorldRot, 2);
 
   if (!parent || Math.abs(parentWorldRot) <= 0.01) {
@@ -224,11 +245,12 @@ export function computeChildCssRelativePlacement(params: {
       left: roundTransformNum(node.x - originOffset.x, 2),
       top: roundTransformNum(node.y - originOffset.y, 2),
       localRotationDeg,
+      ...(node.visualOffset ? { localVisualOffset: node.visualOffset } : {}),
     };
   }
 
-  // Exact matrix inversion: solve child CSS (left, top) so that
-  // M_parent * T(parentOrigin + left, top) * R(localRot, childOriginLocal) === M_childWorld.
+  // Legacy rotated-only parent: invert pure parent rotation so
+  // M_parent * T(left, top) * T(localOffset) * R(localRot) * S === M_childWorld.
   const parentMatrix = computeNodeStaticMatrix(parent);
   const invParent = invertMatrix(parentMatrix);
   if (!invParent) {
@@ -236,24 +258,36 @@ export function computeChildCssRelativePlacement(params: {
       left: roundTransformNum(node.x - originOffset.x, 2),
       top: roundTransformNum(node.y - originOffset.y, 2),
       localRotationDeg,
+      ...(node.visualOffset ? { localVisualOffset: node.visualOffset } : {}),
     };
   }
 
-  // Child's own static pivot in world space is invariant under M_childStatic!
   const childWorldPivot = resolveNodeStaticTransformPivot(node);
   const childPivotInParentDoc = applyMatrixToPoint(invParent, childWorldPivot);
-  const childLocalOrigin = resolveOriginPointLocal(
-    node.width,
-    node.height,
-    node.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN,
-  );
+  const childLocalOrigin = node.customPivot
+    ? { x: node.width * node.customPivot.x, y: node.height * node.customPivot.y }
+    : resolveOriginPointLocal(
+        node.width,
+        node.height,
+        node.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN,
+      );
   const left = childPivotInParentDoc.x - (parent.x + borderInset.left) - childLocalOrigin.x;
   const top = childPivotInParentDoc.y - (parent.y + borderInset.top) - childLocalOrigin.y;
+  const localVisualOffset = node.visualOffset
+    ? (() => {
+        const mapped = applyMatrixToVector(invParent, node.visualOffset);
+        return {
+          x: roundTransformNum(mapped.x, 2),
+          y: roundTransformNum(mapped.y, 2),
+        };
+      })()
+    : undefined;
 
   return {
     left: roundTransformNum(left, 2),
     top: roundTransformNum(top, 2),
     localRotationDeg,
+    ...(localVisualOffset ? { localVisualOffset } : {}),
   };
 }
 
