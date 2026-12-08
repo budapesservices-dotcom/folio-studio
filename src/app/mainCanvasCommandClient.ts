@@ -2,7 +2,7 @@ import { createDocumentAstView, type DocumentAddress, type NativeAstDocumentView
 import { classifyNodeChange, hasExtendedNodeChange } from '../core/document/nodeChanges';
 import { getActivePage } from '../core/document/project';
 import { getProjectDesignTokens } from '../core/document/tokens';
-import { getSelectedLayerRootIds, type LayerDropPosition } from '../core/document/layers';
+import type { LayerDropPosition } from '../core/document/layers';
 import type { SelectSimilarCriterion } from '../core/document/selectionQueries';
 import type {
   AnimationClip,
@@ -1608,11 +1608,17 @@ export function createWorkspaceCommandClient(
         return rejectedResult;
       }
 
-      if (plan.replacementPayload && plan.synthesizedFrames && plan.synthesizedFrames.length > 0) {
+      if (plan.replacementPayload) {
+        const desc =
+          plan.synthesizedFrames && plan.synthesizedFrames.length > 0
+            ? `Move and structure ${uniqueIds.length} layers into Flex`
+            : uniqueIds.length === 1
+              ? 'Move and structure layer into Flex'
+              : `Move and structure ${uniqueIds.length} layers into Flex`;
         return this.replaceNodes(
           [...plan.replacementPayload.removeIds],
           [...plan.replacementPayload.insertNodes],
-          `Move and structure ${uniqueIds.length} layers into Flex`,
+          desc,
           [...plan.replacementPayload.selectIds],
         );
       }
@@ -1736,54 +1742,10 @@ export function createWorkspaceCommandClient(
       const astView = getActiveAstView();
       const uniqueIds = [...new Set(nodeIds)];
       if (uniqueIds.length === 0) return makeNoOpResult('No layers selected to group.', astView.address);
-
-      const liveNodes = astView.getPaintOrder();
-      const liveById = new Map(liveNodes.map((n) => [n.id, n]));
-      // Preserve native NOT_FOUND rejection if any requested node ID does not exist
-      if (uniqueIds.some((id) => !liveById.has(id))) {
-        return submit(
-          'layer.group',
-          { kind: 'document', address: astView.address },
-          { nodes: uniqueIds.map((id) => makeNodeRef(astView, id)) },
-          'Group layers',
-        );
-      }
-
-      const rootIds = getSelectedLayerRootIds(liveNodes, uniqueIds);
-      if (rootIds.length === 0) {
-        return makeNoOpResult('No layers selected to group.', astView.address);
-      }
-
-      // Single-root grouping:
-      // - Already-structured containers (Flex, Grid, Overlay, or Freeform from our engine) stay idempotent.
-      // - Plain legacy Groups or layers with sub-layers preserve legacy single-root `layer.group` wrapping.
-      if (rootIds.length === 1) {
-        const snapshot = store.getSnapshot();
-        const tokens = getProjectDesignTokens(snapshot.editorState.project);
-        const idempotencyPlan = planStructuredLayoutFromSelection(liveNodes, rootIds, {
-          tokens,
-          rootContainerType: 'group',
-        });
-        if (idempotencyPlan?.isNoOpAlreadyStructured) {
-          return makeNoOpResult(
-            'Selection is already structured; skipped duplicate wrapper creation.',
-            astView.address,
-          );
-        }
-        return submit(
-          'layer.group',
-          { kind: 'document', address: astView.address },
-          { nodes: uniqueIds.map((id) => makeNodeRef(astView, id)) },
-          'Group layers',
-        );
-      }
-
-      // Multi-root selection (2+ distinct roots): route through Freeform-to-Structured Layout Engine
-      // synthesizing structured Group container(s) (Flex / Grid / Nested Flex / Overlay / Freeform)
-      // in a single atomic Native Command transaction (1 Undo / 1 Redo step).
-      return this.constructStructuredLayoutFromSelection(
-        uniqueIds,
-        { rootContainerType: 'group' },
+      return submit(
+        'layer.group',
+        { kind: 'document', address: astView.address },
+        { nodes: uniqueIds.map((id) => makeNodeRef(astView, id)) },
         'Group layers',
       );
     },

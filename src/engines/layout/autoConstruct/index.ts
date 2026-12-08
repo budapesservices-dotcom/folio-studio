@@ -6,6 +6,11 @@ export {
   validateAutoLayoutConstructionCommit,
 } from './constructorEngine';
 export {
+  structureFreeformDropIntoFlex,
+  type FlexDropStructuringInput,
+  type FlexDropStructuringResult,
+} from './flexDropStructuring';
+export {
   computeSelectionSourceSignature,
   planStructuredLayoutFromSelection,
   resolveAlreadyStructuredKind,

@@ -29,6 +29,7 @@ import {
 } from '../src/app/mainCanvasCommandClient';
 import { buildGlobalToolbarMenuActions } from '../src/app/workspace/globalMenuActions';
 import {
+  applyAutoLayoutToNodes,
   computeAutoLayoutNodes,
   computeSelectionSourceSignature,
   inferSpatialLayoutTree,
@@ -880,11 +881,10 @@ describe('Freeform-to-Structured Layout Engine V1 — End-to-End Foundation', ()
   });
 });
 
-describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & Geometry Hardening', () => {
-  it('A1: unified groupLayers() routes multi-root selection through Structure Inference across Horizontal Flex, Vertical Flex, Nested Flex, Grid, Overlay, and Freeform + 1-step Undo/Redo + Ungroup', () => {
+describe('Freeform-to-Structured Layout V1 — Plain Group Preservation, Data-Safety & Geometry Hardening', () => {
+  it('A1: groupLayers() ALWAYS performs plain grouping across rows, columns, nested blocks, grids, overlays, and freeform (never infers Flex/Grid/Overlay or adds Gap/Padding) + 1-step Undo/Redo + Ungroup', () => {
     const baseText = createTextNode(0);
 
-    // 1. Horizontal Flex: two side-by-side buttons -> Group with Flex Row
     const runGroupCase = (nodes: DesignNode[], ids: string[]) => {
       const project = createInitialProject();
       getActivePage(project).document.nodes = nodes;
@@ -894,71 +894,65 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
       return { store, client, res };
     };
 
+    const assertPlainGroup = (
+      nodes: DesignNode[],
+      ids: string[],
+    ): {
+      store: ReturnType<typeof createCanonicalEditorStore>;
+      client: ReturnType<typeof createMainCanvasCommandClient>;
+      group: GroupNode;
+    } => {
+      const run = runGroupCase(nodes, ids);
+      expect(run.res.status).toBe('applied');
+      expect(run.store.getSnapshot().editorState.past.length).toBe(1);
+      const after = run.store.getSnapshot().editorState.project.pages[0].document.nodes;
+      assertValidHierarchy(after);
+      // Only 1 GroupNode added — zero extra Flex/Grid/Overlay wrapper frames!
+      expect(after.length).toBe(nodes.length + 1);
+      const group = after.find(
+        (n) => n.id === run.store.getSnapshot().editorState.selectedNodeIds[0],
+      ) as GroupNode;
+      expect(group.type).toBe('group');
+      expect(group.layout).toBeUndefined();
+      // Every grouped child keeps exact original coordinates and direct parentId = group.id
+      for (const id of ids) {
+        const child = after.find((n) => n.id === id)!;
+        expect(child.parentId).toBe(group.id);
+      }
+      assertGlobalGeometryPreserved(nodes, after, ids, 0);
+      return { store: run.store, client: run.client, group };
+    };
+
+    // 1. Two side-by-side buttons -> plain Group (NO Flex Row, NO Gap/Padding)
     const btn1: RectNode = { ...createRectNode(0), id: 'g-btn-1', name: 'Primary', x: 80, y: 100, width: 120, height: 40 };
     const btn2: RectNode = { ...createRectNode(1), id: 'g-btn-2', name: 'Secondary', x: 216, y: 100, width: 120, height: 40 };
-    const horiz = runGroupCase([btn1, btn2], ['g-btn-1', 'g-btn-2']);
-    expect(horiz.res.status).toBe('applied');
-    expect(horiz.store.getSnapshot().editorState.past.length).toBe(1);
-    const hNodes = horiz.store.getSnapshot().editorState.project.pages[0].document.nodes;
-    assertValidHierarchy(hNodes);
-    const hGroup = hNodes.find((n) => n.id === horiz.store.getSnapshot().editorState.selectedNodeIds[0]) as GroupNode;
-    expect(hGroup.type).toBe('group');
-    expect(hGroup.layout?.mode).toBe('flex');
-    expect(hGroup.layout?.direction).toBe('row');
-    expect(hGroup.layout?.gap).toBe(16);
-    expect(hGroup.layout?.structuredOrigin).toBe('flex');
-    assertGlobalGeometryPreserved([btn1, btn2], hNodes, ['g-btn-1', 'g-btn-2'], 0.5);
+    const horiz = assertPlainGroup([btn1, btn2], ['g-btn-1', 'g-btn-2']);
 
     // Undo (1 step) -> Redo (1 step) -> Ungroup
     expect(horiz.client.undo().status).toBe('applied');
     expect(horiz.store.getSnapshot().editorState.project.pages[0].document.nodes.length).toBe(2);
     expect(horiz.client.redo().status).toBe('applied');
     expect(horiz.store.getSnapshot().editorState.project.pages[0].document.nodes.length).toBe(3);
-    expect(horiz.client.ungroupLayers([hGroup.id]).status).toBe('applied');
+    expect(horiz.client.ungroupLayers([horiz.group.id]).status).toBe('applied');
     const afterUngroup = horiz.store.getSnapshot().editorState.project.pages[0].document.nodes;
     expect(afterUngroup.length).toBe(2);
     expect(afterUngroup.every((n) => !n.parentId)).toBe(true);
-    assertGlobalGeometryPreserved([btn1, btn2], afterUngroup, ['g-btn-1', 'g-btn-2'], 0.5);
+    assertGlobalGeometryPreserved([btn1, btn2], afterUngroup, ['g-btn-1', 'g-btn-2'], 0);
 
-    // 2. Vertical Flex: Title, paragraph, button stacked vertically
+    // 2. Vertically stacked elements -> plain Group (NO Flex Column)
     const vTitle: TextNode = { ...baseText, id: 'v-t', x: 60, y: 60, width: 280, height: 32, text: 'Heading' };
     const vPara: TextNode = { ...baseText, id: 'v-p', x: 60, y: 108, width: 280, height: 48, text: 'Short body copy' };
     const vBtn: RectNode = { ...createRectNode(0), id: 'v-b', x: 60, y: 172, width: 120, height: 40 };
-    const vert = runGroupCase([vTitle, vPara, vBtn], ['v-t', 'v-p', 'v-b']);
-    expect(vert.res.status).toBe('applied');
-    const vNodes = vert.store.getSnapshot().editorState.project.pages[0].document.nodes;
-    const vGroup = vNodes.find((n) => n.id === vert.store.getSnapshot().editorState.selectedNodeIds[0]) as GroupNode;
-    expect(vGroup.type).toBe('group');
-    expect(vGroup.layout?.mode).toBe('flex');
-    expect(vGroup.layout?.direction).toBe('column');
-    expect(vGroup.layout?.gap).toBe(16);
-    assertGlobalGeometryPreserved([vTitle, vPara, vBtn], vNodes, ['v-t', 'v-p', 'v-b'], 0.5);
+    assertPlainGroup([vTitle, vPara, vBtn], ['v-t', 'v-p', 'v-b']);
 
-    // 3. Nested Flex: Title + Paragraph + two side-by-side buttons -> Column Group + inner Row Group
+    // 3. Nested card composition -> plain Group (NO inner Row wrapper)
     const nTitle: TextNode = { ...baseText, id: 'n-t', x: 60, y: 60, width: 260, height: 28, text: 'Nested Card' };
     const nBody: TextNode = { ...baseText, id: 'n-p', x: 60, y: 104, width: 260, height: 40, text: 'Description text' };
     const nB1: RectNode = { ...createRectNode(0), id: 'n-b1', x: 60, y: 160, width: 120, height: 40 };
     const nB2: RectNode = { ...createRectNode(1), id: 'n-b2', x: 196, y: 160, width: 120, height: 40 };
-    const nested = runGroupCase([nTitle, nBody, nB1, nB2], ['n-t', 'n-p', 'n-b1', 'n-b2']);
-    expect(nested.res.status).toBe('applied');
-    expect(nested.store.getSnapshot().editorState.past.length).toBe(1);
-    const nNodes = nested.store.getSnapshot().editorState.project.pages[0].document.nodes;
-    assertValidHierarchy(nNodes);
-    const nOuter = nNodes.find((n) => n.id === nested.store.getSnapshot().editorState.selectedNodeIds[0]) as GroupNode;
-    expect(nOuter.type).toBe('group');
-    expect(nOuter.layout?.mode).toBe('flex');
-    expect(nOuter.layout?.direction).toBe('column');
-    const nB1Out = nNodes.find((n) => n.id === 'n-b1')!;
-    const nB2Out = nNodes.find((n) => n.id === 'n-b2')!;
-    expect(nB1Out.parentId).toBe(nB2Out.parentId);
-    expect(nB1Out.parentId).not.toBe(nOuter.id);
-    const innerRow = nNodes.find((n) => n.id === nB1Out.parentId) as GroupNode;
-    expect(innerRow.type).toBe('group');
-    expect(innerRow.layout?.mode).toBe('flex');
-    expect(innerRow.layout?.direction).toBe('row');
-    assertGlobalGeometryPreserved([nTitle, nBody, nB1, nB2], nNodes, ['n-t', 'n-p', 'n-b1', 'n-b2'], 0.5);
+    assertPlainGroup([nTitle, nBody, nB1, nB2], ['n-t', 'n-p', 'n-b1', 'n-b2']);
 
-    // 4. Grid: 6 uniform cards (3 cols x 2 rows) -> Group with Grid (3 columns)
+    // 4. 6 uniform cards -> plain Group (NO Grid)
     const cards: RectNode[] = [];
     for (let r = 0; r < 2; r += 1) {
       for (let c = 0; c < 3; c += 1) {
@@ -972,43 +966,16 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
         });
       }
     }
-    const gridRun = runGroupCase(cards, cards.map((c) => c.id));
-    expect(gridRun.res.status).toBe('applied');
-    const gNodes = gridRun.store.getSnapshot().editorState.project.pages[0].document.nodes;
-    const gGroup = gNodes.find((n) => n.id === gridRun.store.getSnapshot().editorState.selectedNodeIds[0]) as GroupNode;
-    expect(gGroup.type).toBe('group');
-    expect(gGroup.layout?.mode).toBe('grid');
-    expect(gGroup.layout?.gridColumns).toBe(3);
-    expect(gGroup.layout?.structuredOrigin).toBe('grid');
-    assertGlobalGeometryPreserved(cards, gNodes, cards.map((c) => c.id), 0.5);
+    assertPlainGroup(cards, cards.map((c) => c.id));
 
-    // 5. Overlay: Text over Image -> Group with local Overlay
+    // 5. Overlapping text on image -> plain Group (NO Overlay structuredOrigin)
     const ovImg: RectNode = { ...createRectNode(0), id: 'ov-photo', name: 'Hero Photo', x: 60, y: 60, width: 320, height: 200 };
     const ovTitle: TextNode = { ...baseText, id: 'ov-head', name: 'Hero Headline', x: 84, y: 170, width: 220, height: 32, text: 'Summer Drop' };
-    const ovRun = runGroupCase([ovImg, ovTitle], ['ov-photo', 'ov-head']);
-    expect(ovRun.res.status).toBe('applied');
-    const ovNodes = ovRun.store.getSnapshot().editorState.project.pages[0].document.nodes;
-    const ovGroup = ovNodes.find((n) => n.id === ovRun.store.getSnapshot().editorState.selectedNodeIds[0]) as GroupNode;
-    expect(ovGroup.type).toBe('group');
-    expect(ovGroup.layout?.mode).toBe('none');
-    expect(ovGroup.layout?.structuredOrigin).toBe('overlay');
-    assertGlobalGeometryPreserved([ovImg, ovTitle], ovNodes, ['ov-photo', 'ov-head'], 0.5);
-
-    // 6. Ambiguous Freeform: two diagonal boxes -> Group with Freeform (not guessed Flex!)
-    const fA: RectNode = { ...createRectNode(0), id: 'f-a', x: 40, y: 40, width: 90, height: 50 };
-    const fB: RectNode = { ...createRectNode(1), id: 'f-b', x: 260, y: 210, width: 90, height: 50 };
-    const ffRun = runGroupCase([fA, fB], ['f-a', 'f-b']);
-    expect(ffRun.res.status).toBe('applied');
-    const ffNodes = ffRun.store.getSnapshot().editorState.project.pages[0].document.nodes;
-    const ffGroup = ffNodes.find((n) => n.id === ffRun.store.getSnapshot().editorState.selectedNodeIds[0]) as GroupNode;
-    expect(ffGroup.type).toBe('group');
-    expect(ffGroup.layout?.mode).toBe('none');
-    expect(ffGroup.layout?.structuredOrigin).toBe('freeform');
-    assertGlobalGeometryPreserved([fA, fB], ffNodes, ['f-a', 'f-b'], 0.5);
+    assertPlainGroup([ovImg, ovTitle], ['ov-photo', 'ov-head']);
   });
 
-  it('A2: Global Toolbar menu path, Component Canvas client, selection safety (parent+child, hidden/off-canvas, locked rejection, external clip mask, legacy single-root wrap)', () => {
-    // 1. Global Toolbar menu action (`buildGlobalToolbarMenuActions().onGroup`) uses unified structured engine
+  it('A2: Global Toolbar menu path, Component Canvas client, and plain Group safety (locked rejection, hidden children, single-root wrap)', () => {
+    // 1. Global Toolbar menu action (`buildGlobalToolbarMenuActions().onGroup`) performs plain Group
     const project = createInitialProject();
     const page = getActivePage(project);
     const a: RectNode = { ...createRectNode(0), id: 'tb-a', x: 40, y: 40, width: 100, height: 40 };
@@ -1045,10 +1012,10 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
     const afterToolbarGroup = store.getSnapshot().editorState.project.pages[0].document.nodes;
     const tbGroup = afterToolbarGroup.find((n) => n.type === 'group') as GroupNode;
     expect(tbGroup).toBeDefined();
-    expect(tbGroup.layout?.mode).toBe('flex');
-    expect(tbGroup.layout?.direction).toBe('row');
+    expect(tbGroup.layout).toBeUndefined();
+    expect(afterToolbarGroup.length).toBe(3);
 
-    // 2. Component Canvas client uses identical unified Group engine
+    // 2. Component Canvas client ALSO performs plain Group
     const compProject = createInitialProject();
     const compClient = createComponentCanvasCommandClient(
       createCanonicalEditorStore(createEditorState(compProject), { workspace: 'component' }),
@@ -1056,21 +1023,21 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
     const c1: RectNode = { ...createRectNode(0), id: 'cc-1', x: 20, y: 20, width: 80, height: 36 };
     const c2: RectNode = { ...createRectNode(1), id: 'cc-2', x: 112, y: 20, width: 80, height: 36 };
     expect(compClient.createNodes([c1, c2]).status).toBe('applied');
+    const ccBeforeCount = compClient.getActiveAstView().getPaintOrder().length;
     const ccRes = compClient.groupLayers(['cc-1', 'cc-2']);
     expect(ccRes.status).toBe('applied');
     const ccNodes = compClient.getActiveAstView().getPaintOrder();
     const ccGroup = ccNodes.find((n) => n.type === 'group') as GroupNode;
-    expect(ccGroup.layout?.mode).toBe('flex');
-    expect(ccGroup.layout?.direction).toBe('row');
+    expect(ccGroup.layout).toBeUndefined();
+    expect(ccNodes.length).toBe(ccBeforeCount + 1);
 
-    // 3. Selection safety: hidden + off-canvas roots, parent+child simultaneous selection, external clip mask, locked rejection
+    // 3. Selection safety on plain Group: locked rejection, parent+child selection, hidden child preservation
     const safeProject = createInitialProject();
     const pFrame: FrameNode = { ...createFrameNode(40, 40, 120, 60), id: 'safe-parent' };
     const pChild: RectNode = { ...createRectNode(0), id: 'safe-child', parentId: 'safe-parent', x: 50, y: 50, width: 40, height: 30 };
     const sibVis: RectNode = { ...createRectNode(1), id: 'safe-vis', x: 180, y: 40, width: 120, height: 60 };
     const sibHidden: RectNode = { ...createRectNode(2), id: 'safe-hidden', x: 320, y: 40, width: 60, height: 40, visible: false };
     const sibHiddenChild: RectNode = { ...createRectNode(3), id: 'safe-hidden-child', parentId: 'safe-hidden', x: 330, y: 45, width: 20, height: 20 };
-    const extClipped: RectNode = { ...createRectNode(4), id: 'safe-clipped', x: 180, y: 40, width: 120, height: 60, clipMaskBaseId: 'safe-vis' };
     const lockedItem: RectNode = { ...createRectNode(5), id: 'safe-locked', x: 40, y: 140, width: 100, height: 40, locked: true };
 
     getActivePage(safeProject).document.nodes = [
@@ -1079,7 +1046,6 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
       sibVis,
       sibHidden,
       sibHiddenChild,
-      extClipped,
       lockedItem,
     ];
     const safeStore = createCanonicalEditorStore(createEditorState(safeProject));
@@ -1095,21 +1061,21 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
     expect(onRejected).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(safeStore.getSnapshot().editorState.project.pages[0].document.nodes)).toBe(beforeLockedJson);
 
-    // Grouping parent + child + visible sibling + hidden root preserves ALL layers, descendants, and rebinds external clip mask
+    // Grouping parent + child + visible sibling + hidden root preserves ALL layers & descendants as plain Group
     const safeRes = safeClient.groupLayers(['safe-parent', 'safe-child', 'safe-vis', 'safe-hidden']);
     expect(safeRes.status).toBe('applied');
     const safeAfter = safeStore.getSnapshot().editorState.project.pages[0].document.nodes;
     assertValidHierarchy(safeAfter);
     const safeGroupId = safeStore.getSnapshot().editorState.selectedNodeIds[0];
+    expect(safeAfter.find((n) => n.id === safeGroupId)!.layout).toBeUndefined();
     expect(safeAfter.find((n) => n.id === 'safe-parent')!.parentId).toBe(safeGroupId);
-    expect(safeAfter.find((n) => n.id === 'safe-child')!.parentId).toBe('safe-parent'); // no duplicate!
+    expect(safeAfter.find((n) => n.id === 'safe-child')!.parentId).toBe('safe-parent');
     expect(safeAfter.find((n) => n.id === 'safe-vis')!.parentId).toBe(safeGroupId);
-    expect(safeAfter.find((n) => n.id === 'safe-hidden')!.parentId).toBe(safeGroupId); // NOT dropped!
+    expect(safeAfter.find((n) => n.id === 'safe-hidden')!.parentId).toBe(safeGroupId);
     expect(safeAfter.find((n) => n.id === 'safe-hidden')!.visible).toBe(false);
     expect(safeAfter.find((n) => n.id === 'safe-hidden-child')!.parentId).toBe('safe-hidden');
-    expect(safeAfter.find((n) => n.id === 'safe-clipped')!.clipMaskBaseId).toBe(safeGroupId);
 
-    // Legacy single-root plain Group wrapping is preserved when not created by structured engine
+    // Legacy single-root plain Group wrapping is preserved
     const legacyProject = createInitialProject();
     const legacyGroup: GroupNode = {
       id: 'legacy-g',
@@ -1417,8 +1383,8 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
       const store = createCanonicalEditorStore(createEditorState(project));
       const client = createMainCanvasCommandClient(store);
 
-      // 1. Initial Group
-      const first = client.groupLayers(ids);
+      // 1. Initial structured construction
+      const first = client.constructStructuredLayoutFromSelection(ids, { rootContainerType: 'group' });
       expect(first.status).toBe('applied');
       const rootId = store.getSnapshot().editorState.selectedNodeIds[0];
       const afterFirst = store.getSnapshot().editorState.project.pages[0].document.nodes;
@@ -1431,19 +1397,23 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
       expect(client.renameNodes([{ nodeId: rootId, name: customRenamedTitle }]).status).toBe('applied');
       const revBeforeRepeat = store.getSnapshot().projectRevision;
 
-      // 3. Repeat Group on container itself -> ZERO duplicate wrapper, ZERO mutation
-      const repeatSelf = client.groupLayers([rootId]);
+      // 3. Repeat construction on container itself -> ZERO duplicate wrapper, ZERO mutation
+      const repeatSelf = client.constructStructuredLayoutFromSelection([rootId], {
+        rootContainerType: 'group',
+      });
       expect(repeatSelf.changed).toBe(false);
       expect(store.getSnapshot().projectRevision).toBe(revBeforeRepeat);
       expect(store.getSnapshot().editorState.project.pages[0].document.nodes.length).toBe(countAfterFirst);
       expect(store.getSnapshot().editorState.project.pages[0].document.nodes.map((n) => n.id)).toEqual(orderAfterFirst);
 
-      // 4. Select ALL direct children inside wrapper and run Group again -> ZERO duplicate wrapper
+      // 4. Select ALL direct children inside wrapper and run construction again -> ZERO duplicate wrapper
       const directChildIds = store
         .getSnapshot()
         .editorState.project.pages[0].document.nodes.filter((n) => n.parentId === rootId)
         .map((n) => n.id);
-      const repeatChildren = client.groupLayers(directChildIds);
+      const repeatChildren = client.constructStructuredLayoutFromSelection(directChildIds, {
+        rootContainerType: 'group',
+      });
       expect(repeatChildren.changed).toBe(false);
       expect(store.getSnapshot().editorState.project.pages[0].document.nodes.length).toBe(countAfterFirst);
 
@@ -1455,13 +1425,15 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
       expect(containerPlan.isAlreadyStructured).toBe(true);
       expect(containerPlan.synthesizedFrames).toHaveLength(0);
 
-      // 6. Undo (rename) + Undo (group) + Redo (group) -> repeat Group STILL idempotent!
+      // 6. Undo (rename) + Undo (construct) + Redo (construct) -> repeat STILL idempotent!
       expect(client.undo().status).toBe('applied'); // undo rename
-      expect(client.undo().status).toBe('applied'); // undo group
+      expect(client.undo().status).toBe('applied'); // undo construct
       expect(store.getSnapshot().editorState.project.pages[0].document.nodes.length).toBe(nodes.length);
-      expect(client.redo().status).toBe('applied'); // redo group
+      expect(client.redo().status).toBe('applied'); // redo construct
       expect(store.getSnapshot().editorState.project.pages[0].document.nodes.length).toBe(countAfterFirst);
-      const repeatAfterRedo = client.groupLayers([rootId]);
+      const repeatAfterRedo = client.constructStructuredLayoutFromSelection([rootId], {
+        rootContainerType: 'group',
+      });
       expect(repeatAfterRedo.changed).toBe(false);
       expect(store.getSnapshot().editorState.project.pages[0].document.nodes.length).toBe(countAfterFirst);
     };
@@ -1573,8 +1545,10 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
     const hStore = createCanonicalEditorStore(createEditorState(hProject));
     const hClient = createMainCanvasCommandClient(hStore);
 
-    // Grouping contiguous [hf-b, hf-c] uses actual solved visual geometry and leaves hf-a, hf-d, and parent at 0px jump!
-    const hGroupRes = hClient.groupLayers(['hf-b', 'hf-c']);
+    // Constructing structured layout for contiguous [hf-b, hf-c] uses actual solved visual geometry and leaves hf-a, hf-d, and parent at 0px jump!
+    const hGroupRes = hClient.constructStructuredLayoutFromSelection(['hf-b', 'hf-c'], {
+      rootContainerType: 'group',
+    });
     expect(hGroupRes.status).toBe('applied');
     const hSolvedAfter = computeAutoLayoutNodes(
       hStore.getSnapshot().editorState.project.pages[0].document.nodes,
@@ -1586,12 +1560,14 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
     // Non-contiguous [hf-a, hf-d] inside active Flex parent MUST reject atomically without mutating document!
     expect(hClient.undo().status).toBe('applied');
     const beforeReject = JSON.stringify(hStore.getSnapshot().editorState.project.pages[0].document.nodes);
-    const nonContigRes = hClient.groupLayers(['hf-a', 'hf-d']);
+    const nonContigRes = hClient.constructStructuredLayoutFromSelection(['hf-a', 'hf-d'], {
+      rootContainerType: 'group',
+    });
     expect(nonContigRes.status).toBe('rejected');
     expect(nonContigRes.code).toBe('VISUAL_INSPECTION_BLOCKED');
     expect(JSON.stringify(hStore.getSnapshot().editorState.project.pages[0].document.nodes)).toBe(beforeReject);
 
-    // 2. Active Grid parent: grouping contiguous cells [g1, g2] sets gridColumnSpan: 2 and leaves g3..g6 at 0px jump!
+    // 2. Active Grid parent: structuring contiguous cells [g1, g2] sets gridColumnSpan: 2 and leaves g3..g6 at 0px jump!
     const gridParent: FrameNode = {
       ...createFrameNode(40, 40, 440, 260),
       id: 'al-grid',
@@ -1623,7 +1599,9 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
     const gStore = createCanonicalEditorStore(createEditorState(gProject));
     const gClient = createMainCanvasCommandClient(gStore);
 
-    const gridGroupRes = gClient.groupLayers(['al-gc-0', 'al-gc-1']);
+    const gridGroupRes = gClient.constructStructuredLayoutFromSelection(['al-gc-0', 'al-gc-1'], {
+      rootContainerType: 'group',
+    });
     expect(gridGroupRes.status).toBe('applied');
     const gAfterNodes = gStore.getSnapshot().editorState.project.pages[0].document.nodes;
     const gWrapperId = gStore.getSnapshot().editorState.selectedNodeIds[0];
@@ -1905,7 +1883,11 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
     getActivePage(flopProject).document.nodes = tamperNodes;
     const flopStore = createCanonicalEditorStore(createEditorState(flopProject));
     const flopClient = createMainCanvasCommandClient(flopStore);
-    expect(flopClient.groupLayers(['t-grp', 't-sib']).status).toBe('applied');
+    expect(
+      flopClient.constructStructuredLayoutFromSelection(['t-grp', 't-sib'], {
+        rootContainerType: 'group',
+      }).status,
+    ).toBe('applied');
 
     const serialized = JSON.stringify(flopStore.getSnapshot().editorState.project);
     const reloaded = requireValidProject(JSON.parse(serialized));
@@ -1918,5 +1900,497 @@ describe('Freeform-to-Structured Layout V1 — Final Integration, Data-Safety & 
     const legacyG = legacyClone.pages[0].document.nodes.find((n: DesignNode) => n.id === reloadedGroup.id);
     delete legacyG.layout.structuredOrigin;
     expect(() => requireValidProject(legacyClone)).not.toThrow();
+  });
+});
+
+describe('Layer Panel Drag-and-Drop into Flex — Freeform-to-Structured Trigger (6A–6E)', () => {
+  const makeColumnFlex = (id: string, width = 520, height = 560, gap = 16, pad = 20): FrameNode => ({
+    ...createFrameNode(40, 40, width, height),
+    id,
+    name: 'Main Flex Stack',
+    layout: {
+      mode: 'flex',
+      direction: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'start',
+      alignItems: 'start',
+      gap,
+      padding: { top: pad, right: pad, bottom: pad, left: pad },
+    },
+  });
+
+  it('6B-1: Dragging multiple loose Freeform layers (Title + 2 side-by-side buttons) into an existing Flex Column builds a real nested Row Flex, preserves existing children, and supports 1-step Undo/Redo', () => {
+    const baseText = createTextNode(0);
+    const mainFlex = makeColumnFlex('flex-col');
+    const existingHeader: RectNode = {
+      ...createRectNode(0),
+      id: 'existing-header',
+      name: 'Existing Header',
+      parentId: 'flex-col',
+      x: 60,
+      y: 60,
+      width: 300,
+      height: 44,
+    };
+    const ffTitle: TextNode = {
+      ...baseText,
+      id: 'ff-title',
+      name: 'Card Title',
+      x: 620,
+      y: 120,
+      width: 240,
+      height: 32,
+      text: 'Card Title',
+      style: { ...baseText.style, fontSize: 24, fontWeight: 700 },
+    };
+    const ffBtnL: RectNode = {
+      ...createRectNode(1),
+      id: 'ff-btn-l',
+      name: 'Btn Left',
+      x: 620,
+      y: 168,
+      width: 120,
+      height: 40,
+    };
+    const ffBtnR: RectNode = {
+      ...createRectNode(2),
+      id: 'ff-btn-r',
+      name: 'Btn Right',
+      x: 756,
+      y: 168,
+      width: 120,
+      height: 40,
+    };
+
+    const project = createInitialProject();
+    getActivePage(project).document.nodes = [mainFlex, existingHeader, ffTitle, ffBtnL, ffBtnR];
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+
+    const dropRes = client.moveLayers(['ff-title', 'ff-btn-l', 'ff-btn-r'], 'flex-col', 'inside');
+    expect(dropRes.status).toBe('applied');
+    // Atomic 1-step transaction
+    expect(store.getSnapshot().editorState.past.length).toBe(1);
+
+    const after = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    assertValidHierarchy(after);
+    // Zero position: 'absolute' shortcuts anywhere
+    expect(after.some((n) => n.layoutChild?.position === 'absolute')).toBe(false);
+
+    // Existing Header stays intact inside Main Flex Stack
+    expect(after.find((n) => n.id === 'existing-header')?.parentId).toBe('flex-col');
+    // Card Title becomes direct child of Column Flex (no redundant Column-in-Column wrapper!)
+    expect(after.find((n) => n.id === 'ff-title')?.parentId).toBe('flex-col');
+    // Btn Left + Btn Right share a synthesized nested Row Flex with active gap=16
+    const btnLAfter = after.find((n) => n.id === 'ff-btn-l')!;
+    const btnRAfter = after.find((n) => n.id === 'ff-btn-r')!;
+    expect(btnLAfter.parentId).toBe(btnRAfter.parentId);
+    expect(btnLAfter.parentId).not.toBe('flex-col');
+    const rowWrapper = after.find((n) => n.id === btnLAfter.parentId)!;
+    expect(rowWrapper.parentId).toBe('flex-col');
+    expect(rowWrapper.layout?.mode).toBe('flex');
+    expect(rowWrapper.layout?.direction).toBe('row');
+    expect(rowWrapper.layout?.gap).toBe(16);
+    expect(Math.round(btnRAfter.x - (btnLAfter.x + btnLAfter.width))).toBe(16);
+    expect(Math.round(btnLAfter.y)).toBe(Math.round(btnRAfter.y));
+
+    // 1-step Undo restores exact original pre-drop state; 1-step Redo restores nested Flex
+    expect(client.undo().status).toBe('applied');
+    const undone = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(undone.length).toBe(5);
+    expect(undone.find((n) => n.id === 'ff-btn-l')?.parentId).toBeUndefined();
+    expect(undone.find((n) => n.id === 'ff-btn-l')?.x).toBe(620);
+
+    expect(client.redo().status).toBe('applied');
+    const redone = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(redone.find((n) => n.id === 'ff-btn-l')?.parentId).toBe(rowWrapper.id);
+  });
+
+  it('6B-2: Dragging a plain Freeform GroupNode (from Ctrl+G), a padded Freeform FrameNode (nested Flex), and a 2x2 Grid FrameNode into Flex converts their internal layout cleanly with real Gap & Padding', () => {
+    const baseText = createTextNode(0);
+
+    // 1. Plain Group created by groupLayers() -> verify layout === undefined -> drag into Flex -> becomes active Flex Row!
+    const mainFlex = makeColumnFlex('flex-col');
+    const g1: RectNode = { ...createRectNode(0), id: 'grp-b1', x: 600, y: 80, width: 110, height: 40 };
+    const g2: RectNode = { ...createRectNode(1), id: 'grp-b2', x: 726, y: 80, width: 110, height: 40 };
+
+    const p1 = createInitialProject();
+    getActivePage(p1).document.nodes = [mainFlex, g1, g2];
+    const s1 = createCanonicalEditorStore(createEditorState(p1));
+    const c1 = createMainCanvasCommandClient(s1);
+
+    expect(c1.groupLayers(['grp-b1', 'grp-b2']).status).toBe('applied');
+    const groupId = s1.getSnapshot().editorState.selectedNodeIds[0];
+    expect(s1.getSnapshot().editorState.project.pages[0].document.nodes.find((n) => n.id === groupId)?.layout).toBeUndefined();
+
+    expect(c1.moveLayers([groupId], 'flex-col', 'inside').status).toBe('applied');
+    const afterGroupDrop = s1.getSnapshot().editorState.project.pages[0].document.nodes;
+    assertValidHierarchy(afterGroupDrop);
+    const movedGroup = afterGroupDrop.find((n) => n.id === groupId)!;
+    expect(movedGroup.parentId).toBe('flex-col');
+    expect(movedGroup.layout?.mode).toBe('flex');
+    expect(movedGroup.layout?.direction).toBe('row');
+    expect(movedGroup.layout?.gap).toBe(16);
+    // Undo restores plain Group outside Flex with layout === undefined!
+    expect(c1.undo().status).toBe('applied');
+    const undoneGroup = s1.getSnapshot().editorState.project.pages[0].document.nodes.find((n) => n.id === groupId)!;
+    expect(undoneGroup.parentId).toBeUndefined();
+    expect(undoneGroup.layout).toBeUndefined();
+
+    // 2. Freeform Frame with real 16px padding + Title + 2 side-by-side buttons -> converts to padded Column Flex + inner Row Flex!
+    const cardFrame: FrameNode = { ...createFrameNode(600, 60, 288, 120), id: 'ff-card', name: 'Freeform Card' };
+    const cardTitle: TextNode = { ...baseText, id: 'fc-title', parentId: 'ff-card', x: 616, y: 76, width: 200, height: 28, text: 'Card Head' };
+    const cardB1: RectNode = { ...createRectNode(0), id: 'fc-b1', parentId: 'ff-card', x: 616, y: 120, width: 120, height: 44 };
+    const cardB2: RectNode = { ...createRectNode(1), id: 'fc-b2', parentId: 'ff-card', x: 752, y: 120, width: 120, height: 44 };
+    const p2 = createInitialProject();
+    getActivePage(p2).document.nodes = [makeColumnFlex('flex-col'), cardFrame, cardTitle, cardB1, cardB2];
+    const s2 = createCanonicalEditorStore(createEditorState(p2));
+    const c2 = createMainCanvasCommandClient(s2);
+
+    expect(c2.moveLayers(['ff-card'], 'flex-col', 'inside').status).toBe('applied');
+    const afterCard = s2.getSnapshot().editorState.project.pages[0].document.nodes;
+    assertValidHierarchy(afterCard);
+    const convertedCard = afterCard.find((n) => n.id === 'ff-card')!;
+    expect(convertedCard.parentId).toBe('flex-col');
+    expect(convertedCard.layout?.mode).toBe('flex');
+    expect(convertedCard.layout?.direction).toBe('column');
+    expect(convertedCard.layout?.gap).toBe(16);
+    expect(convertedCard.layout?.padding).toEqual({ top: 16, right: 16, bottom: 16, left: 16 });
+    const fcB1After = afterCard.find((n) => n.id === 'fc-b1')!;
+    const fcB2After = afterCard.find((n) => n.id === 'fc-b2')!;
+    expect(fcB1After.parentId).toBe(fcB2After.parentId);
+    const innerRow = afterCard.find((n) => n.id === fcB1After.parentId)!;
+    expect(innerRow.parentId).toBe('ff-card');
+    expect(innerRow.layout?.mode).toBe('flex');
+    expect(innerRow.layout?.direction).toBe('row');
+    expect(innerRow.layout?.gap).toBe(16);
+
+    // 3. Freeform 2x2 uniform card Frame -> converts to active Grid (2 columns, gap=16, padding=12) inside Flex!
+    const gridFrame: FrameNode = { ...createFrameNode(600, 60, 240, 200), id: 'ff-grid-card', name: 'Freeform 2x2' };
+    const gc1: RectNode = { ...createRectNode(0), id: 'gc-1', parentId: 'ff-grid-card', x: 612, y: 72, width: 100, height: 80 };
+    const gc2: RectNode = { ...createRectNode(1), id: 'gc-2', parentId: 'ff-grid-card', x: 728, y: 72, width: 100, height: 80 };
+    const gc3: RectNode = { ...createRectNode(2), id: 'gc-3', parentId: 'ff-grid-card', x: 612, y: 168, width: 100, height: 80 };
+    const gc4: RectNode = { ...createRectNode(3), id: 'gc-4', parentId: 'ff-grid-card', x: 728, y: 168, width: 100, height: 80 };
+    const p3 = createInitialProject();
+    getActivePage(p3).document.nodes = [makeColumnFlex('flex-col'), gridFrame, gc1, gc2, gc3, gc4];
+    const s3 = createCanonicalEditorStore(createEditorState(p3));
+    const c3 = createMainCanvasCommandClient(s3);
+
+    expect(c3.moveLayers(['ff-grid-card'], 'flex-col', 'inside').status).toBe('applied');
+    const afterGrid = s3.getSnapshot().editorState.project.pages[0].document.nodes;
+    const convertedGrid = afterGrid.find((n) => n.id === 'ff-grid-card')!;
+    expect(convertedGrid.parentId).toBe('flex-col');
+    expect(convertedGrid.layout?.mode).toBe('grid');
+    expect(convertedGrid.layout?.gridColumns).toBe(2);
+    expect(convertedGrid.layout?.columnGap).toBe(16);
+    expect(convertedGrid.layout?.rowGap).toBe(16);
+    expect(convertedGrid.layout?.padding).toEqual({ top: 12, right: 12, bottom: 12, left: 12 });
+  });
+
+  it('6B-3: Partial overlap + siblings creates a local Overlay ONLY for the overlapping pair (never whole-container Overlay), and ambiguous diagonal drop stays local Freeform with zero position:absolute shortcuts', () => {
+    const baseText = createTextNode(0);
+
+    // 1. Partial overlap (cardBg + cornerBadge) + normal sibling (captionBelow)
+    const cardBg: RectNode = { ...createRectNode(0), id: 'po-bg', x: 600, y: 60, width: 220, height: 140 };
+    const badge: RectNode = { ...createRectNode(1), id: 'po-badge', name: 'New Badge', x: 760, y: 56, width: 52, height: 24 };
+    const caption: TextNode = { ...baseText, id: 'po-cap', x: 600, y: 216, width: 220, height: 28, text: 'Product Title' };
+
+    const p1 = createInitialProject();
+    getActivePage(p1).document.nodes = [makeColumnFlex('flex-col'), cardBg, badge, caption];
+    const s1 = createCanonicalEditorStore(createEditorState(p1));
+    const c1 = createMainCanvasCommandClient(s1);
+
+    expect(c1.moveLayers(['po-bg', 'po-badge', 'po-cap'], 'flex-col', 'inside').status).toBe('applied');
+    const afterPo = s1.getSnapshot().editorState.project.pages[0].document.nodes;
+    assertValidHierarchy(afterPo);
+    expect(afterPo.some((n) => n.layoutChild?.position === 'absolute')).toBe(false);
+
+    // Caption stays a direct Flex flow child of flex-col (NOT swallowed into Overlay!)
+    expect(afterPo.find((n) => n.id === 'po-cap')?.parentId).toBe('flex-col');
+    // Only bg + badge share the local Overlay wrapper
+    const bgAfter = afterPo.find((n) => n.id === 'po-bg')!;
+    const badgeAfter = afterPo.find((n) => n.id === 'po-badge')!;
+    expect(bgAfter.parentId).toBe(badgeAfter.parentId);
+    expect(bgAfter.parentId).not.toBe('flex-col');
+    const overlayWrapper = afterPo.find((n) => n.id === bgAfter.parentId)!;
+    expect(overlayWrapper.parentId).toBe('flex-col');
+    expect(overlayWrapper.layout?.mode).toBe('none');
+    expect(overlayWrapper.layout?.structuredOrigin).toBe('overlay');
+
+    // 2. Ambiguous diagonal pair -> local Freeform wrapper, leaves keep pre-move layoutChild undefined
+    const d1: RectNode = { ...createRectNode(0), id: 'amb-1', x: 600, y: 60, width: 80, height: 40 };
+    const d2: RectNode = { ...createRectNode(1), id: 'amb-2', x: 780, y: 180, width: 80, height: 40 };
+    const p2 = createInitialProject();
+    getActivePage(p2).document.nodes = [makeColumnFlex('flex-col'), d1, d2];
+    const s2 = createCanonicalEditorStore(createEditorState(p2));
+    const c2 = createMainCanvasCommandClient(s2);
+
+    expect(c2.moveLayers(['amb-1', 'amb-2'], 'flex-col', 'inside').status).toBe('applied');
+    const afterAmb = s2.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(afterAmb.some((n) => n.layoutChild?.position === 'absolute')).toBe(false);
+    const amb1 = afterAmb.find((n) => n.id === 'amb-1')!;
+    const amb2 = afterAmb.find((n) => n.id === 'amb-2')!;
+    expect(amb1.parentId).toBe(amb2.parentId);
+    expect(amb1.layoutChild).toBeUndefined();
+    expect(amb2.layoutChild).toBeUndefined();
+    const ffWrapper = afterAmb.find((n) => n.id === amb1.parentId)!;
+    expect(ffWrapper.layout?.mode).toBe('none');
+    expect(ffWrapper.layout?.structuredOrigin).toBe('freeform');
+  });
+
+  it('6C: ComponentInstanceNode (with Freeform master) dragged into Flex stays intact as component-instance (never unpacked), structures into nested Flex when paired, and works inside Component Canvas', () => {
+    const baseText = createTextNode(0);
+    const nowIso = new Date().toISOString();
+
+    const makeProjectWithFreeformComponent = () => {
+      const project = createInitialProject();
+      project.components = [
+        {
+          id: 'comp-freeform-card',
+          name: 'Freeform Card Component',
+          document: {
+            ...createEmptyDocument('Freeform Card Component', 180, 96),
+            nodes: [
+              { ...createRectNode(0), id: 'master-bg', x: 0, y: 0, width: 180, height: 96 },
+              { ...baseText, id: 'master-title', x: 16, y: 16, width: 148, height: 24, text: 'Card Title' },
+              { ...createRectNode(1), id: 'master-cta', x: 16, y: 52, width: 92, height: 28 },
+            ],
+          },
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      ];
+      return project;
+    };
+
+    // 1. Single ComponentInstanceNode dragged into Column Flex -> stays intact component-instance!
+    const p1 = makeProjectWithFreeformComponent();
+    const instSingle: ComponentInstanceNode = {
+      id: 'inst-1',
+      type: 'component-instance',
+      name: 'Pricing Card',
+      componentId: 'comp-freeform-card',
+      x: 620,
+      y: 80,
+      width: 180,
+      height: 96,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      overrides: { 'master-title': { text: 'Pro Plan' } },
+    };
+    const existingTop: RectNode = { ...createRectNode(0), id: 'top-bar', parentId: 'flex-col', x: 60, y: 60, width: 320, height: 40 };
+    getActivePage(p1).document.nodes = [makeColumnFlex('flex-col'), existingTop, instSingle];
+    const s1 = createCanonicalEditorStore(createEditorState(p1));
+    const c1 = createMainCanvasCommandClient(s1);
+
+    expect(c1.moveLayers(['inst-1'], 'flex-col', 'inside').status).toBe('applied');
+    const after1 = s1.getSnapshot().editorState.project.pages[0].document.nodes;
+    assertValidHierarchy(after1);
+    const movedInst = after1.find((n) => n.id === 'inst-1') as ComponentInstanceNode;
+    expect(movedInst.type).toBe('component-instance');
+    expect(movedInst.componentId).toBe('comp-freeform-card');
+    expect(movedInst.overrides).toEqual({ 'master-title': { text: 'Pro Plan' } });
+    expect(movedInst.parentId).toBe('flex-col');
+    // Master layers NEVER leaked/unpacked into page layers!
+    expect(after1.some((n) => n.id.startsWith('master-'))).toBe(false);
+    // Positioned cleanly by Flex Column solver: x = 40+20 = 60, y = 40+20+40+16 = 116
+    expect(Math.round(movedInst.x)).toBe(60);
+    expect(Math.round(movedInst.y)).toBe(116);
+
+    // 2. Two side-by-side ComponentInstanceNodes dragged into Column Flex -> nested Row Flex with both instances intact!
+    const p2 = makeProjectWithFreeformComponent();
+    const instA: ComponentInstanceNode = { ...instSingle, id: 'inst-a', name: 'Card A', x: 620, y: 80, width: 180, height: 96 };
+    const instB: ComponentInstanceNode = { ...instSingle, id: 'inst-b', name: 'Card B', x: 816, y: 80, width: 180, height: 96 };
+    getActivePage(p2).document.nodes = [makeColumnFlex('flex-col'), instA, instB];
+    const s2 = createCanonicalEditorStore(createEditorState(p2));
+    const c2 = createMainCanvasCommandClient(s2);
+
+    expect(c2.moveLayers(['inst-a', 'inst-b'], 'flex-col', 'inside').status).toBe('applied');
+    const after2 = s2.getSnapshot().editorState.project.pages[0].document.nodes;
+    assertValidHierarchy(after2);
+    const aOut = after2.find((n) => n.id === 'inst-a') as ComponentInstanceNode;
+    const bOut = after2.find((n) => n.id === 'inst-b') as ComponentInstanceNode;
+    expect(aOut.type).toBe('component-instance');
+    expect(bOut.type).toBe('component-instance');
+    expect(aOut.parentId).toBe(bOut.parentId);
+    const compRow = after2.find((n) => n.id === aOut.parentId)!;
+    expect(compRow.parentId).toBe('flex-col');
+    expect(compRow.layout?.mode).toBe('flex');
+    expect(compRow.layout?.direction).toBe('row');
+    expect(compRow.layout?.gap).toBe(16);
+    expect(after2.some((n) => n.id.startsWith('master-'))).toBe(false);
+
+    // 3. Component Canvas: dragging 2 side-by-side Freeform rects into a Column Flex builds nested Row Flex
+    const compProject = createInitialProject();
+    const compClient = createComponentCanvasCommandClient(
+      createCanonicalEditorStore(createEditorState(compProject), { workspace: 'component' }),
+    );
+    const ccFlex = makeColumnFlex('cc-flex', 400, 300);
+    const ccR1: RectNode = { ...createRectNode(0), id: 'cc-r1', x: 480, y: 60, width: 100, height: 36 };
+    const ccR2: RectNode = { ...createRectNode(1), id: 'cc-r2', x: 596, y: 60, width: 100, height: 36 };
+    expect(compClient.createNodes([ccFlex, ccR1, ccR2]).status).toBe('applied');
+    expect(compClient.moveLayers(['cc-r1', 'cc-r2'], 'cc-flex', 'inside').status).toBe('applied');
+    const ccAfter = compClient.getActiveAstView().getPaintOrder();
+    const ccR1Out = ccAfter.find((n) => n.id === 'cc-r1')!;
+    const ccR2Out = ccAfter.find((n) => n.id === 'cc-r2')!;
+    expect(ccR1Out.parentId).toBe(ccR2Out.parentId);
+    const ccRow = ccAfter.find((n) => n.id === ccR1Out.parentId)!;
+    expect(ccRow.layout?.mode).toBe('flex');
+    expect(ccRow.layout?.direction).toBe('row');
+    expect(ccRow.layout?.gap).toBe(16);
+  });
+
+  it('6D: Gap and Padding on resulting Flex and Nested Flex are genuinely active — mutating Gap/Padding recalculates real canvas coordinates + supports Undo/Redo', () => {
+    const mainFlex = makeColumnFlex('flex-col', 520, 420, 16, 20);
+    const r1: RectNode = { ...createRectNode(0), id: 'gp-1', x: 600, y: 80, width: 100, height: 40 };
+    const r2: RectNode = { ...createRectNode(1), id: 'gp-2', x: 716, y: 80, width: 100, height: 40 };
+    const r3: RectNode = { ...createRectNode(2), id: 'gp-3', x: 600, y: 136, width: 216, height: 40 };
+
+    const project = createInitialProject();
+    getActivePage(project).document.nodes = [mainFlex, r1, r2, r3];
+    const store = createCanonicalEditorStore(createEditorState(project));
+    const client = createMainCanvasCommandClient(store);
+
+    expect(client.moveLayers(['gp-1', 'gp-2', 'gp-3'], 'flex-col', 'inside').status).toBe('applied');
+    const afterDrop = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    const rowId = afterDrop.find((n) => n.id === 'gp-1')!.parentId!;
+    const rowBefore = afterDrop.find((n) => n.id === rowId)!;
+    const r3Before = afterDrop.find((n) => n.id === 'gp-3')!;
+    expect(Math.round(rowBefore.x)).toBe(60); // 40 + pad 20
+    expect(Math.round(rowBefore.y)).toBe(60);
+    expect(Math.round(r3Before.y)).toBe(116); // 60 + 40 + gap 16
+
+    // Edit Main Flex gap (16 -> 32) and padding (20 -> 36) like Inspector commitContainerLayout
+    const flexNode = afterDrop.find((n) => n.id === 'flex-col')!;
+    const mutatedNodes = applyAutoLayoutToNodes(
+      afterDrop.map((n) =>
+        n.id === 'flex-col' && n.layout
+          ? {
+              ...n,
+              layout: {
+                ...n.layout,
+                gap: 32,
+                padding: { top: 36, right: 36, bottom: 36, left: 36 },
+              },
+            }
+          : n,
+      ),
+      'flex-col',
+    );
+    const changedNodes = mutatedNodes.filter(
+      (n) => n.id === flexNode.id || n.parentId === 'flex-col' || n.parentId === rowId,
+    );
+    expect(
+      client.replaceNodes(
+        changedNodes.map((n) => n.id),
+        changedNodes,
+        'Update Flex gap & padding',
+      ).status,
+    ).toBe('applied');
+
+    const afterEdit = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    const rowAfter = afterEdit.find((n) => n.id === rowId)!;
+    const r3After = afterEdit.find((n) => n.id === 'gp-3')!;
+    expect(Math.round(rowAfter.x)).toBe(76); // 40 + pad 36 (+16px)
+    expect(Math.round(rowAfter.y)).toBe(76);
+    expect(Math.round(r3After.y)).toBe(148); // 76 + 40 + gap 32 (+32px)
+
+    // Edit nested Row Flex gap (16 -> 28)
+    const afterRowEdit = applyAutoLayoutToNodes(
+      afterEdit.map((n) =>
+        n.id === rowId && n.layout ? { ...n, layout: { ...n.layout, gap: 28 } } : n,
+      ),
+      rowId,
+    );
+    const r1Nested = afterRowEdit.find((n) => n.id === 'gp-1')!;
+    const r2Nested = afterRowEdit.find((n) => n.id === 'gp-2')!;
+    expect(Math.round(r2Nested.x - (r1Nested.x + r1Nested.width))).toBe(28);
+
+    // Undo restores previous Main Flex gap/padding coordinates
+    expect(client.undo().status).toBe('applied');
+    const afterUndo = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(Math.round(afterUndo.find((n) => n.id === rowId)!.x)).toBe(60);
+    expect(Math.round(afterUndo.find((n) => n.id === 'gp-3')!.y)).toBe(116);
+  });
+
+  it('6E: Regressions — mixed text typography never shrinks, non-Flex drag is completely unchanged, overflowing drop rejects atomically, and .flop round-trips cleanly', () => {
+    const baseText = createTextNode(0);
+
+    // 1. Mixed text typography & manual widths are preserved (never silently shrunk!)
+    const h1: TextNode = {
+      ...baseText,
+      id: 'tx-h1',
+      x: 620,
+      y: 60,
+      width: 300,
+      height: 44,
+      text: 'Hero Headline',
+      style: { ...baseText.style, fontSize: 32, fontWeight: 700, lineHeight: 1.2 },
+    };
+    const body: TextNode = {
+      ...baseText,
+      id: 'tx-body',
+      x: 620,
+      y: 120,
+      width: 320,
+      height: 48,
+      text: 'Supporting body paragraph copy.',
+      style: { ...baseText.style, fontSize: 14, fontWeight: 400, lineHeight: 1.5 },
+    };
+    const p1 = createInitialProject();
+    getActivePage(p1).document.nodes = [makeColumnFlex('flex-col'), h1, body];
+    const s1 = createCanonicalEditorStore(createEditorState(p1));
+    const c1 = createMainCanvasCommandClient(s1);
+
+    expect(c1.moveLayers(['tx-h1', 'tx-body'], 'flex-col', 'inside').status).toBe('applied');
+    const afterTx = s1.getSnapshot().editorState.project.pages[0].document.nodes;
+    const h1Out = afterTx.find((n) => n.id === 'tx-h1') as TextNode;
+    const bodyOut = afterTx.find((n) => n.id === 'tx-body') as TextNode;
+    expect(h1Out.style.fontSize).toBe(32);
+    expect(h1Out.style.fontWeight).toBe(700);
+    expect(h1Out.width).toBe(300);
+    expect(bodyOut.style.fontSize).toBe(14);
+    expect(bodyOut.width).toBe(320);
+
+    // 2. Non-Flex drag into plain FrameNode -> ZERO inference, ZERO wrappers, exact coordinates preserved
+    const plainFrame: FrameNode = { ...createFrameNode(40, 40, 480, 300), id: 'plain-frame', name: 'Plain Frame' };
+    const nf1: RectNode = { ...createRectNode(0), id: 'nf-1', x: 600, y: 80, width: 100, height: 40 };
+    const nf2: RectNode = { ...createRectNode(1), id: 'nf-2', x: 716, y: 80, width: 100, height: 40 };
+    const p2 = createInitialProject();
+    getActivePage(p2).document.nodes = [plainFrame, nf1, nf2];
+    const s2 = createCanonicalEditorStore(createEditorState(p2));
+    const c2 = createMainCanvasCommandClient(s2);
+
+    expect(c2.moveLayers(['nf-1', 'nf-2'], 'plain-frame', 'inside').status).toBe('applied');
+    const afterPlain = s2.getSnapshot().editorState.project.pages[0].document.nodes;
+    expect(afterPlain.length).toBe(3); // zero synthesized wrappers
+    expect(afterPlain.find((n) => n.id === 'plain-frame')?.layout).toBeUndefined();
+    expect(afterPlain.find((n) => n.id === 'nf-1')?.parentId).toBe('plain-frame');
+    expect(afterPlain.find((n) => n.id === 'nf-2')?.parentId).toBe('plain-frame');
+    expect(afterPlain.find((n) => n.id === 'nf-1')?.x).toBe(600);
+    expect(afterPlain.find((n) => n.id === 'nf-2')?.x).toBe(716);
+
+    // 3. Oversized wide drop into narrow fixed Flex container -> rejected atomically with zero mutation
+    const narrowFlex = makeColumnFlex('narrow-flex', 180, 200, 16, 20); // inner width = 140
+    const wideA: RectNode = { ...createRectNode(0), id: 'wa', x: 500, y: 60, width: 120, height: 40 };
+    const wideB: RectNode = { ...createRectNode(1), id: 'wb', x: 636, y: 60, width: 120, height: 40 }; // row width = 256 > 140!
+    const p3 = createInitialProject();
+    getActivePage(p3).document.nodes = [narrowFlex, wideA, wideB];
+    const s3 = createCanonicalEditorStore(createEditorState(p3));
+    const c3 = createMainCanvasCommandClient(s3);
+    const beforeNarrowJson = JSON.stringify(s3.getSnapshot().editorState.project.pages[0].document.nodes);
+    const revBeforeNarrow = s3.getSnapshot().projectRevision;
+
+    const rejectRes = c3.moveLayers(['wa', 'wb'], 'narrow-flex', 'inside');
+    expect(rejectRes.status).toBe('rejected');
+    expect(s3.getSnapshot().projectRevision).toBe(revBeforeNarrow);
+    expect(JSON.stringify(s3.getSnapshot().editorState.project.pages[0].document.nodes)).toBe(beforeNarrowJson);
+
+    // 4. `.flop` serialization round-trip preserves Flex drop result cleanly
+    const serialized = JSON.stringify(s1.getSnapshot().editorState.project);
+    const reloaded = requireValidProject(JSON.parse(serialized));
+    expect(JSON.stringify(reloaded)).toBe(serialized);
   });
 });

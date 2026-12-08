@@ -20,6 +20,7 @@ import {
 import { getComputeKernels, getComputeWorkerClient } from '../../core/kernels';
 import { alignNodes, distributeNodes, type Alignment, type DistributionAxis } from '../../engines/canvas/geometry';
 import type { CanvasToolId, CanvasToolOptions } from '../../engines/canvas/tools/types';
+import { applyAutoLayoutToNodes } from '../../engines/layout';
 import { getActiveEditorContext, getTransformableNodes, type EditorTarget } from '../editorContext';
 import type { EditorState } from '../editorReducer';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
@@ -125,6 +126,40 @@ export function useSelectionAndVectorActions({
       nextNode = { ...scaled, ...safePatch, points: scaled.points, subpaths: scaled.subpaths } as DesignNode;
     } else {
       nextNode = { ...targetNode, ...safePatch } as DesignNode;
+    }
+    if ('layout' in safePatch || 'layoutChild' in safePatch) {
+      const liveNodes = focusedCommandClient.getActiveAstView().getPaintOrder();
+      const parentInLive = nextNode.parentId
+        ? liveNodes.find((n) => n.id === nextNode.parentId)
+        : undefined;
+      const affectsAutoLayout =
+        Boolean(nextNode.layout && nextNode.layout.mode !== 'none') ||
+        Boolean(parentInLive?.layout && parentInLive.layout.mode !== 'none');
+      if (affectsAutoLayout && liveNodes.length > 0) {
+        const patchedNodes = liveNodes.map((n) => (n.id === nextNode.id ? nextNode : n));
+        const activeTokens = getProjectDesignTokens(
+          activeEditorId === 'component' ? componentState.project : state.project,
+        );
+        const solved = applyAutoLayoutToNodes(patchedNodes, undefined, activeTokens);
+        const beforeById = new Map(liveNodes.map((n) => [n.id, n]));
+        const effectiveStates = getEffectiveLayerStates(liveNodes);
+        const changedNodes = solved.filter((node) => {
+          if (node.id === nextNode.id) return true;
+          if (effectiveStates.get(node.id)?.locked) return false;
+          const prev = beforeById.get(node.id);
+          return (
+            prev !== undefined &&
+            (prev.x !== node.x ||
+              prev.y !== node.y ||
+              prev.width !== node.width ||
+              prev.height !== node.height)
+          );
+        });
+        if (changedNodes.length > 1) {
+          focusedCommandClient.transformNodes(changedNodes, 'Edit layout properties');
+          return;
+        }
+      }
     }
     focusedCommandClient.editNode(nextNode, 'inspector:' + targetNode.id, 'Edit layer properties');
   };

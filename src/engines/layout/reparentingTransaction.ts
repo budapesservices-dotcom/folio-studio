@@ -13,14 +13,7 @@ import type {
   LayoutMode,
 } from '../../core/document/types';
 import { applyAutoLayoutToNodes } from './autoLayout';
-import {
-  computeBoundsUnion,
-  inferSpatialLayoutTree,
-} from './autoConstruct/structureInference';
-import {
-  attachExistingDescendants,
-  materializeInferredChildren,
-} from './autoConstruct/treeMaterializer';
+import { structureFreeformDropIntoFlex } from './autoConstruct/flexDropStructuring';
 import type { AutoLayoutConstructionReplacementPayload } from './autoConstruct/types';
 import {
   applySolvedGeometryToNode,
@@ -431,105 +424,39 @@ export function planLayerMoveTransaction(
     };
   }
 
-  // Multi-element Freeform-to-Flex Structural Inference:
-  // When 2+ in-flow Freeform roots enter a Flex container together, infer their internal
-  // spatial hierarchy (Horizontal/Vertical/Nested Flex, Grid, local Overlay, or local Freeform)
-  // and synthesize minimal wrappers only when their structure differs from a flat 1D stack
-  // in the target Flex's direction.
+  // Freeform-to-Structured Layout Engine Trigger (Layer Panel Drag-and-Drop into Flex):
+  // Runs on both Freeform container subtrees (Group/Frame with >= 2 visible children) and
+  // multi-root Freeform/Component selections entering an existing Flex container.
   let workingNormalizedNodes = normalizedNodes;
   let synthesizedFrames: FrameNode[] = [];
+  let requiresAtomicReplace = false;
+  let structuredTopLevelIds: string[] = [];
   const synthesizedTopLevelIds = new Set<string>();
 
-  if (targetContainerId && targetMode === 'flex' && resolvedTargetParent?.layout) {
-    const normalizedByIdPreliminary = new Map(normalizedNodes.map((n) => [n.id, n]));
-    const enteringFreeformRoots = rootIds
-      .filter((id) => {
-        const beforeNode = beforeById.get(id);
-        if (!beforeNode) return false;
-        const oldParentId = getValidParentId(beforeNode, beforeById);
-        if (oldParentId === targetContainerId) return false;
-        const oldParent = oldParentId ? beforeById.get(oldParentId) : undefined;
-        const oldMode: LayoutMode = oldParent?.layout?.mode ?? 'none';
-        if (oldMode !== 'none') return false;
-        const norm = normalizedByIdPreliminary.get(id);
-        if (!norm || !norm.visible || norm.onCanvas === false) return false;
-        return !isOutOfFlowPosition(norm.layoutChild?.position);
-      })
-      .map((id) => normalizedByIdPreliminary.get(id)!);
-
-    if (enteringFreeformRoots.length >= 2) {
-      const targetDirection = resolvedTargetParent.layout.direction;
-      const groupBounds = computeBoundsUnion(
-        enteringFreeformRoots.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height })),
-      );
-      const inferred = inferSpatialLayoutTree(enteringFreeformRoots, {
-        allowNestedConstruction: true,
-        tolerancePx: 4,
-        parentContentBounds: groupBounds,
-      });
-
-      const isFlatSameDirection =
-        inferred.kind === 'flex' &&
-        inferred.direction === targetDirection &&
-        inferred.children.every((child) => child.kind === 'leaf');
-
-      if (!isFlatSameDirection) {
-        const existingIds = new Set<string>(normalizedNodes.map((n) => n.id));
-        const nodesToMaterialize =
-          inferred.kind === 'flex' && inferred.direction === targetDirection
-            ? inferred.children
-            : [inferred];
-        const alignSelfMap =
-          inferred.kind === 'flex' && inferred.direction === targetDirection
-            ? inferred.childAlignSelf
-            : undefined;
-
-        const mat = materializeInferredChildren(
-          nodesToMaterialize,
-          {
-            idPrefix: targetContainerId,
-            parentId: targetContainerId,
-            parentDirection: targetDirection,
-            parentContentBounds: {
-              x: resolvedTargetParent.x + (resolvedTargetParent.layout.padding.left ?? 0),
-              y: resolvedTargetParent.y + (resolvedTargetParent.layout.padding.top ?? 0),
-              width: targetInnerWidth ?? groupBounds.width,
-              height: targetInnerHeight ?? groupBounds.height,
-            },
-            previousParentMode: 'none',
-            existingIds,
-          },
-          alignSelfMap,
-        );
-
-        if (mat.synthesizedFrames.length > 0) {
-          synthesizedFrames = mat.synthesizedFrames;
-          for (const topNode of mat.topLevelNodes) {
-            synthesizedTopLevelIds.add(topNode.id);
-          }
-          const enteringIdSet = new Set(enteringFreeformRoots.map((n) => n.id));
-          const { expanded: expandedStructured, descendantIds: structuredDescIds } =
-            attachExistingDescendants(mat.orderedTreeNodes, normalizedNodes);
-
-          let insertedStructured = false;
-          const nextWorking: DesignNode[] = [];
-          for (const node of normalizedNodes) {
-            if (structuredDescIds.has(node.id)) continue;
-            if (enteringIdSet.has(node.id)) {
-              if (!insertedStructured) {
-                nextWorking.push(...expandedStructured);
-                insertedStructured = true;
-              }
-              continue;
-            }
-            nextWorking.push(node);
-          }
-          if (!insertedStructured) {
-            nextWorking.push(...expandedStructured);
-          }
-          workingNormalizedNodes = nextWorking;
-        }
-      }
+  if (
+    targetContainerId &&
+    targetMode === 'flex' &&
+    resolvedTargetParent?.layout &&
+    targetInnerWidth !== undefined &&
+    targetInnerHeight !== undefined
+  ) {
+    const dropStructuring = structureFreeformDropIntoFlex({
+      nodesAfterMove: normalizedNodes,
+      beforeById,
+      solvedBeforeById,
+      rootIds,
+      targetContainer: resolvedTargetParent,
+      targetInnerWidth,
+      targetInnerHeight,
+      tokens,
+      tolerancePx: 4,
+    });
+    workingNormalizedNodes = dropStructuring.nodes;
+    synthesizedFrames = dropStructuring.synthesizedFrames;
+    requiresAtomicReplace = dropStructuring.requiresAtomicReplace;
+    structuredTopLevelIds = dropStructuring.topLevelIds;
+    for (const id of dropStructuring.topLevelIds) {
+      synthesizedTopLevelIds.add(id);
     }
   }
 
@@ -539,10 +466,11 @@ export function planLayerMoveTransaction(
   const normalizedById = new Map(workingNormalizedNodes.map((n) => [n.id, n]));
   const finalNodes = solvedAfter.map((node) => {
     const norm = normalizedById.get(node.id);
-    if (norm && norm.layoutChild !== node.layoutChild) {
+    if (norm && (norm.layoutChild !== node.layoutChild || norm.layout !== node.layout)) {
       return {
         ...node,
-        layoutChild: norm.layoutChild,
+        ...(norm.layout !== undefined ? { layout: norm.layout } : {}),
+        ...(norm.layoutChild !== undefined ? { layoutChild: norm.layoutChild } : {}),
       };
     }
     return node;
@@ -707,26 +635,58 @@ export function planLayerMoveTransaction(
     return classifyNodeChange(afterMoveOnly, node).hasAnyChange;
   });
 
-  // When multi-element structural reparenting synthesized wrapper Frame(s), construct
-  // an atomic `node.replace-many` payload covering the target container subtree and moved
-  // subtrees in canonical parent-before-child paint order.
+  // When structural reparenting synthesized wrapper Frame(s), converted a Freeform subtree
+  // container into active Flex/Grid, or reordered entering roots into visual sequence, build
+  // ONE atomic `node.replace-many` payload covering the outermost affected target ancestor,
+  // moved subtrees, and any changed source container subtrees in canonical paint order.
   let replacementPayload: AutoLayoutConstructionReplacementPayload | undefined;
   let finalSynthesizedFrames: FrameNode[] | undefined;
-  if (synthesizedFrames.length > 0 && targetContainerId) {
+  if ((synthesizedFrames.length > 0 || requiresAtomicReplace) && targetContainerId) {
     const finalById = new Map(finalNodes.map((n) => [n.id, n]));
-    finalSynthesizedFrames = synthesizedFrames
-      .map((sf) => finalById.get(sf.id))
-      .filter((n): n is FrameNode => n !== undefined && n.type === 'frame');
+    if (synthesizedFrames.length > 0) {
+      finalSynthesizedFrames = synthesizedFrames
+        .map((sf) => finalById.get(sf.id))
+        .filter((n): n is FrameNode => n !== undefined && n.type === 'frame');
+    }
 
-    const removeIdSet = new Set<string>([targetContainerId, ...movedSubtreeIds]);
-    getLayerDescendantIds(nodes, targetContainerId).forEach((descId) => removeIdSet.add(descId));
+    const findOutermostAncestorId = (startId: string): string => {
+      let curr = startId;
+      const seen = new Set<string>([curr]);
+      while (true) {
+        const node = beforeById.get(curr);
+        const pid = node ? getValidParentId(node, beforeById) : undefined;
+        if (!pid || seen.has(pid)) return curr;
+        seen.add(pid);
+        curr = pid;
+      }
+    };
+
+    const removeIdSet = new Set<string>([...movedSubtreeIds]);
+    const targetTopAncestor = findOutermostAncestorId(targetContainerId);
+    removeIdSet.add(targetTopAncestor);
+    getLayerDescendantIds(nodes, targetTopAncestor).forEach((descId) => removeIdSet.add(descId));
+
+    for (const srcId of sourceContainerIds) {
+      const srcTop = findOutermostAncestorId(srcId);
+      if (!removeIdSet.has(srcTop)) {
+        const srcSubtree = new Set<string>([srcTop, ...getLayerDescendantIds(nodes, srcTop)]);
+        const srcChanged = [...srcSubtree].some((id) => {
+          const prev = beforeById.get(id);
+          const next = finalById.get(id);
+          return prev !== undefined && next !== undefined && classifyNodeChange(prev, next).hasAnyChange;
+        });
+        if (srcChanged) {
+          srcSubtree.forEach((id) => removeIdSet.add(id));
+        }
+      }
+    }
+
     const synthIdSet = new Set(synthesizedFrames.map((sf) => sf.id));
-
     const insertNodes = finalNodes.filter(
       (n) => removeIdSet.has(n.id) || synthIdSet.has(n.id),
     );
     const selectIds =
-      synthesizedTopLevelIds.size > 0 ? [...synthesizedTopLevelIds] : [...rootIds];
+      structuredTopLevelIds.length > 0 ? [...structuredTopLevelIds] : [...rootIds];
     replacementPayload = {
       removeIds: [...removeIdSet],
       insertNodes,
