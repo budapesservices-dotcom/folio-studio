@@ -310,6 +310,7 @@ export function materializeInferredChildren(
         gridColumnsMode: 'fixed',
         gridColumns: child.columns,
         gridRowsMode: 'auto',
+        ...(child.rows !== undefined ? { gridRows: child.rows } : {}),
         gap: child.columnGap,
         columnGap: child.columnGap,
         rowGap: child.rowGap,

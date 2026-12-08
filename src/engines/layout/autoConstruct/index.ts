@@ -6,6 +6,7 @@ export {
   validateAutoLayoutConstructionCommit,
 } from './constructorEngine';
 export {
+  structureFrameDrop,
   structureFreeformDropIntoFlex,
   type FlexDropStructuringInput,
   type FlexDropStructuringResult,

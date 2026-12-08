@@ -251,10 +251,15 @@ function partitionUnitsIntoColumnBands(units: readonly InferredLayoutNode[]): In
 
 function detectRegular2DGrid(
   rowBands: readonly (readonly InferredLayoutNode[])[],
+  colBands: readonly (readonly InferredLayoutNode[])[],
+  tolerancePx: number,
 ): InferredGridGroup | null {
-  if (rowBands.length < 2) return null;
+  if (rowBands.length < 2 || colBands.length < 2) return null;
   const cols = rowBands[0].length;
   if (cols < 2) return null;
+
+  const alignTol = Math.max(4, tolerancePx);
+  const gapTol = Math.max(6, tolerancePx * 1.5);
 
   const colGaps: number[] = [];
   for (let r = 0; r < rowBands.length; r += 1) {
@@ -263,7 +268,7 @@ function detectRegular2DGrid(
     if (r === rowBands.length - 1 && (row.length < 1 || row.length > cols)) return null;
 
     const heights = row.map((item) => item.bounds.height);
-    if (Math.max(...heights) - Math.min(...heights) > 4) return null;
+    if (Math.max(...heights) - Math.min(...heights) > alignTol) return null;
 
     for (let c = 1; c < row.length; c += 1) {
       const gap = row[c].bounds.x - (row[c - 1].bounds.x + row[c - 1].bounds.width);
@@ -272,7 +277,7 @@ function detectRegular2DGrid(
     }
   }
 
-  if (colGaps.length > 0 && Math.max(...colGaps) - Math.min(...colGaps) > 6) {
+  if (colGaps.length > 0 && Math.max(...colGaps) - Math.min(...colGaps) > gapTol) {
     return null;
   }
 
@@ -288,11 +293,11 @@ function detectRegular2DGrid(
     columnWidths.push(ws.reduce((sum, w) => sum + w, 0) / ws.length);
     if (colItems.length < 2) continue;
     const xs = colItems.map((item) => item.bounds.x);
-    if (Math.max(...xs) - Math.min(...xs) > 4 || Math.max(...ws) - Math.min(...ws) > 4) {
+    if (Math.max(...xs) - Math.min(...xs) > alignTol || Math.max(...ws) - Math.min(...ws) > alignTol) {
       return null;
     }
   }
-  if (columnWidths.length >= 2 && Math.max(...columnWidths) - Math.min(...columnWidths) > 4) {
+  if (columnWidths.length >= 2 && Math.max(...columnWidths) - Math.min(...columnWidths) > alignTol) {
     return null;
   }
 
@@ -304,7 +309,7 @@ function detectRegular2DGrid(
     if (gap < -1) return null;
     rowGaps.push(gap);
   }
-  if (rowGaps.length > 0 && Math.max(...rowGaps) - Math.min(...rowGaps) > 6) {
+  if (rowGaps.length > 0 && Math.max(...rowGaps) - Math.min(...rowGaps) > gapTol) {
     return null;
   }
 
@@ -324,6 +329,7 @@ function detectRegular2DGrid(
     kind: 'grid',
     bounds,
     columns: cols,
+    rows: rowBands.length,
     columnGap,
     rowGap,
     children: flatChildren,
@@ -381,11 +387,12 @@ function evaluateFlexSequence(
   }
 
   // Gap-clustering sub-grouping: e.g. Navbar [Logo, ...240px..., Link1, 16px, Link2]
+  // or Hero left column [Title, 12px, Paragraph, 28px, Buttons]
   if (options.allowNestedConstruction && depth < options.maxDepth && ordered.length >= 3) {
     const minGap = Math.min(...gaps);
     const maxGap = Math.max(...gaps);
-    if (maxGap - minGap > 16 && maxGap > Math.max(12, minGap * 2.2)) {
-      const splitThreshold = Math.max(minGap + 12, (minGap + maxGap) / 2);
+    if (maxGap - minGap >= 12 && maxGap >= Math.max(16, minGap * 1.8)) {
+      const splitThreshold = Math.max(minGap + 10, (minGap + maxGap) / 2);
       const clusters: InferredLayoutNode[][] = [[ordered[0]]];
       for (let i = 1; i < ordered.length; i += 1) {
         if (gaps[i - 1] >= splitThreshold) {
@@ -630,7 +637,7 @@ function inferRecursive(
   const colBands = partitionUnitsIntoColumnBands(units);
 
   // 1. Check strict regular 2D Grid (only at top/container level or clean grid sub-blocks)
-  const grid = detectRegular2DGrid(rowBands);
+  const grid = detectRegular2DGrid(rowBands, colBands, options.tolerancePx);
   if (grid) {
     return grid;
   }
@@ -699,7 +706,10 @@ function inferRecursive(
           { ...options, parentContentBounds: subBounds },
           depth + 1,
         );
-        // Flatten redundant same-direction child Flex only if gap matches outer later; keep clean subtrees
+        // Never accept an XY-cut that had to dump a multi-unit band into an ambiguous Freeform bucket
+        if (sub.kind === 'freeform') {
+          return null;
+        }
         resolvedChildren.push(sub);
       }
     }

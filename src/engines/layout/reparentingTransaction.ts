@@ -13,7 +13,7 @@ import type {
   LayoutMode,
 } from '../../core/document/types';
 import { applyAutoLayoutToNodes } from './autoLayout';
-import { structureFreeformDropIntoFlex } from './autoConstruct/flexDropStructuring';
+import { structureFrameDrop } from './autoConstruct/flexDropStructuring';
 import type { AutoLayoutConstructionReplacementPayload } from './autoConstruct/types';
 import {
   applySolvedGeometryToNode,
@@ -176,8 +176,17 @@ export function planLayerMoveTransaction(
     const node = beforeById.get(id);
     return Boolean(node?.layout && node.layout.mode !== 'none');
   });
+  const isDropInsideFreeformFrame =
+    position === 'inside' &&
+    target.type === 'frame' &&
+    (!target.layout || target.layout.mode === 'none');
 
-  if (!sourceHasAutoLayout && !targetHasAutoLayout && !movedRootHasAutoLayout) {
+  if (
+    !sourceHasAutoLayout &&
+    !targetHasAutoLayout &&
+    !movedRootHasAutoLayout &&
+    !isDropInsideFreeformFrame
+  ) {
     return {
       moved: true,
       blocked: false,
@@ -195,7 +204,10 @@ export function planLayerMoveTransaction(
   // retains its exact pre-move visual coordinates and dimensions, and nested target
   // Flex containers have accurate pre-move solved dimensions.
   const solvedBefore =
-    sourceHasAutoLayout || targetHasAutoLayout
+    sourceHasAutoLayout ||
+    targetHasAutoLayout ||
+    movedRootHasAutoLayout ||
+    isDropInsideFreeformFrame
       ? applyAutoLayoutToNodes(nodes, undefined, tokens)
       : [...nodes];
   const solvedBeforeById = new Map(solvedBefore.map((node) => [node.id, node]));
@@ -424,23 +436,28 @@ export function planLayerMoveTransaction(
     };
   }
 
-  // Freeform-to-Structured Layout Engine Trigger (Layer Panel Drag-and-Drop into Flex):
-  // Runs on both Freeform container subtrees (Group/Frame with >= 2 visible children) and
-  // multi-root Freeform/Component selections entering an existing Flex container.
+  // Freeform-to-Structured Layout Engine Trigger (Layer Panel Drag-and-Drop into Frame):
+  // Runs both when dropping `inside` a Freeform Frame (`mode: 'none'`, analyzing ALL visible
+  // children to infer Stack Row/Column, Grid, or Recursive Child Frames) AND when dropping into
+  // an already-active Flex Frame. Never triggers for GroupNode targets or `before`/`after` Freeform drops.
   let workingNormalizedNodes = normalizedNodes;
   let synthesizedFrames: FrameNode[] = [];
   let requiresAtomicReplace = false;
   let structuredTopLevelIds: string[] = [];
   const synthesizedTopLevelIds = new Set<string>();
 
+  const shouldStructureDrop =
+    Boolean(targetContainerId && resolvedTargetParent && targetInnerWidth !== undefined && targetInnerHeight !== undefined) &&
+    ((targetMode === 'flex' && Boolean(resolvedTargetParent?.layout)) || isDropInsideFreeformFrame);
+
   if (
+    shouldStructureDrop &&
     targetContainerId &&
-    targetMode === 'flex' &&
-    resolvedTargetParent?.layout &&
+    resolvedTargetParent &&
     targetInnerWidth !== undefined &&
     targetInnerHeight !== undefined
   ) {
-    const dropStructuring = structureFreeformDropIntoFlex({
+    const dropStructuring = structureFrameDrop({
       nodesAfterMove: normalizedNodes,
       beforeById,
       solvedBeforeById,
@@ -448,6 +465,7 @@ export function planLayerMoveTransaction(
       targetContainer: resolvedTargetParent,
       targetInnerWidth,
       targetInnerHeight,
+      dropPosition: position,
       tokens,
       tolerancePx: 4,
     });

@@ -61,6 +61,7 @@ export {
   previewAutoLayoutConstruction,
   resolveAlreadyStructuredKind,
   shouldPromoteChildToFillWidth,
+  structureFrameDrop,
   structureFreeformDropIntoFlex,
   validateAutoLayoutConstructionCommit,
   validateStructuredSelectionCommit,

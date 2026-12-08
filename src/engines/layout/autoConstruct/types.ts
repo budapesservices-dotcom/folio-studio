@@ -67,6 +67,7 @@ export interface InferredGridGroup {
   readonly kind: 'grid';
   readonly bounds: AutoLayoutBounds;
   readonly columns: number;
+  readonly rows?: number;
   readonly columnGap: number;
   readonly rowGap: number;
   readonly children: readonly InferredLayoutNode[];
