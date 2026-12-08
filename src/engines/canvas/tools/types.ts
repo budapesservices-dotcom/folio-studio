@@ -97,6 +97,8 @@ export interface SelectTransformSession {
   previewNodes?: DesignNode[];
   hudLabel?: string;
   snapLock?: SnapLockState | null;
+  /** V2.3: flow child dragged freely inside Stack/Grid; writes `visualOffset` only (slot untouched). */
+  visualOffsetDrag?: { rootId: string };
   autoLayoutReorder?: {
     containerId: string;
     containerBounds: Bounds;

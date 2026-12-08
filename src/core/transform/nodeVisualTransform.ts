@@ -72,6 +72,24 @@ export function hasPersistentVisualTransform(node: NodeVisualTransformFields): b
   );
 }
 
+/** True when `node` or any ancestor carries a persistent scale / visual offset (cycle-safe). */
+export function hasPersistentTransformInChain(
+  node: NodeVisualTransformFields & { id?: string; parentId?: string | null },
+  nodeById: ReadonlyMap<string, NodeVisualTransformFields & { id?: string; parentId?: string | null }>,
+): boolean {
+  const seen = new Set<string>();
+  let cur: (NodeVisualTransformFields & { id?: string; parentId?: string | null }) | undefined = node;
+  while (cur) {
+    if (hasPersistentVisualTransform(cur)) return true;
+    if (cur.id) {
+      if (seen.has(cur.id)) return false;
+      seen.add(cur.id);
+    }
+    cur = cur.parentId ? nodeById.get(cur.parentId) : undefined;
+  }
+  return false;
+}
+
 /** Deterministic pivot priority: `customPivot` (fractions of box) > `transformOrigin` > 'center'. */
 export function resolveNodePivot(node: NodeVisualTransformFields): Point2D {
   if (node.customPivot) {

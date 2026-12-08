@@ -324,6 +324,12 @@ export function classifyNodeChange(
     before.locked !== after.locked ||
     Boolean(before.aspectRatioLocked) !== Boolean(after.aspectRatioLocked) ||
     (before.transformOrigin ?? undefined) !== (after.transformOrigin ?? undefined) ||
+    (before.scaleX ?? 1) !== (after.scaleX ?? 1) ||
+    (before.scaleY ?? 1) !== (after.scaleY ?? 1) ||
+    (before.visualOffset?.x ?? 0) !== (after.visualOffset?.x ?? 0) ||
+    (before.visualOffset?.y ?? 0) !== (after.visualOffset?.y ?? 0) ||
+    (before.customPivot?.x ?? -1) !== (after.customPivot?.x ?? -1) ||
+    (before.customPivot?.y ?? -1) !== (after.customPivot?.y ?? -1) ||
     (before.layerColor ?? undefined) !== (after.layerColor ?? undefined) ||
     (before.parentId ?? null) !== (after.parentId ?? null) ||
     (before.clipMaskBaseId ?? undefined) !== (after.clipMaskBaseId ?? undefined) ||

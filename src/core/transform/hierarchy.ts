@@ -538,6 +538,26 @@ export function computeNodeWorldMatrix(
   return acc;
 }
 
+/**
+ * Matrix mapping `node`'s parent-local space into document space: the composed persistent
+ * scale / visual-offset chain of its ancestors (identity when none). Used to convert world
+ * pointer deltas / points into parent-local space via the inverse.
+ */
+export function computeAncestorChainMatrix(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): Matrix2D {
+  const neutral: DesignNode = {
+    ...node,
+    rotation: 0,
+    scaleX: undefined,
+    scaleY: undefined,
+    visualOffset: undefined,
+    customPivot: undefined,
+  };
+  return computeNodeWorldMatrix(neutral, nodeById);
+}
+
 function intersectBounds2D(a: Bounds2D, b: Bounds2D): Bounds2D | null {
   const x0 = Math.max(a.x, b.x);
   const y0 = Math.max(a.y, b.y);

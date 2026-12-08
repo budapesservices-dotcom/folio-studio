@@ -63,6 +63,7 @@ export {
   applyHierarchicalTransformToNodeBounds,
   buildHierarchicalDeltaMatrix,
   computeChildCssRelativePlacement,
+  computeAncestorChainMatrix,
   computeNodeStaticMatrix,
   computeNodeWorldMatrix,
   computeNodesVisualWorldBounds,
@@ -93,6 +94,7 @@ export {
 export {
   computeNodeLocalVisualMatrix,
   computePivotSwitchPatch,
+  hasPersistentTransformInChain,
   hasPersistentVisualTransform,
   invertWorldMatrix,
   isNodeVisualTransformFieldsValid,

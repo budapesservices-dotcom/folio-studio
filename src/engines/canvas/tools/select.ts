@@ -30,6 +30,10 @@ import {
   solveResizeSnap,
   solveTranslationSnap,
 } from '../geometry';
+import {
+  applyWorldDeltaToVisualOffset,
+  resolveFlowChildVisualDragRoot,
+} from './freeformVisualDrag';
 import type { CanvasToolHandler, CanvasToolId, CanvasToolTransition } from './types';
 import { getCanvasUnitsPerPixel, rectangleBounds } from './geometry';
 
@@ -522,6 +526,11 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             containerScopeNodes: DesignNode[];
           }
         | undefined;
+      // V2.3: a flow child inside Stack/Grid drags freely via `visualOffset` (slot, siblings, gap untouched)
+      // unless the drag crosses a sibling midpoint, which keeps the existing explicit drag-to-reorder.
+      const visualDragRoot = uniformScale
+        ? null
+        : resolveFlowChildVisualDragRoot(movingRoots, new Map(context.canvasNodes.map((n) => [n.id, n])));
       if (movingRoots.length === 1 && !uniformScale) {
         const dragRoot = movingRoots[0];
         const pos = dragRoot.layoutChild?.position;
@@ -564,6 +573,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           selectionIds: nextIds,
           uniformScale,
           cloneMode: event.altKey,
+          ...(visualDragRoot ? { visualOffsetDrag: { rootId: visualDragRoot.id } } : {}),
           ...(autoLayoutReorder ? { autoLayoutReorder } : {}),
         },
         capturePointer: true,
@@ -938,7 +948,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             event.point,
             initialScope && initialScope.length > 0 ? initialScope : context.canvasNodes,
           );
-          if (reorderSlot) {
+          if (reorderSlot && (!session.visualOffsetDrag || reorderSlot.move)) {
             const ghostRoot: DesignNode = {
               ...dragRoot,
               x: Math.round((dragRoot.x + dx) * 100) / 100,
@@ -987,6 +997,30 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               preventDefault: true,
             };
           }
+        }
+      }
+
+      if (!cloneMode && session.visualOffsetDrag) {
+        const startRoot = session.nodes.find((n) => n.id === session.visualOffsetDrag?.rootId);
+        if (startRoot) {
+          const nodeById = new Map(context.canvasNodes.map((n) => [n.id, n]));
+          const previewNodes = [applyWorldDeltaToVisualOffset(startRoot, nodeById, dx, dy)];
+          return {
+            session: {
+              ...session,
+              cloneMode: false,
+              previewNodes,
+              snapLock: null,
+              hudLabel: undefined,
+              ...(session.autoLayoutReorder
+                ? { autoLayoutReorder: { ...session.autoLayoutReorder, slot: null } }
+                : {}),
+            },
+            previewNodes,
+            previewCreateNodes: null,
+            guides: [],
+            preventDefault: true,
+          };
         }
       }
 
@@ -1190,6 +1224,18 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                   notice: `Reordered layer to slot #${slot.displaySlotNumber}.`,
                 }
               : {}),
+            session: null,
+            previewNodes: null,
+            previewCreateNodes: null,
+            guides: [],
+            preventDefault: true,
+          };
+        }
+        if (session.visualOffsetDrag) {
+          const root = session.nodes.find((n) => n.id === session.visualOffsetDrag?.rootId);
+          const changed = Boolean(root && session.previewNodes && nodesGeometryChanged([root], session.previewNodes));
+          return {
+            ...(changed && session.previewNodes ? { commitNodes: session.previewNodes } : {}),
             session: null,
             previewNodes: null,
             previewCreateNodes: null,
