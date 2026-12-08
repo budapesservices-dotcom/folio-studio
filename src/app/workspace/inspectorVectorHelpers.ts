@@ -97,7 +97,8 @@ export const STUDIO_COLOR_SWATCHES: readonly { readonly name: string; readonly h
 ]);
 
 import {
-  compensateStaticNodeForOriginSwitch,
+  computePivotSwitchPatch,
+  type PivotSwitchPatch,
   computePositionPatchForReferenceOrigin,
   computeResizePatchForReferenceOrigin,
   computeRotationPatchForReferenceOrigin,
@@ -177,23 +178,13 @@ export function computeRotationPatchForOrigin(
  * node's 9-point Reference Origin in the Inspector so rotated shapes never visually jump.
  */
 export function computeOriginSwitchPatch(
-  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>,
+  node: Pick<
+    DesignNode,
+    'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin' | 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot'
+  >,
   nextOrigin: TransformOriginAnchor,
-): { readonly x?: number; readonly y?: number; readonly transformOrigin: ReferenceOrigin } {
-  const compensated = compensateStaticNodeForOriginSwitch(
-    node,
-    node.rotation || 0,
-    node.transformOrigin ?? 'center',
-    nextOrigin,
-  );
-  if (Math.abs(compensated.x - node.x) < 1e-4 && Math.abs(compensated.y - node.y) < 1e-4) {
-    return { transformOrigin: compensated.transformOrigin };
-  }
-  return {
-    x: compensated.x,
-    y: compensated.y,
-    transformOrigin: compensated.transformOrigin,
-  };
+): PivotSwitchPatch {
+  return computePivotSwitchPatch(node, { origin: nextOrigin });
 }
 
 /**

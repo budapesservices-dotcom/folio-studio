@@ -89,3 +89,18 @@ export {
   setNodeVisualTransform,
   type VisualAffineTransform,
 } from './visualTransform';
+
+export {
+  computeNodeLocalVisualMatrix,
+  computePivotSwitchPatch,
+  hasPersistentVisualTransform,
+  invertWorldMatrix,
+  isNodeVisualTransformFieldsValid,
+  resolveNodePivot,
+  resolveSelectionPivot,
+  worldDeltaToParentLocal,
+  worldPointToLocal,
+  type NodeVisualTransformFields,
+  type PivotSwitchPatch,
+  type PivotSwitchTarget,
+} from './nodeVisualTransform';

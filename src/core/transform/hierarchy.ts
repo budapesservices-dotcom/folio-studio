@@ -21,6 +21,7 @@ import {
   multiplyMatrices,
   roundTransformNum,
 } from './matrix2d';
+import { computeNodeLocalVisualMatrix, hasPersistentVisualTransform, resolveNodePivot } from './nodeVisualTransform';
 import {
   DEFAULT_TRANSFORM_ORIGIN,
   normalizeReferenceOrigin,
@@ -168,9 +169,9 @@ export function parseCssTransformToMatrix(
  * evaluate around `node.transformOrigin ?? 'center'` so Canvas and Export agree to < 0.01px.
  */
 export function resolveNodeStaticTransformPivot(
-  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'transformOrigin'>,
+  node: Pick<DesignNode, 'x' | 'y' | 'width' | 'height' | 'transformOrigin' | 'customPivot'>,
 ): Point2D {
-  return resolveOriginPointInBox(node, node.transformOrigin ?? DEFAULT_TRANSFORM_ORIGIN);
+  return resolveNodePivot(node);
 }
 
 /**
@@ -178,8 +179,12 @@ export function resolveNodeStaticTransformPivot(
  * (rotation around `node.transformOrigin ?? 'center'`, identity for `group` or 0°).
  */
 export function computeNodeStaticMatrix(
-  node: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'>,
+  node: Pick<DesignNode, 'type' | 'x' | 'y' | 'width' | 'height' | 'rotation' | 'transformOrigin'> &
+    Partial<Pick<DesignNode, 'scaleX' | 'scaleY' | 'visualOffset' | 'customPivot'>>,
 ): Matrix2D {
+  if (hasPersistentVisualTransform(node)) {
+    return computeNodeLocalVisualMatrix({ ...node, rotation: node.type === 'group' ? 0 : node.rotation });
+  }
   if (node.type === 'group' || Math.abs(node.rotation || 0) <= 1e-6) {
     return IDENTITY_MATRIX;
   }
@@ -503,6 +508,9 @@ export function computeNodeWorldMatrix(
       const ancPivot = resolveOriginPointInBox(anc, ancOrigin);
       const ancMatrix = parseCssTransformToMatrix(ancCss, ancPivot.x, ancPivot.y, anc.width, anc.height);
       acc = multiplyMatrices(acc, ancMatrix);
+    } else if (hasPersistentVisualTransform(anc)) {
+      // V2.3: persistent scale / visual offset on ancestors composes down the chain (legacy ancestors unchanged).
+      acc = multiplyMatrices(acc, computeNodeStaticMatrix(anc));
     }
   }
 
@@ -523,7 +531,7 @@ export function computeNodeWorldMatrix(
   }
 
   // 3) Canonical static rotation around `node.transformOrigin ?? 'center'`
-  if (node.type !== 'group' && Math.abs(node.rotation || 0) > 1e-6) {
+  if (hasPersistentVisualTransform(node) || (node.type !== 'group' && Math.abs(node.rotation || 0) > 1e-6)) {
     return multiplyMatrices(acc, computeNodeStaticMatrix(node));
   }
 

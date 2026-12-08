@@ -1,7 +1,7 @@
 import { isSafeHtmlClassName, isSafeHtmlId } from '../../document/cssUnits';
 import { isBlendMode, isVisualEffect } from '../../document/styling';
 import type { DesignNode } from '../../document/types';
-import { isReferenceOrigin } from '../../transform';
+import { isNodeVisualTransformFieldsValid, isReferenceOrigin } from '../../transform';
 import {
   isNodeCssFilters,
   isNodeLayoutChildConfig,
@@ -309,6 +309,13 @@ export function validateDesignNodePayload(
   }
   if (value.aspectRatioLocked !== undefined && typeof value.aspectRatioLocked !== 'boolean') {
     return fail('INVALID_NODE', `${path}.aspectRatioLocked must be a boolean.`, `${path}.aspectRatioLocked`);
+  }
+  if (!isNodeVisualTransformFieldsValid(value)) {
+    return fail(
+      'INVALID_NODE',
+      `${path} has invalid scaleX/scaleY/visualOffset/customPivot.`,
+      path,
+    );
   }
   if (value.transformOrigin !== undefined && !isReferenceOrigin(value.transformOrigin)) {
     return fail(

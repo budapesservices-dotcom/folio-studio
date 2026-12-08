@@ -1,5 +1,5 @@
 import type { DesignNode, FolioDocument } from '../types';
-import { isReferenceOrigin } from '../../transform';
+import { isNodeVisualTransformFieldsValid, isReferenceOrigin } from '../../transform';
 import { isOverrideFieldCompatibleWithNodeType } from '../components';
 import { isCssLengthUnit, isSafeHtmlClassName, isSafeHtmlId } from '../cssUnits';
 import { isBlendMode, isFillPaint, isVisualEffect } from '../styling';
@@ -181,7 +181,8 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     (value.surface3d === undefined || isNodeSurface3D(value.surface3d)) &&
     (value.aspectRatioLocked === undefined || typeof value.aspectRatioLocked === 'boolean') &&
     (value.excludeFromAutoHeight === undefined || typeof value.excludeFromAutoHeight === 'boolean') &&
-    (value.transformOrigin === undefined || isReferenceOrigin(value.transformOrigin))
+    (value.transformOrigin === undefined || isReferenceOrigin(value.transformOrigin)) &&
+    isNodeVisualTransformFieldsValid(value)
   );
 }
 
