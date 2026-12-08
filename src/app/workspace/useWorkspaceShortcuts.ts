@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import {
   getClippingMaskBaseId,
@@ -63,7 +63,6 @@ export function useWorkspaceShortcuts({
   workspaceToolMode = 'design',
   hasSelectedBone = false,
   hasSelectedBoneRef,
-  editingComponentId,
   state,
   componentState,
   isHydrating,
@@ -92,8 +91,9 @@ export function useWorkspaceShortcuts({
   onToggleFocusCanvas,
   onToggleStudioPanel,
 }: UseWorkspaceShortcutsOptions) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+  const latestKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
+
+  latestKeyDownRef.current = (event: KeyboardEvent) => {
       if (
         isHydrating
         || componentDeletionDialogOpen
@@ -396,42 +396,12 @@ export function useWorkspaceShortcuts({
           chooseCanvasTool(matchedTool, activeEditorId);
         }
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    activeEditorId,
-    workspaceToolMode,
-    hasSelectedBone,
-    hasSelectedBoneRef,
-    editingComponentId,
-    state,
-    componentState,
-    isHydrating,
-    componentDeletionDialogOpen,
-    shortcutsModalOpen,
-    newProjectDialogOpen,
-    diagnosticsModalOpen,
-    projectLibraryOpen,
-    templateStudioOpen,
-    motionExportOpen,
-    openShortcutsModal,
-    getCommandClient,
-    copySelection,
-    cutSelection,
-    pasteSelection,
-    duplicateSelection,
-    chooseCanvasTool,
-    setNotice,
-    selectionSourceRef,
-    clipboardRef,
-    onZoomStep,
-    onArrangeOrder,
-    onToggleSelectedProperty,
-    onBeginLayerRename,
-    onDeleteSelectedBone,
-    onToggleFocusCanvas,
-    onToggleStudioPanel,
-  ]);
+  };
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => latestKeyDownRef.current(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 }
 

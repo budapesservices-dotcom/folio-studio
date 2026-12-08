@@ -6,7 +6,9 @@ export {
   validateAutoLayoutConstructionCommit,
 } from './constructorEngine';
 export {
+  computeSelectionSourceSignature,
   planStructuredLayoutFromSelection,
+  resolveAlreadyStructuredKind,
   validateStructuredSelectionCommit,
 } from './selectionConstructor';
 export {
@@ -44,5 +46,7 @@ export type {
   StructureInferenceOptions,
   StructuredSelectionOptions,
   StructuredSelectionPlan,
+  SynthesizedLayoutContainer,
+  VisualInspectionOptions,
 } from './types';
 export { inspectAutoLayoutConstruction } from './visualInspector';

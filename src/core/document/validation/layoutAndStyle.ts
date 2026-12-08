@@ -18,6 +18,7 @@ import {
 
 const BREAKPOINT_IDS = new Set(['desktop', 'tablet', 'mobile']);
 const LAYOUT_MODES = new Set(['none', 'flex', 'grid']);
+const STRUCTURED_ORIGIN_KINDS = new Set(['flex', 'grid', 'overlay', 'freeform']);
 const LAYOUT_DIRECTIONS = new Set(['row', 'column', 'row-reverse', 'column-reverse']);
 const LAYOUT_WRAPS = new Set(['nowrap', 'wrap']);
 const LAYOUT_JUSTIFY = new Set(['start', 'center', 'end', 'space-between', 'space-around', 'space-evenly']);
@@ -151,6 +152,7 @@ export function isNodeLayoutConfig(value: unknown): boolean {
     (value.columnGapUnit === undefined || isCssLengthUnit(value.columnGapUnit)) &&
     (value.rowGapUnit === undefined || isCssLengthUnit(value.rowGapUnit)) &&
     (value.paddingUnit === undefined || isCssLengthUnit(value.paddingUnit)) &&
+    (value.structuredOrigin === undefined || STRUCTURED_ORIGIN_KINDS.has(String(value.structuredOrigin))) &&
     isNodePadding(value.padding)
   );
 }

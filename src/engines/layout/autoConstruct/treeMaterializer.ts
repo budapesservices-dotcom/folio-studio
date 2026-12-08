@@ -2,6 +2,7 @@ import { createFrameNode } from '../../../core/document/factory';
 import type {
   DesignNode,
   FrameNode,
+  GroupNode,
   LayoutAlignItems,
   LayoutDirection,
   LayoutMode,
@@ -14,6 +15,7 @@ import type {
   AutoLayoutBounds,
   AutoLayoutConstructedGroup,
   InferredLayoutNode,
+  SynthesizedLayoutContainer,
 } from './types';
 
 export interface MaterializeSubtreeOptions {
@@ -24,17 +26,21 @@ export interface MaterializeSubtreeOptions {
   readonly previousParentMode?: LayoutMode;
   readonly existingIds: ReadonlySet<string>;
   readonly createFrameId?: (index: number, direction: LayoutDirection) => string;
+  /** Container type for synthesized wrappers ('frame' default; 'group' when unifying Group workflow). */
+  readonly wrapperContainerType?: 'frame' | 'group';
   /** Mutable counter shared across recursive calls for deterministic sequential numbering. */
   readonly counter?: { value: number };
 }
 
 export interface MaterializedSubtreeResult {
-  /** Direct children to place inside `parentId` (may be leaves or synthesized wrapper frames). */
+  /** Direct children to place inside `parentId` (may be leaves or synthesized wrapper containers). */
   readonly topLevelNodes: DesignNode[];
   /** All nodes in canonical parent-before-child paint order (wrappers followed immediately by their descendants). */
   readonly orderedTreeNodes: DesignNode[];
-  /** All newly synthesized wrapper FrameNodes. */
+  /** All newly synthesized wrapper FrameNodes (populated when `wrapperContainerType !== 'group'`). */
   readonly synthesizedFrames: FrameNode[];
+  /** All newly synthesized wrapper containers (FrameNodes or GroupNodes). */
+  readonly synthesizedContainers: SynthesizedLayoutContainer[];
   /** Constructed group metadata for preview / diagnostics. */
   readonly groups: AutoLayoutConstructedGroup[];
   /** Map of leaf nodeId -> updated leaf node (with new parentId / layoutChild). */
@@ -92,6 +98,48 @@ export function createTransparentWrapperFrame(
   };
 }
 
+export function createTransparentWrapperGroup(
+  id: string,
+  parentId: string | undefined,
+  name: string,
+  bounds: AutoLayoutBounds,
+  layout: NodeLayoutConfig,
+  layoutChild?: NodeLayoutChildConfig,
+  onCanvas = true,
+): GroupNode {
+  return {
+    id,
+    type: 'group',
+    name,
+    ...(parentId !== undefined ? { parentId } : {}),
+    x: bounds.x,
+    y: bounds.y,
+    width: Math.max(1, bounds.width),
+    height: Math.max(1, bounds.height),
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    onCanvas,
+    layout,
+    ...(layoutChild ? { layoutChild } : {}),
+  };
+}
+
+function createWrapperContainer(
+  containerType: 'frame' | 'group',
+  id: string,
+  parentId: string | undefined,
+  name: string,
+  bounds: AutoLayoutBounds,
+  layout: NodeLayoutConfig,
+  layoutChild?: NodeLayoutChildConfig,
+): SynthesizedLayoutContainer {
+  return containerType === 'group'
+    ? createTransparentWrapperGroup(id, parentId, name, bounds, layout, layoutChild)
+    : createTransparentWrapperFrame(id, parentId, name, bounds, layout, layoutChild);
+}
+
 function applyChildOverrides(
   node: DesignNode,
   parentId: string,
@@ -124,7 +172,7 @@ function getChildOverrideKey(child: InferredLayoutNode, index: number): string {
 /**
  * Materializes a list of `InferredLayoutNode` children inside `options.parentId`,
  * synthesizing transparent nested Flex, Grid, Overlay, or local Freeform wrapper
- * Frames only where structurally required (never wrapping single leaves).
+ * containers only where structurally required (never wrapping single leaves).
  */
 export function materializeInferredChildren(
   children: readonly InferredLayoutNode[],
@@ -132,12 +180,23 @@ export function materializeInferredChildren(
   childAlignSelfMap?: Readonly<Record<string, LayoutAlignItems>>,
 ): MaterializedSubtreeResult {
   const counter = options.counter ?? { value: 0 };
+  const containerType = options.wrapperContainerType ?? 'frame';
   const usedIds = new Set<string>(options.existingIds);
   const topLevelNodes: DesignNode[] = [];
   const orderedTreeNodes: DesignNode[] = [];
   const synthesizedFrames: FrameNode[] = [];
+  const synthesizedContainers: SynthesizedLayoutContainer[] = [];
   const groups: AutoLayoutConstructedGroup[] = [];
   const leafNodeMap = new Map<string, DesignNode>();
+
+  const pushWrapper = (wrapper: SynthesizedLayoutContainer) => {
+    synthesizedContainers.push(wrapper);
+    if (wrapper.type === 'frame') {
+      synthesizedFrames.push(wrapper);
+    }
+    topLevelNodes.push(wrapper);
+    orderedTreeNodes.push(wrapper);
+  };
 
   const parentBounds = options.parentContentBounds;
   const hasNarrowerSibling =
@@ -185,13 +244,15 @@ export function materializeInferredChildren(
         direction: 'column',
         gap: 0,
         padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        structuredOrigin: child.kind,
       };
       const wrapperLayoutChild: NodeLayoutChildConfig = {
         widthMode: 'fixed',
         heightMode: 'fixed',
         ...(alignSelf !== undefined ? { alignSelf } : {}),
       };
-      const wrapperFrame = createTransparentWrapperFrame(
+      const wrapperNode = createWrapperContainer(
+        containerType,
         frameId,
         options.parentId,
         wrapperName,
@@ -200,9 +261,7 @@ export function materializeInferredChildren(
         wrapperLayoutChild,
       );
 
-      synthesizedFrames.push(wrapperFrame);
-      topLevelNodes.push(wrapperFrame);
-      orderedTreeNodes.push(wrapperFrame);
+      pushWrapper(wrapperNode);
 
       const memberLeaves = collectInferredLeafNodes(child);
       const memberIds: string[] = [];
@@ -256,6 +315,7 @@ export function materializeInferredChildren(
         rowGap: child.rowGap,
         alignItems: 'stretch',
         padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        structuredOrigin: 'grid',
       };
       const spansParentWidth =
         parentBounds !== undefined &&
@@ -263,7 +323,8 @@ export function materializeInferredChildren(
         Math.abs(child.bounds.x - parentBounds.x) <= 2 &&
         Math.abs(child.bounds.x + child.bounds.width - (parentBounds.x + parentBounds.width)) <= 2;
 
-      const wrapperFrame = createTransparentWrapperFrame(
+      const wrapperNode = createWrapperContainer(
+        containerType,
         frameId,
         options.parentId,
         wrapperName,
@@ -276,9 +337,7 @@ export function materializeInferredChildren(
         },
       );
 
-      synthesizedFrames.push(wrapperFrame);
-      topLevelNodes.push(wrapperFrame);
-      orderedTreeNodes.push(wrapperFrame);
+      pushWrapper(wrapperNode);
 
       const subResult = materializeInferredChildren(child.children, {
         ...options,
@@ -308,9 +367,12 @@ export function materializeInferredChildren(
         }
       }
 
-      subResult.synthesizedFrames.forEach((f) => {
-        usedIds.add(f.id);
-        synthesizedFrames.push(f);
+      subResult.synthesizedContainers.forEach((c) => {
+        usedIds.add(c.id);
+        synthesizedContainers.push(c);
+        if (c.type === 'frame') {
+          synthesizedFrames.push(c);
+        }
       });
       orderedTreeNodes.push(...normalizedGridOrder);
       groups.push(
@@ -353,6 +415,7 @@ export function materializeInferredChildren(
       alignItems: child.alignItems,
       gap: child.gap,
       padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      structuredOrigin: 'flex',
     };
 
     const spansParentWidth =
@@ -383,7 +446,8 @@ export function materializeInferredChildren(
           : 'fixed'
         : 'hug';
 
-    const wrapperFrame = createTransparentWrapperFrame(
+    const wrapperNode = createWrapperContainer(
+      containerType,
       frameId,
       options.parentId,
       wrapperName,
@@ -396,9 +460,7 @@ export function materializeInferredChildren(
       },
     );
 
-    synthesizedFrames.push(wrapperFrame);
-    topLevelNodes.push(wrapperFrame);
-    orderedTreeNodes.push(wrapperFrame);
+    pushWrapper(wrapperNode);
 
     const subResult = materializeInferredChildren(
       child.children,
@@ -413,9 +475,12 @@ export function materializeInferredChildren(
       child.childAlignSelf,
     );
 
-    subResult.synthesizedFrames.forEach((f) => {
-      usedIds.add(f.id);
-      synthesizedFrames.push(f);
+    subResult.synthesizedContainers.forEach((c) => {
+      usedIds.add(c.id);
+      synthesizedContainers.push(c);
+      if (c.type === 'frame') {
+        synthesizedFrames.push(c);
+      }
     });
     orderedTreeNodes.push(...subResult.orderedTreeNodes);
     subResult.leafNodeMap.forEach((node, id) => leafNodeMap.set(id, node));
@@ -443,6 +508,7 @@ export function materializeInferredChildren(
     topLevelNodes,
     orderedTreeNodes,
     synthesizedFrames,
+    synthesizedContainers,
     groups,
     leafNodeMap,
   };

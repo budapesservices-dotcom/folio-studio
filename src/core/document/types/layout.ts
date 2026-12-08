@@ -52,6 +52,7 @@ export type GridColumnsMode = 'fixed' | 'auto-fit' | 'custom';
 export type GridRowsMode = 'auto' | 'fixed' | 'custom';
 export type ScrollSnapType = 'none' | 'x' | 'y';
 export type ScrollSnapAlign = 'none' | 'start' | 'center' | 'end';
+export type StructuredLayoutOriginKind = 'flex' | 'grid' | 'overlay' | 'freeform';
 
 export interface NodeLayoutConfig {
   mode: LayoutMode;
@@ -87,6 +88,8 @@ export interface NodeLayoutConfig {
   columnGapUnit?: CssLengthUnit;
   rowGapUnit?: CssLengthUnit;
   paddingUnit?: CssLengthUnit;
+  /** Optional provenance set by Freeform-to-Structured Layout Engine for idempotency across Flex, Grid, Overlay, and Freeform. */
+  structuredOrigin?: StructuredLayoutOriginKind;
 }
 
 export type LayoutSizingMode = 'fixed' | 'hug' | 'fill' | 'relative';

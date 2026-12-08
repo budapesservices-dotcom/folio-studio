@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { isShapeContainerNode } from '../core/document/layers';
 import type { DesignNode, InteractiveStateId } from '../core/document/types';
 import { PANEL_RESIZE_CONSTRAINTS } from './panelResize';
@@ -112,15 +112,15 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
   const [activeState, setActiveState] = useState<InteractiveStateId>('default');
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
-  useEffect(() => {
-    setActiveState('default');
-  }, [selectedNode.id]);
+  const sectionResetKey = `${selectedNode.type}|${parentLayoutMode ?? ''}|${isShapeContainer ? '1' : '0'}`;
+  const prevSectionResetKeyRef = useRef(sectionResetKey);
 
+  useEffect(() => { setActiveState('default'); }, [selectedNode.id]);
   useEffect(() => {
-    setOpenSections(
-      getDefaultInspectorOpenSections(selectedNode.type, { parentLayoutMode, isShapeContainer }),
-    );
-  }, [selectedNode.type, parentLayoutMode, isShapeContainer]);
+    if (prevSectionResetKeyRef.current === sectionResetKey) return;
+    prevSectionResetKeyRef.current = sectionResetKey;
+    setOpenSections(getDefaultInspectorOpenSections(selectedNode.type, { parentLayoutMode, isShapeContainer }));
+  }, [sectionResetKey, selectedNode.type, parentLayoutMode, isShapeContainer]);
 
   const hasQuickInteractions = Boolean(
     project &&

@@ -491,4 +491,52 @@ describe('3D Inspector Regression Restoration', () => {
     expect(isNodeSurface3D(patch.surface3d)).toBe(true);
     expect(onCommitEdit).toHaveBeenCalledTimes(1);
   });
+
+  it('does not reset openSections on initial mount deferred useEffect flush so fast accordion clicks are never clobbered', () => {
+    const queuedEffects: Array<() => void> = [];
+    const stateSetters: Array<ReturnType<typeof vi.fn>> = [];
+    hookMocks.useEffect.mockImplementation((fn: () => void) => {
+      queuedEffects.push(fn);
+    });
+    hookMocks.useState.mockImplementation((initial: unknown) => {
+      const resolved = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      const setter = vi.fn();
+      stateSetters.push(setter);
+      return [resolved, setter];
+    });
+
+    try {
+      const rect = createRectNode(0);
+      const tree = InspectorPanel(
+        createBaseInspectorProps({
+          selectedNode: rect,
+          selectedNodes: [rect],
+          selectedCount: 1,
+          scopedNodes: [rect],
+        }),
+      );
+      // Force traversal of InspectorSelectedNodeBody so its hooks execute
+      const modernSection = collectElements(
+        tree,
+        (el) => el.props?.['data-accordion-id'] === 'modern-effects',
+      );
+      expect(modernSection).toHaveLength(1);
+
+      // Flush Preact's deferred mount effects (simulating afterPaint running after a user click)
+      for (const effect of queuedEffects) {
+        effect();
+      }
+
+      // First useState inside InspectorSelectedNodeBody is openSections; mount effect MUST NOT call its setter!
+      const openSectionsSetter = stateSetters[0];
+      expect(openSectionsSetter).toBeDefined();
+      expect(openSectionsSetter).not.toHaveBeenCalled();
+    } finally {
+      hookMocks.useEffect.mockReset();
+      hookMocks.useState.mockImplementation((initial: unknown) => {
+        const resolved = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+        return [resolved, vi.fn()];
+      });
+    }
+  });
 });

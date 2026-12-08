@@ -63,12 +63,20 @@ export function collectInferredLeafNodes(node: InferredLayoutNode): InferredLeaf
 }
 
 /**
- * Groups strictly overlapping sibling nodes into atomic local Overlay units while
- * preserving exact original paint/Z-order. Non-overlapping nodes remain single leaves.
+ * Groups strictly overlapping sibling nodes into atomic local Overlay or Freeform units
+ * while preserving exact original paint/Z-order.
+ *
+ * Conservative Overlay rule:
+ * - A component is classified as `'overlay'` ONLY when a single visual base layer covers
+ *   every other member directly (no chained A-B-C where A and C are disjoint) with
+ *   meaningful containment (>= 45% of each member's area, or >= 35% for a small badge
+ *   <= 35% of base area) and `baseArea >= memberArea * 0.8`.
+ * - Slight grazing overlaps or chained overlaps stay `'freeform'` so FOLIO never
+ *   fabricates an Overlay from incidental touch or partial overlap.
  */
 function groupOverlappingLeaves(
   items: readonly DesignNode[],
-): Array<InferredLeafNode | InferredOverlayGroup> {
+): Array<InferredLeafNode | InferredOverlayGroup | InferredFreeformGroup> {
   const leaves: InferredLeafNode[] = items.map((node) => ({
     kind: 'leaf',
     nodeId: node.id,
@@ -85,7 +93,7 @@ function groupOverlappingLeaves(
   if (n <= 1) return leaves;
 
   const visited = new Array<boolean>(n).fill(false);
-  const units: Array<InferredLeafNode | InferredOverlayGroup> = [];
+  const units: Array<InferredLeafNode | InferredOverlayGroup | InferredFreeformGroup> = [];
 
   for (let start = 0; start < n; start += 1) {
     if (visited[start]) continue;
@@ -131,14 +139,49 @@ function groupOverlappingLeaves(
     }
 
     const bounds = computeBoundsUnion(compLeaves.map((l) => l.bounds));
-    units.push({
-      kind: 'overlay',
-      bounds,
-      baseNodeId: baseLeaf.nodeId,
-      children: compLeaves,
-      confidence: 0.9,
-      reason: `Preserved ${compLeaves.length} overlapping layers as a local overlay composition over "${baseLeaf.node.name}".`,
-    });
+    const baseArea = Math.max(1, baseLeaf.bounds.width * baseLeaf.bounds.height);
+
+    let isClearOverlay = true;
+    for (const member of compLeaves) {
+      if (member.nodeId === baseLeaf.nodeId) continue;
+      const memberArea = Math.max(1, member.bounds.width * member.bounds.height);
+      const overlap = getStrictOverlapArea(baseLeaf.bounds, member.bounds);
+      if (overlap.area <= 0) {
+        // Chained overlap: member does not directly overlap the base layer
+        isClearOverlay = false;
+        break;
+      }
+      if (baseArea < memberArea * 0.8) {
+        isClearOverlay = false;
+        break;
+      }
+      const containmentRatio = overlap.area / memberArea;
+      const isSmallBadge = memberArea <= baseArea * 0.35;
+      const minRequiredContainment = isSmallBadge ? 0.35 : 0.45;
+      if (containmentRatio < minRequiredContainment) {
+        isClearOverlay = false;
+        break;
+      }
+    }
+
+    if (isClearOverlay) {
+      units.push({
+        kind: 'overlay',
+        bounds,
+        baseNodeId: baseLeaf.nodeId,
+        children: compLeaves,
+        confidence: 0.9,
+        reason: `Preserved ${compLeaves.length} overlapping layers as a local overlay composition over "${baseLeaf.node.name}".`,
+      });
+    } else {
+      units.push({
+        kind: 'freeform',
+        bounds,
+        children: compLeaves,
+        confidence: 0.35,
+        reason: `Preserved ${compLeaves.length} partially or chained overlapping layers safely as local Freeform without forcing an Overlay or Flex.`,
+      });
+    }
   }
 
   return units;
@@ -233,17 +276,24 @@ function detectRegular2DGrid(
     return null;
   }
 
-  // Verify column X and width alignment across rows
+  // Verify column X and width alignment across rows AND uniform column width across tracks
+  // (FOLIO fixed-column Grid divides content width into equal 1fr tracks).
+  const columnWidths: number[] = [];
   for (let c = 0; c < cols; c += 1) {
     const colItems = rowBands
       .map((row) => row[c])
       .filter((item): item is InferredLayoutNode => item !== undefined);
+    if (colItems.length === 0) continue;
+    const ws = colItems.map((item) => item.bounds.width);
+    columnWidths.push(ws.reduce((sum, w) => sum + w, 0) / ws.length);
     if (colItems.length < 2) continue;
     const xs = colItems.map((item) => item.bounds.x);
-    const ws = colItems.map((item) => item.bounds.width);
     if (Math.max(...xs) - Math.min(...xs) > 4 || Math.max(...ws) - Math.min(...ws) > 4) {
       return null;
     }
+  }
+  if (columnWidths.length >= 2 && Math.max(...columnWidths) - Math.min(...columnWidths) > 4) {
+    return null;
   }
 
   const rowGaps: number[] = [];
@@ -740,8 +790,12 @@ export function shouldPromoteChildToFillWidth(
   if (parentDirection !== 'column' && parentDirection !== 'column-reverse') return false;
   if (siblingCount < 2 || !hasNarrowerSibling) return false;
   if (hasExplicitChildSizing(node)) return false;
+  if (node.aspectRatioLocked) return false;
   if (Math.abs(node.rotation || 0) > 0.01) return false;
   if (node.type === 'text' || node.type === 'image' || node.type === 'ellipse' || node.type === 'path' || node.type === 'component-instance') {
+    return false;
+  }
+  if (node.type === 'group' && node.layout?.mode !== 'flex' && node.layout?.mode !== 'grid') {
     return false;
   }
   if (node.width <= 64 && node.height <= 64) return false;

@@ -1,10 +1,12 @@
 import type { DesignNode } from '../../../core/document/types';
 import { isOutOfFlowPosition } from '../childNormalization';
+import { serializeCanonicalValue } from './canonicalSignature';
 import type {
   AutoLayoutBounds,
   AutoLayoutNodeDisplacement,
   AutoLayoutVisualInspectionReport,
   AutoLayoutVisualInspectionStatus,
+  VisualInspectionOptions,
 } from './types';
 
 function roundPx(value: number): number {
@@ -27,19 +29,131 @@ function boxesOverlapStrictly(a: AutoLayoutBounds, b: AutoLayoutBounds): boolean
 }
 
 /**
- * Performs pre-commit visual inspection comparing the pre-construction visual bounds
- * of the container and its normalized children against the post-construction solved
- * Auto-Layout bounds. Validates X/Y position, width/height changes, scale changes,
- * container stability, content area & padding bounds, out-of-flow/overlay stability,
- * new unintended overlaps, and preservation of intentional pre-existing overlaps.
+ * Strips ONLY allowed structural/layout/geometry fields from a node so any
+ * unintended mutation to visual/content properties (rotation, opacity, visibility,
+ * locked state, text content, typography, fill, stroke, radius, effects, filters,
+ * blendMode, surface3d, assetId, componentId, overrides, clip/mask, tokenBindings)
+ * is deterministically detected.
+ */
+function buildVisualPropertyFingerprint(
+  node: DesignNode,
+  ignoreClipMaskBaseId: boolean,
+  ignoreScaledVectorPoints: boolean,
+): string {
+  const record = { ...(node as unknown as Record<string, unknown>) };
+  delete record.x;
+  delete record.y;
+  delete record.width;
+  delete record.height;
+  delete record.parentId;
+  delete record.layout;
+  delete record.layoutChild;
+  if (ignoreClipMaskBaseId) {
+    delete record.clipMaskBaseId;
+  }
+  if (ignoreScaledVectorPoints && node.type === 'path') {
+    delete record.points;
+    delete record.subpaths;
+  }
+  return serializeCanonicalValue(record);
+}
+
+function checkVisualPropertyPreservation(
+  before: DesignNode,
+  after: DesignNode,
+  allowedReboundClipMaskBaseIds?: ReadonlyMap<string, string>,
+): string | null {
+  if (before.type !== after.type) {
+    return `Layer "${before.name}" changed type from "${before.type}" to "${after.type}".`;
+  }
+  const allowedClipBase = allowedReboundClipMaskBaseIds?.get(before.id);
+  const clipReboundAllowed =
+    allowedClipBase !== undefined && after.clipMaskBaseId === allowedClipBase;
+  const sizeChanged =
+    Math.abs(before.width - after.width) > 1e-4 ||
+    Math.abs(before.height - after.height) > 1e-4;
+
+  const beforeFp = buildVisualPropertyFingerprint(before, clipReboundAllowed, sizeChanged);
+  const afterFp = buildVisualPropertyFingerprint(after, clipReboundAllowed, sizeChanged);
+  if (beforeFp !== afterFp) {
+    return `Layer "${before.name}" had non-structural visual or content properties modified during layout conversion.`;
+  }
+  return null;
+}
+
+function validateSubtreeHierarchyAndPaintOrder(
+  afterNodes: readonly DesignNode[],
+  scopedIds: ReadonlySet<string>,
+): string[] {
+  const errors: string[] = [];
+  const afterById = new Map<string, DesignNode>();
+  const indexById = new Map<string, number>();
+
+  for (let i = 0; i < afterNodes.length; i += 1) {
+    const n = afterNodes[i];
+    if (afterById.has(n.id)) {
+      errors.push(`Duplicate node ID "${n.id}" detected in constructed output.`);
+    }
+    afterById.set(n.id, n);
+    indexById.set(n.id, i);
+  }
+
+  for (const id of scopedIds) {
+    const node = afterById.get(id);
+    if (!node) continue;
+    if (node.parentId) {
+      if (node.parentId === node.id) {
+        errors.push(`Layer "${node.name}" references itself as parent.`);
+        continue;
+      }
+      if (!afterById.has(node.parentId)) {
+        errors.push(`Layer "${node.name}" references missing parent "${node.parentId}".`);
+        continue;
+      }
+      const parentIdx = indexById.get(node.parentId)!;
+      const nodeIdx = indexById.get(node.id)!;
+      if (parentIdx > nodeIdx) {
+        errors.push(`Layer "${node.name}" appears before its parent "${node.parentId}" in paint order.`);
+      }
+      // Cycle check along full ancestor chain
+      const visited = new Set<string>([node.id]);
+      let cursor: string | null | undefined = node.parentId;
+      while (cursor) {
+        if (visited.has(cursor)) {
+          errors.push(`Parent-child cycle detected involving layer "${node.name}".`);
+          break;
+        }
+        visited.add(cursor);
+        cursor = afterById.get(cursor)?.parentId;
+      }
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Performs comprehensive pre-commit visual inspection comparing pre-construction visual
+ * geometry and visual/content properties against the post-construction solved Auto-Layout
+ * document. Validates:
+ * - Global X/Y position, width/height, and scale stability
+ * - Non-structural visual & content property preservation (rotation, text, typography,
+ *   fill, stroke, radius, effects, opacity, assetId, componentId/overrides, clip/mask, visibility)
+ * - Container bounds, content area, padding bounds, and clipping behavior
+ * - Out-of-flow/overlay stability, unintended overlaps, and intentional overlap preservation
+ * - Relative Z-order preservation for overlapping layers (or full set for Overlay/Freeform)
+ * - Parent-child hierarchy integrity, cycle freedom, and parent-before-child paint order
+ * - Stability of affected Auto-Layout ancestors and unselected siblings
  */
 export function inspectAutoLayoutConstruction(
   beforeContainer: DesignNode,
   beforeNormalizedChildren: readonly DesignNode[],
   afterNodes: readonly DesignNode[],
   tolerancePx = 4,
+  options?: VisualInspectionOptions,
 ): AutoLayoutVisualInspectionReport {
   const afterById = new Map(afterNodes.map((n) => [n.id, n]));
+  const afterIndexById = new Map(afterNodes.map((n, idx) => [n.id, idx]));
   const afterContainer = afterById.get(beforeContainer.id) ?? beforeContainer;
 
   const containerBoundsStable =
@@ -77,12 +191,33 @@ export function inspectAutoLayoutConstruction(
   let noContentOverflow = true;
   let noPaddingBreach = true;
   let outOfFlowStable = true;
+  let visualPropertiesPreserved = true;
+  let zOrderPreserved = true;
+  let hierarchyValid = true;
+  let affectedSiblingsStable = true;
 
-  for (const beforeChild of beforeNormalizedChildren) {
+  const inspectedChildIdSet = new Set<string>();
+  const beforeChildOrder = new Map<string, number>();
+
+  for (let idx = 0; idx < beforeNormalizedChildren.length; idx += 1) {
+    const beforeChild = beforeNormalizedChildren[idx];
+    inspectedChildIdSet.add(beforeChild.id);
+    beforeChildOrder.set(beforeChild.id, idx);
+
     const afterChild = afterById.get(beforeChild.id);
     if (!afterChild) {
       pushBlocking(`Layer "${beforeChild.name}" is missing from constructed output.`);
       continue;
+    }
+
+    const propError = checkVisualPropertyPreservation(
+      beforeChild,
+      afterChild,
+      options?.allowedReboundClipMaskBaseIds,
+    );
+    if (propError) {
+      visualPropertiesPreserved = false;
+      pushBlocking(propError);
     }
 
     const before = toBounds(beforeChild);
@@ -199,7 +334,7 @@ export function inspectAutoLayoutConstruction(
     }
   }
 
-  // Verify intentional pre-existing overlaps (e.g. badges, ornaments, overlays) remain preserved
+  // Verify intentional pre-existing overlaps AND Z-order preservation
   let intentionalOverlapsPreserved = true;
   for (let i = 0; i < displacements.length; i += 1) {
     for (let j = i + 1; j < displacements.length; j += 1) {
@@ -213,6 +348,117 @@ export function inspectAutoLayoutConstruction(
           `Intentional overlap between "${a.nodeName}" and "${b.nodeName}" was lost after Auto-Layout construction.`,
         );
       }
+      if (overlappedBefore || options?.enforceFullZOrder) {
+        const beforeIdxA = beforeChildOrder.get(a.nodeId);
+        const beforeIdxB = beforeChildOrder.get(b.nodeId);
+        const afterIdxA = afterIndexById.get(a.nodeId);
+        const afterIdxB = afterIndexById.get(b.nodeId);
+        if (
+          beforeIdxA !== undefined &&
+          beforeIdxB !== undefined &&
+          afterIdxA !== undefined &&
+          afterIdxB !== undefined &&
+          (beforeIdxA < beforeIdxB) !== (afterIdxA < afterIdxB)
+        ) {
+          zOrderPreserved = false;
+          pushBlocking(
+            `Paint/Z-order between "${a.nodeName}" and "${b.nodeName}" inverted after layout conversion.`,
+          );
+        }
+      }
+    }
+  }
+
+  // Verify affected ancestors & unselected siblings (when converting inside existing Auto-Layout parents)
+  if (options?.additionalBaselineNodes && options.additionalBaselineNodes.length > 0) {
+    const ancestorIdSet = new Set(options.affectedAncestorIds ?? []);
+    for (const baselineNode of options.additionalBaselineNodes) {
+      if (
+        baselineNode.id === beforeContainer.id ||
+        inspectedChildIdSet.has(baselineNode.id)
+      ) {
+        continue;
+      }
+      const afterNode = afterById.get(baselineNode.id);
+      if (!afterNode) {
+        affectedSiblingsStable = false;
+        pushBlocking(`Affected layer "${baselineNode.name}" is missing from constructed output.`);
+        continue;
+      }
+
+      const propErr = checkVisualPropertyPreservation(
+        baselineNode,
+        afterNode,
+        options.allowedReboundClipMaskBaseIds,
+      );
+      if (propErr) {
+        visualPropertiesPreserved = false;
+        affectedSiblingsStable = false;
+        pushBlocking(propErr);
+      }
+
+      if (!baselineNode.visible || baselineNode.onCanvas === false) {
+        continue;
+      }
+
+      const dx = roundPx(afterNode.x - baselineNode.x);
+      const dy = roundPx(afterNode.y - baselineNode.y);
+      const dw = roundPx(afterNode.width - baselineNode.width);
+      const dh = roundPx(afterNode.height - baselineNode.height);
+      const dist = roundPx(Math.hypot(dx, dy));
+      const sizeDelta = roundPx(Math.max(Math.abs(dw), Math.abs(dh)));
+
+      if (dist > tolerancePx || sizeDelta > tolerancePx) {
+        affectedSiblingsStable = false;
+        const roleLabel = ancestorIdSet.has(baselineNode.id) ? 'Ancestor container' : 'Unselected sibling';
+        pushBlocking(
+          `${roleLabel} "${baselineNode.name}" shifted or resized (Δpos ${dist}px, Δsize ${sizeDelta}px), exceeding ${tolerancePx}px tolerance.`,
+        );
+      }
+
+      // Check padding/overflow bounds for siblings inside affected Auto-Layout ancestors
+      if (
+        afterNode.parentId &&
+        ancestorIdSet.has(afterNode.parentId) &&
+        !isOutOfFlowPosition(afterNode.layoutChild?.position)
+      ) {
+        const parentAfter = afterById.get(afterNode.parentId);
+        if (parentAfter?.layout && parentAfter.layout.mode !== 'none') {
+          const pPad = parentAfter.layout.padding ?? { top: 0, right: 0, bottom: 0, left: 0 };
+          const pLeft = parentAfter.x + pPad.left;
+          const pTop = parentAfter.y + pPad.top;
+          const pRight = parentAfter.x + parentAfter.width - pPad.right;
+          const pBottom = parentAfter.y + parentAfter.height - pPad.bottom;
+          if (
+            afterNode.x < pLeft - 1 ||
+            afterNode.y < pTop - 1 ||
+            afterNode.x + afterNode.width > pRight + 1 ||
+            afterNode.y + afterNode.height > pBottom + 1
+          ) {
+            affectedSiblingsStable = false;
+            noPaddingBreach = false;
+            noContentOverflow = false;
+            pushBlocking(
+              `Sibling "${afterNode.name}" breaches padding or overflows ancestor "${parentAfter.name}".`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // Verify parent-child integrity, cycle freedom, and parent-before-child paint order
+  const hierarchyScope = new Set<string>([
+    beforeContainer.id,
+    ...inspectedChildIdSet,
+    ...(options?.verifyHierarchyIds ?? []),
+    ...(options?.affectedAncestorIds ?? []),
+  ]);
+  const hierarchyErrors = validateSubtreeHierarchyAndPaintOrder(afterNodes, hierarchyScope);
+  if (hierarchyErrors.length > 0) {
+    hierarchyValid = false;
+    for (const err of hierarchyErrors) {
+      pushBlocking(err);
     }
   }
 
@@ -244,6 +490,10 @@ export function inspectAutoLayoutConstruction(
     !noContentOverflow ||
     !noPaddingBreach ||
     !outOfFlowStable ||
+    !visualPropertiesPreserved ||
+    !zOrderPreserved ||
+    !hierarchyValid ||
+    !affectedSiblingsStable ||
     maxDisplacementPx > tolerancePx ||
     maxSizeDeltaPx > tolerancePx;
 
@@ -277,6 +527,10 @@ export function inspectAutoLayoutConstruction(
     noContentOverflow,
     noPaddingBreach,
     outOfFlowStable,
+    visualPropertiesPreserved,
+    zOrderPreserved,
+    hierarchyValid,
+    affectedSiblingsStable,
     displacements,
     warnings,
     blockingReasons,

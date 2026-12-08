@@ -2,12 +2,15 @@ import type {
   DesignNode,
   DesignTokenCollection,
   FrameNode,
+  GroupNode,
   LayoutAlignItems,
   LayoutDirection,
   LayoutJustifyContent,
   NodePadding,
 } from '../../../core/document/types';
 import type { OutOfFlowClassificationRole } from '../childNormalization';
+
+export type SynthesizedLayoutContainer = FrameNode | GroupNode;
 
 export interface AutoLayoutBounds {
   readonly x: number;
@@ -143,6 +146,19 @@ export interface AutoLayoutNodeDisplacement {
   readonly penetratesPadding: boolean;
 }
 
+export interface VisualInspectionOptions {
+  /** Additional baseline nodes outside the primary container (e.g. affected Auto-Layout ancestors & unselected siblings) whose geometry and properties must stay stable. */
+  readonly additionalBaselineNodes?: readonly DesignNode[];
+  /** Ancestor container IDs whose bounds and children must remain free of unintended shifts or padding breaches. */
+  readonly affectedAncestorIds?: readonly string[];
+  /** Optional map of nodeId -> allowed rebound clipMaskBaseId (e.g. external layer rebound from grouped root to new Group container). */
+  readonly allowedReboundClipMaskBaseIds?: ReadonlyMap<string, string>;
+  /** When true, enforces strict relative paint/Z-order across all inspected pairs (used for Overlay and Freeform compositions). */
+  readonly enforceFullZOrder?: boolean;
+  /** Optional node IDs whose subtree hierarchy and paint order should be verified inside `afterNodes`. */
+  readonly verifyHierarchyIds?: readonly string[];
+}
+
 export interface AutoLayoutVisualInspectionReport {
   readonly status: AutoLayoutVisualInspectionStatus;
   readonly passed: boolean;
@@ -158,6 +174,10 @@ export interface AutoLayoutVisualInspectionReport {
   readonly noContentOverflow: boolean;
   readonly noPaddingBreach: boolean;
   readonly outOfFlowStable: boolean;
+  readonly visualPropertiesPreserved?: boolean;
+  readonly zOrderPreserved?: boolean;
+  readonly hierarchyValid?: boolean;
+  readonly affectedSiblingsStable?: boolean;
   readonly displacements: readonly AutoLayoutNodeDisplacement[];
   readonly warnings: readonly string[];
   readonly blockingReasons: readonly string[];
@@ -196,7 +216,8 @@ export interface AutoLayoutConstructionReplacementPayload {
 export type AutoLayoutCommitRejectionCode =
   | 'INVALID_PLAN'
   | 'STALE_PLAN'
-  | 'VISUAL_INSPECTION_BLOCKED';
+  | 'VISUAL_INSPECTION_BLOCKED'
+  | 'LOCKED_TARGET';
 
 export type AutoLayoutConstructionCommitValidationResult =
   | {
@@ -212,10 +233,12 @@ export type AutoLayoutConstructionCommitValidationResult =
     };
 
 export interface StructuredSelectionOptions extends AutoLayoutConstructionOptions {
-  /** Optional custom name for the synthesized root container Frame. */
+  /** Optional custom name for the synthesized root container. */
   readonly rootName?: string;
-  /** Optional deterministic ID for the synthesized root container Frame. */
+  /** Optional deterministic ID for the synthesized root container. */
   readonly rootFrameId?: string;
+  /** Container node type to synthesize ('frame' default for direct structured API; 'group' for unified Group workflow). */
+  readonly rootContainerType?: 'frame' | 'group';
   /** Optional padding around the wrapped selection (default: 0 on all sides for exact 0px visual preservation). */
   readonly padding?: NodePadding;
 }
@@ -230,9 +253,11 @@ export interface StructuredSelectionPlan {
   readonly fallbackReason?: string;
   readonly parentId?: string;
   readonly selectedRootIds: readonly string[];
-  readonly synthesizedFrames: readonly FrameNode[];
+  readonly synthesizedFrames: readonly SynthesizedLayoutContainer[];
   readonly groups: readonly AutoLayoutConstructedGroup[];
   readonly previewNodes: readonly DesignNode[];
   readonly visualInspection: AutoLayoutVisualInspectionReport;
   readonly sourceSignature?: string;
+  /** Optional IDs of external clipped siblings rebound to `rootContainerId` in the atomic transaction. */
+  readonly reboundClipNodeIds?: readonly string[];
 }
