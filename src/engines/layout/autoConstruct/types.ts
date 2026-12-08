@@ -34,10 +34,79 @@ export interface AutoLayoutConstructionOptions {
   readonly createFrameId?: (index: number, direction: LayoutDirection) => string;
 }
 
+export type InferredStructureKind = 'flex' | 'grid' | 'overlay' | 'freeform';
+
+export interface InferredLeafNode {
+  readonly kind: 'leaf';
+  readonly nodeId: string;
+  readonly node: DesignNode;
+  readonly bounds: AutoLayoutBounds;
+}
+
+export interface InferredOverlayGroup {
+  readonly kind: 'overlay';
+  readonly bounds: AutoLayoutBounds;
+  readonly baseNodeId: string;
+  readonly children: readonly InferredLeafNode[];
+  readonly confidence: number;
+  readonly reason: string;
+}
+
+export interface InferredFreeformGroup {
+  readonly kind: 'freeform';
+  readonly bounds: AutoLayoutBounds;
+  readonly children: readonly InferredLayoutNode[];
+  readonly confidence: number;
+  readonly reason: string;
+}
+
+export interface InferredGridGroup {
+  readonly kind: 'grid';
+  readonly bounds: AutoLayoutBounds;
+  readonly columns: number;
+  readonly columnGap: number;
+  readonly rowGap: number;
+  readonly children: readonly InferredLayoutNode[];
+  readonly confidence: number;
+  readonly reason: string;
+}
+
+export interface InferredFlexGroup {
+  readonly kind: 'flex';
+  readonly direction: LayoutDirection;
+  readonly bounds: AutoLayoutBounds;
+  readonly gap: number;
+  readonly alignItems: LayoutAlignItems;
+  readonly justifyContent: LayoutJustifyContent;
+  readonly childAlignSelf?: Readonly<Record<string, LayoutAlignItems>>;
+  readonly children: readonly InferredLayoutNode[];
+  readonly confidence: number;
+  readonly reason: string;
+}
+
+export type InferredLayoutNode =
+  | InferredLeafNode
+  | InferredFlexGroup
+  | InferredGridGroup
+  | InferredOverlayGroup
+  | InferredFreeformGroup;
+
+export interface StructureInferenceOptions {
+  /** Whether recursive nested Flex / local Overlay groups are allowed. Default: true. */
+  readonly allowNestedConstruction?: boolean;
+  /** Maximum recursion depth for nested structural groups. Default: 4. */
+  readonly maxDepth?: number;
+  /** Positional tolerance in pixels for Flex/Grid alignment & gap consistency checks. Default: 4. */
+  readonly tolerancePx?: number;
+  /** Optional parent content area bounds for space-between and fill inference. */
+  readonly parentContentBounds?: AutoLayoutBounds;
+}
+
 export interface AutoLayoutConstructedGroup {
   readonly id: string;
   readonly name: string;
-  readonly mode: 'flex' | 'grid';
+  readonly mode: 'flex' | 'grid' | 'none';
+  readonly structureKind?: InferredStructureKind;
   readonly direction: LayoutDirection;
   readonly gap: number;
   readonly padding: NodePadding;
@@ -97,7 +166,11 @@ export interface AutoLayoutVisualInspectionReport {
 
 export interface AutoLayoutConstructionPlan {
   readonly containerId: string;
-  readonly rootMode: 'flex' | 'grid';
+  readonly rootMode: 'flex' | 'grid' | 'none';
+  readonly inferredKind?: InferredStructureKind;
+  readonly confidence?: number;
+  readonly isAlreadyStructured?: boolean;
+  readonly fallbackReason?: string;
   readonly rootDirection: LayoutDirection;
   readonly rootGap: number;
   readonly rootPadding: NodePadding;
@@ -137,3 +210,29 @@ export type AutoLayoutConstructionCommitValidationResult =
       readonly reason: string;
       readonly visualInspection?: AutoLayoutVisualInspectionReport;
     };
+
+export interface StructuredSelectionOptions extends AutoLayoutConstructionOptions {
+  /** Optional custom name for the synthesized root container Frame. */
+  readonly rootName?: string;
+  /** Optional deterministic ID for the synthesized root container Frame. */
+  readonly rootFrameId?: string;
+  /** Optional padding around the wrapped selection (default: 0 on all sides for exact 0px visual preservation). */
+  readonly padding?: NodePadding;
+}
+
+export interface StructuredSelectionPlan {
+  readonly rootContainerId: string;
+  readonly rootMode: 'flex' | 'grid' | 'none';
+  readonly inferredKind: InferredStructureKind;
+  readonly confidence: number;
+  readonly isMultiLevel: boolean;
+  readonly isNoOpAlreadyStructured: boolean;
+  readonly fallbackReason?: string;
+  readonly parentId?: string;
+  readonly selectedRootIds: readonly string[];
+  readonly synthesizedFrames: readonly FrameNode[];
+  readonly groups: readonly AutoLayoutConstructedGroup[];
+  readonly previewNodes: readonly DesignNode[];
+  readonly visualInspection: AutoLayoutVisualInspectionReport;
+  readonly sourceSignature?: string;
+}

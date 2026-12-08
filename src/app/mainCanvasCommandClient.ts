@@ -42,8 +42,12 @@ import {
   planLayerMoveTransaction,
 } from '../engines/layout/reparentingTransaction';
 import {
+  planStructuredLayoutFromSelection,
   validateAutoLayoutConstructionCommit,
+  validateStructuredSelectionCommit,
   type AutoLayoutConstructionPlan,
+  type StructuredSelectionOptions,
+  type StructuredSelectionPlan,
 } from '../engines/layout/autoConstruct';
 
 export const WORKSPACE_USER_CAPABILITIES: readonly NativePermission[] = Object.freeze([
@@ -309,6 +313,15 @@ export interface MainCanvasCommandClient {
   ): NativeCommandResult;
   commitAutoLayoutConstruction(
     plan: AutoLayoutConstructionPlan | null | undefined,
+    description?: string,
+  ): NativeCommandResult;
+  commitStructuredLayoutFromSelection(
+    plan: StructuredSelectionPlan | null | undefined,
+    description?: string,
+  ): NativeCommandResult;
+  constructStructuredLayoutFromSelection(
+    nodeIds: readonly string[],
+    options?: StructuredSelectionOptions,
     description?: string,
   ): NativeCommandResult;
   replaceNodesWithAsset(
@@ -1237,6 +1250,74 @@ export function createWorkspaceCommandClient(
       );
     },
 
+    commitStructuredLayoutFromSelection(plan, description) {
+      const astView = getActiveAstView();
+      const snapshot = store.getSnapshot();
+      const liveNodes = astView.getPaintOrder();
+      const tokens = getProjectDesignTokens(snapshot.editorState.project);
+      const validation = validateStructuredSelectionCommit(liveNodes, plan, { tokens });
+
+      if (!validation.ok) {
+        const rejectedResult: NativeCommandResult = {
+          protocolVersion: 1,
+          commandId: createCommandId(),
+          status: 'rejected',
+          code: validation.code,
+          message: validation.reason,
+          projectId: snapshot.editorState.project.metadata.id,
+          projectRevisionBefore: snapshot.projectRevision,
+          projectRevisionAfter: snapshot.projectRevision,
+          changed: false,
+          affectedDocuments: [astView.address],
+          affectedNodes: [],
+          warnings: [{ code: validation.code, message: validation.reason }],
+        };
+        options.onRejected?.(rejectedResult);
+        return rejectedResult;
+      }
+
+      if (plan?.isNoOpAlreadyStructured || validation.payload.insertNodes.length === 0) {
+        return makeNoOpResult(
+          'Selection is already structured; skipped duplicate wrapper creation.',
+          astView.address,
+        );
+      }
+
+      const resolvedDescription =
+        description ??
+        (plan?.rootMode === 'grid'
+          ? 'Group selection as Grid layout'
+          : plan?.rootMode === 'flex'
+            ? plan.isMultiLevel
+              ? `Group selection as nested Auto-Layout (${plan.synthesizedFrames.length} containers)`
+              : 'Group selection as Flex Auto-Layout'
+            : plan?.inferredKind === 'overlay'
+              ? 'Group selection as Overlay composition'
+              : 'Group selection as Freeform container');
+
+      return this.replaceNodes(
+        [...validation.payload.removeIds],
+        [...validation.payload.insertNodes],
+        resolvedDescription,
+        [...validation.payload.selectIds],
+      );
+    },
+
+    constructStructuredLayoutFromSelection(nodeIds, selectionOptions, description) {
+      const astView = getActiveAstView();
+      const snapshot = store.getSnapshot();
+      const liveNodes = astView.getPaintOrder();
+      const tokens = getProjectDesignTokens(snapshot.editorState.project);
+      const plan = planStructuredLayoutFromSelection(liveNodes, nodeIds, {
+        ...selectionOptions,
+        tokens,
+      });
+      if (!plan) {
+        return makeNoOpResult('Select at least 2 layers to construct structured layout.', astView.address);
+      }
+      return this.commitStructuredLayoutFromSelection(plan, description);
+    },
+
     replaceNodesWithAsset(
       asset,
       removeIds,
@@ -1525,6 +1606,15 @@ export function createWorkspaceCommandClient(
         };
         options.onRejected?.(rejectedResult);
         return rejectedResult;
+      }
+
+      if (plan.replacementPayload && plan.synthesizedFrames && plan.synthesizedFrames.length > 0) {
+        return this.replaceNodes(
+          [...plan.replacementPayload.removeIds],
+          [...plan.replacementPayload.insertNodes],
+          `Move and structure ${uniqueIds.length} layers into Flex`,
+          [...plan.replacementPayload.selectIds],
+        );
       }
 
       if (plan.updatedNodes.length === 0) {

@@ -9,9 +9,19 @@ import { resolveNodeWithTokens } from '../../core/document/tokens';
 import type {
   DesignNode,
   DesignTokenCollection,
+  FrameNode,
   LayoutMode,
 } from '../../core/document/types';
 import { applyAutoLayoutToNodes } from './autoLayout';
+import {
+  computeBoundsUnion,
+  inferSpatialLayoutTree,
+} from './autoConstruct/structureInference';
+import {
+  attachExistingDescendants,
+  materializeInferredChildren,
+} from './autoConstruct/treeMaterializer';
+import type { AutoLayoutConstructionReplacementPayload } from './autoConstruct/types';
 import {
   applySolvedGeometryToNode,
   detectManualTextContentOverflow,
@@ -33,6 +43,8 @@ export interface LayerMoveTransactionPlan {
   readonly nextNodes: DesignNode[];
   readonly updatedNodes: DesignNode[];
   readonly overflowIssues: readonly ManualTextContentOverflow[];
+  readonly synthesizedFrames?: readonly FrameNode[];
+  readonly replacementPayload?: AutoLayoutConstructionReplacementPayload;
 }
 
 export function formatManualTextOverflowNotice(
@@ -419,10 +431,112 @@ export function planLayerMoveTransaction(
     };
   }
 
+  // Multi-element Freeform-to-Flex Structural Inference:
+  // When 2+ in-flow Freeform roots enter a Flex container together, infer their internal
+  // spatial hierarchy (Horizontal/Vertical/Nested Flex, Grid, local Overlay, or local Freeform)
+  // and synthesize minimal wrappers only when their structure differs from a flat 1D stack
+  // in the target Flex's direction.
+  let workingNormalizedNodes = normalizedNodes;
+  let synthesizedFrames: FrameNode[] = [];
+  const synthesizedTopLevelIds = new Set<string>();
+
+  if (targetContainerId && targetMode === 'flex' && resolvedTargetParent?.layout) {
+    const normalizedByIdPreliminary = new Map(normalizedNodes.map((n) => [n.id, n]));
+    const enteringFreeformRoots = rootIds
+      .filter((id) => {
+        const beforeNode = beforeById.get(id);
+        if (!beforeNode) return false;
+        const oldParentId = getValidParentId(beforeNode, beforeById);
+        if (oldParentId === targetContainerId) return false;
+        const oldParent = oldParentId ? beforeById.get(oldParentId) : undefined;
+        const oldMode: LayoutMode = oldParent?.layout?.mode ?? 'none';
+        if (oldMode !== 'none') return false;
+        const norm = normalizedByIdPreliminary.get(id);
+        if (!norm || !norm.visible || norm.onCanvas === false) return false;
+        return !isOutOfFlowPosition(norm.layoutChild?.position);
+      })
+      .map((id) => normalizedByIdPreliminary.get(id)!);
+
+    if (enteringFreeformRoots.length >= 2) {
+      const targetDirection = resolvedTargetParent.layout.direction;
+      const groupBounds = computeBoundsUnion(
+        enteringFreeformRoots.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height })),
+      );
+      const inferred = inferSpatialLayoutTree(enteringFreeformRoots, {
+        allowNestedConstruction: true,
+        tolerancePx: 4,
+        parentContentBounds: groupBounds,
+      });
+
+      const isFlatSameDirection =
+        inferred.kind === 'flex' &&
+        inferred.direction === targetDirection &&
+        inferred.children.every((child) => child.kind === 'leaf');
+
+      if (!isFlatSameDirection) {
+        const existingIds = new Set<string>(normalizedNodes.map((n) => n.id));
+        const nodesToMaterialize =
+          inferred.kind === 'flex' && inferred.direction === targetDirection
+            ? inferred.children
+            : [inferred];
+        const alignSelfMap =
+          inferred.kind === 'flex' && inferred.direction === targetDirection
+            ? inferred.childAlignSelf
+            : undefined;
+
+        const mat = materializeInferredChildren(
+          nodesToMaterialize,
+          {
+            idPrefix: targetContainerId,
+            parentId: targetContainerId,
+            parentDirection: targetDirection,
+            parentContentBounds: {
+              x: resolvedTargetParent.x + (resolvedTargetParent.layout.padding.left ?? 0),
+              y: resolvedTargetParent.y + (resolvedTargetParent.layout.padding.top ?? 0),
+              width: targetInnerWidth ?? groupBounds.width,
+              height: targetInnerHeight ?? groupBounds.height,
+            },
+            previousParentMode: 'none',
+            existingIds,
+          },
+          alignSelfMap,
+        );
+
+        if (mat.synthesizedFrames.length > 0) {
+          synthesizedFrames = mat.synthesizedFrames;
+          for (const topNode of mat.topLevelNodes) {
+            synthesizedTopLevelIds.add(topNode.id);
+          }
+          const enteringIdSet = new Set(enteringFreeformRoots.map((n) => n.id));
+          const { expanded: expandedStructured, descendantIds: structuredDescIds } =
+            attachExistingDescendants(mat.orderedTreeNodes, normalizedNodes);
+
+          let insertedStructured = false;
+          const nextWorking: DesignNode[] = [];
+          for (const node of normalizedNodes) {
+            if (structuredDescIds.has(node.id)) continue;
+            if (enteringIdSet.has(node.id)) {
+              if (!insertedStructured) {
+                nextWorking.push(...expandedStructured);
+                insertedStructured = true;
+              }
+              continue;
+            }
+            nextWorking.push(node);
+          }
+          if (!insertedStructured) {
+            nextWorking.push(...expandedStructured);
+          }
+          workingNormalizedNodes = nextWorking;
+        }
+      }
+    }
+  }
+
   // Solve Auto-Layout across all containers (both source containers that lost children
   // and target containers that gained or reordered children).
-  const solvedAfter = applyAutoLayoutToNodes(normalizedNodes, undefined, tokens);
-  const normalizedById = new Map(normalizedNodes.map((n) => [n.id, n]));
+  const solvedAfter = applyAutoLayoutToNodes(workingNormalizedNodes, undefined, tokens);
+  const normalizedById = new Map(workingNormalizedNodes.map((n) => [n.id, n]));
   const finalNodes = solvedAfter.map((node) => {
     const norm = normalizedById.get(node.id);
     if (norm && norm.layoutChild !== node.layoutChild) {
@@ -449,7 +563,10 @@ export function planLayerMoveTransaction(
     });
 
     if (enteringFlowRootIds.length > 0) {
-      const enteringFlowSet = new Set(enteringFlowRootIds);
+      const enteringFlowSet = new Set<string>([
+        ...enteringFlowRootIds,
+        ...synthesizedTopLevelIds,
+      ]);
       const finalById = new Map(finalNodes.map((n) => [n.id, n]));
       const solvedTargetRaw = finalById.get(targetContainerId);
       const resolvedSolvedTarget =
@@ -590,6 +707,33 @@ export function planLayerMoveTransaction(
     return classifyNodeChange(afterMoveOnly, node).hasAnyChange;
   });
 
+  // When multi-element structural reparenting synthesized wrapper Frame(s), construct
+  // an atomic `node.replace-many` payload covering the target container subtree and moved
+  // subtrees in canonical parent-before-child paint order.
+  let replacementPayload: AutoLayoutConstructionReplacementPayload | undefined;
+  let finalSynthesizedFrames: FrameNode[] | undefined;
+  if (synthesizedFrames.length > 0 && targetContainerId) {
+    const finalById = new Map(finalNodes.map((n) => [n.id, n]));
+    finalSynthesizedFrames = synthesizedFrames
+      .map((sf) => finalById.get(sf.id))
+      .filter((n): n is FrameNode => n !== undefined && n.type === 'frame');
+
+    const removeIdSet = new Set<string>([targetContainerId, ...movedSubtreeIds]);
+    getLayerDescendantIds(nodes, targetContainerId).forEach((descId) => removeIdSet.add(descId));
+    const synthIdSet = new Set(synthesizedFrames.map((sf) => sf.id));
+
+    const insertNodes = finalNodes.filter(
+      (n) => removeIdSet.has(n.id) || synthIdSet.has(n.id),
+    );
+    const selectIds =
+      synthesizedTopLevelIds.size > 0 ? [...synthesizedTopLevelIds] : [...rootIds];
+    replacementPayload = {
+      removeIds: [...removeIdSet],
+      insertNodes,
+      selectIds,
+    };
+  }
+
   return {
     moved: true,
     blocked: false,
@@ -600,5 +744,7 @@ export function planLayerMoveTransaction(
     nextNodes: finalNodes,
     updatedNodes,
     overflowIssues,
+    ...(finalSynthesizedFrames ? { synthesizedFrames: finalSynthesizedFrames } : {}),
+    ...(replacementPayload ? { replacementPayload } : {}),
   };
 }

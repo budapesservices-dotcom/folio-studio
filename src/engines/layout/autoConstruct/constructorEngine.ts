@@ -1,32 +1,37 @@
-import { createFrameNode } from '../../../core/document/factory';
-import { resolveDesignTokenValue } from '../../../core/document/tokens';
+import { resolveDesignTokenValue, resolveNodeWithTokens } from '../../../core/document/tokens';
 import type {
   DesignNode,
   DesignTokenCollection,
   DesignTokenDefinition,
   DesignTokenValue,
-  FrameNode,
   LayoutDirection,
   NodeLayoutConfig,
 } from '../../../core/document/types';
 import { applyAutoLayoutToNodes } from '../autoLayout';
 import {
+  classifyChildrenFlowRoles,
   isOutOfFlowPosition,
   normalizeChildForFlex,
   normalizeChildForGrid,
+  type OutOfFlowClassificationRole,
 } from '../childNormalization';
 import {
   DEFAULT_CONVERSION_PADDING,
   estimateFlowGap,
   inferFreeformFlexPaddingAndAlignment,
 } from '../frameConversion';
-import { analyzeContainerSpatialStructure } from './spatialAnalyzer';
+import { inferSpatialLayoutTree } from './structureInference';
+import {
+  attachExistingDescendants,
+  materializeInferredChildren,
+} from './treeMaterializer';
 import type {
   AutoLayoutConstructedGroup,
   AutoLayoutConstructionCommitValidationResult,
   AutoLayoutConstructionOptions,
   AutoLayoutConstructionPlan,
   AutoLayoutConstructionReplacementPayload,
+  AutoLayoutOutOfFlowPin,
 } from './types';
 import { inspectAutoLayoutConstruction } from './visualInspector';
 
@@ -224,61 +229,16 @@ export function computeAutoLayoutSourceSignature(
   })}`;
 }
 
-function defaultCreateSynthesizedFrameId(
-  containerId: string,
-  index: number,
-  direction: LayoutDirection,
-): string {
-  const dirTag = direction === 'row' || direction === 'row-reverse' ? 'row' : 'col';
-  return `${containerId}-autolayout-${dirTag}-${index + 1}`;
-}
-
-function createSynthesizedGroupFrame(
-  id: string,
-  parentId: string,
-  name: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  layout: NodeLayoutConfig,
-): FrameNode {
-  const base = createFrameNode(x, y, width, height, { name });
-  return {
-    ...base,
-    id,
-    name,
-    parentId,
-    x,
-    y,
-    width: Math.max(1, width),
-    height: Math.max(1, height),
-    clipContent: false,
-    style: {
-      fill: 'transparent',
-      stroke: '#00000000',
-      strokeWidth: 0,
-      radius: 0,
-    },
-    layout,
-    layoutChild: {
-      widthMode: 'hug',
-      heightMode: 'hug',
-    },
-  };
-}
-
 /**
  * Plans and previews an Automatic Layout Construction on a container Frame:
- * 1. Pre-normalizes direct children safely (preserving manually resized text, wrapping
- *    long paragraphs, and keeping explicit absolute items intact).
- * 2. Classifies out-of-flow badges and background/floating decorations as `position: 'absolute'`
- *    at their exact visual coordinates.
- * 3. Analyzes spatial hierarchy (flat 1D Flex, 2D Grid, or multi-level nested Flex Stacks
- *    `konstruksi bertingkat`).
- * 4. Synthesizes transparent nested `hug` Frame wrappers when multi-level construction is active.
- * 5. Solves the constructed layout via `applyAutoLayoutToNodes` and runs `inspectAutoLayoutConstruction`
- *    to produce a complete pre-commit visual inspection report (`visualInspection`).
+ * 1. Guards repeated operations on already-structured Flex/Grid containers so no duplicate wrappers are created.
+ * 2. Pre-normalizes direct children safely (preserving manually resized text, wrapping long paragraphs,
+ *    and keeping explicit absolute items intact, with token-resolved typography when tokens are provided).
+ * 3. Separates container-level out-of-flow badges and background/floating decorations as `position: 'absolute'`.
+ * 4. Runs the recursive deterministic Structure Inference Engine (`inferSpatialLayoutTree`) to detect
+ *    Horizontal Flex, Vertical Flex, arbitrary-depth Nested Flex, strict 2D Grid, local Overlay compositions,
+ *    or Ambiguous Freeform fallback (never guessing a broken structure).
+ * 5. Materializes only required wrappers, solves via `applyAutoLayoutToNodes`, and runs pre-commit visual inspection.
  */
 export function planAutoLayoutConstruction(
   nodes: readonly DesignNode[],
@@ -302,6 +262,104 @@ export function planAutoLayoutConstruction(
     (n) => n.parentId === containerId && n.visible && n.onCanvas !== false,
   );
 
+  // Repeated-operation idempotency guard: if the container is already structured in Flex or Grid,
+  // normalize any missing layout defaults without ever wrapping its existing children/wrappers
+  // again into duplicate nested frames.
+  if (previousMode === 'flex' || previousMode === 'grid') {
+    const existingDir: LayoutDirection = existingLayout?.direction ?? 'column';
+    const existingGap = existingLayout?.gap ?? 12;
+    const existingAlign = existingLayout?.alignItems ?? 'start';
+    const existingJustify = existingLayout?.justifyContent ?? 'start';
+    const normalizedExistingLayout: NodeLayoutConfig =
+      previousMode === 'grid'
+        ? {
+            ...existingLayout!,
+            mode: 'grid',
+            direction: 'row',
+            gridColumnsMode: existingLayout?.gridColumnsMode ?? 'fixed',
+            gridColumns: existingLayout?.gridColumns ?? 2,
+            gridRowsMode: existingLayout?.gridRowsMode ?? 'auto',
+            gap: existingGap,
+            columnGap: existingLayout?.columnGap ?? existingGap,
+            rowGap: existingLayout?.rowGap ?? existingGap,
+            alignItems: existingAlign,
+            padding: basePadding,
+          }
+        : {
+            ...existingLayout!,
+            mode: 'flex',
+            direction: existingDir,
+            wrap: existingLayout?.wrap ?? 'nowrap',
+            justifyContent: existingJustify,
+            alignItems: existingAlign,
+            gap: existingGap,
+            padding: basePadding,
+          };
+
+    const normalizedNodes = nodes.map((n) =>
+      n.id === containerId ? { ...n, layout: normalizedExistingLayout } : n,
+    );
+    const solvedExisting = applyAutoLayoutToNodes(normalizedNodes, containerId, options.tokens);
+    const visualInspection = inspectAutoLayoutConstruction(
+      container,
+      visibleDirectChildren,
+      solvedExisting,
+      tolerancePx,
+    );
+    const directFlowIds = visibleDirectChildren
+      .filter((c) => !isOutOfFlowPosition(c.layoutChild?.position))
+      .map((c) => c.id);
+    const pinnedOutOfFlow: AutoLayoutOutOfFlowPin[] = visibleDirectChildren
+      .filter((c) => isOutOfFlowPosition(c.layoutChild?.position))
+      .map((c) => ({ nodeId: c.id, nodeName: c.name, role: 'explicit-absolute' }));
+
+    return {
+      containerId,
+      rootMode: previousMode,
+      inferredKind: previousMode,
+      confidence: 1,
+      isAlreadyStructured: true,
+      rootDirection: existingDir,
+      rootGap: existingGap,
+      rootPadding: basePadding,
+      rootAlignItems: existingAlign,
+      ...(previousMode === 'grid'
+        ? {
+            gridColumns: normalizedExistingLayout.gridColumns,
+            columnGap: normalizedExistingLayout.columnGap,
+            rowGap: normalizedExistingLayout.rowGap,
+          }
+        : {}),
+      isMultiLevel: false,
+      synthesizedFrames: [],
+      groups: [
+        {
+          id: container.id,
+          name: container.name,
+          mode: previousMode,
+          structureKind: previousMode,
+          direction: existingDir,
+          gap: existingGap,
+          padding: basePadding,
+          alignItems: existingAlign,
+          justifyContent: existingJustify,
+          bounds: {
+            x: container.x,
+            y: container.y,
+            width: container.width,
+            height: container.height,
+          },
+          childIds: directFlowIds,
+          isSynthesizedWrapper: false,
+        },
+      ],
+      pinnedOutOfFlow,
+      previewNodes: solvedExisting,
+      visualInspection,
+      sourceSignature,
+    };
+  }
+
   const preliminaryInnerWidth = Math.max(
     1,
     container.width - basePadding.left - basePadding.right,
@@ -309,22 +367,51 @@ export function planAutoLayoutConstruction(
 
   // Pre-normalize direct children so factory 560x100 text boxes use intrinsic bounds,
   // manually resized text keeps its manual dimensions, and long paragraphs wrap cleanly.
-  const preNormalizedChildren = visibleDirectChildren.map((child) =>
-    normalizeChildForFlex(child, {
+  const preNormalizedChildren = visibleDirectChildren.map((child) => {
+    const resolvedForMeasure =
+      child.type === 'text' && options.tokens && child.tokenBindings
+        ? resolveNodeWithTokens(child, options.tokens)
+        : child;
+    return normalizeChildForFlex(child, {
       fromDifferentParent: false,
       previousParentMode: previousMode,
       maxMeasureWidth: preliminaryInnerWidth,
-    }),
-  );
+      measureStyleOverride:
+        resolvedForMeasure.type === 'text' ? resolvedForMeasure.style : undefined,
+    });
+  });
 
-  const analysis = analyzeContainerSpatialStructure(
-    container,
-    preNormalizedChildren,
-    allowNested,
-  );
+  // Classify container-level out-of-flow decorations, badges, and explicit absolute items.
+  // Content-sized non-badge text layers overlapping a sibling (e.g. headline overlaid on a card
+  // photo inside a multi-column hero) remain in `inFlowNodes` so `inferSpatialLayoutTree` binds
+  // them together with their base image inside a cohesive local `Overlay` Frame.
+  const BADGE_OR_DECO_NAME = /\b(badge|tag|pill|dot|indicator|status|notification|ribbon|pin|bg|background|backdrop|deco|decoration|ornament|watermark)\b/i;
+  const flowClassification = classifyChildrenFlowRoles(container, preNormalizedChildren);
+  const inFlowNodes: DesignNode[] = [];
+  const outOfFlowNodes: DesignNode[] = [];
+  const pinnedOutOfFlow: AutoLayoutOutOfFlowPin[] = [];
+
+  for (const child of preNormalizedChildren) {
+    const info = flowClassification.get(child.id);
+    const keepForLocalOverlay =
+      info?.role === 'corner-badge' &&
+      child.type === 'text' &&
+      child.width > 110 &&
+      !BADGE_OR_DECO_NAME.test(child.name);
+    if (info?.isOutOfFlow && !keepForLocalOverlay) {
+      outOfFlowNodes.push(child);
+      pinnedOutOfFlow.push({
+        nodeId: child.id,
+        nodeName: child.name,
+        role: info.role as OutOfFlowClassificationRole,
+      });
+    } else {
+      inFlowNodes.push(child);
+    }
+  }
 
   const pinnedOutOfFlowMap = new Map<string, DesignNode>();
-  for (const outNode of analysis.outOfFlowNodes) {
+  for (const outNode of outOfFlowNodes) {
     const pinned: DesignNode = isOutOfFlowPosition(outNode.layoutChild?.position)
       ? outNode
       : {
@@ -337,44 +424,117 @@ export function planAutoLayoutConstruction(
     pinnedOutOfFlowMap.set(outNode.id, pinned);
   }
 
-  const synthesizedFrames: FrameNode[] = [];
-  const groups: AutoLayoutConstructedGroup[] = [];
-  const topLevelFlowItems: DesignNode[] = [];
-  const reparentedChildMap = new Map<string, DesignNode>();
+  const existingIds = new Set<string>(nodes.map((n) => n.id));
+  const inferred =
+    inFlowNodes.length <= 1
+      ? null
+      : inferSpatialLayoutTree(inFlowNodes, {
+          allowNestedConstruction: allowNested,
+          tolerancePx,
+          parentContentBounds: {
+            x: container.x,
+            y: container.y,
+            width: container.width,
+            height: container.height,
+          },
+        });
 
-  if (analysis.rootMode === 'grid') {
-    const orderedGridChildren = analysis.slices.flatMap((s) =>
-      s.items.map((item) =>
-        normalizeChildForGrid(item, {
-          fromDifferentParent: false,
-          previousParentMode: previousMode,
-        }),
-      ),
+  // Ambiguous Freeform or Root Overlay fallback: do NOT force a broken Flex/Grid structure.
+  if (inferred && (inferred.kind === 'freeform' || inferred.kind === 'overlay')) {
+    const baseInspection = inspectAutoLayoutConstruction(
+      container,
+      preNormalizedChildren,
+      nodes,
+      tolerancePx,
     );
-    for (const item of orderedGridChildren) {
-      topLevelFlowItems.push(item);
-      reparentedChildMap.set(item.id, item);
-    }
-
-    const minX = Math.min(...orderedGridChildren.map((c) => c.x));
-    const minY = Math.min(...orderedGridChildren.map((c) => c.y));
-    const maxRight = Math.max(...orderedGridChildren.map((c) => c.x + c.width));
-    const maxBottom = Math.max(...orderedGridChildren.map((c) => c.y + c.height));
-    const leftInset = Math.max(0, Math.round(minX - container.x));
-    const topInset = Math.max(0, Math.round(minY - container.y));
-    const rightInset = Math.max(0, Math.round(container.x + container.width - maxRight));
-    const bottomInset = Math.max(0, Math.round(container.y + container.height - maxBottom));
-
-    const gridPadding = {
-      top: topInset,
-      right: rightInset,
-      bottom: bottomInset,
-      left: leftInset,
+    const fallbackInspection = {
+      ...baseInspection,
+      status: 'BLOCKED' as const,
+      passed: false,
+      warnings: [...baseInspection.warnings, inferred.reason],
+      blockingReasons: [...baseInspection.blockingReasons, inferred.reason],
+      summaryText:
+        inferred.kind === 'overlay'
+          ? `Overlay composition preserved as Freeform · ${inferred.reason}`
+          : `Ambiguous layout kept as Freeform · ${inferred.reason}`,
     };
 
-    const gridColumns = analysis.gridColumns ?? 2;
-    const columnGap = analysis.columnGap ?? 16;
-    const rowGap = analysis.rowGap ?? 16;
+    return {
+      containerId,
+      rootMode: 'none',
+      inferredKind: inferred.kind,
+      confidence: inferred.confidence,
+      fallbackReason: inferred.reason,
+      rootDirection: existingLayout?.direction ?? 'column',
+      rootGap: existingLayout?.gap ?? 0,
+      rootPadding: basePadding,
+      rootAlignItems: existingLayout?.alignItems ?? 'start',
+      isMultiLevel: false,
+      synthesizedFrames: [],
+      groups: [
+        {
+          id: container.id,
+          name: container.name,
+          mode: 'none',
+          structureKind: inferred.kind,
+          direction: existingLayout?.direction ?? 'column',
+          gap: 0,
+          padding: basePadding,
+          alignItems: 'start',
+          justifyContent: 'start',
+          bounds: {
+            x: container.x,
+            y: container.y,
+            width: container.width,
+            height: container.height,
+          },
+          childIds: inFlowNodes.map((n) => n.id),
+          isSynthesizedWrapper: false,
+        },
+      ],
+      pinnedOutOfFlow,
+      previewNodes: [...nodes],
+      visualInspection: fallbackInspection,
+      sourceSignature,
+    };
+  }
+
+  // Grid construction
+  if (inferred && inferred.kind === 'grid') {
+    const materialized = materializeInferredChildren(inferred.children, {
+      idPrefix: containerId,
+      parentId: containerId,
+      parentDirection: 'row',
+      parentContentBounds: inferred.bounds,
+      previousParentMode: previousMode,
+      existingIds,
+      createFrameId: options.createFrameId,
+    });
+
+    const orderedGridTreeNodes = materialized.orderedTreeNodes.map((n) =>
+      n.parentId === containerId
+        ? normalizeChildForGrid(n, {
+            fromDifferentParent: false,
+            previousParentMode: previousMode,
+          })
+        : n,
+    );
+    const topGridItems = orderedGridTreeNodes.filter((n) => n.parentId === containerId);
+
+    const minX = Math.min(...topGridItems.map((c) => c.x));
+    const minY = Math.min(...topGridItems.map((c) => c.y));
+    const maxRight = Math.max(...topGridItems.map((c) => c.x + c.width));
+    const maxBottom = Math.max(...topGridItems.map((c) => c.y + c.height));
+    const gridPadding = {
+      top: Math.max(0, Math.round(minY - container.y)),
+      right: Math.max(0, Math.round(container.x + container.width - maxRight)),
+      bottom: Math.max(0, Math.round(container.y + container.height - maxBottom)),
+      left: Math.max(0, Math.round(minX - container.x)),
+    };
+
+    const gridColumns = inferred.columns;
+    const columnGap = inferred.columnGap;
+    const rowGap = inferred.rowGap;
 
     const rootGridLayout: NodeLayoutConfig = {
       ...(existingLayout ?? {
@@ -394,26 +554,32 @@ export function planAutoLayoutConstruction(
       padding: gridPadding,
     };
 
-    groups.push({
-      id: container.id,
-      name: container.name,
-      mode: 'grid',
-      direction: 'row',
-      gap: columnGap,
-      padding: gridPadding,
-      alignItems: 'stretch',
-      justifyContent: 'start',
-      bounds: {
-        x: container.x,
-        y: container.y,
-        width: container.width,
-        height: container.height,
+    const groups: AutoLayoutConstructedGroup[] = [
+      {
+        id: container.id,
+        name: container.name,
+        mode: 'grid',
+        structureKind: 'grid',
+        direction: 'row',
+        gap: columnGap,
+        padding: gridPadding,
+        alignItems: 'stretch',
+        justifyContent: 'start',
+        bounds: {
+          x: container.x,
+          y: container.y,
+          width: container.width,
+          height: container.height,
+        },
+        childIds: topGridItems.map((c) => c.id),
+        isSynthesizedWrapper: false,
       },
-      childIds: orderedGridChildren.map((c) => c.id),
-      isSynthesizedWrapper: false,
-    });
+      ...materialized.groups,
+    ];
 
-    const directChildIdSet = new Set(visibleDirectChildren.map((c) => c.id));
+    const { expanded: expandedGridNodes, descendantIds: gridDescendantIds } =
+      attachExistingDescendants(orderedGridTreeNodes, nodes);
+    const directFlowIdSet = new Set(inFlowNodes.map((c) => c.id));
     let insertedFlow = false;
     const candidateNodes: DesignNode[] = [];
 
@@ -427,9 +593,12 @@ export function planAutoLayoutConstruction(
         candidateNodes.push(pinned);
         continue;
       }
-      if (directChildIdSet.has(node.id)) {
+      if (gridDescendantIds.has(node.id)) {
+        continue;
+      }
+      if (directFlowIdSet.has(node.id)) {
         if (!insertedFlow) {
-          candidateNodes.push(...orderedGridChildren);
+          candidateNodes.push(...expandedGridNodes);
           insertedFlow = true;
         }
         continue;
@@ -442,16 +611,26 @@ export function planAutoLayoutConstruction(
       containerId,
       options.tokens,
     );
+    const candidateById = new Map(candidateNodes.map((n) => [n.id, n]));
+    const finalPreviewNodes = solvedNodes.map((node) => {
+      const candidate = candidateById.get(node.id);
+      if (candidate && candidate.layoutChild !== node.layoutChild) {
+        return { ...node, layoutChild: candidate.layoutChild };
+      }
+      return node;
+    });
     const visualInspection = inspectAutoLayoutConstruction(
       container,
       preNormalizedChildren,
-      solvedNodes,
+      finalPreviewNodes,
       tolerancePx,
     );
 
     return {
       containerId,
       rootMode: 'grid',
+      inferredKind: 'grid',
+      confidence: inferred.confidence,
       rootDirection: 'row',
       rootGap: columnGap,
       rootPadding: gridPadding,
@@ -459,149 +638,113 @@ export function planAutoLayoutConstruction(
       gridColumns,
       columnGap,
       rowGap,
-      isMultiLevel: false,
-      synthesizedFrames: [],
+      isMultiLevel: materialized.synthesizedFrames.length > 0,
+      synthesizedFrames: materialized.synthesizedFrames,
       groups,
-      pinnedOutOfFlow: analysis.pinnedOutOfFlow,
-      previewNodes: solvedNodes,
+      pinnedOutOfFlow,
+      previewNodes: finalPreviewNodes,
       visualInspection,
       sourceSignature,
     };
   }
 
-  // Flex construction (1-level or 2-level nested `konstruksi bertingkat`)
-  let synthesizedCount = 0;
-  for (const slice of analysis.slices) {
-    if (analysis.isMultiLevel && slice.items.length >= 2) {
-      const frameId = options.createFrameId
-        ? options.createFrameId(synthesizedCount, slice.direction)
-        : defaultCreateSynthesizedFrameId(containerId, synthesizedCount, slice.direction);
-      const isRowSlice = slice.direction === 'row' || slice.direction === 'row-reverse';
-      const wrapperName = isRowSlice
-        ? `Row ${synthesizedCount + 1}`
-        : `Column ${synthesizedCount + 1}`;
-      synthesizedCount += 1;
+  // Flex construction (0/1 items, flat 1D Flex, or arbitrary-depth Nested Flex + local Overlay wrappers)
+  const rootDirection: LayoutDirection =
+    inferred && inferred.kind === 'flex' ? inferred.direction : 'column';
+  const rootInferredChildren =
+    inferred && inferred.kind === 'flex'
+      ? inferred.children
+      : inFlowNodes.map((node) => ({
+          kind: 'leaf' as const,
+          nodeId: node.id,
+          node,
+          bounds: { x: node.x, y: node.y, width: node.width, height: node.height },
+        }));
 
-      const wrapperLayout: NodeLayoutConfig = {
-        mode: 'flex',
-        direction: slice.direction,
-        wrap: 'nowrap',
-        justifyContent: 'start',
-        alignItems: slice.alignItems,
-        gap: slice.gap,
-        padding: { top: 0, right: 0, bottom: 0, left: 0 },
-      };
-
-      const wrapperFrame = createSynthesizedGroupFrame(
-        frameId,
-        containerId,
-        wrapperName,
-        slice.bounds.x,
-        slice.bounds.y,
-        slice.bounds.width,
-        slice.bounds.height,
-        wrapperLayout,
-      );
-
-      synthesizedFrames.push(wrapperFrame);
-      topLevelFlowItems.push(wrapperFrame);
-
-      for (const item of slice.items) {
-        const reparented: DesignNode = {
-          ...item,
-          parentId: frameId,
-        };
-        reparentedChildMap.set(item.id, reparented);
-      }
-
-      groups.push({
-        id: frameId,
-        name: wrapperName,
-        mode: 'flex',
-        direction: slice.direction,
-        gap: slice.gap,
-        padding: { top: 0, right: 0, bottom: 0, left: 0 },
-        alignItems: slice.alignItems,
-        justifyContent: 'start',
-        bounds: slice.bounds,
-        childIds: slice.items.map((i) => i.id),
-        isSynthesizedWrapper: true,
-      });
-    } else {
-      for (const item of slice.items) {
-        topLevelFlowItems.push(item);
-        reparentedChildMap.set(item.id, item);
-      }
-    }
-  }
-
-  const rootGap = estimateFlowGap(
-    topLevelFlowItems,
-    analysis.rootDirection,
-    existingLayout?.gap ?? 12,
+  const materialized = materializeInferredChildren(
+    rootInferredChildren,
+    {
+      idPrefix: containerId,
+      parentId: containerId,
+      parentDirection: rootDirection,
+      parentContentBounds:
+        inferred && inferred.kind === 'flex'
+          ? inferred.bounds
+          : {
+              x: container.x,
+              y: container.y,
+              width: container.width,
+              height: container.height,
+            },
+      previousParentMode: previousMode,
+      existingIds,
+      createFrameId: options.createFrameId,
+    },
+    inferred && inferred.kind === 'flex' ? inferred.childAlignSelf : undefined,
   );
+
+  const topLevelFlowItems = materialized.topLevelNodes;
+  const synthesizedFrames = materialized.synthesizedFrames;
+  const rootGap =
+    inferred && inferred.kind === 'flex'
+      ? inferred.gap
+      : estimateFlowGap(topLevelFlowItems, rootDirection, existingLayout?.gap ?? 12);
   const inferredRoot = inferFreeformFlexPaddingAndAlignment(
     container,
     topLevelFlowItems,
-    analysis.rootDirection,
+    rootDirection,
     existingLayout,
   );
+  const resolvedAlignItems =
+    inferred && inferred.kind === 'flex' ? inferred.alignItems : inferredRoot.alignItems;
+  const resolvedJustify =
+    inferred && inferred.kind === 'flex'
+      ? inferred.justifyContent
+      : existingLayout?.justifyContent ?? 'start';
 
   const rootFlexLayout: NodeLayoutConfig = {
     ...(existingLayout ?? {
-      direction: analysis.rootDirection,
+      direction: rootDirection,
       gap: rootGap,
       padding: inferredRoot.padding,
     }),
     mode: 'flex',
-    direction: analysis.rootDirection,
+    direction: rootDirection,
     wrap: 'nowrap',
-    justifyContent: existingLayout?.justifyContent ?? 'start',
-    alignItems: inferredRoot.alignItems,
+    justifyContent: resolvedJustify,
+    alignItems: resolvedAlignItems,
     gap: rootGap,
     padding: inferredRoot.padding,
   };
   delete rootFlexLayout.columnGap;
   delete rootFlexLayout.rowGap;
 
-  groups.unshift({
-    id: container.id,
-    name: container.name,
-    mode: 'flex',
-    direction: analysis.rootDirection,
-    gap: rootGap,
-    padding: inferredRoot.padding,
-    alignItems: inferredRoot.alignItems,
-    justifyContent: rootFlexLayout.justifyContent ?? 'start',
-    bounds: {
-      x: container.x,
-      y: container.y,
-      width: container.width,
-      height: container.height,
+  const groups: AutoLayoutConstructedGroup[] = [
+    {
+      id: container.id,
+      name: container.name,
+      mode: 'flex',
+      structureKind: 'flex',
+      direction: rootDirection,
+      gap: rootGap,
+      padding: inferredRoot.padding,
+      alignItems: resolvedAlignItems,
+      justifyContent: resolvedJustify,
+      bounds: {
+        x: container.x,
+        y: container.y,
+        width: container.width,
+        height: container.height,
+      },
+      childIds: topLevelFlowItems.map((i) => i.id),
+      isSynthesizedWrapper: false,
     },
-    childIds: topLevelFlowItems.map((i) => i.id),
-    isSynthesizedWrapper: false,
-  });
+    ...materialized.groups,
+  ];
 
-  // Assemble candidate node list in canonical paint order:
-  // Container -> in-flow top-level items (with each synthesized wrapper followed immediately by its children) -> out-of-flow pinned children
-  const orderedFlowTreeNodes: DesignNode[] = [];
-  for (const topItem of topLevelFlowItems) {
-    orderedFlowTreeNodes.push(topItem);
-    if (synthesizedFrames.some((sf) => sf.id === topItem.id)) {
-      const group = groups.find((g) => g.id === topItem.id);
-      if (group) {
-        for (const childId of group.childIds) {
-          const reparented = reparentedChildMap.get(childId);
-          if (reparented) {
-            orderedFlowTreeNodes.push(reparented);
-          }
-        }
-      }
-    }
-  }
-
-  const directFlowIdSet = new Set(analysis.inFlowNodes.map((c) => c.id));
+  const { expanded: expandedFlowNodes, descendantIds: flowDescendantIds } =
+    attachExistingDescendants(materialized.orderedTreeNodes, nodes);
+  const directFlowIdSet = new Set(inFlowNodes.map((c) => c.id));
   let insertedFlowTree = false;
   const candidateNodes: DesignNode[] = [];
 
@@ -615,9 +758,12 @@ export function planAutoLayoutConstruction(
       candidateNodes.push(pinned);
       continue;
     }
+    if (flowDescendantIds.has(node.id)) {
+      continue;
+    }
     if (directFlowIdSet.has(node.id)) {
       if (!insertedFlowTree) {
-        candidateNodes.push(...orderedFlowTreeNodes);
+        candidateNodes.push(...expandedFlowNodes);
         insertedFlowTree = true;
       }
       continue;
@@ -625,8 +771,8 @@ export function planAutoLayoutConstruction(
     candidateNodes.push(node);
   }
 
-  if (!insertedFlowTree && orderedFlowTreeNodes.length > 0) {
-    candidateNodes.push(...orderedFlowTreeNodes);
+  if (!insertedFlowTree && expandedFlowNodes.length > 0) {
+    candidateNodes.push(...expandedFlowNodes);
   }
 
   const solvedNodes = applyAutoLayoutToNodes(
@@ -658,14 +804,16 @@ export function planAutoLayoutConstruction(
   return {
     containerId,
     rootMode: 'flex',
-    rootDirection: analysis.rootDirection,
+    inferredKind: 'flex',
+    confidence: inferred && inferred.kind === 'flex' ? inferred.confidence : 1,
+    rootDirection,
     rootGap,
     rootPadding: inferredRoot.padding,
-    rootAlignItems: inferredRoot.alignItems,
-    isMultiLevel: analysis.isMultiLevel && synthesizedFrames.length > 0,
+    rootAlignItems: resolvedAlignItems,
+    isMultiLevel: synthesizedFrames.length > 0,
     synthesizedFrames,
     groups,
-    pinnedOutOfFlow: analysis.pinnedOutOfFlow,
+    pinnedOutOfFlow,
     previewNodes: finalPreviewNodes,
     visualInspection,
     sourceSignature,
@@ -750,13 +898,19 @@ export function validateAutoLayoutConstructionCommit(
     1,
     currentContainer.width - basePadding.left - basePadding.right,
   );
-  const preNormalizedChildren = visibleDirectChildren.map((child) =>
-    normalizeChildForFlex(child, {
+  const preNormalizedChildren = visibleDirectChildren.map((child) => {
+    const resolvedForMeasure =
+      child.type === 'text' && options.tokens && child.tokenBindings
+        ? resolveNodeWithTokens(child, options.tokens)
+        : child;
+    return normalizeChildForFlex(child, {
       fromDifferentParent: false,
       previousParentMode: previousMode,
       maxMeasureWidth: preliminaryInnerWidth,
-    }),
-  );
+      measureStyleOverride:
+        resolvedForMeasure.type === 'text' ? resolvedForMeasure.style : undefined,
+    });
+  });
 
   const tolerancePx =
     options.maxDisplacementTolerancePx ?? plan.visualInspection.tolerancePx ?? 4;
@@ -786,8 +940,15 @@ export function validateAutoLayoutConstructionCommit(
     };
   }
 
-  const directChildIds = visibleDirectChildren.map((n) => n.id);
-  const removeIdSet = new Set<string>([plan.containerId, ...directChildIds]);
+  // Include the complete visible subtree under containerId so descendants of nested
+  // Groups/Frames stay synchronized in canonical parent-before-child paint order.
+  const visibleSubtreeNodes = collectVisibleSubtreeNodes(
+    beforeNodes,
+    currentContainer,
+    visibleDirectChildren,
+  );
+  const visibleSubtreeIds = visibleSubtreeNodes.map((n) => n.id);
+  const removeIdSet = new Set<string>(visibleSubtreeIds);
   const synthesizedIdSet = new Set<string>(plan.synthesizedFrames.map((f) => f.id));
 
   const insertNodes = plan.previewNodes.filter(
@@ -797,7 +958,7 @@ export function validateAutoLayoutConstructionCommit(
   const insertedIdSet = new Set(insertNodes.map((n) => n.id));
   if (
     !insertedIdSet.has(plan.containerId) ||
-    directChildIds.some((id) => !insertedIdSet.has(id))
+    visibleSubtreeIds.some((id) => !insertedIdSet.has(id))
   ) {
     return {
       ok: false,

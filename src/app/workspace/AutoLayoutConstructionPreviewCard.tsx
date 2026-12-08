@@ -71,9 +71,13 @@ export function AutoLayoutConstructionPreviewCard({
   const rootTitle =
     plan.rootMode === 'grid'
       ? `Grid (${plan.gridColumns ?? 2} cols · gap ${plan.columnGap ?? plan.rootGap}px)`
-      : plan.isMultiLevel
-        ? `Multi-Level ${plan.rootDirection === 'row' ? 'Row' : 'Column'} (${plan.synthesizedFrames.length} nested group${plan.synthesizedFrames.length === 1 ? '' : 's'})`
-        : `${plan.rootDirection === 'row' ? 'Row' : 'Column'} Stack (gap ${plan.rootGap}px)`;
+      : plan.rootMode === 'none'
+        ? plan.inferredKind === 'overlay'
+          ? 'Overlay Composition (Local Freeform)'
+          : 'Freeform (Ambiguous — kept safe)'
+        : plan.isMultiLevel
+          ? `Multi-Level ${plan.rootDirection === 'row' ? 'Row' : 'Column'} (${plan.synthesizedFrames.length} nested group${plan.synthesizedFrames.length === 1 ? '' : 's'})`
+          : `${plan.rootDirection === 'row' ? 'Row' : 'Column'} Stack (gap ${plan.rootGap}px)`;
 
   const messagesToDisplay =
     visualInspection.blockingReasons && visualInspection.blockingReasons.length > 0
@@ -139,7 +143,9 @@ export function AutoLayoutConstructionPreviewCard({
               <span class="inspector-sublabel">
                 {grp.mode === 'grid'
                   ? `Grid · gap ${grp.gap}px · ${grp.childIds.length} items`
-                  : `${grp.direction} · gap ${grp.gap}px · align ${grp.alignItems} · ${grp.childIds.length} items`}
+                  : grp.mode === 'none'
+                    ? `${grp.structureKind === 'overlay' ? 'Overlay' : 'Freeform'} · ${grp.childIds.length} items`
+                    : `${grp.direction} · gap ${grp.gap}px · align ${grp.alignItems} · ${grp.childIds.length} items`}
               </span>
             </div>
           ))}
