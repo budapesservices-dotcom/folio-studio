@@ -8,6 +8,7 @@ import type {
 } from '../../core/document/types';
 import { MaskedNodeArtwork, MemoDocumentMaskDefs, type InstanceRigPoseMap } from './artwork';
 import { buildSmoothSvgTrailPath } from './canvasHelpers';
+import { hasPersistentTransformInChain, hasPersistentVisualTransform } from '../../core/transform';
 import { getAncestorGroupSvgTransforms } from './transformUtils';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 
@@ -21,6 +22,8 @@ interface MemoCanvasLayerItemProps {
   readonly maskIds: readonly string[];
   readonly frameIds: readonly string[];
   readonly ancestorTransformsKey: string;
+  readonly ancestorPersistentKey: string;
+  readonly nodeById?: ReadonlyMap<string, DesignNode>;
   readonly maskPrefix: string;
   readonly components: ComponentDefinition[];
   readonly componentById: ReadonlyMap<string, ComponentDefinition>;
@@ -39,6 +42,8 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
   maskIds,
   frameIds,
   ancestorTransformsKey,
+  ancestorPersistentKey: _ancestorPersistentKey,
+  nodeById,
   maskPrefix,
   components,
   componentById,
@@ -64,6 +69,7 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
       resolvedMaskIds={maskIds}
       resolvedFrameIds={frameIds}
       resolvedAncestorTransforms={ancestorTransforms}
+      nodeById={nodeById}
       componentById={componentById}
       assetById={assetById}
       tokens={tokens}
@@ -249,6 +255,25 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
             : EMPTY_STRING_ARRAY;
           const ancestorTransformsKey =
             ancestorTransforms.length === 0 ? '' : ancestorTransforms.join('\0');
+          const hasPersistentAncestor = Boolean(
+            node.parentId && hasPersistentTransformInChain(node, nodeById),
+          );
+          let ancestorPersistentKey = '';
+          if (hasPersistentAncestor && node.parentId) {
+            const parts: string[] = [];
+            const seen = new Set<string>([node.id]);
+            let cur = nodeById.get(node.parentId);
+            while (cur && !seen.has(cur.id)) {
+              seen.add(cur.id);
+              if (hasPersistentVisualTransform(cur) || cur.customPivot) {
+                parts.push(
+                  `${cur.id}:${cur.x},${cur.y},${cur.width},${cur.height},${cur.scaleX ?? 1},${cur.scaleY ?? 1},${cur.visualOffset?.x ?? 0},${cur.visualOffset?.y ?? 0},${cur.customPivot?.x ?? ''},${cur.customPivot?.y ?? ''},${cur.rotation ?? 0}`,
+                );
+              }
+              cur = cur.parentId ? nodeById.get(cur.parentId) : undefined;
+            }
+            ancestorPersistentKey = parts.join('|');
+          }
           const isComponentInstance = node.type === 'component-instance';
           const needsAssets = isComponentInstance || node.type === 'image';
           const relevantOverrides =
@@ -263,6 +288,8 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
               maskIds={maskIds}
               frameIds={frameIds}
               ancestorTransformsKey={ancestorTransformsKey}
+              ancestorPersistentKey={ancestorPersistentKey}
+              nodeById={hasPersistentAncestor ? nodeById : undefined}
               maskPrefix={maskPrefix}
               components={isComponentInstance ? (components as ComponentDefinition[]) : EMPTY_COMPONENTS}
               componentById={isComponentInstance ? componentById : EMPTY_COMPONENT_MAP}

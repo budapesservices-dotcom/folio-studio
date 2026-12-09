@@ -619,7 +619,7 @@ export function CanvasInteractiveOverlays({
               assetById={assetById}
               tokens={designTokens}
               nodeOverrides={nodeOverrides}
-            />
+             nodeById={canvasNodeById}/>
           ))}
         </g>
       )}

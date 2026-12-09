@@ -522,7 +522,7 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
     60_000,
   );
   it(
-    'interacts with the live FOLIO Preact UI (Layers + SVG Artboard + Inspector Reference Origin + IndexedDB) for a 1:4 Composition-Scaled Stack parent and child',
+    'interacts with the live FOLIO Preact UI (Layers + SVG Artboard + Scale Tool Handle + Inspector Reference Origin + IndexedDB) for a 1:4 Composition-Scaled Stack parent with Rect, Frame, and Component children',
     async () => {
       const browserAvailability = getBrowserAvailability(chromium);
       if (!chromium || typeof WebSocket === 'undefined') {
@@ -549,17 +549,69 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
       writeFileSync(fixturePath, '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
 
       let browser;
-      const waitForApp = async (expr, desc, timeout = 30000) => {
-        await browser.evaluate(
-          'new Promise((resolve,reject)=>{const d=Date.now()+' +
-            timeout +
-            ';const c=()=>{let ok=false;try{ok=Boolean(' +
-            expr +
-            ');}catch(e){reject(e);return;}if(ok)resolve(true);else if(Date.now()>=d)reject(new Error("Timeout: "+' +
-            JSON.stringify(desc) +
-            '));else setTimeout(c,40);};c();})',
-        );
+      const waitForCondition = async (predicateFn, args, desc, timeout = 30000) => {
+        const expr = `new Promise((resolve, reject) => {
+          const deadline = Date.now() + ${Number(timeout)};
+          const args = ${JSON.stringify(args)};
+          const check = () => {
+            let ok = false;
+            try {
+              ok = Boolean((${predicateFn.toString()})(...args));
+            } catch (err) {
+              reject(err);
+              return;
+            }
+            if (ok) resolve(true);
+            else if (Date.now() >= deadline) reject(new Error('Timeout: ' + ${JSON.stringify(desc)}));
+            else setTimeout(check, 40);
+          };
+          check();
+        })`;
+        await browser.evaluate(expr);
       };
+
+      const waitForSelector = (selector, desc, timeout = 30000) =>
+        waitForCondition((sel) => Boolean(document.querySelector(sel)), [selector], desc, timeout);
+
+      const measureArtboardRects = (ids) =>
+        browser.evaluate(`((nodeIds) => {
+          const svg = document.querySelector('svg.artboard');
+          const sRect = svg?.getBoundingClientRect() || { left: 0, top: 0 };
+          const out = {};
+          for (const id of nodeIds) {
+            const el = document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]');
+            const r = el?.getBoundingClientRect();
+            if (!r || r.width <= 0 || r.height <= 0) {
+              throw new Error('Expected rendered SVG element with non-zero bounds for ' + id);
+            }
+            out[id] = {
+              left: r.left - sRect.left,
+              top: r.top - sRect.top,
+              width: r.width,
+              height: r.height,
+            };
+          }
+          return out;
+        })(${JSON.stringify(ids)})`);
+
+      const readPersistedNodes = () =>
+        browser.evaluate(`(async () => {
+          const open = indexedDB.open('folio-studio');
+          const db = await new Promise((resolve, reject) => {
+            open.onsuccess = () => resolve(open.result);
+            open.onerror = () => reject(open.error);
+          });
+          const tx = db.transaction('projects', 'readonly');
+          const all = await new Promise((resolve, reject) => {
+            const req = tx.objectStore('projects').getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => reject(req.error);
+          });
+          db.close();
+          const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
+          const page = root?.pages?.find((p) => p.id === root.activePageId);
+          return page?.document?.nodes || [];
+        })()`);
 
       try {
         for (let i = 0; i < 100; i += 1) {
@@ -589,25 +641,44 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           storageTypes: 'all',
         });
         await browser.navigate(origin);
-        await waitForApp(
-          'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false"',
+        await waitForCondition(
+          () => document.querySelector('.app-shell')?.getAttribute('aria-busy') === 'false',
+          [],
           'initial FOLIO App hydration',
         );
-        await waitForApp(
-          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+        await waitForCondition(
+          () => Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved')),
+          [],
           'initial autosave ready',
         );
 
-        // Seed an unscaled 800x400 Stack Frame + 280x200 child into IndexedDB first so we measure
-        // actual 1:4 scale shrinking in real UI (not pre-baked scale) + child stability on origin switch
-        const uiParent = {
+        // Seed an unscaled 640x320 Stack Frame with Rect, nested Frame, and Component instance children
+        const uiBadgeRect = {
+          ...createRectNode(20),
+          id: 'ui-v23-badge-rect',
+          name: 'UI Badge Rect',
+          x: 0,
+          y: 0,
+          width: 120,
+          height: 80,
+          style: { fill: '#10B981', stroke: '#0F172A', strokeWidth: 2, radius: 4 },
+        };
+        const uiBadgeComp = buildComponentDefinitionFromNodes(
+          [uiBadgeRect],
+          [uiBadgeRect.id],
+          'UIV23Badge',
+          { id: 'comp-ui-v23-e2e', now: '2026-01-01T00:00:00.000Z' },
+        );
+        if (!uiBadgeComp) throw new Error('Failed to create UI badge component');
+
+        const uiParentRaw = {
+          ...createFrameNode(21),
           id: 'ui-v23-parent',
-          type: 'frame',
           name: 'UI V23 Scaled Stack',
-          x: 160,
-          y: 140,
-          width: 800,
-          height: 400,
+          x: 80,
+          y: 100,
+          width: 640,
+          height: 320,
           rotation: 0,
           transformOrigin: 'top-left',
           opacity: 1,
@@ -622,30 +693,70 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
             wrap: 'nowrap',
             justifyContent: 'start',
             alignItems: 'start',
-            gap: 40,
-            padding: { top: 40, right: 40, bottom: 40, left: 40 },
+            gap: 24,
+            padding: { top: 24, right: 24, bottom: 24, left: 24 },
           },
         };
-        const uiChild = {
+        const uiChildRectRaw = {
+          ...createRectNode(22),
           id: 'ui-v23-child',
-          type: 'rect',
           name: 'UI V23 Flow Child',
-          parentId: 'ui-v23-parent',
-          x: 200,
-          y: 180,
-          width: 280,
-          height: 200,
+          parentId: uiParentRaw.id,
+          x: 0,
+          y: 0,
+          width: 160,
+          height: 120,
           rotation: 0,
-          visualOffset: { x: 20, y: 10 },
+          visualOffset: { x: 16, y: 8 },
           opacity: 1,
           visible: true,
           locked: false,
           onCanvas: true,
           style: { fill: '#2563EB', stroke: '#0F172A', strokeWidth: 2, radius: 6 },
         };
+        const uiChildFrameRaw = {
+          ...createFrameNode(23),
+          id: 'ui-v23-child-frame',
+          name: 'UI V23 Child Frame',
+          parentId: uiParentRaw.id,
+          x: 0,
+          y: 0,
+          width: 160,
+          height: 120,
+          rotation: 0,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          onCanvas: true,
+          clipContent: true,
+          style: { fill: '#F59E0B', stroke: '#0F172A', strokeWidth: 2, radius: 6 },
+        };
+        const uiChildCompRaw = {
+          ...createComponentInstance(uiBadgeComp, 0, 0, 'ui-v23-child-comp'),
+          name: 'UI V23 Component Child',
+          parentId: uiParentRaw.id,
+          width: 120,
+          height: 80,
+          onCanvas: true,
+        };
+
+        const seededNodes = applyAutoLayoutToNodes([
+          uiParentRaw,
+          uiChildRectRaw,
+          uiChildFrameRaw,
+          uiChildCompRaw,
+        ]);
+        const uiParent = seededNodes.find((n) => n.id === uiParentRaw.id);
+        const trackedUiIds = [
+          uiParentRaw.id,
+          uiChildRectRaw.id,
+          uiChildFrameRaw.id,
+          uiChildCompRaw.id,
+        ];
 
         await browser.evaluate(`(async () => {
-          const nodes = ${JSON.stringify([uiParent, uiChild])};
+          const nodes = ${JSON.stringify(seededNodes)};
+          const badgeComp = ${JSON.stringify(uiBadgeComp)};
           const open = indexedDB.open('folio-studio');
           const db = await new Promise((resolve, reject) => {
             open.onsuccess = () => resolve(open.result);
@@ -659,8 +770,10 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
             req.onerror = () => reject(req.error);
           });
           const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
+          const existingComps = Array.isArray(root.components) ? root.components.filter((c) => c.id !== badgeComp.id) : [];
           const updated = {
             ...root,
+            components: [...existingComps, badgeComp],
             pages: root.pages.map((p) => (p.id === root.activePageId ? { ...p, document: { ...p.document, nodes } } : p)),
           };
           store.put(updated);
@@ -669,135 +782,201 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
         })()`);
 
         await browser.navigate(origin);
-        await waitForApp(
-          'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false" && Boolean(document.querySelector("svg.artboard [data-node-id=\"ui-v23-parent\"]"))',
-          'reloaded FOLIO UI with V2.3 parent & child',
+        await waitForCondition(
+          (ids) =>
+            document.querySelector('.app-shell')?.getAttribute('aria-busy') === 'false' &&
+            ids.every((id) => Boolean(document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]'))),
+          [trackedUiIds],
+          'reloaded FOLIO UI with V2.3 parent & all children',
         );
 
         // 1. Measure baseline 1:1 rendered SVG bounding boxes on the Canvas
-        const rectsInitial = await browser.evaluate(`(() => {
-          const p = document.querySelector('svg.artboard [data-node-id="ui-v23-parent"]')?.getBoundingClientRect();
-          const c = document.querySelector('svg.artboard [data-node-id="ui-v23-child"]')?.getBoundingClientRect();
-          if (!p || !c) throw new Error('Expected parent and child SVG elements on artboard');
-          return {
-            parent: { left: p.left, top: p.top, width: p.width, height: p.height },
-            child: { left: c.left, top: c.top, width: c.width, height: c.height },
-          };
-        })()`);
+        const rectsInitial = await measureArtboardRects(trackedUiIds);
 
-        // Activate Scale tool ('k') in UI and scale parent to 0.25x around top-left pivot (160, 140)
-        await browser.evaluate(`(() => {
-          const scaleBtn = document.querySelector('button[data-tool="scale"], button[aria-label*="Scale"]');
-          if (scaleBtn) scaleBtn.click();
-          else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
-        })()`);
-        await delay(100);
-
-        const artboardMetric = await browser.evaluate(`(() => {
-          const svg = document.querySelector('svg.artboard');
-          const r = svg.getBoundingClientRect();
-          const vb = svg.viewBox.baseVal;
-          const sx = r.width / (vb && vb.width ? vb.width : r.width);
-          const sy = r.height / (vb && vb.height ? vb.height : r.height);
-          return { left: r.left, top: r.top, sx, sy };
-        })()`);
-
-        const pStartX = artboardMetric.left + (uiParent.x + uiParent.width) * artboardMetric.sx;
-        const pStartY = artboardMetric.top + (uiParent.y + uiParent.height) * artboardMetric.sy;
-        const pEndX = artboardMetric.left + (uiParent.x + uiParent.width * 0.25) * artboardMetric.sx;
-        const pEndY = artboardMetric.top + (uiParent.y + uiParent.height * 0.25) * artboardMetric.sy;
-
-        await browser.evaluate(`(() => {
-          const svg = document.querySelector('svg.artboard');
-          svg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: ${pStartX}, clientY: ${pStartY} }));
-          svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, button: 0, pointerId: 1, clientX: ${pEndX}, clientY: ${pEndY} }));
-          svg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, clientX: ${pEndX}, clientY: ${pEndY} }));
-        })()`);
-        await delay(200);
-
-        const readPersistedNodes = () => browser.evaluate(`(async () => {
-          const open = indexedDB.open('folio-studio');
-          const db = await new Promise((resolve, reject) => {
-            open.onsuccess = () => resolve(open.result);
-            open.onerror = () => reject(open.error);
-          });
-          const tx = db.transaction('projects', 'readonly');
-          const all = await new Promise((resolve, reject) => {
-            const req = tx.objectStore('projects').getAll();
-            req.onsuccess = () => resolve(req.result || []);
-            req.onerror = () => reject(req.error);
-          });
-          db.close();
-          const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
-          const page = root?.pages?.find((p) => p.id === root.activePageId);
-          return page?.document?.nodes || [];
-        })()`);
-
-        const nodesAfterScale = await readPersistedNodes();
-        const scaledUiParent = nodesAfterScale.find((n) => n.id === 'ui-v23-parent');
-        expect(scaledUiParent?.scaleX).toBeCloseTo(0.25, 2);
-        expect(scaledUiParent?.scaleY).toBeCloseTo(0.25, 2);
-
-        // Measure real rendered SVG bounding boxes after 1:4 scale: actual rendered size shrinks to ~0.25x!
-        const rectsScaled = await browser.evaluate(`(() => {
-          const p = document.querySelector('svg.artboard [data-node-id="ui-v23-parent"]')?.getBoundingClientRect();
-          const c = document.querySelector('svg.artboard [data-node-id="ui-v23-child"]')?.getBoundingClientRect();
-          if (!p || !c) throw new Error('Expected parent and child SVG elements after 1:4 scale');
-          return {
-            parent: { left: p.left, top: p.top, width: p.width, height: p.height },
-            child: { left: c.left, top: c.top, width: c.width, height: c.height },
-          };
-        })()`);
-        expect(rectsScaled.parent.width / rectsInitial.parent.width).toBeCloseTo(0.25, 2);
-        expect(rectsScaled.parent.height / rectsInitial.parent.height).toBeCloseTo(0.25, 2);
-        expect(rectsScaled.child.width / rectsInitial.child.width).toBeCloseTo(0.25, 2);
-        expect(rectsScaled.child.height / rectsInitial.child.height).toBeCloseTo(0.25, 2);
-
-        // 2. Select scaled parent in Layers panel and switch Reference Origin to Bottom-Right in Inspector UI
-        await browser.evaluate(`(() => {
-          const row = Array.from(document.querySelectorAll('.layer-row')).find((r) =>
-            (r.getAttribute('title') || '').includes('(ui-v23-parent)'),
-          );
-          if (!row) throw new Error('ui-v23-parent layer row not found');
-          row.click();
-        })()`);
-        await waitForApp(
-          'Boolean(document.querySelector(".transform-origin-dot[title*=\"Bottom-Right\"]"))',
-          'Inspector Reference Origin selector visible for scaled parent',
+        // 2. Select parent FIRST via Layers panel, then verify active selection & resize handle
+        await waitForCondition(
+          (parentId) =>
+            Array.from(document.querySelectorAll('.layer-row')).some((r) =>
+              (r.getAttribute('title') || '').includes('(' + parentId + ')'),
+            ),
+          [uiParent.id],
+          'parent layer row visible in Layers panel',
         );
-        await browser.click('.transform-origin-dot[title*="Bottom-Right"]');
+        await browser.evaluate(`((parentId) => {
+          const row = Array.from(document.querySelectorAll('.layer-row')).find((r) =>
+            (r.getAttribute('title') || '').includes('(' + parentId + ')'),
+          );
+          if (!row) throw new Error('Layer row not found for ' + parentId);
+          row.click();
+        })(${JSON.stringify(uiParent.id)})`);
 
-        // Wait for IndexedDB persistence
-        const deadline = Date.now() + 12000;
-        let persistedParent = null;
-        while (Date.now() < deadline) {
+        await waitForCondition(
+          (parentId) =>
+            Boolean(document.querySelector('svg.artboard [data-resize-handle="se"]')) &&
+            Array.from(document.querySelectorAll('.layer-row.selected')).some((r) =>
+              (r.getAttribute('title') || '').includes('(' + parentId + ')'),
+            ),
+          [uiParent.id],
+          'parent selected in Layers and resize handles mounted on artboard',
+        );
+
+        // 3. Activate Scale Tool via ToolRail flyout (Select group -> Scale item) and verify SE scale handle
+        await waitForSelector(
+          '[data-testid="tool-rack-btn-select"]',
+          'Select tool group trigger in ToolRail',
+        );
+        await browser.click('[data-testid="tool-rack-btn-select"]');
+        await waitForSelector(
+          '[data-testid="tool-rack-item-scale"]',
+          'Scale tool item inside Select ToolRail flyout',
+        );
+        await browser.click('[data-testid="tool-rack-item-scale"]');
+        await waitForSelector(
+          'svg.artboard [data-resize-handle="se"].is-scale',
+          'Scale Tool active with SE scale handle on selected parent',
+        );
+
+        // 4. Locate real SE scale handle screen coordinates & compute exact 1:4 drag target via SVG screen CTM
+        const dragPoints = await browser.evaluate(`((targetSvg) => {
+          const svg = document.querySelector('svg.artboard');
+          const handle = document.querySelector('svg.artboard [data-resize-handle="se"].is-scale');
+          if (!svg || !handle) throw new Error('Expected artboard SVG and SE scale handle');
+          const scrollArea = svg.closest('.canvas-scroll-area') || svg.parentElement;
+          if (scrollArea) {
+            const hRect0 = handle.getBoundingClientRect();
+            const sRect = scrollArea.getBoundingClientRect();
+            if (hRect0.right > sRect.right - 24 || hRect0.left < sRect.left + 24) {
+              scrollArea.scrollLeft += (hRect0.left + hRect0.width / 2) - (sRect.left + sRect.width / 2);
+            }
+            if (hRect0.bottom > sRect.bottom - 24 || hRect0.top < sRect.top + 24) {
+              scrollArea.scrollTop += (hRect0.top + hRect0.height / 2) - (sRect.top + sRect.height / 2);
+            }
+          }
+          const hRect = handle.getBoundingClientRect();
+          const startX = hRect.left + hRect.width / 2;
+          const startY = hRect.top + hRect.height / 2;
+          const hitEl = document.elementFromPoint(startX, startY);
+          const hitHandle = hitEl?.closest('[data-resize-handle]')?.getAttribute('data-resize-handle') ?? null;
+          const ctm = svg.getScreenCTM();
+          if (!ctm) throw new Error('SVG getScreenCTM() unavailable');
+          const pt = svg.createSVGPoint();
+          pt.x = targetSvg.x;
+          pt.y = targetSvg.y;
+          const endScreen = pt.matrixTransform(ctm);
+          return {
+            startX,
+            startY,
+            endX: endScreen.x,
+            endY: endScreen.y,
+            hitHandle,
+          };
+        })(${JSON.stringify({
+          x: uiParent.x + uiParent.width * 0.25,
+          y: uiParent.y + uiParent.height * 0.25,
+        })})`);
+
+        expect(dragPoints.hitHandle, 'SE scale handle must be directly hit-testable under pointer').toBe('se');
+
+        // Perform real Chromium CDP mouse drag on the SE scale handle
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: dragPoints.startX,
+          y: dragPoints.startY,
+          button: 'none',
+          buttons: 0,
+        });
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          x: dragPoints.startX,
+          y: dragPoints.startY,
+          button: 'left',
+          buttons: 1,
+          clickCount: 1,
+        });
+        const steps = 8;
+        for (let step = 1; step <= steps; step += 1) {
+          const t = step / steps;
+          await browser.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved',
+            x: dragPoints.startX + (dragPoints.endX - dragPoints.startX) * t,
+            y: dragPoints.startY + (dragPoints.endY - dragPoints.startY) * t,
+            button: 'left',
+            buttons: 1,
+          });
+          await delay(20);
+        }
+        await browser.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          x: dragPoints.endX,
+          y: dragPoints.endY,
+          button: 'left',
+          buttons: 0,
+          clickCount: 1,
+        });
+
+        // 5. Poll IndexedDB until autosave persists scaleX/scaleY = 0.25 (no fixed 200ms sleep)
+        const scaleDeadline = Date.now() + 12000;
+        let scaledUiParent = null;
+        while (Date.now() < scaleDeadline) {
           const curNodes = await readPersistedNodes();
-          persistedParent = curNodes.find((n) => n.id === 'ui-v23-parent') || null;
+          scaledUiParent = curNodes.find((n) => n.id === uiParent.id) || null;
+          if (
+            scaledUiParent &&
+            Math.abs((scaledUiParent.scaleX ?? 1) - 0.25) <= 0.02 &&
+            Math.abs((scaledUiParent.scaleY ?? 1) - 0.25) <= 0.02
+          ) {
+            break;
+          }
+          await delay(80);
+        }
+        expect(
+          scaledUiParent?.scaleX,
+          `Persisted scaleX after Scale Tool drag (last node: ${JSON.stringify(scaledUiParent)})`,
+        ).toBeCloseTo(0.25, 2);
+        expect(
+          scaledUiParent?.scaleY,
+          `Persisted scaleY after Scale Tool drag (last node: ${JSON.stringify(scaledUiParent)})`,
+        ).toBeCloseTo(0.25, 2);
+
+        // 6. Verify real rendered SVG bounding boxes shrink to ~0.25x for parent AND all children
+        await browser.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+        const rectsScaled = await measureArtboardRects(trackedUiIds);
+        for (const id of trackedUiIds) {
+          expect(rectsScaled[id].width / rectsInitial[id].width, `${id} width ratio after 1:4 scale`).toBeCloseTo(0.25, 2);
+          expect(rectsScaled[id].height / rectsInitial[id].height, `${id} height ratio after 1:4 scale`).toBeCloseTo(0.25, 2);
+        }
+
+        // 7. Switch Reference Origin to Bottom-Right in Inspector UI using safe selector polling
+        const bottomRightSelector = '.transform-origin-dot[title*="Bottom-Right"]';
+        await waitForSelector(
+          bottomRightSelector,
+          'Inspector Reference Origin Bottom-Right selector visible for scaled parent',
+        );
+        await browser.click(bottomRightSelector);
+
+        // Wait for IndexedDB persistence of transformOrigin = 'bottom-right'
+        const originDeadline = Date.now() + 12000;
+        let persistedParent = null;
+        while (Date.now() < originDeadline) {
+          const curNodes = await readPersistedNodes();
+          persistedParent = curNodes.find((n) => n.id === uiParent.id) || null;
           if (persistedParent?.transformOrigin === 'bottom-right') break;
-          await delay(100);
+          await delay(80);
         }
         expect(persistedParent?.transformOrigin).toBe('bottom-right');
         expect(persistedParent?.scaleX).toBeCloseTo(0.25, 2);
         expect(persistedParent?.scaleY).toBeCloseTo(0.25, 2);
 
-        // 3. Zero visual jump (< 1px) on BOTH parent AND child live Canvas SVG after origin switch!
-        await delay(120);
-        const rectsAfter = await browser.evaluate(`(() => {
-          const p = document.querySelector('svg.artboard [data-node-id="ui-v23-parent"]')?.getBoundingClientRect();
-          const c = document.querySelector('svg.artboard [data-node-id="ui-v23-child"]')?.getBoundingClientRect();
-          return {
-            parent: { left: p.left, top: p.top, width: p.width, height: p.height },
-            child: { left: c.left, top: c.top, width: c.width, height: c.height },
-          };
-        })()`);
-        expect(Math.abs(rectsAfter.parent.left - rectsScaled.parent.left)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.parent.top - rectsScaled.parent.top)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.parent.width - rectsScaled.parent.width)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.parent.height - rectsScaled.parent.height)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.child.left - rectsScaled.child.left)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.child.top - rectsScaled.child.top)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.child.width - rectsScaled.child.width)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.child.height - rectsScaled.child.height)).toBeLessThan(1);
+        // 8. Zero visual jump (< 1px) on parent AND ALL children after Reference Origin switch
+        await browser.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+        const rectsAfter = await measureArtboardRects(trackedUiIds);
+        for (const id of trackedUiIds) {
+          expect(Math.abs(rectsAfter[id].left - rectsScaled[id].left), `${id} left drift after origin switch`).toBeLessThan(1);
+          expect(Math.abs(rectsAfter[id].top - rectsScaled[id].top), `${id} top drift after origin switch`).toBeLessThan(1);
+          expect(Math.abs(rectsAfter[id].width - rectsScaled[id].width), `${id} width drift after origin switch`).toBeLessThan(1);
+          expect(Math.abs(rectsAfter[id].height - rectsScaled[id].height), `${id} height drift after origin switch`).toBeLessThan(1);
+        }
       } finally {
         await browser?.close();
         await server.close();
