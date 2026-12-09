@@ -1,3 +1,4 @@
+import { computeResizeArtboardToContent } from './canvasViewState';
 import type { AssetReference, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
 import type { CanvasContextMenuActions } from '../../engines/canvas/Canvas';
 import type { EditorTarget } from '../editorContext';
@@ -209,6 +210,26 @@ export function WorkspaceSecondaryWindowsHost({
               ? T
               : never,
           });
+        }}
+        onResizeToContent={() => {
+          const doc = componentCanvasDocument ?? componentDocument;
+          if (!doc) return;
+          const plan = computeResizeArtboardToContent(doc, {
+            components: project.components,
+            margin: 24,
+          });
+          if (!plan) return;
+          if (plan.offsetX !== 0 || plan.offsetY !== 0) {
+            componentCommandClient.transformNodes(plan.nodes, 'Resize component artboard to content');
+          }
+          const res = componentCommandClient.setDocumentSize(
+            plan.width,
+            plan.height,
+            'Resize component artboard to content',
+          );
+          if (res.status === 'applied') {
+            windows.centerComponentCanvasView(plan.width, plan.height);
+          }
         }}
         onMinimize={() => {
           windows.setComponentCanvasMinimized(true);

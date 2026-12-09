@@ -1,3 +1,4 @@
+import { computeTextVisualBounds } from '../../core/document/typography';
 import type {
   AssetReference,
   ComponentDefinition,
@@ -190,7 +191,19 @@ export function ShapeContourOverlay({
                 />
               </g>
             )}
-            {(node.type === 'text' || node.type === 'component-instance') && (
+            {node.type === 'text' && (() => {
+              const tb = computeTextVisualBounds(node);
+              return (
+                <rect
+                  class={`canvas-selection-contour${drawModeClass}`}
+                  x={tb.x}
+                  y={tb.y}
+                  width={Math.max(1, tb.width)}
+                  height={Math.max(1, tb.height)}
+                />
+              );
+            })()}
+            {node.type === 'component-instance' && (
               <rect
                 class={`canvas-selection-contour${drawModeClass}`}
                 x={node.x}

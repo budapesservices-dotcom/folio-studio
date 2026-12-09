@@ -1885,3 +1885,334 @@ export function applyShapeBuilderAction(
   }
   return resultNodes;
 }
+
+
+export interface ArrowGeometryHead {
+  readonly kind: 'start' | 'end';
+  readonly tip: Point2D;
+  readonly baseCenter: Point2D;
+  readonly wingLeft: Point2D;
+  readonly wingRight: Point2D;
+  readonly pointsAttr: string;
+  readonly size: number;
+}
+
+export interface ResolvedArrowPathGeometry {
+  readonly shaftPoints: VectorAnchorPoint[];
+  readonly shaftD: string;
+  readonly heads: readonly ArrowGeometryHead[];
+  readonly arrowSize: number;
+}
+
+export function computeArrowheadSize(strokeWidth: number | undefined): number {
+  return Math.max(10, Math.min(28, (strokeWidth || 2) * 3.8));
+}
+
+function lerpPoint2D(a: Point2D, b: Point2D, t: number): Point2D {
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  };
+}
+
+function evalCubicBezierPoint(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, t: number): Point2D {
+  const mt = 1 - t;
+  const mt2 = mt * mt;
+  const t2 = t * t;
+  return {
+    x: mt2 * mt * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * p3.x,
+    y: mt2 * mt * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * p3.y,
+  };
+}
+
+function isSegmentCurved(a: VectorAnchorPoint, b: VectorAnchorPoint): boolean {
+  return Boolean(a.handleOut || b.handleIn);
+}
+
+function measureSegmentLength(a: VectorAnchorPoint, b: VectorAnchorPoint, steps = 32): number {
+  if (!isSegmentCurved(a, b)) {
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  const p1 = a.handleOut ?? a;
+  const p2 = b.handleIn ?? b;
+  let total = 0;
+  let prev: Point2D = a;
+  for (let i = 1; i <= steps; i += 1) {
+    const cur = evalCubicBezierPoint(a, p1, p2, b, i / steps);
+    total += Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    prev = cur;
+  }
+  return total;
+}
+
+function findCubicTAtDistanceFromStart(
+  p0: Point2D,
+  p1: Point2D,
+  p2: Point2D,
+  p3: Point2D,
+  targetDist: number,
+  steps = 32,
+): number {
+  if (targetDist <= 0) return 0;
+  let acc = 0;
+  let prev = p0;
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    const cur = evalCubicBezierPoint(p0, p1, p2, p3, t);
+    const seg = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    if (acc + seg >= targetDist && seg > EPS) {
+      const frac = (targetDist - acc) / seg;
+      return (i - 1 + frac) / steps;
+    }
+    acc += seg;
+    prev = cur;
+  }
+  return 1;
+}
+
+function splitCubicSegmentAtT(
+  a: VectorAnchorPoint,
+  b: VectorAnchorPoint,
+  t: number,
+): {
+  readonly leftStart: VectorAnchorPoint;
+  readonly mid: VectorAnchorPoint;
+  readonly rightEnd: VectorAnchorPoint;
+} {
+  if (!isSegmentCurved(a, b)) {
+    const pt = lerpPoint2D(a, b, t);
+    return {
+      leftStart: { ...a },
+      mid: {
+        id: `${a.id}-trim`,
+        x: roundCoord(pt.x),
+        y: roundCoord(pt.y),
+        pointType: 'corner',
+      },
+      rightEnd: { ...b },
+    };
+  }
+  const p1 = a.handleOut ?? a;
+  const p2 = b.handleIn ?? b;
+  const q0 = lerpPoint2D(a, p1, t);
+  const q1 = lerpPoint2D(p1, p2, t);
+  const q2 = lerpPoint2D(p2, b, t);
+  const r0 = lerpPoint2D(q0, q1, t);
+  const r1 = lerpPoint2D(q1, q2, t);
+  const s = lerpPoint2D(r0, r1, t);
+  return {
+    leftStart: {
+      ...a,
+      handleOut: { x: roundCoord(q0.x), y: roundCoord(q0.y) },
+    },
+    mid: {
+      id: `${a.id}-trim`,
+      x: roundCoord(s.x),
+      y: roundCoord(s.y),
+      pointType: 'corner',
+      handleIn: { x: roundCoord(r0.x), y: roundCoord(r0.y) },
+      handleOut: { x: roundCoord(r1.x), y: roundCoord(r1.y) },
+    },
+    rightEnd: {
+      ...b,
+      handleIn: { x: roundCoord(q2.x), y: roundCoord(q2.y) },
+    },
+  };
+}
+
+function trimOpenPathFromEnd(points: readonly VectorAnchorPoint[], trimDist: number): VectorAnchorPoint[] {
+  if (points.length < 2 || trimDist <= EPS) return points.map((p) => ({ ...p }));
+  let remaining = trimDist;
+  const out = points.map((p) => ({ ...p }));
+  while (out.length >= 2) {
+    const a = out[out.length - 2];
+    const b = out[out.length - 1];
+    const segLen = measureSegmentLength(a, b);
+    if (segLen <= remaining + EPS) {
+      remaining -= segLen;
+      out.pop();
+      if (out.length > 0) {
+        delete out[out.length - 1].handleOut;
+      }
+      if (remaining <= EPS) break;
+    } else {
+      const distFromA = Math.max(0, segLen - remaining);
+      const t = isSegmentCurved(a, b)
+        ? findCubicTAtDistanceFromStart(a, a.handleOut ?? a, b.handleIn ?? b, b, distFromA)
+        : distFromA / segLen;
+      const split = splitCubicSegmentAtT(a, b, t);
+      out[out.length - 2] = split.leftStart;
+      const newEnd: VectorAnchorPoint = {
+        ...split.mid,
+        id: b.id,
+      };
+      delete newEnd.handleOut;
+      out[out.length - 1] = newEnd;
+      break;
+    }
+  }
+  return out.length >= 2 ? out : [];
+}
+
+function trimOpenPathFromStart(points: readonly VectorAnchorPoint[], trimDist: number): VectorAnchorPoint[] {
+  if (points.length < 2 || trimDist <= EPS) return points.map((p) => ({ ...p }));
+  let remaining = trimDist;
+  const out = points.map((p) => ({ ...p }));
+  while (out.length >= 2) {
+    const a = out[0];
+    const b = out[1];
+    const segLen = measureSegmentLength(a, b);
+    if (segLen <= remaining + EPS) {
+      remaining -= segLen;
+      out.shift();
+      if (out.length > 0) {
+        delete out[0].handleIn;
+      }
+      if (remaining <= EPS) break;
+    } else {
+      const t = isSegmentCurved(a, b)
+        ? findCubicTAtDistanceFromStart(a, a.handleOut ?? a, b.handleIn ?? b, b, remaining)
+        : remaining / segLen;
+      const split = splitCubicSegmentAtT(a, b, t);
+      const newStart: VectorAnchorPoint = {
+        ...split.mid,
+        id: a.id,
+      };
+      delete newStart.handleIn;
+      out[0] = newStart;
+      out[1] = split.rightEnd;
+      break;
+    }
+  }
+  return out.length >= 2 ? out : [];
+}
+
+function resolveArrowTangentRef(
+  tip: VectorAnchorPoint,
+  neighbor: VectorAnchorPoint,
+  tipHandle: VectorPointHandle | undefined,
+  neighborHandle: VectorPointHandle | undefined,
+): Point2D {
+  if (tipHandle && Math.hypot(tip.x - tipHandle.x, tip.y - tipHandle.y) > 0.001) {
+    return tipHandle;
+  }
+  if (neighborHandle && Math.hypot(tip.x - neighborHandle.x, tip.y - neighborHandle.y) > 0.001) {
+    return neighborHandle;
+  }
+  return neighbor;
+}
+
+function buildArrowHeadGeometry(
+  kind: 'start' | 'end',
+  tip: Point2D,
+  from: Point2D,
+  size: number,
+): ArrowGeometryHead | null {
+  const dx = tip.x - from.x;
+  const dy = tip.y - from.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.001) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const baseCenter: Point2D = {
+    x: roundCoord(tip.x - ux * size),
+    y: roundCoord(tip.y - uy * size),
+  };
+  const wing = size * 0.48;
+  const wingLeft: Point2D = {
+    x: roundCoord(baseCenter.x + px * wing),
+    y: roundCoord(baseCenter.y + py * wing),
+  };
+  const wingRight: Point2D = {
+    x: roundCoord(baseCenter.x - px * wing),
+    y: roundCoord(baseCenter.y - py * wing),
+  };
+  const tipPt: Point2D = { x: roundCoord(tip.x), y: roundCoord(tip.y) };
+  return {
+    kind,
+    tip: tipPt,
+    baseCenter,
+    wingLeft,
+    wingRight,
+    pointsAttr: `${tipPt.x},${tipPt.y} ${wingLeft.x},${wingLeft.y} ${wingRight.x},${wingRight.y}`,
+    size,
+  };
+}
+
+/**
+ * Separates an open arrow path into a trimmed shaft (ending cleanly at each arrowhead's
+ * base instead of piercing through the triangle) and standalone arrowhead polygon geometry.
+ */
+export function resolveArrowPathGeometry(
+  points: readonly VectorAnchorPoint[],
+  closed: boolean,
+  options: {
+    readonly arrowStart?: boolean;
+    readonly arrowEnd?: boolean;
+    readonly strokeWidth?: number;
+    readonly subpaths?: readonly VectorSubpath[];
+  },
+): ResolvedArrowPathGeometry {
+  const hasStart = !closed && points.length >= 2 && Boolean(options.arrowStart);
+  const hasEnd = !closed && points.length >= 2 && Boolean(options.arrowEnd);
+  if (!hasStart && !hasEnd) {
+    const shaftPoints = points.map((p) => ({ ...p }));
+    return {
+      shaftPoints,
+      shaftD: serializePathPointsToSvgD(shaftPoints, closed, options.subpaths),
+      heads: [],
+      arrowSize: 0,
+    };
+  }
+
+  const arrowSize = computeArrowheadSize(options.strokeWidth);
+  const heads: ArrowGeometryHead[] = [];
+
+  if (hasEnd) {
+    const tip = points[points.length - 1];
+    const prev = points[points.length - 2];
+    const ref = resolveArrowTangentRef(tip, prev, tip.handleIn, prev.handleOut);
+    const head = buildArrowHeadGeometry('end', tip, ref, arrowSize);
+    if (head) heads.push(head);
+  }
+  if (hasStart) {
+    const tip = points[0];
+    const next = points[1];
+    const ref = resolveArrowTangentRef(tip, next, tip.handleOut, next.handleIn);
+    const head = buildArrowHeadGeometry('start', tip, ref, arrowSize);
+    if (head) heads.push(head);
+  }
+
+  let totalLen = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    totalLen += measureSegmentLength(points[i], points[i + 1]);
+  }
+  const requiredTrim = (hasStart ? arrowSize : 0) + (hasEnd ? arrowSize : 0);
+
+  let shaftPoints: VectorAnchorPoint[];
+  if (totalLen <= requiredTrim + 0.05) {
+    shaftPoints = [];
+  } else {
+    shaftPoints = points.map((p) => ({ ...p }));
+    if (hasEnd) {
+      shaftPoints = trimOpenPathFromEnd(shaftPoints, arrowSize);
+    }
+    if (hasStart && shaftPoints.length >= 2) {
+      shaftPoints = trimOpenPathFromStart(shaftPoints, arrowSize);
+    }
+  }
+
+  const shaftD =
+    shaftPoints.length >= 2
+      ? serializePathPointsToSvgD(shaftPoints, false, options.subpaths)
+      : '';
+
+  return {
+    shaftPoints,
+    shaftD,
+    heads,
+    arrowSize,
+  };
+}

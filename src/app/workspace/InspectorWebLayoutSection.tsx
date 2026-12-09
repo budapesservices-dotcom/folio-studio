@@ -94,6 +94,9 @@ export function InspectorWebLayoutSection({
       padding: patch.padding ? { ...base.padding, ...patch.padding } : { ...base.padding },
     };
     onUpdateSelected({ layout: next });
+    if (next.mode !== 'none') {
+      onApplyAutoLayout(selectedNode.id);
+    }
   };
 
   const updateLayoutMode = (mode: LayoutMode) => {
@@ -108,6 +111,7 @@ export function InspectorWebLayoutSection({
       });
     } else {
       onUpdateSelected({ layout: createDefaultAutoLayout(mode) });
+      onApplyAutoLayout(selectedNode.id);
     }
   };
 

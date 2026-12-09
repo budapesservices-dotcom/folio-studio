@@ -25,7 +25,7 @@ import {
   serializeNodeSvgStyleDefs,
 } from '../core/document/styling';
 import { getSvgTextAnchorAndX, wrapTextLines } from '../core/document/typography';
-import { serializePathPointsToSvgD } from '../core/document/vector';
+import { serializePathPointsToSvgD, resolveArrowPathGeometry } from '../core/document/vector';
 import {
   extractAssetBinaryBytesSync,
   resolvePortableAssetUrl,
@@ -214,47 +214,27 @@ function formatRotationTransform(node: Pick<DesignNode, 'x' | 'y' | 'width' | 'h
   return ` transform="rotate(${node.rotation} ${cx} ${cy})"`;
 }
 
-function buildArrowheadPolygon(
-  tip: { x: number; y: number },
-  from: { x: number; y: number },
-  size: number,
+function serializeArrowheads(
+  node: PathNode,
+  mask: boolean,
+  maskFill = '#fff',
+  precomputedHeads?: ReturnType<typeof resolveArrowPathGeometry>['heads'],
 ): string {
-  const dx = tip.x - from.x;
-  const dy = tip.y - from.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 0.001) return '';
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-  const backX = tip.x - ux * size;
-  const backY = tip.y - uy * size;
-  const wing = size * 0.48;
-  return `${tip.x},${tip.y} ${backX + px * wing},${backY + py * wing} ${backX - px * wing},${backY - py * wing}`;
-}
-
-function serializeArrowheads(node: PathNode, mask: boolean, maskFill = '#fff'): string {
   if (node.closed || node.points.length < 2) return '';
   if (!node.style.arrowStart && !node.style.arrowEnd) return '';
   const color = mask
     ? maskFill
     : (node.style.stroke !== 'none' && node.style.stroke !== '#00000000' ? node.style.stroke : node.style.fill);
   if (!color || color === 'none') return '';
-  const size = Math.max(10, Math.min(28, (node.style.strokeWidth || 2) * 3.8));
-  const parts: string[] = [];
-  if (node.style.arrowEnd) {
-    const tip = node.points[node.points.length - 1];
-    const prev = tip.handleIn ?? node.points[node.points.length - 2];
-    const pts = buildArrowheadPolygon(tip, prev, size);
-    if (pts) parts.push(`<polygon points="${escapeXml(pts)}" fill="${escapeXml(color)}" />`);
-  }
-  if (node.style.arrowStart) {
-    const tip = node.points[0];
-    const next = tip.handleOut ?? node.points[1];
-    const pts = buildArrowheadPolygon(tip, next, size);
-    if (pts) parts.push(`<polygon points="${escapeXml(pts)}" fill="${escapeXml(color)}" />`);
-  }
-  return parts.join('');
+  const heads = precomputedHeads ?? resolveArrowPathGeometry(node.points, node.closed, {
+    arrowStart: node.style.arrowStart,
+    arrowEnd: node.style.arrowEnd,
+    strokeWidth: node.style.strokeWidth,
+    subpaths: node.subpaths,
+  }).heads;
+  return heads
+    .map((head) => `<polygon points="${escapeXml(head.pointsAttr)}" fill="${escapeXml(color)}" />`)
+    .join('');
 }
 
 function serializePaintFillAttr(

@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createEllipseNode,
+  createFrameNode,
+  createLineNode,
+  createPolygonNode,
+  createRectNode,
+  createStarNode,
+  createTextNode,
+  createTriangleNode,
+} from '../src/core/document/factory';
+import { CURATED_FONT_FAMILIES } from '../src/core/document/fonts';
+import { computeTextVisualBounds, measureTextLineWidth } from '../src/core/document/typography';
+import { DEFAULT_CANVAS_TOOL_OPTIONS } from '../src/core/tools/operationContract/types';
+
+describe('Batch 2 Audit — Default Colors, Typography, Weights & Visual Contour', () => {
+  it('defaults basic shapes, text, and drawing tools to #000000 while keeping Frame neutral', () => {
+    expect(createRectNode(0).style.fill).toBe('#000000');
+    expect(createEllipseNode(0).style.fill).toBe('#000000');
+    expect(createTriangleNode(0, 0, 100, 100).style.fill).toBe('#000000');
+    expect(createPolygonNode(0, 0, 100, 100).style.fill).toBe('#000000');
+    expect(createStarNode(0, 0, 100, 100).style.fill).toBe('#000000');
+    expect(createLineNode(0, 0, 100, 0, { arrowEnd: true }).style.stroke).toBe('#000000');
+    expect(createTextNode(0).style.fill).toBe('#000000');
+
+    expect(DEFAULT_CANVAS_TOOL_OPTIONS.fillColor).toBe('#000000');
+    expect(DEFAULT_CANVAS_TOOL_OPTIONS.strokeColor).toBe('#000000');
+    expect(DEFAULT_CANVAS_TOOL_OPTIONS.brushColor).toBe('#000000');
+    expect(DEFAULT_CANVAS_TOOL_OPTIONS.paintBucketColor).toBe('#000000');
+
+    // Frame stays neutral container
+    expect(createFrameNode().style.fill).toBe('#FFFFFF');
+  });
+
+  it('creates Text nodes with Inter, Medium size, Regular weight, Center/Middle align, and tight intrinsic bounds', () => {
+    const t = createTextNode(0);
+    expect(t.style.fontFamily).toContain('Inter');
+    expect(t.style.fontSize).toBe(24);
+    expect(t.style.fontWeight).toBe(400);
+    expect(t.style.textAlign).toBe('center');
+    expect(t.style.verticalAlign).toBe('middle');
+    expect(t.width).toBeLessThan(300);
+    expect(t.height).toBeLessThan(60);
+  });
+
+  it('registers weight 300 on Inter and distinguishes 300 / 400 / 500 in fallback width metrics', () => {
+    const inter = CURATED_FONT_FAMILIES.find((f) => f.family === 'Inter');
+    expect(inter?.weights).toContain(300);
+    expect(inter?.weights).toContain(400);
+    expect(inter?.weights).toContain(500);
+
+    const w300 = measureTextLineWidth('Typography Weight Check', {
+      fontSize: 24,
+      fontFamily: 'Inter, system-ui, sans-serif',
+      fontWeight: 300,
+      letterSpacing: 0,
+    });
+    const w400 = measureTextLineWidth('Typography Weight Check', {
+      fontSize: 24,
+      fontFamily: 'Inter, system-ui, sans-serif',
+      fontWeight: 400,
+      letterSpacing: 0,
+    });
+    const w500 = measureTextLineWidth('Typography Weight Check', {
+      fontSize: 24,
+      fontFamily: 'Inter, system-ui, sans-serif',
+      fontWeight: 500,
+      letterSpacing: 0,
+    });
+    expect(w300).toBeLessThan(w400);
+    expect(w400).toBeLessThan(w500);
+  });
+
+  it('hugs visible centered/middle text inside an oversized box via computeTextVisualBounds', () => {
+    const t = {
+      ...createTextNode(0),
+      x: 100,
+      y: 200,
+      width: 560,
+      height: 160,
+      text: 'Hi',
+    };
+    const bounds = computeTextVisualBounds(t);
+    expect(bounds.width).toBeLessThan(100);
+    expect(bounds.height).toBeLessThan(50);
+    // Centered horizontally and vertically inside 560x160 box
+    expect(bounds.x + bounds.width / 2).toBeCloseTo(100 + 280, 0);
+    expect(bounds.y + bounds.height / 2).toBeGreaterThan(240);
+    expect(bounds.y + bounds.height / 2).toBeLessThan(320);
+  });
+});

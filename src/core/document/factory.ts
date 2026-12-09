@@ -1,3 +1,4 @@
+import { measureTextIntrinsicBounds } from './typography';
 import {
   FOLIO_FORMAT,
   FOLIO_FORMAT_VERSION,
@@ -46,7 +47,7 @@ export function createRectNode(index = 0): RectNode {
   return {
     ...baseNode('Rectangle', 300 + index * 22, 250 + index * 18, 280, 180),
     type: 'rect',
-    style: { fill: '#8B7CF6', stroke: '#00000000', strokeWidth: 0, radius: 18 },
+    style: { fill: '#000000', stroke: '#00000000', strokeWidth: 0, radius: 18 },
   };
 }
 
@@ -80,7 +81,7 @@ export function createTriangleNode(x: number, y: number, width: number, height: 
     pathKind: 'triangle',
     shapeMeta: { kind: 'triangle' },
     style: {
-      fill: '#5AC4A8',
+      fill: '#000000',
       stroke: '#00000000',
       strokeWidth: 0,
       strokeLinecap: 'round',
@@ -102,7 +103,7 @@ export function createPolygonNode(x: number, y: number, width: number, height: n
     pathKind: 'polygon',
     shapeMeta: { kind: 'polygon', sides: safeSides },
     style: {
-      fill: '#6E8EFB',
+      fill: '#000000',
       stroke: '#00000000',
       strokeWidth: 0,
       strokeLinecap: 'round',
@@ -132,7 +133,7 @@ export function createStarNode(
     pathKind: 'star',
     shapeMeta: { kind: 'star', spikes: safeSpikes, innerRatio: safeRatio },
     style: {
-      fill: '#F2B56B',
+      fill: '#000000',
       stroke: '#00000000',
       strokeWidth: 0,
       strokeLinecap: 'round',
@@ -159,7 +160,7 @@ export function createLineNode(
     pathKind: arrowEnd ? 'arrow' : 'line',
     style: {
       fill: 'none',
-      stroke: options.stroke ?? '#20212A',
+      stroke: options.stroke ?? '#000000',
       strokeWidth: options.strokeWidth ?? 3,
       strokeLinecap: 'round',
       strokeLinejoin: 'round',
@@ -195,8 +196,8 @@ export function createVectorPathNode(
     closed,
     pathKind: options.pathKind ?? 'pen',
     style: {
-      fill: options.fill ?? (closed ? '#8B7CF6' : 'none'),
-      stroke: options.stroke ?? '#20212A',
+      fill: options.fill ?? (closed ? '#000000' : 'none'),
+      stroke: options.stroke ?? '#000000',
       strokeWidth: options.strokeWidth ?? (closed ? 0 : 3),
       strokeLinecap: options.strokeLinecap ?? 'round',
       strokeLinejoin: options.strokeLinejoin ?? 'round',
@@ -210,23 +211,37 @@ export function createEllipseNode(index = 0): EllipseNode {
   return {
     ...baseNode('Ellipse', 340 + index * 22, 280 + index * 18, 220, 220),
     type: 'ellipse',
-    style: { fill: '#F29C78', stroke: '#00000000', strokeWidth: 0 },
+    style: { fill: '#000000', stroke: '#00000000', strokeWidth: 0 },
   };
 }
 
 export function createTextNode(index = 0): TextNode {
+  const text = 'New Text';
+  const style: TextNode['style'] = {
+    fontFamily: 'Inter, system-ui, sans-serif',
+    fontSize: 24,
+    fontWeight: 400,
+    lineHeight: 1.25,
+    letterSpacing: 0,
+    fill: '#000000',
+    textAlign: 'center',
+    verticalAlign: 'middle',
+  };
+  const intrinsic = measureTextIntrinsicBounds(text, {
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    lineHeight: style.lineHeight,
+    letterSpacing: style.letterSpacing,
+    textWrap: 'nowrap',
+  });
+  const width = Math.max(24, Math.ceil(intrinsic.width));
+  const height = Math.max(24, Math.ceil(intrinsic.height));
   return {
-    ...baseNode('Text', 260 + index * 18, 320 + index * 18, 560, 100),
+    ...baseNode('Text', 280 + index * 20, 220 + index * 16, width, height),
     type: 'text',
-    text: 'Your next idea starts here',
-    style: {
-      fill: '#20212A',
-      fontSize: 54,
-      fontFamily: 'Arial, sans-serif',
-      fontWeight: 600,
-      letterSpacing: -1.5,
-      lineHeight: 1.12,
-    },
+    text,
+    style,
   };
 }
 

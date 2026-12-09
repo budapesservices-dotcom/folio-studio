@@ -250,10 +250,24 @@ export function planAutoLayoutConstruction(
         });
 
   // Ambiguous Freeform or Root Overlay fallback: do NOT force a broken Flex/Grid structure.
-  if (inferred && (inferred.kind === 'freeform' || inferred.kind === 'overlay')) {
-    const alreadyPreservedStructured =
-      existingLayout?.structuredOrigin === 'overlay' ||
-      existingLayout?.structuredOrigin === 'freeform';
+  const inferredFallback =
+    inferred && (inferred.kind === 'freeform' || inferred.kind === 'overlay') ? inferred : null;
+  const alreadyPreservedStructured =
+    existingLayout?.structuredOrigin === 'overlay' ||
+    existingLayout?.structuredOrigin === 'freeform';
+  const effectiveFallbackKind: 'freeform' | 'overlay' | null =
+    inferredFallback
+      ? inferredFallback.kind
+      : !inferred && alreadyPreservedStructured && outOfFlowNodes.length > 0
+        ? (existingLayout!.structuredOrigin as 'overlay' | 'freeform')
+        : null;
+  if (effectiveFallbackKind) {
+    const fallbackReason =
+      inferredFallback?.reason ??
+      (effectiveFallbackKind === 'overlay'
+        ? 'Overlay composition already preserved as Freeform.'
+        : 'Freeform composition already preserved.');
+    const fallbackConfidence = inferredFallback?.confidence ?? 1;
     const baseInspection = inspectAutoLayoutConstruction(
       container,
       visibleDirectChildren,
@@ -265,21 +279,21 @@ export function planAutoLayoutConstruction(
       ...baseInspection,
       status: 'BLOCKED' as const,
       passed: false,
-      warnings: [...baseInspection.warnings, inferred.reason],
-      blockingReasons: [...baseInspection.blockingReasons, inferred.reason],
+      warnings: [...baseInspection.warnings, fallbackReason],
+      blockingReasons: [...baseInspection.blockingReasons, fallbackReason],
       summaryText:
-        inferred.kind === 'overlay'
-          ? `Overlay composition preserved as Freeform · ${inferred.reason}`
-          : `Ambiguous layout kept as Freeform · ${inferred.reason}`,
+        effectiveFallbackKind === 'overlay'
+          ? `Overlay composition preserved as Freeform · ${fallbackReason}`
+          : `Ambiguous layout kept as Freeform · ${fallbackReason}`,
     };
 
     return {
       containerId,
       rootMode: 'none',
-      inferredKind: inferred.kind,
-      confidence: inferred.confidence,
+      inferredKind: effectiveFallbackKind,
+      confidence: fallbackConfidence,
       ...(alreadyPreservedStructured ? { isAlreadyStructured: true } : {}),
-      fallbackReason: inferred.reason,
+      fallbackReason: fallbackReason,
       rootDirection: existingLayout?.direction ?? 'column',
       rootGap: existingLayout?.gap ?? 0,
       rootPadding: basePadding,
@@ -291,7 +305,7 @@ export function planAutoLayoutConstruction(
           id: container.id,
           name: container.name,
           mode: 'none',
-          structureKind: inferred.kind,
+          structureKind: effectiveFallbackKind,
           direction: existingLayout?.direction ?? 'column',
           gap: 0,
           padding: basePadding,

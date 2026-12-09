@@ -1,3 +1,5 @@
+import { resolveNodeEffectiveSvgTransform } from './transformUtils';
+import { computeTextVerticalOffset, wrapTextLines } from '../../core/document/typography';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import type { JSX } from 'preact';
@@ -1260,12 +1262,37 @@ export function Canvas({
             />
           )}
 
-          {inlineEditNode && inlineTextEdit && (
+          {inlineEditNode && inlineTextEdit && (() => {
+            const draftLines = wrapTextLines(inlineTextEdit.draft, {
+              maxWidth: inlineEditNode.width,
+              fontSize: inlineEditNode.style.fontSize,
+              fontFamily: inlineEditNode.style.fontFamily,
+              fontWeight: inlineEditNode.style.fontWeight,
+              letterSpacing: inlineEditNode.style.letterSpacing,
+              textWrap: inlineEditNode.style.textWrap,
+              textTransform: inlineEditNode.style.textTransform,
+            });
+            const editVertOffset = computeTextVerticalOffset(
+              inlineEditNode.height,
+              draftLines.length,
+              inlineEditNode.style.fontSize,
+              inlineEditNode.style.lineHeight,
+              inlineEditNode.style.verticalAlign,
+            );
+            const { svgTransform: editTransform } = resolveNodeEffectiveSvgTransform(
+              inlineEditNode,
+              nodeOverrides,
+              '',
+              sceneNodeById,
+            );
+            return (
+            <g transform={editTransform}>
             <foreignObject
-              x={inlineEditNode.x - 4}
-              y={inlineEditNode.y - 4}
-              width={Math.max(180, inlineEditNode.width + 44)}
-              height={Math.max(44, inlineEditNode.height + 28)}
+              x={inlineEditNode.x}
+              y={inlineEditNode.y}
+              width={Math.max(24, inlineEditNode.width)}
+              height={Math.max(24, inlineEditNode.height)}
+              style={{ overflow: 'visible' }}
             >
               <textarea
                 ref={inlineTextInputRef}
@@ -1276,6 +1303,10 @@ export function Canvas({
                   fontFamily: inlineEditNode.style.fontFamily,
                   fontWeight: String(inlineEditNode.style.fontWeight),
                   lineHeight: String(inlineEditNode.style.lineHeight),
+                  letterSpacing: inlineEditNode.style.letterSpacing ? `${inlineEditNode.style.letterSpacing}px` : undefined,
+                  textAlign: inlineEditNode.style.textAlign ?? 'left',
+                  textTransform: inlineEditNode.style.textTransform ?? 'none',
+                  paddingTop: `${editVertOffset}px`,
                   color: inlineEditNode.style.fill,
                 }}
                 onInput={(event) => {
@@ -1297,7 +1328,9 @@ export function Canvas({
                 }}
               />
             </foreignObject>
-          )}
+            </g>
+            );
+          })()}
         </svg>
         </div>
         {workspace === 'main' && onUpdateDocumentHeight && (

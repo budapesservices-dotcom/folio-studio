@@ -1,3 +1,4 @@
+import { resolveArrowPathGeometry } from '../../../core/document/vector';
 /**
  * 512x512 LRU Tile Cache & Faithful Canvas2D Rich-Artwork Rasterizer.
  *
@@ -446,33 +447,6 @@ function traceSubpath(
   if (closed) ctx.closePath();
 }
 
-function drawArrowhead(
-  ctx: CanvasRenderingContext2D,
-  tip: { x: number; y: number },
-  from: { x: number; y: number },
-  size: number,
-  color: string,
-): void {
-  const dx = tip.x - from.x;
-  const dy = tip.y - from.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 0.001) return;
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-  const backX = tip.x - ux * size;
-  const backY = tip.y - uy * size;
-  const wing = size * 0.48;
-  ctx.beginPath();
-  ctx.moveTo(tip.x, tip.y);
-  ctx.lineTo(backX + px * wing, backY + py * wing);
-  ctx.lineTo(backX - px * wing, backY - py * wing);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-}
-
 function renderRectOrFrameNode(ctx: CanvasRenderingContext2D, node: RectNode | FrameNode): void {
   const radius = node.style.radius ?? 0;
   const fills = getVisibleFillPaints(node);
@@ -574,10 +548,19 @@ function renderPathNode(ctx: CanvasRenderingContext2D, node: PathNode): void {
   }
   ctx.globalAlpha = baseAlpha;
 
+  const arrowGeom =
+    !node.closed && node.points.length >= 2 && (node.style.arrowStart || node.style.arrowEnd)
+      ? resolveArrowPathGeometry(node.points, node.closed, {
+          arrowStart: node.style.arrowStart,
+          arrowEnd: node.style.arrowEnd,
+          strokeWidth: node.style.strokeWidth,
+          subpaths: node.subpaths,
+        })
+      : null;
+
   if (node.style.strokeWidth > 0 && node.style.stroke && node.style.stroke !== 'none') {
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
-    buildPath();
     ctx.strokeStyle = sanitizeStyleColor(node.style.stroke);
     ctx.lineWidth = node.style.strokeWidth;
     ctx.lineCap = node.style.strokeLinecap ?? 'round';
@@ -589,37 +572,53 @@ function renderPathNode(ctx: CanvasRenderingContext2D, node: PathNode): void {
         .filter((v) => Number.isFinite(v) && v >= 0);
       if (dashes.length > 0) ctx.setLineDash(dashes);
     }
-    ctx.stroke();
+    if (arrowGeom) {
+      if (arrowGeom.shaftPoints.length >= 2) {
+        const pts = arrowGeom.shaftPoints;
+        ctx.beginPath();
+        ctx.moveTo(node.x + pts[0].x, node.y + pts[0].y);
+        for (let i = 1; i < pts.length; i += 1) {
+          const prev = pts[i - 1];
+          const curr = pts[i];
+          if (prev.handleOut || curr.handleIn) {
+            const c1 = prev.handleOut ?? prev;
+            const c2 = curr.handleIn ?? curr;
+            ctx.bezierCurveTo(
+              node.x + c1.x,
+              node.y + c1.y,
+              node.x + c2.x,
+              node.y + c2.y,
+              node.x + curr.x,
+              node.y + curr.y,
+            );
+          } else {
+            ctx.lineTo(node.x + curr.x, node.y + curr.y);
+          }
+        }
+        ctx.stroke();
+      }
+    } else {
+      buildPath();
+      ctx.stroke();
+    }
     ctx.setLineDash([]);
   }
 
-  if (!node.closed && node.points.length >= 2 && (node.style.arrowStart || node.style.arrowEnd)) {
+  if (arrowGeom && arrowGeom.heads.length > 0) {
     const color =
       node.style.stroke && node.style.stroke !== 'none'
         ? sanitizeStyleColor(node.style.stroke)
         : sanitizeStyleColor(node.style.fill);
-    const size = Math.max(10, Math.min(28, (node.style.strokeWidth || 2) * 3.8));
-    if (node.style.arrowEnd) {
-      const tip = node.points[node.points.length - 1];
-      const prev = tip.handleIn ?? node.points[node.points.length - 2];
-      drawArrowhead(
-        ctx,
-        { x: node.x + tip.x, y: node.y + tip.y },
-        { x: node.x + prev.x, y: node.y + prev.y },
-        size,
-        color,
-      );
-    }
-    if (node.style.arrowStart) {
-      const tip = node.points[0];
-      const next = tip.handleOut ?? node.points[1];
-      drawArrowhead(
-        ctx,
-        { x: node.x + tip.x, y: node.y + tip.y },
-        { x: node.x + next.x, y: node.y + next.y },
-        size,
-        color,
-      );
+    if (color && color !== 'none') {
+      ctx.fillStyle = color;
+      for (const head of arrowGeom.heads) {
+        ctx.beginPath();
+        ctx.moveTo(node.x + head.tip.x, node.y + head.tip.y);
+        ctx.lineTo(node.x + head.wingLeft.x, node.y + head.wingLeft.y);
+        ctx.lineTo(node.x + head.wingRight.x, node.y + head.wingRight.y);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
   }
 }

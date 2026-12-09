@@ -31,7 +31,7 @@ import {
   sanitizeStyleColor,
 } from '../../core/document/styling';
 import { computeTextVerticalOffset, getSvgTextAnchorAndX, wrapTextLines } from '../../core/document/typography';
-import { buildRoundedRectSvgPath, serializePathPointsToSvgD } from '../../core/document/vector';
+import { buildRoundedRectSvgPath, serializePathPointsToSvgD, resolveArrowPathGeometry } from '../../core/document/vector';
 import {
   computeContourTrimIntervals,
   getNodeContourLengths,
@@ -153,45 +153,30 @@ function hasCustomImageFocalPosition(node: ImageNode): boolean {
   );
 }
 
-function buildArrowheadPolygon(
-  tip: { x: number; y: number },
-  from: { x: number; y: number },
-  size: number,
-): string {
-  const dx = tip.x - from.x;
-  const dy = tip.y - from.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 0.001) return '';
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-  const backX = tip.x - ux * size;
-  const backY = tip.y - uy * size;
-  const wing = size * 0.48;
-  return `${tip.x},${tip.y} ${backX + px * wing},${backY + py * wing} ${backX - px * wing},${backY - py * wing}`;
-}
-
-function renderPathArrowheads(node: PathNode, mask: boolean, maskFill = '#fff') {
+function renderPathArrowheads(
+  node: PathNode,
+  mask: boolean,
+  maskFill = '#fff',
+  precomputedHeads?: ReturnType<typeof resolveArrowPathGeometry>['heads'],
+) {
   if (node.closed || node.points.length < 2) return null;
   if (!node.style.arrowStart && !node.style.arrowEnd) return null;
   const color = mask ? maskFill : (node.style.stroke !== 'none' && node.style.stroke !== '#00000000' ? node.style.stroke : node.style.fill);
   if (!color || color === 'none') return null;
-  const size = Math.max(10, Math.min(28, (node.style.strokeWidth || 2) * 3.8));
-  const arrows = [];
-  if (node.style.arrowEnd) {
-    const tip = node.points[node.points.length - 1];
-    const prev = tip.handleIn ?? node.points[node.points.length - 2];
-    const pts = buildArrowheadPolygon(tip, prev, size);
-    if (pts) arrows.push(<polygon key="arrow-end" points={pts} fill={color} />);
-  }
-  if (node.style.arrowStart) {
-    const tip = node.points[0];
-    const next = tip.handleOut ?? node.points[1];
-    const pts = buildArrowheadPolygon(tip, next, size);
-    if (pts) arrows.push(<polygon key="arrow-start" points={pts} fill={color} />);
-  }
-  return arrows.length > 0 ? <>{arrows}</> : null;
+  const heads = precomputedHeads ?? resolveArrowPathGeometry(node.points, node.closed, {
+    arrowStart: node.style.arrowStart,
+    arrowEnd: node.style.arrowEnd,
+    strokeWidth: node.style.strokeWidth,
+    subpaths: node.subpaths,
+  }).heads;
+  if (heads.length === 0) return null;
+  return (
+    <>
+      {heads.map((head) => (
+        <polygon key={`arrow-${head.kind}`} data-arrow-head={head.kind} points={head.pointsAttr} fill={color} />
+      ))}
+    </>
+  );
 }
 
 function resolveFillAttribute(
@@ -891,7 +876,17 @@ export function NodeShape({
         );
       })()}
       {node.type === 'path' && (() => {
-        const pathD = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+        const fullPathD = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+        const arrowGeometry =
+          !node.closed && (node.style.arrowStart || node.style.arrowEnd)
+            ? resolveArrowPathGeometry(node.points, node.closed, {
+                arrowStart: node.style.arrowStart,
+                arrowEnd: node.style.arrowEnd,
+                strokeWidth: node.style.strokeWidth,
+                subpaths: node.subpaths,
+              })
+            : null;
+        const pathD = arrowGeometry ? arrowGeometry.shaftD : fullPathD;
         const fills = getVisibleFillPaints(node);
         const sw = node.style.strokeWidth;
         const strokeAlign = node.style.strokeAlign ?? 'center';
@@ -938,6 +933,7 @@ export function NodeShape({
                 );
               })()
             : (
+              pathD ? (
               <path
                 d={pathD}
                 fill="none"
@@ -948,13 +944,14 @@ export function NodeShape({
                 stroke-dasharray={node.style.strokeDasharray || undefined}
                 clip-path={insideClipAttr}
               />
+              ) : null
             )
           : null;
         return (
           <g transform={`translate(${node.x} ${node.y})`}>
             {!mask && !node.closed && (
               <path
-                d={pathD}
+                d={fullPathD}
                 fill="none"
                 stroke="transparent"
                 stroke-width={Math.max(12, sw + 8)}
@@ -964,6 +961,7 @@ export function NodeShape({
               />
             )}
             {mask || (fills.length <= 1 && !hasMediaFill && !needsSeparateStroke) ? (
+              pathD ? (
               <path
                 d={pathD}
                 fill={
@@ -982,6 +980,7 @@ export function NodeShape({
                 stroke-dasharray={node.style.strokeDasharray || undefined}
                 pointer-events={!mask && node.isContainer ? 'all' : undefined}
               />
+              ) : null
             ) : (
               <>
                 {strokeAlign === 'outside' && strokeEl}
@@ -1011,7 +1010,7 @@ export function NodeShape({
                 {strokeAlign !== 'outside' && strokeEl}
               </>
             )}
-            {renderPathArrowheads(node, mask, maskFill)}
+            {renderPathArrowheads(node, mask, maskFill, arrowGeometry?.heads)}
           </g>
         );
       })()}

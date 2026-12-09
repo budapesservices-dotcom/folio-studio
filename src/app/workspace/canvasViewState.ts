@@ -1,5 +1,6 @@
 import { getActivePage } from '../../core/document/project';
-import type { FolioDocument, FolioProject } from '../../core/document/types';
+import type { DesignNode,
+  FolioDocument, FolioProject } from '../../core/document/types';
 import {
   computeNodesVisualWorldBounds,
   type VisualBoundsOptions,
@@ -196,5 +197,75 @@ export function resolveActiveExportTarget(
   return {
     document: activePage.document,
     name: `${project.metadata.name}-${activePage.name}`,
+  };
+}
+
+
+export interface ComponentArtboardResizePlan {
+  readonly width: number;
+  readonly height: number;
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly nodes: DesignNode[];
+  readonly contentBounds: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+}
+
+/**
+ * Computes a resized Component Canvas artboard (`width` x `height`) tightly fitted around
+ * the visual world bounds of all visible content (respecting rotation, Composition Scale,
+ * visualOffset, customPivot, and nested children) plus a clean margin, and translates all
+ * nodes uniformly so nothing is clipped and all proportions/transforms stay 100% intact.
+ */
+export function computeResizeArtboardToContent(
+  document: Pick<FolioDocument, 'width' | 'height' | 'nodes'> | null | undefined,
+  options: VisualBoundsOptions & {
+    readonly margin?: number;
+    readonly minWidth?: number;
+    readonly minHeight?: number;
+    readonly maxWidth?: number;
+    readonly maxHeight?: number;
+  } = {},
+): ComponentArtboardResizePlan | null {
+  if (!document || !Array.isArray(document.nodes) || document.nodes.length === 0) {
+    return null;
+  }
+  const contentBounds = computeNodesVisualWorldBounds(document.nodes, options);
+  if (!contentBounds) return null;
+
+  const margin = Math.max(0, Math.round(options.margin ?? 24));
+  const minW = Math.max(1, Math.round(options.minWidth ?? 64));
+  const minH = Math.max(1, Math.round(options.minHeight ?? 64));
+  const maxW = Math.max(minW, Math.round(options.maxWidth ?? 8192));
+  const maxH = Math.max(minH, Math.round(options.maxHeight ?? 8192));
+
+  const width = Math.min(maxW, Math.max(minW, Math.ceil(contentBounds.width + margin * 2)));
+  const height = Math.min(maxH, Math.max(minH, Math.ceil(contentBounds.height + margin * 2)));
+
+  const round2 = (v: number) => {
+    const r = Math.round(v * 100) / 100;
+    return Object.is(r, -0) ? 0 : r;
+  };
+
+  const offsetX = round2((width - contentBounds.width) / 2 - contentBounds.x);
+  const offsetY = round2((height - contentBounds.height) / 2 - contentBounds.y);
+
+  const nodes = document.nodes.map((node) => ({
+    ...node,
+    x: round2(node.x + offsetX),
+    y: round2(node.y + offsetY),
+  }));
+
+  return {
+    width,
+    height,
+    offsetX,
+    offsetY,
+    nodes,
+    contentBounds,
   };
 }

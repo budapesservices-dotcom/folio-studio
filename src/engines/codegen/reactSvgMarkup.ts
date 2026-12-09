@@ -10,9 +10,8 @@ import type {
   DesignTokenCollection,
   PathNode,
 } from '../../core/document/types';
-import { serializePathPointsToSvgD } from '../../core/document/vector';
+import { resolveArrowPathGeometry, serializePathPointsToSvgD } from '../../core/document/vector';
 import { resolveTokenCssVar, roundCss } from './compilerSharedUtils';
-import { buildArrowheadPoints } from './inlineSvgCompiler';
 import { escapeTsString } from './reactCompilerUtils';
 import { sanitizeCssValue } from './sanitize';
 
@@ -31,7 +30,16 @@ export function buildInlineJsxSvgLines(
     readonly dynamicFillTransitionExpr?: string;
   },
 ): string[] {
-  const d = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+  const arrowGeom =
+    !node.closed && (node.style.arrowStart || node.style.arrowEnd)
+      ? resolveArrowPathGeometry(node.points, node.closed, {
+          arrowStart: node.style.arrowStart,
+          arrowEnd: node.style.arrowEnd,
+          strokeWidth: node.style.strokeWidth,
+          subpaths: node.subpaths,
+        })
+      : null;
+  const d = arrowGeom ? arrowGeom.shaftD : serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
   const w = Math.max(1, roundCss(node.width));
   const h = Math.max(1, roundCss(node.height));
   const fillVar = resolveTokenCssVar(tokens, node.tokenBindings?.fill);
@@ -144,25 +152,15 @@ export function buildInlineJsxSvgLines(
     if (effectiveFillTransitionExpr) {
       pathAttrs.push(`style={${effectiveFillTransitionExpr} ? { transition: ${effectiveFillTransitionExpr} } : undefined}`);
     }
-    svgLines.push(`${indent}  <path ${pathAttrs.join(' ')} />`);
+    if (d) svgLines.push(`${indent}  <path ${pathAttrs.join(' ')} />`);
   }
 
-  if (!node.closed && node.points.length >= 2 && (node.style.arrowStart || node.style.arrowEnd)) {
+  if (arrowGeom && arrowGeom.heads.length > 0) {
     const arrowColor =
       baseStroke !== 'none' && baseStroke !== '#00000000' ? baseStroke : baseFill;
     if (arrowColor && arrowColor !== 'none') {
-      const size = Math.max(10, Math.min(28, (node.style.strokeWidth || 2) * 3.8));
-      if (node.style.arrowEnd) {
-        const tip = node.points[node.points.length - 1];
-        const prev = tip.handleIn ?? node.points[node.points.length - 2];
-        const pts = buildArrowheadPoints(tip, prev, size);
-        if (pts) svgLines.push(`${indent}  <polygon points=${escapeTsString(pts)} fill=${escapeTsString(arrowColor)} />`);
-      }
-      if (node.style.arrowStart) {
-        const tip = node.points[0];
-        const next = tip.handleOut ?? node.points[1];
-        const pts = buildArrowheadPoints(tip, next, size);
-        if (pts) svgLines.push(`${indent}  <polygon points=${escapeTsString(pts)} fill=${escapeTsString(arrowColor)} />`);
+      for (const head of arrowGeom.heads) {
+        svgLines.push(`${indent}  <polygon points=${escapeTsString(head.pointsAttr)} fill=${escapeTsString(arrowColor)} />`);
       }
     }
   }

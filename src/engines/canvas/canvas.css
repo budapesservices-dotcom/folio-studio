@@ -531,14 +531,19 @@
   width: 100%;
   height: 100%;
   margin: 0;
-  padding: 2px 4px;
-  border: 1.5px solid var(--accent, #4c8dff);
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.94);
+  padding: 0;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   outline: none;
   resize: none;
   overflow: hidden;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  box-shadow: none;
+  caret-color: currentColor;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  appearance: none;
 }
 
 /* On-Canvas Smart Handles (Corner Radius & Star Inner Ratio) */

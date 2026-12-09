@@ -67,7 +67,17 @@ export function measureTextLineWidth(
     return ctx.measureText(text).width + extraSpacing;
   }
   const isMono = /mono|code|courier/i.test(options.fontFamily || '');
-  const weightBoost = options.fontWeight >= 600 ? 1.045 : 1;
+  const resolvedWeight = Math.round(options.fontWeight || 400);
+  const weightBoost =
+    resolvedWeight <= 300
+      ? 0.965
+      : resolvedWeight <= 400
+        ? 1
+        : resolvedWeight <= 500
+          ? 1.024
+          : resolvedWeight <= 600
+            ? 1.048
+            : 1.078;
   let units = 0;
   for (let i = 0; i < text.length; i += 1) {
     units += estimateGlyphFactor(text[i], isMono);
@@ -244,4 +254,87 @@ export function measureTextIntrinsicBounds(
   };
 }
 
+export interface TextVisualBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly lineCount: number;
+}
 
+/**
+ * Computes the tight visual glyph bounding box for a TextNode inside its layout box,
+ * respecting `textAlign`, `verticalAlign`, `fontWeight`, `letterSpacing`, `lineHeight`,
+ * and wrapped lines so selection contours hug the actual visible text instead of empty padding.
+ */
+export function computeTextVisualBounds(node: {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly text: string;
+  readonly style: {
+    readonly fontSize: number;
+    readonly fontFamily: string;
+    readonly fontWeight: number;
+    readonly lineHeight: number;
+    readonly letterSpacing: number;
+    readonly textAlign?: TextAlign;
+    readonly verticalAlign?: 'top' | 'middle' | 'bottom';
+    readonly textWrap?: TextWrapMode;
+    readonly textTransform?: TextTransform;
+  };
+}): TextVisualBounds {
+  const safeFont = Math.max(1, node.style.fontSize || 16);
+  const safeLineHeight = Math.max(0.5, node.style.lineHeight || 1.2);
+  const lines = wrapTextLines(node.text, {
+    maxWidth: node.width,
+    fontSize: safeFont,
+    fontFamily: node.style.fontFamily,
+    fontWeight: node.style.fontWeight,
+    letterSpacing: node.style.letterSpacing,
+    textWrap: node.style.textWrap,
+    textTransform: node.style.textTransform,
+  });
+
+  let maxLineW = 0;
+  for (const line of lines) {
+    maxLineW = Math.max(
+      maxLineW,
+      measureTextLineWidth(line, {
+        fontSize: safeFont,
+        fontFamily: node.style.fontFamily,
+        fontWeight: node.style.fontWeight,
+        letterSpacing: node.style.letterSpacing,
+      }),
+    );
+  }
+  const visualW = Math.max(Math.min(node.width, safeFont * 0.6), Math.min(node.width, Math.ceil(maxLineW)));
+  const contentH = (Math.max(1, lines.length) - 1) * safeFont * safeLineHeight + safeFont * 1.15;
+  const visualH = Math.max(1, Math.min(node.height, Math.ceil(contentH)));
+
+  const align = node.style.textAlign ?? 'left';
+  let visualX = node.x;
+  if (align === 'center') {
+    visualX = node.x + (node.width - visualW) / 2;
+  } else if (align === 'right') {
+    visualX = node.x + (node.width - visualW);
+  }
+
+  const verticalOffset = computeTextVerticalOffset(
+    node.height,
+    lines.length,
+    safeFont,
+    safeLineHeight,
+    node.style.verticalAlign,
+  );
+  const visualY = node.y + verticalOffset;
+
+  return {
+    x: Math.round(visualX * 100) / 100,
+    y: Math.round(visualY * 100) / 100,
+    width: Math.max(1, Math.round(visualW * 100) / 100),
+    height: Math.max(1, Math.round(visualH * 100) / 100),
+    lineCount: lines.length,
+  };
+}

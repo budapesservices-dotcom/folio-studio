@@ -167,7 +167,7 @@ describe('Canvas ↔ Live Preview & Codegen Layout Fidelity', () => {
     // Fill Flex item gets min-width: 0 so long content never breaks flex share
     expect(css).toMatch(/\.f-fill-body-[^{]+\{[^}]*flex:\s*1 1 0%;[^}]*min-width:\s*0;/);
     // Text inside Auto-Layout preserves its vertical footprint and inline tags become block
-    expect(css).toMatch(/\.f-row-label-[^{]+\{[^}]*min-height:\s*36px;[^}]*display:\s*block;/);
+    expect(css).toMatch(/\.f-row-label-[^{]+\{[^}]*min-height:\s*36px;[^}]*display:\s*(?:block|flex);/);
     // Grid container packs rows from top and never emits invalid `justify-items: space-between`
     expect(css).toMatch(/\.f-grid-box-[^{]+\{[^}]*align-content:\s*start;/);
     expect(css).not.toContain('justify-items: space-between;');

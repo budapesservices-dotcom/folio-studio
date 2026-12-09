@@ -243,7 +243,7 @@ describe('Freeform-to-Structured Layout Engine V1 — End-to-End Foundation', ()
       width: 340,
       height: 44,
       text: 'Design freely, ship cleanly',
-      style: { ...baseText.style, fontSize: 28, fontWeight: 700 },
+      style: { ...baseText.style, fontSize: 28, fontWeight: 700, letterSpacing: -1.5, lineHeight: 1.12 },
     };
     const sub1: TextNode = {
       ...baseText,

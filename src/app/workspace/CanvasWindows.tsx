@@ -1036,6 +1036,7 @@ export interface ComponentCanvasWindowProps {
   onZoomChange: (next: number | ((current: number) => number)) => void;
   onResetView?: () => void;
   onFitContent?: () => void;
+  onResizeToContent?: () => void;
   onMinimize: () => void;
   onRestore: () => void;
   onToggleFloating: () => void;
@@ -1118,6 +1119,7 @@ export function ComponentCanvasWindow({
   onZoomChange,
   onResetView,
   onFitContent,
+  onResizeToContent,
   onMinimize,
   onRestore,
   onToggleFloating,
@@ -1328,6 +1330,18 @@ export function ComponentCanvasWindow({
                     onClick={onFitContent}
                   >
                     Fit Content
+                  </button>
+                )}
+                {onResizeToContent && (
+                  <button
+                    type="button"
+                    class="zoom-fit-content-button"
+                    data-testid="component-resize-to-content-btn"
+                    title="Resize component artboard tightly to visible content (with margin)"
+                    aria-label="Resize Artboard to Content"
+                    onClick={onResizeToContent}
+                  >
+                    Resize Artboard
                   </button>
                 )}
               </div>

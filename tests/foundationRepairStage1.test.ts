@@ -1816,7 +1816,7 @@ describe('Stage 1 — Foundation Repair: Atomic Reparenting, Flex Child Normaliz
           width: 560,
           height: 100,
           text: 'Line one of multiline copy\nLine two wraps safely within padding bounds',
-          style: { ...baseText.style, fontSize: 15, lineHeight: 1.35 },
+          style: { ...baseText.style, fontSize: 15, fontWeight: 600, letterSpacing: -1.5, lineHeight: 1.35 },
           layoutChild: { widthMode: 'hug', heightMode: 'hug' },
         };
 
