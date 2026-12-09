@@ -20,7 +20,7 @@ import {
   applyCompositionScaleToNodes,
   computeNodeWorldMatrix,
   transformBoxToWorldAABB,
-  transformPoint2D,
+  applyMatrixToPoint,
 } from '../src/core/transform';
 import { createAnimationClip, evaluateDocumentClipsAtTime } from '../src/engines/animation';
 import { buildLivePreviewHtml, compileFolioProject } from '../src/engines/codegen';
@@ -404,16 +404,16 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
         x: blueAabb500.x + blueAabb500.width / 2,
         y: blueAabb500.y + blueAabb500.height / 2,
       };
-      const redInsideWorld = transformPoint2D(parentMat500, 800, 280);
-      const redClippedOutsideWorld = transformPoint2D(parentMat500, 1040, 280);
+      const redInsideWorld = applyMatrixToPoint(parentMat500, { x: 800, y: 280 });
+      const redClippedOutsideWorld = applyMatrixToPoint(parentMat500, { x: 1040, y: 280 });
 
       // Also verify actual custom pivot point (200 + 800*0.25, 120 + 400*0.5) = (400, 320) stays pinned between t=0 and t=500ms
       const baseById = new Map(page.document.nodes.map((n) => [n.id, n]));
       const parentMat0 = computeNodeWorldMatrix(baseById.get(parentFrame.id), baseById);
       const pivotBaseX = parentFrame.x + parentFrame.width * 0.25;
       const pivotBaseY = parentFrame.y + parentFrame.height * 0.5;
-      const pivotWorld0 = transformPoint2D(parentMat0, pivotBaseX, pivotBaseY);
-      const pivotWorld500 = transformPoint2D(parentMat500, pivotBaseX, pivotBaseY);
+      const pivotWorld0 = applyMatrixToPoint(parentMat0, { x: pivotBaseX, y: pivotBaseY });
+      const pivotWorld500 = applyMatrixToPoint(parentMat500, { x: pivotBaseX, y: pivotBaseY });
       expect(pivotWorld500.x).toBeCloseTo(pivotWorld0.x, 1);
       expect(pivotWorld500.y).toBeCloseTo(pivotWorld0.y, 1);
 
@@ -598,7 +598,8 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           'initial autosave ready',
         );
 
-        // Seed a 1:4 Composition-Scaled Stack Frame + child into IndexedDB and reload real UI
+        // Seed an unscaled 800x400 Stack Frame + 280x200 child into IndexedDB first so we measure
+        // actual 1:4 scale shrinking in real UI (not pre-baked scale) + child stability on origin switch
         const uiParent = {
           id: 'ui-v23-parent',
           type: 'frame',
@@ -608,8 +609,6 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
           width: 800,
           height: 400,
           rotation: 0,
-          scaleX: 0.25,
-          scaleY: 0.25,
           transformOrigin: 'top-left',
           opacity: 1,
           visible: true,
@@ -672,11 +671,11 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
         await browser.navigate(origin);
         await waitForApp(
           'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false" && Boolean(document.querySelector("svg.artboard [data-node-id=\"ui-v23-parent\"]"))',
-          'reloaded FOLIO UI with V2.3 scaled parent & child',
+          'reloaded FOLIO UI with V2.3 parent & child',
         );
 
-        // 1. Measure real rendered SVG bounding boxes on the Canvas: child inherits parent 1:4 scale!
-        const rectsBefore = await browser.evaluate(`(() => {
+        // 1. Measure baseline 1:1 rendered SVG bounding boxes on the Canvas
+        const rectsInitial = await browser.evaluate(`(() => {
           const p = document.querySelector('svg.artboard [data-node-id="ui-v23-parent"]')?.getBoundingClientRect();
           const c = document.querySelector('svg.artboard [data-node-id="ui-v23-child"]')?.getBoundingClientRect();
           if (!p || !c) throw new Error('Expected parent and child SVG elements on artboard');
@@ -685,10 +684,74 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
             child: { left: c.left, top: c.top, width: c.width, height: c.height },
           };
         })()`);
-        // Parent aspect ratio is 800:400 = 2.0; child width ratio vs parent width is 280/800 = 0.35
-        expect(rectsBefore.parent.width / rectsBefore.parent.height).toBeCloseTo(2, 1);
-        expect(rectsBefore.child.width / rectsBefore.parent.width).toBeCloseTo(280 / 800, 1);
-        expect(rectsBefore.child.height / rectsBefore.parent.height).toBeCloseTo(200 / 400, 1);
+
+        // Activate Scale tool ('k') in UI and scale parent to 0.25x around top-left pivot (160, 140)
+        await browser.evaluate(`(() => {
+          const scaleBtn = document.querySelector('button[data-tool="scale"], button[aria-label*="Scale"]');
+          if (scaleBtn) scaleBtn.click();
+          else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+        })()`);
+        await delay(100);
+
+        const artboardMetric = await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          const r = svg.getBoundingClientRect();
+          const vb = svg.viewBox.baseVal;
+          const sx = r.width / (vb && vb.width ? vb.width : r.width);
+          const sy = r.height / (vb && vb.height ? vb.height : r.height);
+          return { left: r.left, top: r.top, sx, sy };
+        })()`);
+
+        const pStartX = artboardMetric.left + (uiParent.x + uiParent.width) * artboardMetric.sx;
+        const pStartY = artboardMetric.top + (uiParent.y + uiParent.height) * artboardMetric.sy;
+        const pEndX = artboardMetric.left + (uiParent.x + uiParent.width * 0.25) * artboardMetric.sx;
+        const pEndY = artboardMetric.top + (uiParent.y + uiParent.height * 0.25) * artboardMetric.sy;
+
+        await browser.evaluate(`(() => {
+          const svg = document.querySelector('svg.artboard');
+          svg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: ${pStartX}, clientY: ${pStartY} }));
+          svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, button: 0, pointerId: 1, clientX: ${pEndX}, clientY: ${pEndY} }));
+          svg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, clientX: ${pEndX}, clientY: ${pEndY} }));
+        })()`);
+        await delay(200);
+
+        const readPersistedNodes = () => browser.evaluate(`(async () => {
+          const open = indexedDB.open('folio-studio');
+          const db = await new Promise((resolve, reject) => {
+            open.onsuccess = () => resolve(open.result);
+            open.onerror = () => reject(open.error);
+          });
+          const tx = db.transaction('projects', 'readonly');
+          const all = await new Promise((resolve, reject) => {
+            const req = tx.objectStore('projects').getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => reject(req.error);
+          });
+          db.close();
+          const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
+          const page = root?.pages?.find((p) => p.id === root.activePageId);
+          return page?.document?.nodes || [];
+        })()`);
+
+        const nodesAfterScale = await readPersistedNodes();
+        const scaledUiParent = nodesAfterScale.find((n) => n.id === 'ui-v23-parent');
+        expect(scaledUiParent?.scaleX).toBeCloseTo(0.25, 2);
+        expect(scaledUiParent?.scaleY).toBeCloseTo(0.25, 2);
+
+        // Measure real rendered SVG bounding boxes after 1:4 scale: actual rendered size shrinks to ~0.25x!
+        const rectsScaled = await browser.evaluate(`(() => {
+          const p = document.querySelector('svg.artboard [data-node-id="ui-v23-parent"]')?.getBoundingClientRect();
+          const c = document.querySelector('svg.artboard [data-node-id="ui-v23-child"]')?.getBoundingClientRect();
+          if (!p || !c) throw new Error('Expected parent and child SVG elements after 1:4 scale');
+          return {
+            parent: { left: p.left, top: p.top, width: p.width, height: p.height },
+            child: { left: c.left, top: c.top, width: c.width, height: c.height },
+          };
+        })()`);
+        expect(rectsScaled.parent.width / rectsInitial.parent.width).toBeCloseTo(0.25, 2);
+        expect(rectsScaled.parent.height / rectsInitial.parent.height).toBeCloseTo(0.25, 2);
+        expect(rectsScaled.child.width / rectsInitial.child.width).toBeCloseTo(0.25, 2);
+        expect(rectsScaled.child.height / rectsInitial.child.height).toBeCloseTo(0.25, 2);
 
         // 2. Select scaled parent in Layers panel and switch Reference Origin to Bottom-Right in Inspector UI
         await browser.evaluate(`(() => {
@@ -708,40 +771,33 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
         const deadline = Date.now() + 12000;
         let persistedParent = null;
         while (Date.now() < deadline) {
-          persistedParent = await browser.evaluate(`(async () => {
-            const open = indexedDB.open('folio-studio');
-            const db = await new Promise((resolve, reject) => {
-              open.onsuccess = () => resolve(open.result);
-              open.onerror = () => reject(open.error);
-            });
-            const tx = db.transaction('projects', 'readonly');
-            const all = await new Promise((resolve, reject) => {
-              const req = tx.objectStore('projects').getAll();
-              req.onsuccess = () => resolve(req.result || []);
-              req.onerror = () => reject(req.error);
-            });
-            db.close();
-            const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
-            const page = root?.pages?.find((p) => p.id === root.activePageId);
-            return page?.document?.nodes?.find((n) => n.id === 'ui-v23-parent') || null;
-          })()`);
+          const curNodes = await readPersistedNodes();
+          persistedParent = curNodes.find((n) => n.id === 'ui-v23-parent') || null;
           if (persistedParent?.transformOrigin === 'bottom-right') break;
           await delay(100);
         }
         expect(persistedParent?.transformOrigin).toBe('bottom-right');
-        expect(persistedParent?.scaleX).toBeCloseTo(0.25, 3);
-        expect(persistedParent?.scaleY).toBeCloseTo(0.25, 3);
+        expect(persistedParent?.scaleX).toBeCloseTo(0.25, 2);
+        expect(persistedParent?.scaleY).toBeCloseTo(0.25, 2);
 
-        // 3. Zero visual jump (< 1px) on the live Canvas SVG after origin switch!
+        // 3. Zero visual jump (< 1px) on BOTH parent AND child live Canvas SVG after origin switch!
         await delay(120);
         const rectsAfter = await browser.evaluate(`(() => {
           const p = document.querySelector('svg.artboard [data-node-id="ui-v23-parent"]')?.getBoundingClientRect();
-          return { left: p.left, top: p.top, width: p.width, height: p.height };
+          const c = document.querySelector('svg.artboard [data-node-id="ui-v23-child"]')?.getBoundingClientRect();
+          return {
+            parent: { left: p.left, top: p.top, width: p.width, height: p.height },
+            child: { left: c.left, top: c.top, width: c.width, height: c.height },
+          };
         })()`);
-        expect(Math.abs(rectsAfter.left - rectsBefore.parent.left)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.top - rectsBefore.parent.top)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.width - rectsBefore.parent.width)).toBeLessThan(1);
-        expect(Math.abs(rectsAfter.height - rectsBefore.parent.height)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.parent.left - rectsScaled.parent.left)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.parent.top - rectsScaled.parent.top)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.parent.width - rectsScaled.parent.width)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.parent.height - rectsScaled.parent.height)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.child.left - rectsScaled.child.left)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.child.top - rectsScaled.child.top)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.child.width - rectsScaled.child.width)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.child.height - rectsScaled.child.height)).toBeLessThan(1);
       } finally {
         await browser?.close();
         await server.close();
