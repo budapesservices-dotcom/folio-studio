@@ -914,10 +914,14 @@ export function NodeShape({
                     {contours.map((contour, cIdx) => {
                       const dash = intervalsToSvgStrokeDash(lengths[cIdx] ?? 0, perContour[cIdx] ?? []);
                       if (!dash.visible) return null;
-                      const contourD = serializePathPointsToSvgD(contour.points, contour.closed);
+                      const useTrimmedArrowShaft = contours.length === 1 && Boolean(arrowGeometry);
+                      const contourD = useTrimmedArrowShaft
+                        ? arrowGeometry!.shaftD
+                        : serializePathPointsToSvgD(contour.points, contour.closed);
                       return (
                         <path
                           key={`${node.id}-trim-c-${cIdx}`}
+                          data-arrow-trimmed-shaft={useTrimmedArrowShaft ? 'true' : undefined}
                           d={contourD}
                           fill="none"
                           stroke={node.style.stroke}

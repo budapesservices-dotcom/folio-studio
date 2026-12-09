@@ -338,7 +338,7 @@ export function ensureStudioGoogleFontsLoaded(families: readonly string[]): stri
 }
 
 /**
- * Lazily loads a bounded batch of Google Fonts (weight 400 & 600) for live previewing
+ * Lazily loads a bounded batch of Google Fonts (Light, Regular, and Medium where available)
  * inside the Inspector Font Browser without bloating the main project font link.
  */
 export function ensureStudioPreviewGoogleFontsLoaded(families: readonly string[]): string | null {
@@ -349,7 +349,8 @@ export function ensureStudioPreviewGoogleFontsLoaded(families: readonly string[]
     if (!entry || seen.has(entry.family)) continue;
     seen.add(entry.family);
     const encodedName = encodeURIComponent(entry.family).replace(/%20/g, '+');
-    const previewWeight = entry.weights.includes(500) ? '400;500' : String(entry.weights[0] ?? 400);
+    const previewWeights = [300,400,500].filter(weight=>entry.weights.includes(weight));
+    const previewWeight = previewWeights.length ? previewWeights.join(';') : String(entry.weights[0] ?? 400);
     queryParts.push(`family=${encodedName}:wght@${previewWeight}`);
     if (queryParts.length >= 28) break;
   }

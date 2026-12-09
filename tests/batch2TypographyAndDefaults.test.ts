@@ -10,11 +10,25 @@ import {
   createTextNode,
   createTriangleNode,
 } from '../src/core/document/factory';
-import { CURATED_FONT_FAMILIES } from '../src/core/document/fonts';
+import { CURATED_FONT_FAMILIES, ensureStudioPreviewGoogleFontsLoaded } from '../src/core/document/fonts';
 import { computeTextVisualBounds, measureTextLineWidth } from '../src/core/document/typography';
 import { DEFAULT_CANVAS_TOOL_OPTIONS } from '../src/core/tools/operationContract/types';
+import { getVisualSelectionBounds } from '../src/engines/canvas/geometry';
 
 describe('Batch 2 Audit — Default Colors, Typography, Weights & Visual Contour', () => {
+  it('uses tight glyph bounds for centered single-text selection and resize handles', () => {
+    const textNode={...createTextNode(0),x:100,y:200,width:560,height:160,text:'Hi'};
+    const visual=computeTextVisualBounds(textNode), selection=getVisualSelectionBounds([textNode]);
+    expect(selection).not.toBeNull();
+    expect(selection).toEqual({x:visual.x,y:visual.y,width:visual.width,height:visual.height});
+    expect(selection!.width).toBeLessThan(100);
+  });
+
+  it('requests Light, Regular and Medium faces for Inter Inspector previews', () => {
+    expect(ensureStudioPreviewGoogleFontsLoaded(['Inter'])).toContain('family=Inter:wght@300;400;500');
+  });
+
+
   it('defaults basic shapes, text, and drawing tools to #000000 while keeping Frame neutral', () => {
     expect(createRectNode(0).style.fill).toBe('#000000');
     expect(createEllipseNode(0).style.fill).toBe('#000000');

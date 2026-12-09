@@ -248,7 +248,11 @@ function buildDrawnNode(
     }
     case 'draw-text': {
       const base = createTextNode(context.document.nodes.length);
-      const fontSize = isCompact ? 20 : Math.max(16, Math.min(72, Math.round(box.height * 0.55)));
+      const fontSize = isClickFallback
+        ? base.style.fontSize
+        : isCompact
+          ? 20
+          : Math.max(16, Math.min(72, Math.round(box.height * 0.55)));
       const textValue = isClickFallback ? 'Type something' : 'Heading text';
       const nextStyle = {
         ...base.style,

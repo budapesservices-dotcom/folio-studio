@@ -1,8 +1,9 @@
-import { computeResizeArtboardToContent } from './canvasViewState';
+import { buildVisualBoundsOptionsFromOverrides, computeResizeArtboardToContent } from './canvasViewState';
 import type { AssetReference, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
+import type { NativeCommandEnvelope } from '../../core/commands/types';
 import type { CanvasContextMenuActions } from '../../engines/canvas/Canvas';
 import type { EditorTarget } from '../editorContext';
-import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
+import { stripUndefinedEntries, type MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { getWindowZIndex, WINDOW_LAYERING } from '../windowManager';
 import { AnimationWorkspaceWindow } from './AnimationWorkspace';
 import { ComponentCanvasWindow, NodeLogicWindow } from './CanvasWindows';
@@ -212,24 +213,34 @@ export function WorkspaceSecondaryWindowsHost({
           });
         }}
         onResizeToContent={() => {
-          const doc = componentCanvasDocument ?? componentDocument;
+          // Never bake an evaluated animation/playhead document into the canonical Component AST.
+          const doc = componentDocument;
           if (!doc) return;
           const plan = computeResizeArtboardToContent(doc, {
-            components: project.components,
+            ...buildVisualBoundsOptionsFromOverrides(componentNodeOverrides, project.components),
             margin: 24,
           });
           if (!plan) return;
+
+          const description = 'Resize component artboard to content';
+          const transactionId = globalThis.crypto?.randomUUID?.() ?? `component-artboard-resize-${Date.now()}`;
+          const target = { kind: 'document' as const, address: componentCommandClient.getActiveAstView().address };
+          const commands: NativeCommandEnvelope<string, unknown>[] = [];
           if (plan.offsetX !== 0 || plan.offsetY !== 0) {
-            componentCommandClient.transformNodes(plan.nodes, 'Resize component artboard to content');
+            // node.update-many accepts at most 200 complete nodes; chunks stay in one atomic transaction.
+            for (let start=0;start<plan.nodes.length;start+=200) {
+              commands.push(componentCommandClient.createEnvelope(
+                'node.update-many', target,
+                { nodes: plan.nodes.slice(start,start+200).map(node=>stripUndefinedEntries(node)) },
+                description, transactionId,
+              ));
+            }
           }
-          const res = componentCommandClient.setDocumentSize(
-            plan.width,
-            plan.height,
-            'Resize component artboard to content',
-          );
-          if (res.status === 'applied') {
-            windows.centerComponentCanvasView(plan.width, plan.height);
-          }
+          commands.push(componentCommandClient.createEnvelope(
+            'document.set-size', target, { width: plan.width, height: plan.height }, description, transactionId,
+          ));
+          const result=componentCommandClient.executeTransaction(commands);
+          if(result.status==='applied')windows.centerComponentCanvasView(plan.width,plan.height);
         }}
         onMinimize={() => {
           windows.setComponentCanvasMinimized(true);

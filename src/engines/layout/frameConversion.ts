@@ -202,7 +202,50 @@ export function inferFreeformFlexPaddingAndAlignment(
   };
 }
 
+interface InferredFreeformGridMetrics {
+  readonly columns: number;
+  readonly columnGap: number;
+  readonly rowGap: number;
+  readonly orderedChildren: readonly DesignNode[];
+}
+
+/** Conservatively recognizes regular 2D grids from actual Freeform child placement. */
+function inferFreeformGridMetrics(children: readonly DesignNode[], tolerancePx = 4): InferredFreeformGridMetrics | null {
+  if (children.length < 4) return null;
+  const sorted = [...children].sort((a,b)=>a.y-b.y || a.x-b.x);
+  const bands: Array<{minY:number;maxY:number;nodes:DesignNode[]}> = [];
+  for (const node of sorted) {
+    const top=node.y, bottom=node.y+node.height;
+    let bestBand:(typeof bands)[number]|null=null, bestOverlap=0;
+    for(const band of bands){
+      const overlap=Math.min(band.maxY,bottom)-Math.max(band.minY,top);
+      const minHeight=Math.max(1,Math.min(band.maxY-band.minY,node.height));
+      if(overlap>=Math.min(6,minHeight*0.35) && overlap>bestOverlap){bestBand=band;bestOverlap=overlap;}
+    }
+    if(bestBand){bestBand.nodes.push(node);bestBand.minY=Math.min(bestBand.minY,top);bestBand.maxY=Math.max(bestBand.maxY,bottom);}
+    else bands.push({minY:top,maxY:bottom,nodes:[node]});
+  }
+  const rows=bands.sort((a,b)=>a.minY-b.minY).map(b=>[...b.nodes].sort((a,c)=>a.x-c.x || a.y-c.y));
+  if(rows.length<2)return null;
+  const columns=Math.max(...rows.map(row=>row.length));
+  if(columns<2 || rows.some((row,i)=>row.length<2 || row.length>columns || (i<rows.length-1 && row.length!==columns)))return null;
+  for(let column=0;column<columns;column+=1){
+    const track=rows.map(row=>row[column]).filter((n):n is DesignNode=>Boolean(n));
+    if(track.length<2)continue;
+    const xs=track.map(n=>n.x),ws=track.map(n=>n.width);
+    if(Math.max(...xs)-Math.min(...xs)>Math.max(4,tolerancePx) ||
+       Math.max(...ws)-Math.min(...ws)>Math.max(4,tolerancePx))return null;
+  }
+  const columnGaps=rows.flatMap(row=>row.slice(1).map((n,i)=>n.x-(row[i].x+row[i].width)));
+  if(columnGaps.some(g=>g < -1) || (columnGaps.length>1 && Math.max(...columnGaps)-Math.min(...columnGaps)>Math.max(6,tolerancePx*1.5)))return null;
+  const rowGaps=rows.slice(1).map((row,i)=>Math.min(...row.map(n=>n.y))-Math.max(...rows[i].map(n=>n.y+n.height)));
+  if(rowGaps.some(g=>g < -1) || (rowGaps.length>1 && Math.max(...rowGaps)-Math.min(...rowGaps)>Math.max(6,tolerancePx*1.5)))return null;
+  const avg=(values:readonly number[])=>values.length?Math.max(0,Math.round(values.reduce((s,v)=>s+v,0)/values.length)):16;
+  return {columns,columnGap:avg(columnGaps),rowGap:avg(rowGaps),orderedChildren:rows.flat()};
+}
+
 /**
+ * Pure deterministic converter for switching a Frame/**
  * Pure deterministic converter for switching a Frame between Freeform (`'none'`),
  * Stack (`'flex'`), and Grid (`'grid'`), parameterized by the layout solver function
  * to maintain a strict zero-cycle dependency graph.
@@ -324,7 +367,10 @@ export function computeFrameModeConversionWithSolver(
 
   let detectedDirection: LayoutDirection = existingLayout?.direction ?? 'column';
   let estimatedGap = existingLayout?.gap ?? 12;
-  const orderedChildren = [...normalizedDirectChildren];
+  let orderedChildren = [...normalizedDirectChildren];
+  const inferredGrid = targetMode === 'grid' && isConvertingFromFreeform
+    ? inferFreeformGridMetrics(orderedChildren)
+    : null;
 
   if (targetMode === 'flex' && isConvertingFromFreeform && orderedChildren.length >= 2) {
     const centersX = orderedChildren.map((c) => c.x + c.width / 2);
@@ -341,9 +387,9 @@ export function computeFrameModeConversionWithSolver(
 
     estimatedGap = estimateFlowGap(orderedChildren, detectedDirection, existingLayout?.gap ?? 12);
   } else if (targetMode === 'grid') {
-    orderedChildren.sort(
-      (a, b) => Math.round(a.y / 16) - Math.round(b.y / 16) || a.x - b.x,
-    );
+    orderedChildren = inferredGrid
+      ? [...inferredGrid.orderedChildren]
+      : orderedChildren.sort((a,b)=>Math.round(a.y/16)-Math.round(b.y/16) || a.x-b.x);
   }
 
   let resolvedFlexPadding = basePadding;
@@ -422,11 +468,15 @@ export function computeFrameModeConversionWithSolver(
           }),
           mode: 'grid',
           gridColumnsMode: existingLayout?.gridColumnsMode ?? 'fixed',
-          gridColumns: existingLayout?.gridColumns ?? 2,
+          gridColumns: existingLayout?.gridColumns ?? inferredGrid?.columns ?? 2,
           gridRowsMode: existingLayout?.gridRowsMode ?? 'auto',
-          gap: existingLayout?.gap ?? 16,
-          columnGap: existingLayout?.columnGap ?? existingLayout?.gap ?? 16,
-          rowGap: existingLayout?.rowGap ?? existingLayout?.gap ?? 16,
+          gap: existingLayout?.gap ?? inferredGrid?.columnGap ?? 16,
+          columnGap: existingLayout?.columnGap ?? (
+            isConvertingFromFreeform && inferredGrid ? inferredGrid.columnGap : existingLayout?.gap ?? 16
+          ),
+          rowGap: existingLayout?.rowGap ?? (
+            isConvertingFromFreeform && inferredGrid ? inferredGrid.rowGap : existingLayout?.gap ?? 16
+          ),
           alignItems: existingLayout?.alignItems ?? 'stretch',
           padding: resolvedGridPadding,
         };

@@ -1,4 +1,5 @@
 import type { DesignNode } from '../../core/document/types';
+import { computeTextVisualBounds } from '../../core/document/typography';
 import { scalePathNodeGeometry } from '../../core/document/vector';
 import {
   IDENTITY_MATRIX,
@@ -98,7 +99,12 @@ export function getVisualSelectionBounds(
   const resolvedMap: ReadonlyMap<string, DesignNode> =
     nodeById ?? new Map(nodes.map((n) => [n.id, n]));
   const hasPersistent = nodes.some((node) => hasPersistentTransformInChain(node, resolvedMap));
+  const singleText = nodes.length === 1 && nodes[0].type === 'text' ? nodes[0] : null;
   if (!hasPersistent) {
+    if (singleText) {
+      const visual=computeTextVisualBounds(singleText);
+      return {x:visual.x,y:visual.y,width:visual.width,height:visual.height};
+    }
     return getBounds(nodes);
   }
   let minX = Infinity;
@@ -107,8 +113,11 @@ export function getVisualSelectionBounds(
   let maxY = -Infinity;
   for (const node of nodes) {
     const worldMatrix = computeNodeWorldMatrix(node, resolvedMap);
+    const localBounds = node.type === 'text'
+      ? computeTextVisualBounds(node)
+      : {x:node.x,y:node.y,width:node.width,height:node.height};
     const aabb = transformBoxToWorldAABB(
-      { x: node.x, y: node.y, width: node.width, height: node.height },
+      {x:localBounds.x,y:localBounds.y,width:localBounds.width,height:localBounds.height},
       worldMatrix,
     );
     if (aabb.x < minX) minX = aabb.x;

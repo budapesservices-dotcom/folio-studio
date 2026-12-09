@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeResizeArtboardToContent } from '../src/app/workspace/canvasViewState';
+import { NodeShape } from '../src/engines/canvas/artwork';
+import type { VNode } from 'preact';
 import {
   createFrameNode,
   createInitialProject,
@@ -13,8 +15,33 @@ import { computeNodesVisualWorldBounds } from '../src/core/transform';
 import { buildInlineSvgMarkup } from '../src/engines/codegen/inlineSvgCompiler';
 import { buildInlineJsxSvgLines } from '../src/engines/codegen/reactSvgMarkup';
 import { applyAutoLayoutToNodes } from '../src/engines/layout/autoLayout';
+import { computeFrameModeConversionWithSolver } from '../src/engines/layout/frameConversion';
+
+
+function collectVNodes(value: unknown, predicate: (vnode: VNode<Record<string, unknown>>) => boolean,
+  found: Array<VNode<Record<string, unknown>>> = []): Array<VNode<Record<string, unknown>>> {
+  if (!value || typeof value !== 'object') return found;
+  if (Array.isArray(value)) { for (const item of value) collectVNodes(item,predicate,found); return found; }
+  const vnode=value as VNode<Record<string, unknown>>;
+  if (!('type' in vnode) || !('props' in vnode)) return found;
+  if(predicate(vnode))found.push(vnode);
+  collectVNodes(vnode.props?.children,predicate,found);
+  return found;
+}
+
 
 describe('Batch 1 Audit — Vector Arrow Shaft Separation', () => {
+  it('keeps Trim Path strokes on the trimmed arrow shaft, not through the head', () => {
+    const base=createLineNode(0,0,180,0,{arrowEnd:true,strokeWidth:4});
+    const arrow:PathNode={...base,style:{...base.style,trimStart:0,trimEnd:100}};
+    const shafts=collectVNodes(NodeShape({node:arrow}),v=>v.type==='path' && v.props['data-arrow-trimmed-shaft']==='true');
+    const expected=resolveArrowPathGeometry(arrow.points,false,{arrowEnd:true,strokeWidth:arrow.style.strokeWidth}).shaftD;
+    expect(shafts).toHaveLength(1);
+    expect(shafts[0].props.d).toBe(expected);
+    expect(expected).not.toBe('');
+  });
+
+
   const cases: ReadonlyArray<{ label: string; sx: number; sy: number; ex: number; ey: number }> = [
     { label: 'horizontal left->right', sx: 0, sy: 0, ex: 200, ey: 0 },
     { label: 'horizontal right->left (reversed)', sx: 200, sy: 0, ex: 0, ey: 0 },
@@ -136,6 +163,26 @@ describe('Batch 1 Audit — Component Canvas Resize Artboard to Content', () => 
 });
 
 describe('Batch 1 Audit — Nested Stack & Grid Gap/Padding Reflow', () => {
+  it('infers true columns and measured gaps for a regular 4×4 Freeform-to-Grid conversion', () => {
+    const frame={...createFrameNode(0,0,520,420),id:'freeform-grid-frame',
+      layout:{mode:'none' as const,direction:'row' as const,gap:12,padding:{top:16,right:16,bottom:16,left:16}}};
+    const cells=Array.from({length:16},(_,index)=>{
+      const column=index%4,row=Math.floor(index/4);
+      return {...createRectNode(index),id:`freeform-grid-cell-${index}`,parentId:frame.id,
+        x:40+column*112,y:30+row*84,width:88,height:64};
+    });
+    const result=computeFrameModeConversionWithSolver([frame,...cells],frame.id,'grid',candidate=>[...candidate]);
+    expect(result).not.toBeNull();
+    const converted=result!.nextNodes.find(node=>node.id===frame.id)!;
+    expect(converted.layout?.mode).toBe('grid');
+    expect(converted.layout?.gridColumns).toBe(4);
+    expect(converted.layout?.columnGap).toBe(24);
+    expect(converted.layout?.rowGap).toBe(20);
+    expect(converted.layout?.padding).toEqual({top:30,left:40,right:40,bottom:30});
+    expect(result!.childOrderIds).toEqual(cells.map(cell=>cell.id));
+  });
+
+
   it('recomputes direct child and nested subtree positions when gap and padding change', () => {
     const outer = {
       ...createFrameNode(0),
