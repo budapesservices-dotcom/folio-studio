@@ -37,7 +37,7 @@ import {
   type GpuSceneMetrics,
   type ViewportRendererMode,
 } from './gpu/types';
-import { getBounds } from './geometry';
+import { getVisualSelectionBounds } from './geometry';
 import {
   computeAutoPageHeightDetails,
   type AutoPageHeightResult,
@@ -536,7 +536,8 @@ export function useCanvasSceneData({
     });
     return {
       selectedNodes: activeSelection,
-      selectionBounds: getBounds(boundsNodes),
+      // The canvas outline/handles and the Select tool must use identical transformed glyph bounds.
+      selectionBounds: getVisualSelectionBounds(boundsNodes, nodeById),
     };
   }, [canvasNodes, layerStates, nodeById, selectedNodeIds]);
 
