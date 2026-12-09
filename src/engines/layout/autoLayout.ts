@@ -1417,6 +1417,12 @@ function solveGridContainer(
  * Pure, framework-independent deterministic 2-Pass Framer Auto-Layout + Responsive + Token solver.
  * Pass 1 (Bottom-Up): resolves nested `hug` (Fit Content) intrinsic bounds from leaf containers upward.
  * Pass 2 (Top-Down): distributes `fill` (fr), `relative` (%), `space-evenly`, and `absolute` pins downward.
+ *
+ * V2.3 CSS-Native Visual Transform Contract (Slot Sizing Rule):
+ * Persistent visual transforms (`scaleX`, `scaleY`, `visualOffset`, `rotation`) operate strictly on
+ * Visual Layer 2 and intentionally do NOT alter normal-flow slot dimensions (`width`, `height`, `gap`,
+ * or `padding`) reserved by parent Stack/Grid containers. This guarantees 1:1 layout parity with native
+ * CSS `transform: scale()` / `translate()` across Canvas, Live Preview, HTML/CSS, and React TSX.
  */
 export function computeAutoLayoutNodes(
   nodes: readonly DesignNode[],

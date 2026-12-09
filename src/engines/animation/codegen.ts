@@ -10,7 +10,7 @@ import type {
   VisualEffect,
 } from '../../core/document/types';
 import { isAutoLayoutContainerNode } from '../../core/document/layers';
-import { toCssTransformOrigin } from '../../core/transform';
+import { formatNodeCssTransformOrigin } from '../../core/transform';
 import { getProjectDesignTokens } from '../../core/document/tokens';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import {
@@ -1047,16 +1047,30 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
           declarations.push(`box-shadow: ${allShadows.join(', ')};`);
         }
 
-        // For component-instance width/height animation, scale interior cleanly via transform
-        // and shift center by half the size delta so top-left stays anchored to x/y like Canvas.
-        let scaleX = scale;
-        let scaleY = scale;
+        // V2.3: Compose persistent Composition Scale (node.scaleX/scaleY) with animated scale
+        // so CSS @keyframes never clobber a node's static scale factor.
+        const baseNodeScaleX = node.scaleX ?? 1;
+        const baseNodeScaleY = node.scaleY ?? 1;
+        const hasStaticNodeScale =
+          Math.abs(baseNodeScaleX - 1) > 0.0001 || Math.abs(baseNodeScaleY - 1) > 0.0001;
+        let scaleX: number | undefined =
+          scale !== undefined
+            ? Math.round(baseNodeScaleX * scale * 10000) / 10000
+            : hasStaticNodeScale
+              ? Math.round(baseNodeScaleX * 10000) / 10000
+              : undefined;
+        let scaleY: number | undefined =
+          scale !== undefined
+            ? Math.round(baseNodeScaleY * scale * 10000) / 10000
+            : hasStaticNodeScale
+              ? Math.round(baseNodeScaleY * 10000) / 10000
+              : undefined;
         if (node.type === 'component-instance' && (evalWidth !== undefined || evalHeight !== undefined)) {
           const wRatio = (evalWidth ?? node.width) / Math.max(1, node.width);
           const hRatio = (evalHeight ?? node.height) / Math.max(1, node.height);
           const baseScale = scale ?? 1;
-          scaleX = Math.round(wRatio * baseScale * 1000) / 1000;
-          scaleY = Math.round(hRatio * baseScale * 1000) / 1000;
+          scaleX = Math.round(wRatio * baseScale * baseNodeScaleX * 10000) / 10000;
+          scaleY = Math.round(hRatio * baseScale * baseNodeScaleY * 10000) / 10000;
           rawWorldDx += ((evalWidth ?? node.width) - node.width) / 2;
           rawWorldDy += ((evalHeight ?? node.height) - node.height) / 2;
           hasXTrack = true;
@@ -1136,8 +1150,8 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
           localDx = nextLocalDx;
           localDy = nextLocalDy;
         }
-        const dx = roundCssNum(localDx);
-        const dy = roundCssNum(localDy);
+        const dx = roundCssNum(localDx + (node.visualOffset?.x ?? 0));
+        const dy = roundCssNum(localDy + (node.visualOffset?.y ?? 0));
 
         // Compute effective local rotation (preserving static rotation when rotation isn't keyed,
         // and subtracting animated parent rotation to prevent double-rotation)
@@ -1155,8 +1169,8 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
             if (clipDrivesTx) propDecls.push(`--folio-tx: ${dx}px;`);
             if (clipDrivesTy) propDecls.push(`--folio-ty: ${dy}px;`);
             if (clipDrivesRot) propDecls.push(`--folio-rot: ${effectiveLocalRot ?? staticLocalRot}deg;`);
-            if (clipDrivesSx) propDecls.push(`--folio-sx: ${scaleX ?? 1};`);
-            if (clipDrivesSy) propDecls.push(`--folio-sy: ${scaleY ?? 1};`);
+            if (clipDrivesSx) propDecls.push(`--folio-sx: ${scaleX ?? baseNodeScaleX};`);
+            if (clipDrivesSy) propDecls.push(`--folio-sy: ${scaleY ?? baseNodeScaleY};`);
             if (propDecls.length > 0) {
               declarations.push(...propDecls);
               if (shouldEmitMaskBaseSync) {
@@ -1228,9 +1242,11 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
           willChangeParts,
         });
       } else {
-        const originRule = node.transformOrigin
-          ? ` transform-origin: ${toCssTransformOrigin(node.transformOrigin)};`
-          : '';
+        const resolvedOriginCss = formatNodeCssTransformOrigin(node);
+        const originRule =
+          resolvedOriginCss !== '50% 50%' || node.transformOrigin || node.customPivot
+            ? ` transform-origin: ${resolvedOriginCss};`
+            : '';
         lines.push(
           `.${playClass} ${attrSelector}, ${attrSelector}.${playClass} { animation: ${animSpec}; will-change: ${willChangeParts.join(', ')};${originRule} }`,
         );
@@ -1266,9 +1282,10 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
             maskAnimSpec,
           });
         } else {
-          const maskOriginCss = node.transformOrigin
-            ? toCssTransformOrigin(node.transformOrigin)
-            : 'center';
+          const maskOriginCss =
+            node.customPivot || node.transformOrigin
+              ? formatNodeCssTransformOrigin(node)
+              : 'center';
           lines.push(
             `.${playClass} ${maskSel} { transform-box: fill-box; transform-origin: ${maskOriginCss}; animation: ${maskAnimSpec}; }`,
           );
@@ -1475,20 +1492,27 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
     transformTokens.push(
       'translate(var(--folio-tx), var(--folio-ty)) rotate(var(--folio-rot)) scale(var(--folio-sx), var(--folio-sy))',
     );
+    const baseNode = nodesById.get(nodeId);
+    const baseVx = roundCssNum(baseNode?.visualOffset?.x ?? 0);
+    const baseVy = roundCssNum(baseNode?.visualOffset?.y ?? 0);
+    const baseSx = Math.round((baseNode?.scaleX ?? 1) * 10000) / 10000;
+    const baseSy = Math.round((baseNode?.scaleY ?? 1) * 10000) / 10000;
+    const baseOriginCss =
+      baseNode && (baseNode.customPivot || baseNode.transformOrigin)
+        ? formatNodeCssTransformOrigin(baseNode)
+        : null;
+    const baseOriginRule = baseOriginCss ? ` transform-origin: ${baseOriginCss};` : '';
     const baseSelector = nodeId.includes('__')
       ? `[data-folio-component] ${attrSelector}${attrSelector}, ${attrSelector}`
       : attrSelector;
     lines.push(
-      `${baseSelector} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform: ${transformTokens.join(' ')}; }`,
+      `${baseSelector} { --folio-tx: ${baseVx}px; --folio-ty: ${baseVy}px; --folio-rot: ${baseRot}deg; --folio-sx: ${baseSx}; --folio-sy: ${baseSy};${baseOriginRule} transform: ${transformTokens.join(' ')}; }`,
     );
     if (cfg.isMaskBase) {
       const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
-      const maskNode = nodesById.get(nodeId);
-      const maskOriginCss = maskNode?.transformOrigin
-        ? toCssTransformOrigin(maskNode.transformOrigin)
-        : 'center';
+      const maskOriginCss = baseOriginCss ?? 'center';
       lines.push(
-        `${maskSel} { --folio-tx: 0px; --folio-ty: 0px; --folio-rot: ${baseRot}deg; --folio-sx: 1; --folio-sy: 1; transform-box: fill-box; transform-origin: ${maskOriginCss}; transform: translate(var(--folio-tx), var(--folio-ty)) rotate(var(--folio-rot)) scale(var(--folio-sx), var(--folio-sy)); }`,
+        `${maskSel} { --folio-tx: ${baseVx}px; --folio-ty: ${baseVy}px; --folio-rot: ${baseRot}deg; --folio-sx: ${baseSx}; --folio-sy: ${baseSy}; transform-box: fill-box; transform-origin: ${maskOriginCss}; transform: translate(var(--folio-tx), var(--folio-ty)) rotate(var(--folio-rot)) scale(var(--folio-sx), var(--folio-sy)); }`,
       );
     }
   }
@@ -1503,9 +1527,10 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
   for (const [nodeId, entries] of autoplayMaskBaseSpecEntries.entries()) {
     const maskSel = `[data-folio-mask-base="${escapeAttrValue(nodeId)}"]`;
     const maskNode = nodesById.get(nodeId);
-    const maskOriginCss = maskNode?.transformOrigin
-      ? toCssTransformOrigin(maskNode.transformOrigin)
-      : 'center';
+    const maskOriginCss =
+      maskNode && (maskNode.customPivot || maskNode.transformOrigin)
+        ? formatNodeCssTransformOrigin(maskNode)
+        : 'center';
     const specs = entries.map((entry) => entry.spec);
     lines.push(`${maskSel} { transform-box: fill-box; transform-origin: ${maskOriginCss}; animation: ${specs.join(', ')}; }`);
   }
@@ -1536,9 +1561,10 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
       .map((entry) => entry.spec);
     const layeredSpecs = [...otherAutoplaySpecs, rule.maskAnimSpec];
     const maskNode = nodesById.get(rule.nodeId);
-    const maskOriginCss = maskNode?.transformOrigin
-      ? toCssTransformOrigin(maskNode.transformOrigin)
-      : 'center';
+    const maskOriginCss =
+      maskNode && (maskNode.customPivot || maskNode.transformOrigin)
+        ? formatNodeCssTransformOrigin(maskNode)
+        : 'center';
     lines.push(
       `.${rule.playClass} ${rule.maskSel} { transform-box: fill-box; transform-origin: ${maskOriginCss}; animation: ${layeredSpecs.join(', ')}; }`,
     );

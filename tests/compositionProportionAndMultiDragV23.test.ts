@@ -26,10 +26,14 @@ import {
   transformBoxToWorldAABB,
 } from '../src/core/transform';
 import { applyAutoLayoutToNodes } from '../src/engines/layout/autoLayout';
+import { createEditorState } from '../src/app/editorReducer';
+import { createCanonicalEditorStore } from '../src/app/editorStore';
+import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
+import { compileFolioProject } from '../src/engines/codegen';
 import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { toCssClassName } from '../src/engines/codegen/sanitize';
 import { getBounds } from '../src/engines/canvas/geometry';
-import { selectTool } from '../src/engines/canvas/tools/select';
+import { scaleTool, selectTool } from '../src/engines/canvas/tools/select';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
 
 function makePointer(
@@ -273,7 +277,7 @@ describe('V2.3 Audit Verification — 1:4 Composition Proportions & Multi-Child 
     expect(compiled.pageCssContent).toContain('transform-origin: 0% 0%;');
   });
 
-  it('moves multiple selected flow children freely via visualOffset inside Stack and scaled Grid without moving siblings or mutating layout slots', () => {
+  it('moves multiple selected flow children freely via visualOffset inside a scaled Stack (Flex) without moving siblings or mutating layout slots', () => {
     const stack: FrameNode = {
       ...createFrameNode(0),
       id: 'scaled-stack',
@@ -344,4 +348,410 @@ describe('V2.3 Audit Verification — 1:4 Composition Proportions & Multi-Child 
     expect(compiled.pageCssContent).toContain('transform: translate(30px, -40px);');
     expect(compiled.pageCssContent).toContain('position: relative;');
   });
+  it('Priority 2: moves multiple selected flow children freely via visualOffset inside a real scaled Grid through selectTool + command path without disturbing unselected cells', () => {
+    const scaledGrid: FrameNode = {
+      ...createFrameNode(0),
+      id: 'scaled-grid',
+      name: 'Scaled Grid',
+      x: 80,
+      y: 80,
+      width: 440,
+      height: 240,
+      scaleX: 2,
+      scaleY: 0.5,
+      transformOrigin: 'top-left',
+      layout: {
+        mode: 'grid',
+        direction: 'row',
+        wrap: 'nowrap',
+        justifyContent: 'start',
+        alignItems: 'stretch',
+        gap: 16,
+        gridColumns: 2,
+        columnGap: 20,
+        rowGap: 16,
+        padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    };
+    const cellA: RectNode = { ...createRectNode(1), id: 'grid-a', name: 'Cell A', parentId: 'scaled-grid', x: 0, y: 0, width: 100, height: 60 };
+    const cellB: RectNode = { ...createRectNode(2), id: 'grid-b', name: 'Cell B', parentId: 'scaled-grid', x: 0, y: 0, width: 100, height: 60 };
+    const cellC: RectNode = { ...createRectNode(3), id: 'grid-c', name: 'Cell C', parentId: 'scaled-grid', x: 0, y: 0, width: 100, height: 60 };
+    const cellD: RectNode = { ...createRectNode(4), id: 'grid-d', name: 'Cell D', parentId: 'scaled-grid', x: 0, y: 0, width: 100, height: 60 };
+
+    const solved = applyAutoLayoutToNodes([scaledGrid, cellA, cellB, cellC, cellD]);
+    const baseProj = createInitialProject('Scaled Grid Multi-Drag');
+    baseProj.pages[0].document.nodes = solved;
+    const store = createCanonicalEditorStore(createEditorState(baseProj));
+    const client = createMainCanvasCommandClient(store);
+
+    const solvedA = solved.find((n) => n.id === 'grid-a')!;
+    const solvedB = solved.find((n) => n.id === 'grid-b')!;
+    const solvedC = solved.find((n) => n.id === 'grid-c')!;
+    const solvedD = solved.find((n) => n.id === 'grid-d')!;
+
+    // Confirm real 2x2 Grid placement (A=col0/row0, B=col1/row0, C=col0/row1, D=col1/row1)
+    expect(solvedB.x).toBeGreaterThan(solvedA.x + solvedA.width);
+    expect(solvedC.y).toBeGreaterThan(solvedA.y + solvedA.height);
+    expect(solvedD.x).toBeCloseTo(solvedB.x, 1);
+    expect(solvedD.y).toBeCloseTo(solvedC.y, 1);
+
+    // Multi-select diagonally opposite cells grid-a and grid-d and drag by world delta (+60, -20)
+    const ctx = makeContext(solved, ['grid-a', 'grid-d']);
+    const down = selectTool.onPointerDown(
+      makePointer(solvedA.x + 12, solvedA.y + 12, { targetNodeId: 'grid-a' }),
+      ctx,
+    );
+    const move = selectTool.onPointerMove(
+      makePointer(solvedA.x + 72, solvedA.y - 8, { targetNodeId: 'grid-a' }),
+      { ...ctx, session: down.session ?? null },
+    );
+    const up = selectTool.onPointerUp(
+      makePointer(solvedA.x + 72, solvedA.y - 8, { targetNodeId: 'grid-a' }),
+      { ...ctx, session: move.session ?? null },
+    );
+
+    expect(up.commitNodes).toBeDefined();
+    expect(up.commitNodes!.map((n) => n.id)).toEqual(['grid-a', 'grid-d']);
+
+    // Commit through MainCanvasCommandClient (exact production command path)
+    const cmdRes = client.transformNodes(up.commitNodes!, 'Multi-child Grid visual drag');
+    expect(cmdRes.status).toBe('applied');
+
+    const committedNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+    const afterReflow = applyAutoLayoutToNodes(committedNodes);
+    const movedA = afterReflow.find((n) => n.id === 'grid-a')!;
+    const keptB = afterReflow.find((n) => n.id === 'grid-b')!;
+    const keptC = afterReflow.find((n) => n.id === 'grid-c')!;
+    const movedD = afterReflow.find((n) => n.id === 'grid-d')!;
+
+    // World (+60, -20) / parent scale (2, 0.5) => parent-local visualOffset (+30, -40)
+    expect(movedA.visualOffset).toEqual({ x: 30, y: -40 });
+    expect(movedD.visualOffset).toEqual({ x: 30, y: -40 });
+    expect(keptB.visualOffset).toBeUndefined();
+    expect(keptC.visualOffset).toBeUndefined();
+
+    // Grid cell slots stay intact across Auto-Layout reflow
+    expect(movedA.x).toBe(solvedA.x);
+    expect(movedA.y).toBe(solvedA.y);
+    expect(keptB.x).toBe(solvedB.x);
+    expect(keptB.y).toBe(solvedB.y);
+    expect(keptC.x).toBe(solvedC.x);
+    expect(keptC.y).toBe(solvedC.y);
+    expect(movedD.x).toBe(solvedD.x);
+    expect(movedD.y).toBe(solvedD.y);
+
+    // Exported HTML/CSS preserves display: grid and emits translate(30px, -40px) only on moved cells
+    const page: FolioPage = {
+      ...baseProj.pages[0],
+      document: { ...baseProj.pages[0].document, nodes: afterReflow },
+    };
+    const compiled = compilePageHtmlCss({ ...baseProj, pages: [page] }, page);
+    expect(compiled.pageCssContent).toContain('display: grid;');
+    expect(compiled.pageCssContent).toContain('transform: translate(30px, -40px);');
+    expect(compiled.pageCssContent).toContain('transform: scale(2, 0.5);');
+  });
+
+  it('Priority 3: supports atomic Undo and Redo through MainCanvasCommandClient for Composition Scale (K) and multi-child Stack/Grid drag with Auto-Layout reflow stability', () => {
+    const stack: FrameNode = {
+      ...createFrameNode(0),
+      id: 'ur-stack',
+      name: 'UR Stack',
+      x: 100,
+      y: 100,
+      width: 400,
+      height: 160,
+      transformOrigin: 'top-left',
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        wrap: 'nowrap',
+        justifyContent: 'start',
+        alignItems: 'center',
+        gap: 16,
+        padding: { top: 16, right: 16, bottom: 16, left: 16 },
+      },
+    };
+    const s1: RectNode = { ...createRectNode(1), id: 'ur-s1', name: 'S1', parentId: 'ur-stack', x: 0, y: 0, width: 80, height: 40 };
+    const s2: RectNode = { ...createRectNode(2), id: 'ur-s2', name: 'S2', parentId: 'ur-stack', x: 0, y: 0, width: 80, height: 40 };
+    const s3: RectNode = { ...createRectNode(3), id: 'ur-s3', name: 'S3', parentId: 'ur-stack', x: 0, y: 0, width: 80, height: 40 };
+
+    const grid: FrameNode = {
+      ...createFrameNode(4),
+      id: 'ur-grid',
+      name: 'UR Grid',
+      x: 100,
+      y: 320,
+      width: 360,
+      height: 180,
+      transformOrigin: 'top-left',
+      layout: {
+        mode: 'grid',
+        direction: 'row',
+        wrap: 'nowrap',
+        justifyContent: 'start',
+        alignItems: 'stretch',
+        gap: 12,
+        gridColumns: 2,
+        columnGap: 12,
+        rowGap: 12,
+        padding: { top: 12, right: 12, bottom: 12, left: 12 },
+      },
+    };
+    const g1: RectNode = { ...createRectNode(5), id: 'ur-g1', name: 'G1', parentId: 'ur-grid', x: 0, y: 0, width: 80, height: 50 };
+    const g2: RectNode = { ...createRectNode(6), id: 'ur-g2', name: 'G2', parentId: 'ur-grid', x: 0, y: 0, width: 80, height: 50 };
+    const g3: RectNode = { ...createRectNode(7), id: 'ur-g3', name: 'G3', parentId: 'ur-grid', x: 0, y: 0, width: 80, height: 50 };
+
+    const initialNodes = applyAutoLayoutToNodes([stack, s1, s2, s3, grid, g1, g2, g3]);
+    const proj = createInitialProject('V2.3 Undo Redo');
+    proj.pages[0].document.nodes = initialNodes;
+    const store = createCanonicalEditorStore(createEditorState(proj));
+    const client = createMainCanvasCommandClient(store);
+    const getNodes = () => store.getSnapshot().editorState.project.pages[0].document.nodes;
+
+    // --- Part A: Composition Scale via scaleTool (K) -> Commit -> Reflow -> Undo -> Redo ---
+    const stackBefore = getNodes().find((n) => n.id === 'ur-stack')!;
+    const scaleCtx = makeContext(getNodes(), ['ur-stack']);
+    const sDown = scaleTool.onPointerDown(
+      makePointer(stackBefore.x + stackBefore.width, stackBefore.y + stackBefore.height, {
+        targetNodeId: 'ur-stack',
+        resizeHandle: 'se',
+      }),
+      scaleCtx,
+    );
+    const sMove = scaleTool.onPointerMove(
+      makePointer(stackBefore.x + stackBefore.width * 0.5, stackBefore.y + stackBefore.height * 0.5, {
+        targetNodeId: 'ur-stack',
+        resizeHandle: 'se',
+      }),
+      { ...scaleCtx, session: sDown.session ?? null },
+    );
+    const sUp = scaleTool.onPointerUp(
+      makePointer(stackBefore.x + stackBefore.width * 0.5, stackBefore.y + stackBefore.height * 0.5, {
+        targetNodeId: 'ur-stack',
+        resizeHandle: 'se',
+      }),
+      { ...scaleCtx, session: sMove.session ?? null },
+    );
+    expect(sUp.commitNodes).toBeDefined();
+    expect(client.transformNodes(sUp.commitNodes!, 'Composition Scale stack').status).toBe('applied');
+
+    const scaledStack = applyAutoLayoutToNodes(getNodes()).find((n) => n.id === 'ur-stack')!;
+    expect(scaledStack.scaleX).toBeCloseTo(0.5, 2);
+    expect(scaledStack.scaleY).toBeCloseTo(0.5, 2);
+    expect(scaledStack.width).toBe(400);
+    expect(scaledStack.height).toBe(160);
+
+    // Undo Composition Scale -> restores scaleX/scaleY to undefined (1) and exact layout after reflow
+    expect(client.undo().status).toBe('applied');
+    const afterUndoScale = applyAutoLayoutToNodes(getNodes());
+    const restoredStack = afterUndoScale.find((n) => n.id === 'ur-stack')!;
+    expect(restoredStack.scaleX ?? 1).toBe(1);
+    expect(restoredStack.scaleY ?? 1).toBe(1);
+    expect(restoredStack.visualOffset).toBeUndefined();
+    expect(restoredStack.x).toBe(100);
+    expect(restoredStack.y).toBe(100);
+
+    // Redo Composition Scale -> restores exact scaled state & survives reflow
+    expect(client.redo().status).toBe('applied');
+    const afterRedoScale = applyAutoLayoutToNodes(getNodes());
+    const redoneStack = afterRedoScale.find((n) => n.id === 'ur-stack')!;
+    expect(redoneStack.scaleX).toBeCloseTo(0.5, 2);
+    expect(redoneStack.scaleY).toBeCloseTo(0.5, 2);
+
+    // --- Part B: Multi-Child Stack Drag -> Commit -> Undo -> Redo ---
+    const nodesBeforeStackDrag = getNodes();
+    const s1Base = nodesBeforeStackDrag.find((n) => n.id === 'ur-s1')!;
+    const stackDragCtx = makeContext(nodesBeforeStackDrag, ['ur-s1', 'ur-s3']);
+    const sdDown = selectTool.onPointerDown(makePointer(s1Base.x + 5, s1Base.y + 5, { targetNodeId: 'ur-s1' }), stackDragCtx);
+    const sdMove = selectTool.onPointerMove(makePointer(s1Base.x + 25, s1Base.y - 10, { targetNodeId: 'ur-s1' }), { ...stackDragCtx, session: sdDown.session ?? null });
+    const sdUp = selectTool.onPointerUp(makePointer(s1Base.x + 25, s1Base.y - 10, { targetNodeId: 'ur-s1' }), { ...stackDragCtx, session: sdMove.session ?? null });
+    expect(client.transformNodes(sdUp.commitNodes!, 'Multi-child stack drag').status).toBe('applied');
+
+    const afterStackDrag = applyAutoLayoutToNodes(getNodes());
+    // Parent stack is scaled 0.5x, so world (+20, -15) => local (+40, -30)
+    expect(afterStackDrag.find((n) => n.id === 'ur-s1')!.visualOffset).toEqual({ x: 40, y: -30 });
+    expect(afterStackDrag.find((n) => n.id === 'ur-s3')!.visualOffset).toEqual({ x: 40, y: -30 });
+    expect(afterStackDrag.find((n) => n.id === 'ur-s2')!.visualOffset).toBeUndefined();
+
+    expect(client.undo().status).toBe('applied');
+    const afterUndoStackDrag = applyAutoLayoutToNodes(getNodes());
+    expect(afterUndoStackDrag.find((n) => n.id === 'ur-s1')!.visualOffset).toBeUndefined();
+    expect(afterUndoStackDrag.find((n) => n.id === 'ur-s3')!.visualOffset).toBeUndefined();
+    expect(afterUndoStackDrag.find((n) => n.id === 'ur-s1')!.x).toBe(s1Base.x);
+
+    expect(client.redo().status).toBe('applied');
+    const afterRedoStackDrag = applyAutoLayoutToNodes(getNodes());
+    expect(afterRedoStackDrag.find((n) => n.id === 'ur-s1')!.visualOffset).toEqual({ x: 40, y: -30 });
+    expect(afterRedoStackDrag.find((n) => n.id === 'ur-s3')!.visualOffset).toEqual({ x: 40, y: -30 });
+
+    // --- Part C: Multi-Child Grid Drag -> Commit -> Undo -> Redo ---
+    const nodesBeforeGridDrag = getNodes();
+    const g1Base = nodesBeforeGridDrag.find((n) => n.id === 'ur-g1')!;
+    const gridDragCtx = makeContext(nodesBeforeGridDrag, ['ur-g1', 'ur-g3']);
+    const gdDown = selectTool.onPointerDown(makePointer(g1Base.x + 5, g1Base.y + 5, { targetNodeId: 'ur-g1' }), gridDragCtx);
+    const gdMove = selectTool.onPointerMove(makePointer(g1Base.x + 35, g1Base.y + 20, { targetNodeId: 'ur-g1' }), { ...gridDragCtx, session: gdDown.session ?? null });
+    const gdUp = selectTool.onPointerUp(makePointer(g1Base.x + 35, g1Base.y + 20, { targetNodeId: 'ur-g1' }), { ...gridDragCtx, session: gdMove.session ?? null });
+    expect(client.transformNodes(gdUp.commitNodes!, 'Multi-child grid drag').status).toBe('applied');
+
+    const afterGridDrag = applyAutoLayoutToNodes(getNodes());
+    expect(afterGridDrag.find((n) => n.id === 'ur-g1')!.visualOffset).toEqual({ x: 30, y: 15 });
+    expect(afterGridDrag.find((n) => n.id === 'ur-g3')!.visualOffset).toEqual({ x: 30, y: 15 });
+    expect(afterGridDrag.find((n) => n.id === 'ur-g2')!.visualOffset).toBeUndefined();
+
+    expect(client.undo().status).toBe('applied');
+    const afterUndoGridDrag = applyAutoLayoutToNodes(getNodes());
+    expect(afterUndoGridDrag.find((n) => n.id === 'ur-g1')!.visualOffset).toBeUndefined();
+    expect(afterUndoGridDrag.find((n) => n.id === 'ur-g3')!.visualOffset).toBeUndefined();
+    expect(afterUndoGridDrag.find((n) => n.id === 'ur-g1')!.x).toBe(g1Base.x);
+
+    expect(client.redo().status).toBe('applied');
+    const afterRedoGridDrag = applyAutoLayoutToNodes(getNodes());
+    expect(afterRedoGridDrag.find((n) => n.id === 'ur-g1')!.visualOffset).toEqual({ x: 30, y: 15 });
+    expect(afterRedoGridDrag.find((n) => n.id === 'ur-g3')!.visualOffset).toEqual({ x: 30, y: 15 });
+  });
+
+  it('Priority 4 Contract (Option A — CSS-Native Visual Transform): scaled children inside parent Stack/Grid reserve base width/height layout slots identically across Auto-Layout, HTML/CSS, and React TSX', () => {
+    // 1. Horizontal Flex Stack containing an 800x400 child visually scaled to 25% (200x100) + a sibling card
+    const outerFlex: FrameNode = {
+      ...createFrameNode(0),
+      id: 'slot-outer-flex',
+      name: 'Slot Outer Flex',
+      x: 40,
+      y: 40,
+      width: 1100,
+      height: 460,
+      layout: {
+        mode: 'flex',
+        direction: 'row',
+        wrap: 'nowrap',
+        justifyContent: 'start',
+        alignItems: 'start',
+        gap: 24,
+        padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    };
+    const scaledChild: FrameNode = {
+      ...createFrameNode(1),
+      id: 'slot-scaled-child',
+      name: 'Scaled Child Frame',
+      parentId: 'slot-outer-flex',
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 400,
+      scaleX: 0.25,
+      scaleY: 0.25,
+      transformOrigin: 'top-left',
+    };
+    const siblingAfter: RectNode = {
+      ...createRectNode(2),
+      id: 'slot-sibling-after',
+      name: 'Sibling After',
+      parentId: 'slot-outer-flex',
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 80,
+    };
+
+    // 2. 2-column Grid containing a 0.5x scaled cell + sibling cell in column 2
+    const outerGrid: FrameNode = {
+      ...createFrameNode(3),
+      id: 'slot-outer-grid',
+      name: 'Slot Outer Grid',
+      x: 40,
+      y: 540,
+      width: 460,
+      height: 200,
+      layout: {
+        mode: 'grid',
+        direction: 'row',
+        wrap: 'nowrap',
+        justifyContent: 'start',
+        alignItems: 'start',
+        gap: 20,
+        gridColumns: 2,
+        columnGap: 20,
+        rowGap: 20,
+        padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    };
+    const gridScaled: RectNode = {
+      ...createRectNode(4),
+      id: 'slot-grid-scaled',
+      name: 'Grid Scaled',
+      parentId: 'slot-outer-grid',
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 120,
+      scaleX: 0.5,
+      scaleY: 0.5,
+      transformOrigin: 'top-left',
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+    const gridSibling: RectNode = {
+      ...createRectNode(5),
+      id: 'slot-grid-sibling',
+      name: 'Grid Sibling',
+      parentId: 'slot-outer-grid',
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 120,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+
+    const solved = applyAutoLayoutToNodes([
+      outerFlex,
+      scaledChild,
+      siblingAfter,
+      outerGrid,
+      gridScaled,
+      gridSibling,
+    ]);
+    const byId = new Map(solved.map((n) => [n.id, n]));
+
+    // Flex slot contract: scaledChild occupies base 800px slot (x=60..860), so siblingAfter sits at 60 + 800 + 24 = 884
+    const solvedScaled = byId.get('slot-scaled-child')!;
+    const solvedSibling = byId.get('slot-sibling-after')!;
+    expect(solvedScaled.x).toBe(60);
+    expect(solvedScaled.width).toBe(800);
+    expect(solvedScaled.height).toBe(400);
+    expect(solvedSibling.x).toBe(884);
+    expect(solvedSibling.y).toBe(60);
+
+    // Visual world box of scaledChild IS 200x100 while its normal-flow slot stays 800x400
+    const scaledWorldBox = transformBoxToWorldAABB(solvedScaled, computeNodeWorldMatrix(solvedScaled, byId));
+    expect(scaledWorldBox).toEqual({ x: 60, y: 60, width: 200, height: 100 });
+
+    // Grid slot contract: column 2 starts at pad.left(20) + track1(200) + colGap(20) + grid.x(40) = 280
+    const solvedGridScaled = byId.get('slot-grid-scaled')!;
+    const solvedGridSibling = byId.get('slot-grid-sibling')!;
+    expect(solvedGridScaled.x).toBe(60);
+    expect(solvedGridSibling.x).toBe(280);
+    const gridScaledWorldBox = transformBoxToWorldAABB(
+      solvedGridScaled,
+      computeNodeWorldMatrix(solvedGridScaled, byId),
+    );
+    expect(gridScaledWorldBox).toEqual({ x: 60, y: 560, width: 100, height: 60 });
+
+    // HTML/CSS & React TSX export emit base width/height + transform: scale() with zero wrapper hacks
+    const proj = createInitialProject('Slot Contract Export');
+    proj.pages[0].document.width = 1200;
+    proj.pages[0].document.height = 800;
+    proj.pages[0].document.nodes = solved;
+    const htmlCss = compilePageHtmlCss(proj, proj.pages[0]);
+    const childCls = toCssClassName('f', solvedScaled.name, solvedScaled.id);
+    expect(htmlCss.pageCssContent).toContain(`.${childCls}`);
+    expect(htmlCss.pageCssContent).toContain('width: 800px;');
+    expect(htmlCss.pageCssContent).toContain('height: 400px;');
+    expect(htmlCss.pageCssContent).toContain('transform: scale(0.25);');
+
+    const bundle = compileFolioProject(proj);
+    const cssFiles = bundle.files.filter((f) => f.path.endsWith('.css')).map((f) => f.content).join('\n');
+    expect(cssFiles).toContain('transform: scale(0.25);');
+    expect(cssFiles).toContain('transform: scale(0.5);');
+  });
+
 });
