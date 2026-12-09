@@ -33,7 +33,7 @@ function collectVNodes(value: unknown, predicate: (vnode: VNode<Record<string, u
 describe('Batch 1 Audit — Vector Arrow Shaft Separation', () => {
   it('keeps Trim Path strokes on the trimmed arrow shaft, not through the head', () => {
     const base=createLineNode(0,0,180,0,{arrowEnd:true,strokeWidth:4});
-    const arrow:PathNode={...base,style:{...base.style,trimStart:0,trimEnd:100}};
+    const arrow:PathNode={...base,style:{...base.style,trimStart:0,trimEnd:75}};
     const shafts=collectVNodes(NodeShape({node:arrow}),v=>v.type==='path' && v.props['data-arrow-trimmed-shaft']==='true');
     const expected=resolveArrowPathGeometry(arrow.points,false,{arrowEnd:true,strokeWidth:arrow.style.strokeWidth}).shaftD;
     expect(shafts).toHaveLength(1);

@@ -245,7 +245,6 @@ function inferFreeformGridMetrics(children: readonly DesignNode[], tolerancePx =
 }
 
 /**
- * Pure deterministic converter for switching a Frame/**
  * Pure deterministic converter for switching a Frame between Freeform (`'none'`),
  * Stack (`'flex'`), and Grid (`'grid'`), parameterized by the layout solver function
  * to maintain a strict zero-cycle dependency graph.
