@@ -688,4 +688,226 @@ describe('FOLIO-COMPUTED-DEPENDENCY-STABILIZATION-001 — Computed Variable Engi
     expect(plan1.evaluationOrder[249]).toBe('v250');
     expect(plan1).toEqual(plan2);
   });
+  it('Invalid Dependency Fix: excludes standalone invalid expressions, blocks direct & chained dependents, preserves initial/persisted values without persisting or notifying, keeps independent variables running, and keeps cycle diagnostics separate across all 3 runtimes', () => {
+    const outText: DesignNode = { ...createTextNode(1), id: 'txt-inv', name: 'Invalid Out', text: '' };
+    const btnBump: DesignNode = { ...createRectNode(2), id: 'btn-inv-bump', name: 'Bump', semanticTag: 'button' };
+
+    const baseVar = createLogicVariable({ id: 'v-base', name: 'base', valueType: 'number', initialValue: 5 });
+    // 1. Standalone invalid expression without dependencies
+    const standaloneInvalid = createLogicVariable({
+      id: 'v-inv-solo',
+      name: 'invSolo',
+      valueType: 'number',
+      initialValue: 41,
+      persist: 'local',
+      computed: true,
+      computedExpression: '1 + * 2',
+    });
+    // 2. Invalid expression with direct dependent & 3-level dependent chain
+    const invalidRoot = createLogicVariable({
+      id: 'v-inv-root',
+      name: 'invRoot',
+      valueType: 'number',
+      initialValue: 10,
+      persist: 'local',
+      computed: true,
+      computedExpression: 'base + (',
+    });
+    const dep1 = createLogicVariable({
+      id: 'v-inv-dep1',
+      name: 'invDep1',
+      valueType: 'number',
+      initialValue: 101,
+      persist: 'local',
+      computed: true,
+      computedExpression: 'invRoot + 5',
+    });
+    const dep2 = createLogicVariable({
+      id: 'v-inv-dep2',
+      name: 'invDep2',
+      valueType: 'number',
+      initialValue: 202,
+      persist: 'local',
+      computed: true,
+      computedExpression: 'invDep1 * 2',
+    });
+    const dep3 = createLogicVariable({
+      id: 'v-inv-dep3',
+      name: 'invDep3',
+      valueType: 'number',
+      initialValue: 303,
+      persist: 'local',
+      computed: true,
+      computedExpression: 'invDep2 + base',
+    });
+    // 3. Independent valid computed variable
+    const indepValid = createLogicVariable({
+      id: 'v-indep-ok',
+      name: 'indepOk',
+      valueType: 'number',
+      initialValue: 0,
+      computed: true,
+      computedExpression: 'base * 3',
+    });
+    // 4. Separate cycle in the same graph to verify diagnostics never mix
+    const cycA = createLogicVariable({
+      id: 'v-cyc-a',
+      name: 'cycA',
+      valueType: 'number',
+      initialValue: 7,
+      computed: true,
+      computedExpression: 'cycB + 1',
+    });
+    const cycB = createLogicVariable({
+      id: 'v-cyc-b',
+      name: 'cycB',
+      valueType: 'number',
+      initialValue: 8,
+      computed: true,
+      computedExpression: 'cycA + 1',
+    });
+    const cycDown = createLogicVariable({
+      id: 'v-cyc-down',
+      name: 'cycDown',
+      valueType: 'number',
+      initialValue: 9,
+      computed: true,
+      computedExpression: 'cycA + 10',
+    });
+
+    // Notification counters for invalid, invalid-dependent, and independent variables
+    const cntSolo = createLogicVariable({ id: 'v-cnt-solo', name: 'cntSolo', valueType: 'number', initialValue: 0 });
+    const cntDep1 = createLogicVariable({ id: 'v-cnt-dep1', name: 'cntDep1', valueType: 'number', initialValue: 0 });
+    const cntDep3 = createLogicVariable({ id: 'v-cnt-dep3', name: 'cntDep3', valueType: 'number', initialValue: 0 });
+    const cntIndep = createLogicVariable({ id: 'v-cnt-indep', name: 'cntIndep', valueType: 'number', initialValue: 0 });
+
+    const onLoad = createLogicNode({ id: 'ev-load', type: 'event.on-page-load', data: {} });
+    const onClick = createLogicNode({ id: 'ev-click', type: 'event.on-click', data: { targetNodeId: btnBump.id, mode: 'click' } });
+    const incBase = createLogicNode({ id: 'st-inc', type: 'state.increment', data: { variableId: baseVar.id, step: 5 } });
+
+    const onSolo = createLogicNode({ id: 'ev-solo', type: 'event.on-state-change', data: { variableId: standaloneInvalid.id } });
+    const incSolo = createLogicNode({ id: 'inc-solo', type: 'state.increment', data: { variableId: cntSolo.id, step: 1 } });
+
+    const onDep1 = createLogicNode({ id: 'ev-dep1', type: 'event.on-state-change', data: { variableId: dep1.id } });
+    const incDep1 = createLogicNode({ id: 'inc-dep1', type: 'state.increment', data: { variableId: cntDep1.id, step: 1 } });
+
+    const onDep3 = createLogicNode({ id: 'ev-dep3', type: 'event.on-state-change', data: { variableId: dep3.id } });
+    const incDep3 = createLogicNode({ id: 'inc-dep3', type: 'state.increment', data: { variableId: cntDep3.id, step: 1 } });
+
+    const onIndep = createLogicNode({ id: 'ev-indep', type: 'event.on-state-change', data: { variableId: indepValid.id } });
+    const incIndep = createLogicNode({ id: 'inc-indep', type: 'state.increment', data: { variableId: cntIndep.id, step: 1 } });
+
+    const tpl = createLogicNode({
+      id: 'tpl-inv',
+      type: 'logic.template',
+      data: {
+        template: 'solo={{invSolo}}|root={{invRoot}}|d={{invDep1}},{{invDep2}},{{invDep3}}|ok={{indepOk}}|cnt={{cntSolo}},{{cntDep1}},{{cntDep3}},{{cntIndep}}',
+      },
+    });
+    const setTxt = createLogicNode({
+      id: 'act-inv-txt',
+      type: 'action.set-layer',
+      data: { targetMode: 'override', targetNodeId: outText.id, property: 'text' },
+    });
+
+    const base = createInitialProject('Invalid Dependency Test');
+    const pageId = getActivePage(base).id;
+    const graph = createLogicGraph({
+      id: 'g-invalid-deps',
+      name: 'Invalid Dependencies Graph',
+      scope: 'page',
+      targetId: pageId,
+      variables: [
+        dep3, dep2, dep1, invalidRoot, standaloneInvalid,
+        indepValid, cycDown, cycA, cycB, baseVar,
+        cntSolo, cntDep1, cntDep3, cntIndep,
+      ],
+      nodes: [
+        onLoad, onClick, incBase,
+        onSolo, incSolo, onDep1, incDep1, onDep3, incDep3, onIndep, incIndep,
+        tpl, setTxt,
+      ],
+      connections: [
+        createLogicConnection({ id: 'ie0', sourceNodeId: onLoad.id, sourcePortId: 'exec', targetNodeId: setTxt.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'ie1', sourceNodeId: onClick.id, sourcePortId: 'exec', targetNodeId: incBase.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'ie2', sourceNodeId: onSolo.id, sourcePortId: 'exec', targetNodeId: incSolo.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'ie3', sourceNodeId: onDep1.id, sourcePortId: 'exec', targetNodeId: incDep1.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'ie4', sourceNodeId: onDep3.id, sourcePortId: 'exec', targetNodeId: incDep3.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'ie5', sourceNodeId: onIndep.id, sourcePortId: 'exec', targetNodeId: incIndep.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'ie6', sourceNodeId: incIndep.id, sourcePortId: 'next', targetNodeId: setTxt.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'id1', sourceNodeId: tpl.id, sourcePortId: 'text', targetNodeId: setTxt.id, targetPortId: 'value' }),
+      ],
+    });
+    const { project, page } = makeBasePageProject([outText, btnBump], [graph]);
+
+    // 1. Planner invariants: invalidIds & blockedByInvalidIds excluded from evaluationOrder
+    const plan = planComputedVariables(graph.variables ?? []);
+    expect(plan.invalidIds).toEqual(['v-inv-root', 'v-inv-solo']);
+    expect(plan.blockedByInvalidIds).toEqual(['v-inv-dep3', 'v-inv-dep2', 'v-inv-dep1']);
+    expect(plan.evaluationOrder).toEqual(['v-indep-ok']);
+    expect(plan.cycleIds).toEqual(['v-cyc-a', 'v-cyc-b']);
+    expect(plan.blockedIds).toEqual(['v-cyc-down']);
+
+    // 2. Validator diagnostics: distinct codes, zero mixing between cycle & invalid dependency
+    const report = validateLogicGraphSemantics(graph, project);
+    const invalidExprDiags = report.diagnostics.filter((d) => d.code === 'INVALID_COMPUTED_EXPRESSION');
+    const invalidBlockedDiags = report.diagnostics.filter((d) => d.code === 'COMPUTED_VARIABLE_BLOCKED_BY_INVALID_DEPENDENCY');
+    const cycleDiags = report.diagnostics.filter((d) => d.code === 'COMPUTED_VARIABLE_CYCLE');
+    const cycleBlockedDiags = report.diagnostics.filter((d) => d.code === 'COMPUTED_VARIABLE_BLOCKED_BY_CYCLE');
+    expect(invalidExprDiags).toHaveLength(2);
+    expect(invalidBlockedDiags).toHaveLength(3);
+    expect(invalidBlockedDiags.every((d) => d.message.includes('invRoot'))).toBe(true);
+    expect(cycleDiags).toHaveLength(1);
+    expect(cycleBlockedDiags).toHaveLength(1);
+    expect(cycleBlockedDiags[0].message).toContain('cycDown');
+
+    // Pre-seed persisted value for dep2 to verify persisted values are preserved deterministically without being overwritten
+    const preLocal = { 'folio:var:v-inv-dep2': '777' };
+    const expectedInit = 'solo=41|root=10|d=101,777,303|ok=15|cnt=0,0,0,0';
+    const expectedAfterClick = 'solo=41|root=10|d=101,777,303|ok=30|cnt=0,0,0,1';
+
+    // 3. Headless Runtime
+    const localMem = makeMemoryBucket(preLocal);
+    const rt = createPrototypeRuntime(project, { storage: { local: localMem.bucket } });
+    const s0 = rt.mount();
+    expect(s0.nodeOverrides[outText.id]?.text).toBe(expectedInit);
+    expect(s0.warnings.some((w) => w.includes('COMPUTED_VARIABLE_BLOCKED_BY_INVALID_DEPENDENCY'))).toBe(true);
+    expect(localMem.map.has('folio:var:v-inv-solo')).toBe(false);
+    expect(localMem.map.has('folio:var:v-inv-root')).toBe(false);
+    expect(localMem.map.has('folio:var:v-inv-dep1')).toBe(false);
+    expect(localMem.map.get('folio:var:v-inv-dep2')).toBe('777');
+    expect(localMem.map.has('folio:var:v-inv-dep3')).toBe(false);
+    const s1 = rt.dispatchNodeEvent(btnBump.id, 'click');
+    expect(s1.nodeOverrides[outText.id]?.text).toBe(expectedAfterClick);
+    expect(localMem.map.has('folio:var:v-inv-dep1')).toBe(false);
+    expect(localMem.map.has('folio:var:v-inv-dep3')).toBe(false);
+
+    // 4. Live Preview DOM Harness
+    const script = buildLivePreviewLogicScript(project, page)!;
+    const preview = createPreviewDomHarness(script, [outText.id, btnBump.id], {
+      initialLocalStorage: preLocal,
+    });
+    expect(preview.elements.get(outText.id)?.textContent).toBe(expectedInit);
+    expect(preview.localStorageStore.has('folio:var:v-inv-solo')).toBe(false);
+    expect(preview.localStorageStore.has('folio:var:v-inv-dep1')).toBe(false);
+    expect(preview.localStorageStore.get('folio:var:v-inv-dep2')).toBe('777');
+    preview.click(btnBump.id);
+    expect(preview.elements.get(outText.id)?.textContent).toBe(expectedAfterClick);
+    expect(preview.localStorageStore.has('folio:var:v-inv-dep1')).toBe(false);
+    expect(preview.localStorageStore.has('folio:var:v-inv-dep3')).toBe(false);
+
+    // 5. Exported React TSX Harness (strict TS + real execution)
+    const react = createReactTsxHarness(project, page.id, {
+      initialLocalStorage: preLocal,
+    });
+    expect(react.getText(outText.id)).toBe(expectedInit);
+    expect(react.localStorageStore.has('folio:var:v-inv-solo')).toBe(false);
+    expect(react.localStorageStore.has('folio:var:v-inv-dep1')).toBe(false);
+    expect(react.localStorageStore.get('folio:var:v-inv-dep2')).toBe('777');
+    react.click(btnBump.id);
+    expect(react.getText(outText.id)).toBe(expectedAfterClick);
+    expect(react.localStorageStore.has('folio:var:v-inv-dep1')).toBe(false);
+    expect(react.localStorageStore.has('folio:var:v-inv-dep3')).toBe(false);
+  });
+
 });

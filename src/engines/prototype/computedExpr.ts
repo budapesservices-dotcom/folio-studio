@@ -610,13 +610,16 @@ export interface ComputedVariablePlanInputItem {
 
 export interface ComputedVariablePlanDiagnostic {
   readonly severity: 'error' | 'warning';
-  readonly code: 'COMPUTED_VARIABLE_CYCLE' | 'COMPUTED_VARIABLE_BLOCKED_BY_CYCLE';
+  readonly code:
+    | 'COMPUTED_VARIABLE_CYCLE'
+    | 'COMPUTED_VARIABLE_BLOCKED_BY_CYCLE'
+    | 'COMPUTED_VARIABLE_BLOCKED_BY_INVALID_DEPENDENCY';
   readonly message: string;
   readonly variableIds: readonly string[];
 }
 
 export interface ComputedVariablePlan {
-  /** Safe, deterministic evaluation order for all non-cyclic, non-blocked computed variables. */
+  /** Safe, deterministic evaluation order for all valid, non-cyclic, non-blocked computed variables. */
   readonly evaluationOrder: readonly string[];
   /** Groups of computed variable IDs forming true cycles (self-loop or SCC size >= 2). */
   readonly cycleGroups: readonly (readonly string[])[];
@@ -624,8 +627,12 @@ export interface ComputedVariablePlan {
   readonly cycleIds: readonly string[];
   /** Non-cyclic computed variables transitively blocked by one or more cyclic variables. */
   readonly blockedIds: readonly string[];
-  /** For each blocked variable ID, the cyclic variable IDs that block it. */
+  /** For each cycle-blocked variable ID, the cyclic variable IDs that block it. */
   readonly blockedByById: Readonly<Record<string, readonly string[]>>;
+  /** Non-cyclic, syntactically valid computed variables transitively blocked by one or more invalid computed variables. */
+  readonly blockedByInvalidIds: readonly string[];
+  /** For each invalid-blocked variable ID, the invalid computed variable IDs that block it. */
+  readonly blockedByInvalidById: Readonly<Record<string, readonly string[]>>;
   /** All resolved variable ID dependencies (base + computed) per computed variable ID. */
   readonly dependenciesById: Readonly<Record<string, readonly string[]>>;
   /** Resolved computed-only variable ID dependencies per computed variable ID. */
@@ -725,7 +732,7 @@ export function planComputedVariables(
       autoNameToId.set(v.name, v.id);
       autoNameToId.set(v.name.toLowerCase(), v.id);
     }
-    if (v.computed && typeof v.computedExpression === 'string' && v.computedExpression.trim().length > 0) {
+    if (v.computed) {
       if (!computedIdSet.has(v.id)) {
         computedIdSet.add(v.id);
         computedItems.push(v);
@@ -740,6 +747,8 @@ export function planComputedVariables(
       cycleIds: [],
       blockedIds: [],
       blockedByById: {},
+      blockedByInvalidIds: [],
+      blockedByInvalidById: {},
       dependenciesById: {},
       computedDependenciesById: {},
       invalidIds: [],
@@ -912,11 +921,61 @@ export function planComputedVariables(
     );
   }
 
+  // 2b. Iterative BFS forward from invalidIds along reverse edges (dep -> dependent)
+  //     to block all computed variables directly or transitively depending on invalid expressions.
+  const invalidSet = new Set<string>(invalidIds);
+  const blockedByInvalidSets = new Map<string, Set<string>>();
+  const invalidBfsQueue: string[] = [...invalidIds];
+  let invalidBfsHead = 0;
+  while (invalidBfsHead < invalidBfsQueue.length) {
+    const cur = invalidBfsQueue[invalidBfsHead];
+    invalidBfsHead += 1;
+    const sources: readonly string[] = invalidSet.has(cur)
+      ? [cur]
+      : Array.from(blockedByInvalidSets.get(cur) ?? []);
+    for (const dependentId of reverseAdj.get(cur) ?? []) {
+      if (invalidSet.has(dependentId) || cycleSet.has(dependentId)) continue;
+      let blockerSet = blockedByInvalidSets.get(dependentId);
+      const isNew = !blockerSet;
+      if (!blockerSet) {
+        blockerSet = new Set<string>();
+        blockedByInvalidSets.set(dependentId, blockerSet);
+      }
+      let addedAny = false;
+      for (const src of sources) {
+        if (!blockerSet.has(src)) {
+          blockerSet.add(src);
+          addedAny = true;
+        }
+      }
+      if (isNew || addedAny) {
+        invalidBfsQueue.push(dependentId);
+      }
+    }
+  }
+
+  const blockedByInvalidIds = computedItems
+    .map((i) => i.id)
+    .filter((id) => blockedByInvalidSets.has(id));
+  const blockedByInvalidById: Record<string, readonly string[]> = {};
+  for (const bid of blockedByInvalidIds) {
+    blockedByInvalidById[bid] = Array.from(blockedByInvalidSets.get(bid)!).sort(
+      (a, b) => (orderIndex.get(a) ?? 0) - (orderIndex.get(b) ?? 0),
+    );
+  }
+
   // 3. Deterministic Kahn topological sort on remaining valid DAG (dependencies evaluated first)
   const inDegree = new Map<string, number>();
   const readyHeap = new OrderIndexMinHeap();
   for (const item of computedItems) {
-    if (cycleSet.has(item.id) || blockedBySets.has(item.id)) continue;
+    if (
+      cycleSet.has(item.id) ||
+      blockedBySets.has(item.id) ||
+      invalidSet.has(item.id) ||
+      blockedByInvalidSets.has(item.id)
+    ) {
+      continue;
+    }
     const deps = computedDependenciesById[item.id] ?? [];
     inDegree.set(item.id, deps.length);
     if (deps.length === 0) {
@@ -975,6 +1034,15 @@ export function planComputedVariables(
       message: `Computed variable ${formatVarLabel(bid)} cannot be evaluated because it depends on cyclic variable(s): ${blockers}.`,
     });
   }
+  for (const bid of blockedByInvalidIds) {
+    const blockers = (blockedByInvalidById[bid] ?? []).map(formatVarLabel).join(', ');
+    diagnostics.push({
+      severity: 'warning',
+      code: 'COMPUTED_VARIABLE_BLOCKED_BY_INVALID_DEPENDENCY',
+      variableIds: [bid],
+      message: `Computed variable ${formatVarLabel(bid)} cannot be evaluated because it depends on invalid computed variable(s): ${blockers}.`,
+    });
+  }
 
   return {
     evaluationOrder,
@@ -982,6 +1050,8 @@ export function planComputedVariables(
     cycleIds,
     blockedIds,
     blockedByById,
+    blockedByInvalidIds,
+    blockedByInvalidById,
     dependenciesById,
     computedDependenciesById,
     invalidIds,
