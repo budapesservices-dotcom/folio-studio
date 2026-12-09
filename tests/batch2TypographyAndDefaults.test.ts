@@ -1,3 +1,4 @@
+import { planLayerMoveTransaction } from '../src/engines/layout/reparentingTransaction';
 import { describe, expect, it } from 'vitest';
 import {
   createEllipseNode,
@@ -87,5 +88,35 @@ describe('Batch 2 Audit — Default Colors, Typography, Weights & Visual Contour
     expect(bounds.x + bounds.width / 2).toBeCloseTo(100 + 280, 0);
     expect(bounds.y + bounds.height / 2).toBeGreaterThan(240);
     expect(bounds.y + bounds.height / 2).toBeLessThan(320);
+  });
+  it('auto-structures click-drawn text + line + arrow dropped into a Frame without ghost-box overlap', () => {
+    const frame = { ...createFrameNode(20, 20, 184, 140), id: 'frame-shop' };
+    const textBase = createTextNode(0);
+    const shopText = {
+      ...textBase,
+      id: 'txt-shop',
+      x: 34,
+      y: 62,
+      width: 108,
+      height: 28,
+      text: 'Shop Now',
+      style: { ...textBase.style, fontSize: 20 },
+    };
+    const underline = { ...createLineNode(34, 94, 140, 94, { strokeWidth: 2 }), id: 'line-sub' };
+    const arrow = {
+      ...createLineNode(152, 76, 178, 76, { arrowEnd: true, strokeWidth: 2 }),
+      id: 'arrow-cta',
+    };
+
+    const plan = planLayerMoveTransaction(
+      [frame, shopText, underline, arrow],
+      ['txt-shop', 'line-sub', 'arrow-cta'],
+      'frame-shop',
+      'inside',
+    );
+    const nextFrame = plan.nextNodes.find((n) => n.id === 'frame-shop');
+    expect(plan.moved).toBe(true);
+    expect(plan.blocked).toBe(false);
+    expect(nextFrame?.layout?.mode).toBe('flex');
   });
 });

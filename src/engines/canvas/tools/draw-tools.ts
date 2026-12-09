@@ -8,6 +8,7 @@ import {
   createTextNode,
   createTriangleNode,
 } from '../../../core/document/factory';
+import { measureTextIntrinsicBounds } from '../../../core/document/typography';
 import type { DesignNode } from '../../../core/document/types';
 import { getBounds, snapPointToTargets, type Bounds, type SnapGuide } from '../geometry';
 import {
@@ -248,19 +249,24 @@ function buildDrawnNode(
     case 'draw-text': {
       const base = createTextNode(context.document.nodes.length);
       const fontSize = isCompact ? 20 : Math.max(16, Math.min(72, Math.round(box.height * 0.55)));
+      const textValue = isClickFallback ? 'Type something' : 'Heading text';
+      const nextStyle = {
+        ...base.style,
+        fill: '#000000',
+        fontSize,
+        letterSpacing: 0,
+      };
+      const fitted = isClickFallback
+        ? measureTextIntrinsicBounds(textValue, nextStyle)
+        : null;
       return {
         ...base,
         x: box.x,
         y: box.y,
-        width: Math.max(120, box.width),
-        height: Math.max(36, box.height),
-        text: isClickFallback ? 'Type something' : 'Heading text',
-        style: {
-          ...base.style,
-          fill: '#20212A',
-          fontSize,
-          letterSpacing: -0.5,
-        },
+        width: fitted ? Math.max(24, fitted.width) : Math.max(24, box.width),
+        height: fitted ? Math.max(16, fitted.height) : Math.max(16, box.height),
+        text: textValue,
+        style: nextStyle,
       };
     }
     default: {
