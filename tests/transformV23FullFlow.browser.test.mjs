@@ -1,4 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { inflateSync } from 'node:zlib';
+import { createServer as createViteServer } from 'vite';
 import { describe, expect, it } from 'vitest';
 import {
   buildComponentDefinitionFromNodes,
@@ -20,7 +25,12 @@ import {
 import { createAnimationClip, evaluateDocumentClipsAtTime } from '../src/engines/animation';
 import { buildLivePreviewHtml, compileFolioProject } from '../src/engines/codegen';
 import { applyAutoLayoutToNodes } from '../src/engines/layout/autoLayout';
-import { findChromium, launchChromiumHtml } from './helpers/chromiumHarness.mjs';
+import {
+  findChromium,
+  getBrowserAvailability,
+  launchChromiumHtml,
+  launchChromiumSession,
+} from './helpers/chromiumHarness.mjs';
 
 const chromium = findChromium();
 
@@ -383,20 +393,27 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
       const parentAabb500 = transformBoxToWorldAABB(evalParent500, parentMat500);
 
       // Compute exact world positions for pixel probes at t = 500ms (45deg around customPivot):
-      // - Blue child center (inside frame) -> must be BLUE
-      // - Point at parent local (750, 180) -> inside parent & inside red overflow rect -> must be RED
-      // - Point at parent local (960, 180) -> outside parent right edge (800) inside red overflow -> MUST BE WHITE (clipped!)
+      // - Parent base box: X=200..1000, Y=120..520; Red overflow box: X=700..1260, Y=220..380
+      // - Blue child center from authoritative world AABB -> must be BLUE
+      // - Point (800, 280) -> inside parent (200..1000, 120..520) AND inside red overflow (700..1260, 220..380) -> must be RED
+      // - Point (1040, 280) -> outside parent right edge (1000) AND inside red overflow (700..1260, 220..380) -> MUST BE WHITE (clipped!)
       const evalBlue500 = byId500.get(childBlue.id);
       const blueMat500 = computeNodeWorldMatrix(evalBlue500, byId500);
-      const blueCenterWorld = transformPoint2D(blueMat500, evalBlue500.width / 2, evalBlue500.height / 2);
-      const redInsideWorld = transformPoint2D(parentMat500, 720, 180);
-      const redClippedOutsideWorld = transformPoint2D(parentMat500, 960, 180);
+      const blueAabb500 = transformBoxToWorldAABB(evalBlue500, blueMat500);
+      const blueCenterWorld = {
+        x: blueAabb500.x + blueAabb500.width / 2,
+        y: blueAabb500.y + blueAabb500.height / 2,
+      };
+      const redInsideWorld = transformPoint2D(parentMat500, 800, 280);
+      const redClippedOutsideWorld = transformPoint2D(parentMat500, 1040, 280);
 
-      // Also verify pivot point itself stays pinned between t=0 and t=500ms in Canvas math
+      // Also verify actual custom pivot point (200 + 800*0.25, 120 + 400*0.5) = (400, 320) stays pinned between t=0 and t=500ms
       const baseById = new Map(page.document.nodes.map((n) => [n.id, n]));
       const parentMat0 = computeNodeWorldMatrix(baseById.get(parentFrame.id), baseById);
-      const pivotWorld0 = transformPoint2D(parentMat0, 800 * 0.25, 400 * 0.5);
-      const pivotWorld500 = transformPoint2D(parentMat500, 800 * 0.25, 400 * 0.5);
+      const pivotBaseX = parentFrame.x + parentFrame.width * 0.25;
+      const pivotBaseY = parentFrame.y + parentFrame.height * 0.5;
+      const pivotWorld0 = transformPoint2D(parentMat0, pivotBaseX, pivotBaseY);
+      const pivotWorld500 = transformPoint2D(parentMat500, pivotBaseX, pivotBaseY);
       expect(pivotWorld500.x).toBeCloseTo(pivotWorld0.x, 1);
       expect(pivotWorld500.y).toBeCloseTo(pivotWorld0.y, 1);
 
@@ -466,8 +483,10 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
         expect(Math.abs(p500.x - parentAabb500.x), `${surfaceName} rotated AABB x vs Canvas`).toBeLessThan(2.5);
         expect(Math.abs(p500.y - parentAabb500.y), `${surfaceName} rotated AABB y vs Canvas`).toBeLessThan(2.5);
 
-        // 3. Child inherits parent 0.25x scale + composes its own 1.1x animated scale & visualOffset
+        // 3. Child inherits parent 0.25x scale + composes its own 1.1x animated scale & visualOffset (center AND final visual size!)
         expect(cBlue500.scaleX, `${surfaceName} child local animated scale`).toBeCloseTo(1.1, 2);
+        expect(Math.abs(cBlue500.width - blueAabb500.width), `${surfaceName} child blue inherited visual width`).toBeLessThan(2.5);
+        expect(Math.abs(cBlue500.height - blueAabb500.height), `${surfaceName} child blue inherited visual height`).toBeLessThan(2.5);
         expect(Math.abs(cBlue500.centerX - blueCenterWorld.x), `${surfaceName} child blue centerX`).toBeLessThan(3);
         expect(Math.abs(cBlue500.centerY - blueCenterWorld.y), `${surfaceName} child blue centerY`).toBeLessThan(3);
 
@@ -502,4 +521,234 @@ describe('FOLIO V2.3 — Real Chromium Full Transform E2E (Composition Scale + C
     },
     60_000,
   );
+  it(
+    'interacts with the live FOLIO Preact UI (Layers + SVG Artboard + Inspector Reference Origin + IndexedDB) for a 1:4 Composition-Scaled Stack parent and child',
+    async () => {
+      const browserAvailability = getBrowserAvailability(chromium);
+      if (!chromium || typeof WebSocket === 'undefined') {
+        throw new Error(`Required Chromium acceptance prerequisite missing: ${browserAvailability}`);
+      }
+
+      const server = await createViteServer({
+        configFile: resolve(process.cwd(), 'vite.config.ts'),
+        base: '/',
+        mode: 'test',
+        logLevel: 'error',
+        clearScreen: false,
+        server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+      });
+      await server.listen();
+      const address = server.httpServer?.address();
+      if (!address || typeof address === 'string') {
+        await server.close();
+        throw new Error('Vite did not expose its HTTP server address.');
+      }
+      const origin = `http://127.0.0.1:${address.port}/`;
+      const fixtureDirectory = mkdtempSync(join(tmpdir(), 'folio-v23-ui-e2e-'));
+      const fixturePath = join(fixtureDirectory, 'browser.html');
+      writeFileSync(fixturePath, '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
+
+      let browser;
+      const waitForApp = async (expr, desc, timeout = 30000) => {
+        await browser.evaluate(
+          'new Promise((resolve,reject)=>{const d=Date.now()+' +
+            timeout +
+            ';const c=()=>{let ok=false;try{ok=Boolean(' +
+            expr +
+            ');}catch(e){reject(e);return;}if(ok)resolve(true);else if(Date.now()>=d)reject(new Error("Timeout: "+' +
+            JSON.stringify(desc) +
+            '));else setTimeout(c,40);};c();})',
+        );
+      };
+
+      try {
+        for (let i = 0; i < 100; i += 1) {
+          try {
+            const res = await fetch(origin);
+            if (res.ok) break;
+          } catch {
+            // waiting for Vite
+          }
+          await delay(50);
+        }
+
+        browser = await launchChromiumSession(fixturePath, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-v23-ui-chromium-',
+          matchUrlPrefix: 'file://',
+          waitForStableClick: true,
+        });
+        await browser.send('Emulation.setDeviceMetricsOverride', {
+          width: 1440,
+          height: 900,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+        await browser.send('Storage.clearDataForOrigin', {
+          origin: new URL(origin).origin,
+          storageTypes: 'all',
+        });
+        await browser.navigate(origin);
+        await waitForApp(
+          'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false"',
+          'initial FOLIO App hydration',
+        );
+        await waitForApp(
+          'document.querySelector(".statusbar .status-right")?.classList.contains("save-saved")',
+          'initial autosave ready',
+        );
+
+        // Seed a 1:4 Composition-Scaled Stack Frame + child into IndexedDB and reload real UI
+        const uiParent = {
+          id: 'ui-v23-parent',
+          type: 'frame',
+          name: 'UI V23 Scaled Stack',
+          x: 160,
+          y: 140,
+          width: 800,
+          height: 400,
+          rotation: 0,
+          scaleX: 0.25,
+          scaleY: 0.25,
+          transformOrigin: 'top-left',
+          opacity: 1,
+          visible: true,
+          locked: false,
+          onCanvas: true,
+          clipContent: true,
+          style: { fill: '#E2E8F0', stroke: '#0F172A', strokeWidth: 2, radius: 8 },
+          layout: {
+            mode: 'flex',
+            direction: 'row',
+            wrap: 'nowrap',
+            justifyContent: 'start',
+            alignItems: 'start',
+            gap: 40,
+            padding: { top: 40, right: 40, bottom: 40, left: 40 },
+          },
+        };
+        const uiChild = {
+          id: 'ui-v23-child',
+          type: 'rect',
+          name: 'UI V23 Flow Child',
+          parentId: 'ui-v23-parent',
+          x: 200,
+          y: 180,
+          width: 280,
+          height: 200,
+          rotation: 0,
+          visualOffset: { x: 20, y: 10 },
+          opacity: 1,
+          visible: true,
+          locked: false,
+          onCanvas: true,
+          style: { fill: '#2563EB', stroke: '#0F172A', strokeWidth: 2, radius: 6 },
+        };
+
+        await browser.evaluate(`(async () => {
+          const nodes = ${JSON.stringify([uiParent, uiChild])};
+          const open = indexedDB.open('folio-studio');
+          const db = await new Promise((resolve, reject) => {
+            open.onsuccess = () => resolve(open.result);
+            open.onerror = () => reject(open.error);
+          });
+          const tx = db.transaction('projects', 'readwrite');
+          const store = tx.objectStore('projects');
+          const all = await new Promise((resolve, reject) => {
+            const req = store.getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => reject(req.error);
+          });
+          const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
+          const updated = {
+            ...root,
+            pages: root.pages.map((p) => (p.id === root.activePageId ? { ...p, document: { ...p.document, nodes } } : p)),
+          };
+          store.put(updated);
+          await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
+          db.close();
+        })()`);
+
+        await browser.navigate(origin);
+        await waitForApp(
+          'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false" && Boolean(document.querySelector("svg.artboard [data-node-id=\"ui-v23-parent\"]"))',
+          'reloaded FOLIO UI with V2.3 scaled parent & child',
+        );
+
+        // 1. Measure real rendered SVG bounding boxes on the Canvas: child inherits parent 1:4 scale!
+        const rectsBefore = await browser.evaluate(`(() => {
+          const p = document.querySelector('svg.artboard [data-node-id="ui-v23-parent"]')?.getBoundingClientRect();
+          const c = document.querySelector('svg.artboard [data-node-id="ui-v23-child"]')?.getBoundingClientRect();
+          if (!p || !c) throw new Error('Expected parent and child SVG elements on artboard');
+          return {
+            parent: { left: p.left, top: p.top, width: p.width, height: p.height },
+            child: { left: c.left, top: c.top, width: c.width, height: c.height },
+          };
+        })()`);
+        // Parent aspect ratio is 800:400 = 2.0; child width ratio vs parent width is 280/800 = 0.35
+        expect(rectsBefore.parent.width / rectsBefore.parent.height).toBeCloseTo(2, 1);
+        expect(rectsBefore.child.width / rectsBefore.parent.width).toBeCloseTo(280 / 800, 1);
+        expect(rectsBefore.child.height / rectsBefore.parent.height).toBeCloseTo(200 / 400, 1);
+
+        // 2. Select scaled parent in Layers panel and switch Reference Origin to Bottom-Right in Inspector UI
+        await browser.evaluate(`(() => {
+          const row = Array.from(document.querySelectorAll('.layer-row')).find((r) =>
+            (r.getAttribute('title') || '').includes('(ui-v23-parent)'),
+          );
+          if (!row) throw new Error('ui-v23-parent layer row not found');
+          row.click();
+        })()`);
+        await waitForApp(
+          'Boolean(document.querySelector(".transform-origin-dot[title*=\"Bottom-Right\"]"))',
+          'Inspector Reference Origin selector visible for scaled parent',
+        );
+        await browser.click('.transform-origin-dot[title*="Bottom-Right"]');
+
+        // Wait for IndexedDB persistence
+        const deadline = Date.now() + 12000;
+        let persistedParent = null;
+        while (Date.now() < deadline) {
+          persistedParent = await browser.evaluate(`(async () => {
+            const open = indexedDB.open('folio-studio');
+            const db = await new Promise((resolve, reject) => {
+              open.onsuccess = () => resolve(open.result);
+              open.onerror = () => reject(open.error);
+            });
+            const tx = db.transaction('projects', 'readonly');
+            const all = await new Promise((resolve, reject) => {
+              const req = tx.objectStore('projects').getAll();
+              req.onsuccess = () => resolve(req.result || []);
+              req.onerror = () => reject(req.error);
+            });
+            db.close();
+            const root = all.find((r) => r?.metadata?.id && r.metadata.id !== 'folio-component-canvas' && !r.metadata.id.startsWith('folio-page-'));
+            const page = root?.pages?.find((p) => p.id === root.activePageId);
+            return page?.document?.nodes?.find((n) => n.id === 'ui-v23-parent') || null;
+          })()`);
+          if (persistedParent?.transformOrigin === 'bottom-right') break;
+          await delay(100);
+        }
+        expect(persistedParent?.transformOrigin).toBe('bottom-right');
+        expect(persistedParent?.scaleX).toBeCloseTo(0.25, 3);
+        expect(persistedParent?.scaleY).toBeCloseTo(0.25, 3);
+
+        // 3. Zero visual jump (< 1px) on the live Canvas SVG after origin switch!
+        await delay(120);
+        const rectsAfter = await browser.evaluate(`(() => {
+          const p = document.querySelector('svg.artboard [data-node-id="ui-v23-parent"]')?.getBoundingClientRect();
+          return { left: p.left, top: p.top, width: p.width, height: p.height };
+        })()`);
+        expect(Math.abs(rectsAfter.left - rectsBefore.parent.left)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.top - rectsBefore.parent.top)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.width - rectsBefore.parent.width)).toBeLessThan(1);
+        expect(Math.abs(rectsAfter.height - rectsBefore.parent.height)).toBeLessThan(1);
+      } finally {
+        await browser?.close();
+        await server.close();
+        rmSync(fixtureDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      }
+    },
+    60_000,
+  );
+
 });
