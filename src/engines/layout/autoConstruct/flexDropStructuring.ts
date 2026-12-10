@@ -1,5 +1,6 @@
 import type { LayerDropPosition } from '../../../core/document/layers';
 import { resolveNodeWithTokens } from '../../../core/document/tokens';
+import { computeTextVisualBounds } from '../../../core/document/typography';
 import type {
   DesignNode,
   DesignTokenCollection,
@@ -13,6 +14,7 @@ import type {
 import { applyAutoLayoutToNodes } from '../autoLayout';
 import {
   applySolvedGeometryToNode,
+  classifyChildrenFlowRoles,
   isOutOfFlowPosition,
   normalizeChildForFlex,
   normalizeChildForGrid,
@@ -75,6 +77,27 @@ function toActualVisualNode(
   const solved = solvedBeforeById.get(node.id);
   if (!solved) return node;
   return applySolvedGeometryToNode(node, solved.x, solved.y, solved.width, solved.height);
+}
+
+function getLayoutVisualBounds(node: DesignNode): AutoLayoutBounds {
+  if (node.type === 'text') {
+    const bounds = computeTextVisualBounds(node);
+    return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+  }
+  return { x: node.x, y: node.y, width: node.width, height: node.height };
+}
+
+function isBoundsInsideContainer(
+  bounds: AutoLayoutBounds,
+  container: AutoLayoutBounds,
+  tolerancePx: number,
+): boolean {
+  return (
+    bounds.x >= container.x - tolerancePx &&
+    bounds.y >= container.y - tolerancePx &&
+    bounds.x + bounds.width <= container.x + container.width + tolerancePx &&
+    bounds.y + bounds.height <= container.y + container.height + tolerancePx
+  );
 }
 
 /**
@@ -270,9 +293,16 @@ function resolveSafeWrapperSizingModes(
   };
 }
 
-function hasAnyNonZeroPadding(padding?: NodePadding): boolean {
+function hasCustomFramePadding(padding?: NodePadding): boolean {
   if (!padding) return false;
-  return padding.top > 0 || padding.right > 0 || padding.bottom > 0 || padding.left > 0;
+  // The default 16px values remain serialized while a Frame is Freeform;
+  // they are not active padding until a structured layout is committed.
+  return (
+    padding.top !== 16 ||
+    padding.right !== 16 ||
+    padding.bottom !== 16 ||
+    padding.left !== 16
+  );
 }
 
 function computeExactFramePadding(
@@ -423,11 +453,27 @@ function convertFreeformFrameSubtree(
   if (!latestContainer || latestContainer.type !== 'frame') return currentNodes;
   const containerVisual = toActualVisualNode(latestContainer, solvedBeforeById);
   const latestDirectChildren = currentNodes.filter((n) => n.parentId === containerId);
+
+  // Decorative overlaps (underlines, accents, badges) stay in the Frame but do not
+  // consume Stack/Grid slots. Pinning happens only in the candidate conversion, so a
+  // rejected inference leaves the original Freeform document untouched.
+  const flowRoles = classifyChildrenFlowRoles(containerVisual, latestDirectChildren);
+  const autoPinnedDecorationIds = new Set(
+    latestDirectChildren
+      .filter((node) => {
+        const role = flowRoles.get(node.id);
+        return Boolean(role?.isOutOfFlow) && !isOutOfFlowPosition(node.layoutChild?.position);
+      })
+      .map((node) => node.id),
+  );
   const latestVisibleFlowRaw = latestDirectChildren
-    .filter(
-      (n) => n.visible && n.onCanvas !== false && !isOutOfFlowPosition(n.layoutChild?.position),
+    .filter((node) =>
+      node.visible &&
+      node.onCanvas !== false &&
+      !isOutOfFlowPosition(node.layoutChild?.position) &&
+      !flowRoles.get(node.id)?.isOutOfFlow
     )
-    .map((n) => toActualVisualNode(n, solvedBeforeById));
+    .map((node) => toActualVisualNode(node, solvedBeforeById));
   if (latestVisibleFlowRaw.length < 2) {
     return currentNodes;
   }
@@ -438,17 +484,24 @@ function convertFreeformFrameSubtree(
     width: containerVisual.width,
     height: containerVisual.height,
   };
+  // Keep layout boxes for inference/gap measurement; use actual text glyph bounds
+  // only to decide whether the visible composition fits inside the clipped Frame.
   const rawChildrenUnion = computeBoundsUnion(
-    latestVisibleFlowRaw.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height })),
+    latestVisibleFlowRaw.map((node) => ({
+      x: node.x,
+      y: node.y,
+      width: node.width,
+      height: node.height,
+    })),
   );
-
-  const isVisuallyInsideFrame =
-    rawChildrenUnion.x >= containerBounds.x - tolerancePx &&
-    rawChildrenUnion.y >= containerBounds.y - tolerancePx &&
-    rawChildrenUnion.x + rawChildrenUnion.width <=
-      containerBounds.x + containerBounds.width + tolerancePx &&
-    rawChildrenUnion.y + rawChildrenUnion.height <=
-      containerBounds.y + containerBounds.height + tolerancePx;
+  const visualChildrenUnion = computeBoundsUnion(
+    latestVisibleFlowRaw.map(getLayoutVisualBounds),
+  );
+  const isVisuallyInsideFrame = isBoundsInsideContainer(
+    visualChildrenUnion,
+    containerBounds,
+    tolerancePx,
+  );
 
   // Explicitly separate pre-existing children from newly entering objects
   const existingFlowChildren = options.preExistingChildIds
@@ -461,17 +514,12 @@ function convertFreeformFrameSubtree(
   const existingUnion =
     existingFlowChildren.length > 0
       ? computeBoundsUnion(
-          existingFlowChildren.map((n) => ({ x: n.x, y: n.y, width: n.width, height: n.height })),
+          existingFlowChildren.map(getLayoutVisualBounds),
         )
       : null;
   const existingInsideFrame =
     existingUnion !== null &&
-    existingUnion.x >= containerBounds.x - tolerancePx &&
-    existingUnion.y >= containerBounds.y - tolerancePx &&
-    existingUnion.x + existingUnion.width <=
-      containerBounds.x + containerBounds.width + tolerancePx &&
-    existingUnion.y + existingUnion.height <=
-      containerBounds.y + containerBounds.height + tolerancePx;
+    isBoundsInsideContainer(existingUnion, containerBounds, tolerancePx);
 
   // Regime 1: All items already inside Frame bounds (do not shift anything)
   // Regime 2: Strictly EMPTY Frame (`existingFlowChildren.length === 0`) receiving cohesive external composition
@@ -513,6 +561,10 @@ function convertFreeformFrameSubtree(
     }
 
     const enteringIdSet = new Set(enteringFlowChildren.map((n) => n.id));
+    const preExistingIds = options.preExistingChildIds ?? new Set<string>();
+    for (const decorationId of autoPinnedDecorationIds) {
+      if (!preExistingIds.has(decorationId)) enteringIdSet.add(decorationId);
+    }
     candidateBaseNodes = translateSubtreeByOffset(
       currentNodes,
       enteringIdSet,
@@ -558,7 +610,7 @@ function convertFreeformFrameSubtree(
     let translateDy = 0;
 
     if (isWholeCompositionFromOutside) {
-      if (hasAnyNonZeroPadding(containerVisual.layout?.padding)) {
+      if (hasCustomFramePadding(containerVisual.layout?.padding)) {
         pad = { ...containerVisual.layout!.padding };
       } else {
         const slackX = Math.max(0, Math.floor((containerBounds.width - rawChildrenUnion.width) / 2));
@@ -609,7 +661,8 @@ function convertFreeformFrameSubtree(
     }
 
     if (translateDx !== 0 || translateDy !== 0) {
-      candidateBaseNodes = translateSubtreeByOffset(currentNodes, flowIdSet, translateDx, translateDy);
+      const compositionIdSet = new Set([...flowIdSet, ...autoPinnedDecorationIds]);
+      candidateBaseNodes = translateSubtreeByOffset(currentNodes, compositionIdSet, translateDx, translateDy);
       candidateFlowChildren = latestVisibleFlowRaw.map((n) =>
         applySolvedGeometryToNode(n, n.x + translateDx, n.y + translateDy, n.width, n.height),
       );
@@ -735,7 +788,19 @@ function convertFreeformFrameSubtree(
       };
     }
 
-    const preservedNonFlowDirect = latestDirectChildren.filter((n) => !flowIdSet.has(n.id));
+    const preservedNonFlowDirect = latestDirectChildren
+      .filter((n) => !flowIdSet.has(n.id))
+      .map((node) =>
+        autoPinnedDecorationIds.has(node.id)
+          ? {
+              ...node,
+              layoutChild: {
+                ...(node.layoutChild ?? {}),
+                position: 'absolute' as const,
+              },
+            }
+          : node,
+      );
     const provisionalContainer: DesignNode = {
       ...containerVisual,
       layout: nextLayout,
@@ -781,7 +846,23 @@ function convertFreeformFrameSubtree(
     const detachedForCheck = detachRootParent(localSubtreeWithSizing);
     const solvedLocal = applyAutoLayoutToNodes(detachedForCheck, containerId, tokens);
 
-    let referenceChildren = candidateFlowChildren;
+    const candidateReferenceById = new Map<string, DesignNode>();
+    for (const node of candidateBaseNodes) candidateReferenceById.set(node.id, node);
+    for (const node of candidateFlowChildren) candidateReferenceById.set(node.id, node);
+    let referenceChildren = latestDirectChildren
+      .filter((node) => flowIdSet.has(node.id) || autoPinnedDecorationIds.has(node.id))
+      .map((node) => {
+        const reference = candidateReferenceById.get(node.id) ?? node;
+        return autoPinnedDecorationIds.has(node.id)
+          ? {
+              ...reference,
+              layoutChild: {
+                ...(reference.layoutChild ?? {}),
+                position: 'absolute' as const,
+              },
+            }
+          : reference;
+      });
     if (usedOutsideGridScaling && normalizedTree.kind === 'grid') {
       const directOrdered = orderedChildren.filter((n) => n.parentId === containerId);
       const refById = new Map(candidateFlowChildren.map((n) => [n.id, n]));

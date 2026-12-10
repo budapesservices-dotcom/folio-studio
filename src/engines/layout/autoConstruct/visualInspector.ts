@@ -1,4 +1,5 @@
 import type { DesignNode } from '../../../core/document/types';
+import { computeTextVisualBounds } from '../../../core/document/typography';
 import { isOutOfFlowPosition } from '../childNormalization';
 import { serializeCanonicalValue } from './canonicalSignature';
 import type {
@@ -20,6 +21,20 @@ function toBounds(node: DesignNode): AutoLayoutBounds {
     width: roundPx(node.width),
     height: roundPx(node.height),
   };
+}
+
+/** Text may use a taller layout box for vertical alignment; validate its visible glyphs. */
+function toVisualBounds(node: DesignNode): AutoLayoutBounds {
+  if (node.type === 'text') {
+    const bounds = computeTextVisualBounds(node);
+    return {
+      x: roundPx(bounds.x),
+      y: roundPx(bounds.y),
+      width: roundPx(bounds.width),
+      height: roundPx(bounds.height),
+    };
+  }
+  return toBounds(node);
 }
 
 function boxesOverlapStrictly(a: AutoLayoutBounds, b: AutoLayoutBounds): boolean {
@@ -220,8 +235,8 @@ export function inspectAutoLayoutConstruction(
       pushBlocking(propError);
     }
 
-    const before = toBounds(beforeChild);
-    const after = toBounds(afterChild);
+    const before = toVisualBounds(beforeChild);
+    const after = toVisualBounds(afterChild);
     const dx = roundPx(after.x - before.x);
     const dy = roundPx(after.y - before.y);
     const dw = roundPx(after.width - before.width);

@@ -19,15 +19,18 @@ import {
   createEllipseNode,
   createFrameNode,
   createInitialProject,
+  createLineNode,
   createRectNode,
   createTextNode,
 } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
 import { getProjectDesignTokens } from '../src/core/document/tokens';
+import { computeTextVisualBounds as computeTextVisualBoundsForTest } from '../src/core/document/typography';
 import type {
   DesignNode,
   EllipseNode,
   FrameNode,
+  PathNode,
   RectNode,
   TextNode,
 } from '../src/core/document/types';
@@ -1751,4 +1754,102 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
       }
     });
   });
+
+  it('auto-structures a compact text + underline + arrow button without treating the underline as a Stack item', () => {
+    const frame: FrameNode = {
+      ...createFrameNode(24, 24, 176, 49),
+      id: 'button-frame',
+      name: 'Button',
+      clipContent: true,
+      layout: {
+        mode: 'none',
+        direction: 'column',
+        wrap: 'nowrap',
+        gap: 12,
+        padding: { top: 16, right: 16, bottom: 16, left: 16 },
+        justifyContent: 'start',
+        alignItems: 'start',
+      },
+    };
+    const baseText = createTextNode(0);
+    const label: TextNode = {
+      ...baseText,
+      id: 'button-label',
+      name: 'Text',
+      x: 34.05,
+      y: 17,
+      width: 120,
+      height: 56,
+      text: 'Shop Now',
+      style: {
+        ...baseText.style,
+        fontFamily: 'Inter, system-ui, sans-serif',
+        fontSize: 25,
+        fontWeight: 300,
+        lineHeight: 1.25,
+        letterSpacing: -0.5,
+        textAlign: 'center',
+        verticalAlign: 'middle',
+      },
+    };
+    const underline: PathNode = {
+      ...createLineNode(32, 62.77, 156.10139465332031, 63.06, {
+        stroke: '#000000',
+        strokeWidth: 1,
+      }),
+      id: 'button-underline',
+      name: 'Line',
+      width: 124.10139465332031,
+      height: 1,
+    };
+    const arrow: PathNode = {
+      ...createLineNode(170.22, 44.5, 192.93572875976562, 44.5, {
+        arrowEnd: true,
+        stroke: '#000000',
+        strokeWidth: 1,
+      }),
+      id: 'button-arrow',
+      name: 'Arrow',
+    };
+
+    const result = planLayerMoveTransaction(
+      [frame, label, underline, arrow],
+      [label.id, underline.id, arrow.id],
+      frame.id,
+      'inside',
+    );
+
+    expect(result.moved).toBe(true);
+    expect(result.blocked).not.toBe(true);
+    const nextById = new Map(result.nextNodes.map((node) => [node.id, node]));
+    const convertedFrame = nextById.get(frame.id) as FrameNode;
+    const convertedLabel = nextById.get(label.id) as TextNode;
+    const convertedUnderline = nextById.get(underline.id) as PathNode;
+    const convertedArrow = nextById.get(arrow.id) as PathNode;
+
+    expect(convertedFrame.layout?.mode).toBe('flex');
+    expect(convertedFrame.layout?.direction).toBe('row');
+    expect(convertedFrame.layout?.gap).toBeCloseTo(16, 0);
+    expect(convertedFrame.layout?.padding?.top).toBe(0);
+    expect(convertedFrame.layout?.padding?.bottom).toBe(0);
+    expect(convertedFrame.layout?.padding?.right).toBeGreaterThanOrEqual(0);
+    expect(convertedFrame.layout?.padding?.left).toBeGreaterThanOrEqual(0);
+
+    expect(convertedLabel.parentId).toBe(frame.id);
+    expect(convertedArrow.parentId).toBe(frame.id);
+    expect(convertedUnderline.parentId).toBe(frame.id);
+    expect(convertedUnderline.layoutChild?.position).toBe('absolute');
+
+    // The text layout box can extend outside the clipped Frame; visible glyphs must fit.
+    const glyphBounds = computeTextVisualBoundsForTest(convertedLabel);
+    expect(glyphBounds.x).toBeGreaterThanOrEqual(convertedFrame.x - 1);
+    expect(glyphBounds.y).toBeGreaterThanOrEqual(convertedFrame.y - 1);
+    expect(glyphBounds.x + glyphBounds.width).toBeLessThanOrEqual(
+      convertedFrame.x + convertedFrame.width + 1,
+    );
+    expect(glyphBounds.y + glyphBounds.height).toBeLessThanOrEqual(
+      convertedFrame.y + convertedFrame.height + 1,
+    );
+  });
+
 });
