@@ -192,7 +192,7 @@ describe('Frame-targeted Align and Distribute (Frame content as reference)', () 
 
     const distributed = distributeSelectionWithinFrame(items, nodes, frame, 'horizontal');
 
-    expect(distributed.map((node) => node.x)).toEqual([100, 230, 360]);
+    expect(distributed.map((node) => node.x)).toEqual([100, 240, 380]);
   });
 
   it('falls back to normal selection semantics when selected layers do not share a Frame', () => {

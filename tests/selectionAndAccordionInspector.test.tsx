@@ -363,10 +363,15 @@ describe('Part B — Styling Helpers & Zero-Typing Accordion Inspector', () => {
     expect(inspectorPanelSource).toContain('InspectorAlignDistributeSection, resolveInspectorAlignmentScope');
     expect(inspectorPanelSource).toContain('<InspectorAlignDistributeSection');
     expect(inspectorPanelSource).toContain('scopeLabel={alignmentScopeLabel}');
-    expect(inspectorPanelSource).toContain('resolveInspectorAlignmentScope(parentNode)');
-    expect(resolveInspectorAlignmentScope(null).scopeLabel).toBe('ARTBOARD');
-    expect(resolveInspectorAlignmentScope(createFrameNode(0)).scopeLabel).toBe('FRAME');
-    expect(resolveInspectorAlignmentScope(createRectNode(0)).scopeLabel).toBe('PARENT');
+    expect(inspectorPanelSource).toContain('resolveInspectorAlignmentScope(selectedNode, scopedNodes)');
+    const rootLayer = createRectNode(0);
+    const frame = createFrameNode(1);
+    const frameChild = { ...createRectNode(2), parentId: frame.id };
+    const group = { ...createRectNode(3), id: 'scope-group', type: 'group' as const };
+    const groupedChild = { ...createRectNode(4), parentId: group.id };
+    expect(resolveInspectorAlignmentScope(rootLayer, [rootLayer]).scopeLabel).toBe('ARTBOARD');
+    expect(resolveInspectorAlignmentScope(frameChild, [frame, frameChild]).scopeLabel).toBe('FRAME');
+    expect(resolveInspectorAlignmentScope(groupedChild, [group, groupedChild]).scopeLabel).toBe('PARENT');
   });
 
   it('enforces Zero-Typing contract (zero number inputs, zero textarea, single Name text input) and hook-free InspectorPanel root', () => {
