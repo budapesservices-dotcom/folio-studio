@@ -18,7 +18,12 @@ import {
   type PathfinderOperation,
 } from '../../core/document/vector';
 import { getComputeKernels, getComputeWorkerClient } from '../../core/kernels';
-import { alignNodes, distributeNodes, type Alignment, type DistributionAxis } from '../../engines/canvas/geometry';
+import { type Alignment, type DistributionAxis } from '../../engines/canvas/geometry';
+import {
+  alignNodeToParentContainer,
+  alignSelectionWithoutBreakingLayout,
+  distributeSelectionWithoutBreakingLayout,
+} from './selectionAlignment';
 import type { CanvasToolId, CanvasToolOptions } from '../../engines/canvas/tools/types';
 import { applyAutoLayoutToNodes } from '../../engines/layout';
 import { getActiveEditorContext, getTransformableNodes, type EditorTarget } from '../editorContext';
@@ -273,12 +278,22 @@ export function useSelectionAndVectorActions({
         }),
     );
     if (selected.length === 1) {
-      const aligned = alignNodeToArtboard(selected[0], doc.width, doc.height, alignment);
-      getCommandClient(target).transformNodes([aligned], `Align layer to artboard (${alignment})`);
+      const node = selected[0];
+      const parent = node.parentId ? doc.nodes.find((candidate) => candidate.id === node.parentId) : undefined;
+      const aligned = parent
+        ? alignNodeToParentContainer(node, parent, alignment)
+        : alignNodeToArtboard(node, doc.width, doc.height, alignment);
+      getCommandClient(target).transformNodes(
+        [aligned],
+        parent ? `Align layer within parent (${alignment})` : `Align layer to artboard (${alignment})`,
+      );
       return;
     }
     if (selected.length < 2) return;
-    getCommandClient(target).transformNodes(alignNodes(selected, alignment), `Align layers ${alignment}`);
+    getCommandClient(target).transformNodes(
+      alignSelectionWithoutBreakingLayout(selected, doc.nodes, alignment),
+      `Align layers ${alignment}`,
+    );
   };
 
   const distributeSelection = (axis: DistributionAxis, target: EditorTarget = activeEditorId) => {
@@ -288,7 +303,10 @@ export function useSelectionAndVectorActions({
       getActiveDocument(editor.project).nodes.filter((node) => editor.selectedNodeIds.includes(node.id)),
     );
     if (selected.length < 3) return;
-    getCommandClient(target).transformNodes(distributeNodes(selected, axis), `Distribute layers ${axis}`);
+    getCommandClient(target).transformNodes(
+      distributeSelectionWithoutBreakingLayout(selected, getActiveDocument(editor.project).nodes, axis),
+      `Distribute layers ${axis}`,
+    );
   };
 
   const handlePathfinder = (target: EditorTarget, operation: PathfinderOperation) => {
