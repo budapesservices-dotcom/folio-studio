@@ -40,6 +40,16 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
     return { dx: input.dx, dy: input.dy, guides: [], nextLock: null };
   }
 
+  const geometryNodes =
+    input.allNodes ??
+    input.otherNodes ??
+    (input.nodeById ? Array.from(input.nodeById.values()) : []);
+  const geometryNodeById = new Map<string, DesignNode>(geometryNodes.map((node) => [node.id, node]));
+  if (input.nodeById) {
+    for (const [id, node] of input.nodeById) geometryNodeById.set(id, node);
+  }
+  for (const node of input.movingNodes ?? []) geometryNodeById.set(node.id, node);
+
   const { bounds, handle, dx: rawDx, dy: rawDy } = input;
   const affectsX = handle.includes('e') || handle.includes('w');
   const affectsY = handle.includes('n') || handle.includes('s');
@@ -62,7 +72,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
 
   const excludedIds = collectExcludedIds(
     input.movingNodes ?? [],
-    input.nodeById,
+    geometryNodeById,
     input.otherNodes,
     input.allNodes,
     input.excludeIds,
@@ -82,7 +92,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
     input.artboard,
     releaseTol,
     input.spatialIndex,
-    input.nodeById,
+    geometryNodeById,
     input.layerStates,
     input.otherNodes,
     excludedIds,
@@ -192,7 +202,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
   }
 
   // Container content padding edges
-  if (!containerCtx.isArtboard && containerCtx.hasExplicitPadding) {
+  if (!containerCtx.isArtboard && containerCtx.axisAligned && containerCtx.hasExplicitPadding) {
     const c = containerCtx.contentBounds;
     if (affectsX) {
       considerResizeAxis(`resize:pad:x:left:${containerCtx.id}`, 'x', 'mirror-padding', PRIORITY_SPACING, c.x, {
@@ -238,7 +248,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
 
   // Object world bounds & vertices
   for (let i = 0; i < queried.axialNodes.length; i += 1) {
-    const geom = getNodeWorldGeometry(queried.axialNodes[i]);
+    const geom = getNodeWorldGeometry(queried.axialNodes[i], geometryNodeById);
     const tb = geom.worldBounds;
     if (affectsX) {
       const y1 = Math.min(nextMinY, tb.y) - overhang;
