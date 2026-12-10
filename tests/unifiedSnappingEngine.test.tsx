@@ -1084,7 +1084,17 @@ describe('Unified Snapping Engine — Overlay Rendering & Cleanup', () => {
   it('renders axial, diagonal, vertex marker, and spacing guides with non-scaling stroke and pointer-events none, and cleans up without DOM leaks', () => {
     const guides: SnapGuide[] = [
       { axis: 'x', position: 200, x1: 200, y1: 50, x2: 200, y2: 320, kind: 'geometry', marker: { x: 200, y: 100, kind: 'vertex' } },
-      { axis: 'diagonal', position: 50, x1: 150, y1: 100, x2: 250, y2: 200, kind: 'diagonal' },
+      {
+        axis: 'diagonal',
+        position: 50,
+        x1: 150,
+        y1: 100,
+        x2: 250,
+        y2: 200,
+        kind: 'fractional',
+        label: 'Grid C1 · 1/3',
+        marker: { x: 200, y: 150, kind: 'edge-point' },
+      },
       {
         axis: 'x',
         position: 350,
@@ -1178,7 +1188,7 @@ describe('Unified Snapping Engine — Overlay Rendering & Cleanup', () => {
       treeActive,
       (v) => v.type === 'circle' && v.props.class === 'canvas-guide-marker',
     );
-    expect(markers).toHaveLength(1);
+    expect(markers).toHaveLength(2);
     const spacingLines = findVNodes(
       treeActive,
       (v) => v.type === 'line' && v.props.class === 'canvas-guide-spacing-line',
@@ -1186,6 +1196,11 @@ describe('Unified Snapping Engine — Overlay Rendering & Cleanup', () => {
     expect(spacingLines).toHaveLength(2);
     const diagLine = renderedLines.find((l) => l.props['data-guide-axis'] === 'diagonal');
     expect(diagLine?.props.x2).toBe(250);
+    expect(diagLine?.props.class).toContain('is-fractional');
+    expect(diagLine?.props['data-guide-axis']).toBe('diagonal');
+    expect(diagLine?.props['data-guide-label']).toBe('Grid C1 · 1/3');
+    const fractionalMarker = markers.find((marker) => marker.props.cx === 200);
+    expect(fractionalMarker?.props.cy).toBe(150);
 
     // Simulate pointer-up clearing guides
     const treeCleared = CanvasInteractiveOverlays({ ...overlayProps, guides: [] });
