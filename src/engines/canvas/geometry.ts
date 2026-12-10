@@ -1,5 +1,5 @@
 import type { DesignNode } from '../../core/document/types';
-import { computeTextVisualBounds } from '../../core/document/typography';
+import { computeTextVisualBounds, measureTextIntrinsicBounds } from '../../core/document/typography';
 import { scalePathNodeGeometry } from '../../core/document/vector';
 import {
   IDENTITY_MATRIX,
@@ -93,8 +93,24 @@ export function getBounds(nodes: readonly Pick<DesignNode, 'x' | 'y' | 'width' |
  */
 function getLocalSelectionBounds(node: DesignNode): Bounds {
   if (node.type === 'text' && node.style.textWrap === 'nowrap') {
-    const visual = computeTextVisualBounds(node);
-    return { x: visual.x, y: visual.y, width: visual.width, height: visual.height };
+    const intrinsic = measureTextIntrinsicBounds(node.text, {
+      fontSize: node.style.fontSize,
+      fontFamily: node.style.fontFamily,
+      fontWeight: node.style.fontWeight,
+      lineHeight: node.style.lineHeight,
+      letterSpacing: node.style.letterSpacing,
+      textWrap: 'nowrap',
+      textTransform: node.style.textTransform,
+    });
+    const intrinsicWidth = Math.max(24, Math.ceil(intrinsic.width));
+    const intrinsicHeight = Math.max(24, Math.ceil(intrinsic.height));
+    const isIntrinsicSize =
+      Math.abs(node.width - intrinsicWidth) <= 2 &&
+      Math.abs(node.height - intrinsicHeight) <= 2;
+    if (isIntrinsicSize) {
+      const visual = computeTextVisualBounds(node);
+      return { x: visual.x, y: visual.y, width: visual.width, height: visual.height };
+    }
   }
   return { x: node.x, y: node.y, width: node.width, height: node.height };
 }

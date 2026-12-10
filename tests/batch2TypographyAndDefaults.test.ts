@@ -12,21 +12,41 @@ import {
   createTriangleNode,
 } from '../src/core/document/factory';
 import { CURATED_FONT_FAMILIES, collectProjectGoogleFontFaces, ensureStudioPreviewGoogleFontsLoaded } from '../src/core/document/fonts';
-import { computeTextVisualBounds, measureTextLineWidth } from '../src/core/document/typography';
+import { computeTextVisualBounds, measureTextIntrinsicBounds, measureTextLineWidth } from '../src/core/document/typography';
 import { DEFAULT_CANVAS_TOOL_OPTIONS } from '../src/core/tools/operationContract/types';
 import { getVisualSelectionBounds } from '../src/engines/canvas/geometry';
 
 describe('Batch 2 Audit — Default Colors, Typography, Weights & Visual Contour', () => {
-  it('uses glyph bounds for no-wrap text while preserving layout bounds for wrapped text', () => {
-    const textNode={...createTextNode(0),x:100,y:200,width:560,height:160,text:'Hi',
-      style:{...createTextNode(0).style,textWrap:'nowrap' as const}};
-    const visual=computeTextVisualBounds(textNode), selection=getVisualSelectionBounds([textNode]);
-    expect(selection).not.toBeNull();
-    expect(selection).toEqual({x:visual.x,y:visual.y,width:visual.width,height:visual.height});
-    expect(selection!.width).toBeLessThan(100);
+  it('uses glyph bounds for intrinsic no-wrap text, but keeps fixed-width and wrapped layout bounds', () => {
+    const base = createTextNode(0);
+    const text = 'Hi';
+    const intrinsic = measureTextIntrinsicBounds(text, {
+      fontSize: base.style.fontSize,
+      fontFamily: base.style.fontFamily,
+      fontWeight: base.style.fontWeight,
+      lineHeight: base.style.lineHeight,
+      letterSpacing: base.style.letterSpacing,
+      textWrap: 'nowrap',
+    });
+    const intrinsicText = {
+      ...base,
+      x: 100,
+      y: 200,
+      text,
+      width: Math.max(24, Math.ceil(intrinsic.width)),
+      height: Math.max(24, Math.ceil(intrinsic.height)),
+      style: { ...base.style, textWrap: 'nowrap' as const },
+    };
+    const intrinsicSelection = getVisualSelectionBounds([intrinsicText]);
+    const visual = computeTextVisualBounds(intrinsicText);
+    expect(intrinsicSelection).toEqual({ x: visual.x, y: visual.y, width: visual.width, height: visual.height });
+    expect(intrinsicSelection!.width).toBeLessThan(100);
 
-    const wrapped={...textNode,style:{...textNode.style,textWrap:'wrap' as const}};
-    expect(getVisualSelectionBounds([wrapped])).toEqual({x:100,y:200,width:560,height:160});
+    const fixedNoWrap = { ...intrinsicText, width: 560, height: 160 };
+    expect(getVisualSelectionBounds([fixedNoWrap])).toEqual({ x: 100, y: 200, width: 560, height: 160 });
+
+    const wrapped = { ...fixedNoWrap, style: { ...fixedNoWrap.style, textWrap: 'wrap' as const } };
+    expect(getVisualSelectionBounds([wrapped])).toEqual({ x: 100, y: 200, width: 560, height: 160 });
   });
 
   it('collects only the actual curated Google Font weights used by project text', () => {
