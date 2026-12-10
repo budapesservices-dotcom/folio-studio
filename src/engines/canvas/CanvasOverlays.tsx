@@ -437,6 +437,15 @@ export interface CanvasInteractiveOverlaysProps {
   readonly nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
 }
 
+/** A lone selected text node uses the handle box as its only visible selector. */
+export function shouldRenderShapeContourOverlay(
+  selectedNodes: readonly DesignNode[],
+  showSelectionBox: boolean,
+): boolean {
+  return selectedNodes.length > 0 &&
+    !(showSelectionBox && selectedNodes.length === 1 && selectedNodes[0].type === 'text');
+}
+
 export function CanvasInteractiveOverlays({
   docWidth,
   docHeight,
@@ -912,14 +921,16 @@ export function CanvasInteractiveOverlays({
         </g>
       )}
 
-      {!isAutoLayoutDirectActive && selectedNodes.length > 0 && toolId !== 'shape-builder' && (
-        <ShapeContourOverlay
-          nodes={selectedNodes}
-          nodeById={canvasNodeById}
-          nodeOverrides={nodeOverrides}
-          invZoom={invZoom}
-        />
-      )}
+      {!isAutoLayoutDirectActive &&
+        toolId !== 'shape-builder' &&
+        shouldRenderShapeContourOverlay(selectedNodes, showSelectionBox) && (
+          <ShapeContourOverlay
+            nodes={selectedNodes}
+            nodeById={canvasNodeById}
+            nodeOverrides={nodeOverrides}
+            invZoom={invZoom}
+          />
+        )}
 
       {!isAutoLayoutDirectActive && showSelectionBox && effectiveSelectionBounds && (() => {
         const single = selectedNodes.length === 1 ? selectedNodes[0] : null;

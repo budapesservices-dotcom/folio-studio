@@ -15,38 +15,35 @@ import { CURATED_FONT_FAMILIES, collectProjectGoogleFontFaces, ensureStudioPrevi
 import { computeTextVisualBounds, measureTextIntrinsicBounds, measureTextLineWidth } from '../src/core/document/typography';
 import { DEFAULT_CANVAS_TOOL_OPTIONS } from '../src/core/tools/operationContract/types';
 import { getVisualSelectionBounds } from '../src/engines/canvas/geometry';
+import { shouldRenderShapeContourOverlay } from '../src/engines/canvas/CanvasOverlays';
 
 describe('Batch 2 Audit — Default Colors, Typography, Weights & Visual Contour', () => {
-  it('uses glyph bounds for intrinsic no-wrap text, but keeps fixed-width and wrapped layout bounds', () => {
+  it('hugs one-line text visually and keeps multi-line text layout bounds for wrapping', () => {
     const base = createTextNode(0);
-    const text = 'Hi';
-    const intrinsic = measureTextIntrinsicBounds(text, {
-      fontSize: base.style.fontSize,
-      fontFamily: base.style.fontFamily,
-      fontWeight: base.style.fontWeight,
-      lineHeight: base.style.lineHeight,
-      letterSpacing: base.style.letterSpacing,
-      textWrap: 'nowrap',
+    const oneLine = { ...base, x: 100, y: 200, width: 560, height: 160, text: 'Shop Now' };
+    const visual = computeTextVisualBounds(oneLine);
+    expect(visual.lineCount).toBe(1);
+    expect(getVisualSelectionBounds([oneLine])).toEqual({
+      x: visual.x, y: visual.y, width: visual.width, height: visual.height,
     });
-    const intrinsicText = {
-      ...base,
-      x: 100,
-      y: 200,
-      text,
-      width: Math.max(24, Math.ceil(intrinsic.width)),
-      height: Math.max(24, Math.ceil(intrinsic.height)),
-      style: { ...base.style, textWrap: 'nowrap' as const },
+
+    const multiLine = {
+      ...oneLine,
+      text: 'Shop Now\nDiscover more',
+      style: { ...oneLine.style, textWrap: 'wrap' as const },
     };
-    const intrinsicSelection = getVisualSelectionBounds([intrinsicText]);
-    const visual = computeTextVisualBounds(intrinsicText);
-    expect(intrinsicSelection).toEqual({ x: visual.x, y: visual.y, width: visual.width, height: visual.height });
-    expect(intrinsicSelection!.width).toBeLessThan(100);
+    expect(getVisualSelectionBounds([multiLine])).toEqual({
+      x: 100, y: 200, width: 560, height: 160,
+    });
+  });
 
-    const fixedNoWrap = { ...intrinsicText, width: 560, height: 160 };
-    expect(getVisualSelectionBounds([fixedNoWrap])).toEqual({ x: 100, y: 200, width: 560, height: 160 });
-
-    const wrapped = { ...fixedNoWrap, style: { ...fixedNoWrap.style, textWrap: 'wrap' as const } };
-    expect(getVisualSelectionBounds([wrapped])).toEqual({ x: 100, y: 200, width: 560, height: 160 });
+  it('renders only one selector for a lone selected text node', () => {
+    const textNode = createTextNode(0);
+    const rectNode = createRectNode(1);
+    expect(shouldRenderShapeContourOverlay([textNode], true)).toBe(false);
+    expect(shouldRenderShapeContourOverlay([textNode], false)).toBe(true);
+    expect(shouldRenderShapeContourOverlay([textNode, rectNode], true)).toBe(true);
+    expect(shouldRenderShapeContourOverlay([], true)).toBe(false);
   });
 
   it('collects only the actual curated Google Font weights used by project text', () => {

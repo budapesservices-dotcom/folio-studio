@@ -1,5 +1,5 @@
 import type { DesignNode } from '../../core/document/types';
-import { computeTextVisualBounds, measureTextIntrinsicBounds } from '../../core/document/typography';
+import { computeTextVisualBounds } from '../../core/document/typography';
 import { scalePathNodeGeometry } from '../../core/document/vector';
 import {
   IDENTITY_MATRIX,
@@ -92,23 +92,11 @@ export function getBounds(nodes: readonly Pick<DesignNode, 'x' | 'y' | 'width' |
  * Falls back to `getBounds` when no persistent transforms are active (zero overhead).
  */
 function getLocalSelectionBounds(node: DesignNode): Bounds {
-  if (node.type === 'text' && node.style.textWrap === 'nowrap') {
-    const intrinsic = measureTextIntrinsicBounds(node.text, {
-      fontSize: node.style.fontSize,
-      fontFamily: node.style.fontFamily,
-      fontWeight: node.style.fontWeight,
-      lineHeight: node.style.lineHeight,
-      letterSpacing: node.style.letterSpacing,
-      textWrap: 'nowrap',
-      textTransform: node.style.textTransform,
-    });
-    const intrinsicWidth = Math.max(24, Math.ceil(intrinsic.width));
-    const intrinsicHeight = Math.max(24, Math.ceil(intrinsic.height));
-    const isIntrinsicSize =
-      Math.abs(node.width - intrinsicWidth) <= 2 &&
-      Math.abs(node.height - intrinsicHeight) <= 2;
-    if (isIntrinsicSize) {
-      const visual = computeTextVisualBounds(node);
+  if (node.type === 'text') {
+    const visual = computeTextVisualBounds(node);
+    // One-line text has no useful empty wrapping area: let its selection hug the visible text.
+    // Multi-line text keeps its layout box so side handles can still change the wrap width.
+    if (visual.lineCount === 1) {
       return { x: visual.x, y: visual.y, width: visual.width, height: visual.height };
     }
   }
