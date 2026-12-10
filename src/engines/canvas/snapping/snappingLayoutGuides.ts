@@ -1,5 +1,12 @@
 import type { DesignNode } from '../../../core/document/types';
 import type { EffectiveLayerState } from '../../../core/document/layers';
+import type { Point2D } from '../../../core/document/vector';
+import {
+  applyMatrixToPoint,
+  computeNodeWorldMatrix,
+  invertMatrix,
+  type Matrix2D,
+} from '../../../core/transform';
 import { getNodeWorldGeometry } from './snappingGeometry';
 import {
   resolveGridCellPlacements,
@@ -12,6 +19,7 @@ import {
   PRIORITY_SPACING,
   roundSnapValue,
   type ConsiderAxisFn,
+  type ConsiderCoupledFn,
 } from './snappingTypes';
 
 interface SnapAnchor {
@@ -44,7 +52,9 @@ export interface LayoutFractionalSnapParams {
   readonly allowY: boolean;
   readonly subjectXAnchors: readonly SnapAnchor[];
   readonly subjectYAnchors: readonly SnapAnchor[];
+  readonly subjectVertices?: readonly Point2D[];
   readonly considerAxis: ConsiderAxisFn;
+  readonly considerCoupled?: ConsiderCoupledFn;
 }
 
 function isOutOfFlow(node: DesignNode): boolean {
@@ -124,12 +134,9 @@ function resolveGridRegions(
   if (!layout || layout.mode !== 'grid') return [];
   const geometry = getNodeWorldGeometry(container, nodeById);
   const [topLeft, topRight, , bottomLeft] = geometry.corners;
-  // Fractional layout guides are axis-based, so skip a rotated/sheared
-  // container rather than projecting its local tracks onto incorrect axes.
-  if (
+  const localCoordinates =
     Math.abs(topRight.y - topLeft.y) > 1e-3 ||
-    Math.abs(bottomLeft.x - topLeft.x) > 1e-3
-  ) return [];
+    Math.abs(bottomLeft.x - topLeft.x) > 1e-3;
   const outer = geometry.worldBounds;
   const scaleX = Math.abs(topRight.x - topLeft.x) / Math.max(1, container.width);
   const scaleY = Math.abs(bottomLeft.y - topLeft.y) / Math.max(1, container.height);
@@ -160,21 +167,29 @@ function resolveGridRegions(
       : {}),
   });
 
-  const contentX = outer.x + (flipX ? pad.right : pad.left) * scaleX;
-  const contentY = outer.y + (flipY ? pad.bottom : pad.top) * scaleY;
-  const contentRight = outer.x + outer.width - (flipX ? pad.left : pad.right) * scaleX;
-  const contentBottom = outer.y + outer.height - (flipY ? pad.top : pad.bottom) * scaleY;
+  const contentX = localCoordinates
+    ? container.x + pad.left
+    : outer.x + (flipX ? pad.right : pad.left) * scaleX;
+  const contentY = localCoordinates
+    ? container.y + pad.top
+    : outer.y + (flipY ? pad.bottom : pad.top) * scaleY;
+  const contentRight = localCoordinates
+    ? container.x + container.width - pad.right
+    : outer.x + outer.width - (flipX ? pad.left : pad.right) * scaleX;
+  const contentBottom = localCoordinates
+    ? container.y + container.height - pad.bottom
+    : outer.y + outer.height - (flipY ? pad.top : pad.bottom) * scaleY;
   const regions: FractionalSnapRegion[] = [];
 
   const orderedWidths = widths.map((width, index) => ({ width, index }));
   const orderedHeights = heights.map((height, index) => ({ height, index }));
-  if (flipX) orderedWidths.reverse();
-  if (flipY) orderedHeights.reverse();
+  if (!localCoordinates && flipX) orderedWidths.reverse();
+  if (!localCoordinates && flipY) orderedHeights.reverse();
 
   let x = contentX;
   for (let visualCol = 0; visualCol < orderedWidths.length; visualCol += 1) {
     const { width: localWidth, index: logicalCol } = orderedWidths[visualCol];
-    const width = localWidth * scaleX;
+    const width = localWidth * (localCoordinates ? 1 : scaleX);
     regions.push({
       axis: 'x',
       start: x,
@@ -187,7 +202,7 @@ function resolveGridRegions(
     });
     x += width;
     if (visualCol < orderedWidths.length - 1 && colGap > 0) {
-      const gapEnd = x + colGap * scaleX;
+      const gapEnd = x + colGap * (localCoordinates ? 1 : scaleX);
       regions.push({
         axis: 'x',
         start: x,
@@ -205,7 +220,7 @@ function resolveGridRegions(
   let y = contentY;
   for (let visualRow = 0; visualRow < orderedHeights.length; visualRow += 1) {
     const { height: localHeight, index: logicalRow } = orderedHeights[visualRow];
-    const height = localHeight * scaleY;
+    const height = localHeight * (localCoordinates ? 1 : scaleY);
     regions.push({
       axis: 'y',
       start: y,
@@ -218,7 +233,7 @@ function resolveGridRegions(
     });
     y += height;
     if (visualRow < orderedHeights.length - 1 && rowGap > 0) {
-      const gapEnd = y + rowGap * scaleY;
+      const gapEnd = y + rowGap * (localCoordinates ? 1 : scaleY);
       regions.push({
         axis: 'y',
         start: y,
@@ -242,11 +257,23 @@ function collectNearestGaps(
   crossEnd: number,
   parentId: string,
   nodeById: ReadonlyMap<string, DesignNode>,
+  inverseSpaceMatrix?: Matrix2D | null,
 ): FractionalSnapRegion[] {
-  const bounds = children.map((child) => ({
-    id: child.id,
-    rect: getNodeWorldGeometry(child, nodeById).worldBounds,
-  }));
+  const bounds = children.map((child) => {
+    const geometry = getNodeWorldGeometry(child, nodeById);
+    if (!inverseSpaceMatrix) return { id: child.id, rect: geometry.worldBounds };
+    const localCorners = geometry.corners.map((point) => applyMatrixToPoint(inverseSpaceMatrix, point));
+    const xs = localCorners.map((point) => point.x);
+    const ys = localCorners.map((point) => point.y);
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    const maxX = Math.max(...xs);
+    const maxY = Math.max(...ys);
+    return {
+      id: child.id,
+      rect: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+    };
+  });
   if (bounds.length < 2) return [];
 
   // Build overlap lanes on the cross axis in O(n log n), then inspect only
@@ -321,20 +348,31 @@ function resolveFlexGapRegions(
   if (!layout || layout.mode !== 'flex') return [];
   const geometry = getNodeWorldGeometry(container, nodeById);
   const [topLeft, topRight, , bottomLeft] = geometry.corners;
-  if (
+  const localCoordinates =
     Math.abs(topRight.y - topLeft.y) > 1e-3 ||
-    Math.abs(bottomLeft.x - topLeft.x) > 1e-3
-  ) return [];
+    Math.abs(bottomLeft.x - topLeft.x) > 1e-3;
+  const inverseSpaceMatrix = localCoordinates
+    ? invertMatrix(computeNodeWorldMatrix(container, nodeById))
+    : null;
+  if (localCoordinates && !inverseSpaceMatrix) return [];
   const outer = geometry.worldBounds;
   const scaleX = Math.abs(topRight.x - topLeft.x) / Math.max(1, container.width);
   const scaleY = Math.abs(bottomLeft.y - topLeft.y) / Math.max(1, container.height);
   const flipX = topRight.x < topLeft.x;
   const flipY = bottomLeft.y < topLeft.y;
   const pad = layout.padding;
-  const contentX = outer.x + (flipX ? pad.right : pad.left) * scaleX;
-  const contentY = outer.y + (flipY ? pad.bottom : pad.top) * scaleY;
-  const contentRight = outer.x + outer.width - (flipX ? pad.left : pad.right) * scaleX;
-  const contentBottom = outer.y + outer.height - (flipY ? pad.top : pad.bottom) * scaleY;
+  const contentX = localCoordinates
+    ? container.x + pad.left
+    : outer.x + (flipX ? pad.right : pad.left) * scaleX;
+  const contentY = localCoordinates
+    ? container.y + pad.top
+    : outer.y + (flipY ? pad.bottom : pad.top) * scaleY;
+  const contentRight = localCoordinates
+    ? container.x + container.width - pad.right
+    : outer.x + outer.width - (flipX ? pad.left : pad.right) * scaleX;
+  const contentBottom = localCoordinates
+    ? container.y + container.height - pad.bottom
+    : outer.y + outer.height - (flipY ? pad.top : pad.bottom) * scaleY;
   const flowChildren = children.filter((child) => !isOutOfFlow(child));
   if (flowChildren.length < 2) return [];
 
@@ -342,12 +380,99 @@ function resolveFlexGapRegions(
   const wraps = layout.wrap === 'wrap';
   const regions: FractionalSnapRegion[] = [];
   if (isRow || wraps) {
-    regions.push(...collectNearestGaps(flowChildren, 'x', contentY, contentBottom, container.id, nodeById));
+    regions.push(...collectNearestGaps(flowChildren, 'x', contentY, contentBottom, container.id, nodeById, inverseSpaceMatrix));
   }
   if (!isRow || wraps) {
-    regions.push(...collectNearestGaps(flowChildren, 'y', contentX, contentRight, container.id, nodeById));
+    regions.push(...collectNearestGaps(flowChildren, 'y', contentX, contentRight, container.id, nodeById, inverseSpaceMatrix));
   }
   return regions;
+}
+
+function emitTransformedFractionalRegion(
+  region: FractionalSnapRegion,
+  worldMatrix: Matrix2D,
+  params: LayoutFractionalSnapParams,
+): void {
+  const {
+    rawDx,
+    rawDy,
+    releaseTol,
+    subjectVertices = [],
+    considerCoupled,
+  } = params;
+  if (!considerCoupled || region.end - region.start < 1 || subjectVertices.length === 0) return;
+
+  const span = region.end - region.start;
+  const priority = region.isGap ? PRIORITY_SPACING - 0.25 : PRIORITY_FRACTIONAL - 0.5;
+  for (const spec of FRACTION_SPECS) {
+    const value = region.start + span * spec.ratio;
+    const localA = region.axis === 'x'
+      ? { x: value, y: region.crossStart }
+      : { x: region.crossStart, y: value };
+    const localB = region.axis === 'x'
+      ? { x: value, y: region.crossEnd }
+      : { x: region.crossEnd, y: value };
+    const a = applyMatrixToPoint(worldMatrix, localA);
+    const b = applyMatrixToPoint(worldMatrix, localB);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1) continue;
+
+    const dir = { x: dx / length, y: dy / length };
+    const normal = { x: -dir.y, y: dir.x };
+    const linePosition = a.x * normal.x + a.y * normal.y;
+    for (let vertexIndex = 0; vertexIndex < subjectVertices.length; vertexIndex += 1) {
+      const subjectStartPoint = subjectVertices[vertexIndex];
+      const movedPoint = { x: subjectStartPoint.x + rawDx, y: subjectStartPoint.y + rawDy };
+      const relative = { x: movedPoint.x - a.x, y: movedPoint.y - a.y };
+      const along = relative.x * dir.x + relative.y * dir.y;
+      if (along < -releaseTol || along > length + releaseTol) continue;
+      const clampedAlong = Math.max(0, Math.min(length, along));
+      const projection = {
+        x: a.x + dir.x * clampedAlong,
+        y: a.y + dir.y * clampedAlong,
+      };
+      const adjustment = {
+        x: projection.x - movedPoint.x,
+        y: projection.y - movedPoint.y,
+      };
+      if (Math.hypot(adjustment.x, adjustment.y) > releaseTol + 1e-6) continue;
+
+      const guide = {
+        axis: 'diagonal' as const,
+        position: roundSnapValue(linePosition),
+        x1: roundSnapValue(a.x),
+        y1: roundSnapValue(a.y),
+        x2: roundSnapValue(b.x),
+        y2: roundSnapValue(b.y),
+        kind: 'fractional' as const,
+        label: `${region.label} · ${spec.label}`,
+        marker: {
+          x: roundSnapValue(projection.x),
+          y: roundSnapValue(projection.y),
+          kind: 'edge-point' as const,
+        },
+      };
+      considerCoupled(
+        `layout-frac:${region.id}:${spec.label}:vertex-${vertexIndex}`,
+        'fractional',
+        priority,
+        'line',
+        rawDx + adjustment.x,
+        rawDy + adjustment.y,
+        [guide],
+        {
+          linePoint: a,
+          dir,
+          normal,
+          subjectStartPoint,
+          segmentA: a,
+          segmentB: b,
+        },
+      );
+    }
+  }
 }
 
 /**
@@ -400,29 +525,52 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
     childrenByParent.set(node.parentId, children);
   }
 
-  let inspectedContainers = 0;
+  // Avoid a document-order cutoff. Every relevant Frame is considered, while
+  // containers whose transformed bounds cannot be near the moving subject are pruned.
+  const expandedSubject = {
+    x: rawBounds.x - releaseTol,
+    y: rawBounds.y - releaseTol,
+    right: rawBounds.x + rawBounds.width + releaseTol,
+    bottom: rawBounds.y + rawBounds.height + releaseTol,
+  };
   for (const container of scopedNodes) {
     if (excludedIds.has(container.id) || !container.layout || container.layout.mode === 'none') continue;
-    if (inspectedContainers >= 128) break;
-    inspectedContainers += 1;
+    const containerGeometry = getNodeWorldGeometry(container, nodeById);
+    const bounds = containerGeometry.worldBounds;
+    if (
+      bounds.x > expandedSubject.right ||
+      bounds.x + bounds.width < expandedSubject.x ||
+      bounds.y > expandedSubject.bottom ||
+      bounds.y + bounds.height < expandedSubject.y
+    ) continue;
+
     const children = childrenByParent.get(container.id) ?? [];
     if (children.length === 0 && container.layout.mode !== 'grid') continue;
+    const [topLeft, topRight, , bottomLeft] = containerGeometry.corners;
+    const isAxisAligned =
+      Math.abs(topRight.y - topLeft.y) <= 1e-3 &&
+      Math.abs(bottomLeft.x - topLeft.x) <= 1e-3;
     const regions = container.layout.mode === 'grid'
       ? resolveGridRegions(container, children, nodeById)
       : resolveFlexGapRegions(container, children, nodeById);
-    for (const region of regions) {
-      emitFractionalRegion(
-        region,
-        rawBounds,
-        rawDx,
-        rawDy,
-        releaseTol,
-        allowX,
-        allowY,
-        subjectXAnchors,
-        subjectYAnchors,
-        considerAxis,
-      );
+    if (isAxisAligned) {
+      for (const region of regions) {
+        emitFractionalRegion(
+          region,
+          rawBounds,
+          rawDx,
+          rawDy,
+          releaseTol,
+          allowX,
+          allowY,
+          subjectXAnchors,
+          subjectYAnchors,
+          considerAxis,
+        );
+      }
+    } else {
+      const worldMatrix = computeNodeWorldMatrix(container, nodeById);
+      for (const region of regions) emitTransformedFractionalRegion(region, worldMatrix, params);
     }
   }
 }

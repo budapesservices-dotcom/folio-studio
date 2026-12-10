@@ -3,9 +3,11 @@ import { classifyNodeChange } from '../../../core/document/nodeChanges';
 import type { CssLengthValue, DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
 import {
   applyMatrixToPoint,
+  applyMatrixToVector,
   computeAncestorChainMatrix,
   computeNodeWorldMatrix,
   isIdentityMatrix,
+  invertMatrix,
   resolveNodePivot,
   resolveOriginPointInBox,
   worldDeltaToParentLocal,
@@ -1605,7 +1607,11 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             (node): node is PathNode => node.id === context.activeAnchor?.nodeId && node.type === 'path',
           );
           if (targetPath && context.activeAnchor.pointIndex >= 0 && context.activeAnchor.pointIndex < targetPath.points.length) {
-            const localDelta = worldDeltaToNodeLocalDelta(targetPath.rotation || 0, dx, dy);
+            const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
+            const inverseWorldMatrix = invertMatrix(computeNodeWorldMatrix(targetPath, nodeById));
+            const localDelta = inverseWorldMatrix
+              ? applyMatrixToVector(inverseWorldMatrix, { x: dx, y: dy })
+              : worldDeltaToNodeLocalDelta(targetPath.rotation || 0, dx, dy);
             const points = targetPath.points.map((pt, index) => {
               if (index !== context.activeAnchor?.pointIndex) return pt;
               return {
@@ -1666,11 +1672,47 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             context.selectableNodes,
             exactLayer,
           );
-          const nudged = (nudgeTargets.length > 0 ? nudgeTargets : context.selectedNodes).map((node) => ({
-            ...node,
-            x: Math.round((node.x + dx) * 100) / 100,
-            y: Math.round((node.y + dy) * 100) / 100,
-          }));
+          const targets = nudgeTargets.length > 0 ? nudgeTargets : context.selectedNodes;
+          const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
+          const targetIds = new Set(targets.map((node) => node.id));
+          const targetRoots = targets.filter((node) => !node.parentId || !targetIds.has(node.parentId));
+
+          // Shift+Arrow is a visual nudge for flow children. Preserve their owned layout
+          // slots exactly as pointer dragging does, instead of writing coordinates that
+          // the next Auto Layout pass would overwrite.
+          const flowRoots = event.shiftKey
+            ? resolveFlowChildVisualDragRoots(targetRoots, nodeById)
+            : [];
+          if (flowRoots.length > 0) {
+            return {
+              commitNodes: flowRoots.map((root) => applyWorldDeltaToVisualOffset(root, nodeById, dx, dy)),
+              preventDefault: true,
+            };
+          }
+
+          const nudged = targets.map((node) => {
+            // Match pointer movement: when the parent is not part of this transform scope,
+            // convert the one-pixel world delta through the full inverse ancestor matrix.
+            const parentMoved = Boolean(node.parentId && targetIds.has(node.parentId));
+            if (!parentMoved && node.parentId) {
+              const ancestorMatrix = computeAncestorChainMatrix(node, nodeById);
+              if (!isIdentityMatrix(ancestorMatrix)) {
+                const localDelta = worldDeltaToParentLocal(ancestorMatrix, { x: dx, y: dy });
+                if (localDelta) {
+                  return {
+                    ...node,
+                    x: Math.round((node.x + localDelta.x) * 100) / 100,
+                    y: Math.round((node.y + localDelta.y) * 100) / 100,
+                  };
+                }
+              }
+            }
+            return {
+              ...node,
+              x: Math.round((node.x + dx) * 100) / 100,
+              y: Math.round((node.y + dy) * 100) / 100,
+            };
+          });
           return {
             commitNodes: nudged,
             preventDefault: true,

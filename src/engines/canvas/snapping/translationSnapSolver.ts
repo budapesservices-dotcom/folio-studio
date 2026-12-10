@@ -408,7 +408,9 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     allowY,
     subjectXAnchors,
     subjectYAnchors,
+    subjectVertices: subject.vertices,
     considerAxis,
+    considerCoupled,
   });
 
   // =========================================================================

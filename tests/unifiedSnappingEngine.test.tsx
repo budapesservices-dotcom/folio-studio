@@ -1445,6 +1445,145 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     expect(notSnappedOutside.guides.some((guide) => guide.position === 580)).toBe(false);
   });
 
+  it('does not stop Frame-local Grid snapping after 128 unrelated layout containers', () => {
+    const scope = { ...createFrameNode(0, 0, 1000, 700), id: 'many-grid-scope' };
+    const noise = Array.from({ length: 128 }, (_, index) => ({
+      ...createFrameNode(1200 + index * 260, 80, 180, 140),
+      id: `noise-grid-${index}`,
+      parentId: scope.id,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    }));
+    const targetGrid = {
+      ...createFrameNode(100, 100, 200, 160),
+      id: 'late-target-grid',
+      parentId: scope.id,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const moving = makeRect('late-grid-moving', 124, 150, 30, 24, { parentId: scope.id });
+    const nodes = [scope, ...noise, targetGrid, moving];
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 40000, height: 1000 },
+      spatialIndex,
+      nodeById,
+      layerStates,
+      allNodes: nodes,
+      otherNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+    expect(result.guides.some((guide) =>
+      guide.kind === 'fractional' && guide.label === 'Grid C1 · 1/4',
+    )).toBe(true);
+    expect(Math.abs(result.dx)).toBeGreaterThan(0);
+  });
+
+  it('snaps fractional Grid guides along a nested rotated and sheared Frame axis', () => {
+    const outer = {
+      ...createFrameNode(40, 30, 520, 380),
+      id: 'rotated-grid-outer',
+      scaleX: 1.6,
+      scaleY: 0.8,
+    };
+    const grid = {
+      ...createFrameNode(150, 120, 260, 200),
+      id: 'rotated-grid-frame',
+      parentId: outer.id,
+      rotation: 30,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        columnGap: 20,
+        rowGap: 16,
+        gridColumns: 2,
+        padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      },
+    };
+    const firstColumnWidth = (grid.width - 20 - 20) / 2;
+    const fractionalX = grid.x + 10 + firstColumnWidth / 4;
+    const moving = makeRect('rotated-grid-moving', fractionalX + 2, grid.y + 60, 30, 24, {
+      parentId: grid.id,
+      layoutChild: { position: 'absolute' },
+    });
+    const nodes = [outer, grid, moving];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const { spatialIndex, layerStates } = buildSceneIndex(nodes);
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      spatialIndex,
+      nodeById,
+      layerStates,
+      allNodes: nodes,
+      otherNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+    expect(result.guides.some((guide) =>
+      guide.axis === 'diagonal' &&
+      guide.kind === 'fractional' &&
+      guide.label === 'Grid C1 · 1/4',
+    )).toBe(true);
+    expect(Math.hypot(result.dx, result.dy)).toBeGreaterThan(0.1);
+  });
+
+  it('finds Stack gap guides on wrapped Flex lines with differing alignSelf and child heights', () => {
+    const frame = {
+      ...createFrameNode(100, 100, 320, 260),
+      id: 'wrapped-stack',
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        wrap: 'wrap' as const,
+        gap: 16,
+        columnGap: 16,
+        rowGap: 16,
+        padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      },
+    };
+    const a = makeRect('wrap-a', 110, 110, 100, 80, { parentId: frame.id, layoutChild: { alignSelf: 'start' } });
+    const b = makeRect('wrap-b', 226, 135, 80, 30, { parentId: frame.id, layoutChild: { alignSelf: 'end' } });
+    const c = makeRect('wrap-c', 110, 206, 120, 40, { parentId: frame.id, layoutChild: { alignSelf: 'center' } });
+    const d = makeRect('wrap-d', 246, 196, 70, 60, { parentId: frame.id, layoutChild: { alignSelf: 'end' } });
+    const moving = makeRect('wrap-moving', 212, 140, 20, 20, {
+      parentId: frame.id,
+      layoutChild: { position: 'absolute' },
+    });
+    const nodes = [frame, a, b, c, d, moving];
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      spatialIndex,
+      nodeById,
+      layerStates,
+      allNodes: nodes,
+      otherNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+    expect(result.guides.some((guide) =>
+      guide.kind === 'fractional' && guide.label?.startsWith('Stack gap '),
+    )).toBe(true);
+  });
+
   it('keeps Frame-scoped snapping active while dragging an Auto-Layout flow child via visualOffset', () => {
     const doc = createEmptyDocument('frame-visual-snap-test', 1200, 800);
     const frame = {

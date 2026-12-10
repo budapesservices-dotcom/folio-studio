@@ -18,6 +18,7 @@ import {
 } from '../src/core/document/vector';
 import { validateProject } from '../src/core/document/validation';
 import type { DesignNode, FolioDocument, PathNode, RectNode } from '../src/core/document/types';
+import { applyMatrixToPoint, computeNodeWorldMatrix } from '../src/core/transform';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import {
   computeSpacingRedlines,
@@ -534,6 +535,82 @@ describe('Existing Tool Quality, Precision & Efficiency Polish (Zero New Tools)'
     const afterWorld = nodeLocalPointToWorld(updated, updated.points[0]);
     expect(afterWorld.x).toBeCloseTo(beforeWorld.x + 10, 1);
     expect(afterWorld.y).toBeCloseTo(beforeWorld.y, 1);
+  });
+
+  it('keeps one-pixel keyboard nudges in world space inside scaled Frames and nested rotated vector paths', () => {
+    const parent = {
+      ...createFrameNode(0, 0, 400, 300),
+      id: 'nudge-scaled-parent',
+      scaleX: 2,
+      scaleY: 0.5,
+    };
+    const child = {
+      ...createPolygonNode(60, 70, 80, 60, 4),
+      id: 'nudge-scaled-child',
+      parentId: parent.id,
+      rotation: 30,
+    };
+    const nodes = [parent, child] as DesignNode[];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const beforeMatrix = computeNodeWorldMatrix(child, nodeById);
+    const beforeCorner = applyMatrixToPoint(beforeMatrix, { x: child.x, y: child.y });
+
+    const moved = getStudioTool('select').onKeyDown(
+      { key: 'ArrowRight', code: 'ArrowRight', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false },
+      makeContext(nodes, [child.id], { workspace: 'main', staticNodeById: nodeById }),
+    );
+    const movedChild = moved.commitNodes?.find((node) => node.id === child.id)!;
+    const afterNodes = [parent, movedChild];
+    const afterMatrix = computeNodeWorldMatrix(movedChild, new Map(afterNodes.map((node) => [node.id, node])));
+    const afterCorner = applyMatrixToPoint(afterMatrix, { x: movedChild.x, y: movedChild.y });
+    expect(afterCorner.x).toBeCloseTo(beforeCorner.x + 1, 2);
+    expect(afterCorner.y).toBeCloseTo(beforeCorner.y, 2);
+
+    const beforeAnchor = applyMatrixToPoint(beforeMatrix, child.points[0]);
+    const anchorMove = getStudioTool('direct-selection').onKeyDown(
+      { key: 'ArrowRight', code: 'ArrowRight', shiftKey: true, ctrlKey: false, metaKey: false, altKey: false },
+      makeContext(nodes, [child.id], {
+        workspace: 'main',
+        staticNodeById: nodeById,
+        activeAnchor: { nodeId: child.id, pointIndex: 0 },
+      }),
+    );
+    const anchoredChild = anchorMove.commitNodes?.[0] as PathNode;
+    const afterAnchorMatrix = computeNodeWorldMatrix(
+      anchoredChild,
+      new Map([parent, anchoredChild].map((node) => [node.id, node])),
+    );
+    const afterAnchor = applyMatrixToPoint(afterAnchorMatrix, anchoredChild.points[0]);
+    expect(afterAnchor.x).toBeCloseTo(beforeAnchor.x + 10, 1);
+    expect(afterAnchor.y).toBeCloseTo(beforeAnchor.y, 1);
+  });
+
+  it('Shift+Arrow nudges a flow child visually without changing its Stack slot', () => {
+    const frame = {
+      ...createFrameNode(0, 0, 400, 180),
+      id: 'nudge-flow-frame',
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        wrap: 'nowrap' as const,
+        gap: 16,
+        padding: { top: 8, right: 8, bottom: 8, left: 8 },
+      },
+    };
+    const child = makeRect('nudge-flow-child', 40, 40, 50, 40);
+    const flowChild = { ...child, parentId: frame.id, layoutChild: { position: 'relative' as const } };
+    const nodes = [frame, flowChild] as DesignNode[];
+    const moved = getStudioTool('select').onKeyDown(
+      { key: 'ArrowRight', code: 'ArrowRight', shiftKey: true, ctrlKey: false, metaKey: false, altKey: false },
+      makeContext(nodes, [flowChild.id], { workspace: 'main' }),
+    );
+    expect(moved.commitNodes).toHaveLength(1);
+    expect(moved.commitNodes?.[0]).toMatchObject({
+      id: flowChild.id,
+      x: flowChild.x,
+      y: flowChild.y,
+      visualOffset: { x: 1, y: 0 },
+    });
   });
 
   it('preserves selection on Marquee pointerDown/Escape, supports Direct Selection marquee, and maps directional resize cursors', () => {
