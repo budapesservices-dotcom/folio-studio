@@ -159,7 +159,7 @@ describe('FOLIO Canvas Tool Engine · Wave 1', () => {
       scaleY: 2,
       transformOrigin: 'top-left',
     } as DesignNode;
-    const child = { ...rect('scaled-selection-child', 530, 400), parentId: parent.id };
+    const child = { ...rect('scaled-selection-child', 120, 100), parentId: parent.id };
     const nodes = [parent, child];
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
     const worldBounds = getWorldBounds([child], nodeById)!;
