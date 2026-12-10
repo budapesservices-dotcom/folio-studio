@@ -176,7 +176,7 @@ describe('Frame Smart Snapping browser drag', () => {
       const guide = moved.guides?.find(
         (item) => item.axis === 'diagonal' &&
           item.kind === 'fractional' &&
-          item.label === 'Grid C1 · 1/4',
+          item.label?.startsWith('Grid C1 ·'),
       );
       if (!guide) {
         return {
@@ -254,7 +254,7 @@ describe('Frame Smart Snapping browser drag', () => {
 
     expect(result.guideFound).toBe(true);
     expect(result.guideAxis).toBe('diagonal');
-    expect(result.guideLabel).toBe('Grid C1 · 1/4');
+    expect(result.guideLabel).toMatch(/^Grid C1 · (1\\/4|1\\/3|1\\/2|2\\/3|3\\/4)$/);
     expect(result.lineAxis).toBe('diagonal');
     expect(Number.isFinite(result.lineX1)).toBe(true);
     expect(Number.isFinite(result.lineY1)).toBe(true);

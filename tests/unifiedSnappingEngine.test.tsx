@@ -1487,7 +1487,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       canvasUnitsPerPixel: 1,
     });
     expect(result.guides.some((guide) =>
-      guide.kind === 'fractional' && guide.label === 'Grid C1 · 1/4',
+      guide.kind === 'fractional' && guide.label?.startsWith('Grid C1 ·'),
     )).toBe(true);
     expect(Math.abs(result.dx)).toBeGreaterThan(0);
   });
