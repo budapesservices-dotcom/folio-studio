@@ -235,8 +235,9 @@ export function inspectAutoLayoutConstruction(
       pushBlocking(propError);
     }
 
-    const before = toVisualBounds(beforeChild);
-    const after = toVisualBounds(afterChild);
+    const before = toBounds(beforeChild);
+    const after = toBounds(afterChild);
+    const afterVisible = toVisualBounds(afterChild);
     const dx = roundPx(after.x - before.x);
     const dy = roundPx(after.y - before.y);
     const dw = roundPx(after.width - before.width);
@@ -250,17 +251,17 @@ export function inspectAutoLayoutConstruction(
 
     const penetratesPadding =
       !isOutOfFlow &&
-      (after.x < contentLeft - 1 ||
-        after.y < contentTop - 1 ||
-        after.x + after.width > contentRight + 1 ||
-        after.y + after.height > contentBottom + 1);
+      (afterVisible.x < contentLeft - 1 ||
+        afterVisible.y < contentTop - 1 ||
+        afterVisible.x + afterVisible.width > contentRight + 1 ||
+        afterVisible.y + afterVisible.height > contentBottom + 1);
 
     const overflowsContainer =
       !isOutOfFlow &&
-      (after.x < afterContainer.x - 0.5 ||
-        after.y < afterContainer.y - 0.5 ||
-        after.x + after.width > afterContainer.x + afterContainer.width + 0.5 ||
-        after.y + after.height > afterContainer.y + afterContainer.height + 0.5);
+      (afterVisible.x < afterContainer.x - 0.5 ||
+        afterVisible.y < afterContainer.y - 0.5 ||
+        afterVisible.x + afterVisible.width > afterContainer.x + afterContainer.width + 0.5 ||
+        afterVisible.y + afterVisible.height > afterContainer.y + afterContainer.height + 0.5);
 
     const overflowsContentArea = overflowsContainer || penetratesPadding;
 

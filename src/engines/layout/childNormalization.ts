@@ -152,7 +152,13 @@ export function classifyChildrenFlowRoles(
       for (const other of remainingAfterBackdrop) {
         if (other.id === candidate.id || result.has(other.id)) continue;
         // Skip unconfigured 560x100 text boxes when testing physical overlap
-        if (isUnconfiguredDefaultTextNode(other) || isUnconfiguredDefaultTextNode(candidate)) {
+        const isThinVectorPath =
+          (candidate.type === 'path' && Math.min(candidate.width, candidate.height) <= 2.5) ||
+          (other.type === 'path' && Math.min(other.width, other.height) <= 2.5);
+        if (
+          (isUnconfiguredDefaultTextNode(other) || isUnconfiguredDefaultTextNode(candidate)) &&
+          !isThinVectorPath
+        ) {
           continue;
         }
         const otherArea = Math.max(1, other.width * other.height);
@@ -174,7 +180,11 @@ export function classifyChildrenFlowRoles(
         result.set(candidate.id, {
           nodeId: candidate.id,
           isOutOfFlow: true,
-          role: isNamedDeco && !isNamedBadge ? 'floating-decoration' : 'corner-badge',
+          role:
+            (isNamedDeco && !isNamedBadge) ||
+            (candidate.type === 'path' && Math.min(candidate.width, candidate.height) <= 2.5)
+              ? 'floating-decoration'
+              : 'corner-badge',
         });
         continue;
       }
