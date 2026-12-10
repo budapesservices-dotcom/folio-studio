@@ -1540,6 +1540,7 @@ export function CanvasInteractiveOverlays({
           {guides.map((guide, index) => {
             const kindClass = guide.kind ? ` is-${guide.kind}` : '';
             const isCenterGuide = guide.label === 'Center';
+            const fractionalChipWidth = Math.max(28, (guide.label?.length ?? 0) * 6.5 + 12);
             const x1 = guide.axis === 'x'
               ? (guide.x1 ?? guide.position)
               : guide.axis === 'y'
@@ -1628,7 +1629,7 @@ export function CanvasInteractiveOverlays({
                     transform={`translate(${guide.axis === 'x' ? x1 : x1 + 18 * invZoom} ${guide.axis === 'x' ? y1 + 12 * invZoom : y1}) scale(${invZoom})`}
                     pointer-events="none"
                   >
-                    <rect x="-14" y="-7.5" width="28" height="15" rx="3" />
+                    <rect x={-fractionalChipWidth / 2} y="-7.5" width={fractionalChipWidth} height="15" rx="3" />
                     <text x="0" y="0.5" text-anchor="middle" dominant-baseline="middle">
                       {guide.label}
                     </text>
