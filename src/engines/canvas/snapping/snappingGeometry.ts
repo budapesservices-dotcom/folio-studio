@@ -1,5 +1,7 @@
 import type { DesignNode, PathNode, VectorAnchorPoint } from '../../../core/document/types';
-import { nodeLocalPointToWorld, type Point2D } from '../../../core/document/vector';
+import type { Point2D } from '../../../core/document/vector';
+import { applyMatrixToPoint, computeNodeWorldMatrix } from '../../../core/transform';
+import { getNodeVisualTransform } from '../../../core/transform/visualTransform';
 import type { Bounds } from '../geometry';
 import {
   AXIS_EPS,
@@ -12,6 +14,10 @@ import {
 } from './snappingTypes';
 
 const worldGeometryCache = new WeakMap<DesignNode, NodeWorldGeometry>();
+const contextualWorldGeometryCache = new WeakMap<
+  ReadonlyMap<string, DesignNode>,
+  WeakMap<DesignNode, NodeWorldGeometry>
+>();
 
 function makeSegment(a: Point2D, b: Point2D): WorldSegment | null {
   const dx = b.x - a.x;
@@ -63,6 +69,7 @@ function extractPathSubpathGeometry(
   closed: boolean,
   outVertices: Point2D[],
   outEdges: WorldSegment[],
+  toWorld: (point: Point2D) => Point2D,
 ): void {
   const count = points.length;
   if (count === 0) return;
@@ -70,7 +77,7 @@ function extractPathSubpathGeometry(
   const worldAnchors: Point2D[] = new Array(count);
   for (let i = 0; i < count; i += 1) {
     const pt = points[i];
-    const world = nodeLocalPointToWorld(node, { x: pt.x, y: pt.y });
+    const world = toWorld({ x: pt.x, y: pt.y });
     worldAnchors[i] = world;
     if (outVertices.length < MAX_PATH_VERTICES) {
       outVertices.push(world);
@@ -91,8 +98,8 @@ function extractPathSubpathGeometry(
       continue;
     }
 
-    const c1 = p0.handleOut ? nodeLocalPointToWorld(node, p0.handleOut) : w0;
-    const c2 = p1.handleIn ? nodeLocalPointToWorld(node, p1.handleIn) : w1;
+    const c1 = p0.handleOut ? toWorld(p0.handleOut) : w0;
+    const c2 = p1.handleIn ? toWorld(p1.handleIn) : w1;
     // Sample 4 chords per cubic curve so curved paths snap accurately without heavy tessellation.
     let prev = w0;
     const steps = 4;
@@ -110,46 +117,56 @@ function extractPathSubpathGeometry(
  * Computes and caches exact world-space geometry (OBB corners, rotated AABB,
  * path anchor vertices, and world-space segments) keyed weakly by node reference.
  */
-export function getNodeWorldGeometry(node: DesignNode): NodeWorldGeometry {
-  const cached = worldGeometryCache.get(node);
+export function getNodeWorldGeometry(
+  node: DesignNode,
+  nodeById?: ReadonlyMap<string, DesignNode> | null,
+): NodeWorldGeometry {
+  const lookup = nodeById ?? new Map<string, DesignNode>([[node.id, node]]);
+  const hasTransientVisual = Boolean(getNodeVisualTransform(node));
+  let cached: NodeWorldGeometry | undefined;
+  let perNodeCache: WeakMap<DesignNode, NodeWorldGeometry> | undefined;
+
+  if (!hasTransientVisual) {
+    if (nodeById) {
+      perNodeCache = contextualWorldGeometryCache.get(nodeById);
+      cached = perNodeCache?.get(node);
+    } else {
+      cached = worldGeometryCache.get(node);
+    }
+  }
   if (cached) return cached;
 
-  const rotationDeg = Number.isFinite(node.rotation) ? node.rotation : 0;
-  const center: Point2D = {
-    x: node.x + node.width * 0.5,
-    y: node.y + node.height * 0.5,
-  };
+  // The transform kernel is the single source of truth for nested scale,
+  // visualOffset, reference origins, rotation and playback affine transforms.
+  // The matrix maps the node's document-space box into visual world space.
+  const worldMatrix = computeNodeWorldMatrix(node, lookup);
+  const toWorld = (localPoint: Point2D): Point2D =>
+    applyMatrixToPoint(worldMatrix, {
+      x: node.x + localPoint.x,
+      y: node.y + localPoint.y,
+    });
 
-  let corners: Point2D[];
-  if (Math.abs(rotationDeg) <= 1e-4) {
-    corners = [
-      { x: node.x, y: node.y },
-      { x: node.x + node.width, y: node.y },
-      { x: node.x + node.width, y: node.y + node.height },
-      { x: node.x, y: node.y + node.height },
-    ];
-  } else {
-    corners = [
-      nodeLocalPointToWorld(node, { x: 0, y: 0 }),
-      nodeLocalPointToWorld(node, { x: node.width, y: 0 }),
-      nodeLocalPointToWorld(node, { x: node.width, y: node.height }),
-      nodeLocalPointToWorld(node, { x: 0, y: node.height }),
-    ];
-  }
+  const corners: Point2D[] = [
+    toWorld({ x: 0, y: 0 }),
+    toWorld({ x: node.width, y: 0 }),
+    toWorld({ x: node.width, y: node.height }),
+    toWorld({ x: 0, y: node.height }),
+  ];
+  const center = toWorld({ x: node.width * 0.5, y: node.height * 0.5 });
 
-  let vertices: Point2D[] = [];
-  let edges: WorldSegment[] = [];
+  const vertices: Point2D[] = [];
+  const edges: WorldSegment[] = [];
 
   if (node.type === 'path' && node.points.length > 0) {
-    extractPathSubpathGeometry(node, node.points, node.closed, vertices, edges);
+    extractPathSubpathGeometry(node, node.points, node.closed, vertices, edges, toWorld);
     if (node.subpaths) {
       for (const sp of node.subpaths) {
         if (vertices.length >= MAX_PATH_VERTICES && edges.length >= MAX_PATH_VERTICES) break;
-        extractPathSubpathGeometry(node, sp.points, sp.closed, vertices, edges);
+        extractPathSubpathGeometry(node, sp.points, sp.closed, vertices, edges, toWorld);
       }
     }
     if (vertices.length === 0) {
-      vertices = corners;
+      vertices.push(...corners);
     }
     if (edges.length === 0) {
       for (let i = 0; i < 4; i += 1) {
@@ -158,7 +175,7 @@ export function getNodeWorldGeometry(node: DesignNode): NodeWorldGeometry {
       }
     }
   } else {
-    vertices = corners;
+    vertices.push(...corners);
     for (let i = 0; i < 4; i += 1) {
       const seg = makeSegment(corners[i], corners[(i + 1) % 4]);
       if (seg) edges.push(seg);
@@ -169,20 +186,18 @@ export function getNodeWorldGeometry(node: DesignNode): NodeWorldGeometry {
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (let i = 0; i < corners.length; i += 1) {
-    const pt = corners[i];
-    if (pt.x < minX) minX = pt.x;
-    if (pt.y < minY) minY = pt.y;
-    if (pt.x > maxX) maxX = pt.x;
-    if (pt.y > maxY) maxY = pt.y;
+  for (const point of corners) {
+    minX = Math.min(minX, point.x);
+    minY = Math.min(minY, point.y);
+    maxX = Math.max(maxX, point.x);
+    maxY = Math.max(maxY, point.y);
   }
   if (node.type === 'path') {
-    for (let i = 0; i < vertices.length; i += 1) {
-      const pt = vertices[i];
-      if (pt.x < minX) minX = pt.x;
-      if (pt.y < minY) minY = pt.y;
-      if (pt.x > maxX) maxX = pt.x;
-      if (pt.y > maxY) maxY = pt.y;
+    for (const point of vertices) {
+      minX = Math.min(minX, point.x);
+      minY = Math.min(minY, point.y);
+      maxX = Math.max(maxX, point.x);
+      maxY = Math.max(maxY, point.y);
     }
   }
   if (!Number.isFinite(minX)) {
@@ -192,7 +207,6 @@ export function getNodeWorldGeometry(node: DesignNode): NodeWorldGeometry {
     maxY = node.y + node.height;
   }
 
-  const hasSlantedEdges = edges.some((edge) => edge.isSlanted);
   const geometry: NodeWorldGeometry = {
     id: node.id,
     type: node.type,
@@ -206,23 +220,36 @@ export function getNodeWorldGeometry(node: DesignNode): NodeWorldGeometry {
     corners,
     vertices,
     edges,
-    hasSlantedEdges,
-    rotationDeg,
+    hasSlantedEdges: edges.some((edge) => edge.isSlanted),
+    rotationDeg: Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x) * (180 / Math.PI),
   };
 
-  worldGeometryCache.set(node, geometry);
+  // Node references and scene maps are immutable scene snapshots. Cache by
+  // both identities so transformed parents cannot leak geometry into another scene.
+  // Playback nodes with transient affine transforms are intentionally not cached.
+  if (!hasTransientVisual) {
+    if (nodeById) {
+      if (!perNodeCache) {
+        perNodeCache = new WeakMap<DesignNode, NodeWorldGeometry>();
+        contextualWorldGeometryCache.set(nodeById, perNodeCache);
+      }
+      perNodeCache.set(node, geometry);
+    } else {
+      worldGeometryCache.set(node, geometry);
+    }
+  }
   return geometry;
 }
 
 /** Computes the exact world-space AABB for one or more nodes (accounting for rotation and paths). */
-export function getWorldBounds(nodes: readonly DesignNode[]): Bounds | null {
+export function getWorldBounds(nodes: readonly DesignNode[], nodeById?: ReadonlyMap<string, DesignNode> | null): Bounds | null {
   if (nodes.length === 0) return null;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (let i = 0; i < nodes.length; i += 1) {
-    const wb = getNodeWorldGeometry(nodes[i]).worldBounds;
+    const wb = getNodeWorldGeometry(nodes[i], nodeById).worldBounds;
     if (wb.x < minX) minX = wb.x;
     if (wb.y < minY) minY = wb.y;
     if (wb.x + wb.width > maxX) maxX = wb.x + wb.width;
@@ -232,10 +259,13 @@ export function getWorldBounds(nodes: readonly DesignNode[]): Bounds | null {
   return { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) };
 }
 
-export function buildSubjectGeometry(movingNodes: readonly DesignNode[]): SubjectGeometry | null {
+export function buildSubjectGeometry(
+  movingNodes: readonly DesignNode[],
+  nodeById?: ReadonlyMap<string, DesignNode> | null,
+): SubjectGeometry | null {
   if (movingNodes.length === 0) return null;
   if (movingNodes.length === 1) {
-    const geom = getNodeWorldGeometry(movingNodes[0]);
+    const geom = getNodeWorldGeometry(movingNodes[0], nodeById);
     return {
       worldBounds: geom.worldBounds,
       vertices: geom.vertices.length <= MAX_SUBJECT_VERTICES
@@ -258,7 +288,7 @@ export function buildSubjectGeometry(movingNodes: readonly DesignNode[]): Subjec
   const includeMemberGeometry = movingNodes.length <= 6;
 
   for (let i = 0; i < movingNodes.length; i += 1) {
-    const geom = getNodeWorldGeometry(movingNodes[i]);
+    const geom = getNodeWorldGeometry(movingNodes[i], nodeById);
     const wb = geom.worldBounds;
     if (wb.x < minX) minX = wb.x;
     if (wb.y < minY) minY = wb.y;
