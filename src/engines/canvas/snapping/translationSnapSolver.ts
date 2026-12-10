@@ -94,11 +94,8 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     input.allNodes ??
     input.otherNodes ??
     (input.nodeById ? Array.from(input.nodeById.values()) : []);
-  const geometryNodeById = new Map<string, DesignNode>(geometryNodes.map((node) => [node.id, node]));
-  if (input.nodeById) {
-    for (const [id, node] of input.nodeById) geometryNodeById.set(id, node);
-  }
-  for (const node of input.movingNodes) geometryNodeById.set(node.id, node);
+  const geometryNodeById: ReadonlyMap<string, DesignNode> = input.nodeById ??
+    new Map(geometryNodes.map((node) => [node.id, node]));
 
   const subject = buildSubjectGeometry(input.movingNodes, geometryNodeById);
   if (!subject) {
@@ -399,6 +396,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
   // Keep them in the shared translation solver so Main/Component Canvas retain one snap kernel.
   evaluateLayoutFractionalGuidesSnap({
     nodes: Array.from(geometryNodeById.values()),
+    nodeById: geometryNodeById,
     scopeContainerId: containerCtx.isFrameScope ? containerCtx.id : null,
     excludedIds,
     layerStates: input.layerStates,
