@@ -353,7 +353,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
       },
     };
     // Keep the Grid empty so the assertion isolates its track anchor from sibling-edge alignment.
-    const moving = makeRect('moving', 458.5, 145, 100, 20, { parentId: 'frame' });
+    const moving = makeRect('moving', 458.5, 145, 140, 20, { parentId: 'frame' });
     const nodes = [frame, grid, moving];
     const { nodeById, layerStates } = buildSceneIndex(nodes);
 
@@ -465,7 +465,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
     };
     const first = makeRect('first', 150, 140, 50, 60, { parentId: 'stack' });
     const second = makeRect('second', 280, 140, 50, 60, { parentId: 'stack' });
-    const moving = makeRect('moving', 171, 150, 100, 20, { parentId: 'frame' });
+    const moving = makeRect('moving', 171, 230, 100, 20, { parentId: 'frame' });
     const nodes = [frame, stack, first, second, moving];
     const { nodeById, layerStates } = buildSceneIndex(nodes);
 
