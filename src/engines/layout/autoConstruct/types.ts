@@ -148,7 +148,7 @@ export interface AutoLayoutNodeDisplacement {
 }
 
 export interface VisualInspectionOptions {
-  /** Allows visible glyph bounds, instead of text layout boxes, for clipping checks inside an explicitly clipped Frame. */
+  /** Allows glyph-bound inspection only for a default, unconstrained text box normalized to fixed-width / hug-height inside an explicitly clipped Frame. */
   readonly allowTextGlyphBoundsForClippedContainer?: boolean;
   /** Additional baseline nodes outside the primary container (e.g. affected Auto-Layout ancestors & unselected siblings) whose geometry and properties must stay stable. */
   readonly additionalBaselineNodes?: readonly DesignNode[];

@@ -1,6 +1,6 @@
 import type { DesignNode } from '../../../core/document/types';
 import { computeTextVisualBounds } from '../../../core/document/typography';
-import { isOutOfFlowPosition, isUnconfiguredDefaultTextNode } from '../childNormalization';
+import { hasExplicitChildSizing, isOutOfFlowPosition, isUnconfiguredDefaultTextNode } from '../childNormalization';
 import { serializeCanonicalValue } from './canonicalSignature';
 import type {
   AutoLayoutBounds,
@@ -247,6 +247,7 @@ export function inspectAutoLayoutConstruction(
       beforeChild.type === 'text' &&
       afterChild.type === 'text' &&
       isUnconfiguredDefaultTextNode(beforeChild) &&
+      !hasExplicitChildSizing(beforeChild) &&
       afterChild.layoutChild?.widthMode === 'fixed' &&
       afterChild.layoutChild?.heightMode === 'hug';
     const before = useClippedTextGlyphBounds ? toVisualBounds(beforeChild) : beforeLayout;

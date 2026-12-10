@@ -1886,6 +1886,28 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
     const underlineGap = convertedUnderline.y - (glyphBounds.y + glyphBounds.height);
     expect(underlineGap).toBeGreaterThanOrEqual(-1);
     expect(underlineGap).toBeLessThanOrEqual(6);
+
+    // A user-authored fixed text box must not use the compact-default glyph exception,
+    // even when its dimensions happen to match a factory preset.
+    const explicitlyFixedLabel: TextNode = {
+      ...label,
+      id: 'button-fixed-label',
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    };
+    const incorrectlyShrunkFixedLabel: TextNode = {
+      ...explicitlyFixedLabel,
+      height: Math.max(1, explicitlyFixedLabel.height - 24),
+      layoutChild: { widthMode: 'fixed', heightMode: 'hug' },
+    };
+    const fixedTextInspection = inspectAutoLayoutConstruction(
+      frame,
+      [explicitlyFixedLabel],
+      [frame, incorrectlyShrunkFixedLabel],
+      4,
+      { allowTextGlyphBoundsForClippedContainer: true },
+    );
+    expect(fixedTextInspection.passed).toBe(false);
+    expect(fixedTextInspection.blockingReasons.some((reason) => reason.includes('size changed'))).toBe(true);
   });
 
 });
