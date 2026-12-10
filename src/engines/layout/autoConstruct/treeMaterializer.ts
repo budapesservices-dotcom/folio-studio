@@ -10,7 +10,7 @@ import type {
   NodeLayoutConfig,
 } from '../../../core/document/types';
 import { normalizeChildForGrid } from '../childNormalization';
-import { collectInferredLeafNodes, shouldPromoteChildToFillWidth } from './structureInference';
+import { shouldPromoteChildToFillWidth } from './structureInference';
 import type {
   AutoLayoutBounds,
   AutoLayoutConstructedGroup,
@@ -263,18 +263,25 @@ export function materializeInferredChildren(
 
       pushWrapper(wrapperNode);
 
-      const memberLeaves = collectInferredLeafNodes(child);
-      const memberIds: string[] = [];
-      for (const leaf of memberLeaves) {
-        const reparented: DesignNode = {
-          ...leaf.node,
-          parentId: frameId,
-        };
-        orderedTreeNodes.push(reparented);
-        leafNodeMap.set(reparented.id, reparented);
-        memberIds.push(reparented.id);
+      // A Freeform wrapper may contain locally structured Flex/Grid clusters.
+      // Recurse instead of flattening those clusters back into plain leaves.
+      const subResult = materializeInferredChildren(child.children, {
+        ...options,
+        parentId: frameId,
+        parentDirection: undefined,
+        parentContentBounds: child.bounds,
+        existingIds: usedIds,
+        counter,
+      });
+      for (const nested of subResult.synthesizedContainers) {
+        usedIds.add(nested.id);
+        synthesizedContainers.push(nested);
+        if (nested.type === 'frame') synthesizedFrames.push(nested);
       }
+      orderedTreeNodes.push(...subResult.orderedTreeNodes);
+      subResult.leafNodeMap.forEach((node, id) => leafNodeMap.set(id, node));
 
+      const memberIds = subResult.topLevelNodes.map((node) => node.id);
       groups.push({
         id: frameId,
         name: wrapperName,
@@ -289,6 +296,7 @@ export function materializeInferredChildren(
         childIds: memberIds,
         isSynthesizedWrapper: true,
       });
+      groups.push(...subResult.groups);
       continue;
     }
 
