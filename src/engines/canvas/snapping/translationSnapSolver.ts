@@ -389,6 +389,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     nodes: input.allNodes ?? input.otherNodes ?? (input.nodeById ? Array.from(input.nodeById.values()) : []),
     scopeContainerId: containerCtx.isFrameScope ? containerCtx.id : null,
     excludedIds,
+    layerStates: input.layerStates,
     rawBounds,
     rawDx,
     rawDy,

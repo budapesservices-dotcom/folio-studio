@@ -1,4 +1,5 @@
 import type { DesignNode } from '../../../core/document/types';
+import type { EffectiveLayerState } from '../../../core/document/layers';
 import { getNodeWorldGeometry } from './snappingGeometry';
 import {
   FRACTION_SPECS,
@@ -35,6 +36,7 @@ export interface LayoutFractionalSnapParams {
   readonly nodes: readonly DesignNode[];
   readonly scopeContainerId: string | null;
   readonly excludedIds: ReadonlySet<string>;
+  readonly layerStates?: ReadonlyMap<string, EffectiveLayerState> | null;
   readonly rawBounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   readonly rawDx: number;
   readonly rawDy: number;
@@ -201,8 +203,13 @@ function resolveGridRows(
     occupied.length,
     layout.gridRowsMode === 'fixed' && layout.gridRows ? Math.round(layout.gridRows) : 0,
     customTokens?.length ?? 0,
+    children.length === 0 ? 1 : 0,
   );
   const heights = Array.from({ length: totalRows }, () => 1);
+  // An empty Grid still has a usable visual canvas: expose one implicit row for snapping.
+  if (children.length === 0 && layout.gridRowsMode !== 'fixed' && layout.gridRowsMode !== 'custom' && heights.length === 1) {
+    heights[0] = innerHeight;
+  }
 
   for (const placement of placements) {
     if (placement.rowSpan !== 1) continue;
@@ -524,6 +531,7 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
     nodes,
     scopeContainerId,
     excludedIds,
+    layerStates,
     rawBounds,
     rawDx,
     rawDy,
@@ -540,6 +548,8 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
   const scopedNodes: DesignNode[] = [];
   for (const node of nodes) {
     if (node.onCanvas === false || node.visible === false) continue;
+    const effectiveState = layerStates?.get(node.id);
+    if (effectiveState && !effectiveState.visible) continue;
     let parentId: string | null = node.id === scopeContainerId ? null : node.parentId ?? null;
     let inScope = node.id === scopeContainerId;
     let guard = 0;
@@ -566,7 +576,7 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
     if (inspectedContainers >= 128) break;
     inspectedContainers += 1;
     const children = childrenByParent.get(container.id) ?? [];
-    if (children.length === 0) continue;
+    if (children.length === 0 && container.layout.mode !== 'grid') continue;
     const regions = container.layout.mode === 'grid'
       ? resolveGridRegions(container, children)
       : resolveFlexGapRegions(container, children);

@@ -231,6 +231,61 @@ describe('Unified Snapping Engine — Accuracy', () => {
     }
   });
 
+  it('keeps Grid snapping available before the first child is placed', () => {
+    const frame = {
+      ...createFrameNode(),
+      id: 'frame',
+      x: 100,
+      y: 100,
+      width: 800,
+      height: 500,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const grid = {
+      ...createFrameNode(),
+      id: 'empty-grid',
+      parentId: 'frame',
+      x: 120,
+      y: 120,
+      width: 500,
+      height: 200,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 80,
+        columnGap: 80,
+        rowGap: 20,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const moving = makeRect('moving', 346, 145, 10, 20, { parentId: 'frame' });
+    const nodes = [frame, grid, moving];
+    const { nodeById, layerStates } = buildSceneIndex(nodes);
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(moving.x + result.dx).toBeCloseTo(350, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Grid gap C1 · 1/4'),
+    )).toBe(true);
+  });
+
   it('snaps to fractional points inside individual Grid tracks, not only the Frame bounds', () => {
     const frame = {
       ...createFrameNode(),
