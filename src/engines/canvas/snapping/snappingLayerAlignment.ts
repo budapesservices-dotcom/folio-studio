@@ -17,6 +17,7 @@ export interface AxialAlignmentSnapParams {
   artboard: Bounds;
   containerCtx: ContainerContext;
   axialNodes: readonly DesignNode[];
+  nodeById: ReadonlyMap<string, DesignNode>;
   rawBounds: Bounds;
   rawRight: number;
   rawBottom: number;
@@ -185,7 +186,8 @@ export function evaluateAxialAlignmentSnap({
 
   // Object-to-object axial alignment using exact worldBounds (works for rotated objects too).
   for (let i = 0; i < axialNodes.length; i += 1) {
-    const geom = getNodeWorldGeometry(axialNodes[i]);
+    const geom = getNodeWorldGeometry(axialNodes[i], nodeById);
+    if (geom.id === containerCtx.id && !containerCtx.axisAligned) continue;
     const tb = geom.worldBounds;
     const tLeft = tb.x;
     const tCenterX = tb.x + tb.width * 0.5;
