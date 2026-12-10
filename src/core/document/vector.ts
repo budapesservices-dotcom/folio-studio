@@ -1908,7 +1908,7 @@ export function computeArrowheadSize(strokeWidth: number | undefined): number {
   const width = Math.max(0.1, strokeWidth || 2);
   // Keep the established 10px head at 2px stroke, but let thinner strokes
   // produce proportionally smaller heads instead of pinning them at 10px.
-  const size = width < 2 ? (width / 2) * 10 : width * 3.8;
+  const size = width <= 2 ? (width / 2) * 10 : width * 3.8;
   return Math.max(0.5, Math.min(28, size));
 }
 
