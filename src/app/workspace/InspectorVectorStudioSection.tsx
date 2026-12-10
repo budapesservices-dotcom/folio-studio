@@ -248,21 +248,28 @@ export function InspectorTransformActions({
 export interface InspectorAlignDistributeSectionProps {
   selectedCount: number;
   studioActions: StudioVectorActions;
+  scopeLabel?: string;
+  scopeTitle?: string;
 }
 
 export function InspectorAlignDistributeSection({
   selectedCount,
   studioActions,
+  scopeLabel,
+  scopeTitle,
 }: InspectorAlignDistributeSectionProps) {
   const canDistribute = selectedCount >= 3;
-  const scopeLabel = selectedCount <= 1 ? 'ARTBOARD' : 'SELECTION';
+  const resolvedScopeLabel = scopeLabel ?? (selectedCount <= 1 ? 'ARTBOARD' : 'SELECTION');
+  const resolvedScopeTitle = scopeTitle ?? (selectedCount <= 1
+    ? 'Aligns single object to artboard bounds'
+    : 'Aligns selected objects to each other');
 
   return (
     <section class="property-section" aria-label="Align and Distribute">
       <div class="section-title-row">
         <span class="section-title">Align &amp; Distribute</span>
-        <span class="inspector-scope-badge" title={selectedCount <= 1 ? 'Aligns single object to artboard bounds' : 'Aligns selected objects to each other'}>
-          {scopeLabel}
+        <span class="inspector-scope-badge" title={resolvedScopeTitle}>
+          {resolvedScopeLabel}
         </span>
       </div>
       <div class="inspector-align-grid" role="group" aria-label="Alignment controls">

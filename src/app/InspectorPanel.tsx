@@ -6,6 +6,7 @@ import { InspectorAccordionSection, InspectorAccordionToolbar } from './workspac
 import { InspectorInteractiveStateSection, InspectorQuickHeaderActions } from './workspace/InspectorInteractiveStateSection';
 import { InspectorObjectRoleSection } from './workspace/InspectorObjectRoleSection';
 import { InspectorFrameLayoutSection } from './workspace/InspectorFrameLayoutSection';
+import { InspectorAlignDistributeSection } from './workspace/InspectorVectorStudioSection';
 import { InspectorSizePositionSection } from './workspace/InspectorSizePositionSection';
 import { InspectorAppearanceSection } from './workspace/InspectorAppearanceSection';
 import { INSPECTOR_FONT_FAMILIES, InspectorTypographySection } from './workspace/InspectorTypographySection';
@@ -105,6 +106,16 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     : null;
   const parentLayoutMode = parentNode?.layout?.mode;
   const isShapeContainer = isShapeContainerNode(selectedNode);
+  const alignmentScopeLabel = !parentNode
+    ? 'ARTBOARD'
+    : parentNode.type === 'frame' || isShapeContainerNode(parentNode)
+      ? 'FRAME'
+      : 'PARENT';
+  const alignmentScopeTitle = !parentNode
+    ? 'Aligns the selected object to the artboard bounds'
+    : alignmentScopeLabel === 'FRAME'
+      ? 'Aligns the selected object to the inner content bounds of its parent Frame'
+      : 'Aligns the selected object to its parent container bounds';
 
   const [openSections, setOpenSections] = useState<Record<InspectorAccordionSectionId, boolean>>(
     () => getDefaultInspectorOpenSections(selectedNode.type, { parentLayoutMode, isShapeContainer }),
@@ -463,6 +474,15 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
           onCommitEdit={onCommitEdit}
         />
       </section>
+
+      {studioActions && (
+        <InspectorAlignDistributeSection
+          selectedCount={1}
+          studioActions={studioActions}
+          scopeLabel={alignmentScopeLabel}
+          scopeTitle={alignmentScopeTitle}
+        />
+      )}
 
       {/* CONTEXTUAL ACCORDION SECTIONS */}
       {visibleSectionIds.map((sectionId) => {

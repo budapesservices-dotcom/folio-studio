@@ -357,6 +357,14 @@ describe('Part B — Styling Helpers & Zero-Typing Accordion Inspector', () => {
     expect(computeTextVerticalOffset(100, 2, 20, 1.5, 'bottom')).toBe(50);
   });
 
+  it('exposes contextual Align & Distribute controls for a single selected layer', () => {
+    expect(inspectorPanelSource).toContain("import { InspectorAlignDistributeSection } from './workspace/InspectorVectorStudioSection';");
+    expect(inspectorPanelSource).toContain('<InspectorAlignDistributeSection');
+    expect(inspectorPanelSource).toContain('scopeLabel={alignmentScopeLabel}');
+    expect(inspectorPanelSource).toContain("? 'ARTBOARD'");
+    expect(inspectorPanelSource).toContain("? 'FRAME'");
+  });
+
   it('enforces Zero-Typing contract (zero number inputs, zero textarea, single Name text input) and hook-free InspectorPanel root', () => {
     // Source-level guarantee across all three right-sidebar inspector modules
     for (const src of [inspectorPanelSource, inspectorAccordionSource, inspectorZeroTypingSource]) {
