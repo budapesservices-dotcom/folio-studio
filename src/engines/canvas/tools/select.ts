@@ -34,6 +34,7 @@ import {
 import {
   getBounds,
   getVisualSelectionBounds,
+  getWorldBounds,
   nodesGeometryChanged,
   resizeNodes,
   rotateNodesAroundPivot,
@@ -1424,14 +1425,18 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           const selection = session.additive || session.subtractive ? session.initialIds : [];
           return { selection, session: null, previewNodes: null, previewCreateNodes: null, guides: [], preventDefault: true };
         }
+        const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
         const ids = context.selectableNodes
-          .filter(
-            (node) =>
-              node.x <= box.x + box.width &&
-              node.x + node.width >= box.x &&
-              node.y <= box.y + box.height &&
-              node.y + node.height >= box.y,
-          )
+          .filter((node) => {
+            const bounds = getWorldBounds([node], nodeById);
+            return Boolean(
+              bounds &&
+              bounds.x <= box.x + box.width &&
+              bounds.x + bounds.width >= box.x &&
+              bounds.y <= box.y + box.height &&
+              bounds.y + bounds.height >= box.y,
+            );
+          })
           .map((node) => node.id);
         let resolved: string[];
         if (exactLayer) {
