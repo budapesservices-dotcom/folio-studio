@@ -12,7 +12,10 @@ export interface FrameNestingBounds {
 export const FRAME_NESTING_EPSILON_PX = 0.1;
 
 function getContentBounds(parent: FrameNode): FrameNestingBounds {
-  const padding = parent.layout?.padding ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  const padding =
+    parent.layout && parent.layout.mode !== 'none'
+      ? parent.layout.padding
+      : { top: 0, right: 0, bottom: 0, left: 0 };
   return {
     x: parent.x + padding.left,
     y: parent.y + padding.top,

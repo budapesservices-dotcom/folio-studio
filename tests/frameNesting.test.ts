@@ -66,6 +66,25 @@ describe('Frame nesting and forgiving Auto Layout guards', () => {
     ).toBe('inner');
   });
 
+  it('ignores stale stored padding while a parent Frame is Freeform', () => {
+    const parent: FrameNode = {
+      ...createFrameNode(0, 0, 200, 120),
+      id: 'freeform-parent',
+      layout: {
+        mode: 'none',
+        direction: 'column',
+        wrap: 'nowrap',
+        gap: 12,
+        padding: { top: 32, right: 32, bottom: 32, left: 32 },
+        justifyContent: 'start',
+        alignItems: 'start',
+      },
+    };
+    expect(
+      findInnermostContainingFrame([parent], { x: 4, y: 4, width: 190, height: 110 })?.id,
+    ).toBe(parent.id);
+  });
+
   it('does not auto-parent a Frame that is not fully inside the parent content area', () => {
     const parent: FrameNode = { ...createFrameNode(0, 0, 200, 120), id: 'parent' };
     expect(
