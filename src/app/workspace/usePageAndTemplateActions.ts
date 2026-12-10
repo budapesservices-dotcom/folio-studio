@@ -6,6 +6,10 @@ import {
   getProjectApplications,
 } from '../../core/document/applications';
 import { createEmptyDocument, createFrameNode, createNodeForDocument, createTriangleNode } from '../../core/document/factory';
+import {
+  createCenteredFrameInsideParent,
+  getSingleSelectedFrameParent,
+} from '../../core/document/frameNesting';
 import { createComponentInstance, wouldCreateComponentCycle } from '../../core/document/components';
 import type { ComponentDefinition, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
 import {
@@ -66,7 +70,7 @@ export function usePageAndTemplateActions({
     if (isHydrating || !focusedDocument) return;
     const idx = focusedDocument.nodes.length;
     const stagger = (idx % 5) * 18;
-    const node =
+    let node =
       type === 'triangle'
         ? createTriangleNode(
             Math.max(24, Math.round(focusedDocument.width / 2 - 90) + stagger),
@@ -82,6 +86,25 @@ export function usePageAndTemplateActions({
               Math.min(220, Math.max(80, Math.round(focusedDocument.height * 0.5))),
             )
           : createNodeForDocument(type, focusedDocument);
+
+    // Quick Add nests a new Frame inside the single selected Frame, rather than
+    // unexpectedly creating another page-level object at the artboard center.
+    if (type === 'frame' && activeEditorId === 'main') {
+      const parentFrame = getSingleSelectedFrameParent(
+        focusedDocument.nodes,
+        mainSelectedNodeIds,
+      );
+      if (parentFrame) {
+        node =
+          createCenteredFrameInsideParent(
+            parentFrame,
+            node.width,
+            node.height,
+            node.name,
+          ) ?? node;
+      }
+    }
+
     focusedCommandClient.createNodes([node], `Create ${type} node`);
     setInspectorVisible(true);
   };

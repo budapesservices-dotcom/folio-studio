@@ -1,3 +1,4 @@
+import { attachFrameToParent, findInnermostContainingFrame } from '../../../core/document/frameNesting';
 import {
   createEllipseNode,
   createFrameNode,
@@ -200,8 +201,11 @@ function buildDrawnNode(
     : computeDraftRect(session.start, session.current, session.constrain, session.fromCenter);
 
   switch (session.toolId) {
-    case 'frame':
-      return createFrameNode(box.x, box.y, box.width, box.height, { name: 'Frame' });
+    case 'frame': {
+      const frame = createFrameNode(box.x, box.y, box.width, box.height, { name: 'Frame' });
+      const parent = findInnermostContainingFrame(context.document.nodes, frame);
+      return parent ? attachFrameToParent(frame, parent) : frame;
+    }
     case 'section':
       return createFrameNode(box.x, box.y, box.width, box.height, { name: 'Section', isSection: true });
     case 'draw-rect': {
@@ -458,7 +462,7 @@ export const frameTool = createDrawTool({
   shortcut: 'F',
   group: 'layout',
   icon: 'frame',
-  description: 'Draw a Figma-style layout Frame container. Hold Shift for square, Alt for center.',
+  description: 'Draw a Frame container; a Frame drawn fully inside another Frame is nested automatically. Hold Shift for square, Alt for center.',
 });
 
 export const sectionTool = createDrawTool({
