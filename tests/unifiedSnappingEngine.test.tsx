@@ -117,7 +117,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
     expect(gridGeometry.worldBounds.width).toBeCloseTo(expectedGridBounds.width, 3);
     expect(gridGeometry.worldBounds.height).toBeCloseTo(expectedGridBounds.height, 3);
 
-    const spatialIndex = buildSpatialIndexForNodes(nodes);
+    const spatialIndex = buildSpatialIndexForNodes(nodes, nodeById);
     const indexedGrid = spatialIndex.getBounds(grid.id);
     expect(indexedGrid).toBeDefined();
     expect(indexedGrid?.minX).toBeCloseTo(expectedGridBounds.x - 4, 2);
