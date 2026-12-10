@@ -594,6 +594,81 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
       expect(plan.visualInspection.maxDisplacementPx).toBe(0);
     });
 
+    it('keeps a local nested Stack Frame when the overall Freeform arrangement is irregular', () => {
+      const frame: FrameNode = {
+        ...createFrameNode(40, 40, 400, 240),
+        id: 'irregular-root',
+        name: 'Irregular Composition',
+      };
+      const top: RectNode = {
+        ...createRectNode(0),
+        id: 'irregular-top',
+        parentId: frame.id,
+        x: 60,
+        y: 60,
+        width: 120,
+        height: 40,
+      };
+      const bottom: RectNode = {
+        ...createRectNode(1),
+        id: 'irregular-bottom',
+        parentId: frame.id,
+        x: 60,
+        y: 116,
+        width: 120,
+        height: 40,
+      };
+      // This third item is intentionally offset. It prevents the whole composition
+      // from becoming one valid Stack, but must not erase the clean local column.
+      const offset: RectNode = {
+        ...createRectNode(2),
+        id: 'irregular-offset',
+        parentId: frame.id,
+        x: 260,
+        y: 125,
+        width: 100,
+        height: 50,
+      };
+
+      const inferred = inferSpatialLayoutTree([top, bottom, offset]);
+      expect(inferred.kind).toBe('freeform');
+      if (inferred.kind !== 'freeform') return;
+      expect(inferred.children.some((child) => child.kind === 'flex')).toBe(true);
+
+      const project = createInitialProject();
+      getActivePage(project).document.nodes = [frame, top, bottom, offset];
+      const store = createCanonicalEditorStore(createEditorState(project));
+      const client = createMainCanvasCommandClient(store);
+      const liveNodes = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      const plan = previewAutoLayoutConstruction(liveNodes, frame.id)!;
+
+      expect(plan.rootMode).toBe('none');
+      expect(plan.inferredKind).toBe('freeform');
+      expect(plan.isMultiLevel).toBe(true);
+      expect(plan.synthesizedFrames).toHaveLength(1);
+      expect(plan.visualInspection.passed).toBe(true);
+
+      const nestedFrame = plan.synthesizedFrames[0];
+      expect(nestedFrame.parentId).toBe(frame.id);
+      expect(plan.previewNodes.find((node) => node.id === top.id)?.parentId).toBe(nestedFrame.id);
+      expect(plan.previewNodes.find((node) => node.id === bottom.id)?.parentId).toBe(nestedFrame.id);
+      expect(plan.previewNodes.find((node) => node.id === offset.id)?.parentId).toBe(frame.id);
+      expect(plan.previewNodes.find((node) => node.id === top.id)?.x).toBe(top.x);
+      expect(plan.previewNodes.find((node) => node.id === top.id)?.y).toBe(top.y);
+      expect(plan.previewNodes.find((node) => node.id === bottom.id)?.y).toBe(bottom.y);
+
+      const committed = client.commitAutoLayoutConstruction(plan);
+      expect(committed.status).toBe('applied');
+      const after = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      expect(after.find((node) => node.id === top.id)?.parentId).toBe(nestedFrame.id);
+      expect(after.find((node) => node.id === bottom.id)?.parentId).toBe(nestedFrame.id);
+      expect(after.find((node) => node.id === offset.id)?.parentId).toBe(frame.id);
+      expect(after.find((node) => node.id === frame.id)?.layout?.mode).toBe('none');
+
+      expect(client.undo().status).toBe('applied');
+      expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toHaveLength(4);
+    });
+
     it('flags visual inspection warnings when a forced layout shifts a layer beyond the displacement tolerance', () => {
       const container: FrameNode = {
         ...createFrameNode(0, 0, 300, 200),
