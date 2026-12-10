@@ -359,7 +359,7 @@ describe('Part B — Styling Helpers & Zero-Typing Accordion Inspector', () => {
   });
 
   it('exposes contextual Align & Distribute controls for a single selected layer', () => {
-    expect(inspectorPanelSource).toContain("import { InspectorAlignDistributeSection } from './workspace/InspectorVectorStudioSection';");
+    expect(inspectorPanelSource).toContain('InspectorAlignDistributeSection, resolveInspectorAlignmentScope');
     expect(inspectorPanelSource).toContain('<InspectorAlignDistributeSection');
     expect(inspectorPanelSource).toContain('scopeLabel={alignmentScopeLabel}');
     expect(inspectorPanelSource).toContain('resolveInspectorAlignmentScope(parentNode)');
