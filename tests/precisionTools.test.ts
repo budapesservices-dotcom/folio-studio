@@ -576,10 +576,6 @@ describe('Existing Tool Quality, Precision & Efficiency Polish (Zero New Tools)'
       }),
     );
     const anchoredChild = anchorMove.commitNodes?.[0] as PathNode;
-    const afterAnchorMatrix = computeNodeWorldMatrix(
-      anchoredChild,
-      new Map([parent, anchoredChild].map((node) => [node.id, node])),
-    );
     const afterAnchor = applyMatrixToPoint(afterAnchorMatrix, anchoredChild.points[0]);
     expect(afterAnchor.x).toBeCloseTo(beforeAnchor.x + 10, 1);
     expect(afterAnchor.y).toBeCloseTo(beforeAnchor.y, 1);

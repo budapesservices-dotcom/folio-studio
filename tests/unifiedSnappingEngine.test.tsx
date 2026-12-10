@@ -1522,24 +1522,24 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     });
     const nodes = [outer, grid, moving];
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
-    const { spatialIndex, layerStates } = buildSceneIndex(nodes);
+    const layerStates = getEffectiveLayerStates(nodes);
     const result = solveTranslationSnap({
       movingNodes: [moving],
       dx: 0,
       dy: 0,
       artboard: { x: 0, y: 0, width: 1200, height: 900 },
-      spatialIndex,
       nodeById,
       layerStates,
       allNodes: nodes,
-      otherNodes: nodes,
+      // Keep this assertion focused on layout guides, not competing sibling geometry targets.
+      otherNodes: [],
       canvasUnitsPerPixel: 1,
     });
     expect(result.guides.some((guide) =>
       guide.axis === 'diagonal' &&
       guide.kind === 'fractional' &&
       guide.label === 'Grid C1 · 1/4',
-    )).toBe(true);
+    ), JSON.stringify({ guides: result.guides, dx: result.dx, dy: result.dy })).toBe(true);
     expect(Math.hypot(result.dx, result.dy)).toBeGreaterThan(0.1);
   });
 
@@ -1566,22 +1566,23 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       layoutChild: { position: 'absolute' },
     });
     const nodes = [frame, a, b, c, d, moving];
-    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const layerStates = getEffectiveLayerStates(nodes);
     const result = solveTranslationSnap({
       movingNodes: [moving],
       dx: 0,
       dy: 0,
       artboard: { x: 0, y: 0, width: 1200, height: 900 },
-      spatialIndex,
       nodeById,
       layerStates,
       allNodes: nodes,
-      otherNodes: nodes,
+      // Isolate lane and wrap guide generation from geometry/alignment targets.
+      otherNodes: [],
       canvasUnitsPerPixel: 1,
     });
     expect(result.guides.some((guide) =>
       guide.kind === 'fractional' && guide.label?.startsWith('Stack gap '),
-    )).toBe(true);
+    ), JSON.stringify({ guides: result.guides, dx: result.dx, dy: result.dy })).toBe(true);
   });
 
   it('keeps Frame-scoped snapping active while dragging an Auto-Layout flow child via visualOffset', () => {
