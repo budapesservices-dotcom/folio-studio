@@ -264,7 +264,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
         padding: { top: 0, right: 0, bottom: 0, left: 0 },
       },
     };
-    const moving = makeRect('moving', 346, 145, 10, 20, { parentId: 'frame' });
+    const moving = makeRect('moving', 346, 145, 100, 20, { parentId: 'frame' });
     const nodes = [frame, grid, moving];
     const { nodeById, layerStates } = buildSceneIndex(nodes);
 
@@ -321,7 +321,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
     };
     const cellA = makeRect('cell-a', 120, 120, 210, 80, { parentId: 'grid' });
     const cellB = makeRect('cell-b', 410, 120, 210, 80, { parentId: 'grid' });
-    const moving = makeRect('moving', 458.5, 145, 20, 20, { parentId: 'frame' });
+    const moving = makeRect('moving', 458.5, 145, 100, 20, { parentId: 'frame' });
     const nodes = [frame, grid, cellA, cellB, moving];
     const { nodeById, layerStates } = buildSceneIndex(nodes);
 
@@ -433,7 +433,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
     };
     const first = makeRect('first', 150, 140, 50, 60, { parentId: 'stack' });
     const second = makeRect('second', 280, 140, 50, 60, { parentId: 'stack' });
-    const moving = makeRect('moving', 216, 150, 10, 20, { parentId: 'frame' });
+    const moving = makeRect('moving', 216, 150, 100, 20, { parentId: 'frame' });
     const nodes = [frame, stack, first, second, moving];
     const { nodeById, layerStates } = buildSceneIndex(nodes);
 
