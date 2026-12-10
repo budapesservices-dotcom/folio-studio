@@ -8,6 +8,11 @@ import type {
   NodePadding,
 } from '../../core/document/types';
 import { parseAspectRatioNumeric } from '../../core/document/cssUnits';
+import {
+  resolveGridCellPlacements,
+  resolveGridColumnWidths,
+  resolveGridRowHeights,
+} from './gridGeometry';
 import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import { resolveNodeWithTokens } from '../../core/document/tokens';
 import { measureTextIntrinsicBounds } from '../../core/document/typography';
@@ -296,143 +301,6 @@ function resolveCssLengthToPx(val: CssLengthValue | undefined, referencePx: numb
     default:
       return val.value;
   }
-}
-
-function parseCustomGridTrackWidths(
-  template: string | undefined,
-  innerWidth: number,
-  colGap: number,
-): number[] | null {
-  if (!template) return null;
-  const trimmed = template.trim();
-  if (!trimmed) return null;
-
-  // Handle repeat(N, track) shorthand
-  const repeatMatch = /^repeat\(\s*(\d+)\s*,\s*([^)]+)\)$/.exec(trimmed);
-  const rawTokens = repeatMatch
-    ? Array.from({ length: Math.max(1, Math.min(24, Number(repeatMatch[1]))) }, () => repeatMatch[2].trim())
-    : trimmed.split(/\s+/).filter(Boolean);
-
-  if (rawTokens.length === 0 || rawTokens.length > 24) return null;
-
-  const totalGap = Math.max(0, rawTokens.length - 1) * colGap;
-  const available = Math.max(1, innerWidth - totalGap);
-
-  const fixedPx: Array<number | null> = [];
-  const frWeights: number[] = [];
-  let usedFixed = 0;
-  let totalFr = 0;
-
-  for (const token of rawTokens) {
-    if (token.endsWith('fr')) {
-      const weight = Number(token.slice(0, -2));
-      const safeWeight = Number.isFinite(weight) && weight > 0 ? weight : 1;
-      fixedPx.push(null);
-      frWeights.push(safeWeight);
-      totalFr += safeWeight;
-    } else if (token.endsWith('px')) {
-      const px = Math.max(1, Number(token.slice(0, -2)) || 100);
-      fixedPx.push(px);
-      frWeights.push(0);
-      usedFixed += px;
-    } else if (token.endsWith('%')) {
-      const pct = Math.max(1, Number(token.slice(0, -1)) || 50);
-      const px = Math.max(1, (pct / 100) * available);
-      fixedPx.push(px);
-      frWeights.push(0);
-      usedFixed += px;
-    } else if (token.endsWith('rem') || token.endsWith('em')) {
-      const val = Math.max(0.5, Number(token.replace(/r?em$/, '')) || 10);
-      const px = val * 16;
-      fixedPx.push(px);
-      frWeights.push(0);
-      usedFixed += px;
-    } else {
-      // auto / minmax(...) fallback -> 1fr share
-      fixedPx.push(null);
-      frWeights.push(1);
-      totalFr += 1;
-    }
-  }
-
-  const remaining = Math.max(1, available - usedFixed);
-  return rawTokens.map((_, idx) => {
-    const fixed = fixedPx[idx];
-    if (fixed !== null) return fixed;
-    return Math.max(1, (remaining * frWeights[idx]) / Math.max(1, totalFr));
-  });
-}
-
-function parseCustomGridRowHeights(
-  template: string | undefined,
-  innerHeight: number,
-  rowGap: number,
-  naturalHeights: readonly number[],
-): number[] | null {
-  if (!template) return null;
-  const trimmed = template.trim();
-  if (!trimmed) return null;
-
-  const repeatMatch = /^repeat\(\s*(\d+)\s*,\s*([^)]+)\)$/.exec(trimmed);
-  const rawTokens = repeatMatch
-    ? Array.from({ length: Math.max(1, Math.min(24, Number(repeatMatch[1]))) }, () => repeatMatch[2].trim())
-    : trimmed.split(/\s+/).filter(Boolean);
-
-  if (rawTokens.length === 0 || rawTokens.length > 24) return null;
-
-  const rowCount = Math.max(rawTokens.length, naturalHeights.length);
-  const totalGap = Math.max(0, rowCount - 1) * rowGap;
-  const available = Math.max(1, innerHeight - totalGap);
-
-  const fixedPx: Array<number | null> = [];
-  const frWeights: number[] = [];
-  let usedFixed = 0;
-  let totalFr = 0;
-
-  for (let r = 0; r < rowCount; r += 1) {
-    const token = rawTokens[r] ?? 'auto';
-    const natural = Math.max(1, naturalHeights[r] ?? 1);
-    if (token.endsWith('fr')) {
-      const weight = Number(token.slice(0, -2));
-      const safeWeight = Number.isFinite(weight) && weight > 0 ? weight : 1;
-      fixedPx.push(null);
-      frWeights.push(safeWeight);
-      totalFr += safeWeight;
-    } else if (token.endsWith('px')) {
-      const px = Math.max(1, Number(token.slice(0, -2)) || natural);
-      fixedPx.push(px);
-      frWeights.push(0);
-      usedFixed += px;
-    } else if (token.endsWith('%')) {
-      const pct = Math.max(1, Number(token.slice(0, -1)) || 50);
-      const px = Math.max(1, (pct / 100) * available);
-      fixedPx.push(px);
-      frWeights.push(0);
-      usedFixed += px;
-    } else if (token.endsWith('rem') || token.endsWith('em')) {
-      const val = Math.max(0.5, Number(token.replace(/r?em$/, '')) || 2);
-      const px = val * 16;
-      fixedPx.push(px);
-      frWeights.push(0);
-      usedFixed += px;
-    } else if (token === 'auto' || token.startsWith('minmax(')) {
-      fixedPx.push(natural);
-      frWeights.push(0);
-      usedFixed += natural;
-    } else {
-      fixedPx.push(null);
-      frWeights.push(1);
-      totalFr += 1;
-    }
-  }
-
-  const remaining = Math.max(0, available - usedFixed);
-  return Array.from({ length: rowCount }, (_, r) => {
-    const fixed = fixedPx[r];
-    if (fixed !== null) return fixed;
-    const share = totalFr > 0 ? (remaining * frWeights[r]) / totalFr : 0;
-    return Math.max(naturalHeights[r] ?? 1, share, 1);
-  });
 }
 
 /**
@@ -1096,30 +964,7 @@ function solveGridContainer(
   const pad = layout.padding;
   const innerWidth = Math.max(1, container.width - pad.left - pad.right);
 
-  const columnsMode = layout.gridColumnsMode ?? 'fixed';
-  let trackWidths: number[];
-  if (columnsMode === 'auto-fit') {
-    const minCardPx = Math.max(
-      40,
-      resolveCssLengthToPx(layout.gridMinColumnWidth, innerWidth, 220),
-    );
-    const autoCols = Math.max(1, Math.min(24, Math.floor((innerWidth + colGap) / (minCardPx + colGap))));
-    const cellW = Math.max(1, (innerWidth - colGap * (autoCols - 1)) / autoCols);
-    trackWidths = Array.from({ length: autoCols }, () => cellW);
-  } else if (columnsMode === 'custom') {
-    const parsed = parseCustomGridTrackWidths(layout.gridTemplateColumns, innerWidth, colGap);
-    if (parsed && parsed.length > 0) {
-      trackWidths = parsed;
-    } else {
-      const fallbackCols = Math.max(1, Math.round(layout.gridColumns ?? 2));
-      const cellW = Math.max(1, (innerWidth - colGap * (fallbackCols - 1)) / fallbackCols);
-      trackWidths = Array.from({ length: fallbackCols }, () => cellW);
-    }
-  } else {
-    const cols = Math.max(1, Math.round(layout.gridColumns ?? 2));
-    const cellW = Math.max(1, (innerWidth - colGap * (cols - 1)) / cols);
-    trackWidths = Array.from({ length: cols }, () => cellW);
-  }
+  const trackWidths = resolveGridColumnWidths(layout, innerWidth, colGap);
 
   const cols = trackWidths.length;
   const trackOffsets: number[] = [];
@@ -1132,197 +977,83 @@ function solveGridContainer(
   const align = layout.alignItems ?? 'stretch';
   const justify = layout.justifyContent ?? 'start';
 
-  // 2D occupancy grid supporting both gridColumnSpan (including full) and gridRowSpan (Bento grids)
-  interface GridCellPlacement {
-    child: DesignNode;
-    rowStart: number;
-    colStart: number;
-    colSpan: number;
-    rowSpan: number;
-    spanWidth: number;
-    nextW: number;
-    intrinsicH: number;
-  }
-  const occupied: boolean[][] = [];
-  const placements: GridCellPlacement[] = [];
-
-  const ensureRow = (r: number) => {
-    while (occupied.length <= r) {
-      occupied.push(Array.from({ length: cols }, () => false));
-    }
-  };
-
-  const canPlace = (row: number, col: number, colSpan: number, rowSpan: number): boolean => {
-    if (col + colSpan > cols) return false;
-    for (let dr = 0; dr < rowSpan; dr += 1) {
-      ensureRow(row + dr);
+  const resolvedGridPlacements = resolveGridCellPlacements(flowChildren, cols);
+  const innerHeight = Math.max(1, container.height - pad.top - pad.bottom);
+  const placements = resolvedGridPlacements.placements.map(
+    ({ child: rawChild, rowStart, colStart, colSpan, rowSpan }) => {
+      const child = nodeById.get(rawChild.id) ?? rawChild;
+      const childCfg = child.layoutChild;
+      let spanWidth = 0;
       for (let dc = 0; dc < colSpan; dc += 1) {
-        if (occupied[row + dr][col + dc]) return false;
+        spanWidth += trackWidths[colStart + dc] ?? 1;
       }
-    }
-    return true;
-  };
+      spanWidth = Math.max(1, spanWidth + colGap * (colSpan - 1));
 
-  const markOccupied = (row: number, col: number, colSpan: number, rowSpan: number): void => {
-    for (let dr = 0; dr < rowSpan; dr += 1) {
-      ensureRow(row + dr);
-      for (let dc = 0; dc < colSpan; dc += 1) {
-        occupied[row + dr][col + dc] = true;
-      }
-    }
-  };
+      const widthMode = childCfg?.widthMode ?? 'fill';
+      const heightMode = childCfg?.heightMode ?? 'fixed';
+      const isTextWidthHug = child.type === 'text' && widthMode === 'hug';
+      const isTextHeightHug =
+        child.type === 'text' &&
+        (heightMode === 'hug' ||
+          (childCfg?.heightMode === undefined &&
+            childCfg?.heightValue === undefined &&
+            isUnconfiguredDefaultTextNode(child)));
 
-  let scanRow = 0;
-  let scanCol = 0;
-  const maxPlacementRows = Math.max(256, flowChildren.length * 6 + 16);
-
-  for (const rawChild of flowChildren) {
-    const child = nodeById.get(rawChild.id) ?? rawChild;
-    const childCfg = child.layoutChild;
-    const colSpan = childCfg?.gridColumnSpanFull
-      ? cols
-      : Math.max(1, Math.min(cols, Math.round(childCfg?.gridColumnSpan ?? 1)));
-    const rowSpan = Math.max(1, Math.min(6, Math.round(childCfg?.gridRowSpan ?? 1)));
-
-    let placed = false;
-    let r = scanRow;
-    let c = scanCol;
-    while (!placed && r < maxPlacementRows) {
-      if (canPlace(r, c, colSpan, rowSpan)) {
-        markOccupied(r, c, colSpan, rowSpan);
-
-        let spanWidth = 0;
-        for (let dc = 0; dc < colSpan; dc += 1) {
-          spanWidth += trackWidths[c + dc] ?? 1;
-        }
-        spanWidth = Math.max(1, spanWidth + colGap * (colSpan - 1));
-
-        const widthMode = childCfg?.widthMode ?? 'fill';
-        const heightMode = childCfg?.heightMode ?? 'fixed';
-        const isTextWidthHug = child.type === 'text' && widthMode === 'hug';
-        const isTextHeightHug =
-          child.type === 'text' &&
-          (heightMode === 'hug' ||
-            (childCfg?.heightMode === undefined &&
-              childCfg?.heightValue === undefined &&
-              isUnconfiguredDefaultTextNode(child)));
-
-        let nextW: number;
-        if (widthMode === 'fixed') {
-          const rawW = childCfg?.widthValue
-            ? resolveCssLengthToPx(childCfg.widthValue, spanWidth, child.width)
-            : child.width;
-          nextW = clampSize(rawW, childCfg?.minWidth, childCfg?.maxWidth);
-        } else if (widthMode === 'relative') {
-          const pct = Math.max(1, childCfg?.widthPercent ?? 100) / 100;
-          nextW = clampSize(spanWidth * pct, childCfg?.minWidth, childCfg?.maxWidth);
-        } else if (widthMode === 'hug') {
-          if (isTextWidthHug && child.type === 'text') {
-            const intrinsic = measureTextIntrinsicBounds(child.text, {
-              ...child.style,
-              maxWidth: spanWidth,
-            });
-            nextW = clampSize(Math.min(spanWidth, intrinsic.width), childCfg?.minWidth, childCfg?.maxWidth);
-          } else {
-            nextW = clampSize(Math.min(spanWidth, child.width), childCfg?.minWidth, childCfg?.maxWidth);
-          }
-        } else {
-          nextW = clampSize(spanWidth, childCfg?.minWidth, childCfg?.maxWidth);
-        }
-
-        const innerHeight = Math.max(1, container.height - pad.top - pad.bottom);
-        const ratio = parseAspectRatioNumeric(childCfg?.aspectRatio);
-        let intrinsicH: number;
-        if (ratio && heightMode !== 'fill') {
-          intrinsicH = clampSize(nextW / ratio, childCfg?.minHeight, childCfg?.maxHeight);
-        } else if (isTextHeightHug && child.type === 'text') {
+      let nextW: number;
+      if (widthMode === 'fixed') {
+        const rawW = childCfg?.widthValue
+          ? resolveCssLengthToPx(childCfg.widthValue, spanWidth, child.width)
+          : child.width;
+        nextW = clampSize(rawW, childCfg?.minWidth, childCfg?.maxWidth);
+      } else if (widthMode === 'relative') {
+        const pct = Math.max(1, childCfg?.widthPercent ?? 100) / 100;
+        nextW = clampSize(spanWidth * pct, childCfg?.minWidth, childCfg?.maxWidth);
+      } else if (widthMode === 'hug') {
+        if (isTextWidthHug && child.type === 'text') {
           const intrinsic = measureTextIntrinsicBounds(child.text, {
             ...child.style,
-            maxWidth: nextW,
+            maxWidth: spanWidth,
           });
-          intrinsicH = clampSize(intrinsic.height, childCfg?.minHeight, childCfg?.maxHeight);
-        } else if (heightMode === 'fixed' && childCfg?.heightValue) {
-          const rawH = resolveCssLengthToPx(childCfg.heightValue, innerHeight, child.height);
-          intrinsicH = clampSize(rawH, childCfg?.minHeight, childCfg?.maxHeight);
+          nextW = clampSize(Math.min(spanWidth, intrinsic.width), childCfg?.minWidth, childCfg?.maxWidth);
         } else {
-          intrinsicH = clampSize(child.height, childCfg?.minHeight, childCfg?.maxHeight);
+          nextW = clampSize(Math.min(spanWidth, child.width), childCfg?.minWidth, childCfg?.maxWidth);
         }
-
-        placements.push({ child, rowStart: r, colStart: c, colSpan, rowSpan, spanWidth, nextW, intrinsicH });
-        scanRow = r;
-        scanCol = c + colSpan;
-        if (scanCol >= cols) {
-          scanRow += 1;
-          scanCol = 0;
-        }
-        placed = true;
       } else {
-        c += 1;
-        if (c >= cols) {
-          r += 1;
-          c = 0;
-        }
+        nextW = clampSize(spanWidth, childCfg?.minWidth, childCfg?.maxWidth);
       }
-    }
-  }
 
-  const innerHeight = Math.max(1, container.height - pad.top - pad.bottom);
-  const customRowTokenCount =
-    layout.gridRowsMode === 'custom' && layout.gridTemplateRows
-      ? (parseCustomGridRowHeights(layout.gridTemplateRows, innerHeight, rowGap, [])?.length ?? 0)
-      : 0;
-  const totalRows = Math.max(
-    occupied.length,
-    layout.gridRowsMode === 'fixed' && layout.gridRows ? Math.round(layout.gridRows) : 0,
-    customRowTokenCount,
+      const ratio = parseAspectRatioNumeric(childCfg?.aspectRatio);
+      let intrinsicH: number;
+      if (ratio && heightMode !== 'fill') {
+        intrinsicH = clampSize(nextW / ratio, childCfg?.minHeight, childCfg?.maxHeight);
+      } else if (isTextHeightHug && child.type === 'text') {
+        const intrinsic = measureTextIntrinsicBounds(child.text, {
+          ...child.style,
+          maxWidth: nextW,
+        });
+        intrinsicH = clampSize(intrinsic.height, childCfg?.minHeight, childCfg?.maxHeight);
+      } else if (heightMode === 'fixed' && childCfg?.heightValue) {
+        const rawH = resolveCssLengthToPx(childCfg.heightValue, innerHeight, child.height);
+        intrinsicH = clampSize(rawH, childCfg?.minHeight, childCfg?.maxHeight);
+      } else {
+        intrinsicH = clampSize(child.height, childCfg?.minHeight, childCfg?.maxHeight);
+      }
+
+      return { child, rowStart, colStart, rowSpan, spanWidth, nextW, intrinsicH };
+    },
   );
-  let rowHeights: number[] = Array.from({ length: totalRows }, () => 1);
 
-  // Pass A: single-row children establish natural row heights (including aspectRatio and hug text heights)
-  for (const p of placements) {
-    if (p.rowSpan === 1) {
-      rowHeights[p.rowStart] = Math.max(rowHeights[p.rowStart] ?? 1, p.intrinsicH);
-    }
-  }
-  // Pass B: multi-row children expand rows proportionally if taller than summed rows
-  for (const p of placements) {
-    if (p.rowSpan > 1) {
-      let spanH = 0;
-      for (let dr = 0; dr < p.rowSpan; dr += 1) {
-        spanH += rowHeights[p.rowStart + dr] ?? 1;
-      }
-      spanH += Math.max(0, p.rowSpan - 1) * rowGap;
-      if (p.intrinsicH > spanH) {
-        const deficit = (p.intrinsicH - spanH) / p.rowSpan;
-        for (let dr = 0; dr < p.rowSpan; dr += 1) {
-          rowHeights[p.rowStart + dr] = (rowHeights[p.rowStart + dr] ?? 1) + deficit;
-        }
-      }
-    }
-  }
-
-  // Pass C: resolve explicit fixed or custom row tracks when container height is not hug
-  if (container.layoutChild?.heightMode !== 'hug' && totalRows > 0) {
-    if (layout.gridRowsMode === 'custom' && layout.gridTemplateRows) {
-      const parsedRows = parseCustomGridRowHeights(
-        layout.gridTemplateRows,
-        innerHeight,
-        rowGap,
-        rowHeights,
-      );
-      if (parsedRows && parsedRows.length > 0) {
-        rowHeights = parsedRows;
-      }
-    } else if (layout.gridRowsMode === 'fixed' && (layout.gridRows ?? 0) >= 1) {
-      const totalRowGaps = Math.max(0, totalRows - 1) * rowGap;
-      const availableRowH = Math.max(1, innerHeight - totalRowGaps);
-      const equalRowH = Math.max(1, availableRowH / totalRows);
-      const naturalSum = rowHeights.reduce((sum, h) => sum + h, 0);
-      if (naturalSum < availableRowH) {
-        rowHeights = rowHeights.map((h) => Math.max(h, equalRowH));
-      }
-    }
-  }
+  const { heights: rowHeights, totalRows } = resolveGridRowHeights(layout, {
+    placements: placements.map(({ rowStart, rowSpan, intrinsicH }) => ({
+      rowStart,
+      rowSpan,
+      naturalHeight: intrinsicH,
+    })),
+    occupiedRowCount: resolvedGridPlacements.occupiedRowCount,
+    innerHeight,
+    rowGap,
+    isHugHeight: container.layoutChild?.heightMode === 'hug',
+  });
 
   const rowOffsets: number[] = [];
   let yAcc = 0;

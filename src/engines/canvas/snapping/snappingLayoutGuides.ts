@@ -2,6 +2,11 @@ import type { DesignNode } from '../../../core/document/types';
 import type { EffectiveLayerState } from '../../../core/document/layers';
 import { getNodeWorldGeometry } from './snappingGeometry';
 import {
+  resolveGridCellPlacements,
+  resolveGridColumnWidths,
+  resolveGridRowHeights,
+} from '../../layout/gridGeometry';
+import {
   FRACTION_SPECS,
   PRIORITY_FRACTIONAL,
   PRIORITY_SPACING,
@@ -25,13 +30,6 @@ interface FractionalSnapRegion {
   readonly isGap: boolean;
 }
 
-interface GridPlacement {
-  readonly child: DesignNode;
-  readonly rowStart: number;
-  readonly colStart: number;
-  readonly rowSpan: number;
-}
-
 export interface LayoutFractionalSnapParams {
   readonly nodes: readonly DesignNode[];
   readonly nodeById?: ReadonlyMap<string, DesignNode>;
@@ -52,237 +50,6 @@ export interface LayoutFractionalSnapParams {
 function isOutOfFlow(node: DesignNode): boolean {
   const position = node.layoutChild?.position;
   return position === 'absolute' || position === 'fixed' || position === 'sticky';
-}
-
-function resolveCssLengthToPx(
-  value: { value: number; unit: string } | undefined,
-  referencePx: number,
-  fallbackPx: number,
-): number {
-  if (!value || !Number.isFinite(value.value)) return fallbackPx;
-  switch (value.unit) {
-    case 'px': return value.value;
-    case '%': return (value.value / 100) * referencePx;
-    case 'rem':
-    case 'em': return value.value * 16;
-    case 'vw': return (value.value / 100) * 1440;
-    case 'vh':
-    case 'dvh': return (value.value / 100) * 900;
-    default: return value.value;
-  }
-}
-
-function expandTrackTokens(template: string | undefined): string[] | null {
-  const trimmed = template?.trim();
-  if (!trimmed) return null;
-  const repeatMatch = /^repeat\(\s*(\d+)\s*,\s*([^)]+)\)$/.exec(trimmed);
-  const tokens = repeatMatch
-    ? Array.from({ length: Math.max(1, Math.min(24, Number(repeatMatch[1]))) }, () => repeatMatch[2].trim())
-    : trimmed.split(/\s+/).filter(Boolean);
-  return tokens.length > 0 && tokens.length <= 24 ? tokens : null;
-}
-
-/** Mirrors the track sizing rules used by the native Grid layout solver. */
-function resolveGridColumnWidths(container: DesignNode, innerWidth: number, colGap: number): number[] {
-  const layout = container.layout!;
-  const columnsMode = layout.gridColumnsMode ?? 'fixed';
-  if (columnsMode === 'auto-fit') {
-    const minCardPx = Math.max(40, resolveCssLengthToPx(layout.gridMinColumnWidth, innerWidth, 220));
-    const cols = Math.max(1, Math.min(24, Math.floor((innerWidth + colGap) / (minCardPx + colGap))));
-    const width = Math.max(1, (innerWidth - colGap * (cols - 1)) / cols);
-    return Array.from({ length: cols }, () => width);
-  }
-
-  if (columnsMode === 'custom') {
-    const tokens = expandTrackTokens(layout.gridTemplateColumns);
-    if (tokens) {
-      const available = Math.max(1, innerWidth - Math.max(0, tokens.length - 1) * colGap);
-      const fixed: Array<number | null> = [];
-      const weights: number[] = [];
-      let usedFixed = 0;
-      let totalWeight = 0;
-      for (const token of tokens) {
-        if (token.endsWith('fr')) {
-          const raw = Number(token.slice(0, -2));
-          const weight = Number.isFinite(raw) && raw > 0 ? raw : 1;
-          fixed.push(null);
-          weights.push(weight);
-          totalWeight += weight;
-        } else if (token.endsWith('px')) {
-          const width = Math.max(1, Number(token.slice(0, -2)) || 100);
-          fixed.push(width);
-          weights.push(0);
-          usedFixed += width;
-        } else if (token.endsWith('%')) {
-          const width = Math.max(1, (Math.max(1, Number(token.slice(0, -1)) || 50) / 100) * available);
-          fixed.push(width);
-          weights.push(0);
-          usedFixed += width;
-        } else if (token.endsWith('rem') || token.endsWith('em')) {
-          const width = Math.max(0.5, Number(token.replace(/r?em$/, '')) || 10) * 16;
-          fixed.push(width);
-          weights.push(0);
-          usedFixed += width;
-        } else {
-          fixed.push(null);
-          weights.push(1);
-          totalWeight += 1;
-        }
-      }
-      const remaining = Math.max(1, available - usedFixed);
-      return tokens.map((_, index) => {
-        const width = fixed[index];
-        return width !== null ? width : Math.max(1, (remaining * weights[index]) / Math.max(1, totalWeight));
-      });
-    }
-  }
-
-  const cols = Math.max(1, Math.min(24, Math.round(layout.gridColumns ?? 2)));
-  const width = Math.max(1, (innerWidth - colGap * (cols - 1)) / cols);
-  return Array.from({ length: cols }, () => width);
-}
-
-/** Mirrors Grid auto-placement and row sizing so guides follow real cells, including spans. */
-function resolveGridRows(
-  container: DesignNode,
-  children: readonly DesignNode[],
-  cols: number,
-  innerHeight: number,
-  rowGap: number,
-): { heights: number[]; placements: GridPlacement[] } {
-  const layout = container.layout!;
-  const occupied: boolean[][] = [];
-  const placements: GridPlacement[] = [];
-  const ensureRow = (row: number) => {
-    while (occupied.length <= row) occupied.push(Array.from({ length: cols }, () => false));
-  };
-  const canPlace = (row: number, col: number, colSpan: number, rowSpan: number) => {
-    if (col + colSpan > cols) return false;
-    for (let dr = 0; dr < rowSpan; dr += 1) {
-      ensureRow(row + dr);
-      for (let dc = 0; dc < colSpan; dc += 1) if (occupied[row + dr][col + dc]) return false;
-    }
-    return true;
-  };
-  const markOccupied = (row: number, col: number, colSpan: number, rowSpan: number) => {
-    for (let dr = 0; dr < rowSpan; dr += 1) {
-      ensureRow(row + dr);
-      for (let dc = 0; dc < colSpan; dc += 1) occupied[row + dr][col + dc] = true;
-    }
-  };
-
-  let scanRow = 0;
-  let scanCol = 0;
-  const maxRows = Math.max(256, children.length * 6 + 16);
-  for (const child of children) {
-    const colSpan = child.layoutChild?.gridColumnSpanFull
-      ? cols
-      : Math.max(1, Math.min(cols, Math.round(child.layoutChild?.gridColumnSpan ?? 1)));
-    const rowSpan = Math.max(1, Math.min(6, Math.round(child.layoutChild?.gridRowSpan ?? 1)));
-    let placed = false;
-    let row = scanRow;
-    let col = scanCol;
-    while (!placed && row < maxRows) {
-      if (canPlace(row, col, colSpan, rowSpan)) {
-        markOccupied(row, col, colSpan, rowSpan);
-        placements.push({ child, rowStart: row, colStart: col, rowSpan });
-        scanRow = row;
-        scanCol = col + colSpan;
-        if (scanCol >= cols) { scanRow += 1; scanCol = 0; }
-        placed = true;
-      } else {
-        col += 1;
-        if (col >= cols) { row += 1; col = 0; }
-      }
-    }
-  }
-
-  const customTokens = layout.gridRowsMode === 'custom'
-    ? expandTrackTokens(layout.gridTemplateRows)
-    : null;
-  const totalRows = Math.max(
-    occupied.length,
-    layout.gridRowsMode === 'fixed' && layout.gridRows ? Math.round(layout.gridRows) : 0,
-    customTokens?.length ?? 0,
-    children.length === 0 ? 1 : 0,
-  );
-  const heights = Array.from({ length: totalRows }, () => 1);
-  // An empty Grid still has a usable visual canvas: expose one implicit row for snapping.
-  if (children.length === 0 && layout.gridRowsMode !== 'fixed' && layout.gridRowsMode !== 'custom' && heights.length === 1) {
-    heights[0] = innerHeight;
-  }
-
-  for (const placement of placements) {
-    if (placement.rowSpan !== 1) continue;
-    heights[placement.rowStart] = Math.max(heights[placement.rowStart] ?? 1, placement.child.height);
-  }
-  for (const placement of placements) {
-    if (placement.rowSpan <= 1) continue;
-    let spanHeight = 0;
-    for (let offset = 0; offset < placement.rowSpan; offset += 1) {
-      spanHeight += heights[placement.rowStart + offset] ?? 1;
-    }
-    spanHeight += Math.max(0, placement.rowSpan - 1) * rowGap;
-    if (placement.child.height > spanHeight) {
-      const deficit = (placement.child.height - spanHeight) / placement.rowSpan;
-      for (let offset = 0; offset < placement.rowSpan; offset += 1) {
-        heights[placement.rowStart + offset] = (heights[placement.rowStart + offset] ?? 1) + deficit;
-      }
-    }
-  }
-
-  if (container.layoutChild?.heightMode !== 'hug' && totalRows > 0) {
-    if (layout.gridRowsMode === 'custom' && layout.gridTemplateRows) {
-      const tokens = customTokens ?? [];
-      const rowCount = Math.max(tokens.length, heights.length);
-      const available = Math.max(1, innerHeight - Math.max(0, rowCount - 1) * rowGap);
-      const fixed: Array<number | null> = [];
-      const weights: number[] = [];
-      let usedFixed = 0;
-      let totalWeight = 0;
-      for (let row = 0; row < rowCount; row += 1) {
-        const token = tokens[row] ?? 'auto';
-        const natural = Math.max(1, heights[row] ?? 1);
-        if (token.endsWith('fr')) {
-          const raw = Number(token.slice(0, -2));
-          const weight = Number.isFinite(raw) && raw > 0 ? raw : 1;
-          fixed.push(null); weights.push(weight); totalWeight += weight;
-        } else if (token.endsWith('px')) {
-          const px = Math.max(1, Number(token.slice(0, -2)) || natural);
-          fixed.push(px); weights.push(0); usedFixed += px;
-        } else if (token.endsWith('%')) {
-          const px = Math.max(1, (Math.max(1, Number(token.slice(0, -1)) || 50) / 100) * available);
-          fixed.push(px); weights.push(0); usedFixed += px;
-        } else if (token.endsWith('rem') || token.endsWith('em')) {
-          const px = Math.max(0.5, Number(token.replace(/r?em$/, '')) || 2) * 16;
-          fixed.push(px); weights.push(0); usedFixed += px;
-        } else if (token === 'auto' || token.startsWith('minmax(')) {
-          fixed.push(natural); weights.push(0); usedFixed += natural;
-        } else {
-          fixed.push(null); weights.push(1); totalWeight += 1;
-        }
-      }
-      const remaining = Math.max(0, available - usedFixed);
-      return {
-        heights: Array.from({ length: rowCount }, (_, row) => {
-          const fixedHeight = fixed[row];
-          return fixedHeight !== null
-            ? fixedHeight
-            : Math.max(heights[row] ?? 1, (remaining * weights[row]) / Math.max(1, totalWeight), 1);
-        }),
-        placements,
-      };
-    }
-    if (layout.gridRowsMode === 'fixed' && (layout.gridRows ?? 0) >= 1) {
-      const available = Math.max(1, innerHeight - Math.max(0, totalRows - 1) * rowGap);
-      const equalHeight = Math.max(1, available / totalRows);
-      const naturalSum = heights.reduce((sum, value) => sum + value, 0);
-      if (naturalSum < available) {
-        for (let row = 0; row < heights.length; row += 1) heights[row] = Math.max(heights[row], equalHeight);
-      }
-    }
-  }
-  return { heights, placements };
 }
 
 function emitFractionalRegion(
@@ -373,14 +140,25 @@ function resolveGridRegions(
   const rowGap = Math.max(0, layout.rowGap ?? layout.gap);
   const innerWidth = Math.max(1, container.width - pad.left - pad.right);
   const innerHeight = Math.max(1, container.height - pad.top - pad.bottom);
-  const widths = resolveGridColumnWidths(container, innerWidth, colGap);
-  const { heights } = resolveGridRows(
-    container,
-    children.filter((child) => !isOutOfFlow(child)),
-    widths.length,
+  const widths = resolveGridColumnWidths(layout, innerWidth, colGap);
+  const flowChildren = children.filter((child) => !isOutOfFlow(child));
+  const resolvedPlacements = resolveGridCellPlacements(flowChildren, widths.length);
+  const { heights } = resolveGridRowHeights(layout, {
+    placements: resolvedPlacements.placements.map(({ child, rowStart, rowSpan }) => ({
+      rowStart,
+      rowSpan,
+      // Layout nodes are already solved; their committed height is the stable natural
+      // geometry used by the guide pass, including spans and aspect-ratio results.
+      naturalHeight: child.height,
+    })),
+    occupiedRowCount: resolvedPlacements.occupiedRowCount,
     innerHeight,
     rowGap,
-  );
+    isHugHeight: container.layoutChild?.heightMode === 'hug',
+    ...(flowChildren.length === 0 && layout.gridRowsMode !== 'fixed' && layout.gridRowsMode !== 'custom'
+      ? { emptyImplicitRowHeight: innerHeight }
+      : {}),
+  });
 
   const contentX = outer.x + (flipX ? pad.right : pad.left) * scaleX;
   const contentY = outer.y + (flipY ? pad.bottom : pad.top) * scaleY;
