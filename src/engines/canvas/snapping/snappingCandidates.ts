@@ -114,27 +114,48 @@ export function resolveContainerContext(
     nodeById?.get(id) ?? fallbackById?.get(id) ?? otherNodes?.find((node) => node.id === id);
 
   const buildContainerContext = (parent: DesignNode, isFrameScope: boolean): ContainerContext => {
-    const outerBounds = getNodeWorldGeometry(parent).worldBounds;
+    const geometryLookup = nodeById ?? fallbackById ?? new Map<string, DesignNode>([[parent.id, parent]]);
+    const geometry = getNodeWorldGeometry(parent, geometryLookup);
+    const outerBounds = geometry.worldBounds;
+    const [topLeft, topRight, , bottomLeft] = geometry.corners;
+    const axisAligned =
+      Math.abs(topRight.y - topLeft.y) <= 1e-3 &&
+      Math.abs(bottomLeft.x - topLeft.x) <= 1e-3;
     const pad = parent.layout?.padding;
     const padLeft = Math.max(0, pad?.left ?? 0);
     const padRight = Math.max(0, pad?.right ?? 0);
     const padTop = Math.max(0, pad?.top ?? 0);
     const padBottom = Math.max(0, pad?.bottom ?? 0);
+
+    // Convert layout-space padding into world units, including mirrored sides
+    // when the hierarchy has an axis-preserving negative scale.
+    const scaleX = Math.abs(topRight.x - topLeft.x) / Math.max(1, parent.width);
+    const scaleY = Math.abs(bottomLeft.y - topLeft.y) / Math.max(1, parent.height);
+    const flipX = topRight.x < topLeft.x;
+    const flipY = bottomLeft.y < topLeft.y;
+    const worldPadLeft = (flipX ? padRight : padLeft) * scaleX;
+    const worldPadRight = (flipX ? padLeft : padRight) * scaleX;
+    const worldPadTop = (flipY ? padBottom : padTop) * scaleY;
+    const worldPadBottom = (flipY ? padTop : padBottom) * scaleY;
+    const contentBounds = axisAligned
+      ? {
+          x: outerBounds.x + worldPadLeft,
+          y: outerBounds.y + worldPadTop,
+          width: Math.max(0, outerBounds.width - worldPadLeft - worldPadRight),
+          height: Math.max(0, outerBounds.height - worldPadTop - worldPadBottom),
+        }
+      : outerBounds;
+
     return {
       id: parent.id,
       outerBounds,
-      contentBounds: {
-        x: outerBounds.x + padLeft,
-        y: outerBounds.y + padTop,
-        width: Math.max(0, outerBounds.width - padLeft - padRight),
-        height: Math.max(0, outerBounds.height - padTop - padBottom),
-      },
-      hasExplicitPadding: padLeft > 0 || padRight > 0 || padTop > 0 || padBottom > 0,
+      contentBounds,
+      hasExplicitPadding: axisAligned && (padLeft > 0 || padRight > 0 || padTop > 0 || padBottom > 0),
+      axisAligned,
       isArtboard: false,
       isFrameScope,
     };
   };
-
   // Translation drags inside a Frame should behave like a local canvas: use the nearest
   // common Frame as the boundary and exclude objects that live outside that Frame.
   if (scopeToFrame && roots.length > 0) {
@@ -176,6 +197,7 @@ export function resolveContainerContext(
     outerBounds: artboard,
     contentBounds: artboard,
     hasExplicitPadding: false,
+    axisAligned: true,
     isArtboard: true,
     isFrameScope: false,
   };
@@ -194,9 +216,15 @@ function isNodeVisibleForSnap(
   return true;
 }
 
-function distSqToRectCenter(node: DesignNode, cx: number, cy: number): number {
-  const ncx = node.x + node.width * 0.5;
-  const ncy = node.y + node.height * 0.5;
+function distSqToRectCenter(
+  node: DesignNode,
+  cx: number,
+  cy: number,
+  nodeById: ReadonlyMap<string, DesignNode> | null | undefined,
+): number {
+  const bounds = getNodeWorldGeometry(node, nodeById).worldBounds;
+  const ncx = bounds.x + bounds.width * 0.5;
+  const ncy = bounds.y + bounds.height * 0.5;
   const dx = ncx - cx;
   const dy = ncy - cy;
   return dx * dx + dy * dy;
@@ -286,8 +314,8 @@ export function queryCandidates(
     if (localNodes.length > MAX_LOCAL_CANDIDATES) {
       boundedLocal = [...localNodes]
         .sort((a, b) => {
-          const da = distSqToRectCenter(a, subjectCx, subjectCy);
-          const db = distSqToRectCenter(b, subjectCx, subjectCy);
+          const da = distSqToRectCenter(a, subjectCx, subjectCy, nodeById);
+          const db = distSqToRectCenter(b, subjectCx, subjectCy, nodeById);
           return da - db || a.id.localeCompare(b.id);
         })
         .slice(0, MAX_LOCAL_CANDIDATES);
