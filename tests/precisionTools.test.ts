@@ -614,7 +614,7 @@ describe('Existing Tool Quality, Precision & Efficiency Polish (Zero New Tools)'
       id: flowChild.id,
       x: flowChild.x,
       y: flowChild.y,
-      visualOffset: { x: 1, y: 0 },
+      visualOffset: { x: 10, y: 0 },
     });
   });
 

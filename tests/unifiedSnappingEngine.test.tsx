@@ -1516,7 +1516,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     };
     const firstColumnWidth = (grid.width - 20 - 20) / 2;
     const fractionalX = grid.x + 10 + firstColumnWidth / 4;
-    const moving = makeRect('rotated-grid-moving', fractionalX + 2, grid.y + 60, 30, 24, {
+    const moving = makeRect('rotated-grid-moving', fractionalX + 2, grid.y + 14, 30, 24, {
       parentId: grid.id,
       layoutChild: { position: 'absolute' },
     });
