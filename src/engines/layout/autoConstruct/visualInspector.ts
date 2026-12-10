@@ -235,7 +235,6 @@ export function inspectAutoLayoutConstruction(
       pushBlocking(propError);
     }
 
-    const beforeLayout = toBounds(beforeChild);
     const afterLayout = toBounds(afterChild);
     // Displacement and size preservation for text use visible glyphs, matching
     // the visual contract of selection/construction. Layout bounds remain separate
