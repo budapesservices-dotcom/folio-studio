@@ -18,7 +18,7 @@ import {
 } from '../src/core/document/vector';
 import { validateProject } from '../src/core/document/validation';
 import type { DesignNode, FolioDocument, PathNode, RectNode } from '../src/core/document/types';
-import { applyMatrixToPoint, computeNodeWorldMatrix } from '../src/core/transform';
+import { applyMatrixToPoint, computeAncestorChainMatrix, computeNodeWorldMatrix } from '../src/core/transform';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import {
   computeSpacingRedlines,
