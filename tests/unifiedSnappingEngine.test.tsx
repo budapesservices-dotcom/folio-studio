@@ -950,7 +950,10 @@ describe('Unified Snapping Engine — Frame-local resize layout fractions', () =
       canvasUnitsPerPixel: 1,
     });
 
-    expect(moving.x + moving.width + result.dx).toBeCloseTo(295, 2);
+    expect(
+      moving.x + moving.width + result.dx,
+      JSON.stringify({ dx: result.dx, guides: result.guides }),
+    ).toBeCloseTo(295, 2);
     expect(result.guides.some((guide) =>
       guide.axis === 'x' && guide.kind === 'fractional' && guide.label === 'Grid gap C1 · 1/4',
     )).toBe(true);
