@@ -363,7 +363,7 @@ describe('V2.3 Phase 3 — Composition Scale vs Frame Resize', () => {
     );
     expect(moveV.previewNodes).toHaveLength(2);
     const resizedFrame = moveV.previewNodes!.find((node) => node.id === 'parent-frame')!;
-    const resizedText = moveV.previewNodes!.find((node) => node.id === 'child-text')!;
+    const resizedText = moveV.previewNodes!.find((node) => node.id === 'child-text') as TextNode;
     expect(resizedFrame.width).toBe(400);
     expect(resizedFrame.height).toBe(150);
     expect(resizedFrame.scaleX).toBeUndefined();
