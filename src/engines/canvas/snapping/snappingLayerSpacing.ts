@@ -56,7 +56,7 @@ export function evaluateMirrorPaddingAndSpacingSnap({
   const content = containerCtx.contentBounds;
 
   // 3A. Mirror Padding relative to active parent container content box (or Component Canvas root)
-  if (allowX && subjectFitsHoriz) {
+  if (containerCtx.axisAligned && allowX && subjectFitsHoriz) {
     // Explicit container inner padding edges (when container defines layout.padding)
     if (!containerCtx.isArtboard && containerCtx.hasExplicitPadding) {
       const leftPadAdj = content.x - rawBounds.x;
@@ -172,7 +172,7 @@ export function evaluateMirrorPaddingAndSpacingSnap({
     }
   }
 
-  if (allowY && subjectFitsVert) {
+  if (containerCtx.axisAligned && allowY && subjectFitsVert) {
     if (!containerCtx.isArtboard && containerCtx.hasExplicitPadding) {
       const topPadAdj = content.y - rawBounds.y;
       if (Math.abs(topPadAdj) <= releaseTol + 1e-6) {
