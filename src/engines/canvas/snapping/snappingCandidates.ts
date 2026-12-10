@@ -340,8 +340,8 @@ export function queryCandidates(
     if (axialExtras.length > MAX_CORRIDOR_CANDIDATES) {
       boundedExtras = [...axialExtras]
         .sort((a, b) => {
-          const da = distSqToRectCenter(a, subjectCx, subjectCy);
-          const db = distSqToRectCenter(b, subjectCx, subjectCy);
+          const da = distSqToRectCenter(a, subjectCx, subjectCy, nodeById);
+          const db = distSqToRectCenter(b, subjectCx, subjectCy, nodeById);
           return da - db || a.id.localeCompare(b.id);
         })
         .slice(0, MAX_CORRIDOR_CANDIDATES);
