@@ -8,6 +8,7 @@ import {
   createVectorPathNode,
 } from '../src/core/document/factory';
 import { getEffectiveLayerStates } from '../src/core/document/layers';
+import { computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
 import type { DesignNode, GroupNode, PathNode } from '../src/core/document/types';
 import { buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import {
@@ -79,6 +80,73 @@ function makePointer(
 }
 
 describe('Unified Snapping Engine — Accuracy', () => {
+  it('uses nested Frame scale and visualOffset for geometry, spatial indexing, and local Grid snapping', () => {
+    const frame = {
+      ...createFrameNode(100, 100, 400, 300),
+      id: 'scaled-frame',
+      scaleX: 2,
+      scaleY: 1.5,
+      visualOffset: { x: 12, y: -8 },
+    };
+    const grid = {
+      ...createFrameNode(120, 120, 200, 160),
+      id: 'scaled-grid',
+      parentId: frame.id,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        columnGap: 20,
+        rowGap: 16,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    // World-space x of the moving layer is 213; Grid C2's 1/4 point is 217.
+    const moving = makeRect('scaled-moving', 250.5, 160, 30, 20, { parentId: frame.id });
+    const nodes = [frame, grid, moving];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+
+    const gridGeometry = getNodeWorldGeometry(grid, nodeById);
+    const expectedGridBounds = transformBoxToWorldAABB(
+      { x: grid.x, y: grid.y, width: grid.width, height: grid.height },
+      computeNodeWorldMatrix(grid, nodeById),
+    );
+    expect(gridGeometry.worldBounds.x).toBeCloseTo(expectedGridBounds.x, 3);
+    expect(gridGeometry.worldBounds.y).toBeCloseTo(expectedGridBounds.y, 3);
+    expect(gridGeometry.worldBounds.width).toBeCloseTo(expectedGridBounds.width, 3);
+    expect(gridGeometry.worldBounds.height).toBeCloseTo(expectedGridBounds.height, 3);
+
+    const spatialIndex = buildSpatialIndexForNodes(nodes);
+    const indexedGrid = spatialIndex.getBounds(grid.id);
+    expect(indexedGrid).toBeDefined();
+    expect(indexedGrid?.minX).toBeCloseTo(expectedGridBounds.x - 4, 2);
+    expect(indexedGrid?.maxX).toBeCloseTo(expectedGridBounds.x + expectedGridBounds.width + 4, 2);
+
+    const movingWorldBounds = getNodeWorldGeometry(moving, nodeById).worldBounds;
+    expect(movingWorldBounds.x).toBeCloseTo(213, 2);
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: -200, y: -100, width: 1400, height: 1000 },
+      spatialIndex,
+      nodeById,
+      layerStates: getEffectiveLayerStates(nodes),
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(movingWorldBounds.x + result.dx).toBeCloseTo(217, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' &&
+      guide.kind === 'fractional' &&
+      guide.label === 'Grid C2 · 1/4',
+    )).toBe(true);
+  });
+
+
   it('snaps edge-to-edge cleanly without sub-pixel gap', () => {
     const moving = makeRect('moving', 50, 100, 100, 80);
     const target = makeRect('target', 250, 100, 100, 80);
