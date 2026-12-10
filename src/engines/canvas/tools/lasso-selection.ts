@@ -1,5 +1,5 @@
 import { getCanvasClickSelectionIds } from '../../../core/document/layers';
-import { getBounds } from '../geometry';
+import { getWorldBounds } from '../geometry';
 import { getCanvasUnitsPerPixel, polygonIntersectsBounds } from './geometry';
 import type { CanvasToolContext, CanvasToolHandler, LassoSelectionSession } from './types';
 
@@ -54,8 +54,9 @@ export const lassoSelectionTool: CanvasToolHandler = {
         preventDefault: true,
       };
     }
+    const nodeById = context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
     const hits = context.selectableNodes.filter((node) => {
-      const bounds = getBounds([node]);
+      const bounds = getWorldBounds([node], nodeById);
       return bounds ? polygonIntersectsBounds(points, bounds) : false;
     }).map((node) => node.id);
     return { selection: mergeSelection(session, hits, context.canvasNodes), session: null, guides: [], preventDefault: true };
