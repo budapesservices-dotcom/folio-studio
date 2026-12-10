@@ -121,6 +121,32 @@ describe('Frame nesting and forgiving Auto Layout guards', () => {
     });
   });
 
+  it('does not choose a parent when a second unrelated root is also selected', () => {
+    const parent: FrameNode = { ...createFrameNode(0, 0, 300, 240), id: 'selected-parent' };
+    const sibling: DesignNode = {
+      ...createRectNode(), id: 'selected-sibling', x: 360, y: 20, width: 60, height: 40,
+    };
+    expect(getSingleSelectedFrameParent(
+      [parent, sibling],
+      [parent.id, sibling.id],
+    )).toBeNull();
+  });
+
+  it('does not nest into a Frame hidden or locked through its ancestor', () => {
+    const ancestor: FrameNode = {
+      ...createFrameNode(0, 0, 500, 400), id: 'hidden-ancestor', visible: false,
+    };
+    const nested: FrameNode = {
+      ...createFrameNode(40, 40, 300, 240), id: 'hidden-child', parentId: ancestor.id,
+    };
+    expect(
+      findInnermostContainingFrame(
+        [ancestor, nested],
+        { x: 100, y: 100, width: 80, height: 60 },
+      ),
+    ).toBeNull();
+  });
+
   it('uses 0.1px containment epsilon for Frames at the content edge', () => {
     const parent: FrameNode = { ...createFrameNode(0, 0, 200, 120), id: 'edge-parent' };
     expect(

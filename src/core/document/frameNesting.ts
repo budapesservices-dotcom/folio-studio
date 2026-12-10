@@ -1,3 +1,4 @@
+import { getEffectiveLayerStates } from './layers';
 import { createFrameNode } from './factory';
 import type { DesignNode, FrameNode } from './types';
 
@@ -28,12 +29,24 @@ function getContentBounds(parent: FrameNode): FrameNestingBounds {
  * Auto-nesting currently uses axis-aligned Frame bounds. Skip rotated/scaled parents
  * rather than guessing their transformed interior and nesting a new Frame incorrectly.
  */
-function canUseAxisAlignedFrameBounds(frame: FrameNode): boolean {
-  return (
-    Math.abs(frame.rotation ?? 0) <= 0.01 &&
-    Math.abs((frame.scaleX ?? 1) - 1) <= 0.001 &&
-    Math.abs((frame.scaleY ?? 1) - 1) <= 0.001
-  );
+function canUseAxisAlignedFrameBounds(
+  frame: FrameNode,
+  nodeById?: ReadonlyMap<string, DesignNode>,
+): boolean {
+  let cursor: DesignNode | undefined = frame;
+  const visited = new Set<string>();
+  while (cursor && !visited.has(cursor.id)) {
+    visited.add(cursor.id);
+    if (
+      Math.abs(cursor.rotation ?? 0) > 0.01 ||
+      Math.abs((cursor.scaleX ?? 1) - 1) > 0.001 ||
+      Math.abs((cursor.scaleY ?? 1) - 1) > 0.001
+    ) {
+      return false;
+    }
+    cursor = cursor.parentId ? nodeById?.get(cursor.parentId) : undefined;
+  }
+  return true;
 }
 
 function getFrameDepth(frame: FrameNode, nodeById: ReadonlyMap<string, DesignNode>): number {
@@ -75,13 +88,19 @@ export function findInnermostContainingFrame(
   childBounds: FrameNestingBounds,
 ): FrameNode | null {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const effectiveStates = getEffectiveLayerStates(nodes);
   const candidates = nodes.filter(
-    (node): node is FrameNode =>
-      node.type === 'frame' &&
-      node.visible &&
-      node.locked !== true &&
-      node.onCanvas !== false &&
-      containsBounds(node, childBounds),
+    (node): node is FrameNode => {
+      if (node.type !== 'frame') return false;
+      const effective = effectiveStates.get(node.id);
+      return (
+        effective?.visible === true &&
+        effective.locked === false &&
+        node.onCanvas !== false &&
+        canUseAxisAlignedFrameBounds(node, nodeById) &&
+        containsBounds(node, childBounds)
+      );
+    },
   );
   candidates.sort((a, b) => {
     const areaA = a.width * a.height;
@@ -100,17 +119,9 @@ export function getSingleSelectedFrameParent(
   if (selectedIds.length === 0) return null;
   const selected = new Set(selectedIds);
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
-  const selectedFrameRoots = nodes.filter((node): node is FrameNode => {
-    if (
-      node.type !== 'frame' ||
-      !selected.has(node.id) ||
-      !node.visible ||
-      node.locked === true ||
-      node.onCanvas === false ||
-      !canUseAxisAlignedFrameBounds(node)
-    ) {
-      return false;
-    }
+  const effectiveStates = getEffectiveLayerStates(nodes);
+  const selectedRoots = nodes.filter((node) => {
+    if (!selected.has(node.id)) return false;
     let parentId = node.parentId ?? undefined;
     const visited = new Set<string>([node.id]);
     while (parentId && !visited.has(parentId)) {
@@ -120,7 +131,11 @@ export function getSingleSelectedFrameParent(
     }
     return true;
   });
-  return selectedFrameRoots.length === 1 ? selectedFrameRoots[0] : null;
+  if (selectedRoots.length !== 1 || selectedRoots[0].type !== 'frame') return null;
+  const parent = selectedRoots[0];
+  const effective = effectiveStates.get(parent.id);
+  if (effective?.visible !== true || effective.locked !== false) return null;
+  return canUseAxisAlignedFrameBounds(parent, nodeById) ? parent : null;
 }
 
 /** Attaches a newly-created Frame to a parent without changing its drawn geometry. */
