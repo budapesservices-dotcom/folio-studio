@@ -28,15 +28,16 @@ import {
   createTransparentWrapperGroup,
   materializeInferredChildren,
 } from './treeMaterializer';
-import type {
-  AutoLayoutBounds,
-  AutoLayoutConstructedGroup,
-  AutoLayoutConstructionCommitValidationResult,
-  InferredLayoutNode,
-  InferredStructureKind,
-  StructuredSelectionOptions,
-  StructuredSelectionPlan,
-  SynthesizedLayoutContainer,
+import {
+  DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
+  type AutoLayoutBounds,
+  type AutoLayoutConstructedGroup,
+  type AutoLayoutConstructionCommitValidationResult,
+  type InferredLayoutNode,
+  type InferredStructureKind,
+  type StructuredSelectionOptions,
+  type StructuredSelectionPlan,
+  type SynthesizedLayoutContainer,
 } from './types';
 import { inspectAutoLayoutConstruction } from './visualInspector';
 
@@ -430,7 +431,7 @@ export function planStructuredLayoutFromSelection(
 
   if (rootIds.length === 0) return null;
 
-  const tolerancePx = options.maxDisplacementTolerancePx ?? 4;
+  const tolerancePx = options.maxDisplacementTolerancePx ?? DEFAULT_AUTO_LAYOUT_TOLERANCE_PX;
   const allowNested = options.allowNestedConstruction !== false;
   const containerType = options.rootContainerType ?? 'frame';
 
@@ -1227,7 +1228,7 @@ export function validateStructuredSelectionCommit(
   );
 
   const tolerancePx =
-    options.maxDisplacementTolerancePx ?? plan.visualInspection.tolerancePx ?? 4;
+    options.maxDisplacementTolerancePx ?? plan.visualInspection.tolerancePx ?? DEFAULT_AUTO_LAYOUT_TOLERANCE_PX;
   const solvedSimulatedAfterNodes = resolveBaselineVisualNodes(
     simulatedAfterNodes,
     options.tokens,

@@ -1,4 +1,5 @@
 import { canNodeOwnAutoLayout } from '../../core/document/layers';
+import { DEFAULT_AUTO_LAYOUT_TOLERANCE_PX } from './autoConstruct/types';
 import type {
   DesignNode,
   DesignTokenCollection,
@@ -210,7 +211,7 @@ interface InferredFreeformGridMetrics {
 }
 
 /** Conservatively recognizes regular 2D grids from actual Freeform child placement. */
-function inferFreeformGridMetrics(children: readonly DesignNode[], tolerancePx = 4): InferredFreeformGridMetrics | null {
+function inferFreeformGridMetrics(children: readonly DesignNode[], tolerancePx = DEFAULT_AUTO_LAYOUT_TOLERANCE_PX): InferredFreeformGridMetrics | null {
   if (children.length < 4) return null;
   const sorted = [...children].sort((a,b)=>a.y-b.y || a.x-b.x);
   const bands: Array<{minY:number;maxY:number;nodes:DesignNode[]}> = [];

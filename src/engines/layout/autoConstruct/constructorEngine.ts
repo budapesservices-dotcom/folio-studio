@@ -27,13 +27,14 @@ import {
   attachExistingDescendants,
   materializeInferredChildren,
 } from './treeMaterializer';
-import type {
-  AutoLayoutConstructedGroup,
-  AutoLayoutConstructionCommitValidationResult,
-  AutoLayoutConstructionOptions,
-  AutoLayoutConstructionPlan,
-  AutoLayoutConstructionReplacementPayload,
-  AutoLayoutOutOfFlowPin,
+import {
+  DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
+  type AutoLayoutConstructedGroup,
+  type AutoLayoutConstructionCommitValidationResult,
+  type AutoLayoutConstructionOptions,
+  type AutoLayoutConstructionPlan,
+  type AutoLayoutConstructionReplacementPayload,
+  type AutoLayoutOutOfFlowPin,
 } from './types';
 import { inspectAutoLayoutConstruction } from './visualInspector';
 
@@ -61,7 +62,7 @@ export function planAutoLayoutConstruction(
   const sourceSignature =
     computeAutoLayoutSourceSignature(nodes, containerId, options.tokens) ?? undefined;
   const allowNested = options.allowNestedConstruction !== false;
-  const tolerancePx = options.maxDisplacementTolerancePx ?? 4;
+  const tolerancePx = options.maxDisplacementTolerancePx ?? DEFAULT_AUTO_LAYOUT_TOLERANCE_PX;
   const existingLayout = container.layout;
   const previousMode = existingLayout?.mode ?? 'none';
   const basePadding = existingLayout?.padding
@@ -744,7 +745,7 @@ export function validateAutoLayoutConstructionCommit(
   });
 
   const tolerancePx =
-    options.maxDisplacementTolerancePx ?? plan.visualInspection.tolerancePx ?? 4;
+    options.maxDisplacementTolerancePx ?? plan.visualInspection.tolerancePx ?? DEFAULT_AUTO_LAYOUT_TOLERANCE_PX;
   const liveInspection = inspectAutoLayoutConstruction(
     currentContainer,
     preNormalizedChildren,

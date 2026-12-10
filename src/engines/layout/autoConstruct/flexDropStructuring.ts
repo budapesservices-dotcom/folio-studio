@@ -29,7 +29,12 @@ import {
   attachExistingDescendants,
   materializeInferredChildren,
 } from './treeMaterializer';
-import type { AutoLayoutBounds, InferredGridGroup, InferredLayoutNode } from './types';
+import {
+  DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
+  type AutoLayoutBounds,
+  type InferredGridGroup,
+  type InferredLayoutNode,
+} from './types';
 import { inspectAutoLayoutConstruction } from './visualInspector';
 
 export interface FlexDropStructuringInput {
@@ -1067,7 +1072,7 @@ export function structureFrameDrop(
     targetInnerHeight,
     dropPosition = 'inside',
     tokens,
-    tolerancePx = 4,
+    tolerancePx = DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
   } = input;
 
   // Rule 4: ONLY FrameNode owns Stack/Grid layout (never GroupNode or non-Frame targets)

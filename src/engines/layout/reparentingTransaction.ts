@@ -14,7 +14,10 @@ import type {
 } from '../../core/document/types';
 import { applyAutoLayoutToNodes } from './autoLayout';
 import { structureFrameDrop } from './autoConstruct/flexDropStructuring';
-import type { AutoLayoutConstructionReplacementPayload } from './autoConstruct/types';
+import {
+  DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
+  type AutoLayoutConstructionReplacementPayload,
+} from './autoConstruct/types';
 import {
   applySolvedGeometryToNode,
   detectManualTextContentOverflow,
@@ -483,7 +486,7 @@ export function planLayerMoveTransaction(
       targetInnerHeight,
       dropPosition: position,
       tokens,
-      tolerancePx: 4,
+      tolerancePx: DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
     });
     workingNormalizedNodes = dropStructuring.nodes;
     synthesizedFrames = dropStructuring.synthesizedFrames;
