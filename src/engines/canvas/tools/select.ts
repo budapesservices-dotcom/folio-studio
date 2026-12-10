@@ -1,6 +1,6 @@
 import { expandSelectedLayerIds, getCanvasClickSelectionIds } from '../../../core/document/layers';
 import { classifyNodeChange } from '../../../core/document/nodeChanges';
-import type { BorderSidesConfig, CssLengthValue, DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
+import type { CssLengthValue, DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
 import {
   applyMatrixToPoint,
   computeAncestorChainMatrix,

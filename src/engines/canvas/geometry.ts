@@ -1,4 +1,4 @@
-import type { DesignNode } from '../../core/document/types';
+import type { BorderSidesConfig, DesignNode } from '../../core/document/types';
 import { computeTextVisualBounds } from '../../core/document/typography';
 import { scalePathNodeGeometry } from '../../core/document/vector';
 import {
@@ -485,10 +485,8 @@ function applySlotGeometryToNode(
       ...scaleResizeEffects(node, scaleX, scaleY),
       style: {
         ...node.style,
-        strokeWidth: node.style.strokeWidth === undefined
-          ? undefined
-          : node.style.strokeWidthUnit && node.style.strokeWidthUnit !== 'px'
-            ? node.style.strokeWidth : roundGeom(node.style.strokeWidth * fontScale),
+        strokeWidth: node.style.strokeWidthUnit && node.style.strokeWidthUnit !== 'px'
+          ? node.style.strokeWidth : roundGeom(node.style.strokeWidth * fontScale),
         radius: node.style.radius === undefined ? undefined : roundGeom(node.style.radius * fontScale),
         cornerRadii: node.style.cornerRadii
           ? {
