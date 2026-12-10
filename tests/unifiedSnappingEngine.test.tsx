@@ -558,9 +558,12 @@ describe('Unified Snapping Engine — Accuracy', () => {
 
     // Stack gap is 200..280; align the moving rectangle's center to its 1/4 point at 220.
     expect(moving.x + result.dx + moving.width / 2).toBeCloseTo(220, 2);
-    expect(result.guides.some((guide) =>
-      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/4'),
-    )).toBe(true);
+    expect(
+      result.guides.some((guide) =>
+        guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/4'),
+      ),
+      JSON.stringify({ guides: result.guides, dx: result.dx, dy: result.dy }),
+    ).toBe(true);
   });
 
   it('uses resolved Flex line membership for Stack gaps even when alignSelf separates cross-axis boxes', () => {
@@ -622,9 +625,12 @@ describe('Unified Snapping Engine — Accuracy', () => {
     });
 
     expect(moving.x + result.dx + moving.width / 2).toBeCloseTo(213.3333, 2);
-    expect(result.guides.some((guide) =>
-      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/3'),
-    )).toBe(true);
+    expect(
+      result.guides.some((guide) =>
+        guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/3'),
+      ),
+      JSON.stringify({ guides: result.guides, dx: result.dx, dy: result.dy }),
+    ).toBe(true);
   });
 
   it('snaps once to the real cross-axis gap between wrapped Flex lines', () => {
