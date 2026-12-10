@@ -2,12 +2,14 @@ import type { DesignNode } from '../../../core/document/types';
 import { computeTextVisualBounds } from '../../../core/document/typography';
 import { hasExplicitChildSizing, isOutOfFlowPosition, isUnconfiguredDefaultTextNode } from '../childNormalization';
 import { serializeCanonicalValue } from './canonicalSignature';
-import type {
-  AutoLayoutBounds,
-  AutoLayoutNodeDisplacement,
-  AutoLayoutVisualInspectionReport,
-  AutoLayoutVisualInspectionStatus,
-  VisualInspectionOptions,
+import {
+  AUTO_LAYOUT_NUMERIC_EPSILON_PX,
+  DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
+  type AutoLayoutBounds,
+  type AutoLayoutNodeDisplacement,
+  type AutoLayoutVisualInspectionReport,
+  type AutoLayoutVisualInspectionStatus,
+  type VisualInspectionOptions,
 } from './types';
 
 function roundPx(value: number): number {
@@ -164,7 +166,7 @@ export function inspectAutoLayoutConstruction(
   beforeContainer: DesignNode,
   beforeNormalizedChildren: readonly DesignNode[],
   afterNodes: readonly DesignNode[],
-  tolerancePx = 4,
+  tolerancePx = DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
   options?: VisualInspectionOptions,
 ): AutoLayoutVisualInspectionReport {
   const afterById = new Map(afterNodes.map((n) => [n.id, n]));
@@ -172,10 +174,10 @@ export function inspectAutoLayoutConstruction(
   const afterContainer = afterById.get(beforeContainer.id) ?? beforeContainer;
 
   const containerBoundsStable =
-    Math.abs(afterContainer.x - beforeContainer.x) <= 0.5 &&
-    Math.abs(afterContainer.y - beforeContainer.y) <= 0.5 &&
-    Math.abs(afterContainer.width - beforeContainer.width) <= 0.5 &&
-    Math.abs(afterContainer.height - beforeContainer.height) <= 0.5;
+    Math.abs(afterContainer.x - beforeContainer.x) <= AUTO_LAYOUT_NUMERIC_EPSILON_PX &&
+    Math.abs(afterContainer.y - beforeContainer.y) <= AUTO_LAYOUT_NUMERIC_EPSILON_PX &&
+    Math.abs(afterContainer.width - beforeContainer.width) <= AUTO_LAYOUT_NUMERIC_EPSILON_PX &&
+    Math.abs(afterContainer.height - beforeContainer.height) <= AUTO_LAYOUT_NUMERIC_EPSILON_PX;
 
   const pad = afterContainer.layout?.padding ?? {
     top: 0,

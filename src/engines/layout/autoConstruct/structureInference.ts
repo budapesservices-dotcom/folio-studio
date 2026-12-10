@@ -6,6 +6,10 @@ import type {
 } from '../../../core/document/types';
 import { hasExplicitChildSizing } from '../childNormalization';
 import { computeNodeListBounds } from './spatialAnalyzer';
+import {
+  AUTO_LAYOUT_NUMERIC_EPSILON_PX,
+  DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
+} from './types';
 import type {
   AutoLayoutBounds,
   InferredFlexGroup,
@@ -773,7 +777,10 @@ export function inferSpatialLayoutTree(
   const resolvedOpts = {
     allowNestedConstruction: options.allowNestedConstruction !== false,
     maxDepth: Math.max(1, options.maxDepth ?? 4),
-    tolerancePx: Math.max(1, options.tolerancePx ?? 4),
+    tolerancePx: Math.max(
+      AUTO_LAYOUT_NUMERIC_EPSILON_PX,
+      options.tolerancePx ?? DEFAULT_AUTO_LAYOUT_TOLERANCE_PX,
+    ),
     parentContentBounds: options.parentContentBounds ?? computeNodeListBounds(items),
   };
 

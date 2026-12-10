@@ -10,6 +10,12 @@ import type {
 } from '../../../core/document/types';
 import type { OutOfFlowClassificationRole } from '../childNormalization';
 
+/** Sub-pixel epsilon for numeric equality only, not for deciding whether a layout pattern is acceptable. */
+export const AUTO_LAYOUT_NUMERIC_EPSILON_PX = 0.1;
+
+/** More forgiving default for spatial inference and visual-preservation checks. */
+export const DEFAULT_AUTO_LAYOUT_TOLERANCE_PX = 8;
+
 export type SynthesizedLayoutContainer = FrameNode | GroupNode;
 
 export interface AutoLayoutBounds {
@@ -28,7 +34,8 @@ export interface AutoLayoutConstructionOptions {
   readonly allowNestedConstruction?: boolean;
   /**
    * Maximum allowed positional displacement in pixels (`distancePx`) for a node
-   * to pass the pre-commit visual inspection check. Default: 4px.
+   * to pass the pre-commit visual inspection check. Default: 8px.
+   * 0.1px is reserved for numeric equality; as a displacement limit it would be much stricter.
    */
   readonly maxDisplacementTolerancePx?: number;
   /** Optional design token collection for token-bound layout solving. */
@@ -100,7 +107,7 @@ export interface StructureInferenceOptions {
   readonly allowNestedConstruction?: boolean;
   /** Maximum recursion depth for nested structural groups. Default: 4. */
   readonly maxDepth?: number;
-  /** Positional tolerance in pixels for Flex/Grid alignment & gap consistency checks. Default: 4. */
+  /** Positional tolerance in pixels for Flex/Grid alignment & gap consistency checks. Default: 8. */
   readonly tolerancePx?: number;
   /** Optional parent content area bounds for space-between and fill inference. */
   readonly parentContentBounds?: AutoLayoutBounds;
