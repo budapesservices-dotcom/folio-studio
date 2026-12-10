@@ -342,7 +342,9 @@ export function evaluateFractionalGuidesSnap({
   considerAxis,
 }: FractionalGuidesSnapParams): void {
   const fractionalScopes: { readonly scope: string; readonly bounds: Bounds }[] = containerCtx.isFrameScope
-    ? [{ scope: `frame:${containerCtx.id}`, bounds: containerCtx.contentBounds }]
+    ? (containerCtx.axisAligned
+        ? [{ scope: `frame:${containerCtx.id}`, bounds: containerCtx.contentBounds }]
+        : [])
     : [{ scope: 'artboard', bounds: artboard }];
   if (!containerCtx.isFrameScope && !containerCtx.isArtboard && containerCtx.contentBounds.width > 1 && containerCtx.contentBounds.height > 1) {
     fractionalScopes.push({ scope: `container:${containerCtx.id}`, bounds: containerCtx.contentBounds });
