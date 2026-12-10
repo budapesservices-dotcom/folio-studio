@@ -250,6 +250,129 @@ export function planAutoLayoutConstruction(
           },
         });
 
+  // Keep locally inferred structures even when the overall composition must remain Freeform.
+  // The root does not become Flex/Grid; only spatially coherent sub-clusters become nested Frames.
+  if (
+    inferred?.kind === 'freeform' &&
+    inferred.children.some((child) => child.kind !== 'leaf')
+  ) {
+    const materialized = materializeInferredChildren(inferred.children, {
+      idPrefix: containerId,
+      parentId: containerId,
+      parentContentBounds: {
+        x: container.x,
+        y: container.y,
+        width: container.width,
+        height: container.height,
+      },
+      previousParentMode: previousMode,
+      existingIds,
+      createFrameId: options.createFrameId,
+    });
+    const { expanded: expandedFreeformNodes, descendantIds: freeformDescendantIds } =
+      attachExistingDescendants(materialized.orderedTreeNodes, nodes);
+    const directFlowIdSet = new Set(inFlowNodes.map((node) => node.id));
+    let insertedFreeformTree = false;
+    const candidateNodes: DesignNode[] = [];
+
+    const freeformRootLayout: NodeLayoutConfig = {
+      ...(existingLayout ?? {
+        direction: 'column',
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      }),
+      mode: 'none',
+      direction: 'column',
+      gap: 0,
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      structuredOrigin: 'freeform',
+    };
+
+    for (const node of nodes) {
+      if (node.id === containerId) {
+        candidateNodes.push({ ...node, layout: freeformRootLayout });
+        continue;
+      }
+      const pinned = pinnedOutOfFlowMap.get(node.id);
+      if (pinned) {
+        candidateNodes.push(pinned);
+        continue;
+      }
+      if (freeformDescendantIds.has(node.id)) {
+        continue;
+      }
+      if (directFlowIdSet.has(node.id)) {
+        if (!insertedFreeformTree) {
+          candidateNodes.push(...expandedFreeformNodes);
+          insertedFreeformTree = true;
+        }
+        continue;
+      }
+      candidateNodes.push(node);
+    }
+    if (!insertedFreeformTree && expandedFreeformNodes.length > 0) {
+      candidateNodes.push(...expandedFreeformNodes);
+    }
+
+    // Solving from the Freeform root still visits and solves every nested Flex/Grid child.
+    const solvedNodes = applyAutoLayoutToNodes(candidateNodes, containerId, options.tokens);
+    const candidateById = new Map(candidateNodes.map((node) => [node.id, node]));
+    const finalPreviewNodes = solvedNodes.map((node) => {
+      const candidate = candidateById.get(node.id);
+      return candidate && candidate.layoutChild !== node.layoutChild
+        ? { ...node, layoutChild: candidate.layoutChild }
+        : node;
+    });
+    const visualInspection = inspectAutoLayoutConstruction(
+      container,
+      preNormalizedChildren,
+      finalPreviewNodes,
+      tolerancePx,
+      { enforceFullZOrder: true },
+    );
+    const fallbackGroups: AutoLayoutConstructedGroup[] = [
+      {
+        id: container.id,
+        name: container.name,
+        mode: 'none',
+        structureKind: 'freeform',
+        direction: 'column',
+        gap: 0,
+        padding: freeformRootLayout.padding,
+        alignItems: 'start',
+        justifyContent: 'start',
+        bounds: {
+          x: container.x,
+          y: container.y,
+          width: container.width,
+          height: container.height,
+        },
+        childIds: materialized.topLevelNodes.map((node) => node.id),
+        isSynthesizedWrapper: false,
+      },
+      ...materialized.groups,
+    ];
+
+    return {
+      containerId,
+      rootMode: 'none',
+      inferredKind: 'freeform',
+      confidence: inferred.confidence,
+      fallbackReason: inferred.reason,
+      rootDirection: 'column',
+      rootGap: 0,
+      rootPadding: freeformRootLayout.padding,
+      rootAlignItems: 'start',
+      isMultiLevel: materialized.synthesizedContainers.length > 0,
+      synthesizedFrames: materialized.synthesizedFrames,
+      groups: fallbackGroups,
+      pinnedOutOfFlow,
+      previewNodes: finalPreviewNodes,
+      visualInspection,
+      sourceSignature,
+    };
+  }
+
   // Ambiguous Freeform or Root Overlay fallback: do NOT force a broken Flex/Grid structure.
   const inferredFallback =
     inferred && (inferred.kind === 'freeform' || inferred.kind === 'overlay') ? inferred : null;
