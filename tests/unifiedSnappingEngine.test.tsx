@@ -931,7 +931,7 @@ describe('Unified Snapping Engine — Frame-local resize layout fractions', () =
       },
     };
     // Grid C1 is 100..290, its 20px gap is 290..310; 1/4 of that gap is x=295.
-    const moving = makeRect('resize-grid-subject', 205, 300, 90.5, 40, { parentId: frame.id });
+    const moving = makeRect('resize-grid-subject', 205, 150, 90.5, 40, { parentId: frame.id });
     const nodes = [frame, grid, moving];
     const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
 
@@ -977,7 +977,7 @@ describe('Unified Snapping Engine — Frame-local resize layout fractions', () =
     const first = makeRect('resize-stack-first', 100, 120, 80, 40, { parentId: stack.id });
     const second = makeRect('resize-stack-second', 260, 120, 80, 40, { parentId: stack.id });
     // Actual Stack gap is 180..260; its 1/2 point is x=220.
-    const moving = makeRect('resize-stack-subject', 172, 300, 50, 40, { parentId: frame.id });
+    const moving = makeRect('resize-stack-subject', 172, 150, 50, 40, { parentId: frame.id });
     const nodes = [frame, stack, first, second, moving];
     const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
 
