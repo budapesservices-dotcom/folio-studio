@@ -733,14 +733,24 @@ function inferFromWhitespacePartitions(
     | undefined;
 
   for (const partition of findWhitespacePartitions(units, options.tolerancePx)) {
+    const firstBounds = computeBoundsUnion(partition.first.map((unit) => unit.bounds));
+    const secondBounds = computeBoundsUnion(partition.second.map((unit) => unit.bounds));
     const first =
       partition.first.length === 1
         ? partition.first[0]
-        : inferRecursive(partition.first, options, depth + 1);
+        : inferRecursive(
+            partition.first,
+            { ...options, parentContentBounds: firstBounds },
+            depth + 1,
+          );
     const second =
       partition.second.length === 1
         ? partition.second[0]
-        : inferRecursive(partition.second, options, depth + 1);
+        : inferRecursive(
+            partition.second,
+            { ...options, parentContentBounds: secondBounds },
+            depth + 1,
+          );
     const children = [first, second];
     const firstHasCoherentStructure =
       partition.first.length === 1 ||
