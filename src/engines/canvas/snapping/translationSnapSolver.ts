@@ -1,4 +1,5 @@
 import type { Point2D } from '../../../core/document/vector';
+import type { DesignNode } from '../../../core/document/types';
 import type { Bounds } from '../geometry';
 import { buildSubjectGeometry, getNodeWorldGeometry } from './snappingGeometry';
 import {
