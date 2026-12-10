@@ -418,17 +418,17 @@ describe('Parent & Child Layer Selection vs Transform Scope Separation', () => {
     expect(clonedChildren.every((child) => child.parentId === clonedFrame?.id)).toBe(true);
   });
 
-  it('resizes a Frame container cleanly with Select tool without warping children, while Scale tool scales the entire subtree', () => {
+  it('resizes a complete Frame composition with Select tool, while Scale tool retains persistent hierarchical transforms', () => {
     const { frame, child1, child2, child3, nodes } = makeFrameWithThreeChildren();
 
-    // Select tool (V) resizes ONLY the Frame bounds without stretching child widths or text fontSize
+    // Select tool (V) recalculates the full Frame composition, including child geometry and typography.
     const resizeDown = selectTool.onPointerDown(
       makePointer({ x: 420, y: 220 }, { resizeHandle: 'e' }),
       makeContext(nodes, [frame.id]),
     );
     expect(resizeDown.session?.kind).toBe('select-transform');
     if (resizeDown.session?.kind === 'select-transform') {
-      expect(resizeDown.session.ids).toEqual([frame.id]);
+      expect(resizeDown.session.ids).toEqual([frame.id, child1.id, child2.id, child3.id]);
     }
     const resizeMove = selectTool.onPointerMove(
       makePointer({ x: 500, y: 220 }),
@@ -441,9 +441,9 @@ describe('Parent & Child Layer Selection vs Transform Scope Separation', () => {
     const stateAfterResize = applyTransition(makeState(nodes, [frame.id]), resizeUp);
     const resizedNodes = getActiveDocument(stateAfterResize.project).nodes;
     expect(resizedNodes.find((n) => n.id === frame.id)?.width).toBe(400);
-    expect(resizedNodes.find((n) => n.id === child1.id)).toMatchObject({ width: 280, parentId: frame.id });
-    expect((resizedNodes.find((n) => n.id === child2.id) as TextNode).style.fontSize).toBe(18);
-    expect(resizedNodes.find((n) => n.id === child3.id)?.parentId).toBe(frame.id);
+    expect(resizedNodes.find((n) => n.id === child1.id)).toMatchObject({ x: 125, width: 350, parentId: frame.id });
+    expect((resizedNodes.find((n) => n.id === child2.id) as TextNode).style.fontSize).toBe(22.5);
+    expect(resizedNodes.find((n) => n.id === child3.id)).toMatchObject({ x: 125, width: 137.5, parentId: frame.id });
 
     // V2.3 Scale tool (K) applies persistent hierarchical Composition Scale on root [frame.id]
     // so all 3 children inherit visual scale via world matrices without mutating child slots/fontSize

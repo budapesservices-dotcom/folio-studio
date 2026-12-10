@@ -727,12 +727,19 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
       expect(customFrame.x + (customFrame.visualOffset?.x ?? 0)).toBeCloseTo(50, 1);
       expect(customFrame.width * (customFrame.scaleX ?? 1)).toBeCloseTo(300, 1);
 
-      // 3) Frame Resize (Select Tool V) changes ONLY Frame bounds; child typography stays 16px!
+      // 3) Frame Resize (Select Tool V) recalculates the child text and path with the new Frame width.
       const resizeDown = selectTool.onPointerDown(makePointer({ x: 300, y: 160 }, { resizeHandle: 'e' }), ctx);
       const resizeMove = selectTool.onPointerMove(makePointer({ x: 400, y: 160 }), { ...ctx, session: resizeDown.session ?? null });
       const resizedOnlyFrame = resizeMove.previewNodes!.find((n) => n.id === frame.id)!;
       expect(resizedOnlyFrame.width).toBeCloseTo(300, 1);
-      expect(resizeMove.previewNodes!.find((n) => n.id === label.id)).toBeUndefined();
+      const resizedLabel = resizeMove.previewNodes!.find((n) => n.id === label.id) as TextNode | undefined;
+      const resizedPath = resizeMove.previewNodes!.find((n) => n.id === pathNode.id) as PathNode | undefined;
+      expect(resizedLabel).toBeDefined();
+      expect(resizedLabel!.width).toBeCloseTo(120, 1);
+      expect(resizedLabel!.style.fontSize).toBeCloseTo(24, 1);
+      expect(resizedPath).toBeDefined();
+      expect(resizedPath!.width).toBeCloseTo(60, 1);
+      expect(resizedPath!.style.strokeWidth).toBeCloseTo(6, 1);
 
       // 4) rotateNodesAroundPivot respects node.transformOrigin ('bottom-right' stays pinned!)
       const brRect: RectNode = { ...createRectNode(3), id: 'br-rot', x: 100, y: 100, width: 100, height: 60, transformOrigin: 'bottom-right' };

@@ -351,7 +351,7 @@ describe('V2.3 Phase 3 — Composition Scale vs Frame Resize', () => {
     const childText = makeText('child-text', { parentId: 'parent-frame', x: 120, y: 120, width: 100, height: 24 });
     const nodes: DesignNode[] = [parentFrame, childText];
 
-    // 1) Frame Resize via Select Tool (V) east handle: mutates slot width only; scaleX/scaleY untouched
+    // 1) Frame Resize via Select Tool (V) east handle recalculates the Frame and its child composition; persistent scale stays untouched.
     const selectCtx = makeToolContext(nodes, ['parent-frame']);
     const downV = selectTool.onPointerDown(
       makePointerEvent({ point: { x: 400, y: 175 }, resizeHandle: 'e' }),
@@ -361,12 +361,16 @@ describe('V2.3 Phase 3 — Composition Scale vs Frame Resize', () => {
       makePointerEvent({ point: { x: 500, y: 175 }, ctrlKey: true }),
       { ...selectCtx, session: downV.session ?? null },
     );
-    expect(moveV.previewNodes).toHaveLength(1);
-    const resizedFrame = moveV.previewNodes![0];
+    expect(moveV.previewNodes).toHaveLength(2);
+    const resizedFrame = moveV.previewNodes!.find((node) => node.id === 'parent-frame')!;
+    const resizedText = moveV.previewNodes!.find((node) => node.id === 'child-text')!;
     expect(resizedFrame.width).toBe(400);
     expect(resizedFrame.height).toBe(150);
     expect(resizedFrame.scaleX).toBeUndefined();
     expect(resizedFrame.scaleY).toBeUndefined();
+    expect(resizedText.x).toBeCloseTo(126.6667, 3);
+    expect(resizedText.width).toBeCloseTo(133.3333, 3);
+    expect(resizedText.style.fontSize).toBeCloseTo(32, 3);
 
     // 2) Composition Scale via Scale Tool (K) se handle: mutates scaleX/scaleY only; slot width/height & child untouched
     const scaleCtx = makeToolContext(nodes, ['parent-frame']);
