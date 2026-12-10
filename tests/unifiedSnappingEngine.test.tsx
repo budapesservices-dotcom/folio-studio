@@ -260,6 +260,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
     const expectedHalfDiag = Math.SQRT2 * 50;
     expect(geom.worldBounds.x).toBeCloseTo(250 - expectedHalfDiag, 3);
     expect(geom.worldBounds.width).toBeCloseTo(expectedHalfDiag * 2, 3);
+    expect(geom.center).toEqual({ x: 250, y: 250 });
 
     const moving = makeRect('moving', 0, 220, 40, 40);
     const { spatialIndex, nodeById, layerStates } = buildSceneIndex([rotated, moving]);
