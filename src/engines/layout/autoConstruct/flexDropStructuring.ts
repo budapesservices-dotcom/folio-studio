@@ -100,6 +100,50 @@ function isBoundsInsideContainer(
   );
 }
 
+function getBoundsGapDistance(a: AutoLayoutBounds, b: AutoLayoutBounds): number {
+  const dx = Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width));
+  const dy = Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height));
+  return Math.hypot(dx, dy);
+}
+
+/** Keeps floating accents attached to their nearest flow item when Stack alignment
+ * moves that item, e.g. an underline following a centered label. */
+function followNearestFlowMovement(
+  solvedNodes: readonly DesignNode[],
+  baselineNodes: readonly DesignNode[],
+  baselineFlowChildren: readonly DesignNode[],
+  decorationIds: ReadonlySet<string>,
+): DesignNode[] {
+  let nextNodes = [...solvedNodes];
+  for (const decorationId of decorationIds) {
+    const decorationBefore = baselineNodes.find((node) => node.id === decorationId);
+    if (!decorationBefore) continue;
+    const decorationBounds = {
+      x: decorationBefore.x,
+      y: decorationBefore.y,
+      width: decorationBefore.width,
+      height: decorationBefore.height,
+    };
+    const anchorBefore = [...baselineFlowChildren].sort(
+      (a, b) =>
+        getBoundsGapDistance(decorationBounds, {
+          x: a.x, y: a.y, width: a.width, height: a.height,
+        }) -
+        getBoundsGapDistance(decorationBounds, {
+          x: b.x, y: b.y, width: b.width, height: b.height,
+        }),
+    )[0];
+    if (!anchorBefore) continue;
+    const anchorAfter = nextNodes.find((node) => node.id === anchorBefore.id);
+    if (!anchorAfter) continue;
+    const dx = anchorAfter.x - anchorBefore.x;
+    const dy = anchorAfter.y - anchorBefore.y;
+    if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) continue;
+    nextNodes = translateSubtreeByOffset(nextNodes, new Set([decorationId]), dx, dy);
+  }
+  return nextNodes;
+}
+
 /**
  * Normalizes a leaf node entering a Flex container without ever shrinking
  * manual text dimensions or mutating typography/visual styles beyond tolerance.
@@ -465,6 +509,11 @@ function convertFreeformFrameSubtree(
         return Boolean(role?.isOutOfFlow) && !isOutOfFlowPosition(node.layoutChild?.position);
       })
       .map((node) => node.id),
+  );
+  const anchorFollowingDecorationIds = new Set(
+    [...autoPinnedDecorationIds].filter(
+      (id) => flowRoles.get(id)?.role !== 'background-decoration',
+    ),
   );
   const latestVisibleFlowRaw = latestDirectChildren
     .filter((node) =>
@@ -844,7 +893,13 @@ function convertFreeformFrameSubtree(
     );
 
     const detachedForCheck = detachRootParent(localSubtreeWithSizing);
-    const solvedLocal = applyAutoLayoutToNodes(detachedForCheck, containerId, tokens);
+    const solvedLocalRaw = applyAutoLayoutToNodes(detachedForCheck, containerId, tokens);
+    const solvedLocal = followNearestFlowMovement(
+      solvedLocalRaw,
+      candidateBaseNodes,
+      candidateFlowChildren,
+      anchorFollowingDecorationIds,
+    );
 
     const candidateReferenceById = new Map<string, DesignNode>();
     for (const node of candidateBaseNodes) candidateReferenceById.set(node.id, node);

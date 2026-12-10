@@ -1850,6 +1850,9 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
     expect(glyphBounds.y + glyphBounds.height).toBeLessThanOrEqual(
       convertedFrame.y + convertedFrame.height + 1,
     );
+    const underlineGap = convertedUnderline.y - (glyphBounds.y + glyphBounds.height);
+    expect(underlineGap).toBeGreaterThanOrEqual(-1);
+    expect(underlineGap).toBeLessThanOrEqual(6);
   });
 
 });
