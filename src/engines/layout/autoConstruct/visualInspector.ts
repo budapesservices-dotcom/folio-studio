@@ -1,6 +1,6 @@
 import type { DesignNode } from '../../../core/document/types';
 import { computeTextVisualBounds } from '../../../core/document/typography';
-import { isOutOfFlowPosition } from '../childNormalization';
+import { isOutOfFlowPosition, isUnconfiguredDefaultTextNode } from '../childNormalization';
 import { serializeCanonicalValue } from './canonicalSignature';
 import type {
   AutoLayoutBounds,
@@ -235,20 +235,23 @@ export function inspectAutoLayoutConstruction(
       pushBlocking(propError);
     }
 
+    const beforeLayout = toBounds(beforeChild);
     const afterLayout = toBounds(afterChild);
-    // Displacement and size preservation for text use visible glyphs, matching
-    // the visual contract of selection/construction. Layout bounds remain separate
-    // for clipping checks unless the target is an explicitly clipped Frame.
-    const before = toVisualBounds(beforeChild);
-    const after = toVisualBounds(afterChild);
+    // Use glyph geometry only for a factory-default text box that this clipped
+    // Frame's horizontal Stack has deliberately normalized to fixed-width / hug-height.
+    // All manually-sized and non-clipped text keeps strict layout-box validation.
     const useClippedTextGlyphBounds =
       options?.allowTextGlyphBoundsForClippedContainer === true &&
       afterContainer.type === 'frame' &&
       afterContainer.clipContent === true &&
-      afterChild.type === 'text';
-    const afterOverflowBounds = useClippedTextGlyphBounds
-      ? after
-      : afterLayout;
+      beforeChild.type === 'text' &&
+      afterChild.type === 'text' &&
+      isUnconfiguredDefaultTextNode(beforeChild) &&
+      afterChild.layoutChild?.widthMode === 'fixed' &&
+      afterChild.layoutChild?.heightMode === 'hug';
+    const before = useClippedTextGlyphBounds ? toVisualBounds(beforeChild) : beforeLayout;
+    const after = useClippedTextGlyphBounds ? toVisualBounds(afterChild) : afterLayout;
+    const afterOverflowBounds = useClippedTextGlyphBounds ? after : afterLayout;
     const dx = roundPx(after.x - before.x);
     const dy = roundPx(after.y - before.y);
     const dw = roundPx(after.width - before.width);
