@@ -20,6 +20,7 @@ import {
   type SnapLockState,
 } from '../src/engines/canvas/snappingEngine';
 import { CanvasInteractiveOverlays, type CanvasInteractiveOverlaysProps } from '../src/engines/canvas/CanvasOverlays';
+import { resolveContainerContext } from '../src/engines/canvas/snapping/snappingCandidates';
 import { drawRectTool } from '../src/engines/canvas/tools/draw-tools';
 import { selectTool } from '../src/engines/canvas/tools/select';
 import { DEFAULT_CANVAS_TOOL_OPTIONS, type CanvasToolContext, type CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
@@ -197,6 +198,38 @@ describe('Unified Snapping Engine — Accuracy', () => {
     expect(res.guides.every((g) => g.axis === 'diagonal')).toBe(true);
   });
 
+  it('ignores inactive padding on a Freeform Frame when resolving the local snap canvas', () => {
+    const frame = {
+      ...createFrameNode(),
+      id: 'freeform-frame',
+      x: 100,
+      y: 100,
+      width: 400,
+      height: 300,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 120 },
+      },
+    };
+    const moving = makeRect('moving', 200, 160, 40, 40, { parentId: frame.id });
+    const nodes = [frame, moving];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const context = resolveContainerContext(
+      [moving],
+      { x: 0, y: 0, width: 1200, height: 900 },
+      nodeById,
+      nodes,
+      new Set([moving.id]),
+      true,
+    );
+
+    expect(context.isFrameScope).toBe(true);
+    expect(context.hasExplicitPadding).toBe(false);
+    expect(context.contentBounds).toEqual(context.outerBounds);
+  });
+
   it('snaps to deduplicated fractional guides (1/4, 1/3, 1/2, 2/3, 3/4) on X and Y', () => {
     const artboard = { x: 0, y: 0, width: 1200, height: 900 };
     const moving = makeRect('moving', 10, 10, 70, 50);
@@ -319,10 +352,9 @@ describe('Unified Snapping Engine — Accuracy', () => {
         padding: { top: 0, right: 0, bottom: 0, left: 0 },
       },
     };
-    const cellA = makeRect('cell-a', 120, 120, 210, 80, { parentId: 'grid' });
-    const cellB = makeRect('cell-b', 410, 120, 210, 80, { parentId: 'grid' });
+    // Keep the Grid empty so the assertion isolates its track anchor from sibling-edge alignment.
     const moving = makeRect('moving', 458.5, 145, 100, 20, { parentId: 'frame' });
-    const nodes = [frame, grid, cellA, cellB, moving];
+    const nodes = [frame, grid, moving];
     const { nodeById, layerStates } = buildSceneIndex(nodes);
 
     const result = solveTranslationSnap({
@@ -433,7 +465,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
     };
     const first = makeRect('first', 150, 140, 50, 60, { parentId: 'stack' });
     const second = makeRect('second', 280, 140, 50, 60, { parentId: 'stack' });
-    const moving = makeRect('moving', 216, 150, 100, 20, { parentId: 'frame' });
+    const moving = makeRect('moving', 171, 150, 100, 20, { parentId: 'frame' });
     const nodes = [frame, stack, first, second, moving];
     const { nodeById, layerStates } = buildSceneIndex(nodes);
 
@@ -449,10 +481,10 @@ describe('Unified Snapping Engine — Accuracy', () => {
       canvasUnitsPerPixel: 1,
     });
 
-    // Stack gap is 200..280; its 1/4 point is 220.
-    expect(moving.x + result.dx).toBeCloseTo(220, 2);
+    // Stack gap is 200..280; align the moving rectangle's center to its 1/4 point at 220.
+    expect(moving.x + result.dx + moving.width / 2).toBeCloseTo(220, 2);
     expect(result.guides.some((guide) =>
-      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap'),
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/4'),
     )).toBe(true);
   });
 
