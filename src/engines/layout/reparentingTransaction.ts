@@ -141,7 +141,26 @@ export function planLayerMoveTransaction(
         node.id !== nodes[idx]?.id || node.parentId !== nodes[idx]?.parentId,
     );
 
-  if (!didOrderOrParentChange) {
+  const isDropInsideFreeformFrame =
+    position === 'inside' &&
+    target.type === 'frame' &&
+    (!target.layout || target.layout.mode === 'none');
+  const shouldRebuildAlreadyParentedFreeformFrame =
+    !didOrderOrParentChange &&
+    isDropInsideFreeformFrame &&
+    rootIds.length >= 2 &&
+    rootIds.every((id) => beforeById.get(id)?.parentId === target.id) &&
+    nodes.filter(
+      (node) =>
+        node.parentId === target.id &&
+        node.visible &&
+        node.onCanvas !== false,
+    ).length >= 2;
+
+  // Re-dropping a multi-selection that is already inside the same Freeform Frame is
+  // an explicit request to re-run structure inference. This also lets older .flop
+  // files recover when a previous conversion was blocked by a visual-inspection bug.
+  if (!didOrderOrParentChange && !shouldRebuildAlreadyParentedFreeformFrame) {
     return {
       moved: false,
       blocked: false,
@@ -176,11 +195,6 @@ export function planLayerMoveTransaction(
     const node = beforeById.get(id);
     return Boolean(node?.layout && node.layout.mode !== 'none');
   });
-  const isDropInsideFreeformFrame =
-    position === 'inside' &&
-    target.type === 'frame' &&
-    (!target.layout || target.layout.mode === 'none');
-
   if (
     !sourceHasAutoLayout &&
     !targetHasAutoLayout &&

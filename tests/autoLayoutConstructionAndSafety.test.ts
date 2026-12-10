@@ -1908,6 +1908,28 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
     );
     expect(fixedTextInspection.passed).toBe(false);
     expect(fixedTextInspection.blockingReasons.some((reason) => reason.includes('size changed'))).toBe(true);
+
+    // Recovery path for an older .flop file where the children are already parented
+    // to a Freeform Frame but the earlier conversion did not complete.
+    const alreadyParentedNodes: DesignNode[] = [
+      frame,
+      { ...label, parentId: frame.id },
+      { ...underline, parentId: frame.id },
+      { ...arrow, parentId: frame.id },
+    ];
+    const retry = planLayerMoveTransaction(
+      alreadyParentedNodes,
+      [label.id, underline.id, arrow.id],
+      frame.id,
+      'inside',
+    );
+    expect(retry.moved).toBe(true);
+    const retriedFrame = retry.nextNodes.find((node) => node.id === frame.id) as FrameNode;
+    expect(retriedFrame.layout?.mode).toBe('flex');
+    expect(retry.replacementPayload?.selectIds).toEqual([frame.id]);
+    const retryHandles = computeAutoLayoutHandles(retriedFrame, retry.nextNodes, 1);
+    expect(retryHandles?.paddingHandles).toHaveLength(4);
+    expect(retryHandles?.gapHandles).toHaveLength(1);
   });
 
 });
