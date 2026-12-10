@@ -1,6 +1,6 @@
 import type { DesignNode, VectorAnchorPoint } from '../../../core/document/types';
-import type { Point2D } from '../../../core/document/vector';
-import { applyMatrixToPoint, computeNodeWorldMatrix } from '../../../core/transform';
+import { nodeLocalPointToWorld, type Point2D } from '../../../core/document/vector';
+import { applyMatrixToPoint, computeNodeWorldMatrix, hasPersistentVisualTransform } from '../../../core/transform';
 import { getNodeVisualTransform } from '../../../core/transform/visualTransform';
 import type { Bounds } from '../geometry';
 import {
@@ -14,6 +14,37 @@ import {
 } from './snappingTypes';
 
 const worldGeometryCache = new WeakMap<DesignNode, NodeWorldGeometry>();
+function resolveVisualGeometryMode(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): { needsWorldMatrix: boolean; hasTransientVisual: boolean } {
+  const ownTransient = Boolean(getNodeVisualTransform(node));
+  let needsWorldMatrix =
+    ownTransient ||
+    hasPersistentVisualTransform(node) ||
+    Boolean(node.customPivot && Math.abs(node.rotation ?? 0) > 1e-6);
+  let hasTransientVisual = ownTransient;
+  let parentId = node.parentId ?? null;
+  let depth = 0;
+
+  // Most canvas nodes have no inherited affine transform. Detect that cheap
+  // path before invoking the full matrix composer; still inspect ancestors so
+  // nested Frame scale/offset and transient visual transforms remain exact.
+  while (parentId && depth < 64) {
+    const parent = nodeById.get(parentId);
+    if (!parent) break;
+    if (hasPersistentVisualTransform(parent)) needsWorldMatrix = true;
+    if (getNodeVisualTransform(parent)) {
+      needsWorldMatrix = true;
+      hasTransientVisual = true;
+    }
+    parentId = parent.parentId ?? null;
+    depth += 1;
+  }
+
+  return { needsWorldMatrix, hasTransientVisual };
+}
+
 const contextualWorldGeometryCache = new WeakMap<
   ReadonlyMap<string, DesignNode>,
   WeakMap<DesignNode, NodeWorldGeometry>
@@ -121,7 +152,7 @@ export function getNodeWorldGeometry(
   nodeById?: ReadonlyMap<string, DesignNode> | null,
 ): NodeWorldGeometry {
   const lookup = nodeById ?? new Map<string, DesignNode>([[node.id, node]]);
-  const hasTransientVisual = Boolean(getNodeVisualTransform(node));
+  const { needsWorldMatrix, hasTransientVisual } = resolveVisualGeometryMode(node, lookup);
   let cached: NodeWorldGeometry | undefined;
   let perNodeCache: WeakMap<DesignNode, NodeWorldGeometry> | undefined;
 
@@ -135,15 +166,23 @@ export function getNodeWorldGeometry(
   }
   if (cached) return cached;
 
-  // The transform kernel is the single source of truth for nested scale,
-  // visualOffset, reference origins, rotation and playback affine transforms.
-  // The matrix maps the node's document-space box into visual world space.
-  const worldMatrix = computeNodeWorldMatrix(node, lookup);
-  const toWorld = (localPoint: Point2D): Point2D =>
-    applyMatrixToPoint(worldMatrix, {
-      x: node.x + localPoint.x,
-      y: node.y + localPoint.y,
-    });
+  // Use the full hierarchy transform only when this node or an ancestor
+  // actually contributes persistent/transient affine state. Plain canvas
+  // nodes stay on the original lightweight translation/rotation path.
+  const worldMatrix = needsWorldMatrix ? computeNodeWorldMatrix(node, lookup) : null;
+  const nodeRotation = Number.isFinite(node.rotation) ? node.rotation : 0;
+  const toWorld = (localPoint: Point2D): Point2D => {
+    if (worldMatrix) {
+      return applyMatrixToPoint(worldMatrix, {
+        x: node.x + localPoint.x,
+        y: node.y + localPoint.y,
+      });
+    }
+    if (Math.abs(nodeRotation) <= 1e-4) {
+      return { x: node.x + localPoint.x, y: node.y + localPoint.y };
+    }
+    return nodeLocalPointToWorld(node, localPoint);
+  };
 
   const corners: Point2D[] = [
     toWorld({ x: 0, y: 0 }),
@@ -151,7 +190,9 @@ export function getNodeWorldGeometry(
     toWorld({ x: node.width, y: node.height }),
     toWorld({ x: 0, y: node.height }),
   ];
-  const center = toWorld({ x: node.width * 0.5, y: node.height * 0.5 });
+  const center = worldMatrix
+    ? toWorld({ x: node.width * 0.5, y: node.height * 0.5 })
+    : { x: node.x + node.width * 0.5, y: node.y + node.height * 0.5 };
 
   const vertices: Point2D[] = [];
   const edges: WorldSegment[] = [];
@@ -220,7 +261,9 @@ export function getNodeWorldGeometry(
     vertices,
     edges,
     hasSlantedEdges: edges.some((edge) => edge.isSlanted),
-    rotationDeg: Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x) * (180 / Math.PI),
+    rotationDeg: worldMatrix
+      ? Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x) * (180 / Math.PI)
+      : nodeRotation,
   };
 
   // Node references and scene maps are immutable scene snapshots. Cache by
