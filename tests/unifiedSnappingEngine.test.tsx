@@ -1321,7 +1321,16 @@ describe('Unified Snapping Engine — Overlay Rendering & Cleanup', () => {
     expect(diagLine?.props.x2).toBe(250);
     expect(diagLine?.props.class).toContain('is-fractional');
     expect(diagLine?.props['data-guide-axis']).toBe('diagonal');
-    expect(diagLine?.props['data-guide-label']).toBe('Grid C1 · 1/3');
+    const fractionalChips = findVNodes(
+      treeActive,
+      (v) => v.type === 'g' && v.props.class === 'canvas-guide-chip is-fractional',
+    );
+    expect(fractionalChips).toHaveLength(1);
+    const fractionalChipText = findVNodes(
+      fractionalChips[0],
+      (v) => v.type === 'text',
+    )[0];
+    expect(fractionalChipText?.props.children).toBe('Grid C1 · 1/3');
     const fractionalMarker = markers.find((marker) => marker.props.cx === 200);
     expect(fractionalMarker?.props.cy).toBe(150);
 
