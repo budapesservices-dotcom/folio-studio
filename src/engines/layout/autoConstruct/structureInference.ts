@@ -623,6 +623,150 @@ function makeFreeformFallback(
   };
 }
 
+interface WhitespacePartition {
+  readonly direction: LayoutDirection;
+  readonly first: readonly InferredLayoutNode[];
+  readonly second: readonly InferredLayoutNode[];
+  readonly gap: number;
+}
+
+/**
+ * Finds deterministic, full-span whitespace cuts between spatial clusters.
+ * Unlike row/column bands, a cut does not require every item in a cluster to
+ * share the same baseline or row. This is useful for mixed Bento-like layouts.
+ */
+function findWhitespacePartitions(
+  units: readonly InferredLayoutNode[],
+  tolerancePx: number,
+): WhitespacePartition[] {
+  if (units.length < 2) return [];
+  const minGapPx = Math.max(4, Math.min(12, tolerancePx * 0.5));
+  const partitions: WhitespacePartition[] = [];
+
+  for (const direction of ['row', 'column'] as const) {
+    const isRow = direction === 'row';
+    const positioned = units
+      .map((unit) => ({
+        unit,
+        start: isRow ? unit.bounds.x : unit.bounds.y,
+        end: isRow
+          ? unit.bounds.x + unit.bounds.width
+          : unit.bounds.y + unit.bounds.height,
+      }))
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+
+    let prefixMaxEnd = positioned[0].end;
+    for (let splitIndex = 1; splitIndex < positioned.length; splitIndex += 1) {
+      const nextStart = positioned[splitIndex].start;
+      const gap = nextStart - prefixMaxEnd;
+      if (gap >= minGapPx) {
+        partitions.push({
+          direction,
+          first: positioned.slice(0, splitIndex).map((entry) => entry.unit),
+          second: positioned.slice(splitIndex).map((entry) => entry.unit),
+          gap,
+        });
+      }
+      prefixMaxEnd = Math.max(prefixMaxEnd, positioned[splitIndex].end);
+    }
+  }
+
+  // Prefer clear separators, then balanced partitions. The hard cap bounds
+  // recursive work on large selections without depending on object paint order.
+  return partitions
+    .sort(
+      (a, b) =>
+        b.gap - a.gap ||
+        Math.min(b.first.length, b.second.length) -
+          Math.min(a.first.length, a.second.length) ||
+        (a.direction === 'row' ? -1 : 1),
+    )
+    .slice(0, 12);
+}
+
+interface WhitespaceInferenceResult {
+  readonly flex?: EvaluatedFlexResult;
+  readonly partialFreeform?: InferredFreeformGroup;
+}
+
+/**
+ * Recovers useful local Frames from irregular overall compositions. A root
+ * Flex is returned only when the two spatial clusters also align as a valid
+ * outer sequence. Otherwise, already-valid inner structures are retained
+ * beneath a Freeform root rather than being discarded.
+ */
+function inferFromWhitespacePartitions(
+  units: readonly InferredLayoutNode[],
+  options: Required<
+    Pick<StructureInferenceOptions, 'allowNestedConstruction' | 'maxDepth' | 'tolerancePx'>
+  > & { readonly parentContentBounds?: AutoLayoutBounds },
+  depth: number,
+): WhitespaceInferenceResult {
+  if (!options.allowNestedConstruction || depth >= options.maxDepth) return {};
+
+  let bestFlex: EvaluatedFlexResult | undefined;
+  let bestPartial:
+    | { readonly group: InferredFreeformGroup; readonly wrapperCount: number; readonly gap: number }
+    | undefined;
+
+  for (const partition of findWhitespacePartitions(units, options.tolerancePx)) {
+    const first =
+      partition.first.length === 1
+        ? partition.first[0]
+        : inferRecursive(partition.first, options, depth + 1);
+    const second =
+      partition.second.length === 1
+        ? partition.second[0]
+        : inferRecursive(partition.second, options, depth + 1);
+    const children = [first, second];
+    const outer = evaluateFlexSequence(children, partition.direction, options, depth);
+
+    if (outer) {
+      if (
+        !bestFlex ||
+        outer.maxErrorPx < bestFlex.maxErrorPx - 0.25 ||
+        (Math.abs(outer.maxErrorPx - bestFlex.maxErrorPx) <= 0.25 &&
+          outer.wrapperCount < bestFlex.wrapperCount)
+      ) {
+        bestFlex = outer;
+      }
+      continue;
+    }
+
+    const nestedWrapperCount = children.reduce(
+      (sum, child) => sum + countSynthesizedWrappers(child),
+      0,
+    );
+    if (nestedWrapperCount === 0) continue;
+
+    const partial = makeFreeformFallback(
+      children,
+      `Outer composition remains Freeform, but preserved ${nestedWrapperCount} locally structured cluster(s) as nested Frames.`,
+    );
+    const candidate = {
+      group: {
+        ...partial,
+        confidence: Math.min(0.7, 0.35 + nestedWrapperCount * 0.05),
+      },
+      wrapperCount: nestedWrapperCount,
+      gap: partition.gap,
+    };
+    if (
+      !bestPartial ||
+      candidate.wrapperCount > bestPartial.wrapperCount ||
+      (candidate.wrapperCount === bestPartial.wrapperCount &&
+        candidate.gap > bestPartial.gap)
+    ) {
+      bestPartial = candidate;
+    }
+  }
+
+  return {
+    ...(bestFlex ? { flex: bestFlex } : {}),
+    ...(bestPartial ? { partialFreeform: bestPartial.group } : {}),
+  };
+}
+
 function inferRecursive(
   units: readonly InferredLayoutNode[],
   options: Required<Pick<StructureInferenceOptions, 'allowNestedConstruction' | 'maxDepth' | 'tolerancePx'>> & {
@@ -752,6 +896,14 @@ function inferRecursive(
 
   if (columnOfRows) return columnOfRows.group;
   if (rowOfColumns) return rowOfColumns.group;
+
+  const whitespaceInference = inferFromWhitespacePartitions(units, options, depth);
+  if (whitespaceInference.flex) {
+    return whitespaceInference.flex.group;
+  }
+  if (whitespaceInference.partialFreeform) {
+    return whitespaceInference.partialFreeform;
+  }
 
   return makeFreeformFallback(
     units,
