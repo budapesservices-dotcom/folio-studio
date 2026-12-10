@@ -10,7 +10,6 @@
  */
 
 import { useState } from 'preact/hooks';
-import { isShapeContainerNode } from '../../core/document/layers';
 import { findNearestFrameAncestor } from './selectionAlignment';
 import type { DesignNode, PathNode } from '../../core/document/types';
 import type { PathfinderOperation } from '../../core/document/vector';
