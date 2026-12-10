@@ -378,7 +378,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
     };
     const cellA = makeRect('cell-a', 120, 120, 210, 80, { parentId: 'grid' });
     const cellB = makeRect('cell-b', 410, 120, 210, 80, { parentId: 'grid' });
-    const moving = makeRect('moving', 346, 145, 10, 20, { parentId: 'frame' });
+    const moving = makeRect('moving', 346, 145, 100, 20, { parentId: 'frame' });
     const nodes = [frame, grid, cellA, cellB, moving];
     const { nodeById, layerStates } = buildSceneIndex(nodes);
 
