@@ -243,12 +243,13 @@ export function getNodeWorldGeometry(
 /** Computes the exact world-space AABB for one or more nodes (accounting for rotation and paths). */
 export function getWorldBounds(nodes: readonly DesignNode[], nodeById?: ReadonlyMap<string, DesignNode> | null): Bounds | null {
   if (nodes.length === 0) return null;
+  const lookup = nodeById ?? new Map(nodes.map((node) => [node.id, node]));
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (let i = 0; i < nodes.length; i += 1) {
-    const wb = getNodeWorldGeometry(nodes[i], nodeById).worldBounds;
+    const wb = getNodeWorldGeometry(nodes[i], lookup).worldBounds;
     if (wb.x < minX) minX = wb.x;
     if (wb.y < minY) minY = wb.y;
     if (wb.x + wb.width > maxX) maxX = wb.x + wb.width;
@@ -263,8 +264,9 @@ export function buildSubjectGeometry(
   nodeById?: ReadonlyMap<string, DesignNode> | null,
 ): SubjectGeometry | null {
   if (movingNodes.length === 0) return null;
+  const lookup = nodeById ?? new Map(movingNodes.map((node) => [node.id, node]));
   if (movingNodes.length === 1) {
-    const geom = getNodeWorldGeometry(movingNodes[0], nodeById);
+    const geom = getNodeWorldGeometry(movingNodes[0], lookup);
     return {
       worldBounds: geom.worldBounds,
       vertices: geom.vertices.length <= MAX_SUBJECT_VERTICES
@@ -287,7 +289,7 @@ export function buildSubjectGeometry(
   const includeMemberGeometry = movingNodes.length <= 6;
 
   for (let i = 0; i < movingNodes.length; i += 1) {
-    const geom = getNodeWorldGeometry(movingNodes[i], nodeById);
+    const geom = getNodeWorldGeometry(movingNodes[i], lookup);
     const wb = geom.worldBounds;
     if (wb.x < minX) minX = wb.x;
     if (wb.y < minY) minY = wb.y;
