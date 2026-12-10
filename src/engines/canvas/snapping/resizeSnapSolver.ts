@@ -1,3 +1,4 @@
+import type { DesignNode } from '../../../core/document/types';
 import { getNodeWorldGeometry } from './snappingGeometry';
 import {
   collectExcludedIds,
