@@ -696,6 +696,72 @@ function convertFreeformFrameSubtree(
       tolerancePx,
       parentContentBounds: rawChildrenUnion,
     });
+    const hasCoherentLocalClusters =
+      rawInferred.kind === 'freeform' &&
+      rawInferred.children.some((child) => child.kind !== 'leaf');
+
+    if (hasCoherentLocalClusters && !isWholeCompositionFromOutside) {
+      // The outer Frame remains Freeform, but coherent local groups become real
+      // nested Frames. Do not force the scattered remainder into one Stack/Grid.
+      const localMaterialized = materializeInferredChildren(rawInferred.children, {
+        idPrefix: containerId,
+        parentId: containerId,
+        parentContentBounds: rawInferred.bounds,
+        previousParentMode: 'none',
+        existingIds,
+        wrapperContainerType: 'frame',
+      });
+      if (localMaterialized.synthesizedFrames.length === 0) {
+        return currentNodes;
+      }
+
+      const preservedNonFlowDirect = latestDirectChildren.filter(
+        (node) => !flowIdSet.has(node.id),
+      );
+      const localRoot = currentNodes.find((node) => node.id === containerId);
+      if (!localRoot) return currentNodes;
+      const { expanded: localSubtreeRaw, descendantIds: attachedDescIds } =
+        attachExistingDescendants(
+          [localRoot, ...localMaterialized.orderedTreeNodes, ...preservedNonFlowDirect],
+          currentNodes,
+        );
+      const solvedLocal = applyAutoLayoutToNodes(localSubtreeRaw, containerId, tokens);
+      const localReferenceChildren = latestDirectChildren.map((node) =>
+        toActualVisualNode(node, solvedBeforeById),
+      );
+      const localInspection = inspectAutoLayoutConstruction(
+        containerVisual,
+        localReferenceChildren,
+        solvedLocal,
+        tolerancePx,
+        {
+          verifyHierarchyIds: localSubtreeRaw.map((node) => node.id),
+          enforceFullZOrder: true,
+        },
+      );
+
+      if (!localInspection.passed) {
+        return currentNodes;
+      }
+
+      localMaterialized.synthesizedFrames.forEach((frame) => {
+        existingIds.add(frame.id);
+        outSynthesized.push(frame);
+      });
+      outConvertedIds.push(containerId);
+
+      const replacedIds = new Set<string>([
+        containerId,
+        ...latestDirectChildren.map((child) => child.id),
+      ]);
+      return replaceBlockInNodeList(
+        currentNodes,
+        replacedIds,
+        attachedDescIds,
+        localSubtreeRaw,
+      );
+    }
+
     if (rawInferred.kind !== 'flex' && rawInferred.kind !== 'grid') {
       return currentNodes;
     }
