@@ -9,6 +9,7 @@ import {
 } from '../../core/kernels';
 import type { ResizeHandle } from './geometry';
 import type { CanvasToolPointerInput, SmartHandleHit, VectorAnchorHit } from './tools/types';
+import { getNodeWorldGeometry } from './snapping/snappingGeometry';
 
 /**
  * Only engage viewport culling above this visible node count so small/medium
@@ -74,24 +75,19 @@ export function buildSmoothSvgTrailPath(points: readonly { x: number; y: number 
 
 export function buildSpatialIndexForNodes(nodes: readonly DesignNode[]): SpatialIndexHandle {
   const entries: SpatialBoundsEntry[] = new Array(nodes.length);
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
-    // Expand rotated bounds conservatively by bounding circle radius so rotated
-    // nodes are never falsely culled or missed by spatial queries.
-    const pad = node.rotation
-      ? Math.hypot(node.width, node.height) * 0.5
-      : 0;
-    const cx = node.x + node.width * 0.5;
-    const cy = node.y + node.height * 0.5;
+    const visualBounds = getNodeWorldGeometry(node, nodeById).worldBounds;
     const strokePad = (node.type === 'rect' || node.type === 'ellipse' || node.type === 'path' || node.type === 'frame' || node.type === 'image')
       ? Math.max(4, (node.style.strokeWidth ?? 0) * 1.5)
       : 4;
     entries[i] = {
       id: node.id,
-      minX: (pad > 0 ? cx - pad : node.x) - strokePad,
-      minY: (pad > 0 ? cy - pad : node.y) - strokePad,
-      maxX: (pad > 0 ? cx + pad : node.x + node.width) + strokePad,
-      maxY: (pad > 0 ? cy + pad : node.y + node.height) + strokePad,
+      minX: visualBounds.x - strokePad,
+      minY: visualBounds.y - strokePad,
+      maxX: visualBounds.x + visualBounds.width + strokePad,
+      maxY: visualBounds.y + visualBounds.height + strokePad,
       zIndex: i,
     };
   }
