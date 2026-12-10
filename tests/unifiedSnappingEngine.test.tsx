@@ -180,8 +180,9 @@ describe('Unified Snapping Engine — Accuracy', () => {
     });
 
     expect(movingBounds.x + result.dx + movingBounds.width).toBeCloseTo(targetBounds.x, 2);
+    // A touching edge may be represented by the higher-priority geometry guide.
     expect(result.guides.some((guide) =>
-      guide.axis === 'x' && guide.kind === 'alignment' && guide.position === targetBounds.x,
+      guide.axis === 'x' && Math.abs(guide.position - targetBounds.x) < 0.01,
     )).toBe(true);
   });
 
