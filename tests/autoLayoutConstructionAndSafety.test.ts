@@ -625,7 +625,7 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
         id: 'irregular-offset',
         parentId: frame.id,
         x: 260,
-        y: 125,
+        y: 260,
         width: 100,
         height: 50,
       };
