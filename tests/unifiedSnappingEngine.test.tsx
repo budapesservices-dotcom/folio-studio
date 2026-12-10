@@ -1328,8 +1328,10 @@ describe('Unified Snapping Engine — Overlay Rendering & Cleanup', () => {
     expect(fractionalChips).toHaveLength(1);
     // Preact stores SVG text child internals separately from public vnode props;
     // the fractional chip group itself is the stable renderer contract here.
-    const fractionalMarker = markers.find((marker) => marker.props.cx === 200);
-    expect(fractionalMarker?.props.cy).toBe(150);
+    const fractionalMarker = markers.find(
+      (marker) => marker.props.cx === 200 && marker.props.cy === 150,
+    );
+    expect(fractionalMarker).toBeDefined();
 
     // Simulate pointer-up clearing guides
     const treeCleared = CanvasInteractiveOverlays({ ...overlayProps, guides: [] });
