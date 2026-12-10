@@ -229,13 +229,18 @@ describe('FOLIO Canvas Tool Engine · Wave 1', () => {
     expect(marqueeDone.selection).toContain(child.id);
   });
 
-  it('Lasso geometry detects polygon containment and edge intersection', () => {
+  it('Lasso geometry detects polygon containment and edge intersection without false collinear hits', () => {
     const polygon = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 }];
     expect(pointInPolygon({ x: 20, y: 20 }, polygon)).toBe(true);
     expect(pointInPolygon({ x: 80, y: 20 }, polygon)).toBe(false);
     expect(polygonIntersectsBounds(polygon, { x: 10, y: 10, width: 5, height: 5 })).toBe(true);
     expect(polygonIntersectsBounds(polygon, { x: 45, y: 10, width: 20, height: 15 })).toBe(true);
     expect(polygonIntersectsBounds(polygon, { x: 80, y: 80, width: 10, height: 10 })).toBe(false);
+
+    // A rectangle sharing the lasso's top-edge line but lying beyond its endpoint is not intersecting.
+    expect(polygonIntersectsBounds(polygon, { x: 60, y: 0, width: 20, height: 10 })).toBe(false);
+    // Touching the actual right boundary remains a valid intersection.
+    expect(polygonIntersectsBounds(polygon, { x: 50, y: 20, width: 10, height: 10 })).toBe(true);
   });
 
   it('Magic Wand matches all visible target-fill objects and excludes different fills', () => {
