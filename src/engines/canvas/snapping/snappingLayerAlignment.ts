@@ -46,6 +46,7 @@ export function evaluateAxialAlignmentSnap({
   artboard,
   containerCtx,
   axialNodes,
+  nodeById,
   rawBounds,
   rawRight,
   rawBottom,
