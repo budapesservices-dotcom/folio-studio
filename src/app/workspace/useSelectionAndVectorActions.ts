@@ -21,8 +21,12 @@ import { getComputeKernels, getComputeWorkerClient } from '../../core/kernels';
 import { type Alignment, type DistributionAxis } from '../../engines/canvas/geometry';
 import {
   alignNodeToParentContainer,
+  alignSelectionToFrame,
   alignSelectionWithoutBreakingLayout,
+  distributeSelectionWithinFrame,
   distributeSelectionWithoutBreakingLayout,
+  findNearestFrameAncestor,
+  findSharedFrameAncestor,
 } from './selectionAlignment';
 import type { CanvasToolId, CanvasToolOptions } from '../../engines/canvas/tools/types';
 import { applyAutoLayoutToNodes } from '../../engines/layout';
@@ -277,22 +281,31 @@ export function useSelectionAndVectorActions({
           return effective?.visible && !effective.locked;
         }),
     );
+    if (selected.length === 0) return;
     if (selected.length === 1) {
       const node = selected[0];
-      const parent = node.parentId ? doc.nodes.find((candidate) => candidate.id === node.parentId) : undefined;
+      const frame = findNearestFrameAncestor(node, doc.nodes);
+      const parent = frame ?? (node.parentId
+        ? doc.nodes.find((candidate) => candidate.id === node.parentId)
+        : undefined);
       const aligned = parent
-        ? alignNodeToParentContainer(node, parent, alignment)
+        ? alignNodeToParentContainer(node, parent, alignment, doc.nodes)
         : alignNodeToArtboard(node, doc.width, doc.height, alignment);
       getCommandClient(target).transformNodes(
         [aligned],
-        parent ? `Align layer within parent (${alignment})` : `Align layer to artboard (${alignment})`,
+        frame ? `Align layer to Frame (${alignment})`
+          : parent ? `Align layer within parent (${alignment})`
+            : `Align layer to artboard (${alignment})`,
       );
       return;
     }
-    if (selected.length < 2) return;
+    const sharedFrame = findSharedFrameAncestor(selected, doc.nodes);
+    const aligned = sharedFrame
+      ? alignSelectionToFrame(selected, doc.nodes, sharedFrame, alignment)
+      : alignSelectionWithoutBreakingLayout(selected, doc.nodes, alignment);
     getCommandClient(target).transformNodes(
-      alignSelectionWithoutBreakingLayout(selected, doc.nodes, alignment),
-      `Align layers ${alignment}`,
+      aligned,
+      sharedFrame ? `Align layers to Frame (${alignment})` : `Align layers ${alignment}`,
     );
   };
 
@@ -303,9 +316,14 @@ export function useSelectionAndVectorActions({
       getActiveDocument(editor.project).nodes.filter((node) => editor.selectedNodeIds.includes(node.id)),
     );
     if (selected.length < 3) return;
+    const nodes = getActiveDocument(editor.project).nodes;
+    const sharedFrame = findSharedFrameAncestor(selected, nodes);
+    const distributed = sharedFrame
+      ? distributeSelectionWithinFrame(selected, nodes, sharedFrame, axis)
+      : distributeSelectionWithoutBreakingLayout(selected, nodes, axis);
     getCommandClient(target).transformNodes(
-      distributeSelectionWithoutBreakingLayout(selected, getActiveDocument(editor.project).nodes, axis),
-      `Distribute layers ${axis}`,
+      distributed,
+      sharedFrame ? `Distribute layers within Frame (${axis})` : `Distribute layers ${axis}`,
     );
   };
 

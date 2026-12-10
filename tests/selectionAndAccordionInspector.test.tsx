@@ -27,6 +27,7 @@ import { createCanonicalEditorStore } from '../src/app/editorStore';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
 import { InspectorPanel, type InspectorPanelProps } from '../src/app/InspectorPanel';
 import { resolveInspectorAlignmentScope } from '../src/app/workspace/InspectorVectorStudioSection';
+import { findSharedFrameAncestor } from '../src/app/workspace/selectionAlignment';
 import { evaluateToolOperation } from '../src/engines/canvas/geometryEngine';
 import { hitTestNodeAtPoint, hitTestNodesAtPoint } from '../src/engines/canvas/hitTest';
 import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
@@ -424,5 +425,20 @@ describe('Part B — Styling Helpers & Zero-Typing Accordion Inspector', () => {
 
     const tree = InspectorPanel(props);
     expect(tree).toBeTruthy();
+  });
+});
+
+
+describe('Frame-specific multi-selection alignment target', () => {
+  it('recognizes a shared Frame ancestor for selected siblings', () => {
+    const frame = {
+      id: 'shared-frame', name: 'Shared Frame', type: 'frame' as const,
+      x: 0, y: 0, width: 400, height: 300, rotation: 0, opacity: 1,
+      visible: true, locked: false,
+      style: { fill: 'transparent', stroke: 'none', strokeWidth: 0 },
+    };
+    const first = { ...createRectNode(0), id: 'first-in-frame', parentId: frame.id };
+    const second = { ...createRectNode(1), id: 'second-in-frame', parentId: frame.id };
+    expect(findSharedFrameAncestor([first, second], [frame, first, second])?.id).toBe(frame.id);
   });
 });

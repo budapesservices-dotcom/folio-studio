@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { DesignNode, FrameNode, RectNode } from '../src/core/document/types';
 import {
   alignNodeToParentContainer,
+  alignSelectionToFrame,
   alignSelectionWithoutBreakingLayout,
+  distributeSelectionWithinFrame,
   distributeSelectionWithoutBreakingLayout,
+  findNearestFrameAncestor,
+  findSharedFrameAncestor,
 } from '../src/app/workspace/selectionAlignment';
 
 function makeFrame(id: string, layoutMode: 'none' | 'flex' | 'grid' = 'none'): FrameNode {
@@ -136,5 +140,70 @@ describe('Context-aware Canvas Alignment inside Frame / Stack / Grid', () => {
 
     expect(aligned.x).toBe(220);
     expect(aligned.visualOffset).toBeUndefined();
+  });
+});
+
+
+describe('Frame-targeted Align and Distribute (Frame content as reference)', () => {
+  it('aligns every selected sibling to the Frame content box, not to the selected group bounds', () => {
+    const frame = makeFrame('target-frame', 'none');
+    const left = makeRect('left', frame.id, 150, 130, 50, 40);
+    const right = makeRect('right', frame.id, 260, 150, 30, 40);
+    const nodes: DesignNode[] = [frame, left, right];
+
+    const aligned = alignSelectionToFrame([left, right], nodes, frame, 'left');
+
+    expect(aligned.map((node) => node.x + (node.visualOffset?.x ?? 0))).toEqual([100, 100]);
+    expect(aligned.map((node) => node.y + (node.visualOffset?.y ?? 0))).toEqual([130, 150]);
+  });
+
+  it('uses the Frame inner content and preserves Stack/Grid solver slots for multi-selection', () => {
+    const frame = makeFrame('target-grid', 'grid');
+    const first = makeRect('first', frame.id, 130, 130, 50, 40);
+    const second = makeRect('second', frame.id, 230, 150, 30, 40);
+    const nodes: DesignNode[] = [frame, first, second];
+
+    const aligned = alignSelectionToFrame([first, second], nodes, frame, 'horizontal-center');
+
+    expect(aligned[0].x).toBe(first.x);
+    expect(aligned[1].x).toBe(second.x);
+    expect(aligned[0].x + (aligned[0].visualOffset?.x ?? 0)).toBe(220);
+    expect(aligned[1].x + (aligned[1].visualOffset?.x ?? 0)).toBe(230);
+  });
+
+  it('finds the enclosing Frame through intermediate Groups', () => {
+    const frame = makeFrame('outer-frame', 'none');
+    const group = { ...makeRect('group', frame.id, 130, 120, 180, 120), type: 'group' as const };
+    const child = makeRect('nested-child', group.id, 170, 140, 40, 30);
+    const nodes: DesignNode[] = [frame, group as unknown as DesignNode, child];
+
+    expect(findNearestFrameAncestor(child, nodes)?.id).toBe(frame.id);
+    expect(alignNodeToParentContainer(child, frame, 'right', nodes).x).toBe(360);
+  });
+
+  it('distributes three selected Frame children across the Frame content width', () => {
+    const frame = makeFrame('distribution-frame', 'none');
+    const items = [
+      makeRect('one', frame.id, 130, 130, 20, 20),
+      makeRect('two', frame.id, 200, 130, 20, 20),
+      makeRect('three', frame.id, 300, 130, 20, 20),
+    ];
+    const nodes: DesignNode[] = [frame, ...items];
+
+    const distributed = distributeSelectionWithinFrame(items, nodes, frame, 'horizontal');
+
+    expect(distributed.map((node) => node.x)).toEqual([100, 230, 360]);
+  });
+
+  it('falls back to normal selection semantics when selected layers do not share a Frame', () => {
+    const firstFrame = makeFrame('first-frame', 'none');
+    const secondFrame = { ...makeFrame('second-frame', 'none'), x: 500 };
+    const first = makeRect('first', firstFrame.id, 120, 120);
+    const second = makeRect('second', secondFrame.id, 540, 120);
+    const nodes: DesignNode[] = [firstFrame, secondFrame, first, second];
+
+    expect(findSharedFrameAncestor([first, second], nodes)).toBeNull();
+    const aligned = alignSelectionWithoutBreakingLayout([first, second], nodes, 'left');
+    expect(aligned.map((node) => node.x)).toEqual([120, 120]);
   });
 });

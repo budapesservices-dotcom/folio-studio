@@ -11,6 +11,7 @@
 
 import { useState } from 'preact/hooks';
 import { isShapeContainerNode } from '../../core/document/layers';
+import { findNearestFrameAncestor } from './selectionAlignment';
 import type { DesignNode, PathNode } from '../../core/document/types';
 import type { PathfinderOperation } from '../../core/document/vector';
 import type { CanvasToolId } from '../../core/tools/operationContract';
@@ -246,17 +247,17 @@ export function InspectorTransformActions({
   );
 }
 
-export function resolveInspectorAlignmentScope(parentNode: DesignNode | null): {
-  scopeLabel: string;
-  scopeTitle: string;
-} {
-  if (!parentNode) {
+export function resolveInspectorAlignmentScope(
+  selectedNode: DesignNode,
+  allNodes: readonly DesignNode[] = [selectedNode],
+): { scopeLabel: string; scopeTitle: string } {
+  if (!selectedNode.parentId) {
     return { scopeLabel: 'ARTBOARD', scopeTitle: 'Aligns the selected object to the artboard bounds' };
   }
-  const isFrame = parentNode.type === 'frame' || isShapeContainerNode(parentNode);
-  return isFrame
-    ? { scopeLabel: 'FRAME', scopeTitle: 'Aligns the selected object to the inner content bounds of its parent Frame' }
-    : { scopeLabel: 'PARENT', scopeTitle: 'Aligns the selected object to its parent container bounds' };
+  if (findNearestFrameAncestor(selectedNode, allNodes)) {
+    return { scopeLabel: 'FRAME', scopeTitle: 'Aligns the selected object to its nearest enclosing Frame content bounds' };
+  }
+  return { scopeLabel: 'PARENT', scopeTitle: 'Aligns the selected object to its parent container bounds' };
 }
 
 export interface InspectorAlignDistributeSectionProps {

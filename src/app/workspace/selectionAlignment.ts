@@ -1,3 +1,4 @@
+import { isShapeContainerNode } from '../../core/document/layers';
 import type { DesignNode } from '../../core/document/types';
 import type { Alignment, DistributionAxis } from '../../engines/canvas/geometry';
 import { alignNodes, distributeNodes } from '../../engines/canvas/geometry';
@@ -6,6 +7,10 @@ type AlignmentBounds = { x: number; y: number; width: number; height: number };
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function isFrameContainer(node: DesignNode): boolean {
+  return node.type === 'frame' || isShapeContainerNode(node);
 }
 
 function getVisualPosition(node: DesignNode): { x: number; y: number } {
@@ -83,26 +88,126 @@ function getParentContentBounds(parent: DesignNode): AlignmentBounds {
   };
 }
 
-/**
- * Align one selected child to its immediate parent container's content box.
- * In Stack/Grid the item stays in its solver-owned slot; only its visualOffset changes.
- */
+function getFrameAncestorChain(
+  node: DesignNode,
+  nodeById: ReadonlyMap<string, DesignNode>,
+): DesignNode[] {
+  const frames: DesignNode[] = [];
+  const visited = new Set<string>([node.id]);
+  let parentId = node.parentId;
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = nodeById.get(parentId);
+    if (!parent) break;
+    if (isFrameContainer(parent)) frames.push(parent);
+    parentId = parent.parentId;
+  }
+  return frames;
+}
+
+/** Returns the nearest enclosing Frame, even when the selected layer is nested in Groups. */
+export function findNearestFrameAncestor(
+  node: DesignNode,
+  allNodes: readonly DesignNode[],
+): DesignNode | null {
+  const nodeById = new Map(allNodes.map((candidate) => [candidate.id, candidate]));
+  return getFrameAncestorChain(node, nodeById)[0] ?? null;
+}
+
+/** Returns the closest Frame that contains every selected layer. */
+export function findSharedFrameAncestor(
+  nodes: readonly DesignNode[],
+  allNodes: readonly DesignNode[],
+): DesignNode | null {
+  if (nodes.length === 0) return null;
+  const nodeById = new Map(allNodes.map((node) => [node.id, node]));
+  const candidates = getFrameAncestorChain(nodes[0], nodeById);
+  for (const frame of candidates) {
+    const containsEveryNode = nodes.every((node) =>
+      getFrameAncestorChain(node, nodeById).some((ancestor) => ancestor.id === frame.id),
+    );
+    if (containsEveryNode) return frame;
+  }
+  return null;
+}
+
+/** Align one selected child to a parent container's content box. */
 export function alignNodeToParentContainer(
   node: DesignNode,
   parent: DesignNode,
   alignment: Alignment,
+  allNodes: readonly DesignNode[] = [parent, node],
 ): DesignNode {
   const current = getVisualPosition(node);
   const currentBounds = { x: current.x, y: current.y, width: node.width, height: node.height };
   const delta = getAlignmentDelta(currentBounds, getParentContentBounds(parent), alignment);
-  const nodeById = new Map<string, DesignNode>([[parent.id, parent]]);
+  const nodeById = new Map(allNodes.map((candidate) => [candidate.id, candidate]));
+  nodeById.set(parent.id, parent);
   return translateForAlignment(node, delta.dx, delta.dy, nodeById);
 }
 
-/**
- * Align multiple selected nodes to the selection bounds, just like the Canvas toolbar.
- * For Stack/Grid flow children, preserve the solver-owned slot and apply only the visual delta.
- */
+/** Align every selected item to one shared Frame's content box, not to the selection bounds. */
+export function alignSelectionToFrame(
+  nodes: readonly DesignNode[],
+  allNodes: readonly DesignNode[],
+  frame: DesignNode,
+  alignment: Alignment,
+): DesignNode[] {
+  const nodeById = new Map(allNodes.map((node) => [node.id, node]));
+  const targetBounds = getParentContentBounds(frame);
+  return nodes.map((node) => {
+    const visual = getVisualPosition(node);
+    const currentBounds = { x: visual.x, y: visual.y, width: node.width, height: node.height };
+    const delta = getAlignmentDelta(currentBounds, targetBounds, alignment);
+    return translateForAlignment(node, delta.dx, delta.dy, nodeById);
+  });
+}
+
+/** Distribute Frame children evenly from the Frame content start to its content end. */
+export function distributeSelectionWithinFrame(
+  nodes: readonly DesignNode[],
+  allNodes: readonly DesignNode[],
+  frame: DesignNode,
+  axis: DistributionAxis,
+): DesignNode[] {
+  if (nodes.length < 3) return [...nodes];
+  const nodeById = new Map(allNodes.map((node) => [node.id, node]));
+  const bounds = getParentContentBounds(frame);
+  const positionKey = axis === 'horizontal' ? 'x' : 'y';
+  const sizeKey = axis === 'horizontal' ? 'width' : 'height';
+  const start = axis === 'horizontal' ? bounds.x : bounds.y;
+  const length = axis === 'horizontal' ? bounds.width : bounds.height;
+  const sorted = [...nodes].sort((a, b) => {
+    const visualA = getVisualPosition(a);
+    const visualB = getVisualPosition(b);
+    const primaryDifference = visualA[positionKey] - visualB[positionKey];
+    if (primaryDifference !== 0) return primaryDifference;
+    const secondaryKey = axis === 'horizontal' ? 'y' : 'x';
+    return visualA[secondaryKey] - visualB[secondaryKey] || a.id.localeCompare(b.id);
+  });
+  const occupied = sorted.reduce((total, node) => total + node[sizeKey], 0);
+  const gap = (length - occupied) / (sorted.length - 1);
+  const targetPositions = new Map<string, number>();
+  let cursor = start;
+  for (const node of sorted) {
+    targetPositions.set(node.id, round2(cursor));
+    cursor += node[sizeKey] + gap;
+  }
+  return nodes.map((node) => {
+    const current = getVisualPosition(node);
+    const target = targetPositions.get(node.id);
+    if (target === undefined) return node;
+    const delta = target - current[positionKey];
+    return translateForAlignment(
+      node,
+      axis === 'horizontal' ? delta : 0,
+      axis === 'vertical' ? delta : 0,
+      nodeById,
+    );
+  });
+}
+
+/** Original Canvas behavior: align selected layers to their combined selection bounds. */
 export function alignSelectionWithoutBreakingLayout(
   nodes: readonly DesignNode[],
   allNodes: readonly DesignNode[],
@@ -124,7 +229,7 @@ export function alignSelectionWithoutBreakingLayout(
   });
 }
 
-/** Distribute selected nodes without writing over Stack/Grid solver-owned x/y slots. */
+/** Original Canvas behavior: distribute selected layers across the selection's own bounds. */
 export function distributeSelectionWithoutBreakingLayout(
   nodes: readonly DesignNode[],
   allNodes: readonly DesignNode[],

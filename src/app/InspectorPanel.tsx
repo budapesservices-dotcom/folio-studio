@@ -106,7 +106,7 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
     : null;
   const parentLayoutMode = parentNode?.layout?.mode;
   const isShapeContainer = isShapeContainerNode(selectedNode);
-  const { scopeLabel: alignmentScopeLabel, scopeTitle: alignmentScopeTitle } = resolveInspectorAlignmentScope(parentNode);
+  const { scopeLabel: alignmentScopeLabel, scopeTitle: alignmentScopeTitle } = resolveInspectorAlignmentScope(selectedNode, scopedNodes);
 
   const [openSections, setOpenSections] = useState<Record<InspectorAccordionSectionId, boolean>>(
     () => getDefaultInspectorOpenSections(selectedNode.type, { parentLayoutMode, isShapeContainer }),
@@ -615,16 +615,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
         </>
       ) : effectiveSelectedCount > 1 ? (
         InspectorMultiSelectionView({
-          activeEditorId,
-          selectedNodes: safeSelectedNodes,
-          effectiveSelectedCount,
-          colorBlendMode: props.colorBlendMode,
+          activeEditorId, selectedNodes: safeSelectedNodes, scopedNodes: props.scopedNodes ?? safeSelectedNodes,
+          effectiveSelectedCount, colorBlendMode: props.colorBlendMode,
           onChangeColorBlendMode: props.onChangeColorBlendMode,
-          onDuplicateSelection,
-          onCopySelection,
-          onConvertToPath,
-          onSimplifyPath,
-          studioActions,
+          onDuplicateSelection, onCopySelection, onConvertToPath, onSimplifyPath, studioActions,
         })
       ) : (
         InspectorEmptyStateView({

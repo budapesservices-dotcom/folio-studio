@@ -17,10 +17,12 @@ import {
 } from './InspectorVectorStudioSection';
 import type { PrototypeNodeOverride } from '../../engines/prototype/overrideResolution';
 import type { PageHeightUpdatePatch } from '../../engines/canvas/pageHeight';
+import { findSharedFrameAncestor } from './selectionAlignment';
 
 export interface InspectorMultiSelectionViewProps {
   activeEditorId: EditorTarget;
   selectedNodes: readonly DesignNode[];
+  scopedNodes?: readonly DesignNode[];
   effectiveSelectedCount: number;
   colorBlendMode?: ShapeColorBlendMode;
   onChangeColorBlendMode?: (mode: ShapeColorBlendMode) => void;
@@ -34,6 +36,7 @@ export interface InspectorMultiSelectionViewProps {
 export function InspectorMultiSelectionView({
   activeEditorId,
   selectedNodes,
+  scopedNodes = selectedNodes,
   effectiveSelectedCount,
   colorBlendMode = 'linear',
   onChangeColorBlendMode,
@@ -47,6 +50,11 @@ export function InspectorMultiSelectionView({
     (node) => node.type === 'rect' || node.type === 'ellipse' || node.type === 'frame',
   );
   const hasPathsInMulti = selectedNodes.some((node) => node.type === 'path');
+  const sharedFrame = findSharedFrameAncestor(selectedNodes, scopedNodes);
+  const alignmentScopeLabel = sharedFrame ? 'FRAME' : 'SELECTION';
+  const alignmentScopeTitle = sharedFrame
+    ? 'Align and distribute selected objects against their shared Frame content bounds'
+    : 'Align and distribute selected objects relative to each other';
 
   return (
     <div class="inspector-content multi-inspector inspector-zero-typing">
@@ -105,6 +113,8 @@ export function InspectorMultiSelectionView({
           <InspectorAlignDistributeSection
             selectedCount={effectiveSelectedCount}
             studioActions={studioActions}
+            scopeLabel={alignmentScopeLabel}
+            scopeTitle={alignmentScopeTitle}
           />
           <section class="property-section">
             <div class="section-title">Pathfinder &amp; Arrange</div>
