@@ -26,6 +26,7 @@ import {
 import { getActivePage } from '../src/core/document/project';
 import { getProjectDesignTokens } from '../src/core/document/tokens';
 import { computeTextVisualBounds as computeTextVisualBoundsForTest } from '../src/core/document/typography';
+import { computeAutoLayoutHandles } from '../src/engines/canvas/autoLayoutHandles';
 import { inferSpatialLayoutTree } from '../src/engines/layout/autoConstruct/structureInference';
 import type {
   DesignNode,
@@ -1860,6 +1861,17 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
     expect(convertedArrow.parentId).toBe(frame.id);
     expect(convertedUnderline.parentId).toBe(frame.id);
     expect(convertedUnderline.layoutChild?.position).toBe('absolute');
+
+    // Once the inferred Frame is truly a Stack, the actual Canvas handle geometry
+    // must expose one horizontal gap and all four padding edges; the absolute
+    // underline must not create a second gap slot.
+    const handles = computeAutoLayoutHandles(convertedFrame, result.nextNodes, 1);
+    expect(handles).not.toBeNull();
+    expect(handles!.paddingHandles.map((handle) => handle.edge)).toEqual([
+      'top', 'bottom', 'left', 'right',
+    ]);
+    expect(handles!.gapHandles).toHaveLength(1);
+    expect(handles!.gapHandles[0].axis).toBe('horizontal');
 
     // The text layout box can extend outside the clipped Frame; visible glyphs must fit.
     const glyphBounds = computeTextVisualBoundsForTest(convertedLabel);
