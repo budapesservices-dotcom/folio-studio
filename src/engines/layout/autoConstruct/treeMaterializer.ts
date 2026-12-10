@@ -340,8 +340,13 @@ export function materializeInferredChildren(
         child.bounds,
         wrapperLayout,
         {
-          widthMode: spansParentWidth ? 'fill' : 'fixed',
-          heightMode: 'hug',
+          widthMode:
+            options.parentDirection === undefined
+              ? 'fixed'
+              : spansParentWidth
+                ? 'fill'
+                : 'fixed',
+          heightMode: options.parentDirection === undefined ? 'fixed' : 'hug',
           ...(alignSelf !== undefined ? { alignSelf } : {}),
         },
       );
@@ -440,16 +445,19 @@ export function materializeInferredChildren(
       Math.abs(child.bounds.y + child.bounds.height - (parentBounds.y + parentBounds.height)) <= 2;
 
     const isSpaceBetween = child.justifyContent === 'space-between';
-    const widthMode: NodeLayoutChildConfig['widthMode'] =
-      isRow && isSpaceBetween
+    const isFreeformSlot = options.parentDirection === undefined;
+    const widthMode: NodeLayoutChildConfig['widthMode'] = isFreeformSlot
+      ? 'fixed'
+      : isRow && isSpaceBetween
         ? spansParentWidth
           ? 'fill'
           : 'fixed'
         : spansParentWidth && hasNarrowerSibling
           ? 'fill'
           : 'hug';
-    const heightMode: NodeLayoutChildConfig['heightMode'] =
-      !isRow && isSpaceBetween
+    const heightMode: NodeLayoutChildConfig['heightMode'] = isFreeformSlot
+      ? 'fixed'
+      : !isRow && isSpaceBetween
         ? spansParentHeight
           ? 'fill'
           : 'fixed'
