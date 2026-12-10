@@ -1,5 +1,6 @@
 import type { DesignNode } from '../../../core/document/types';
 import { getNodeWorldGeometry } from './snappingGeometry';
+import { evaluateLayoutFractionalGuidesSnap } from './snappingLayoutGuides';
 import {
   collectExcludedIds,
   queryCandidates,
@@ -83,6 +84,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
     geometryNodeById,
     input.otherNodes,
     excludedIds,
+    true,
   );
 
   const queried = queryCandidates(
@@ -96,6 +98,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
     excludedIds,
     containerCtx.isArtboard ? null : containerCtx.id,
     Boolean(input.collectMetrics),
+    containerCtx.isFrameScope ? containerCtx.id : null,
   );
 
   const prevLock = input.previousLock ?? null;
@@ -286,6 +289,39 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
         });
       }
     }
+  }
+
+  // Frame-local Grid/Flex track and gap fractions use the exact same geometry as translation snapping.
+  // During resize only the actively dragged edge is a snap anchor; the opposite edge remains fixed.
+  const layoutSnapNodes = Array.from(geometryNodeById.values());
+  if (containerCtx.isFrameScope && layoutSnapNodes.length > 0) {
+    evaluateLayoutFractionalGuidesSnap({
+      nodes: layoutSnapNodes,
+      nodeById: geometryNodeById,
+      scopeContainerId: containerCtx.id,
+      excludedIds,
+      layerStates: input.layerStates,
+      rawBounds: {
+        x: nextMinX,
+        y: nextMinY,
+        width: Math.max(0, nextMaxX - nextMinX),
+        height: Math.max(0, nextMaxY - nextMinY),
+      },
+      rawDx,
+      rawDy,
+      releaseTol,
+      allowX: affectsX,
+      allowY: affectsY,
+      subjectXAnchors: affectsX
+        ? [{ value: activeEdgeX, name: handle.includes('e') ? 'resize-right' : 'resize-left' }]
+        : [],
+      subjectYAnchors: affectsY
+        ? [{ value: activeEdgeY, name: handle.includes('s') ? 'resize-bottom' : 'resize-top' }]
+        : [],
+      considerAxis: (id, axis, kind, priority, _snappedDelta, targetPosition, guide, options) => {
+        considerResizeAxis(id, axis, kind, priority, targetPosition, guide, Boolean(options?.isCenter));
+      },
+    });
   }
 
   // Fractional guides (deduplicated)
