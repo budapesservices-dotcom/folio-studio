@@ -742,6 +742,23 @@ function inferFromWhitespacePartitions(
         ? partition.second[0]
         : inferRecursive(partition.second, options, depth + 1);
     const children = [first, second];
+    const firstHasCoherentStructure =
+      partition.first.length === 1 ||
+      first.kind === 'flex' ||
+      first.kind === 'grid' ||
+      first.kind === 'overlay' ||
+      countMeaningfulNestedStructures(first) > 0;
+    const secondHasCoherentStructure =
+      partition.second.length === 1 ||
+      second.kind === 'flex' ||
+      second.kind === 'grid' ||
+      second.kind === 'overlay' ||
+      countMeaningfulNestedStructures(second) > 0;
+
+    // A whitespace cut alone must never turn two or more unrelated scattered
+    // leaves into a fake "single item" for an outer Flex row/column.
+    if (!firstHasCoherentStructure || !secondHasCoherentStructure) continue;
+
     const outer = evaluateFlexSequence(children, partition.direction, options, depth);
 
     if (outer) {
