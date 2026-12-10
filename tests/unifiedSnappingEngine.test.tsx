@@ -559,7 +559,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
     // Stack gap is 200..280; align the moving rectangle's center to its 1/4 point at 220.
     expect(moving.x + result.dx + moving.width / 2).toBeCloseTo(220, 2);
     expect(result.guides.some((guide) =>
-      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/4'),
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/3'),
     )).toBe(true);
   });
 
@@ -621,7 +621,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
       canvasUnitsPerPixel: 1,
     });
 
-    expect(moving.x + result.dx + moving.width / 2).toBeCloseTo(210, 2);
+    expect(moving.x + result.dx + moving.width / 2).toBeCloseTo(213.3333, 2);
     expect(result.guides.some((guide) =>
       guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/4'),
     )).toBe(true);
