@@ -1853,6 +1853,10 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
     expect(convertedFrame.layout?.padding?.left).toBeGreaterThanOrEqual(0);
 
     expect(convertedLabel.parentId).toBe(frame.id);
+    expect(convertedLabel.width).toBeCloseTo(label.width, 2);
+    expect(convertedLabel.height).toBeLessThan(label.height);
+    expect(convertedLabel.layoutChild?.widthMode).toBe('fixed');
+    expect(convertedLabel.layoutChild?.heightMode).toBe('hug');
     expect(convertedArrow.parentId).toBe(frame.id);
     expect(convertedUnderline.parentId).toBe(frame.id);
     expect(convertedUnderline.layoutChild?.position).toBe('absolute');

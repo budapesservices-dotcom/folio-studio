@@ -16,6 +16,7 @@ import {
   applySolvedGeometryToNode,
   classifyChildrenFlowRoles,
   isOutOfFlowPosition,
+  isUnconfiguredDefaultTextNode,
   normalizeChildForFlex,
   normalizeChildForGrid,
 } from '../childNormalization';
@@ -136,8 +137,13 @@ function followNearestFlowMovement(
     if (!anchorBefore) continue;
     const anchorAfter = nextNodes.find((node) => node.id === anchorBefore.id);
     if (!anchorAfter) continue;
-    const dx = anchorAfter.x - anchorBefore.x;
-    const dy = anchorAfter.y - anchorBefore.y;
+    // Decorations follow the visible glyph origin for Text anchors, not the tall
+    // editing/layout box. This keeps an underline attached after a default text box
+    // becomes height-hugging during Stack construction.
+    const beforeVisual = getLayoutVisualBounds(anchorBefore);
+    const afterVisual = getLayoutVisualBounds(anchorAfter);
+    const dx = afterVisual.x - beforeVisual.x;
+    const dy = afterVisual.y - beforeVisual.y;
     if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) continue;
     nextNodes = translateSubtreeByOffset(nextNodes, new Set([decorationId]), dx, dy);
   }
@@ -153,6 +159,7 @@ function safelyNormalizeLeafForFlex(
   maxMeasureWidth: number,
   tolerancePx: number,
   tokens?: DesignTokenCollection,
+  preserveRowTextWidth = false,
 ): DesignNode {
   if (node.type !== 'text') {
     return normalizeChildForFlex(node, {
@@ -168,6 +175,27 @@ function safelyNormalizeLeafForFlex(
     maxMeasureWidth,
     measureStyleOverride: resolved.type === 'text' ? resolved.style : undefined,
   });
+  // A compact horizontal control can use a default text node as a deliberate
+  // width slot (for example, a centered label before an arrow). Preserve that
+  // slot so the following Stack item does not jump, while letting the oversized
+  // editing height hug the actual text content.
+  if (
+    preserveRowTextWidth &&
+    isUnconfiguredDefaultTextNode(node) &&
+    normalized.type === 'text' &&
+    node.width <= maxMeasureWidth + tolerancePx &&
+    normalized.height < node.height - tolerancePx
+  ) {
+    return {
+      ...normalized,
+      width: node.width,
+      layoutChild: {
+        ...(normalized.layoutChild ?? {}),
+        widthMode: 'fixed',
+        heightMode: 'hug',
+      },
+    };
+  }
   const sizeDelta = Math.max(
     Math.abs(normalized.width - node.width),
     Math.abs(normalized.height - node.height),
@@ -230,9 +258,16 @@ function normalizeInferredTreeForFlex(
   tolerancePx: number,
   beforeById: ReadonlyMap<string, DesignNode>,
   tokens?: DesignTokenCollection,
+  parentDirection?: 'row' | 'row-reverse',
 ): InferredLayoutNode {
   if (tree.kind === 'leaf') {
-    const norm = safelyNormalizeLeafForFlex(tree.node, maxMeasureWidth, tolerancePx, tokens);
+    const norm = safelyNormalizeLeafForFlex(
+      tree.node,
+      maxMeasureWidth,
+      tolerancePx,
+      tokens,
+      parentDirection === 'row' || parentDirection === 'row-reverse',
+    );
     return {
       kind: 'leaf',
       nodeId: tree.nodeId,
@@ -243,8 +278,13 @@ function normalizeInferredTreeForFlex(
   if (tree.kind === 'overlay' || tree.kind === 'freeform') {
     return restorePreMoveLayoutChild(tree, beforeById);
   }
+  const childDirection =
+    tree.kind === 'flex' &&
+    (tree.direction === 'row' || tree.direction === 'row-reverse')
+      ? tree.direction
+      : undefined;
   const nextChildren = tree.children.map((c) =>
-    normalizeInferredTreeForFlex(c, maxMeasureWidth, tolerancePx, beforeById, tokens),
+    normalizeInferredTreeForFlex(c, maxMeasureWidth, tolerancePx, beforeById, tokens, childDirection),
   );
   return {
     ...tree,

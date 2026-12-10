@@ -235,16 +235,21 @@ export function inspectAutoLayoutConstruction(
       pushBlocking(propError);
     }
 
-    const before = toBounds(beforeChild);
-    const after = toBounds(afterChild);
+    const beforeLayout = toBounds(beforeChild);
+    const afterLayout = toBounds(afterChild);
+    // Displacement and size preservation for text use visible glyphs, matching
+    // the visual contract of selection/construction. Layout bounds remain separate
+    // for clipping checks unless the target is an explicitly clipped Frame.
+    const before = toVisualBounds(beforeChild);
+    const after = toVisualBounds(afterChild);
     const useClippedTextGlyphBounds =
       options?.allowTextGlyphBoundsForClippedContainer === true &&
       afterContainer.type === 'frame' &&
       afterContainer.clipContent === true &&
       afterChild.type === 'text';
     const afterOverflowBounds = useClippedTextGlyphBounds
-      ? toVisualBounds(afterChild)
-      : after;
+      ? after
+      : afterLayout;
     const dx = roundPx(after.x - before.x);
     const dy = roundPx(after.y - before.y);
     const dw = roundPx(after.width - before.width);
