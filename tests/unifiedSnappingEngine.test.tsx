@@ -231,6 +231,176 @@ describe('Unified Snapping Engine — Accuracy', () => {
     }
   });
 
+  it('snaps to fractional points inside individual Grid tracks, not only the Frame bounds', () => {
+    const frame = {
+      ...createFrameNode(),
+      id: 'frame',
+      x: 100,
+      y: 100,
+      width: 800,
+      height: 500,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const grid = {
+      ...createFrameNode(),
+      id: 'grid',
+      parentId: 'frame',
+      x: 120,
+      y: 120,
+      width: 500,
+      height: 200,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 80,
+        columnGap: 80,
+        rowGap: 20,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const cellA = makeRect('cell-a', 120, 120, 210, 80, { parentId: 'grid' });
+    const cellB = makeRect('cell-b', 410, 120, 210, 80, { parentId: 'grid' });
+    const moving = makeRect('moving', 458.5, 145, 20, 20, { parentId: 'frame' });
+    const nodes = [frame, grid, cellA, cellB, moving];
+    const { nodeById, layerStates } = buildSceneIndex(nodes);
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(moving.x + result.dx).toBeCloseTo(462.5, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Grid C2 · 1/4'),
+    )).toBe(true);
+  });
+
+  it('snaps to quarter points inside each Grid gap', () => {
+    const frame = {
+      ...createFrameNode(),
+      id: 'frame',
+      x: 100,
+      y: 100,
+      width: 800,
+      height: 500,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const grid = {
+      ...createFrameNode(),
+      id: 'grid',
+      parentId: 'frame',
+      x: 120,
+      y: 120,
+      width: 500,
+      height: 200,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 80,
+        columnGap: 80,
+        rowGap: 20,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const cellA = makeRect('cell-a', 120, 120, 210, 80, { parentId: 'grid' });
+    const cellB = makeRect('cell-b', 410, 120, 210, 80, { parentId: 'grid' });
+    const moving = makeRect('moving', 346, 145, 10, 20, { parentId: 'frame' });
+    const nodes = [frame, grid, cellA, cellB, moving];
+    const { nodeById, layerStates } = buildSceneIndex(nodes);
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    // First column ends at 330; the 1/4 point of the 80px gap is 350.
+    expect(moving.x + result.dx).toBeCloseTo(350, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Grid gap C1 · 1/4'),
+    )).toBe(true);
+  });
+
+  it('snaps to fractional points inside real Stack gaps', () => {
+    const frame = {
+      ...createFrameNode(),
+      id: 'frame',
+      x: 100,
+      y: 100,
+      width: 800,
+      height: 500,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const stack = {
+      ...createFrameNode(),
+      id: 'stack',
+      parentId: 'frame',
+      x: 120,
+      y: 120,
+      width: 380,
+      height: 200,
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        gap: 80,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const first = makeRect('first', 150, 140, 50, 60, { parentId: 'stack' });
+    const second = makeRect('second', 280, 140, 50, 60, { parentId: 'stack' });
+    const moving = makeRect('moving', 216, 150, 10, 20, { parentId: 'frame' });
+    const nodes = [frame, stack, first, second, moving];
+    const { nodeById, layerStates } = buildSceneIndex(nodes);
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    // Stack gap is 200..280; its 1/4 point is 220.
+    expect(moving.x + result.dx).toBeCloseTo(220, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap'),
+    )).toBe(true);
+  });
+
   it('snaps mirror padding inside a parent container honoring layout.padding', () => {
     const container = {
       ...createFrameNode(),

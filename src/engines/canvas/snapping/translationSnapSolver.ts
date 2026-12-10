@@ -15,6 +15,7 @@ import {
   evaluateFractionalGuidesSnap,
 } from './snappingLayerAlignment';
 import { evaluateMirrorPaddingAndSpacingSnap } from './snappingLayerSpacing';
+import { evaluateLayoutFractionalGuidesSnap } from './snappingLayoutGuides';
 import {
   DIST_TIE_EPS,
   GUIDE_OVERHANG_PX,
@@ -372,6 +373,23 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
   evaluateFractionalGuidesSnap({
     artboard: input.artboard,
     containerCtx,
+    rawDx,
+    rawDy,
+    releaseTol,
+    allowX,
+    allowY,
+    subjectXAnchors,
+    subjectYAnchors,
+    considerAxis,
+  });
+
+  // Frame-local layout guides are derived from the actual Grid tracks and Stack gaps.
+  // Keep them in the shared translation solver so Main/Component Canvas retain one snap kernel.
+  evaluateLayoutFractionalGuidesSnap({
+    nodes: input.allNodes ?? input.otherNodes ?? (input.nodeById ? Array.from(input.nodeById.values()) : []),
+    scopeContainerId: containerCtx.isFrameScope ? containerCtx.id : null,
+    excludedIds,
+    rawBounds,
     rawDx,
     rawDy,
     releaseTol,
