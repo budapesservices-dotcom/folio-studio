@@ -191,6 +191,36 @@ describe('P1 — direct freeform interaction inside regular Frames', () => {
     });
   }
 
+  it('Alt+Drag duplicates a freeform child using world delta converted through its scaled parent', () => {
+    const parent = frame('alt-drag-parent', 0, 0, 600, 400, {
+      scaleX: 2,
+      scaleY: 0.5,
+      layout: freeform,
+    });
+    const child = rect('alt-drag-child', parent.id, 80, 50, { x: 120, y: 100 });
+    const nodes = [parent, child] as DesignNode[];
+    const ctx = toolContext(nodes);
+    const start = { x: child.x + child.width / 2, y: child.y + child.height / 2 };
+
+    const down = selectTool.onPointerDown(
+      pointer(start, { targetNodeId: child.id, altKey: true }),
+      ctx,
+    );
+    const moved = selectTool.onPointerMove(
+      pointer({ x: start.x + 40, y: start.y + 10 }, { altKey: true, ctrlKey: true }),
+      { ...ctx, session: down.session ?? null },
+    );
+    const duplicate = moved.previewCreateNodes?.find((node) => node.id !== child.id);
+
+    expect(duplicate).toBeDefined();
+    // Inverse parent scale: 40 world px -> 20 local px; 10 world px -> 20 local px.
+    expect(duplicate?.x).toBeCloseTo(child.x + 20, 2);
+    expect(duplicate?.y).toBeCloseTo(child.y + 20, 2);
+    expect(duplicate?.parentId).toBe(parent.id);
+    expect(nodes[0]).toEqual(parent);
+    expect(nodes[1]).toEqual(child);
+  });
+
   it('converts world pointer movement through a scaled nested Frame ancestor without moving either Frame', () => {
     const outer = frame('outer', 0, 0, 600, 400, {
       scaleX: 2,
