@@ -89,7 +89,17 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     };
   }
 
-  const subject = buildSubjectGeometry(input.movingNodes);
+  const geometryNodes =
+    input.allNodes ??
+    input.otherNodes ??
+    (input.nodeById ? Array.from(input.nodeById.values()) : []);
+  const geometryNodeById = new Map<string, DesignNode>(geometryNodes.map((node) => [node.id, node]));
+  if (input.nodeById) {
+    for (const [id, node] of input.nodeById) geometryNodeById.set(id, node);
+  }
+  for (const node of input.movingNodes) geometryNodeById.set(node.id, node);
+
+  const subject = buildSubjectGeometry(input.movingNodes, geometryNodeById);
   if (!subject) {
     return { dx: input.dx, dy: input.dy, guides: [], nextLock: null };
   }
@@ -116,7 +126,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
 
   const excludedIds = collectExcludedIds(
     input.movingNodes,
-    input.nodeById,
+    geometryNodeById,
     input.otherNodes,
     input.allNodes,
     input.excludeIds,
@@ -126,7 +136,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
   const containerCtx = resolveContainerContext(
     input.movingNodes,
     input.artboard,
-    input.nodeById,
+    geometryNodeById,
     input.otherNodes,
     excludedIds,
     true,
@@ -142,7 +152,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     input.artboard,
     queryTol,
     input.spatialIndex,
-    input.nodeById,
+    geometryNodeById,
     input.layerStates,
     input.otherNodes,
     excludedIds,
@@ -265,7 +275,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
 
   const localGeoms: NodeWorldGeometry[] = new Array(queried.localNodes.length);
   for (let i = 0; i < queried.localNodes.length; i += 1) {
-    localGeoms[i] = getNodeWorldGeometry(queried.localNodes[i]);
+    localGeoms[i] = getNodeWorldGeometry(queried.localNodes[i], geometryNodeById);
   }
 
   const overhang = GUIDE_OVERHANG_PX * unitsPerPx;
@@ -328,6 +338,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     artboard: input.artboard,
     containerCtx,
     axialNodes: queried.axialNodes,
+    nodeById: geometryNodeById,
     rawBounds,
     rawRight,
     rawBottom,
@@ -386,7 +397,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
   // Frame-local layout guides are derived from the actual Grid tracks and Stack gaps.
   // Keep them in the shared translation solver so Main/Component Canvas retain one snap kernel.
   evaluateLayoutFractionalGuidesSnap({
-    nodes: input.allNodes ?? input.otherNodes ?? (input.nodeById ? Array.from(input.nodeById.values()) : []),
+    nodes: Array.from(geometryNodeById.values()),
     scopeContainerId: containerCtx.isFrameScope ? containerCtx.id : null,
     excludedIds,
     layerStates: input.layerStates,
