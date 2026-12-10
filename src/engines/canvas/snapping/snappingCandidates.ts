@@ -105,37 +105,72 @@ export function resolveContainerContext(
   nodeById: ReadonlyMap<string, DesignNode> | null | undefined,
   otherNodes: readonly DesignNode[] | undefined,
   excludedIds: ReadonlySet<string>,
+  scopeToFrame = false,
 ): ContainerContext {
   const movingSet = new Set(movingNodes.map((n) => n.id));
   const roots = movingNodes.filter((n) => !n.parentId || !movingSet.has(n.parentId));
-  const sharedParentId = roots.length > 0 && roots[0].parentId
-    ? (roots.every((r) => r.parentId === roots[0].parentId) ? roots[0].parentId : null)
-    : null;
+  const fallbackById = nodeById ? null : new Map((otherNodes ?? []).map((node) => [node.id, node]));
+  const getNode = (id: string): DesignNode | undefined =>
+    nodeById?.get(id) ?? fallbackById?.get(id) ?? otherNodes?.find((node) => node.id === id);
 
+  const buildContainerContext = (parent: DesignNode, isFrameScope: boolean): ContainerContext => {
+    const outerBounds = getNodeWorldGeometry(parent).worldBounds;
+    // Padding is meaningful as a content boundary only while structured layout is active in a Frame.
+    const pad = isFrameScope && parent.layout?.mode === 'none'
+      ? undefined
+      : parent.layout?.padding;
+    const padLeft = Math.max(0, pad?.left ?? 0);
+    const padRight = Math.max(0, pad?.right ?? 0);
+    const padTop = Math.max(0, pad?.top ?? 0);
+    const padBottom = Math.max(0, pad?.bottom ?? 0);
+    return {
+      id: parent.id,
+      outerBounds,
+      contentBounds: {
+        x: outerBounds.x + padLeft,
+        y: outerBounds.y + padTop,
+        width: Math.max(0, outerBounds.width - padLeft - padRight),
+        height: Math.max(0, outerBounds.height - padTop - padBottom),
+      },
+      hasExplicitPadding: padLeft > 0 || padRight > 0 || padTop > 0 || padBottom > 0,
+      isArtboard: false,
+      isFrameScope,
+    };
+  };
+
+  // Translation drags inside a Frame should behave like a local canvas: use the nearest
+  // common Frame as the boundary and exclude objects that live outside that Frame.
+  if (scopeToFrame && roots.length > 0) {
+    const frameAncestorChains = roots.map((root) => {
+      const frameIds: string[] = [];
+      const visited = new Set<string>([root.id]);
+      let parentId = root.parentId ?? null;
+      while (parentId && !visited.has(parentId) && visited.size < 32) {
+        visited.add(parentId);
+        const parent = getNode(parentId);
+        if (!parent) break;
+        if (parent.type === 'frame' && !excludedIds.has(parent.id)) frameIds.push(parent.id);
+        parentId = parent.parentId ?? null;
+      }
+      return frameIds;
+    });
+    const sharedFrameId = frameAncestorChains[0]?.find((id) =>
+      frameAncestorChains.every((chain) => chain.includes(id)),
+    );
+    const frame = sharedFrameId ? getNode(sharedFrameId) : undefined;
+    if (frame && frame.onCanvas !== false) {
+      return buildContainerContext(frame, true);
+    }
+  }
+
+  // Preserve legacy immediate-parent behavior outside Frame-scoped translation drags.
+  const sharedParentId = roots.length > 0 && roots[0].parentId
+    ? (roots.every((root) => root.parentId === roots[0].parentId) ? roots[0].parentId : null)
+    : null;
   if (sharedParentId && !excludedIds.has(sharedParentId)) {
-    const parent = nodeById?.get(sharedParentId) ?? otherNodes?.find((n) => n.id === sharedParentId);
+    const parent = getNode(sharedParentId);
     if (parent && parent.onCanvas !== false) {
-      const outerBounds = getNodeWorldGeometry(parent).worldBounds;
-      const pad = parent.layout?.padding;
-      const padLeft = Math.max(0, pad?.left ?? 0);
-      const padRight = Math.max(0, pad?.right ?? 0);
-      const padTop = Math.max(0, pad?.top ?? 0);
-      const padBottom = Math.max(0, pad?.bottom ?? 0);
-      const hasExplicitPadding = padLeft > 0 || padRight > 0 || padTop > 0 || padBottom > 0;
-      const contentWidth = Math.max(0, outerBounds.width - padLeft - padRight);
-      const contentHeight = Math.max(0, outerBounds.height - padTop - padBottom);
-      return {
-        id: parent.id,
-        outerBounds,
-        contentBounds: {
-          x: outerBounds.x + padLeft,
-          y: outerBounds.y + padTop,
-          width: contentWidth,
-          height: contentHeight,
-        },
-        hasExplicitPadding,
-        isArtboard: false,
-      };
+      return buildContainerContext(parent, false);
     }
   }
 
@@ -145,6 +180,7 @@ export function resolveContainerContext(
     contentBounds: artboard,
     hasExplicitPadding: false,
     isArtboard: true,
+    isFrameScope: false,
   };
 }
 
@@ -180,8 +216,23 @@ export function queryCandidates(
   excludedIds: ReadonlySet<string>,
   parentContainerId: string | null,
   collectMetrics: boolean,
+  scopeContainerId: string | null = null,
 ): CandidateQueryResult {
   const t0 = collectMetrics ? nowMs() : 0;
+  const scopeLookup = nodeById ?? (otherNodes
+    ? new Map(otherNodes.map((node) => [node.id, node]))
+    : null);
+  const isInScope = (node: DesignNode): boolean => {
+    if (!scopeContainerId || node.id === scopeContainerId) return true;
+    let parentId = node.parentId ?? null;
+    let guard = 0;
+    while (parentId && guard < 32) {
+      if (parentId === scopeContainerId) return true;
+      parentId = scopeLookup?.get(parentId)?.parentId ?? null;
+      guard += 1;
+    }
+    return false;
+  };
   const subjectW = Math.max(1, subjectRect.maxX - subjectRect.minX);
   const subjectH = Math.max(1, subjectRect.maxY - subjectRect.minY);
   const subjectCx = (subjectRect.minX + subjectRect.maxX) * 0.5;
@@ -220,7 +271,7 @@ export function queryCandidates(
       const id = localIds[i];
       if (localSeen.has(id) || excludedIds.has(id)) continue;
       const node = nodeById.get(id);
-      if (!node || !isNodeVisibleForSnap(node, layerStates)) continue;
+      if (!node || !isNodeVisibleForSnap(node, layerStates) || !isInScope(node)) continue;
       localSeen.add(id);
       localNodes.push(node);
     }
@@ -252,7 +303,7 @@ export function queryCandidates(
         const id = ids[i];
         if (axialSeen.has(id) || excludedIds.has(id)) continue;
         const node = nodeById.get(id);
-        if (!node || !isNodeVisibleForSnap(node, layerStates)) continue;
+        if (!node || !isNodeVisibleForSnap(node, layerStates) || !isInScope(node)) continue;
         axialSeen.add(id);
         axialExtras.push(node);
       }
@@ -288,7 +339,7 @@ export function queryCandidates(
   for (let i = 0; i < pool.length; i += 1) {
     const node = pool[i];
     if (excludedIds.has(node.id)) continue;
-    if (!isNodeVisibleForSnap(node, layerStates)) continue;
+    if (!isNodeVisibleForSnap(node, layerStates) || !isInScope(node)) continue;
     filtered.push(node);
   }
   const elapsed = collectMetrics ? nowMs() - t0 : 0;

@@ -1070,6 +1070,103 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     expect(hitVerticalCenter).toBe(true);
   });
 
+  it('uses the nearest Frame as a local snapping canvas and ignores artboard and outside targets', () => {
+    const frame = { ...createFrameNode(100, 100, 400, 300), id: 'snap-frame' };
+    const nestedParent = makeRect('nested-parent', 120, 120, 300, 220, { parentId: frame.id });
+    const moving = makeRect('frame-child', 200, 150, 40, 40, { parentId: nestedParent.id });
+    const outside = makeRect('outside-frame-target', 580, 140, 40, 40);
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex([frame, nestedParent, moving, outside]);
+    const artboard = { x: 0, y: 0, width: 1200, height: 800 };
+
+    const centered = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 78,
+      dy: 78,
+      artboard,
+      spatialIndex,
+      nodeById,
+      layerStates,
+      allNodes: [frame, nestedParent, moving, outside],
+      canvasUnitsPerPixel: 1,
+    });
+    expect(moving.x + centered.dx + moving.width / 2).toBe(300);
+    expect(moving.y + centered.dy + moving.height / 2).toBe(250);
+    expect(centered.guides.some((guide) => guide.axis === 'x' && guide.position === 300)).toBe(true);
+    expect(centered.guides.some((guide) => guide.axis === 'y' && guide.position === 250)).toBe(true);
+    expect(centered.guides.some((guide) => guide.position === 600 || guide.position === 400)).toBe(false);
+
+    const nearOutside = makeRect('near-frame-edge', 426, 140, 40, 40, { parentId: frame.id });
+    const withOutside = [frame, nearOutside, outside];
+    const outsideIndex = buildSceneIndex(withOutside);
+    const notSnappedOutside = solveTranslationSnap({
+      movingNodes: [nearOutside],
+      dx: 110,
+      dy: 0,
+      artboard,
+      spatialIndex: outsideIndex.spatialIndex,
+      nodeById: outsideIndex.nodeById,
+      layerStates: outsideIndex.layerStates,
+      allNodes: withOutside,
+      canvasUnitsPerPixel: 1,
+    });
+    expect(notSnappedOutside.dx).toBe(110);
+    expect(notSnappedOutside.guides.some((guide) => guide.position === 580)).toBe(false);
+  });
+
+  it('keeps Frame-scoped snapping active while dragging an Auto-Layout flow child via visualOffset', () => {
+    const doc = createEmptyDocument('frame-visual-snap-test', 1200, 800);
+    const frame = {
+      ...createFrameNode(100, 100, 400, 300),
+      id: 'flow-frame',
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        gap: 16,
+        padding: { top: 8, right: 8, bottom: 8, left: 8 },
+      },
+    };
+    const child = makeRect('flow-child', 140, 140, 40, 40, {
+      parentId: frame.id,
+      layoutChild: { position: 'relative' },
+    });
+    doc.nodes = [frame, child];
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(doc.nodes);
+    const baseCtx: CanvasToolContext = {
+      document: doc,
+      canvasNodes: doc.nodes,
+      selectableNodes: doc.nodes,
+      otherNodes: doc.nodes,
+      selectedNodeIds: [],
+      selectedNodes: [],
+      selectionBounds: null,
+      zoom: 1,
+      canvasUnitsPerPixel: 1,
+      effectiveDocWidth: doc.width,
+      spatialIndex,
+      staticNodeById: nodeById,
+      layerStates,
+      pan: { x: 0, y: 0 },
+      viewportWidth: doc.width,
+      session: null,
+      workspace: 'main',
+      toolOptions: DEFAULT_CANVAS_TOOL_OPTIONS,
+    };
+
+    const down = selectTool.onPointerDown(
+      makePointer({ x: 160, y: 160 }, { targetNodeId: child.id }),
+      baseCtx,
+    );
+    expect(down.session?.kind).toBe('select-transform');
+    const moved = selectTool.onPointerMove(
+      makePointer({ x: 305, y: 246 }),
+      { ...baseCtx, session: down.session ?? null },
+    );
+
+    expect(moved.guides?.some((guide) => guide.axis === 'x' && guide.position === 300)).toBe(true);
+    expect(moved.guides?.some((guide) => guide.axis === 'y' && guide.position === 250)).toBe(true);
+    expect(moved.previewNodes?.[0]?.visualOffset).toEqual({ x: 140, y: 90 });
+  });
+
   it('snaps an unparented child shape cleanly to the center of its enclosing card container', () => {
     const doc = createInitialProject().pages[0].document;
     const card = doc.nodes.find((n) => n.name === 'Visual card')!;

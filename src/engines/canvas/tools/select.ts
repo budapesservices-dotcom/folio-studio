@@ -1220,15 +1220,32 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             ? flowRoots
             : session.nodes.filter((n) => n.id === session.visualOffsetDrag?.rootId);
         if (targetRoots.length > 0) {
+          const snapped = solveTranslationSnap({
+            movingNodes: targetRoots,
+            dx,
+            dy,
+            artboard,
+            profile: snapProfile,
+            canvasUnitsPerPixel: unitsPerPx,
+            bypass: bypassSnap,
+            lockAxis,
+            spatialIndex: context.spatialIndex,
+            nodeById: context.staticNodeById,
+            layerStates: context.layerStates,
+            otherNodes: context.otherNodes,
+            allNodes: context.canvasNodes,
+            excludeIds: session.ids,
+            previousLock: bypassSnap ? null : session.snapLock,
+          });
           const previewNodes = targetRoots.map((root) =>
-            applyWorldDeltaToVisualOffset(root, nodeById, dx, dy),
+            applyWorldDeltaToVisualOffset(root, nodeById, snapped.dx, snapped.dy),
           );
           return {
             session: {
               ...session,
               cloneMode: false,
               previewNodes,
-              snapLock: null,
+              snapLock: snapped.nextLock,
               hudLabel: undefined,
               ...(session.autoLayoutReorder
                 ? { autoLayoutReorder: { ...session.autoLayoutReorder, slot: null } }
@@ -1236,7 +1253,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             },
             previewNodes,
             previewCreateNodes: null,
-            guides: [],
+            guides: snapped.guides,
             preventDefault: true,
           };
         }

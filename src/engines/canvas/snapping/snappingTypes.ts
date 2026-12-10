@@ -196,6 +196,8 @@ export interface ContainerContext {
   readonly contentBounds: Bounds;
   readonly hasExplicitPadding: boolean;
   readonly isArtboard: boolean;
+  /** True when translation snapping is scoped to the nearest enclosing Frame. */
+  readonly isFrameScope: boolean;
 }
 
 export interface CandidateQueryResult {

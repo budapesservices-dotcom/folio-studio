@@ -69,7 +69,7 @@ export function evaluateAxialAlignmentSnap({
 
   // Artboard horizontal & vertical center (Center-to-Center, top-tier magnetic priority).
   // Edge-to-1/2 alignment remains in Layer 1 Fractional so 1/2 edge guides stay distinct.
-  if (allowX && artboard.width > 0 && !mirrorHandlesArtboardX) {
+  if (!containerCtx.isFrameScope && allowX && artboard.width > 0 && !mirrorHandlesArtboardX) {
     const artboardCenterX = artboard.x + artboard.width * 0.5;
     const adj = artboardCenterX - rawCenterX;
     if (Math.abs(adj) <= centerReleaseTol + 1e-6) {
@@ -95,7 +95,7 @@ export function evaluateAxialAlignmentSnap({
     }
   }
 
-  if (allowY && artboard.height > 0 && !mirrorHandlesArtboardY) {
+  if (!containerCtx.isFrameScope && allowY && artboard.height > 0 && !mirrorHandlesArtboardY) {
     const artboardCenterY = artboard.y + artboard.height * 0.5;
     const adj = artboardCenterY - rawCenterY;
     if (Math.abs(adj) <= centerReleaseTol + 1e-6) {
@@ -131,7 +131,7 @@ export function evaluateAxialAlignmentSnap({
     { value: artboard.y + artboard.height, name: 'bottom' },
   ];
 
-  if (allowX) {
+  if (!containerCtx.isFrameScope && allowX) {
     for (const sa of subjectXAnchors) {
       for (const ae of artboardXEdges) {
         const adj = ae.value - sa.value;
@@ -157,7 +157,7 @@ export function evaluateAxialAlignmentSnap({
     }
   }
 
-  if (allowY) {
+  if (!containerCtx.isFrameScope && allowY) {
     for (const sa of subjectYAnchors) {
       for (const ae of artboardYEdges) {
         const adj = ae.value - sa.value;
@@ -339,10 +339,10 @@ export function evaluateFractionalGuidesSnap({
   subjectYAnchors,
   considerAxis,
 }: FractionalGuidesSnapParams): void {
-  const fractionalScopes: { readonly scope: string; readonly bounds: Bounds }[] = [
-    { scope: 'artboard', bounds: artboard },
-  ];
-  if (!containerCtx.isArtboard && containerCtx.contentBounds.width > 1 && containerCtx.contentBounds.height > 1) {
+  const fractionalScopes: { readonly scope: string; readonly bounds: Bounds }[] = containerCtx.isFrameScope
+    ? [{ scope: `frame:${containerCtx.id}`, bounds: containerCtx.contentBounds }]
+    : [{ scope: 'artboard', bounds: artboard }];
+  if (!containerCtx.isFrameScope && !containerCtx.isArtboard && containerCtx.contentBounds.width > 1 && containerCtx.contentBounds.height > 1) {
     fractionalScopes.push({ scope: `container:${containerCtx.id}`, bounds: containerCtx.contentBounds });
   }
 

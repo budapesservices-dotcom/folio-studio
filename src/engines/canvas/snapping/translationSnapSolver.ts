@@ -128,6 +128,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     input.nodeById,
     input.otherNodes,
     excludedIds,
+    true,
   );
 
   const queried = queryCandidates(
@@ -146,6 +147,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     excludedIds,
     containerCtx.isArtboard ? null : containerCtx.id,
     Boolean(input.collectMetrics),
+    containerCtx.isFrameScope ? containerCtx.id : null,
   );
 
   const prevLock = input.previousLock ?? null;
