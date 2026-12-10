@@ -908,6 +908,101 @@ describe('Unified Snapping Engine — Accuracy', () => {
   });
 });
 
+describe('Unified Snapping Engine — Frame-local resize layout fractions', () => {
+  const zeroPadding = { top: 0, right: 0, bottom: 0, left: 0 };
+
+  it('snaps a resized east edge to a fractional point inside a Grid gap in the active Frame', () => {
+    const frame = {
+      ...createFrameNode(0, 0, 800, 600),
+      id: 'resize-frame',
+      layout: { mode: 'none' as const, direction: 'row' as const, gap: 0, padding: zeroPadding },
+    };
+    const grid = {
+      ...createFrameNode(100, 100, 400, 200),
+      id: 'resize-grid',
+      parentId: frame.id,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        columnGap: 20,
+        gridColumns: 2,
+        padding: zeroPadding,
+      },
+    };
+    // Grid C1 is 100..290, its 20px gap is 290..310; 1/4 of that gap is x=295.
+    const moving = makeRect('resize-grid-subject', 205, 300, 90.5, 40, { parentId: frame.id });
+    const nodes = [frame, grid, moving];
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
+
+    const result = solveResizeSnap({
+      bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      handle: 'e',
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      movingNodes: [moving],
+      spatialIndex,
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(moving.x + moving.width + result.dx).toBeCloseTo(295, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label === 'Grid gap C1 · 1/4',
+    )).toBe(true);
+  });
+
+  it('snaps a resized east edge to a fractional point inside an actual Stack gap in the active Frame', () => {
+    const frame = {
+      ...createFrameNode(0, 0, 800, 600),
+      id: 'resize-stack-frame',
+      layout: { mode: 'none' as const, direction: 'row' as const, gap: 0, padding: zeroPadding },
+    };
+    const stack = {
+      ...createFrameNode(100, 100, 420, 120),
+      id: 'resize-stack',
+      parentId: frame.id,
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        wrap: 'nowrap' as const,
+        gap: 80,
+        padding: zeroPadding,
+      },
+    };
+    const first = makeRect('resize-stack-first', 100, 120, 80, 40, { parentId: stack.id });
+    const second = makeRect('resize-stack-second', 260, 120, 80, 40, { parentId: stack.id });
+    // Actual Stack gap is 180..260; its 1/2 point is x=220.
+    const moving = makeRect('resize-stack-subject', 172, 300, 50, 40, { parentId: frame.id });
+    const nodes = [frame, stack, first, second, moving];
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
+
+    const result = solveResizeSnap({
+      bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      handle: 'e',
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      movingNodes: [moving],
+      spatialIndex,
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(moving.x + moving.width + result.dx).toBeCloseTo(220, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label === 'Stack gap 1 · 1/2',
+    )).toBe(true);
+  });
+});
+
 describe('Unified Snapping Engine — Priority, Determinism & Hysteresis', () => {
   it('enforces priority hierarchy: Geometry > Alignment > Spacing > Fractional', () => {
     const artboard = { x: 0, y: 0, width: 1200, height: 800 }; // 1/2 X = 600
