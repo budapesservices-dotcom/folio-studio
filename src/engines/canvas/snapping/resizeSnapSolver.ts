@@ -45,11 +45,8 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
     input.allNodes ??
     input.otherNodes ??
     (input.nodeById ? Array.from(input.nodeById.values()) : []);
-  const geometryNodeById = new Map<string, DesignNode>(geometryNodes.map((node) => [node.id, node]));
-  if (input.nodeById) {
-    for (const [id, node] of input.nodeById) geometryNodeById.set(id, node);
-  }
-  for (const node of input.movingNodes ?? []) geometryNodeById.set(node.id, node);
+  const geometryNodeById: ReadonlyMap<string, DesignNode> = input.nodeById ??
+    new Map(geometryNodes.map((node) => [node.id, node]));
 
   const { bounds, handle, dx: rawDx, dy: rawDy } = input;
   const affectsX = handle.includes('e') || handle.includes('w');
