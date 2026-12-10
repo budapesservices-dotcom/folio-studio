@@ -11,7 +11,6 @@ import { scrubbyZoomTool, calculateScrubbyZoom } from '../src/engines/canvas/too
 import { frameTool } from '../src/engines/canvas/tools/draw-tools';
 import { pointInPolygon, polygonIntersectsBounds } from '../src/engines/canvas/tools/geometry';
 import { getWorldBounds } from '../src/engines/canvas/geometry';
-import { getWorldBounds } from '../src/engines/canvas/geometry';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
 
 function rect(id: string, x: number, y: number, fill = '#8b7cf6'): DesignNode {
