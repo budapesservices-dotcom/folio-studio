@@ -10,6 +10,7 @@ import { handTool } from '../src/engines/canvas/tools/hand';
 import { scrubbyZoomTool, calculateScrubbyZoom } from '../src/engines/canvas/tools/scrubby-zoom';
 import { frameTool } from '../src/engines/canvas/tools/draw-tools';
 import { pointInPolygon, polygonIntersectsBounds } from '../src/engines/canvas/tools/geometry';
+import { getWorldBounds } from '../src/engines/canvas/geometry';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
 
 function rect(id: string, x: number, y: number, fill = '#8b7cf6'): DesignNode {
@@ -148,6 +149,45 @@ describe('FOLIO Canvas Tool Engine · Wave 1', () => {
     const finished = lassoSelectionTool.onPointerUp(pointer({ x: 10, y: 10 }), { ...ctx, session: transition.session ?? null });
     expect(finished.selection).toEqual([inside.id]);
     expect(finished.session).toBeNull();
+  });
+
+  it('Marquee and Lasso selection use world-space bounds for children of transformed Frames', () => {
+    const parent = {
+      ...createFrameNode(200, 150, 400, 300),
+      id: 'scaled-selection-parent',
+      scaleX: 2,
+      scaleY: 2,
+      transformOrigin: 'top-left',
+    } as DesignNode;
+    const child = { ...rect('scaled-selection-child', 530, 400), parentId: parent.id };
+    const nodes = [parent, child];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const worldBounds = getWorldBounds([child], nodeById)!;
+
+    // The transformed child's actual canvas bounds differ from its stored document box.
+    expect(Math.abs(worldBounds.x - child.x)).toBeGreaterThan(40);
+    expect(Math.abs(worldBounds.y - child.y)).toBeGreaterThan(40);
+
+    const start = { x: worldBounds.x - 8, y: worldBounds.y - 8 };
+    const topRight = { x: worldBounds.x + worldBounds.width + 8, y: worldBounds.y - 8 };
+    const bottomRight = { x: worldBounds.x + worldBounds.width + 8, y: worldBounds.y + worldBounds.height + 8 };
+    const bottomLeft = { x: worldBounds.x - 8, y: worldBounds.y + worldBounds.height + 8 };
+    const ctx = context(nodes, {
+      selectableNodes: [child],
+      staticNodeById: nodeById,
+    });
+
+    let lasso = lassoSelectionTool.onPointerDown(pointer(start), ctx);
+    for (const point of [topRight, bottomRight, bottomLeft]) {
+      lasso = lassoSelectionTool.onPointerMove(pointer(point), { ...ctx, session: lasso.session ?? null });
+    }
+    const lassoDone = lassoSelectionTool.onPointerUp(pointer(start), { ...ctx, session: lasso.session ?? null });
+    expect(lassoDone.selection).toContain(child.id);
+
+    const marquee = selectTool.onPointerDown(pointer(start), ctx);
+    expect(marquee.session?.kind).toBe('marquee-selection');
+    const marqueeDone = selectTool.onPointerUp(pointer(bottomRight), { ...ctx, session: marquee.session ?? null });
+    expect(marqueeDone.selection).toContain(child.id);
   });
 
   it('Lasso geometry detects polygon containment and edge intersection', () => {
