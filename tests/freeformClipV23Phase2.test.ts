@@ -142,6 +142,109 @@ describe('V2.3 Phase 2 — freeform visual drag inside Stack/Grid', () => {
   });
 });
 
+
+describe('P1 — direct freeform interaction inside regular Frames', () => {
+  const freeform = {
+    mode: 'none' as const,
+    direction: 'row' as const,
+    gap: 0,
+    padding: { top: 0, right: 0, bottom: 0, left: 0 },
+  };
+
+  for (const id of ['line', 'shape']) {
+    it(`drags a ${id} child in a regular clipped Frame through the Native Command pipeline`, () => {
+      const parent = frame('freeform-frame', 0, 0, 500, 320, {
+        clipContent: true,
+        layout: freeform,
+      });
+      const line = {
+        ...createLineNode(0, 0, 90, 30),
+        id: 'line',
+        name: 'Freeform Line',
+        parentId: parent.id,
+        x: 60,
+        y: 70,
+      } as DesignNode;
+      const shape = rect('shape', parent.id, 80, 60, { x: 220, y: 90 });
+      const sibling = rect('sibling', parent.id, 40, 30, { x: 360, y: 180 });
+      const t = setup([parent, line, shape, sibling]);
+      const before = t.nodesNow();
+      const was = before.find((node) => node.id === id)!;
+
+      t.drag(id, 32, 18);
+
+      const after = t.nodesNow();
+      const moved = after.find((node) => node.id === id)!;
+      expect(moved.x).toBeCloseTo(was.x + 32, 2);
+      expect(moved.y).toBeCloseTo(was.y + 18, 2);
+      expect(moved.visualOffset).toBeUndefined();
+      expect(after.find((node) => node.id === parent.id)).toEqual(before.find((node) => node.id === parent.id));
+      expect(after.find((node) => node.id === sibling.id)).toEqual(before.find((node) => node.id === sibling.id));
+
+      expect(t.commandClient.undo().status).toBe('applied');
+      expect(t.nodesNow().find((node) => node.id === id)).toMatchObject({ x: was.x, y: was.y });
+      expect(t.commandClient.redo().status).toBe('applied');
+      expect(t.nodesNow().find((node) => node.id === id)).toMatchObject({
+        x: was.x + 32,
+        y: was.y + 18,
+      });
+    });
+  }
+
+  it('converts world pointer movement through a scaled nested Frame ancestor without moving either Frame', () => {
+    const outer = frame('outer', 0, 0, 600, 400, {
+      scaleX: 2,
+      scaleY: 0.5,
+      clipContent: true,
+      layout: freeform,
+    });
+    const inner = frame('inner', 100, 80, 300, 220, {
+      parentId: outer.id,
+      clipContent: true,
+      layout: freeform,
+    });
+    const child = rect('nested-child', inner.id, 80, 50, { x: 160, y: 120 });
+    const t = setup([outer, inner, child]);
+    const before = t.nodesNow();
+    const outerBefore = before.find((node) => node.id === outer.id)!;
+    const innerBefore = before.find((node) => node.id === inner.id)!;
+    const childBefore = before.find((node) => node.id === child.id)!;
+
+    // A 40×10 world-space drag is 20×20 in the nested Frame's parent-local space.
+    t.drag(child.id, 40, 10);
+
+    const after = t.nodesNow();
+    expect(after.find((node) => node.id === outer.id)).toEqual(outerBefore);
+    expect(after.find((node) => node.id === inner.id)).toEqual(innerBefore);
+    expect(after.find((node) => node.id === child.id)).toMatchObject({
+      x: childBefore.x + 20,
+      y: childBefore.y + 20,
+    });
+  });
+
+  it('keeps a partially clipped freeform child draggable and never snaps its geometry back on re-layout', () => {
+    const parent = frame('clip-frame', 0, 0, 100, 100, {
+      clipContent: true,
+      layout: freeform,
+    });
+    const child = rect('partly-outside', parent.id, 60, 40, { x: 60, y: 30 });
+    const nodes = [parent, child] as DesignNode[];
+    const t = setup(nodes);
+    const initial = t.nodesNow();
+    expect(hitTestNodesAtPoint(initial, { x: 95, y: 50 }, getEffectiveLayerStates(initial))).toBe(child.id);
+    expect(hitTestNodesAtPoint(initial, { x: 125, y: 50 }, getEffectiveLayerStates(initial))).toBeNull();
+
+    t.drag(child.id, 30, 0);
+
+    const after = t.nodesNow();
+    const moved = after.find((node) => node.id === child.id)!;
+    expect(moved.x).toBe(90);
+    expect(computeAutoLayoutNodes(after).find((node) => node.id === child.id)?.x).toBe(90);
+    expect(hitTestNodesAtPoint(after, { x: 95, y: 50 }, getEffectiveLayerStates(after))).toBe(child.id);
+    expect(hitTestNodesAtPoint(after, { x: 125, y: 50 }, getEffectiveLayerStates(after))).toBeNull();
+  });
+});
+
 describe('V2.3 Phase 2 — visual-only clipping, rendering & clipped hit-testing', () => {
   const states = (nodes: DesignNode[]) => getEffectiveLayerStates(nodes);
 
