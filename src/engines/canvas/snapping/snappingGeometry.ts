@@ -1,4 +1,4 @@
-import type { DesignNode, PathNode, VectorAnchorPoint } from '../../../core/document/types';
+import type { DesignNode, VectorAnchorPoint } from '../../../core/document/types';
 import type { Point2D } from '../../../core/document/vector';
 import { applyMatrixToPoint, computeNodeWorldMatrix } from '../../../core/transform';
 import { getNodeVisualTransform } from '../../../core/transform/visualTransform';
@@ -64,7 +64,6 @@ function evalCubicBezierPoint(p0: Point2D, c1: Point2D, c2: Point2D, p1: Point2D
 }
 
 function extractPathSubpathGeometry(
-  node: PathNode,
   points: readonly VectorAnchorPoint[],
   closed: boolean,
   outVertices: Point2D[],
@@ -158,11 +157,11 @@ export function getNodeWorldGeometry(
   const edges: WorldSegment[] = [];
 
   if (node.type === 'path' && node.points.length > 0) {
-    extractPathSubpathGeometry(node, node.points, node.closed, vertices, edges, toWorld);
+    extractPathSubpathGeometry(node.points, node.closed, vertices, edges, toWorld);
     if (node.subpaths) {
       for (const sp of node.subpaths) {
         if (vertices.length >= MAX_PATH_VERTICES && edges.length >= MAX_PATH_VERTICES) break;
-        extractPathSubpathGeometry(node, sp.points, sp.closed, vertices, edges, toWorld);
+        extractPathSubpathGeometry(sp.points, sp.closed, vertices, edges, toWorld);
       }
     }
     if (vertices.length === 0) {
