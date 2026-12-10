@@ -80,7 +80,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
   const containerCtx = resolveContainerContext(
     input.movingNodes ?? [],
     input.artboard,
-    input.nodeById,
+    geometryNodeById,
     input.otherNodes,
     excludedIds,
   );
