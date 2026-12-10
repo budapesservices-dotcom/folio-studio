@@ -824,25 +824,15 @@ function inferRecursive(
   // 3. Pure 1D horizontal sequence
   if (colBands.length === units.length && rowBands.length === 1) {
     const evaluated = evaluateFlexSequence(units, 'row', options, depth);
-    return (
-      evaluated?.group ??
-      makeFreeformFallback(
-        units,
-        'Horizontal arrangement has irregular spacing or alignment exceeding visual preservation tolerance.',
-      )
-    );
+    if (evaluated) return evaluated.group;
+    // Keep exploring local whitespace clusters before giving up on this 1D-looking arrangement.
   }
 
   // 4. Pure 1D vertical sequence
   if (rowBands.length === units.length && colBands.length === 1) {
     const evaluated = evaluateFlexSequence(units, 'column', options, depth);
-    return (
-      evaluated?.group ??
-      makeFreeformFallback(
-        units,
-        'Vertical arrangement has irregular spacing or alignment exceeding visual preservation tolerance.',
-      )
-    );
+    if (evaluated) return evaluated.group;
+    // Keep exploring local whitespace clusters before giving up on this 1D-looking arrangement.
   }
 
   // 5. Flat mode requested (`allowNestedConstruction === false`): try single-axis Flex only
