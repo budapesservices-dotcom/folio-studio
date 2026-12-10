@@ -34,6 +34,7 @@ interface GridPlacement {
 
 export interface LayoutFractionalSnapParams {
   readonly nodes: readonly DesignNode[];
+  readonly nodeById?: ReadonlyMap<string, DesignNode>;
   readonly scopeContainerId: string | null;
   readonly excludedIds: ReadonlySet<string>;
   readonly layerStates?: ReadonlyMap<string, EffectiveLayerState> | null;
@@ -579,6 +580,7 @@ function resolveFlexGapRegions(
 export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapParams): void {
   const {
     nodes,
+    nodeById: providedNodeById,
     scopeContainerId,
     excludedIds,
     layerStates,
@@ -594,7 +596,7 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
   } = params;
   if (!scopeContainerId || nodes.length === 0) return;
 
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const nodeById = providedNodeById ?? new Map(nodes.map((node) => [node.id, node]));
   const scopedNodes: DesignNode[] = [];
   for (const node of nodes) {
     if (node.onCanvas === false || node.visible === false) continue;
