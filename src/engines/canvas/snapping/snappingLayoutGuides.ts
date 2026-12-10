@@ -449,52 +449,71 @@ function collectNearestGaps(
     id: child.id,
     rect: getNodeWorldGeometry(child).worldBounds,
   }));
-  const regions: FractionalSnapRegion[] = [];
-  const seen = new Set<string>();
-  const ordered = [...bounds].sort((a, b) =>
-    (axis === 'x' ? a.rect.x - b.rect.x : a.rect.y - b.rect.y) || a.id.localeCompare(b.id),
-  );
+  if (bounds.length < 2) return [];
 
-  for (const source of ordered) {
-    const sourceEnd = axis === 'x' ? source.rect.x + source.rect.width : source.rect.y + source.rect.height;
-    let nearest: typeof ordered[number] | null = null;
-    let nearestStart = Infinity;
-    for (const target of ordered) {
-      if (target.id === source.id) continue;
-      const targetStart = axis === 'x' ? target.rect.x : target.rect.y;
-      if (targetStart < sourceEnd - 0.5) continue;
-      const crossOverlap = axis === 'x'
-        ? Math.min(source.rect.y + source.rect.height, target.rect.y + target.rect.height) - Math.max(source.rect.y, target.rect.y)
-        : Math.min(source.rect.x + source.rect.width, target.rect.x + target.rect.width) - Math.max(source.rect.x, target.rect.x);
-      if (crossOverlap <= 1) continue;
-      if (targetStart < nearestStart) {
-        nearest = target;
-        nearestStart = targetStart;
-      }
+  // Build overlap lanes on the cross axis in O(n log n), then inspect only
+  // adjacent siblings along the primary axis. This replaces the previous
+  // all-pairs scan while retaining the same geometric lane-overlap rule.
+  const crossStartOf = (item: typeof bounds[number]) =>
+    axis === 'x' ? item.rect.y : item.rect.x;
+  const crossEndOf = (item: typeof bounds[number]) =>
+    axis === 'x' ? item.rect.y + item.rect.height : item.rect.x + item.rect.width;
+  const primaryStartOf = (item: typeof bounds[number]) =>
+    axis === 'x' ? item.rect.x : item.rect.y;
+  const primaryEndOf = (item: typeof bounds[number]) =>
+    axis === 'x' ? item.rect.x + item.rect.width : item.rect.y + item.rect.height;
+
+  const crossOrdered = [...bounds].sort((a, b) =>
+    crossStartOf(a) - crossStartOf(b) ||
+    crossEndOf(a) - crossEndOf(b) ||
+    a.id.localeCompare(b.id),
+  );
+  const lanes: Array<Array<typeof bounds[number]>> = [];
+  let activeLane: Array<typeof bounds[number]> | null = null;
+  let activeLaneEnd = -Infinity;
+
+  for (const item of crossOrdered) {
+    const itemCrossStart = crossStartOf(item);
+    const itemCrossEnd = crossEndOf(item);
+    if (!activeLane || itemCrossStart >= activeLaneEnd - 1) {
+      activeLane = [item];
+      lanes.push(activeLane);
+      activeLaneEnd = itemCrossEnd;
+    } else {
+      activeLane.push(item);
+      activeLaneEnd = Math.max(activeLaneEnd, itemCrossEnd);
     }
-    if (!nearest) continue;
-    const gapEnd = nearestStart;
-    if (gapEnd - sourceEnd < 1) continue;
-    const pairKey = axis === 'x'
-      ? `${source.id}:${nearest.id}:x`
-      : `${source.id}:${nearest.id}:y`;
-    if (seen.has(pairKey)) continue;
-    seen.add(pairKey);
-    const index = regions.length + 1;
-    regions.push({
-      axis,
-      start: sourceEnd,
-      end: gapEnd,
-      crossStart,
-      crossEnd,
-      id: `${parentId}:stack-gap:${pairKey}`,
-      label: `Stack gap ${index}`,
-      isGap: true,
-    });
+  }
+
+  const regions: FractionalSnapRegion[] = [];
+  for (const lane of lanes) {
+    lane.sort((a, b) =>
+      primaryStartOf(a) - primaryStartOf(b) || a.id.localeCompare(b.id),
+    );
+    for (let index = 0; index < lane.length - 1; index += 1) {
+      const source = lane[index];
+      const target = lane[index + 1];
+      const gapStart = primaryEndOf(source);
+      const gapEnd = primaryStartOf(target);
+      if (gapEnd - gapStart < 1) continue;
+
+      const pairKey = axis === 'x'
+        ? `${source.id}:${target.id}:x`
+        : `${source.id}:${target.id}:y`;
+      regions.push({
+        axis,
+        start: gapStart,
+        end: gapEnd,
+        crossStart,
+        crossEnd,
+        id: `${parentId}:stack-gap:${pairKey}`,
+        label: `Stack gap ${regions.length + 1}`,
+        isGap: true,
+      });
+    }
   }
   return regions;
 }
-
 function resolveFlexGapRegions(container: DesignNode, children: readonly DesignNode[]): FractionalSnapRegion[] {
   const layout = container.layout;
   if (!layout || layout.mode !== 'flex' || Math.abs(container.rotation ?? 0) > 1e-3) return [];
