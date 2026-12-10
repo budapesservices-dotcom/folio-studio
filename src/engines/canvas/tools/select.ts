@@ -75,17 +75,24 @@ function cloneNodesForDuplicate(
   dx: number,
   dy: number,
   idMap: Record<string, string>,
+  nodeById: ReadonlyMap<string, DesignNode>,
 ): DesignNode[] {
   return nodes.map((node) => {
     const clonedId = idMap[node.id] ?? createCloneId();
     const remappedParent = node.parentId && idMap[node.parentId] ? idMap[node.parentId] : node.parentId;
     const remappedClip = node.clipMaskBaseId && idMap[node.clipMaskBaseId] ? idMap[node.clipMaskBaseId] : node.clipMaskBaseId;
+    // Alt+Drag delta is measured in world space. Each cloned node stores x/y in
+    // its own parent coordinate space, so convert through the full ancestor chain
+    // just like ordinary child dragging before writing the duplicated geometry.
+    const localDelta = node.parentId
+      ? worldDeltaToParentLocal(computeAncestorChainMatrix(node, nodeById), { x: dx, y: dy }) ?? { x: dx, y: dy }
+      : { x: dx, y: dy };
     return {
       ...node,
       id: clonedId,
       name: `${node.name} Copy`,
-      x: Math.round((node.x + dx) * 100) / 100,
-      y: Math.round((node.y + dy) * 100) / 100,
+      x: Math.round((node.x + localDelta.x) * 100) / 100,
+      y: Math.round((node.y + localDelta.y) * 100) / 100,
       ...(remappedParent !== undefined ? { parentId: remappedParent } : {}),
       ...(remappedClip !== undefined ? { clipMaskBaseId: remappedClip } : {}),
     };
@@ -1292,7 +1299,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
 
       if (cloneMode) {
         const cloneIdMap = getOrCreateCloneIdMap(session.nodes, session.cloneIdMap);
-        const clonedPreview = cloneNodesForDuplicate(session.nodes, snapped.dx, snapped.dy, cloneIdMap);
+        const cloneNodeById =
+          context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
+        const clonedPreview = cloneNodesForDuplicate(
+          session.nodes,
+          snapped.dx,
+          snapped.dy,
+          cloneIdMap,
+          cloneNodeById,
+        );
         return {
           session: {
             ...session,
