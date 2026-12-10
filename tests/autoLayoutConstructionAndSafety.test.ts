@@ -646,7 +646,10 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
       expect(plan.inferredKind).toBe('freeform');
       expect(plan.isMultiLevel).toBe(true);
       expect(plan.synthesizedFrames).toHaveLength(1);
-      expect(plan.visualInspection.passed).toBe(true);
+      expect(
+        plan.visualInspection.passed,
+        plan.visualInspection.blockingReasons.join('\n'),
+      ).toBe(true);
 
       const nestedFrame = plan.synthesizedFrames[0];
       expect(nestedFrame.parentId).toBe(frame.id);
