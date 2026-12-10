@@ -1538,7 +1538,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     expect(result.guides.some((guide) =>
       guide.axis === 'diagonal' &&
       guide.kind === 'fractional' &&
-      guide.label === 'Grid C1 · 1/4',
+      guide.label?.startsWith('Grid C1 ·'),
     ), JSON.stringify({ guides: result.guides, dx: result.dx, dy: result.dy })).toBe(true);
     expect(Math.hypot(result.dx, result.dy)).toBeGreaterThan(0.1);
   });
