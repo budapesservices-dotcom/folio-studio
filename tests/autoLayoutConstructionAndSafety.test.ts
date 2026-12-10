@@ -1844,7 +1844,7 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
     const convertedUnderline = nextById.get(underline.id) as PathNode;
     const convertedArrow = nextById.get(arrow.id) as PathNode;
 
-    expect(convertedFrame.layout?.mode, JSON.stringify({ roles: [...roles.values()], inferred, frame: convertedFrame, nodes: [convertedLabel, convertedUnderline, convertedArrow] })).toBe('flex');
+    expect(convertedFrame.layout?.mode).toBe('flex');
     expect(convertedFrame.layout?.direction).toBe('row');
     expect(convertedFrame.layout?.gap).toBeCloseTo(16, 0);
     expect(convertedFrame.layout?.padding?.top).toBe(0);

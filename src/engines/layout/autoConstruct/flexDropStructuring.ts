@@ -948,6 +948,8 @@ function convertFreeformFrameSubtree(
       tolerancePx,
       {
         verifyHierarchyIds: detachedForCheck.map((n) => n.id),
+        allowTextGlyphBoundsForClippedContainer:
+          containerVisual.type === 'frame' && containerVisual.clipContent === true,
       },
     );
 

@@ -237,7 +237,14 @@ export function inspectAutoLayoutConstruction(
 
     const before = toBounds(beforeChild);
     const after = toBounds(afterChild);
-    const afterVisible = toVisualBounds(afterChild);
+    const useClippedTextGlyphBounds =
+      options?.allowTextGlyphBoundsForClippedContainer === true &&
+      afterContainer.type === 'frame' &&
+      afterContainer.clipContent === true &&
+      afterChild.type === 'text';
+    const afterOverflowBounds = useClippedTextGlyphBounds
+      ? toVisualBounds(afterChild)
+      : after;
     const dx = roundPx(after.x - before.x);
     const dy = roundPx(after.y - before.y);
     const dw = roundPx(after.width - before.width);
@@ -251,17 +258,17 @@ export function inspectAutoLayoutConstruction(
 
     const penetratesPadding =
       !isOutOfFlow &&
-      (afterVisible.x < contentLeft - 1 ||
-        afterVisible.y < contentTop - 1 ||
-        afterVisible.x + afterVisible.width > contentRight + 1 ||
-        afterVisible.y + afterVisible.height > contentBottom + 1);
+      (afterOverflowBounds.x < contentLeft - 1 ||
+        afterOverflowBounds.y < contentTop - 1 ||
+        afterOverflowBounds.x + afterOverflowBounds.width > contentRight + 1 ||
+        afterOverflowBounds.y + afterOverflowBounds.height > contentBottom + 1);
 
     const overflowsContainer =
       !isOutOfFlow &&
-      (afterVisible.x < afterContainer.x - 0.5 ||
-        afterVisible.y < afterContainer.y - 0.5 ||
-        afterVisible.x + afterVisible.width > afterContainer.x + afterContainer.width + 0.5 ||
-        afterVisible.y + afterVisible.height > afterContainer.y + afterContainer.height + 0.5);
+      (afterOverflowBounds.x < afterContainer.x - 0.5 ||
+        afterOverflowBounds.y < afterContainer.y - 0.5 ||
+        afterOverflowBounds.x + afterOverflowBounds.width > afterContainer.x + afterContainer.width + 0.5 ||
+        afterOverflowBounds.y + afterOverflowBounds.height > afterContainer.y + afterContainer.height + 0.5);
 
     const overflowsContentArea = overflowsContainer || penetratesPadding;
 
