@@ -71,7 +71,7 @@ function setup(nodes: DesignNode[]) {
     const end = { x: start.x + dx, y: start.y + dy };
     const ctx = toolContext(before);
     const down = selectTool.onPointerDown(pointer(start, { targetNodeId: id }), ctx);
-    const moved = selectTool.onPointerMove(pointer(end), { ...ctx, session: down.session ?? null });
+    const moved = selectTool.onPointerMove(pointer(end, { ctrlKey: true }), { ...ctx, session: down.session ?? null });
     const up = selectTool.onPointerUp(pointer(end), { ...ctx, session: moved.session ?? down.session ?? null });
     const doc = getActiveDocument(store.getSnapshot().editorState.project);
     const ops = extractToolOperationsFromTransition('select', 'main', up);

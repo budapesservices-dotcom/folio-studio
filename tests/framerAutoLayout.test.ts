@@ -467,7 +467,7 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
       viewportWidth: 1280,
       session: null,
     };
-    const makePtr = (x: number, y: number, targetNodeId: string | null = null): CanvasToolPointerInput => ({
+    const makePtr = (x: number, y: number, targetNodeId: string | null = null, modifiers: Partial<CanvasToolPointerInput> = {}): CanvasToolPointerInput => ({
       pointerId: 1,
       button: 0,
       point: { x, y },
@@ -480,6 +480,7 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
       altKey: false,
       ctrlKey: false,
       metaKey: false,
+      ...modifiers,
     });
 
     // V2.3: dragging the single in-flow child `text-1` adjusts `visualOffset` without hijacking `flex-1` or breaking layout slot
@@ -488,11 +489,11 @@ describe('Framer-Grade Frame Auto-Layout Engine', () => {
       ctx,
     );
     const childMoved = selectTool.onPointerMove(
-      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1'),
+      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1', { ctrlKey: true }),
       { ...ctx, session: childDown.session ?? null },
     );
     const childUp = selectTool.onPointerUp(
-      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1'),
+      makePtr(solvedText1.x + 110, solvedText1.y + 70, 'text-1', { ctrlKey: true }),
       { ...ctx, session: childMoved.session ?? null },
     );
     expect(childUp.commitNodes).toHaveLength(1);

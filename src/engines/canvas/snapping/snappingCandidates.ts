@@ -115,10 +115,7 @@ export function resolveContainerContext(
 
   const buildContainerContext = (parent: DesignNode, isFrameScope: boolean): ContainerContext => {
     const outerBounds = getNodeWorldGeometry(parent).worldBounds;
-    // Padding is meaningful as a content boundary only while structured layout is active in a Frame.
-    const pad = isFrameScope && parent.layout?.mode === 'none'
-      ? undefined
-      : parent.layout?.padding;
+    const pad = parent.layout?.padding;
     const padLeft = Math.max(0, pad?.left ?? 0);
     const padRight = Math.max(0, pad?.right ?? 0);
     const padTop = Math.max(0, pad?.top ?? 0);

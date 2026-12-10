@@ -312,11 +312,11 @@ describe('V2.3 Audit Verification — 1:4 Composition Proportions & Multi-Child 
     const ctx = makeContext(solved, ['item-a', 'item-c']);
     const down = selectTool.onPointerDown(makePointer(solvedA.x + 10, solvedA.y + 10, { targetNodeId: 'item-a' }), ctx);
     const move = selectTool.onPointerMove(
-      makePointer(solvedA.x + 70, solvedA.y - 10, { targetNodeId: 'item-a' }),
+      makePointer(solvedA.x + 70, solvedA.y - 10, { targetNodeId: 'item-a', ctrlKey: true }),
       { ...ctx, session: down.session ?? null },
     );
     const up = selectTool.onPointerUp(
-      makePointer(solvedA.x + 70, solvedA.y - 10, { targetNodeId: 'item-a' }),
+      makePointer(solvedA.x + 70, solvedA.y - 10, { targetNodeId: 'item-a', ctrlKey: true }),
       { ...ctx, session: move.session ?? null },
     );
 
@@ -402,11 +402,11 @@ describe('V2.3 Audit Verification — 1:4 Composition Proportions & Multi-Child 
       ctx,
     );
     const move = selectTool.onPointerMove(
-      makePointer(solvedA.x + 72, solvedA.y - 8, { targetNodeId: 'grid-a' }),
+      makePointer(solvedA.x + 72, solvedA.y - 8, { targetNodeId: 'grid-a', ctrlKey: true }),
       { ...ctx, session: down.session ?? null },
     );
     const up = selectTool.onPointerUp(
-      makePointer(solvedA.x + 72, solvedA.y - 8, { targetNodeId: 'grid-a' }),
+      makePointer(solvedA.x + 72, solvedA.y - 8, { targetNodeId: 'grid-a', ctrlKey: true }),
       { ...ctx, session: move.session ?? null },
     );
 
@@ -563,7 +563,7 @@ describe('V2.3 Audit Verification — 1:4 Composition Proportions & Multi-Child 
     const s1Base = nodesBeforeStackDrag.find((n) => n.id === 'ur-s1')!;
     const stackDragCtx = makeContext(nodesBeforeStackDrag, ['ur-s1', 'ur-s3']);
     const sdDown = selectTool.onPointerDown(makePointer(s1Base.x + 5, s1Base.y + 5, { targetNodeId: 'ur-s1' }), stackDragCtx);
-    const sdMove = selectTool.onPointerMove(makePointer(s1Base.x + 25, s1Base.y - 10, { targetNodeId: 'ur-s1' }), { ...stackDragCtx, session: sdDown.session ?? null });
+    const sdMove = selectTool.onPointerMove(makePointer(s1Base.x + 25, s1Base.y - 10, { targetNodeId: 'ur-s1', ctrlKey: true }), { ...stackDragCtx, session: sdDown.session ?? null });
     const sdUp = selectTool.onPointerUp(makePointer(s1Base.x + 25, s1Base.y - 10, { targetNodeId: 'ur-s1' }), { ...stackDragCtx, session: sdMove.session ?? null });
     expect(client.transformNodes(sdUp.commitNodes!, 'Multi-child stack drag').status).toBe('applied');
 
@@ -589,7 +589,7 @@ describe('V2.3 Audit Verification — 1:4 Composition Proportions & Multi-Child 
     const g1Base = nodesBeforeGridDrag.find((n) => n.id === 'ur-g1')!;
     const gridDragCtx = makeContext(nodesBeforeGridDrag, ['ur-g1', 'ur-g3']);
     const gdDown = selectTool.onPointerDown(makePointer(g1Base.x + 5, g1Base.y + 5, { targetNodeId: 'ur-g1' }), gridDragCtx);
-    const gdMove = selectTool.onPointerMove(makePointer(g1Base.x + 35, g1Base.y + 20, { targetNodeId: 'ur-g1' }), { ...gridDragCtx, session: gdDown.session ?? null });
+    const gdMove = selectTool.onPointerMove(makePointer(g1Base.x + 35, g1Base.y + 20, { targetNodeId: 'ur-g1', ctrlKey: true }), { ...gridDragCtx, session: gdDown.session ?? null });
     const gdUp = selectTool.onPointerUp(makePointer(g1Base.x + 35, g1Base.y + 20, { targetNodeId: 'ur-g1' }), { ...gridDragCtx, session: gdMove.session ?? null });
     expect(client.transformNodes(gdUp.commitNodes!, 'Multi-child grid drag').status).toBe('applied');
 
