@@ -1105,7 +1105,11 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           : buildFrameResizeReflowPreview(context, session, resizedRaw, affectsWidth, affectsHeight);
         const previewMap = new Map(nodeById);
         for (const p of previewNodes) previewMap.set(p.id, p);
-        const nextBounds = getVisualSelectionBounds(previewNodes, previewMap) ?? getBounds(previewNodes);
+        const selectedPreviewNodes = previewNodes.filter((node) =>
+          (session.selectionIds ?? session.ids).includes(node.id),
+        );
+        const nextBounds = getVisualSelectionBounds(selectedPreviewNodes, previewMap)
+          ?? getBounds(selectedPreviewNodes);
         const scaleHud =
           session.uniformScale && previewNodes.length === 1
             ? `${Math.round((previewNodes[0].scaleX ?? 1) * 100)}%`
