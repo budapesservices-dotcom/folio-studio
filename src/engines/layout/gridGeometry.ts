@@ -58,10 +58,10 @@ function resolveCssLengthToPx(
 export function expandGridTrackTokens(template: string | undefined): string[] | null {
   const trimmed = template?.trim();
   if (!trimmed) return null;
-  const repeatMatch = /^repeat\\(\\s*(\\d+)\\s*,\\s*([^)]+)\\)$/.exec(trimmed);
+  const repeatMatch = /^repeat\(\s*(\d+)\s*,\s*([^)]+)\)$/.exec(trimmed);
   const tokens = repeatMatch
     ? Array.from({ length: Math.max(1, Math.min(24, Number(repeatMatch[1]))) }, () => repeatMatch[2].trim())
-    : trimmed.split(/\\s+/).filter(Boolean);
+    : trimmed.split(/\s+/).filter(Boolean);
   return tokens.length > 0 && tokens.length <= 24 ? tokens : null;
 }
 

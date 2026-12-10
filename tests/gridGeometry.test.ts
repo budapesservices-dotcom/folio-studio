@@ -49,7 +49,7 @@ describe('shared Grid geometry', () => {
     const placements = [
       { rowStart: 0, rowSpan: 1, naturalHeight: 30 },
       { rowStart: 0, rowSpan: 1, naturalHeight: 50 },
-      { rowStart: 1, rowSpan: 2, naturalHeight: 120 },
+      { rowStart: 1, rowSpan: 2, naturalHeight: 71 },
     ];
     const rows = resolveGridRowHeights(customGridLayout, {
       placements,
