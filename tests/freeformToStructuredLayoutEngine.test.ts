@@ -1664,7 +1664,7 @@ describe('Freeform-to-Structured Layout V1 — Plain Group Preservation, Data-Sa
       tokens: tokCol,
       rootContainerType: 'group',
     })!;
-    expect(nfPlan.visualInspection.passed).toBe(true);
+    expect(nfPlan.visualInspection.passed, JSON.stringify(nfPlan.visualInspection, null, 2)).toBe(true);
     const nfSolvedAfter = computeAutoLayoutNodes(nfPlan.previewNodes, { breakpoint: 'desktop', tokens: tokCol });
     assertValidHierarchy(nfPlan.previewNodes);
     assertGlobalGeometryPreserved(

@@ -26,6 +26,8 @@ import {
 import { getActivePage } from '../src/core/document/project';
 import { getProjectDesignTokens } from '../src/core/document/tokens';
 import { computeTextVisualBounds as computeTextVisualBoundsForTest } from '../src/core/document/typography';
+import { classifyChildrenFlowRoles } from '../src/engines/layout/childNormalization';
+import { inferSpatialLayoutTree } from '../src/engines/layout/autoConstruct/structureInference';
 import type {
   DesignNode,
   EllipseNode,
@@ -1812,6 +1814,22 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
       name: 'Arrow',
     };
 
+    const roles = classifyChildrenFlowRoles(frame, [label, underline, arrow]);
+    expect(roles.get(underline.id)).toMatchObject({
+      isOutOfFlow: true,
+      role: 'floating-decoration',
+    });
+    const inferred = inferSpatialLayoutTree([label, arrow], {
+      tolerancePx: 4,
+      parentContentBounds: {
+        x: label.x,
+        y: label.y,
+        width: arrow.x + arrow.width - label.x,
+        height: Math.max(label.y + label.height, arrow.y + arrow.height) - label.y,
+      },
+    });
+    expect(inferred.kind).toBe('flex');
+
     const result = planLayerMoveTransaction(
       [frame, label, underline, arrow],
       [label.id, underline.id, arrow.id],
@@ -1827,7 +1845,7 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
     const convertedUnderline = nextById.get(underline.id) as PathNode;
     const convertedArrow = nextById.get(arrow.id) as PathNode;
 
-    expect(convertedFrame.layout?.mode).toBe('flex');
+    expect(convertedFrame.layout?.mode, JSON.stringify({ roles: [...roles.values()], inferred, frame: convertedFrame, nodes: [convertedLabel, convertedUnderline, convertedArrow] })).toBe('flex');
     expect(convertedFrame.layout?.direction).toBe('row');
     expect(convertedFrame.layout?.gap).toBeCloseTo(16, 0);
     expect(convertedFrame.layout?.padding?.top).toBe(0);
