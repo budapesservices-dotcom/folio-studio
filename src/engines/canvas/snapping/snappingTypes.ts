@@ -195,6 +195,8 @@ export interface ContainerContext {
   readonly outerBounds: Bounds;
   readonly contentBounds: Bounds;
   readonly hasExplicitPadding: boolean;
+  /** True when the container's visual edges remain parallel to the canvas axes. */
+  readonly axisAligned: boolean;
   readonly isArtboard: boolean;
   /** True when translation snapping is scoped to the nearest enclosing Frame. */
   readonly isFrameScope: boolean;
