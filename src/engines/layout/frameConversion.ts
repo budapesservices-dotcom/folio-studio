@@ -228,7 +228,7 @@ function inferFreeformGridMetrics(children: readonly DesignNode[], tolerancePx =
   const rows=bands.sort((a,b)=>a.minY-b.minY).map(b=>[...b.nodes].sort((a,c)=>a.x-c.x || a.y-c.y));
   if(rows.length<2)return null;
   const columns=Math.max(...rows.map(row=>row.length));
-  if(columns<2 || rows.some((row,i)=>row.length<2 || row.length>columns || (i<rows.length-1 && row.length!==columns)))return null;
+  if(columns<2 || rows.some((row,i)=>row.length<1 || row.length>columns || (i<rows.length-1 && row.length!==columns)))return null;
   for(let column=0;column<columns;column+=1){
     const track=rows.map(row=>row[column]).filter((n):n is DesignNode=>Boolean(n));
     if(track.length<2)continue;

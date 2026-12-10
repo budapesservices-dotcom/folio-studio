@@ -902,8 +902,18 @@ export function NodeShape({
             ? (() => {
                 const contours = getPathNodeContours(node);
                 const lengths = getNodeContourLengths(node);
+                const trimLengths = arrowGeometry
+                  ? [
+                      getNodeContourLengths({
+                        ...node,
+                        points: arrowGeometry.shaftPoints,
+                        subpaths: [],
+                      })[0] ?? 0,
+                      ...lengths.slice(1),
+                    ]
+                  : lengths;
                 const perContour = computeContourTrimIntervals(
-                  lengths,
+                  trimLengths,
                   node.style.trimStart ?? 0,
                   node.style.trimEnd ?? 100,
                   node.style.trimOffset ?? 0,
@@ -912,11 +922,11 @@ export function NodeShape({
                 return (
                   <g clip-path={insideClipAttr}>
                     {contours.map((contour, cIdx) => {
-                      const dash = intervalsToSvgStrokeDash(lengths[cIdx] ?? 0, perContour[cIdx] ?? []);
+                      const dash = intervalsToSvgStrokeDash(trimLengths[cIdx] ?? 0, perContour[cIdx] ?? []);
                       if (!dash.visible) return null;
-                      const useTrimmedArrowShaft = contours.length === 1 && Boolean(arrowGeometry);
+                      const useTrimmedArrowShaft = cIdx === 0 && Boolean(arrowGeometry);
                       const contourD = useTrimmedArrowShaft
-                        ? arrowGeometry!.shaftD
+                        ? serializePathPointsToSvgD(arrowGeometry!.shaftPoints, false)
                         : serializePathPointsToSvgD(contour.points, contour.closed);
                       return (
                         <path

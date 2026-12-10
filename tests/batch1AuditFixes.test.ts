@@ -12,6 +12,7 @@ import { getProjectDesignTokens } from '../src/core/document/tokens';
 import type { PathNode } from '../src/core/document/types';
 import { computeArrowheadSize, resolveArrowPathGeometry } from '../src/core/document/vector';
 import { computeNodesVisualWorldBounds } from '../src/core/transform';
+import { computeContourTrimIntervals, getNodeContourLengths, intervalsToSvgStrokeDash } from '../src/core/document/pathStudio';
 import { buildInlineSvgMarkup } from '../src/engines/codegen/inlineSvgCompiler';
 import { buildInlineJsxSvgLines } from '../src/engines/codegen/reactSvgMarkup';
 import { applyAutoLayoutToNodes } from '../src/engines/layout/autoLayout';
@@ -31,14 +32,21 @@ function collectVNodes(value: unknown, predicate: (vnode: VNode<Record<string, u
 
 
 describe('Batch 1 Audit — Vector Arrow Shaft Separation', () => {
-  it('keeps Trim Path strokes on the trimmed arrow shaft, not through the head', () => {
-    const base=createLineNode(0,0,180,0,{arrowEnd:true,strokeWidth:4});
-    const arrow:PathNode={...base,style:{...base.style,trimStart:0,trimEnd:75}};
-    const shafts=collectVNodes(NodeShape({node:arrow}),v=>v.type==='path' && v.props['data-arrow-trimmed-shaft']==='true');
-    const expected=resolveArrowPathGeometry(arrow.points,false,{arrowEnd:true,strokeWidth:arrow.style.strokeWidth}).shaftD;
-    expect(shafts).toHaveLength(1);
-    expect(shafts[0].props.d).toBe(expected);
-    expect(expected).not.toBe('');
+  it('keeps Trim Path strokes and dash metrics on the shortened arrow shaft', () => {
+    for (const trimEnd of [25, 50, 75]) {
+      const base=createLineNode(0,0,180,0,{arrowEnd:true,strokeWidth:4});
+      const arrow:PathNode={...base,style:{...base.style,trimStart:0,trimEnd}};
+      const shafts=collectVNodes(NodeShape({node:arrow}),v=>v.type==='path' && v.props['data-arrow-trimmed-shaft']==='true');
+      const geometry=resolveArrowPathGeometry(arrow.points,false,{arrowEnd:true,strokeWidth:arrow.style.strokeWidth});
+      const shaftLength=getNodeContourLengths({...arrow,points:geometry.shaftPoints,subpaths:[]})[0] ?? 0;
+      const intervals=computeContourTrimIntervals([shaftLength],0,trimEnd,0,'simultaneous')[0] ?? [];
+      const expectedDash=intervalsToSvgStrokeDash(shaftLength,intervals);
+      expect(shafts).toHaveLength(1);
+      expect(shafts[0].props.d).toBe(geometry.shaftD);
+      expect(shafts[0].props['stroke-dasharray']).toBe(expectedDash.dasharray);
+      expect(shafts[0].props['stroke-dashoffset']).toBe(expectedDash.dashoffset);
+      expect(geometry.shaftD).not.toBe('');
+    }
   });
 
 
@@ -160,6 +168,15 @@ describe('Batch 1 Audit — Component Canvas Resize Artboard to Content', () => 
     expect(nextBounds.x + nextBounds.width).toBeCloseTo(plan!.width - 24, 1);
     expect(nextBounds.y + nextBounds.height).toBeCloseTo(plan!.height - 24, 1);
   });
+
+  it('refuses a fitted result that would silently clip content beyond the artboard maximum', () => {
+    const oversized={...createRectNode(0),x:0,y:0,width:9000,height:120};
+    const plan=computeResizeArtboardToContent({width:1200,height:900,nodes:[oversized]},{margin:24});
+    expect(plan).not.toBeNull();
+    expect(plan!.exceedsMaximum).toBe(true);
+    expect(plan!.width).toBe(8192);
+    expect(plan!.contentBounds.width).toBe(9000);
+  });
 });
 
 describe('Batch 1 Audit — Nested Stack & Grid Gap/Padding Reflow', () => {
@@ -179,6 +196,20 @@ describe('Batch 1 Audit — Nested Stack & Grid Gap/Padding Reflow', () => {
     expect(converted.layout?.columnGap).toBe(24);
     expect(converted.layout?.rowGap).toBe(20);
     expect(converted.layout?.padding).toEqual({top:30,left:40,right:40,bottom:30});
+    expect(result!.childOrderIds).toEqual(cells.map(cell=>cell.id));
+  });
+
+  it('recognizes a one-item partial final row without collapsing the three-column grid', () => {
+    const frame={...createFrameNode(0,0,520,320),id:'partial-grid-frame',
+      layout:{mode:'none' as const,direction:'row' as const,gap:12,padding:{top:16,right:16,bottom:16,left:16}}};
+    const cells=Array.from({length:7},(_,index)=>{
+      const column=index<6?index%3:0,row=Math.floor(index/3);
+      return {...createRectNode(index),id:`partial-grid-cell-${index}`,parentId:frame.id,
+        x:40+column*112,y:30+row*84,width:88,height:64};
+    });
+    const result=computeFrameModeConversionWithSolver([frame,...cells],frame.id,'grid',candidate=>[...candidate]);
+    expect(result).not.toBeNull();
+    expect(result!.nextNodes.find(node=>node.id===frame.id)?.layout?.gridColumns).toBe(3);
     expect(result!.childOrderIds).toEqual(cells.map(cell=>cell.id));
   });
 

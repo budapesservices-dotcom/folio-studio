@@ -213,6 +213,8 @@ export interface ComponentArtboardResizePlan {
     readonly width: number;
     readonly height: number;
   };
+  /** True when the fitted content plus margin cannot fit within the configured maximum. */
+  readonly exceedsMaximum: boolean;
 }
 
 /**
@@ -243,8 +245,11 @@ export function computeResizeArtboardToContent(
   const maxW = Math.max(minW, Math.round(options.maxWidth ?? 8192));
   const maxH = Math.max(minH, Math.round(options.maxHeight ?? 8192));
 
-  const width = Math.min(maxW, Math.max(minW, Math.ceil(contentBounds.width + margin * 2)));
-  const height = Math.min(maxH, Math.max(minH, Math.ceil(contentBounds.height + margin * 2)));
+  const requestedWidth = Math.max(minW, Math.ceil(contentBounds.width + margin * 2));
+  const requestedHeight = Math.max(minH, Math.ceil(contentBounds.height + margin * 2));
+  const exceedsMaximum = requestedWidth > maxW || requestedHeight > maxH;
+  const width = Math.min(maxW, requestedWidth);
+  const height = Math.min(maxH, requestedHeight);
 
   const round2 = (v: number) => {
     const r = Math.round(v * 100) / 100;
@@ -267,5 +272,6 @@ export function computeResizeArtboardToContent(
     offsetY,
     nodes,
     contentBounds,
+    exceedsMaximum,
   };
 }

@@ -102,6 +102,7 @@ export function Canvas({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const inlineTextInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const inlineTextCompositionRef = useRef(false);
   const previewRef = useRef<DesignNode[] | null>(null);
   const [previewNodes, setPreviewNodes] = useState<DesignNode[] | null>(null);
   const [previewCreateNodes, setPreviewCreateNodes] = useState<DesignNode[] | null>(null);
@@ -1315,9 +1316,16 @@ export function Canvas({
                     draft: (event.target as HTMLTextAreaElement).value,
                   });
                 }}
+                onCompositionStart={() => {
+                  inlineTextCompositionRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  inlineTextCompositionRef.current = false;
+                }}
                 onBlur={commitInlineText}
                 onKeyDown={(event) => {
                   event.stopPropagation();
+                  if (event.isComposing || event.keyCode === 229 || inlineTextCompositionRef.current) return;
                   if (event.key === 'Escape') {
                     event.preventDefault();
                     setInlineTextEdit(null);

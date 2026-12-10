@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import { getActiveDocument } from '../../core/document/project';
 import {
-  collectProjectGoogleFonts,
+  collectProjectGoogleFontFaces,
   ensureStudioCustomFontsLoaded,
-  ensureStudioGoogleFontsLoaded,
+  ensureStudioGoogleFontsReady,
   formatCustomFontCssStack,
 } from '../../core/document/fonts';
 import {
@@ -69,8 +69,9 @@ export function useMediaAndFontsLifecycle({
   setInspectorVisible,
   setNotice,
 }: UseMediaAndFontsLifecycleOptions) {
-  const projectGoogleFonts = useMemo(() => collectProjectGoogleFonts(project), [project]);
-  const projectGoogleFontsKey = projectGoogleFonts.join('|');
+  const projectGoogleFontFaces = useMemo(() => collectProjectGoogleFontFaces(project), [project]);
+  const projectGoogleFontFacesKey = projectGoogleFontFaces.map((face) => `${face.family}:${face.weight}`).join('|');
+  const [, setFontLoadRevision] = useState(0);
   const [assetCacheRevision, setAssetCacheRevision] = useState(() => getAssetCacheRevision());
 
   useEffect(() => subscribeAssetCacheUpdates(() => {
@@ -78,8 +79,14 @@ export function useMediaAndFontsLifecycle({
   }), []);
 
   useEffect(() => {
-    ensureStudioGoogleFontsLoaded(projectGoogleFonts);
-  }, [projectGoogleFontsKey]);
+    let cancelled = false;
+    void ensureStudioGoogleFontsReady(projectGoogleFontFaces).then(() => {
+      if (!cancelled) setFontLoadRevision((revision) => revision + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectGoogleFontFaces, projectGoogleFontFacesKey]);
 
   useEffect(() => {
     ensureStudioCustomFontsLoaded(project.assets);

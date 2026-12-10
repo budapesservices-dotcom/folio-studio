@@ -91,6 +91,14 @@ export function getBounds(nodes: readonly Pick<DesignNode, 'x' | 'y' | 'width' |
  * persistent `scaleX`, `scaleY`, `visualOffset`, and scaled ancestor chains.
  * Falls back to `getBounds` when no persistent transforms are active (zero overhead).
  */
+function getLocalSelectionBounds(node: DesignNode): Bounds {
+  if (node.type === 'text' && node.style.textWrap === 'nowrap') {
+    const visual = computeTextVisualBounds(node);
+    return { x: visual.x, y: visual.y, width: visual.width, height: visual.height };
+  }
+  return { x: node.x, y: node.y, width: node.width, height: node.height };
+}
+
 export function getVisualSelectionBounds(
   nodes: readonly DesignNode[],
   nodeById?: ReadonlyMap<string, DesignNode>,
@@ -99,12 +107,8 @@ export function getVisualSelectionBounds(
   const resolvedMap: ReadonlyMap<string, DesignNode> =
     nodeById ?? new Map(nodes.map((n) => [n.id, n]));
   const hasPersistent = nodes.some((node) => hasPersistentTransformInChain(node, resolvedMap));
-  const singleText = nodes.length === 1 && nodes[0].type === 'text' ? nodes[0] : null;
   if (!hasPersistent) {
-    if (singleText) {
-      const visual=computeTextVisualBounds(singleText);
-      return {x:visual.x,y:visual.y,width:visual.width,height:visual.height};
-    }
+    if (nodes.length === 1) return getLocalSelectionBounds(nodes[0]);
     return getBounds(nodes);
   }
   let minX = Infinity;
@@ -113,9 +117,7 @@ export function getVisualSelectionBounds(
   let maxY = -Infinity;
   for (const node of nodes) {
     const worldMatrix = computeNodeWorldMatrix(node, resolvedMap);
-    const localBounds = node.type === 'text'
-      ? computeTextVisualBounds(node)
-      : {x:node.x,y:node.y,width:node.width,height:node.height};
+    const localBounds = getLocalSelectionBounds(node);
     const aabb = transformBoxToWorldAABB(
       {x:localBounds.x,y:localBounds.y,width:localBounds.width,height:localBounds.height},
       worldMatrix,

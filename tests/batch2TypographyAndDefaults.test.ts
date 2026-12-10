@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createEllipseNode,
   createFrameNode,
+  createInitialProject,
   createLineNode,
   createPolygonNode,
   createRectNode,
@@ -10,18 +11,35 @@ import {
   createTextNode,
   createTriangleNode,
 } from '../src/core/document/factory';
-import { CURATED_FONT_FAMILIES, ensureStudioPreviewGoogleFontsLoaded } from '../src/core/document/fonts';
+import { CURATED_FONT_FAMILIES, collectProjectGoogleFontFaces, ensureStudioPreviewGoogleFontsLoaded } from '../src/core/document/fonts';
 import { computeTextVisualBounds, measureTextLineWidth } from '../src/core/document/typography';
 import { DEFAULT_CANVAS_TOOL_OPTIONS } from '../src/core/tools/operationContract/types';
 import { getVisualSelectionBounds } from '../src/engines/canvas/geometry';
 
 describe('Batch 2 Audit — Default Colors, Typography, Weights & Visual Contour', () => {
-  it('uses tight glyph bounds for centered single-text selection and resize handles', () => {
-    const textNode={...createTextNode(0),x:100,y:200,width:560,height:160,text:'Hi'};
+  it('uses glyph bounds for no-wrap text while preserving layout bounds for wrapped text', () => {
+    const textNode={...createTextNode(0),x:100,y:200,width:560,height:160,text:'Hi',
+      style:{...createTextNode(0).style,textWrap:'nowrap' as const}};
     const visual=computeTextVisualBounds(textNode), selection=getVisualSelectionBounds([textNode]);
     expect(selection).not.toBeNull();
     expect(selection).toEqual({x:visual.x,y:visual.y,width:visual.width,height:visual.height});
     expect(selection!.width).toBeLessThan(100);
+
+    const wrapped={...textNode,style:{...textNode.style,textWrap:'wrap' as const}};
+    expect(getVisualSelectionBounds([wrapped])).toEqual({x:100,y:200,width:560,height:160});
+  });
+
+  it('collects only the actual curated Google Font weights used by project text', () => {
+    const project = createInitialProject('Font faces');
+    const base = createTextNode(0);
+    project.pages[0].document.nodes = [
+      { ...base, id: 'font-light', style: { ...base.style, fontWeight: 300 } },
+      { ...base, id: 'font-medium', style: { ...base.style, fontWeight: 500 } },
+    ];
+    expect(collectProjectGoogleFontFaces(project)).toEqual([
+      { family: 'Inter', weight: 300 },
+      { family: 'Inter', weight: 500 },
+    ]);
   });
 
   it('requests Light, Regular and Medium faces for Inter Inspector previews', () => {

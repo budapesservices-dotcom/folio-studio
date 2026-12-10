@@ -221,6 +221,10 @@ export function WorkspaceSecondaryWindowsHost({
             margin: 24,
           });
           if (!plan) return;
+          if (plan.exceedsMaximum) {
+            onNotice('Component content exceeds the 8192 px artboard limit. Resize was not applied to avoid clipping.');
+            return;
+          }
 
           const description = 'Resize component artboard to content';
           const transactionId = globalThis.crypto?.randomUUID?.() ?? `component-artboard-resize-${Date.now()}`;

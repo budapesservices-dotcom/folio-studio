@@ -197,6 +197,35 @@ export function collectProjectGoogleFonts(project: FolioProject): string[] {
   return [...found].sort();
 }
 
+export interface ProjectGoogleFontFace {
+  readonly family: string;
+  readonly weight: number;
+}
+
+/** Collect only curated Google Font faces and weights actually used by project text. */
+export function collectProjectGoogleFontFaces(project: FolioProject): ProjectGoogleFontFace[] {
+  const weightsByFamily = new Map<string, Set<number>>();
+  const collect = (nodes: readonly DesignNode[]) => {
+    for (const node of nodes) {
+      if (node.type !== 'text') continue;
+      const entry = getGoogleFontEntry(node.style.fontFamily);
+      if (!entry || entry.weights.length === 0) continue;
+      const requestedWeight = Number.isFinite(node.style.fontWeight) ? node.style.fontWeight : 400;
+      const weight = entry.weights.reduce((best, candidate) =>
+        Math.abs(candidate - requestedWeight) < Math.abs(best - requestedWeight) ? candidate : best,
+      entry.weights[0]);
+      const weights = weightsByFamily.get(entry.family) ?? new Set<number>();
+      weights.add(weight);
+      weightsByFamily.set(entry.family, weights);
+    }
+  };
+  for (const page of project.pages) collect(page.document.nodes);
+  for (const component of project.components) collect(component.document.nodes);
+  return [...weightsByFamily.entries()]
+    .flatMap(([family, weights]) => [...weights].map((weight) => ({ family, weight })))
+    .sort((a, b) => a.family.localeCompare(b.family) || a.weight - b.weight);
+}
+
 /**
  * Builds a deterministic, strictly allowlisted Google Fonts CSS2 stylesheet URL
  * for the requested curated font families. Returns null if none match.
@@ -316,6 +345,7 @@ export function buildCustomFontFaceCss(
 const STUDIO_GOOGLE_FONT_LINK_ATTR = 'data-folio-google-fonts';
 const STUDIO_GOOGLE_FONT_PREVIEW_LINK_ATTR = 'data-folio-google-fonts-preview';
 const STUDIO_CUSTOM_FONT_STYLE_ATTR = 'data-folio-custom-fonts';
+const studioGoogleFontStylesheetPromises = new WeakMap<HTMLLinkElement, Promise<void>>();
 
 /**
  * Idempotently loads Google Fonts into the active browser document `<head>`
@@ -332,9 +362,34 @@ export function ensureStudioGoogleFontsLoaded(families: readonly string[]): stri
     document.head.appendChild(link);
   }
   if (link.href !== url) {
-    link.href = url;
+    const currentLink = link;
+    const loadPromise = new Promise<void>((resolve) => {
+      currentLink.addEventListener('load', () => resolve(), { once: true });
+      currentLink.addEventListener('error', () => resolve(), { once: true });
+    });
+    studioGoogleFontStylesheetPromises.set(currentLink, loadPromise);
+    currentLink.href = url;
   }
   return url;
+}
+
+/** Waits for the project stylesheet and the exact used font faces before re-measuring text. */
+export async function ensureStudioGoogleFontsReady(faces: readonly ProjectGoogleFontFace[]): Promise<void> {
+  const families = [...new Set(faces.map((face) => face.family))];
+  const url = ensureStudioGoogleFontsLoaded(families);
+  if (!url || typeof document === 'undefined' || !document.head || !document.fonts) return;
+  const link = document.head.querySelector(`link[${STUDIO_GOOGLE_FONT_LINK_ATTR}]`) as HTMLLinkElement | null;
+  if (link && !link.sheet) {
+    const pending = studioGoogleFontStylesheetPromises.get(link);
+    if (pending) await pending;
+  }
+  await Promise.all(faces.map(async ({ family, weight }) => {
+    try {
+      await document.fonts.load(`${weight} 16px "${family}"`, 'BESbswy');
+    } catch {
+      // Keep the system fallback available when a font request fails or the app is offline.
+    }
+  }));
 }
 
 /**
