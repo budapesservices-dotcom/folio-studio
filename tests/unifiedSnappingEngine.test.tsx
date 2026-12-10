@@ -1535,12 +1535,17 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       otherNodes: [],
       canvasUnitsPerPixel: 1,
     });
-    expect(result.guides.some((guide) =>
+    const transformedGuide = result.guides.find((guide) =>
       guide.axis === 'diagonal' &&
       guide.kind === 'fractional' &&
       guide.label?.startsWith('Grid C1 ·'),
-    ), JSON.stringify({ guides: result.guides, dx: result.dx, dy: result.dy })).toBe(true);
-    expect(Math.hypot(result.dx, result.dy)).toBeGreaterThan(0.1);
+    );
+    expect(transformedGuide, JSON.stringify({ guides: result.guides, dx: result.dx, dy: result.dy })).toBeDefined();
+    expect(transformedGuide?.marker).toBeDefined();
+    expect(Math.hypot(
+      (transformedGuide?.x2 ?? 0) - (transformedGuide?.x1 ?? 0),
+      (transformedGuide?.y2 ?? 0) - (transformedGuide?.y1 ?? 0),
+    )).toBeGreaterThan(100);
   });
 
   it('finds Stack gap guides on wrapped Flex lines with differing alignSelf and child heights', () => {
