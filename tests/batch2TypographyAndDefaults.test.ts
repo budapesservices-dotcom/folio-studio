@@ -12,7 +12,7 @@ import {
   createTriangleNode,
 } from '../src/core/document/factory';
 import { CURATED_FONT_FAMILIES, collectProjectGoogleFontFaces, ensureStudioPreviewGoogleFontsLoaded } from '../src/core/document/fonts';
-import { computeTextVisualBounds, measureTextIntrinsicBounds, measureTextLineWidth } from '../src/core/document/typography';
+import { computeTextVisualBounds, measureTextLineWidth } from '../src/core/document/typography';
 import { DEFAULT_CANVAS_TOOL_OPTIONS } from '../src/core/tools/operationContract/types';
 import { getVisualSelectionBounds } from '../src/engines/canvas/geometry';
 import { shouldRenderShapeContourOverlay } from '../src/engines/canvas/CanvasOverlays';
