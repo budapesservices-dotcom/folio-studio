@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DesignNode, FolioDocument } from '../src/core/document/types';
-import { createInitialProject, createRectNode } from '../src/core/document/factory';
+import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
 import { getActiveDocument } from '../src/core/document/project';
 import { getCanvasTool, CANVAS_TOOL_GROUPS, canvasToolRegistry, ToolRegistry } from '../src/engines/canvas/tools/registry';
 import { selectTool, directSelectionTool } from '../src/engines/canvas/tools/select';
@@ -8,6 +8,7 @@ import { lassoSelectionTool } from '../src/engines/canvas/tools/lasso-selection'
 import { magicWandTool, getMagicWandMatchIds } from '../src/engines/canvas/tools/magic-wand';
 import { handTool } from '../src/engines/canvas/tools/hand';
 import { scrubbyZoomTool, calculateScrubbyZoom } from '../src/engines/canvas/tools/scrubby-zoom';
+import { frameTool } from '../src/engines/canvas/tools/draw-tools';
 import { pointInPolygon, polygonIntersectsBounds } from '../src/engines/canvas/tools/geometry';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
 
@@ -201,6 +202,41 @@ describe('FOLIO Canvas Tool Engine · Wave 1', () => {
     });
     expect(moved.zoom).toBe(2);
     expect(moved.pan).toEqual({ x: -120, y: -80 });
+  });
+
+  it('drawing a Frame fully inside another Frame automatically creates a nested child', () => {
+    const outer: DesignNode = { ...createFrameNode(0, 0, 420, 320), id: 'outer-frame' };
+    const inner: DesignNode = {
+      ...createFrameNode(40, 40, 260, 220),
+      id: 'inner-frame',
+      parentId: outer.id,
+    };
+    const ctx = context([outer, inner]);
+    const down = frameTool.onPointerDown(pointer({ x: 80, y: 90 }), ctx);
+    const up = frameTool.onPointerUp(pointer({ x: 190, y: 170 }), {
+      ...ctx,
+      session: down.session ?? null,
+    });
+
+    expect(up.createNodes).toHaveLength(1);
+    expect(up.createNodes?.[0]).toMatchObject({
+      type: 'frame',
+      parentId: inner.id,
+    });
+    expect(up.selection).toEqual([up.createNodes?.[0].id]);
+  });
+
+  it('drawing a Frame that crosses the parent boundary remains a top-level Frame', () => {
+    const outer: DesignNode = { ...createFrameNode(0, 0, 180, 140), id: 'outer-frame' };
+    const ctx = context([outer]);
+    const down = frameTool.onPointerDown(pointer({ x: 130, y: 90 }), ctx);
+    const up = frameTool.onPointerUp(pointer({ x: 220, y: 180 }), {
+      ...ctx,
+      session: down.session ?? null,
+    });
+
+    expect(up.createNodes?.[0]).toMatchObject({ type: 'frame' });
+    expect(up.createNodes?.[0].parentId).toBeUndefined();
   });
 
   it('Scrubby Zoom clamps to the supported zoom range', () => {
