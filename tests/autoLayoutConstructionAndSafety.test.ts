@@ -26,7 +26,6 @@ import {
 import { getActivePage } from '../src/core/document/project';
 import { getProjectDesignTokens } from '../src/core/document/tokens';
 import { computeTextVisualBounds as computeTextVisualBoundsForTest } from '../src/core/document/typography';
-import { classifyChildrenFlowRoles } from '../src/engines/layout/childNormalization';
 import { inferSpatialLayoutTree } from '../src/engines/layout/autoConstruct/structureInference';
 import type {
   DesignNode,
