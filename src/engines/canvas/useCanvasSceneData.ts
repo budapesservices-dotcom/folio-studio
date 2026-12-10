@@ -263,7 +263,7 @@ export function useCanvasSceneData({
       clipMaskBaseIds,
       visibleRenderNodes: renderNodes,
       selectableNodes: selectable,
-      spatialIndex: buildSpatialIndexForNodes(renderNodes),
+      spatialIndex: buildSpatialIndexForNodes(renderNodes, byId),
     };
     prevStaticSceneRef.current = { canvasNodes: staticCanvasNodes, data: nextData };
     return nextData;
@@ -375,7 +375,7 @@ export function useCanvasSceneData({
       frameClipMap: frameClips,
       visibleRenderNodes: renderNodes,
       selectableNodes: selectable,
-      spatialIndex: buildSpatialIndexForNodes(renderNodes),
+      spatialIndex: buildSpatialIndexForNodes(renderNodes, byId),
     };
   }, [canIsolatePreviewNodes, canvasNodes, previewNodes, staticSceneData]);
 
