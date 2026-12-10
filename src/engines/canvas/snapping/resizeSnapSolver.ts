@@ -323,7 +323,10 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
         ? [{ value: activeEdgeY, name: handle.includes('s') ? 'resize-bottom' : 'resize-top' }]
         : [],
       considerAxis: (id, axis, kind, priority, _snappedDelta, targetPosition, guide, options) => {
-        considerResizeAxis(id, axis, kind, priority, targetPosition, guide, Boolean(options?.isCenter));
+        // Explicit Frame layout fractions should beat generic center/edge alignment (e.g. the
+        // Grid container's midpoint), while true object geometry keeps the higher priority.
+        const layoutPriority = Math.min(priority, PRIORITY_ALIGNMENT - 0.25);
+        considerResizeAxis(id, axis, kind, layoutPriority, targetPosition, guide, Boolean(options?.isCenter));
       },
     });
   }
