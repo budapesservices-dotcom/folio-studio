@@ -563,6 +563,129 @@ describe('Unified Snapping Engine — Accuracy', () => {
     )).toBe(true);
   });
 
+  it('uses resolved Flex line membership for Stack gaps even when alignSelf separates cross-axis boxes', () => {
+    const frame = {
+      ...createFrameNode(),
+      id: 'frame',
+      x: 100,
+      y: 100,
+      width: 800,
+      height: 500,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const stack = {
+      ...createFrameNode(),
+      id: 'stack',
+      parentId: 'frame',
+      x: 120,
+      y: 120,
+      width: 380,
+      height: 200,
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        wrap: 'nowrap' as const,
+        gap: 40,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        alignItems: 'start' as const,
+      },
+    };
+    // These items belong to the same Flex line, but their visible cross-axis
+    // intervals do not overlap (stretch is capped; the second item aligns end).
+    const first = makeRect('first', 120, 120, 80, 40, {
+      parentId: 'stack',
+      layoutChild: { alignSelf: 'stretch', maxHeight: 40 },
+    });
+    const second = makeRect('second', 240, 180, 80, 20, {
+      parentId: 'stack',
+      layoutChild: { alignSelf: 'end', maxHeight: 20 },
+    });
+    const moving = makeRect('moving', 163, 230, 100, 20, { parentId: 'frame' });
+    const nodes = [frame, stack, first, second, moving];
+    const { nodeById, layerStates } = buildSceneIndex(nodes);
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(moving.x + result.dx + moving.width / 2).toBeCloseTo(210, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' && guide.kind === 'fractional' && guide.label?.includes('Stack gap 1 · 1/4'),
+    )).toBe(true);
+  });
+
+  it('snaps once to the real cross-axis gap between wrapped Flex lines', () => {
+    const frame = {
+      ...createFrameNode(),
+      id: 'frame',
+      x: 100,
+      y: 100,
+      width: 800,
+      height: 500,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const stack = {
+      ...createFrameNode(),
+      id: 'stack',
+      parentId: 'frame',
+      x: 120,
+      y: 120,
+      width: 220,
+      height: 180,
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        wrap: 'wrap' as const,
+        gap: 20,
+        columnGap: 20,
+        rowGap: 20,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const a = makeRect('a', 120, 120, 80, 40, { parentId: 'stack' });
+    const b = makeRect('b', 220, 120, 80, 40, { parentId: 'stack' });
+    const c = makeRect('c', 120, 180, 80, 40, { parentId: 'stack' });
+    const d = makeRect('d', 220, 180, 80, 40, { parentId: 'stack' });
+    const moving = makeRect('moving', 150, 157, 20, 20, { parentId: 'frame' });
+    const nodes = [frame, stack, a, b, c, d, moving];
+    const { nodeById, layerStates } = buildSceneIndex(nodes);
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(moving.y + result.dy + moving.height / 2).toBeCloseTo(165, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'y' && guide.kind === 'fractional' && guide.label?.includes('Stack line gap 1 · 1/4'),
+    )).toBe(true);
+  });
+
   it('snaps mirror padding inside a parent container honoring layout.padding', () => {
     const container = {
       ...createFrameNode(),

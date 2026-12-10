@@ -13,6 +13,7 @@ import {
   resolveGridColumnWidths,
   resolveGridRowHeights,
 } from '../../layout/gridGeometry';
+import { partitionFlexLines } from '../../layout/flexGeometry';
 import {
   FRACTION_SPECS,
   PRIORITY_FRACTIONAL,
@@ -250,95 +251,27 @@ function resolveGridRegions(
   return regions;
 }
 
-function collectNearestGaps(
-  children: readonly DesignNode[],
-  axis: 'x' | 'y',
-  crossStart: number,
-  crossEnd: number,
-  parentId: string,
-  nodeById: ReadonlyMap<string, DesignNode>,
-  inverseSpaceMatrix?: Matrix2D | null,
-): FractionalSnapRegion[] {
-  const bounds = children.map((child) => {
-    const geometry = getNodeWorldGeometry(child, nodeById);
-    if (!inverseSpaceMatrix) return { id: child.id, rect: geometry.worldBounds };
-    const localCorners = geometry.corners.map((point) => applyMatrixToPoint(inverseSpaceMatrix, point));
-    const xs = localCorners.map((point) => point.x);
-    const ys = localCorners.map((point) => point.y);
-    const minX = Math.min(...xs);
-    const minY = Math.min(...ys);
-    const maxX = Math.max(...xs);
-    const maxY = Math.max(...ys);
-    return {
-      id: child.id,
-      rect: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-    };
-  });
-  if (bounds.length < 2) return [];
-
-  // Build overlap lanes on the cross axis in O(n log n), then inspect only
-  // adjacent siblings along the primary axis. This replaces the previous
-  // all-pairs scan while retaining the same geometric lane-overlap rule.
-  const crossStartOf = (item: typeof bounds[number]) =>
-    axis === 'x' ? item.rect.y : item.rect.x;
-  const crossEndOf = (item: typeof bounds[number]) =>
-    axis === 'x' ? item.rect.y + item.rect.height : item.rect.x + item.rect.width;
-  const primaryStartOf = (item: typeof bounds[number]) =>
-    axis === 'x' ? item.rect.x : item.rect.y;
-  const primaryEndOf = (item: typeof bounds[number]) =>
-    axis === 'x' ? item.rect.x + item.rect.width : item.rect.y + item.rect.height;
-
-  const crossOrdered = [...bounds].sort((a, b) =>
-    crossStartOf(a) - crossStartOf(b) ||
-    crossEndOf(a) - crossEndOf(b) ||
-    a.id.localeCompare(b.id),
-  );
-  const lanes: Array<Array<typeof bounds[number]>> = [];
-  let activeLane: Array<typeof bounds[number]> | null = null;
-  let activeLaneEnd = -Infinity;
-
-  for (const item of crossOrdered) {
-    const itemCrossStart = crossStartOf(item);
-    const itemCrossEnd = crossEndOf(item);
-    if (!activeLane || itemCrossStart >= activeLaneEnd - 1) {
-      activeLane = [item];
-      lanes.push(activeLane);
-      activeLaneEnd = itemCrossEnd;
-    } else {
-      activeLane.push(item);
-      activeLaneEnd = Math.max(activeLaneEnd, itemCrossEnd);
-    }
-  }
-
-  const regions: FractionalSnapRegion[] = [];
-  for (const lane of lanes) {
-    lane.sort((a, b) =>
-      primaryStartOf(a) - primaryStartOf(b) || a.id.localeCompare(b.id),
-    );
-    for (let index = 0; index < lane.length - 1; index += 1) {
-      const source = lane[index];
-      const target = lane[index + 1];
-      const gapStart = primaryEndOf(source);
-      const gapEnd = primaryStartOf(target);
-      if (gapEnd - gapStart < 1) continue;
-
-      const pairKey = axis === 'x'
-        ? `${source.id}:${target.id}:x`
-        : `${source.id}:${target.id}:y`;
-      regions.push({
-        axis,
-        start: gapStart,
-        end: gapEnd,
-        crossStart,
-        crossEnd,
-        id: `${parentId}:stack-gap:${pairKey}`,
-        label: `Stack gap ${regions.length + 1}`,
-        isGap: true,
-      });
-    }
-  }
-  return regions;
+function mapAxisAlignedRegionToWorld(
+  region: FractionalSnapRegion,
+  worldMatrix: Matrix2D,
+): FractionalSnapRegion {
+  const corners = [
+    applyMatrixToPoint(worldMatrix, { x: region.start, y: region.crossStart }),
+    applyMatrixToPoint(worldMatrix, { x: region.start, y: region.crossEnd }),
+    applyMatrixToPoint(worldMatrix, { x: region.end, y: region.crossStart }),
+    applyMatrixToPoint(worldMatrix, { x: region.end, y: region.crossEnd }),
+  ];
+  const xs = corners.map((point) => point.x);
+  const ys = corners.map((point) => point.y);
+  return {
+    ...region,
+    start: region.axis === 'x' ? Math.min(...xs) : Math.min(...ys),
+    end: region.axis === 'x' ? Math.max(...xs) : Math.max(...ys),
+    crossStart: region.axis === 'x' ? Math.min(...ys) : Math.min(...xs),
+    crossEnd: region.axis === 'x' ? Math.max(...ys) : Math.max(...xs),
+  };
 }
+
 function resolveFlexGapRegions(
   container: DesignNode,
   children: readonly DesignNode[],
@@ -346,46 +279,136 @@ function resolveFlexGapRegions(
 ): FractionalSnapRegion[] {
   const layout = container.layout;
   if (!layout || layout.mode !== 'flex') return [];
+
+  const isRow = layout.direction === 'row' || layout.direction === 'row-reverse';
+  const isReverse = layout.direction === 'row-reverse' || layout.direction === 'column-reverse';
+  const mainAxis: 'x' | 'y' = isRow ? 'x' : 'y';
+  const crossAxis: 'x' | 'y' = isRow ? 'y' : 'x';
+  const mainGap = Math.max(0, isRow ? (layout.columnGap ?? layout.gap) : (layout.rowGap ?? layout.gap));
+  const pad = layout.padding;
+  const contentX = container.x + pad.left;
+  const contentY = container.y + pad.top;
+  const contentRight = container.x + container.width - pad.right;
+  const contentBottom = container.y + container.height - pad.bottom;
+  const mainAvailable = Math.max(
+    1,
+    isRow
+      ? container.width - pad.left - pad.right
+      : container.height - pad.top - pad.bottom,
+  );
+  const flowChildren = children.filter((child) => !isOutOfFlow(child));
+  if (flowChildren.length < 2) return [];
+
+  // Use the parent-local coordinate space for all children. This preserves true
+  // Flex line membership under inherited scale/rotation while measuring the visible
+  // inter-item gaps from each child's transformed geometry.
+  const worldMatrix = computeNodeWorldMatrix(container, nodeById);
+  const inverseSpaceMatrix = invertMatrix(worldMatrix);
+  if (!inverseSpaceMatrix) return [];
+
+  const items = flowChildren.map((child) => {
+    const geometry = getNodeWorldGeometry(child, nodeById);
+    const localCorners = geometry.corners.map((point) => applyMatrixToPoint(inverseSpaceMatrix, point));
+    const xs = localCorners.map((point) => point.x);
+    const ys = localCorners.map((point) => point.y);
+    const rect = {
+      x: Math.min(...xs),
+      y: Math.min(...ys),
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys),
+    };
+    return {
+      child,
+      rect,
+      // The Flex solver partitions lines using layout slot dimensions, before
+      // alignSelf offsets and item transforms are applied.
+      mainSize: isRow ? child.width : child.height,
+    };
+  });
+  const orderedItems = isReverse ? [...items].reverse() : items;
+  const lines = partitionFlexLines(
+    orderedItems,
+    mainAvailable,
+    mainGap,
+    layout.wrap === 'wrap',
+  );
+  const regions: FractionalSnapRegion[] = [];
+  let gapIndex = 0;
+
+  // Main-axis gaps are only considered between neighbors on the same resolved
+  // Flex line. Cross-axis offsets (including alignSelf) cannot split one line.
+  for (const line of lines) {
+    const primaryStart = (item: typeof items[number]) => mainAxis === 'x' ? item.rect.x : item.rect.y;
+    const primaryEnd = (item: typeof items[number]) =>
+      mainAxis === 'x' ? item.rect.x + item.rect.width : item.rect.y + item.rect.height;
+    const orderedLine = [...line].sort((a, b) =>
+      primaryStart(a) - primaryStart(b) || a.child.id.localeCompare(b.child.id),
+    );
+    for (let index = 0; index < orderedLine.length - 1; index += 1) {
+      const source = orderedLine[index];
+      const target = orderedLine[index + 1];
+      const start = primaryEnd(source);
+      const end = primaryStart(target);
+      if (end - start < 1) continue;
+      gapIndex += 1;
+      regions.push({
+        axis: mainAxis,
+        start,
+        end,
+        crossStart: isRow ? contentY : contentX,
+        crossEnd: isRow ? contentBottom : contentRight,
+        id: `${container.id}:stack-gap:${source.child.id}:${target.child.id}`,
+        label: `Stack gap ${gapIndex}`,
+        isGap: true,
+      });
+    }
+  }
+
+  // Wrapped Flex lines have their own real cross-axis gap. Build one region
+  // between each pair of resolved lines instead of inventing a gap per column.
+  if (lines.length > 1) {
+    const crossStart = (item: typeof items[number]) =>
+      crossAxis === 'x' ? item.rect.x : item.rect.y;
+    const crossEnd = (item: typeof items[number]) =>
+      crossAxis === 'x' ? item.rect.x + item.rect.width : item.rect.y + item.rect.height;
+    const lineBounds = lines.map((line, index) => ({
+      index,
+      start: Math.min(...line.map(crossStart)),
+      end: Math.max(...line.map(crossEnd)),
+      firstId: line[0]?.child.id ?? `line-${index + 1}`,
+      lastId: line[line.length - 1]?.child.id ?? `line-${index + 1}`,
+    })).sort((a, b) => a.start - b.start || a.index - b.index);
+
+    let lineGapIndex = 0;
+    for (let index = 0; index < lineBounds.length - 1; index += 1) {
+      const source = lineBounds[index];
+      const target = lineBounds[index + 1];
+      if (target.start - source.end < 1) continue;
+      lineGapIndex += 1;
+      regions.push({
+        axis: crossAxis,
+        start: source.end,
+        end: target.start,
+        crossStart: isRow ? contentX : contentY,
+        crossEnd: isRow ? contentRight : contentBottom,
+        id: `${container.id}:stack-line-gap:${source.firstId}:${target.lastId}`,
+        label: `Stack line gap ${lineGapIndex}`,
+        isGap: true,
+      });
+    }
+  }
+
+  // Rotated containers keep parent-local guide coordinates for the coupled
+  // transform-aware emitter. Axis-aligned containers convert back to world space
+  // so the ordinary horizontal/vertical snap solver can consume them.
   const geometry = getNodeWorldGeometry(container, nodeById);
   const [topLeft, topRight, , bottomLeft] = geometry.corners;
   const localCoordinates =
     Math.abs(topRight.y - topLeft.y) > 1e-3 ||
     Math.abs(bottomLeft.x - topLeft.x) > 1e-3;
-  const inverseSpaceMatrix = localCoordinates
-    ? invertMatrix(computeNodeWorldMatrix(container, nodeById))
-    : null;
-  if (localCoordinates && !inverseSpaceMatrix) return [];
-  const outer = geometry.worldBounds;
-  const scaleX = Math.abs(topRight.x - topLeft.x) / Math.max(1, container.width);
-  const scaleY = Math.abs(bottomLeft.y - topLeft.y) / Math.max(1, container.height);
-  const flipX = topRight.x < topLeft.x;
-  const flipY = bottomLeft.y < topLeft.y;
-  const pad = layout.padding;
-  const contentX = localCoordinates
-    ? container.x + pad.left
-    : outer.x + (flipX ? pad.right : pad.left) * scaleX;
-  const contentY = localCoordinates
-    ? container.y + pad.top
-    : outer.y + (flipY ? pad.bottom : pad.top) * scaleY;
-  const contentRight = localCoordinates
-    ? container.x + container.width - pad.right
-    : outer.x + outer.width - (flipX ? pad.left : pad.right) * scaleX;
-  const contentBottom = localCoordinates
-    ? container.y + container.height - pad.bottom
-    : outer.y + outer.height - (flipY ? pad.top : pad.bottom) * scaleY;
-  const flowChildren = children.filter((child) => !isOutOfFlow(child));
-  if (flowChildren.length < 2) return [];
-
-  const isRow = layout.direction === 'row' || layout.direction === 'row-reverse';
-  const wraps = layout.wrap === 'wrap';
-  const regions: FractionalSnapRegion[] = [];
-  if (isRow || wraps) {
-    regions.push(...collectNearestGaps(flowChildren, 'x', contentY, contentBottom, container.id, nodeById, inverseSpaceMatrix));
-  }
-  if (!isRow || wraps) {
-    regions.push(...collectNearestGaps(flowChildren, 'y', contentX, contentRight, container.id, nodeById, inverseSpaceMatrix));
-  }
-  return regions;
+  return localCoordinates
+    ? regions
+    : regions.map((region) => mapAxisAlignedRegionToWorld(region, worldMatrix));
 }
 
 function emitTransformedFractionalRegion(

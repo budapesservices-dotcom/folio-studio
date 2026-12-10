@@ -13,6 +13,7 @@ import {
   resolveGridColumnWidths,
   resolveGridRowHeights,
 } from './gridGeometry';
+import { partitionFlexLines } from './flexGeometry';
 import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import { resolveNodeWithTokens } from '../../core/document/tokens';
 import { measureTextIntrinsicBounds } from '../../core/document/typography';
@@ -595,26 +596,9 @@ function solveFlexContainer(
     };
   });
 
-  // Partition into lines (single line when nowrap)
-  const lines: FlexItem[][] = [];
-  if (!wrap) {
-    if (items.length > 0) lines.push(items);
-  } else {
-    let currentLine: FlexItem[] = [];
-    let lineMain = 0;
-    for (const item of items) {
-      const nextMain = currentLine.length === 0 ? item.mainSize : lineMain + mainGap + item.mainSize;
-      if (currentLine.length > 0 && nextMain > mainAvailable + 0.5) {
-        lines.push(currentLine);
-        currentLine = [item];
-        lineMain = item.mainSize;
-      } else {
-        currentLine.push(item);
-        lineMain = nextMain;
-      }
-    }
-    if (currentLine.length > 0) lines.push(currentLine);
-  }
+  // Shared line partitioning is also used by Stack snapping so guides follow
+  // the exact same wrap threshold and item order as the layout solver.
+  const lines = partitionFlexLines(items, mainAvailable, mainGap, wrap);
 
   const isCrossHug = isRow ? containerHeightMode === 'hug' : containerWidthMode === 'hug';
 
