@@ -115,7 +115,7 @@ export function resolveContainerContext(
 
   const buildContainerContext = (parent: DesignNode, isFrameScope: boolean): ContainerContext => {
     const outerBounds = getNodeWorldGeometry(parent).worldBounds;
-    const pad = parent.layout?.padding;
+    const pad = parent.layout && parent.layout.mode !== 'none' ? parent.layout.padding : undefined;
     const padLeft = Math.max(0, pad?.left ?? 0);
     const padRight = Math.max(0, pad?.right ?? 0);
     const padTop = Math.max(0, pad?.top ?? 0);
