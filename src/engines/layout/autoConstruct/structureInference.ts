@@ -357,6 +357,29 @@ function countSynthesizedWrappers(node: InferredLayoutNode): number {
   );
 }
 
+/** Counts only useful local structures, not a fallback Freeform made of unrelated leaves. */
+function countMeaningfulNestedStructures(node: InferredLayoutNode): number {
+  if (node.kind === 'leaf') return 0;
+  if (node.kind === 'overlay') return 1;
+  if (node.kind === 'freeform') {
+    const nested = node.children.reduce(
+      (sum, child) => sum + countMeaningfulNestedStructures(child),
+      0,
+    );
+    const isIntentionalOverlapComposition = node.reason.includes(
+      'partially or chained overlapping layers',
+    );
+    return nested + (isIntentionalOverlapComposition || nested > 0 ? 1 : 0);
+  }
+  return (
+    1 +
+    node.children.reduce(
+      (sum, child) => sum + countMeaningfulNestedStructures(child),
+      0,
+    )
+  );
+}
+
 function evaluateFlexSequence(
   rawChildren: readonly InferredLayoutNode[],
   direction: LayoutDirection,
@@ -734,7 +757,7 @@ function inferFromWhitespacePartitions(
     }
 
     const nestedWrapperCount = children.reduce(
-      (sum, child) => sum + countSynthesizedWrappers(child),
+      (sum, child) => sum + countMeaningfulNestedStructures(child),
       0,
     );
     if (nestedWrapperCount === 0) continue;
