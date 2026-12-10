@@ -566,7 +566,10 @@ describe('Existing Tool Quality, Precision & Efficiency Polish (Zero New Tools)'
     expect(afterCorner.x).toBeCloseTo(beforeCorner.x + 1, 2);
     expect(afterCorner.y).toBeCloseTo(beforeCorner.y, 2);
 
-    const beforeAnchor = applyMatrixToPoint(beforeMatrix, child.points[0]);
+    const beforeAnchor = applyMatrixToPoint(
+      computeAncestorChainMatrix(child, nodeById),
+      nodeLocalPointToWorld(child, child.points[0]),
+    );
     const anchorMove = getStudioTool('direct-selection').onKeyDown(
       { key: 'ArrowRight', code: 'ArrowRight', shiftKey: true, ctrlKey: false, metaKey: false, altKey: false },
       makeContext(nodes, [child.id], {
@@ -576,7 +579,13 @@ describe('Existing Tool Quality, Precision & Efficiency Polish (Zero New Tools)'
       }),
     );
     const anchoredChild = anchorMove.commitNodes?.[0] as PathNode;
-    const afterAnchor = applyMatrixToPoint(afterAnchorMatrix, anchoredChild.points[0]);
+    const afterAnchor = applyMatrixToPoint(
+      computeAncestorChainMatrix(
+        anchoredChild,
+        new Map([parent, anchoredChild].map((node) => [node.id, node])),
+      ),
+      nodeLocalPointToWorld(anchoredChild, anchoredChild.points[0]),
+    );
     expect(afterAnchor.x).toBeCloseTo(beforeAnchor.x + 10, 1);
     expect(afterAnchor.y).toBeCloseTo(beforeAnchor.y, 1);
   });
