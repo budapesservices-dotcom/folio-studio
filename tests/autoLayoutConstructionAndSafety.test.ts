@@ -596,7 +596,7 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
 
     it('keeps a local nested Stack Frame when the overall Freeform arrangement is irregular', () => {
       const frame: FrameNode = {
-        ...createFrameNode(40, 40, 400, 240),
+        ...createFrameNode(40, 40, 400, 320),
         id: 'irregular-root',
         name: 'Irregular Composition',
       };
@@ -667,6 +667,20 @@ describe('Flex & Reparenting Safety, Zero-Jump Base Conversion, and Automatic La
 
       expect(client.undo().status).toBe('applied');
       expect(store.getSnapshot().editorState.project.pages[0].document.nodes).toHaveLength(4);
+
+      // The same partial structure must also be recognized through Frame drop inference.
+      const drop = client.moveLayers([top.id, bottom.id, offset.id], frame.id, 'inside');
+      expect(drop.status).toBe('applied');
+      const afterDrop = store.getSnapshot().editorState.project.pages[0].document.nodes;
+      const dropNested = afterDrop.find(
+        (node) => node.type === 'frame' && node.id !== frame.id,
+      ) as FrameNode | undefined;
+      expect(dropNested?.layout?.mode).toBe('flex');
+      expect(dropNested?.layout?.direction).toBe('column');
+      expect(afterDrop.find((node) => node.id === top.id)?.parentId).toBe(dropNested?.id);
+      expect(afterDrop.find((node) => node.id === bottom.id)?.parentId).toBe(dropNested?.id);
+      expect(afterDrop.find((node) => node.id === offset.id)?.parentId).toBe(frame.id);
+      expect(afterDrop.find((node) => node.id === frame.id)?.layout?.mode ?? 'none').toBe('none');
     });
 
     it('flags visual inspection warnings when a forced layout shifts a layer beyond the displacement tolerance', () => {
