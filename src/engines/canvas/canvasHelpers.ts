@@ -73,9 +73,12 @@ export function buildSmoothSvgTrailPath(points: readonly { x: number; y: number 
   return parts.join(' ');
 }
 
-export function buildSpatialIndexForNodes(nodes: readonly DesignNode[]): SpatialIndexHandle {
+export function buildSpatialIndexForNodes(
+  nodes: readonly DesignNode[],
+  providedNodeById?: ReadonlyMap<string, DesignNode>,
+): SpatialIndexHandle {
   const entries: SpatialBoundsEntry[] = new Array(nodes.length);
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const nodeById = providedNodeById ?? new Map(nodes.map((node) => [node.id, node]));
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i];
     const visualBounds = getNodeWorldGeometry(node, nodeById).worldBounds;
