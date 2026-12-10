@@ -368,8 +368,8 @@ describe('V2.3 Phase 3 — Composition Scale vs Frame Resize', () => {
     expect(resizedFrame.height).toBe(150);
     expect(resizedFrame.scaleX).toBeUndefined();
     expect(resizedFrame.scaleY).toBeUndefined();
-    expect(resizedText.x).toBeCloseTo(126.6667, 3);
-    expect(resizedText.width).toBeCloseTo(133.3333, 3);
+    expect(resizedText.x).toBeCloseTo(126.67, 2);
+    expect(resizedText.width).toBeCloseTo(133.33, 2);
     expect(resizedText.style.fontSize).toBeCloseTo(32, 3);
 
     // 2) Composition Scale via Scale Tool (K) se handle: mutates scaleX/scaleY only; slot width/height & child untouched

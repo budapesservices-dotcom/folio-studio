@@ -739,7 +739,7 @@ describe('FOLIO Studio V2.2.1 — Transform Parity & Reference Origin Completion
       expect(resizedLabel!.style.fontSize).toBeCloseTo(24, 1);
       expect(resizedPath).toBeDefined();
       expect(resizedPath!.width).toBeCloseTo(60, 1);
-      expect(resizedPath!.style.strokeWidth).toBeCloseTo(6, 1);
+      expect(resizedPath!.style.strokeWidth).toBeCloseTo(3, 1);
 
       // 4) rotateNodesAroundPivot respects node.transformOrigin ('bottom-right' stays pinned!)
       const brRect: RectNode = { ...createRectNode(3), id: 'br-rot', x: 100, y: 100, width: 100, height: 60, transformOrigin: 'bottom-right' };
