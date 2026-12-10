@@ -15,11 +15,26 @@ export function pointInPolygon(point: CanvasPoint, polygon: readonly CanvasPoint
 function orientation(a: CanvasPoint, b: CanvasPoint, c: CanvasPoint): number {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
+function pointOnSegment(a: CanvasPoint, b: CanvasPoint, point: CanvasPoint): boolean {
+  const epsilon = 1e-9;
+  return point.x >= Math.min(a.x, b.x) - epsilon
+    && point.x <= Math.max(a.x, b.x) + epsilon
+    && point.y >= Math.min(a.y, b.y) - epsilon
+    && point.y <= Math.max(a.y, b.y) + epsilon;
+}
+
 function segmentsIntersect(a: CanvasPoint, b: CanvasPoint, c: CanvasPoint, d: CanvasPoint): boolean {
+  const epsilon = 1e-9;
   const abC = orientation(a, b, c), abD = orientation(a, b, d);
   const cdA = orientation(c, d, a), cdB = orientation(c, d, b);
-  return ((abC <= 0 && abD >= 0) || (abC >= 0 && abD <= 0))
-    && ((cdA <= 0 && cdB >= 0) || (cdA >= 0 && cdB <= 0));
+  const oppositeSides = (first: number, second: number) =>
+    (first > epsilon && second < -epsilon) || (first < -epsilon && second > epsilon);
+
+  if (oppositeSides(abC, abD) && oppositeSides(cdA, cdB)) return true;
+  return (Math.abs(abC) <= epsilon && pointOnSegment(a, b, c))
+    || (Math.abs(abD) <= epsilon && pointOnSegment(a, b, d))
+    || (Math.abs(cdA) <= epsilon && pointOnSegment(c, d, a))
+    || (Math.abs(cdB) <= epsilon && pointOnSegment(c, d, b));
 }
 export function polygonIntersectsBounds(polygon: readonly CanvasPoint[], bounds: Bounds): boolean {
   if (polygon.length < 3) return false;
