@@ -350,12 +350,23 @@ function emitFractionalRegion(
 function resolveGridRegions(
   container: DesignNode,
   children: readonly DesignNode[],
+  nodeById: ReadonlyMap<string, DesignNode>,
 ): FractionalSnapRegion[] {
   const layout = container.layout;
-  if (!layout || layout.mode !== 'grid' || Math.abs(container.rotation ?? 0) > 1e-3) return [];
-  const outer = getNodeWorldGeometry(container).worldBounds;
-  const scaleX = outer.width / Math.max(1, container.width);
-  const scaleY = outer.height / Math.max(1, container.height);
+  if (!layout || layout.mode !== 'grid') return [];
+  const geometry = getNodeWorldGeometry(container, nodeById);
+  const [topLeft, topRight, , bottomLeft] = geometry.corners;
+  // Fractional layout guides are axis-based, so skip a rotated/sheared
+  // container rather than projecting its local tracks onto incorrect axes.
+  if (
+    Math.abs(topRight.y - topLeft.y) > 1e-3 ||
+    Math.abs(bottomLeft.x - topLeft.x) > 1e-3
+  ) return [];
+  const outer = geometry.worldBounds;
+  const scaleX = Math.abs(topRight.x - topLeft.x) / Math.max(1, container.width);
+  const scaleY = Math.abs(bottomLeft.y - topLeft.y) / Math.max(1, container.height);
+  const flipX = topRight.x < topLeft.x;
+  const flipY = bottomLeft.y < topLeft.y;
   const pad = layout.padding;
   const colGap = Math.max(0, layout.columnGap ?? layout.gap);
   const rowGap = Math.max(0, layout.rowGap ?? layout.gap);
@@ -370,27 +381,33 @@ function resolveGridRegions(
     rowGap,
   );
 
-  const contentX = outer.x + pad.left * scaleX;
-  const contentY = outer.y + pad.top * scaleY;
-  const contentRight = outer.x + outer.width - pad.right * scaleX;
-  const contentBottom = outer.y + outer.height - pad.bottom * scaleY;
+  const contentX = outer.x + (flipX ? pad.right : pad.left) * scaleX;
+  const contentY = outer.y + (flipY ? pad.bottom : pad.top) * scaleY;
+  const contentRight = outer.x + outer.width - (flipX ? pad.left : pad.right) * scaleX;
+  const contentBottom = outer.y + outer.height - (flipY ? pad.top : pad.bottom) * scaleY;
   const regions: FractionalSnapRegion[] = [];
 
+  const orderedWidths = widths.map((width, index) => ({ width, index }));
+  const orderedHeights = heights.map((height, index) => ({ height, index }));
+  if (flipX) orderedWidths.reverse();
+  if (flipY) orderedHeights.reverse();
+
   let x = contentX;
-  for (let col = 0; col < widths.length; col += 1) {
-    const width = widths[col] * scaleX;
+  for (let visualCol = 0; visualCol < orderedWidths.length; visualCol += 1) {
+    const { width: localWidth, index: logicalCol } = orderedWidths[visualCol];
+    const width = localWidth * scaleX;
     regions.push({
       axis: 'x',
       start: x,
       end: x + width,
       crossStart: contentY,
       crossEnd: contentBottom,
-      id: `${container.id}:column:${col}`,
-      label: `Grid C${col + 1}`,
+      id: `${container.id}:column:${logicalCol}`,
+      label: `Grid C${logicalCol + 1}`,
       isGap: false,
     });
     x += width;
-    if (col < widths.length - 1 && colGap > 0) {
+    if (visualCol < orderedWidths.length - 1 && colGap > 0) {
       const gapEnd = x + colGap * scaleX;
       regions.push({
         axis: 'x',
@@ -398,8 +415,8 @@ function resolveGridRegions(
         end: gapEnd,
         crossStart: contentY,
         crossEnd: contentBottom,
-        id: `${container.id}:column-gap:${col}`,
-        label: `Grid gap C${col + 1}`,
+        id: `${container.id}:column-gap:${logicalCol}`,
+        label: `Grid gap C${logicalCol + 1}`,
         isGap: true,
       });
       x = gapEnd;
@@ -407,20 +424,21 @@ function resolveGridRegions(
   }
 
   let y = contentY;
-  for (let row = 0; row < heights.length; row += 1) {
-    const height = heights[row] * scaleY;
+  for (let visualRow = 0; visualRow < orderedHeights.length; visualRow += 1) {
+    const { height: localHeight, index: logicalRow } = orderedHeights[visualRow];
+    const height = localHeight * scaleY;
     regions.push({
       axis: 'y',
       start: y,
       end: y + height,
       crossStart: contentX,
       crossEnd: contentRight,
-      id: `${container.id}:row:${row}`,
-      label: `Grid R${row + 1}`,
+      id: `${container.id}:row:${logicalRow}`,
+      label: `Grid R${logicalRow + 1}`,
       isGap: false,
     });
     y += height;
-    if (row < heights.length - 1 && rowGap > 0) {
+    if (visualRow < orderedHeights.length - 1 && rowGap > 0) {
       const gapEnd = y + rowGap * scaleY;
       regions.push({
         axis: 'y',
@@ -428,8 +446,8 @@ function resolveGridRegions(
         end: gapEnd,
         crossStart: contentX,
         crossEnd: contentRight,
-        id: `${container.id}:row-gap:${row}`,
-        label: `Grid gap R${row + 1}`,
+        id: `${container.id}:row-gap:${logicalRow}`,
+        label: `Grid gap R${logicalRow + 1}`,
         isGap: true,
       });
       y = gapEnd;
@@ -444,10 +462,11 @@ function collectNearestGaps(
   crossStart: number,
   crossEnd: number,
   parentId: string,
+  nodeById: ReadonlyMap<string, DesignNode>,
 ): FractionalSnapRegion[] {
   const bounds = children.map((child) => ({
     id: child.id,
-    rect: getNodeWorldGeometry(child).worldBounds,
+    rect: getNodeWorldGeometry(child, nodeById).worldBounds,
   }));
   if (bounds.length < 2) return [];
 
@@ -514,17 +533,29 @@ function collectNearestGaps(
   }
   return regions;
 }
-function resolveFlexGapRegions(container: DesignNode, children: readonly DesignNode[]): FractionalSnapRegion[] {
+function resolveFlexGapRegions(
+  container: DesignNode,
+  children: readonly DesignNode[],
+  nodeById: ReadonlyMap<string, DesignNode>,
+): FractionalSnapRegion[] {
   const layout = container.layout;
-  if (!layout || layout.mode !== 'flex' || Math.abs(container.rotation ?? 0) > 1e-3) return [];
-  const outer = getNodeWorldGeometry(container).worldBounds;
-  const scaleX = outer.width / Math.max(1, container.width);
-  const scaleY = outer.height / Math.max(1, container.height);
+  if (!layout || layout.mode !== 'flex') return [];
+  const geometry = getNodeWorldGeometry(container, nodeById);
+  const [topLeft, topRight, , bottomLeft] = geometry.corners;
+  if (
+    Math.abs(topRight.y - topLeft.y) > 1e-3 ||
+    Math.abs(bottomLeft.x - topLeft.x) > 1e-3
+  ) return [];
+  const outer = geometry.worldBounds;
+  const scaleX = Math.abs(topRight.x - topLeft.x) / Math.max(1, container.width);
+  const scaleY = Math.abs(bottomLeft.y - topLeft.y) / Math.max(1, container.height);
+  const flipX = topRight.x < topLeft.x;
+  const flipY = bottomLeft.y < topLeft.y;
   const pad = layout.padding;
-  const contentX = outer.x + pad.left * scaleX;
-  const contentY = outer.y + pad.top * scaleY;
-  const contentRight = outer.x + outer.width - pad.right * scaleX;
-  const contentBottom = outer.y + outer.height - pad.bottom * scaleY;
+  const contentX = outer.x + (flipX ? pad.right : pad.left) * scaleX;
+  const contentY = outer.y + (flipY ? pad.bottom : pad.top) * scaleY;
+  const contentRight = outer.x + outer.width - (flipX ? pad.left : pad.right) * scaleX;
+  const contentBottom = outer.y + outer.height - (flipY ? pad.top : pad.bottom) * scaleY;
   const flowChildren = children.filter((child) => !isOutOfFlow(child));
   if (flowChildren.length < 2) return [];
 
@@ -532,10 +563,10 @@ function resolveFlexGapRegions(container: DesignNode, children: readonly DesignN
   const wraps = layout.wrap === 'wrap';
   const regions: FractionalSnapRegion[] = [];
   if (isRow || wraps) {
-    regions.push(...collectNearestGaps(flowChildren, 'x', contentY, contentBottom, container.id));
+    regions.push(...collectNearestGaps(flowChildren, 'x', contentY, contentBottom, container.id, nodeById));
   }
   if (!isRow || wraps) {
-    regions.push(...collectNearestGaps(flowChildren, 'y', contentX, contentRight, container.id));
+    regions.push(...collectNearestGaps(flowChildren, 'y', contentX, contentRight, container.id, nodeById));
   }
   return regions;
 }
@@ -597,8 +628,8 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
     const children = childrenByParent.get(container.id) ?? [];
     if (children.length === 0 && container.layout.mode !== 'grid') continue;
     const regions = container.layout.mode === 'grid'
-      ? resolveGridRegions(container, children)
-      : resolveFlexGapRegions(container, children);
+      ? resolveGridRegions(container, children, nodeById)
+      : resolveFlexGapRegions(container, children, nodeById);
     for (const region of regions) {
       emitFractionalRegion(
         region,
