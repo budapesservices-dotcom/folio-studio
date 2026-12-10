@@ -26,6 +26,7 @@ import { createEditorState } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';
 import { createMainCanvasCommandClient } from '../src/app/mainCanvasCommandClient';
 import { InspectorPanel, type InspectorPanelProps } from '../src/app/InspectorPanel';
+import { resolveInspectorAlignmentScope } from '../src/app/workspace/InspectorVectorStudioSection';
 import { evaluateToolOperation } from '../src/engines/canvas/geometryEngine';
 import { hitTestNodeAtPoint, hitTestNodesAtPoint } from '../src/engines/canvas/hitTest';
 import { compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
@@ -361,8 +362,10 @@ describe('Part B — Styling Helpers & Zero-Typing Accordion Inspector', () => {
     expect(inspectorPanelSource).toContain("import { InspectorAlignDistributeSection } from './workspace/InspectorVectorStudioSection';");
     expect(inspectorPanelSource).toContain('<InspectorAlignDistributeSection');
     expect(inspectorPanelSource).toContain('scopeLabel={alignmentScopeLabel}');
-    expect(inspectorPanelSource).toContain("? 'ARTBOARD'");
-    expect(inspectorPanelSource).toContain("? 'FRAME'");
+    expect(inspectorPanelSource).toContain('resolveInspectorAlignmentScope(parentNode)');
+    expect(resolveInspectorAlignmentScope(null).scopeLabel).toBe('ARTBOARD');
+    expect(resolveInspectorAlignmentScope(createFrameNode(0)).scopeLabel).toBe('FRAME');
+    expect(resolveInspectorAlignmentScope(createRectNode(0)).scopeLabel).toBe('PARENT');
   });
 
   it('enforces Zero-Typing contract (zero number inputs, zero textarea, single Name text input) and hook-free InspectorPanel root', () => {

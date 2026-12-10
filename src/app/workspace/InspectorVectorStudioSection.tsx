@@ -10,6 +10,7 @@
  */
 
 import { useState } from 'preact/hooks';
+import { isShapeContainerNode } from '../../core/document/layers';
 import type { DesignNode, PathNode } from '../../core/document/types';
 import type { PathfinderOperation } from '../../core/document/vector';
 import type { CanvasToolId } from '../../core/tools/operationContract';
@@ -243,6 +244,19 @@ export function InspectorTransformActions({
       </div>
     </div>
   );
+}
+
+export function resolveInspectorAlignmentScope(parentNode: DesignNode | null): {
+  scopeLabel: string;
+  scopeTitle: string;
+} {
+  if (!parentNode) {
+    return { scopeLabel: 'ARTBOARD', scopeTitle: 'Aligns the selected object to the artboard bounds' };
+  }
+  const isFrame = parentNode.type === 'frame' || isShapeContainerNode(parentNode);
+  return isFrame
+    ? { scopeLabel: 'FRAME', scopeTitle: 'Aligns the selected object to the inner content bounds of its parent Frame' }
+    : { scopeLabel: 'PARENT', scopeTitle: 'Aligns the selected object to its parent container bounds' };
 }
 
 export interface InspectorAlignDistributeSectionProps {
