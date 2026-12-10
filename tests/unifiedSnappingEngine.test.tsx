@@ -11,6 +11,8 @@ import { getEffectiveLayerStates } from '../src/core/document/layers';
 import { computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
 import type { DesignNode, GroupNode, PathNode } from '../src/core/document/types';
 import { buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
+import { collectExcludedIds, resolveContainerContext } from '../src/engines/canvas/snapping/snappingCandidates';
+import { evaluateLayoutFractionalGuidesSnap } from '../src/engines/canvas/snapping/snappingLayoutGuides';
 import {
   areSnapGuidesEqual,
   getNodeWorldGeometry,
@@ -934,6 +936,36 @@ describe('Unified Snapping Engine — Frame-local resize layout fractions', () =
     const moving = makeRect('resize-grid-subject', 205, 150, 90.5, 40, { parentId: frame.id });
     const nodes = [frame, grid, moving];
     const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
+    const excludedIds = collectExcludedIds([moving], nodeById, nodes, nodes, undefined, false);
+    const containerContext = resolveContainerContext(
+      [moving],
+      { x: 0, y: 0, width: 1200, height: 900 },
+      nodeById,
+      nodes,
+      excludedIds,
+      true,
+    );
+    const directLayoutGuides: string[] = [];
+    evaluateLayoutFractionalGuidesSnap({
+      nodes,
+      nodeById,
+      scopeContainerId: containerContext.id,
+      excludedIds,
+      layerStates,
+      rawBounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      rawDx: 0,
+      rawDy: 0,
+      releaseTol: 12,
+      allowX: true,
+      allowY: false,
+      subjectXAnchors: [{ value: moving.x + moving.width, name: 'resize-right' }],
+      subjectYAnchors: [],
+      considerAxis: (_id, _axis, _kind, _priority, _delta, _position, guide) => {
+        directLayoutGuides.push(guide.label ?? '');
+      },
+    });
+    expect(containerContext).toMatchObject({ id: frame.id, isFrameScope: true });
+    expect(directLayoutGuides).toContain('Grid gap C1 · 1/4');
 
     const result = solveResizeSnap({
       bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
