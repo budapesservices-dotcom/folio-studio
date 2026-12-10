@@ -439,6 +439,85 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     expect(getVisualFlowChildren(afterGridDown[0], afterGridDown).map((n) => n.id)).toEqual(['g2', 'g3', 'g1', 'g4']);
   });
 
+
+  it('resizes a Freeform Frame as one responsive hierarchy, including nested Frame contents and spacing', () => {
+    const freeformLayout: NodeLayoutConfig = {
+      mode: 'none', direction: 'column', gap: 0,
+      padding: { top: 12, right: 16, bottom: 12, left: 16 },
+    };
+    const parent = makeFrame('parent', 100, 100, 400, 260, freeformLayout);
+    const nested = makeFrame('nested', 140, 130, 220, 180,
+      makeFlexLayout({ direction: 'row', gap: 20, padding: { top: 12, right: 20, bottom: 12, left: 20 } }),
+      { parentId: 'parent', layoutChild: { widthMode: 'fixed', heightMode: 'fixed' } });
+    const first = makeChild('first', 'nested', 80, 60, { x: 160, y: 150 });
+    const second = makeChild('second', 'nested', 80, 60, { x: 260, y: 150 });
+    const initial = computeAutoLayoutNodes([parent, nested, first, second]);
+    const initialParent = initial.find((node) => node.id === 'parent')!;
+    const ctx = makeToolContext(initial, {
+      selectedNodeIds: ['parent'], selectedNodes: [initialParent],
+      selectionBounds: { x: 100, y: 100, width: 400, height: 260 },
+    });
+    const down = selectTool.onPointerDown(makePointer({ x: 500, y: 230 }, { resizeHandle: 'e' }), ctx);
+    expect(down.session?.kind).toBe('select-transform');
+    const moved = selectTool.onPointerMove(makePointer({ x: 700, y: 230 }, { ctrlKey: true }),
+      { ...ctx, session: down.session ?? null });
+    const preview = moved.previewNodes ?? [];
+    const parentPreview = preview.find((node) => node.id === 'parent')!;
+    const nestedPreview = preview.find((node) => node.id === 'nested')!;
+    const firstPreview = preview.find((node) => node.id === 'first')!;
+    const secondPreview = preview.find((node) => node.id === 'second')!;
+    expect(parentPreview.width).toBeCloseTo(600, 3);
+    expect(nestedPreview.x).toBeCloseTo(160, 3);
+    expect(nestedPreview.width).toBeCloseTo(330, 3);
+    expect(nestedPreview.layout?.gap).toBeCloseTo(30, 3);
+    expect(nestedPreview.layout?.padding).toEqual({ top: 12, right: 30, bottom: 12, left: 30 });
+    expect(firstPreview.width).toBeCloseTo(120, 3);
+    expect(firstPreview.x).toBeCloseTo(190, 3);
+    expect(secondPreview.width).toBeCloseTo(120, 3);
+    expect(secondPreview.x).toBeCloseTo(340, 3);
+    const up = selectTool.onPointerUp(makePointer({ x: 700, y: 230 }, { ctrlKey: true }),
+      { ...ctx, session: moved.session ?? null });
+    expect(up.commitNodes?.map((node) => node.id)).toEqual(['parent', 'nested', 'first', 'second']);
+  });
+
+  it('recalculates Grid tracks and nested child layouts together when a Frame width changes', () => {
+    const grid = makeFrame('grid-parent', 0, 0, 360, 240, makeGridLayout({
+      gridColumns: 2, gap: 16, columnGap: 16, rowGap: 12,
+      padding: { top: 20, right: 20, bottom: 20, left: 20 },
+    }));
+    const cardA = makeFrame('card-a', 20, 20, 150, 90, makeFlexLayout({
+      direction: 'column', gap: 10, padding: { top: 8, right: 8, bottom: 8, left: 8 },
+    }), { parentId: 'grid-parent', layoutChild: { widthMode: 'fill', heightMode: 'fixed' } });
+    const cardB = makeFrame('card-b', 190, 20, 150, 90, makeFlexLayout({
+      direction: 'column', gap: 10, padding: { top: 8, right: 8, bottom: 8, left: 8 },
+    }), { parentId: 'grid-parent', layoutChild: { widthMode: 'fill', heightMode: 'fixed' } });
+    const contentA = makeChild('content-a', 'card-a', 80, 36, { x: 28, y: 28 });
+    const contentB = makeChild('content-b', 'card-b', 80, 36, { x: 198, y: 28 });
+    const initial = computeAutoLayoutNodes([grid, cardA, cardB, contentA, contentB]);
+    const initialGrid = initial.find((node) => node.id === 'grid-parent')!;
+    const ctx = makeToolContext(initial, {
+      selectedNodeIds: ['grid-parent'], selectedNodes: [initialGrid],
+      selectionBounds: { x: 0, y: 0, width: 360, height: 240 },
+    });
+    const down = selectTool.onPointerDown(makePointer({ x: 360, y: 120 }, { resizeHandle: 'e' }), ctx);
+    const moved = selectTool.onPointerMove(makePointer({ x: 540, y: 120 }, { ctrlKey: true }),
+      { ...ctx, session: down.session ?? null });
+    const preview = moved.previewNodes ?? [];
+    const gridPreview = preview.find((node) => node.id === 'grid-parent')!;
+    const cardAPreview = preview.find((node) => node.id === 'card-a')!;
+    const cardBPreview = preview.find((node) => node.id === 'card-b')!;
+    const contentAPreview = preview.find((node) => node.id === 'content-a')!;
+    const contentBPreview = preview.find((node) => node.id === 'content-b')!;
+    expect(gridPreview.width).toBeCloseTo(540, 3);
+    expect(gridPreview.layout?.columnGap).toBeCloseTo(24, 3);
+    expect(gridPreview.layout?.rowGap).toBeCloseTo(12, 3);
+    expect(cardAPreview.width).toBeGreaterThan(150);
+    expect(cardBPreview.x).toBeGreaterThan(cardAPreview.x + cardAPreview.width);
+    expect(cardAPreview.layout?.gap).toBeCloseTo(10, 3);
+    expect(contentAPreview.width).toBeGreaterThan(80);
+    expect(contentBPreview.width).toBeCloseTo(contentAPreview.width, 3);
+  });
+
   it('produces live reflow previews for both spacing scrubs and drag-to-reorder', () => {
     const frame = makeFrame('stack', 0, 0, 400, 120, makeFlexLayout({ gap: 16 }));
     const a = makeChild('a', 'stack', 80, 60);

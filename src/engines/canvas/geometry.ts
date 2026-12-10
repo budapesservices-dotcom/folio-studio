@@ -399,6 +399,40 @@ function solveBoxResize(
   return { left, right, top, bottom, scaleX, scaleY, pivotX, pivotY };
 }
 
+function scaleResizeEffects(
+  node: DesignNode,
+  scaleX: number,
+  scaleY: number,
+): Pick<DesignNode, 'effects'> {
+  if (!node.effects) return {};
+  const averageScale = Math.sqrt(Math.max(0.000001, scaleX * scaleY));
+  return {
+    effects: node.effects.map((effect) => {
+      if (effect.type === 'drop-shadow' || effect.type === 'inner-shadow') {
+        return {
+          ...effect,
+          x: roundGeom(effect.x * scaleX),
+          y: roundGeom(effect.y * scaleY),
+          blur: roundGeom(effect.blur * averageScale),
+          ...(effect.spread !== undefined ? { spread: roundGeom(effect.spread * averageScale) } : {}),
+        };
+      }
+      return { ...effect, radius: roundGeom(effect.radius * averageScale) };
+    }),
+  };
+}
+
+function scaleBorderSides(sides: BorderSidesConfig | undefined, scale: number): BorderSidesConfig | undefined {
+  if (!sides) return sides;
+  const next: BorderSidesConfig = { ...sides };
+  for (const edge of ['top', 'right', 'bottom', 'left'] as const) {
+    const side = sides[edge];
+    if (!side || (side.widthUnit && side.widthUnit !== 'px')) continue;
+    next[edge] = { ...side, width: roundGeom(side.width * scale) };
+  }
+  return next;
+}
+
 function applySlotGeometryToNode(
   node: DesignNode,
   x: number,
@@ -406,45 +440,100 @@ function applySlotGeometryToNode(
   width: number,
   height: number,
   fontScale: number,
+  scaleX = fontScale,
+  scaleY = fontScale,
 ): DesignNode {
   if (node.type === 'text') {
     return {
-      ...node,
-      x,
-      y,
-      width,
-      height,
+      ...node, x, y, width, height,
+      ...scaleResizeEffects(node, scaleX, scaleY),
       style: {
         ...node.style,
         fontSize: Math.max(8, roundGeom(node.style.fontSize * fontScale)),
+        letterSpacing: node.style.letterSpacingUnit === 'em'
+          ? node.style.letterSpacing : roundGeom(node.style.letterSpacing * fontScale),
+        lineHeight: node.style.lineHeightUnit === 'px'
+          ? roundGeom(node.style.lineHeight * fontScale) : node.style.lineHeight,
       },
     };
   }
 
   if (node.type === 'rect' || node.type === 'frame') {
     return {
-      ...node,
-      x,
-      y,
-      width,
-      height,
+      ...node, x, y, width, height,
+      ...scaleResizeEffects(node, scaleX, scaleY),
       style: {
         ...node.style,
         radius: node.style.radius === undefined ? undefined : roundGeom(node.style.radius * fontScale),
-        strokeWidth: node.style.strokeWidth,
+        cornerRadii: node.style.cornerRadii
+          ? {
+              topLeft: roundGeom(node.style.cornerRadii.topLeft * fontScale),
+              topRight: roundGeom(node.style.cornerRadii.topRight * fontScale),
+              bottomRight: roundGeom(node.style.cornerRadii.bottomRight * fontScale),
+              bottomLeft: roundGeom(node.style.cornerRadii.bottomLeft * fontScale),
+            } : undefined,
+        strokeWidth: node.style.strokeWidthUnit && node.style.strokeWidthUnit !== 'px'
+          ? node.style.strokeWidth : roundGeom(node.style.strokeWidth * fontScale),
+        borderSides: scaleBorderSides(node.style.borderSides, fontScale),
       },
     };
   }
 
   if (node.type === 'ellipse') {
-    return { ...node, x, y, width, height, style: node.style };
+    return {
+      ...node, x, y, width, height,
+      ...scaleResizeEffects(node, scaleX, scaleY),
+      style: {
+        ...node.style,
+        strokeWidth: node.style.strokeWidth === undefined
+          ? undefined
+          : node.style.strokeWidthUnit && node.style.strokeWidthUnit !== 'px'
+            ? node.style.strokeWidth : roundGeom(node.style.strokeWidth * fontScale),
+        radius: node.style.radius === undefined ? undefined : roundGeom(node.style.radius * fontScale),
+        cornerRadii: node.style.cornerRadii
+          ? {
+              topLeft: roundGeom(node.style.cornerRadii.topLeft * fontScale),
+              topRight: roundGeom(node.style.cornerRadii.topRight * fontScale),
+              bottomRight: roundGeom(node.style.cornerRadii.bottomRight * fontScale),
+              bottomLeft: roundGeom(node.style.cornerRadii.bottomLeft * fontScale),
+            } : undefined,
+        borderSides: scaleBorderSides(node.style.borderSides, fontScale),
+      },
+    };
   }
 
   if (node.type === 'path') {
-    return scalePathNodeGeometry(node, x, y, width, height, undefined);
+    const scaled = scalePathNodeGeometry(node, x, y, width, height, undefined);
+    return {
+      ...scaled,
+      ...scaleResizeEffects(node, scaleX, scaleY),
+      style: { ...scaled.style, strokeWidth: roundGeom(node.style.strokeWidth * fontScale) },
+    };
   }
 
-  return { ...node, x, y, width, height };
+  if (node.type === 'image') {
+    return {
+      ...node, x, y, width, height,
+      ...scaleResizeEffects(node, scaleX, scaleY),
+      style: {
+        ...node.style,
+        radius: node.style.radius === undefined ? undefined : roundGeom(node.style.radius * fontScale),
+        strokeWidth: node.style.strokeWidth === undefined
+          ? undefined
+          : node.style.strokeWidthUnit && node.style.strokeWidthUnit !== 'px'
+            ? node.style.strokeWidth : roundGeom(node.style.strokeWidth * fontScale),
+        cornerRadii: node.style.cornerRadii
+          ? {
+              topLeft: roundGeom(node.style.cornerRadii.topLeft * fontScale),
+              topRight: roundGeom(node.style.cornerRadii.topRight * fontScale),
+              bottomRight: roundGeom(node.style.cornerRadii.bottomRight * fontScale),
+              bottomLeft: roundGeom(node.style.cornerRadii.bottomLeft * fontScale),
+            } : undefined,
+        borderSides: scaleBorderSides(node.style.borderSides, fontScale),
+      },
+    };
+  }
+  return { ...node, x, y, width, height, ...scaleResizeEffects(node, scaleX, scaleY) };
 }
 
 export function resizeNodes(
@@ -548,7 +637,7 @@ export function resizeNodes(
             ? solved.scaleY
             : Math.min(solved.scaleX, solved.scaleY);
 
-      return applySlotGeometryToNode(node, x, y, width, height, fontScale);
+      return applySlotGeometryToNode(node, x, y, width, height, fontScale, solved.scaleX, solved.scaleY);
     });
   }
 
@@ -572,7 +661,7 @@ export function resizeNodes(
     const y = roundGeom(solved.top + (node.y - bounds.y) * solved.scaleY);
     const width = roundGeom(Math.max(nodeMinW, node.width * solved.scaleX));
     const height = roundGeom(Math.max(nodeMinH, node.height * solved.scaleY));
-    return applySlotGeometryToNode(node, x, y, width, height, fontScale);
+    return applySlotGeometryToNode(node, x, y, width, height, fontScale, solved.scaleX, solved.scaleY);
   });
 }
 

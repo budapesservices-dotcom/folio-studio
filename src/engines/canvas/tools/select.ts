@@ -1,6 +1,6 @@
 import { expandSelectedLayerIds, getCanvasClickSelectionIds } from '../../../core/document/layers';
 import { classifyNodeChange } from '../../../core/document/nodeChanges';
-import type { DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
+import type { BorderSidesConfig, CssLengthValue, DesignNode, FrameNode, PathNode, RectNode } from '../../../core/document/types';
 import {
   applyMatrixToPoint,
   computeAncestorChainMatrix,
@@ -43,8 +43,9 @@ import {
   applyWorldDeltaToVisualOffset,
   resolveFlowChildVisualDragRoots,
 } from './freeformVisualDrag';
-import type { CanvasToolHandler, CanvasToolId, CanvasToolTransition } from './types';
+import type { CanvasToolContext, CanvasToolHandler, CanvasToolId, CanvasToolTransition, SelectTransformSession } from './types';
 import { getCanvasUnitsPerPixel, rectangleBounds } from './geometry';
+import { computeAutoLayoutNodes } from '../../layout/autoLayout';
 
 function computeAngleDeg(center: { x: number; y: number }, point: { x: number; y: number }): number {
   return (Math.atan2(point.y - center.y, point.x - center.x) * 180) / Math.PI;
@@ -117,6 +118,159 @@ function computeStarInnerRatioFromLocal(
   return Math.max(0.15, Math.min(0.9, Math.round(ratio * 100) / 100));
 }
 
+
+function roundResizeMetric(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function scalePxLength(value: CssLengthValue | undefined, factor: number): CssLengthValue | undefined {
+  if (!value || value.unit !== 'px') return value;
+  return { ...value, value: roundResizeMetric(value.value * factor) };
+}
+
+function scalePxTrackTemplate(value: string | undefined, factor: number): string | undefined {
+  if (!value) return value;
+  return value.replace(/(-?\d+(?:\.\d+)?)px\b/g, (_match, raw: string) =>
+    String(roundResizeMetric(Number(raw) * factor)) + 'px',
+  );
+}
+
+function scaleNodeResizeMetrics(node: DesignNode, scaleX: number, scaleY: number): DesignNode {
+  const layout = node.layout;
+  const rowDirection = layout?.direction === 'row' || layout?.direction === 'row-reverse';
+  const gapScale = layout?.mode === 'flex'
+    ? rowDirection ? scaleX : scaleY
+    : Math.sqrt(Math.max(0.000001, scaleX * scaleY));
+  const nextLayout = layout
+    ? {
+        ...layout,
+        gap: roundResizeMetric(layout.gap * gapScale),
+        padding: {
+          top: roundResizeMetric(layout.padding.top * scaleY),
+          right: roundResizeMetric(layout.padding.right * scaleX),
+          bottom: roundResizeMetric(layout.padding.bottom * scaleY),
+          left: roundResizeMetric(layout.padding.left * scaleX),
+        },
+        ...(Math.abs(scaleX - scaleY) > 0.0001 ? { paddingMode: 'per-side' as const } : {}),
+        ...(layout.mode !== 'none'
+          ? {
+              columnGap: roundResizeMetric((layout.columnGap ?? layout.gap) * scaleX),
+              rowGap: roundResizeMetric((layout.rowGap ?? layout.gap) * scaleY),
+            }
+          : {
+              ...(layout.columnGap !== undefined ? { columnGap: roundResizeMetric(layout.columnGap * scaleX) } : {}),
+              ...(layout.rowGap !== undefined ? { rowGap: roundResizeMetric(layout.rowGap * scaleY) } : {}),
+            }),
+        ...(layout.gridMinColumnWidth ? { gridMinColumnWidth: scalePxLength(layout.gridMinColumnWidth, scaleX) } : {}),
+        ...(layout.gridTemplateColumns ? { gridTemplateColumns: scalePxTrackTemplate(layout.gridTemplateColumns, scaleX) } : {}),
+        ...(layout.gridTemplateRows ? { gridTemplateRows: scalePxTrackTemplate(layout.gridTemplateRows, scaleY) } : {}),
+      }
+    : undefined;
+  const child = node.layoutChild;
+  const nextChild = child
+    ? {
+        ...child,
+        ...(child.widthValue ? { widthValue: scalePxLength(child.widthValue, scaleX) } : {}),
+        ...(child.heightValue ? { heightValue: scalePxLength(child.heightValue, scaleY) } : {}),
+        ...(child.minWidthValue ? { minWidthValue: scalePxLength(child.minWidthValue, scaleX) } : {}),
+        ...(child.maxWidthValue ? { maxWidthValue: scalePxLength(child.maxWidthValue, scaleX) } : {}),
+        ...(child.minHeightValue ? { minHeightValue: scalePxLength(child.minHeightValue, scaleY) } : {}),
+        ...(child.maxHeightValue ? { maxHeightValue: scalePxLength(child.maxHeightValue, scaleY) } : {}),
+        ...(child.minWidth !== undefined ? { minWidth: roundResizeMetric(child.minWidth * scaleX) } : {}),
+        ...(child.maxWidth !== undefined ? { maxWidth: roundResizeMetric(child.maxWidth * scaleX) } : {}),
+        ...(child.minHeight !== undefined ? { minHeight: roundResizeMetric(child.minHeight * scaleY) } : {}),
+        ...(child.maxHeight !== undefined ? { maxHeight: roundResizeMetric(child.maxHeight * scaleY) } : {}),
+        ...(child.inset
+          ? {
+              inset: {
+                ...child.inset,
+                ...(child.inset.left ? { left: scalePxLength(child.inset.left, scaleX) } : {}),
+                ...(child.inset.right ? { right: scalePxLength(child.inset.right, scaleX) } : {}),
+                ...(child.inset.top ? { top: scalePxLength(child.inset.top, scaleY) } : {}),
+                ...(child.inset.bottom ? { bottom: scalePxLength(child.inset.bottom, scaleY) } : {}),
+              },
+            }
+          : {}),
+      }
+    : undefined;
+  return {
+    ...node,
+    ...(nextLayout ? { layout: nextLayout } : {}),
+    ...(nextChild ? { layoutChild: nextChild } : {}),
+  };
+}
+
+function isResizeHierarchyContainer(node: DesignNode): boolean {
+  return node.type === 'frame' || node.type === 'group'
+    || ('isContainer' in node && node.isContainer === true);
+}
+
+function buildFrameResizeReflowPreview(
+  context: CanvasToolContext,
+  session: SelectTransformSession,
+  resizedNodes: readonly DesignNode[],
+  affectsWidth: boolean,
+  affectsHeight: boolean,
+): DesignNode[] {
+  const selectedIds = new Set(session.selectionIds ?? session.ids);
+  const originalById = new Map(session.nodes.map((node) => [node.id, node]));
+  const resizedById = new Map(resizedNodes.map((node) => [node.id, node]));
+  const selectedRoots = session.nodes.filter((node) => {
+    if (!selectedIds.has(node.id)) return false;
+    let parentId = node.parentId;
+    const visited = new Set<string>([node.id]);
+    while (parentId && !visited.has(parentId)) {
+      if (selectedIds.has(parentId)) return false;
+      visited.add(parentId);
+      parentId = originalById.get(parentId)?.parentId ?? null;
+    }
+    return true;
+  });
+  const scaleSource = selectedRoots.find(isResizeHierarchyContainer) ?? selectedRoots[0];
+  const originalScaleSource = scaleSource ? originalById.get(scaleSource.id) : undefined;
+  const resizedScaleSource = scaleSource ? resizedById.get(scaleSource.id) : undefined;
+  const scaleX = originalScaleSource && resizedScaleSource && originalScaleSource.width > 0
+    ? resizedScaleSource.width / originalScaleSource.width : 1;
+  const scaleY = originalScaleSource && resizedScaleSource && originalScaleSource.height > 0
+    ? resizedScaleSource.height / originalScaleSource.height : 1;
+
+  const adjusted = resizedNodes.map((raw) => {
+    const original = originalById.get(raw.id);
+    if (!original) return raw;
+    let node = scaleNodeResizeMetrics(raw, scaleX, scaleY);
+    if (!selectedIds.has(node.id) || !node.layoutChild) return node;
+    const widthChanged = affectsWidth && Math.abs(raw.width - original.width) > 0.01;
+    const heightChanged = affectsHeight && Math.abs(raw.height - original.height) > 0.01;
+    if (!widthChanged && !heightChanged) return node;
+    const nextChild = { ...node.layoutChild };
+    let mutated = false;
+    if (widthChanged) {
+      if (nextChild.widthValue !== undefined) { delete nextChild.widthValue; mutated = true; }
+      if (nextChild.widthMode && nextChild.widthMode !== 'fixed') { nextChild.widthMode = 'fixed'; mutated = true; }
+    }
+    if (heightChanged) {
+      if (nextChild.heightValue !== undefined) { delete nextChild.heightValue; mutated = true; }
+      if (nextChild.heightMode && nextChild.heightMode !== 'fixed') { nextChild.heightMode = 'fixed'; mutated = true; }
+    }
+    if (mutated) node = { ...node, layoutChild: nextChild };
+    return node;
+  });
+
+  const hierarchyRoots = selectedRoots.filter(isResizeHierarchyContainer);
+  if (!hierarchyRoots.length) return adjusted;
+  const adjustedById = new Map(adjusted.map((node) => [node.id, node]));
+  let workingNodes = context.canvasNodes.map((node) => adjustedById.get(node.id) ?? node);
+  for (const root of hierarchyRoots) {
+    workingNodes = computeAutoLayoutNodes(workingNodes, {
+      breakpoint: 'desktop',
+      tokens: context.designTokens,
+      onlyContainerId: root.id,
+    });
+  }
+  const solvedById = new Map(workingNodes.map((node) => [node.id, node]));
+  return adjusted.map((node) => solvedById.get(node.id) ?? node);
+}
+
 function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = false): CanvasToolHandler {
   const label = uniformScale ? 'Scale' : exactLayer ? 'Direct Selection' : 'Select';
   const shortcut = uniformScale ? 'K' : exactLayer ? 'A' : 'V';
@@ -147,11 +301,20 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
     isUniformScale: boolean,
   ): DesignNode[] => {
     const selectedSet = new Set(selectedIds);
-    if (skipExpansion) {
-      return selectableNodes.filter((node) => selectedSet.has(node.id));
-    }
     const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
     const selectableIdSet = new Set(selectableNodes.map((node) => node.id));
+    if (skipExpansion) {
+      const directNodes = selectableNodes.filter((node) => selectedSet.has(node.id));
+      const frameDescendantIds = new Set<string>();
+      for (const node of directNodes) {
+        if (node.type === 'frame' || ('isContainer' in node && node.isContainer === true)) {
+          for (const descendantId of expandSelectedLayerIds(canvasNodes, [node.id])) frameDescendantIds.add(descendantId);
+        }
+      }
+      return canvasNodes.filter((node) =>
+        selectedSet.has(node.id) ? selectableIdSet.has(node.id) : frameDescendantIds.has(node.id),
+      );
+    }
     // V2.3 Composition Scale (Scale Tool `K`): scale ONLY top-most selected roots via
     // persistent `scaleX`/`scaleY` so descendants inherit hierarchically without double-scaling
     // and without mutating child slots, typography, gap/padding, or master Components.
@@ -174,21 +337,25 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       );
     }
     const scopeIds = new Set<string>(selectedIds);
+    const frameDescendantIds = new Set<string>();
     for (const id of selectedIds) {
       const node = nodeById.get(id);
       if (!node) continue;
-      // Logical Group containers resize their descendants together; regular and Auto-Layout
-      // Frames resize their own container bounds without warping child typography/shapes.
-      if (node.type === 'group') {
+      if (node.type === 'frame' || ('isContainer' in node && node.isContainer === true)) {
         for (const descendantId of expandSelectedLayerIds(canvasNodes, [id])) {
           scopeIds.add(descendantId);
+          frameDescendantIds.add(descendantId);
         }
+      } else if (node.type === 'group') {
+        for (const descendantId of expandSelectedLayerIds(canvasNodes, [id])) scopeIds.add(descendantId);
       }
     }
     return canvasNodes.filter(
       (node) =>
         scopeIds.has(node.id)
-        && (selectedSet.has(node.id) ? selectableIdSet.has(node.id) : !node.locked),
+        && (selectedSet.has(node.id)
+          ? selectableIdSet.has(node.id)
+          : frameDescendantIds.has(node.id) || !node.locked),
     );
   };
 
@@ -866,7 +1033,10 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           session.handle === 'ne' ||
           session.handle === 'se' ||
           session.handle === 'sw';
-        const nodeLocksAspect = session.nodes.some((node) => Boolean(node.aspectRatioLocked));
+        const selectedResizeIds = new Set(session.selectionIds ?? session.ids);
+        const nodeLocksAspect = session.nodes.some(
+          (node) => selectedResizeIds.has(node.id) && Boolean(node.aspectRatioLocked),
+        );
         const lockAspect = isCorner || Boolean(session.uniformScale) || event.shiftKey || nodeLocksAspect;
         const snappedResize = solveResizeSnap({
           bounds: session.bounds,
@@ -932,36 +1102,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const affectsHeight = session.handle !== 'e' && session.handle !== 'w';
         const previewNodes = session.uniformScale
           ? resizedRaw
-          : resizedRaw.map((node, index) => {
-              const orig = session.nodes[index];
-              if (!node.layoutChild || !orig) return node;
-              const widthChanged = affectsWidth && Math.abs(node.width - orig.width) > 0.01;
-              const heightChanged = affectsHeight && Math.abs(node.height - orig.height) > 0.01;
-              if (!widthChanged && !heightChanged) return node;
-              const nextChild = { ...node.layoutChild };
-              let mutated = false;
-              if (widthChanged) {
-                if (nextChild.widthValue !== undefined) {
-                  delete nextChild.widthValue;
-                  mutated = true;
-                }
-                if (nextChild.widthMode && nextChild.widthMode !== 'fixed') {
-                  nextChild.widthMode = 'fixed';
-                  mutated = true;
-                }
-              }
-              if (heightChanged) {
-                if (nextChild.heightValue !== undefined) {
-                  delete nextChild.heightValue;
-                  mutated = true;
-                }
-                if (nextChild.heightMode && nextChild.heightMode !== 'fixed') {
-                  nextChild.heightMode = 'fixed';
-                  mutated = true;
-                }
-              }
-              return mutated ? { ...node, layoutChild: nextChild } : node;
-            });
+          : buildFrameResizeReflowPreview(context, session, resizedRaw, affectsWidth, affectsHeight);
         const previewMap = new Map(nodeById);
         for (const p of previewNodes) previewMap.set(p.id, p);
         const nextBounds = getVisualSelectionBounds(previewNodes, previewMap) ?? getBounds(previewNodes);
