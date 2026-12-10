@@ -147,6 +147,44 @@ describe('Unified Snapping Engine — Accuracy', () => {
   });
 
 
+  it('finds sibling alignment targets after a large inherited Frame offset and scale', () => {
+    const frame = {
+      ...createFrameNode(100, 100, 400, 300),
+      id: 'offset-frame',
+      scaleX: 2,
+      scaleY: 1.5,
+      visualOffset: { x: 800, y: -8 },
+    };
+    const target = makeRect('offset-target', 220, 150, 40, 40, { parentId: frame.id });
+    const moving = makeRect('offset-moving', 150, 150, 40, 40, { parentId: frame.id });
+    const nodes = [frame, target, moving];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const spatialIndex = buildSpatialIndexForNodes(nodes);
+    const targetBounds = getNodeWorldGeometry(target, nodeById).worldBounds;
+    const movingBounds = getNodeWorldGeometry(moving, nodeById).worldBounds;
+
+    expect(targetBounds.x).toBeCloseTo(940, 2);
+    expect(movingBounds.x + movingBounds.width).toBeCloseTo(880, 2);
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 56,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 2400, height: 1200 },
+      spatialIndex,
+      nodeById,
+      layerStates: getEffectiveLayerStates(nodes),
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(movingBounds.x + result.dx + movingBounds.width).toBeCloseTo(targetBounds.x, 2);
+    expect(result.guides.some((guide) =>
+      guide.axis === 'x' && guide.kind === 'alignment' && guide.position === targetBounds.x,
+    )).toBe(true);
+  });
+
   it('snaps edge-to-edge cleanly without sub-pixel gap', () => {
     const moving = makeRect('moving', 50, 100, 100, 80);
     const target = makeRect('target', 250, 100, 100, 80);
