@@ -1,0 +1,682 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildLivePreviewStateMachineScript,
+  buildReactStateMachineHookSource,
+  compilePageStateMachinesPayload,
+} from '../src/engines/animation';
+import {
+  STATE_MACHINE_SCHEMA_VERSION,
+  type AnimationClip,
+  type AnimationStateMachine,
+  type ComponentDefinition,
+  type ComponentInstanceNode,
+  type FolioProject,
+  type LogicGraph,
+} from '../src/core/document/types';
+import {
+  createEmptyDocument,
+  createInitialProject,
+  createRectNode,
+} from '../src/core/document/factory';
+import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
+import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
+import {
+  buildLivePreviewLogicScript,
+  buildReactPageLogicPlan,
+  createPrototypeRuntime,
+  getLogicNodeDefinition,
+  NODE_RUNTIME_PARITY_MATRIX,
+  RUNTIME_FEATURE_PARITY_MATRIX,
+} from '../src/engines/prototype';
+import { validateLogicGraphSemantics } from '../src/engines/prototype/validator';
+
+interface MockDomElement {
+  readonly id: string;
+  readonly style: Record<string, string>;
+  readonly classList: {
+    add: (...cls: string[]) => void;
+    remove: (...cls: string[]) => void;
+    contains: (cls: string) => boolean;
+  };
+  getAttribute: (name: string) => string | null;
+  querySelector: (selector: string) => null;
+}
+
+function createMockElement(id: string): MockDomElement {
+  const classes = new Set<string>();
+  return {
+    id,
+    style: {},
+    classList: {
+      add: (...cls: string[]) => cls.forEach((c) => classes.add(c)),
+      remove: (...cls: string[]) => cls.forEach((c) => classes.delete(c)),
+      contains: (cls: string) => classes.has(cls),
+    },
+    getAttribute: (name: string) => (name === 'data-folio-id' ? id : null),
+    querySelector: () => null,
+  };
+}
+
+function runScriptInMockDom(script: string, nodeIds: readonly string[]) {
+  const elements = new Map<string, MockDomElement>();
+  for (const id of nodeIds) {
+    elements.set(id, createMockElement(id));
+  }
+  const messageListeners: Array<(evt: { data: unknown }) => void> = [];
+  const postedToParent: unknown[] = [];
+
+  const mockDocument = {
+    documentElement: createMockElement('__doc__'),
+    querySelector: (selector: string) => {
+      const m = /^\[data-folio-id="([^"]+)"\]$/.exec(selector);
+      if (!m) return null;
+      return elements.get(m[1]) ?? null;
+    },
+    querySelectorAll: (selector: string) => {
+      if (selector === '[data-folio-id]') {
+        return Array.from(elements.values());
+      }
+      const m = /^\[data-folio-id="([^"]+)"\]$/.exec(selector);
+      if (!m) return [];
+      const el = elements.get(m[1]);
+      return el ? [el] : [];
+    },
+  };
+
+  const mockWindow: Record<string, unknown> = {
+    document: mockDocument,
+    addEventListener: (type: string, fn: (evt: { data: unknown }) => void) => {
+      if (type === 'message') messageListeners.push(fn);
+    },
+    removeEventListener: (type: string, fn: (evt: { data: unknown }) => void) => {
+      if (type === 'message') {
+        const idx = messageListeners.indexOf(fn);
+        if (idx >= 0) messageListeners.splice(idx, 1);
+      }
+    },
+    parent: {
+      postMessage: (msg: unknown) => {
+        postedToParent.push(msg);
+      },
+    },
+    matchMedia: () => ({ matches: false }),
+  };
+  mockWindow.window = mockWindow;
+
+  // Execute the emitted CSP-safe browser script against our isolated mock window/document
+  const runner = new Function('window', 'document', script);
+  runner(mockWindow, mockDocument);
+
+  return {
+    elements,
+    postedToParent,
+    api: mockWindow.__FOLIO_SM__ as {
+      dispatch: (cmd: Record<string, unknown>) => boolean;
+      setParameter: (
+        machineId: string,
+        parameterId: string,
+        value: boolean | number,
+        instanceId?: string,
+      ) => boolean;
+      fireTrigger: (machineId: string, parameterId: string, instanceId?: string) => boolean;
+      reset: (machineId?: string, instanceId?: string) => boolean;
+      step: (dtMs: number) => void;
+      getSnapshots: () => Array<{
+        scopeKey: string;
+        machineId: string;
+        instanceId: string | null;
+        activeStateId: string;
+        activeStateName: string;
+        exited: boolean;
+        transition: { fromStateId: string; toStateId: string; progress: number } | null;
+        parameters: Array<{ id: string; name: string; type: string; value: unknown }>;
+      }>;
+    },
+    sendParentMessage: (data: unknown) => {
+      for (const fn of messageListeners) {
+        fn({ data });
+      }
+    },
+  };
+}
+
+function buildTestProjectWithPageAndComponentStateMachines(): {
+  project: FolioProject;
+  pageId: string;
+  heroBoxId: string;
+  pageSmId: string;
+  compSmId: string;
+  instAId: string;
+  instBId: string;
+  compChildId: string;
+} {
+  const baseProject = createInitialProject('State Machine E2E Studio');
+  const page = baseProject.pages[0];
+
+  const NOW_ISO = '2026-12-01T00:00:00.000Z';
+
+  const heroBox = {
+    ...createRectNode(0),
+    id: 'hero-box',
+    name: 'Hero Box',
+    x: 100,
+    y: 80,
+    width: 200,
+    height: 120,
+    opacity: 1,
+    style: { fill: '#2563EB', stroke: 'transparent', strokeWidth: 0, radius: 12 },
+  };
+
+  const clipIdle: AnimationClip = {
+    id: 'clip-idle',
+    name: 'Idle Clip',
+    pageId: page.id,
+    durationMs: 1000,
+    loop: true,
+    autoplay: false,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+    tracks: [
+      {
+        id: 'tr-idle-x',
+        targetNodeId: heroBox.id,
+        property: 'x',
+        keyframes: [{ id: 'kf-ix-0', timeMs: 0, value: 100, easing: 'linear' }],
+      },
+      {
+        id: 'tr-idle-op',
+        targetNodeId: heroBox.id,
+        property: 'opacity',
+        keyframes: [{ id: 'kf-iop-0', timeMs: 0, value: 1, easing: 'linear' }],
+      },
+    ],
+  };
+
+  const clipActive: AnimationClip = {
+    id: 'clip-active',
+    name: 'Active Clip',
+    pageId: page.id,
+    durationMs: 1000,
+    loop: false,
+    autoplay: false,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+    tracks: [
+      {
+        id: 'tr-act-x',
+        targetNodeId: heroBox.id,
+        property: 'x',
+        keyframes: [{ id: 'kf-ax-0', timeMs: 0, value: 300, easing: 'linear' }],
+      },
+      {
+        id: 'tr-act-op',
+        targetNodeId: heroBox.id,
+        property: 'opacity',
+        keyframes: [{ id: 'kf-aop-0', timeMs: 0, value: 0.4, easing: 'linear' }],
+      },
+    ],
+  };
+
+  const pageSm: AnimationStateMachine = {
+    id: 'sm-page-hero',
+    schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+    name: 'Hero Controller',
+    pageId: page.id,
+    enabled: true,
+    exitBehavior: 'hold-last-pose',
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+    parameters: [
+      { id: 'p-open', name: 'isOpen', type: 'boolean', defaultValue: false },
+      { id: 'p-speed', name: 'speed', type: 'number', defaultValue: 0, min: 0, max: 10 },
+      { id: 'p-burst', name: 'burst', type: 'trigger' },
+    ],
+    states: [
+      { id: 'st-idle', name: 'Idle', clipId: clipIdle.id, playbackMode: 'loop', speed: 1 },
+      { id: 'st-active', name: 'Active', clipId: clipActive.id, playbackMode: 'hold', speed: 1 },
+    ],
+    defaultStateId: 'st-idle',
+    transitions: [
+      {
+        id: 'tr-open',
+        fromStateId: 'st-idle',
+        toStateId: 'st-active',
+        conditions: [{ id: 'c-open', parameterId: 'p-open', op: 'isTrue' }],
+        durationMs: 200,
+        easing: 'linear',
+        hasExitTime: false,
+        priority: 10,
+        interruptionPolicy: 'any',
+      },
+      {
+        id: 'tr-close',
+        fromStateId: 'st-active',
+        toStateId: 'st-idle',
+        conditions: [{ id: 'c-close', parameterId: 'p-open', op: 'isFalse' }],
+        durationMs: 0,
+        easing: 'linear',
+        hasExitTime: false,
+        priority: 10,
+        interruptionPolicy: 'any',
+      },
+    ],
+  };
+
+  const badgeRect = {
+    ...createRectNode(1),
+    id: 'badge-rect',
+    name: 'Badge Rect',
+    x: 0,
+    y: 0,
+    width: 80,
+    height: 40,
+    opacity: 1,
+    style: { fill: '#10B981', stroke: 'transparent', strokeWidth: 0, radius: 8 },
+  };
+
+  const compOffClip: AnimationClip = {
+    id: 'clip-badge-off',
+    name: 'Badge Off',
+    pageId: 'component',
+    durationMs: 500,
+    loop: false,
+    autoplay: false,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+    tracks: [
+      {
+        id: 'tr-boff-op',
+        targetNodeId: badgeRect.id,
+        property: 'opacity',
+        keyframes: [{ id: 'kf-boff-0', timeMs: 0, value: 0.5, easing: 'linear' }],
+      },
+    ],
+  };
+
+  const compOnClip: AnimationClip = {
+    id: 'clip-badge-on',
+    name: 'Badge On',
+    pageId: 'component',
+    durationMs: 500,
+    loop: false,
+    autoplay: false,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+    tracks: [
+      {
+        id: 'tr-bon-op',
+        targetNodeId: badgeRect.id,
+        property: 'opacity',
+        keyframes: [{ id: 'kf-bon-0', timeMs: 0, value: 1, easing: 'linear' }],
+      },
+    ],
+  };
+
+  const compSm: AnimationStateMachine = {
+    id: 'sm-comp-badge',
+    schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+    name: 'Badge Toggle',
+    pageId: 'component',
+    enabled: true,
+    exitBehavior: 'hold-last-pose',
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+    parameters: [{ id: 'cp-lit', name: 'lit', type: 'boolean', defaultValue: false }],
+    states: [
+      { id: 'cst-off', name: 'Off', clipId: compOffClip.id, playbackMode: 'hold', speed: 1 },
+      { id: 'cst-on', name: 'On', clipId: compOnClip.id, playbackMode: 'hold', speed: 1 },
+    ],
+    defaultStateId: 'cst-off',
+    transitions: [
+      {
+        id: 'ctr-on',
+        fromStateId: 'cst-off',
+        toStateId: 'cst-on',
+        conditions: [{ id: 'cc-on', parameterId: 'cp-lit', op: 'isTrue' }],
+        durationMs: 0,
+        easing: 'linear',
+        hasExitTime: false,
+        priority: 5,
+        interruptionPolicy: 'any',
+      },
+      {
+        id: 'ctr-off',
+        fromStateId: 'cst-on',
+        toStateId: 'cst-off',
+        conditions: [{ id: 'cc-off', parameterId: 'cp-lit', op: 'isFalse' }],
+        durationMs: 0,
+        easing: 'linear',
+        hasExitTime: false,
+        priority: 5,
+        interruptionPolicy: 'any',
+      },
+    ],
+  };
+
+  const badgeComp: ComponentDefinition = {
+    id: 'comp-badge',
+    name: 'Interactive Badge',
+    scope: 'global',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    document: {
+      ...createEmptyDocument('Badge Doc'),
+      width: 80,
+      height: 40,
+      nodes: [badgeRect],
+    },
+    animations: [compOffClip, compOnClip],
+    stateMachines: [compSm],
+  };
+
+  const instA: ComponentInstanceNode = {
+    id: 'inst-badge-a',
+    type: 'component-instance',
+    name: 'Badge A',
+    parentId: null,
+    componentId: badgeComp.id,
+    x: 40,
+    y: 240,
+    width: 80,
+    height: 40,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    onCanvas: true,
+    overrides: {},
+  };
+
+  const instB: ComponentInstanceNode = {
+    id: 'inst-badge-b',
+    type: 'component-instance',
+    name: 'Badge B',
+    parentId: null,
+    componentId: badgeComp.id,
+    x: 160,
+    y: 240,
+    width: 80,
+    height: 40,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    onCanvas: true,
+    overrides: {},
+  };
+
+  const updatedPage = {
+    ...page,
+    document: {
+      ...page.document,
+      nodes: [heroBox, instA, instB],
+    },
+  };
+
+  const project: FolioProject = {
+    ...baseProject,
+    pages: [updatedPage],
+    components: [badgeComp],
+    animations: [clipIdle, clipActive],
+    stateMachines: [pageSm],
+  };
+
+  return {
+    project,
+    pageId: updatedPage.id,
+    heroBoxId: heroBox.id,
+    pageSmId: pageSm.id,
+    compSmId: compSm.id,
+    instAId: instA.id,
+    instBId: instB.id,
+    compChildId: badgeRect.id,
+  };
+}
+
+describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bridge', () => {
+  it('compiles Page State Machines + isolated per-instance Component State Machines', () => {
+    const { project, pageSmId, compSmId, instAId, instBId, compChildId } =
+      buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+
+    const payload = compilePageStateMachinesPayload(project, page);
+    expect(payload).toHaveLength(3);
+
+    const pageEntry = payload.find((m) => m.scopeKind === 'page');
+    expect(pageEntry).toBeDefined();
+    expect(pageEntry!.machineId).toBe(pageSmId);
+    expect(pageEntry!.instanceId).toBeNull();
+
+    const compEntries = payload.filter((m) => m.scopeKind === 'component-instance');
+    expect(compEntries).toHaveLength(2);
+    const entryA = compEntries.find((m) => m.instanceId === instAId);
+    const entryB = compEntries.find((m) => m.instanceId === instBId);
+    expect(entryA).toBeDefined();
+    expect(entryB).toBeDefined();
+    expect(entryA!.machineId).toBe(compSmId);
+    expect(entryB!.machineId).toBe(compSmId);
+    expect(entryA!.scopeKey).not.toBe(entryB!.scopeKey);
+    expect(entryA!.baseNodes[`${instAId}__${compChildId}`]).toBeDefined();
+    expect(entryB!.baseNodes[`${instBId}__${compChildId}`]).toBeDefined();
+  });
+
+  it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
+    const { project, heroBoxId, pageSmId, compSmId, instAId, instBId, compChildId } =
+      buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+
+    const script = buildLivePreviewStateMachineScript(project, page);
+    expect(script).toBeTruthy();
+    expect(script!).not.toContain('eval(');
+    expect(script!).not.toContain('new Function(');
+
+    const dom = runScriptInMockDom(script!, [
+      heroBoxId,
+      `${instAId}__${compChildId}`,
+      `${instBId}__${compChildId}`,
+    ]);
+
+    // Initial pose applied immediately (x=100 === base.x -> transform 'none', opacity '1')
+    expect(dom.elements.get(heroBoxId)?.style.transform).toBe('none');
+    expect(dom.elements.get(heroBoxId)?.style.opacity).toBe('1');
+    expect(dom.elements.get(`${instAId}__${compChildId}`)?.style.opacity).toBe('0.5');
+    expect(dom.elements.get(`${instBId}__${compChildId}`)?.style.opacity).toBe('0.5');
+
+    // Trigger 200ms linear cross-fade from x=100,op=1 -> x=300,op=0.4
+    expect(dom.api.setParameter(pageSmId, 'p-open', true)).toBe(true);
+    dom.api.step(100);
+    const midSnap = dom.api.getSnapshots().find((s) => s.machineId === pageSmId);
+    expect(midSnap?.transition).not.toBeNull();
+    expect(Math.round(midSnap!.transition!.progress * 100)).toBe(50);
+    expect(dom.elements.get(heroBoxId)?.style.transform).toBe('translate(100px, 0px)');
+    expect(dom.elements.get(heroBoxId)?.style.opacity).toBe('0.7');
+
+    // Finish transition
+    dom.api.step(100);
+    const doneSnap = dom.api.getSnapshots().find((s) => s.machineId === pageSmId);
+    expect(doneSnap?.activeStateId).toBe('st-active');
+    expect(doneSnap?.transition).toBeNull();
+    expect(dom.elements.get(heroBoxId)?.style.transform).toBe('translate(200px, 0px)');
+    expect(dom.elements.get(heroBoxId)?.style.opacity).toBe('0.4');
+
+    // Component instance isolation: turning ON Instance A MUST NOT affect Instance B
+    expect(dom.api.setParameter(compSmId, 'cp-lit', true, instAId)).toBe(true);
+    dom.api.step(16);
+    expect(dom.elements.get(`${instAId}__${compChildId}`)?.style.opacity).toBe('1');
+    expect(dom.elements.get(`${instBId}__${compChildId}`)?.style.opacity).toBe('0.5');
+
+    // Parent postMessage HUD dispatch -> toggle Page SM back to false
+    dom.sendParentMessage({
+      type: 'folio:sm-dispatch',
+      payload: { scopeKey: `page:${pageSmId}`, action: 'set-param', parameterId: 'p-open', value: 'toggle' },
+    });
+    dom.api.step(16);
+    const backSnap = dom.api.getSnapshots().find((s) => s.machineId === pageSmId);
+    expect(backSnap?.activeStateId).toBe('st-idle');
+    expect(dom.elements.get(heroBoxId)?.style.transform).toBe('none');
+    expect(
+      dom.postedToParent.some((msg) => (msg as { type?: string })?.type === 'folio:sm-snapshots'),
+    ).toBe(true);
+  });
+
+  it('emits State Machine runtime in Live Preview HTML and React TSX only when enabled', () => {
+    const { project } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+
+    const html = buildLivePreviewHtml(project, { pageId: page.id });
+    expect(html).toContain('window.__FOLIO_SM__');
+
+    const reactFiles = compileReactProjectFiles(project, page.id);
+    const hookFile = reactFiles.find((f) => f.path === 'src/motion/useFolioStateMachine.ts');
+    expect(hookFile).toBeDefined();
+    expect(hookFile!.content).toContain('export function useFolioStateMachine');
+
+    const pageFile = reactFiles.find((f) => f.path.startsWith('src/pages/') && f.path.endsWith('.tsx'));
+    expect(pageFile).toBeDefined();
+    expect(pageFile!.content).toContain('useFolioStateMachine(FOLIO_STATE_MACHINES)');
+
+    // Clean project without State Machines must NOT emit State Machine runtime or hook file
+    const cleanProject = createInitialProject('Empty Clean');
+    const cleanPage = cleanProject.pages[0];
+    expect(buildLivePreviewStateMachineScript(cleanProject, cleanPage)).toBeNull();
+    expect(buildLivePreviewHtml(cleanProject, { pageId: cleanPage.id })).not.toContain('window.__FOLIO_SM__');
+    const cleanReactFiles = compileReactProjectFiles(cleanProject, cleanPage.id);
+    expect(cleanReactFiles.some((f) => f.path === 'src/motion/useFolioStateMachine.ts')).toBe(false);
+    expect(buildReactStateMachineHookSource()).toContain('FolioCompiledStateMachine');
+  });
+
+  it('bridges Node Logic action.media-animation (state-machine) across Catalog, Validator, Headless Runtime, Live Preview, and React TSX', () => {
+    const { project, pageId, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+
+    // 1. Catalog exposes value input port and stateMachine defaultData
+    const def = getLogicNodeDefinition('action.media-animation');
+    expect(def).toBeDefined();
+    expect(def!.ports.some((p) => p.id === 'value' && p.direction === 'in')).toBe(true);
+    expect(def!.defaultData.stateMachineAction).toBe('set-param');
+
+    // 2. Valid graph: clicking Hero Box toggles Page State Machine parameter `p-open`
+    const validGraph: LogicGraph = {
+      id: 'graph-sm-bridge',
+      name: 'SM Bridge Graph',
+      scope: 'page',
+      targetId: pageId,
+      nodes: [
+        {
+          id: 'n-click',
+          type: 'event.on-click',
+          x: 0,
+          y: 0,
+          data: { targetNodeId: heroBoxId },
+        },
+        {
+          id: 'n-sm',
+          type: 'action.media-animation',
+          x: 240,
+          y: 0,
+          data: {
+            targetKind: 'state-machine',
+            stateMachineId: pageSmId,
+            stateMachineAction: 'set-param',
+            stateMachineParameterId: 'p-open',
+            stateMachineValue: 'toggle',
+          },
+        },
+      ],
+      connections: [
+        {
+          id: 'c1',
+          sourceNodeId: 'n-click',
+          sourcePortId: 'exec',
+          targetNodeId: 'n-sm',
+          targetPortId: 'exec',
+        },
+      ],
+      variables: [],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+
+    const projectWithLogic: FolioProject = {
+      ...project,
+      logicGraphs: [validGraph],
+    };
+
+    // Validator passes on valid reference
+    const validReport = validateLogicGraphSemantics(validGraph, projectWithLogic);
+    expect(validReport.ok).toBe(true);
+
+    // Validator catches missing machine
+    const brokenGraph: LogicGraph = {
+      ...validGraph,
+      nodes: [
+        validGraph.nodes[0],
+        {
+          ...validGraph.nodes[1],
+          data: {
+            targetKind: 'state-machine',
+            stateMachineId: 'nonexistent-sm',
+            stateMachineAction: 'set-param',
+            stateMachineParameterId: 'p-open',
+          },
+        },
+      ],
+    };
+    const brokenReport = validateLogicGraphSemantics(brokenGraph, projectWithLogic);
+    expect(brokenReport.ok).toBe(false);
+    expect(brokenReport.errors.some((e) => e.code === 'MISSING_STATE_MACHINE')).toBe(true);
+
+    // Validator catches missing parameter
+    const missingParamGraph: LogicGraph = {
+      ...validGraph,
+      nodes: [
+        validGraph.nodes[0],
+        {
+          ...validGraph.nodes[1],
+          data: {
+            targetKind: 'state-machine',
+            stateMachineId: pageSmId,
+            stateMachineAction: 'set-param',
+            stateMachineParameterId: 'nonexistent-param',
+          },
+        },
+      ],
+    };
+    const missingParamReport = validateLogicGraphSemantics(missingParamGraph, projectWithLogic);
+    expect(missingParamReport.ok).toBe(false);
+    expect(missingParamReport.errors.some((e) => e.code === 'MISSING_STATE_MACHINE_PARAMETER')).toBe(true);
+
+    // 3. Headless Prototype Runtime records typed stateMachineCommands
+    const runtime = createPrototypeRuntime(projectWithLogic, { pageId });
+    runtime.mount();
+    const snap = runtime.dispatchNodeEvent(heroBoxId, 'click');
+    expect(snap.stateMachineCommands).toHaveLength(1);
+    expect(snap.stateMachineCommands?.[0]).toMatchObject({
+      machineId: pageSmId,
+      parameterId: 'p-open',
+      action: 'set-param',
+      value: 'toggle',
+    });
+
+    // 4. Live Preview logic script & HTML ordering (State Machine initializes BEFORE Node Logic)
+    const logicScript = buildLivePreviewLogicScript(projectWithLogic, projectWithLogic.pages[0]);
+    expect(logicScript).toContain('window.__FOLIO_SM__.dispatch');
+    const previewHtml = buildLivePreviewHtml(projectWithLogic, { pageId });
+    const smIndex = previewHtml.indexOf('window.__FOLIO_SM__ =');
+    const logicDispatchIndex = previewHtml.indexOf('window.__FOLIO_SM__.dispatch');
+    expect(smIndex).toBeGreaterThan(0);
+    expect(logicDispatchIndex).toBeGreaterThan(smIndex);
+
+    // 5. React logic plan emits typed window.__FOLIO_SM__ dispatch
+    const reactPlan = buildReactPageLogicPlan(projectWithLogic, projectWithLogic.pages[0]);
+    expect(reactPlan.hookLines.join('\n')).toContain('__FOLIO_SM__');
+
+    // 6. Runtime parity matrix honestly reports full parity for motion.state-machine
+    const smParity = RUNTIME_FEATURE_PARITY_MATRIX.find((e) => e.feature === 'motion.state-machine');
+    expect(smParity).toBeDefined();
+    expect(smParity!.headless).toBe('full');
+    expect(smParity!.livePreview).toBe('full');
+    expect(smParity!.reactCodegen).toBe('full');
+    const actionParity = NODE_RUNTIME_PARITY_MATRIX.find((e) => e.type === 'action.media-animation');
+    expect(actionParity?.notes).toContain('State Machine');
+  });
+});

@@ -1,0 +1,259 @@
+/* Accessible Component Canvas recovery dialog and distinct buffer durability status. */
+.component-deletion-modal-host {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  isolation: isolate;
+}
+.component-deletion-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 9, 15, .78);
+  backdrop-filter: blur(3px);
+  pointer-events: auto;
+}
+.component-deletion-dialog {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  width: min(460px, 100%);
+  max-height: min(90vh, 620px);
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid #514d70;
+  border-radius: 12px;
+  color: #e7e8f0;
+  background: #202331;
+  box-shadow: 0 24px 80px #000b;
+}
+.component-deletion-dialog h2 {
+  margin: 0;
+  color: #f0efff;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.component-deletion-dialog p {
+  margin: 0;
+  color: #b3bac8;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.component-deletion-dialog .component-recovery-action {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #4b5060;
+  border-radius: 6px;
+  color: #e5e6f0;
+  background: #292e3d;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms ease;
+}
+.component-deletion-dialog .component-recovery-action:hover:not(:disabled) {
+  border-color: #8f84d9;
+  background: #34324e;
+}
+.component-deletion-dialog .component-recovery-action-primary {
+  border-color: #6b61c9;
+  background: #363063;
+  color: #f4f2ff;
+  font-weight: 600;
+}
+.component-deletion-dialog .component-recovery-action-primary:hover:not(:disabled) {
+  border-color: #9b90f2;
+  background: #443c7a;
+}
+.component-deletion-dialog .component-recovery-action-danger {
+  border-color: #7c3b46;
+  background: rgba(113, 49, 59, 0.34);
+  color: #ffd4d4;
+}
+.component-deletion-dialog .component-recovery-action-danger:hover:not(:disabled) {
+  border-color: #b45362;
+  background: rgba(145, 55, 69, 0.52);
+  color: #fff0f0;
+}
+.component-deletion-dialog button:focus-visible {
+  outline: 2px solid #c0b7ff;
+  outline-offset: 3px;
+}
+.component-deletion-dialog button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+.component-deletion-progress {
+  color: #c9c3ff;
+  font-size: 11px;
+}
+.component-buffer-save {
+  display: flex !important;
+  align-items: center;
+  gap: 7px !important;
+  max-width: 42vw;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 9.5px;
+  letter-spacing: 0;
+}
+.component-buffer-save-error {
+  overflow: hidden;
+  max-width: 220px;
+  color: #ffaaa8;
+  text-overflow: ellipsis;
+}
+.component-buffer-save button {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid #57516f;
+  border-radius: 4px;
+  color: #ded8ff;
+  background: #29263b;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+.component-buffer-save button:focus-visible {
+  outline: 2px solid #c0b7ff;
+  outline-offset: 2px;
+}
+.component-save-error > span:first-child { color: #ffaaa8; }
+
+/* Closed racks are visually translated away and must never intercept input. */
+.component-rack-panel:not(.is-open),
+.pages-rack-panel:not(.is-open),
+.tokens-rack-panel:not(.is-open) {
+  pointer-events: none;
+}
+
+/* Workspace Preferences V1 recovery and legacy migration confirmation. */
+.workspace-preferences-recovery {
+  position: fixed;
+  top: 68px;
+  left: 50%;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(720px, calc(100vw - 24px));
+  padding: 12px 14px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  border-radius: 10px;
+  background: rgba(20, 27, 39, 0.97);
+  color: #e2e8f0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(12px);
+}
+.workspace-preferences-recovery-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.workspace-preferences-recovery-copy strong {
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+}
+.workspace-preferences-recovery-copy span {
+  color: #cbd5e1;
+}
+.workspace-preferences-recovery button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  border-radius: 6px;
+  background: #334155;
+  color: #f8fafc;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.workspace-preferences-recovery button:hover {
+  background: #475569;
+}
+@media (max-width: 560px) {
+  .workspace-preferences-recovery {
+    top: 66px;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .workspace-preferences-recovery button {
+    align-self: flex-start;
+  }
+}
+
+/* Explicit project import validation error alert (e.g. MAX_PROJECT_SIZE exceeded). */
+.project-import-error {
+  position: fixed;
+  top: 68px;
+  left: 50%;
+  z-index: 1510;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: min(720px, calc(100vw - 24px));
+  padding: 12px 14px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(248, 113, 113, 0.48);
+  border-radius: 10px;
+  background: rgba(38, 16, 24, 0.97);
+  color: #ffe4e6;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(12px);
+}
+.project-import-error-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.project-import-error-copy strong {
+  color: #fda4af;
+  font-size: 12px;
+  font-weight: 700;
+}
+.project-import-error-copy span {
+  color: #ffe4e6;
+  word-break: break-word;
+}
+.project-import-error-dismiss {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  border-radius: 6px;
+  background: rgba(136, 19, 55, 0.55);
+  color: #fff1f2;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.project-import-error-dismiss:hover {
+  background: rgba(159, 18, 57, 0.8);
+}
+@media (max-width: 560px) {
+  .project-import-error {
+    top: 66px;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .project-import-error-dismiss {
+    align-self: flex-start;
+  }
+}

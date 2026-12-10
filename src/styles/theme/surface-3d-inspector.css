@@ -1,0 +1,413 @@
+/* ============================================================================
+ * 9. 3D & LIGHTING INSPECTOR SECTION (Wave A)
+ * ============================================================================ */
+
+.surface3d-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.surface3d-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.surface3d-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.surface3d-chevron {
+  display: inline-block;
+  font-size: 10px;
+  color: var(--text-secondary);
+  transition: transform 120ms ease;
+}
+
+.surface3d-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.surface3d-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.surface3d-status-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.surface3d-switch {
+  position: relative;
+  width: 30px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--control-bg);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.surface3d-switch.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.surface3d-switch-thumb {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: transform 140ms ease;
+}
+
+.surface3d-switch.is-on .surface3d-switch-thumb {
+  transform: translateX(14px);
+}
+
+.surface3d-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.surface3d-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.surface3d-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.surface3d-group-label {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.surface3d-reset-btn {
+  padding: 1px 6px;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  background: var(--control-bg);
+  color: var(--text-secondary);
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.surface3d-reset-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+}
+
+.surface3d-preset-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.surface3d-preset-chip {
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--control-bg);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.surface3d-preset-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.surface3d-preset-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.surface3d-dial-row {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.surface3d-dial-row.is-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.surface3d-dial-pad {
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  outline: none;
+  cursor: crosshair;
+}
+
+.surface3d-dial-pad:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.surface3d-dial-svg {
+  display: block;
+  width: 86px;
+  height: 86px;
+  touch-action: none;
+  user-select: none;
+}
+
+.surface3d-dial-bg {
+  stroke: var(--control-border);
+  stroke-width: 1;
+}
+
+.surface3d-dial-ring {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.2);
+  stroke-width: 0.85;
+  stroke-dasharray: 2 2;
+}
+
+.surface3d-dial-axis {
+  stroke: rgba(148, 163, 184, 0.16);
+  stroke-width: 0.75;
+}
+
+.surface3d-dial-vector {
+  stroke: var(--accent-bright);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+}
+
+.surface3d-dial-origin {
+  fill: var(--text-secondary);
+}
+
+.surface3d-dial-dot {
+  stroke: var(--accent);
+  stroke-width: 1.4;
+}
+
+.surface3d-dial-readouts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.surface3d-slider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.surface3d-slider-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 6px;
+}
+
+.surface3d-slider-label {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 550;
+}
+
+.surface3d-range {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.surface3d-slider-value {
+  text-align: right;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+}
+
+.surface3d-tint-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.surface3d-tint-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.surface3d-tint-label {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 550;
+}
+
+.surface3d-tint-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--control-bg);
+}
+
+.surface3d-color-input {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.surface3d-color-code {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.surface3d-bevel-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.surface3d-style-btn {
+  height: 23px;
+  padding: 0 4px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--control-bg);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.surface3d-style-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.surface3d-style-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.surface3d-subblock {
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.surface3d-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.surface3d-switch--sm {
+  width: 26px;
+  height: 14px;
+}
+
+.surface3d-switch--sm .surface3d-switch-thumb {
+  width: 10px;
+  height: 10px;
+}
+
+.surface3d-switch--sm.is-on .surface3d-switch-thumb {
+  transform: translateX(12px);
+}
+
+.surface3d-extrusion-color-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.surface3d-autoshade-chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: var(--control-bg);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.surface3d-autoshade-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.surface3d-autoshade-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.surface3d-side-color.is-muted {
+  opacity: 0.72;
+}
+
+.surface3d-interactive-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}

@@ -1,0 +1,644 @@
+/* ============================================================================
+ * 13. FULL-WORKSTATION PANEL UNIFICATION
+ * Unifies Template Library, Racks, Node Logic, Code & Preview Studio,
+ * Motion Timeline, Floating Windows, Context Menus & Modals in Dark + Light
+ * Zero legacy purple · Zero neon cyan · Zero heavy backdrop blur
+ * ============================================================================ */
+
+/* --- A. Template Library Popover --- */
+.template-library-popover {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-popover);
+}
+
+.template-library-popover.is-vector-studio {
+  border-color: var(--studio-amber-border);
+}
+
+.template-library-header {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.template-library-title {
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.template-library-count,
+.template-library-section-count,
+.template-category-tab-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+
+.template-mode-switch {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+}
+
+.template-mode-btn {
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+}
+
+.template-mode-btn:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.template-mode-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  border-color: var(--accent-border);
+}
+
+.template-library-workspace-note {
+  color: var(--text-secondary);
+  background: var(--panel-soft);
+  border-bottom: 1px solid var(--line);
+}
+
+.template-library-search {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-primary);
+  font-size: 11.5px;
+}
+
+.template-library-search:focus {
+  border-color: var(--accent);
+}
+
+.template-library-search-icon,
+.template-library-search-clear {
+  color: var(--muted);
+}
+
+.template-library-search-wrap:focus-within .template-library-search-icon {
+  color: var(--accent-bright);
+}
+
+.template-category-tabs {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.template-category-tab {
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.template-category-tab:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.template-category-tab.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.template-category-tab.active .template-category-tab-count {
+  color: var(--accent-bright);
+}
+
+.template-library-popover.is-vector-studio .template-category-tab.active {
+  border-color: var(--studio-amber-border);
+  background: var(--studio-amber-soft);
+  color: var(--studio-amber-bright);
+}
+
+.template-library-section-header {
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.template-library-section-title {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+}
+
+.template-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel-elevated);
+}
+
+.template-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+
+.template-library-popover.is-vector-studio .template-card:hover {
+  border-color: var(--studio-amber);
+}
+
+.template-card-name {
+  color: var(--text-primary);
+  font-size: 11.5px;
+}
+
+.template-card-meta {
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.template-card-alt-action {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+  background: var(--panel-elevated);
+  color: var(--text-secondary);
+}
+
+.template-card-alt-action:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.template-library-reset-btn {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+}
+
+.template-library-reset-btn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* --- B. Pages Rack, Component Rack & Design Tokens Rack --- */
+.component-rack-card-name,
+.pages-rack-card-name {
+  color: var(--text-primary);
+  font-size: 11.5px;
+}
+
+.component-rack-card-meta,
+.pages-rack-card-meta,
+.component-rack-empty,
+.tokens-rack-meta {
+  color: var(--text-secondary);
+}
+
+.component-rack-empty strong {
+  color: var(--text-primary);
+}
+
+.component-rack-empty .icon-svg {
+  color: var(--accent-bright);
+}
+
+.component-rack-card-actions > button,
+.component-rack-card-actions form button {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+}
+
+.component-rack-card-actions > button:hover,
+.component-rack-card-actions form button:hover {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.component-rack-card-actions .component-rack-node-toggle.is-enabled {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.component-rack-close,
+.component-rack-delete,
+.pages-rack-close,
+.tokens-rack-close {
+  color: var(--text-secondary);
+  border-radius: var(--radius-xs);
+}
+
+.component-rack-close:hover,
+.component-rack-delete:hover,
+.pages-rack-close:hover,
+.tokens-rack-close:hover {
+  color: var(--status-danger);
+  background: var(--danger-soft);
+}
+
+.component-rack-title .panel-kicker,
+.pages-rack-title .panel-kicker,
+.tokens-rack-panel .panel-kicker {
+  color: var(--muted);
+}
+
+.tokens-rack-panel {
+  color: var(--text);
+}
+
+.tokens-rack-meta {
+  color: var(--muted);
+}
+
+.tokens-theme-switcher,
+.tokens-category-filter {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+}
+
+.tokens-segment-btn {
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.tokens-segment-btn:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.tokens-segment-btn.is-active {
+  color: var(--accent-bright);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.tokens-rack-panel input,
+.tokens-rack-panel select,
+.tokens-layer-select,
+.tokens-create-input,
+.tokens-value-input {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-primary);
+}
+
+.tokens-layer-select:focus,
+.tokens-create-input:focus,
+.tokens-value-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.tokens-rack-panel button {
+  border-radius: var(--radius-sm);
+}
+
+.tokens-action-btn {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: var(--panel-elevated);
+}
+
+.tokens-action-btn:hover {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.tokens-action-btn.is-active {
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.tokens-create-bar {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-soft);
+}
+
+.tokens-color-input-wrap input[type="color"] {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+}
+
+.token-row {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel-elevated);
+}
+
+.token-row:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+}
+
+.token-swatch-dot {
+  border: 1px solid var(--line-strong);
+}
+
+.token-kind-glyph {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  background: var(--control-bg);
+}
+
+.token-name {
+  color: var(--text-primary);
+}
+
+.token-css-var,
+.token-unit,
+.token-usage-label {
+  color: var(--muted);
+}
+
+.token-resolved-value {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+
+.token-delete-btn {
+  color: var(--muted);
+  border-radius: var(--radius-xs);
+}
+
+.token-delete-btn:hover {
+  color: var(--status-danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-border, var(--status-danger));
+}
+
+.tokens-css-header {
+  color: var(--text-secondary);
+}
+
+.tokens-css-code {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--control-bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+/* --- C. Node Logic Workspace --- */
+.nl-studio {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.nl-topbar {
+  min-height: 38px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.nl-graph-select,
+.nl-graph-rename-input,
+.nl-input,
+.nl-node-select,
+.nl-source-select {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-primary);
+}
+
+.nl-graph-select:focus,
+.nl-graph-rename-input:focus,
+.nl-input:focus,
+.nl-node-select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.nl-bar-btn,
+.nl-bar-icon-btn,
+.nl-secondary-btn,
+.nl-cat-btn {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--control-bg);
+  color: var(--text-secondary);
+}
+
+.nl-bar-btn:hover,
+.nl-bar-icon-btn:hover,
+.nl-secondary-btn:hover,
+.nl-cat-btn:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.nl-bar-btn.active,
+.nl-bar-btn.is-active,
+.nl-cat-btn.active,
+.nl-cat-btn.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.nl-primary-btn,
+.nl-preview-cta {
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.nl-primary-btn:hover:not(:disabled),
+.nl-preview-cta:hover {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+
+.nl-danger-btn,
+.nl-bar-icon-danger:hover {
+  border-color: var(--status-danger);
+  background: var(--danger-soft);
+  color: var(--status-danger);
+}
+
+.nl-presets-menu {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel-elevated);
+  box-shadow: var(--shadow-popover);
+}
+
+.nl-presets-tabs {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.nl-presets-tab {
+  color: var(--text-secondary);
+  border-radius: var(--radius-xs);
+}
+
+.nl-presets-tab:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.nl-presets-tab.is-active {
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.nl-preset-item {
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.nl-preset-item:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.nl-preset-item strong {
+  color: var(--text-primary);
+}
+
+.nl-preset-item span {
+  color: var(--text-secondary);
+}
+
+.nl-palette {
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.nl-palette-item {
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--panel-elevated);
+}
+
+.nl-palette-item:hover {
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+}
+
+.nl-palette-copy strong {
+  color: var(--text-primary);
+}
+
+.nl-palette-copy span,
+.nl-palette-empty,
+.nl-zoom-label {
+  color: var(--text-secondary);
+}
+
+.nl-canvas-stage {
+  background-color: var(--bg-stage);
+  background-image: radial-gradient(circle, var(--bg-stage-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.nl-marquee-box {
+  border: 1px dashed var(--accent);
+  background: var(--accent-soft);
+}
+
+.nl-node-card {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-studio-theme="light"] .nl-node-card {
+  box-shadow: 0 3px 10px rgba(17, 20, 26, 0.09);
+}
+
+.nl-node-card:hover {
+  border-color: var(--accent-border);
+}
+
+.nl-node-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.nl-node-header {
+  border-bottom: 1px solid var(--line);
+}
+
+.nl-node-title {
+  color: var(--text-primary);
+}
+
+.nl-node-subtitle,
+.nl-port-label {
+  color: var(--text-secondary);
+}
+
+.nl-port-btn:hover,
+.nl-port-btn.is-compatible {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.nl-node-guide-popover {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel-elevated);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+}
+
+.nl-inspector {
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.nl-inspector-tabs {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-elevated);
+}
+
+.nl-inspector-title {
+  color: var(--text-primary);
+}
+
+.nl-inspector-meta,
+.nl-inspector-desc,
+.nl-inspector-hint {
+  color: var(--text-secondary);
+}
+
+.nl-empty-graph-hint,
+.nl-empty-state {
+  color: var(--text-secondary);
+  background: var(--panel-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.nl-empty-state strong,
+.nl-empty-graph-hint strong {
+  color: var(--text-primary);
+}
+
+.nl-empty-icon {
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+}

@@ -1,0 +1,897 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { JSX } from 'preact';
+import type {
+  AnimatableProperty,
+  AnimationClip,
+  ComponentDefinition,
+  DesignNode,
+  DesignTokenCollection,
+  FolioPage,
+  MotionPathBinding,
+  PathNode,
+  TrimPathMode,
+  VectorPointType,
+} from '../../core/document/types';
+import {
+  applyMotionPathEditAtTime,
+  createDefaultMotionPathForNode,
+  createMotionPathFromPathNode,
+  evaluateMotionPathBindingAtTime,
+  hasMotionPathShapeKeyframeAtTime,
+  insertMotionPathPointOnSegment,
+  removeMotionPathPoint,
+  removeMotionPathShapeKeyframe,
+  setMotionPathPointType,
+  upsertMotionPathShapeKeyframe,
+} from '../../core/document/pathStudio';
+import {
+  checkNodeMorphSupport,
+  extractMorphSnapshotFromNode,
+  parsePathMorphSnapshot,
+  updateMorphSnapshotOptions,
+  type MorphShapePresetId,
+} from '../../core/document/pathMorph';
+import {
+  applyMorphPresetInClip,
+  applyStaggeredMotionPathInClip,
+  applyStaggeredTrimPathInClip,
+  canConvertXYTracksToMotionPath,
+  createAnimationClip,
+  createMotionPathFromXYTracks,
+  enableTrimPathInClip,
+  evaluateEasing,
+  evaluateTrackAtTime,
+  getDefaultNodePropertyValue,
+  hasKeyframeAtTime,
+  inspectComponentMorphSource,
+  removeMotionPathFromClip,
+  setNodeTrimModeInClip,
+  setSingleChannelKeyframeInClip,
+  togglePropertyKeyframeInClip,
+  updateKeyframeInClip,
+  upsertKeyframeInClip,
+  upsertMotionPathInClip,
+} from '../../engines/animation';
+import type { MotionPathPointSelection } from '../../engines/canvas/MotionPathOverlay';
+import { PathStudioMorphTab, PathStudioTrimTab } from './PathStudioMorphTrimTabs';
+import { PathStudioMotionTab, type PathStudioLabelScrubOptions } from './PathStudioMotionTab';
+
+export type PathStudioTab = 'motion-path' | 'shape-morph' | 'trim-path';
+
+export interface PathStudioControlsProps {
+  workspaceScope: 'main' | 'component';
+  activePage: FolioPage;
+  activeClip: AnimationClip | null;
+  pageClipsCount: number;
+  selectedNodeIds: readonly string[];
+  playheadMs: number;
+  components?: readonly ComponentDefinition[];
+  designTokens?: DesignTokenCollection;
+  selectedMotionPathPoint: MotionPathPointSelection | null;
+  onSelectMotionPathPoint?: (selection: MotionPathPointSelection | null) => void;
+  onUpdateClip: (nextClip: AnimationClip, description?: string, coalesceKey?: string) => void;
+  onKeyframePathMorph?: () => void;
+  onImportMorphFromComponent?: (
+    component: ComponentDefinition,
+    options?: { targetNodeId?: string; atTimeMs?: number },
+  ) => void;
+  onEditMorphPoints?: (nodeId: string) => void;
+  onOpenSpeedCurve?: (
+    nodeId: string,
+    preferredProp?: AnimatableProperty,
+    preferredView?: 'easing' | 'value' | 'speed',
+  ) => void;
+  showMorphCorrespondence?: boolean;
+  onToggleMorphCorrespondence?: () => void;
+  onPathShapeKeyAdded?: (nodeId: string) => void;
+  onSeek?: (ms: number) => void;
+}
+
+function supportsTrimPathNode(node: DesignNode | null | undefined): boolean {
+  if (!node) return false;
+  return node.type === 'path' || node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse';
+}
+
+export function PathStudioControls({
+  workspaceScope,
+  activePage,
+  activeClip,
+  pageClipsCount,
+  selectedNodeIds,
+  playheadMs,
+  components = [],
+  designTokens,
+  selectedMotionPathPoint,
+  onSelectMotionPathPoint,
+  onUpdateClip,
+  onKeyframePathMorph,
+  onImportMorphFromComponent,
+  onEditMorphPoints,
+  onOpenSpeedCurve,
+  showMorphCorrespondence = false,
+  onToggleMorphCorrespondence,
+  onPathShapeKeyAdded,
+}: PathStudioControlsProps) {
+  const [activeTab, setActiveTab] = useState<PathStudioTab>('motion-path');
+  const [staggerMs, setStaggerMs] = useState<number>(120);
+  const [staggerOrder, setStaggerOrder] = useState<'selection' | 'reverse'>('selection');
+  const prevTargetNodeIdRef = useRef<string | null>(null);
+
+  const startLabelScrub = (
+    event: JSX.TargetedPointerEvent<HTMLSpanElement>,
+    options: PathStudioLabelScrubOptions,
+  ) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startVal = options.value;
+    const pxPerStep = options.pixelsPerStep ?? 6;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = 'ew-resize';
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const precisionScale = moveEvent.shiftKey ? 0.2 : 1;
+      const steps = Math.round((dx * precisionScale) / pxPerStep);
+      const raw = startVal + steps * options.step;
+      const clamped = Math.max(options.min, Math.min(options.max, raw));
+      const rounded = Math.round(clamped * 10) / 10;
+      options.onValue(rounded);
+    };
+
+    const handleUp = () => {
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  };
+
+  const nodes = activePage.document.nodes;
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+
+  const selectedDesignNodes = useMemo(
+    () =>
+      selectedNodeIds
+        .map((id) => nodeById.get(id))
+        .filter((n): n is DesignNode => Boolean(n)),
+    [selectedNodeIds, nodeById],
+  );
+
+  const trimCapableSelection = useMemo(
+    () => selectedDesignNodes.filter((n) => supportsTrimPathNode(n)),
+    [selectedDesignNodes],
+  );
+
+  const targetNode: DesignNode | null = useMemo(() => {
+    if (selectedDesignNodes.length > 0) return selectedDesignNodes[0];
+    if (activeClip?.motionPaths?.[0]) {
+      return nodeById.get(activeClip.motionPaths[0].targetNodeId) ?? null;
+    }
+    return null;
+  }, [selectedDesignNodes, nodeById, activeClip]);
+
+  const pathLayerSources = useMemo(
+    () =>
+      nodes.filter(
+        (n): n is PathNode =>
+          n.type === 'path' && n.points.length >= 2 && n.id !== targetNode?.id,
+      ),
+    [nodes, targetNode],
+  );
+
+  const componentMorphOptions = useMemo(
+    () =>
+      components.map((component) => ({
+        component,
+        info: inspectComponentMorphSource(component, designTokens),
+      })),
+    [components, designTokens],
+  );
+
+  const ensureClip = (): AnimationClip => {
+    if (activeClip) return activeClip;
+    return createAnimationClip({
+      pageId: activePage.id,
+      name: `Clip ${pageClipsCount + 1}`,
+      durationMs: Math.max(1600, playheadMs),
+      autoplay: true,
+      loop: workspaceScope === 'component',
+    });
+  };
+
+  // --- Motion Path state ---
+  const motionBinding: MotionPathBinding | null = useMemo(() => {
+    if (!activeClip || !targetNode) return null;
+    return activeClip.motionPaths?.find((mp) => mp.targetNodeId === targetNode.id) ?? null;
+  }, [activeClip, targetNode]);
+
+  const canConvertFromXY = useMemo(
+    () => !motionBinding && canConvertXYTracksToMotionPath(activeClip, targetNode),
+    [motionBinding, activeClip, targetNode],
+  );
+
+  // Smart auto-switch tab ONLY when the selected layer changes (never overrides manual tab switches)
+  useEffect(() => {
+    const nextId = targetNode?.id ?? null;
+    if (nextId === prevTargetNodeIdRef.current) return;
+    prevTargetNodeIdRef.current = nextId;
+    if (!nextId || !activeClip) return;
+    const hasMp = Boolean(activeClip.motionPaths?.some((mp) => mp.targetNodeId === nextId && mp.points.length >= 2));
+    if (hasMp) {
+      setActiveTab('motion-path');
+      return;
+    }
+    const hasMorph = activeClip.tracks.some((t) => t.targetNodeId === nextId && t.property === 'pathMorph' && t.keyframes.length > 0);
+    if (hasMorph) {
+      setActiveTab('shape-morph');
+      return;
+    }
+    const hasTrim = activeClip.tracks.some(
+      (t) =>
+        t.targetNodeId === nextId &&
+        (t.property === 'trimStart' || t.property === 'trimEnd' || t.property === 'trimOffset'),
+    );
+    if (hasTrim) {
+      setActiveTab('trim-path');
+    }
+  }, [targetNode?.id, activeClip]);
+
+  const evaluatedMotionBinding: MotionPathBinding | null = useMemo(() => {
+    if (!motionBinding) return null;
+    return evaluateMotionPathBindingAtTime(motionBinding, playheadMs, evaluateEasing);
+  }, [motionBinding, playheadMs]);
+
+  const motionPathShapeKeyCount = motionBinding?.pathKeyframes?.length ?? 0;
+  const activeShapeKeyframe = useMemo(() => {
+    if (!motionBinding?.pathKeyframes || motionBinding.pathKeyframes.length === 0) return null;
+    return motionBinding.pathKeyframes.find((kf) => Math.abs(kf.timeMs - playheadMs) <= 15) ?? null;
+  }, [motionBinding?.pathKeyframes, playheadMs]);
+  const hasShapeKeyAtPlayhead = motionBinding
+    ? hasMotionPathShapeKeyframeAtTime(motionBinding, playheadMs)
+    : false;
+
+  const mpChannelTracks = useMemo(() => {
+    if (!activeClip || !targetNode) return { start: null, end: null, offset: null };
+    return {
+      start: activeClip.tracks.find((t) => t.targetNodeId === targetNode.id && t.property === 'motionPathStart') ?? null,
+      end: activeClip.tracks.find((t) => t.targetNodeId === targetNode.id && t.property === 'motionPathEnd') ?? null,
+      offset: activeClip.tracks.find((t) => t.targetNodeId === targetNode.id && t.property === 'motionPathOffset') ?? null,
+    };
+  }, [activeClip, targetNode]);
+
+  const liveMpStartVal = useMemo(() => {
+    if (mpChannelTracks.start) {
+      const v = evaluateTrackAtTime(mpChannelTracks.start, playheadMs);
+      if (typeof v === 'number') return Math.round(v * 10) / 10;
+    }
+    return Math.round((motionBinding?.startPct ?? 0) * 10) / 10;
+  }, [mpChannelTracks.start, playheadMs, motionBinding?.startPct]);
+
+  const liveMpEndVal = useMemo(() => {
+    if (mpChannelTracks.end) {
+      const v = evaluateTrackAtTime(mpChannelTracks.end, playheadMs);
+      if (typeof v === 'number') return Math.round(v * 10) / 10;
+    }
+    return Math.round((motionBinding?.endPct ?? 100) * 10) / 10;
+  }, [mpChannelTracks.end, playheadMs, motionBinding?.endPct]);
+
+  const liveMpOffsetVal = useMemo(() => {
+    if (mpChannelTracks.offset) {
+      const v = evaluateTrackAtTime(mpChannelTracks.offset, playheadMs);
+      if (typeof v === 'number') return Math.round(v * 10) / 10;
+    }
+    return Math.round((motionBinding?.offsetPx ?? 0) * 10) / 10;
+  }, [mpChannelTracks.offset, playheadMs, motionBinding?.offsetPx]);
+
+  const activePointIndex = useMemo(() => {
+    const pts = evaluatedMotionBinding?.points ?? [];
+    if (pts.length === 0) return 0;
+    if (
+      selectedMotionPathPoint &&
+      evaluatedMotionBinding &&
+      selectedMotionPathPoint.nodeId === evaluatedMotionBinding.targetNodeId &&
+      selectedMotionPathPoint.pointIndex >= 0 &&
+      selectedMotionPathPoint.pointIndex < pts.length
+    ) {
+      return selectedMotionPathPoint.pointIndex;
+    }
+    return 0;
+  }, [evaluatedMotionBinding, selectedMotionPathPoint]);
+
+  const activePoint = evaluatedMotionBinding?.points[activePointIndex] ?? null;
+
+  const commitMotionBinding = (
+    nextBinding: MotionPathBinding,
+    description: string,
+    coalesceKey?: string,
+  ) => {
+    const baseClip = ensureClip();
+    const nextClip = upsertMotionPathInClip(baseClip, nextBinding, {
+      ensureProgressTrack: true,
+    });
+    onUpdateClip(nextClip, description, coalesceKey);
+  };
+
+  const handleAddMotionPath = () => {
+    if (!targetNode) return;
+    if (canConvertFromXY && activeClip) {
+      const converted = createMotionPathFromXYTracks(activeClip, targetNode);
+      if (converted) {
+        const nextClip = upsertMotionPathInClip(activeClip, converted.binding, {
+          ensureProgressTrack: true,
+          initialProgressKeyframes: converted.progressKeyframes,
+        });
+        onUpdateClip(nextClip, `Convert X/Y keyframes to Motion Path on ${targetNode.name}`);
+        onSelectMotionPathPoint?.({ nodeId: targetNode.id, pointIndex: 0 });
+        return;
+      }
+    }
+    const binding = createDefaultMotionPathForNode(targetNode);
+    commitMotionBinding(binding, `Add Motion Path to ${targetNode.name}`);
+    onSelectMotionPathPoint?.({ nodeId: targetNode.id, pointIndex: 0 });
+  };
+
+  const handleUsePathLayer = (sourcePathId: string) => {
+    if (!targetNode || !sourcePathId) return;
+    const sourceNode = pathLayerSources.find((p) => p.id === sourcePathId);
+    if (!sourceNode) return;
+    const binding = createMotionPathFromPathNode(targetNode.id, sourceNode);
+    commitMotionBinding(binding, `Set Motion Path from ${sourceNode.name}`);
+    onSelectMotionPathPoint?.({ nodeId: targetNode.id, pointIndex: 0 });
+  };
+
+  const handleRemoveMotionPath = () => {
+    if (!activeClip || !targetNode) return;
+    const nextClip = removeMotionPathFromClip(activeClip, targetNode.id);
+    onUpdateClip(nextClip, `Remove Motion Path from ${targetNode.name}`);
+    if (selectedMotionPathPoint?.nodeId === targetNode.id) {
+      onSelectMotionPathPoint?.(null);
+    }
+  };
+
+  const handleAddOrUpdatePathShapeKey = () => {
+    if (!motionBinding || !evaluatedMotionBinding) return;
+    const { binding: next } = upsertMotionPathShapeKeyframe(
+      motionBinding,
+      playheadMs,
+      evaluatedMotionBinding.points,
+      'ease-in-out',
+      evaluateEasing,
+    );
+    commitMotionBinding(
+      next,
+      hasShapeKeyAtPlayhead
+        ? `Update Motion Path shape key at ${Math.round(playheadMs)}ms`
+        : `Add Motion Path shape key at ${Math.round(playheadMs)}ms`,
+    );
+    onPathShapeKeyAdded?.(motionBinding.targetNodeId);
+  };
+
+  const handleRemovePathShapeKey = () => {
+    if (!motionBinding || !activeShapeKeyframe) return;
+    const next = removeMotionPathShapeKeyframe(motionBinding, activeShapeKeyframe.id);
+    commitMotionBinding(next, `Remove Motion Path shape key at ${Math.round(playheadMs)}ms`);
+  };
+
+  const handleSetMotionPathChannelValue = (
+    property: 'motionPathStart' | 'motionPathEnd' | 'motionPathOffset',
+    rawValue: number,
+    coalesceKey: string,
+  ) => {
+    if (!motionBinding || !targetNode || !Number.isFinite(rawValue)) return;
+    const clamped =
+      property === 'motionPathOffset'
+        ? Math.max(-4000, Math.min(4000, rawValue))
+        : Math.max(0, Math.min(100, rawValue));
+
+    const existingTrack =
+      property === 'motionPathStart'
+        ? mpChannelTracks.start
+        : property === 'motionPathEnd'
+          ? mpChannelTracks.end
+          : mpChannelTracks.offset;
+
+    if (existingTrack) {
+      const baseClip = ensureClip();
+      const nextClip = upsertKeyframeInClip(baseClip, existingTrack.id, playheadMs, clamped, 'ease-in-out').clip;
+      onUpdateClip(nextClip, `Update ${property} on ${targetNode.name}`, coalesceKey);
+      return;
+    }
+
+    const patch: Partial<MotionPathBinding> =
+      property === 'motionPathStart'
+        ? { startPct: clamped }
+        : property === 'motionPathEnd'
+          ? { endPct: clamped }
+          : { offsetPx: clamped };
+    commitMotionBinding({ ...motionBinding, ...patch }, `Update Motion Path ${property}`, coalesceKey);
+  };
+
+  const handleToggleMotionPathChannelKey = (
+    property: 'motionPathStart' | 'motionPathEnd' | 'motionPathOffset',
+  ) => {
+    if (!motionBinding || !targetNode) return;
+    const clip = ensureClip();
+    const liveVal =
+      property === 'motionPathStart'
+        ? liveMpStartVal
+        : property === 'motionPathEnd'
+          ? liveMpEndVal
+          : liveMpOffsetVal;
+    const baseVal =
+      property === 'motionPathStart'
+        ? motionBinding.startPct
+        : property === 'motionPathEnd'
+          ? motionBinding.endPct
+          : motionBinding.offsetPx;
+
+    const toggled = togglePropertyKeyframeInClip(clip, targetNode, property, playheadMs, {
+      baselineNode: targetNode,
+      easing: 'ease-in-out',
+      valueOverride: liveVal,
+      baselineValueOverride: baseVal,
+    });
+    if (toggled.action === 'blocked') return;
+    onUpdateClip(toggled.clip, `Toggle ${property} keyframe on ${targetNode.name}`);
+  };
+
+  const handleSetPointType = (pointType: VectorPointType) => {
+    if (!motionBinding || !evaluatedMotionBinding) return;
+    const edited = setMotionPathPointType(evaluatedMotionBinding, activePointIndex, pointType);
+    const next =
+      motionPathShapeKeyCount > 0
+        ? applyMotionPathEditAtTime(motionBinding, playheadMs, edited.points, evaluateEasing)
+        : edited;
+    commitMotionBinding(next, `Set Motion Path point to ${pointType}`);
+  };
+
+  const handleInsertPoint = () => {
+    if (!motionBinding || !evaluatedMotionBinding) return;
+    const maxSeg = evaluatedMotionBinding.closed
+      ? evaluatedMotionBinding.points.length - 1
+      : Math.max(0, evaluatedMotionBinding.points.length - 2);
+    const segIdx = Math.min(activePointIndex, maxSeg);
+    const inserted = insertMotionPathPointOnSegment(evaluatedMotionBinding, segIdx, 0.5);
+    if (inserted.insertedIndex < 0) return;
+    const next =
+      motionPathShapeKeyCount > 0
+        ? applyMotionPathEditAtTime(motionBinding, playheadMs, inserted.binding.points, evaluateEasing)
+        : inserted.binding;
+    commitMotionBinding(next, 'Insert Motion Path point');
+    onSelectMotionPathPoint?.({ nodeId: motionBinding.targetNodeId, pointIndex: inserted.insertedIndex });
+  };
+
+  const handleRemovePoint = () => {
+    if (!motionBinding || !evaluatedMotionBinding || evaluatedMotionBinding.points.length <= 2) return;
+    const edited = removeMotionPathPoint(evaluatedMotionBinding, activePointIndex);
+    const next =
+      motionPathShapeKeyCount > 0
+        ? applyMotionPathEditAtTime(motionBinding, playheadMs, edited.points, evaluateEasing)
+        : edited;
+    commitMotionBinding(next, 'Remove Motion Path point');
+    onSelectMotionPathPoint?.({
+      nodeId: motionBinding.targetNodeId,
+      pointIndex: Math.max(0, Math.min(activePointIndex - 1, edited.points.length - 1)),
+    });
+  };
+
+  const handleApplyMotionPathStagger = () => {
+    if (selectedDesignNodes.length < 2) return;
+    const baseClip = ensureClip();
+    const nextClip = applyStaggeredMotionPathInClip(baseClip, selectedDesignNodes, {
+      staggerMs: Math.max(0, staggerMs),
+      order: staggerOrder,
+      sourceBinding: motionBinding ?? undefined,
+    });
+    onUpdateClip(
+      nextClip,
+      `Apply Staggered Motion Path (${selectedDesignNodes.length} layers, ${staggerMs}ms)`,
+    );
+  };
+
+  // --- Shape Morph state ---
+  const morphSupport = useMemo(
+    () => (targetNode ? checkNodeMorphSupport(targetNode) : { supported: false, message: 'Select a vector shape.' }),
+    [targetNode],
+  );
+
+  const morphTrack = useMemo(() => {
+    if (!activeClip || !targetNode) return null;
+    return activeClip.tracks.find((t) => t.targetNodeId === targetNode.id && t.property === 'pathMorph') ?? null;
+  }, [activeClip, targetNode]);
+
+  const activeMorphKeyframe = useMemo(() => {
+    if (!morphTrack || morphTrack.keyframes.length === 0) return null;
+    const exact = morphTrack.keyframes.find((kf) => Math.abs(kf.timeMs - playheadMs) <= 25);
+    if (exact) return exact;
+    let best = morphTrack.keyframes[0];
+    for (const kf of morphTrack.keyframes) {
+      if (kf.timeMs <= playheadMs) best = kf;
+    }
+    return best;
+  }, [morphTrack, playheadMs]);
+
+  const activeMorphSnap = useMemo(
+    () =>
+      activeMorphKeyframe && typeof activeMorphKeyframe.value === 'string'
+        ? parsePathMorphSnapshot(activeMorphKeyframe.value)
+        : null,
+    [activeMorphKeyframe],
+  );
+
+  const morphVertexCount = useMemo(() => {
+    if (activeMorphSnap) return activeMorphSnap.points.length;
+    if (targetNode) {
+      const raw = extractMorphSnapshotFromNode(targetNode);
+      const parsed = raw ? parsePathMorphSnapshot(raw) : null;
+      if (parsed) return parsed.points.length;
+    }
+    return 0;
+  }, [activeMorphSnap, targetNode]);
+
+  const morphTopologyBadge = useMemo(() => {
+    const ptSuffix = morphVertexCount > 0 ? ` · ${morphVertexCount} pts` : '';
+    if (morphTrack && morphTrack.keyframes.length >= 2) {
+      const snaps = morphTrack.keyframes
+        .map((kf) => (typeof kf.value === 'string' ? parsePathMorphSnapshot(kf.value) : null))
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+      const hasOpen = snaps.some((s) => s.closed === false);
+      const hasClosed = snaps.some((s) => s.closed !== false);
+      const maxContours = snaps.reduce((acc, s) => Math.max(acc, 1 + (s.subpaths?.length ?? 0)), 1);
+      if (hasOpen && hasClosed) return `Open ↔ Closed${ptSuffix}`;
+      if (maxContours > 1) return `Multi-Contour (${maxContours})${ptSuffix}`;
+      if (hasOpen) return `Open Path${ptSuffix}`;
+      return `Closed Path${ptSuffix}`;
+    }
+    if (targetNode?.type === 'path') {
+      const contours = 1 + (targetNode.subpaths?.length ?? 0);
+      if (contours > 1) return `Multi-Contour (${contours})${ptSuffix}`;
+      return `${targetNode.closed === false ? 'Open Path' : 'Closed Path'}${ptSuffix}`;
+    }
+    return morphSupport.supported ? `Closed Vector${ptSuffix}` : 'Unsupported';
+  }, [morphTrack, targetNode, morphSupport.supported, morphVertexCount]);
+
+  const handleApplyMorphPreset = (presetId: MorphShapePresetId) => {
+    if (!targetNode || !morphSupport.supported) return;
+    const baseClip = ensureClip();
+    const applied = applyMorphPresetInClip(baseClip, targetNode, presetId, playheadMs, 'ease-in-out');
+    onUpdateClip(applied.clip, `Morph ${targetNode.name} to ${presetId}`);
+  };
+
+  const handleUpdateMorphOptions = (patch: {
+    reverse?: boolean;
+    startOffsetDelta?: number;
+    matchMode?: 'auto' | 'index';
+  }) => {
+    if (!activeClip || !morphTrack || !activeMorphKeyframe || typeof activeMorphKeyframe.value !== 'string') return;
+    const currentSnap = parsePathMorphSnapshot(activeMorphKeyframe.value);
+    if (!currentSnap) return;
+    const nextStartOffset =
+      patch.startOffsetDelta !== undefined
+        ? (currentSnap.morph?.startOffset ?? 0) + patch.startOffsetDelta
+        : undefined;
+    const updatedValue = updateMorphSnapshotOptions(activeMorphKeyframe.value, {
+      reverse: patch.reverse,
+      startOffset: nextStartOffset,
+      matchMode: patch.matchMode,
+    });
+    if (!updatedValue) return;
+    const nextClip = updateKeyframeInClip(activeClip, morphTrack.id, activeMorphKeyframe.id, {
+      value: updatedValue,
+    });
+    onUpdateClip(nextClip, 'Update Shape Morph alignment');
+  };
+
+  // --- Trim Path state ---
+  const trimSupported = supportsTrimPathNode(targetNode);
+  const trimTracks = useMemo(() => {
+    if (!activeClip || !targetNode) return { start: null, end: null, offset: null };
+    return {
+      start: activeClip.tracks.find((t) => t.targetNodeId === targetNode.id && t.property === 'trimStart') ?? null,
+      end: activeClip.tracks.find((t) => t.targetNodeId === targetNode.id && t.property === 'trimEnd') ?? null,
+      offset: activeClip.tracks.find((t) => t.targetNodeId === targetNode.id && t.property === 'trimOffset') ?? null,
+    };
+  }, [activeClip, targetNode]);
+
+  const trimStartVal = useMemo(() => {
+    if (!targetNode) return 0;
+    const evaluated = trimTracks.start ? evaluateTrackAtTime(trimTracks.start, playheadMs) : undefined;
+    if (typeof evaluated === 'number') return Math.round(evaluated * 10) / 10;
+    const def = getDefaultNodePropertyValue(targetNode, 'trimStart');
+    return typeof def === 'number' ? def : 0;
+  }, [targetNode, trimTracks.start, playheadMs]);
+
+  const trimEndVal = useMemo(() => {
+    if (!targetNode) return 100;
+    const evaluated = trimTracks.end ? evaluateTrackAtTime(trimTracks.end, playheadMs) : undefined;
+    if (typeof evaluated === 'number') return Math.round(evaluated * 10) / 10;
+    const def = getDefaultNodePropertyValue(targetNode, 'trimEnd');
+    return typeof def === 'number' ? def : 100;
+  }, [targetNode, trimTracks.end, playheadMs]);
+
+  const trimOffsetVal = useMemo(() => {
+    if (!targetNode) return 0;
+    const evaluated = trimTracks.offset ? evaluateTrackAtTime(trimTracks.offset, playheadMs) : undefined;
+    if (typeof evaluated === 'number') return Math.round(evaluated * 10) / 10;
+    const def = getDefaultNodePropertyValue(targetNode, 'trimOffset');
+    return typeof def === 'number' ? def : 0;
+  }, [targetNode, trimTracks.offset, playheadMs]);
+
+  const activeTrimMode: TrimPathMode = useMemo(() => {
+    if (trimTracks.end?.trimMode) return trimTracks.end.trimMode;
+    if (trimTracks.start?.trimMode) return trimTracks.start.trimMode;
+    if (trimTracks.offset?.trimMode) return trimTracks.offset.trimMode;
+    if (targetNode && 'style' in targetNode && 'trimMode' in targetNode.style && targetNode.style.trimMode) {
+      return targetNode.style.trimMode;
+    }
+    return 'simultaneous';
+  }, [trimTracks, targetNode]);
+
+  const hasTrimTracks = Boolean(trimTracks.start || trimTracks.end || trimTracks.offset);
+  const preferredTrimGraphProp: AnimatableProperty = trimTracks.end
+    ? 'trimEnd'
+    : trimTracks.start
+      ? 'trimStart'
+      : 'trimOffset';
+
+  const handleApplyTrimPreset = (preset: 'draw-in' | 'draw-out' | 'traveling-dash') => {
+    if (!targetNode || !trimSupported) return;
+    const baseClip = ensureClip();
+    const nextClip = enableTrimPathInClip(baseClip, targetNode, preset, activeTrimMode);
+    const label =
+      preset === 'draw-in'
+        ? 'Draw In'
+        : preset === 'draw-out'
+          ? 'Draw Out'
+          : 'Traveling Dash';
+    onUpdateClip(nextClip, `Apply Trim Path "${label}" to ${targetNode.name}`);
+  };
+
+  const handleApplyTrimStagger = (preset: 'draw-in' | 'draw-out' | 'traveling-dash') => {
+    if (trimCapableSelection.length < 2) return;
+    const baseClip = ensureClip();
+    const nextClip = applyStaggeredTrimPathInClip(
+      baseClip,
+      trimCapableSelection,
+      preset,
+      activeTrimMode,
+      {
+        staggerMs: Math.max(0, staggerMs),
+        order: staggerOrder,
+      },
+    );
+    onUpdateClip(
+      nextClip,
+      `Apply Staggered Trim Path "${preset}" (${trimCapableSelection.length} shapes, ${staggerMs}ms)`,
+    );
+  };
+
+  const handleSetTrimValue = (
+    property: 'trimStart' | 'trimEnd' | 'trimOffset',
+    rawValue: number,
+    coalesceKey?: string,
+  ) => {
+    if (!targetNode || !trimSupported || !Number.isFinite(rawValue)) return;
+    const clamped =
+      property === 'trimOffset'
+        ? Math.max(-1000, Math.min(1000, rawValue))
+        : Math.max(0, Math.min(100, rawValue));
+    const defaultBaseline = getDefaultNodePropertyValue(targetNode, property);
+    let clip = ensureClip();
+    clip = setSingleChannelKeyframeInClip(clip, targetNode, property, playheadMs, clamped, {
+      baselineValue: defaultBaseline,
+      easing: 'ease-in-out',
+    }).clip;
+    clip = setNodeTrimModeInClip(clip, targetNode.id, activeTrimMode);
+    onUpdateClip(clip, `Update ${property} on ${targetNode.name}`, coalesceKey);
+  };
+
+  const handleToggleTrimKeyframe = (property: AnimatableProperty) => {
+    if (!targetNode) return;
+    const clip = ensureClip();
+    const isTrimChannel =
+      property === 'trimStart' || property === 'trimEnd' || property === 'trimOffset';
+    const liveVal =
+      property === 'trimStart'
+        ? trimStartVal
+        : property === 'trimEnd'
+          ? trimEndVal
+          : property === 'trimOffset'
+            ? trimOffsetVal
+            : undefined;
+    const defaultBaseline = isTrimChannel
+      ? getDefaultNodePropertyValue(targetNode, property)
+      : undefined;
+    const toggled = togglePropertyKeyframeInClip(clip, targetNode, property, playheadMs, {
+      baselineNode: targetNode,
+      easing: 'ease-in-out',
+      ...(isTrimChannel ? { valueOverride: liveVal, baselineValueOverride: defaultBaseline } : {}),
+    });
+    if (toggled.action === 'blocked') return;
+    onUpdateClip(toggled.clip, `Toggle ${property} keyframe on ${targetNode.name}`);
+  };
+
+  const handleChangeTrimMode = (mode: TrimPathMode) => {
+    if (!targetNode || !trimSupported) return;
+    let clip = ensureClip();
+    if (!hasTrimTracks) {
+      clip = enableTrimPathInClip(clip, targetNode, 'draw-in', mode);
+    } else {
+      clip = setNodeTrimModeInClip(clip, targetNode.id, mode);
+    }
+    onUpdateClip(clip, `Set Trim Path mode to ${mode}`);
+  };
+
+  const contextualGuide = useMemo(() => {
+    if (!targetNode) {
+      return 'Select one or more layers on Canvas to author Motion Paths, Shape Morphs, or Trim Path strokes.';
+    }
+    if (activeTab === 'motion-path') {
+      if (!motionBinding) {
+        if (canConvertFromXY) {
+          return 'Existing X/Y keyframes detected · Click "Convert X/Y → Path" to turn them into a smooth Bézier Motion Path while preserving timing.';
+        }
+        return 'Step 1: Add a Motion Path or pick an existing Path layer. Select 2+ layers to animate with sequential Stagger.';
+      }
+      return 'Motion Path drives X/Y (no position conflicts) · Velocity dots show easing speed · Drag numeric labels to scrub · Rotation, size & style remain active.';
+    }
+    if (activeTab === 'shape-morph') {
+      return 'Move playhead & pick a target shape or "+ Morph Key" · Toggle "Vertex #" and click any #N badge on Canvas to set start vertex (#1).';
+    }
+    return 'Choose a Trim preset or drag Start / End / Offset labels to scrub · Open Speed or Value Graph for silky draw-in velocity.';
+  }, [targetNode, activeTab, motionBinding, canConvertFromXY]);
+
+  const startOffsetVal = activeMorphSnap?.morph?.startOffset ?? 0;
+
+  return (
+    <section
+      class="ps-bar"
+      aria-label="FOLIO Path Studio controls"
+      data-testid="path-studio-panel"
+    >
+      <div class="ps-header-row">
+        <div class="ps-tabs" role="tablist" aria-label="Path Studio modes">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'motion-path'}
+            class={`ps-tab${activeTab === 'motion-path' ? ' is-active' : ''}`}
+            data-testid="path-studio-tab-motion"
+            onClick={() => setActiveTab('motion-path')}
+          >
+            <span>Motion Path</span>
+            {motionBinding && <span class="ps-tab-dot" aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'shape-morph'}
+            class={`ps-tab${activeTab === 'shape-morph' ? ' is-active' : ''}`}
+            data-testid="path-studio-tab-morph"
+            onClick={() => setActiveTab('shape-morph')}
+          >
+            <span>Shape Morph</span>
+            {morphTrack && morphTrack.keyframes.length > 0 && <span class="ps-tab-dot" aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'trim-path'}
+            class={`ps-tab${activeTab === 'trim-path' ? ' is-active' : ''}`}
+            data-testid="path-studio-tab-trim"
+            onClick={() => setActiveTab('trim-path')}
+          >
+            <span>Trim Path</span>
+            {hasTrimTracks && <span class="ps-tab-dot" aria-hidden="true" />}
+          </button>
+        </div>
+
+        <span class="ps-guide" data-testid="path-studio-guide">
+          {contextualGuide}
+        </span>
+      </div>
+
+      <div class="ps-content">
+        {!targetNode ? (
+          <div class="ps-empty">
+            Select any layer on the canvas to author Motion Path, Shape Morph, or Trim Path animations.
+          </div>
+        ) : activeTab === 'motion-path' ? (
+          <PathStudioMotionTab
+            targetNodeName={targetNode.name}
+            motionBinding={motionBinding}
+            evaluatedMotionBinding={evaluatedMotionBinding}
+            canConvertFromXY={canConvertFromXY}
+            pathLayerSources={pathLayerSources}
+            hasShapeKeyAtPlayhead={hasShapeKeyAtPlayhead}
+            motionPathShapeKeyCount={motionPathShapeKeyCount}
+            liveMpStartVal={liveMpStartVal}
+            liveMpEndVal={liveMpEndVal}
+            liveMpOffsetVal={liveMpOffsetVal}
+            hasStartKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'motionPathStart', playheadMs))}
+            hasEndKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'motionPathEnd', playheadMs))}
+            hasOffsetKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'motionPathOffset', playheadMs))}
+            activePointIndex={activePointIndex}
+            activePoint={activePoint}
+            selectedLayerCount={selectedDesignNodes.length}
+            staggerMs={staggerMs}
+            staggerOrder={staggerOrder}
+            onStartLabelScrub={startLabelScrub}
+            onAddMotionPath={handleAddMotionPath}
+            onUsePathLayer={handleUsePathLayer}
+            onRemoveMotionPath={handleRemoveMotionPath}
+            onAddOrUpdatePathShapeKey={handleAddOrUpdatePathShapeKey}
+            onRemovePathShapeKey={handleRemovePathShapeKey}
+            onCommitMotionBinding={commitMotionBinding}
+            onOpenSpeedCurve={onOpenSpeedCurve}
+            onSetMotionPathChannelValue={handleSetMotionPathChannelValue}
+            onToggleMotionPathChannelKey={handleToggleMotionPathChannelKey}
+            onSelectMotionPathPoint={onSelectMotionPathPoint}
+            onSetPointType={handleSetPointType}
+            onInsertPoint={handleInsertPoint}
+            onRemovePoint={handleRemovePoint}
+            onChangeStaggerMs={setStaggerMs}
+            onToggleStaggerOrder={() => setStaggerOrder((o) => (o === 'selection' ? 'reverse' : 'selection'))}
+            onApplyMotionPathStagger={handleApplyMotionPathStagger}
+          />
+        ) : activeTab === 'shape-morph' ? (
+          <PathStudioMorphTab
+            targetNodeId={targetNode.id}
+            targetNodeName={targetNode.name}
+            playheadMs={playheadMs}
+            morphTopologyBadge={morphTopologyBadge}
+            morphSupported={morphSupport.supported}
+            morphSupportMessage={morphSupport.message}
+            componentMorphOptions={componentMorphOptions}
+            showMorphCorrespondence={showMorphCorrespondence}
+            hasActiveMorphKeyframe={Boolean(activeMorphSnap)}
+            activeMorphMatchMode={activeMorphSnap?.morph?.matchMode ?? 'auto'}
+            activeMorphReverse={Boolean(activeMorphSnap?.morph?.reverse)}
+            startOffsetVal={startOffsetVal}
+            onKeyframePathMorph={onKeyframePathMorph}
+            onEditMorphPoints={onEditMorphPoints}
+            onApplyMorphPreset={handleApplyMorphPreset}
+            onImportMorphFromComponent={onImportMorphFromComponent}
+            onToggleMorphCorrespondence={onToggleMorphCorrespondence}
+            onUpdateMorphOptions={handleUpdateMorphOptions}
+          />
+        ) : (
+          <PathStudioTrimTab
+            targetNodeId={targetNode.id}
+            targetNodeName={targetNode.name}
+            trimSupported={trimSupported}
+            activeTrimMode={activeTrimMode}
+            trimStartVal={trimStartVal}
+            trimEndVal={trimEndVal}
+            trimOffsetVal={trimOffsetVal}
+            hasTrimTracks={hasTrimTracks}
+            preferredTrimGraphProp={preferredTrimGraphProp}
+            hasTrimStartKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimStart', playheadMs))}
+            hasTrimEndKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimEnd', playheadMs))}
+            hasTrimOffsetKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'trimOffset', playheadMs))}
+            hasStrokeWidthKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'strokeWidth', playheadMs))}
+            hasOpacityKeyframe={Boolean(activeClip && hasKeyframeAtTime(activeClip, targetNode.id, 'opacity', playheadMs))}
+            trimCapableCount={trimCapableSelection.length}
+            staggerMs={staggerMs}
+            staggerOrder={staggerOrder}
+            onStartLabelScrub={startLabelScrub}
+            onApplyTrimPreset={handleApplyTrimPreset}
+            onChangeTrimMode={handleChangeTrimMode}
+            onSetTrimValue={handleSetTrimValue}
+            onToggleTrimKeyframe={handleToggleTrimKeyframe}
+            onOpenSpeedCurve={onOpenSpeedCurve}
+            onChangeStaggerMs={setStaggerMs}
+            onToggleStaggerOrder={() => setStaggerOrder((o) => (o === 'selection' ? 'reverse' : 'selection'))}
+            onApplyTrimStagger={handleApplyTrimStagger}
+          />
+        )}
+      </div>
+    </section>
+  );
+}

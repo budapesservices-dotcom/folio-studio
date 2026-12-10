@@ -1,0 +1,249 @@
+/* ============================================================================
+ * 9. PRECISION WORKSPACE STAGE, TOOL RACK & SELECTION
+ * ============================================================================ */
+
+.canvas-workspace {
+  background-color: var(--bg-stage);
+  background-image: radial-gradient(circle, var(--bg-stage-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.workspace.canvas-floating {
+  border-color: var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-popover);
+}
+
+.artboard-label {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Unified Tool Rack */
+.tool-rack-caption {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.tool-rack-caption.is-component {
+  color: var(--studio-amber);
+}
+
+.tool-rack-group-trigger {
+  width: 52px;
+  padding: 3px 1px;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+}
+
+.tool-rack-group-trigger > span:not(.tool-rack-corner-tick) {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tool-rack-corner-tick {
+  top: 4px;
+  right: 4px;
+  bottom: auto;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 5px 5px 0;
+  border-color: transparent var(--muted) transparent transparent;
+  opacity: 0.72;
+}
+
+.tool-rack-group-trigger:hover,
+.tool-rack-group-trigger.open {
+  border-color: var(--control-border);
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.tool-rack-group-trigger:hover > span:not(.tool-rack-corner-tick),
+.tool-rack-group-trigger.open > span:not(.tool-rack-corner-tick) {
+  color: var(--text-primary);
+}
+
+.tool-rack-group-trigger:hover .tool-rack-corner-tick,
+.tool-rack-group-trigger.open .tool-rack-corner-tick {
+  border-color: transparent var(--text-secondary) transparent transparent;
+  opacity: 0.95;
+}
+
+.tool-rack-group-trigger.active {
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.tool-rack-group-trigger.active > span:not(.tool-rack-corner-tick) {
+  color: var(--accent-bright);
+}
+
+.tool-rack-group-trigger.active .tool-rack-corner-tick {
+  border-color: transparent var(--accent-bright) transparent transparent;
+  opacity: 1;
+}
+
+.tool-rail.is-component-studio .tool-rack-group-trigger.active {
+  border-color: var(--studio-amber-border);
+  color: var(--studio-amber-bright);
+  background: var(--studio-amber-soft);
+}
+
+.tool-rail.is-component-studio .tool-rack-group-trigger.active > span:not(.tool-rack-corner-tick) {
+  color: var(--studio-amber-bright);
+}
+
+.tool-rail.is-component-studio .tool-rack-group-trigger.active .tool-rack-corner-tick {
+  border-color: transparent transparent var(--studio-amber-bright) transparent;
+}
+
+.tool-rack-menu {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel-elevated);
+  box-shadow: var(--shadow-popover);
+}
+
+.tool-rail.is-component-studio .tool-rack-menu {
+  border-color: var(--studio-amber-border);
+  background: var(--panel-elevated);
+}
+
+.tool-rack-item {
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+
+.tool-rack-item:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.tool-rack-item.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.tool-rail.is-component-studio .tool-rack-item.active {
+  border-color: var(--studio-amber-border);
+  background: var(--studio-amber-soft);
+  color: var(--studio-amber-bright);
+}
+
+/* Single-Row Inspector Header & Context Indicator */
+.inspector-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.panel-context-indicator {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.panel-context-indicator.is-component {
+  border-color: var(--studio-amber-border);
+  background: var(--studio-amber-soft);
+  color: var(--studio-amber-bright);
+}
+
+.inspector-quick-icon-btn {
+  padding: 0 3px;
+  font-size: 10px;
+  letter-spacing: -0.01em;
+}
+
+.empty-icon {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.quick-add button {
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  color: var(--text-primary);
+  background: var(--control-bg);
+  font-size: 11px;
+  font-weight: 600;
+  transition: border-color 100ms ease, background-color 100ms ease, color 100ms ease;
+}
+
+.quick-add button:hover {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+/* Unified Selection Handles & Guides */
+.canvas-selection-contour {
+  stroke: var(--accent);
+}
+
+.canvas-selection-outline {
+  stroke: var(--accent);
+  stroke-opacity: 0.78;
+}
+
+.canvas-resize-handle {
+  fill: #ffffff;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+}
+
+.artboard[data-workspace="component"] .canvas-selection-contour,
+.artboard[data-workspace="component"] .canvas-selection-outline,
+.artboard[data-workspace="component"] .canvas-resize-handle {
+  stroke: var(--studio-amber);
+}
+
+.canvas-guide {
+  stroke: var(--accent);
+}
+
+.alignment-tools {
+  border-color: var(--control-border);
+  background: var(--control-bg);
+}
+
+.alignment-tools button {
+  color: var(--text-secondary);
+}
+
+.alignment-tools button:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}

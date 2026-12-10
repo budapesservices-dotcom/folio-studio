@@ -1,0 +1,25 @@
+/* Folio Studio Global Stylesheet Entry Point
+ * Organized into domain-scoped partials in exact cascade order.
+ */
+@import "./global/base-shell-and-layers.css";
+@import "./global/racks-and-workspace-windows.css";
+@import "./global/tool-rack-and-options.css";
+@import "./global/dialogs-and-recovery.css";
+@import "./global/template-library.css";
+@import "./global/keyboard-shortcuts-modal.css";
+@import "./global/breakpoints-and-tokens.css";
+@import "./global/inspector-web-and-interactions.css";
+@import "./global/code-studio-and-preview.css";
+@import "./global/node-logic-shell-and-palette.css";
+@import "./global/node-logic-canvas.css";
+@import "./global/node-logic-inspector.css";
+@import "./global/node-logic-frames.css";
+@import "./global/motion-timeline.css";
+@import "./global/a11y-profiler-and-modern-styling.css";
+@import "./global/vector-studio-controls.css";
+@import "./global/inspector-zero-typing.css";
+@import "./global/context-menus-and-popovers.css";
+@import "./global/rig-bone-editor.css";
+@import "./global/bone-animation-timeline.css";
+@import "./global/state-machine-studio.css";
+@import "./global/live-preview-state-machine-hud.css";

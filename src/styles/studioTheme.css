@@ -1,0 +1,25 @@
+/* Folio Studio Theme Entry Point
+ * Dark Graphite & Light Workstation adaptive theme split into domain-scoped partials in exact cascade order.
+ */
+@import "./theme/tokens-and-toolbar.css";
+@import "./theme/layers-and-canvas-chrome.css";
+@import "./theme/inspector-panel-and-status.css";
+@import "./theme/workspace-stage-and-selection.css";
+@import "./theme/framer-auto-layout-controls.css";
+@import "./theme/hybrid-inspector-and-numeric.css";
+@import "./theme/motion-effects-and-graph-editor.css";
+@import "./theme/motion-export-modal.css";
+@import "./theme/new-project-color-and-fonts.css";
+@import "./theme/unification-racks-and-node-logic.css";
+@import "./theme/unification-code-and-motion.css";
+@import "./theme/unification-windows-and-accents.css";
+@import "./theme/multi-app-http-and-library.css";
+@import "./theme/template-studio-modal.css";
+@import "./theme/template-studio-library.css";
+@import "./theme/path-studio-and-value-graph.css";
+@import "./theme/shape-container-and-logic-browser.css";
+@import "./theme/contextual-inspector-and-media.css";
+@import "./theme/animation-workspace-split.css";
+@import "./theme/media-fill-and-asset-picker.css";
+@import "./theme/surface-3d-inspector.css";
+

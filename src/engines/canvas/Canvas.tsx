@@ -1,0 +1,1368 @@
+import { resolveNodeEffectiveSvgTransform } from './transformUtils';
+import { computeTextVerticalOffset, wrapTextLines } from '../../core/document/typography';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { lazy, Suspense } from 'preact/compat';
+import type { JSX } from 'preact';
+import type { DesignNode, TextNode } from '../../core/document/types';
+import { getBreakpointCanvasWidth } from '../layout/autoLayout';
+import {
+  createToolOperation,
+  extractToolOperationsFromTransition,
+  type ToolOperation,
+} from '../../core/tools/operationContract';
+import { buildCanvasPointerInput, toCanvasPoint } from './canvasHelpers';
+import { hitTestNodesAtPoint } from './hitTest';
+import { CanvasInteractiveOverlays, type HoveredAutoLayoutHandle } from './CanvasOverlays';
+import { MotionPathOverlay } from './MotionPathOverlay';
+import { BoneCanvasOverlay } from './BoneCanvasOverlay';
+import { CanvasSceneLayer } from './CanvasSceneLayer';
+import { areSnapGuidesEqual, type SnapGuide } from './geometry';
+import {
+  evaluateToolOperation,
+  evaluateToolOperationBatch,
+  type ValidatedToolOperation,
+} from './geometryEngine';
+import { getStudioTool } from './tools/studioRegistry';
+import { preloadVectorDrawingEngine } from './tools/vectorDrawingLoader';
+import {
+  DEFAULT_CANVAS_TOOL_OPTIONS,
+  isAnimationCanvasToolId,
+  type CanvasToolContext,
+  type CanvasToolPointerInput,
+  type CanvasToolSession,
+  type CanvasToolTransition,
+} from './tools/types';
+import { StudioContextMenu } from '../../shared/ui/StudioContextMenu';
+import {
+  type CanvasContextMenuActions,
+  type CanvasProps,
+  type InlineTextEditState,
+} from './canvasTypes';
+import { buildCanvasContextMenuEntries } from './canvasContextMenuBuilder';
+import { useCanvasSceneData } from './useCanvasSceneData';
+import { useCanvasViewportPanZoom } from './useCanvasViewportPanZoom';
+import { useCanvasRigInteractions } from './useCanvasRigInteractions';
+import { useCanvasMotionPathInteractions } from './useCanvasMotionPathInteractions';
+import { useCanvasOverlayDerivatives } from './useCanvasOverlayDerivatives';
+import { CanvasBottomHeightBar, ViewportFoldGuide } from './pageHeight';
+import './canvas.css';
+
+export type { CanvasContextMenuActions };
+
+const LazyGpuViewportLayer = lazy(() =>
+  import('./gpu/GpuViewportLayer').then((m) => ({ default: m.GpuViewportLayer })),
+);
+
+export function Canvas({
+  document,
+  components = [],
+  assets = [],
+  designTokens,
+  activeBreakpoint = 'desktop',
+  selectedNodeIds,
+  toolId,
+  workspace = 'main',
+  toolOptions = DEFAULT_CANVAS_TOOL_OPTIONS,
+  zoom,
+  pan,
+  onToolOperation,
+  onToolOperationBatch,
+  onPanChange,
+  onZoomChange,
+  onSelectionChange,
+  onTransformCommit,
+  onLayerDrop,
+  onDropImageFiles,
+  onCreateNodes,
+  onReplaceNodeWithNodes,
+  onReplaceNodes,
+  onMoveLayer,
+  onSampledColor,
+  onToolChange,
+  onToolNotice,
+  onInlineTextCommit,
+  onUpdateDocumentHeight,
+  onCommitDocumentHeight,
+  rendererMode = 'auto',
+  onGpuMetrics,
+  contextMenuActions,
+  animationTimeMs,
+  motionPaths,
+  motionPathSpacingDotsByNodeId,
+  selectedMotionPathPoint,
+  onSelectMotionPathPoint,
+  onUpdateMotionPath,
+  showMorphCorrespondence,
+  morphCorrespondenceMetaByNodeId,
+  onPickMorphStartVertex,
+  nodeOverrides,
+  instanceRigPosesByPath,
+  rigEditor,
+}: CanvasProps) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const inlineTextInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const inlineTextCompositionRef = useRef(false);
+  const previewRef = useRef<DesignNode[] | null>(null);
+  const [previewNodes, setPreviewNodes] = useState<DesignNode[] | null>(null);
+  const [previewCreateNodes, setPreviewCreateNodes] = useState<DesignNode[] | null>(null);
+  const [guides, setGuides] = useState<SnapGuide[]>([]);
+  const [isImageFileDragOver, setIsImageFileDragOver] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; hasObjectContext: boolean } | null>(null);
+  const toolSessionRef = useRef<CanvasToolSession | null>(null);
+  const [toolSession, setToolSession] = useState<CanvasToolSession | null>(null);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [altHeld, setAltHeld] = useState(false);
+  const [shiftHeld, setShiftHeld] = useState(false);
+  const [inlineTextEdit, setInlineTextEdit] = useState<InlineTextEditState | null>(null);
+  const [customPivot, setCustomPivot] = useState<{ x: number; y: number } | null>(null);
+  const [activeAnchor, setActiveAnchor] = useState<{ nodeId: string; pointIndex: number } | null>(null);
+  const [hoverPoint, setHoverPoint] = useState<{ x: number; y: number } | null>(null);
+  const [hoverNodeId, setHoverNodeId] = useState<string | null>(null);
+  const [hoveredAutoLayoutHandle, setHoveredAutoLayoutHandle] = useState<HoveredAutoLayoutHandle>(null);
+  const lastPointerRef = useRef<{ point: { x: number; y: number } | null; nodeId: string | null }>({
+    point: null,
+    nodeId: null,
+  });
+  const lastActivePointerInputRef = useRef<CanvasToolPointerInput | null>(null);
+  const capturedPointerRef = useRef<{ svg: SVGSVGElement; pointerId: number } | null>(null);
+  const pendingInlineEditRef = useRef<InlineTextEditState | null>(null);
+  const prevDocumentIdRef = useRef<string>(document.id);
+
+  // High-frequency pointer-move RAF coalescing refs (120Hz–240Hz input protection)
+  const pointerMoveRafRef = useRef<number | null>(null);
+  const pendingPointerMoveRef = useRef<{
+    input: CanvasToolPointerInput;
+    svg: SVGSVGElement;
+    pointerId: number;
+  } | null>(null);
+  // Queue all coalesced pointer samples during active freehand strokes (Eraser, Brush, Pencil, Smooth)
+  // so fast curves never drop intermediate points between animation frames.
+  const pendingFreehandQueueRef = useRef<Array<{
+    input: CanvasToolPointerInput;
+    svg: SVGSVGElement;
+    pointerId: number;
+  }>>([]);
+  const emitViewportUpdateRef = useRef<(update: { pan?: { x: number; y: number }; zoom?: number }) => void>(() => {});
+  const processPointerMoveRef = useRef<(
+    input: CanvasToolPointerInput,
+    svg: SVGSVGElement,
+    pointerId: number,
+  ) => void>(() => {});
+
+  const cancelPendingPointerFrames = () => {
+    if (typeof cancelAnimationFrame === 'function' && pointerMoveRafRef.current !== null) {
+      cancelAnimationFrame(pointerMoveRafRef.current);
+    }
+    pointerMoveRafRef.current = null;
+    pendingPointerMoveRef.current = null;
+    pendingFreehandQueueRef.current = [];
+  };
+
+  useEffect(() => () => cancelPendingPointerFrames(), []);
+
+  const capturePointer = (svg: SVGSVGElement, pointerId: number) => {
+    try {
+      svg.setPointerCapture(pointerId);
+      capturedPointerRef.current = { svg, pointerId };
+    } catch {
+      // Pointer capture can fail when the browser cancels the initiating pointer.
+    }
+  };
+
+  const releaseCapturedPointer = () => {
+    const captured = capturedPointerRef.current;
+    capturedPointerRef.current = null;
+    if (!captured) return;
+    try {
+      if (captured.svg.hasPointerCapture?.(captured.pointerId)) {
+        captured.svg.releasePointerCapture(captured.pointerId);
+      }
+    } catch {
+      // Ignore if pointer already ended or element detached.
+    }
+  };
+
+  const effectiveDocWidth = useMemo(
+    () => (workspace === 'main' ? getBreakpointCanvasWidth(document.width, activeBreakpoint) : document.width),
+    [workspace, document.width, activeBreakpoint],
+  );
+
+  const {
+    isPanning,
+    renderedSvgWidth,
+    canvasUnitsPerPixel,
+    invZoom,
+    handleWheel,
+    handlePanPointerDown,
+    handlePanPointerMove,
+    finishPan,
+    cancelPan,
+    resetPanSession,
+    revertPanOnEscape,
+  } = useCanvasViewportPanZoom({
+    svgRef,
+    effectiveDocWidth,
+    zoom,
+    pan,
+    spaceHeld,
+    toolSessionRef,
+    emitViewportUpdateRef,
+  });
+
+  const {
+    draftCreateBone,
+    hoveredBoneId,
+    hoveredRigNodeId,
+    hasActiveRigDrag,
+    rollbackActiveRigDrag,
+    clearRigHover,
+    handleRigPointerDown,
+    handleRigPointerMove,
+    handleRigPointerUp,
+    handleRigPointerCancel,
+    handleRigLostPointerCapture,
+  } = useCanvasRigInteractions({
+    rigEditor,
+    toolId,
+    documentId: document.id,
+    onSelectionChange,
+    capturePointer,
+    releaseCapturedPointer,
+  });
+
+  const {
+    clearMotionPathDrag,
+    handleMotionPathPointerDown,
+    handleMotionPathPointerMove,
+    handleMotionPathPointerEnd,
+    handleMotionPathDoubleClick,
+    handleMotionPathKeyDown,
+  } = useCanvasMotionPathInteractions({
+    motionPaths,
+    selectedMotionPathPoint,
+    onSelectMotionPathPoint,
+    onUpdateMotionPath,
+    showMorphCorrespondence,
+    onPickMorphStartVertex,
+    capturePointer,
+    releaseCapturedPointer,
+  });
+
+  const selectionKey = selectedNodeIds.join(',');
+
+  const updateToolSession = (next: CanvasToolSession | null) => {
+    toolSessionRef.current = next;
+    if (!next) {
+      lastActivePointerInputRef.current = null;
+      releaseCapturedPointer();
+    }
+    setToolSession(next);
+  };
+
+  useLayoutEffect(() => {
+    const docChanged = prevDocumentIdRef.current !== document.id;
+    prevDocumentIdRef.current = document.id;
+    rollbackActiveRigDrag(undefined, { toolId, documentId: document.id });
+    if (!hasActiveRigDrag()) {
+      releaseCapturedPointer();
+      updateToolSession(null);
+    }
+    lastActivePointerInputRef.current = null;
+    resetPanSession();
+    previewRef.current = null;
+    setPreviewNodes(null);
+    setPreviewCreateNodes(null);
+    setGuides([]);
+    setActiveAnchor(null);
+    setHoverPoint(null);
+    setHoverNodeId(null);
+    if (docChanged) {
+      pendingInlineEditRef.current = null;
+      setInlineTextEdit(null);
+    } else if (pendingInlineEditRef.current) {
+      pendingInlineEditRef.current = null;
+    } else {
+      setInlineTextEdit(null);
+    }
+  }, [toolId, document.id]);
+
+  useEffect(() => {
+    if (toolId === 'brush' || toolId === 'eraser' || toolId === 'paint-bucket') {
+      void preloadVectorDrawingEngine();
+    }
+  }, [toolId]);
+
+  useEffect(() => {
+    setCustomPivot(null);
+    setActiveAnchor(null);
+    setHoveredAutoLayoutHandle(null);
+  }, [selectionKey, document.id]);
+
+  const syncActiveSessionModifiersRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  const blurCleanupRef = useRef<() => void>(() => {});
+  blurCleanupRef.current = () => {
+    setSpaceHeld(false);
+    setAltHeld(false);
+    setShiftHeld(false);
+    resetPanSession();
+    clearMotionPathDrag();
+    lastActivePointerInputRef.current = null;
+    rollbackActiveRigDrag();
+    releaseCapturedPointer();
+    updateToolSession(null);
+    previewRef.current = null;
+    setPreviewNodes(null);
+    setPreviewCreateNodes(null);
+    setGuides([]);
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    const isInteractiveTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      return target.isContentEditable || target.matches('input, textarea, select, button, a, [role="button"]');
+    };
+
+    const isModifierKey = (key: string): boolean =>
+      key === 'Shift' || key === 'Alt' || key === 'Control' || key === 'Meta';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') setAltHeld(true);
+      if (event.key === 'Shift') setShiftHeld(true);
+      if (event.code === 'Space' && !toolSessionRef.current && !isInteractiveTarget(event.target)) {
+        setSpaceHeld(true);
+        event.preventDefault();
+      }
+      if (isModifierKey(event.key) && toolSessionRef.current) {
+        syncActiveSessionModifiersRef.current(event);
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') setAltHeld(false);
+      if (event.key === 'Shift') setShiftHeld(false);
+      if (event.code === 'Space') setSpaceHeld(false);
+      if (isModifierKey(event.key) && toolSessionRef.current) {
+        syncActiveSessionModifiersRef.current(event);
+      }
+    };
+    const handleWindowBlur = () => {
+      blurCleanupRef.current();
+    };
+
+    window.addEventListener('keydown', handleKeyDown, { signal });
+    window.addEventListener('keyup', handleKeyUp, { signal });
+    window.addEventListener('blur', handleWindowBlur, { signal });
+    return () => controller.abort();
+  }, []);
+
+  const updatePreview = (nodes: DesignNode[] | null) => {
+    previewRef.current = nodes;
+    setPreviewNodes(nodes);
+  };
+
+  const {
+    assetById,
+    assetCacheRevision,
+    staticSceneData,
+    isolatedPreviewIdSet,
+    isolatedPreviewNodes,
+    canvasNodes,
+    nodeById,
+    layerStates,
+    clipMaskMap,
+    frameClipMap,
+    visibleRenderNodes,
+    selectableNodes,
+    spatialIndex,
+    sceneCanvasNodes,
+    sceneNodeById,
+    sceneClipMaskMap,
+    sceneFrameClipMap,
+    sceneVisibleRenderNodes,
+    culledRenderNodes,
+    gpuHybridActive,
+    gpuViewportRect,
+    componentById,
+    maskPrefix,
+    selectedNodes,
+    selectionBounds,
+    selectedPathNodes,
+    shapeBuilderHoverArrangement,
+    effectiveDocHeight,
+    pageHeightMetrics,
+  } = useCanvasSceneData({
+    document,
+    workspace,
+    components,
+    assets,
+    designTokens,
+    activeBreakpoint,
+    effectiveDocWidth,
+    selectedNodeIds,
+    toolId,
+    previewNodes,
+    zoom,
+    pan,
+    renderedSvgWidth,
+    scrollAreaRef,
+    svgRef,
+    rendererMode,
+    onGpuMetrics,
+    animationTimeMs,
+    nodeOverrides,
+  });
+
+  const inlineEditNode = useMemo(() => {
+    if (!inlineTextEdit) return null;
+    const node = nodeById.get(inlineTextEdit.nodeId);
+    return node?.type === 'text' ? (node as TextNode) : null;
+  }, [inlineTextEdit, nodeById]);
+
+  useEffect(() => {
+    if (inlineEditNode && inlineTextInputRef.current) {
+      inlineTextInputRef.current.focus();
+      inlineTextInputRef.current.select();
+    }
+  }, [inlineEditNode?.id]);
+
+  const needsHoverTracking =
+    toolId === 'eyedropper' ||
+    toolId === 'anchor-point' ||
+    toolId === 'scissors' ||
+    toolId === 'smooth' ||
+    toolId === 'brush' ||
+    toolId === 'eraser' ||
+    toolId === 'paint-bucket' ||
+    (toolId === 'shape-builder' && Boolean(shapeBuilderHoverArrangement)) ||
+    (altHeld && Boolean(selectionBounds) && (toolId === 'select' || toolId === 'direct-selection'));
+
+  useEffect(() => {
+    if (needsHoverTracking) {
+      setHoverPoint(lastPointerRef.current.point);
+      setHoverNodeId(lastPointerRef.current.nodeId);
+    } else {
+      setHoverPoint((prev) => (prev === null ? prev : null));
+      setHoverNodeId((prev) => (prev === null ? prev : null));
+    }
+  }, [needsHoverTracking]);
+
+  const canResize = selectedNodes.length > 0;
+  const activeTool = getStudioTool(toolId);
+
+  const createToolContext = (): CanvasToolContext => ({
+    document,
+    canvasNodes,
+    selectableNodes,
+    otherNodes: selectableNodes,
+    selectedNodeIds,
+    selectedNodes,
+    selectionBounds,
+    zoom,
+    canvasUnitsPerPixel,
+    effectiveDocWidth,
+    spatialIndex: staticSceneData.spatialIndex,
+    staticNodeById: staticSceneData.nodeById,
+    layerStates: staticSceneData.layerStates,
+    pan,
+    viewportWidth: scrollAreaRef.current?.clientWidth ?? effectiveDocWidth,
+    session: toolSessionRef.current,
+    toolOptions,
+    workspace,
+    designTokens,
+    customPivot,
+    activeAnchor,
+  });
+
+  const canEditInlineText = Boolean(onToolOperationBatch || onToolOperation || onInlineTextCommit);
+
+  const dispatchValidatedOperation = (validated: ValidatedToolOperation) => {
+    if (onToolOperation) {
+      onToolOperation(validated);
+      return;
+    }
+    const payload = validated.payload;
+    switch (payload.kind) {
+      case 'create-nodes':
+        onCreateNodes?.([...payload.nodes]);
+        return;
+      case 'transform-nodes':
+        onTransformCommit?.([...payload.nodes]);
+        return;
+      case 'replace-node-with-nodes':
+        onReplaceNodeWithNodes?.(payload.nodeId, [...payload.nodes]);
+        return;
+      case 'replace-nodes':
+        onReplaceNodes?.([...payload.removeIds], [...payload.insertNodes]);
+        return;
+      case 'sample-color':
+        onSampledColor?.(payload.color, payload.sourceName, payload.target);
+        return;
+      case 'commit-inline-text':
+        onInlineTextCommit?.(payload.nodeId, payload.text);
+        return;
+      case 'move-layer':
+        onMoveLayer?.(payload.nodeId, payload.targetId, payload.position);
+        return;
+      case 'select-nodes':
+        onSelectionChange?.([...payload.nodeIds]);
+        return;
+      case 'viewport-update':
+        if (payload.pan !== undefined) onPanChange?.({ x: payload.pan.x, y: payload.pan.y });
+        if (payload.zoom !== undefined) onZoomChange?.(payload.zoom);
+        return;
+      case 'switch-tool':
+        onToolChange?.(payload.nextToolId);
+        return;
+      case 'notify':
+        onToolNotice?.(payload.message);
+        return;
+    }
+  };
+
+  const dispatchValidatedOperationBatch = (validatedOps: readonly ValidatedToolOperation[]): boolean => {
+    if (validatedOps.length === 0) return false;
+    if (onToolOperationBatch) {
+      const reports = onToolOperationBatch(validatedOps);
+      if (Array.isArray(reports) && reports.some((report) => report.status === 'rejected')) {
+        return false;
+      }
+      return true;
+    }
+    for (const validatedOp of validatedOps) {
+      dispatchValidatedOperation(validatedOp);
+    }
+    return true;
+  };
+
+  const evaluateAndDispatchOperation = (operation: ToolOperation) => {
+    const result = evaluateToolOperation(operation, {
+      document,
+      selectedNodeIds,
+      effectiveLayerStates: layerStates,
+    });
+    if (result.status === 'ready') {
+      dispatchValidatedOperation(result.operation);
+    }
+  };
+
+  const emitViewportUpdate = (update: { pan?: { x: number; y: number }; zoom?: number }) => {
+    evaluateAndDispatchOperation(
+      createToolOperation(
+        toolId,
+        workspace,
+        {
+          kind: 'viewport-update',
+          ...(update.pan !== undefined ? { pan: update.pan } : {}),
+          ...(update.zoom !== undefined ? { zoom: update.zoom } : {}),
+        },
+        { atomicHistoryStep: false },
+      ),
+    );
+  };
+  emitViewportUpdateRef.current = emitViewportUpdate;
+
+  const commitInlineText = () => {
+    if (!inlineTextEdit) return;
+    const trimmed = inlineTextEdit.draft;
+    const nodeId = inlineTextEdit.nodeId;
+    setInlineTextEdit(null);
+    evaluateAndDispatchOperation(
+      createToolOperation(
+        toolId,
+        workspace,
+        {
+          kind: 'commit-inline-text',
+          nodeId,
+          text: trimmed.length > 0 ? trimmed : 'Text',
+        },
+        { description: 'Edit text on canvas' },
+      ),
+    );
+  };
+
+  const handleLayerDragOver = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
+    if (types.includes('application/x-folio-layer-ids')) {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      return;
+    }
+    if (onDropImageFiles && types.includes('Files')) {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      if (!isImageFileDragOver) setIsImageFileDragOver(true);
+    }
+  };
+
+  const handleLayerDragLeave = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    if (!isImageFileDragOver) return;
+    const related = event.relatedTarget as Node | null;
+    if (!related || !event.currentTarget.contains(related)) {
+      setIsImageFileDragOver(false);
+    }
+  };
+
+  const handleLayerDrop = (event: JSX.TargetedDragEvent<HTMLDivElement>) => {
+    setIsImageFileDragOver(false);
+    const payload = event.dataTransfer?.getData('application/x-folio-layer-ids');
+    if (payload) {
+      event.preventDefault();
+      try {
+        const parsed: unknown = JSON.parse(payload);
+        if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === 'string')) return;
+        onLayerDrop(parsed);
+      } catch {
+        // Ignore malformed drag payloads instead of creating or moving arbitrary nodes.
+      }
+      return;
+    }
+
+    if (onDropImageFiles && event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
+      const files = Array.from(event.dataTransfer.files);
+      event.preventDefault();
+      let canvasX = effectiveDocWidth * 0.5;
+      let canvasY = effectiveDocHeight * 0.5;
+      const svg = svgRef.current;
+      if (svg) {
+        const rect = svg.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          canvasX = ((event.clientX - rect.left) / rect.width) * effectiveDocWidth;
+          canvasY = ((event.clientY - rect.top) / rect.height) * effectiveDocHeight;
+        }
+      }
+      onDropImageFiles(files, { x: canvasX, y: canvasY });
+    }
+  };
+
+  const resolveShapeAwareHitNodeId = (point: { x: number; y: number }): string | null => {
+    const tol = 4 * invZoom;
+    const spatialHits = spatialIndex.queryPoint(point.x, point.y, Math.max(8, tol * 2));
+    if (spatialHits.length === 0) return null;
+    const candidateIds = new Set(spatialHits);
+    return hitTestNodesAtPoint(visibleRenderNodes, point, layerStates, {
+      strokeTolerance: tol,
+      candidateIds,
+    });
+  };
+
+  const createPointerInput = (event: JSX.TargetedPointerEvent<SVGSVGElement>): CanvasToolPointerInput => {
+    const raw = buildCanvasPointerInput(event, scrollAreaRef.current);
+    // Freehand drawing/erasing doesn't need expensive per-move shape hit-testing while dragging
+    if (toolSessionRef.current?.kind === 'freehand') {
+      return raw;
+    }
+    if (
+      raw.resizeHandle === null &&
+      !raw.rotateHandle &&
+      !raw.smartHandleHit &&
+      !raw.anchorHit
+    ) {
+      const svgRect = event.currentTarget.getBoundingClientRect();
+      const hasMeasuredViewport = svgRect.width > 1 && svgRect.height > 1;
+      if (hasMeasuredViewport || gpuHybridActive) {
+        const shapeHitId = resolveShapeAwareHitNodeId(raw.point);
+        return { ...raw, targetNodeId: shapeHitId };
+      }
+    }
+    return raw;
+  };
+
+  const handleCanvasContextMenu = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
+    if (!contextMenuActions) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = toCanvasPoint(event.currentTarget, event.clientX, event.clientY);
+    const hitId = resolveShapeAwareHitNodeId(point);
+    const insideSelectionBounds = Boolean(
+      selectionBounds &&
+      selectedNodeIds.length > 0 &&
+      point.x >= selectionBounds.x &&
+      point.x <= selectionBounds.x + selectionBounds.width &&
+      point.y >= selectionBounds.y &&
+      point.y <= selectionBounds.y + selectionBounds.height,
+    );
+    if (hitId && !selectedNodeIds.includes(hitId)) {
+      evaluateAndDispatchOperation(
+        createToolOperation(
+          toolId,
+          workspace,
+          { kind: 'select-nodes', nodeIds: [hitId] },
+          { description: 'Select layer for context menu', atomicHistoryStep: false },
+        ),
+      );
+    }
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      hasObjectContext: Boolean(hitId) || insideSelectionBounds,
+    });
+  };
+
+  const handlePasteboardContextMenu = (event: JSX.TargetedMouseEvent<HTMLDivElement>) => {
+    if (!contextMenuActions) return;
+    event.preventDefault();
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      hasObjectContext: false,
+    });
+  };
+
+  const applyToolTransition = (
+    transition: CanvasToolTransition,
+    svg?: SVGSVGElement,
+    pointerId?: number,
+    sourceEvent?: { preventDefault(): void },
+  ) => {
+    if ('session' in transition) updateToolSession(transition.session ?? null);
+    if ('previewNodes' in transition) updatePreview(transition.previewNodes ?? null);
+    if ('previewCreateNodes' in transition) setPreviewCreateNodes(transition.previewCreateNodes ?? null);
+    if ('customPivot' in transition) setCustomPivot(transition.customPivot ?? null);
+    if ('activeAnchor' in transition) setActiveAnchor(transition.activeAnchor ?? null);
+    if (transition.guides) {
+      const nextGuides = transition.guides;
+      setGuides((prev) => (areSnapGuidesEqual(prev, nextGuides) ? prev : nextGuides));
+    }
+    if (transition.capturePointer && svg && pointerId !== undefined) capturePointer(svg, pointerId);
+    if (transition.preventDefault) sourceEvent?.preventDefault();
+
+    const operations = extractToolOperationsFromTransition(toolId, workspace, transition);
+    if (operations.length > 0) {
+      const evaluated = evaluateToolOperationBatch(operations, {
+        document,
+        selectedNodeIds,
+        effectiveLayerStates: layerStates,
+      });
+      if (evaluated.aborted || evaluated.rejected.length > 0 || evaluated.ready.length === 0) {
+        return;
+      }
+      const committed = dispatchValidatedOperationBatch(evaluated.ready);
+      if (committed && canEditInlineText) {
+        for (const validatedOp of evaluated.ready) {
+          const validatedPayload = validatedOp.payload;
+          if (validatedPayload.kind === 'create-nodes' && validatedPayload.openInlineTextForNodeId) {
+            const createdText = validatedPayload.nodes.find(
+              (n): n is TextNode => n.id === validatedPayload.openInlineTextForNodeId && n.type === 'text',
+            );
+            if (createdText) {
+              const nextEdit = { nodeId: createdText.id, draft: createdText.text };
+              pendingInlineEditRef.current = nextEdit;
+              setInlineTextEdit(nextEdit);
+            }
+          }
+        }
+      }
+    }
+  };
+
+  const handlePointerDown = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (spaceHeld && !toolSessionRef.current) return;
+    if ((event.target as Element)?.closest('.canvas-inline-text-editor')) return;
+    if (inlineTextEdit) commitInlineText();
+
+    if (handleMotionPathPointerDown(event)) return;
+    if (handleRigPointerDown(event, resolveShapeAwareHitNodeId)) return;
+
+    const input = createPointerInput(event);
+    if (needsHoverTracking) {
+      setHoverPoint(input.point);
+    }
+    const transition = activeTool.onPointerDown(input, createToolContext());
+    if (transition.session) {
+      lastActivePointerInputRef.current = input;
+    }
+    applyToolTransition(transition, event.currentTarget, event.pointerId, event);
+  };
+
+  const processPointerMove = (
+    input: CanvasToolPointerInput,
+    svg: SVGSVGElement,
+    pointerId: number,
+  ) => {
+    lastPointerRef.current = { point: input.point, nodeId: input.targetNodeId };
+    if (toolSessionRef.current) {
+      lastActivePointerInputRef.current = input;
+    }
+    if (needsHoverTracking) {
+      setHoverPoint(input.point);
+      setHoverNodeId((prev) => (prev === input.targetNodeId ? prev : input.targetNodeId));
+    }
+    const transition = activeTool.onPointerMove(input, createToolContext());
+    applyToolTransition(transition, svg, pointerId);
+  };
+  processPointerMoveRef.current = processPointerMove;
+
+  const drainPendingPointerMoves = () => {
+    const freehandQueue = pendingFreehandQueueRef.current;
+    if (freehandQueue.length > 0) {
+      pendingFreehandQueueRef.current = [];
+      for (const item of freehandQueue) {
+        processPointerMoveRef.current(item.input, item.svg, item.pointerId);
+      }
+    }
+    const queued = pendingPointerMoveRef.current;
+    pendingPointerMoveRef.current = null;
+    if (queued) {
+      processPointerMoveRef.current(queued.input, queued.svg, queued.pointerId);
+    }
+  };
+
+  const flushPendingPointerMove = () => {
+    if (pointerMoveRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pointerMoveRafRef.current);
+      pointerMoveRafRef.current = null;
+    }
+    drainPendingPointerMoves();
+  };
+
+  const handlePointerMove = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    const svg = event.currentTarget;
+    const pointerId = event.pointerId;
+
+    if (handleMotionPathPointerMove(event, svg)) return;
+    if (handleRigPointerMove(event, svg, pointerId, resolveShapeAwareHitNodeId)) return;
+
+    const isFreehandActive = toolSessionRef.current?.kind === 'freehand';
+    if (toolSessionRef.current) {
+      event.preventDefault();
+    }
+
+    if (isFreehandActive) {
+      const baseInput = createPointerInput(event);
+      const coalesced =
+        typeof (event as unknown as PointerEvent).getCoalescedEvents === 'function'
+          ? (event as unknown as PointerEvent).getCoalescedEvents()
+          : [];
+      const samples: CanvasToolPointerInput[] =
+        coalesced && coalesced.length > 1
+          ? coalesced.map((ce) => ({
+              ...baseInput,
+              point: toCanvasPoint(svg, ce.clientX, ce.clientY),
+              clientX: ce.clientX,
+              clientY: ce.clientY,
+            }))
+          : [baseInput];
+
+      if (typeof requestAnimationFrame !== 'function') {
+        for (const sample of samples) {
+          processPointerMove(sample, svg, pointerId);
+        }
+        return;
+      }
+      for (const sample of samples) {
+        pendingFreehandQueueRef.current.push({ input: sample, svg, pointerId });
+      }
+    } else {
+      const input = createPointerInput(event);
+      if (typeof requestAnimationFrame !== 'function') {
+        processPointerMove(input, svg, pointerId);
+        return;
+      }
+      pendingPointerMoveRef.current = { input, svg, pointerId };
+    }
+
+    if (pointerMoveRafRef.current !== null) return;
+    pointerMoveRafRef.current = requestAnimationFrame(() => {
+      pointerMoveRafRef.current = null;
+      drainPendingPointerMoves();
+    });
+  };
+
+  const handlePointerLeave = () => {
+    cancelPendingPointerFrames();
+    lastPointerRef.current = { point: null, nodeId: null };
+    setHoverPoint((prev) => (prev === null ? prev : null));
+    setHoverNodeId((prev) => (prev === null ? prev : null));
+    clearRigHover();
+  };
+
+  const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (handleRigPointerUp(event)) return;
+    if (handleMotionPathPointerEnd()) return;
+    flushPendingPointerMove();
+    const input = createPointerInput(event);
+    const transition = activeTool.onPointerUp(input, createToolContext());
+    applyToolTransition(transition, event.currentTarget, event.pointerId, event);
+    if (!toolSessionRef.current) {
+      releaseCapturedPointer();
+      lastActivePointerInputRef.current = null;
+    }
+  };
+
+  const cancelPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
+    if (handleRigPointerCancel(event)) return;
+    if (handleMotionPathPointerEnd()) return;
+    cancelPendingPointerFrames();
+    const input = createPointerInput(event);
+    const transition = activeTool.onPointerCancel(input, createToolContext());
+    applyToolTransition(transition, event.currentTarget, event.pointerId, event);
+    releaseCapturedPointer();
+    lastActivePointerInputRef.current = null;
+  };
+
+  syncActiveSessionModifiersRef.current = (event: KeyboardEvent) => {
+    const lastInput = lastActivePointerInputRef.current;
+    if (!toolSessionRef.current || !lastInput) return;
+    const syntheticInput: CanvasToolPointerInput = {
+      ...lastInput,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+    };
+    lastActivePointerInputRef.current = syntheticInput;
+    const transition = getStudioTool(toolId).onPointerMove(syntheticInput, createToolContext());
+    applyToolTransition(transition);
+  };
+
+  const handleDoubleClick = (event: JSX.TargetedMouseEvent<SVGSVGElement>) => {
+    if (handleMotionPathDoubleClick(event)) return;
+
+    const target = event.target as Element;
+    if (!canEditInlineText) return;
+    if (toolId !== 'select' && toolId !== 'direct-selection') return;
+    if (target.closest('[data-smart-handle]')) return;
+    const svgRect = event.currentTarget.getBoundingClientRect();
+    let nodeId = svgRect.width > 1 && svgRect.height > 1
+      ? resolveShapeAwareHitNodeId(toCanvasPoint(event.currentTarget, event.clientX, event.clientY))
+      : (target.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null);
+    if (!nodeId) return;
+    const node = nodeById.get(nodeId);
+    if (!node || node.type !== 'text') return;
+    const state = layerStates.get(node.id);
+    if (!state?.visible || state.locked) return;
+    event.preventDefault();
+    setInlineTextEdit({ nodeId: node.id, draft: node.text });
+  };
+
+  const toolKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  toolKeyDownRef.current = (event: KeyboardEvent) => {
+    if (inlineTextEdit) return;
+    const targetEl = event.target instanceof Element ? event.target : null;
+    if (
+      (targetEl instanceof HTMLElement && targetEl.isContentEditable) ||
+      targetEl?.matches('input, textarea, select, [contenteditable="true"]')
+    ) {
+      return;
+    }
+
+    if (handleMotionPathKeyDown(event)) return;
+
+    if (event.key === 'Escape') {
+      if (revertPanOnEscape()) {
+        event.preventDefault();
+        return;
+      }
+      if (toolSessionRef.current) {
+        const transition = getStudioTool(toolId).onKeyDown({
+          key: event.key,
+          code: event.code,
+          shiftKey: event.shiftKey,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          altKey: event.altKey,
+        }, createToolContext());
+        applyToolTransition(transition, undefined, undefined, event);
+        if (toolSessionRef.current !== null) {
+          updateToolSession(null);
+          updatePreview(null);
+          setPreviewCreateNodes(null);
+          setGuides([]);
+          event.preventDefault();
+        }
+        return;
+      }
+    }
+
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.matches('input, textarea, select, button, a, [role="button"], [role="treeitem"], [role="separator"], [role="menuitem"]') ||
+        Boolean(target.closest('[role="tree"], [role="menu"], [role="menubar"]')))
+    ) {
+      return;
+    }
+    const transition = getStudioTool(toolId).onKeyDown({
+      key: event.key,
+      code: event.code,
+      shiftKey: event.shiftKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+    }, createToolContext());
+    applyToolTransition(transition, undefined, undefined, event);
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    window.addEventListener('keydown', (event) => toolKeyDownRef.current(event), {
+      signal: controller.signal,
+    });
+    return () => controller.abort();
+  }, []);
+
+  const renderToolContext = createToolContext();
+  const toolCursor = activeTool.cursorStyle(renderToolContext);
+  const rawToolOverlay = activeTool.renderOverlay(renderToolContext);
+
+  const {
+    effectiveCursor,
+    showVectorAnchors,
+    vectorAnchorsInteractive,
+    showSelectionBox,
+    liveEraserPreview,
+    toolOverlay,
+    spacingRedlines,
+    pathSnapWorldPoint,
+    eyedropperLoupe,
+    shapeBuilderHoveredFace,
+    smartHandleNode,
+    autoLayoutHandleContainer,
+    pivotPoint,
+  } = useCanvasOverlayDerivatives({
+    toolId,
+    toolOptions,
+    toolSession,
+    rawToolOverlay,
+    toolCursor,
+    gpuHybridActive,
+    selectableNodes,
+    selectedNodeIds,
+    selectedNodes,
+    selectedPathNodes,
+    selectionBounds,
+    nodeById,
+    layerStates,
+    effectiveDocWidth,
+    documentHeight: effectiveDocHeight,
+    documentBackground: document.background,
+    invZoom,
+    altHeld,
+    shiftHeld,
+    hoverPoint,
+    hoverNodeId,
+    customPivot,
+    shapeBuilderHoverArrangement,
+  });
+
+  const builtContextMenu = contextMenu && contextMenuActions
+    ? buildCanvasContextMenuEntries({
+        hasObjectContext: contextMenu.hasObjectContext,
+        selectedNodes,
+        selectedNodeIds,
+        canvasNodes,
+        workspace,
+        zoom,
+        documentBackground: document.background,
+        contextMenuActions,
+      })
+    : null;
+
+  return (
+    <div
+      ref={scrollAreaRef}
+      data-workspace={workspace}
+      class={
+        'canvas-scroll-area' +
+        (workspace === 'component' ? ' is-component-studio' : '') +
+        (spaceHeld ? ' canvas-pan-ready' : '') +
+        (isPanning ? ' canvas-panning' : '') +
+        (isImageFileDragOver ? ' is-file-drop-active' : '')
+      }
+      onWheel={handleWheel}
+      onDragOver={handleLayerDragOver}
+      onDragLeave={handleLayerDragLeave}
+      onDrop={handleLayerDrop}
+      onPointerDown={handlePanPointerDown}
+      onPointerMove={handlePanPointerMove}
+      onPointerUp={finishPan}
+      onPointerCancel={cancelPan}
+      onContextMenu={handlePasteboardContextMenu}
+    >
+      <div
+        class="canvas-stage"
+        style={{
+          width: String(zoom * (effectiveDocWidth / Math.max(1, document.width)) * 100) + '%',
+          transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px)',
+          transition: (isPanning || toolSession?.kind === 'hand' || toolSession?.kind === 'scrubby-zoom') ? 'none' : 'transform 110ms ease-out',
+          willChange: 'transform',
+        }}
+      >
+        <div class="artboard-label">
+          <span>
+            {document.name}
+            {workspace === 'main' && activeBreakpoint !== 'desktop'
+              ? ` · ${activeBreakpoint === 'tablet' ? 'Tablet' : 'Mobile'}`
+              : ''}
+          </span>
+          <span class="artboard-dimensions-label">
+            {effectiveDocWidth} × {Math.round(effectiveDocHeight)}
+            {workspace === 'main' && pageHeightMetrics.mode === 'auto' ? ' · Auto' : ''}
+          </span>
+        </div>
+        <div class="artboard-stack">
+          {gpuHybridActive && (
+            <Suspense fallback={null}>
+              <LazyGpuViewportLayer
+                active={gpuHybridActive}
+                docWidth={effectiveDocWidth}
+                docHeight={effectiveDocHeight}
+                background={document.background}
+                canvasNodes={sceneCanvasNodes}
+                renderNodes={sceneVisibleRenderNodes}
+                viewportRect={gpuViewportRect}
+                zoom={zoom}
+                components={components}
+                assets={assets}
+                nodeById={sceneNodeById}
+                clipMaskMap={sceneClipMaskMap}
+                frameClipMap={sceneFrameClipMap}
+                componentById={componentById}
+                assetById={assetById}
+                tokens={designTokens}
+                hiddenNodeIds={isolatedPreviewIdSet}
+                inlineEditNodeId={inlineEditNode?.id ?? null}
+                onMetrics={onGpuMetrics}
+              />
+            </Suspense>
+          )}
+          <svg
+            ref={svgRef}
+            class={`artboard${gpuHybridActive ? ' is-gpu-hybrid' : ''}`}
+            data-tool={toolId}
+            data-workspace={workspace}
+            data-breakpoint={activeBreakpoint}
+            data-renderer={gpuHybridActive ? 'gpu-hybrid' : 'svg-dom'}
+            data-height-mode={pageHeightMetrics.mode}
+            style={{ cursor: effectiveCursor }}
+            viewBox={'0 0 ' + effectiveDocWidth + ' ' + effectiveDocHeight}
+            role="application"
+            aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={handlePointerLeave}
+            onPointerUp={finishPointer}
+            onPointerCancel={cancelPointer}
+            onLostPointerCapture={handleRigLostPointerCapture}
+            onDblClick={handleDoubleClick}
+            onContextMenu={handleCanvasContextMenu}
+          >
+            {!gpuHybridActive && (
+              <CanvasSceneLayer
+                width={effectiveDocWidth}
+                height={effectiveDocHeight}
+                background={document.background}
+                canvasNodes={sceneCanvasNodes}
+                renderNodes={culledRenderNodes}
+                inlineEditNodeId={inlineEditNode?.id ?? null}
+                components={components}
+                assets={assets}
+                maskPrefix={maskPrefix}
+                nodeById={sceneNodeById}
+                clipMaskMap={sceneClipMaskMap}
+                frameClipMap={sceneFrameClipMap}
+                componentById={componentById}
+                assetById={assetById}
+                tokens={designTokens}
+                hiddenNodeIds={isolatedPreviewIdSet}
+                liveEraserPreview={liveEraserPreview}
+                assetCacheRevision={assetCacheRevision}
+                animationTimeMs={animationTimeMs}
+                nodeOverrides={nodeOverrides}
+                instanceRigPosesByPath={instanceRigPosesByPath}
+              />
+            )}
+
+          {workspace === 'main' && (
+            <ViewportFoldGuide
+              docWidth={effectiveDocWidth}
+              minHeight={pageHeightMetrics.minHeight}
+              effectiveHeight={effectiveDocHeight}
+              zoom={zoom}
+              invZoom={invZoom}
+            />
+          )}
+
+          <CanvasInteractiveOverlays
+            docWidth={effectiveDocWidth}
+            docHeight={effectiveDocHeight}
+            invZoom={invZoom}
+            toolId={toolId}
+            toolOptions={toolOptions}
+            toolSession={toolSession}
+            toolOverlay={toolOverlay}
+            selectedNodes={selectedNodes}
+            selectedPathNodes={selectedPathNodes}
+            selectionBounds={selectionBounds}
+            showSelectionBox={showSelectionBox}
+            canResize={canResize}
+            showVectorAnchors={showVectorAnchors}
+            vectorAnchorsInteractive={vectorAnchorsInteractive}
+            activeAnchor={activeAnchor}
+            previewCreateNodes={previewCreateNodes}
+            isolatedPreviewNodes={isolatedPreviewNodes}
+            canvasNodes={canvasNodes}
+            components={components}
+            assets={assets}
+            maskPrefix={maskPrefix}
+            clipMaskMap={clipMaskMap}
+            frameClipMap={frameClipMap}
+            componentById={componentById}
+            assetById={assetById}
+            designTokens={designTokens}
+            shapeBuilderHoverArrangement={shapeBuilderHoverArrangement}
+            shapeBuilderHoveredFace={shapeBuilderHoveredFace}
+            altHeld={altHeld}
+            shiftHeld={shiftHeld}
+            smartHandleNode={smartHandleNode}
+            autoLayoutHandleContainer={autoLayoutHandleContainer}
+            hoveredAutoLayoutHandle={hoveredAutoLayoutHandle}
+            onHoverAutoLayoutHandle={setHoveredAutoLayoutHandle}
+            pivotPoint={pivotPoint}
+            spacingRedlines={spacingRedlines}
+            pathSnapWorldPoint={pathSnapWorldPoint}
+            hoverPoint={hoverPoint}
+            eyedropperLoupe={eyedropperLoupe}
+            guides={guides}
+            nodeOverrides={nodeOverrides}
+          />
+
+          <MotionPathOverlay
+            motionPaths={motionPaths}
+            motionPathSpacingDotsByNodeId={motionPathSpacingDotsByNodeId}
+            canvasNodes={canvasNodes}
+            selectedNodeIds={selectedNodeIds}
+            selectedPoint={selectedMotionPathPoint}
+            invZoom={invZoom}
+            interactive={Boolean(onUpdateMotionPath)}
+            showMorphCorrespondence={showMorphCorrespondence}
+            morphCorrespondenceMetaByNodeId={morphCorrespondenceMetaByNodeId}
+            morphVertexInteractive={Boolean(onPickMorphStartVertex)}
+          />
+
+          {rigEditor?.active && (
+            <BoneCanvasOverlay
+              rigs={rigEditor.rigs}
+              evaluatedRigs={rigEditor.evaluatedRigs}
+              canvasNodes={canvasNodes}
+              toolId={toolId}
+              selectedRigId={rigEditor.selectedRigId}
+              selectedBoneId={rigEditor.selectedBoneId}
+              reparentSourceBoneId={rigEditor.reparentSourceBoneId}
+              activePosesByRigId={rigEditor.activePosesByRigId}
+              draftCreateBone={draftCreateBone}
+              hoveredBoneId={hoveredBoneId}
+              hoveredNodeId={hoveredRigNodeId}
+              ikFeedback={rigEditor.ikFeedback ?? null}
+              invZoom={invZoom}
+              interactive={isAnimationCanvasToolId(toolId)}
+            />
+          )}
+
+          {inlineEditNode && inlineTextEdit && (() => {
+            const draftLines = wrapTextLines(inlineTextEdit.draft, {
+              maxWidth: inlineEditNode.width,
+              fontSize: inlineEditNode.style.fontSize,
+              fontFamily: inlineEditNode.style.fontFamily,
+              fontWeight: inlineEditNode.style.fontWeight,
+              letterSpacing: inlineEditNode.style.letterSpacing,
+              textWrap: inlineEditNode.style.textWrap,
+              textTransform: inlineEditNode.style.textTransform,
+            });
+            const editVertOffset = computeTextVerticalOffset(
+              inlineEditNode.height,
+              draftLines.length,
+              inlineEditNode.style.fontSize,
+              inlineEditNode.style.lineHeight,
+              inlineEditNode.style.verticalAlign,
+            );
+            const { svgTransform: editTransform } = resolveNodeEffectiveSvgTransform(
+              inlineEditNode,
+              nodeOverrides,
+              '',
+              sceneNodeById,
+            );
+            return (
+            <g transform={editTransform}>
+            <foreignObject
+              x={inlineEditNode.x}
+              y={inlineEditNode.y}
+              width={Math.max(24, inlineEditNode.width)}
+              height={Math.max(24, inlineEditNode.height)}
+              style={{ overflow: 'visible' }}
+            >
+              <textarea
+                ref={inlineTextInputRef}
+                class="canvas-inline-text-editor"
+                value={inlineTextEdit.draft}
+                style={{
+                  fontSize: `${inlineEditNode.style.fontSize}px`,
+                  fontFamily: inlineEditNode.style.fontFamily,
+                  fontWeight: String(inlineEditNode.style.fontWeight),
+                  lineHeight: String(inlineEditNode.style.lineHeight),
+                  letterSpacing: inlineEditNode.style.letterSpacing ? `${inlineEditNode.style.letterSpacing}px` : undefined,
+                  textAlign: inlineEditNode.style.textAlign ?? 'left',
+                  textTransform: inlineEditNode.style.textTransform ?? 'none',
+                  paddingTop: `${editVertOffset}px`,
+                  color: inlineEditNode.style.fill,
+                }}
+                onInput={(event) => {
+                  setInlineTextEdit({
+                    nodeId: inlineTextEdit.nodeId,
+                    draft: (event.target as HTMLTextAreaElement).value,
+                  });
+                }}
+                onCompositionStart={() => {
+                  inlineTextCompositionRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  inlineTextCompositionRef.current = false;
+                }}
+                onBlur={commitInlineText}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                  if (event.isComposing || event.keyCode === 229 || inlineTextCompositionRef.current) return;
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setInlineTextEdit(null);
+                  } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                    event.preventDefault();
+                    commitInlineText();
+                  }
+                }}
+              />
+            </foreignObject>
+            </g>
+            );
+          })()}
+        </svg>
+        </div>
+        {workspace === 'main' && onUpdateDocumentHeight && (
+          <CanvasBottomHeightBar
+            document={{ ...document, nodes: sceneCanvasNodes }}
+            docWidth={effectiveDocWidth}
+            effectiveHeight={effectiveDocHeight}
+            zoom={zoom}
+            canvasUnitsPerPixel={canvasUnitsPerPixel}
+            onUpdateDocumentHeight={onUpdateDocumentHeight}
+            onCommitDocumentHeight={onCommitDocumentHeight}
+          />
+        )}
+      </div>
+
+      {contextMenu && builtContextMenu && (
+        <StudioContextMenu
+          position={{ x: contextMenu.x, y: contextMenu.y }}
+          ariaLabel={builtContextMenu.ariaLabel}
+          entries={builtContextMenu.entries}
+          testId="canvas-context-menu"
+          onClose={() => setContextMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
