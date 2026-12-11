@@ -568,6 +568,12 @@ export function resizeNodes(
     origin?: ReferenceOriginInput;
     pivot?: { x: number; y: number };
     nodeById?: ReadonlyMap<string, DesignNode>;
+    /** Bounds are already expressed in each target's parent-local coordinate space. */
+    boundsSpace?: 'world' | 'parent-local';
+    /** Pointer delta is already expressed in the target's parent-local coordinate space. */
+    deltaSpace?: 'world' | 'parent-local';
+    /** Explicit pivot uses the same coordinate space as bounds when set to parent-local. */
+    pivotSpace?: 'world' | 'parent-local';
   } = {},
 ): DesignNode[] {
   const minimum = 8;
@@ -608,13 +614,23 @@ export function resizeNodes(
         ? computeAncestorChainMatrix(node, options.nodeById)
         : IDENTITY_MATRIX;
       const hasAnc = !isIdentityMatrix(ancMatrix);
-      const localDelta = hasAnc
-        ? (worldDeltaToParentLocal(ancMatrix, { x: dx, y: dy }) ?? { x: dx, y: dy })
-        : { x: dx, y: dy };
+      const localDelta = options.deltaSpace === 'parent-local'
+        ? { x: dx, y: dy }
+        : hasAnc
+          ? (worldDeltaToParentLocal(ancMatrix, { x: dx, y: dy }) ?? { x: dx, y: dy })
+          : { x: dx, y: dy };
       const invAnc = hasAnc ? invertMatrix(ancMatrix) : null;
-      const localBounds = invAnc ? transformBoxToWorldAABB(bounds, invAnc) : bounds;
+      const localBounds = options.boundsSpace === 'parent-local'
+        ? bounds
+        : invAnc
+          ? transformBoxToWorldAABB(bounds, invAnc)
+          : bounds;
       const localPivot = explicitPivot
-        ? (hasAnc ? (worldPointToLocal(ancMatrix, explicitPivot) ?? explicitPivot) : explicitPivot)
+        ? options.pivotSpace === 'parent-local'
+          ? explicitPivot
+          : hasAnc
+            ? (worldPointToLocal(ancMatrix, explicitPivot) ?? explicitPivot)
+            : explicitPivot
         : null;
 
       const solved = solveBoxResize(localBounds, handle, localDelta.x, localDelta.y, {
