@@ -598,7 +598,11 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
       makeFlexLayout({ gap: 10, padding: { top: 8, right: 12, bottom: 8, left: 12 } }),
       { parentId: outer.id, rotation: -19 },
     );
-    const child = makeChild('affine-child', frame.id, 64, 40);
+    const child = makeChild('affine-child', frame.id, 64, 40, {
+      x: 152,
+      y: 118,
+      layoutChild: { widthMode: 'fixed', heightMode: 'fixed' },
+    });
     const nodes = [outer, frame, child];
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
     const worldMatrix = computeNodeWorldMatrix(frame, nodeById);
@@ -647,6 +651,12 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     expect(preview).toHaveLength(2);
     expect(preview.find((node) => node.id === frame.id)?.width).toBeCloseTo(frame.width + 24, 3);
     expect(preview.find((node) => node.id === frame.id)?.height).toBeCloseTo(frame.height, 3);
+    const framePreview = preview.find((node) => node.id === frame.id)!;
+    const childPreview = preview.find((node) => node.id === child.id)!;
+    const widthRatio = framePreview.width / frame.width;
+    expect(framePreview.layout?.gap).toBeCloseTo((frame.layout?.gap ?? 0) * widthRatio, 3);
+    expect(framePreview.layout?.padding.left).toBeCloseTo((frame.layout?.padding.left ?? 0) * widthRatio, 3);
+    expect(childPreview.width).toBeCloseTo(child.width * widthRatio, 2);
 
     const up = selectTool.onPointerUp(
       makePointer(target),
@@ -654,6 +664,7 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     );
     expect(up.commitNodes?.map((node) => node.id)).toEqual([frame.id, child.id]);
     expect(up.commitNodes?.find((node) => node.id === frame.id)?.width).toBeCloseTo(frame.width + 24, 3);
+    expect(up.commitNodes?.find((node) => node.id === child.id)?.width).toBeCloseTo(childPreview.width, 3);
   });
 
   it('recalculates Grid tracks and nested child layouts together when a Frame width changes', () => {
