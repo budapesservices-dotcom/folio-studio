@@ -8,7 +8,7 @@ import {
   createVectorPathNode,
 } from '../src/core/document/factory';
 import { getEffectiveLayerStates } from '../src/core/document/layers';
-import { computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
+import { applyMatrixToPoint, applyMatrixToVector, computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
 import type { DesignNode, GroupNode, PathNode } from '../src/core/document/types';
 import { buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import { collectExcludedIds, resolveContainerContext } from '../src/engines/canvas/snapping/snappingCandidates';
@@ -1772,6 +1772,146 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       guide.kind === 'fractional' && guide.label?.startsWith('Grid C1 ·'),
     )).toBe(true);
     expect(Math.abs(result.dx)).toBeGreaterThan(0);
+  });
+
+  it('snaps freeform children to Frame-local fractional guides along a rotated Frame axis', () => {
+    const frame = {
+      ...createFrameNode(100, 80, 420, 320),
+      id: 'rotated-freeform-snap-frame',
+      rotation: 32,
+    };
+    const targetX = frame.x + frame.width / 4;
+    const moving = makeRect('rotated-freeform-snap-child', targetX + 2, 170, 30, 30, {
+      parentId: frame.id,
+      layoutChild: { position: 'absolute' },
+    });
+    const nodes = [frame, moving];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const frameMatrix = computeNodeWorldMatrix(frame, nodeById);
+    const expected = applyMatrixToVector(frameMatrix, { x: -2, y: 0 });
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1400, height: 1000 },
+      nodeById,
+      allNodes: nodes,
+      otherNodes: [],
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(result.dx).toBeCloseTo(expected.x, 3);
+    expect(result.dy).toBeCloseTo(expected.y, 3);
+    const guide = result.guides.find((item) =>
+      item.kind === 'fractional' && item.label === 'Frame X · 1/4',
+    );
+    expect(guide?.axis).toBe('diagonal');
+    expect(guide?.marker).toBeDefined();
+    const expectedStart = applyMatrixToPoint(frameMatrix, { x: targetX, y: frame.y });
+    const expectedEnd = applyMatrixToPoint(frameMatrix, { x: targetX, y: frame.y + frame.height });
+    expect(guide?.x1).toBeCloseTo(expectedStart.x, 3);
+    expect(guide?.y1).toBeCloseTo(expectedStart.y, 3);
+    expect(guide?.x2).toBeCloseTo(expectedEnd.x, 3);
+    expect(guide?.y2).toBeCloseTo(expectedEnd.y, 3);
+  });
+
+  it('snaps explicit padding edges along the local axis of a nested sheared Frame', () => {
+    const outer = {
+      ...createFrameNode(40, 30, 700, 520),
+      id: 'shear-padding-outer',
+      scaleX: 1.75,
+      scaleY: 0.7,
+    };
+    const frame = {
+      ...createFrameNode(160, 110, 420, 320),
+      id: 'shear-padding-frame',
+      parentId: outer.id,
+      rotation: 25,
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    };
+    const moving = makeRect('shear-padding-child', frame.x + 22, frame.y + 70, 70, 40, {
+      parentId: frame.id,
+      layoutChild: { position: 'absolute' },
+    });
+    const nodes = [outer, frame, moving];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const frameMatrix = computeNodeWorldMatrix(frame, nodeById);
+    const expected = applyMatrixToVector(frameMatrix, { x: -2, y: 0 });
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 2400, height: 1400 },
+      nodeById,
+      allNodes: nodes,
+      otherNodes: [],
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(result.dx).toBeCloseTo(expected.x, 3);
+    expect(result.dy).toBeCloseTo(expected.y, 3);
+    expect(result.guides.some((guide) =>
+      guide.kind === 'mirror-padding' && guide.label === 'Padding 20' && guide.axis === 'diagonal',
+    )).toBe(true);
+  });
+
+  it('centers equal mirror padding along a sheared Frame-local axis', () => {
+    const outer = {
+      ...createFrameNode(40, 30, 700, 520),
+      id: 'shear-mirror-outer',
+      scaleX: 1.75,
+      scaleY: 0.7,
+    };
+    const frame = {
+      ...createFrameNode(160, 110, 420, 320),
+      id: 'shear-mirror-frame',
+      parentId: outer.id,
+      rotation: 25,
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    };
+    const contentWidth = frame.width - 40;
+    const targetLeft = frame.x + 20 + (contentWidth - 70) / 2;
+    const moving = makeRect('shear-mirror-child', targetLeft + 2, frame.y + 50, 70, 40, {
+      parentId: frame.id,
+      layoutChild: { position: 'absolute' },
+    });
+    const nodes = [outer, frame, moving];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const frameMatrix = computeNodeWorldMatrix(frame, nodeById);
+    const expected = applyMatrixToVector(frameMatrix, { x: -2, y: 0 });
+
+    const result = solveTranslationSnap({
+      movingNodes: [moving],
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 2400, height: 1400 },
+      nodeById,
+      allNodes: nodes,
+      otherNodes: [],
+      canvasUnitsPerPixel: 1,
+    });
+
+    expect(result.dx).toBeCloseTo(expected.x, 3);
+    expect(result.dy).toBeCloseTo(expected.y, 3);
+    expect(result.guides.some((guide) =>
+      guide.kind === 'mirror-padding' && guide.label?.startsWith('Mirror ') && guide.axis === 'diagonal',
+    )).toBe(true);
+    const mirrorGuide = result.guides.find((guide) =>
+      guide.kind === 'mirror-padding' && guide.label?.startsWith('Mirror '),
+    );
+    expect(mirrorGuide?.spacingSegments).toHaveLength(2);
   });
 
   it('snaps fractional Grid guides along a nested rotated and sheared Frame axis', () => {
