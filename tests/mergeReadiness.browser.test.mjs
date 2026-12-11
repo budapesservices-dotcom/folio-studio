@@ -1755,8 +1755,31 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             const rect = element.getBoundingClientRect();
             const x = rect.left + rect.width / 2;
             const y = rect.top + rect.height / 2;
-            const hit = document.elementFromPoint(x, y)?.closest('[data-resize-handle]')?.getAttribute('data-resize-handle') ?? null;
-            return { x, y, hit };
+            const topElement = document.elementFromPoint(x, y);
+            const stack = document.elementsFromPoint(x, y).slice(0, 6).map((item) => ({
+              tag: item.tagName.toLowerCase(),
+              className: typeof item.className === 'string' ? item.className : item.getAttribute('class'),
+              resizeHandle: item.getAttribute('data-resize-handle'),
+              nodeId: item.getAttribute('data-node-id'),
+              pointerEvents: getComputedStyle(item).pointerEvents,
+            }));
+            const hit = topElement?.closest('[data-resize-handle]')?.getAttribute('data-resize-handle') ?? null;
+            const svg = element.ownerSVGElement;
+            const svgRect = svg?.getBoundingClientRect();
+            return {
+              x, y, hit,
+              handleRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+              handlePointerEvents: getComputedStyle(element).pointerEvents,
+              svgRect: svgRect ? { left: svgRect.left, top: svgRect.top, right: svgRect.right, bottom: svgRect.bottom } : null,
+              scroll: (() => {
+                const area = svg?.closest('.canvas-scroll-area');
+                return area ? { left: area.scrollLeft, top: area.scrollTop, rect: (() => {
+                  const r = area.getBoundingClientRect();
+                  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+                })() } : null;
+              })(),
+              stack,
+            };
           })()`),
           (value) => Boolean(value?.x && value?.y && value.hit === 'e'),
         );
