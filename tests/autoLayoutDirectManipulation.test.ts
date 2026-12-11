@@ -579,6 +579,123 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     expect(up.commitNodes?.map((node) => node.id)).toEqual(['parent', 'nested', 'first', 'second']);
   });
 
+  it('maps mirrored and 180-degree Frame resize handles through the affine Select path', () => {
+    const cases: Array<{
+      id: string;
+      transform: Partial<FrameNode>;
+      handle: 'e' | 's';
+      expectedSnapHandle: 'w' | 'n';
+      localDelta: { x: number; y: number };
+      grows: 'width' | 'height';
+    }> = [
+      {
+        id: 'rotated-180',
+        transform: { rotation: 180 },
+        handle: 'e',
+        expectedSnapHandle: 'w',
+        localDelta: { x: 24, y: 0 },
+        grows: 'width',
+      },
+      {
+        id: 'mirror-x',
+        transform: { scaleX: -1 },
+        handle: 'e',
+        expectedSnapHandle: 'w',
+        localDelta: { x: 24, y: 0 },
+        grows: 'width',
+      },
+      {
+        id: 'mirror-y',
+        transform: { scaleY: -1 },
+        handle: 's',
+        expectedSnapHandle: 'n',
+        localDelta: { x: 0, y: 24 },
+        grows: 'height',
+      },
+    ];
+
+    for (const scenario of cases) {
+      const frame = makeFrame(
+        scenario.id,
+        180,
+        120,
+        220,
+        140,
+        makeFlexLayout(),
+        scenario.transform,
+      );
+      const nodeById = new Map<string, DesignNode>([[frame.id, frame]]);
+      const worldMatrix = computeNodeWorldMatrix(frame, nodeById);
+      const corners = transformBoxToWorldCorners(
+        { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
+        worldMatrix,
+      );
+      const start = scenario.handle === 'e'
+        ? { x: (corners[1].x + corners[2].x) / 2, y: (corners[1].y + corners[2].y) / 2 }
+        : { x: (corners[2].x + corners[3].x) / 2, y: (corners[2].y + corners[3].y) / 2 };
+      const xs = corners.map((point) => point.x);
+      const ys = corners.map((point) => point.y);
+      const bounds = {
+        x: Math.min(...xs),
+        y: Math.min(...ys),
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      };
+      const ctx = makeToolContext([frame], {
+        selectedNodeIds: [frame.id],
+        selectedNodes: [frame],
+        selectionBounds: bounds,
+        staticNodeById: nodeById,
+      });
+
+      const down = selectTool.onPointerDown(
+        makePointer(start, { resizeHandle: scenario.handle }),
+        ctx,
+      );
+      expect(down.session?.kind, scenario.id).toBe('select-transform');
+      if (down.session?.kind !== 'select-transform') throw new Error('Expected affine resize session');
+      expect(down.session.resizeRootId, scenario.id).toBe(frame.id);
+      expect(down.session.resizeLocalBounds, scenario.id).toEqual({
+        x: frame.x, y: frame.y, width: frame.width, height: frame.height,
+      });
+      expect(down.session.resizeSnapHandle, scenario.id).toBe(scenario.expectedSnapHandle);
+
+      const worldDelta = applyMatrixToVector(worldMatrix, scenario.localDelta);
+      const target = { x: start.x + worldDelta.x, y: start.y + worldDelta.y };
+      const moved = selectTool.onPointerMove(
+        makePointer(target),
+        { ...ctx, session: down.session },
+      );
+      const preview = moved.previewNodes?.find((node) => node.id === frame.id);
+      expect(preview, scenario.id).toBeDefined();
+      if (!preview) throw new Error('Expected resized Frame preview');
+      expect(preview.width, scenario.id).toBeCloseTo(
+        frame.width + (scenario.grows === 'width' ? 24 : 0),
+        3,
+      );
+      expect(preview.height, scenario.id).toBeCloseTo(
+        frame.height + (scenario.grows === 'height' ? 24 : 0),
+        3,
+      );
+
+      // The opposite local edge must stay fixed in world space, even when it
+      // appears on the right/top side of the world AABB after reflection.
+      const previewMap = new Map(nodeById);
+      previewMap.set(preview.id, preview);
+      const previewCorners = transformBoxToWorldCorners(
+        { x: preview.x, y: preview.y, width: preview.width, height: preview.height },
+        computeNodeWorldMatrix(preview, previewMap),
+      );
+      const fixedCornerPairs = scenario.grows === 'width'
+        ? [[0, 3], [0, 3]]
+        : [[0, 1], [0, 1]];
+      for (const [beforeIndex, afterIndex] of fixedCornerPairs) {
+        expect(previewCorners[afterIndex].x, scenario.id).toBeCloseTo(corners[beforeIndex].x, 2);
+        expect(previewCorners[afterIndex].y, scenario.id).toBeCloseTo(corners[beforeIndex].y, 2);
+      }
+    }
+  });
+
   it('resizes a nested Frame through its own affine axes under a rotated, non-uniform parent', () => {
     const outer = makeFrame(
       'affine-outer',
