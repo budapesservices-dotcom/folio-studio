@@ -660,7 +660,7 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
 
     // The opposite world-space edge must remain fixed despite the node's
     // center-based transform pivot moving when its width changes.
-    const previewMap = new Map(nodeById);
+    const previewMap = new Map<string, DesignNode>(nodeById);
     for (const node of preview) previewMap.set(node.id, node);
     const previewCorners = transformBoxToWorldCorners(
       { x: framePreview.x, y: framePreview.y, width: framePreview.width, height: framePreview.height },
