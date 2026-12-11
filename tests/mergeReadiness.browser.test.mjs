@@ -1930,6 +1930,26 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           (value) => Boolean(value?.x && value?.y && Math.abs(value.worldXToScreen) > 0.001),
         );
         const endX = start.x + worldDx * start.worldXToScreen;
+        await browser.evaluate(`(() => {
+          window.__folioDragEvents = [];
+          const svg = document.querySelector('svg.artboard');
+          if (!svg || window.__folioDragRecorderInstalled) return;
+          window.__folioDragRecorderInstalled = true;
+          for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+            svg.addEventListener(type, (event) => {
+              window.__folioDragEvents.push({
+                type,
+                pointerId: event.pointerId,
+                buttons: event.buttons,
+                button: event.button,
+                clientX: event.clientX,
+                clientY: event.clientY,
+                targetNodeId: event.target?.closest?.('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+                targetTag: event.target?.tagName?.toLowerCase() ?? '',
+              });
+            }, true);
+          }
+        })()`);
         await browser.send('Input.dispatchMouseEvent', {
           type: 'mouseMoved', x: start.x, y: start.y, button: 'none', buttons: 0,
         });
@@ -1957,11 +1977,33 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
 
         const guides = await waitUntil(
           `Frame-local fractional Grid guide during real mouse drag of ${nodeId}`,
-          () => browser.evaluate(`(() => ({
-            labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
-              .map((chip) => chip.textContent?.trim() ?? ''),
-            fractionalGuideCount: document.querySelectorAll('svg.artboard .canvas-guide[data-guide-kind="fractional"]').length,
-          }))()`),
+          () => browser.evaluate(`(() => {
+            const svg = document.querySelector('svg.artboard');
+            const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
+              .find((item) => item.getAttribute('data-node-id') === ${JSON.stringify(nodeId)});
+            const rect = element?.getBoundingClientRect();
+            const matrix = svg?.getScreenCTM();
+            const selectedRows = Array.from(document.querySelectorAll('.layer-row.selected'))
+              .map((row) => row.getAttribute('title') || '');
+            const outline = svg?.querySelector('.canvas-selection-outline');
+            const outlineBox = outline?.getBBox?.();
+            return {
+              labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
+                .map((chip) => chip.textContent?.trim() ?? ''),
+              fractionalGuideCount: document.querySelectorAll('svg.artboard .canvas-guide[data-guide-kind="fractional"]').length,
+              pointerEvents: (window.__folioDragEvents || []).slice(-16),
+              selectedRows,
+              node: element ? {
+                tag: element.tagName.toLowerCase(),
+                transform: element.getAttribute('transform'),
+                rect: rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height } : null,
+                box: (() => { const b = element.getBBox?.(); return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : null; })(),
+                outerHTML: element.outerHTML.slice(0, 280),
+              } : null,
+              svgMatrix: matrix ? { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, e: matrix.e, f: matrix.f } : null,
+              outline: outlineBox ? { x: outlineBox.x, y: outlineBox.y, width: outlineBox.width, height: outlineBox.height } : null,
+            };
+          })()`),
           (value) => value?.labels?.some((label) => label.includes('Grid C1 · 1/4')) ?? false,
           2500,
         );
