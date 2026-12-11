@@ -346,13 +346,90 @@ describe('Canvas hot-path spatial candidate traversal', () => {
       guide.kind === 'fractional' && guide.label === 'Grid gap C1 · 1/4',
     )).toBe(true);
 
+    const outer: DesignNode = {
+      ...createFrameNode(0, 0, 1200, 900),
+      id: 'indexed-affine-outer',
+      rotation: 25,
+      scaleX: 1.7,
+      scaleY: 0.7,
+    };
+    const affineGrid: DesignNode = {
+      ...createFrameNode(0, 0, 560, 440),
+      id: 'indexed-affine-grid',
+      parentId: outer.id,
+      rotation: 14,
+      scaleX: 1.1,
+      scaleY: 0.9,
+      layout: {
+        mode: 'grid',
+        direction: 'row',
+        gap: 20,
+        columnGap: 20,
+        rowGap: 16,
+        gridColumns: 2,
+        padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    };
+    const affineMoving: DesignNode = {
+      ...createFrameNode(84.5, 100, 120, 100),
+      id: 'indexed-affine-moving',
+      parentId: affineGrid.id,
+      layoutChild: { position: 'absolute' },
+    };
+    const affineNodes: DesignNode[] = [outer, affineGrid, affineMoving];
+    const affineNodeById = new Map(affineNodes.map((node) => [node.id, node]));
+    const affineSpatialIndex = buildSpatialIndexForNodes(affineNodes, affineNodeById);
+    const affineChildrenByParent = buildChildrenByParentIndex(affineNodes);
+    const guardedAffineNodeById = new Proxy(affineNodeById, {
+      get(target, property) {
+        if (property === 'values') {
+          return () => {
+            throw new Error('indexed affine resize must not enumerate the full node map');
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as ReadonlyMap<string, DesignNode>;
+    const guardedAffineAllNodes = new Proxy(affineNodes, {
+      get(target, property, receiver) {
+        if (
+          property === Symbol.iterator ||
+          property === 'length' ||
+          (typeof property === 'string' && /^\\d+$/.test(property))
+        ) {
+          throw new Error('indexed affine resize must not scan allNodes');
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    }) as readonly DesignNode[];
+
     const affine = solveAffineResizeSnap({
-      ...commonInput,
-      resizeRoot: moving,
-      worldMatrix: computeNodeWorldMatrix(moving, nodeById),
+      bounds: {
+        x: affineMoving.x,
+        y: affineMoving.y,
+        width: affineMoving.width,
+        height: affineMoving.height,
+      },
+      handle: 'w',
+      dx: 0,
+      dy: 0,
+      artboard: { x: -1000, y: -1000, width: 4000, height: 3000 },
+      resizeRoot: affineMoving,
+      worldMatrix: computeNodeWorldMatrix(affineMoving, affineNodeById),
+      movingNodes: [affineMoving],
+      spatialIndex: affineSpatialIndex,
+      nodeById: guardedAffineNodeById,
+      layerStates: getEffectiveLayerStates(affineNodes),
+      otherNodes: affineNodes,
+      allNodes: guardedAffineAllNodes,
+      childrenByParent: affineChildrenByParent,
+      canvasUnitsPerPixel: 1,
     });
     expect(affine.guides.some((guide) =>
-      guide.kind === 'fractional' && guide.label === 'Grid gap C1 · 1/4',
+      guide.kind === 'fractional' &&
+      guide.label === 'Grid C1 · 1/4' &&
+      guide.axis === 'diagonal',
     )).toBe(true);
   });
 
