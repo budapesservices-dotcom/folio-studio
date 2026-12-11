@@ -1896,24 +1896,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       };
 
       const dragObjectToSnap = async (nodeId, worldDx) => {
-        // Select from Layers first, then derive the real pointer origin from the settled
-        // selected-node render. This prevents a stale pre-selection frame from supplying
-        // coordinates that no longer hit the SVG node after the selection rerender.
-        await browser.evaluate(`(() => {
-          const id = ${JSON.stringify(nodeId)};
-          const row = Array.from(document.querySelectorAll('.layer-row'))
-            .find((item) => (item.getAttribute('title') || '').includes('(' + id + ')'));
-          if (!row) throw new Error('Layer row not found for drag target: ' + id);
-          row.click();
-        })()`);
-        await waitUntil(
-          `layer row selects ${nodeId} before canvas drag`,
-          () => browser.evaluate(`(() => Array.from(document.querySelectorAll('.layer-row.selected'))
-            .some((row) => (row.getAttribute('title') || '').includes('(' + ${JSON.stringify(nodeId)} + ')')) )()`),
-          Boolean,
-          2500,
-        );
-
+        // Start from an unselected object so its fixed-size resize handles do not cover
+        // the entire hit area at the test zoom. The real pointerdown selects the object
+        // and creates its move session in one normal Canvas interaction.
         let previousRect = null;
         let stableRectSamples = 0;
         const start = await waitUntil(
