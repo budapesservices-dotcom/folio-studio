@@ -1723,22 +1723,29 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       };
 
       const dragEastHandle = async (nodeId, targetWorld) => {
-        await browser.evaluate(`((id) => {
-          const row = Array.from(document.querySelectorAll('.layer-row')).find((item) =>
-            (item.getAttribute('title') || '').includes('(' + id + ')'),
-          );
+        await browser.evaluate(`(() => {
+          const id = ${JSON.stringify(nodeId)};
+          const rows = Array.from(document.querySelectorAll('.layer-row'));
+          const row = rows.find((item) => {
+            const title = item.getAttribute('title') || '';
+            return title.includes('(' + id + ')');
+          });
           if (!row) throw new Error('Layer row not found for resize target: ' + id);
           row.click();
-        })(${JSON.stringify(nodeId)})`);
+        })()`);
         await waitUntil(
           `Frame ${nodeId} selected in Layers with resize handles`,
-          () => browser.evaluate(`((id) => ({
-            selected: Array.from(document.querySelectorAll('.layer-row.selected')).some((item) =>
-              (item.getAttribute('title') || '').includes('(' + id + ')'),
-            ),
-            eastHandle: Boolean(document.querySelector('svg.artboard [data-resize-handle="e"]')),
-          }))(${JSON.stringify(nodeId)})`),
-          (value) => Boolean(value?.selected && value.eastHandle),
+          () => browser.evaluate(`(() => {
+            const id = ${JSON.stringify(nodeId)};
+            const selectedRows = Array.from(document.querySelectorAll('.layer-row.selected'));
+            const selected = selectedRows.some((item) => {
+              const title = item.getAttribute('title') || '';
+              return title.includes('(' + id + ')');
+            });
+            const eastHandle = Boolean(document.querySelector('svg.artboard [data-resize-handle="e"]'));
+            return selected && eastHandle;
+          })()`),
+          Boolean,
         );
         const handle = await waitUntil(
           `east resize handle for ${nodeId}`,
