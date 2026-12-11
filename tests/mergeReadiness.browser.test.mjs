@@ -1884,19 +1884,26 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             const x = rect.left + rect.width / 2;
             const y = rect.top + rect.height / 2;
             const hit = document.elementFromPoint(x, y);
+            const hitAncestors = [];
+            let current = hit;
+            while (current && hitAncestors.length < 8) {
+              hitAncestors.push({
+                tag: current.tagName?.toLowerCase() ?? '',
+                nodeId: current.getAttribute?.('data-node-id') ?? null,
+                className: current.getAttribute?.('class') ?? '',
+              });
+              current = current.parentElement;
+            }
             return {
               x, y,
               worldXToScreen: matrix.a,
               hitNodeId: hit?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+              hitAncestors,
               rect: { width: rect.width, height: rect.height },
             };
           })()`),
           (value) => Boolean(value?.x && value?.y && Math.abs(value.worldXToScreen) > 0.001),
         );
-        if (start.hitNodeId !== nodeId) {
-          throw new Error(`Canvas drag hit-test mismatch for ${nodeId}: ${JSON.stringify(start)}`);
-        }
-
         const endX = start.x + worldDx * start.worldXToScreen;
         await browser.send('Input.dispatchMouseEvent', {
           type: 'mouseMoved', x: start.x, y: start.y, button: 'none', buttons: 0,
@@ -1904,6 +1911,13 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         await browser.send('Input.dispatchMouseEvent', {
           type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1,
         });
+        await waitUntil(
+          `real mouse hit-test selects ${nodeId}`,
+          () => browser.evaluate(`(() => Array.from(document.querySelectorAll('.layer-row.selected'))
+            .some((row) => (row.getAttribute('title') || '').includes('(' + ${JSON.stringify(nodeId)} + ')')) )()`),
+          Boolean,
+          2500,
+        );
         for (let step = 1; step <= 6; step += 1) {
           const t = step / 6;
           await browser.send('Input.dispatchMouseEvent', {
