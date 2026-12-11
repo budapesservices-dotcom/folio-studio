@@ -1926,13 +1926,40 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             const matrix = svg?.getScreenCTM();
             if (!element || !matrix) return null;
             const rect = element.getBoundingClientRect();
-            const x = rect.left + rect.width / 2;
-            const y = rect.top + rect.height / 2;
-            const hit = document.elementFromPoint(x, y);
+            // Use the actual painted shape hit, not just its SVG group's AABB center:
+            // thin diagonal Lines and non-rectangular Paths may not occupy that center.
+            const ratios = [0.5, 0.35, 0.65, 0.2, 0.8, 0.125, 0.875];
+            let hitPoint = null;
+            let samplesChecked = 0;
+            for (const ry of ratios) {
+              for (const rx of ratios) {
+                samplesChecked += 1;
+                const x = rect.left + rect.width * rx;
+                const y = rect.top + rect.height * ry;
+                const hit = document.elementFromPoint(x, y);
+                if (hit?.closest('[data-node-id]')?.getAttribute('data-node-id') === id) {
+                  hitPoint = { x, y, ratioX: rx, ratioY: ry };
+                  break;
+                }
+              }
+              if (hitPoint) break;
+            }
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const centerStack = document.elementsFromPoint(centerX, centerY).slice(0, 6).map((item) => ({
+              tag: item.tagName?.toLowerCase() ?? '',
+              nodeId: item.closest?.('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+              className: item.getAttribute?.('class') ?? '',
+              pointerEvents: getComputedStyle(item).pointerEvents,
+            }));
             return {
-              x, y,
+              x: hitPoint?.x ?? centerX,
+              y: hitPoint?.y ?? centerY,
               worldXToScreen: matrix.a,
-              hitNodeId: hit?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+              hitNodeId: hitPoint ? id : null,
+              hitPoint,
+              samplesChecked,
+              centerStack,
               rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
             };
           })()`),
