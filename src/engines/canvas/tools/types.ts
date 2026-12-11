@@ -102,7 +102,7 @@ export interface SelectTransformSession {
   autoLayoutReorder?: {
     containerId: string;
     containerBounds: Bounds;
-    containerCorners?: Array<{ x: number; y: number }>;
+    containerCorners?: readonly { x: number; y: number }[];
     slot: AutoLayoutReorderSlot | null;
     containerScopeNodes?: DesignNode[];
   };
@@ -283,7 +283,7 @@ export type CanvasToolOverlay =
   | { kind: 'rotate-ring'; center: { x: number; y: number }; radius: number; angleDeg: number }
   | { kind: 'measure'; start: { x: number; y: number }; end: { x: number; y: number }; dx: number; dy: number; distance: number; angleDeg: number; snappedStart?: boolean; snappedEnd?: boolean; inspectedBounds?: Bounds; inspectedLabel?: string }
   | { kind: 'smart-hud'; x: number; y: number; text: string; variant?: 'default' | 'measure' | 'rotate' | 'spacing' }
-  | { kind: 'autolayout-reorder'; containerBounds: Bounds; containerCorners?: Array<{ x: number; y: number }>; slot: AutoLayoutReorderSlot }
+  | { kind: 'autolayout-reorder'; containerBounds: Bounds; containerCorners?: readonly { x: number; y: number }[]; slot: AutoLayoutReorderSlot }
   | { kind: 'shape-builder'; arrangement: PlanarArrangement; touchedFaceIds: number[]; strokePoints: Array<{ x: number; y: number }>; mode: 'merge' | 'punch' };
 
 export interface CanvasToolTransition {
