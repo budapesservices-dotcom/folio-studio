@@ -17,6 +17,7 @@ import {
 } from './snappingLayerAlignment';
 import { evaluateMirrorPaddingAndSpacingSnap } from './snappingLayerSpacing';
 import { evaluateLayoutFractionalGuidesSnap } from './snappingLayoutGuides';
+import { evaluateFrameLocalGuidesSnap } from './snappingFrameLocalGuides';
 import {
   DIST_TIE_EPS,
   GUIDE_OVERHANG_PX,
@@ -391,6 +392,24 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     subjectYAnchors,
     considerAxis,
   });
+
+  // Rotated/sheared Frames need local-axis fractional and padding snaps. The
+  // correction is mapped through the complete Frame matrix instead of world X/Y.
+  if (containerCtx.isFrameScope && !containerCtx.axisAligned) {
+    const scopeFrame = geometryNodeById.get(containerCtx.id);
+    if (scopeFrame) {
+      evaluateFrameLocalGuidesSnap({
+        frame: scopeFrame,
+        nodeById: geometryNodeById,
+        subjectVertices: subject.vertices,
+        rawDx,
+        rawDy,
+        releaseTol,
+        allowCoupled,
+        considerCoupled,
+      });
+    }
+  }
 
   // Frame-local layout guides are derived from the actual Grid tracks and Stack gaps.
   // Keep them in the shared translation solver so Main/Component Canvas retain one snap kernel.
