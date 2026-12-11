@@ -2015,7 +2015,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           await delay(24);
         }
 
-        const guides = await waitUntil(
+        let guides;
+        try {
+          guides = await waitUntil(
           `Frame-local fractional Grid guide ${expectedGuideLabel} during real mouse drag of ${nodeId}`,
           () => browser.evaluate(`(() => {
             const svg = document.querySelector('svg.artboard');
@@ -2064,7 +2066,32 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           })()`),
           (value) => value?.labels?.includes(expectedGuideLabel) ?? false,
           2500,
-        );
+          );
+        } catch (error) {
+          const diagnostic = await browser.evaluate(`(() => {
+            const svg = document.querySelector('svg.artboard');
+            const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
+              .find((item) => item.getAttribute('data-node-id') === ${JSON.stringify(nodeId)});
+            const rect = element?.getBoundingClientRect();
+            return {
+              pointerEvents: (window.__folioDragEvents || []).slice(-30),
+              selectedRows: Array.from(document.querySelectorAll('.layer-row.selected'))
+                .map((row) => row.getAttribute('title') || ''),
+              toolSession: svg ? {
+                kind: svg.getAttribute('data-tool-session-kind'),
+                mode: svg.getAttribute('data-tool-session-mode'),
+                nodeIds: svg.getAttribute('data-tool-session-node-ids'),
+                previewNodeIds: svg.getAttribute('data-preview-node-ids'),
+                guideCount: svg.getAttribute('data-guide-count'),
+                pointerCaptured: svg.getAttribute('data-pointer-captured'),
+              } : null,
+              nodeRect: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+              guideLabels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip'))
+                .map((chip) => chip.textContent?.trim() ?? ''),
+            };
+          })()`);
+          throw new Error(`${error instanceof Error ? error.message : String(error)}; drag diagnostics: ${JSON.stringify(diagnostic)}`);
+        }
         await browser.send('Input.dispatchMouseEvent', {
           type: 'mouseReleased', x: endX, y: start.y, button: 'left', buttons: 0, clickCount: 1,
         });
