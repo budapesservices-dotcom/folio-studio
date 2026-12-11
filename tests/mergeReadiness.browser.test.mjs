@@ -1749,7 +1749,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         );
         const handle = await waitUntil(
           `east resize handle for ${nodeId}`,
-          () => browser.evaluate(`() => {
+          () => browser.evaluate(`(() => {
             const element = document.querySelector('svg.artboard [data-resize-handle="e"]');
             if (!element) return null;
             const rect = element.getBoundingClientRect();
