@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { JSX, RefObject } from 'preact';
 import type { CanvasToolSession } from './tools/types';
 import type { PanSession } from './canvasTypes';
+import { createViewportPanFrameQueue } from './viewportPanFrameQueue';
 
 export interface UseCanvasViewportPanZoomParams {
   svgRef: RefObject<SVGSVGElement>;
@@ -26,26 +27,21 @@ export function useCanvasViewportPanZoom({
   const [isPanning, setIsPanning] = useState(false);
   const [renderedSvgWidth, setRenderedSvgWidth] = useState<number>(0);
 
-  // High-frequency pan/wheel RAF coalescing refs (120Hz–240Hz input protection)
-  const panRafRef = useRef<number | null>(null);
-  const pendingPanRef = useRef<{ x: number; y: number } | null>(null);
-  const wheelPanRafRef = useRef<number | null>(null);
-  const pendingWheelDeltaRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const latestPanRef = useRef(pan);
   latestPanRef.current = pan;
 
-  const cancelPendingPanFrames = () => {
-    if (typeof cancelAnimationFrame === 'function') {
-      if (panRafRef.current !== null) cancelAnimationFrame(panRafRef.current);
-      if (wheelPanRafRef.current !== null) cancelAnimationFrame(wheelPanRafRef.current);
-    }
-    panRafRef.current = null;
-    pendingPanRef.current = null;
-    wheelPanRafRef.current = null;
-    pendingWheelDeltaRef.current = { dx: 0, dy: 0 };
-  };
+  // A single queue owns both pointer-pan and wheel-pan frames so every cancel
+  // path can invalidate the scheduled callbacks before restoring the viewport.
+  const panFrameQueueRef = useRef<ReturnType<typeof createViewportPanFrameQueue> | null>(null);
+  if (!panFrameQueueRef.current) {
+    panFrameQueueRef.current = createViewportPanFrameQueue(
+      (update) => emitViewportUpdateRef.current?.(update),
+      () => latestPanRef.current,
+    );
+  }
+  const panFrameQueue = panFrameQueueRef.current;
 
-  useEffect(() => () => cancelPendingPanFrames(), []);
+  useEffect(() => () => panFrameQueue.cancelAll(), [panFrameQueue]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -110,53 +106,15 @@ export function useCanvasViewportPanZoom({
   const invZoom = canvasUnitsPerPixel;
 
   const flushPendingPan = () => {
-    if (panRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(panRafRef.current);
-      panRafRef.current = null;
-    }
-    const nextPan = pendingPanRef.current;
-    pendingPanRef.current = null;
-    if (nextPan) {
-      emitViewportUpdateRef.current?.({ pan: nextPan });
-    }
+    panFrameQueue.flushPan();
   };
 
   const schedulePanUpdate = (nextPan: { x: number; y: number }) => {
-    if (typeof requestAnimationFrame !== 'function') {
-      emitViewportUpdateRef.current?.({ pan: nextPan });
-      return;
-    }
-    pendingPanRef.current = nextPan;
-    if (panRafRef.current !== null) return;
-    panRafRef.current = requestAnimationFrame(() => {
-      panRafRef.current = null;
-      const queued = pendingPanRef.current;
-      pendingPanRef.current = null;
-      if (queued) emitViewportUpdateRef.current?.({ pan: queued });
-    });
+    panFrameQueue.schedulePan(nextPan);
   };
 
   const scheduleWheelPanDelta = (dx: number, dy: number) => {
-    if (typeof requestAnimationFrame !== 'function') {
-      emitViewportUpdateRef.current?.({ pan: { x: latestPanRef.current.x - dx, y: latestPanRef.current.y - dy } });
-      return;
-    }
-    pendingWheelDeltaRef.current.dx += dx;
-    pendingWheelDeltaRef.current.dy += dy;
-    if (wheelPanRafRef.current !== null) return;
-    wheelPanRafRef.current = requestAnimationFrame(() => {
-      wheelPanRafRef.current = null;
-      const { dx: accumX, dy: accumY } = pendingWheelDeltaRef.current;
-      pendingWheelDeltaRef.current = { dx: 0, dy: 0 };
-      if (accumX !== 0 || accumY !== 0) {
-        emitViewportUpdateRef.current?.({
-          pan: {
-            x: latestPanRef.current.x - accumX,
-            y: latestPanRef.current.y - accumY,
-          },
-        });
-      }
-    });
+    panFrameQueue.scheduleWheelPanDelta(dx, dy);
   };
 
   const handleWheel = (event: JSX.TargetedWheelEvent<HTMLDivElement>) => {
@@ -196,6 +154,7 @@ export function useCanvasViewportPanZoom({
   const handlePanPointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     if (event.button === 1 && event.ctrlKey && event.shiftKey) {
       event.preventDefault();
+      panFrameQueue.cancelAll();
       panRef.current = null;
       setIsPanning(false);
       emitViewportUpdateRef.current?.({ pan: { x: 0, y: 0 }, zoom: 1 });
@@ -244,11 +203,7 @@ export function useCanvasViewportPanZoom({
   const cancelPan = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const session = panRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
-    if (panRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(panRafRef.current);
-      panRafRef.current = null;
-    }
-    pendingPanRef.current = null;
+    panFrameQueue.cancelAll();
     emitViewportUpdateRef.current?.({ pan: session.startPan });
     panRef.current = null;
     setIsPanning(false);
@@ -256,13 +211,16 @@ export function useCanvasViewportPanZoom({
   };
 
   const resetPanSession = () => {
+    panFrameQueue.cancelAll();
     panRef.current = null;
     setIsPanning(false);
   };
 
   const revertPanOnEscape = (): boolean => {
-    if (!panRef.current) return false;
-    emitViewportUpdateRef.current?.({ pan: panRef.current.startPan });
+    const session = panRef.current;
+    if (!session) return false;
+    panFrameQueue.cancelAll();
+    emitViewportUpdateRef.current?.({ pan: session.startPan });
     panRef.current = null;
     setIsPanning(false);
     return true;
