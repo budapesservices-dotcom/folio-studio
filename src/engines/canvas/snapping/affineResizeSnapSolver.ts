@@ -333,12 +333,11 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
   const considerForAxis = (
     localAxis: 'x' | 'y',
     axisWorld: { x: number; y: number },
-    best: AxisCandidate | null,
-    setBest: (candidate: AxisCandidate) => void,
-  ) => {
+  ): AxisCandidate | null => {
     const movementLength = Math.hypot(axisWorld.x, axisWorld.y);
-    if (movementLength < 1e-6) return;
+    if (movementLength < 1e-6) return null;
     const point = activeRawWorld;
+    let best: AxisCandidate | null = localAxis === 'x' ? bestX : bestY;
     for (const item of guideCandidates) {
       const guide = item.guide;
       const a = { x: guide.x1 ?? 0, y: guide.y1 ?? 0 };
@@ -384,16 +383,13 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
         screenDistance: worldDistance / unitsPerPx,
         guide: candidateGuide,
       };
-      if (isBetterAxisCandidate(candidate, best)) setBest(candidate);
+      if (isBetterAxisCandidate(candidate, best)) best = candidate;
     }
+    return best;
   };
 
-  if (movementX) {
-    considerForAxis('x', axisX, bestX, (candidate) => { bestX = candidate; });
-  }
-  if (movementY) {
-    considerForAxis('y', axisY, bestY, (candidate) => { bestY = candidate; });
-  }
+  if (movementX) bestX = considerForAxis('x', axisX);
+  if (movementY) bestY = considerForAxis('y', axisY);
 
   let snappedLocalX = localRawX;
   let snappedLocalY = localRawY;
