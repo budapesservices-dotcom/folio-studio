@@ -346,6 +346,32 @@ describe('Canvas hot-path spatial candidate traversal', () => {
       guide.kind === 'fractional' && guide.label === 'Grid gap C1 · 1/4',
     )).toBe(true);
 
+    const standardFallback = solveResizeSnap({
+      ...commonInput,
+      spatialIndex: null,
+      childrenByParent: undefined,
+      nodeById,
+      otherNodes: nodes,
+      allNodes: nodes,
+    });
+    const normalizeOutput = (result: { dx: number; dy: number; guides: Array<{ axis: string; position: number; kind?: string; label?: string; x1?: number; y1?: number; x2?: number; y2?: number; marker?: { x: number; y: number; kind: string } }>; nextLock: unknown }) => ({
+      dx: Math.round(result.dx * 100000) / 100000,
+      dy: Math.round(result.dy * 100000) / 100000,
+      guides: result.guides.map((guide) => ({
+        axis: guide.axis,
+        position: Math.round(guide.position * 100000) / 100000,
+        kind: guide.kind ?? null,
+        label: guide.label ?? null,
+        x1: guide.x1 === undefined ? null : Math.round(guide.x1 * 100000) / 100000,
+        y1: guide.y1 === undefined ? null : Math.round(guide.y1 * 100000) / 100000,
+        x2: guide.x2 === undefined ? null : Math.round(guide.x2 * 100000) / 100000,
+        y2: guide.y2 === undefined ? null : Math.round(guide.y2 * 100000) / 100000,
+        marker: guide.marker ?? null,
+      })).sort((a, b) => `${a.axis}:${a.label ?? ''}:${a.position}`.localeCompare(`${b.axis}:${b.label ?? ''}:${b.position}`)),
+      nextLock: result.nextLock,
+    });
+    expect(normalizeOutput(standard)).toEqual(normalizeOutput(standardFallback));
+
     const outer: DesignNode = {
       ...createFrameNode(0, 0, 1200, 900),
       id: 'indexed-affine-outer',
@@ -426,11 +452,37 @@ describe('Canvas hot-path spatial candidate traversal', () => {
       childrenByParent: affineChildrenByParent,
       canvasUnitsPerPixel: 1,
     });
+    const affine = solveAffineResizeSnap({
+      ...commonInput,
+      resizeRoot: affineMoving,
+      worldMatrix: computeNodeWorldMatrix(affineMoving, affineNodeById),
+    });
     expect(affine.guides.some((guide) =>
       guide.kind === 'fractional' &&
       guide.label === 'Grid C1 · 1/4' &&
       guide.axis === 'diagonal',
     )).toBe(true);
+
+    const affineFallback = solveAffineResizeSnap({
+      ...commonInput,
+      bounds: {
+        x: affineMoving.x,
+        y: affineMoving.y,
+        width: affineMoving.width,
+        height: affineMoving.height,
+      },
+      handle: 'w',
+      resizeRoot: affineMoving,
+      worldMatrix: computeNodeWorldMatrix(affineMoving, affineNodeById),
+      movingNodes: [affineMoving],
+      spatialIndex: null,
+      nodeById: affineNodeById,
+      layerStates: getEffectiveLayerStates(affineNodes),
+      otherNodes: affineNodes,
+      allNodes: affineNodes,
+      childrenByParent: undefined,
+    });
+    expect(normalizeOutput(affine)).toEqual(normalizeOutput(affineFallback));
   });
 
 });

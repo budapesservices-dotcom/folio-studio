@@ -15,6 +15,7 @@ import {
   createTextNode,
 } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
+import { applyMatrixToPoint, computeNodeWorldMatrix } from '../src/core/transform';
 import { createDefaultDesignTokens } from '../src/core/document/tokens';
 import { buildLivePreviewHtml } from '../src/engines/codegen';
 import {
@@ -1617,6 +1618,259 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       }
     },
     30000,
+  );
+
+
+
+  it(
+    'resizes standard and transformed Frame children by real Chromium handle drags, shows Grid gap guides, and persists snapped dimensions',
+    async () => {
+      expect(chromium, 'Chromium binary is required for resize snapping acceptance').toBeTruthy();
+      expect(sharedServer, 'Shared Vite server must be running').toBeTruthy();
+      const browser = await launchChromium(sharedServer.url);
+
+      const zeroPadding = { top: 0, right: 0, bottom: 0, left: 0 };
+      const makeScope = (id, x, transform = {}) => ({
+        ...createFrameNode(x, 80, 600, 420),
+        id,
+        name: id,
+        ...transform,
+        layout: { mode: 'none', direction: 'row', gap: 0, padding: zeroPadding },
+      });
+      const makeGrid = (id, parentId) => ({
+        ...createFrameNode(120, 110, 360, 220),
+        id,
+        name: id,
+        parentId,
+        layoutChild: { position: 'absolute' },
+        layout: {
+          mode: 'grid',
+          direction: 'row',
+          gap: 20,
+          columnGap: 20,
+          rowGap: 20,
+          gridColumns: 2,
+          padding: zeroPadding,
+        },
+      });
+      const makeMovingFrame = (id, parentId) => ({
+        ...createFrameNode(220, 150, 74, 50),
+        id,
+        name: id,
+        parentId,
+        layoutChild: { position: 'absolute' },
+        layout: { mode: 'none', direction: 'row', gap: 0, padding: zeroPadding },
+      });
+
+      const standardScope = makeScope('e2e-resize-standard-scope', 60);
+      const standardGrid = makeGrid('e2e-resize-standard-grid', standardScope.id);
+      const standardMoving = makeMovingFrame('e2e-resize-standard-moving', standardScope.id);
+      const affineScope = makeScope('e2e-resize-affine-scope', 720, {
+        rotation: 14,
+        scaleX: 1.1,
+        scaleY: 0.9,
+      });
+      const affineGrid = makeGrid('e2e-resize-affine-grid', affineScope.id);
+      const affineMoving = makeMovingFrame('e2e-resize-affine-moving', affineScope.id);
+      const sceneNodes = [
+        standardScope,
+        standardGrid,
+        standardMoving,
+        affineScope,
+        affineGrid,
+        affineMoving,
+      ];
+      const nodeById = new Map(sceneNodes.map((node) => [node.id, node]));
+      // The 1/4 point of Grid gap C1 is local x=295. The frame starts at x=294;
+      // moving the east handle to x=296 must snap the stored edge back to x=295.
+      const standardTarget = applyMatrixToPoint(
+        computeNodeWorldMatrix(standardMoving, nodeById),
+        { x: 296, y: 175 },
+      );
+      const affineTarget = applyMatrixToPoint(
+        computeNodeWorldMatrix(affineMoving, nodeById),
+        { x: 296, y: 175 },
+      );
+
+      const readPersistedNodes = () => browser.evalJs(`(async () => {
+        const open = indexedDB.open('folio-studio');
+        const db = await new Promise((resolve, reject) => {
+          open.onsuccess = () => resolve(open.result);
+          open.onerror = () => reject(open.error);
+        });
+        const tx = db.transaction('projects', 'readonly');
+        const all = await new Promise((resolve, reject) => {
+          const request = tx.objectStore('projects').getAll();
+          request.onsuccess = () => resolve(request.result || []);
+          request.onerror = () => reject(request.error);
+        });
+        db.close();
+        const root = all.find((item) => item?.metadata?.id &&
+          item.metadata.id !== 'folio-component-canvas' &&
+          !item.metadata.id.startsWith('folio-page-'));
+        return root?.pages?.find((page) => page.id === root.activePageId)?.document?.nodes ?? [];
+      })()`);
+
+      const waitUntil = async (description, read, predicate, timeoutMs = 12000) => {
+        const deadline = Date.now() + timeoutMs;
+        let latest;
+        while (Date.now() < deadline) {
+          latest = await read();
+          if (predicate(latest)) return latest;
+          await delay(60);
+        }
+        throw new Error(`Timed out waiting for ${description}; last value: ${JSON.stringify(latest)}`);
+      };
+
+      const dispatchClick = async (point) => {
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved', x: point.x, y: point.y, button: 'none', buttons: 0,
+        });
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1,
+        });
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1,
+        });
+      };
+
+      const dragEastHandle = async (nodeId, targetWorld) => {
+        const nodeCenter = await browser.evalJs(`((id) => {
+          const node = document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]');
+          if (!node) throw new Error('Rendered node not found: ' + id);
+          const rect = node.getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        })(${JSON.stringify(nodeId)})`);
+        await dispatchClick(nodeCenter);
+        const handle = await waitUntil(
+          `east resize handle for ${nodeId}`,
+          () => browser.evalJs(`() => {
+            const element = document.querySelector('svg.artboard [data-resize-handle="e"]');
+            if (!element) return null;
+            const rect = element.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            const hit = document.elementFromPoint(x, y)?.closest('[data-resize-handle]')?.getAttribute('data-resize-handle') ?? null;
+            return { x, y, hit };
+          })()`),
+          (value) => Boolean(value?.x && value?.y && value.hit === 'e'),
+        );
+        const end = await browser.evalJs(`((world) => {
+          const svg = document.querySelector('svg.artboard');
+          const matrix = svg?.getScreenCTM();
+          if (!svg || !matrix) throw new Error('Canvas SVG screen matrix unavailable');
+          const point = svg.createSVGPoint();
+          point.x = world.x;
+          point.y = world.y;
+          const screen = point.matrixTransform(matrix);
+          return { x: screen.x, y: screen.y };
+        })(${JSON.stringify(targetWorld)})`);
+
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved', x: handle.x, y: handle.y, button: 'none', buttons: 0,
+        });
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', buttons: 1, clickCount: 1,
+        });
+        for (let step = 1; step <= 6; step += 1) {
+          const t = step / 6;
+          await browser.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved',
+            x: handle.x + (end.x - handle.x) * t,
+            y: handle.y + (end.y - handle.y) * t,
+            button: 'left',
+            buttons: 1,
+          });
+          await delay(24);
+        }
+        const guides = await browser.evalJs(`() => ({
+          labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
+            .map((chip) => chip.textContent?.trim() ?? ''),
+          diagonal: Boolean(document.querySelector('svg.artboard .canvas-guide[data-guide-axis="diagonal"][data-guide-kind="fractional"]')),
+          axial: Boolean(document.querySelector('svg.artboard .canvas-guide[data-guide-axis="x"][data-guide-kind="fractional"]')),
+        })()`);
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased', x: end.x, y: end.y, button: 'left', buttons: 0, clickCount: 1,
+        });
+        return guides;
+      };
+
+      try {
+        await waitForStudioHydrated(browser, '.app-shell');
+        await waitUntil(
+          'initial project autosave',
+          () => browser.evalJs(`() => Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved'))`),
+          Boolean,
+        );
+
+        await browser.evalJs(`(async () => {
+          const nodes = ${JSON.stringify(sceneNodes)};
+          const open = indexedDB.open('folio-studio');
+          const db = await new Promise((resolve, reject) => {
+            open.onsuccess = () => resolve(open.result);
+            open.onerror = () => reject(open.error);
+          });
+          const tx = db.transaction('projects', 'readwrite');
+          const store = tx.objectStore('projects');
+          const all = await new Promise((resolve, reject) => {
+            const request = store.getAll();
+            request.onsuccess = () => resolve(request.result || []);
+            request.onerror = () => reject(request.error);
+          });
+          const root = all.find((item) => item?.metadata?.id &&
+            item.metadata.id !== 'folio-component-canvas' &&
+            !item.metadata.id.startsWith('folio-page-'));
+          if (!root) throw new Error('No persisted root project found for resize E2E fixture');
+          store.put({
+            ...root,
+            pages: root.pages.map((page) => page.id === root.activePageId
+              ? { ...page, document: { ...page.document, nodes } }
+              : page),
+          });
+          await new Promise((resolve, reject) => {
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        })()`);
+
+        await browser.navigate(sharedServer.url);
+        await waitForStudioHydrated(browser, '.app-shell');
+        await waitUntil(
+          'seeded resize Frames rendered',
+          () => browser.evalJs(`() => [
+            'e2e-resize-standard-moving',
+            'e2e-resize-affine-moving',
+          ].every((id) => Boolean(document.querySelector('svg.artboard [data-node-id="' + id + '"]')))`),
+          Boolean,
+        );
+
+        const standardGuides = await dragEastHandle(standardMoving.id, standardTarget);
+        expect(standardGuides.labels, JSON.stringify(standardGuides)).toContain('Grid gap C1 · 1/4');
+        expect(standardGuides.axial || standardGuides.diagonal, JSON.stringify(standardGuides)).toBe(true);
+        const standardSaved = await waitUntil(
+          'standard Frame snapped width persisted',
+          async () => (await readPersistedNodes()).find((node) => node.id === standardMoving.id)?.width,
+          (width) => Number.isFinite(width) && Math.abs(width - 75) < 0.02,
+        );
+        expect(standardSaved).toBeCloseTo(75, 2);
+
+        const affineGuides = await dragEastHandle(affineMoving.id, affineTarget);
+        expect(affineGuides.labels, JSON.stringify(affineGuides)).toContain('Grid gap C1 · 1/4');
+        expect(affineGuides.diagonal, JSON.stringify(affineGuides)).toBe(true);
+        const affineSaved = await waitUntil(
+          'affine Frame snapped width persisted',
+          async () => (await readPersistedNodes()).find((node) => node.id === affineMoving.id)?.width,
+          (width) => Number.isFinite(width) && Math.abs(width - 75) < 0.02,
+        );
+        expect(affineSaved).toBeCloseTo(75, 2);
+        expect(browser.consoleErrors).toEqual([]);
+        expect(browser.pageErrors).toEqual([]);
+      } finally {
+        await browser.cleanup();
+      }
+    },
+    60000,
   );
 
 });
