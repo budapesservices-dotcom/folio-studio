@@ -697,11 +697,11 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
         3,
       );
       expect(
-        moved.guides.some((guide) =>
+        moved.guides?.some((guide) =>
           guide.axis === snapAxis &&
           guide.kind === 'alignment' &&
           Math.abs(guide.position - targetPosition) < 0.02,
-        ),
+        ) ?? false,
         `${scenario.id}: expected a visible guide at ${targetPosition}, got ${JSON.stringify(moved.guides)}`,
       ).toBe(true);
 
