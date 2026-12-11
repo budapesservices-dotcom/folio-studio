@@ -579,6 +579,83 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     expect(up.commitNodes?.map((node) => node.id)).toEqual(['parent', 'nested', 'first', 'second']);
   });
 
+  it('resizes a nested Frame through its own affine axes under a rotated, non-uniform parent', () => {
+    const outer = makeFrame(
+      'affine-outer',
+      80,
+      60,
+      520,
+      360,
+      makeFlexLayout({ gap: 12 }),
+      { rotation: 27, scaleX: 1.45, scaleY: 0.72 },
+    );
+    const frame = makeFrame(
+      'affine-frame',
+      140,
+      110,
+      210,
+      130,
+      makeFlexLayout({ gap: 10, padding: { top: 8, right: 12, bottom: 8, left: 12 } }),
+      { parentId: outer.id, rotation: -19 },
+    );
+    const child = makeChild('affine-child', frame.id, 64, 40);
+    const nodes = [outer, frame, child];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const worldMatrix = computeNodeWorldMatrix(frame, nodeById);
+    const corners = transformBoxToWorldCorners(
+      { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
+      worldMatrix,
+    );
+    const start = {
+      x: (corners[1].x + corners[2].x) / 2,
+      y: (corners[1].y + corners[2].y) / 2,
+    };
+    const worldDelta = applyMatrixToVector(worldMatrix, { x: 24, y: 0 });
+    const xs = corners.map((point) => point.x);
+    const ys = corners.map((point) => point.y);
+    const ctx = makeToolContext(nodes, {
+      selectedNodeIds: [frame.id],
+      selectedNodes: [frame],
+      selectionBounds: {
+        x: Math.min(...xs),
+        y: Math.min(...ys),
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      },
+      staticNodeById: nodeById,
+    });
+
+    const down = selectTool.onPointerDown(
+      makePointer(start, { resizeHandle: 'e' }),
+      ctx,
+    );
+    expect(down.session?.kind).toBe('select-transform');
+    if (down.session?.kind !== 'select-transform') throw new Error('Expected resize session');
+    expect(down.session.resizeRootId).toBe(frame.id);
+    expect(down.session.resizeLocalBounds).toEqual({
+      x: frame.x, y: frame.y, width: frame.width, height: frame.height,
+    });
+    // An oblique/sheared edge is not falsely snapped to a world-axis AABB guide.
+    expect(down.session.resizeSnapHandle).toBeNull();
+
+    const target = { x: start.x + worldDelta.x, y: start.y + worldDelta.y };
+    const moved = selectTool.onPointerMove(
+      makePointer(target),
+      { ...ctx, session: down.session },
+    );
+    const preview = moved.previewNodes ?? [];
+    expect(preview).toHaveLength(2);
+    expect(preview.find((node) => node.id === frame.id)?.width).toBeCloseTo(frame.width + 24, 3);
+    expect(preview.find((node) => node.id === frame.id)?.height).toBeCloseTo(frame.height, 3);
+
+    const up = selectTool.onPointerUp(
+      makePointer(target),
+      { ...ctx, session: moved.session ?? null },
+    );
+    expect(up.commitNodes?.map((node) => node.id)).toEqual([frame.id, child.id]);
+    expect(up.commitNodes?.find((node) => node.id === frame.id)?.width).toBeCloseTo(frame.width + 24, 3);
+  });
+
   it('recalculates Grid tracks and nested child layouts together when a Frame width changes', () => {
     const grid = makeFrame('grid-parent', 0, 0, 360, 240, makeGridLayout({
       gridColumns: 2, gap: 16, columnGap: 16, rowGap: 12,
