@@ -1956,11 +1956,11 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
 
         const guides = await waitUntil(
           `Frame-local fractional Grid guide during real mouse drag of ${nodeId}`,
-          () => browser.evaluate(`() => ({
+          () => browser.evaluate(`(() => ({
             labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
               .map((chip) => chip.textContent?.trim() ?? ''),
             fractionalGuideCount: document.querySelectorAll('svg.artboard .canvas-guide[data-guide-kind="fractional"]').length,
-          })()`),
+          }))()`),
           (value) => value?.labels?.some((label) => label.includes('Grid C1 · 1/4')) ?? false,
           2500,
         );
