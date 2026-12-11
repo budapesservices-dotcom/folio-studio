@@ -2273,7 +2273,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       },
     };
     const gridMoving = {
-      ...createFrameNode(77, 100, 120, 100),
+      ...createFrameNode(84.5, 100, 120, 100),
       id: 'affine-grid-moving',
       parentId: gridFrame.id,
       layoutChild: { position: 'absolute' as const },
