@@ -1672,10 +1672,22 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       });
       const affineGrid = makeGrid('e2e-resize-affine-grid', affineScope.id);
       const affineMoving = makeMovingFrame('e2e-resize-affine-moving', affineScope.id);
+      const standardDragShape = {
+        ...createRectNode(9001),
+        id: 'e2e-grid-drag-snap-shape',
+        name: 'E2E Grid Drag Snap Shape',
+        parentId: standardGrid.id,
+        x: 48.5,
+        y: 30,
+        width: 24,
+        height: 24,
+        layoutChild: { position: 'absolute' },
+      };
       const sceneNodes = [
         standardScope,
         standardGrid,
         standardMoving,
+        standardDragShape,
         affineScope,
         affineGrid,
         affineMoving,
@@ -1858,6 +1870,68 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         return guides;
       };
 
+      const dragObjectToSnap = async (nodeId, worldDx) => {
+        const start = await waitUntil(
+          `visible canvas node ${nodeId} and screen transform`,
+          () => browser.evaluate(`(() => {
+            const id = ${JSON.stringify(nodeId)};
+            const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
+              .find((item) => item.getAttribute('data-node-id') === id);
+            const svg = element?.ownerSVGElement ?? document.querySelector('svg.artboard');
+            const matrix = svg?.getScreenCTM();
+            if (!element || !matrix) return null;
+            const rect = element.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            return {
+              x, y,
+              worldXToScreen: matrix.a,
+              hitNodeId: hit?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+              rect: { width: rect.width, height: rect.height },
+            };
+          })()`),
+          (value) => Boolean(value?.x && value?.y && Math.abs(value.worldXToScreen) > 0.001),
+        );
+        if (start.hitNodeId !== nodeId) {
+          throw new Error(`Canvas drag hit-test mismatch for ${nodeId}: ${JSON.stringify(start)}`);
+        }
+
+        const endX = start.x + worldDx * start.worldXToScreen;
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved', x: start.x, y: start.y, button: 'none', buttons: 0,
+        });
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1,
+        });
+        for (let step = 1; step <= 6; step += 1) {
+          const t = step / 6;
+          await browser.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved',
+            x: start.x + (endX - start.x) * t,
+            y: start.y,
+            button: 'left',
+            buttons: 1,
+          });
+          await delay(24);
+        }
+
+        const guides = await waitUntil(
+          `Frame-local fractional Grid guide during real mouse drag of ${nodeId}`,
+          () => browser.evaluate(`() => ({
+            labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
+              .map((chip) => chip.textContent?.trim() ?? ''),
+            fractionalGuideCount: document.querySelectorAll('svg.artboard .canvas-guide[data-guide-kind="fractional"]').length,
+          })`),
+          (value) => value?.labels?.some((label) => label.includes('Grid C1 · 1/4')) ?? false,
+          2500,
+        );
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased', x: endX, y: start.y, button: 'left', buttons: 0, clickCount: 1,
+        });
+        return guides;
+      };
+
       try {
         await waitForStudioHydrated(browser, '.app-shell');
         await waitUntil(
@@ -1924,6 +1998,17 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           (width) => Number.isFinite(width) && Math.abs(width - 75) < 0.02,
         );
         expect(affineSaved).toBeCloseTo(75, 2);
+
+        const dragGuides = await dragObjectToSnap(standardDragShape.id, -6);
+        expect(dragGuides.labels).toContain('Grid C1 · 1/4');
+        expect(dragGuides.fractionalGuideCount).toBeGreaterThan(0);
+        const dragSaved = await waitUntil(
+          'real mouse drag snapped the Grid child position into IndexedDB',
+          async () => (await readPersistedNodes()).find((node) => node.id === standardDragShape.id)?.x,
+          (x) => Number.isFinite(x) && Math.abs(x - 42.5) < 0.02,
+        );
+        expect(dragSaved).toBeCloseTo(42.5, 2);
+
         expect(browser.consoleErrors).toEqual([]);
         expect(browser.pageErrors).toEqual([]);
       } finally {
