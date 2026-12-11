@@ -23,7 +23,7 @@
     "benchmark:rig": "node scripts/run-rig-benchmark.mjs",
     "benchmark:rig:ik": "node scripts/run-rig-ik-benchmark.mjs",
     "benchmark:state-machine": "node scripts/run-state-machine-benchmark.mjs",
-    "benchmark:snapping": "vitest run --fileParallelism=false tests/resizeSnappingPerformance.perf.test.ts"
+    "benchmark:snapping": "vitest run --fileParallelism=false tests/resizeSnappingPerformance.perf.test.ts tests/translationSnappingPerformance.perf.test.ts"
   },
   "dependencies": {
     "preact": "10.29.8"
