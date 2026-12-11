@@ -2,6 +2,7 @@ import type { DesignNode, FolioDocument, PathNode, VectorAnchorPoint } from '../
 import type { EffectiveLayerState } from '../../../core/document/layers';
 import type { PlanarArrangement } from '../../../core/document/vector';
 import type { SpatialIndexHandle } from '../../../core/kernels/types';
+import type { Matrix2D } from '../../../core/transform';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
   isAnimationCanvasToolId,
@@ -88,6 +89,10 @@ export interface SelectTransformSession {
   ids: string[];
   selectionIds?: string[];
   handle?: ResizeHandle;
+  /** Parent-local box and world-to-local mapper for a single affine-transformed selection. */
+  resizeLocalBounds?: Bounds;
+  resizeWorldToLocal?: Matrix2D;
+  resizeRootId?: string;
   uniformScale?: boolean;
   pivot?: { x: number; y: number };
   startAngle?: number;
