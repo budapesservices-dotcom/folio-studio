@@ -1376,7 +1376,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           session: {
             ...session,
             previewNodes,
-            snapLock: affineResize && !mappedSnapHandle ? null : snappedResize.nextLock,
+            snapLock: snappedResize.nextLock,
             hudLabel: scaleHud,
           },
           previewNodes,
