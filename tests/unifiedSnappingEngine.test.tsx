@@ -13,6 +13,7 @@ import type { DesignNode, GroupNode, PathNode } from '../src/core/document/types
 import { buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import { collectExcludedIds, resolveContainerContext } from '../src/engines/canvas/snapping/snappingCandidates';
 import { evaluateLayoutFractionalGuidesSnap } from '../src/engines/canvas/snapping/snappingLayoutGuides';
+import { evaluateFrameLocalGuidesSnap } from '../src/engines/canvas/snapping/snappingFrameLocalGuides';
 import {
   areSnapGuidesEqual,
   getNodeWorldGeometry,
@@ -2211,6 +2212,26 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     const paddingNodes: DesignNode[] = [outer, paddingFrame, paddingMoving];
     const paddingScene = buildSceneIndex(paddingNodes);
     const paddingMatrix = computeNodeWorldMatrix(paddingMoving, paddingScene.nodeById);
+    const paddingActiveStart = applyMatrixToPoint(paddingMatrix, {
+      x: paddingMoving.x,
+      y: paddingMoving.y + paddingMoving.height * 0.5,
+    });
+    const paddingParentInverse = invertMatrix(computeNodeWorldMatrix(paddingFrame, paddingScene.nodeById))!;
+    const paddingParentPoint = applyMatrixToPoint(paddingParentInverse, paddingActiveStart);
+    expect(paddingParentPoint.x).toBeCloseTo(paddingFrame.x + 22, 3);
+    const directPaddingGuides: SnapGuide[] = [];
+    evaluateFrameLocalGuidesSnap({
+      frame: paddingFrame,
+      nodeById: paddingScene.nodeById,
+      subjectVertices: [paddingActiveStart],
+      rawDx: 0,
+      rawDy: 0,
+      releaseTol: 12,
+      allowCoupled: true,
+      considerCoupled: (_id, _kind, _priority, _mode, _dx, _dy, guides) => directPaddingGuides.push(...guides),
+    });
+    expect(directPaddingGuides.some((guide) => guide.kind === 'mirror-padding' && guide.label === 'Padding 20'),
+      JSON.stringify(directPaddingGuides)).toBe(true);
     const paddingResult = solveAffineResizeSnap({
       bounds: { x: paddingMoving.x, y: paddingMoving.y, width: paddingMoving.width, height: paddingMoving.height },
       handle: 'w',
@@ -2231,7 +2252,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       invertMatrix(paddingMatrix)!,
       { x: paddingResult.dx, y: paddingResult.dy },
     );
-    expect(paddingLocalDelta.x).toBeCloseTo(-2, 2);
+    expect(paddingLocalDelta.x, JSON.stringify(paddingResult)).toBeCloseTo(-2, 2);
     expect(paddingLocalDelta.y).toBeCloseTo(0, 3);
     expect(paddingResult.guides.some((guide) =>
       guide.kind === 'mirror-padding' &&
