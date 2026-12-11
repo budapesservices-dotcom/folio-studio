@@ -1692,7 +1692,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         { x: 296, y: 175 },
       );
 
-      const readPersistedNodes = () => browser.evalJs(`(async () => {
+      const readPersistedNodes = () => browser.evalJs(`return await (async () => {
         const open = indexedDB.open('folio-studio');
         const db = await new Promise((resolve, reject) => {
           open.onsuccess = () => resolve(open.result);
@@ -1735,7 +1735,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       };
 
       const dragEastHandle = async (nodeId, targetWorld) => {
-        const nodeCenter = await browser.evalJs(`((id) => {
+        const nodeCenter = await browser.evalJs(`return ((id) => {
           const node = document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]');
           if (!node) throw new Error('Rendered node not found: ' + id);
           const rect = node.getBoundingClientRect();
@@ -1744,7 +1744,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         await dispatchClick(nodeCenter);
         const handle = await waitUntil(
           `east resize handle for ${nodeId}`,
-          () => browser.evalJs(`() => {
+          () => browser.evalJs(`return (() => {
             const element = document.querySelector('svg.artboard [data-resize-handle="e"]');
             if (!element) return null;
             const rect = element.getBoundingClientRect();
@@ -1755,7 +1755,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           })()`),
           (value) => Boolean(value?.x && value?.y && value.hit === 'e'),
         );
-        const end = await browser.evalJs(`((world) => {
+        const end = await browser.evalJs(`return ((world) => {
           const svg = document.querySelector('svg.artboard');
           const matrix = svg?.getScreenCTM();
           if (!svg || !matrix) throw new Error('Canvas SVG screen matrix unavailable');
@@ -1783,12 +1783,12 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           });
           await delay(24);
         }
-        const guides = await browser.evalJs(`() => ({
+        const guides = await browser.evalJs(`return (() => ({
           labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
             .map((chip) => chip.textContent?.trim() ?? ''),
           diagonal: Boolean(document.querySelector('svg.artboard .canvas-guide[data-guide-axis="diagonal"][data-guide-kind="fractional"]')),
           axial: Boolean(document.querySelector('svg.artboard .canvas-guide[data-guide-axis="x"][data-guide-kind="fractional"]')),
-        })()`);
+        }))()`);
         await browser.send('Input.dispatchMouseEvent', {
           type: 'mouseReleased', x: end.x, y: end.y, button: 'left', buttons: 0, clickCount: 1,
         });
@@ -1799,11 +1799,11 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         await waitForStudioHydrated(browser, '.app-shell');
         await waitUntil(
           'initial project autosave',
-          () => browser.evalJs(`Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved'))`),
+          () => browser.evalJs(`return Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved'))`),
           Boolean,
         );
 
-        await browser.evalJs(`(async () => {
+        await browser.evalJs(`return await (async () => {
           const nodes = ${JSON.stringify(sceneNodes)};
           const open = indexedDB.open('folio-studio');
           const db = await new Promise((resolve, reject) => {
@@ -1838,7 +1838,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         await waitForStudioHydrated(browser, '.app-shell');
         await waitUntil(
           'seeded resize Frames rendered',
-          () => browser.evalJs(`[\n            'e2e-resize-standard-moving',\n            'e2e-resize-affine-moving',\n          ].every((id) => Boolean(document.querySelector('svg.artboard [data-node-id="' + id + '"]')))`),
+          () => browser.evalJs(`return [\n            'e2e-resize-standard-moving',\n            'e2e-resize-affine-moving',\n          ].every((id) => Boolean(document.querySelector('svg.artboard [data-node-id="' + id + '"]')))`),
           Boolean,
         );
 
