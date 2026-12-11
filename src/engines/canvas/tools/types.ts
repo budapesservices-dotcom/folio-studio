@@ -93,6 +93,8 @@ export interface SelectTransformSession {
   resizeLocalBounds?: Bounds;
   resizeWorldToLocal?: Matrix2D;
   resizeRootId?: string;
+  /** World-AABB handle mapping is exact only for axis-aligned or quarter-turn affine transforms. */
+  resizeSnapHandle?: ResizeHandle | null;
   uniformScale?: boolean;
   pivot?: { x: number; y: number };
   startAngle?: number;
