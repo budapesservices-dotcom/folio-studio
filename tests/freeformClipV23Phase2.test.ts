@@ -14,7 +14,7 @@ import { hitTestNodesAtPoint } from '../src/engines/canvas/hitTest';
 import { resolveNodeEffectiveSvgTransform } from '../src/engines/canvas/transformUtils';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
 import { applyAutoLayoutToNodes, computeAutoLayoutNodes } from '../src/engines/layout/autoLayout';
-import { computeNodeWorldMatrix, matrixToSvgAttribute } from '../src/core/transform';
+import { applyMatrixToPoint, computeNodeWorldMatrix, matrixToSvgAttribute } from '../src/core/transform';
 
 const flex = (o: Partial<NodeLayoutConfig> = {}): NodeLayoutConfig => ({
   mode: 'flex',
@@ -67,7 +67,12 @@ function setup(nodes: DesignNode[]) {
   const drag = (id: string, dx: number, dy: number) => {
     const before = nodesNow();
     const n = before.find((x) => x.id === id)!;
-    const start = { x: n.x + n.width / 2, y: n.y + n.height / 2 };
+    const nodeById = new Map(before.map((node) => [node.id, node]));
+    const worldMatrix = computeNodeWorldMatrix(n, nodeById);
+    const start = applyMatrixToPoint(worldMatrix, {
+      x: n.x + n.width / 2,
+      y: n.y + n.height / 2,
+    });
     const end = { x: start.x + dx, y: start.y + dy };
     const ctx = toolContext(before);
     const down = selectTool.onPointerDown(pointer(start, { targetNodeId: id }), ctx);
