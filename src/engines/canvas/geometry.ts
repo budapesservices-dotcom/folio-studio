@@ -104,6 +104,11 @@ function getLocalSelectionBounds(node: DesignNode): Bounds {
   return { x: node.x, y: node.y, width: node.width, height: node.height };
 }
 
+/** Local-space counterpart to getVisualSelectionBounds for a single selected node. */
+export function getVisualSelectionLocalBounds(node: DesignNode): Bounds {
+  return getLocalSelectionBounds(node);
+}
+
 export function getVisualSelectionBounds(
   nodes: readonly DesignNode[],
   nodeById?: ReadonlyMap<string, DesignNode>,
