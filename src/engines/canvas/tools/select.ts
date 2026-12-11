@@ -1795,6 +1795,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         return {
           kind: 'autolayout-reorder',
           containerBounds: session.autoLayoutReorder.containerBounds,
+          containerCorners: session.autoLayoutReorder.containerCorners,
           slot: session.autoLayoutReorder.slot,
         };
       }
