@@ -18,6 +18,7 @@ import {
   getNodeWorldGeometry,
   getWorldBounds,
   solveResizeSnap,
+  solveAffineResizeSnap,
   solveTranslationSnap,
   type SnapGuide,
   type SnapLockState,
@@ -2122,6 +2123,171 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     expect(xGuide).toBeDefined();
     expect(yGuide).toBeDefined();
     expect(xGuide?.marker).toEqual({ x: cardCenterX, y: cardCenterY, kind: 'center' });
+  });
+
+  it('snaps an affine Frame resize to a sibling object edge without leaving the local resize axis', () => {
+    const outer = {
+      ...createFrameNode(0, 0, 1000, 800),
+      id: 'affine-resize-outer',
+      rotation: 25,
+      scaleX: 1.6,
+      scaleY: 0.72,
+    };
+    const container = {
+      ...createFrameNode(80, 60, 700, 520),
+      id: 'affine-resize-container',
+      parentId: outer.id,
+      rotation: 12,
+    };
+    const moving = {
+      ...createFrameNode(100, 100, 150, 120),
+      id: 'affine-resize-moving',
+      parentId: container.id,
+      layoutChild: { position: 'absolute' as const },
+    };
+    const target = makeRect('affine-resize-target', 252, 70, 80, 200, {
+      parentId: container.id,
+      layoutChild: { position: 'absolute' },
+    });
+    const nodes: DesignNode[] = [outer, container, moving, target];
+    const { spatialIndex, nodeById, layerStates } = buildSceneIndex(nodes);
+    const worldMatrix = computeNodeWorldMatrix(moving, nodeById);
+    const inverseWorldMatrix = invertMatrix(worldMatrix)!;
+
+    const result = solveAffineResizeSnap({
+      bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      handle: 'e',
+      dx: 0,
+      dy: 0,
+      artboard: { x: -1000, y: -1000, width: 4000, height: 3000 },
+      resizeRoot: moving,
+      worldMatrix,
+      movingNodes: [moving],
+      spatialIndex,
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    });
+    const localDelta = applyMatrixToVector(inverseWorldMatrix, { x: result.dx, y: result.dy });
+
+    expect(localDelta.x).toBeCloseTo(2, 2);
+    expect(localDelta.y).toBeCloseTo(0, 3);
+    expect(result.guides.some((guide) =>
+      guide.kind === 'geometry' &&
+      guide.axis === 'diagonal' &&
+      guide.x1 !== undefined &&
+      guide.x2 !== undefined,
+    )).toBe(true);
+  });
+
+  it('snaps affine Frame resize handles to transformed parent padding and Grid fractions', () => {
+    const outer = {
+      ...createFrameNode(0, 0, 1200, 900),
+      id: 'affine-guides-outer',
+      rotation: 25,
+      scaleX: 1.7,
+      scaleY: 0.7,
+    };
+    const paddingFrame = {
+      ...createFrameNode(0, 0, 560, 440),
+      id: 'affine-padding-frame',
+      parentId: outer.id,
+      rotation: 14,
+      layout: {
+        mode: 'flex' as const,
+        direction: 'row' as const,
+        gap: 12,
+        padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    };
+    const paddingMoving = {
+      ...createFrameNode(22, 100, 140, 120),
+      id: 'affine-padding-moving',
+      parentId: paddingFrame.id,
+      layoutChild: { position: 'absolute' as const },
+    };
+    const paddingNodes: DesignNode[] = [outer, paddingFrame, paddingMoving];
+    const paddingScene = buildSceneIndex(paddingNodes);
+    const paddingMatrix = computeNodeWorldMatrix(paddingMoving, paddingScene.nodeById);
+    const paddingResult = solveAffineResizeSnap({
+      bounds: { x: paddingMoving.x, y: paddingMoving.y, width: paddingMoving.width, height: paddingMoving.height },
+      handle: 'w',
+      dx: 0,
+      dy: 0,
+      artboard: { x: -1000, y: -1000, width: 4000, height: 3000 },
+      resizeRoot: paddingMoving,
+      worldMatrix: paddingMatrix,
+      movingNodes: [paddingMoving],
+      spatialIndex: paddingScene.spatialIndex,
+      nodeById: paddingScene.nodeById,
+      layerStates: paddingScene.layerStates,
+      otherNodes: paddingNodes,
+      allNodes: paddingNodes,
+      canvasUnitsPerPixel: 1,
+    });
+    const paddingLocalDelta = applyMatrixToVector(
+      invertMatrix(paddingMatrix)!,
+      { x: paddingResult.dx, y: paddingResult.dy },
+    );
+    expect(paddingLocalDelta.x).toBeCloseTo(-2, 2);
+    expect(paddingLocalDelta.y).toBeCloseTo(0, 3);
+    expect(paddingResult.guides.some((guide) =>
+      guide.kind === 'mirror-padding' &&
+      guide.label === 'Padding 20' &&
+      guide.axis === 'diagonal',
+    )).toBe(true);
+
+    const gridFrame = {
+      ...paddingFrame,
+      id: 'affine-grid-frame',
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        columnGap: 20,
+        rowGap: 16,
+        gridColumns: 2,
+        padding: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    };
+    const gridMoving = {
+      ...createFrameNode(77, 100, 120, 100),
+      id: 'affine-grid-moving',
+      parentId: gridFrame.id,
+      layoutChild: { position: 'absolute' as const },
+    };
+    const gridNodes: DesignNode[] = [outer, gridFrame, gridMoving];
+    const gridScene = buildSceneIndex(gridNodes);
+    const gridMatrix = computeNodeWorldMatrix(gridMoving, gridScene.nodeById);
+    const gridResult = solveAffineResizeSnap({
+      bounds: { x: gridMoving.x, y: gridMoving.y, width: gridMoving.width, height: gridMoving.height },
+      handle: 'w',
+      dx: 0,
+      dy: 0,
+      artboard: { x: -1000, y: -1000, width: 4000, height: 3000 },
+      resizeRoot: gridMoving,
+      worldMatrix: gridMatrix,
+      movingNodes: [gridMoving],
+      spatialIndex: gridScene.spatialIndex,
+      nodeById: gridScene.nodeById,
+      layerStates: gridScene.layerStates,
+      otherNodes: gridNodes,
+      allNodes: gridNodes,
+      canvasUnitsPerPixel: 1,
+    });
+    const gridLocalDelta = applyMatrixToVector(
+      invertMatrix(gridMatrix)!,
+      { x: gridResult.dx, y: gridResult.dy },
+    );
+    expect(gridLocalDelta.x).toBeCloseTo(-2, 2);
+    expect(gridLocalDelta.y).toBeCloseTo(0, 3);
+    expect(gridResult.guides.some((guide) =>
+      guide.kind === 'fractional' &&
+      guide.label === 'Grid C1 · 1/4' &&
+      guide.axis === 'diagonal',
+    )).toBe(true);
   });
 
   it('snaps resize handles to artboard horizontal and vertical centers', () => {
