@@ -1878,7 +1878,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       scaleY: 0.7,
     };
     const frame = {
-      ...createFrameNode(160, 110, 420, 320),
+      ...createFrameNode(160, 110, 420, 520),
       id: 'shear-mirror-frame',
       parentId: outer.id,
       rotation: 25,
@@ -1893,9 +1893,11 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     const targetLeft = frame.x + 20 + (contentWidth - 70) / 2;
     const mirrorChildOrigin = applyMatrixToPoint(computeNodeStaticMatrix(frame), {
       x: targetLeft + 2,
-      y: frame.y + 60,
+      // Keep every Y anchor clear of Frame fractional lines so this case isolates
+      // horizontal mirror-padding correction under the sheared Frame transform.
+      y: frame.y + 310,
     });
-    const moving = makeRect('shear-mirror-child', mirrorChildOrigin.x, mirrorChildOrigin.y, 70, 40, {
+    const moving = makeRect('shear-mirror-child', mirrorChildOrigin.x, mirrorChildOrigin.y, 70, 20, {
       parentId: frame.id,
       layoutChild: { position: 'absolute' },
     });
