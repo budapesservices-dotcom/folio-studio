@@ -1507,13 +1507,16 @@ describe('Unified Snapping Engine — Affine resize layout priority', () => {
     });
     const localDelta = applyMatrixToVector(invertMatrix(worldMatrix)!, { x: result.dx, y: result.dy });
 
-    expect(moving.width + localDelta.x).toBeCloseTo(75, 2);
-    expect(localDelta.y).toBeCloseTo(0, 3);
     expect(result.guides.some((guide) =>
       guide.kind === 'fractional' &&
       guide.label === 'Grid gap C1 · 1/4' &&
       guide.axis === 'diagonal',
     ), JSON.stringify({ result, localDelta })).toBe(true);
+    expect(
+      moving.width + localDelta.x,
+      JSON.stringify({ result, localDelta, expectedLocalWidth: 75 }),
+    ).toBeCloseTo(75, 2);
+    expect(localDelta.y).toBeCloseTo(0, 3);
   });
 });
 
