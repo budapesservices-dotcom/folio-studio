@@ -1222,7 +1222,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           : resolvedPivot;
         const resizedRaw = affineResize && resizeRoot && session.resizeLocalBounds
           ? resizeNodes(
-              [resizeRoot],
+              session.nodes,
               session.resizeLocalBounds,
               session.handle,
               affineDelta.x,
