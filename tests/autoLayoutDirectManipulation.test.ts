@@ -686,12 +686,10 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
         { x: preview.x, y: preview.y, width: preview.width, height: preview.height },
         computeNodeWorldMatrix(preview, previewMap),
       );
-      const fixedCornerPairs = scenario.grows === 'width'
-        ? [[0, 3], [0, 3]]
-        : [[0, 1], [0, 1]];
-      for (const [beforeIndex, afterIndex] of fixedCornerPairs) {
-        expect(previewCorners[afterIndex].x, scenario.id).toBeCloseTo(corners[beforeIndex].x, 2);
-        expect(previewCorners[afterIndex].y, scenario.id).toBeCloseTo(corners[beforeIndex].y, 2);
+      const fixedCornerIndices = scenario.grows === 'width' ? [0, 3] : [0, 1];
+      for (const cornerIndex of fixedCornerIndices) {
+        expect(previewCorners[cornerIndex].x, scenario.id).toBeCloseTo(corners[cornerIndex].x, 2);
+        expect(previewCorners[cornerIndex].y, scenario.id).toBeCloseTo(corners[cornerIndex].y, 2);
       }
     }
   });
