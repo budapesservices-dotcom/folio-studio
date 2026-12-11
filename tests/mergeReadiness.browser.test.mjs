@@ -1675,6 +1675,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       const affineGrid = makeGrid('e2e-resize-affine-grid', affineScope.id);
       const affineMoving = makeMovingFrame('e2e-resize-affine-moving', affineScope.id);
       const gridFirstColumnWidth = (standardGrid.width - standardGrid.layout.columnGap) / 2;
+      // Nested Frame children store document/canvas coordinates, not parent-local offsets.
       const gridFirstQuarterX = standardGrid.x + gridFirstColumnWidth / 4;
       const standardDragShape = {
         ...createRectNode(9001),
