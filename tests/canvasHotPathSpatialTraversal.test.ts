@@ -109,7 +109,7 @@ describe('Canvas hot-path spatial candidate traversal', () => {
     const root: DesignNode = { ...createFrameNode(), id: 'cycle-root' };
     const child: DesignNode = { ...createFrameNode(), id: 'cycle-child', parentId: root.id };
     const leaf: DesignNode = { ...createRectNode(), id: 'cycle-leaf', parentId: child.id };
-    const nodeById = new Map([[root.id, root], [child.id, child], [leaf.id, leaf]]);
+    const nodeById = new Map<string, DesignNode>([[root.id, root], [child.id, child], [leaf.id, leaf]]);
     const childIndex = new Map<string, readonly string[]>([
       [root.id, [child.id]],
       [child.id, [root.id, leaf.id]],
