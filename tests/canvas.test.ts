@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialProject, createRectNode } from '../src/core/document/factory';
+import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
+import { computeNodeWorldMatrix, transformBoxToWorldCorners } from '../src/core/transform';
 import { getActiveDocument } from '../src/core/document/project';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import {
   alignNodes,
   distributeNodes,
   getBounds,
+  getVisualSelectionCorners,
   resizeNodes,
   snapTranslation,
 } from '../src/engines/canvas/geometry';
@@ -21,6 +23,89 @@ describe('Canvas geometry engine', () => {
       width: 190,
       height: 130,
     });
+  });
+
+  it('preserves the exact four selection corners through nested rotation, non-uniform scale, and shear', () => {
+    const parent = {
+      ...createFrameNode(0),
+      id: 'affine-parent',
+      x: 80,
+      y: 60,
+      width: 480,
+      height: 320,
+      rotation: 27,
+      scaleX: 1.45,
+      scaleY: 0.72,
+    };
+    const child = {
+      ...createFrameNode(1),
+      id: 'affine-child',
+      parentId: parent.id,
+      x: 140,
+      y: 110,
+      width: 210,
+      height: 130,
+      rotation: -19,
+    };
+    const nodes = [parent, child];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const actual = getVisualSelectionCorners([child], nodeById)!;
+    const expected = transformBoxToWorldCorners(
+      { x: child.x, y: child.y, width: child.width, height: child.height },
+      computeNodeWorldMatrix(child, nodeById),
+    );
+
+    expect(actual).toHaveLength(4);
+    actual.forEach((point, index) => {
+      expect(point.x).toBeCloseTo(expected[index].x, 4);
+      expect(point.y).toBeCloseTo(expected[index].y, 4);
+    });
+    // The transformed edge directions are no longer parallel to the world axes.
+    expect(Math.abs(actual[1].y - actual[0].y)).toBeGreaterThan(1);
+    expect(Math.abs(actual[3].x - actual[0].x)).toBeGreaterThan(1);
+    expect(getVisualSelectionCorners([parent, child], nodeById)).toBeNull();
+  });
+
+  it('resizes in parent-local coordinates without re-applying the transformed ancestor inverse', () => {
+    const parent = {
+      ...createFrameNode(0),
+      id: 'local-resize-parent',
+      x: 80,
+      y: 60,
+      width: 480,
+      height: 320,
+      rotation: 27,
+      scaleX: 1.45,
+      scaleY: 0.72,
+    };
+    const child = {
+      ...createFrameNode(1),
+      id: 'local-resize-child',
+      parentId: parent.id,
+      x: 140,
+      y: 110,
+      width: 210,
+      height: 130,
+      rotation: -19,
+    };
+    const nodeById = new Map([[parent.id, parent], [child.id, child]]);
+    const resized = resizeNodes(
+      [child],
+      { x: child.x, y: child.y, width: child.width, height: child.height },
+      'e',
+      24,
+      0,
+      {
+        nodeById,
+        boundsSpace: 'parent-local',
+        deltaSpace: 'parent-local',
+      },
+    );
+
+    expect(resized[0].x).toBeCloseTo(child.x, 4);
+    expect(resized[0].y).toBeCloseTo(child.y, 4);
+    expect(resized[0].width).toBeCloseTo(child.width + 24, 4);
+    expect(resized[0].height).toBeCloseTo(child.height, 4);
   });
 
   it('snaps a moving selection to a nearby object edge', () => {
