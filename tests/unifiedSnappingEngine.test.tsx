@@ -2195,7 +2195,6 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       ...createFrameNode(0, 0, 560, 440),
       id: 'affine-padding-frame',
       parentId: outer.id,
-      rotation: 14,
       layout: {
         mode: 'flex' as const,
         direction: 'row' as const,
