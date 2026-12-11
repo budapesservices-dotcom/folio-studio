@@ -1,5 +1,6 @@
 import type { DesignNode } from '../../../core/document/types';
 import type { EffectiveLayerState } from '../../../core/document/layers';
+import type { SpatialIndexHandle } from '../../../core/kernels/types';
 import type { Point2D } from '../../../core/document/vector';
 import {
   applyMatrixToPoint,
@@ -44,6 +45,8 @@ export interface LayoutFractionalSnapParams {
   readonly nodeById?: ReadonlyMap<string, DesignNode>;
   /** Prebuilt parent-to-child index. When supplied, only the scoped subtree is visited. */
   readonly childrenByParent?: ReadonlyMap<string, readonly string[]> | null;
+  /** Static world-bounds index used to select only layout containers near the moving subject. */
+  readonly spatialIndex?: SpatialIndexHandle | null;
   readonly scopeContainerId: string | null;
   readonly excludedIds: ReadonlySet<string>;
   readonly layerStates?: ReadonlyMap<string, EffectiveLayerState> | null;
@@ -510,6 +513,7 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
     nodes,
     nodeById: providedNodeById,
     childrenByParent: providedChildrenByParent,
+    spatialIndex: providedSpatialIndex,
     scopeContainerId,
     excludedIds,
     layerStates,
@@ -526,76 +530,49 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
   if (!scopeContainerId || (nodes.length === 0 && !providedChildrenByParent)) return;
 
   const nodeById = providedNodeById ?? new Map(nodes.map((node) => [node.id, node]));
-  const scopedNodes: DesignNode[] = [];
-  const includeScopedNode = (node: DesignNode | undefined): void => {
-    if (!node || node.onCanvas === false || node.visible === false) return;
+  const isVisible = (node: DesignNode): boolean => {
+    if (node.onCanvas === false || node.visible === false) return false;
     const effectiveState = layerStates?.get(node.id);
-    if (effectiveState && !effectiveState.visible) return;
-    scopedNodes.push(node);
+    return !effectiveState || effectiveState.visible;
+  };
+  const isWithinScope = (node: DesignNode): boolean => {
+    if (node.id === scopeContainerId) return true;
+    let parentId = node.parentId ?? null;
+    let guard = 0;
+    while (parentId && guard < 32) {
+      if (parentId === scopeContainerId) return true;
+      parentId = nodeById.get(parentId)?.parentId ?? null;
+      guard += 1;
+    }
+    return false;
   };
 
-  if (providedChildrenByParent) {
-    // Traverse direct descendants only. This index is built when the scene changes,
-    // not during pointer movement, and IDs hydrate current geometry from nodeById.
-    const pendingIds = [scopeContainerId];
-    const visitedIds = new Set<string>();
-    while (pendingIds.length > 0) {
-      const id = pendingIds.pop()!;
-      if (visitedIds.has(id)) continue;
-      visitedIds.add(id);
-      includeScopedNode(nodeById.get(id));
-      const childIds = providedChildrenByParent.get(id);
-      if (!childIds) continue;
-      for (let i = childIds.length - 1; i >= 0; i -= 1) pendingIds.push(childIds[i]);
-    }
-  } else {
-    // Compatibility path for isolated solver callers that have not supplied a scene index.
-    for (const node of nodes) {
-      if (node.onCanvas === false || node.visible === false) continue;
-      const effectiveState = layerStates?.get(node.id);
-      if (effectiveState && !effectiveState.visible) continue;
-      let parentId: string | null = node.id === scopeContainerId ? null : node.parentId ?? null;
-      let inScope = node.id === scopeContainerId;
-      let guard = 0;
-      while (parentId && guard < 32) {
-        if (parentId === scopeContainerId) { inScope = true; break; }
-        parentId = nodeById.get(parentId)?.parentId ?? null;
-        guard += 1;
-      }
-      if (inScope) scopedNodes.push(node);
-    }
-  }
-  if (scopedNodes.length === 0) return;
-
-  const childrenByParent = new Map<string, DesignNode[]>();
-  for (const node of scopedNodes) {
-    if (!node.parentId) continue;
-    const children = childrenByParent.get(node.parentId) ?? [];
-    children.push(node);
-    childrenByParent.set(node.parentId, children);
-  }
-
-  // Avoid a document-order cutoff. Every relevant Frame is considered, while
-  // containers whose transformed bounds cannot be near the moving subject are pruned.
   const expandedSubject = {
     x: rawBounds.x - releaseTol,
     y: rawBounds.y - releaseTol,
     right: rawBounds.x + rawBounds.width + releaseTol,
     bottom: rawBounds.y + rawBounds.height + releaseTol,
   };
-  for (const container of scopedNodes) {
-    if (excludedIds.has(container.id) || !container.layout || container.layout.mode === 'none') continue;
+
+  const evaluateContainer = (container: DesignNode, children: readonly DesignNode[]): void => {
+    if (
+      excludedIds.has(container.id) ||
+      !container.layout ||
+      container.layout.mode === 'none' ||
+      (children.length === 0 && container.layout.mode !== 'grid')
+    ) return;
+
     const containerGeometry = getNodeWorldGeometry(container, nodeById);
     const bounds = containerGeometry.worldBounds;
+    // Recheck exact transformed bounds after the broad-phase spatial query. This
+    // keeps the same edge/tolerance semantics if a backend returns padded bounds.
     if (
       bounds.x > expandedSubject.right ||
       bounds.x + bounds.width < expandedSubject.x ||
       bounds.y > expandedSubject.bottom ||
       bounds.y + bounds.height < expandedSubject.y
-    ) continue;
+    ) return;
 
-    const children = childrenByParent.get(container.id) ?? [];
-    if (children.length === 0 && container.layout.mode !== 'grid') continue;
     const [topLeft, topRight, , bottomLeft] = containerGeometry.corners;
     const isAxisAligned =
       Math.abs(topRight.y - topLeft.y) <= 1e-3 &&
@@ -622,5 +599,79 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
       const worldMatrix = computeNodeWorldMatrix(container, nodeById);
       for (const region of regions) emitTransformedFractionalRegion(region, worldMatrix, params);
     }
+  };
+
+  // Production drag path: spatially select only containers whose transformed
+  // world bounds can contain a relevant fractional guide. Then hydrate just
+  // their direct children from the prebuilt parent index. This avoids walking
+  // every descendant in the active Frame and rebuilding a subtree-wide Map
+  // on every pointer-move frame.
+  if (providedSpatialIndex && providedChildrenByParent) {
+    const candidateIds = providedSpatialIndex.queryRect({
+      minX: expandedSubject.x,
+      minY: expandedSubject.y,
+      maxX: expandedSubject.right,
+      maxY: expandedSubject.bottom,
+    });
+    for (let i = 0; i < candidateIds.length; i += 1) {
+      const container = nodeById.get(candidateIds[i]);
+      if (
+        !container ||
+        !isVisible(container) ||
+        !isWithinScope(container) ||
+        !container.layout ||
+        container.layout.mode === 'none' ||
+        excludedIds.has(container.id)
+      ) continue;
+
+      const childIds = providedChildrenByParent.get(container.id) ?? [];
+      const children: DesignNode[] = [];
+      for (let childIndex = 0; childIndex < childIds.length; childIndex += 1) {
+        const child = nodeById.get(childIds[childIndex]);
+        if (child && isVisible(child)) children.push(child);
+      }
+      evaluateContainer(container, children);
+    }
+    return;
+  }
+
+  // Compatibility path for standalone solver callers without both scene indexes.
+  // Keep the prior scope traversal semantics; the interactive Canvas path above
+  // does not allocate these subtree-wide structures.
+  const scopedNodes: DesignNode[] = [];
+  const includeScopedNode = (node: DesignNode | undefined): void => {
+    if (node && isVisible(node)) scopedNodes.push(node);
+  };
+
+  if (providedChildrenByParent) {
+    const pendingIds = [scopeContainerId];
+    const visitedIds = new Set<string>();
+    while (pendingIds.length > 0) {
+      const id = pendingIds.pop()!;
+      if (visitedIds.has(id)) continue;
+      visitedIds.add(id);
+      includeScopedNode(nodeById.get(id));
+      const childIds = providedChildrenByParent.get(id);
+      if (!childIds) continue;
+      for (let i = childIds.length - 1; i >= 0; i -= 1) pendingIds.push(childIds[i]);
+    }
+  } else {
+    for (const node of nodes) {
+      if (!isVisible(node)) continue;
+      if (isWithinScope(node)) scopedNodes.push(node);
+    }
+  }
+  if (scopedNodes.length === 0) return;
+
+  const legacyChildrenByParent = new Map<string, DesignNode[]>();
+  for (const node of scopedNodes) {
+    if (!node.parentId) continue;
+    const children = legacyChildrenByParent.get(node.parentId) ?? [];
+    children.push(node);
+    legacyChildrenByParent.set(node.parentId, children);
+  }
+
+  for (const container of scopedNodes) {
+    evaluateContainer(container, legacyChildrenByParent.get(container.id) ?? []);
   }
 }

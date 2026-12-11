@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createFrameNode, createRectNode } from '../src/core/document/factory';
 import { getEffectiveLayerStates } from '../src/core/document/layers';
 import type { DesignNode } from '../src/core/document/types';
-import { buildChildrenByParentIndex } from '../src/engines/canvas/canvasHelpers';
+import { buildChildrenByParentIndex, buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import { hitTestNodesAtPoint } from '../src/engines/canvas/hitTest';
 import { evaluateLayoutFractionalGuidesSnap } from '../src/engines/canvas/snapping/snappingLayoutGuides';
 
@@ -41,7 +41,7 @@ describe('Canvas hot-path spatial candidate traversal', () => {
     expect(renderArrayReads).toBe(0);
   });
 
-  it('traverses only descendants of the active Frame for fractional Grid guides', () => {
+  it('uses nearby spatial containers and hydrates only their direct children for Frame-local guides', () => {
     const scope = { ...createFrameNode(0, 0, 900, 700), id: 'active-frame' };
     const grid = {
       ...createFrameNode(100, 100, 300, 220),
@@ -66,16 +66,42 @@ describe('Canvas hot-path spatial candidate traversal', () => {
       width: 24,
       height: 24,
     };
+    // This overlapping Grid is spatially close, but belongs to a different
+    // hierarchy and must never contribute guides to the active Frame.
+    const outsideGrid = {
+      ...createFrameNode(110, 110, 280, 200),
+      id: 'outside-grid',
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 12,
+        columnGap: 12,
+        rowGap: 12,
+        gridColumns: 2,
+        padding: { top: 8, right: 8, bottom: 8, left: 8 },
+      },
+    };
+    const outsideGridChild: DesignNode = {
+      ...createRectNode(),
+      id: 'outside-grid-child',
+      parentId: outsideGrid.id,
+      x: 130,
+      y: 130,
+      width: 20,
+      height: 20,
+    };
     const unrelated = Array.from({ length: 2000 }, (_, index) => ({
       ...createRectNode(index),
       id: `outside-${index}`,
+      parentId: scope.id,
       x: 2000 + index * 4,
       y: 3000,
       width: 20,
       height: 20,
     }));
-    const nodes: DesignNode[] = [scope, grid, subject, ...unrelated];
+    const nodes: DesignNode[] = [scope, grid, subject, outsideGrid, outsideGridChild, ...unrelated];
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const spatialIndex = buildSpatialIndexForNodes(nodes, nodeById);
     const childrenByParent = new Map(buildChildrenByParentIndex(nodes));
     const visitedParents: string[] = [];
     const getChildren = childrenByParent.get.bind(childrenByParent);
@@ -88,6 +114,7 @@ describe('Canvas hot-path spatial candidate traversal', () => {
       nodes: [],
       nodeById,
       childrenByParent,
+      spatialIndex,
       scopeContainerId: scope.id,
       excludedIds: new Set([subject.id]),
       layerStates: getEffectiveLayerStates(nodes),
@@ -111,9 +138,12 @@ describe('Canvas hot-path spatial candidate traversal', () => {
       considerAxis: () => {},
     });
 
-    expect(visitedParents).toContain(scope.id);
-    expect(visitedParents).toContain(grid.id);
-    expect(visitedParents).toContain(subject.id);
+    expect(spatialIndex.queryRect({
+      minX: 132, minY: 132, maxX: 172, maxY: 172,
+    })).toContain(outsideGrid.id);
+    expect(visitedParents).toEqual([grid.id]);
+    expect(visitedParents).not.toContain(scope.id);
+    expect(visitedParents).not.toContain(outsideGrid.id);
     expect(visitedParents.some((id) => id.startsWith('outside-'))).toBe(false);
   });
 });

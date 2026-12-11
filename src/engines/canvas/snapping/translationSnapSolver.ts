@@ -415,6 +415,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     nodes: input.childrenByParent ? [] : geometryNodes.length > 0 ? geometryNodes : Array.from(geometryNodeById.values()),
     nodeById: geometryNodeById,
     childrenByParent: input.childrenByParent,
+    spatialIndex: input.spatialIndex,
     scopeContainerId: containerCtx.id,
     excludedIds,
     layerStates: input.layerStates,
