@@ -35,6 +35,7 @@ import {
 import {
   getBounds,
   getVisualSelectionBounds,
+  getVisualSelectionLocalBounds,
   type ResizeHandle,
   getWorldBounds,
   nodesGeometryChanged,
@@ -733,12 +734,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           (Math.abs(affineWorldMatrix[1]) > 1e-5 || Math.abs(affineWorldMatrix[2]) > 1e-5),
         );
         const resizeLocalBounds = affineNeedsLocalResize && affineResizeRoot
-          ? {
-              x: affineResizeRoot.x,
-              y: affineResizeRoot.y,
-              width: affineResizeRoot.width,
-              height: affineResizeRoot.height,
-            }
+          ? getVisualSelectionLocalBounds(affineResizeRoot)
           : undefined;
         const resizeSnapHandle = affineNeedsLocalResize && affineWorldMatrix
           ? resolveAffineResizeSnapHandle(event.resizeHandle, affineWorldMatrix)
