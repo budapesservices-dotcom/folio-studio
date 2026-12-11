@@ -1799,7 +1799,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         await waitForStudioHydrated(browser, '.app-shell');
         await waitUntil(
           'initial project autosave',
-          () => browser.evalJs(`() => Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved'))`),
+          () => browser.evalJs(`Boolean(document.querySelector('.statusbar .status-right')?.classList.contains('save-saved'))`),
           Boolean,
         );
 
@@ -1838,10 +1838,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         await waitForStudioHydrated(browser, '.app-shell');
         await waitUntil(
           'seeded resize Frames rendered',
-          () => browser.evalJs(`() => [
-            'e2e-resize-standard-moving',
-            'e2e-resize-affine-moving',
-          ].every((id) => Boolean(document.querySelector('svg.artboard [data-node-id="' + id + '"]')))`),
+          () => browser.evalJs(`[\n            'e2e-resize-standard-moving',\n            'e2e-resize-affine-moving',\n          ].every((id) => Boolean(document.querySelector('svg.artboard [data-node-id="' + id + '"]')))`),
           Boolean,
         );
 

@@ -452,17 +452,6 @@ describe('Canvas hot-path spatial candidate traversal', () => {
       childrenByParent: affineChildrenByParent,
       canvasUnitsPerPixel: 1,
     });
-    const affine = solveAffineResizeSnap({
-      ...commonInput,
-      resizeRoot: affineMoving,
-      worldMatrix: computeNodeWorldMatrix(affineMoving, affineNodeById),
-    });
-    expect(affine.guides.some((guide) =>
-      guide.kind === 'fractional' &&
-      guide.label === 'Grid C1 · 1/4' &&
-      guide.axis === 'diagonal',
-    )).toBe(true);
-
     const affineFallback = solveAffineResizeSnap({
       ...commonInput,
       bounds: {

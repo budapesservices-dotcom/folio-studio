@@ -108,7 +108,7 @@ function benchmarkSolver(
   let maxCandidates = 0;
   let maxGuides = 0;
   const frames = 30;
-  let last = solve(lock);
+  let last: ReturnType<typeof solveResizeSnap> | null = null;
 
   for (let frame = 0; frame < frames; frame += 1) {
     const start = performance.now();
@@ -125,7 +125,7 @@ function benchmarkSolver(
     lock = last.nextLock;
   }
 
-  expect(last.guides.some((guide) =>
+  expect(last?.guides.some((guide) =>
     guide.kind === 'fractional' && guide.label === 'Grid gap C1 · 1/4',
   )).toBe(true);
   return {
