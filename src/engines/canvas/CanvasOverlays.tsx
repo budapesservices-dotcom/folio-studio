@@ -55,8 +55,6 @@ export function SelectionOverlay({
   const right = bounds.x + bounds.width;
   const top = bounds.y;
   const bottom = bounds.y + bounds.height;
-  const middleX = left + bounds.width / 2;
-  const middleY = top + bounds.height / 2;
   const handleSize = HANDLE_SIZE * invZoom;
   const rotateOffset = ROTATE_ZONE_OFFSET * invZoom;
   const rotateSize = ROTATE_ZONE_SIZE * invZoom;
