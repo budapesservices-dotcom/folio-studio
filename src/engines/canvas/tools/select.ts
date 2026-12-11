@@ -1170,7 +1170,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             dragRoot,
             event.point,
             initialScope && initialScope.length > 0 ? initialScope : context.canvasNodes,
-            context.layerStates,
+            context.layerStates ?? undefined,
             undefined,
             reorderNodeById,
           );
