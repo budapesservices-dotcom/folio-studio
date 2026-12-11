@@ -3,6 +3,7 @@ import { createFrameNode, createInitialProject, createRectNode } from '../src/co
 import { computeNodeWorldMatrix, transformBoxToWorldCorners } from '../src/core/transform';
 import { getActiveDocument } from '../src/core/document/project';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
+import type { DesignNode } from '../src/core/document/types';
 import {
   alignNodes,
   distributeNodes,
@@ -107,7 +108,7 @@ describe('Canvas geometry engine', () => {
       height: 130,
       rotation: -19,
     };
-    const nodeById = new Map([[parent.id, parent], [child.id, child]]);
+    const nodeById = new Map<string, DesignNode>([[parent.id, parent], [child.id, child]]);
     const resized = resizeNodes(
       [child],
       { x: child.x, y: child.y, width: child.width, height: child.height },
