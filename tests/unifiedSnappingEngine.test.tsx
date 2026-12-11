@@ -10,7 +10,7 @@ import {
 import { getEffectiveLayerStates } from '../src/core/document/layers';
 import { applyMatrixToPoint, applyMatrixToVector, computeNodeStaticMatrix, computeNodeWorldMatrix, invertMatrix, transformBoxToWorldAABB } from '../src/core/transform';
 import type { DesignNode, GroupNode, PathNode } from '../src/core/document/types';
-import { buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
+import { buildChildrenByParentIndex, buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import { collectExcludedIds, resolveContainerContext } from '../src/engines/canvas/snapping/snappingCandidates';
 import { evaluateLayoutFractionalGuidesSnap } from '../src/engines/canvas/snapping/snappingLayoutGuides';
 import { evaluateFrameLocalGuidesSnap } from '../src/engines/canvas/snapping/snappingFrameLocalGuides';
@@ -59,7 +59,8 @@ function buildSceneIndex(nodes: readonly DesignNode[]) {
   const spatialIndex = buildSpatialIndexForNodes(nodes);
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const layerStates = getEffectiveLayerStates(nodes);
-  return { spatialIndex, nodeById, layerStates };
+  const childrenByParent = buildChildrenByParentIndex(nodes);
+  return { spatialIndex, nodeById, layerStates, childrenByParent };
 }
 
 function makePointer(
@@ -138,6 +139,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
       nodeById,
       layerStates: getEffectiveLayerStates(nodes),
       otherNodes: nodes,
+      childrenByParent: buildChildrenByParentIndex(nodes),
       allNodes: nodes,
       canvasUnitsPerPixel: 1,
     });
@@ -179,6 +181,7 @@ describe('Unified Snapping Engine — Accuracy', () => {
       nodeById,
       layerStates: getEffectiveLayerStates(nodes),
       otherNodes: nodes,
+      childrenByParent: buildChildrenByParentIndex(nodes),
       allNodes: nodes,
       canvasUnitsPerPixel: 1,
     });
@@ -388,6 +391,8 @@ describe('Unified Snapping Engine — Accuracy', () => {
       nodeById,
       layerStates,
       otherNodes: nodes,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       canvasUnitsPerPixel: 1,
     });
@@ -444,6 +449,8 @@ describe('Unified Snapping Engine — Accuracy', () => {
       nodeById,
       layerStates,
       otherNodes: nodes,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       canvasUnitsPerPixel: 1,
     });
@@ -501,6 +508,8 @@ describe('Unified Snapping Engine — Accuracy', () => {
       nodeById,
       layerStates,
       otherNodes: nodes,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       canvasUnitsPerPixel: 1,
     });
@@ -556,6 +565,8 @@ describe('Unified Snapping Engine — Accuracy', () => {
       nodeById,
       layerStates,
       otherNodes: nodes,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       canvasUnitsPerPixel: 1,
     });
@@ -624,6 +635,8 @@ describe('Unified Snapping Engine — Accuracy', () => {
       nodeById,
       layerStates,
       otherNodes: [],
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       canvasUnitsPerPixel: 1,
     });
@@ -635,6 +648,81 @@ describe('Unified Snapping Engine — Accuracy', () => {
       ),
       JSON.stringify({ guides: result.guides, dx: result.dx, dy: result.dy }),
     ).toBe(true);
+  });
+
+  it('keeps indexed Frame Grid snap candidates identical to the compatibility traversal', () => {
+    const scope = {
+      ...createFrameNode(0, 0, 800, 600),
+      id: 'parity-scope',
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const grid = {
+      ...createFrameNode(100, 100, 400, 200),
+      id: 'parity-grid',
+      parentId: scope.id,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        columnGap: 20,
+        rowGap: 16,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const moving = makeRect('parity-moving', 155, 130, 20, 20, { parentId: scope.id });
+    const nodes = [scope, grid, moving];
+    const { spatialIndex, nodeById, layerStates, childrenByParent } = buildSceneIndex(nodes);
+    const baseParams = {
+      nodeById,
+      scopeContainerId: scope.id,
+      excludedIds: new Set([moving.id]),
+      layerStates,
+      rawBounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      rawDx: 0,
+      rawDy: 0,
+      releaseTol: 12,
+      allowX: true,
+      allowY: true,
+      subjectXAnchors: [
+        { value: moving.x, name: 'left' },
+        { value: moving.x + moving.width / 2, name: 'center' },
+        { value: moving.x + moving.width, name: 'right' },
+      ],
+      subjectYAnchors: [
+        { value: moving.y, name: 'top' },
+        { value: moving.y + moving.height / 2, name: 'middle' },
+        { value: moving.y + moving.height, name: 'bottom' },
+      ],
+    };
+    const collect = (indexed: boolean) => {
+      const candidates: Array<{ id: string; axis: string; delta: number; position: number; label: string }> = [];
+      evaluateLayoutFractionalGuidesSnap({
+        nodes: indexed ? [] : nodes,
+        ...baseParams,
+        ...(indexed ? { childrenByParent, spatialIndex } : {}),
+        considerAxis: (id, axis, _kind, _priority, delta, position, guide) => {
+          candidates.push({ id, axis, delta, position, label: guide.label ?? '' });
+        },
+      });
+      return candidates.sort((a, b) =>
+        a.id.localeCompare(b.id) ||
+        a.axis.localeCompare(b.axis) ||
+        a.position - b.position ||
+        a.delta - b.delta,
+      );
+    };
+
+    const compatibilityCandidates = collect(false);
+    const indexedCandidates = collect(true);
+    expect(indexedCandidates.length).toBeGreaterThan(0);
+    expect(indexedCandidates).toEqual(compatibilityCandidates);
+    expect(indexedCandidates.some((candidate) => candidate.label === 'Grid C1 · 1/4')).toBe(true);
   });
 
   it('snaps once to the real cross-axis gap between wrapped Flex lines', () => {
@@ -686,6 +774,8 @@ describe('Unified Snapping Engine — Accuracy', () => {
       nodeById,
       layerStates,
       otherNodes: [],
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       canvasUnitsPerPixel: 1,
     });
@@ -949,8 +1039,10 @@ describe('Unified Snapping Engine — Frame-local resize layout fractions', () =
     );
     const directLayoutGuides: string[] = [];
     evaluateLayoutFractionalGuidesSnap({
-      nodes,
+      nodes: [],
       nodeById,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex,
       scopeContainerId: containerContext.id,
       excludedIds,
       layerStates,
@@ -1766,6 +1858,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       spatialIndex,
       nodeById,
       layerStates,
+      childrenByParent: buildChildrenByParentIndex(nodes),
       allNodes: nodes,
       otherNodes: nodes,
       canvasUnitsPerPixel: 1,
@@ -1802,6 +1895,8 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       dy: 0,
       artboard: { x: 0, y: 0, width: 1400, height: 1000 },
       nodeById,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       otherNodes: [],
       canvasUnitsPerPixel: 1,
@@ -1860,6 +1955,8 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       dy: 0,
       artboard: { x: 0, y: 0, width: 2400, height: 1400 },
       nodeById,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       otherNodes: [],
       canvasUnitsPerPixel: 1,
@@ -1923,6 +2020,8 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       dy: 0,
       artboard: { x: 0, y: 0, width: 2400, height: 1400 },
       nodeById,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       otherNodes: [],
       canvasUnitsPerPixel: 1,
@@ -1977,6 +2076,8 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       artboard: { x: 0, y: 0, width: 1200, height: 900 },
       nodeById,
       layerStates,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       // Keep this assertion focused on layout guides, not competing sibling geometry targets.
       otherNodes: [],
@@ -2027,6 +2128,8 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       artboard: { x: 0, y: 0, width: 1200, height: 900 },
       nodeById,
       layerStates,
+      childrenByParent: buildChildrenByParentIndex(nodes),
+      spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
       // Isolate lane and wrap guide generation from geometry/alignment targets.
       otherNodes: [],
