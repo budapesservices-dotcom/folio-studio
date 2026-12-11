@@ -236,8 +236,6 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
   for (const node of candidates.values()) {
     const geometry = getNodeWorldGeometry(node, nodeById);
     const box = geometry.worldBounds;
-    const spanX = Math.max(activeRawWorld.y, box.y + box.height) - Math.min(activeRawWorld.y, box.y) + overhang * 2;
-    const spanY = Math.max(activeRawWorld.x, box.x + box.width) - Math.min(activeRawWorld.x, box.x) + overhang * 2;
     for (const [name, x] of [
       ['left', box.x],
       ['center', box.x + box.width * 0.5],
