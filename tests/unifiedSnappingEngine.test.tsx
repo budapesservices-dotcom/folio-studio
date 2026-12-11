@@ -8,7 +8,7 @@ import {
   createVectorPathNode,
 } from '../src/core/document/factory';
 import { getEffectiveLayerStates } from '../src/core/document/layers';
-import { applyMatrixToPoint, applyMatrixToVector, computeNodeStaticMatrix, computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
+import { applyMatrixToPoint, applyMatrixToVector, computeNodeStaticMatrix, computeNodeWorldMatrix, invertMatrix, transformBoxToWorldAABB } from '../src/core/transform';
 import type { DesignNode, GroupNode, PathNode } from '../src/core/document/types';
 import { buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import { collectExcludedIds, resolveContainerContext } from '../src/engines/canvas/snapping/snappingCandidates';
@@ -1902,7 +1902,16 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     const nodes = [outer, frame, moving];
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
     const frameMatrix = computeNodeWorldMatrix(frame, nodeById);
-    const expected = applyMatrixToVector(frameMatrix, { x: -2, y: 0 });
+    const inverseFrameMatrix = invertMatrix(frameMatrix);
+    expect(inverseFrameMatrix).toBeDefined();
+    const localCorners = getNodeWorldGeometry(moving, nodeById).corners.map((point) =>
+      applyMatrixToPoint(inverseFrameMatrix!, point),
+    );
+    const localLeft = Math.min(...localCorners.map((point) => point.x));
+    const localRight = Math.max(...localCorners.map((point) => point.x));
+    const localCenterX = (localLeft + localRight) * 0.5;
+    const targetCenterX = frame.x + 20 + contentWidth * 0.5;
+    const expected = applyMatrixToVector(frameMatrix, { x: targetCenterX - localCenterX, y: 0 });
 
     const result = solveTranslationSnap({
       movingNodes: [moving],
@@ -1915,8 +1924,8 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       canvasUnitsPerPixel: 1,
     });
 
-    expect(result.dx).toBeCloseTo(expected.x, 3);
-    expect(result.dy).toBeCloseTo(expected.y, 3);
+    expect(result.dx, JSON.stringify({ expected, result })).toBeCloseTo(expected.x, 3);
+    expect(result.dy, JSON.stringify({ expected, result })).toBeCloseTo(expected.y, 3);
     expect(result.guides.some((guide) =>
       guide.kind === 'mirror-padding' && guide.label?.startsWith('Mirror ') && guide.axis === 'diagonal',
     )).toBe(true);
