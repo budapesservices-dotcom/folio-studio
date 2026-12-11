@@ -20,6 +20,7 @@ import {
   setAnchorCornerRadius,
   toggleAnchorPointType,
   updateParametricPathNode,
+  worldDeltaToNodeLocalDelta,
 } from '../../../core/document/vector';
 import {
   buildAutoLayoutReorderPreviewNodes,
