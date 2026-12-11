@@ -111,8 +111,13 @@ export function getVisualSelectionBounds(
   if (nodes.length === 0) return null;
   const resolvedMap: ReadonlyMap<string, DesignNode> =
     nodeById ?? new Map(nodes.map((n) => [n.id, n]));
-  const hasPersistent = nodes.some((node) => hasPersistentTransformInChain(node, resolvedMap));
-  if (!hasPersistent) {
+  // A selection AABB must include ordinary node rotation as well as persistent
+  // V2.3 transforms and transformed ancestors. The corner overlay uses the same
+  // world matrix, so the AABB used by resize snapping/session math must agree.
+  const hasWorldTransform = nodes.some((node) =>
+    !isIdentityMatrix(computeNodeWorldMatrix(node, resolvedMap)),
+  );
+  if (!hasWorldTransform) {
     if (nodes.length === 1) return getLocalSelectionBounds(nodes[0]);
     return getBounds(nodes);
   }
