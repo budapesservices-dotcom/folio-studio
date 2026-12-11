@@ -21,7 +21,9 @@ describe('Canvas hot-path spatial candidate traversal', () => {
     let renderArrayReads = 0;
     const renderNodes = new Proxy([rear, front], {
       get(target, property, receiver) {
-        if (typeof property === 'string' && /^(0|[1-9]\\d*)$/.test(property)) renderArrayReads += 1;
+        if (typeof property === 'string' && Number.isInteger(Number(property)) && String(Number(property)) === property) {
+          renderArrayReads += 1;
+        }
         return Reflect.get(target, property, receiver);
       },
     }) as readonly DesignNode[];

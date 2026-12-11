@@ -362,6 +362,7 @@ export function useCanvasSceneData({
         visibleRenderNodes: staticSceneData.visibleRenderNodes,
         selectableNodes: staticSceneData.selectableNodes,
         spatialIndex: staticSceneData.spatialIndex,
+        renderOrderById: staticSceneData.renderOrderById,
       };
     }
     const byId = new Map(canvasNodes.map((node) => [node.id, node]));
