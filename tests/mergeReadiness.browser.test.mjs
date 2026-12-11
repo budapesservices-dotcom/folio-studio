@@ -1896,8 +1896,28 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       };
 
       const dragObjectToSnap = async (nodeId, worldDx) => {
+        // Select from Layers first, then derive the real pointer origin from the settled
+        // selected-node render. This prevents a stale pre-selection frame from supplying
+        // coordinates that no longer hit the SVG node after the selection rerender.
+        await browser.evaluate(`(() => {
+          const id = ${JSON.stringify(nodeId)};
+          const row = Array.from(document.querySelectorAll('.layer-row'))
+            .find((item) => (item.getAttribute('title') || '').includes('(' + id + ')'));
+          if (!row) throw new Error('Layer row not found for drag target: ' + id);
+          row.click();
+        })()`);
+        await waitUntil(
+          `layer row selects ${nodeId} before canvas drag`,
+          () => browser.evaluate(`(() => Array.from(document.querySelectorAll('.layer-row.selected'))
+            .some((row) => (row.getAttribute('title') || '').includes('(' + ${JSON.stringify(nodeId)} + ')')) )()`),
+          Boolean,
+          2500,
+        );
+
+        let previousRect = null;
+        let stableRectSamples = 0;
         const start = await waitUntil(
-          `visible canvas node ${nodeId} and screen transform`,
+          `stable visible canvas node ${nodeId} and screen hit target`,
           () => browser.evaluate(`(() => {
             const id = ${JSON.stringify(nodeId)};
             const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
@@ -1909,25 +1929,31 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             const x = rect.left + rect.width / 2;
             const y = rect.top + rect.height / 2;
             const hit = document.elementFromPoint(x, y);
-            const hitAncestors = [];
-            let current = hit;
-            while (current && hitAncestors.length < 8) {
-              hitAncestors.push({
-                tag: current.tagName?.toLowerCase() ?? '',
-                nodeId: current.getAttribute?.('data-node-id') ?? null,
-                className: current.getAttribute?.('class') ?? '',
-              });
-              current = current.parentElement;
-            }
             return {
               x, y,
               worldXToScreen: matrix.a,
               hitNodeId: hit?.closest('[data-node-id]')?.getAttribute('data-node-id') ?? null,
-              hitAncestors,
-              rect: { width: rect.width, height: rect.height },
+              rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
             };
           })()`),
-          (value) => Boolean(value?.x && value?.y && Math.abs(value.worldXToScreen) > 0.001),
+          (value) => {
+            if (!value || !Number.isFinite(value.x) || !Number.isFinite(value.y) ||
+                Math.abs(value.worldXToScreen) <= 0.001 || value.hitNodeId !== nodeId) {
+              previousRect = null;
+              stableRectSamples = 0;
+              return false;
+            }
+            const rect = value.rect;
+            const same = previousRect &&
+              Math.abs(previousRect.left - rect.left) < 0.1 &&
+              Math.abs(previousRect.top - rect.top) < 0.1 &&
+              Math.abs(previousRect.width - rect.width) < 0.1 &&
+              Math.abs(previousRect.height - rect.height) < 0.1;
+            stableRectSamples = same ? stableRectSamples + 1 : 0;
+            previousRect = rect;
+            return stableRectSamples >= 2;
+          },
+          4000,
         );
         const endX = start.x + worldDx * start.worldXToScreen;
         await browser.evaluate(`(() => {
