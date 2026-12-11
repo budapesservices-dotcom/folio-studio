@@ -500,6 +500,10 @@ export function hitTestNodeAtPoint(
 export interface HitTestOptions {
   readonly strokeTolerance?: number;
   readonly candidateIds?: ReadonlySet<string> | null;
+  /** Prebuilt scene map used for ancestor clipping and transform lookup. */
+  readonly nodeById?: ReadonlyMap<string, DesignNode> | null;
+  /** Paint index for each visible render node; enables candidate-only iteration. */
+  readonly renderOrderById?: ReadonlyMap<string, number> | null;
 }
 
 /**
@@ -576,27 +580,42 @@ export function hitTestNodesAtPoint(
     readonly detail: DetailedHitResult;
   }
 
-  let nodeById: Map<string, DesignNode> | null = null;
-  const getNodeMap = (): Map<string, DesignNode> => {
-    if (!nodeById) {
-      nodeById = new Map(orderedRenderNodes.map((n) => [n.id, n]));
+  let fallbackNodeById: ReadonlyMap<string, DesignNode> | null = options.nodeById ?? null;
+  const getNodeMap = (): ReadonlyMap<string, DesignNode> => {
+    if (!fallbackNodeById) {
+      fallbackNodeById = new Map(orderedRenderNodes.map((n) => [n.id, n]));
     }
-    return nodeById;
+    return fallbackNodeById;
   };
 
-  const hits: RankedHit[] = [];
+  const renderOrderById = options.renderOrderById ?? null;
+  const indexedCandidates = candidateIds && renderOrderById
+    ? Array.from(candidateIds, (id) => {
+        const paintIndex = renderOrderById.get(id);
+        if (paintIndex === undefined) return null;
+        const node = options.nodeById?.get(id) ?? orderedRenderNodes[paintIndex];
+        return node ? { node, paintIndex } : null;
+      })
+        .filter((entry): entry is { node: DesignNode; paintIndex: number } => entry !== null)
+        .sort((a, b) => a.paintIndex - b.paintIndex)
+    : null;
 
-  for (let i = 0; i < orderedRenderNodes.length; i += 1) {
-    const node = orderedRenderNodes[i];
+  const hits: RankedHit[] = [];
+  const candidateCount = indexedCandidates?.length ?? orderedRenderNodes.length;
+
+  for (let candidateIndex = 0; candidateIndex < candidateCount; candidateIndex += 1) {
+    const indexed = indexedCandidates?.[candidateIndex];
+    const node = indexed?.node ?? orderedRenderNodes[candidateIndex];
+    const paintIndex = indexed?.paintIndex ?? candidateIndex;
     if (node.type === 'group') continue;
-    if (candidateIds && !candidateIds.has(node.id)) continue;
+    if (candidateIds && !indexedCandidates && !candidateIds.has(node.id)) continue;
     const state = layerStates.get(node.id);
     if (!state?.visible || state.locked) continue;
     if (node.parentId && isClippedOutByAncestor(node, worldPoint, getNodeMap())) continue;
     const ownPoint = node.parentId ? toOwnTransformSpace(node, worldPoint, getNodeMap()) : worldPoint;
     const detail = evaluateDetailedNodeHit(node, ownPoint, strokeTolerance);
     if (detail) {
-      hits.push({ id: node.id, paintIndex: i, detail });
+      hits.push({ id: node.id, paintIndex, detail });
     }
   }
 

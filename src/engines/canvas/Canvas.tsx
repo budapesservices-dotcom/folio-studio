@@ -377,6 +377,7 @@ export function Canvas({
     visibleRenderNodes,
     selectableNodes,
     spatialIndex,
+    renderOrderById,
     sceneCanvasNodes,
     sceneNodeById,
     sceneClipMaskMap,
@@ -465,6 +466,7 @@ export function Canvas({
     effectiveDocWidth,
     spatialIndex: staticSceneData.spatialIndex,
     staticNodeById: staticSceneData.nodeById,
+    childrenByParent: staticSceneData.childrenByParent,
     layerStates: staticSceneData.layerStates,
     pan,
     viewportWidth: scrollAreaRef.current?.clientWidth ?? effectiveDocWidth,
@@ -645,6 +647,8 @@ export function Canvas({
     return hitTestNodesAtPoint(visibleRenderNodes, point, layerStates, {
       strokeTolerance: tol,
       candidateIds,
+      nodeById,
+      renderOrderById,
     });
   };
 

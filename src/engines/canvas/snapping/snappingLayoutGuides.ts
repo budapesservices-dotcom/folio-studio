@@ -42,6 +42,8 @@ interface FractionalSnapRegion {
 export interface LayoutFractionalSnapParams {
   readonly nodes: readonly DesignNode[];
   readonly nodeById?: ReadonlyMap<string, DesignNode>;
+  /** Prebuilt parent-to-child index. When supplied, only the scoped subtree is visited. */
+  readonly childrenByParent?: ReadonlyMap<string, readonly string[]> | null;
   readonly scopeContainerId: string | null;
   readonly excludedIds: ReadonlySet<string>;
   readonly layerStates?: ReadonlyMap<string, EffectiveLayerState> | null;
@@ -507,6 +509,7 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
   const {
     nodes,
     nodeById: providedNodeById,
+    childrenByParent: providedChildrenByParent,
     scopeContainerId,
     excludedIds,
     layerStates,
@@ -520,23 +523,47 @@ export function evaluateLayoutFractionalGuidesSnap(params: LayoutFractionalSnapP
     subjectYAnchors,
     considerAxis,
   } = params;
-  if (!scopeContainerId || nodes.length === 0) return;
+  if (!scopeContainerId || (nodes.length === 0 && !providedChildrenByParent)) return;
 
   const nodeById = providedNodeById ?? new Map(nodes.map((node) => [node.id, node]));
   const scopedNodes: DesignNode[] = [];
-  for (const node of nodes) {
-    if (node.onCanvas === false || node.visible === false) continue;
+  const includeScopedNode = (node: DesignNode | undefined): void => {
+    if (!node || node.onCanvas === false || node.visible === false) return;
     const effectiveState = layerStates?.get(node.id);
-    if (effectiveState && !effectiveState.visible) continue;
-    let parentId: string | null = node.id === scopeContainerId ? null : node.parentId ?? null;
-    let inScope = node.id === scopeContainerId;
-    let guard = 0;
-    while (parentId && guard < 32) {
-      if (parentId === scopeContainerId) { inScope = true; break; }
-      parentId = nodeById.get(parentId)?.parentId ?? null;
-      guard += 1;
+    if (effectiveState && !effectiveState.visible) return;
+    scopedNodes.push(node);
+  };
+
+  if (providedChildrenByParent) {
+    // Traverse direct descendants only. This index is built when the scene changes,
+    // not during pointer movement, and IDs hydrate current geometry from nodeById.
+    const pendingIds = [scopeContainerId];
+    const visitedIds = new Set<string>();
+    while (pendingIds.length > 0) {
+      const id = pendingIds.pop()!;
+      if (visitedIds.has(id)) continue;
+      visitedIds.add(id);
+      includeScopedNode(nodeById.get(id));
+      const childIds = providedChildrenByParent.get(id);
+      if (!childIds) continue;
+      for (let i = childIds.length - 1; i >= 0; i -= 1) pendingIds.push(childIds[i]);
     }
-    if (inScope) scopedNodes.push(node);
+  } else {
+    // Compatibility path for isolated solver callers that have not supplied a scene index.
+    for (const node of nodes) {
+      if (node.onCanvas === false || node.visible === false) continue;
+      const effectiveState = layerStates?.get(node.id);
+      if (effectiveState && !effectiveState.visible) continue;
+      let parentId: string | null = node.id === scopeContainerId ? null : node.parentId ?? null;
+      let inScope = node.id === scopeContainerId;
+      let guard = 0;
+      while (parentId && guard < 32) {
+        if (parentId === scopeContainerId) { inScope = true; break; }
+        parentId = nodeById.get(parentId)?.parentId ?? null;
+        guard += 1;
+      }
+      if (inScope) scopedNodes.push(node);
+    }
   }
   if (scopedNodes.length === 0) return;
 

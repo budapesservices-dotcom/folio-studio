@@ -50,6 +50,25 @@ describe('Compute Kernel Ports & FlatGridSpatialIndex', () => {
     expect(snapNearA).not.toContain('far');
   });
 
+  it('reuses visit stamps across repeated queries and safely clears on uint32 rollover', () => {
+    const index = new FlatGridSpatialIndex([
+      { id: 'a', minX: 0, minY: 0, maxX: 100, maxY: 100, zIndex: 0 },
+      { id: 'b', minX: 20, minY: 20, maxX: 80, maxY: 80, zIndex: 1 },
+      { id: 'backdrop', minX: -1000, minY: -1000, maxX: 1000, maxY: 1000, zIndex: 2 },
+    ], 128);
+    const internals = index as unknown as { queryStamp: number; visitedStamps: Uint32Array };
+    const reusableBuffer = internals.visitedStamps;
+
+    expect(index.queryPoint(50, 50)).toEqual(['backdrop', 'b', 'a']);
+    expect(index.queryPoint(5000, 5000)).toEqual([]);
+    expect(index.queryPoint(50, 50)).toEqual(['backdrop', 'b', 'a']);
+
+    internals.queryStamp = 0xffffffff;
+    expect(index.queryPoint(50, 50)).toEqual(['backdrop', 'b', 'a']);
+    expect(internals.queryStamp).toBe(1);
+    expect(internals.visitedStamps).toBe(reusableBuffer);
+  });
+
   it('culls offscreen nodes above threshold while preserving selected nodes and parent/mask dependencies', () => {
     const nodes: DesignNode[] = [];
     const group: GroupNode = {

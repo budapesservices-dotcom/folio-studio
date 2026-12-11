@@ -28,6 +28,8 @@ import { hasActiveNodeOverrides } from './transformUtils';
 import { applyPrototypeOverridesToNodes } from '../prototype/overrideResolution';
 import type { PrototypeNodeOverride } from '../prototype/runtime';
 import {
+  buildChildrenByParentIndex,
+  buildRenderOrderIndex,
   buildSpatialIndexForNodes,
   computeVisibleArtboardRect,
   cullVisibleRenderNodes,
@@ -192,6 +194,8 @@ export function useCanvasSceneData({
       visibleRenderNodes: DesignNode[];
       selectableNodes: DesignNode[];
       spatialIndex: ReturnType<typeof buildSpatialIndexForNodes>;
+      childrenByParent: ReturnType<typeof buildChildrenByParentIndex>;
+      renderOrderById: ReturnType<typeof buildRenderOrderIndex>;
     };
   } | null>(null);
 
@@ -231,6 +235,8 @@ export function useCanvasSceneData({
           visibleRenderNodes: nextRenderNodes,
           selectableNodes: nextSelectable,
           spatialIndex: prev.data.spatialIndex,
+          childrenByParent: prev.data.childrenByParent,
+          renderOrderById: prev.data.renderOrderById,
         };
         prevStaticSceneRef.current = { canvasNodes: staticCanvasNodes, data: nextData };
         return nextData;
@@ -264,6 +270,8 @@ export function useCanvasSceneData({
       visibleRenderNodes: renderNodes,
       selectableNodes: selectable,
       spatialIndex: buildSpatialIndexForNodes(renderNodes, byId),
+      childrenByParent: buildChildrenByParentIndex(staticCanvasNodes),
+      renderOrderById: buildRenderOrderIndex(renderNodes),
     };
     prevStaticSceneRef.current = { canvasNodes: staticCanvasNodes, data: nextData };
     return nextData;
@@ -324,6 +332,7 @@ export function useCanvasSceneData({
     visibleRenderNodes,
     selectableNodes,
     spatialIndex,
+    renderOrderById,
   } = useMemo(() => {
     if (!previewNodes || previewNodes.length === 0) {
       return {
@@ -334,6 +343,7 @@ export function useCanvasSceneData({
         visibleRenderNodes: staticSceneData.visibleRenderNodes,
         selectableNodes: staticSceneData.selectableNodes,
         spatialIndex: staticSceneData.spatialIndex,
+        renderOrderById: staticSceneData.renderOrderById,
       };
     }
     if (canIsolatePreviewNodes) {
@@ -376,6 +386,7 @@ export function useCanvasSceneData({
       visibleRenderNodes: renderNodes,
       selectableNodes: selectable,
       spatialIndex: buildSpatialIndexForNodes(renderNodes, byId),
+      renderOrderById: buildRenderOrderIndex(renderNodes),
     };
   }, [canIsolatePreviewNodes, canvasNodes, previewNodes, staticSceneData]);
 
@@ -566,6 +577,7 @@ export function useCanvasSceneData({
     visibleRenderNodes,
     selectableNodes,
     spatialIndex,
+    renderOrderById,
     sceneCanvasNodes,
     sceneNodeById,
     sceneClipMaskMap,

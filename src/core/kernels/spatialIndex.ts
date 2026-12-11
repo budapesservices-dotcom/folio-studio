@@ -30,6 +30,9 @@ export class FlatGridSpatialIndex implements SpatialIndexHandle {
   private readonly boundsBuffer: Float64Array;
   private readonly indexById = new Map<string, number>();
   private readonly cells = new Map<string, number[]>();
+  /** Reusable visit stamps avoid allocating and clearing an N-byte buffer on every query. */
+  private readonly visitedStamps: Uint32Array;
+  private queryStamp = 0;
   /** Entries spanning too many cells (> 64) are checked directly to keep build O(N). */
   private readonly oversizedIndices: number[] = [];
 
@@ -39,6 +42,7 @@ export class FlatGridSpatialIndex implements SpatialIndexHandle {
     this.ids = new Array<string>(entries.length);
     this.zIndices = new Int32Array(entries.length);
     this.boundsBuffer = new Float64Array(entries.length * 4);
+    this.visitedStamps = new Uint32Array(entries.length);
 
     for (let i = 0; i < entries.length; i += 1) {
       const entry = entries[i];
@@ -129,7 +133,14 @@ export class FlatGridSpatialIndex implements SpatialIndexHandle {
       return matched.map((idx) => this.ids[idx]);
     }
 
-    const visited = new Uint8Array(this.count);
+    // Queries are synchronous and non-reentrant, so a monotonically increasing stamp
+    // safely reuses one typed array across pointer-move queries.
+    let queryStamp = (this.queryStamp + 1) >>> 0;
+    if (queryStamp === 0) {
+      this.visitedStamps.fill(0);
+      queryStamp = 1;
+    }
+    this.queryStamp = queryStamp;
 
     for (let i = 0; i < this.oversizedIndices.length; i += 1) {
       const idx = this.oversizedIndices[i];
@@ -140,7 +151,7 @@ export class FlatGridSpatialIndex implements SpatialIndexHandle {
         buf[offset + 3] >= minY &&
         buf[offset + 1] <= maxY
       ) {
-        visited[idx] = 1;
+        this.visitedStamps[idx] = queryStamp;
         matched.push(idx);
       }
     }
@@ -151,8 +162,8 @@ export class FlatGridSpatialIndex implements SpatialIndexHandle {
         if (!bucket) continue;
         for (let b = 0; b < bucket.length; b += 1) {
           const idx = bucket[b];
-          if (visited[idx]) continue;
-          visited[idx] = 1;
+          if (this.visitedStamps[idx] === queryStamp) continue;
+          this.visitedStamps[idx] = queryStamp;
           const offset = idx * 4;
           if (
             buf[offset + 2] >= minX &&

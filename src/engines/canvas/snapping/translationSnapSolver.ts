@@ -91,10 +91,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     };
   }
 
-  const geometryNodes =
-    input.allNodes ??
-    input.otherNodes ??
-    (input.nodeById ? Array.from(input.nodeById.values()) : []);
+  const geometryNodes = input.allNodes ?? input.otherNodes ?? [];
   const geometryNodeById: ReadonlyMap<string, DesignNode> = input.nodeById ??
     new Map(geometryNodes.map((node) => [node.id, node]));
 
@@ -411,12 +408,14 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     }
   }
 
-  // Frame-local layout guides are derived from the actual Grid tracks and Stack gaps.
-  // Keep them in the shared translation solver so Main/Component Canvas retain one snap kernel.
-  evaluateLayoutFractionalGuidesSnap({
-    nodes: Array.from(geometryNodeById.values()),
+  // Frame-local guides traverse a cached child index. A full node list is kept only
+  // as a compatibility fallback for standalone solver callers without scene indices.
+  if (containerCtx.isFrameScope) {
+    evaluateLayoutFractionalGuidesSnap({
+    nodes: input.childrenByParent ? [] : geometryNodes.length > 0 ? geometryNodes : Array.from(geometryNodeById.values()),
     nodeById: geometryNodeById,
-    scopeContainerId: containerCtx.isFrameScope ? containerCtx.id : null,
+    childrenByParent: input.childrenByParent,
+    scopeContainerId: containerCtx.id,
     excludedIds,
     layerStates: input.layerStates,
     rawBounds,
@@ -430,7 +429,8 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     subjectVertices: subject.vertices,
     considerAxis,
     considerCoupled,
-  });
+    });
+  }
 
   // =========================================================================
   // ARBITRATION: Coupled 2D/Diagonal vs Independent Axial X & Y

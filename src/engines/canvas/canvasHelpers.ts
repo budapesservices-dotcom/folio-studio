@@ -73,6 +73,28 @@ export function buildSmoothSvgTrailPath(points: readonly { x: number; y: number 
   return parts.join(' ');
 }
 
+/**
+ * Build parent-child relationships once per scene revision. Values are IDs,
+ * so preview geometry is hydrated from the current node map without stale refs.
+ */
+export function buildChildrenByParentIndex(nodes: readonly DesignNode[]): ReadonlyMap<string, readonly string[]> {
+  const children = new Map<string, string[]>();
+  for (const node of nodes) {
+    if (!node.parentId) continue;
+    const siblings = children.get(node.parentId) ?? [];
+    siblings.push(node.id);
+    children.set(node.parentId, siblings);
+  }
+  return children;
+}
+
+/** O(1) paint-index lookup for spatial hit-test candidates. */
+export function buildRenderOrderIndex(nodes: readonly DesignNode[]): ReadonlyMap<string, number> {
+  const order = new Map<string, number>();
+  for (let i = 0; i < nodes.length; i += 1) order.set(nodes[i].id, i);
+  return order;
+}
+
 export function buildSpatialIndexForNodes(
   nodes: readonly DesignNode[],
   providedNodeById?: ReadonlyMap<string, DesignNode>,

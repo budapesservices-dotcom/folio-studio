@@ -263,6 +263,8 @@ export interface CanvasToolContext {
   effectiveDocWidth?: number;
   spatialIndex?: SpatialIndexHandle | null;
   staticNodeById?: ReadonlyMap<string, DesignNode> | null;
+  /** Parent-to-child ID index from the static scene; stable for the lifetime of a drag. */
+  childrenByParent?: ReadonlyMap<string, readonly string[]> | null;
   layerStates?: ReadonlyMap<string, EffectiveLayerState> | null;
   pan: { x: number; y: number };
   viewportWidth: number;
