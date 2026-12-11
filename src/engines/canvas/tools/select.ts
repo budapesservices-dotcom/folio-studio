@@ -43,6 +43,7 @@ import {
   rotateNodesAroundPivot,
   snapPointToTargets,
   solveResizeSnap,
+  solveAffineResizeSnap,
   solveTranslationSnap,
 } from '../geometry';
 import {
@@ -1227,14 +1228,23 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           !session.uniformScale,
         );
         const mappedSnapHandle = affineResize ? session.resizeSnapHandle ?? null : null;
-        const snappedResize = affineResize && !mappedSnapHandle
-          ? { dx, dy, guides: [], nextLock: null }
-          : solveResizeSnap({
-              bounds: session.bounds,
-              handle: mappedSnapHandle ?? session.handle,
-              dx,
-              dy,
+        const nodeById =
+          context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
+        const resizeRoot = affineResize
+          ? session.nodes.find((node) => node.id === session.resizeRootId)
+          : undefined;
+        const rawAffineDelta = affineResize && session.resizeWorldToLocal
+          ? applyMatrixToVector(session.resizeWorldToLocal, { x: dx, y: dy })
+          : { x: dx, y: dy };
+        const snappedResize = affineResize && !mappedSnapHandle && resizeRoot && session.resizeLocalBounds
+          ? solveAffineResizeSnap({
+              bounds: session.resizeLocalBounds,
+              handle: session.handle,
+              dx: rawAffineDelta.x,
+              dy: rawAffineDelta.y,
               artboard,
+              resizeRoot,
+              worldMatrix: computeNodeWorldMatrix(resizeRoot, nodeById),
               movingNodes: session.nodes,
               profile: snapProfile,
               canvasUnitsPerPixel: unitsPerPx,
@@ -1242,18 +1252,35 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               lockAspect,
               fromCenter: event.altKey,
               spatialIndex: context.spatialIndex,
-              nodeById: context.staticNodeById,
+              nodeById,
               layerStates: context.layerStates,
               otherNodes: context.otherNodes,
               allNodes: context.canvasNodes,
               excludeIds: session.ids,
               previousLock: bypassSnap ? null : session.snapLock,
-            });
-        const nodeById =
-          context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
-        const resizeRoot = affineResize
-          ? session.nodes.find((node) => node.id === session.resizeRootId)
-          : undefined;
+            })
+          : affineResize && !mappedSnapHandle
+            ? { dx, dy, guides: [], nextLock: null }
+            : solveResizeSnap({
+                bounds: session.bounds,
+                handle: mappedSnapHandle ?? session.handle,
+                dx,
+                dy,
+                artboard,
+                movingNodes: session.nodes,
+                profile: snapProfile,
+                canvasUnitsPerPixel: unitsPerPx,
+                bypass: bypassSnap,
+                lockAspect,
+                fromCenter: event.altKey,
+                spatialIndex: context.spatialIndex,
+                nodeById,
+                layerStates: context.layerStates,
+                otherNodes: context.otherNodes,
+                allNodes: context.canvasNodes,
+                excludeIds: session.ids,
+                previousLock: bypassSnap ? null : session.snapLock,
+              });
         const affineDelta = affineResize && session.resizeWorldToLocal
           ? applyMatrixToVector(session.resizeWorldToLocal, {
               x: snappedResize.dx,
