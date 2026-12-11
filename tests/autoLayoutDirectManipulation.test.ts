@@ -579,7 +579,7 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     expect(up.commitNodes?.map((node) => node.id)).toEqual(['parent', 'nested', 'first', 'second']);
   });
 
-  it('maps mirrored and 180-degree Frame resize handles through the affine Select path', () => {
+  it('snaps mirrored and 180-degree Frame resize handles through the affine Select path', () => {
     const cases: Array<{
       id: string;
       transform: Partial<FrameNode>;
@@ -624,8 +624,8 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
         makeFlexLayout(),
         scenario.transform,
       );
-      const nodeById = new Map<string, DesignNode>([[frame.id, frame]]);
-      const worldMatrix = computeNodeWorldMatrix(frame, nodeById);
+      const initialNodeById = new Map<string, DesignNode>([[frame.id, frame]]);
+      const worldMatrix = computeNodeWorldMatrix(frame, initialNodeById);
       const corners = transformBoxToWorldCorners(
         { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
         worldMatrix,
@@ -641,7 +641,24 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
         width: Math.max(...xs) - Math.min(...xs),
         height: Math.max(...ys) - Math.min(...ys),
       };
-      const ctx = makeToolContext([frame], {
+
+      // Put a real target edge 21 units along the 24-unit drag. The active
+      // handle must stop on this edge rather than using the opposite AABB side.
+      const rawWorldDelta = applyMatrixToVector(worldMatrix, scenario.localDelta);
+      const snapAxis = scenario.grows === 'width' ? 'x' : 'y';
+      const targetPosition = start[snapAxis] + rawWorldDelta[snapAxis] * (21 / 24);
+      const snapTarget = {
+        ...createRectNode(0),
+        id: `${scenario.id}-snap-target`,
+        name: `${scenario.id}-snap-target`,
+        x: scenario.grows === 'width' ? targetPosition - 100 : start.x - 80,
+        y: scenario.grows === 'height' ? targetPosition - 100 : start.y - 70,
+        width: scenario.grows === 'width' ? 100 : 160,
+        height: scenario.grows === 'height' ? 100 : 140,
+      };
+      const sceneNodes: DesignNode[] = [frame, snapTarget];
+      const nodeById = new Map(sceneNodes.map((node) => [node.id, node]));
+      const ctx = makeToolContext(sceneNodes, {
         selectedNodeIds: [frame.id],
         selectedNodes: [frame],
         selectionBounds: bounds,
@@ -660,32 +677,48 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
       });
       expect(down.session.resizeSnapHandle, scenario.id).toBe(scenario.expectedSnapHandle);
 
-      const worldDelta = applyMatrixToVector(worldMatrix, scenario.localDelta);
-      const target = { x: start.x + worldDelta.x, y: start.y + worldDelta.y };
+      const pointerTarget = {
+        x: start.x + rawWorldDelta.x,
+        y: start.y + rawWorldDelta.y,
+      };
       const moved = selectTool.onPointerMove(
-        makePointer(target),
+        makePointer(pointerTarget),
         { ...ctx, session: down.session },
       );
       const preview = moved.previewNodes?.find((node) => node.id === frame.id);
       expect(preview, scenario.id).toBeDefined();
       if (!preview) throw new Error('Expected resized Frame preview');
       expect(preview.width, scenario.id).toBeCloseTo(
-        frame.width + (scenario.grows === 'width' ? 24 : 0),
+        frame.width + (scenario.grows === 'width' ? 21 : 0),
         3,
       );
       expect(preview.height, scenario.id).toBeCloseTo(
-        frame.height + (scenario.grows === 'height' ? 24 : 0),
+        frame.height + (scenario.grows === 'height' ? 21 : 0),
         3,
       );
+      expect(
+        moved.guides.some((guide) =>
+          guide.axis === snapAxis &&
+          guide.kind === 'alignment' &&
+          Math.abs(guide.position - targetPosition) < 0.02,
+        ),
+        `${scenario.id}: expected a visible guide at ${targetPosition}, got ${JSON.stringify(moved.guides)}`,
+      ).toBe(true);
 
-      // The opposite local edge must stay fixed in world space, even when it
-      // appears on the right/top side of the world AABB after reflection.
+      // Verify the actual transformed active edge lands on the guide.
       const previewMap = new Map(nodeById);
       previewMap.set(preview.id, preview);
       const previewCorners = transformBoxToWorldCorners(
         { x: preview.x, y: preview.y, width: preview.width, height: preview.height },
         computeNodeWorldMatrix(preview, previewMap),
       );
+      const activeEdgePosition = scenario.grows === 'width'
+        ? (previewCorners[1].x + previewCorners[2].x) / 2
+        : (previewCorners[2].y + previewCorners[3].y) / 2;
+      expect(activeEdgePosition, scenario.id).toBeCloseTo(targetPosition, 2);
+
+      // The opposite local edge must stay fixed in world space, even when it
+      // appears on the right/top side of the world AABB after reflection.
       const fixedCornerIndices = scenario.grows === 'width' ? [0, 3] : [0, 1];
       for (const cornerIndex of fixedCornerIndices) {
         expect(previewCorners[cornerIndex].x, scenario.id).toBeCloseTo(corners[cornerIndex].x, 2);
