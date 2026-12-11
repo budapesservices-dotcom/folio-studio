@@ -1672,13 +1672,15 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       });
       const affineGrid = makeGrid('e2e-resize-affine-grid', affineScope.id);
       const affineMoving = makeMovingFrame('e2e-resize-affine-moving', affineScope.id);
+      const gridFirstColumnWidth = (standardGrid.width - standardGrid.layout.columnGap) / 2;
+      const gridFirstQuarterX = standardGrid.x + gridFirstColumnWidth / 4;
       const standardDragShape = {
         ...createRectNode(9001),
         id: 'e2e-grid-drag-snap-shape',
         name: 'E2E Grid Drag Snap Shape',
         parentId: standardGrid.id,
-        x: 48.5,
-        y: 5,
+        x: gridFirstQuarterX + 2,
+        y: standardGrid.y + 14,
         width: 24,
         height: 24,
         layoutChild: { position: 'absolute' },
@@ -2013,15 +2015,15 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         );
         expect(affineSaved).toBeCloseTo(75, 2);
 
-        const dragGuides = await dragObjectToSnap(standardDragShape.id, -6);
+        const dragGuides = await dragObjectToSnap(standardDragShape.id, -2);
         expect(dragGuides.labels).toContain('Grid C1 · 1/4');
         expect(dragGuides.fractionalGuideCount).toBeGreaterThan(0);
         const dragSaved = await waitUntil(
           'real mouse drag snapped the Grid child position into IndexedDB',
           async () => (await readPersistedNodes()).find((node) => node.id === standardDragShape.id)?.x,
-          (x) => Number.isFinite(x) && Math.abs(x - 42.5) < 0.02,
+          (x) => Number.isFinite(x) && Math.abs(x - gridFirstQuarterX) < 0.02,
         );
-        expect(dragSaved).toBeCloseTo(42.5, 2);
+        expect(dragSaved).toBeCloseTo(gridFirstQuarterX, 2);
 
         expect(browser.consoleErrors).toEqual([]);
         expect(browser.pageErrors).toEqual([]);
