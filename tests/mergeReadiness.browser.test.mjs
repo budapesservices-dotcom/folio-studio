@@ -2029,6 +2029,14 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
               labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
                 .map((chip) => chip.textContent?.trim() ?? ''),
               fractionalGuideCount: document.querySelectorAll('svg.artboard .canvas-guide[data-guide-kind="fractional"]').length,
+              toolSession: svg ? {
+                kind: svg.getAttribute('data-tool-session-kind'),
+                mode: svg.getAttribute('data-tool-session-mode'),
+                nodeIds: svg.getAttribute('data-tool-session-node-ids'),
+                previewNodeIds: svg.getAttribute('data-preview-node-ids'),
+                guideCount: svg.getAttribute('data-guide-count'),
+                pointerCaptured: svg.getAttribute('data-pointer-captured'),
+              } : null,
               pointerEvents: (window.__folioDragEvents || []).slice(-16),
               selectedRows,
               node: element ? {
