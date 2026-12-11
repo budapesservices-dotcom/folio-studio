@@ -1439,6 +1439,84 @@ describe('Unified Snapping Engine — FlatGridSpatialIndex & Edge Cases', () => 
   });
 });
 
+
+describe('Unified Snapping Engine — Affine resize layout priority', () => {
+  it('prefers the transformed fractional Grid-gap point over the nearby gap-edge alignment', () => {
+    const outer = {
+      ...createFrameNode(720, 80, 600, 420),
+      id: 'affine-gap-priority-outer',
+      rotation: 14,
+      scaleX: 1.1,
+      scaleY: 0.9,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const grid = {
+      ...createFrameNode(120, 110, 360, 220),
+      id: 'affine-gap-priority-grid',
+      parentId: outer.id,
+      layoutChild: { position: 'absolute' as const },
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        columnGap: 20,
+        rowGap: 20,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const moving = {
+      ...createFrameNode(220, 150, 68, 50),
+      id: 'affine-gap-priority-moving',
+      parentId: outer.id,
+      layoutChild: { position: 'absolute' as const },
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const nodes: DesignNode[] = [outer, grid, moving];
+    const { spatialIndex, nodeById, layerStates, childrenByParent } = buildSceneIndex(nodes);
+    const worldMatrix = computeNodeWorldMatrix(moving, nodeById);
+
+    // The raw east edge lands at local x=296. The beginning of the gap is x=290,
+    // but the intended quarter point x=295 must take precedence over that edge.
+    const result = solveAffineResizeSnap({
+      bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      handle: 'e',
+      dx: 8,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 2400, height: 1400 },
+      resizeRoot: moving,
+      worldMatrix,
+      movingNodes: [moving],
+      spatialIndex,
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      childrenByParent,
+      canvasUnitsPerPixel: 1,
+    });
+    const localDelta = applyMatrixToVector(invertMatrix(worldMatrix)!, { x: result.dx, y: result.dy });
+
+    expect(moving.width + localDelta.x).toBeCloseTo(75, 2);
+    expect(localDelta.y).toBeCloseTo(0, 3);
+    expect(result.guides.some((guide) =>
+      guide.kind === 'fractional' &&
+      guide.label === 'Grid gap C1 · 1/4' &&
+      guide.axis === 'diagonal',
+    ), JSON.stringify({ result, localDelta })).toBe(true);
+  });
+});
+
 describe('Unified Snapping Engine — Overlay Rendering & Cleanup', () => {
   it('renders axial, diagonal, vertex marker, and spacing guides with non-scaling stroke and pointer-events none, and cleans up without DOM leaks', () => {
     const guides: SnapGuide[] = [

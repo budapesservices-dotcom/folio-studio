@@ -312,9 +312,13 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
       subjectXAnchors: [{ value: activeStartWorld.x, name: 'resize-active-point' }],
       subjectYAnchors: [{ value: activeStartWorld.y, name: 'resize-active-point' }],
       subjectVertices: [activeStartWorld],
-      considerAxis: (id, _axis, _kind, priority, _delta, _position, guide) => pushGuide(id, priority, guide),
+      // Frame-local Grid/Flex fractions must win over generic alignment
+      // edges at the same gap boundary, matching the standard Resize solver.
+      considerAxis: (id, _axis, _kind, priority, _delta, _position, guide) =>
+        pushGuide(id, Math.min(priority, PRIORITY_ALIGNMENT - 0.25), guide),
       considerCoupled: (id, _kind, priority, _mode, _dx, _dy, guides) => {
-        guides.forEach((guide, index) => pushGuide(`${id}:${index}`, priority, guide));
+        const layoutPriority = Math.min(priority, PRIORITY_ALIGNMENT - 0.25);
+        guides.forEach((guide, index) => pushGuide(`${id}:${index}`, layoutPriority, guide));
       },
     });
 
