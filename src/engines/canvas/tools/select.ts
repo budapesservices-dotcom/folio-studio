@@ -20,8 +20,6 @@ import {
   setAnchorCornerRadius,
   toggleAnchorPointType,
   updateParametricPathNode,
-  worldDeltaToNodeLocalDelta,
-  worldPointToNodeLocal,
 } from '../../../core/document/vector';
 import {
   buildAutoLayoutReorderPreviewNodes,
@@ -127,6 +125,32 @@ function computeStarInnerRatioFromLocal(
   const ny = (localPt.y - ry) / ry;
   const ratio = Math.hypot(nx, ny);
   return Math.max(0.15, Math.min(0.9, Math.round(ratio * 100) / 100));
+}
+
+/**
+ * Resolves a world-space pointer through the complete node + ancestor affine
+ * transform. Path geometry is stored relative to the node's x/y origin, while
+ * computeNodeWorldMatrix maps positioned document-space geometry into the world.
+ */
+function getNodeWorldToGeometryLocalMatrix(
+  node: DesignNode,
+  context: CanvasToolContext,
+) {
+  const nodeById =
+    context.staticNodeById ?? new Map(context.canvasNodes.map((candidate) => [candidate.id, candidate]));
+  return invertMatrix(computeNodeWorldMatrix(node, nodeById));
+}
+
+function worldPointToNodeGeometryLocal(
+  inverseWorldMatrix: NonNullable<ReturnType<typeof invertMatrix>>,
+  node: DesignNode,
+  worldPoint: { x: number; y: number },
+): { x: number; y: number } {
+  const documentPoint = applyMatrixToPoint(inverseWorldMatrix, worldPoint);
+  return {
+    x: documentPoint.x - node.x,
+    y: documentPoint.y - node.y,
+  };
 }
 
 
@@ -828,7 +852,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
 
         if (session.handle.kind === 'corner-radius' && session.node && (session.node.type === 'rect' || session.node.type === 'frame')) {
-          const localPt = worldPointToNodeLocal(session.node, event.point);
+          const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(session.node, context);
+          if (!inverseWorldMatrix) return { preventDefault: true };
+          const localPt = worldPointToNodeGeometryLocal(inverseWorldMatrix, session.node, event.point);
           const nextRadius = computeCornerRadiusFromLocal(
             session.node,
             session.handle.corner,
@@ -855,7 +881,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           const ptIdx = session.handle.pointIndex;
           const pt = session.node.points[ptIdx];
           if (pt) {
-            const localPt = worldPointToNodeLocal(session.node, event.point);
+            const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(session.node, context);
+            if (!inverseWorldMatrix) return { preventDefault: true };
+            const localPt = worldPointToNodeGeometryLocal(inverseWorldMatrix, session.node, event.point);
             const n = session.node.points.length;
             const prev = session.node.points[(ptIdx - 1 + n) % n];
             const next = session.node.points[(ptIdx + 1) % n];
@@ -881,7 +909,9 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         }
 
         if (session.handle.kind === 'star-inner' && session.node?.type === 'path' && session.node.shapeMeta?.kind === 'star') {
-          const localPt = worldPointToNodeLocal(session.node, event.point);
+          const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(session.node, context);
+          if (!inverseWorldMatrix) return { preventDefault: true };
+          const localPt = worldPointToNodeGeometryLocal(inverseWorldMatrix, session.node, event.point);
           const nextRatio = computeStarInnerRatioFromLocal(session.node, localPt);
           const previewNode = updateParametricPathNode(session.node, {
             kind: 'star',
@@ -961,12 +991,13 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
       }
 
       if (session.kind === 'anchor-edit') {
-        const localDelta = worldDeltaToNodeLocalDelta(
-          session.node.rotation || 0,
-          event.point.x - session.start.x,
-          event.point.y - session.start.y,
-        );
-        const localPointer = worldPointToNodeLocal(session.node, event.point);
+        const inverseWorldMatrix = getNodeWorldToGeometryLocalMatrix(session.node, context);
+        if (!inverseWorldMatrix) return { preventDefault: true };
+        const localDelta = applyMatrixToVector(inverseWorldMatrix, {
+          x: event.point.x - session.start.x,
+          y: event.point.y - session.start.y,
+        });
+        const localPointer = worldPointToNodeGeometryLocal(inverseWorldMatrix, session.node, event.point);
         const points = session.node.points.map((pt, index) => {
           if (index !== session.pointIndex) return pt;
           if (session.part === 'anchor') {
