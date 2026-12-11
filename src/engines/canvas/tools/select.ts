@@ -12,6 +12,7 @@ import {
   resolveOriginPointInBox,
   worldDeltaToParentLocal,
   transformBoxToWorldCorners,
+  type Matrix2D,
 } from '../../../core/transform';
 import {
   deleteAnchorPoint,
@@ -34,6 +35,7 @@ import {
 import {
   getBounds,
   getVisualSelectionBounds,
+  type ResizeHandle,
   getWorldBounds,
   nodesGeometryChanged,
   resizeNodes,
@@ -52,6 +54,42 @@ import { computeAutoLayoutNodes } from '../../layout/autoLayout';
 
 function computeAngleDeg(center: { x: number; y: number }, point: { x: number; y: number }): number {
   return (Math.atan2(point.y - center.y, point.x - center.x) * 180) / Math.PI;
+}
+
+/**
+ * Maps a local resize side to the corresponding world-AABB side when the
+ * affine basis is axis-aligned or quarter-turned. For arbitrary rotation/shear
+ * an AABB side is not the same geometric edge, so snapping must not pretend it is.
+ */
+function resolveAffineResizeSnapHandle(
+  handle: ResizeHandle,
+  worldMatrix: Matrix2D,
+): ResizeHandle | null {
+  const [a, b, c, d] = worldMatrix;
+  const epsilon = 1e-5;
+  const axisAligned = Math.abs(b) <= epsilon && Math.abs(c) <= epsilon;
+  const axisSwapped = Math.abs(a) <= epsilon && Math.abs(d) <= epsilon;
+  if (!axisAligned && !axisSwapped) return null;
+
+  const mapDirection = (x: number, y: number): 'n' | 'e' | 's' | 'w' =>
+    Math.abs(x) >= Math.abs(y)
+      ? (x >= 0 ? 'e' : 'w')
+      : (y >= 0 ? 's' : 'n');
+
+  const horizontalAxis = handle.includes('e')
+    ? mapDirection(a, b)
+    : handle.includes('w')
+      ? mapDirection(-a, -b)
+      : null;
+  const verticalAxis = handle.includes('s')
+    ? mapDirection(c, d)
+    : handle.includes('n')
+      ? mapDirection(-c, -d)
+      : null;
+  const mappedHorizontal = [horizontalAxis, verticalAxis].find((side) => side === 'e' || side === 'w');
+  const mappedVertical = [horizontalAxis, verticalAxis].find((side) => side === 'n' || side === 's');
+  if (mappedHorizontal && mappedVertical) return `${mappedVertical}${mappedHorizontal}` as ResizeHandle;
+  return (mappedHorizontal ?? mappedVertical) as ResizeHandle | null;
 }
 
 function createCloneId(): string {
@@ -678,6 +716,29 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           uniformScale,
         );
         const targetNodes = resizingNodes.length > 0 ? resizingNodes : context.selectedNodes;
+        const affineResizeRoot = !uniformScale && context.selectedNodes.length === 1
+          ? context.selectedNodes[0]
+          : null;
+        const affineWorldMatrix = affineResizeRoot
+          ? computeNodeWorldMatrix(affineResizeRoot, nodeById)
+          : null;
+        const affineWorldToLocal = affineWorldMatrix ? invertMatrix(affineWorldMatrix) : null;
+        const affineNeedsLocalResize = Boolean(
+          affineWorldMatrix &&
+          affineWorldToLocal &&
+          (Math.abs(affineWorldMatrix[1]) > 1e-5 || Math.abs(affineWorldMatrix[2]) > 1e-5),
+        );
+        const resizeLocalBounds = affineNeedsLocalResize && affineResizeRoot
+          ? {
+              x: affineResizeRoot.x,
+              y: affineResizeRoot.y,
+              width: affineResizeRoot.width,
+              height: affineResizeRoot.height,
+            }
+          : undefined;
+        const resizeSnapHandle = affineNeedsLocalResize && affineWorldMatrix
+          ? resolveAffineResizeSnapHandle(event.resizeHandle, affineWorldMatrix)
+          : undefined;
         return {
           session: {
             kind: 'select-transform',
@@ -689,6 +750,14 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
             ids: targetNodes.map((n) => n.id),
             selectionIds: [...context.selectedNodeIds],
             handle: event.resizeHandle,
+            ...(resizeLocalBounds && affineWorldToLocal && affineResizeRoot
+              ? {
+                  resizeLocalBounds,
+                  resizeWorldToLocal: affineWorldToLocal,
+                  resizeRootId: affineResizeRoot.id,
+                  resizeSnapHandle,
+                }
+              : {}),
             uniformScale,
           },
           capturePointer: true,
@@ -1081,28 +1150,46 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           (node) => selectedResizeIds.has(node.id) && Boolean(node.aspectRatioLocked),
         );
         const lockAspect = isCorner || Boolean(session.uniformScale) || event.shiftKey || nodeLocksAspect;
-        const snappedResize = solveResizeSnap({
-          bounds: session.bounds,
-          handle: session.handle,
-          dx,
-          dy,
-          artboard,
-          movingNodes: session.nodes,
-          profile: snapProfile,
-          canvasUnitsPerPixel: unitsPerPx,
-          bypass: bypassSnap,
-          lockAspect,
-          fromCenter: event.altKey,
-          spatialIndex: context.spatialIndex,
-          nodeById: context.staticNodeById,
-          layerStates: context.layerStates,
-          otherNodes: context.otherNodes,
-          allNodes: context.canvasNodes,
-          excludeIds: session.ids,
-          previousLock: bypassSnap ? null : session.snapLock,
-        });
+        const affineResize = Boolean(
+          session.resizeLocalBounds &&
+          session.resizeWorldToLocal &&
+          session.resizeRootId &&
+          !session.uniformScale,
+        );
+        const mappedSnapHandle = affineResize ? session.resizeSnapHandle ?? null : null;
+        const snappedResize = affineResize && !mappedSnapHandle
+          ? { dx, dy, guides: [], nextLock: null }
+          : solveResizeSnap({
+              bounds: session.bounds,
+              handle: mappedSnapHandle ?? session.handle,
+              dx,
+              dy,
+              artboard,
+              movingNodes: session.nodes,
+              profile: snapProfile,
+              canvasUnitsPerPixel: unitsPerPx,
+              bypass: bypassSnap,
+              lockAspect,
+              fromCenter: event.altKey,
+              spatialIndex: context.spatialIndex,
+              nodeById: context.staticNodeById,
+              layerStates: context.layerStates,
+              otherNodes: context.otherNodes,
+              allNodes: context.canvasNodes,
+              excludeIds: session.ids,
+              previousLock: bypassSnap ? null : session.snapLock,
+            });
         const nodeById =
           context.staticNodeById ?? new Map(context.canvasNodes.map((n) => [n.id, n]));
+        const resizeRoot = affineResize
+          ? session.nodes.find((node) => node.id === session.resizeRootId)
+          : undefined;
+        const affineDelta = affineResize && session.resizeWorldToLocal
+          ? applyMatrixToVector(session.resizeWorldToLocal, {
+              x: snappedResize.dx,
+              y: snappedResize.dy,
+            })
+          : { x: snappedResize.dx, y: snappedResize.dy };
         const singleSelectedRoot =
           context.selectedNodes.length === 1 ? context.selectedNodes[0] : null;
         const activePivot = context.customPivot ?? undefined;
@@ -1126,21 +1213,41 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               ? 'center'
               : undefined
           : undefined;
-        const resizedRaw = resizeNodes(
-          session.nodes,
-          session.bounds,
-          session.handle,
-          snappedResize.dx,
-          snappedResize.dy,
-          {
-            uniformScale: Boolean(session.uniformScale),
-            fromCenter: event.altKey && !resolvedOrigin && !resolvedPivot,
-            constrainAspect: event.shiftKey || nodeLocksAspect,
-            ...(resolvedPivot ? { pivot: resolvedPivot } : {}),
-            ...(resolvedOrigin ? { origin: resolvedOrigin } : {}),
-            nodeById,
-          },
-        );
+        const localResolvedPivot = affineResize && resolvedPivot && session.resizeWorldToLocal
+          ? applyMatrixToPoint(session.resizeWorldToLocal, resolvedPivot)
+          : resolvedPivot;
+        const resizedRaw = affineResize && resizeRoot && session.resizeLocalBounds
+          ? resizeNodes(
+              [resizeRoot],
+              session.resizeLocalBounds,
+              session.handle,
+              affineDelta.x,
+              affineDelta.y,
+              {
+                fromCenter: event.altKey && !resolvedOrigin && !localResolvedPivot,
+                constrainAspect: event.shiftKey || nodeLocksAspect,
+                ...(localResolvedPivot ? { pivot: localResolvedPivot, pivotSpace: 'parent-local' as const } : {}),
+                ...(resolvedOrigin ? { origin: resolvedOrigin } : {}),
+                boundsSpace: 'parent-local',
+                deltaSpace: 'parent-local',
+                nodeById,
+              },
+            )
+          : resizeNodes(
+              session.nodes,
+              session.bounds,
+              session.handle,
+              snappedResize.dx,
+              snappedResize.dy,
+              {
+                uniformScale: Boolean(session.uniformScale),
+                fromCenter: event.altKey && !resolvedOrigin && !resolvedPivot,
+                constrainAspect: event.shiftKey || nodeLocksAspect,
+                ...(resolvedPivot ? { pivot: resolvedPivot } : {}),
+                ...(resolvedOrigin ? { origin: resolvedOrigin } : {}),
+                nodeById,
+              },
+            );
         const affectsWidth = session.handle !== 'n' && session.handle !== 's';
         const affectsHeight = session.handle !== 'e' && session.handle !== 'w';
         const previewNodes = session.uniformScale
@@ -1163,7 +1270,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
           session: {
             ...session,
             previewNodes,
-            snapLock: snappedResize.nextLock,
+            snapLock: affineResize && !mappedSnapHandle ? null : snappedResize.nextLock,
             hudLabel: scaleHud,
           },
           previewNodes,
