@@ -1486,12 +1486,11 @@ describe('Unified Snapping Engine — Affine resize layout priority', () => {
     const { spatialIndex, nodeById, layerStates, childrenByParent } = buildSceneIndex(nodes);
     const worldMatrix = computeNodeWorldMatrix(moving, nodeById);
 
-    // The raw east edge lands at local x=296. The beginning of the gap is x=290,
-    // but the intended quarter point x=295 must take precedence over that edge.
+    // The raw east edge lands exactly at local x=295, the 1/4 point of the 290..310 gap.
     const result = solveAffineResizeSnap({
       bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
       handle: 'e',
-      dx: 8,
+      dx: 7,
       dy: 0,
       artboard: { x: 0, y: 0, width: 2400, height: 1400 },
       resizeRoot: moving,

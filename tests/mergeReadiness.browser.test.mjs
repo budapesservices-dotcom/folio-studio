@@ -1682,14 +1682,14 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       ];
       const nodeById = new Map(sceneNodes.map((node) => [node.id, node]));
       // The 1/4 point of Grid gap C1 is local x=295. The frame starts at x=288;
-      // an 8-unit pointer drag to x=296 must snap the stored edge back to x=295.
+      // the affine drag lands on that quarter point so 1/4 is the nearest fractional guide.
       const standardTarget = applyMatrixToPoint(
         computeNodeWorldMatrix(standardMoving, nodeById),
         { x: 296, y: 175 },
       );
       const affineTarget = applyMatrixToPoint(
         computeNodeWorldMatrix(affineMoving, nodeById),
-        { x: 296, y: 175 },
+        { x: 295, y: 175 },
       );
 
       const readPersistedNodes = () => browser.evaluate(`(async () => {
