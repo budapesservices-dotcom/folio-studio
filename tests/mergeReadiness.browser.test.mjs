@@ -1654,7 +1654,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         },
       });
       const makeMovingFrame = (id, parentId) => ({
-        ...createFrameNode(220, 150, 74, 50),
+        ...createFrameNode(220, 150, 68, 50),
         id,
         name: id,
         parentId,
@@ -1681,8 +1681,8 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         affineMoving,
       ];
       const nodeById = new Map(sceneNodes.map((node) => [node.id, node]));
-      // The 1/4 point of Grid gap C1 is local x=295. The frame starts at x=294;
-      // moving the east handle to x=296 must snap the stored edge back to x=295.
+      // The 1/4 point of Grid gap C1 is local x=295. The frame starts at x=288;
+      // an 8-unit pointer drag to x=296 must snap the stored edge back to x=295.
       const standardTarget = applyMatrixToPoint(
         computeNodeWorldMatrix(standardMoving, nodeById),
         { x: 296, y: 175 },
@@ -1783,12 +1783,21 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           });
           await delay(24);
         }
-        const guides = await browser.evaluate(`(() => ({
-          labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
-            .map((chip) => chip.textContent?.trim() ?? ''),
-          diagonal: Boolean(document.querySelector('svg.artboard .canvas-guide[data-guide-axis="diagonal"][data-guide-kind="fractional"]')),
-          axial: Boolean(document.querySelector('svg.artboard .canvas-guide[data-guide-axis="x"][data-guide-kind="fractional"]')),
-        }))()`);
+        await browser.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        const guides = await waitUntil(
+          `fractional Grid gap guide during resize of ${nodeId}`,
+          () => browser.evaluate(`(() => ({
+            labels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip.is-fractional'))
+              .map((chip) => chip.textContent?.trim() ?? ''),
+            diagonal: Boolean(document.querySelector('svg.artboard .canvas-guide[data-guide-axis="diagonal"][data-guide-kind="fractional"]')),
+            axial: Boolean(document.querySelector('svg.artboard .canvas-guide[data-guide-axis="x"][data-guide-kind="fractional"]')),
+            selectedOutline: Boolean(document.querySelector('svg.artboard .canvas-selection-outline')),
+            resizeHandles: Array.from(document.querySelectorAll('svg.artboard [data-resize-handle]'))
+              .map((element) => element.getAttribute('data-resize-handle')),
+          }))()`),
+          (value) => value?.labels?.includes('Grid gap C1 · 1/4') ?? false,
+          1800,
+        );
         await browser.send('Input.dispatchMouseEvent', {
           type: 'mouseReleased', x: end.x, y: end.y, button: 'left', buttons: 0, clickCount: 1,
         });
