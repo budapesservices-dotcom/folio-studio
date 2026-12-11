@@ -1384,13 +1384,20 @@ export function CanvasInteractiveOverlays({
           data-testid="autolayout-reorder-indicator"
           pointer-events="none"
         >
-          <rect
-            class="canvas-al-reorder-container"
-            x={toolOverlay.containerBounds.x}
-            y={toolOverlay.containerBounds.y}
-            width={Math.max(1, toolOverlay.containerBounds.width)}
-            height={Math.max(1, toolOverlay.containerBounds.height)}
-          />
+          {toolOverlay.containerCorners && toolOverlay.containerCorners.length >= 4 ? (
+            <polygon
+              class="canvas-al-reorder-container"
+              points={toolOverlay.containerCorners.map((point) => `${point.x},${point.y}`).join(' ')}
+            />
+          ) : (
+            <rect
+              class="canvas-al-reorder-container"
+              x={toolOverlay.containerBounds.x}
+              y={toolOverlay.containerBounds.y}
+              width={Math.max(1, toolOverlay.containerBounds.width)}
+              height={Math.max(1, toolOverlay.containerBounds.height)}
+            />
+          )}
           <line
             class="canvas-al-reorder-line"
             x1={toolOverlay.slot.indicatorLine.x1}
