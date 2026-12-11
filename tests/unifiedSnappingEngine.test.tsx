@@ -1893,7 +1893,7 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     const targetLeft = frame.x + 20 + (contentWidth - 70) / 2;
     const mirrorChildOrigin = applyMatrixToPoint(computeNodeStaticMatrix(frame), {
       x: targetLeft + 2,
-      y: frame.y + 50,
+      y: frame.y + 60,
     });
     const moving = makeRect('shear-mirror-child', mirrorChildOrigin.x, mirrorChildOrigin.y, 70, 40, {
       parentId: frame.id,
