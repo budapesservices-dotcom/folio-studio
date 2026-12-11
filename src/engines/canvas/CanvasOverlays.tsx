@@ -21,7 +21,7 @@ import {
   type PaddingEdge,
 } from './autoLayoutHandles';
 import { buildSmoothSvgTrailPath, planarFaceToSvgPath } from './canvasHelpers';
-import { getVisualSelectionBounds, type Bounds, type ResizeHandle, type SnapGuide, type SpacingRedlineResult } from './geometry';
+import { getVisualSelectionBounds, getVisualSelectionCorners, type Bounds, type ResizeHandle, type SnapGuide, type SpacingRedlineResult } from './geometry';
 import type {
   CanvasToolId,
   CanvasToolOptions,
@@ -40,9 +40,11 @@ export function SelectionOverlay({
   canRotate,
   isScaleTool,
   hideBoundingRect = false,
+  corners,
   invZoom,
 }: {
   bounds: Bounds;
+  corners?: readonly { x: number; y: number }[] | null;
   canResize: boolean;
   canRotate: boolean;
   isScaleTool: boolean;
@@ -58,23 +60,40 @@ export function SelectionOverlay({
   const handleSize = HANDLE_SIZE * invZoom;
   const rotateOffset = ROTATE_ZONE_OFFSET * invZoom;
   const rotateSize = ROTATE_ZONE_SIZE * invZoom;
-
+  const quad = corners?.length === 4 ? corners : [
+    { x: left, y: top },
+    { x: right, y: top },
+    { x: right, y: bottom },
+    { x: left, y: bottom },
+  ];
+  const midpoint = (a: { x: number; y: number }, b: { x: number; y: number }) => ({
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+  });
   const handles: { id: ResizeHandle; x: number; y: number }[] = [
-    { id: 'nw', x: left, y: top },
-    { id: 'n', x: middleX, y: top },
-    { id: 'ne', x: right, y: top },
-    { id: 'e', x: right, y: middleY },
-    { id: 'se', x: right, y: bottom },
-    { id: 's', x: middleX, y: bottom },
-    { id: 'sw', x: left, y: bottom },
-    { id: 'w', x: left, y: middleY },
+    { id: 'nw', ...quad[0] },
+    { id: 'n', ...midpoint(quad[0], quad[1]) },
+    { id: 'ne', ...quad[1] },
+    { id: 'e', ...midpoint(quad[1], quad[2]) },
+    { id: 'se', ...quad[2] },
+    { id: 's', ...midpoint(quad[2], quad[3]) },
+    { id: 'sw', ...quad[3] },
+    { id: 'w', ...midpoint(quad[3], quad[0]) },
   ];
-  const rotateZones = [
-    { id: 'rot-nw', x: left - rotateOffset, y: top - rotateOffset },
-    { id: 'rot-ne', x: right + rotateOffset - rotateSize, y: top - rotateOffset },
-    { id: 'rot-se', x: right + rotateOffset - rotateSize, y: bottom + rotateOffset - rotateSize },
-    { id: 'rot-sw', x: left - rotateOffset, y: bottom + rotateOffset - rotateSize },
-  ];
+  const center = {
+    x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4,
+    y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4,
+  };
+  const rotateZones = quad.map((point, index) => {
+    const dx = point.x - center.x;
+    const dy = point.y - center.y;
+    const length = Math.hypot(dx, dy) || 1;
+    return {
+      id: ['rot-nw', 'rot-ne', 'rot-se', 'rot-sw'][index],
+      x: point.x + (dx / length) * rotateOffset - rotateSize / 2,
+      y: point.y + (dy / length) * rotateOffset - rotateSize / 2,
+    };
+  });
 
   return (
     <g class="canvas-selection" pointer-events="none">
@@ -91,7 +110,12 @@ export function SelectionOverlay({
           pointer-events="all"
         />
       ))}
-      {!hideBoundingRect && (
+      {!hideBoundingRect && (corners?.length === 4 ? (
+        <polygon
+          class={'canvas-selection-outline' + (isScaleTool ? ' is-scale' : '')}
+          points={quad.map((point) => `${point.x},${point.y}`).join(' ')}
+        />
+      ) : (
         <rect
           class={'canvas-selection-outline' + (isScaleTool ? ' is-scale' : '')}
           x={left}
@@ -99,7 +123,7 @@ export function SelectionOverlay({
           width={Math.max(1, bounds.width)}
           height={Math.max(1, bounds.height)}
         />
-      )}
+      ))}
       {canResize && handles.map((handle) => (
         <rect
           key={handle.id}
@@ -499,6 +523,9 @@ export function CanvasInteractiveOverlays({
     selectedNodes.length > 0
       ? (getVisualSelectionBounds(selectedNodes, canvasNodeById) ?? selectionBounds)
       : selectionBounds;
+  const effectiveSelectionCorners = selectedNodes.length === 1
+    ? getVisualSelectionCorners(selectedNodes, canvasNodeById)
+    : null;
 
   const autoLayoutHandles =
     autoLayoutHandleContainer &&
@@ -952,6 +979,7 @@ export function CanvasInteractiveOverlays({
         return (
           <SelectionOverlay
             bounds={effectiveSelectionBounds}
+            corners={effectiveSelectionCorners}
             canResize={canResize && (toolId === 'select' || toolId === 'direct-selection' || toolId === 'scale')}
             canRotate={canResize && toolId === 'select'}
             isScaleTool={toolId === 'scale'}
