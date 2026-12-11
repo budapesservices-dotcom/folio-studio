@@ -11,6 +11,7 @@ import {
   resolveNodePivot,
   resolveOriginPointInBox,
   worldDeltaToParentLocal,
+  transformBoxToWorldCorners,
 } from '../../../core/transform';
 import {
   deleteAnchorPoint,
@@ -1162,17 +1163,28 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const sessionIdSet = new Set(session.nodes.map((n) => n.id));
         const dragRoot = session.nodes.find((n) => !n.parentId || !sessionIdSet.has(n.parentId));
         if (parentContainer && dragRoot) {
+          const reorderNodeById =
+            context.staticNodeById ?? new Map(context.canvasNodes.map((node) => [node.id, node]));
           const reorderSlot = resolveAutoLayoutReorder(
             parentContainer,
             dragRoot,
             event.point,
             initialScope && initialScope.length > 0 ? initialScope : context.canvasNodes,
+            context.layerStates,
+            undefined,
+            reorderNodeById,
           );
           if (reorderSlot && (!session.visualOffsetDrag || reorderSlot.move)) {
+            const reorderLocalDelta = dragRoot.parentId
+              ? worldDeltaToParentLocal(
+                  computeAncestorChainMatrix(dragRoot, reorderNodeById),
+                  { x: dx, y: dy },
+                ) ?? { x: dx, y: dy }
+              : { x: dx, y: dy };
             const ghostRoot: DesignNode = {
               ...dragRoot,
-              x: Math.round((dragRoot.x + dx) * 100) / 100,
-              y: Math.round((dragRoot.y + dy) * 100) / 100,
+              x: Math.round((dragRoot.x + reorderLocalDelta.x) * 100) / 100,
+              y: Math.round((dragRoot.y + reorderLocalDelta.y) * 100) / 100,
             };
             const liveSiblings = buildAutoLayoutReorderPreviewNodes(
               context.document.nodes,
@@ -1187,8 +1199,8 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               if (movedNode.id !== dragRoot.id) {
                 liveById.set(movedNode.id, {
                   ...movedNode,
-                  x: Math.round((movedNode.x + dx) * 100) / 100,
-                  y: Math.round((movedNode.y + dy) * 100) / 100,
+                  x: Math.round((movedNode.x + reorderLocalDelta.x) * 100) / 100,
+                  y: Math.round((movedNode.y + reorderLocalDelta.y) * 100) / 100,
                 });
               }
             }
@@ -1202,12 +1214,21 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 hudLabel: undefined,
                 autoLayoutReorder: {
                   ...session.autoLayoutReorder,
-                  containerBounds: {
+                  containerBounds: getWorldBounds([parentContainer], reorderNodeById) ?? {
                     x: parentContainer.x,
                     y: parentContainer.y,
                     width: parentContainer.width,
                     height: parentContainer.height,
                   },
+                  containerCorners: transformBoxToWorldCorners(
+                    {
+                      x: parentContainer.x,
+                      y: parentContainer.y,
+                      width: parentContainer.width,
+                      height: parentContainer.height,
+                    },
+                    computeNodeWorldMatrix(parentContainer, reorderNodeById),
+                  ),
                   slot: reorderSlot,
                 },
               },
