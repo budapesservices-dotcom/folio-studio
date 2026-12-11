@@ -634,6 +634,9 @@ describe('Unified Snapping Engine — Accuracy', () => {
       artboard: { x: 0, y: 0, width: 1200, height: 900 },
       nodeById,
       layerStates,
+      // Keep the Flex children as layout inputs, but exclude them as competing
+      // general geometry targets so this test isolates fractional Stack gaps.
+      excludeIds: new Set([first.id, second.id]),
       otherNodes: [],
       childrenByParent: buildChildrenByParentIndex(nodes),
       spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
@@ -773,6 +776,9 @@ describe('Unified Snapping Engine — Accuracy', () => {
       artboard: { x: 0, y: 0, width: 1200, height: 900 },
       nodeById,
       layerStates,
+      // The children still define Flex line geometry; exclude only their
+      // independent geometry-snap candidates for this focused fractional-guide test.
+      excludeIds: new Set([a.id, b.id, c.id, d.id]),
       otherNodes: [],
       childrenByParent: buildChildrenByParentIndex(nodes),
       spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
@@ -2128,6 +2134,9 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       artboard: { x: 0, y: 0, width: 1200, height: 900 },
       nodeById,
       layerStates,
+      // Preserve the children for Flex line resolution while keeping their
+      // independent geometry candidates out of this fractional-gap assertion.
+      excludeIds: new Set([a.id, b.id, c.id, d.id]),
       childrenByParent: buildChildrenByParentIndex(nodes),
       spatialIndex: buildSpatialIndexForNodes(nodes, nodeById),
       allNodes: nodes,
