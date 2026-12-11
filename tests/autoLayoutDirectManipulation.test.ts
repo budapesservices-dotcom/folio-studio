@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
-import { applyMatrixToPoint, computeAncestorChainMatrix, computeNodeWorldMatrix, transformBoxToWorldCorners, worldDeltaToParentLocal } from '../src/core/transform';
+import { applyMatrixToPoint, applyMatrixToVector, computeAncestorChainMatrix, computeNodeWorldMatrix, transformBoxToWorldCorners, worldDeltaToParentLocal } from '../src/core/transform';
 import { moveLayer } from '../src/core/document/layers';
 import { getActiveDocument, getActivePage } from '../src/core/document/project';
 import type { DesignNode, FolioDocument, FrameNode, NodeLayoutConfig, RectNode } from '../src/core/document/types';
