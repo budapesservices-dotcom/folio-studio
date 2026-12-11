@@ -280,6 +280,74 @@ function isResizeHierarchyContainer(node: DesignNode): boolean {
     || ('isContainer' in node && node.isContainer === true);
 }
 
+function getResizeAnchorPoint(
+  bounds: { x: number; y: number; width: number; height: number },
+  handle: ResizeHandle,
+  fromCenter: boolean,
+  pivot?: { x: number; y: number } | null,
+  origin?: string,
+): { x: number; y: number } {
+  if (pivot) return pivot;
+  if (origin) return resolveOriginPointInBox(bounds, origin as Parameters<typeof resolveOriginPointInBox>[1]);
+  if (fromCenter) return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  if (handle === 'e') return { x: bounds.x, y: bounds.y + bounds.height / 2 };
+  if (handle === 'w') return { x: bounds.x + bounds.width, y: bounds.y + bounds.height / 2 };
+  if (handle === 'n') return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height };
+  if (handle === 's') return { x: bounds.x + bounds.width / 2, y: bounds.y };
+  if (handle === 'ne') return { x: bounds.x, y: bounds.y + bounds.height };
+  if (handle === 'nw') return { x: bounds.x + bounds.width, y: bounds.y + bounds.height };
+  if (handle === 'sw') return { x: bounds.x + bounds.width, y: bounds.y };
+  return { x: bounds.x, y: bounds.y };
+}
+
+/**
+ * Resizing changes the node's own transform pivot when width/height changes.
+ * Compensate the root's parent-local translation so the fixed resize anchor
+ * remains at exactly the same world point, even under rotated/sheared ancestors.
+ */
+function preserveAffineResizeAnchor(
+  original: DesignNode,
+  resized: DesignNode,
+  handle: ResizeHandle,
+  nodeById: ReadonlyMap<string, DesignNode>,
+  options: {
+    fromCenter: boolean;
+    pivot?: { x: number; y: number } | null;
+    origin?: string;
+  },
+): DesignNode {
+  const originalBounds = getVisualSelectionLocalBounds(original);
+  const resizedBounds = getVisualSelectionLocalBounds(resized);
+  const beforeAnchor = getResizeAnchorPoint(
+    originalBounds,
+    handle,
+    options.fromCenter,
+    options.pivot,
+    options.origin,
+  );
+  const afterAnchor = getResizeAnchorPoint(
+    resizedBounds,
+    handle,
+    options.fromCenter,
+    options.pivot,
+    options.origin,
+  );
+  const beforeWorld = applyMatrixToPoint(computeNodeWorldMatrix(original, nodeById), beforeAnchor);
+  const resizedMap = new Map(nodeById);
+  resizedMap.set(resized.id, resized);
+  const afterWorld = applyMatrixToPoint(computeNodeWorldMatrix(resized, resizedMap), afterAnchor);
+  const correction = worldDeltaToParentLocal(
+    computeAncestorChainMatrix(original, nodeById),
+    { x: beforeWorld.x - afterWorld.x, y: beforeWorld.y - afterWorld.y },
+  );
+  if (!correction) return resized;
+  return {
+    ...resized,
+    x: roundResizeMetric(resized.x + correction.x),
+    y: roundResizeMetric(resized.y + correction.y),
+  };
+}
+
 function buildFrameResizeReflowPreview(
   context: CanvasToolContext,
   session: SelectTransformSession,
@@ -1216,7 +1284,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const localResolvedPivot = affineResize && resolvedPivot && session.resizeWorldToLocal
           ? applyMatrixToPoint(session.resizeWorldToLocal, resolvedPivot)
           : resolvedPivot;
-        const resizedRaw = affineResize && resizeRoot && session.resizeLocalBounds
+        const resizedRawInitial = affineResize && resizeRoot && session.resizeLocalBounds
           ? resizeNodes(
               session.nodes,
               session.resizeLocalBounds,
@@ -1248,6 +1316,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 nodeById,
               },
             );
+        const resizedRaw = affineResize && resizeRoot
+          ? resizedRawInitial.map((node) => node.id === resizeRoot.id
+              ? preserveAffineResizeAnchor(resizeRoot, node, session.handle!, nodeById, {
+                  fromCenter: event.altKey && !resolvedOrigin && !localResolvedPivot,
+                  pivot: localResolvedPivot,
+                  origin: resolvedOrigin,
+                })
+              : node)
+          : resizedRawInitial;
         const affectsWidth = session.handle !== 'n' && session.handle !== 's';
         const affectsHeight = session.handle !== 'e' && session.handle !== 'w';
         const previewNodes = session.uniformScale
