@@ -37,3 +37,4 @@ export {
 export { getNodeWorldGeometry, getWorldBounds } from './snapping/snappingGeometry';
 export { solveTranslationSnap } from './snapping/translationSnapSolver';
 export { solveResizeSnap } from './snapping/resizeSnapSolver';
+export { solveAffineResizeSnap, type AffineResizeSnapInput } from './snapping/affineResizeSnapSolver';
