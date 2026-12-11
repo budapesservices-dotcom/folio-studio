@@ -342,7 +342,11 @@ function buildFrameResizeReflowPreview(
     });
   }
   const solvedById = new Map(workingNodes.map((node) => [node.id, node]));
-  return adjusted.map((node) => solvedById.get(node.id) ?? node);
+  // Affine Frame resize submits only the selected root's local slot geometry.
+  // Return the complete transform scope so pointer-up can compare and commit the
+  // reflowed descendants atomically instead of dropping the preview as a length mismatch.
+  const outputScope = resizedNodes.length < session.nodes.length ? session.nodes : resizedNodes;
+  return outputScope.map((node) => solvedById.get(node.id) ?? node);
 }
 
 function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = false): CanvasToolHandler {
