@@ -1822,6 +1822,32 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             selectedOutline: Boolean(document.querySelector('svg.artboard .canvas-selection-outline')),
             resizeHandles: Array.from(document.querySelectorAll('svg.artboard [data-resize-handle]'))
               .map((element) => element.getAttribute('data-resize-handle')),
+            activeEastHandle: (() => {
+              const element = document.querySelector('svg.artboard [data-resize-handle="e"]');
+              if (!element) return null;
+              const rect = element.getBoundingClientRect();
+              return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+            })(),
+            liveNode: (() => {
+              const id = "e2e-resize-affine-moving";
+              const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
+                .find((item) => item.getAttribute('data-node-id') === id);
+              if (!element) return null;
+              const box = typeof element.getBBox === 'function' ? element.getBBox() : null;
+              return {
+                tag: element.tagName.toLowerCase(),
+                className: element.getAttribute('class'),
+                transform: element.getAttribute('transform'),
+                box: box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null,
+                outer: element.outerHTML.slice(0, 500),
+              };
+            })(),
+            allGuideLines: Array.from(document.querySelectorAll('svg.artboard .canvas-guide'))
+              .map((element) => ({
+                axis: element.getAttribute('data-guide-axis'),
+                kind: element.getAttribute('data-guide-kind'),
+                label: element.parentElement?.querySelector('.canvas-guide-chip')?.textContent?.trim() ?? '',
+              })),
           }))()`),
           (value) => value?.labels?.includes('Grid gap C1 · 1/4') ?? false,
           1800,
