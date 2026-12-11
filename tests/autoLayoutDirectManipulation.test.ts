@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
-import { applyMatrixToPoint, computeNodeWorldMatrix, transformBoxToWorldCorners } from '../src/core/transform';
+import { applyMatrixToPoint, computeAncestorChainMatrix, computeNodeWorldMatrix, transformBoxToWorldCorners, worldDeltaToParentLocal } from '../src/core/transform';
 import { moveLayer } from '../src/core/document/layers';
 import { getActiveDocument, getActivePage } from '../src/core/document/project';
 import type { DesignNode, FolioDocument, FrameNode, NodeLayoutConfig, RectNode } from '../src/core/document/types';
@@ -471,12 +471,10 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     // Live dragged ghost must use the inverse parent transform, not raw world dx/dy.
     const dx = worldTarget.x - worldStart.x;
     const dy = worldTarget.y - worldStart.y;
-    const expectedLocalDelta = applyMatrixToPoint(worldMatrix, { x: dx, y: dy });
-    const inverseOrigin = applyMatrixToPoint(worldMatrix, { x: 0, y: 0 });
-    const localDelta = {
-      x: expectedLocalDelta.x - inverseOrigin.x,
-      y: expectedLocalDelta.y - inverseOrigin.y,
-    };
+    const localDelta = worldDeltaToParentLocal(
+      computeAncestorChainMatrix(first, nodeById),
+      { x: dx, y: dy },
+    )!;
     const previewFirst = moved.previewNodes?.find((node) => node.id === first.id);
     expect(previewFirst?.x).toBeCloseTo(first.x + localDelta.x, 2);
     expect(previewFirst?.y).toBeCloseTo(first.y + localDelta.y, 2);
