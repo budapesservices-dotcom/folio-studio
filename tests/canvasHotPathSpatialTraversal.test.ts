@@ -454,6 +454,7 @@ describe('Canvas hot-path spatial candidate traversal', () => {
     });
     const affineFallback = solveAffineResizeSnap({
       ...commonInput,
+      artboard: { x: -1000, y: -1000, width: 4000, height: 3000 },
       bounds: {
         x: affineMoving.x,
         y: affineMoving.y,
