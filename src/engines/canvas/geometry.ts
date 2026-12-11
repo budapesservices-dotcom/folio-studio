@@ -115,7 +115,7 @@ export function getVisualSelectionBounds(
   // V2.3 transforms and transformed ancestors. The corner overlay uses the same
   // world matrix, so the AABB used by resize snapping/session math must agree.
   const hasWorldTransform = nodes.some((node) =>
-    !isIdentityMatrix(computeNodeWorldMatrix(node, resolvedMap)),
+    hasPersistentTransformInChain(node, resolvedMap) || Math.abs(node.rotation ?? 0) > 1e-6,
   );
   if (!hasWorldTransform) {
     if (nodes.length === 1) return getLocalSelectionBounds(nodes[0]);
