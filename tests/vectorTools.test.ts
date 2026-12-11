@@ -46,7 +46,6 @@ import {
 import {
   applyMatrixToPoint,
   computeNodeWorldMatrix,
-  invertMatrix,
   transformBoxToWorldAABB,
 } from '../src/core/transform';
 import { getBounds } from '../src/engines/canvas/geometry';
