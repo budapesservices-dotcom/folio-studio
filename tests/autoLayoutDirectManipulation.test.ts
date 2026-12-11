@@ -658,6 +658,19 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     expect(framePreview.layout?.padding.left).toBeCloseTo((frame.layout?.padding.left ?? 0) * widthRatio, 2);
     expect(childPreview.width).toBeCloseTo(child.width * widthRatio, 2);
 
+    // The opposite world-space edge must remain fixed despite the node's
+    // center-based transform pivot moving when its width changes.
+    const previewMap = new Map(nodeById);
+    for (const node of preview) previewMap.set(node.id, node);
+    const previewCorners = transformBoxToWorldCorners(
+      { x: framePreview.x, y: framePreview.y, width: framePreview.width, height: framePreview.height },
+      computeNodeWorldMatrix(framePreview, previewMap),
+    );
+    expect(previewCorners[0].x).toBeCloseTo(corners[0].x, 2);
+    expect(previewCorners[0].y).toBeCloseTo(corners[0].y, 2);
+    expect(previewCorners[3].x).toBeCloseTo(corners[3].x, 2);
+    expect(previewCorners[3].y).toBeCloseTo(corners[3].y, 2);
+
     const up = selectTool.onPointerUp(
       makePointer(target),
       { ...ctx, session: moved.session ?? null },
