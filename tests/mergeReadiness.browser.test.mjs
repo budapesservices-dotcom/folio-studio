@@ -1722,29 +1722,27 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         throw new Error(`Timed out waiting for ${description}; last value: ${JSON.stringify(latest)}`);
       };
 
-      const dispatchClick = async (point) => {
-        await browser.send('Input.dispatchMouseEvent', {
-          type: 'mouseMoved', x: point.x, y: point.y, button: 'none', buttons: 0,
-        });
-        await browser.send('Input.dispatchMouseEvent', {
-          type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1,
-        });
-        await browser.send('Input.dispatchMouseEvent', {
-          type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1,
-        });
-      };
-
       const dragEastHandle = async (nodeId, targetWorld) => {
-        const nodeCenter = await browser.evaluate(`((id) => {
-          const node = document.querySelector('svg.artboard [data-node-id="' + CSS.escape(id) + '"]');
-          if (!node) throw new Error('Rendered node not found: ' + id);
-          const rect = node.getBoundingClientRect();
-          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        await browser.evaluate(`((id) => {
+          const row = Array.from(document.querySelectorAll('.layer-row')).find((item) =>
+            (item.getAttribute('title') || '').includes('(' + id + ')'),
+          );
+          if (!row) throw new Error('Layer row not found for resize target: ' + id);
+          row.click();
         })(${JSON.stringify(nodeId)})`);
-        await dispatchClick(nodeCenter);
+        await waitUntil(
+          `Frame ${nodeId} selected in Layers with resize handles`,
+          () => browser.evaluate(`((id) => ({
+            selected: Array.from(document.querySelectorAll('.layer-row.selected')).some((item) =>
+              (item.getAttribute('title') || '').includes('(' + id + ')'),
+            ),
+            eastHandle: Boolean(document.querySelector('svg.artboard [data-resize-handle="e"]')),
+          }))(${JSON.stringify(nodeId)})`),
+          (value) => Boolean(value?.selected && value.eastHandle),
+        );
         const handle = await waitUntil(
           `east resize handle for ${nodeId}`,
-          () => browser.evaluate(`(() => {
+          () => browser.evaluate(`() => {
             const element = document.querySelector('svg.artboard [data-resize-handle="e"]');
             if (!element) return null;
             const rect = element.getBoundingClientRect();
