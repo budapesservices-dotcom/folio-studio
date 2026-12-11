@@ -1264,6 +1264,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
               layerStates: context.layerStates,
               otherNodes: context.otherNodes,
               allNodes: context.canvasNodes,
+              childrenByParent: context.childrenByParent,
               excludeIds: session.ids,
               previousLock: bypassSnap ? null : session.snapLock,
             })
@@ -1286,6 +1287,7 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
                 layerStates: context.layerStates,
                 otherNodes: context.otherNodes,
                 allNodes: context.canvasNodes,
+                childrenByParent: context.childrenByParent,
                 excludeIds: session.ids,
                 previousLock: bypassSnap ? null : session.snapLock,
               });

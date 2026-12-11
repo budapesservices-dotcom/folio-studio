@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createFrameNode, createRectNode } from '../src/core/document/factory';
+import { computeNodeWorldMatrix } from '../src/core/transform';
 import { getEffectiveLayerStates } from '../src/core/document/layers';
 import type { DesignNode } from '../src/core/document/types';
 import { buildChildrenByParentIndex, buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import { hitTestNodesAtPoint } from '../src/engines/canvas/hitTest';
 import { evaluateLayoutFractionalGuidesSnap } from '../src/engines/canvas/snapping/snappingLayoutGuides';
 import { collectExcludedIds } from '../src/engines/canvas/snapping/snappingCandidates';
+import { solveAffineResizeSnap, solveResizeSnap } from '../src/engines/canvas/snappingEngine';
 
 describe('Canvas hot-path spatial candidate traversal', () => {
   it('hit-tests only spatial candidates and preserves paint-order tie breaking', () => {
@@ -256,4 +258,102 @@ describe('Canvas hot-path spatial candidate traversal', () => {
     expect(visitedParents).not.toContain(outsideGrid.id);
     expect(visitedParents.some((id) => id.startsWith('outside-'))).toBe(false);
   });
+
+  it('keeps standard and affine resize on the cached scene indexes without scanning the full scene', () => {
+    const frame: DesignNode = {
+      ...createFrameNode(0, 0, 800, 600),
+      id: 'indexed-resize-frame',
+      layout: {
+        mode: 'none',
+        direction: 'row',
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const grid: DesignNode = {
+      ...createFrameNode(100, 100, 400, 200),
+      id: 'indexed-resize-grid',
+      parentId: frame.id,
+      layout: {
+        mode: 'grid',
+        direction: 'row',
+        gap: 20,
+        columnGap: 20,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    // Grid C1 ends at 290, the 20px gap's quarter point is x=295.
+    const moving: DesignNode = {
+      ...createRectNode(),
+      id: 'indexed-resize-subject',
+      parentId: frame.id,
+      x: 205,
+      y: 150,
+      width: 90.5,
+      height: 40,
+    };
+    const nodes: DesignNode[] = [frame, grid, moving];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const spatialIndex = buildSpatialIndexForNodes(nodes, nodeById);
+    const childrenByParent = buildChildrenByParentIndex(nodes);
+    const layerStates = getEffectiveLayerStates(nodes);
+
+    // A full Map enumeration or fallback subtree scan is a regression on the
+    // pointer-move path. O(1) Map lookups and the prebuilt child index remain valid.
+    const guardedNodeById = new Proxy(nodeById, {
+      get(target, property) {
+        if (property === 'values') {
+          return () => {
+            throw new Error('indexed resize must not enumerate the full node map');
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as ReadonlyMap<string, DesignNode>;
+    const guardedAllNodes = new Proxy(nodes, {
+      get(target, property, receiver) {
+        if (
+          property === Symbol.iterator ||
+          property === 'length' ||
+          (typeof property === 'string' && /^\d+$/.test(property))
+        ) {
+          throw new Error('indexed resize must not scan allNodes');
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    }) as readonly DesignNode[];
+
+    const commonInput = {
+      bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      handle: 'e' as const,
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      movingNodes: [moving],
+      spatialIndex,
+      nodeById: guardedNodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: guardedAllNodes,
+      childrenByParent,
+      canvasUnitsPerPixel: 1,
+    };
+
+    const standard = solveResizeSnap(commonInput);
+    expect(standard.guides.some((guide) =>
+      guide.kind === 'fractional' && guide.label === 'Grid gap C1 · 1/4',
+    )).toBe(true);
+
+    const affine = solveAffineResizeSnap({
+      ...commonInput,
+      resizeRoot: moving,
+      worldMatrix: computeNodeWorldMatrix(moving, nodeById),
+    });
+    expect(affine.guides.some((guide) =>
+      guide.kind === 'fractional' && guide.label === 'Grid gap C1 · 1/4',
+    )).toBe(true);
+  });
+
 });

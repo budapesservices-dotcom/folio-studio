@@ -108,6 +108,7 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
     input.allNodes,
     input.excludeIds,
     false,
+    input.childrenByParent,
   );
   const containerCtx = resolveContainerContext(
     input.movingNodes ?? [input.resizeRoot],
@@ -293,8 +294,12 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
       }
     };
     evaluateLayoutFractionalGuidesSnap({
-      nodes: Array.from(nodeById.values()),
+      // Avoid rebuilding a whole-scene array in the interactive path. Without
+      // both indexes, preserve the compatibility traversal for standalone calls.
+      nodes: input.spatialIndex && input.childrenByParent ? [] : Array.from(nodeById.values()),
       nodeById,
+      childrenByParent: input.childrenByParent,
+      spatialIndex: input.spatialIndex,
       scopeContainerId: layoutScopeContainerId,
       excludedIds,
       layerStates: input.layerStates,

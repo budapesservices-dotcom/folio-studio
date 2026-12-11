@@ -76,6 +76,7 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
     input.allNodes,
     input.excludeIds,
     false,
+    input.childrenByParent,
   );
 
   const containerCtx = resolveContainerContext(
@@ -293,15 +294,22 @@ export function solveResizeSnap(input: ResizeSnapInput): ResizeSnapOutput {
 
   // Frame-local Grid/Flex track and gap fractions use the exact same geometry as translation snapping.
   // During resize only the actively dragged edge is a snap anchor; the opposite edge remains fixed.
-  const layoutSnapNodes = Array.from(geometryNodeById.values());
+  // The interactive Canvas path already owns both indexes. Do not materialize
+  // the complete scene Map on every resize pointer event; standalone callers
+  // without indexes retain the full-list compatibility path.
+  const layoutSnapNodes = input.spatialIndex && input.childrenByParent
+    ? []
+    : Array.from(geometryNodeById.values());
   const layoutScopeContainerId =
     containerCtx.isFrameScope || geometryNodeById.get(containerCtx.id)?.type === 'frame'
       ? containerCtx.id
       : null;
-  if (layoutScopeContainerId && layoutSnapNodes.length > 0) {
+  if (layoutScopeContainerId && (layoutSnapNodes.length > 0 || input.childrenByParent)) {
     evaluateLayoutFractionalGuidesSnap({
       nodes: layoutSnapNodes,
       nodeById: geometryNodeById,
+      childrenByParent: input.childrenByParent,
+      spatialIndex: input.spatialIndex,
       scopeContainerId: layoutScopeContainerId,
       excludedIds,
       layerStates: input.layerStates,

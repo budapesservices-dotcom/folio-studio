@@ -142,6 +142,8 @@ export interface ResizeSnapInput {
   readonly layerStates?: ReadonlyMap<string, EffectiveLayerState> | null;
   readonly otherNodes?: readonly DesignNode[];
   readonly allNodes?: readonly DesignNode[];
+  /** Prebuilt parent-to-child index shared by the active Canvas scene. */
+  readonly childrenByParent?: ReadonlyMap<string, readonly string[]> | null;
   readonly excludeIds?: ReadonlySet<string> | readonly string[];
   readonly previousLock?: SnapLockState | null;
   readonly collectMetrics?: boolean;
