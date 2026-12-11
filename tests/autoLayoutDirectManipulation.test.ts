@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
+import { applyMatrixToPoint, computeNodeWorldMatrix, transformBoxToWorldCorners } from '../src/core/transform';
 import { moveLayer } from '../src/core/document/layers';
 import { getActiveDocument, getActivePage } from '../src/core/document/project';
 import type { DesignNode, FolioDocument, FrameNode, NodeLayoutConfig, RectNode } from '../src/core/document/types';
@@ -379,6 +380,106 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
       { x: 220, y: 150 },
       ['n2', 'n3', 'n4', 'n1'],
     );
+  });
+
+  it('keeps Flex drag-to-reorder slots, escape margin, drag preview, and indicator attached to a scaled + rotated Frame', () => {
+    const container = makeFrame(
+      'transformed-row',
+      60,
+      60,
+      440,
+      160,
+      makeFlexLayout({ direction: 'row', gap: 16 }),
+      { scaleX: 1.75, scaleY: 0.65, rotation: 17, transformOrigin: 'top-left' },
+    );
+    const card1 = makeChild('transformed-card-1', container.id, 90, 60);
+    const card2 = makeChild('transformed-card-2', container.id, 90, 60);
+    const card3 = makeChild('transformed-card-3', container.id, 90, 60);
+    const nodes = computeAutoLayoutNodes([container, card1, card2, card3]);
+    const box = nodes.find((node) => node.id === container.id)!;
+    const first = nodes.find((node) => node.id === card1.id)!;
+    const third = nodes.find((node) => node.id === card3.id)!;
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const worldMatrix = computeNodeWorldMatrix(box, nodeById);
+
+    // The pointer coordinates are world-space, while the layout solver owns Frame-local slots.
+    const localStart = { x: first.x + 20, y: first.y + 20 };
+    const localTarget = { x: third.x + third.width - 10, y: third.y + 25 };
+    const worldStart = applyMatrixToPoint(worldMatrix, localStart);
+    const worldTarget = applyMatrixToPoint(worldMatrix, localTarget);
+
+    const localSlot = resolveAutoLayoutReorder(box, first, localTarget, nodes)!;
+    const transformedSlot = resolveAutoLayoutReorder(
+      box,
+      first,
+      worldTarget,
+      nodes,
+      undefined,
+      undefined,
+      nodeById,
+    )!;
+    expect(transformedSlot.visualSlotIndex).toBe(localSlot.visualSlotIndex);
+    expect(transformedSlot.hudText).toBe('Move to #3');
+    const expectedLineStart = applyMatrixToPoint(worldMatrix, {
+      x: localSlot.indicatorLine.x1,
+      y: localSlot.indicatorLine.y1,
+    });
+    const expectedLineEnd = applyMatrixToPoint(worldMatrix, {
+      x: localSlot.indicatorLine.x2,
+      y: localSlot.indicatorLine.y2,
+    });
+    expect(transformedSlot.indicatorLine.x1).toBeCloseTo(expectedLineStart.x, 3);
+    expect(transformedSlot.indicatorLine.y1).toBeCloseTo(expectedLineStart.y, 3);
+    expect(transformedSlot.indicatorLine.x2).toBeCloseTo(expectedLineEnd.x, 3);
+    expect(transformedSlot.indicatorLine.y2).toBeCloseTo(expectedLineEnd.y, 3);
+
+    // The 28px world escape threshold must not become 28 unscaled layout units.
+    const escapedLocal = { x: box.x + box.width + 35, y: box.y + box.height / 2 };
+    const escapedWorld = applyMatrixToPoint(worldMatrix, escapedLocal);
+    expect(resolveAutoLayoutReorder(box, first, escapedWorld, nodes, undefined, undefined, nodeById)).toBeNull();
+
+    const ctx = makeToolContext(nodes, {
+      selectedNodeIds: [first.id],
+      selectedNodes: [first],
+      staticNodeById: nodeById,
+    });
+    const down = selectTool.onPointerDown(
+      makePointer(worldStart, { targetNodeId: first.id }),
+      ctx,
+    );
+    expect(down.session?.kind).toBe('select-transform');
+
+    const moved = selectTool.onPointerMove(
+      makePointer(worldTarget),
+      { ...ctx, session: down.session ?? null },
+    );
+    const overlay = selectTool.renderOverlay({ ...ctx, session: moved.session ?? null });
+    expect(overlay?.kind).toBe('autolayout-reorder');
+    if (overlay?.kind === 'autolayout-reorder') {
+      expect(overlay.slot.visualSlotIndex).toBe(2);
+      expect(overlay.containerCorners).toHaveLength(4);
+      const expectedCorners = transformBoxToWorldCorners(
+        { x: box.x, y: box.y, width: box.width, height: box.height },
+        worldMatrix,
+      );
+      overlay.containerCorners!.forEach((point, index) => {
+        expect(point.x).toBeCloseTo(expectedCorners[index].x, 3);
+        expect(point.y).toBeCloseTo(expectedCorners[index].y, 3);
+      });
+    }
+
+    // Live dragged ghost must use the inverse parent transform, not raw world dx/dy.
+    const dx = worldTarget.x - worldStart.x;
+    const dy = worldTarget.y - worldStart.y;
+    const expectedLocalDelta = applyMatrixToPoint(worldMatrix, { x: dx, y: dy });
+    const inverseOrigin = applyMatrixToPoint(worldMatrix, { x: 0, y: 0 });
+    const localDelta = {
+      x: expectedLocalDelta.x - inverseOrigin.x,
+      y: expectedLocalDelta.y - inverseOrigin.y,
+    };
+    const previewFirst = moved.previewNodes?.find((node) => node.id === first.id);
+    expect(previewFirst?.x).toBeCloseTo(first.x + localDelta.x, 2);
+    expect(previewFirst?.y).toBeCloseTo(first.y + localDelta.y, 2);
   });
 
   it('returns null when Drag-to-Reorder escapes beyond 28px margin, and reports no-op when hovering original slot', () => {
