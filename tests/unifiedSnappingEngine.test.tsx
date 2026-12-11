@@ -8,7 +8,7 @@ import {
   createVectorPathNode,
 } from '../src/core/document/factory';
 import { getEffectiveLayerStates } from '../src/core/document/layers';
-import { applyMatrixToPoint, applyMatrixToVector, computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
+import { applyMatrixToPoint, applyMatrixToVector, computeNodeStaticMatrix, computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
 import type { DesignNode, GroupNode, PathNode } from '../src/core/document/types';
 import { buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import { collectExcludedIds, resolveContainerContext } from '../src/engines/canvas/snapping/snappingCandidates';
@@ -1781,7 +1781,11 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
       rotation: 32,
     };
     const targetX = frame.x + frame.width / 4;
-    const moving = makeRect('rotated-freeform-snap-child', targetX + 2, 170, 30, 30, {
+    const rotatedChildOrigin = applyMatrixToPoint(computeNodeStaticMatrix(frame), {
+      x: targetX + 2,
+      y: 170,
+    });
+    const moving = makeRect('rotated-freeform-snap-child', rotatedChildOrigin.x, rotatedChildOrigin.y, 30, 30, {
       parentId: frame.id,
       layoutChild: { position: 'absolute' },
     });
@@ -1835,7 +1839,11 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
         padding: { top: 20, right: 20, bottom: 20, left: 20 },
       },
     };
-    const moving = makeRect('shear-padding-child', frame.x + 22, frame.y + 70, 70, 40, {
+    const paddingChildOrigin = applyMatrixToPoint(computeNodeStaticMatrix(frame), {
+      x: frame.x + 22,
+      y: frame.y + 63,
+    });
+    const moving = makeRect('shear-padding-child', paddingChildOrigin.x, paddingChildOrigin.y, 70, 40, {
       parentId: frame.id,
       layoutChild: { position: 'absolute' },
     });
@@ -1883,7 +1891,11 @@ describe('Unified Snapping Engine — Effortless Horizontal, Vertical, and 2D Ce
     };
     const contentWidth = frame.width - 40;
     const targetLeft = frame.x + 20 + (contentWidth - 70) / 2;
-    const moving = makeRect('shear-mirror-child', targetLeft + 2, frame.y + 50, 70, 40, {
+    const mirrorChildOrigin = applyMatrixToPoint(computeNodeStaticMatrix(frame), {
+      x: targetLeft + 2,
+      y: frame.y + 50,
+    });
+    const moving = makeRect('shear-mirror-child', mirrorChildOrigin.x, mirrorChildOrigin.y, 70, 40, {
       parentId: frame.id,
       layoutChild: { position: 'absolute' },
     });
