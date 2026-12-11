@@ -1519,6 +1519,148 @@ describe('Unified Snapping Engine — Affine resize layout priority', () => {
   });
 });
 
+
+describe('Unified Snapping Engine — Resize indexed / compatibility parity', () => {
+  it('returns identical standard Resize corrections, locks, and guides with or without scene indexes', () => {
+    const frame = {
+      ...createFrameNode(0, 0, 800, 600),
+      id: 'resize-parity-frame',
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const grid = {
+      ...createFrameNode(100, 100, 400, 200),
+      id: 'resize-parity-grid',
+      parentId: frame.id,
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        columnGap: 20,
+        rowGap: 16,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const moving = makeRect('resize-parity-moving', 205, 150, 90.5, 40, {
+      parentId: frame.id,
+    });
+    const nodes = [frame, grid, moving];
+    const { spatialIndex, nodeById, layerStates, childrenByParent } = buildSceneIndex(nodes);
+    const common = {
+      bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      handle: 'e' as const,
+      dx: 0,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 1200, height: 900 },
+      movingNodes: [moving],
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    };
+
+    const indexed = solveResizeSnap({
+      ...common,
+      spatialIndex,
+      childrenByParent,
+    });
+    const compatibility = solveResizeSnap(common);
+
+    expect(indexed.dx).toBeCloseTo(compatibility.dx, 6);
+    expect(indexed.dy).toBeCloseTo(compatibility.dy, 6);
+    expect(indexed.guides).toEqual(compatibility.guides);
+    expect(indexed.nextLock).toEqual(compatibility.nextLock);
+    expect(indexed.guides.some((guide) =>
+      guide.kind === 'fractional' &&
+      guide.label === 'Grid gap C1 · 1/4',
+    )).toBe(true);
+  });
+
+  it('returns identical Affine Resize corrections, locks, and diagonal guides with or without scene indexes', () => {
+    const outer = {
+      ...createFrameNode(720, 80, 600, 420),
+      id: 'affine-resize-parity-outer',
+      rotation: 14,
+      scaleX: 1.1,
+      scaleY: 0.9,
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const grid = {
+      ...createFrameNode(120, 110, 360, 220),
+      id: 'affine-resize-parity-grid',
+      parentId: outer.id,
+      layoutChild: { position: 'absolute' as const },
+      layout: {
+        mode: 'grid' as const,
+        direction: 'row' as const,
+        gap: 20,
+        columnGap: 20,
+        rowGap: 20,
+        gridColumns: 2,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const moving = {
+      ...createFrameNode(220, 150, 68, 50),
+      id: 'affine-resize-parity-moving',
+      parentId: outer.id,
+      layoutChild: { position: 'absolute' as const },
+      layout: {
+        mode: 'none' as const,
+        direction: 'row' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    };
+    const nodes: DesignNode[] = [outer, grid, moving];
+    const { spatialIndex, nodeById, layerStates, childrenByParent } = buildSceneIndex(nodes);
+    const worldMatrix = computeNodeWorldMatrix(moving, nodeById);
+    const common = {
+      bounds: { x: moving.x, y: moving.y, width: moving.width, height: moving.height },
+      handle: 'e' as const,
+      dx: 7,
+      dy: 0,
+      artboard: { x: 0, y: 0, width: 2400, height: 1400 },
+      resizeRoot: moving,
+      worldMatrix,
+      movingNodes: [moving],
+      nodeById,
+      layerStates,
+      otherNodes: nodes,
+      allNodes: nodes,
+      canvasUnitsPerPixel: 1,
+    };
+
+    const indexed = solveAffineResizeSnap({
+      ...common,
+      spatialIndex,
+      childrenByParent,
+    });
+    const compatibility = solveAffineResizeSnap(common);
+
+    expect(indexed.dx).toBeCloseTo(compatibility.dx, 6);
+    expect(indexed.dy).toBeCloseTo(compatibility.dy, 6);
+    expect(indexed.guides).toEqual(compatibility.guides);
+    expect(indexed.nextLock).toEqual(compatibility.nextLock);
+    expect(indexed.guides.some((guide) =>
+      guide.kind === 'fractional' &&
+      guide.label === 'Grid gap C1 · 1/4' &&
+      guide.axis === 'diagonal',
+    )).toBe(true);
+  });
+});
+
 describe('Unified Snapping Engine — Overlay Rendering & Cleanup', () => {
   it('renders axial, diagonal, vertex marker, and spacing guides with non-scaling stroke and pointer-events none, and cleans up without DOM leaks', () => {
     const guides: SnapGuide[] = [
