@@ -18,6 +18,7 @@ export function collectExcludedIds(
   allNodes: readonly DesignNode[] | undefined,
   explicitExclude: ReadonlySet<string> | readonly string[] | undefined,
   includeSelfAsTargets: boolean,
+  childrenByParent?: ReadonlyMap<string, readonly string[]> | null,
 ): Set<string> {
   const excluded = new Set<string>();
   if (explicitExclude) {
@@ -28,18 +29,37 @@ export function collectExcludedIds(
   for (let i = 0; i < movingNodes.length; i += 1) {
     excluded.add(movingNodes[i].id);
   }
+  if (excluded.size === 0) return excluded;
 
-  // Expand all descendants of moving nodes so dragging a group/frame never self-snaps to its children.
+  // The scene builds this adjacency index once per committed hierarchy revision.
+  // Expanding from the exclusion roots visits only their descendants (O(subtree)),
+  // rather than scanning every document node and walking its ancestor chain on
+  // every pointer-move event. Use the exclusion set itself as the visited set so
+  // overlapping roots and malformed hierarchy cycles cannot enqueue IDs twice.
+  if (childrenByParent) {
+    const pendingIds = Array.from(excluded);
+    while (pendingIds.length > 0) {
+      const parentId = pendingIds.pop()!;
+      const childIds = childrenByParent.get(parentId);
+      if (!childIds) continue;
+      for (let i = 0; i < childIds.length; i += 1) {
+        const childId = childIds[i];
+        if (excluded.has(childId)) continue;
+        excluded.add(childId);
+        pendingIds.push(childId);
+      }
+    }
+    return excluded;
+  }
+
+  // Compatibility fallback for callers without the scene hierarchy index.
   const sourcePool: Iterable<DesignNode> | null = allNodes
     ? allNodes
     : nodeById
       ? nodeById.values()
       : otherNodes ?? null;
+  if (!sourcePool) return excluded;
 
-  if (!sourcePool || excluded.size === 0) return excluded;
-
-  // Build parent -> children adjacency only for nodes whose parentId might be relevant.
-  // Single pass using ancestor chain walk when nodeById is available (O(N * depth), zero extra arrays).
   if (nodeById) {
     const checkList = allNodes ?? otherNodes;
     if (checkList) {
@@ -58,8 +78,7 @@ export function collectExcludedIds(
         }
       }
     } else {
-      // Only check moving nodes' direct children via nodeById if we didn't get a list,
-      // and for safety iterate nodeById only if small or if any moving node is a container/group.
+      // Only check nodes if a moved container can own descendants.
       const hasContainer = movingNodes.some((n) => n.type === 'group' || n.type === 'frame');
       if (hasContainer) {
         for (const node of nodeById.values()) {

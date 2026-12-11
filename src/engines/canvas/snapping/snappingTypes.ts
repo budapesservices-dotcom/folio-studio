@@ -104,7 +104,7 @@ export interface TranslationSnapInput {
   readonly otherNodes?: readonly DesignNode[];
   /** Optional full document node list used to expand moving group descendants when nodeById is partial. */
   readonly allNodes?: readonly DesignNode[];
-  /** Prebuilt parent-to-child index, avoiding a full document scan for Frame-local guides. */
+  /** Prebuilt parent-to-child ID index for descendant exclusion and Frame-local guides; built per scene revision. */
   readonly childrenByParent?: ReadonlyMap<string, readonly string[]> | null;
   /** Explicit IDs to exclude in addition to movingNodes + descendants. */
   readonly excludeIds?: ReadonlySet<string> | readonly string[];

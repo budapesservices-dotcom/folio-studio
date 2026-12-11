@@ -5,6 +5,7 @@ import type { DesignNode } from '../src/core/document/types';
 import { buildChildrenByParentIndex, buildSpatialIndexForNodes } from '../src/engines/canvas/canvasHelpers';
 import { hitTestNodesAtPoint } from '../src/engines/canvas/hitTest';
 import { evaluateLayoutFractionalGuidesSnap } from '../src/engines/canvas/snapping/snappingLayoutGuides';
+import { collectExcludedIds } from '../src/engines/canvas/snapping/snappingCandidates';
 
 describe('Canvas hot-path spatial candidate traversal', () => {
   it('hit-tests only spatial candidates and preserves paint-order tie breaking', () => {
@@ -39,6 +40,115 @@ describe('Canvas hot-path spatial candidate traversal', () => {
 
     expect(hit).toBe(front.id);
     expect(renderArrayReads).toBe(0);
+  });
+
+  it('expands moved and explicitly excluded subtrees through the cached child index only', () => {
+    const movingRoot = { ...createFrameNode(), id: 'moving-root' };
+    const nestedFrame = { ...createFrameNode(), id: 'nested-frame', parentId: movingRoot.id };
+    const nestedGroup = { ...createFrameNode(), id: 'nested-group', parentId: nestedFrame.id };
+    const nestedLeaf: DesignNode = { ...createRectNode(), id: 'nested-leaf', parentId: nestedGroup.id };
+    const explicitRoot = { ...createFrameNode(), id: 'explicit-root' };
+    const explicitLeaf: DesignNode = { ...createRectNode(), id: 'explicit-leaf', parentId: explicitRoot.id };
+    const unrelatedRoot = { ...createFrameNode(), id: 'unrelated-root' };
+    const unrelatedLeaf: DesignNode = { ...createRectNode(), id: 'unrelated-leaf', parentId: unrelatedRoot.id };
+    const nodes: DesignNode[] = [
+      movingRoot, nestedFrame, nestedGroup, nestedLeaf,
+      explicitRoot, explicitLeaf, unrelatedRoot, unrelatedLeaf,
+    ];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const childIndex = new Map(buildChildrenByParentIndex(nodes));
+    const visitedParents: string[] = [];
+    const originalGet = childIndex.get.bind(childIndex);
+    childIndex.get = ((id: string) => {
+      visitedParents.push(id);
+      return originalGet(id);
+    }) as typeof childIndex.get;
+
+    // Supplying allNodes remains supported by the public API, but the indexed
+    // path must not read or iterate it at all during an interactive drag.
+    const guardedAllNodes = new Proxy(nodes, {
+      get(target, property, receiver) {
+        if (
+          property === Symbol.iterator ||
+          property === 'length' ||
+          (typeof property === 'string' && /^\\d+$/.test(property))
+        ) {
+          throw new Error('indexed exclusion must not scan allNodes');
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    }) as readonly DesignNode[];
+
+    const excluded = collectExcludedIds(
+      [movingRoot],
+      nodeById,
+      nodes,
+      guardedAllNodes,
+      new Set([explicitRoot.id]),
+      false,
+      childIndex,
+    );
+
+    expect([...excluded].sort()).toEqual([
+      'explicit-leaf',
+      'explicit-root',
+      'moving-root',
+      'nested-frame',
+      'nested-group',
+      'nested-leaf',
+    ]);
+    expect(visitedParents).toContain(movingRoot.id);
+    expect(visitedParents).toContain(nestedFrame.id);
+    expect(visitedParents).toContain(nestedGroup.id);
+    expect(visitedParents).toContain(explicitRoot.id);
+    expect(visitedParents).not.toContain(unrelatedRoot.id);
+    expect(visitedParents).not.toContain(unrelatedLeaf.id);
+  });
+
+  it('handles overlapping moving roots and cyclic child-index data without duplicate traversal', () => {
+    const root: DesignNode = { ...createFrameNode(), id: 'cycle-root' };
+    const child: DesignNode = { ...createFrameNode(), id: 'cycle-child', parentId: root.id };
+    const leaf: DesignNode = { ...createRectNode(), id: 'cycle-leaf', parentId: child.id };
+    const nodeById = new Map([[root.id, root], [child.id, child], [leaf.id, leaf]]);
+    const childIndex = new Map<string, readonly string[]>([
+      [root.id, [child.id]],
+      [child.id, [root.id, leaf.id]],
+      [leaf.id, [child.id]],
+    ]);
+    const visitedParents: string[] = [];
+    const originalGet = childIndex.get.bind(childIndex);
+    childIndex.get = ((id: string) => {
+      visitedParents.push(id);
+      return originalGet(id);
+    }) as typeof childIndex.get;
+
+    const excluded = collectExcludedIds(
+      [root, child],
+      nodeById,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      childIndex,
+    );
+
+    expect(excluded).toEqual(new Set([root.id, child.id, leaf.id]));
+    expect(visitedParents.filter((id) => id === root.id)).toHaveLength(1);
+    expect(visitedParents.filter((id) => id === child.id)).toHaveLength(1);
+    expect(visitedParents.filter((id) => id === leaf.id)).toHaveLength(1);
+  });
+
+  it('preserves the legacy subtree expansion when no child index is supplied', () => {
+    const root: DesignNode = { ...createFrameNode(), id: 'legacy-root' };
+    const child: DesignNode = { ...createFrameNode(), id: 'legacy-child', parentId: root.id };
+    const leaf: DesignNode = { ...createRectNode(), id: 'legacy-leaf', parentId: child.id };
+    const outside: DesignNode = { ...createRectNode(), id: 'legacy-outside' };
+    const nodes = [root, child, leaf, outside];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+
+    const excluded = collectExcludedIds([root], nodeById, nodes, nodes, undefined, false);
+
+    expect(excluded).toEqual(new Set([root.id, child.id, leaf.id]));
   });
 
   it('uses nearby spatial containers and hydrates only their direct children for Frame-local guides', () => {

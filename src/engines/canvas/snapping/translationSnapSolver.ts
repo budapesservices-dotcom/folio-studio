@@ -127,6 +127,7 @@ export function solveTranslationSnap(input: TranslationSnapInput): TranslationSn
     input.allNodes,
     input.excludeIds,
     Boolean(input.includeSelfAsTargets),
+    input.childrenByParent,
   );
 
   const containerCtx = resolveContainerContext(
