@@ -7,6 +7,7 @@ import {
   alignNodes,
   distributeNodes,
   getBounds,
+  getVisualSelectionBounds,
   getVisualSelectionCorners,
   resizeNodes,
   snapTranslation,
@@ -64,6 +65,24 @@ describe('Canvas geometry engine', () => {
     expect(Math.abs(actual[1].y - actual[0].y)).toBeGreaterThan(1);
     expect(Math.abs(actual[3].x - actual[0].x)).toBeGreaterThan(1);
     expect(getVisualSelectionCorners([parent, child], nodeById)).toBeNull();
+  });
+
+  it('computes world AABBs for ordinary rotated nodes so resize snapping shares the affine overlay bounds', () => {
+    const node = {
+      ...createFrameNode(0),
+      id: 'rotated-selection',
+      x: 20,
+      y: 30,
+      width: 100,
+      height: 50,
+      rotation: 90,
+    };
+    expect(getVisualSelectionBounds([node])).toEqual({
+      x: 45,
+      y: 5,
+      width: 50,
+      height: 100,
+    });
   });
 
   it('resizes in parent-local coordinates without re-applying the transformed ancestor inverse', () => {
