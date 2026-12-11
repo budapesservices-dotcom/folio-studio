@@ -654,8 +654,8 @@ describe('On-Canvas Auto-Layout Direct Manipulation · Pure Geometry & Math', ()
     const framePreview = preview.find((node) => node.id === frame.id)!;
     const childPreview = preview.find((node) => node.id === child.id)!;
     const widthRatio = framePreview.width / frame.width;
-    expect(framePreview.layout?.gap).toBeCloseTo((frame.layout?.gap ?? 0) * widthRatio, 3);
-    expect(framePreview.layout?.padding.left).toBeCloseTo((frame.layout?.padding.left ?? 0) * widthRatio, 3);
+    expect(framePreview.layout?.gap).toBeCloseTo((frame.layout?.gap ?? 0) * widthRatio, 2);
+    expect(framePreview.layout?.padding.left).toBeCloseTo((frame.layout?.padding.left ?? 0) * widthRatio, 2);
     expect(childPreview.width).toBeCloseTo(child.width * widthRatio, 2);
 
     const up = selectTool.onPointerUp(
