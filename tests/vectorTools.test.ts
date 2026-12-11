@@ -4,6 +4,7 @@ import {
   createInitialProject,
   createLineNode,
   createPolygonNode,
+  createRectNode,
   createStarNode,
   createVectorPathNode,
 } from '../src/core/document/factory';
@@ -42,7 +43,13 @@ import {
   type CanvasToolContext,
   type CanvasToolPointerInput,
 } from '../src/engines/canvas/tools/types';
-import { computeNodeWorldMatrix, transformBoxToWorldAABB } from '../src/core/transform';
+import {
+  applyMatrixToPoint,
+  applyMatrixToVector,
+  computeNodeWorldMatrix,
+  invertMatrix,
+  transformBoxToWorldAABB,
+} from '../src/core/transform';
 import { getBounds } from '../src/engines/canvas/geometry';
 
 function makeDoc(nodes: DesignNode[]): FolioDocument {
@@ -396,6 +403,239 @@ describe('Interactive Figma & Illustrator Tool Handlers', () => {
     );
     expect(finished.createNodes).toHaveLength(1);
     expect((finished.createNodes![0] as PathNode).points.some((p) => p.handleIn || p.handleOut)).toBe(true);
+  });
+
+  it('moves vector anchors through the full nested Frame transform, including ancestor shear', () => {
+    const outer = {
+      ...createFrameNode(0),
+      id: 'vector-outer',
+      x: 80,
+      y: 60,
+      width: 620,
+      height: 460,
+      scaleX: 1.8,
+      scaleY: 0.62,
+    };
+    const inner = {
+      ...createFrameNode(0),
+      id: 'vector-inner',
+      parentId: outer.id,
+      x: 70,
+      y: 45,
+      width: 420,
+      height: 320,
+      rotation: 31,
+    };
+    const path = {
+      ...createPolygonNode(35, 28, 120, 90, 4),
+      id: 'transformed-anchor-path',
+      parentId: inner.id,
+    };
+    const nodes = [outer, inner, path] as DesignNode[];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const world = computeNodeWorldMatrix(path, nodeById);
+    const anchor = path.points[0];
+    const start = applyMatrixToPoint(world, {
+      x: path.x + anchor.x,
+      y: path.y + anchor.y,
+    });
+    const delta = { x: 27, y: -16 };
+    const direct = getStudioTool('direct-selection');
+    const down = direct.onPointerDown(
+      makePointer({
+        point: start,
+        anchorHit: { nodeId: path.id, pointIndex: 0, part: 'anchor' },
+      }),
+      makeContext(nodes, [path.id]),
+    );
+    const moved = direct.onPointerMove(
+      makePointer({ point: { x: start.x + delta.x, y: start.y + delta.y } }),
+      makeContext(nodes, [path.id], { session: down.session ?? null }),
+    );
+    const preview = moved.previewNodes?.[0] as PathNode | undefined;
+    expect(preview).toBeDefined();
+
+    const inverseWorld = invertMatrix(world)!;
+    const expectedLocalDelta = applyMatrixToVector(inverseWorld, delta);
+    const afterNodes = [outer, inner, preview!] as DesignNode[];
+    const afterWorld = computeNodeWorldMatrix(preview!, new Map(afterNodes.map((node) => [node.id, node])));
+    const movedAnchor = preview!.points[0];
+    const movedWorld = applyMatrixToPoint(afterWorld, {
+      x: preview!.x + movedAnchor.x,
+      y: preview!.y + movedAnchor.y,
+    });
+    expect(movedWorld.x).toBeCloseTo(start.x + delta.x, 2);
+    expect(movedWorld.y).toBeCloseTo(start.y + delta.y, 2);
+    expect(movedAnchor.x - anchor.x - expectedLocalDelta.x).toBeCloseTo(0, 2);
+    expect(movedAnchor.y - anchor.y - expectedLocalDelta.y).toBeCloseTo(0, 2);
+
+    const unchangedBefore = applyMatrixToPoint(world, {
+      x: path.x + path.points[1].x,
+      y: path.y + path.points[1].y,
+    });
+    const unchangedAfter = applyMatrixToPoint(afterWorld, {
+      x: preview!.x + preview!.points[1].x,
+      y: preview!.y + preview!.points[1].y,
+    });
+    expect(unchangedAfter.x).toBeCloseTo(unchangedBefore.x, 2);
+    expect(unchangedAfter.y).toBeCloseTo(unchangedBefore.y, 2);
+  });
+
+  it('edits Bezier handles at the pointer location through nested rotated and scaled Frames', () => {
+    const outer = {
+      ...createFrameNode(0),
+      id: 'bezier-outer',
+      x: 40,
+      y: 55,
+      width: 600,
+      height: 420,
+      scaleX: 1.6,
+      scaleY: 0.7,
+    };
+    const inner = {
+      ...createFrameNode(0),
+      id: 'bezier-inner',
+      parentId: outer.id,
+      x: 65,
+      y: 45,
+      width: 400,
+      height: 300,
+      rotation: -24,
+    };
+    const path: PathNode = {
+      ...createPolygonNode(30, 35, 120, 90, 4),
+      id: 'transformed-bezier-path',
+      parentId: inner.id,
+      closed: false,
+      points: [
+        { id: 'a', x: 12, y: 18, handleOut: { x: 42, y: 12 }, pointType: 'smooth' },
+        { id: 'b', x: 108, y: 72, handleIn: { x: 78, y: 78 }, pointType: 'smooth' },
+      ],
+    };
+    const nodes = [outer, inner, path] as DesignNode[];
+    const world = computeNodeWorldMatrix(path, new Map(nodes.map((node) => [node.id, node])));
+    const handle = path.points[0].handleOut!;
+    const start = applyMatrixToPoint(world, {
+      x: path.x + handle.x,
+      y: path.y + handle.y,
+    });
+    const delta = { x: -19, y: 23 };
+    const direct = getStudioTool('direct-selection');
+    const down = direct.onPointerDown(
+      makePointer({
+        point: start,
+        anchorHit: { nodeId: path.id, pointIndex: 0, part: 'handle-out' },
+      }),
+      makeContext(nodes, [path.id]),
+    );
+    const moved = direct.onPointerMove(
+      makePointer({ point: { x: start.x + delta.x, y: start.y + delta.y } }),
+      makeContext(nodes, [path.id], { session: down.session ?? null }),
+    );
+    const preview = moved.previewNodes?.[0] as PathNode | undefined;
+    expect(preview).toBeDefined();
+    const afterWorld = computeNodeWorldMatrix(
+      preview!,
+      new Map([outer, inner, preview!].map((node) => [node.id, node])),
+    );
+    const movedHandle = preview!.points[0].handleOut!;
+    const movedWorld = applyMatrixToPoint(afterWorld, {
+      x: preview!.x + movedHandle.x,
+      y: preview!.y + movedHandle.y,
+    });
+    expect(movedWorld.x).toBeCloseTo(start.x + delta.x, 2);
+    expect(movedWorld.y).toBeCloseTo(start.y + delta.y, 2);
+  });
+
+  it('maps all shape and vector smart handles through the complete ancestor transform', () => {
+    const outer = {
+      ...createFrameNode(0),
+      id: 'smart-outer',
+      x: 40,
+      y: 30,
+      width: 700,
+      height: 500,
+      scaleX: 1.7,
+      scaleY: 0.6,
+    };
+    const inner = {
+      ...createFrameNode(0),
+      id: 'smart-inner',
+      parentId: outer.id,
+      x: 50,
+      y: 40,
+      width: 560,
+      height: 390,
+      rotation: 28,
+    };
+    const rect = {
+      ...createRectNode(0),
+      id: 'smart-radius-rect',
+      parentId: inner.id,
+      x: 20,
+      y: 25,
+      width: 100,
+      height: 80,
+    };
+    const path = {
+      ...createPolygonNode(150, 25, 100, 100, 4),
+      id: 'smart-path-corner',
+      parentId: inner.id,
+    };
+    const star = {
+      ...createStarNode(320, 25, 100, 100, 5, 0.5),
+      id: 'smart-star',
+      parentId: inner.id,
+    };
+    const nodes = [outer, inner, rect, path, star] as DesignNode[];
+    const direct = getStudioTool('direct-selection');
+
+    const rectWorld = computeNodeWorldMatrix(rect, new Map(nodes.map((node) => [node.id, node])));
+    const rectPointer = applyMatrixToPoint(rectWorld, {
+      x: rect.x + rect.width - 10,
+      y: rect.y + rect.height - 8,
+    });
+    const rectDown = direct.onPointerDown(
+      makePointer({ point: rectPointer, smartHandleHit: { kind: 'corner-radius', nodeId: rect.id, corner: 'se' } }),
+      makeContext(nodes, [rect.id]),
+    );
+    const rectMove = direct.onPointerMove(
+      makePointer({ point: rectPointer }),
+      makeContext(nodes, [rect.id], { session: rectDown.session ?? null }),
+    );
+    expect((rectMove.previewNodes?.[0] as typeof rect).style.radius).toBe(10);
+
+    const pathPoint = path.points[0];
+    const pathWorld = computeNodeWorldMatrix(path, new Map(nodes.map((node) => [node.id, node])));
+    const pathPointer = applyMatrixToPoint(pathWorld, {
+      x: path.x + pathPoint.x + 13,
+      y: path.y + pathPoint.y,
+    });
+    const pathDown = direct.onPointerDown(
+      makePointer({ point: pathPointer, smartHandleHit: { kind: 'path-corner-radius', nodeId: path.id, pointIndex: 0 } }),
+      makeContext(nodes, [path.id]),
+    );
+    const pathMove = direct.onPointerMove(
+      makePointer({ point: pathPointer }),
+      makeContext(nodes, [path.id], { session: pathDown.session ?? null }),
+    );
+    expect((pathMove.previewNodes?.[0] as PathNode).points[0].cornerRadius).toBe(13);
+
+    const starWorld = computeNodeWorldMatrix(star, new Map(nodes.map((node) => [node.id, node])));
+    const starPointer = applyMatrixToPoint(starWorld, {
+      x: star.x + star.width / 2 + 20,
+      y: star.y + star.height / 2,
+    });
+    const starDown = direct.onPointerDown(
+      makePointer({ point: starPointer, smartHandleHit: { kind: 'star-inner', nodeId: star.id } }),
+      makeContext(nodes, [star.id]),
+    );
+    const starMove = direct.onPointerMove(
+      makePointer({ point: starPointer }),
+      makeContext(nodes, [star.id], { session: starDown.session ?? null }),
+    );
+    expect((starMove.previewNodes?.[0] as PathNode).shapeMeta?.kind).toBe('star');
+    expect(((starMove.previewNodes?.[0] as PathNode).shapeMeta as { innerRatio: number }).innerRatio).toBeCloseTo(0.4, 2);
   });
 
   it('edits vector anchor points directly with Direct Selection (A) and scales proportionally with Scale (K)', () => {
