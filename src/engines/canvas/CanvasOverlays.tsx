@@ -957,35 +957,7 @@ export function CanvasInteractiveOverlays({
           />
         )}
 
-      {!isAutoLayoutDirectActive && showSelectionBox && effectiveSelectionBounds && (() => {
-        const single = selectedNodes.length === 1 ? selectedNodes[0] : null;
-        const usesShapeContourOnly = Boolean(
-          single && (
-            single.type === 'ellipse' ||
-            single.type === 'path' ||
-            ((single.type === 'rect' || single.type === 'frame' || single.type === 'image') &&
-              Boolean(
-                (single.style.radius ?? 0) > 0 ||
-                (single.style.cornerRadii &&
-                  (single.style.cornerRadii.topLeft > 0 ||
-                    single.style.cornerRadii.topRight > 0 ||
-                    single.style.cornerRadii.bottomRight > 0 ||
-                    single.style.cornerRadii.bottomLeft > 0)),
-              ))
-          ),
-        );
-        return (
-          <SelectionOverlay
-            bounds={effectiveSelectionBounds}
-            corners={effectiveSelectionCorners}
-            canResize={canResize && (toolId === 'select' || toolId === 'direct-selection' || toolId === 'scale')}
-            canRotate={canResize && toolId === 'select'}
-            isScaleTool={toolId === 'scale'}
-            hideBoundingRect={usesShapeContourOnly}
-            invZoom={invZoom}
-          />
-        );
-      })()}
+
 
       {/* On-Canvas Smart Handles: Corner Radius Knobs (Rect/Frame) */}
       {!isAutoLayoutDirectActive &&
@@ -1027,6 +999,36 @@ export function CanvasInteractiveOverlays({
             </g>
           );
         })()}
+
+      {!isAutoLayoutDirectActive && showSelectionBox && effectiveSelectionBounds && (() => {
+        const single = selectedNodes.length === 1 ? selectedNodes[0] : null;
+        const usesShapeContourOnly = Boolean(
+          single && (
+            single.type === 'ellipse' ||
+            single.type === 'path' ||
+            ((single.type === 'rect' || single.type === 'frame' || single.type === 'image') &&
+              Boolean(
+                (single.style.radius ?? 0) > 0 ||
+                (single.style.cornerRadii &&
+                  (single.style.cornerRadii.topLeft > 0 ||
+                    single.style.cornerRadii.topRight > 0 ||
+                    single.style.cornerRadii.bottomRight > 0 ||
+                    single.style.cornerRadii.bottomLeft > 0)),
+              ))
+          ),
+        );
+        return (
+          <SelectionOverlay
+            bounds={effectiveSelectionBounds}
+            corners={effectiveSelectionCorners}
+            canResize={canResize && (toolId === 'select' || toolId === 'direct-selection' || toolId === 'scale')}
+            canRotate={canResize && toolId === 'select'}
+            isScaleTool={toolId === 'scale'}
+            hideBoundingRect={usesShapeContourOnly}
+            invZoom={invZoom}
+          />
+        );
+      })()}
 
       {/* On-Canvas Smart Handles: Per-Vertex Corner Radius Knobs for ALL Vector Paths (Triangle, Polygon, Star, Pen, Boolean) */}
       {!isAutoLayoutDirectActive &&
