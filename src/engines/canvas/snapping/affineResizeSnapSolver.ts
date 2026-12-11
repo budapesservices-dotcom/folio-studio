@@ -17,7 +17,6 @@ import {
   FRACTION_SPECS,
   GUIDE_OVERHANG_PX,
   PRIORITY_ALIGNMENT,
-  PRIORITY_CENTER,
   PRIORITY_FRACTIONAL,
   PRIORITY_GEOMETRY,
   isBetterAxisCandidate,
@@ -244,7 +243,10 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
     ] as const) {
       addLine(
         `resize-affine:object:x:${node.id}:${name}`,
-        name === 'center' ? PRIORITY_CENTER : PRIORITY_ALIGNMENT,
+        // Object-bounds centers are ordinary alignment targets during resize.
+        // Keep their Center marker for the UI, but do not let them outrank explicit
+        // Frame-local fractional Grid/Flex guides in the active layout scope.
+        PRIORITY_ALIGNMENT,
         'alignment',
         { x, y: Math.min(activeRawWorld.y, box.y) - overhang },
         { x, y: Math.max(activeRawWorld.y, box.y + box.height) + overhang },
@@ -258,7 +260,10 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
     ] as const) {
       addLine(
         `resize-affine:object:y:${node.id}:${name}`,
-        name === 'center' ? PRIORITY_CENTER : PRIORITY_ALIGNMENT,
+        // Object-bounds centers are ordinary alignment targets during resize.
+        // Keep their Center marker for the UI, but do not let them outrank explicit
+        // Frame-local fractional Grid/Flex guides in the active layout scope.
+        PRIORITY_ALIGNMENT,
         'alignment',
         { x: Math.min(activeRawWorld.x, box.x) - overhang, y },
         { x: Math.max(activeRawWorld.x, box.x + box.width) + overhang, y },
