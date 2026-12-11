@@ -802,7 +802,15 @@ function createSelectTool(id: CanvasToolId, exactLayer: boolean, uniformScale = 
         const affineNeedsLocalResize = Boolean(
           affineWorldMatrix &&
           affineWorldToLocal &&
-          (Math.abs(affineWorldMatrix[1]) > 1e-5 || Math.abs(affineWorldMatrix[2]) > 1e-5),
+          (
+            // Rotation/shear needs local-axis resizing; negative diagonal bases
+            // also need it because a local east/south handle may be on the
+            // opposite world-AABB side after a mirror or 180° transform.
+            Math.abs(affineWorldMatrix[1]) > 1e-5 ||
+            Math.abs(affineWorldMatrix[2]) > 1e-5 ||
+            affineWorldMatrix[0] < -1e-5 ||
+            affineWorldMatrix[3] < -1e-5
+          ),
         );
         const resizeLocalBounds = affineNeedsLocalResize && affineResizeRoot
           ? getVisualSelectionLocalBounds(affineResizeRoot)
