@@ -16,6 +16,7 @@ import {
   resolveNodePivot,
   resolveOriginPointInBox,
   transformBoxToWorldAABB,
+  transformBoxToWorldCorners,
   worldDeltaToParentLocal,
   worldPointToLocal,
   type ReferenceOriginInput,
@@ -138,6 +139,26 @@ export function getVisualSelectionBounds(
     width: roundGeom(Math.max(1, maxX - minX)),
     height: roundGeom(Math.max(1, maxY - minY)),
   };
+}
+
+/**
+ * Returns the exact world-space quadrilateral for a single selected node.
+ * Unlike its AABB, these corners retain the node's orientation and affine
+ * parent transform (including non-uniform-scale × rotation shear).
+ */
+export function getVisualSelectionCorners(
+  nodes: readonly DesignNode[],
+  nodeById?: ReadonlyMap<string, DesignNode>,
+): readonly [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }, { x: number; y: number }] | null {
+  if (nodes.length !== 1) return null;
+  const node = nodes[0];
+  const resolvedMap: ReadonlyMap<string, DesignNode> =
+    nodeById ?? new Map([[node.id, node]]);
+  const localBounds = getLocalSelectionBounds(node);
+  return transformBoxToWorldCorners(
+    { x: localBounds.x, y: localBounds.y, width: localBounds.width, height: localBounds.height },
+    computeNodeWorldMatrix(node, resolvedMap),
+  );
 }
 
 export function snapTranslation(
