@@ -10,7 +10,6 @@ import {
   FRACTION_SPECS,
   PRIORITY_CENTER,
   PRIORITY_FRACTIONAL,
-  PRIORITY_SPACING,
   roundSnapValue,
   type ConsiderCoupledFn,
   type SnapGuide,
@@ -255,7 +254,7 @@ export function evaluateFrameLocalGuidesSnap({
     emit(
       `frame-local:${frame.id}:padding:left`,
       'mirror-padding',
-      PRIORITY_SPACING,
+      PRIORITY_FRACTIONAL + 0.25,
       `Padding ${Math.round(padLeft)}`,
       content.left - movedBounds.left,
       0,
@@ -274,7 +273,7 @@ export function evaluateFrameLocalGuidesSnap({
     emit(
       `frame-local:${frame.id}:padding:right`,
       'mirror-padding',
-      PRIORITY_SPACING,
+      PRIORITY_FRACTIONAL + 0.25,
       `Padding ${Math.round(padRight)}`,
       content.right - movedBounds.right,
       0,
@@ -293,7 +292,7 @@ export function evaluateFrameLocalGuidesSnap({
     emit(
       `frame-local:${frame.id}:padding:top`,
       'mirror-padding',
-      PRIORITY_SPACING,
+      PRIORITY_FRACTIONAL + 0.25,
       `Padding ${Math.round(padTop)}`,
       0,
       content.top - movedBounds.top,
@@ -312,7 +311,7 @@ export function evaluateFrameLocalGuidesSnap({
     emit(
       `frame-local:${frame.id}:padding:bottom`,
       'mirror-padding',
-      PRIORITY_SPACING,
+      PRIORITY_FRACTIONAL + 0.25,
       `Padding ${Math.round(padBottom)}`,
       0,
       content.bottom - movedBounds.bottom,
