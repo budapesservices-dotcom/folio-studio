@@ -42,6 +42,8 @@ jobs:
 
       - name: Run test suite
         run: npm test
+      - name: Resize snapping performance telemetry (1.5k, 5k, 10k objects)
+        run: npm run benchmark:snapping
 
       - name: Build FOLIO Studio
         run: npm run build
