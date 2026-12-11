@@ -179,7 +179,7 @@ export function solveAffineResizeSnap(input: AffineResizeSnapInput): ResizeSnapO
       priority,
       guide: {
         axis,
-        position: roundSnapValue(a.x * normal.x + a.y * normal.y),
+        position: roundSnapValue(isVertical ? a.x : isHorizontal ? a.y : a.x * normal.x + a.y * normal.y),
         x1: roundSnapValue(a.x),
         y1: roundSnapValue(a.y),
         x2: roundSnapValue(b.x),
