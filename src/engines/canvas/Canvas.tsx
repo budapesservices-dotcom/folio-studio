@@ -1142,6 +1142,12 @@ export function Canvas({
             data-breakpoint={activeBreakpoint}
             data-renderer={gpuHybridActive ? 'gpu-hybrid' : 'svg-dom'}
             data-height-mode={pageHeightMetrics.mode}
+            data-tool-session-kind={toolSession?.kind ?? 'idle'}
+            data-tool-session-mode={toolSession?.kind === 'select-transform' ? toolSession.mode : undefined}
+            data-tool-session-node-ids={toolSession?.kind === 'select-transform' ? toolSession.ids.join(',') : undefined}
+            data-preview-node-ids={previewNodes?.map((node) => node.id).join(',') ?? ''}
+            data-guide-count={guides.length}
+            data-pointer-captured={capturedPointerRef.current ? 'true' : 'false'}
             style={{ cursor: effectiveCursor }}
             viewBox={'0 0 ' + effectiveDocWidth + ' ' + effectiveDocHeight}
             role="application"
