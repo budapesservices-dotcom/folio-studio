@@ -343,8 +343,10 @@ function preserveAffineResizeAnchor(
   if (!correction) return resized;
   return {
     ...resized,
-    x: roundResizeMetric(resized.x + correction.x),
-    y: roundResizeMetric(resized.y + correction.y),
+    // Keep sub-cent precision here: ancestor scale can amplify a 0.01 local
+    // rounding step into a visible world-space anchor jump.
+    x: Math.round((resized.x + correction.x) * 10000) / 10000,
+    y: Math.round((resized.y + correction.y) * 10000) / 10000,
   };
 }
 
