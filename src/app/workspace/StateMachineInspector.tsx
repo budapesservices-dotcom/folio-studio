@@ -93,6 +93,13 @@ function resolveRigAimBone(rig: RigDefinition | undefined): RigDefinition['bones
   return [...rig.bones].reverse().find((bone) => bone.joint.type === 'hinge' || bone.joint.type === 'free');
 }
 
+function resolveRigFollowBone(rig: RigDefinition | undefined): RigDefinition['bones'][number] | undefined {
+  if (!rig?.bones.length) return undefined;
+  const leaf = resolveRigLeafBone(rig);
+  if (leaf && leaf.joint.type !== 'fixed') return leaf;
+  return [...rig.bones].reverse().find((bone) => bone.joint.type !== 'fixed');
+}
+
 const INTERRUPTION_OPTIONS: readonly { value: StateTransitionInterruptionPolicy; label: string }[] = [
   { value: 'none', label: 'None (Wait)' },
   { value: 'source-only', label: 'Source State Only' },
@@ -750,7 +757,7 @@ export function StateMachineInspector({
                         onChange={(event) => patchConstraint({ endEffectorBoneId: event.currentTarget.value })}
                         disabled={!selectedRig}
                       >
-                        {(selectedRig?.bones ?? []).map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
+                        {followBones.map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
                       </select>
                     </label>
                     <div class="sm-field-row">
@@ -955,9 +962,10 @@ export function StateMachineInspector({
             </div>
             <button type="button" class="mt-btn sm-btn-compact" data-testid="sm-add-follow-constraint"
               disabled={rigs.length === 0 || machine.parameters.filter((p) => p.type === 'number').length < 2 ||
-                (machine.followConstraints?.length ?? 0) >= 16 || !resolveRigLeafBone(rigs[0])}
+                (machine.followConstraints?.length ?? 0) >= 16 || !resolveRigFollowBone(rigs[0])}
               onClick={() => {
-                const rig = rigs[0], bone = resolveRigLeafBone(rig);
+                const rig = rigs.find((candidate) => resolveRigFollowBone(candidate));
+                const bone = resolveRigFollowBone(rig);
                 const parameters = machine.parameters.filter(
                   (p): p is Extract<StateMachineParameter, { type: 'number' }> => p.type === 'number',
                 );
@@ -977,6 +985,7 @@ export function StateMachineInspector({
             <div class="sm-ik-constraint-list">
               {(machine.followConstraints ?? []).map((constraint) => {
                 const selectedRig = rigs.find((rig) => rig.id === constraint.rigId);
+                const followBones = (selectedRig?.bones ?? []).filter((bone) => bone.joint.type !== 'fixed');
                 const parameters = machine.parameters.filter(
                   (p): p is Extract<StateMachineParameter, { type: 'number' }> => p.type === 'number',
                 );
@@ -997,7 +1006,7 @@ export function StateMachineInspector({
                       <select class="sm-select" aria-label={`Follow rig ${constraint.name}`} value={constraint.rigId}
                         onChange={(event) => {
                           const rig = rigs.find((item) => item.id === event.currentTarget.value);
-                          const bone = resolveRigLeafBone(rig);
+                          const bone = resolveRigFollowBone(rig);
                           patch({ rigId: event.currentTarget.value, ...(bone ? { boneId: bone.id } : {}) });
                         }}>
                         {rigs.map((rig) => <option value={rig.id} key={rig.id}>{rig.name}</option>)}
@@ -1043,6 +1052,26 @@ export function StateMachineInspector({
                           onChange={(event) => {
                             const value = Number.parseInt(event.currentTarget.value, 10);
                             if (Number.isFinite(value)) patch({ maxIterations: Math.max(1, Math.min(128, value)) });
+                          }} />
+                      </label>
+                    </div>
+                    <div class="sm-field-row">
+                      <label class="sm-field">
+                        <span class="sm-field-label">Tolerance (px)</span>
+                        <input type="number" class="sm-input sm-input-num" min={0.0001} max={10000} step={0.1}
+                          aria-label={`Follow tolerance ${constraint.name}`} value={constraint.tolerancePx ?? 0.5}
+                          onChange={(event) => {
+                            const value = Number.parseFloat(event.currentTarget.value);
+                            if (Number.isFinite(value)) patch({ tolerancePx: Math.max(0.0001, Math.min(10000, value)) });
+                          }} />
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Damping</span>
+                        <input type="number" class="sm-input sm-input-num" min={0.05} max={1} step={0.05}
+                          aria-label={`Follow damping ${constraint.name}`} value={constraint.damping ?? 0.85}
+                          onChange={(event) => {
+                            const value = Number.parseFloat(event.currentTarget.value);
+                            if (Number.isFinite(value)) patch({ damping: Math.max(0.05, Math.min(1, value)) });
                           }} />
                       </label>
                     </div>
