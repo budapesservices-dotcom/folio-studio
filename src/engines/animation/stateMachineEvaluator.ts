@@ -40,6 +40,7 @@ import { solveRigIk } from '../rig/ikSolver';
 import { resolveBlend2DWeights } from './blendSpace2D';
 import {
   evaluateDocumentRigsFk,
+  evaluateRigFk,
   scopeBoneId,
   scopeNodeId,
   scopeRigId,
@@ -186,18 +187,55 @@ function resolveStateMachineOutputBlendMode(
 }
 
 /**
- * Applies machine-level procedural IK after all state/transition/Blend Space poses
- * have been sampled and blended, but before the document's canonical FK pass.
- * Every constraint reuses the same Native CCD solver as the IK authoring tool.
+ * State Machine rig constraints run after state/transition/Blend Space blending
+ * and before canonical final FK. Order is IK → Follow → Aim.
  */
-function applyStateMachineIkConstraints(
+function hasActiveStateMachineRigConstraints(machine: AnimationStateMachine): boolean {
+  return Boolean(
+    machine.ikConstraints?.some((constraint) => constraint.enabled !== false && (constraint.weight ?? 1) > 0) ||
+    machine.followConstraints?.some((constraint) => constraint.enabled !== false && (constraint.weight ?? 1) > 0) ||
+    machine.aimConstraints?.some((constraint) => constraint.enabled !== false && (constraint.weight ?? 1) > 0)
+  );
+}
+
+function normalizeConstraintAngle(degrees: number): number {
+  const normalized = ((degrees + 180) % 360 + 360) % 360 - 180;
+  return normalized <= -180 ? 180 : normalized;
+}
+
+function applyWeightedRigSolve(
+  target: DocumentRigPoseInput,
+  rigId: string,
+  current: Readonly<RigPoseMap>,
+  solved: Readonly<RigPoseMap>,
+  chainBoneIds: readonly string[],
+  weight: number,
+): void {
+  if (weight >= 1) {
+    target[rigId] = solved as RigPoseMap;
+    return;
+  }
+  const blended: RigPoseMap = { ...current };
+  for (const boneId of chainBoneIds) {
+    blended[boneId] = interpolateBonePose(
+      current[boneId] ?? EMPTY_BONE_POSE,
+      solved[boneId] ?? EMPTY_BONE_POSE,
+      weight,
+    );
+  }
+  target[rigId] = blended;
+}
+
+function applyStateMachineRigConstraints(
   machine: AnimationStateMachine,
   rigs: readonly RigDefinition[] | undefined,
   sourcePoses: Readonly<DocumentRigPoseInput>,
   parameters: Readonly<Record<string, boolean | number>>,
 ): DocumentRigPoseInput {
-  const constraints = machine.ikConstraints;
-  if (!constraints?.some((constraint) => constraint.enabled !== false) || !rigs?.length) {
+  const ikConstraints = machine.ikConstraints ?? [];
+  const followConstraints = machine.followConstraints ?? [];
+  const aimConstraints = machine.aimConstraints ?? [];
+  if (!hasActiveStateMachineRigConstraints(machine) || !rigs?.length) {
     return sourcePoses as DocumentRigPoseInput;
   }
 
@@ -208,7 +246,7 @@ function applyStateMachineIkConstraints(
   }
 
   const parameterById = new Map(machine.parameters.map((parameter) => [parameter.id, parameter]));
-  for (const constraint of constraints) {
+  for (const constraint of ikConstraints) {
     if (constraint.enabled === false || (constraint.weight ?? 1) <= 0) continue;
     const rig = rigById.get(constraint.rigId);
     if (!rig) continue;
@@ -232,20 +270,73 @@ function applyStateMachineIkConstraints(
     });
     if (!solved.valid) continue;
 
+    applyWeightedRigSolve(
+      result, rig.id, currentRigPoses, solved.poses, solved.chainBoneIds,
+      Math.min(1, Math.max(0, constraint.weight ?? 1)),
+    );
+  }
+
+  for (const constraint of followConstraints) {
+    if (constraint.enabled === false || (constraint.weight ?? 1) <= 0) continue;
+    const rig = rigById.get(constraint.rigId);
+    if (!rig) continue;
+    const parameterX = parameterById.get(constraint.targetXParameterId);
+    const parameterY = parameterById.get(constraint.targetYParameterId);
+    if (parameterX?.type !== 'number' || parameterY?.type !== 'number') continue;
+    const rawX = parameters[constraint.targetXParameterId];
+    const rawY = parameters[constraint.targetYParameterId];
+    const targetX = typeof rawX === 'number' && Number.isFinite(rawX) ? rawX : parameterX.defaultValue;
+    const targetY = typeof rawY === 'number' && Number.isFinite(rawY) ? rawY : parameterY.defaultValue;
+    const currentRigPoses = result[rig.id] ?? {};
+    const solved = solveRigIk(rig, {
+      endEffectorBoneId: constraint.boneId,
+      target: { x: targetX, y: targetY },
+      initialPoses: currentRigPoses,
+      chainLength: 1,
+      ...(constraint.maxIterations !== undefined ? { maxIterations: constraint.maxIterations } : {}),
+      ...(constraint.tolerancePx !== undefined ? { tolerancePx: constraint.tolerancePx } : {}),
+      ...(constraint.damping !== undefined ? { damping: constraint.damping } : {}),
+    });
+    if (!solved.valid) continue;
+    applyWeightedRigSolve(
+      result, rig.id, currentRigPoses, solved.poses, solved.chainBoneIds,
+      Math.min(1, Math.max(0, constraint.weight ?? 1)),
+    );
+  }
+
+  for (const constraint of aimConstraints) {
+    if (constraint.enabled === false || (constraint.weight ?? 1) <= 0) continue;
+    const rig = rigById.get(constraint.rigId);
+    if (!rig) continue;
+    const bone = rig.bones.find((candidate) => candidate.id === constraint.boneId);
+    if (!bone || (bone.joint.type !== 'hinge' && bone.joint.type !== 'free')) continue;
+    const parameterX = parameterById.get(constraint.targetXParameterId);
+    const parameterY = parameterById.get(constraint.targetYParameterId);
+    if (parameterX?.type !== 'number' || parameterY?.type !== 'number') continue;
+    const rawX = parameters[constraint.targetXParameterId];
+    const rawY = parameters[constraint.targetYParameterId];
+    const targetX = typeof rawX === 'number' && Number.isFinite(rawX) ? rawX : parameterX.defaultValue;
+    const targetY = typeof rawY === 'number' && Number.isFinite(rawY) ? rawY : parameterY.defaultValue;
+    const currentRigPoses = result[rig.id] ?? {};
+    const evaluated = evaluateRigFk(rig, currentRigPoses);
+    const boneState = evaluated.valid ? evaluated.bonesById[constraint.boneId] : undefined;
+    if (!boneState) continue;
+    const dx = targetX - boneState.headX;
+    const dy = targetY - boneState.headY;
+    if (dx * dx + dy * dy <= 1e-10) continue;
+    const desiredWorldAngle = Math.atan2(dy, dx) * 180 / Math.PI + (constraint.offsetDeg ?? 0);
+    const delta = normalizeConstraintAngle(desiredWorldAngle - boneState.worldRotationDeg);
     const weight = Math.min(1, Math.max(0, constraint.weight ?? 1));
-    if (weight >= 1) {
-      result[rig.id] = solved.poses;
-      continue;
-    }
-    const blendedRigPoses: RigPoseMap = { ...currentRigPoses };
-    for (const boneId of solved.chainBoneIds) {
-      blendedRigPoses[boneId] = interpolateBonePose(
-        currentRigPoses[boneId] ?? EMPTY_BONE_POSE,
-        solved.poses[boneId] ?? EMPTY_BONE_POSE,
-        weight,
-      );
-    }
-    result[rig.id] = blendedRigPoses;
+    if (Math.abs(delta) <= 1e-8 || weight <= 0) continue;
+    const currentBonePose = currentRigPoses[constraint.boneId] ?? EMPTY_BONE_POSE;
+    const localRotation = boneState.clampedLocalPose.rotationDeg;
+    result[rig.id] = {
+      ...currentRigPoses,
+      [constraint.boneId]: {
+        ...currentBonePose,
+        rotationDeg: localRotation + delta * weight,
+      },
+    };
   }
 
   return result;
@@ -642,7 +733,7 @@ function resolveCurrentRuntimePoses(
     : runtimeState.parameters;
   return {
     ...snapshot,
-    bonePoses: applyStateMachineIkConstraints(machine, rigs, snapshot.bonePoses, parameters),
+    bonePoses: applyStateMachineRigConstraints(machine, rigs, snapshot.bonePoses, parameters),
   };
 }
 
@@ -762,7 +853,7 @@ export function evaluateStateMachineOnDocument(
     if (
       activeClip &&
       outputBlendMode === 'override' &&
-      !machine.ikConstraints?.some((constraint) => constraint.enabled !== false)
+      !hasActiveStateMachineRigConstraints(machine)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -794,7 +885,7 @@ export function evaluateStateMachineOnDocument(
 
   // Blended cross-fade / empty / exited path: blend BonePose in joint space BEFORE calling FK once
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
-  const effectiveRigPoses = applyStateMachineIkConstraints(
+  const effectiveRigPoses = applyStateMachineRigConstraints(
     machine,
     document.rigs,
     mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
@@ -904,7 +995,7 @@ export function evaluateStateMachineOnComponentInstance(
     if (
       activeClip &&
       outputBlendMode === 'override' &&
-      !machine.ikConstraints?.some((constraint) => constraint.enabled !== false)
+      !hasActiveStateMachineRigConstraints(machine)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -940,7 +1031,7 @@ export function evaluateStateMachineOnComponentInstance(
 
   // Cross-fade / empty / exited path: single pre-FK pass + instance scoping
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
-  const effectiveRigPoses = applyStateMachineIkConstraints(
+  const effectiveRigPoses = applyStateMachineRigConstraints(
     machine,
     component.document.rigs,
     mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
