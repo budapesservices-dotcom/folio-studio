@@ -263,6 +263,47 @@ export function cleanupStateMachinesForClips(
 }
 
 /**
+ * Prunes Animation Layer Bone Mask references after a document rig or bone changes.
+ * An empty mask remains an explicit mask (no rig influence), never an implicit "all bones" mask.
+ * When pageId is supplied, only Page-scoped machines owned by that Page are touched.
+ */
+export function cleanupStateMachinesForRigReferences(
+  stateMachines: readonly AnimationStateMachine[] | undefined,
+  validRigs: readonly { id: string; bones: readonly { id: string }[] }[] | undefined,
+  now: string,
+  pageId?: string,
+): AnimationStateMachine[] | undefined {
+  if (!stateMachines || stateMachines.length === 0) return stateMachines ? [] : undefined;
+  const validBonesByRigId = new Map(
+    (validRigs ?? []).map((rig) => [rig.id, new Set(rig.bones.map((bone) => bone.id))] as const),
+  );
+  let anyChanged = false;
+  const next = stateMachines.map((machine) => {
+    if ((pageId !== undefined && machine.pageId !== pageId) || !machine.layer?.boneMask) return machine;
+    const nextMask: Record<string, string[]> = {};
+    let maskChanged = false;
+    for (const [rigId, boneIds] of Object.entries(machine.layer.boneMask)) {
+      const validBoneIds = validBonesByRigId.get(rigId);
+      if (!validBoneIds) {
+        maskChanged = true;
+        continue;
+      }
+      const filteredBoneIds = boneIds.filter((boneId) => validBoneIds.has(boneId));
+      if (filteredBoneIds.length !== boneIds.length) maskChanged = true;
+      nextMask[rigId] = filteredBoneIds;
+    }
+    if (!maskChanged) return machine;
+    anyChanged = true;
+    return {
+      ...machine,
+      layer: { ...machine.layer, boneMask: nextMask },
+      updatedAt: now,
+    };
+  });
+  return anyChanged ? next : (stateMachines as AnimationStateMachine[]);
+}
+
+/**
  * Normalizes component-master state machines so every machine carries `pageId: 'component-master'`.
  */
 export function normalizeStateMachinesForComponentMaster(
