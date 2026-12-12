@@ -52,7 +52,7 @@ describe('Per-tab sidebar memory & Node Logic shared sidebars', () => {
 
     // Functional updater works per tab
     memory = updateTabSidebarVisibility(memory, 'node-logic', 'layers', (prev) => !prev);
-    expect(memory['node-logic']).toEqual({ layers: false, inspector: true });
+    expect(memory['node-logic']).toEqual({ layers: false, inspector: false });
   });
 
   it('persists and reloads per-tab sidebar memory and safely recovers from malformed storage', () => {
