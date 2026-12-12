@@ -197,8 +197,11 @@ function resolveStateMachineLayerWeight(
 
   const parameter = machine.parameters.find((candidate) => candidate.id === parameterId);
   if (!parameter) return baseWeight;
-  const rawValue = parameters[parameterId] ?? parameter.defaultValue;
-  if (parameter.type === 'boolean') return baseWeight * (rawValue === true ? 1 : 0);
+  const rawValue = parameters[parameterId];
+  if (parameter.type === 'boolean') {
+    const booleanValue = typeof rawValue === 'boolean' ? rawValue : parameter.defaultValue;
+    return baseWeight * (booleanValue ? 1 : 0);
+  }
   if (parameter.type !== 'number') return baseWeight;
 
   const value = typeof rawValue === 'number' && Number.isFinite(rawValue)
