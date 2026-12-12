@@ -483,23 +483,46 @@ describe('Native 1D Blend State', () => {
     expect(additiveEvaluation.poses[fixture.node.id]?.x).toBeCloseTo(187.5, 5);
   });
 
-  it('executes Additive State mode in the exported Live Preview runtime', () => {
+  it('executes Additive State mode in the exported Live Preview runtime over the canonical base rotation', () => {
     const fixture = createBlendFixture();
+    const node = { ...fixture.node, rotation: 30 };
+    const document = { ...fixture.document, nodes: [node] };
+    const page = { ...fixture.page, document };
+    const additiveClips: AnimationClip[] = [fixture.slow, fixture.fast].map((clip) => ({
+      ...clip,
+      tracks: [
+        ...clip.tracks,
+        {
+          id: `${clip.id}-rotation`,
+          targetNodeId: node.id,
+          property: 'rotation',
+          keyframes: [
+            { id: `${clip.id}-rotation-0`, timeMs: 0, value: 60, easing: 'linear' },
+            { id: `${clip.id}-rotation-end`, timeMs: clip.durationMs, value: 60, easing: 'linear' },
+          ],
+        },
+      ],
+    }));
     const additiveMachine: AnimationStateMachine = {
       ...fixture.machine,
       states: fixture.machine.states.map((state) => ({ ...state, blendMode: 'additive' })),
     };
-    const project = { ...fixture.project, stateMachines: [additiveMachine] };
-    const payload = compilePageStateMachinesPayload(project, fixture.page);
+    const project = {
+      ...fixture.project,
+      pages: fixture.project.pages.map((candidate) => candidate.id === page.id ? page : candidate),
+      animations: additiveClips,
+      stateMachines: [additiveMachine],
+    };
+    const payload = compilePageStateMachinesPayload(project, page);
     expect(payload[0]?.states[0]?.blendMode).toBe('additive');
 
-    const script = buildLivePreviewStateMachineScript(project, fixture.page);
+    const script = buildLivePreviewStateMachineScript(project, page);
     expect(script).toContain('convertPoseToAdditiveDelta');
     expect(script).toContain('activeBlendMode');
     const style: Record<string, string> = {};
     const element = {
       style,
-      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      getAttribute: (name: string) => name === 'data-folio-id' ? node.id : null,
       querySelector: () => null,
     };
     const mockDocument = {
@@ -524,8 +547,10 @@ describe('Native 1D Blend State', () => {
       getSnapshots: () => Array<{ activeBlendMode: string }>;
     };
     expect(api.getSnapshots()[0]?.activeBlendMode).toBe('additive');
+    expect(style.transform).toContain('rotate(60deg)');
     expect(api.setParameter(additiveMachine.id, 'param-speed', 10)).toBe(true);
     expect(style.transform).toContain('translate(100px, 0px)');
+    expect(style.transform).toContain('rotate(60deg)');
   });
 
   it('recovers an invalid state blend mode to the legacy Override default', () => {

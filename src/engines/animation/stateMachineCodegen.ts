@@ -955,7 +955,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      ${v} additive = resolveInstanceBlendMode(inst) === "additive";`,
     `${indent}      ${v} dx = p.x !== undefined ? (additive ? p.x : (base ? p.x - base.x : 0)) : 0;`,
     `${indent}      ${v} dy = p.y !== undefined ? (additive ? p.y : (base ? p.y - base.y : 0)) : 0;`,
-    `${indent}      ${v} rot = p.rotation !== undefined ? p.rotation : 0;`,
+    `${indent}      ${v} rot = p.rotation !== undefined ? (additive && base ? base.rotation + p.rotation : p.rotation) : (base ? base.rotation : 0);`,
     `${indent}      ${v} sc = p.scale !== undefined ? p.scale : 1;`,
     `${indent}      if (p.x !== undefined || p.y !== undefined || p.rotation !== undefined || p.scale !== undefined) {`,
     `${indent}        ${v} parts${isTs ? ': string[]' : ''} = [];`,
