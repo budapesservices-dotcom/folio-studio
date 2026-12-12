@@ -1350,7 +1350,7 @@ describe('Native 2D Blend Space', () => {
     expect((recovered.project as typeof rawProject).stateMachines?.[0]).toEqual(machine);
   });
 
-  it('recovers malformed Aim and Follow constraint values without discarding the State Machine', () => {
+  it('recovers malformed IK, Aim, and Follow constraint values without discarding the State Machine', () => {
     const fixture = createBlendFixture();
     const machine = {
       ...fixture.machine,
@@ -1359,6 +1359,20 @@ describe('Native 2D Blend Space', () => {
         { id: 'point-target-x', name: 'Point Target X', type: 'number', defaultValue: 40 },
         { id: 'point-target-y', name: 'Point Target Y', type: 'number', defaultValue: 80 },
       ],
+      ikConstraints: [{
+        id: 'ik-recover',
+        name: 'IK Recover',
+        rigId: 'rig-recover',
+        endEffectorBoneId: 'bone-end-effector',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        chainLength: 999,
+        maxIterations: 999,
+        tolerancePx: 0.00000001,
+        damping: 5,
+        weight: -1,
+      }],
       aimConstraints: [{
         id: 'aim-recover',
         name: 'Aim Recover',
@@ -1390,6 +1404,10 @@ describe('Native 2D Blend Space', () => {
     const restored = recoveredProject.stateMachines?.[0];
     expect(recovered.report.recovered).toBe(true);
     expect(restored?.states).toHaveLength(machine.states.length);
+    expect(restored?.ikConstraints?.[0]?.maxIterations).toBe(128);
+    expect(restored?.ikConstraints?.[0]?.tolerancePx).toBe(0.0001);
+    expect(restored?.ikConstraints?.[0]?.damping).toBe(1);
+    expect(restored?.ikConstraints?.[0]?.weight).toBe(0);
     expect(restored?.aimConstraints?.[0]?.offsetDeg).toBe(3600);
     expect(restored?.aimConstraints?.[0]?.weight).toBe(1);
     expect(restored?.followConstraints?.[0]?.maxIterations).toBe(128);
