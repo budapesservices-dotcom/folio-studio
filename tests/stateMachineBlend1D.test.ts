@@ -12,6 +12,7 @@ import { validateProject } from '../src/core/document/validation';
 import {
   cleanupStateMachinesForClips,
   recoverLegacyStateMachinesOnRawProject,
+  STATE_MACHINE_LIMITS,
 } from '../src/core/document/stateMachineModel';
 import {
   fitBlendEntriesToNumberParameter,
@@ -1309,6 +1310,46 @@ describe('Native 2D Blend Space', () => {
     expect(validateProject({ ...fixture.project, stateMachines: [removed] }).ok).toBe(true);
   });
 
+  it('bounds recovery work for oversized state machine collections', () => {
+    const fixture = createBlendFixture();
+    const states = Array.from({ length: STATE_MACHINE_LIMITS.MAX_STATES_PER_MACHINE + 1 }, (_, index) => ({
+      id: `oversized-state-${index}`,
+      name: `State ${index}`,
+      clipId: null,
+    }));
+    const parameters = Array.from({ length: STATE_MACHINE_LIMITS.MAX_PARAMETERS_PER_MACHINE + 1 }, (_, index) => ({
+      id: `oversized-param-${index}`,
+      name: `Parameter ${index}`,
+      type: 'boolean' as const,
+      defaultValue: false,
+    }));
+    const transitions = Array.from({ length: STATE_MACHINE_LIMITS.MAX_TRANSITIONS_PER_MACHINE + 1 }, (_, index) => ({
+      id: `oversized-transition-${index}`,
+      fromStateId: 'oversized-state-0',
+      toStateId: 'oversized-state-0',
+      priority: 0,
+      hasExitTime: true,
+      durationMs: 0,
+      conditions: [],
+    }));
+    const machine = {
+      ...fixture.machine,
+      defaultStateId: 'oversized-state-0',
+      states,
+      parameters,
+      transitions,
+    };
+    const rawProject = { ...fixture.project, stateMachines: [machine] };
+    const recovered = recoverLegacyStateMachinesOnRawProject(rawProject, { now: NOW });
+    const restored = (recovered.project as typeof rawProject).stateMachines?.[0];
+
+    expect(recovered.report.recovered).toBe(true);
+    expect(restored?.states).toHaveLength(STATE_MACHINE_LIMITS.MAX_STATES_PER_MACHINE);
+    expect(restored?.parameters).toHaveLength(STATE_MACHINE_LIMITS.MAX_PARAMETERS_PER_MACHINE);
+    expect(restored?.transitions).toHaveLength(STATE_MACHINE_LIMITS.MAX_TRANSITIONS_PER_MACHINE);
+    expect(recovered.report.droppedTransitionCount).toBe(1);
+  });
+
   it('clamps transition timing, drops invalid optional values, and preserves custom easing curves', () => {
     const fixture = createBlendFixture();
     const customEasing = {
@@ -1328,7 +1369,7 @@ describe('Native 2D Blend Space', () => {
         exitTimeNormalized: 2,
         easing: customEasing,
         interruptionPolicy: 'interrupt-all' as never,
-        conditions: [],
+        conditions: undefined as never,
       }],
     };
     const rawProject = { ...fixture.project, stateMachines: [machine] };
