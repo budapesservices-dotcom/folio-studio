@@ -936,6 +936,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}function applyPoseToDom(inst${anyT}, pose${anyT})${isTs ? ': void' : ''} {`,
     `${indent}  if (typeof document === "undefined") return;`,
     `${indent}  ${v} m = inst.machine;`,
+    `${indent}  ${v} additive = resolveInstanceBlendMode(inst) === "additive";`,
     `${indent}  ${v} activeNow${anyT} = Object.create(null);`,
     `${indent}  for (${v} nid in pose) {`,
     `${indent}    activeNow[nid] = true;`,
@@ -952,7 +953,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      clearSmMaskBaseCssAnimation(nid);`,
     `${indent}      syncSmMaskBaseTransform(nid, rigTf, el);`,
     `${indent}    } else {`,
-    `${indent}      ${v} additive = resolveInstanceBlendMode(inst) === "additive";`,
+
     `${indent}      ${v} dx = p.x !== undefined ? (additive ? p.x : (base ? p.x - base.x : 0)) : 0;`,
     `${indent}      ${v} dy = p.y !== undefined ? (additive ? p.y : (base ? p.y - base.y : 0)) : 0;`,
     `${indent}      ${v} rot = p.rotation !== undefined ? (additive && base ? base.rotation + p.rotation : p.rotation) : (base ? base.rotation : 0);`,
