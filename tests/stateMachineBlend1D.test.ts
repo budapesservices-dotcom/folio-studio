@@ -1258,6 +1258,106 @@ describe('Native 2D Blend Space', () => {
     }
   });
 
+  it('validates Aim and Follow constraint references and cleans them up when target parameters are removed', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'point-target-x', name: 'Point Target X', type: 'number', defaultValue: 40 },
+        { id: 'point-target-y', name: 'Point Target Y', type: 'number', defaultValue: 80 },
+      ],
+      aimConstraints: [{
+        id: 'aim-cleanup',
+        name: 'Aim Cleanup',
+        rigId: 'rig-cleanup',
+        boneId: 'bone-aimer',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        offsetDeg: 10,
+        weight: 0.75,
+      }],
+      followConstraints: [{
+        id: 'follow-cleanup',
+        name: 'Follow Cleanup',
+        rigId: 'rig-cleanup',
+        boneId: 'bone-follower',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        maxIterations: 32,
+        tolerancePx: 0.25,
+        damping: 0.8,
+        weight: 1,
+      }],
+    };
+    expect(validateProject({ ...fixture.project, stateMachines: [machine] }).ok).toBe(true);
+    const invalidAim = {
+      ...machine,
+      aimConstraints: [{
+        ...machine.aimConstraints![0],
+        targetXParameterId: 'param-speed',
+        targetYParameterId: 'param-speed',
+      }],
+    };
+    expect(validateProject({ ...fixture.project, stateMachines: [invalidAim] }).ok).toBe(false);
+
+    const removed = removeParameterFromMachine(machine, 'point-target-x');
+    expect(removed.aimConstraints).toBeUndefined();
+    expect(removed.followConstraints).toBeUndefined();
+    expect(validateProject({ ...fixture.project, stateMachines: [removed] }).ok).toBe(true);
+  });
+
+  it('recovers malformed Aim and Follow constraint values without discarding the State Machine', () => {
+    const fixture = createBlendFixture();
+    const machine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'point-target-x', name: 'Point Target X', type: 'number', defaultValue: 40 },
+        { id: 'point-target-y', name: 'Point Target Y', type: 'number', defaultValue: 80 },
+      ],
+      aimConstraints: [{
+        id: 'aim-recover',
+        name: 'Aim Recover',
+        rigId: 'rig-recover',
+        boneId: 'bone-aimer',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        offsetDeg: 9000,
+        weight: 3,
+      }],
+      followConstraints: [{
+        id: 'follow-recover',
+        name: 'Follow Recover',
+        rigId: 'rig-recover',
+        boneId: 'bone-follower',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        maxIterations: 999,
+        tolerancePx: 0.00000001,
+        damping: 5,
+        weight: -1,
+      }],
+    };
+    const rawProject = { ...fixture.project, stateMachines: [machine] };
+    const recovered = recoverLegacyStateMachinesOnRawProject(rawProject, { now: NOW });
+    const recoveredProject = recovered.project as typeof rawProject;
+    const restored = recoveredProject.stateMachines?.[0];
+    expect(recovered.report.recovered).toBe(true);
+    expect(restored?.states).toHaveLength(machine.states.length);
+    expect(restored?.aimConstraints?.[0]?.offsetDeg).toBe(3600);
+    expect(restored?.aimConstraints?.[0]?.weight).toBe(1);
+    expect(restored?.followConstraints?.[0]?.maxIterations).toBe(128);
+    expect(restored?.followConstraints?.[0]?.tolerancePx).toBe(0.0001);
+    expect(restored?.followConstraints?.[0]?.damping).toBe(1);
+    expect(restored?.followConstraints?.[0]?.weight).toBe(0);
+    expect(validateProject(recoveredProject).ok).toBe(true);
+  });
+
   it('fits 2D point coordinates when parameter ranges change and downgrades safely when an axis is removed', () => {
     const fixture = createBlend2DFixture();
     const resized = updateParameterInMachine(fixture.machine, 'param-speed', { min: 2, max: 8 });
