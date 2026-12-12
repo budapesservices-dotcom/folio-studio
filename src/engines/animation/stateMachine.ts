@@ -115,6 +115,9 @@ export interface StateMachineRuntimeState {
   readonly exitHeldClipId: string | null;
   readonly exitHeldTimeMs: number;
   readonly exitHeldLoop: boolean;
+  /** State-level reference used to keep a 1D Blend State's final pose after machine exit. */
+  readonly exitHeldStateId: string | null;
+  readonly exitHeldParameters: Readonly<Record<string, boolean | number>> | null;
   readonly activeTransition: ActiveStateTransition | null;
   /** Current boolean/number parameter values keyed by `StateMachineParameter.id`. */
   readonly parameters: Readonly<Record<string, boolean | number>>;
@@ -368,6 +371,8 @@ export function createStateMachineRuntimeState(
     exitHeldClipId: null,
     exitHeldTimeMs: 0,
     exitHeldLoop: false,
+    exitHeldStateId: null,
+    exitHeldParameters: null,
     activeTransition: null,
     parameters,
     pendingTriggers: [],
@@ -513,12 +518,12 @@ function advanceStateClock(
   prevTimeMs: number,
   dtMs: number,
   stateNode: AnimationStateNode | undefined,
-  clip: AnimationClip | undefined,
+  durationMsInput: number,
+  isLoop: boolean,
 ): StateTimeAdvanceInfo {
   const speed = clampSpeed(stateNode?.speed);
   const deltaMs = dtMs * speed;
-  const isLoop = resolveStateEffectiveLoop(stateNode, clip);
-  const durationMs = clip ? Math.max(1, clip.durationMs) : 0;
+  const durationMs = durationMsInput > 0 ? Math.max(1, durationMsInput) : 0;
   const rawNextTimeMs = prevTimeMs + deltaMs;
   if (durationMs <= 0) {
     return {
@@ -637,6 +642,46 @@ function validateClipPresence(
   return clip;
 }
 
+interface StateClockDefinition {
+  readonly durationMs: number;
+  readonly isLoop: boolean;
+}
+
+function resolveStateClockDefinition(
+  stateNode: AnimationStateNode | undefined,
+  clipMap: ReadonlyMap<string, AnimationClip>,
+  warnings: StateMachineRecoveryWarning[],
+): StateClockDefinition {
+  if (!stateNode?.blend1D) {
+    const clip = validateClipPresence(stateNode, clipMap, warnings);
+    return {
+      durationMs: clip ? Math.max(1, clip.durationMs) : 0,
+      isLoop: resolveStateEffectiveLoop(stateNode, clip),
+    };
+  }
+
+  let durationMs = 0;
+  let allClipsLoop = true;
+  let foundClip = false;
+  for (const entry of stateNode.blend1D.entries) {
+    const clip = clipMap.get(entry.clipId);
+    if (!clip) {
+      warnings.push({
+        code: 'missing-clip',
+        message: `Blend state "${stateNode.name}" references missing clip "${entry.clipId}"; that entry is ignored.`,
+      });
+      continue;
+    }
+    foundClip = true;
+    durationMs = Math.max(durationMs, clip.durationMs);
+    allClipsLoop = allClipsLoop && Boolean(clip.loop);
+  }
+  let isLoop = allClipsLoop;
+  if (stateNode.playbackMode === 'loop') isLoop = true;
+  else if (stateNode.playbackMode === 'once' || stateNode.playbackMode === 'hold') isLoop = false;
+  return { durationMs: foundClip ? Math.max(1, durationMs) : 0, isLoop };
+}
+
 /**
  * Pure, deterministic single-tick evaluation of an `AnimationStateMachine`.
  *
@@ -725,6 +770,8 @@ export function stepStateMachine(
         exitHeldClipId: null,
         exitHeldTimeMs: 0,
         exitHeldLoop: false,
+        exitHeldStateId: null,
+        exitHeldParameters: null,
         activeTransition: null,
         parameters: nextParams,
         pendingTriggers: [],
@@ -762,6 +809,8 @@ export function stepStateMachine(
   let exitHeldClipId: string | null = null;
   let exitHeldTimeMs = 0;
   let exitHeldLoop = false;
+  let exitHeldStateId: string | null = null;
+  let exitHeldParameters: Readonly<Record<string, boolean | number>> | null = null;
 
   // Recover missing activeStateId
   if (!activeStateId || !prepared.statesById.has(activeStateId)) {
@@ -819,6 +868,8 @@ export function stepStateMachine(
       exitHeldClipId = null;
       exitHeldTimeMs = 0;
       exitHeldLoop = false;
+      exitHeldStateId = null;
+      exitHeldParameters = null;
       activeTransition = null;
     } else {
       exited = true;
@@ -826,6 +877,8 @@ export function stepStateMachine(
       exitHeldClipId = exitingClipId;
       exitHeldTimeMs = exitingTimeMs;
       exitHeldLoop = exitingLoop;
+      exitHeldStateId = prepared.statesById.has(exitingStateId) ? exitingStateId : null;
+      exitHeldParameters = { ...nextParams };
       activeTransition = null;
     }
   };
@@ -839,13 +892,25 @@ export function stepStateMachine(
       activeTransition.fromStateId === STATE_MACHINE_SNAPSHOT_SOURCE_ID
         ? undefined
         : prepared.statesById.get(activeTransition.fromStateId);
-    const fromClip = fromStateNode ? validateClipPresence(fromStateNode, clipMap, warnings) : undefined;
-    const fromClock = advanceStateClock(activeTransition.fromStateTimeMs, safeDtMs, fromStateNode, fromClip);
+    const fromTiming = resolveStateClockDefinition(fromStateNode, clipMap, warnings);
+    const fromClock = advanceStateClock(
+      activeTransition.fromStateTimeMs,
+      safeDtMs,
+      fromStateNode,
+      fromTiming.durationMs,
+      fromTiming.isLoop,
+    );
 
     const toIsExit = activeTransition.toStateId === STATE_MACHINE_EXIT_STATE_ID;
     const toStateNode = toIsExit ? undefined : prepared.statesById.get(activeTransition.toStateId);
-    const toClip = toStateNode ? validateClipPresence(toStateNode, clipMap, warnings) : undefined;
-    const toClock = advanceStateClock(activeTransition.toStateTimeMs, safeDtMs, toStateNode, toClip);
+    const toTiming = resolveStateClockDefinition(toStateNode, clipMap, warnings);
+    const toClock = advanceStateClock(
+      activeTransition.toStateTimeMs,
+      safeDtMs,
+      toStateNode,
+      toTiming.durationMs,
+      toTiming.isLoop,
+    );
 
     const nextElapsedMs = activeTransition.elapsedMs + safeDtMs;
 
@@ -1001,7 +1066,7 @@ export function stepStateMachine(
               win.toStateId === STATE_MACHINE_EXIT_STATE_ID
                 ? undefined
                 : prepared.statesById.get(win.toStateId);
-            const nextDestClip = nextDestNode ? clipMap.get(nextDestNode.clipId ?? '') : undefined;
+            const nextDestTiming = resolveStateClockDefinition(nextDestNode, clipMap, warnings);
             activeTransition = {
               transitionId: win.id,
               fromStateId: STATE_MACHINE_SNAPSHOT_SOURCE_ID,
@@ -1013,7 +1078,7 @@ export function stepStateMachine(
               toStateId: win.toStateId,
               toClipId: nextDestNode?.clipId ?? null,
               toStateTimeMs: 0,
-              toStateLoop: resolveStateEffectiveLoop(nextDestNode, nextDestClip),
+              toStateLoop: nextDestTiming.isLoop,
               elapsedMs: 0,
               durationMs: win.durationMs,
               easing: win.easing ?? 'ease-in-out',
@@ -1031,12 +1096,12 @@ export function stepStateMachine(
     let clock: StateTimeAdvanceInfo;
     if (justCompletedTransition) {
       const stNode = prepared.statesById.get(activeStateId);
-      const stClip = validateClipPresence(stNode, clipMap, warnings);
-      clock = advanceStateClock(activeStateTimeMs, 0, stNode, stClip);
+      const stTiming = resolveStateClockDefinition(stNode, clipMap, warnings);
+      clock = advanceStateClock(activeStateTimeMs, 0, stNode, stTiming.durationMs, stTiming.isLoop);
     } else {
       const stNode = prepared.statesById.get(activeStateId);
-      const stClip = validateClipPresence(stNode, clipMap, warnings);
-      clock = advanceStateClock(activeStateTimeMs, safeDtMs, stNode, stClip);
+      const stTiming = resolveStateClockDefinition(stNode, clipMap, warnings);
+      clock = advanceStateClock(activeStateTimeMs, safeDtMs, stNode, stTiming.durationMs, stTiming.isLoop);
       activeStateTimeMs = clock.nextTimeMs;
     }
 
@@ -1071,8 +1136,8 @@ export function stepStateMachine(
       hops += 1;
 
       const fromStateNode = prepared.statesById.get(activeStateId);
-      const fromClip = fromStateNode?.clipId ? clipMap.get(fromStateNode.clipId) : undefined;
-      const fromLoop = resolveStateEffectiveLoop(fromStateNode, fromClip);
+      const fromTiming = resolveStateClockDefinition(fromStateNode, clipMap, warnings);
+      const fromLoop = fromTiming.isLoop;
 
       events.push({
         type: 'transition-start',
@@ -1105,7 +1170,7 @@ export function stepStateMachine(
           tr.toStateId === STATE_MACHINE_EXIT_STATE_ID
             ? undefined
             : prepared.statesById.get(tr.toStateId);
-        const destClip = destNode?.clipId ? clipMap.get(destNode.clipId) : undefined;
+        const destTiming = resolveStateClockDefinition(destNode, clipMap, warnings);
         activeTransition = {
           transitionId: tr.id,
           fromStateId: activeStateId,
@@ -1115,7 +1180,7 @@ export function stepStateMachine(
           toStateId: tr.toStateId,
           toClipId: destNode?.clipId ?? null,
           toStateTimeMs: 0,
-          toStateLoop: resolveStateEffectiveLoop(destNode, destClip),
+          toStateLoop: destTiming.isLoop,
           elapsedMs: 0,
           durationMs: tr.durationMs,
           easing: tr.easing ?? 'ease-in-out',
@@ -1137,6 +1202,8 @@ export function stepStateMachine(
       exitHeldClipId,
       exitHeldTimeMs,
       exitHeldLoop,
+      exitHeldStateId,
+      exitHeldParameters,
       activeTransition,
       parameters: nextParams,
       pendingTriggers: [],
