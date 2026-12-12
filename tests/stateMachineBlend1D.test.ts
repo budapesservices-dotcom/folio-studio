@@ -1493,6 +1493,64 @@ describe('Native 2D Blend Space', () => {
     expect(reactHook).toContain('stepAndApplyMachineLayers');
   });
 
+  it('executes two same-owner Animation Layers as one weighted additive composition in Live Preview', () => {
+    const fixture = createBlendFixture();
+    const lowerBody: AnimationStateMachine = {
+      ...fixture.machine,
+      id: 'machine-lower-body',
+      name: 'Lower Body',
+      layer: { weight: 1, priority: 0 },
+    };
+    const upperBody: AnimationStateMachine = {
+      ...fixture.machine,
+      id: 'machine-upper-body',
+      name: 'Upper Body',
+      layer: { weight: 0.5, priority: 20, blendMode: 'additive' },
+    };
+    const project = {
+      ...fixture.project,
+      stateMachines: [lowerBody, upperBody],
+    };
+    const payloads = compilePageStateMachinesPayload(project, fixture.page);
+    expect(payloads).toHaveLength(2);
+    expect(payloads.every((payload) => payload.layerGroupKey === `page:${fixture.page.id}`)).toBe(true);
+
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: true }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    const script = buildLivePreviewStateMachineScript(project, fixture.page);
+    if (!script) throw new Error('Expected a generated Animation Layer runtime.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: number) => boolean;
+      step: (dtMs: number) => boolean;
+    };
+    expect(api.setParameter(lowerBody.id, 'param-speed', 0)).toBe(true);
+    expect(api.setParameter(upperBody.id, 'param-speed', 10)).toBe(true);
+    api.step(0);
+
+    // Lower layer holds x=100; upper additive layer contributes half of its +100 delta.
+    expect(style.transform).toContain('translate(50px, 0px)');
+  });
+
   it('applies native Animation Layer weight and Bone Mask to Page rig pose outputs', () => {
     const fixture = createBlendFixture();
     const childNode = {
