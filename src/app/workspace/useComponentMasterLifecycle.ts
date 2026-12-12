@@ -17,7 +17,13 @@ import type {
   FolioProject,
 } from '../../core/document/types';
 import { hydrateProjectAssetsToStore } from '../../core/persistence/assetStore';
-import { loadProjectById, saveProject, withProjectWriteLock } from '../../core/persistence/indexedDb';
+import {
+  clearComponentDeletionRecoveryJournal,
+  loadComponentDeletionRecoveryJournal,
+  loadProjectById,
+  saveProject,
+  withProjectWriteLock,
+} from '../../core/persistence/indexedDb';
 import { createDebouncedAutosave } from '../debouncedAutosave';
 import { activateModalDialog, trapModalDialogKeydown } from '../modalFocus';
 import type { CanonicalEditorStore } from '../editorStore';
@@ -107,6 +113,8 @@ export function useComponentMasterLifecycle({
   const [componentCleanupPending, setComponentCleanupPending] = useState(false);
   const [durableRecoveryComponentId, setDurableRecoveryComponentId] = useState<string | null>(null);
   const pendingComponentDeletionRef = useRef(false);
+  const componentRecoveryJournalHydratedRef = useRef(false);
+  const recoveredDeletionAfterRestartRef = useRef(false);
   const componentSyncPauseAfterCancelRef = useRef<FolioDocument | null>(null);
   const deletionModalHostRef = useRef<HTMLDivElement | null>(null);
   const deletionDialogRef = useRef<HTMLElement | null>(null);
@@ -153,6 +161,99 @@ export function useComponentMasterLifecycle({
       });
     return () => { active = false; };
   }, [componentCommandClient]);
+
+  // Resume an interrupted component deletion only from its durable IndexedDB journal.
+  useEffect(() => {
+    if (!isProjectLoaded || !componentReady || componentRecoveryJournalHydratedRef.current) return;
+    componentRecoveryJournalHydratedRef.current = true;
+    let active = true;
+
+    void loadComponentDeletionRecoveryJournal()
+      .then((journal) => {
+        if (!active || !journal) return;
+        const project = canonicalStore.getSnapshot().editorState.project;
+        const original = project.components.find((item) => item.id === journal.originalComponentId);
+        const recovered = journal.recoveryComponentId
+          ? project.components.find((item) => item.id === journal.recoveryComponentId)
+          : undefined;
+
+        if (journal.phase === 'recovery-saved') {
+          if (!original || !recovered) {
+            setNotice('Folio found an incomplete component recovery record, but its original master or recovery copy is missing. The saved Component Canvas buffer and remaining project data were left untouched.');
+            return;
+          }
+          if (original.updatedAt !== journal.originalMasterUpdatedAt) {
+            void clearComponentDeletionRecoveryJournal().catch(() => {
+              setNotice('The original master changed after its recovery copy was saved. Both versions remain preserved; the recovery marker could not be cleared, so review the Component Rack before retrying.');
+            });
+            setNotice('The original master changed after its recovery copy was saved. Both versions remain preserved; Folio will not delete the newer master automatically.');
+            return;
+          }
+
+          recoveredDeletionAfterRestartRef.current = true;
+          pendingComponentDeletionRef.current = true;
+          setPendingComponentDeletion(original);
+          setComponentDeletionMode('recovery');
+          setComponentCleanupPending(false);
+          setDurableRecoveryComponentId(recovered.id);
+          setComponentCanvasClosed(false);
+          setComponentCanvasMinimized(false);
+          setActiveEditorId('component');
+          focusWindow('component-canvas');
+          setInspectorVisible(true);
+          setComponentDeletionDialogOpen(true);
+          setNotice('Folio restored an interrupted Recovery operation. The recovery copy is already saved; the original master and local buffer are still preserved. Retry deletion or cancel to keep both.');
+          return;
+        }
+
+        if (journal.recoveryComponentId && !recovered) {
+          setNotice('Folio found a pending Component Canvas cleanup, but its recovery copy is missing from the project. The original local buffer was preserved and cleanup was not attempted.');
+          return;
+        }
+
+        const pending: ComponentDefinition = original ?? (recovered
+          ? { ...recovered, id: journal.originalComponentId, name: journal.originalComponentName }
+          : {
+              id: journal.originalComponentId,
+              name: journal.originalComponentName,
+              document: getActiveDocument(componentState.project),
+              createdAt: journal.updatedAt,
+              updatedAt: journal.originalMasterUpdatedAt,
+            });
+        recoveredDeletionAfterRestartRef.current = true;
+        pendingComponentDeletionRef.current = true;
+        setPendingComponentDeletion(pending);
+        setComponentDeletionMode('cleanup');
+        setComponentCleanupPending(true);
+        setDurableRecoveryComponentId(journal.recoveryComponentId);
+        setComponentCanvasClosed(false);
+        setComponentCanvasMinimized(false);
+        setActiveEditorId('component');
+        focusWindow('component-canvas');
+        setInspectorVisible(true);
+        setComponentDeletionDialogOpen(true);
+        setNotice('Folio restored an interrupted deletion. The master deletion is already durable, but Component Canvas cleanup still needs to be completed.');
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setNotice('Folio could not read the saved component recovery journal. The project and Component Canvas buffer were left untouched.');
+          console.warn('Folio could not restore a pending component recovery:', error);
+        }
+      });
+
+    return () => { active = false; };
+  }, [
+    isProjectLoaded,
+    componentReady,
+    canonicalStore,
+    componentState.project,
+    setComponentCanvasClosed,
+    setComponentCanvasMinimized,
+    setActiveEditorId,
+    focusWindow,
+    setInspectorVisible,
+    setNotice,
+  ]);
 
   // Schedule debounced Component Canvas buffer autosave
   useEffect(() => {
@@ -551,6 +652,7 @@ export function useComponentMasterLifecycle({
 
   const clearPendingComponentDeletion = () => {
     pendingComponentDeletionRef.current = false;
+    recoveredDeletionAfterRestartRef.current = false;
     setPendingComponentDeletion(null);
     setComponentDeletionDialogOpen(false);
     setComponentDeletionBusy(false);
@@ -559,15 +661,21 @@ export function useComponentMasterLifecycle({
   };
 
   const keepComponentAfterStaleDeletion = (message: string) => {
+    const clearRecoveryJournal = recoveredDeletionAfterRestartRef.current || durableRecoveryComponentId !== null;
     clearPendingComponentDeletion();
+    if (clearRecoveryJournal) {
+      void clearComponentDeletionRecoveryJournal().catch(() => {
+        setNotice('Both masters and the local buffer were kept, but Folio could not clear the recovery marker. Review the Component Rack before retrying.');
+      });
+    }
     const session = componentSyncSessionRef.current;
     if (session) componentSyncSessionRef.current = { ...session, conflicted: true };
     setComponentRecoveryStatus('conflict');
     setNotice(message);
   };
 
-  const finishDeletedActiveComponent = (component: ComponentDefinition) => {
-    if (editingComponentId !== component.id) return;
+  const finishDeletedActiveComponent = (component: ComponentDefinition, forceAfterRestart = false) => {
+    if (editingComponentId !== component.id && !forceAfterRestart) return;
     setEditingComponentId(null);
     componentSyncSessionRef.current = null;
     componentSyncPauseAfterCancelRef.current = null;
@@ -608,8 +716,9 @@ export function useComponentMasterLifecycle({
   };
 
   const completeDurableComponentDeletion = (component: ComponentDefinition, message: string) => {
+    const forceAfterRestart = recoveredDeletionAfterRestartRef.current;
     clearPendingComponentDeletion();
-    finishDeletedActiveComponent(component);
+    finishDeletedActiveComponent(component, forceAfterRestart);
     setNotice(message);
   };
 
@@ -686,7 +795,13 @@ export function useComponentMasterLifecycle({
       return;
     }
     componentSyncPauseAfterCancelRef.current = getActiveDocument(componentState.project);
+    const clearRecoveryJournal = recoveredDeletionAfterRestartRef.current || durableRecoveryComponentId !== null;
     clearPendingComponentDeletion();
+    if (clearRecoveryJournal) {
+      void clearComponentDeletionRecoveryJournal().catch(() => {
+        setNotice('Deletion was cancelled and both masters plus the local buffer were kept, but the recovery marker could not be cleared.');
+      });
+    }
     setNotice('Deletion cancelled. The master, local Component Canvas buffer, and recovery session were kept.');
   };
 
@@ -777,7 +892,7 @@ export function useComponentMasterLifecycle({
     setComponentDeletionBusy(true);
     await componentAutosave.cancelAndWait();
     try {
-      await withProjectWriteLock((persist) => persist(componentInitialProject));
+      await withProjectWriteLock((persist) => persist(componentInitialProject, undefined, null));
       setComponentDeletionBusy(false);
       completeDurableComponentDeletion(pending, 'Component Canvas cleanup is now durable. The recovered component and master deletion remain saved.');
     } catch {
