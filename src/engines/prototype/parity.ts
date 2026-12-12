@@ -149,7 +149,7 @@ export const RUNTIME_FEATURE_PARITY_MATRIX: readonly RuntimeFeatureParityEntry[]
     headless: 'full',
     livePreview: 'full',
     reactCodegen: 'full',
-    notes: 'Deterministic Animation State Machine v1 (states, transitions, Boolean/Number/Trigger parameters, exit time, interruption policies, eased cross-fade, pre-FK Bone Rig cross-fading, per-instance isolation, and Node Logic bridge) runs natively across Canvas/Headless Evaluator, CSP-safe Live Preview/HTML5 runtime (`window.__FOLIO_SM__`), and Exported React TSX (`useFolioStateMachine` hook)',
+    notes: 'Deterministic Animation State Machine v1 (states, transitions, Boolean/Number/Trigger parameters, 1D Blend State, normalized inverse-distance 2D Blend Space, Override/Additive pose composition, exit time, interruption policies, eased cross-fade, pre-FK Bone Rig cross-fading, per-instance isolation, and Node Logic bridge) runs across Canvas/Headless Evaluator, CSP-safe Live Preview/HTML5 runtime (`window.__FOLIO_SM__`), and Exported React TSX (`useFolioStateMachine` hook)',
   },
 ] as const;
 

@@ -19,6 +19,7 @@ import {
 } from '../src/app/workspace/stateMachineEditorModel';
 import {
   createInitialBlend,
+  createInitialBlend2D,
   getNextBlend1DThreshold,
 } from '../src/app/workspace/StateMachineBlendInspector';
 import {
@@ -762,6 +763,25 @@ describe('Native 2D Blend Space', () => {
     expect(validateProject({ ...fixture.project, stateMachines: [sameAxisMachine] }).ok).toBe(false);
   });
 
+  it('creates a valid 2D Blend Space from two Number axes and three clips', () => {
+    const fixture = createBlend2DFixture();
+    const parameterX = fixture.machine.parameters.find((parameter) => parameter.id === 'param-speed');
+    const parameterY = fixture.machine.parameters.find((parameter) => parameter.id === 'param-depth');
+    if (parameterX?.type !== 'number' || parameterY?.type !== 'number') {
+      throw new Error('Expected two numeric parameters in the Blend 2D fixture.');
+    }
+    const blend = createInitialBlend2D(parameterX, parameterY, [
+      fixture.slow,
+      fixture.fast,
+      fixture.up,
+    ], fixture.fast.id);
+    expect(blend.parameterXId).toBe(parameterX.id);
+    expect(blend.parameterYId).toBe(parameterY.id);
+    expect(blend.entries).toHaveLength(3);
+    expect(blend.entries.map((entry) => entry.clipId)).toContain(fixture.fast.id);
+    expect(new Set(blend.entries.map((entry) => `${entry.x}|${entry.y}`)).size).toBe(3);
+  });
+
   it('resolves exact-point selection and deterministic normalized inverse-distance weights', () => {
     const fixture = createBlend2DFixture();
     const blend = fixture.machine.states[0].blend2D!;
@@ -810,6 +830,7 @@ describe('Native 2D Blend Space', () => {
 
     const script = buildLivePreviewStateMachineScript(fixture.project, fixture.page);
     expect(script).toContain('resolveBlend2DWeights');
+    expect(buildReactStateMachineHookSource()).toContain('resolveBlend2DWeights');
     const style: Record<string, string> = {};
     const element = {
       style,
