@@ -124,6 +124,103 @@ function createBlendFixture() {
 }
 
 describe('Native 1D Blend State', () => {
+  it('crossfades an interrupted transition into Exit State in exported runtime', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      exitBehavior: 'hold-last-pose',
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'param-start', name: 'Start', type: 'trigger' },
+        { id: 'param-exit', name: 'Exit', type: 'trigger' },
+      ],
+      states: [
+        ...fixture.machine.states,
+        {
+          id: 'state-destination',
+          name: 'Destination',
+          clipId: fixture.fast.id,
+          playbackMode: 'once',
+        },
+      ],
+      transitions: [
+        {
+          id: 'transition-to-destination',
+          fromStateId: fixture.machine.defaultStateId,
+          toStateId: 'state-destination',
+          priority: 10,
+          hasExitTime: false,
+          durationMs: 1000,
+          interruptionPolicy: 'any',
+          conditions: [{ id: 'start-condition', parameterId: 'param-start', op: 'fired' }],
+        },
+        {
+          id: 'interrupt-to-exit',
+          fromStateId: STATE_MACHINE_ANY_STATE_ID,
+          toStateId: STATE_MACHINE_EXIT_STATE_ID,
+          priority: 20,
+          hasExitTime: false,
+          durationMs: 600,
+          conditions: [{ id: 'exit-condition', parameterId: 'param-exit', op: 'fired' }],
+        },
+      ],
+    };
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: false }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    const project = { ...fixture.project, stateMachines: [machine] };
+    const script = buildLivePreviewStateMachineScript(project, fixture.page);
+    if (!script) throw new Error('Expected an exported interrupted transition runtime.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+    const api = mockWindow.__FOLIO_SM__ as {
+      fireTrigger: (machineId: string, parameterId: string) => boolean;
+      step: (dtMs: number) => boolean;
+      getSnapshots: () => Array<{
+        exited: boolean;
+        transition: null | { toStateId: string; progress: number };
+      }>;
+    };
+
+    expect(api.fireTrigger(machine.id, 'param-start')).toBe(true);
+    for (let i = 0; i < 3; i += 1) api.step(100);
+    const interruptedPose = style.transform;
+    expect(api.fireTrigger(machine.id, 'param-exit')).toBe(true);
+
+    let snapshot = api.getSnapshots()[0];
+    expect(snapshot?.transition?.toStateId).toBe(STATE_MACHINE_EXIT_STATE_ID);
+    expect(snapshot?.transition?.progress).toBe(0);
+    expect(snapshot?.exited).toBe(false);
+
+    for (let i = 0; i < 3; i += 1) api.step(100);
+    snapshot = api.getSnapshots()[0];
+    expect(snapshot?.transition?.progress).toBeCloseTo(0.5, 1);
+    // A hold-last-pose Exit crossfade keeps the captured interrupted pose stable.
+    expect(style.transform).toBe(interruptedPose);
+
+    for (let i = 0; i < 3; i += 1) api.step(100);
+    snapshot = api.getSnapshots()[0];
+    expect(snapshot?.exited).toBe(true);
+    expect(snapshot?.transition).toBeNull();
+    expect(style.transform).toBe(interruptedPose);
+  });
+
   it('keeps the source pose during a hold-last-pose Exit transition in exported runtime', () => {
     const fixture = createBlendFixture();
     const exitTransitionMachine: AnimationStateMachine = {
