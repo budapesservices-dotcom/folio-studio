@@ -8,6 +8,7 @@ import {
   type StateExitBehavior,
   type StateMachineParameter,
   type StatePlaybackMode,
+  type StateBlendMode,
   type StateTransitionInterruptionPolicy,
 } from '../types';
 import {
