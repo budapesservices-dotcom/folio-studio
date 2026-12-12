@@ -1700,6 +1700,116 @@ describe('Native 2D Blend Space', () => {
     expect(style.transform).toContain('translate(50px, 0px)');
   });
 
+  it('applies Bone Mask before FK in the exported Live Preview runtime', () => {
+    const fixture = createBlendFixture();
+    const childNode = {
+      ...createRectNode(1),
+      id: 'live-mask-child-node',
+      name: 'Live Mask Child',
+      x: 180,
+      y: 80,
+      width: 40,
+      height: 30,
+    };
+    const rig: RigDefinition = {
+      id: 'rig-live-layer-mask',
+      name: 'Live Layer Mask Rig',
+      schemaVersion: 1,
+      rootBoneId: 'bone-root',
+      rootAnchor: { x: 0, y: 0 },
+      bones: [
+        {
+          id: 'bone-root',
+          name: 'Root',
+          parentBoneId: null,
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+          joint: { type: 'free' },
+          capabilities: {},
+        },
+        {
+          id: 'bone-child',
+          name: 'Child',
+          parentBoneId: 'bone-root',
+          attachRatio: 1,
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+          joint: { type: 'free' },
+          capabilities: {},
+        },
+      ],
+      bindings: [
+        createRigidBoneBinding({ id: 'rig-live-layer-mask', bones: [] } as never, 'bone-root', fixture.node),
+        createRigidBoneBinding({ id: 'rig-live-layer-mask', bones: [] } as never, 'bone-child', childNode),
+      ],
+    };
+    const makeRigClip = (clip: AnimationClip): AnimationClip => ({
+      ...clip,
+      tracks: [],
+      boneTracks: [
+        ...(['bone-root', 'bone-child'] as const).map((boneId) => {
+          const rotationDeg = boneId === 'bone-root' ? 18 : 42;
+          return {
+            id: `track-${clip.id}-${boneId}`,
+            rigId: rig.id,
+            boneId,
+            keyframes: [
+              { id: `start-${clip.id}-${boneId}`, timeMs: 0, pose: { rotationDeg }, easing: 'linear' as const },
+              { id: `end-${clip.id}-${boneId}`, timeMs: clip.durationMs, pose: { rotationDeg }, easing: 'linear' as const },
+            ],
+          };
+        }),
+      ],
+    });
+    const clips = [makeRigClip(fixture.slow), makeRigClip(fixture.fast)];
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      layer: { weight: 1, priority: 0, boneMask: { [rig.id]: ['bone-child'] } },
+    };
+    const page = {
+      ...fixture.page,
+      document: { ...fixture.document, nodes: [...fixture.document.nodes, childNode], rigs: [rig] },
+    };
+    const project = {
+      ...fixture.project,
+      pages: fixture.project.pages.map((candidate) => candidate.id === page.id ? page : candidate),
+      animations: clips,
+      stateMachines: [machine],
+    };
+    const rootStyle: Record<string, string> = {};
+    const childStyle: Record<string, string> = {};
+    const elements = [
+      { style: rootStyle, getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null, querySelector: () => null },
+      { style: childStyle, getAttribute: (name: string) => name === 'data-folio-id' ? childNode.id : null, querySelector: () => null },
+    ];
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => elements,
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: true }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    const script = buildLivePreviewStateMachineScript(project, page);
+    if (!script) throw new Error('Expected a generated Live Preview Bone Mask runtime.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: number) => boolean;
+      step: (dtMs: number) => boolean;
+    };
+    expect(api.setParameter(machine.id, 'param-speed', 5)).toBe(true);
+    api.step(0);
+
+    // The root track is excluded before FK, while the selected child still gets a pose.
+    expect(rootStyle.transform ?? '').toBe('');
+    expect(childStyle.transform ?? '').not.toBe('');
+  });
+
   it('applies native Animation Layer weight and Bone Mask to Page rig pose outputs', () => {
     const fixture = createBlendFixture();
     const childNode = {
