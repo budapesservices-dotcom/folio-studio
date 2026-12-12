@@ -1684,7 +1684,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         id: 'e2e-grid-drag-snap-shape',
         name: 'E2E Grid Drag Snap Shape',
         parentId: standardGrid.id,
-        x: gridFirstQuarterX + 6,
+        x: gridFirstQuarterX - 24 / 2 + 6,
         y: standardGrid.y + 14,
         width: 24,
         height: 24,
@@ -1695,16 +1695,19 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         id: 'e2e-grid-drag-snap-path',
         name: 'E2E Grid Drag Snap Path',
         parentId: standardGrid.id,
-        x: gridSecondThreeQuarterX + 6,
+        x: gridSecondThreeQuarterX - 36 / 2 + 6,
         y: standardGrid.y + 60,
         layoutChild: { position: 'absolute' },
       };
+      // Fractional Grid guides snap the selection's horizontal center. Place each
+      // whole-object fixture so a -6 world-unit drag lands that center on its target
+      // fraction; comparing the node's left edge directly to the guide was incorrect.
       const standardDragLine = {
         ...createLineNode(0, 0, 42, 28, { stroke: '#111111', strokeWidth: 6 }),
         id: 'e2e-grid-drag-snap-line',
         name: 'E2E Grid Drag Snap Line',
         parentId: standardGrid.id,
-        x: gridFirstHalfX + 6,
+        x: gridFirstHalfX - 42 / 2 + 6,
         y: standardGrid.y + 128,
         layoutChild: { position: 'absolute' },
       };
@@ -2171,9 +2174,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const dragSaved = await waitUntil(
           'real mouse drag snapped the Grid child position into IndexedDB',
           async () => (await readPersistedNodes()).find((node) => node.id === standardDragShape.id)?.x,
-          (x) => Number.isFinite(x) && Math.abs(x - gridFirstQuarterX) < 0.02,
+          (x) => Number.isFinite(x) && Math.abs(x - (gridFirstQuarterX - standardDragShape.width / 2)) < 0.02,
         );
-        expect(dragSaved).toBeCloseTo(gridFirstQuarterX, 2);
+        expect(dragSaved).toBeCloseTo(gridFirstQuarterX - standardDragShape.width / 2, 2);
 
         const pathSavedBefore = (await readPersistedNodes()).find((node) => node.id === standardDragPath.id);
         expect(pathSavedBefore?.type).toBe('path');
@@ -2184,9 +2187,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const pathSaved = await waitUntil(
           'whole Path object drag snapped position persisted',
           async () => (await readPersistedNodes()).find((node) => node.id === standardDragPath.id),
-          (node) => Number.isFinite(node?.x) && Math.abs(node.x - gridSecondThreeQuarterX) < 0.02,
+          (node) => Number.isFinite(node?.x) && Math.abs(node.x - (gridSecondThreeQuarterX - standardDragPath.width / 2)) < 0.02,
         );
-        expect(pathSaved.x).toBeCloseTo(gridSecondThreeQuarterX, 2);
+        expect(pathSaved.x).toBeCloseTo(gridSecondThreeQuarterX - standardDragPath.width / 2, 2);
         expect(pathSaved.y).toBeCloseTo(standardDragPath.y, 2);
         expect(JSON.stringify(pathSaved.points)).toBe(pathGeometryBefore);
 
@@ -2200,9 +2203,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const lineSaved = await waitUntil(
           'whole Line object drag snapped position persisted',
           async () => (await readPersistedNodes()).find((node) => node.id === standardDragLine.id),
-          (node) => Number.isFinite(node?.x) && Math.abs(node.x - gridFirstHalfX) < 0.02,
+          (node) => Number.isFinite(node?.x) && Math.abs(node.x - (gridFirstHalfX - standardDragLine.width / 2)) < 0.02,
         );
-        expect(lineSaved.x).toBeCloseTo(gridFirstHalfX, 2);
+        expect(lineSaved.x).toBeCloseTo(gridFirstHalfX - standardDragLine.width / 2, 2);
         expect(lineSaved.y).toBeCloseTo(standardDragLine.y, 2);
         expect(lineSaved.closed).toBe(false);
         expect(JSON.stringify(lineSaved.points)).toBe(lineGeometryBefore);
