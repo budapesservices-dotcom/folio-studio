@@ -453,12 +453,13 @@ function recoverStateMachineList(
           rawBlend.entries.length >= 2 &&
           rawBlend.entries.length <= STATE_MACHINE_LIMITS.MAX_BLEND_1D_ENTRIES
         ) {
+          const rawBlendEntries = rawBlend.entries as unknown[];
           const blendEntries: AnimationBlend1D['entries'] = [];
           const entryIds = new Set<string>();
           const entryClipIds = new Set<string>();
           const entryThresholds = new Set<number>();
           let droppedBlendEntry = false;
-          for (const rawEntry of rawBlend.entries) {
+          for (const rawEntry of rawBlendEntries) {
             if (
               !isRecord(rawEntry) ||
               !isNonEmptyBoundedString(rawEntry.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
@@ -484,11 +485,12 @@ function recoverStateMachineList(
           }
           blendEntries.sort((a, b) => a.threshold - b.threshold);
           const orderChanged = blendEntries.some((entry, index) => {
-            const originalEntry = rawBlend.entries[index];
+            const originalEntry = rawBlendEntries[index];
             return !isRecord(originalEntry) || originalEntry.id !== entry.id;
           });
-          if (droppedBlendEntry || blendEntries.length !== rawBlend.entries.length || orderChanged) {
+          if (droppedBlendEntry || blendEntries.length !== rawBlendEntries.length || orderChanged) {
             machineMutated = true;
+            report.recovered = true;
           }
           if (blendEntries.length >= 2) {
             nextState.clipId = null;
