@@ -32,6 +32,7 @@ import {
   type AnimatedNodePose,
   type MotionPoseLayer,
   type MotionPoseMap,
+  type MotionBlendMode,
 } from './runtimeContracts';
 import { getPreparedTransformHierarchy } from './transformHierarchy';
 import {
@@ -134,6 +135,76 @@ function getNodeBaseNumericChannel(
   const val = getDefaultNodePropertyValue(node, key);
   return typeof val === 'number' && Number.isFinite(val) ? val : undefined;
 }
+
+/**
+ * Converts an absolute sampled state pose into a base-relative additive layer.
+ * Discrete channels (fill, stroke, Path Morph and trim mode) are deliberately
+ * omitted: additive composition is numeric-only and must never fall back to override.
+ */
+function convertAbsoluteVisualPosesToAdditive(
+  poses: Readonly<MotionPoseMap>,
+  baseNodesById: ReadonlyMap<string, DesignNode>,
+): MotionPoseMap {
+  const additive: MotionPoseMap = {};
+  for (const nodeId in poses) {
+    const source = poses[nodeId];
+    if (!source) continue;
+    const baseNode = baseNodesById.get(nodeId);
+    const target: AnimatedNodePose = {};
+    for (let i = 0; i < VISUAL_NUMERIC_KEYS.length; i += 1) {
+      const key = VISUAL_NUMERIC_KEYS[i];
+      const value = source[key];
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      if (key === 'scale') {
+        // The canonical compositor interprets scale as a multiplier around 1.
+        target.scale = value;
+        continue;
+      }
+      const baseValue = getNodeBaseNumericChannel(baseNode, key);
+      if (baseValue !== undefined) {
+        (target as Record<string, unknown>)[key] = value - baseValue;
+      }
+    }
+    if (Object.keys(target).length > 0) additive[nodeId] = target;
+  }
+  return additive;
+}
+
+function resolveStateMachineOutputBlendMode(
+  machine: AnimationStateMachine,
+  runtimeState: StateMachineRuntimeState,
+): MotionBlendMode {
+  const targetStateId = runtimeState.activeTransition?.toStateId ??
+    (runtimeState.exited ? runtimeState.exitHeldStateId : runtimeState.activeStateId);
+  const targetState = targetStateId
+    ? machine.states.find((state) => state.id === targetStateId)
+    : undefined;
+  return targetState?.blendMode === 'additive' ? 'additive' : 'override';
+}
+
+function convertRigResultsToAdditive(
+  rigs: DocumentRigsEvaluationResult,
+  baseNodesById: ReadonlyMap<string, DesignNode>,
+): DocumentRigsEvaluationResult {
+  const results = rigs.results.map((result) => {
+    const poseLayer: MotionPoseLayer = {
+      ...result.poseLayer,
+      blendMode: 'additive',
+      coordinateSpace: 'delta',
+      poses: convertAbsoluteVisualPosesToAdditive(result.poseLayer.poses, baseNodesById),
+    };
+    return { ...result, poseLayer };
+  });
+  const resultsByRigId: Record<string, RigEvaluationResult> = {};
+  for (const result of results) resultsByRigId[result.rigId] = result;
+  return {
+    ...rigs,
+    results,
+    resultsByRigId,
+    poseLayers: results.filter((result) => result.valid).map((result) => result.poseLayer),
+  };
+}
+
 
 /**
  * Composes a cross-fade between `fromPoses` and `toPoses` at eased weight `alpha` in `[0, 1]`
@@ -562,13 +633,14 @@ export function evaluateStateMachineOnDocument(
   });
 
   const nextState = stepResult.nextState;
+  const outputBlendMode = resolveStateMachineOutputBlendMode(machine, nextState);
 
   // Fast steady-state path: delegate directly to FOLIO's existing Unified Motion Runtime
   if (!nextState.activeTransition && !nextState.exited && nextState.activeStateId) {
     const prepared = getPreparedStateMachine(machine);
     const activeState = prepared.statesById.get(nextState.activeStateId);
     const activeClip = activeState?.clipId ? clipsById.get(activeState.clipId) : undefined;
-    if (activeClip) {
+    if (activeClip && outputBlendMode === 'override') {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
         activeClip.durationMs,
@@ -605,23 +677,29 @@ export function evaluateStateMachineOnDocument(
   const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
 
   const layers: MotionPoseLayer[] = [];
-  if (Object.keys(sampled.visualPoses).length > 0) {
+  const stateVisualPoses = outputBlendMode === 'additive'
+    ? convertAbsoluteVisualPosesToAdditive(sampled.visualPoses, hierarchy.nodeById)
+    : sampled.visualPoses;
+  if (Object.keys(stateVisualPoses).length > 0) {
     layers.push({
       id: `state-machine:${machine.id}`,
       source: 'keyframe-clip',
-      blendMode: 'override',
+      blendMode: outputBlendMode,
       weight: 1,
-      coordinateSpace: 'absolute',
+      coordinateSpace: outputBlendMode === 'additive' ? 'delta' : 'absolute',
       priority: clipPriority,
-      poses: sampled.visualPoses,
+      poses: stateVisualPoses,
     });
   }
 
-  const rigs = evaluateDocumentRigsFk(document, effectiveRigPoses, {
+  const canonicalRigs = evaluateDocumentRigsFk(document, effectiveRigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
     weight: options.rigWeight ?? 1,
     priority: rigPriority,
   });
+  const rigs = outputBlendMode === 'additive'
+    ? convertRigResultsToAdditive(canonicalRigs, hierarchy.nodeById)
+    : canonicalRigs;
 
   for (let i = 0; i < rigs.poseLayers.length; i += 1) {
     layers.push(rigs.poseLayers[i]);
@@ -688,13 +766,14 @@ export function evaluateStateMachineOnComponentInstance(
   });
 
   const nextState = stepResult.nextState;
+  const outputBlendMode = resolveStateMachineOutputBlendMode(machine, nextState);
 
   // Steady-state single-clip fast path delegating directly to evaluateComponentInstanceWithRigsAtTime
   if (!nextState.activeTransition && !nextState.exited && nextState.activeStateId) {
     const prepared = getPreparedStateMachine(machine);
     const activeState = prepared.statesById.get(nextState.activeStateId);
     const activeClip = activeState?.clipId ? clipsById.get(activeState.clipId) : undefined;
-    if (activeClip) {
+    if (activeClip && outputBlendMode === 'override') {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
         activeClip.durationMs,
@@ -735,15 +814,22 @@ export function evaluateStateMachineOnComponentInstance(
   const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
 
   const layers: MotionPoseLayer[] = [];
-  if (Object.keys(sampled.visualPoses).length > 0) {
+  const scopedBaseNodesById = new Map<string, DesignNode>();
+  for (const [nodeId, node] of hierarchy.nodeById) {
+    scopedBaseNodesById.set(scopeNodeId(instancePath, nodeId), node);
+  }
+  const stateVisualPoses = outputBlendMode === 'additive'
+    ? convertAbsoluteVisualPosesToAdditive(sampled.visualPoses, hierarchy.nodeById)
+    : sampled.visualPoses;
+  if (Object.keys(stateVisualPoses).length > 0) {
     layers.push({
       id: `state-machine:${instancePath}:${machine.id}`,
       source: 'keyframe-clip',
-      blendMode: 'override',
+      blendMode: outputBlendMode,
       weight: 1,
-      coordinateSpace: 'absolute',
+      coordinateSpace: outputBlendMode === 'additive' ? 'delta' : 'absolute',
       priority: clipPriority,
-      poses: sampled.visualPoses,
+      poses: stateVisualPoses,
     });
   }
 
@@ -753,11 +839,13 @@ export function evaluateStateMachineOnComponentInstance(
     priority: rigPriority,
   });
 
-  for (let i = 0; i < canonicalRigs.poseLayers.length; i += 1) {
-    layers.push(canonicalRigs.poseLayers[i]);
-  }
-
   const scopedRigs = scopeDocumentRigsResult(canonicalRigs, instancePath);
+  const finalScopedRigs = outputBlendMode === 'additive'
+    ? convertRigResultsToAdditive(scopedRigs, scopedBaseNodesById)
+    : scopedRigs;
+  for (let i = 0; i < finalScopedRigs.poseLayers.length; i += 1) {
+    layers.push(finalScopedRigs.poseLayers[i]);
+  }
 
   if (layers.length === 0) {
     return {
@@ -765,7 +853,7 @@ export function evaluateStateMachineOnComponentInstance(
       document: component.document,
       poses: {},
       layers: [],
-      rigs: scopedRigs,
+      rigs: finalScopedRigs,
       instancePath,
       scopedPoses: {},
       nextState,
@@ -789,7 +877,7 @@ export function evaluateStateMachineOnComponentInstance(
     document: evaluatedDoc,
     poses,
     layers,
-    rigs: scopedRigs,
+    rigs: finalScopedRigs,
     instancePath,
     scopedPoses,
     nextState,
