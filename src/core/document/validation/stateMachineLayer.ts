@@ -1,4 +1,4 @@
-import type { StateBlendMode, StateMachineLayerConfig } from '../types';
+import type { RigDefinition, StateBlendMode, StateMachineLayerConfig } from '../types';
 import { STATE_BLEND_MODES, STATE_MACHINE_LIMITS } from '../stateMachineModel';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
@@ -47,4 +47,28 @@ export function isAnimationStateMachineLayer(value: unknown): value is StateMach
     }
   }
   return true;
+}
+
+/** Ensures a layer's Bone Mask points only to rigs and bones owned by its document. */
+export function validateStateMachineLayerRigReferences(
+  layer: StateMachineLayerConfig | undefined,
+  rigs: readonly RigDefinition[] | undefined,
+  machineName: string,
+  ownerLabel: string,
+): string | null {
+  if (!layer?.boneMask) return null;
+  const rigsById = new Map((rigs ?? []).map((rig) => [rig.id, rig]));
+  for (const [rigId, boneIds] of Object.entries(layer.boneMask)) {
+    const rig = rigsById.get(rigId);
+    if (!rig) {
+      return `State machine "${machineName}" in ${ownerLabel} references missing or out-of-scope rig "${rigId}" in its Animation Layer Bone Mask.`;
+    }
+    const validBoneIds = new Set(rig.bones.map((bone) => bone.id));
+    for (const boneId of boneIds) {
+      if (!validBoneIds.has(boneId)) {
+        return `State machine "${machineName}" in ${ownerLabel} references missing bone "${boneId}" in Animation Layer rig "${rigId}".`;
+      }
+    }
+  }
+  return null;
 }
