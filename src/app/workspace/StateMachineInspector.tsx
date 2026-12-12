@@ -72,6 +72,14 @@ const PLAYBACK_MODE_OPTIONS: readonly { value: StatePlaybackMode; label: string 
   { value: 'hold', label: 'Hold End' },
 ];
 
+function resolveRigLeafBone(rig: RigDefinition | undefined): RigDefinition['bones'][number] | undefined {
+  if (!rig?.bones.length) return undefined;
+  const parentIds = new Set(
+    rig.bones.map((bone) => bone.parentBoneId).filter((id): id is string => Boolean(id)),
+  );
+  return [...rig.bones].reverse().find((bone) => !parentIds.has(bone.id)) ?? rig.bones[rig.bones.length - 1];
+}
+
 const INTERRUPTION_OPTIONS: readonly { value: StateTransitionInterruptionPolicy; label: string }[] = [
   { value: 'none', label: 'None (Wait)' },
   { value: 'source-only', label: 'Source State Only' },
@@ -655,16 +663,18 @@ export function StateMachineInspector({
                 (machine.ikConstraints?.length ?? 0) >= 16}
               onClick={() => {
                 const rig = rigs[0];
-                const endEffector = rig?.bones[rig.bones.length - 1];
+                const endEffector = resolveRigLeafBone(rig);
                 const numberParameters = machine.parameters.filter(
                   (parameter): parameter is Extract<StateMachineParameter, { type: 'number' }> => parameter.type === 'number',
                 );
                 if (!rig || !endEffector || numberParameters.length < 2) return;
+                const targetX = numberParameters[numberParameters.length - 2];
+                const targetY = numberParameters[numberParameters.length - 1];
                 const created = addIkConstraintToMachine(machine, {
                   rigId: rig.id,
                   endEffectorBoneId: endEffector.id,
-                  targetXParameterId: numberParameters[0].id,
-                  targetYParameterId: numberParameters[1].id,
+                  targetXParameterId: targetX.id,
+                  targetYParameterId: targetY.id,
                 });
                 if (!created) return;
                 onUpdateMachine(created.machine, `Add IK constraint "${created.createdConstraint.name}"`);
@@ -680,7 +690,7 @@ export function StateMachineInspector({
               {(machine.ikConstraints ?? []).map((constraint) => {
                 const selectedRig = rigs.find((rig) => rig.id === constraint.rigId);
                 const numberParameters = machine.parameters.filter(
-                  (parameter): parameter is Extract<typeof parameter, { type: 'number' }> => parameter.type === 'number',
+                  (parameter): parameter is Extract<StateMachineParameter, { type: 'number' }> => parameter.type === 'number',
                 );
                 const patchConstraint = (patch: Partial<Omit<StateMachineIkConstraint, 'id'>>) => {
                   const next = updateIkConstraintInMachine(machine, constraint.id, patch);
@@ -708,7 +718,7 @@ export function StateMachineInspector({
                         value={constraint.rigId}
                         onChange={(event) => {
                           const rig = rigs.find((item) => item.id === event.currentTarget.value);
-                          const effector = rig?.bones[rig.bones.length - 1];
+                          const effector = resolveRigLeafBone(rig);
                           patchConstraint({
                             rigId: event.currentTarget.value,
                             ...(effector ? { endEffectorBoneId: effector.id } : {}),
@@ -785,6 +795,15 @@ export function StateMachineInspector({
                           onChange={(event) => {
                             const value = Number.parseFloat(event.currentTarget.value);
                             if (Number.isFinite(value)) patchConstraint({ damping: Math.max(0.05, Math.min(1, value)) });
+                          }} />
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Tolerance (px)</span>
+                        <input type="number" class="sm-input sm-input-num" min={0.0001} max={10000} step={0.1}
+                          aria-label={`IK tolerance ${constraint.name}`} value={constraint.tolerancePx ?? 0.5}
+                          onChange={(event) => {
+                            const value = Number.parseFloat(event.currentTarget.value);
+                            if (Number.isFinite(value)) patchConstraint({ tolerancePx: Math.max(0.0001, Math.min(10000, value)) });
                           }} />
                       </label>
                     </div>
