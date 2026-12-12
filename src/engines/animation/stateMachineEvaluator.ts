@@ -35,6 +35,7 @@ import {
   type MotionBlendMode,
 } from './runtimeContracts';
 import { getPreparedTransformHierarchy } from './transformHierarchy';
+import { resolveBlend2DWeights } from './blendSpace2D';
 import {
   evaluateDocumentRigsFk,
   scopeBoneId,
@@ -299,10 +300,11 @@ function resolveStateBlendLoop(
   if (!stateNode) return false;
   if (stateNode.playbackMode === 'loop') return true;
   if (stateNode.playbackMode === 'once' || stateNode.playbackMode === 'hold') return false;
-  if (!stateNode.blend1D) {
+  if (!stateNode.blend1D && !stateNode.blend2D) {
     return Boolean(stateNode.clipId && clipsById.get(stateNode.clipId)?.loop);
   }
-  return stateNode.blend1D.entries.every((entry) => Boolean(clipsById.get(entry.clipId)?.loop));
+  const entries = stateNode.blend1D?.entries ?? stateNode.blend2D?.entries ?? [];
+  return entries.every((entry) => Boolean(clipsById.get(entry.clipId)?.loop));
 }
 
 function sampleStateVisualAndBonePoses(
@@ -314,6 +316,36 @@ function sampleStateVisualAndBonePoses(
   clipsById: ReadonlyMap<string, AnimationClip>,
   baseNodesById: ReadonlyMap<string, DesignNode>,
 ): StateMachineFrozenPoseSnapshot {
+  if (stateNode?.blend2D) {
+    const availableEntries = stateNode.blend2D.entries.filter((entry) => clipsById.has(entry.clipId));
+    const weights = resolveBlend2DWeights(stateNode.blend2D, machine.parameters, parameters, availableEntries);
+    if (weights.length === 0) return { visualPoses: {}, bonePoses: {} };
+    let durationMs = 1;
+    for (const { entry } of weights) durationMs = Math.max(durationMs, clipsById.get(entry.clipId)?.durationMs ?? 0);
+    const normalizedTime = isLoop
+      ? ((timeMs % durationMs) + durationMs) % durationMs / durationMs
+      : Math.max(0, Math.min(1, timeMs / durationMs));
+    let accumulatedWeight = 0;
+    let blended: StateMachineFrozenPoseSnapshot | null = null;
+    for (const { entry, weight } of weights) {
+      const clip = clipsById.get(entry.clipId);
+      if (!clip) continue;
+      const snapshot = sampleClipVisualAndBonePoses(clip, normalizedTime * clip.durationMs, isLoop);
+      if (!blended || accumulatedWeight <= 0) {
+        blended = snapshot;
+        accumulatedWeight = weight;
+        continue;
+      }
+      const alpha = weight / (accumulatedWeight + weight);
+      blended = {
+        visualPoses: blendVisualMotionPoses(baseNodesById, blended.visualPoses, snapshot.visualPoses, alpha),
+        bonePoses: blendDocumentRigPoses(blended.bonePoses, snapshot.bonePoses, alpha),
+      };
+      accumulatedWeight += weight;
+    }
+    return blended ?? { visualPoses: {}, bonePoses: {} };
+  }
+
   if (!stateNode?.blend1D) {
     const clip = stateNode?.clipId ? clipsById.get(stateNode.clipId) : undefined;
     return sampleClipVisualAndBonePoses(clip, timeMs, isLoop);

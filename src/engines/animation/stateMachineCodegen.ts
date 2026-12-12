@@ -16,6 +16,7 @@ import {
   type StateMachineParameter,
   type StatePlaybackMode,
   type StateBlendMode,
+  type AnimationBlend2DEntry,
   type StateTransitionCondition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
@@ -110,6 +111,11 @@ export interface CompiledStateMachineState {
   readonly blend1D?: {
     readonly parameterId: string;
     readonly entries: readonly { readonly id: string; readonly clipId: string; readonly threshold: number }[];
+  };
+  readonly blend2D?: {
+    readonly parameterXId: string;
+    readonly parameterYId: string;
+    readonly entries: readonly AnimationBlend2DEntry[];
   };
 }
 
@@ -265,6 +271,7 @@ function compileSingleMachinePayload(args: {
   for (const state of machine.states) {
     if (state.clipId) referencedClipIds.add(state.clipId);
     for (const entry of state.blend1D?.entries ?? []) referencedClipIds.add(entry.clipId);
+    for (const entry of state.blend2D?.entries ?? []) referencedClipIds.add(entry.clipId);
   }
   for (const clipId of referencedClipIds) {
     if (compiledClips[clipId]) continue;
@@ -326,6 +333,7 @@ function compileSingleMachinePayload(args: {
     })),
     states: machine.states.map((s) => {
       const validBlendEntries = s.blend1D?.entries.filter((entry) => Boolean(compiledClips[entry.clipId])) ?? [];
+      const validBlend2DEntries = s.blend2D?.entries.filter((entry) => Boolean(compiledClips[entry.clipId])) ?? [];
       return {
         id: s.id,
         name: s.name,
@@ -338,6 +346,15 @@ function compileSingleMachinePayload(args: {
               blend1D: {
                 parameterId: s.blend1D.parameterId,
                 entries: validBlendEntries.map((entry) => ({ ...entry })),
+              },
+            }
+          : {}),
+        ...(s.blend2D && validBlend2DEntries.length >= 3
+          ? {
+              blend2D: {
+                parameterXId: s.blend2D.parameterXId,
+                parameterYId: s.blend2D.parameterYId,
+                entries: validBlend2DEntries.map((entry) => ({ ...entry })),
               },
             }
           : {}),
@@ -596,6 +613,30 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  }`,
     `${indent}  return { a: last, b: last, alpha: 0 };`,
     `${indent}}`,
+    `${indent}function resolveBlend2DWeights(state${anyT}, machine${anyT}, params${anyT})${anyT} {`,
+    `${indent}  if (!state || !state.blend2D || !state.blend2D.entries.length) return [];`,
+    `${indent}  ${v} blend = state.blend2D, entries = blend.entries;`,
+    `${indent}  ${v} px = null, py = null;`,
+    `${indent}  for (${l} i = 0; i < machine.parameters.length; i++) {`,
+    `${indent}    if (machine.parameters[i].id === blend.parameterXId) px = machine.parameters[i];`,
+    `${indent}    if (machine.parameters[i].id === blend.parameterYId) py = machine.parameters[i];`,
+    `${indent}  }`,
+    `${indent}  ${v} minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;`,
+    `${indent}  for (${l} i = 0; i < entries.length; i++) { minX = Math.min(minX, entries[i].x); maxX = Math.max(maxX, entries[i].x); minY = Math.min(minY, entries[i].y); maxY = Math.max(maxY, entries[i].y); }`,
+    `${indent}  ${v} rangeX = px && typeof px.min === "number" && typeof px.max === "number" && px.max > px.min ? px.max - px.min : Math.max(1, maxX - minX);`,
+    `${indent}  ${v} rangeY = py && typeof py.min === "number" && typeof py.max === "number" && py.max > py.min ? py.max - py.min : Math.max(1, maxY - minY);`,
+    `${indent}  ${v} qx = typeof params[blend.parameterXId] === "number" && Number.isFinite(params[blend.parameterXId]) ? params[blend.parameterXId] : (px && typeof px.defaultValue === "number" ? px.defaultValue : entries[0].x);`,
+    `${indent}  ${v} qy = typeof params[blend.parameterYId] === "number" && Number.isFinite(params[blend.parameterYId]) ? params[blend.parameterYId] : (py && typeof py.defaultValue === "number" ? py.defaultValue : entries[0].y);`,
+    `${indent}  ${v} raw = [], total = 0;`,
+    `${indent}  for (${l} i = 0; i < entries.length; i++) {`,
+    `${indent}    ${v} dx = (qx - entries[i].x) / rangeX, dy = (qy - entries[i].y) / rangeY;`,
+    `${indent}    ${v} d2 = dx * dx + dy * dy;`,
+    `${indent}    if (d2 <= 1e-12) return [{ entry: entries[i], weight: 1 }];`,
+    `${indent}    ${v} weight = 1 / Math.max(1e-12, d2); raw.push(weight); total += weight;`,
+    `${indent}  }`,
+    `${indent}  if (!Number.isFinite(total) || total <= 0) { ${v} equal = 1 / entries.length; return entries.map(function (entry) { return { entry: entry, weight: equal }; }); }`,
+    `${indent}  return entries.map(function (entry, index) { return { entry: entry, weight: raw[index] / total }; });`,
+    `${indent}}`,
     `${indent}function resolveBlendSampleTime(state${anyT}, machine${anyT}, timeMs${numT}, loop${boolT})${numT} {`,
     `${indent}  ${v} duration = stateDuration(state, machine);`,
     `${indent}  if (duration <= 0) return 0;`,
@@ -604,6 +645,22 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}}`,
     `${indent}function sampleStateVisualPose(machine${anyT}, state${anyT}, timeMs${numT}, loop${boolT}, params${anyT})${anyT} {`,
     `${indent}  if (!state) return Object.create(null);`,
+    `${indent}  if (state.blend2D) {`,
+    `${indent}  if (state.blend2D) {`,
+    `${indent}    ${v} weighted = resolveBlend2DWeights(state, machine, params);`,
+    `${indent}    if (!weighted.length) return Object.create(null);`,
+    `${indent}    ${v} progress2D = resolveBlendSampleTime(state, machine, timeMs, loop);`,
+    `${indent}    ${v} combined2D = null, totalWeight2D = 0;`,
+    `${indent}    for (${l} wi = 0; wi < weighted.length; wi++) {`,
+    `${indent}      ${v} item = weighted[wi], clip = machine.clips[item.entry.clipId];`,
+    `${indent}      if (!clip) continue;`,
+    `${indent}      ${v} sampled = sampleClipPose(machine, item.entry.clipId, progress2D * clip.durationMs, loop);`,
+    `${indent}      if (!combined2D) { combined2D = sampled; totalWeight2D = item.weight; }`,
+    `${indent}      else { combined2D = blendPoses(machine, combined2D, sampled, item.weight / (totalWeight2D + item.weight)); totalWeight2D += item.weight; }`,
+    `${indent}    }`,
+    `${indent}    return combined2D || Object.create(null);`,
+    `${indent}  }`,
+    `${indent}  }`,
     `${indent}  if (!state.blend1D) {`,
     `${indent}    ${v} clip = state.clipId ? machine.clips[state.clipId] : null;`,
     `${indent}    return sampleClipPose(machine, state.clipId, timeMs, resolveStateLoop(state, clip));`,
@@ -620,6 +677,22 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}function sampleStateBonePoses(machine${anyT}, state${anyT}, timeMs${numT}, loop${boolT}, params${anyT})${anyT} {`,
     `${indent}  ${v} empty = Object.create(null);`,
     `${indent}  if (!state) return empty;`,
+    `${indent}  if (state.blend2D) {`,
+    `${indent}  if (state.blend2D) {`,
+    `${indent}    ${v} weighted = resolveBlend2DWeights(state, machine, params);`,
+    `${indent}    if (!weighted.length) return empty;`,
+    `${indent}    ${v} progress2D = resolveBlendSampleTime(state, machine, timeMs, loop);`,
+    `${indent}    ${v} combined2D = null, totalWeight2D = 0;`,
+    `${indent}    for (${l} wi = 0; wi < weighted.length; wi++) {`,
+    `${indent}      ${v} item = weighted[wi], clip = machine.clips[item.entry.clipId];`,
+    `${indent}      if (!clip) continue;`,
+    `${indent}      ${v} sampled = sampleClipBonePoses(machine, item.entry.clipId, progress2D * clip.durationMs, loop);`,
+    `${indent}      if (!combined2D) { combined2D = sampled; totalWeight2D = item.weight; }`,
+    `${indent}      else { combined2D = blendRigPosesPreFk(combined2D, sampled, item.weight / (totalWeight2D + item.weight)); totalWeight2D += item.weight; }`,
+    `${indent}    }`,
+    `${indent}    return combined2D || empty;`,
+    `${indent}  }`,
+    `${indent}  }`,
     `${indent}  if (!state.blend1D) {`,
     `${indent}    ${v} clip = state.clipId ? machine.clips[state.clipId] : null;`,
     `${indent}    return sampleClipBonePoses(machine, state.clipId, timeMs, resolveStateLoop(state, clip));`,

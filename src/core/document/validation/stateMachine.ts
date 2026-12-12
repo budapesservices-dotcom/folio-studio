@@ -92,6 +92,7 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     ) {
       return false;
     }
+    if (st.blend1D !== undefined && st.blend2D !== undefined) return false;
     if (st.blend1D !== undefined) {
       if (
         st.clipId !== null ||
@@ -126,6 +127,41 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
         entryIds.add(entry.id);
         entryClipIds.add(entry.clipId);
         previousThreshold = entry.threshold;
+      }
+    }
+    if (st.blend2D !== undefined) {
+      if (
+        st.clipId !== null ||
+        !isRecord(st.blend2D) ||
+        !isString(st.blend2D.parameterXId) ||
+        !isString(st.blend2D.parameterYId) ||
+        st.blend2D.parameterXId === st.blend2D.parameterYId ||
+        !Array.isArray(st.blend2D.entries) ||
+        st.blend2D.entries.length < 3 ||
+        st.blend2D.entries.length > STATE_MACHINE_LIMITS.MAX_BLEND_2D_ENTRIES
+      ) return false;
+      const parameterX = paramById.get(st.blend2D.parameterXId);
+      const parameterY = paramById.get(st.blend2D.parameterYId);
+      if (!parameterX || parameterX.type !== 'number' || !parameterY || parameterY.type !== 'number') return false;
+      const entryIds = new Set<string>();
+      const entryClipIds = new Set<string>();
+      const coordinateKeys = new Set<string>();
+      for (const entry of st.blend2D.entries) {
+        if (
+          !isRecord(entry) ||
+          !isString(entry.id) || entry.id.trim().length === 0 || entry.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+          !isString(entry.clipId) || entry.clipId.trim().length === 0 || entry.clipId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+          !isFiniteNumber(entry.x) || !isFiniteNumber(entry.y) ||
+          (parameterX.min !== undefined && entry.x < parameterX.min) ||
+          (parameterX.max !== undefined && entry.x > parameterX.max) ||
+          (parameterY.min !== undefined && entry.y < parameterY.min) ||
+          (parameterY.max !== undefined && entry.y > parameterY.max) ||
+          entryIds.has(entry.id) || entryClipIds.has(entry.clipId) ||
+          coordinateKeys.has(`${entry.x}|${entry.y}`)
+        ) return false;
+        entryIds.add(entry.id);
+        entryClipIds.add(entry.clipId);
+        coordinateKeys.add(`${entry.x}|${entry.y}`);
       }
     }
     if (

@@ -657,7 +657,7 @@ function resolveStateClockDefinition(
   clipMap: ReadonlyMap<string, AnimationClip>,
   warnings: StateMachineRecoveryWarning[],
 ): StateClockDefinition {
-  if (!stateNode?.blend1D) {
+  if (!stateNode?.blend1D && !stateNode?.blend2D) {
     const clip = validateClipPresence(stateNode, clipMap, warnings);
     return {
       durationMs: clip ? Math.max(1, clip.durationMs) : 0,
@@ -668,7 +668,8 @@ function resolveStateClockDefinition(
   let durationMs = 0;
   let allClipsLoop = true;
   let foundClip = false;
-  for (const entry of stateNode.blend1D.entries) {
+  const blendEntries = stateNode.blend1D?.entries ?? stateNode.blend2D?.entries ?? [];
+  for (const entry of blendEntries) {
     const clip = clipMap.get(entry.clipId);
     if (!clip) {
       warnings.push({

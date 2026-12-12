@@ -6,6 +6,7 @@ import {
   type AnimationStateMachine,
   type AnimationStateNode,
   type AnimationBlend1D,
+  type AnimationBlend2D,
   type StateConditionOperator,
   type StateExitBehavior,
   type StateMachineParameter,
@@ -30,6 +31,7 @@ export const STATE_MACHINE_LIMITS = Object.freeze({
   MAX_PARAMETERS_PER_MACHINE: 64,
   MAX_STATES_PER_MACHINE: 64,
   MAX_BLEND_1D_ENTRIES: 16,
+  MAX_BLEND_2D_ENTRIES: 16,
   MAX_TRANSITIONS_PER_MACHINE: 256,
   MAX_CONDITIONS_PER_TRANSITION: 16,
   MAX_ID_LENGTH: 128,
@@ -169,15 +171,24 @@ export function unbindDeletedClipFromStateMachines(
     let machineChanged = false;
     const nextStates = machine.states.map((state) => {
       const filteredEntries = state.blend1D?.entries.filter((entry) => entry.clipId !== deletedClipId);
+      const filteredEntries2D = state.blend2D?.entries.filter((entry) => entry.clipId !== deletedClipId);
       const blendChanged = Boolean(state.blend1D && filteredEntries && filteredEntries.length !== state.blend1D.entries.length);
+      const blend2DChanged = Boolean(state.blend2D && filteredEntries2D && filteredEntries2D.length !== state.blend2D.entries.length);
       const clipChanged = state.clipId === deletedClipId;
-      if (!blendChanged && !clipChanged) return state;
+      if (!blendChanged && !blend2DChanged && !clipChanged) return state;
       machineChanged = true;
       if (state.blend1D && filteredEntries && filteredEntries.length >= 2) {
         return { ...state, clipId: null, blend1D: { ...state.blend1D, entries: filteredEntries } };
       }
       if (state.blend1D && blendChanged) {
         return { ...state, clipId: filteredEntries?.[0]?.clipId ?? null, blend1D: undefined };
+      }
+      if (state.blend2D && filteredEntries2D && filteredEntries2D.length >= 3) {
+        return { ...state, clipId: null, blend2D: { ...state.blend2D, entries: filteredEntries2D } };
+      }
+      if (state.blend2D && blend2DChanged) {
+        const { blend2D: _blend2D, ...rest } = state;
+        return { ...rest, clipId: filteredEntries2D?.[0]?.clipId ?? null };
       }
       return { ...state, clipId: null };
     });
@@ -208,15 +219,24 @@ export function cleanupStateMachinesForClips(
     let machineChanged = false;
     const nextStates = machine.states.map((state) => {
       const filteredEntries = state.blend1D?.entries.filter((entry) => validClipIds.has(entry.clipId));
+      const filteredEntries2D = state.blend2D?.entries.filter((entry) => validClipIds.has(entry.clipId));
       const blendChanged = Boolean(state.blend1D && filteredEntries && filteredEntries.length !== state.blend1D.entries.length);
+      const blend2DChanged = Boolean(state.blend2D && filteredEntries2D && filteredEntries2D.length !== state.blend2D.entries.length);
       const clipChanged = state.clipId !== null && !validClipIds.has(state.clipId);
-      if (!blendChanged && !clipChanged) return state;
+      if (!blendChanged && !blend2DChanged && !clipChanged) return state;
       machineChanged = true;
       if (state.blend1D && filteredEntries && filteredEntries.length >= 2) {
         return { ...state, clipId: null, blend1D: { ...state.blend1D, entries: filteredEntries } };
       }
       if (state.blend1D && blendChanged) {
         return { ...state, clipId: filteredEntries?.[0]?.clipId ?? null, blend1D: undefined };
+      }
+      if (state.blend2D && filteredEntries2D && filteredEntries2D.length >= 3) {
+        return { ...state, clipId: null, blend2D: { ...state.blend2D, entries: filteredEntries2D } };
+      }
+      if (state.blend2D && blend2DChanged) {
+        const { blend2D: _blend2D, ...rest } = state;
+        return { ...rest, clipId: filteredEntries2D?.[0]?.clipId ?? null };
       }
       return { ...state, clipId: null };
     });
@@ -518,6 +538,49 @@ function recoverStateMachineList(
           nextState.clipId = clipId ?? blendEntries[0]?.clipId ?? null;
         }
       }
+      if (rawState.blend2D !== undefined) {
+        const rawBlend2D = rawState.blend2D;
+        const rawEntries = isRecord(rawBlend2D) && Array.isArray(rawBlend2D.entries) ? rawBlend2D.entries as unknown[] : [];
+        const parameterXId = isRecord(rawBlend2D) && isNonEmptyBoundedString(rawBlend2D.parameterXId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? rawBlend2D.parameterXId : null;
+        const parameterYId = isRecord(rawBlend2D) && isNonEmptyBoundedString(rawBlend2D.parameterYId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? rawBlend2D.parameterYId : null;
+        const entries: AnimationBlend2D['entries'] = [];
+        const entryIds = new Set<string>();
+        const clipIds = new Set<string>();
+        const coordinateKeys = new Set<string>();
+        let dropped = rawEntries.length > STATE_MACHINE_LIMITS.MAX_BLEND_2D_ENTRIES;
+        for (const rawEntry of rawEntries.slice(0, STATE_MACHINE_LIMITS.MAX_BLEND_2D_ENTRIES)) {
+          if (
+            !isRecord(rawEntry) ||
+            !isNonEmptyBoundedString(rawEntry.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
+            !isNonEmptyBoundedString(rawEntry.clipId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
+            !validClipIds.has(rawEntry.clipId) ||
+            typeof rawEntry.x !== 'number' || !Number.isFinite(rawEntry.x) ||
+            typeof rawEntry.y !== 'number' || !Number.isFinite(rawEntry.y) ||
+            entryIds.has(rawEntry.id) || clipIds.has(rawEntry.clipId) ||
+            coordinateKeys.has(`${rawEntry.x}|${rawEntry.y}`)
+          ) {
+            dropped = true;
+            continue;
+          }
+          entryIds.add(rawEntry.id);
+          clipIds.add(rawEntry.clipId);
+          coordinateKeys.add(`${rawEntry.x}|${rawEntry.y}`);
+          entries.push({ id: rawEntry.id, clipId: rawEntry.clipId, x: rawEntry.x, y: rawEntry.y });
+        }
+        const canPreserveBlend2D = !nextState.blend1D &&
+          Boolean(parameterXId && parameterYId && parameterXId !== parameterYId) &&
+          entries.length >= 3 && rawEntries.length >= 3;
+        if (!canPreserveBlend2D || dropped || entries.length !== rawEntries.length) {
+          machineMutated = true;
+          report.recovered = true;
+        }
+        if (canPreserveBlend2D && parameterXId && parameterYId) {
+          nextState.clipId = null;
+          nextState.blend2D = { parameterXId, parameterYId, entries };
+        } else if (!nextState.blend1D) {
+          nextState.clipId = clipId ?? entries[0]?.clipId ?? null;
+        }
+      }
       if (rawState.blendMode === 'override' || rawState.blendMode === 'additive') {
         nextState.blendMode = rawState.blendMode;
       } else if (rawState.blendMode !== undefined) {
@@ -686,6 +749,44 @@ function recoverStateMachineList(
           entries: fittedEntries,
         };
         machineMutated = true;
+      }
+    }
+
+    for (const recoveredState of recoveredStates) {
+      if (!recoveredState.blend2D) continue;
+      const parameterX = paramById.get(recoveredState.blend2D.parameterXId);
+      const parameterY = paramById.get(recoveredState.blend2D.parameterYId);
+      if (parameterX?.type !== 'number' || parameterY?.type !== 'number' || parameterX.id === parameterY.id) {
+        recoveredState.clipId = recoveredState.blend2D.entries[0]?.clipId ?? recoveredState.clipId;
+        delete recoveredState.blend2D;
+        machineMutated = true;
+        report.recovered = true;
+        continue;
+      }
+      const normalizedEntries: AnimationBlend2D['entries'] = [];
+      const coordinateKeys = new Set<string>();
+      for (const entry of recoveredState.blend2D.entries) {
+        const x = Math.min(parameterX.max ?? Number.POSITIVE_INFINITY, Math.max(parameterX.min ?? Number.NEGATIVE_INFINITY, entry.x));
+        const y = Math.min(parameterY.max ?? Number.POSITIVE_INFINITY, Math.max(parameterY.min ?? Number.NEGATIVE_INFINITY, entry.y));
+        const key = `${x}|${y}`;
+        if (coordinateKeys.has(key)) {
+          machineMutated = true;
+          report.recovered = true;
+          continue;
+        }
+        coordinateKeys.add(key);
+        normalizedEntries.push({ ...entry, x, y });
+        if (x !== entry.x || y !== entry.y) machineMutated = true;
+      }
+      if (normalizedEntries.length < 3) {
+        recoveredState.clipId = normalizedEntries[0]?.clipId ?? recoveredState.blend2D.entries[0]?.clipId ?? recoveredState.clipId;
+        delete recoveredState.blend2D;
+        machineMutated = true;
+        report.recovered = true;
+      } else if (normalizedEntries.length !== recoveredState.blend2D.entries.length) {
+        recoveredState.blend2D = { ...recoveredState.blend2D, entries: normalizedEntries };
+        machineMutated = true;
+        report.recovered = true;
       }
     }
 

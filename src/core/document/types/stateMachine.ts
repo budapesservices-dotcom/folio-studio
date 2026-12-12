@@ -79,6 +79,26 @@ export interface AnimationBlend1D {
   entries: AnimationBlend1DEntry[];
 }
 
+export interface AnimationBlend2DEntry {
+  /** Stable entry ID used by the State Inspector. */
+  id: string;
+  /** Permanent AnimationClip.id in the same owner scope. */
+  clipId: string;
+  /** Position on the first numeric parameter axis. */
+  x: number;
+  /** Position on the second numeric parameter axis. */
+  y: number;
+}
+
+export interface AnimationBlend2D {
+  /** Must reference a Number parameter on the owning state machine. */
+  parameterXId: string;
+  /** Must reference a different Number parameter on the owning state machine. */
+  parameterYId: string;
+  /** Three or more clips positioned in the 2D parameter plane. */
+  entries: AnimationBlend2DEntry[];
+}
+
 export interface AnimationStateNode {
   /** Permanent stable state ID (never `__any__`, `__exit__`, or `__entry__`). */
   id: string;
@@ -87,7 +107,9 @@ export interface AnimationStateNode {
   clipId: string | null;
   /** Optional 1D Blend State definition. When present, `clipId` must be null. */
   blend1D?: AnimationBlend1D;
-  /** Numeric pose composition mode. Legacy states default to `override`. */
+  /** Optional 2D Blend Space. Mutually exclusive with `blend1D`; `clipId` must be null. */
+  blend2D?: AnimationBlend2D;
+  /** Numeric pose composition mode. Legacy states default to `override`.
   blendMode?: StateBlendMode;
   /** Playback speed multiplier in `[0.1, 4.0]`. Defaults to `1`. */
   speed?: number;
