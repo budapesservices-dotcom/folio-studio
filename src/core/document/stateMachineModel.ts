@@ -27,6 +27,7 @@ export const STATE_MACHINE_LIMITS = Object.freeze({
   MAX_MACHINES_PER_OWNER: 16,
   MAX_PARAMETERS_PER_MACHINE: 64,
   MAX_STATES_PER_MACHINE: 64,
+  MAX_BLEND_1D_ENTRIES: 16,
   MAX_TRANSITIONS_PER_MACHINE: 256,
   MAX_CONDITIONS_PER_TRANSITION: 16,
   MAX_ID_LENGTH: 128,
@@ -122,8 +123,17 @@ export function unbindDeletedClipFromStateMachines(
   const next = stateMachines.map((machine) => {
     let machineChanged = false;
     const nextStates = machine.states.map((state) => {
-      if (state.clipId !== deletedClipId) return state;
+      const filteredEntries = state.blend1D?.entries.filter((entry) => entry.clipId !== deletedClipId);
+      const blendChanged = Boolean(state.blend1D && filteredEntries && filteredEntries.length !== state.blend1D.entries.length);
+      const clipChanged = state.clipId === deletedClipId;
+      if (!blendChanged && !clipChanged) return state;
       machineChanged = true;
+      if (state.blend1D && filteredEntries && filteredEntries.length >= 2) {
+        return { ...state, clipId: null, blend1D: { ...state.blend1D, entries: filteredEntries } };
+      }
+      if (state.blend1D && blendChanged) {
+        return { ...state, clipId: filteredEntries?.[0]?.clipId ?? null, blend1D: undefined };
+      }
       return { ...state, clipId: null };
     });
     if (!machineChanged) return machine;
@@ -152,8 +162,17 @@ export function cleanupStateMachinesForClips(
   const next = stateMachines.map((machine) => {
     let machineChanged = false;
     const nextStates = machine.states.map((state) => {
-      if (state.clipId === null || validClipIds.has(state.clipId)) return state;
+      const filteredEntries = state.blend1D?.entries.filter((entry) => validClipIds.has(entry.clipId));
+      const blendChanged = Boolean(state.blend1D && filteredEntries && filteredEntries.length !== state.blend1D.entries.length);
+      const clipChanged = state.clipId !== null && !validClipIds.has(state.clipId);
+      if (!blendChanged && !clipChanged) return state;
       machineChanged = true;
+      if (state.blend1D && filteredEntries && filteredEntries.length >= 2) {
+        return { ...state, clipId: null, blend1D: { ...state.blend1D, entries: filteredEntries } };
+      }
+      if (state.blend1D && blendChanged) {
+        return { ...state, clipId: filteredEntries?.[0]?.clipId ?? null, blend1D: undefined };
+      }
       return { ...state, clipId: null };
     });
     if (!machineChanged) return machine;
