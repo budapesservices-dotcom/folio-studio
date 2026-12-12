@@ -191,10 +191,10 @@ describe('Native 1D Blend State', () => {
     const afterBoneDelete = editorReducer(createEditorState(project), {
       type: 'update-rig',
       address,
-      rig: { ...rig, bones: rig.bones.filter((bone) => bone.id !== 'bone-root'), rootBoneId: 'bone-child', updatedAt: NOW },
+      rig: { ...rig, bones: rig.bones.filter((bone) => bone.id !== 'bone-child'), bindings: [], updatedAt: NOW },
     });
     expect(afterBoneDelete.project.stateMachines?.[0]?.layer?.boneMask).toEqual({
-      [rig.id]: ['bone-child'],
+      [rig.id]: ['bone-root'],
     });
     expect(validateProject(afterBoneDelete.project).ok).toBe(true);
 
