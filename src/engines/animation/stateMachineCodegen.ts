@@ -983,7 +983,10 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    ${v} fromSt = inst.statesById[tr.fromStateId];`,
     `${indent}    ${v} toSt = inst.statesById[tr.toStateId];`,
     `${indent}    ${v} poseA = tr.fromFrozenPose || (fromSt ? sampleStateVisualPose(m, fromSt, tr.fromTimeMs, tr.fromLoop, inst.params) : sampleClipPose(m, tr.fromClipId, tr.fromTimeMs, tr.fromLoop));`,
-    `${indent}    ${v} poseB = toSt ? sampleStateVisualPose(m, toSt, tr.toTimeMs, tr.toLoop, inst.params) : Object.create(null);`,
+    `${indent}    ${v} isExit = tr.toStateId === EXIT_ID;`,
+    `${indent}    ${v} poseB = isExit
+    ${indent}      ? (m.exitBehavior === "reset-to-rest" ? Object.create(null) : poseA)
+    ${indent}      : (toSt ? sampleStateVisualPose(m, toSt, tr.toTimeMs, tr.toLoop, inst.params) : Object.create(null));`,
     `${indent}    ${v} rawT = tr.durationMs > 0 ? Math.max(0, Math.min(1, tr.elapsedMs / tr.durationMs)) : 1;`,
     `${indent}    ${v} alpha = solveBezier(tr.bezier, rawT);`,
     `${indent}    return blendPoses(m, poseA, poseB, alpha);`,
@@ -1003,7 +1006,10 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    ${v} fromSt = inst.statesById[tr.fromStateId];`,
     `${indent}    ${v} toSt = inst.statesById[tr.toStateId];`,
     `${indent}    ${v} boneA = tr.fromFrozenBonePoses || (fromSt ? sampleStateBonePoses(m, fromSt, tr.fromTimeMs, tr.fromLoop, inst.params) : sampleClipBonePoses(m, tr.fromClipId, tr.fromTimeMs, tr.fromLoop));`,
-    `${indent}    ${v} boneB = toSt ? sampleStateBonePoses(m, toSt, tr.toTimeMs, tr.toLoop, inst.params) : Object.create(null);`,
+    `${indent}    ${v} isExit = tr.toStateId === EXIT_ID;`,
+    `${indent}    ${v} boneB = isExit
+    ${indent}      ? (m.exitBehavior === "reset-to-rest" ? Object.create(null) : boneA)
+    ${indent}      : (toSt ? sampleStateBonePoses(m, toSt, tr.toTimeMs, tr.toLoop, inst.params) : Object.create(null));`,
     `${indent}    ${v} rawT = tr.durationMs > 0 ? Math.max(0, Math.min(1, tr.elapsedMs / tr.durationMs)) : 1;`,
     `${indent}    ${v} alpha = solveBezier(tr.bezier, rawT);`,
     `${indent}    return blendRigPosesPreFk(boneA, boneB, alpha);`,
