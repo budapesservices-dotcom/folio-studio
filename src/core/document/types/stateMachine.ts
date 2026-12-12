@@ -109,7 +109,7 @@ export interface AnimationStateNode {
   blend1D?: AnimationBlend1D;
   /** Optional 2D Blend Space. Mutually exclusive with `blend1D`; `clipId` must be null. */
   blend2D?: AnimationBlend2D;
-  /** Numeric pose composition mode. Legacy states default to `override`.
+  /** Numeric pose composition mode. Legacy states default to `override`. */
   blendMode?: StateBlendMode;
   /** Playback speed multiplier in `[0.1, 4.0]`. Defaults to `1`. */
   speed?: number;
