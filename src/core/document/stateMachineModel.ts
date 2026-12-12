@@ -5,6 +5,7 @@ import {
   type AnimationClip,
   type AnimationStateMachine,
   type AnimationStateNode,
+  type AnimationBlend1D,
   type StateConditionOperator,
   type StateExitBehavior,
   type StateMachineParameter,
@@ -402,6 +403,57 @@ function recoverStateMachineList(
         name: stateName,
         clipId,
       };
+      if (rawState.blend1D !== undefined) {
+        const rawBlend = rawState.blend1D;
+        if (
+          isRecord(rawBlend) &&
+          isNonEmptyBoundedString(rawBlend.parameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) &&
+          Array.isArray(rawBlend.entries) &&
+          rawBlend.entries.length >= 2 &&
+          rawBlend.entries.length <= STATE_MACHINE_LIMITS.MAX_BLEND_1D_ENTRIES
+        ) {
+          const blendEntries: AnimationBlend1D['entries'] = [];
+          const entryIds = new Set<string>();
+          const entryClipIds = new Set<string>();
+          let previousThreshold = Number.NEGATIVE_INFINITY;
+          let validBlend = true;
+          for (const rawEntry of rawBlend.entries) {
+            if (
+              !isRecord(rawEntry) ||
+              !isNonEmptyBoundedString(rawEntry.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
+              !isNonEmptyBoundedString(rawEntry.clipId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
+              !validClipIds.has(rawEntry.clipId) ||
+              typeof rawEntry.threshold !== 'number' ||
+              !Number.isFinite(rawEntry.threshold) ||
+              entryIds.has(rawEntry.id) ||
+              entryClipIds.has(rawEntry.clipId) ||
+              rawEntry.threshold <= previousThreshold
+            ) {
+              validBlend = false;
+              break;
+            }
+            entryIds.add(rawEntry.id);
+            entryClipIds.add(rawEntry.clipId);
+            previousThreshold = rawEntry.threshold;
+            blendEntries.push({
+              id: rawEntry.id,
+              clipId: rawEntry.clipId,
+              threshold: rawEntry.threshold,
+            });
+          }
+          if (validBlend && blendEntries.length >= 2) {
+            nextState.clipId = null;
+            nextState.blend1D = {
+              parameterId: rawBlend.parameterId,
+              entries: blendEntries,
+            };
+          } else {
+            machineMutated = true;
+          }
+        } else {
+          machineMutated = true;
+        }
+      }
       if (typeof rawState.speed === 'number' && Number.isFinite(rawState.speed)) {
         const clampedSpeed = Math.min(
           STATE_MACHINE_LIMITS.MAX_SPEED,
@@ -533,6 +585,17 @@ function recoverStateMachineList(
       } else {
         machineMutated = true;
       }
+    }
+
+    // Blend states must reference a recovered numeric parameter. If not, downgrade
+    // deterministically to the first still-valid clip instead of losing the state.
+    for (const recoveredState of recoveredStates) {
+      if (!recoveredState.blend1D) continue;
+      const blendParameter = paramById.get(recoveredState.blend1D.parameterId);
+      if (blendParameter?.type === 'number') continue;
+      recoveredState.clipId = recoveredState.blend1D.entries[0]?.clipId ?? null;
+      delete recoveredState.blend1D;
+      machineMutated = true;
     }
 
     // Recover transitions
