@@ -1145,10 +1145,48 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           const paletteStillInsideWindow = Boolean(document.querySelector('.node-logic-window .nl-palette'));
           const inspectorStillInsideWindow = Boolean(document.querySelector('.node-logic-window .nl-inspector'));
           const nodeLogicSidebarHosts = {
-            left: Boolean(document.querySelector('.layers-panel.is-node-logic-sidebar #node-logic-left-sidebar-portal-host, .layers-panel.is-node-logic-sidebar [data-testid="node-logic-left-sidebar-host"] .nl-palette')),
+            left: Boolean(document.querySelector('.layers-panel.is-node-logic-sidebar [data-testid="node-logic-left-sidebar-host"] .nl-palette')),
             right: Boolean(document.querySelector('.inspector-panel.is-node-logic-sidebar [data-testid="node-logic-right-sidebar-host"] .nl-inspector')),
-            leftTitleHidden: getComputedStyle(document.querySelector('.layers-panel.is-node-logic-sidebar > .panel-heading')).display === 'none',
-            rightTitleHidden: getComputedStyle(document.querySelector('.inspector-panel.is-node-logic-sidebar > .panel-heading')).display === 'none',
+            // Canvas-owned panel content must be absent, not merely hidden behind the Node Logic portal.
+            leftTitleHidden: !document.querySelector('.layers-panel.is-node-logic-sidebar > .panel-heading'),
+            rightTitleHidden: !document.querySelector('.inspector-panel.is-node-logic-sidebar > .panel-heading'),
+            canvasLayerListAbsent: !document.querySelector('.layers-panel.is-node-logic-sidebar > .layer-list'),
+            canvasInspectorBodyAbsent: !document.querySelector('.inspector-panel.is-node-logic-sidebar > .inspector-content'),
+          };
+
+          // Expanding and collapsing the shared slots must preserve Node Logic ownership.
+          const verifySharedSidebarToggle = async (toggle, panelSelector, contentSelector) => {
+            const panel = document.querySelector(panelSelector);
+            const initiallyVisible = Boolean(
+              panel && !panel.classList.contains('is-hidden') && panel.querySelector(contentSelector),
+            );
+            toggle?.click();
+            await new Promise((r) => setTimeout(r, 50));
+            const hiddenAfterToggle = Boolean(panel?.classList.contains('is-hidden'));
+            toggle?.click();
+            const deadline = Date.now() + 1500;
+            while (
+              Date.now() < deadline &&
+              (!panel || panel.classList.contains('is-hidden') || !panel.querySelector(contentSelector))
+            ) {
+              await new Promise((r) => setTimeout(r, 30));
+            }
+            const restoredWithNodeLogicContent = Boolean(
+              panel && !panel.classList.contains('is-hidden') && panel.querySelector(contentSelector),
+            );
+            return { initiallyVisible, hiddenAfterToggle, restoredWithNodeLogicContent };
+          };
+          const nodeLogicSidebarVisibility = {
+            left: await verifySharedSidebarToggle(
+              document.querySelector('button[aria-label="Show or hide Layers sidebar"]'),
+              '.layers-panel',
+              '.nl-palette',
+            ),
+            right: await verifySharedSidebarToggle(
+              document.querySelector('.inspector-header-toggle'),
+              '.inspector-panel',
+              '.nl-inspector',
+            ),
           };
 
           // 3. Add a node from the categorized palette
@@ -1188,6 +1226,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             paletteStillInsideWindow,
             inspectorStillInsideWindow,
             nodeLogicSidebarHosts,
+            nodeLogicSidebarVisibility,
             afterAddNodeCount,
             simValues,
             traceCount,
@@ -1210,6 +1249,20 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           right: true,
           leftTitleHidden: true,
           rightTitleHidden: true,
+          canvasLayerListAbsent: true,
+          canvasInspectorBodyAbsent: true,
+        });
+        expect(result.nodeLogicSidebarVisibility).toEqual({
+          left: {
+            initiallyVisible: true,
+            hiddenAfterToggle: true,
+            restoredWithNodeLogicContent: true,
+          },
+          right: {
+            initiallyVisible: true,
+            hiddenAfterToggle: true,
+            restoredWithNodeLogicContent: true,
+          },
         });
         expect(result.afterAddNodeCount).toBe(10);
         expect(result.simValues.some((v) => v.includes('clickCount') && v.includes('1'))).toBe(true);
