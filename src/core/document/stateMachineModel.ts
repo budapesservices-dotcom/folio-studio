@@ -16,6 +16,8 @@ import {
   type StateTransitionCondition,
   type StateTransitionInterruptionPolicy,
   type StateMachineIkConstraint,
+  type StateMachineAimConstraint,
+  type StateMachineFollowConstraint,
 } from './types';
 
 export const STATE_MACHINE_NUMBER_EPSILON = 1e-6;
@@ -37,6 +39,8 @@ export const STATE_MACHINE_LIMITS = Object.freeze({
   MAX_CONDITIONS_PER_TRANSITION: 16,
   MAX_IK_CONSTRAINTS_PER_MACHINE: 16,
   MAX_IK_CHAIN_LENGTH: 256,
+  MAX_AIM_CONSTRAINTS_PER_MACHINE: 16,
+  MAX_FOLLOW_CONSTRAINTS_PER_MACHINE: 16,
   MAX_ID_LENGTH: 128,
   MAX_NAME_LENGTH: 128,
   MAX_PARAM_NAME_LENGTH: 64,
@@ -899,6 +903,94 @@ function recoverStateMachineList(
       }
     }
 
+    // Recover Aim constraints. Invalid references are isolated to the affected constraint.
+    const recoveredAimConstraints: StateMachineAimConstraint[] = [];
+    if (rawMachine.aimConstraints !== undefined) {
+      if (!Array.isArray(rawMachine.aimConstraints)) {
+        machineMutated = true; report.recovered = true;
+      } else {
+        const seenIds = new Set<string>();
+        const candidates = rawMachine.aimConstraints.slice(0, STATE_MACHINE_LIMITS.MAX_AIM_CONSTRAINTS_PER_MACHINE);
+        if (candidates.length !== rawMachine.aimConstraints.length) { machineMutated = true; report.recovered = true; }
+        for (const raw of candidates) {
+          if (!isRecord(raw)) { machineMutated = true; report.recovered = true; continue; }
+          const id = isNonEmptyBoundedString(raw.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.id : null;
+          const rigId = isNonEmptyBoundedString(raw.rigId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.rigId : null;
+          const boneId = isNonEmptyBoundedString(raw.boneId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.boneId : null;
+          const xId = isNonEmptyBoundedString(raw.targetXParameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.targetXParameterId : null;
+          const yId = isNonEmptyBoundedString(raw.targetYParameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.targetYParameterId : null;
+          if (!id || seenIds.has(id) || !rigId || !boneId || !xId || !yId || xId === yId ||
+              paramById.get(xId)?.type !== 'number' || paramById.get(yId)?.type !== 'number') {
+            machineMutated = true; report.recovered = true; continue;
+          }
+          const name = isNonEmptyBoundedString(raw.name, STATE_MACHINE_LIMITS.MAX_NAME_LENGTH) ? raw.name : `${boneId} Aim`;
+          const constraint: StateMachineAimConstraint = {
+            id, name, rigId, boneId, targetXParameterId: xId, targetYParameterId: yId,
+            enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+          };
+          if (name !== raw.name || raw.enabled === undefined) machineMutated = true;
+          if (typeof raw.offsetDeg === 'number' && Number.isFinite(raw.offsetDeg)) {
+            constraint.offsetDeg = Math.max(-3600, Math.min(3600, raw.offsetDeg));
+            if (constraint.offsetDeg !== raw.offsetDeg) machineMutated = true;
+          } else if (raw.offsetDeg !== undefined) machineMutated = true;
+          if (typeof raw.weight === 'number' && Number.isFinite(raw.weight)) {
+            constraint.weight = Math.max(0, Math.min(1, raw.weight));
+            if (constraint.weight !== raw.weight) machineMutated = true;
+          } else if (raw.weight !== undefined) machineMutated = true;
+          seenIds.add(id);
+          recoveredAimConstraints.push(constraint);
+        }
+      }
+    }
+
+    // Recover Follow constraints using the native IK solver's numeric safety bounds.
+    const recoveredFollowConstraints: StateMachineFollowConstraint[] = [];
+    if (rawMachine.followConstraints !== undefined) {
+      if (!Array.isArray(rawMachine.followConstraints)) {
+        machineMutated = true; report.recovered = true;
+      } else {
+        const seenIds = new Set<string>();
+        const candidates = rawMachine.followConstraints.slice(0, STATE_MACHINE_LIMITS.MAX_FOLLOW_CONSTRAINTS_PER_MACHINE);
+        if (candidates.length !== rawMachine.followConstraints.length) { machineMutated = true; report.recovered = true; }
+        for (const raw of candidates) {
+          if (!isRecord(raw)) { machineMutated = true; report.recovered = true; continue; }
+          const id = isNonEmptyBoundedString(raw.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.id : null;
+          const rigId = isNonEmptyBoundedString(raw.rigId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.rigId : null;
+          const boneId = isNonEmptyBoundedString(raw.boneId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.boneId : null;
+          const xId = isNonEmptyBoundedString(raw.targetXParameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.targetXParameterId : null;
+          const yId = isNonEmptyBoundedString(raw.targetYParameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ? raw.targetYParameterId : null;
+          if (!id || seenIds.has(id) || !rigId || !boneId || !xId || !yId || xId === yId ||
+              paramById.get(xId)?.type !== 'number' || paramById.get(yId)?.type !== 'number') {
+            machineMutated = true; report.recovered = true; continue;
+          }
+          const name = isNonEmptyBoundedString(raw.name, STATE_MACHINE_LIMITS.MAX_NAME_LENGTH) ? raw.name : `${boneId} Follow`;
+          const constraint: StateMachineFollowConstraint = {
+            id, name, rigId, boneId, targetXParameterId: xId, targetYParameterId: yId,
+            enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+          };
+          if (name !== raw.name || raw.enabled === undefined) machineMutated = true;
+          if (typeof raw.maxIterations === 'number' && Number.isSafeInteger(raw.maxIterations)) {
+            constraint.maxIterations = Math.max(1, Math.min(128, raw.maxIterations));
+            if (constraint.maxIterations !== raw.maxIterations) machineMutated = true;
+          } else if (raw.maxIterations !== undefined) machineMutated = true;
+          if (typeof raw.tolerancePx === 'number' && Number.isFinite(raw.tolerancePx) && raw.tolerancePx > 0) {
+            constraint.tolerancePx = Math.max(0.0001, Math.min(10000, raw.tolerancePx));
+            if (constraint.tolerancePx !== raw.tolerancePx) machineMutated = true;
+          } else if (raw.tolerancePx !== undefined) machineMutated = true;
+          if (typeof raw.damping === 'number' && Number.isFinite(raw.damping)) {
+            constraint.damping = Math.max(0.05, Math.min(1, raw.damping));
+            if (constraint.damping !== raw.damping) machineMutated = true;
+          } else if (raw.damping !== undefined) machineMutated = true;
+          if (typeof raw.weight === 'number' && Number.isFinite(raw.weight)) {
+            constraint.weight = Math.max(0, Math.min(1, raw.weight));
+            if (constraint.weight !== raw.weight) machineMutated = true;
+          } else if (raw.weight !== undefined) machineMutated = true;
+          seenIds.add(id);
+          recoveredFollowConstraints.push(constraint);
+        }
+      }
+    }
+
     // Recover transitions
     const rawTransitions = Array.isArray(rawMachine.transitions) ? rawMachine.transitions : [];
     const seenTransitionIds = new Set<string>();
@@ -1070,6 +1162,8 @@ function recoverStateMachineList(
         states: recoveredStates,
         transitions: recoveredTransitions,
         ...(recoveredIkConstraints.length > 0 ? { ikConstraints: recoveredIkConstraints } : {}),
+        ...(recoveredAimConstraints.length > 0 ? { aimConstraints: recoveredAimConstraints } : {}),
+        ...(recoveredFollowConstraints.length > 0 ? { followConstraints: recoveredFollowConstraints } : {}),
         createdAt: typeof rawMachine.createdAt === 'string' && rawMachine.createdAt.length > 0
           ? rawMachine.createdAt
           : now,

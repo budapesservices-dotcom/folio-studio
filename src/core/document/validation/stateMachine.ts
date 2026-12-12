@@ -324,6 +324,42 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     }
   }
 
+  const validatePointConstraintList = (rawList: unknown, maxCount: number, kind: 'aim' | 'follow'): boolean => {
+    if (rawList === undefined) return true;
+    if (!Array.isArray(rawList) || rawList.length > maxCount) return false;
+    const ids = new Set<string>();
+    for (const raw of rawList) {
+      if (
+        !isRecord(raw) ||
+        !isString(raw.id) || raw.id.trim().length === 0 || raw.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+        !isString(raw.name) || raw.name.trim().length === 0 || raw.name.length > STATE_MACHINE_LIMITS.MAX_NAME_LENGTH ||
+        !isString(raw.rigId) || raw.rigId.trim().length === 0 || raw.rigId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+        !isString(raw.boneId) || raw.boneId.trim().length === 0 || raw.boneId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+        !isString(raw.targetXParameterId) || !isString(raw.targetYParameterId) ||
+        raw.targetXParameterId === raw.targetYParameterId ||
+        (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') ||
+        (raw.weight !== undefined && (!isFiniteNumber(raw.weight) || raw.weight < 0 || raw.weight > 1)) ||
+        ids.has(raw.id)
+      ) return false;
+      if (paramById.get(raw.targetXParameterId)?.type !== 'number' || paramById.get(raw.targetYParameterId)?.type !== 'number') return false;
+      if (kind === 'aim') {
+        if (raw.offsetDeg !== undefined && (!isFiniteNumber(raw.offsetDeg) || raw.offsetDeg < -3600 || raw.offsetDeg > 3600)) return false;
+      } else {
+        if (raw.maxIterations !== undefined &&
+            (!isFiniteNumber(raw.maxIterations) || !Number.isSafeInteger(raw.maxIterations) || raw.maxIterations < 1 || raw.maxIterations > 128)) return false;
+        if (raw.tolerancePx !== undefined &&
+            (!isFiniteNumber(raw.tolerancePx) || raw.tolerancePx < 0.0001 || raw.tolerancePx > 10000)) return false;
+        if (raw.damping !== undefined && (!isFiniteNumber(raw.damping) || raw.damping < 0.05 || raw.damping > 1)) return false;
+      }
+      ids.add(raw.id);
+    }
+    return true;
+  };
+  if (
+    !validatePointConstraintList(value.aimConstraints, STATE_MACHINE_LIMITS.MAX_AIM_CONSTRAINTS_PER_MACHINE, 'aim') ||
+    !validatePointConstraintList(value.followConstraints, STATE_MACHINE_LIMITS.MAX_FOLLOW_CONSTRAINTS_PER_MACHINE, 'follow')
+  ) return false;
+
   return true;
 }
 

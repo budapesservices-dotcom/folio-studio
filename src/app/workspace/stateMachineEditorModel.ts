@@ -11,6 +11,8 @@ import {
   type StateExitBehavior,
   type StateMachineParameter,
   type StateMachineIkConstraint,
+  type StateMachineAimConstraint,
+  type StateMachineFollowConstraint,
   type StatePlaybackMode,
   type StateTransition,
   type StateTransitionCondition,
@@ -352,6 +354,58 @@ export function removeIkConstraintFromMachine(
   return { ...machine, ikConstraints: next.length > 0 ? next : undefined, updatedAt: new Date().toISOString() };
 }
 
+export function addAimConstraintToMachine(
+  machine: AnimationStateMachine,
+  input: Pick<StateMachineAimConstraint, 'rigId' | 'boneId' | 'targetXParameterId' | 'targetYParameterId'>,
+): { machine: AnimationStateMachine; createdConstraint: StateMachineAimConstraint } | null {
+  if ((machine.aimConstraints?.length ?? 0) >= STATE_MACHINE_LIMITS.MAX_AIM_CONSTRAINTS_PER_MACHINE) return null;
+  const x = machine.parameters.find((parameter) => parameter.id === input.targetXParameterId);
+  const y = machine.parameters.find((parameter) => parameter.id === input.targetYParameterId);
+  if (!input.rigId.trim() || !input.boneId.trim() || input.targetXParameterId === input.targetYParameterId || x?.type !== 'number' || y?.type !== 'number') return null;
+  const id = makeUniqueId('aim', new Set((machine.aimConstraints ?? []).map((constraint) => constraint.id)));
+  const createdConstraint: StateMachineAimConstraint = { id, name: `${input.boneId} Aim`, ...input, enabled: true, weight: 1, offsetDeg: 0 };
+  return { createdConstraint, machine: { ...machine, aimConstraints: [...(machine.aimConstraints ?? []), createdConstraint], updatedAt: new Date().toISOString() } };
+}
+
+export function updateAimConstraintInMachine(machine: AnimationStateMachine, constraintId: string, patch: Partial<Omit<StateMachineAimConstraint, 'id'>>): AnimationStateMachine {
+  const constraints = machine.aimConstraints ?? [], index = constraints.findIndex((constraint) => constraint.id === constraintId);
+  if (index < 0) return machine;
+  const next = constraints.slice(); next[index] = { ...next[index], ...patch };
+  return { ...machine, aimConstraints: next, updatedAt: new Date().toISOString() };
+}
+
+export function removeAimConstraintFromMachine(machine: AnimationStateMachine, constraintId: string): AnimationStateMachine {
+  const current = machine.aimConstraints ?? [], next = current.filter((constraint) => constraint.id !== constraintId);
+  return next.length === current.length ? machine : { ...machine, aimConstraints: next.length > 0 ? next : undefined, updatedAt: new Date().toISOString() };
+}
+
+export function addFollowConstraintToMachine(
+  machine: AnimationStateMachine,
+  input: Pick<StateMachineFollowConstraint, 'rigId' | 'boneId' | 'targetXParameterId' | 'targetYParameterId'>,
+): { machine: AnimationStateMachine; createdConstraint: StateMachineFollowConstraint } | null {
+  if ((machine.followConstraints?.length ?? 0) >= STATE_MACHINE_LIMITS.MAX_FOLLOW_CONSTRAINTS_PER_MACHINE) return null;
+  const x = machine.parameters.find((parameter) => parameter.id === input.targetXParameterId);
+  const y = machine.parameters.find((parameter) => parameter.id === input.targetYParameterId);
+  if (!input.rigId.trim() || !input.boneId.trim() || input.targetXParameterId === input.targetYParameterId || x?.type !== 'number' || y?.type !== 'number') return null;
+  const id = makeUniqueId('follow', new Set((machine.followConstraints ?? []).map((constraint) => constraint.id)));
+  const createdConstraint: StateMachineFollowConstraint = {
+    id, name: `${input.boneId} Follow`, ...input, enabled: true, weight: 1, maxIterations: 24, damping: 0.85, tolerancePx: 0.5,
+  };
+  return { createdConstraint, machine: { ...machine, followConstraints: [...(machine.followConstraints ?? []), createdConstraint], updatedAt: new Date().toISOString() } };
+}
+
+export function updateFollowConstraintInMachine(machine: AnimationStateMachine, constraintId: string, patch: Partial<Omit<StateMachineFollowConstraint, 'id'>>): AnimationStateMachine {
+  const constraints = machine.followConstraints ?? [], index = constraints.findIndex((constraint) => constraint.id === constraintId);
+  if (index < 0) return machine;
+  const next = constraints.slice(); next[index] = { ...next[index], ...patch };
+  return { ...machine, followConstraints: next, updatedAt: new Date().toISOString() };
+}
+
+export function removeFollowConstraintFromMachine(machine: AnimationStateMachine, constraintId: string): AnimationStateMachine {
+  const current = machine.followConstraints ?? [], next = current.filter((constraint) => constraint.id !== constraintId);
+  return next.length === current.length ? machine : { ...machine, followConstraints: next.length > 0 ? next : undefined, updatedAt: new Date().toISOString() };
+}
+
 export function addParameterToMachine(
   machine: AnimationStateMachine,
   type: StateMachineParameter['type'],
@@ -582,9 +636,13 @@ export function removeParameterFromMachine(
   // Strip removed parameter from transition conditions; preserve validity by
   // either promoting regular transitions to exit-time or dropping now-invalid __any__ transitions.
   const nextIkConstraints = (machine.ikConstraints ?? []).filter(
-    (constraint) =>
-      constraint.targetXParameterId !== parameterId &&
-      constraint.targetYParameterId !== parameterId,
+    (constraint) => constraint.targetXParameterId !== parameterId && constraint.targetYParameterId !== parameterId,
+  );
+  const nextAimConstraints = (machine.aimConstraints ?? []).filter(
+    (constraint) => constraint.targetXParameterId !== parameterId && constraint.targetYParameterId !== parameterId,
+  );
+  const nextFollowConstraints = (machine.followConstraints ?? []).filter(
+    (constraint) => constraint.targetXParameterId !== parameterId && constraint.targetYParameterId !== parameterId,
   );
 
   const nextTransitions: StateTransition[] = [];
@@ -618,6 +676,8 @@ export function removeParameterFromMachine(
     states: nextStates,
     transitions: nextTransitions,
     ikConstraints: nextIkConstraints.length > 0 ? nextIkConstraints : undefined,
+    aimConstraints: nextAimConstraints.length > 0 ? nextAimConstraints : undefined,
+    followConstraints: nextFollowConstraints.length > 0 ? nextFollowConstraints : undefined,
     updatedAt: new Date().toISOString(),
   };
 }

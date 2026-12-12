@@ -167,6 +167,34 @@ export interface StateMachineIkConstraint {
   weight?: number;
 }
 
+/** A single-bone rotational constraint that points local +X toward a world-space target. */
+export interface StateMachineAimConstraint {
+  id: string;
+  name: string;
+  rigId: string;
+  boneId: string;
+  targetXParameterId: string;
+  targetYParameterId: string;
+  enabled?: boolean;
+  offsetDeg?: number;
+  weight?: number;
+}
+
+/** A single-bone endpoint constraint that moves the selected bone tail to a world-space target. */
+export interface StateMachineFollowConstraint {
+  id: string;
+  name: string;
+  rigId: string;
+  boneId: string;
+  targetXParameterId: string;
+  targetYParameterId: string;
+  enabled?: boolean;
+  maxIterations?: number;
+  tolerancePx?: number;
+  damping?: number;
+  weight?: number;
+}
+
 export interface AnimationStateMachine {
   /** Permanent stable state machine ID. */
   id: string;
@@ -180,8 +208,10 @@ export interface AnimationStateMachine {
   defaultStateId: string;
   /** Behavior when a transition targets `STATE_MACHINE_EXIT_STATE_ID` (`'__exit__'`). Default `'hold-last-pose'`. */
   exitBehavior?: StateExitBehavior;
-  /** Procedural rig constraints are solved on the final blended pose, before FK. */
+  /** Procedural constraints run after pose blending in deterministic IK → Follow → Aim order. */
   ikConstraints?: StateMachineIkConstraint[];
+  aimConstraints?: StateMachineAimConstraint[];
+  followConstraints?: StateMachineFollowConstraint[];
   parameters: StateMachineParameter[];
   states: AnimationStateNode[];
   transitions: StateTransition[];
