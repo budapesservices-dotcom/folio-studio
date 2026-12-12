@@ -4,6 +4,7 @@ import {
   STATE_MACHINE_SCHEMA_VERSION,
   type AnimationClip,
   type AnimationStateMachine,
+  type RigDefinition,
 } from '../src/core/document/types';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
@@ -28,6 +29,7 @@ import {
 } from '../src/engines/animation/stateMachine';
 import { evaluateStateMachineOnDocument } from '../src/engines/animation/stateMachineEvaluator';
 import { resolveBlend2DWeights } from '../src/engines/animation/blendSpace2D';
+import { createRigidBoneBinding } from '../src/engines/rig';
 import {
   buildLivePreviewStateMachineScript,
   buildReactStateMachineHookSource,
@@ -714,7 +716,7 @@ describe('Native 2D Blend Space', () => {
         blend2D: {
           ...fixture.machine.states[0].blend2D!,
           entries: fixture.machine.states[0].blend2D!.entries.map((entry, index) =>
-            index === 0 ? { ...entry, x: -5, y: 15 } : entry,
+            index === 0 ? { ...entry, x: -5, y: 5 } : entry,
           ),
         },
       }],
@@ -727,7 +729,7 @@ describe('Native 2D Blend Space', () => {
     const recoveredBlend = recoveredProject.stateMachines[0].states[0].blend2D;
     expect(recovered.report.recovered).toBe(true);
     expect(recoveredBlend?.entries).toHaveLength(3);
-    expect(recoveredBlend?.entries[0]).toMatchObject({ x: 0, y: 10 });
+    expect(recoveredBlend?.entries[0]).toMatchObject({ x: 0, y: 5 });
     expect(validateProject(recoveredProject).ok).toBe(true);
   });
 
@@ -819,6 +821,64 @@ describe('Native 2D Blend Space', () => {
       0,
     );
     expect(result.poses[fixture.node.id]?.x).toBeCloseTo(300, 5);
+  });
+
+  it('blends 2D bone tracks in pre-FK joint space before evaluating the rig once', () => {
+    const fixture = createBlend2DFixture();
+    const rigDraft: RigDefinition = {
+      id: 'rig-blend-2d',
+      name: '2D Blend Rig',
+      schemaVersion: 1,
+      rootBoneId: 'bone-root',
+      rootAnchor: { x: 0, y: 0, pinned: true },
+      bones: [{
+        id: 'bone-root',
+        name: 'Root',
+        parentBoneId: null,
+        attachRatio: 1,
+        joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+        capabilities: { rigid: true },
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 60, scaleX: 1, scaleY: 1 },
+      }],
+      bindings: [],
+    };
+    const rig: RigDefinition = {
+      ...rigDraft,
+      bindings: [createRigidBoneBinding(rigDraft, 'bone-root', fixture.node)],
+    };
+    const document = { ...fixture.document, rigs: [rig] };
+    const withBoneRotation = (clip: AnimationClip, rotationDeg: number): AnimationClip => ({
+      ...clip,
+      boneTracks: [{
+        id: `bone-track-${clip.id}`,
+        rigId: rig.id,
+        boneId: 'bone-root',
+        keyframes: [
+          { id: `bone-kf-start-${clip.id}`, timeMs: 0, pose: { rotationDeg }, easing: 'linear' },
+          { id: `bone-kf-end-${clip.id}`, timeMs: clip.durationMs, pose: { rotationDeg }, easing: 'linear' },
+        ],
+      }],
+    });
+    const clips = [
+      withBoneRotation(fixture.slow, 0),
+      withBoneRotation(fixture.fast, 90),
+      withBoneRotation(fixture.up, 180),
+    ];
+    const result = evaluateStateMachineOnDocument(
+      document,
+      clips,
+      fixture.machine,
+      {
+        ...createStateMachineRuntimeState(fixture.machine),
+        activeStateTimeMs: 2000,
+        parameters: { 'param-speed': 5, 'param-depth': 0 },
+      },
+      0,
+    );
+    const blendedRootPose = result.blendedBonePoses[rig.id]?.['bone-root'];
+    expect(blendedRootPose?.rotationDeg).toBeCloseTo(57.272727, 4);
+    expect(result.rigs.resultsByRigId[rig.id]?.bonesById['bone-root']?.worldRotationDeg)
+      .toBeCloseTo(57.272727, 4);
   });
 
   it('compiles and executes Blend 2D in the exported Live Preview runtime', () => {
