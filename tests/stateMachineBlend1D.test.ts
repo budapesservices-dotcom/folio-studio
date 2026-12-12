@@ -1488,9 +1488,13 @@ describe('Native 2D Blend Space', () => {
     const reactHook = buildReactStateMachineHookSource();
     expect(previewScript).toContain('function composeMachineLayerPoses');
     expect(previewScript).toContain('function stepAndApplyMachineLayers');
+    expect(previewScript).toContain('function filterMachineRigBonePoses');
+    expect(previewScript).toContain('allowedChainLength');
     expect(previewScript).toContain('layerAppliedNodeIds: Object.create(null)');
     expect(previewScript).toContain('layerGroupKey');
     expect(reactHook).toContain('stepAndApplyMachineLayers');
+    expect(reactHook).toContain('function filterMachineRigBonePoses');
+    expect(reactHook).toContain('allowedChainLength');
   });
 
   it('executes two same-owner Animation Layers as one weighted additive composition in Live Preview', () => {
