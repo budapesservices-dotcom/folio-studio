@@ -6,6 +6,8 @@ import type {
   StateMachineNumberParameter,
 } from '../../core/document/types';
 import { STATE_MACHINE_LIMITS } from '../../core/document/stateMachineModel';
+import { StateMachineBlend2DPad } from './StateMachineBlend2DPad';
+import { resolveBlend2DAxisBounds } from './stateMachineBlend2DGeometry';
 import {
   fitBlendEntriesToNumberParameter,
   updateStateInMachine,
@@ -61,15 +63,8 @@ function makeBlend2DEntryId(entries: AnimationBlend2D['entries']): string {
 }
 
 function getBlendAxisBounds(parameter: StateMachineNumberParameter): [number, number] {
-  let lower = parameter.min ?? parameter.defaultValue - 1;
-  let upper = parameter.max ?? parameter.defaultValue + 1;
-  if (!Number.isFinite(lower)) lower = parameter.defaultValue - 1;
-  if (!Number.isFinite(upper)) upper = parameter.defaultValue + 1;
-  if (upper <= lower) {
-    lower = parameter.defaultValue - 1;
-    upper = parameter.defaultValue + 1;
-  }
-  return [lower, upper];
+  const bounds = resolveBlend2DAxisBounds(parameter);
+  return [bounds.min, bounds.max];
 }
 
 export function createInitialBlend2D(
@@ -170,13 +165,13 @@ export function StateMachineBlendInspector({
     onUpdateMachine(next, description);
   };
 
-  const patchBlend2D = (nextBlend: AnimationBlend2D, description: string) => {
+  const patchBlend2D = (nextBlend: AnimationBlend2D, description: string, coalesceKey?: string) => {
     const next = updateStateInMachine(machine, state.id, {
       clipId: null,
       blend1D: undefined,
       blend2D: nextBlend,
     });
-    onUpdateMachine(next, description);
+    onUpdateMachine(next, description, coalesceKey);
   };
 
   const switchStateType = (nextType: string) => {
@@ -283,9 +278,13 @@ export function StateMachineBlendInspector({
       Math.max(selectedParameterY.min ?? Number.NEGATIVE_INFINITY, patch.y),
     );
     if (blend2D.entries.some((entry) => entry.id !== entryId && entry.x === x && entry.y === y)) return;
+    const coalesceKey = patch.clipId === undefined && (patch.x !== undefined || patch.y !== undefined)
+      ? `sm-blend2d-point:${state.id}:${entryId}`
+      : undefined;
     patchBlend2D(
       { ...blend2D, entries: blend2D.entries.map((entry) => entry.id === entryId ? { ...entry, ...patch, x, y } : entry) },
       `Update 2D Blend entry in "${state.name}"`,
+      coalesceKey,
     );
   };
 
@@ -424,6 +423,15 @@ export function StateMachineBlendInspector({
               </select>
             </label>
           </div>
+          {selectedParameterX && selectedParameterY && (
+            <StateMachineBlend2DPad
+              entries={blend2D.entries}
+              parameterX={selectedParameterX}
+              parameterY={selectedParameterY}
+              clips={pageClips}
+              onMoveEntry={updateBlend2DEntry}
+            />
+          )}
           <div class="sm-blend-entries sm-blend2d-entries" data-testid="sm-blend2d-entries">
             <div class="sm-blend-entries-header">
               <span>X</span><span>Y</span><span>Animation Clip</span><span aria-hidden="true" />
