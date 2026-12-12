@@ -13,6 +13,7 @@ export interface NodeLogicPaletteProps {
   readonly onChangeCategory: (category: 'all' | LogicNodeCategory) => void;
   readonly onChangeSearch: (query: string) => void;
   readonly onAddNode: (type: BuiltInLogicNodeType) => void;
+  readonly sharedSidebar?: boolean;
 }
 
 export function NodeLogicPalette({
@@ -21,6 +22,7 @@ export function NodeLogicPalette({
   onChangeCategory,
   onChangeSearch,
   onAddNode,
+  sharedSidebar = false,
 }: NodeLogicPaletteProps) {
   const filteredCatalog = useMemo(() => {
     const query = paletteSearch.trim().toLowerCase();
@@ -36,7 +38,7 @@ export function NodeLogicPalette({
   }, [paletteCategory, paletteSearch]);
 
   return (
-    <aside class="nl-palette" aria-label="Node catalog">
+    <aside class={'nl-palette' + (sharedSidebar ? ' nl-palette-shared-sidebar' : '')} aria-label="Node catalog" data-testid="node-logic-palette">
       <div class="nl-palette-search-wrap">
         <input
           class="nl-input"
