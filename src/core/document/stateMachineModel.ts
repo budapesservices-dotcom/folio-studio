@@ -866,36 +866,59 @@ function recoverStateMachineList(
             targetYParameterId,
             enabled: typeof rawConstraint.enabled === 'boolean' ? rawConstraint.enabled : true,
           };
-          if (constraintName !== rawConstraint.name || rawConstraint.enabled === undefined) machineMutated = true;
+          if (constraintName !== rawConstraint.name || rawConstraint.enabled === undefined) {
+            machineMutated = true;
+            report.recovered = true;
+          }
           if (typeof rawConstraint.chainLength === 'number' && Number.isSafeInteger(rawConstraint.chainLength) && rawConstraint.chainLength >= 1) {
             constraint.chainLength = Math.min(STATE_MACHINE_LIMITS.MAX_IK_CHAIN_LENGTH, rawConstraint.chainLength);
-            if (constraint.chainLength !== rawConstraint.chainLength) machineMutated = true;
+            if (constraint.chainLength !== rawConstraint.chainLength) {
+              machineMutated = true;
+              report.recovered = true;
+            }
           } else if (rawConstraint.chainLength !== undefined) {
             machineMutated = true;
+            report.recovered = true;
           }
           if (typeof rawConstraint.maxIterations === 'number' && Number.isSafeInteger(rawConstraint.maxIterations)) {
             constraint.maxIterations = Math.max(1, Math.min(128, rawConstraint.maxIterations));
-            if (constraint.maxIterations !== rawConstraint.maxIterations) machineMutated = true;
+            if (constraint.maxIterations !== rawConstraint.maxIterations) {
+              machineMutated = true;
+              report.recovered = true;
+            }
           } else if (rawConstraint.maxIterations !== undefined) {
             machineMutated = true;
+            report.recovered = true;
           }
           if (typeof rawConstraint.tolerancePx === 'number' && Number.isFinite(rawConstraint.tolerancePx) && rawConstraint.tolerancePx > 0) {
             constraint.tolerancePx = Math.min(10000, Math.max(0.0001, rawConstraint.tolerancePx));
-            if (constraint.tolerancePx !== rawConstraint.tolerancePx) machineMutated = true;
+            if (constraint.tolerancePx !== rawConstraint.tolerancePx) {
+              machineMutated = true;
+              report.recovered = true;
+            }
           } else if (rawConstraint.tolerancePx !== undefined) {
             machineMutated = true;
+            report.recovered = true;
           }
           if (typeof rawConstraint.damping === 'number' && Number.isFinite(rawConstraint.damping)) {
             constraint.damping = Math.min(1, Math.max(0.05, rawConstraint.damping));
-            if (constraint.damping !== rawConstraint.damping) machineMutated = true;
+            if (constraint.damping !== rawConstraint.damping) {
+              machineMutated = true;
+              report.recovered = true;
+            }
           } else if (rawConstraint.damping !== undefined) {
             machineMutated = true;
+            report.recovered = true;
           }
           if (typeof rawConstraint.weight === 'number' && Number.isFinite(rawConstraint.weight)) {
             constraint.weight = Math.min(1, Math.max(0, rawConstraint.weight));
-            if (constraint.weight !== rawConstraint.weight) machineMutated = true;
+            if (constraint.weight !== rawConstraint.weight) {
+              machineMutated = true;
+              report.recovered = true;
+            }
           } else if (rawConstraint.weight !== undefined) {
             machineMutated = true;
+            report.recovered = true;
           }
           seenIkIds.add(constraintId);
           recoveredIkConstraints.push(constraint);
