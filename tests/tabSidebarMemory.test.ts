@@ -19,17 +19,17 @@ class MemoryStorage implements TabSidebarStorageLike {
   }
 }
 
-describe('Per-tab sidebar memory & Node Logic auto-collapse', () => {
-  it('defaults node-logic left and right sidebars to closed while keeping design tabs open', () => {
+describe('Per-tab sidebar memory & Node Logic shared sidebars', () => {
+  it('defaults Node Logic palette and inspector sidebars open alongside the design workspace sidebars', () => {
     const defaults = createDefaultTabSidebarMemory();
-    expect(defaults['node-logic']).toEqual({ layers: false, inspector: false });
+    expect(defaults['node-logic']).toEqual({ layers: true, inspector: true });
     expect(defaults['main-canvas']).toEqual({ layers: true, inspector: true });
     expect(defaults['component-canvas']).toEqual({ layers: true, inspector: true });
     expect(defaults['animation-workspace']).toEqual({ layers: true, inspector: true });
 
     const withHiddenMainLayers = createDefaultTabSidebarMemory({ mainCanvasDefaultLayers: false });
     expect(withHiddenMainLayers['main-canvas']).toEqual({ layers: false, inspector: true });
-    expect(withHiddenMainLayers['node-logic']).toEqual({ layers: false, inspector: false });
+    expect(withHiddenMainLayers['node-logic']).toEqual({ layers: true, inspector: true });
   });
 
   it('remembers independent sidebar visibility per tab without clobbering other tabs', () => {
@@ -67,11 +67,26 @@ describe('Per-tab sidebar memory & Node Logic auto-collapse', () => {
     const reloaded = loadTabSidebarMemory({ storage });
     expect(reloaded).toEqual(memory);
 
-    // Corrupted JSON falls back cleanly with node-logic closed
+    // Corrupted JSON falls back cleanly with Node Logic sidebars available
     storage.setItem(TAB_SIDEBAR_MEMORY_STORAGE_KEY, '{not-valid-json');
     const recovered = loadTabSidebarMemory({ storage });
-    expect(recovered['node-logic']).toEqual({ layers: false, inspector: false });
+    expect(recovered['node-logic']).toEqual({ layers: true, inspector: true });
     expect(recovered['main-canvas']).toEqual({ layers: true, inspector: true });
+  });
+
+  it('migrates legacy Node Logic closed defaults to the new shared sidebar defaults', () => {
+    const storage = new MemoryStorage();
+    storage.setItem('folio.workspace-tab-sidebars.v1', JSON.stringify({
+      schemaVersion: 1,
+      tabs: {
+        'main-canvas': { layers: false, inspector: true },
+        'node-logic': { layers: false, inspector: false },
+      },
+    }));
+
+    const migrated = loadTabSidebarMemory({ storage });
+    expect(migrated['main-canvas']).toEqual({ layers: false, inspector: true });
+    expect(migrated['node-logic']).toEqual({ layers: true, inspector: true });
   });
 
   it('resolves the active sidebar tab across opening, focusing, minimizing, closing, and floating racks', () => {
