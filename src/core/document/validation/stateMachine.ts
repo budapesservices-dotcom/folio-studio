@@ -9,6 +9,7 @@ import {
   type StateMachineParameter,
   type StatePlaybackMode,
   type StateTransitionInterruptionPolicy,
+  type RigDefinition,
 } from '../types';
 import {
   BOOLEAN_CONDITION_OPERATORS,
@@ -21,7 +22,7 @@ import {
   STATE_TRANSITION_INTERRUPTION_POLICIES,
   TRIGGER_CONDITION_OPERATORS,
 } from '../stateMachineModel';
-import { isAnimationStateMachineLayer } from './stateMachineLayer';
+import { isAnimationStateMachineLayer, validateStateMachineLayerRigReferences } from './stateMachineLayer';
 import { isAnimationEasing } from './animation';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
@@ -387,6 +388,8 @@ export function validateStateMachineScopeReferences(
     ownerLabel: string;
     validPageIds?: ReadonlySet<string>;
     clips: readonly AnimationClip[] | undefined;
+    rigs?: readonly RigDefinition[];
+    rigsByPage?: ReadonlyMap<string, readonly RigDefinition[]>;
   },
 ): string | null {
   const countByPage = new Map<string, number>();
@@ -411,6 +414,14 @@ export function validateStateMachineScopeReferences(
     } else if (!options.validPageIds || !options.validPageIds.has(machine.pageId)) {
       return `State machine "${machine.name}" references missing page "${machine.pageId}".`;
     }
+
+    const layerRigRefError = validateStateMachineLayerRigReferences(
+      machine.layer,
+      options.scope === 'component' ? options.rigs : options.rigsByPage?.get(machine.pageId),
+      machine.name,
+      options.ownerLabel,
+    );
+    if (layerRigRefError) return layerRigRefError;
 
     const pageCount = (countByPage.get(machine.pageId) ?? 0) + 1;
     if (pageCount > STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER) {
