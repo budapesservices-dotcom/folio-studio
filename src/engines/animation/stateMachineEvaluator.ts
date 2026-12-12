@@ -250,6 +250,28 @@ function normalizeConstraintAngle(degrees: number): number {
   return normalized <= -180 ? 180 : normalized;
 }
 
+function resolveBoneMaskIkChainLength(
+  rig: RigDefinition,
+  endEffectorBoneId: string,
+  boneMask: readonly string[] | undefined,
+  requestedChainLength: number | undefined,
+): number | undefined {
+  if (!boneMask) return requestedChainLength;
+  const allowedBoneIds = new Set(boneMask);
+  const boneById = new Map(rig.bones.map((bone) => [bone.id, bone]));
+  let cursor = boneById.get(endEffectorBoneId);
+  let allowedChainLength = 0;
+  while (cursor && allowedBoneIds.has(cursor.id)) {
+    allowedChainLength += 1;
+    cursor = cursor.parentBoneId ? boneById.get(cursor.parentBoneId) : undefined;
+  }
+  if (allowedChainLength === 0) return 0;
+  const requested = requestedChainLength === undefined
+    ? allowedChainLength
+    : Math.max(1, Math.floor(requestedChainLength));
+  return Math.min(requested, allowedChainLength);
+}
+
 function applyWeightedRigSolve(
   target: DocumentRigPoseInput,
   rigId: string,
@@ -309,11 +331,18 @@ function applyStateMachineRigConstraints(
     const targetX = typeof rawX === 'number' && Number.isFinite(rawX) ? rawX : parameterX.defaultValue;
     const targetY = typeof rawY === 'number' && Number.isFinite(rawY) ? rawY : parameterY.defaultValue;
     const currentRigPoses = result[rig.id] ?? {};
+    const maskedChainLength = resolveBoneMaskIkChainLength(
+      rig,
+      constraint.endEffectorBoneId,
+      machine.layer?.boneMask?.[rig.id],
+      constraint.chainLength,
+    );
+    if (maskedChainLength === 0) continue;
     const solved = solveRigIk(rig, {
       endEffectorBoneId: constraint.endEffectorBoneId,
       target: { x: targetX, y: targetY },
       initialPoses: currentRigPoses,
-      ...(constraint.chainLength !== undefined ? { chainLength: constraint.chainLength } : {}),
+      ...(maskedChainLength !== undefined ? { chainLength: maskedChainLength } : {}),
       ...(constraint.maxIterations !== undefined ? { maxIterations: constraint.maxIterations } : {}),
       ...(constraint.tolerancePx !== undefined ? { tolerancePx: constraint.tolerancePx } : {}),
       ...(constraint.damping !== undefined ? { damping: constraint.damping } : {}),
