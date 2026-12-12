@@ -9,6 +9,7 @@ import {
   type StateMachineParameter,
   type StatePlaybackMode,
   type StateTransitionInterruptionPolicy,
+  type StateMachineIkConstraint,
 } from '../types';
 import {
   BOOLEAN_CONDITION_OPERATORS,
@@ -273,6 +274,55 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     }
 
     transitionIds.add(tr.id);
+  }
+
+  if (value.ikConstraints !== undefined) {
+    if (!Array.isArray(value.ikConstraints) || value.ikConstraints.length > STATE_MACHINE_LIMITS.MAX_IK_CONSTRAINTS_PER_MACHINE) {
+      return false;
+    }
+    const constraintIds = new Set<string>();
+    for (const rawConstraint of value.ikConstraints) {
+      if (
+        !isRecord(rawConstraint) ||
+        !isString(rawConstraint.id) || rawConstraint.id.trim().length === 0 || rawConstraint.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+        !isString(rawConstraint.name) || rawConstraint.name.trim().length === 0 || rawConstraint.name.length > STATE_MACHINE_LIMITS.MAX_NAME_LENGTH ||
+        !isString(rawConstraint.rigId) || rawConstraint.rigId.trim().length === 0 || rawConstraint.rigId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+        !isString(rawConstraint.endEffectorBoneId) || rawConstraint.endEffectorBoneId.trim().length === 0 || rawConstraint.endEffectorBoneId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+        !isString(rawConstraint.targetXParameterId) ||
+        !isString(rawConstraint.targetYParameterId) ||
+        rawConstraint.targetXParameterId === rawConstraint.targetYParameterId ||
+        (rawConstraint.enabled !== undefined && typeof rawConstraint.enabled !== 'boolean') ||
+        constraintIds.has(rawConstraint.id)
+      ) {
+        return false;
+      }
+      const targetX = paramById.get(rawConstraint.targetXParameterId);
+      const targetY = paramById.get(rawConstraint.targetYParameterId);
+      if (targetX?.type !== 'number' || targetY?.type !== 'number') return false;
+      if (
+        rawConstraint.chainLength !== undefined &&
+        (!isFiniteNumber(rawConstraint.chainLength) || !Number.isSafeInteger(rawConstraint.chainLength) ||
+          rawConstraint.chainLength < 1 || rawConstraint.chainLength > STATE_MACHINE_LIMITS.MAX_IK_CHAIN_LENGTH)
+      ) return false;
+      if (
+        rawConstraint.maxIterations !== undefined &&
+        (!isFiniteNumber(rawConstraint.maxIterations) || !Number.isSafeInteger(rawConstraint.maxIterations) ||
+          rawConstraint.maxIterations < 1 || rawConstraint.maxIterations > 128)
+      ) return false;
+      if (
+        rawConstraint.tolerancePx !== undefined &&
+        (!isFiniteNumber(rawConstraint.tolerancePx) || rawConstraint.tolerancePx < 0.0001 || rawConstraint.tolerancePx > 10000)
+      ) return false;
+      if (
+        rawConstraint.damping !== undefined &&
+        (!isFiniteNumber(rawConstraint.damping) || rawConstraint.damping < 0.05 || rawConstraint.damping > 1)
+      ) return false;
+      if (
+        rawConstraint.weight !== undefined &&
+        (!isFiniteNumber(rawConstraint.weight) || rawConstraint.weight < 0 || rawConstraint.weight > 1)
+      ) return false;
+      constraintIds.add(rawConstraint.id);
+    }
   }
 
   return true;

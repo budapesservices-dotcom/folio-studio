@@ -15,6 +15,7 @@ import {
   type StateTransition,
   type StateTransitionCondition,
   type StateTransitionInterruptionPolicy,
+  type StateMachineIkConstraint,
 } from './types';
 
 export const STATE_MACHINE_NUMBER_EPSILON = 1e-6;
@@ -34,6 +35,8 @@ export const STATE_MACHINE_LIMITS = Object.freeze({
   MAX_BLEND_2D_ENTRIES: 16,
   MAX_TRANSITIONS_PER_MACHINE: 256,
   MAX_CONDITIONS_PER_TRANSITION: 16,
+  MAX_IK_CONSTRAINTS_PER_MACHINE: 16,
+  MAX_IK_CHAIN_LENGTH: 256,
   MAX_ID_LENGTH: 128,
   MAX_NAME_LENGTH: 128,
   MAX_PARAM_NAME_LENGTH: 64,
@@ -795,6 +798,107 @@ function recoverStateMachineList(
       }
     }
 
+    // Recover procedural IK constraints. Broken parameter bindings are dropped without
+    // discarding otherwise valid State Machine data or legacy clip/transition state.
+    const recoveredIkConstraints: StateMachineIkConstraint[] = [];
+    if (rawMachine.ikConstraints !== undefined) {
+      if (!Array.isArray(rawMachine.ikConstraints)) {
+        machineMutated = true;
+        report.recovered = true;
+      } else {
+        const seenIkIds = new Set<string>();
+        const consideredIk = rawMachine.ikConstraints.slice(0, STATE_MACHINE_LIMITS.MAX_IK_CONSTRAINTS_PER_MACHINE);
+        if (consideredIk.length !== rawMachine.ikConstraints.length) {
+          machineMutated = true;
+          report.recovered = true;
+        }
+        for (const rawConstraint of consideredIk) {
+          if (!isRecord(rawConstraint)) {
+            machineMutated = true;
+            report.recovered = true;
+            continue;
+          }
+          const constraintId = isNonEmptyBoundedString(rawConstraint.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
+            ? rawConstraint.id
+            : null;
+          const rigId = isNonEmptyBoundedString(rawConstraint.rigId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
+            ? rawConstraint.rigId
+            : null;
+          const endEffectorBoneId = isNonEmptyBoundedString(rawConstraint.endEffectorBoneId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
+            ? rawConstraint.endEffectorBoneId
+            : null;
+          const targetXParameterId = isNonEmptyBoundedString(rawConstraint.targetXParameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
+            ? rawConstraint.targetXParameterId
+            : null;
+          const targetYParameterId = isNonEmptyBoundedString(rawConstraint.targetYParameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
+            ? rawConstraint.targetYParameterId
+            : null;
+          const targetX = targetXParameterId ? paramById.get(targetXParameterId) : undefined;
+          const targetY = targetYParameterId ? paramById.get(targetYParameterId) : undefined;
+          if (
+            !constraintId ||
+            seenIkIds.has(constraintId) ||
+            !rigId ||
+            !endEffectorBoneId ||
+            !targetXParameterId ||
+            !targetYParameterId ||
+            targetXParameterId === targetYParameterId ||
+            targetX?.type !== 'number' ||
+            targetY?.type !== 'number'
+          ) {
+            machineMutated = true;
+            report.recovered = true;
+            continue;
+          }
+          const constraintName = isNonEmptyBoundedString(rawConstraint.name, STATE_MACHINE_LIMITS.MAX_NAME_LENGTH)
+            ? rawConstraint.name
+            : `${endEffectorBoneId} IK`;
+          const constraint: StateMachineIkConstraint = {
+            id: constraintId,
+            name: constraintName,
+            rigId,
+            endEffectorBoneId,
+            targetXParameterId,
+            targetYParameterId,
+            enabled: typeof rawConstraint.enabled === 'boolean' ? rawConstraint.enabled : true,
+          };
+          if (constraintName !== rawConstraint.name || rawConstraint.enabled === undefined) machineMutated = true;
+          if (typeof rawConstraint.chainLength === 'number' && Number.isSafeInteger(rawConstraint.chainLength) && rawConstraint.chainLength >= 1) {
+            constraint.chainLength = Math.min(STATE_MACHINE_LIMITS.MAX_IK_CHAIN_LENGTH, rawConstraint.chainLength);
+            if (constraint.chainLength !== rawConstraint.chainLength) machineMutated = true;
+          } else if (rawConstraint.chainLength !== undefined) {
+            machineMutated = true;
+          }
+          if (typeof rawConstraint.maxIterations === 'number' && Number.isSafeInteger(rawConstraint.maxIterations)) {
+            constraint.maxIterations = Math.max(1, Math.min(128, rawConstraint.maxIterations));
+            if (constraint.maxIterations !== rawConstraint.maxIterations) machineMutated = true;
+          } else if (rawConstraint.maxIterations !== undefined) {
+            machineMutated = true;
+          }
+          if (typeof rawConstraint.tolerancePx === 'number' && Number.isFinite(rawConstraint.tolerancePx) && rawConstraint.tolerancePx > 0) {
+            constraint.tolerancePx = Math.min(10000, Math.max(0.0001, rawConstraint.tolerancePx));
+            if (constraint.tolerancePx !== rawConstraint.tolerancePx) machineMutated = true;
+          } else if (rawConstraint.tolerancePx !== undefined) {
+            machineMutated = true;
+          }
+          if (typeof rawConstraint.damping === 'number' && Number.isFinite(rawConstraint.damping)) {
+            constraint.damping = Math.min(1, Math.max(0.05, rawConstraint.damping));
+            if (constraint.damping !== rawConstraint.damping) machineMutated = true;
+          } else if (rawConstraint.damping !== undefined) {
+            machineMutated = true;
+          }
+          if (typeof rawConstraint.weight === 'number' && Number.isFinite(rawConstraint.weight)) {
+            constraint.weight = Math.min(1, Math.max(0, rawConstraint.weight));
+            if (constraint.weight !== rawConstraint.weight) machineMutated = true;
+          } else if (rawConstraint.weight !== undefined) {
+            machineMutated = true;
+          }
+          seenIkIds.add(constraintId);
+          recoveredIkConstraints.push(constraint);
+        }
+      }
+    }
+
     // Recover transitions
     const rawTransitions = Array.isArray(rawMachine.transitions) ? rawMachine.transitions : [];
     const seenTransitionIds = new Set<string>();
@@ -965,6 +1069,7 @@ function recoverStateMachineList(
         parameters: recoveredParams,
         states: recoveredStates,
         transitions: recoveredTransitions,
+        ...(recoveredIkConstraints.length > 0 ? { ikConstraints: recoveredIkConstraints } : {}),
         createdAt: typeof rawMachine.createdAt === 'string' && rawMachine.createdAt.length > 0
           ? rawMachine.createdAt
           : now,

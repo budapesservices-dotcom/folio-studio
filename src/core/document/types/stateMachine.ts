@@ -144,6 +144,29 @@ export interface StateTransition {
   canTransitionToSelf?: boolean;
 }
 
+/** A procedural 2D IK constraint evaluated after State Machine pose blending and before final FK. */
+export interface StateMachineIkConstraint {
+  /** Permanent stable constraint ID. */
+  id: string;
+  name: string;
+  /** Permanent RigDefinition.id in the same Page or Component scope. */
+  rigId: string;
+  /** Bone whose tail is solved toward the target. */
+  endEffectorBoneId: string;
+  /** Numeric State Machine parameters supplying the target in rig/document world coordinates. */
+  targetXParameterId: string;
+  targetYParameterId: string;
+  /** Defaults to true when omitted by legacy documents. */
+  enabled?: boolean;
+  /** Number of bones in the ancestor chain; omitted means the complete chain to the root. */
+  chainLength?: number;
+  maxIterations?: number;
+  tolerancePx?: number;
+  damping?: number;
+  /** IK influence in [0, 1], applied after solving. Defaults to 1. */
+  weight?: number;
+}
+
 export interface AnimationStateMachine {
   /** Permanent stable state machine ID. */
   id: string;
@@ -157,6 +180,8 @@ export interface AnimationStateMachine {
   defaultStateId: string;
   /** Behavior when a transition targets `STATE_MACHINE_EXIT_STATE_ID` (`'__exit__'`). Default `'hold-last-pose'`. */
   exitBehavior?: StateExitBehavior;
+  /** Procedural rig constraints are solved on the final blended pose, before FK. */
+  ikConstraints?: StateMachineIkConstraint[];
   parameters: StateMachineParameter[];
   states: AnimationStateNode[];
   transitions: StateTransition[];

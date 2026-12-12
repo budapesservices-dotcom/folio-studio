@@ -9,6 +9,7 @@ import {
   type DocumentRigPoseInput,
   type FolioDocument,
   type RigPoseMap,
+  type RigDefinition,
 } from '../../core/document/types';
 import {
   evaluateClipBonePosesAtTime,
@@ -35,6 +36,7 @@ import {
   type MotionBlendMode,
 } from './runtimeContracts';
 import { getPreparedTransformHierarchy } from './transformHierarchy';
+import { solveRigIk } from '../rig/ikSolver';
 import { resolveBlend2DWeights } from './blendSpace2D';
 import {
   evaluateDocumentRigsFk,
@@ -181,6 +183,72 @@ function resolveStateMachineOutputBlendMode(
     ? machine.states.find((state) => state.id === targetStateId)
     : undefined;
   return targetState?.blendMode === 'additive' ? 'additive' : 'override';
+}
+
+/**
+ * Applies machine-level procedural IK after all state/transition/Blend Space poses
+ * have been sampled and blended, but before the document's canonical FK pass.
+ * Every constraint reuses the same Native CCD solver as the IK authoring tool.
+ */
+function applyStateMachineIkConstraints(
+  machine: AnimationStateMachine,
+  rigs: readonly RigDefinition[] | undefined,
+  sourcePoses: Readonly<DocumentRigPoseInput>,
+  parameters: Readonly<Record<string, boolean | number>>,
+): DocumentRigPoseInput {
+  const constraints = machine.ikConstraints;
+  if (!constraints?.some((constraint) => constraint.enabled !== false) || !rigs?.length) {
+    return sourcePoses as DocumentRigPoseInput;
+  }
+
+  const rigById = new Map(rigs.map((rig) => [rig.id, rig]));
+  const result: DocumentRigPoseInput = {};
+  for (const rigId of Object.keys(sourcePoses)) {
+    result[rigId] = { ...(sourcePoses[rigId] ?? {}) };
+  }
+
+  const parameterById = new Map(machine.parameters.map((parameter) => [parameter.id, parameter]));
+  for (const constraint of constraints) {
+    if (constraint.enabled === false || (constraint.weight ?? 1) <= 0) continue;
+    const rig = rigById.get(constraint.rigId);
+    if (!rig) continue;
+    const parameterX = parameterById.get(constraint.targetXParameterId);
+    const parameterY = parameterById.get(constraint.targetYParameterId);
+    if (parameterX?.type !== 'number' || parameterY?.type !== 'number') continue;
+
+    const rawX = parameters[constraint.targetXParameterId];
+    const rawY = parameters[constraint.targetYParameterId];
+    const targetX = typeof rawX === 'number' && Number.isFinite(rawX) ? rawX : parameterX.defaultValue;
+    const targetY = typeof rawY === 'number' && Number.isFinite(rawY) ? rawY : parameterY.defaultValue;
+    const currentRigPoses = result[rig.id] ?? {};
+    const solved = solveRigIk(rig, {
+      endEffectorBoneId: constraint.endEffectorBoneId,
+      target: { x: targetX, y: targetY },
+      initialPoses: currentRigPoses,
+      ...(constraint.chainLength !== undefined ? { chainLength: constraint.chainLength } : {}),
+      ...(constraint.maxIterations !== undefined ? { maxIterations: constraint.maxIterations } : {}),
+      ...(constraint.tolerancePx !== undefined ? { tolerancePx: constraint.tolerancePx } : {}),
+      ...(constraint.damping !== undefined ? { damping: constraint.damping } : {}),
+    });
+    if (!solved.valid) continue;
+
+    const weight = Math.min(1, Math.max(0, constraint.weight ?? 1));
+    if (weight >= 1) {
+      result[rig.id] = solved.poses;
+      continue;
+    }
+    const blendedRigPoses: RigPoseMap = { ...currentRigPoses };
+    for (const boneId of solved.chainBoneIds) {
+      blendedRigPoses[boneId] = interpolateBonePose(
+        currentRigPoses[boneId] ?? EMPTY_BONE_POSE,
+        solved.poses[boneId] ?? EMPTY_BONE_POSE,
+        weight,
+      );
+    }
+    result[rig.id] = blendedRigPoses;
+  }
+
+  return result;
 }
 
 function convertRigResultsToAdditive(
@@ -674,7 +742,11 @@ export function evaluateStateMachineOnDocument(
     const prepared = getPreparedStateMachine(machine);
     const activeState = prepared.statesById.get(nextState.activeStateId);
     const activeClip = activeState?.clipId ? clipsById.get(activeState.clipId) : undefined;
-    if (activeClip && outputBlendMode === 'override') {
+    if (
+      activeClip &&
+      outputBlendMode === 'override' &&
+      !machine.ikConstraints?.some((constraint) => constraint.enabled !== false)
+    ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
         activeClip.durationMs,
@@ -705,7 +777,12 @@ export function evaluateStateMachineOnDocument(
 
   // Blended cross-fade / empty / exited path: blend BonePose in joint space BEFORE calling FK once
   const sampled = resolveCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
-  const effectiveRigPoses = mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses);
+  const effectiveRigPoses = applyStateMachineIkConstraints(
+    machine,
+    document.rigs,
+    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    nextState.parameters,
+  );
 
   const clipPriority = options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
   const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
@@ -807,7 +884,11 @@ export function evaluateStateMachineOnComponentInstance(
     const prepared = getPreparedStateMachine(machine);
     const activeState = prepared.statesById.get(nextState.activeStateId);
     const activeClip = activeState?.clipId ? clipsById.get(activeState.clipId) : undefined;
-    if (activeClip && outputBlendMode === 'override') {
+    if (
+      activeClip &&
+      outputBlendMode === 'override' &&
+      !machine.ikConstraints?.some((constraint) => constraint.enabled !== false)
+    ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
         activeClip.durationMs,
@@ -842,7 +923,12 @@ export function evaluateStateMachineOnComponentInstance(
 
   // Cross-fade / empty / exited path: single pre-FK pass + instance scoping
   const sampled = resolveCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
-  const effectiveRigPoses = mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses);
+  const effectiveRigPoses = applyStateMachineIkConstraints(
+    machine,
+    component.document.rigs,
+    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    nextState.parameters,
+  );
 
   const clipPriority = options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
   const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
