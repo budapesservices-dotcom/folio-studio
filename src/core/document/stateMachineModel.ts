@@ -394,6 +394,34 @@ function recoverStateMachineList(
 
     let pageId = typeof rawMachine.pageId === 'string' ? rawMachine.pageId : '';
     let machineMutated = false;
+    if (rawMachine.schemaVersion !== STATE_MACHINE_SCHEMA_VERSION) {
+      machineMutated = true;
+      report.recovered = true;
+    }
+    if (!isNonEmptyBoundedString(rawMachine.name, STATE_MACHINE_LIMITS.MAX_NAME_LENGTH)) {
+      machineMutated = true;
+      report.recovered = true;
+    }
+    if (typeof rawMachine.enabled !== 'boolean') {
+      machineMutated = true;
+      report.recovered = true;
+    }
+    if (typeof rawMachine.createdAt !== 'string' || rawMachine.createdAt.length === 0) {
+      machineMutated = true;
+      report.recovered = true;
+    }
+    if (typeof rawMachine.updatedAt !== 'string' || rawMachine.updatedAt.length === 0) {
+      machineMutated = true;
+      report.recovered = true;
+    }
+    if (
+      rawMachine.exitBehavior !== undefined &&
+      !(typeof rawMachine.exitBehavior === 'string' &&
+        STATE_EXIT_BEHAVIORS.has(rawMachine.exitBehavior as StateExitBehavior))
+    ) {
+      machineMutated = true;
+      report.recovered = true;
+    }
     if (scope === 'component') {
       if (pageId !== 'component-master') {
         pageId = 'component-master';
@@ -610,6 +638,9 @@ function recoverStateMachineList(
           machineMutated = true;
           report.recovered = true;
         }
+      } else if (rawState.speed !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
       }
       if (
         typeof rawState.playbackMode === 'string' &&
@@ -631,6 +662,9 @@ function recoverStateMachineList(
           x: rawState.editorPosition.x,
           y: rawState.editorPosition.y,
         };
+      } else if (rawState.editorPosition !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
       }
       recoveredStates.push(nextState);
     }
@@ -669,6 +703,10 @@ function recoverStateMachineList(
 
     // Recover parameters
     const rawParams = Array.isArray(rawMachine.parameters) ? rawMachine.parameters : [];
+    if (!Array.isArray(rawMachine.parameters)) {
+      machineMutated = true;
+      report.recovered = true;
+    }
     const seenParamIds = new Set<string>();
     const seenParamNames = new Set<string>();
     const paramById = new Map<string, StateMachineParameter>();
@@ -715,6 +753,13 @@ function recoverStateMachineList(
           ...(typeof rawParam.min === 'number' && Number.isFinite(rawParam.min) ? { min: rawParam.min } : {}),
           ...(typeof rawParam.max === 'number' && Number.isFinite(rawParam.max) ? { max: rawParam.max } : {}),
         };
+        if (
+          (rawParam.min !== undefined && (typeof rawParam.min !== 'number' || !Number.isFinite(rawParam.min))) ||
+          (rawParam.max !== undefined && (typeof rawParam.max !== 'number' || !Number.isFinite(rawParam.max)))
+        ) {
+          machineMutated = true;
+          report.recovered = true;
+        }
         if (param.min !== undefined && param.max !== undefined && param.min > param.max) {
           delete param.min;
           delete param.max;
@@ -1075,6 +1120,10 @@ function recoverStateMachineList(
 
     // Recover transitions
     const rawTransitions = Array.isArray(rawMachine.transitions) ? rawMachine.transitions : [];
+    if (!Array.isArray(rawMachine.transitions)) {
+      machineMutated = true;
+      report.recovered = true;
+    }
     const seenTransitionIds = new Set<string>();
     const recoveredTransitions: StateTransition[] = [];
 
@@ -1110,7 +1159,7 @@ function recoverStateMachineList(
       const rawConds = Array.isArray(rawTr.conditions) ? rawTr.conditions : [];
       const seenCondIds = new Set<string>();
       const validConds: StateTransitionCondition[] = [];
-      let condDropped = false;
+      let condDropped = rawTr.conditions !== undefined && !Array.isArray(rawTr.conditions);
       for (const rawCond of rawConds) {
         if (!isRecord(rawCond)) {
           condDropped = true;
@@ -1138,6 +1187,10 @@ function recoverStateMachineList(
       }
 
       const hasExitTime = typeof rawTr.hasExitTime === 'boolean' ? rawTr.hasExitTime : false;
+      if (rawTr.hasExitTime !== hasExitTime) {
+        machineMutated = true;
+        report.recovered = true;
+      }
       const isAnyUnconditional =
         fromStateId === STATE_MACHINE_ANY_STATE_ID && validConds.length === 0;
       const isRegularUnconditionalWithoutExit =
@@ -1166,6 +1219,10 @@ function recoverStateMachineList(
         typeof rawTr.durationMs === 'number' && Number.isSafeInteger(rawTr.durationMs)
           ? Math.min(STATE_MACHINE_LIMITS.MAX_DURATION_MS, Math.max(STATE_MACHINE_LIMITS.MIN_DURATION_MS, rawTr.durationMs))
           : 0;
+      if (rawTr.priority !== priority || rawTr.durationMs !== durationMs) {
+        machineMutated = true;
+        report.recovered = true;
+      }
 
       const recoveredTr: StateTransition = {
         id: trId,
@@ -1183,9 +1240,15 @@ function recoverStateMachineList(
         rawTr.exitTimeNormalized <= 1
       ) {
         recoveredTr.exitTimeNormalized = rawTr.exitTimeNormalized;
+      } else if (rawTr.exitTimeNormalized !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
       }
       if (typeof rawTr.easing === 'string') {
         recoveredTr.easing = rawTr.easing as StateTransition['easing'];
+      } else if (rawTr.easing !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
       }
       if (
         typeof rawTr.interruptionPolicy === 'string' &&
@@ -1194,9 +1257,15 @@ function recoverStateMachineList(
         )
       ) {
         recoveredTr.interruptionPolicy = rawTr.interruptionPolicy as StateTransitionInterruptionPolicy;
+      } else if (rawTr.interruptionPolicy !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
       }
       if (typeof rawTr.canTransitionToSelf === 'boolean') {
         recoveredTr.canTransitionToSelf = rawTr.canTransitionToSelf;
+      } else if (rawTr.canTransitionToSelf !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
       }
 
       seenTransitionIds.add(trId);
