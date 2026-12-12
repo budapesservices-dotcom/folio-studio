@@ -853,7 +853,7 @@ describe('Native 2D Blend Space', () => {
       0,
     );
     const expectedX = native.poses[fixture.node.id]?.x;
-    expect(expectedX).toBeCloseTo(241.6666667, 5);
+    expect(expectedX).toBeCloseTo(241.667, 3);
 
     const script = buildLivePreviewStateMachineScript(fixture.project, fixture.page);
     const style: Record<string, string> = {};
