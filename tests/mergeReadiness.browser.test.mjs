@@ -1784,11 +1784,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       });
       const affineGrid = makeGrid('e2e-resize-affine-grid', affineScope.id);
       const affineMoving = makeMovingFrame('e2e-resize-affine-moving', affineScope.id);
-      const gridFirstColumnWidth = (standardGrid.width - standardGrid.layout.columnGap) / 2;
       // Nested Frame children store document/canvas coordinates, not parent-local offsets.
-      const shapeQuarterX = standardGrid.x + gridFirstColumnWidth / 4;
-      const pathThreeQuarterX = standardGrid.x + gridFirstColumnWidth + standardGrid.layout.columnGap + (gridFirstColumnWidth * 3) / 4;
-      const lineHalfX = standardGrid.x + gridFirstColumnWidth / 2;
       const shapeColumnWidth = (shapeGrid.width - shapeGrid.layout.columnGap) / 2;
       const shapeQuarterX = shapeGrid.x + shapeColumnWidth / 4;
       const pathColumnWidth = (pathGrid.width - pathGrid.layout.columnGap) / 2;

@@ -460,10 +460,15 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           `Boolean(document.querySelector('[data-testid="node-logic-studio"]'))`,
           'Node Logic studio opened',
         );
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('aside[aria-label="Node catalog"] input'))`,
+          'Node Logic catalog search input mounted',
+        );
         await browser.evaluate(`(() => {
           const input = document.querySelector('aside[aria-label="Node catalog"] input');
-          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-          nativeSetter.call(input, 'Media');
+          if (!input) throw new Error('Node Logic catalog search input was not mounted.');
+          input.value = 'Media';
           input.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         await waitForApp(
