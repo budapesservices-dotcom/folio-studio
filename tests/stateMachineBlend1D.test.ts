@@ -639,6 +639,141 @@ describe('Native 1D Blend State', () => {
     expect(api.getSnapshots()[0]?.transition).toBeNull();
   });
 
+  it('executes persisted procedural IK in Live Preview and matches the native evaluator pose', () => {
+    const fixture = createBlendFixture();
+    const rigDraft: RigDefinition = {
+      id: 'rig-machine-ik',
+      name: 'Machine IK Rig',
+      schemaVersion: 1,
+      rootBoneId: 'bone-upper',
+      rootAnchor: { x: 0, y: 0, pinned: true },
+      bones: [
+        {
+          id: 'bone-upper',
+          name: 'Upper',
+          parentBoneId: null,
+          attachRatio: 1,
+          joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+          capabilities: { rigid: true },
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 100, scaleX: 1, scaleY: 1 },
+        },
+        {
+          id: 'bone-lower',
+          name: 'Lower',
+          parentBoneId: 'bone-upper',
+          attachRatio: 1,
+          joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+          capabilities: { rigid: true },
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 50, scaleX: 1, scaleY: 1 },
+        },
+      ],
+      bindings: [],
+    };
+    const rig: RigDefinition = {
+      ...rigDraft,
+      bindings: [createRigidBoneBinding(rigDraft, 'bone-upper', fixture.node)],
+    };
+    const document = { ...fixture.document, rigs: [rig] };
+    const page = { ...fixture.page, document };
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'ik-target-x', name: 'IK Target X', type: 'number', defaultValue: 100, min: -200, max: 200 },
+        { id: 'ik-target-y', name: 'IK Target Y', type: 'number', defaultValue: 100, min: -200, max: 200 },
+      ],
+      ikConstraints: [{
+        id: 'ik-arm',
+        name: 'Arm Reach',
+        rigId: rig.id,
+        endEffectorBoneId: 'bone-lower',
+        targetXParameterId: 'ik-target-x',
+        targetYParameterId: 'ik-target-y',
+        enabled: true,
+        chainLength: 2,
+        maxIterations: 32,
+        tolerancePx: 0.5,
+        damping: 0.85,
+        weight: 1,
+      }],
+    };
+    const project = {
+      ...fixture.project,
+      pages: fixture.project.pages.map((candidate) => candidate.id === page.id ? page : candidate),
+      stateMachines: [machine],
+    };
+    const runtime = {
+      ...createStateMachineRuntimeState(machine),
+      parameters: { 'param-speed': 5, 'ik-target-x': 100, 'ik-target-y': 100 },
+    };
+    const native = evaluateStateMachineOnDocument(document, fixture.project.animations, machine, runtime, 0);
+    const nativeWorldRotation = native.rigs.resultsByRigId[rig.id]?.bonesById['bone-upper']?.worldRotationDeg;
+    expect(nativeWorldRotation).toBeDefined();
+    expect(Math.abs(nativeWorldRotation ?? 0)).toBeGreaterThan(1);
+
+    const payload = compilePageStateMachinesPayload(project, page);
+    expect(payload[0]?.ikConstraints).toHaveLength(1);
+    expect(payload[0]?.ikConstraints?.[0]?.rigId).toBe(rig.id);
+    const script = buildLivePreviewStateMachineScript(project, page);
+    expect(script).toContain('solveMachineIkConstraint');
+    expect(buildReactStateMachineHookSource()).toContain('solveMachineIkConstraint');
+
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: true }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    if (!script) throw new Error('Expected an exported State Machine IK runtime script.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: number) => boolean;
+    };
+    expect(api.setParameter(machine.id, 'ik-target-x', 100)).toBe(true);
+    expect(api.setParameter(machine.id, 'ik-target-y', 100)).toBe(true);
+    const exportedRotation = /rotate\(([-\d.]+)deg\)/.exec(style.transform);
+    expect(exportedRotation).not.toBeNull();
+    if (!exportedRotation || nativeWorldRotation === undefined) {
+      throw new Error('Expected a computed, exported IK rotation.');
+    }
+    expect(Number(exportedRotation[1])).toBeCloseTo(nativeWorldRotation, 1);
+  });
+
+  it('removes an IK constraint when either bound Number parameter is deleted', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'ik-target-x', name: 'IK Target X', type: 'number', defaultValue: 10 },
+        { id: 'ik-target-y', name: 'IK Target Y', type: 'number', defaultValue: 20 },
+      ],
+      ikConstraints: [{
+        id: 'ik-arm',
+        name: 'Arm Reach',
+        rigId: 'rig-arm',
+        endEffectorBoneId: 'bone-hand',
+        targetXParameterId: 'ik-target-x',
+        targetYParameterId: 'ik-target-y',
+      }],
+    };
+    expect(removeParameterFromMachine(machine, 'ik-target-x').ikConstraints).toBeUndefined();
+  });
+
   it('downgrades a blend state safely when clip deletion leaves fewer than two entries', () => {
     const fixture = createBlendFixture();
     const next = cleanupStateMachinesForClips(

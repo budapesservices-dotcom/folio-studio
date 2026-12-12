@@ -23,4 +23,5 @@
 @import "./global/bone-animation-timeline.css";
 @import "./global/state-machine-studio.css";
 @import "./global/state-machine-blend2d-pad.css";
+@import "./global/state-machine-ik-constraints.css";
 @import "./global/live-preview-state-machine-hud.css";

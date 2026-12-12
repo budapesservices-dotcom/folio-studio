@@ -14,7 +14,6 @@ import {
   type RigDefinition,
   type StateExitBehavior,
   type StateMachineParameter,
-  type StateMachineIkConstraint,
   type StatePlaybackMode,
   type StateBlendMode,
   type AnimationBlend2DEntry,

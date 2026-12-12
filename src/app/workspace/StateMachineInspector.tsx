@@ -10,6 +10,7 @@ import {
   type StateBlendMode,
   type StateTransitionCondition,
   type StateMachineIkConstraint,
+  type StateMachineParameter,
   type RigDefinition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
@@ -656,7 +657,7 @@ export function StateMachineInspector({
                 const rig = rigs[0];
                 const endEffector = rig?.bones[rig.bones.length - 1];
                 const numberParameters = machine.parameters.filter(
-                  (parameter): parameter is Extract<typeof parameter, { type: 'number' }> => parameter.type === 'number',
+                  (parameter): parameter is Extract<StateMachineParameter, { type: 'number' }> => parameter.type === 'number',
                 );
                 if (!rig || !endEffector || numberParameters.length < 2) return;
                 const created = addIkConstraintToMachine(machine, {
