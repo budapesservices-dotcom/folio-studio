@@ -171,6 +171,39 @@ describe('Native 1D Blend State', () => {
     expect(reactHook).toContain('resolveBlendPair');
   });
 
+  it('runs the exported preview runtime and updates the Blend State when its Number parameter changes', () => {
+    const fixture = createBlendFixture();
+    const script = buildLivePreviewStateMachineScript(fixture.project, fixture.page);
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: true }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    const runner = new Function('window', 'document', script);
+    runner(mockWindow, mockDocument);
+
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
+    };
+    expect(api.setParameter(fixture.machine.id, 'param-speed', 10)).toBe(true);
+    expect(style.transform).toContain('translate(100px, 0px)');
+  });
+
   it('downgrades a blend state safely when clip deletion leaves fewer than two entries', () => {
     const fixture = createBlendFixture();
     const next = cleanupStateMachinesForClips(
