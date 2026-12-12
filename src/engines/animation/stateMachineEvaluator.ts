@@ -793,7 +793,7 @@ export function evaluateStateMachineOnDocument(
   }
 
   // Blended cross-fade / empty / exited path: blend BonePose in joint space BEFORE calling FK once
-  const sampled = resolveCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
+  const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
   const effectiveRigPoses = applyStateMachineIkConstraints(
     machine,
     document.rigs,
