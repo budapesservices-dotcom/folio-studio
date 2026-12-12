@@ -1341,6 +1341,83 @@ describe('Phase 2E.1 — Unified Motion & Pre-FK Bone Rig Blending + Multi-Insta
     expect(component).toEqual(masterSnapshot);
   });
 
+  it('solves procedural IK from State Machine Number parameters after pose sampling and before FK', () => {
+    const { doc, rig } = createTwoBoneChainDoc();
+    const machine = makeSimpleMachine('sm-ik-runtime', 'page-ik-runtime', null, null, {
+      parameters: [
+        { id: 'ik-target-x', name: 'Target X', type: 'number', defaultValue: 100, min: -200, max: 200 },
+        { id: 'ik-target-y', name: 'Target Y', type: 'number', defaultValue: 100, min: -200, max: 200 },
+      ],
+      states: [{ id: 'st-idle', name: 'Idle', clipId: null }],
+      transitions: [],
+      ikConstraints: [{
+        id: 'ik-arm',
+        name: 'Arm Reach',
+        rigId: rig.id,
+        endEffectorBoneId: 'bone-lower',
+        targetXParameterId: 'ik-target-x',
+        targetYParameterId: 'ik-target-y',
+        enabled: true,
+        chainLength: 2,
+        maxIterations: 32,
+        weight: 1,
+      }],
+    });
+    const runtime = createStateMachineRuntimeState(machine);
+    const documentBefore = structuredClone(doc);
+
+    const evaluated = evaluateStateMachineOnDocument(doc, [], machine, runtime, 0);
+    const solved = evaluated.blendedBonePoses[rig.id];
+
+    expect(solved).toBeDefined();
+    expect(Math.abs(solved?.['bone-upper']?.rotationDeg ?? 0) + Math.abs(solved?.['bone-lower']?.rotationDeg ?? 0)).toBeGreaterThan(1);
+    expect(evaluated.rigs.resultsByRigId[rig.id]?.valid).toBe(true);
+    expect(doc).toEqual(documentBefore);
+  });
+
+  it('keeps machine IK target solving isolated for separate Component Instances', () => {
+    const { doc, rig } = createTwoBoneChainDoc();
+    const component: ComponentDefinition = {
+      id: 'comp-ik-runtime',
+      name: 'IK Component',
+      document: doc,
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+      animations: [],
+    };
+    const machine = makeSimpleMachine('sm-ik-component', 'component-master', null, null, {
+      parameters: [
+        { id: 'ik-target-x', name: 'Target X', type: 'number', defaultValue: 100, min: -200, max: 200 },
+        { id: 'ik-target-y', name: 'Target Y', type: 'number', defaultValue: 100, min: -200, max: 200 },
+      ],
+      states: [{ id: 'st-idle', name: 'Idle', clipId: null }],
+      transitions: [],
+      ikConstraints: [{
+        id: 'ik-arm',
+        name: 'Arm Reach',
+        rigId: rig.id,
+        endEffectorBoneId: 'bone-lower',
+        targetXParameterId: 'ik-target-x',
+        targetYParameterId: 'ik-target-y',
+        enabled: true,
+        chainLength: 2,
+        maxIterations: 32,
+      }],
+    });
+    const baseRuntime = createStateMachineRuntimeState(machine);
+    const runtimeA = setStateMachineParameter(machine, baseRuntime, 'ik-target-x', 100);
+    const runtimeB = setStateMachineParameter(machine, baseRuntime, 'ik-target-x', 0);
+    const masterBefore = structuredClone(component);
+
+    const evaluatedA = evaluateStateMachineOnComponentInstance(component, 'instance-a', machine, runtimeA, 0);
+    const evaluatedB = evaluateStateMachineOnComponentInstance(component, 'instance-b', machine, runtimeB, 0);
+
+    expect(evaluatedA.rigs.resultsByRigId[rig.id]?.scopedRigId).toBe(`instance-a__${rig.id}`);
+    expect(evaluatedB.rigs.resultsByRigId[rig.id]?.scopedRigId).toBe(`instance-b__${rig.id}`);
+    expect(evaluatedA.blendedBonePoses[rig.id]).not.toEqual(evaluatedB.blendedBonePoses[rig.id]);
+    expect(component).toEqual(masterBefore);
+  });
+
   it('reports honest runtime parity for motion.state-machine in RUNTIME_FEATURE_PARITY_MATRIX', () => {
     const entry = RUNTIME_FEATURE_PARITY_MATRIX.find((item) => item.feature === 'motion.state-machine');
     expect(entry).toBeDefined();

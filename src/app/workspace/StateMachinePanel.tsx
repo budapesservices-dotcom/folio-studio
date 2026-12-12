@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import type { AnimationClip, StateMachineParameter } from '../../core/document/types';
+import type { AnimationClip, RigDefinition, StateMachineParameter } from '../../core/document/types';
 import type { BoneTimelineModeSwitcherProps } from './BoneAnimationTimeline';
 import {
   addParameterToMachine,
@@ -23,6 +23,7 @@ import type { StateMachinePlaybackController } from './useStateMachinePlayback';
 export interface StateMachinePanelProps {
   workspaceScope: 'main' | 'component';
   pageClips: readonly AnimationClip[];
+  rigs?: readonly RigDefinition[];
   controller: StateMachinePlaybackController;
   modeSwitcher?: BoneTimelineModeSwitcherProps;
   onBeforeStartLivePlay?: () => void;
@@ -33,6 +34,7 @@ export interface StateMachinePanelProps {
 export function StateMachinePanel({
   workspaceScope,
   pageClips,
+  rigs = [],
   controller,
   modeSwitcher,
   onBeforeStartLivePlay,
@@ -546,6 +548,7 @@ export function StateMachinePanel({
           <StateMachineGraphCanvas
             machine={activeMachine}
             pageClips={pageClips}
+            rigs={rigs}
             selection={selection}
             connectFromId={connectFromId}
             isLivePlaying={isLivePlaying}

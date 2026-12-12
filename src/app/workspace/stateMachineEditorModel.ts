@@ -10,6 +10,7 @@ import {
   type StateConditionOperator,
   type StateExitBehavior,
   type StateMachineParameter,
+  type StateMachineIkConstraint,
   type StatePlaybackMode,
   type StateTransition,
   type StateTransitionCondition,
@@ -295,8 +296,61 @@ export function removeStateFromMachine(
     defaultStateId: nextDefaultStateId,
     states: remaining,
     transitions: nextTransitions,
+    ikConstraints: nextIkConstraints.length > 0 ? nextIkConstraints : undefined,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function addIkConstraintToMachine(
+  machine: AnimationStateMachine,
+  input: Pick<StateMachineIkConstraint, 'rigId' | 'endEffectorBoneId' | 'targetXParameterId' | 'targetYParameterId'>,
+): { machine: AnimationStateMachine; createdConstraint: StateMachineIkConstraint } | null {
+  if ((machine.ikConstraints?.length ?? 0) >= STATE_MACHINE_LIMITS.MAX_IK_CONSTRAINTS_PER_MACHINE) return null;
+  const x = machine.parameters.find((p) => p.id === input.targetXParameterId);
+  const y = machine.parameters.find((p) => p.id === input.targetYParameterId);
+  if (!input.rigId.trim() || !input.endEffectorBoneId.trim() ||
+      input.targetXParameterId === input.targetYParameterId ||
+      x?.type !== 'number' || y?.type !== 'number') return null;
+  const existingIds = new Set((machine.ikConstraints ?? []).map((constraint) => constraint.id));
+  const id = makeUniqueId('ik', existingIds);
+  const createdConstraint: StateMachineIkConstraint = {
+    id,
+    name: `${input.endEffectorBoneId} IK`,
+    ...input,
+    enabled: true,
+    weight: 1,
+  };
+  return {
+    createdConstraint,
+    machine: {
+      ...machine,
+      ikConstraints: [...(machine.ikConstraints ?? []), createdConstraint],
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export function updateIkConstraintInMachine(
+  machine: AnimationStateMachine,
+  constraintId: string,
+  patch: Partial<Omit<StateMachineIkConstraint, 'id'>>,
+): AnimationStateMachine {
+  const constraints = machine.ikConstraints ?? [];
+  const index = constraints.findIndex((constraint) => constraint.id === constraintId);
+  if (index < 0) return machine;
+  const next = constraints.slice();
+  next[index] = { ...next[index], ...patch };
+  return { ...machine, ikConstraints: next, updatedAt: new Date().toISOString() };
+}
+
+export function removeIkConstraintFromMachine(
+  machine: AnimationStateMachine,
+  constraintId: string,
+): AnimationStateMachine {
+  const constraints = machine.ikConstraints ?? [];
+  const next = constraints.filter((constraint) => constraint.id !== constraintId);
+  if (next.length === constraints.length) return machine;
+  return { ...machine, ikConstraints: next.length > 0 ? next : undefined, updatedAt: new Date().toISOString() };
 }
 
 export function addParameterToMachine(
@@ -528,6 +582,12 @@ export function removeParameterFromMachine(
 
   // Strip removed parameter from transition conditions; preserve validity by
   // either promoting regular transitions to exit-time or dropping now-invalid __any__ transitions.
+  const nextIkConstraints = (machine.ikConstraints ?? []).filter(
+    (constraint) =>
+      constraint.targetXParameterId !== parameterId &&
+      constraint.targetYParameterId !== parameterId,
+  );
+
   const nextTransitions: StateTransition[] = [];
   for (const tr of machine.transitions) {
     const remainingConditions = tr.conditions.filter((c) => c.parameterId !== parameterId);

@@ -9,10 +9,13 @@ import {
   type StatePlaybackMode,
   type StateBlendMode,
   type StateTransitionCondition,
+  type StateMachineIkConstraint,
+  type RigDefinition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
 import type { StateMachineStepEvent } from '../../engines/animation';
 import {
+  addIkConstraintToMachine,
   createDefaultConditionForParameter,
   getAllowedOperatorsForParameter,
   isOperatorValidForParameter,
@@ -20,6 +23,8 @@ import {
   removeTransitionFromMachine,
   updateMachineMeta,
   updateStateInMachine,
+  updateIkConstraintInMachine,
+  removeIkConstraintFromMachine,
   updateTransitionInMachine,
 } from './stateMachineEditorModel';
 import { StateMachineBlendInspector } from './StateMachineBlendInspector';
@@ -28,6 +33,7 @@ import type { StateMachineSelection } from './StateMachineGraphCanvas';
 export interface StateMachineInspectorProps {
   machine: AnimationStateMachine;
   pageClips: readonly AnimationClip[];
+  rigs: readonly RigDefinition[];
   selection: StateMachineSelection;
   recentEvents: readonly StateMachineStepEvent[];
   onUpdateMachine: (
@@ -87,6 +93,7 @@ function formatNodeName(machine: AnimationStateMachine, id: string): string {
 export function StateMachineInspector({
   machine,
   pageClips,
+  rigs,
   selection,
   recentEvents,
   onUpdateMachine,
@@ -631,6 +638,169 @@ export function StateMachineInspector({
             ))}
           </select>
         </label>
+
+        <section class="sm-ik-constraints" data-testid="sm-ik-constraints">
+          <div class="sm-ik-constraints-heading">
+            <div>
+              <span class="sm-field-label">Procedural IK</span>
+              <span class="sm-field-hint">Solved after state blending and before FK.</span>
+            </div>
+            <button
+              type="button"
+              class="mt-btn sm-btn-compact"
+              data-testid="sm-add-ik-constraint"
+              disabled={rigs.length === 0 ||
+                machine.parameters.filter((parameter) => parameter.type === 'number').length < 2 ||
+                (machine.ikConstraints?.length ?? 0) >= 16}
+              onClick={() => {
+                const rig = rigs[0];
+                const endEffector = rig?.bones[rig.bones.length - 1];
+                const numberParameters = machine.parameters.filter(
+                  (parameter): parameter is Extract<typeof parameter, { type: 'number' }> => parameter.type === 'number',
+                );
+                if (!rig || !endEffector || numberParameters.length < 2) return;
+                const created = addIkConstraintToMachine(machine, {
+                  rigId: rig.id,
+                  endEffectorBoneId: endEffector.id,
+                  targetXParameterId: numberParameters[0].id,
+                  targetYParameterId: numberParameters[1].id,
+                });
+                if (!created) return;
+                onUpdateMachine(created.machine, `Add IK constraint "${created.createdConstraint.name}"`);
+              }}
+            >
+              + Add IK
+            </button>
+          </div>
+          {(machine.ikConstraints?.length ?? 0) === 0 ? (
+            <p class="sm-empty-hint">Add two Number parameters to drive the target X and Y coordinates.</p>
+          ) : (
+            <div class="sm-ik-constraint-list">
+              {(machine.ikConstraints ?? []).map((constraint) => {
+                const selectedRig = rigs.find((rig) => rig.id === constraint.rigId);
+                const numberParameters = machine.parameters.filter(
+                  (parameter): parameter is Extract<typeof parameter, { type: 'number' }> => parameter.type === 'number',
+                );
+                const patchConstraint = (patch: Partial<Omit<StateMachineIkConstraint, 'id'>>) => {
+                  const next = updateIkConstraintInMachine(machine, constraint.id, patch);
+                  onUpdateMachine(next, `Update IK constraint "${constraint.name}"`);
+                };
+                return (
+                  <div class="sm-ik-constraint-card" key={constraint.id} data-testid={`sm-ik-constraint-${constraint.id}`}>
+                    <div class="sm-ik-constraint-title">
+                      <strong>{constraint.name}</strong>
+                      <label class="sm-checkbox-label">
+                        <input
+                          type="checkbox"
+                          aria-label={`Enable IK constraint ${constraint.name}`}
+                          checked={constraint.enabled !== false}
+                          onChange={(event) => patchConstraint({ enabled: event.currentTarget.checked })}
+                        />
+                        <span>On</span>
+                      </label>
+                    </div>
+                    <label class="sm-field">
+                      <span class="sm-field-label">Rig</span>
+                      <select
+                        class="sm-select"
+                        aria-label={`IK rig ${constraint.name}`}
+                        value={constraint.rigId}
+                        onChange={(event) => {
+                          const rig = rigs.find((item) => item.id === event.currentTarget.value);
+                          const effector = rig?.bones[rig.bones.length - 1];
+                          patchConstraint({
+                            rigId: event.currentTarget.value,
+                            ...(effector ? { endEffectorBoneId: effector.id } : {}),
+                          });
+                        }}
+                      >
+                        {rigs.map((rig) => <option value={rig.id} key={rig.id}>{rig.name}</option>)}
+                      </select>
+                    </label>
+                    <label class="sm-field">
+                      <span class="sm-field-label">End Effector</span>
+                      <select
+                        class="sm-select"
+                        aria-label={`IK end effector ${constraint.name}`}
+                        value={constraint.endEffectorBoneId}
+                        onChange={(event) => patchConstraint({ endEffectorBoneId: event.currentTarget.value })}
+                        disabled={!selectedRig}
+                      >
+                        {(selectedRig?.bones ?? []).map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
+                      </select>
+                    </label>
+                    <div class="sm-field-row">
+                      <label class="sm-field">
+                        <span class="sm-field-label">Target X</span>
+                        <select class="sm-select" aria-label={`IK target X parameter ${constraint.name}`}
+                          value={constraint.targetXParameterId}
+                          onChange={(event) => patchConstraint({ targetXParameterId: event.currentTarget.value })}>
+                          {numberParameters.map((parameter) => <option value={parameter.id} key={parameter.id}>{parameter.name}</option>)}
+                        </select>
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Target Y</span>
+                        <select class="sm-select" aria-label={`IK target Y parameter ${constraint.name}`}
+                          value={constraint.targetYParameterId}
+                          onChange={(event) => patchConstraint({ targetYParameterId: event.currentTarget.value })}>
+                          {numberParameters.map((parameter) => <option value={parameter.id} key={parameter.id}>{parameter.name}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div class="sm-field-row">
+                      <label class="sm-field">
+                        <span class="sm-field-label">Chain length</span>
+                        <input type="number" class="sm-input sm-input-num" min={1} max={256} step={1}
+                          aria-label={`IK chain length ${constraint.name}`} value={constraint.chainLength ?? 0}
+                          onChange={(event) => {
+                            const value = Number.parseInt(event.currentTarget.value, 10);
+                            if (Number.isFinite(value)) patchConstraint({ chainLength: value > 0 ? Math.max(1, Math.min(256, value)) : undefined });
+                          }} />
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Iterations</span>
+                        <input type="number" class="sm-input sm-input-num" min={1} max={128} step={1}
+                          aria-label={`IK iterations ${constraint.name}`} value={constraint.maxIterations ?? 24}
+                          onChange={(event) => {
+                            const value = Number.parseInt(event.currentTarget.value, 10);
+                            if (Number.isFinite(value)) patchConstraint({ maxIterations: Math.max(1, Math.min(128, value)) });
+                          }} />
+                      </label>
+                    </div>
+                    <div class="sm-field-row">
+                      <label class="sm-field">
+                        <span class="sm-field-label">Weight</span>
+                        <input type="number" class="sm-input sm-input-num" min={0} max={1} step={0.05}
+                          aria-label={`IK weight ${constraint.name}`} value={constraint.weight ?? 1}
+                          onChange={(event) => {
+                            const value = Number.parseFloat(event.currentTarget.value);
+                            if (Number.isFinite(value)) patchConstraint({ weight: Math.max(0, Math.min(1, value)) });
+                          }} />
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Damping</span>
+                        <input type="number" class="sm-input sm-input-num" min={0.05} max={1} step={0.05}
+                          aria-label={`IK damping ${constraint.name}`} value={constraint.damping ?? 0.85}
+                          onChange={(event) => {
+                            const value = Number.parseFloat(event.currentTarget.value);
+                            if (Number.isFinite(value)) patchConstraint({ damping: Math.max(0.05, Math.min(1, value)) });
+                          }} />
+                      </label>
+                    </div>
+                    <button type="button" class="mt-btn sm-btn-danger"
+                      aria-label={`Delete IK constraint ${constraint.name}`}
+                      onClick={() => onUpdateMachine(
+                        removeIkConstraintFromMachine(machine, constraint.id),
+                        `Remove IK constraint "${constraint.name}"`,
+                      )}>
+                      Remove IK
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {recentEvents.length > 0 && (
           <div class="sm-events-block">

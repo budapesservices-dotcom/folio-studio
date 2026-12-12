@@ -1537,6 +1537,7 @@ export function MotionTimelinePanel({
         <StateMachinePanel
           workspaceScope={workspaceScope}
           pageClips={pageClips}
+          rigs={boneTimeline?.rigs ?? []}
           controller={stateMachine}
           modeSwitcher={{
             activeMode: 'state-machine',
