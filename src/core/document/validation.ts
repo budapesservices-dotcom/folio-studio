@@ -301,6 +301,7 @@ export function validateProject(input: unknown): ValidationResult {
           scope: 'component',
           ownerLabel: `component "${component.name}"`,
           clips: component.animations as AnimationClip[] | undefined,
+          rigs: (component.document as FolioDocument).rigs,
         });
         if (compSmRefError) {
           return { ok: false, error: compSmRefError };
@@ -442,6 +443,7 @@ export function validateProject(input: unknown): ValidationResult {
         ownerLabel: 'project',
         validPageIds: pageIds,
         clips: input.animations as AnimationClip[] | undefined,
+        rigsByPage: new Map(input.pages.map((page) => [page.id, page.document.rigs ?? []] as const)),
       });
       if (pageSmRefError) {
         return { ok: false, error: pageSmRefError };
