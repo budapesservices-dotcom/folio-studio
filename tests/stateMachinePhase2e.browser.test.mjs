@@ -321,18 +321,36 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           window.addEventListener('unhandledrejection', (e) => window.__folioSmErrors.push(String(e.reason || e)));
         })()`);
 
-        // 1. Create a Page State Machine
+        // 1. Create two real Animation Clips first; Blend State correctly stays disabled without them.
         await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
         await waitForApp(
           browser,
           `Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
           'State Machine tab ready',
         );
+        await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-motion"]').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('button[title="Create a new empty animation clip"]'))`,
+          'Motion Timeline and Create Clip action ready',
+        );
+        await browser.evaluate(`document.querySelector('button[title="Create a new empty animation clip"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('.mt-clip-select option').length === 1`,
+          'First Animation Clip created',
+        );
+        await browser.evaluate(`document.querySelector('button[title="Create a new empty animation clip"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('.mt-clip-select option').length === 2`,
+          'Second Animation Clip created',
+        );
         await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-state-machine"]').click()`);
         await waitForApp(
           browser,
           `Boolean(document.querySelector('[data-testid="sm-new-machine-btn"]'))`,
-          'New State Machine button ready',
+          'New State Machine button ready after clips exist',
         );
         await browser.evaluate(`document.querySelector('[data-testid="sm-new-machine-btn"]').click()`);
         await waitForApp(
