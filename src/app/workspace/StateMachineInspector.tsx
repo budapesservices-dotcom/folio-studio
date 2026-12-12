@@ -21,6 +21,7 @@ import {
   updateStateInMachine,
   updateTransitionInMachine,
 } from './stateMachineEditorModel';
+import { StateMachineBlendInspector } from './StateMachineBlendInspector';
 import type { StateMachineSelection } from './StateMachineGraphCanvas';
 
 export interface StateMachineInspectorProps {
@@ -128,29 +129,12 @@ export function StateMachineInspector({
             />
           </label>
 
-          <label class="sm-field">
-            <span class="sm-field-label">Animation Clip</span>
-            <select
-              class="sm-select"
-              aria-label="Bound animation clip"
-              data-testid="sm-state-clip-select"
-              value={selectedState.clipId ?? ''}
-              onChange={(e) => {
-                const raw = e.currentTarget.value;
-                const next = updateStateInMachine(machine, selectedState.id, {
-                  clipId: raw === '' ? null : raw,
-                });
-                onUpdateMachine(next, `Bind clip to state "${selectedState.name}"`);
-              }}
-            >
-              <option value="">None (Rest Pose)</option>
-              {pageClips.map((clip) => (
-                <option key={clip.id} value={clip.id}>
-                  {clip.name} ({(clip.durationMs / 1000).toFixed(2)}s)
-                </option>
-              ))}
-            </select>
-          </label>
+          <StateMachineBlendInspector
+            machine={machine}
+            state={selectedState}
+            pageClips={pageClips}
+            onUpdateMachine={onUpdateMachine}
+          />
 
           <div class="sm-field-row">
             <label class="sm-field">
