@@ -520,8 +520,6 @@ export function emitBoneRigFkKernelLines(
   const l = isTs ? 'let' : 'var';
   const anyT = isTs ? ': any' : '';
   const numT = isTs ? ': number' : '';
-  const voidT = isTs ? ': void' : '';
-
   return [
     `${indent}${v} RIG_DEG_TO_RAD = Math.PI / 180;`,
     `${indent}${v} RIG_JOINT_HINGE = ${JOINT_HINGE};`,
@@ -661,10 +659,10 @@ export function emitBoneRigFkKernelLines(
           `${indent}}`,
         ]
       : []),
-    `${indent}function evaluateCompiledRigFk(rig${anyT}, rigPoseMap${anyT}, outPoses${anyT})${voidT} {`,
+    `${indent}function evaluateCompiledRigFk(rig${anyT}, rigPoseMap${anyT}, outPoses${anyT})${anyT} {`,
     `${indent}  ${v} bones = rig.bones;`,
     `${indent}  ${v} count = bones.length;`,
-    `${indent}  if (!count) return;`,
+    `${indent}  if (!count) return null;`,
     `${indent}  ${v} rootRad = rig.rootAnchorRotDeg * RIG_DEG_TO_RAD;`,
     `${indent}  ${v} rootCos = Math.cos(rootRad);`,
     `${indent}  ${v} rootSin = Math.sin(rootRad);`,
@@ -740,6 +738,8 @@ export function emitBoneRigFkKernelLines(
     `${indent}    effScaleX[i] = sx;`,
     `${indent}    effScaleY[i] = sy;`,
     `${indent}  }`,
+    `${indent}  ${v} tailX = new Float64Array(count), tailY = new Float64Array(count);`,
+    `${indent}  for (${l} ti = 0; ti < count; ti++) { tailX[ti] = worldA[ti] * bones[ti].restLength + worldTx[ti]; tailY[ti] = worldB[ti] * bones[ti].restLength + worldTy[ti]; }`,
     `${indent}  ${v} bindings = rig.bindings;`,
     `${indent}  for (${l} bi = 0; bi < bindings.length; bi++) {`,
     `${indent}    ${v} bind = bindings[bi];`,
@@ -771,6 +771,7 @@ export function emitBoneRigFkKernelLines(
     `${indent}    existing.__isRigPose = true;`,
     `${indent}    outPoses[bind.targetNodeId] = existing;`,
     `${indent}  }`,
+    `${indent}  return { headX: worldTx, headY: worldTy, tailX: tailX, tailY: tailY, worldRot: worldRot };`,
     `${indent}}`,
     `${indent}function computeRigCssTransform(pose${anyT}, base${anyT})${isTs ? ': string' : ''} {`,
     `${indent}  if (!base) return "";`,

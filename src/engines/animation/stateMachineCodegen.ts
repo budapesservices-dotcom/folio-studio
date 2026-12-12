@@ -14,6 +14,7 @@ import {
   type RigDefinition,
   type StateExitBehavior,
   type StateMachineParameter,
+  type StateMachineIkConstraint,
   type StatePlaybackMode,
   type StateBlendMode,
   type AnimationBlend2DEntry,
@@ -36,6 +37,7 @@ import {
 } from '../prototype/codegenHelpers';
 import { easingToCubicBezier } from './easing';
 import { sortKeyframes } from './evaluator';
+import { emitStateMachineIkRuntimeLines } from './stateMachineIkCodegen';
 
 const SUPPORTED_DOM_TRACK_PROPERTIES = new Set<AnimationTrack['property']>([
   'x',
@@ -132,6 +134,21 @@ export interface CompiledStateMachineTransition {
   readonly interruptionPolicy: StateTransitionInterruptionPolicy;
 }
 
+export interface CompiledStateMachineIkConstraint {
+  readonly id: string;
+  readonly name: string;
+  readonly rigId: string;
+  readonly endEffectorBoneId: string;
+  readonly targetXParameterId: string;
+  readonly targetYParameterId: string;
+  readonly enabled: boolean;
+  readonly chainLength?: number;
+  readonly maxIterations?: number;
+  readonly tolerancePx?: number;
+  readonly damping?: number;
+  readonly weight: number;
+}
+
 export interface CompiledStateMachinePayload {
   readonly scopeKey: string;
   readonly machineId: string;
@@ -144,6 +161,7 @@ export interface CompiledStateMachinePayload {
   readonly parameters: readonly CompiledStateMachineParameter[];
   readonly states: readonly CompiledStateMachineState[];
   readonly transitions: readonly CompiledStateMachineTransition[];
+  readonly ikConstraints?: readonly CompiledStateMachineIkConstraint[];
   readonly clips: Readonly<Record<string, CompiledStateMachineClip>>;
   readonly baseNodes: Readonly<Record<string, CompiledStateMachineBaseNode>>;
   readonly rigs?: readonly CompiledBoneRig[];
@@ -243,6 +261,31 @@ function compileSingleMachinePayload(args: {
 
   const compiledRigsResult = compileDocumentBoneRigs(rigs, nodesById, rewriteNodeId);
   const validRigIds = new Set(compiledRigsResult.rigs.map((r) => r.id));
+  const numberParameterIds = new Set(
+    machine.parameters.filter((parameter) => parameter.type === 'number').map((parameter) => parameter.id),
+  );
+  const compiledIkConstraints: CompiledStateMachineIkConstraint[] = (machine.ikConstraints ?? [])
+    .filter((constraint) =>
+      validRigIds.has(constraint.rigId) &&
+      numberParameterIds.has(constraint.targetXParameterId) &&
+      numberParameterIds.has(constraint.targetYParameterId) &&
+      constraint.targetXParameterId !== constraint.targetYParameterId &&
+      constraint.enabled !== false,
+    )
+    .map((constraint) => ({
+      id: constraint.id,
+      name: constraint.name,
+      rigId: constraint.rigId,
+      endEffectorBoneId: constraint.endEffectorBoneId,
+      targetXParameterId: constraint.targetXParameterId,
+      targetYParameterId: constraint.targetYParameterId,
+      enabled: constraint.enabled !== false,
+      ...(constraint.chainLength !== undefined ? { chainLength: constraint.chainLength } : {}),
+      ...(constraint.maxIterations !== undefined ? { maxIterations: constraint.maxIterations } : {}),
+      ...(constraint.tolerancePx !== undefined ? { tolerancePx: constraint.tolerancePx } : {}),
+      ...(constraint.damping !== undefined ? { damping: constraint.damping } : {}),
+      weight: constraint.weight ?? 1,
+    }));
   if (compiledRigsResult.rigs.length > 0) {
     for (const [emittedId, rigBase] of Object.entries(compiledRigsResult.baseNodes)) {
       const rawId = rewriteNodeId
@@ -375,6 +418,7 @@ function compileSingleMachinePayload(args: {
       priority: typeof tr.priority === 'number' && Number.isFinite(tr.priority) ? tr.priority : 0,
       interruptionPolicy: tr.interruptionPolicy ?? 'none',
     })),
+    ...(compiledIkConstraints.length > 0 ? { ikConstraints: compiledIkConstraints } : {}),
     clips: compiledClips,
     baseNodes,
     ...(compiledRigsResult.rigs.length > 0 ? { rigs: compiledRigsResult.rigs } : {}),
@@ -484,6 +528,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}${v} EPS = 1e-6;`,
     `${indent}${v} MAX_TRANSITIONS_TICK = 4;`,
     ...emitBoneRigFkKernelLines(indent, mode, { includePreFkBlend: true }),
+    ...emitStateMachineIkRuntimeLines(indent, mode),
     `${indent}function solveBezier(b${anyT}, u${numT})${numT} {`,
     `${indent}  if (u <= 0) return 0;`,
     `${indent}  if (u >= 1) return 1;`,
@@ -880,8 +925,9 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  for (${v} vNid in visual) {`,
     `${indent}    out[vNid] = Object.assign(Object.create(null), visual[vNid]);`,
     `${indent}  }`,
-    `${indent}  ${v} bonePoses = evaluateInstanceBonePoses(inst);`,
-    `${indent}  if (bonePoses) {`,
+    `${indent}  ${v} sampledBonePoses = evaluateInstanceBonePoses(inst);`,
+    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length)) {`,
+    `${indent}    ${v} bonePoses = applyMachineIkConstraints(inst, sampledBonePoses || Object.create(null));`,
     `${indent}    for (${l} ri = 0; ri < m.rigs.length; ri++) {`,
     `${indent}      ${v} rig = m.rigs[ri];`,
     `${indent}      evaluateCompiledRigFk(rig, bonePoses[rig.id], out);`,
