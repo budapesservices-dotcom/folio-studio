@@ -824,6 +824,7 @@ describe('Component Canvas deletion and recovery — actual App / Chromium / Ind
         expect(interrupted.root.components.filter((component) =>
           component.name === master.name + ' (Recovered)')).toHaveLength(1);
         expect(interrupted.journal.originalMasterUpdatedAt).toBeTruthy();
+        expect(interrupted.journal.projectId).toBe(interrupted.root.id);
 
         await browser.reload();
         await waitForAppReload(browser);
