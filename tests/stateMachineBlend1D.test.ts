@@ -26,6 +26,7 @@ import {
   stepStateMachine,
 } from '../src/engines/animation/stateMachine';
 import { evaluateStateMachineOnDocument } from '../src/engines/animation/stateMachineEvaluator';
+import { resolveBlend2DWeights } from '../src/engines/animation/blendSpace2D';
 import {
   buildLivePreviewStateMachineScript,
   buildReactStateMachineHookSource,
@@ -652,5 +653,187 @@ describe('Native 1D Blend State', () => {
     expect(next.states[0].blend1D).toBeUndefined();
     expect(next.states[0].clipId).toBe(fixture.slow.id);
     expect(validateProject({ ...fixture.project, stateMachines: [next] }).ok).toBe(true);
+  });
+});
+
+
+describe('Native 2D Blend Space', () => {
+  function createBlend2DFixture() {
+    const fixture = createBlendFixture();
+    const up: AnimationClip = {
+      ...fixture.slow,
+      id: 'clip-up',
+      name: 'Up',
+      tracks: [{
+        id: 'track-clip-up',
+        targetNodeId: fixture.node.id,
+        property: 'x',
+        keyframes: [
+          { id: 'kf-up-start', timeMs: 0, value: 300, easing: 'linear' },
+          { id: 'kf-up-end', timeMs: 1000, value: 400, easing: 'linear' },
+        ],
+      }],
+    };
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'param-depth', name: 'Depth', type: 'number', defaultValue: 0, min: 0, max: 10 },
+      ],
+      states: [{
+        ...fixture.machine.states[0],
+        clipId: null,
+        blend1D: undefined,
+        blend2D: {
+          parameterXId: 'param-speed',
+          parameterYId: 'param-depth',
+          entries: [
+            { id: 'point-origin', clipId: fixture.slow.id, x: 0, y: 0 },
+            { id: 'point-right', clipId: fixture.fast.id, x: 10, y: 0 },
+            { id: 'point-up', clipId: up.id, x: 0, y: 10 },
+          ],
+        },
+      }],
+    };
+    const clips = [fixture.slow, fixture.fast, up];
+    const project = {
+      ...fixture.project,
+      animations: clips,
+      stateMachines: [machine],
+    };
+    return { ...fixture, up, clips, machine, project };
+  }
+
+  it('validates two distinct Number axes and at least three unique 2D clip points', () => {
+    const fixture = createBlend2DFixture();
+    expect(validateProject(fixture.project).ok).toBe(true);
+
+    const duplicatePointMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      states: [{
+        ...fixture.machine.states[0],
+        blend2D: {
+          ...fixture.machine.states[0].blend2D!,
+          entries: [
+            ...fixture.machine.states[0].blend2D!.entries,
+            { id: 'point-duplicate', clipId: 'clip-extra', x: 10, y: 0 },
+          ],
+        },
+      }],
+    };
+    expect(validateProject({ ...fixture.project, stateMachines: [duplicatePointMachine] }).ok).toBe(false);
+
+    const sameAxisMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      states: [{
+        ...fixture.machine.states[0],
+        blend2D: {
+          ...fixture.machine.states[0].blend2D!,
+          parameterYId: 'param-speed',
+        },
+      }],
+    };
+    expect(validateProject({ ...fixture.project, stateMachines: [sameAxisMachine] }).ok).toBe(false);
+  });
+
+  it('resolves exact-point selection and deterministic normalized inverse-distance weights', () => {
+    const fixture = createBlend2DFixture();
+    const blend = fixture.machine.states[0].blend2D!;
+    const exact = resolveBlend2DWeights(
+      blend,
+      fixture.machine.parameters,
+      { 'param-speed': 10, 'param-depth': 0 },
+    );
+    expect(exact).toHaveLength(1);
+    expect(exact[0].entry.clipId).toBe(fixture.fast.id);
+    expect(exact[0].weight).toBe(1);
+
+    const between = resolveBlend2DWeights(
+      blend,
+      fixture.machine.parameters,
+      { 'param-speed': 5, 'param-depth': 0 },
+    );
+    expect(between).toHaveLength(3);
+    expect(between[0].weight).toBeCloseTo(between[1].weight, 6);
+    expect(between.reduce((sum, item) => sum + item.weight, 0)).toBeCloseTo(1, 8);
+    expect(between.every((item) => Number.isFinite(item.weight) && item.weight >= 0)).toBe(true);
+  });
+
+  it('evaluates the selected clip at its shared normalized timeline', () => {
+    const fixture = createBlend2DFixture();
+    const result = evaluateStateMachineOnDocument(
+      fixture.document,
+      fixture.clips,
+      fixture.machine,
+      {
+        ...createStateMachineRuntimeState(fixture.machine),
+        activeStateTimeMs: 2000,
+        parameters: { 'param-speed': 10, 'param-depth': 0 },
+      },
+      0,
+    );
+    expect(result.poses[fixture.node.id]?.x).toBeCloseTo(300, 5);
+  });
+
+  it('compiles and executes Blend 2D in the exported Live Preview runtime', () => {
+    const fixture = createBlend2DFixture();
+    const payload = compilePageStateMachinesPayload(fixture.project, fixture.page);
+    expect(payload).toHaveLength(1);
+    expect(payload[0].states[0].blend2D?.entries).toHaveLength(3);
+    expect(Object.keys(payload[0].clips).sort()).toEqual(['clip-fast', 'clip-slow', 'clip-up']);
+
+    const script = buildLivePreviewStateMachineScript(fixture.project, fixture.page);
+    expect(script).toContain('resolveBlend2DWeights');
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: true }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    if (!script) throw new Error('Expected an exported Blend 2D runtime script.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
+    };
+    expect(api.setParameter(fixture.machine.id, 'param-speed', 10)).toBe(true);
+    expect(style.transform).toContain('translate(200px, 0px)');
+  });
+
+  it('fits 2D point coordinates when parameter ranges change and downgrades safely when an axis is removed', () => {
+    const fixture = createBlend2DFixture();
+    const resized = updateParameterInMachine(fixture.machine, 'param-speed', { min: 2, max: 8 });
+    const resizedBlend = resized.states[0].blend2D!;
+    expect(resizedBlend.entries[0].x).toBe(2);
+    expect(resizedBlend.entries[1].x).toBe(8);
+
+    const withoutAxis = removeParameterFromMachine(fixture.machine, 'param-depth');
+    expect(withoutAxis.states[0].blend2D).toBeUndefined();
+    expect(withoutAxis.states[0].clipId).toBe(fixture.slow.id);
+  });
+
+  it('downgrades safely when deleting a clip leaves fewer than three 2D points', () => {
+    const fixture = createBlend2DFixture();
+    const next = cleanupStateMachinesForClips(
+      [fixture.machine],
+      [fixture.fast, fixture.up],
+      NOW,
+    );
+    expect(next?.[0].states[0].blend2D).toBeUndefined();
+    expect(next?.[0].states[0].clipId).toBe(fixture.fast.id);
   });
 });
