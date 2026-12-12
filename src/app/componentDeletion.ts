@@ -303,6 +303,7 @@ export async function recoverAndDeleteComponentDurably(
       const recoveryJournal: ComponentDeletionRecoveryJournal = {
         version: 1,
         phase: 'recovery-saved',
+        projectId: before.editorState.project.metadata.id,
         originalComponentId: target.componentId,
         originalComponentName: master.name,
         originalMasterUpdatedAt: master.updatedAt,
@@ -378,6 +379,7 @@ export async function deleteComponentDurably(
       const deletionJournal: ComponentDeletionRecoveryJournal = {
         version: 1,
         phase: 'deletion-saved',
+        projectId: before.editorState.project.metadata.id,
         originalComponentId: target.componentId,
         originalComponentName: originalMaster.name,
         originalMasterUpdatedAt: originalMaster.updatedAt,
@@ -428,6 +430,7 @@ export async function deleteComponentAfterDurableRecovery(
       const deletionJournal: ComponentDeletionRecoveryJournal = {
         version: 1,
         phase: 'deletion-saved',
+        projectId: before.editorState.project.metadata.id,
         originalComponentId: target.componentId,
         originalComponentName: originalMaster.name,
         originalMasterUpdatedAt: originalMaster.updatedAt,
