@@ -1768,17 +1768,16 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       const standardScope = makeScope('e2e-resize-standard-scope', 60);
       const standardGrid = makeGrid('e2e-resize-standard-grid', standardScope.id);
       const standardMoving = makeMovingFrame('e2e-resize-standard-moving', standardScope.id);
-      // Each drag case uses its own nested Grid scope. The 1080px Grid gives
-      // enough distance between neighboring fractional marks (1/4 vs 1/3,
-      // 2/3 vs 3/4) that the subject's opposite edge cannot steal the snap.
-      // The scopes intentionally overlap geometrically; snap candidate traversal
-      // is bounded to the active nearest Frame, so sibling scopes stay isolated.
-      const shapeScope = makeScope('e2e-grid-shape-outer-scope', 60, {}, 520, 1120, 220);
-      const shapeGrid = makeGrid('e2e-grid-shape-scope', shapeScope.id, 80, 540, 1080, 180);
-      const pathScope = makeScope('e2e-grid-path-outer-scope', 60, {}, 520, 1120, 220);
-      const pathGrid = makeGrid('e2e-grid-path-scope', pathScope.id, 80, 540, 1080, 180);
-      const lineScope = makeScope('e2e-grid-line-outer-scope', 60, {}, 520, 1120, 220);
-      const lineGrid = makeGrid('e2e-grid-line-scope', lineScope.id, 80, 540, 1080, 180);
+      // Each drag case uses its own wide nested Grid and a separate vertical
+      // lane. The 1080px Grid keeps neighboring fractional marks (1/4 vs 1/3,
+      // 2/3 vs 3/4) far enough apart that the subject's opposite edge cannot
+      // steal the snap. Non-overlapping lanes also preserve real pointer hit tests.
+      const shapeScope = makeScope('e2e-grid-shape-outer-scope', 60, {}, 520, 1120, 110);
+      const shapeGrid = makeGrid('e2e-grid-shape-scope', shapeScope.id, 80, 530, 1080, 90);
+      const pathScope = makeScope('e2e-grid-path-outer-scope', 60, {}, 650, 1120, 110);
+      const pathGrid = makeGrid('e2e-grid-path-scope', pathScope.id, 80, 660, 1080, 90);
+      const lineScope = makeScope('e2e-grid-line-outer-scope', 60, {}, 780, 1120, 110);
+      const lineGrid = makeGrid('e2e-grid-line-scope', lineScope.id, 80, 790, 1080, 90);
       const affineScope = makeScope('e2e-resize-affine-scope', 720, {
         rotation: 14,
         scaleX: 1.1,
