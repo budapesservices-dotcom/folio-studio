@@ -97,6 +97,7 @@ export interface NodeLogicInspectorProps {
   onToggleComponentNodeLogic?: (component: ComponentDefinition, enabled?: boolean) => void;
   activeTransformPreviewNodeId?: string | null;
   onToggleTransformPreview?: (logicNodeId: string | null) => void;
+  sharedSidebar?: boolean;
 }
 
 function parseLiteralForType(raw: string, valueType: LogicValueType): LogicVariableValue {
@@ -163,6 +164,7 @@ export function NodeLogicInspector({
   onToggleComponentNodeLogic,
   activeTransformPreviewNodeId = null,
   onToggleTransformPreview,
+  sharedSidebar = false,
 }: NodeLogicInspectorProps) {
   const [newVarName, setNewVarName] = useState('');
   const [newVarType, setNewVarType] = useState<LogicValueType>('number');
@@ -343,7 +345,7 @@ export function NodeLogicInspector({
   };
 
   return (
-    <aside class="nl-inspector" aria-label="Node Logic Inspector">
+    <aside class={'nl-inspector' + (sharedSidebar ? ' nl-inspector-shared-sidebar' : '')} aria-label="Node Logic Inspector" data-testid="node-logic-inspector">
       <div class="nl-inspector-tabs" role="tablist" aria-label="Inspector sections">
         <button
           type="button"
