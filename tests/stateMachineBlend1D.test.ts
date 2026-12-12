@@ -1424,6 +1424,59 @@ describe('Native 2D Blend Space', () => {
     expect(restored?.states[0]?.editorPosition).toBeUndefined();
   });
 
+  it('validates concurrent enabled State Machines only when each declares an Animation Layer', () => {
+    const fixture = createBlendFixture();
+    const secondMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      id: 'machine-upper-body',
+      name: 'Upper Body',
+    };
+    expect(validateProject({
+      ...fixture.project,
+      stateMachines: [fixture.machine, secondMachine],
+    }).ok).toBe(false);
+
+    const layeredMachines = [
+      { ...fixture.machine, layer: { weight: 1, priority: 0 } },
+      { ...secondMachine, layer: { weight: 0.65, priority: 20, blendMode: 'additive' as const } },
+    ];
+    expect(validateProject({
+      ...fixture.project,
+      stateMachines: layeredMachines,
+    }).ok).toBe(true);
+    expect(validateProject({
+      ...fixture.project,
+      stateMachines: [layeredMachines[0], secondMachine],
+    }).ok).toBe(false);
+  });
+
+  it('recovers malformed Animation Layer settings without dropping the State Machine', () => {
+    const fixture = createBlendFixture();
+    const machine = {
+      ...fixture.machine,
+      layer: {
+        weight: 4,
+        priority: 9000,
+        blendMode: 'unsupported',
+        boneMask: {
+          'rig-upper': ['bone-a', 'bone-a', null, ...Array.from({ length: 260 }, (_, i) => `bone-${i}`)],
+          invalid: 'not-a-list',
+        },
+      },
+    };
+    const recovered = recoverLegacyStateMachinesOnRawProject({
+      ...fixture.project,
+      stateMachines: [machine],
+    }, { now: NOW });
+    const restored = (recovered.project as typeof fixture.project).stateMachines?.[0];
+    expect(recovered.report.recovered).toBe(true);
+    expect(restored?.layer?.weight).toBe(1);
+    expect(restored?.layer?.priority).toBe(1000);
+    expect(restored?.layer?.blendMode).toBeUndefined();
+    expect(restored?.layer?.boneMask?.['rig-upper']).toHaveLength(STATE_MACHINE_LIMITS.MAX_LAYER_MASK_BONES_PER_RIG);
+    expect(restored?.layer?.boneMask?.invalid).toBeUndefined();
+  });
+
   it('reports recovery when malformed State Machine records are discarded', () => {
     const fixture = createBlendFixture();
     const brokenMachine = {
