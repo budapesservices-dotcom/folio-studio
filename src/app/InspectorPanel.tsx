@@ -505,7 +505,8 @@ function InspectorSelectedNodeBody({ panel, selectedNode }: InspectorSelectedNod
  */
 export function InspectorPanel(props: InspectorPanelProps) {
   const {
-    visible, width, isResizing, resizeHandleRef, activeEditorId,
+    visible, width, isResizing, resizeHandleRef, nodeLogicSidebarActive = false,
+    nodeLogicSidebarPortalRef, activeEditorId,
     selectedNode, selectedNodes, selectedCount, canRemoveFromCanvas,
     editingMasterComponent = null, renderIcon, onStartResize,
     onResizeDoubleClick, onResizeKeyDown, onCommitEdit, onHoverHint,
@@ -524,7 +525,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
 
   return (
     <aside
-      class={`inspector-panel ${visible ? '' : 'is-hidden'}`}
+      class={`inspector-panel ${visible ? '' : 'is-hidden'}${nodeLogicSidebarActive ? ' is-node-logic-sidebar' : ''}`}
       aria-hidden={!visible}
       onFocusOut={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -561,6 +562,11 @@ export function InspectorPanel(props: InspectorPanelProps) {
         onMouseDown={(event) => onStartResize('inspector', event)}
         onDblClick={(event) => onResizeDoubleClick('inspector', event)}
         onKeyDown={(event) => onResizeKeyDown('inspector', event)}
+      />
+      <div
+        ref={nodeLogicSidebarPortalRef}
+        class={`node-logic-right-sidebar-portal-host${nodeLogicSidebarActive ? '' : ' is-inactive'}`}
+        data-testid="node-logic-right-sidebar-host"
       />
       <input
         id="folio-inspector-image-input"
