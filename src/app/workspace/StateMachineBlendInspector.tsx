@@ -21,22 +21,58 @@ function makeEntryId(entries: AnimationBlend1D['entries']): string {
   return `blend-entry-${index}`;
 }
 
-function createInitialBlend(
+export function createInitialBlend(
   parameter: StateMachineNumberParameter,
   clips: StateMachineBlendInspectorProps['pageClips'],
+  preferredClipId?: string | null,
 ): AnimationBlend1D {
-  const lower = parameter.min !== undefined ? parameter.min : parameter.defaultValue - 1;
-  const upper = parameter.max !== undefined && parameter.max > lower
-    ? parameter.max
-    : Math.max(lower + 1, parameter.defaultValue + 1);
+  let lower = parameter.min ?? parameter.defaultValue - 1;
+  let upper = parameter.max ?? parameter.defaultValue + 1;
+  if (upper <= lower) {
+    lower = Math.min(parameter.defaultValue - 1, upper - 1);
+    upper = Math.max(parameter.defaultValue + 1, lower + 1);
+  }
+
+  const firstClip = clips.find((clip) => clip.id === preferredClipId) ?? clips[0];
+  const secondClip = clips.find((clip) => clip.id !== firstClip?.id);
+  const selectedClips = [firstClip, secondClip].filter(
+    (clip): clip is StateMachineBlendInspectorProps['pageClips'][number] => Boolean(clip),
+  );
+
   return {
     parameterId: parameter.id,
-    entries: clips.slice(0, 2).map((clip, index) => ({
+    entries: selectedClips.map((clip, index) => ({
       id: `blend-entry-${index + 1}`,
       clipId: clip.id,
       threshold: index === 0 ? lower : upper,
     })),
   };
+}
+
+export function getNextBlend1DThreshold(
+  parameter: StateMachineNumberParameter,
+  entries: AnimationBlend1D['entries'],
+): number | null {
+  if (entries.length < 2) return null;
+  const lower = parameter.min ?? entries[0].threshold;
+  const upper = parameter.max ?? entries[entries.length - 1].threshold;
+  if (!Number.isFinite(lower) || !Number.isFinite(upper) || upper <= lower) return null;
+
+  const points = [...new Set([lower, ...entries.map((entry) => entry.threshold), upper])]
+    .filter((point) => point >= lower && point <= upper)
+    .sort((a, b) => a - b);
+  let bestThreshold: number | null = null;
+  let widestGap = 0;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const left = points[index];
+    const right = points[index + 1];
+    const midpoint = left + (right - left) / 2;
+    if (right - left > widestGap && midpoint > left && midpoint < right) {
+      widestGap = right - left;
+      bestThreshold = midpoint;
+    }
+  }
+  return bestThreshold;
 }
 
 export function StateMachineBlendInspector({
@@ -46,7 +82,9 @@ export function StateMachineBlendInspector({
   onUpdateMachine,
 }: StateMachineBlendInspectorProps) {
   const numericParameters = machine.parameters.filter(
-    (parameter): parameter is StateMachineNumberParameter => parameter.type === 'number',
+    (parameter): parameter is StateMachineNumberParameter =>
+      parameter.type === 'number' &&
+      !(parameter.min !== undefined && parameter.max !== undefined && parameter.min >= parameter.max),
   );
   const blend = state.blend1D;
   const selectedParameter = numericParameters.find((parameter) => parameter.id === blend?.parameterId);
@@ -72,18 +110,25 @@ export function StateMachineBlendInspector({
     if (!parameter || pageClips.length < 2) return;
     const next = updateStateInMachine(machine, state.id, {
       clipId: null,
-      blend1D: createInitialBlend(parameter, pageClips),
+      blend1D: createInitialBlend(parameter, pageClips, state.clipId),
     });
     onUpdateMachine(next, `Convert "${state.name}" to 1D Blend state`);
   };
 
   const updateEntry = (entryId: string, patch: { clipId?: string; threshold?: number }) => {
     if (!blend) return;
+    const normalizedPatch = { ...patch };
+    if (patch.threshold !== undefined && selectedParameter) {
+      let threshold = patch.threshold;
+      if (selectedParameter.min !== undefined) threshold = Math.max(selectedParameter.min, threshold);
+      if (selectedParameter.max !== undefined) threshold = Math.min(selectedParameter.max, threshold);
+      normalizedPatch.threshold = threshold;
+    }
     const entries = blend.entries.map((entry) =>
-      entry.id === entryId ? { ...entry, ...patch } : entry,
+      entry.id === entryId ? { ...entry, ...normalizedPatch } : entry,
     );
-    if (patch.threshold !== undefined) {
-      const threshold = patch.threshold;
+    if (normalizedPatch.threshold !== undefined) {
+      const threshold = normalizedPatch.threshold;
       if (entries.some((entry) => entry.id !== entryId && entry.threshold === threshold)) return;
       entries.sort((a, b) => a.threshold - b.threshold);
     }
@@ -95,17 +140,26 @@ export function StateMachineBlendInspector({
     const usedClipIds = new Set(blend.entries.map((entry) => entry.clipId));
     const clip = pageClips.find((candidate) => !usedClipIds.has(candidate.id));
     if (!clip) return;
-    const last = blend.entries[blend.entries.length - 1];
-    const nextThreshold = Math.max(last.threshold + 1, selectedParameter?.defaultValue ?? last.threshold + 1);
+    if (!selectedParameter) return;
+    const nextThreshold = getNextBlend1DThreshold(selectedParameter, blend.entries);
+    if (nextThreshold === null) return;
     patchBlend({
       ...blend,
       entries: [...blend.entries, {
         id: makeEntryId(blend.entries),
         clipId: clip.id,
         threshold: nextThreshold,
-      }],
+      }].sort((a, b) => a.threshold - b.threshold),
     }, `Add 1D Blend entry to "${state.name}"`);
   };
+
+  const canAddEntry = Boolean(
+    blend &&
+    selectedParameter &&
+    blend.entries.length < STATE_MACHINE_LIMITS.MAX_BLEND_1D_ENTRIES &&
+    blend.entries.length < pageClips.length &&
+    getNextBlend1DThreshold(selectedParameter, blend.entries) !== null,
+  );
 
   const removeEntry = (entryId: string) => {
     if (!blend || blend.entries.length <= 2) return;
@@ -230,7 +284,7 @@ export function StateMachineBlendInspector({
               type="button"
               class="mt-btn"
               data-testid="sm-blend-add-entry"
-              disabled={blend.entries.length >= STATE_MACHINE_LIMITS.MAX_BLEND_1D_ENTRIES || blend.entries.length >= pageClips.length}
+              disabled={!canAddEntry}
               onClick={addEntry}
             >
               + Add Clip

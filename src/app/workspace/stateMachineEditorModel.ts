@@ -2,6 +2,7 @@ import {
   STATE_MACHINE_ANY_STATE_ID,
   STATE_MACHINE_EXIT_STATE_ID,
   STATE_MACHINE_SCHEMA_VERSION,
+  type AnimationBlend1D,
   type AnimationClip,
   type AnimationEasing,
   type AnimationStateMachine,
@@ -337,6 +338,54 @@ export function addParameterToMachine(
   };
 }
 
+function fitBlendEntriesToNumberParameter(
+  entries: AnimationBlend1D['entries'],
+  parameter: Extract<StateMachineParameter, { type: 'number' }>,
+): AnimationBlend1D['entries'] | null {
+  if (
+    parameter.min !== undefined &&
+    parameter.max !== undefined &&
+    parameter.min >= parameter.max
+  ) {
+    return null;
+  }
+
+  let lower = parameter.min ?? entries[0]?.threshold;
+  let upper = parameter.max ?? entries[entries.length - 1]?.threshold;
+  if (!Number.isFinite(lower) || !Number.isFinite(upper)) return null;
+  if (upper <= lower) {
+    const span = Math.max(1, entries.length - 1);
+    if (parameter.min !== undefined && parameter.max === undefined) upper = lower + span;
+    else if (parameter.max !== undefined && parameter.min === undefined) lower = upper - span;
+    else return null;
+  }
+  if (!Number.isFinite(lower) || !Number.isFinite(upper) || upper <= lower) return null;
+
+  const clamped = entries.map((entry) => ({
+    ...entry,
+    threshold: Math.min(upper, Math.max(lower, entry.threshold)),
+  }));
+  const remainsAscending = clamped.every(
+    (entry, index) => index === 0 || entry.threshold > clamped[index - 1].threshold,
+  );
+  if (remainsAscending) return clamped;
+
+  const redistributed = entries.map((entry, index) => {
+    const progress = index / (entries.length - 1);
+    return {
+      ...entry,
+      threshold: lower * (1 - progress) + upper * progress,
+    };
+  });
+  if (redistributed.some((entry, index) =>
+    !Number.isFinite(entry.threshold) ||
+    (index > 0 && entry.threshold <= redistributed[index - 1].threshold)
+  )) {
+    return null;
+  }
+  return redistributed;
+}
+
 export function updateParameterInMachine(
   machine: AnimationStateMachine,
   parameterId: string,
@@ -395,9 +444,32 @@ export function updateParameterInMachine(
     };
   });
 
+  const updatedNumberParameter = nextParams.find(
+    (parameter): parameter is Extract<StateMachineParameter, { type: 'number' }> =>
+      parameter.id === parameterId && parameter.type === 'number',
+  );
+  const nextStates = updatedNumberParameter
+    ? machine.states.map((state) => {
+        if (state.blend1D?.parameterId !== parameterId) return state;
+        const fittedEntries = fitBlendEntriesToNumberParameter(
+          state.blend1D.entries,
+          updatedNumberParameter,
+        );
+        if (!fittedEntries) {
+          const { blend1D: _removedBlend, ...rest } = state;
+          return { ...rest, clipId: state.blend1D.entries[0]?.clipId ?? null };
+        }
+        return {
+          ...state,
+          blend1D: { ...state.blend1D, entries: fittedEntries },
+        };
+      })
+    : machine.states;
+
   return {
     ...machine,
     parameters: nextParams,
+    states: nextStates,
     updatedAt: new Date().toISOString(),
   };
 }

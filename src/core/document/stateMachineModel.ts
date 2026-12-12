@@ -73,6 +73,47 @@ export const NUMBER_CONDITION_OPERATORS = new Set<StateConditionOperator>([
 ]);
 export const TRIGGER_CONDITION_OPERATORS = new Set<StateConditionOperator>(['fired']);
 
+function fitRecoveredBlendEntries(
+  entries: AnimationBlend1D['entries'],
+  parameter: Extract<StateMachineParameter, { type: 'number' }>,
+): AnimationBlend1D['entries'] | null {
+  if (
+    parameter.min !== undefined &&
+    parameter.max !== undefined &&
+    parameter.min >= parameter.max
+  ) {
+    return null;
+  }
+  let lower = parameter.min ?? entries[0]?.threshold;
+  let upper = parameter.max ?? entries[entries.length - 1]?.threshold;
+  if (!Number.isFinite(lower) || !Number.isFinite(upper)) return null;
+  if (upper <= lower) {
+    const span = Math.max(1, entries.length - 1);
+    if (parameter.min !== undefined && parameter.max === undefined) upper = lower + span;
+    else if (parameter.max !== undefined && parameter.min === undefined) lower = upper - span;
+    else return null;
+  }
+  if (!Number.isFinite(lower) || !Number.isFinite(upper) || upper <= lower) return null;
+  const fitted = entries.map((entry) => ({
+    ...entry,
+    threshold: Math.min(upper, Math.max(lower, entry.threshold)),
+  }));
+  if (fitted.every((entry, index) => index === 0 || entry.threshold > fitted[index - 1].threshold)) {
+    return fitted;
+  }
+  const redistributed = entries.map((entry, index) => {
+    const progress = index / (entries.length - 1);
+    return {
+      ...entry,
+      threshold: lower * (1 - progress) + upper * progress,
+    };
+  });
+  return redistributed.every((entry, index) =>
+    Number.isFinite(entry.threshold) &&
+    (index === 0 || entry.threshold > redistributed[index - 1].threshold)
+  ) ? redistributed : null;
+}
+
 export interface StateMachineRecoveryNotice {
   severity: 'info' | 'warning';
   code:
@@ -415,8 +456,8 @@ function recoverStateMachineList(
           const blendEntries: AnimationBlend1D['entries'] = [];
           const entryIds = new Set<string>();
           const entryClipIds = new Set<string>();
-          let previousThreshold = Number.NEGATIVE_INFINITY;
-          let validBlend = true;
+          const entryThresholds = new Set<number>();
+          let droppedBlendEntry = false;
           for (const rawEntry of rawBlend.entries) {
             if (
               !isRecord(rawEntry) ||
@@ -427,27 +468,36 @@ function recoverStateMachineList(
               !Number.isFinite(rawEntry.threshold) ||
               entryIds.has(rawEntry.id) ||
               entryClipIds.has(rawEntry.clipId) ||
-              rawEntry.threshold <= previousThreshold
+              entryThresholds.has(rawEntry.threshold)
             ) {
-              validBlend = false;
-              break;
+              droppedBlendEntry = true;
+              continue;
             }
             entryIds.add(rawEntry.id);
             entryClipIds.add(rawEntry.clipId);
-            previousThreshold = rawEntry.threshold;
+            entryThresholds.add(rawEntry.threshold);
             blendEntries.push({
               id: rawEntry.id,
               clipId: rawEntry.clipId,
               threshold: rawEntry.threshold,
             });
           }
-          if (validBlend && blendEntries.length >= 2) {
+          blendEntries.sort((a, b) => a.threshold - b.threshold);
+          const orderChanged = blendEntries.some((entry, index) => {
+            const originalEntry = rawBlend.entries[index];
+            return !isRecord(originalEntry) || originalEntry.id !== entry.id;
+          });
+          if (droppedBlendEntry || blendEntries.length !== rawBlend.entries.length || orderChanged) {
+            machineMutated = true;
+          }
+          if (blendEntries.length >= 2) {
             nextState.clipId = null;
             nextState.blend1D = {
               parameterId: rawBlend.parameterId,
               entries: blendEntries,
             };
           } else {
+            nextState.clipId = clipId ?? blendEntries[0]?.clipId ?? null;
             machineMutated = true;
           }
         } else {
@@ -592,10 +642,31 @@ function recoverStateMachineList(
     for (const recoveredState of recoveredStates) {
       if (!recoveredState.blend1D) continue;
       const blendParameter = paramById.get(recoveredState.blend1D.parameterId);
-      if (blendParameter?.type === 'number') continue;
-      recoveredState.clipId = recoveredState.blend1D.entries[0]?.clipId ?? null;
-      delete recoveredState.blend1D;
-      machineMutated = true;
+      if (blendParameter?.type !== 'number') {
+        recoveredState.clipId = recoveredState.blend1D.entries[0]?.clipId ?? recoveredState.clipId;
+        delete recoveredState.blend1D;
+        machineMutated = true;
+        continue;
+      }
+      const fittedEntries = fitRecoveredBlendEntries(
+        recoveredState.blend1D.entries,
+        blendParameter,
+      );
+      if (!fittedEntries) {
+        recoveredState.clipId = recoveredState.blend1D.entries[0]?.clipId ?? recoveredState.clipId;
+        delete recoveredState.blend1D;
+        machineMutated = true;
+        continue;
+      }
+      if (fittedEntries.some((entry, index) =>
+        entry.threshold !== recoveredState.blend1D?.entries[index]?.threshold
+      )) {
+        recoveredState.blend1D = {
+          ...recoveredState.blend1D,
+          entries: fittedEntries,
+        };
+        machineMutated = true;
+      }
     }
 
     // Recover transitions

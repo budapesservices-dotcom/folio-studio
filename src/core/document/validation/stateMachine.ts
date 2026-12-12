@@ -114,6 +114,8 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
           !isString(entry.id) || entry.id.trim().length === 0 || entry.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
           !isString(entry.clipId) || entry.clipId.trim().length === 0 || entry.clipId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
           !isFiniteNumber(entry.threshold) ||
+          (blendParameter.min !== undefined && entry.threshold < blendParameter.min) ||
+          (blendParameter.max !== undefined && entry.threshold > blendParameter.max) ||
           entryIds.has(entry.id) ||
           entryClipIds.has(entry.clipId) ||
           entry.threshold <= previousThreshold

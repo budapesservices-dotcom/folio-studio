@@ -465,7 +465,17 @@ export function StateMachineGraphCanvas({
               activeTransition !== null &&
               activeTransition.toStateId === state.id;
             const boundClip = state.clipId ? clipById.get(state.clipId) : undefined;
-            const clipDuration = boundClip?.durationMs ?? 0;
+            const blendClips = state.blend1D?.entries
+              .map((entry) => clipById.get(entry.clipId))
+              .filter((clip): clip is AnimationClip => Boolean(clip)) ?? [];
+            const clipDuration = boundClip?.durationMs ??
+              blendClips.reduce((duration, clip) => Math.max(duration, clip.durationMs), 0);
+            const blendParameter = state.blend1D
+              ? machine.parameters.find((parameter) => parameter.id === state.blend1D?.parameterId)
+              : undefined;
+            const stateClipLabel = state.blend1D
+              ? `1D Blend · ${blendParameter?.name ?? 'Number'} · ${state.blend1D.entries.length} clips`
+              : boundClip?.name ?? 'Rest Pose';
             const liveProgressPct =
               isCurrentActive && runtimeState && clipDuration > 0
                 ? Math.min(100, Math.max(0, ((runtimeState.activeStateTimeMs % clipDuration) / clipDuration) * 100))
@@ -526,7 +536,7 @@ export function StateMachineGraphCanvas({
                 <div class="sm-node-state-meta">
                   <StudioIcon name="motion" />
                   <span class="sm-node-state-clip">
-                    {boundClip ? boundClip.name : 'Rest Pose'}
+                    {stateClipLabel}
                   </span>
                   {state.speed !== 1 && (
                     <span class="sm-node-state-speed">{state.speed}×</span>

@@ -7,8 +7,18 @@ import {
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
 import { validateProject } from '../src/core/document/validation';
-import { cleanupStateMachinesForClips } from '../src/core/document/stateMachineModel';
-import { removeParameterFromMachine } from '../src/app/workspace/stateMachineEditorModel';
+import {
+  cleanupStateMachinesForClips,
+  recoverLegacyStateMachinesOnRawProject,
+} from '../src/core/document/stateMachineModel';
+import {
+  removeParameterFromMachine,
+  updateParameterInMachine,
+} from '../src/app/workspace/stateMachineEditorModel';
+import {
+  createInitialBlend,
+  getNextBlend1DThreshold,
+} from '../src/app/workspace/StateMachineBlendInspector';
 import { createStateMachineRuntimeState } from '../src/engines/animation/stateMachine';
 import { evaluateStateMachineOnDocument } from '../src/engines/animation/stateMachineEvaluator';
 import {
@@ -126,10 +136,105 @@ describe('Native 1D Blend State', () => {
     };
     expect(validateProject({ ...fixture.project, stateMachines: [duplicateThreshold] }).ok).toBe(false);
 
+    const outOfRangeThreshold = {
+      ...fixture.machine,
+      states: [{
+        ...fixture.machine.states[0],
+        blend1D: {
+          ...fixture.machine.states[0].blend1D!,
+          entries: [
+            { id: 'entry-low', clipId: fixture.slow.id, threshold: 0 },
+            { id: 'entry-high', clipId: fixture.fast.id, threshold: 11 },
+          ],
+        },
+      }],
+    };
+    expect(validateProject({ ...fixture.project, stateMachines: [outOfRangeThreshold] }).ok).toBe(false);
+
     expect(validateProject({
       ...fixture.project,
       animations: [fixture.slow],
     }).ok).toBe(false);
+  });
+
+  it('preserves the current clip when converting to Blend and inserts new clips inside the usable range', () => {
+    const fixture = createBlendFixture();
+    const parameter = fixture.machine.parameters[0];
+    if (parameter.type !== 'number') throw new Error('Expected Number parameter.');
+    const clips = [
+      { id: fixture.slow.id, name: fixture.slow.name, durationMs: fixture.slow.durationMs },
+      { id: fixture.fast.id, name: fixture.fast.name, durationMs: fixture.fast.durationMs },
+      { id: 'clip-third', name: 'clip-third', durationMs: 1500 },
+    ];
+
+    const initial = createInitialBlend(parameter, clips, fixture.fast.id);
+    expect(initial.entries.map((entry) => entry.clipId)).toEqual([fixture.fast.id, fixture.slow.id]);
+    expect(getNextBlend1DThreshold(parameter, initial.entries)).toBeCloseTo(5, 5);
+    expect(getNextBlend1DThreshold(parameter, [
+      ...initial.entries,
+      { id: 'entry-middle', clipId: 'clip-third', threshold: 5 },
+    ])).toBeCloseTo(2.5, 5);
+  });
+
+  it('fits existing Blend thresholds when the Number parameter range is narrowed', () => {
+    const fixture = createBlendFixture();
+    const next = updateParameterInMachine(fixture.machine, 'param-speed', { min: 4, max: 6 });
+    expect(next.states[0].blend1D?.entries.map((entry) => entry.threshold)).toEqual([4, 6]);
+    expect(validateProject({ ...fixture.project, stateMachines: [next] }).ok).toBe(true);
+  });
+
+  it('recovers valid Blend entries when another entry is malformed', () => {
+    const fixture = createBlendFixture();
+    const brokenMachine = {
+      ...fixture.machine,
+      states: [{
+        ...fixture.machine.states[0],
+        blend1D: {
+          parameterId: 'param-speed',
+          entries: [
+            { id: 'entry-slow', clipId: fixture.slow.id, threshold: 0 },
+            { id: 'entry-missing', clipId: 'missing-clip', threshold: 5 },
+            { id: 'entry-fast', clipId: fixture.fast.id, threshold: 10 },
+          ],
+        },
+      }],
+    };
+    const recovered = recoverLegacyStateMachinesOnRawProject({
+      ...fixture.project,
+      stateMachines: [brokenMachine],
+    }, { now: NOW });
+    const recoveredProject = recovered.project as typeof fixture.project;
+    const recoveredState = recoveredProject.stateMachines[0].states[0];
+    expect(recovered.report.recovered).toBe(true);
+    expect(recoveredState.blend1D?.entries.map((entry) => entry.clipId)).toEqual([
+      fixture.slow.id,
+      fixture.fast.id,
+    ]);
+  });
+
+  it('falls back to a surviving clip instead of Rest Pose when fewer than two Blend entries survive recovery', () => {
+    const fixture = createBlendFixture();
+    const brokenMachine = {
+      ...fixture.machine,
+      states: [{
+        ...fixture.machine.states[0],
+        blend1D: {
+          parameterId: 'param-speed',
+          entries: [
+            { id: 'entry-slow', clipId: fixture.slow.id, threshold: 0 },
+            { id: 'entry-missing', clipId: 'missing-clip', threshold: 5 },
+          ],
+        },
+      }],
+    };
+    const recovered = recoverLegacyStateMachinesOnRawProject({
+      ...fixture.project,
+      stateMachines: [brokenMachine],
+    }, { now: NOW });
+    const recoveredProject = recovered.project as typeof fixture.project;
+    const recoveredState = recoveredProject.stateMachines[0].states[0];
+    expect(recoveredState.blend1D).toBeUndefined();
+    expect(recoveredState.clipId).toBe(fixture.slow.id);
   });
 
   it('blends neighboring clip poses at the Number parameter and synchronizes different clip durations', () => {
