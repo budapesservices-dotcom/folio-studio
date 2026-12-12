@@ -237,7 +237,7 @@ export function addStateToMachine(
 export function updateStateInMachine(
   machine: AnimationStateMachine,
   stateId: string,
-  patch: Partial<Pick<AnimationStateNode, 'name' | 'clipId' | 'speed' | 'playbackMode' | 'editorPosition' | 'blend1D' | 'blendMode'>>,
+  patch: Partial<Pick<AnimationStateNode, 'name' | 'clipId' | 'speed' | 'playbackMode' | 'editorPosition' | 'blend1D' | 'blend2D' | 'blendMode'>>,
 ): AnimationStateMachine {
   const nextStates = machine.states.map((st) => {
     if (st.id !== stateId) return st;
@@ -252,6 +252,7 @@ export function updateStateInMachine(
       ...(patch.speed !== undefined ? { speed: nextSpeed } : {}),
       ...(patch.playbackMode !== undefined ? { playbackMode: patch.playbackMode as StatePlaybackMode } : {}),
       ...(patch.blend1D !== undefined ? { blend1D: patch.blend1D } : {}),
+      ...(patch.blend2D !== undefined ? { blend2D: patch.blend2D } : {}),
       ...(patch.blendMode !== undefined ? { blendMode: patch.blendMode } : {}),
       ...(patch.editorPosition !== undefined
         ? {
@@ -264,6 +265,9 @@ export function updateStateInMachine(
     };
     if ('blend1D' in patch && patch.blend1D === undefined) {
       delete nextState.blend1D;
+    }
+    if ('blend2D' in patch && patch.blend2D === undefined) {
+      delete nextState.blend2D;
     }
     return nextState;
   });
@@ -451,19 +455,47 @@ export function updateParameterInMachine(
   );
   const nextStates = updatedNumberParameter
     ? machine.states.map((state) => {
-        if (state.blend1D?.parameterId !== parameterId) return state;
-        const fittedEntries = fitBlendEntriesToNumberParameter(
-          state.blend1D.entries,
-          updatedNumberParameter,
-        );
-        if (!fittedEntries) {
-          const { blend1D: _removedBlend, ...rest } = state;
-          return { ...rest, clipId: state.blend1D.entries[0]?.clipId ?? null };
+        if (state.blend1D?.parameterId === parameterId) {
+          const fittedEntries = fitBlendEntriesToNumberParameter(
+            state.blend1D.entries,
+            updatedNumberParameter,
+          );
+          if (!fittedEntries) {
+            const { blend1D: _removedBlend, ...rest } = state;
+            return { ...rest, clipId: state.blend1D.entries[0]?.clipId ?? null };
+          }
+          return { ...state, blend1D: { ...state.blend1D, entries: fittedEntries } };
         }
-        return {
-          ...state,
-          blend1D: { ...state.blend1D, entries: fittedEntries },
-        };
+        if (
+          !state.blend2D ||
+          (state.blend2D.parameterXId !== parameterId && state.blend2D.parameterYId !== parameterId)
+        ) return state;
+
+        const parameterX = nextParams.find(
+          (candidate): candidate is Extract<StateMachineParameter, { type: 'number' }> =>
+            candidate.id === state.blend2D?.parameterXId && candidate.type === 'number',
+        );
+        const parameterY = nextParams.find(
+          (candidate): candidate is Extract<StateMachineParameter, { type: 'number' }> =>
+            candidate.id === state.blend2D?.parameterYId && candidate.type === 'number',
+        );
+        if (!parameterX || !parameterY) {
+          const { blend2D: _removedBlend, ...rest } = state;
+          return { ...rest, clipId: state.blend2D.entries[0]?.clipId ?? null };
+        }
+        const fittedEntries = state.blend2D.entries.map((entry) => ({
+          ...entry,
+          x: Math.min(parameterX.max ?? Number.POSITIVE_INFINITY, Math.max(parameterX.min ?? Number.NEGATIVE_INFINITY, entry.x)),
+          y: Math.min(parameterY.max ?? Number.POSITIVE_INFINITY, Math.max(parameterY.min ?? Number.NEGATIVE_INFINITY, entry.y)),
+        }));
+        const uniqueEntries = fittedEntries.filter((entry, index, entries) =>
+          entries.findIndex((candidate) => candidate.x === entry.x && candidate.y === entry.y) === index,
+        );
+        if (uniqueEntries.length < 3) {
+          const { blend2D: _removedBlend, ...rest } = state;
+          return { ...rest, clipId: uniqueEntries[0]?.clipId ?? state.blend2D.entries[0]?.clipId ?? null };
+        }
+        return { ...state, blend2D: { ...state.blend2D, entries: uniqueEntries } };
       })
     : machine.states;
 
@@ -483,6 +515,11 @@ export function removeParameterFromMachine(
   if (nextParameters.length === machine.parameters.length) return machine;
 
   const nextStates = machine.states.map((state) => {
+    if (state.blend2D && (state.blend2D.parameterXId === parameterId || state.blend2D.parameterYId === parameterId)) {
+      const firstClipId = state.blend2D.entries[0]?.clipId ?? null;
+      const { blend2D: _removedBlend, ...rest } = state;
+      return { ...rest, clipId: firstClipId };
+    }
     if (state.blend1D?.parameterId !== parameterId) return state;
     const firstClipId = state.blend1D.entries[0]?.clipId ?? null;
     const { blend1D: _removedBlend, ...rest } = state;
