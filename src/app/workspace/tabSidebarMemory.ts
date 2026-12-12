@@ -220,15 +220,18 @@ export function resolveActiveSidebarTab(
     return false;
   };
 
-  if (isWorkspaceOpen(activeWindowId)) {
-    return activeWindowId;
-  }
-
+  // The window stack is the visual source of truth. During recovery or
+  // legacy preference migration, activeWindowId can temporarily disagree with
+  // z-order; sidebars must still belong to the workspace visibly on top.
   for (let i = windowOrder.length - 1; i >= 0; i -= 1) {
     const candidate = windowOrder[i];
     if (isWorkspaceOpen(candidate)) {
       return candidate;
     }
+  }
+
+  if (isWorkspaceOpen(activeWindowId)) {
+    return activeWindowId;
   }
 
   if (nodeLogicOpen) return 'node-logic';
