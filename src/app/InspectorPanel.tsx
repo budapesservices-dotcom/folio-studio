@@ -563,11 +563,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
         onDblClick={(event) => onResizeDoubleClick('inspector', event)}
         onKeyDown={(event) => onResizeKeyDown('inspector', event)}
       />
-      <div
-        ref={nodeLogicSidebarPortalRef}
-        class={`node-logic-right-sidebar-portal-host${nodeLogicSidebarActive ? '' : ' is-inactive'}`}
-        data-testid="node-logic-right-sidebar-host"
-      />
+      <div ref={nodeLogicSidebarPortalRef} class={`node-logic-right-sidebar-portal-host${nodeLogicSidebarActive ? '' : ' is-inactive'}`} data-testid="node-logic-right-sidebar-host" />
       {!nodeLogicSidebarActive && (
         <>
       <input
