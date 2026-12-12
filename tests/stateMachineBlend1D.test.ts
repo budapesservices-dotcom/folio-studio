@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   STATE_MACHINE_ANY_STATE_ID,
+  STATE_MACHINE_EXIT_STATE_ID,
   STATE_MACHINE_SCHEMA_VERSION,
   type AnimationClip,
   type AnimationStateMachine,
@@ -123,6 +124,68 @@ function createBlendFixture() {
 }
 
 describe('Native 1D Blend State', () => {
+  it('keeps the source pose during a hold-last-pose Exit transition in exported runtime', () => {
+    const fixture = createBlendFixture();
+    const exitTransitionMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      exitBehavior: 'hold-last-pose',
+      transitions: [{
+        id: 'exit-transition',
+        fromStateId: fixture.machine.defaultStateId,
+        toStateId: STATE_MACHINE_EXIT_STATE_ID,
+        priority: 0,
+        hasExitTime: true,
+        exitTimeNormalized: 0.1,
+        durationMs: 1000,
+        conditions: [],
+      }],
+    };
+    const createRuntime = (machine: AnimationStateMachine, style: Record<string, string>) => {
+      const project = { ...fixture.project, stateMachines: [machine] };
+      const element = {
+        style,
+        getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+        querySelector: () => null,
+      };
+      const mockDocument = {
+        documentElement: { style: {}, setAttribute: () => undefined },
+        readyState: 'complete',
+        querySelector: () => null,
+        querySelectorAll: () => [element],
+      };
+      const mockWindow: Record<string, unknown> = {
+        document: mockDocument,
+        parent: { postMessage: () => undefined },
+        matchMedia: () => ({ matches: true }),
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      };
+      mockWindow.window = mockWindow;
+      const script = buildLivePreviewStateMachineScript(project, fixture.page);
+      if (!script) throw new Error('Expected an exported Exit transition runtime.');
+      new Function('window', 'document', script)(mockWindow, mockDocument);
+      return mockWindow.__FOLIO_SM__ as {
+        step: (dtMs: number) => boolean;
+        getSnapshots: () => Array<{ transition: null | { toStateId: string; progress: number } }>;
+      };
+    };
+
+    const exitStyle: Record<string, string> = {};
+    const exitApi = createRuntime(exitTransitionMachine, exitStyle);
+    for (let i = 0; i < 7; i += 1) exitApi.step(100);
+    const transition = exitApi.getSnapshots()[0]?.transition;
+    expect(transition?.toStateId).toBe(STATE_MACHINE_EXIT_STATE_ID);
+    expect(transition?.progress).toBeCloseTo(0.5, 1);
+
+    const baselineStyle: Record<string, string> = {};
+    const baselineApi = createRuntime({ ...exitTransitionMachine, transitions: [] }, baselineStyle);
+    for (let i = 0; i < 7; i += 1) baselineApi.step(100);
+
+    // Hold-last-pose must preserve the live source pose during the transition,
+    // exactly as if the machine had kept evaluating that source state.
+    expect(exitStyle.transform).toBe(baselineStyle.transform);
+  });
+
   it('keeps Page Animation Layer masks valid when a rig bone or rig is deleted', () => {
     const fixture = createBlendFixture();
     const childNode = {
