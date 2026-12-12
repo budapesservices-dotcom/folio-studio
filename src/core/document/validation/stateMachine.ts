@@ -17,6 +17,7 @@ import {
   STATE_EXIT_BEHAVIORS,
   STATE_MACHINE_LIMITS,
   STATE_PLAYBACK_MODES,
+  STATE_BLEND_MODES,
   STATE_TRANSITION_INTERRUPTION_POLICIES,
   TRIGGER_CONDITION_OPERATORS,
 } from '../stateMachineModel';
@@ -136,6 +137,12 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     if (
       st.playbackMode !== undefined &&
       (!isString(st.playbackMode) || !STATE_PLAYBACK_MODES.has(st.playbackMode as StatePlaybackMode))
+    ) {
+      return false;
+    }
+    if (
+      st.blendMode !== undefined &&
+      (!isString(st.blendMode) || !STATE_BLEND_MODES.has(st.blendMode as 'override' | 'additive'))
     ) {
       return false;
     }

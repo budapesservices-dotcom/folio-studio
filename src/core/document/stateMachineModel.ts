@@ -10,6 +10,7 @@ import {
   type StateExitBehavior,
   type StateMachineParameter,
   type StatePlaybackMode,
+  type StateBlendMode,
   type StateTransition,
   type StateTransitionCondition,
   type StateTransitionInterruptionPolicy,
@@ -41,6 +42,8 @@ export const STATE_MACHINE_LIMITS = Object.freeze({
   MIN_DURATION_MS: 0,
   MAX_DURATION_MS: 10000,
 });
+
+export const STATE_BLEND_MODES = new Set<StateBlendMode>(['override', 'additive']);
 
 export const STATE_PLAYBACK_MODES = new Set<StatePlaybackMode>([
   'clip-default',
@@ -514,6 +517,12 @@ function recoverStateMachineList(
           // Keep its first surviving clip rather than silently converting to Rest Pose.
           nextState.clipId = clipId ?? blendEntries[0]?.clipId ?? null;
         }
+      }
+      if (rawState.blendMode === 'override' || rawState.blendMode === 'additive') {
+        nextState.blendMode = rawState.blendMode;
+      } else if (rawState.blendMode !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
       }
       if (typeof rawState.speed === 'number' && Number.isFinite(rawState.speed)) {
         const clampedSpeed = Math.min(

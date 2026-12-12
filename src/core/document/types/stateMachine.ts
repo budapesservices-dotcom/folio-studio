@@ -54,6 +54,8 @@ export interface StateTransitionCondition {
 }
 
 export type StatePlaybackMode = 'clip-default' | 'loop' | 'once' | 'hold';
+/** How a state's sampled numeric pose composes with lower-priority motion layers. */
+export type StateBlendMode = 'override' | 'additive';
 export type StateExitBehavior = 'hold-last-pose' | 'reset-to-rest' | 'restart-entry';
 export type StateTransitionInterruptionPolicy =
   | 'none'
@@ -85,6 +87,8 @@ export interface AnimationStateNode {
   clipId: string | null;
   /** Optional 1D Blend State definition. When present, `clipId` must be null. */
   blend1D?: AnimationBlend1D;
+  /** Numeric pose composition mode. Legacy states default to `override`. */
+  blendMode?: StateBlendMode;
   /** Playback speed multiplier in `[0.1, 4.0]`. Defaults to `1`. */
   speed?: number;
   /** Overrides `clip.loop` when set; `'clip-default'` inherits `clip.loop`. */

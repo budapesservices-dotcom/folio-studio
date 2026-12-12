@@ -3,6 +3,7 @@ import type {
   AnimationStateMachine,
   AnimationStateNode,
   StateMachineNumberParameter,
+  StateBlendMode,
 } from '../../core/document/types';
 import { STATE_MACHINE_LIMITS } from '../../core/document/stateMachineModel';
 import {
@@ -172,6 +173,31 @@ export function StateMachineBlendInspector({
 
   return (
     <>
+      <label class="sm-field">
+        <span class="sm-field-label">Blend Mode</span>
+        <select
+          class="sm-select"
+          aria-label="State blend mode"
+          data-testid="sm-state-blend-mode"
+          value={state.blendMode ?? 'override'}
+          onChange={(event) => {
+            const blendMode = event.currentTarget.value as StateBlendMode;
+            const next = updateStateInMachine(machine, state.id, { blendMode });
+            onUpdateMachine(
+              next,
+              `Set "${state.name}" to ${blendMode === 'additive' ? 'Additive' : 'Override'} blend mode`,
+            );
+          }}
+        >
+          <option value="override">Override</option>
+          <option value="additive">Additive</option>
+        </select>
+        <span class="sm-field-hint">
+          {state.blendMode === 'additive'
+            ? 'Adds numeric animation offsets over lower-priority motion layers. Discrete color and path-morph channels are not applied in additive mode.'
+            : 'Uses the sampled animation values as the active pose.'}
+        </span>
+      </label>
       <label class="sm-field">
         <span class="sm-field-label">State Type</span>
         <select
