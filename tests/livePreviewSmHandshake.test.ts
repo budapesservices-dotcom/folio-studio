@@ -251,6 +251,7 @@ function makeFakeSnapshot(machineId: string, stateName = 'Idle'): LivePreviewSta
     instanceName: null,
     activeStateId: 'st-idle',
     activeStateName: stateName,
+    activeBlendMode: 'override',
     activeStateTimeMs: 0,
     transition: null,
     exited: false,
