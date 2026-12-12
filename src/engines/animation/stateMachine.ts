@@ -1163,8 +1163,8 @@ export function stepStateMachine(
         activeStateTimeMs = 0;
         events.push({ type: 'state-enter', stateId: activeStateId, timeMs: 0 });
         const nextNode = prepared.statesById.get(activeStateId);
-        const nextClip = validateClipPresence(nextNode, clipMap, warnings);
-        clock = advanceStateClock(0, 0, nextNode, nextClip);
+        const nextTiming = resolveStateClockDefinition(nextNode, clipMap, warnings);
+        clock = advanceStateClock(0, 0, nextNode, nextTiming.durationMs, nextTiming.isLoop);
       } else {
         const destNode =
           tr.toStateId === STATE_MACHINE_EXIT_STATE_ID
