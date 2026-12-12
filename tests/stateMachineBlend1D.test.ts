@@ -1309,6 +1309,47 @@ describe('Native 2D Blend Space', () => {
     expect(validateProject({ ...fixture.project, stateMachines: [removed] }).ok).toBe(true);
   });
 
+  it('does not report recovery when Aim and Follow constraints are already valid', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'point-target-x', name: 'Point Target X', type: 'number', defaultValue: 40 },
+        { id: 'point-target-y', name: 'Point Target Y', type: 'number', defaultValue: 80 },
+      ],
+      aimConstraints: [{
+        id: 'aim-clean',
+        name: 'Aim Clean',
+        rigId: 'rig-clean',
+        boneId: 'bone-aimer',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        offsetDeg: 10,
+        weight: 0.75,
+      }],
+      followConstraints: [{
+        id: 'follow-clean',
+        name: 'Follow Clean',
+        rigId: 'rig-clean',
+        boneId: 'bone-follower',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        maxIterations: 32,
+        tolerancePx: 0.25,
+        damping: 0.8,
+        weight: 1,
+      }],
+    };
+    const rawProject = { ...fixture.project, stateMachines: [machine] };
+    const recovered = recoverLegacyStateMachinesOnRawProject(rawProject, { now: NOW });
+
+    expect(recovered.report.recovered).toBe(false);
+    expect((recovered.project as typeof rawProject).stateMachines?.[0]).toEqual(machine);
+  });
+
   it('recovers malformed Aim and Follow constraint values without discarding the State Machine', () => {
     const fixture = createBlendFixture();
     const machine = {
