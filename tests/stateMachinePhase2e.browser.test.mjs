@@ -334,17 +334,23 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           `Boolean(document.querySelector('[data-testid="bone-timeline-create-clip-btn"]')) && Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
           'Page Rig created and Bone Timeline clip controls ready',
         );
+        const initialClipCount = await browser.evaluate(`
+          Array.from(document.querySelector('[data-testid="bone-timeline-clip-select"]').options)
+            .filter((option) => option.value).length
+        `);
         await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-create-clip-btn"]').click()`);
         await waitForApp(
           browser,
-          `document.querySelectorAll('[data-testid="bone-timeline-clip-select"] option').length === 1`,
-          'First Animation Clip created in Bone Timeline',
+          `Array.from(document.querySelector('[data-testid="bone-timeline-clip-select"]').options)
+            .filter((option) => option.value).length === ${initialClipCount + 1}`,
+          'First new Animation Clip created in Bone Timeline',
         );
         await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-create-clip-btn"]').click()`);
         await waitForApp(
           browser,
-          `document.querySelectorAll('[data-testid="bone-timeline-clip-select"] option').length === 2`,
-          'Second Animation Clip created in Bone Timeline',
+          `Array.from(document.querySelector('[data-testid="bone-timeline-clip-select"]').options)
+            .filter((option) => option.value).length === ${initialClipCount + 2}`,
+          'Second new Animation Clip created in Bone Timeline',
         );
         await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-state-machine"]').click()`);
         await waitForApp(

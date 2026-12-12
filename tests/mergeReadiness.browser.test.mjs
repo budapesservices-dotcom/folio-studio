@@ -2174,9 +2174,23 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         } catch (error) {
           const diagnostic = await browser.evaluate(`(() => {
             const svg = document.querySelector('svg.artboard');
-            const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
-              .find((item) => item.getAttribute('data-node-id') === ${JSON.stringify(nodeId)});
-            const rect = element?.getBoundingClientRect();
+            const describeNode = (id) => {
+              const element = Array.from(document.querySelectorAll('svg.artboard [data-node-id]'))
+                .find((item) => item.getAttribute('data-node-id') === id);
+              if (!element) return null;
+              const rect = element.getBoundingClientRect();
+              const box = element.getBBox?.();
+              const matrix = element.getScreenCTM?.();
+              return {
+                id,
+                tag: element.tagName.toLowerCase(),
+                parentNodeId: element.parentElement?.closest?.('[data-node-id]')?.getAttribute('data-node-id') ?? null,
+                rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+                box: box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null,
+                screenMatrix: matrix ? { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, e: matrix.e, f: matrix.f } : null,
+                outerHTML: element.outerHTML.slice(0, 700),
+              };
+            };
             return {
               pointerEvents: (window.__folioDragEvents || []).slice(-30),
               selectedRows: Array.from(document.querySelectorAll('.layer-row.selected'))
@@ -2189,12 +2203,51 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
                 guideCount: svg.getAttribute('data-guide-count'),
                 pointerCaptured: svg.getAttribute('data-pointer-captured'),
               } : null,
-              nodeRect: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+              node: describeNode(${JSON.stringify(nodeId)}),
+              grid: describeNode('e2e-resize-standard-grid'),
+              scope: describeNode('e2e-resize-standard-scope'),
+              guideDetails: Array.from(document.querySelectorAll('svg.artboard .canvas-guides-layer .canvas-guide')).map((guide) => ({
+                kind: guide.getAttribute('data-guide-kind'),
+                axis: guide.getAttribute('data-guide-axis'),
+                label: guide.parentElement?.querySelector('.canvas-guide-chip text')?.textContent?.trim() ?? null,
+              })),
               guideLabels: Array.from(document.querySelectorAll('svg.artboard .canvas-guide-chip'))
                 .map((chip) => chip.textContent?.trim() ?? ''),
+              svgMatrix: (() => {
+                const matrix = svg?.getScreenCTM();
+                return matrix ? { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, e: matrix.e, f: matrix.f } : null;
+              })(),
             };
           })()`);
-          throw new Error(`${error instanceof Error ? error.message : String(error)}; drag diagnostics: ${JSON.stringify(diagnostic)}`);
+          const persisted = await readPersistedNodes();
+          const persistedFocus = persisted
+            .filter((node) => [
+              nodeId,
+              'e2e-resize-standard-grid',
+              'e2e-resize-standard-scope',
+            ].includes(node.id))
+            .map((node) => ({
+              id: node.id,
+              parentId: node.parentId ?? null,
+              x: node.x,
+              y: node.y,
+              width: node.width,
+              height: node.height,
+              layout: node.layout ?? null,
+              layoutChild: node.layoutChild ?? null,
+            }));
+          throw new Error(`${error instanceof Error ? error.message : String(error)}; drag diagnostics: ${JSON.stringify({
+            expected: {
+              nodeId,
+              expectedGuideLabel,
+              worldDx,
+              gridFirstQuarterX,
+              gridSecondThreeQuarterX,
+              gridFirstHalfX,
+            },
+            diagnostic,
+            persistedFocus,
+          })}`);
         }
         await browser.send('Input.dispatchMouseEvent', {
           type: 'mouseReleased', x: endX, y: start.y, button: 'left', buttons: 0, clickCount: 1,
