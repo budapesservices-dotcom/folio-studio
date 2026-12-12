@@ -1309,6 +1309,40 @@ describe('Native 2D Blend Space', () => {
     expect(validateProject({ ...fixture.project, stateMachines: [removed] }).ok).toBe(true);
   });
 
+  it('clamps transition timing, drops invalid optional values, and preserves custom easing curves', () => {
+    const fixture = createBlendFixture();
+    const customEasing = {
+      type: 'cubic-bezier' as const,
+      p1: [0.2, 0.1] as [number, number],
+      p2: [0.4, 1] as [number, number],
+    };
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      transitions: [{
+        id: 'transition-recovery',
+        fromStateId: 'state-blend',
+        toStateId: 'state-blend',
+        priority: 9000,
+        hasExitTime: true,
+        durationMs: 20000,
+        exitTimeNormalized: 2,
+        easing: customEasing,
+        interruptionPolicy: 'interrupt-all' as never,
+        conditions: [],
+      }],
+    };
+    const rawProject = { ...fixture.project, stateMachines: [machine] };
+    const recovered = recoverLegacyStateMachinesOnRawProject(rawProject, { now: NOW });
+    const transition = (recovered.project as typeof rawProject).stateMachines?.[0]?.transitions[0];
+
+    expect(recovered.report.recovered).toBe(true);
+    expect(transition?.priority).toBe(1000);
+    expect(transition?.durationMs).toBe(10000);
+    expect(transition?.exitTimeNormalized).toBeUndefined();
+    expect(transition?.easing).toEqual(customEasing);
+    expect(transition?.interruptionPolicy).toBeUndefined();
+  });
+
   it('repairs malformed state machine metadata, arrays, and optional state/transition fields', () => {
     const fixture = createBlendFixture();
     const brokenMachine = {
