@@ -36,7 +36,7 @@ import {
 } from '../prototype/codegenHelpers';
 import { easingToCubicBezier } from './easing';
 import { sortKeyframes } from './evaluator';
-import { emitStateMachineIkRuntimeLines } from './stateMachineIkCodegen';
+import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 
 const SUPPORTED_DOM_TRACK_PROPERTIES = new Set<AnimationTrack['property']>([
   'x',
@@ -148,6 +148,32 @@ export interface CompiledStateMachineIkConstraint {
   readonly weight: number;
 }
 
+export interface CompiledStateMachineAimConstraint {
+  readonly id: string;
+  readonly name: string;
+  readonly rigId: string;
+  readonly boneId: string;
+  readonly targetXParameterId: string;
+  readonly targetYParameterId: string;
+  readonly enabled: boolean;
+  readonly offsetDeg: number;
+  readonly weight: number;
+}
+
+export interface CompiledStateMachineFollowConstraint {
+  readonly id: string;
+  readonly name: string;
+  readonly rigId: string;
+  readonly boneId: string;
+  readonly targetXParameterId: string;
+  readonly targetYParameterId: string;
+  readonly enabled: boolean;
+  readonly maxIterations: number;
+  readonly tolerancePx: number;
+  readonly damping: number;
+  readonly weight: number;
+}
+
 export interface CompiledStateMachinePayload {
   readonly scopeKey: string;
   readonly machineId: string;
@@ -161,6 +187,8 @@ export interface CompiledStateMachinePayload {
   readonly states: readonly CompiledStateMachineState[];
   readonly transitions: readonly CompiledStateMachineTransition[];
   readonly ikConstraints?: readonly CompiledStateMachineIkConstraint[];
+  readonly aimConstraints?: readonly CompiledStateMachineAimConstraint[];
+  readonly followConstraints?: readonly CompiledStateMachineFollowConstraint[];
   readonly clips: Readonly<Record<string, CompiledStateMachineClip>>;
   readonly baseNodes: Readonly<Record<string, CompiledStateMachineBaseNode>>;
   readonly rigs?: readonly CompiledBoneRig[];
@@ -260,6 +288,7 @@ function compileSingleMachinePayload(args: {
 
   const compiledRigsResult = compileDocumentBoneRigs(rigs, nodesById, rewriteNodeId);
   const validRigIds = new Set(compiledRigsResult.rigs.map((r) => r.id));
+  const compiledRigById = new Map(compiledRigsResult.rigs.map((rig) => [rig.id, rig]));
   const numberParameterIds = new Set(
     machine.parameters.filter((parameter) => parameter.type === 'number').map((parameter) => parameter.id),
   );
@@ -283,6 +312,38 @@ function compileSingleMachinePayload(args: {
       ...(constraint.maxIterations !== undefined ? { maxIterations: constraint.maxIterations } : {}),
       ...(constraint.tolerancePx !== undefined ? { tolerancePx: constraint.tolerancePx } : {}),
       ...(constraint.damping !== undefined ? { damping: constraint.damping } : {}),
+      weight: constraint.weight ?? 1,
+    }));
+  const hasCompiledBone = (rigId: string, boneId: string) =>
+    compiledRigById.get(rigId)?.bones.some((bone) => bone.id === boneId) === true;
+  const compiledAimConstraints: CompiledStateMachineAimConstraint[] = (machine.aimConstraints ?? [])
+    .filter((constraint) =>
+      validRigIds.has(constraint.rigId) &&
+      hasCompiledBone(constraint.rigId, constraint.boneId) &&
+      numberParameterIds.has(constraint.targetXParameterId) &&
+      numberParameterIds.has(constraint.targetYParameterId) &&
+      constraint.targetXParameterId !== constraint.targetYParameterId &&
+      constraint.enabled !== false,
+    )
+    .map((constraint) => ({
+      id: constraint.id, name: constraint.name, rigId: constraint.rigId, boneId: constraint.boneId,
+      targetXParameterId: constraint.targetXParameterId, targetYParameterId: constraint.targetYParameterId,
+      enabled: constraint.enabled !== false, offsetDeg: constraint.offsetDeg ?? 0, weight: constraint.weight ?? 1,
+    }));
+  const compiledFollowConstraints: CompiledStateMachineFollowConstraint[] = (machine.followConstraints ?? [])
+    .filter((constraint) =>
+      validRigIds.has(constraint.rigId) &&
+      hasCompiledBone(constraint.rigId, constraint.boneId) &&
+      numberParameterIds.has(constraint.targetXParameterId) &&
+      numberParameterIds.has(constraint.targetYParameterId) &&
+      constraint.targetXParameterId !== constraint.targetYParameterId &&
+      constraint.enabled !== false,
+    )
+    .map((constraint) => ({
+      id: constraint.id, name: constraint.name, rigId: constraint.rigId, boneId: constraint.boneId,
+      targetXParameterId: constraint.targetXParameterId, targetYParameterId: constraint.targetYParameterId,
+      enabled: constraint.enabled !== false, maxIterations: constraint.maxIterations ?? 24,
+      tolerancePx: constraint.tolerancePx ?? 0.5, damping: constraint.damping ?? 0.85,
       weight: constraint.weight ?? 1,
     }));
   if (compiledRigsResult.rigs.length > 0) {
@@ -418,6 +479,8 @@ function compileSingleMachinePayload(args: {
       interruptionPolicy: tr.interruptionPolicy ?? 'none',
     })),
     ...(compiledIkConstraints.length > 0 ? { ikConstraints: compiledIkConstraints } : {}),
+    ...(compiledAimConstraints.length > 0 ? { aimConstraints: compiledAimConstraints } : {}),
+    ...(compiledFollowConstraints.length > 0 ? { followConstraints: compiledFollowConstraints } : {}),
     clips: compiledClips,
     baseNodes,
     ...(compiledRigsResult.rigs.length > 0 ? { rigs: compiledRigsResult.rigs } : {}),
@@ -527,7 +590,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}${v} EPS = 1e-6;`,
     `${indent}${v} MAX_TRANSITIONS_TICK = 4;`,
     ...emitBoneRigFkKernelLines(indent, mode, { includePreFkBlend: true }),
-    ...emitStateMachineIkRuntimeLines(indent, mode),
+    ...emitStateMachineRigConstraintRuntimeLines(indent, mode),
     `${indent}function solveBezier(b${anyT}, u${numT})${numT} {`,
     `${indent}  if (u <= 0) return 0;`,
     `${indent}  if (u >= 1) return 1;`,
@@ -926,7 +989,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  }`,
     `${indent}  ${v} sampledBonePoses = evaluateInstanceBonePoses(inst);`,
     `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length)) {`,
-    `${indent}    ${v} bonePoses = applyMachineIkConstraints(inst, sampledBonePoses || Object.create(null));`,
+    `${indent}    ${v} bonePoses = applyMachineRigConstraints(inst, sampledBonePoses || Object.create(null));`,
     `${indent}    for (${l} ri = 0; ri < m.rigs.length; ri++) {`,
     `${indent}      ${v} rig = m.rigs[ri];`,
     `${indent}      evaluateCompiledRigFk(rig, bonePoses[rig.id], out);`,
@@ -979,7 +1042,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    }`,
     `${indent}    if (interruptTr && interruptTr.id !== tr.id) {`,
     `${indent}      ${v} frozen = evaluateInstanceVisualPose(inst);`,
-    `${indent}      ${v} frozenBones = applyMachineIkConstraints(inst, evaluateInstanceBonePoses(inst) || Object.create(null));`,
+    `${indent}      ${v} frozenBones = applyMachineRigConstraints(inst, evaluateInstanceBonePoses(inst) || Object.create(null));`,
     `${indent}      if (interruptTr.toStateId === EXIT_ID) {`,
     `${indent}        if (m.exitBehavior === "restart-entry") { inst.activeStateId = m.defaultStateId; inst.activeStateTimeMs = 0; inst.activeTransition = null; }`,
     `${indent}        else { inst.exited = true; inst.exitHeldPose = frozen; inst.exitHeldBonePoses = frozenBones; inst.activeTransition = null; }`,
@@ -1014,7 +1077,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}          continue;`,
     `${indent}        }`,
     `${indent}        inst.exitHeldPose = evaluateInstanceVisualPose(inst);`,
-    `${indent}        inst.exitHeldBonePoses = applyMachineIkConstraints(inst, evaluateInstanceBonePoses(inst) || Object.create(null));`,
+    `${indent}        inst.exitHeldBonePoses = applyMachineRigConstraints(inst, evaluateInstanceBonePoses(inst) || Object.create(null));`,
     `${indent}        inst.exited = true;`,
     `${indent}        break;`,
     `${indent}      }`,
