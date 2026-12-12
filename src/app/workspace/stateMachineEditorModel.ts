@@ -236,7 +236,7 @@ export function addStateToMachine(
 export function updateStateInMachine(
   machine: AnimationStateMachine,
   stateId: string,
-  patch: Partial<Pick<AnimationStateNode, 'name' | 'clipId' | 'speed' | 'playbackMode' | 'editorPosition'>>,
+  patch: Partial<Pick<AnimationStateNode, 'name' | 'clipId' | 'speed' | 'playbackMode' | 'editorPosition' | 'blend1D'>>,
 ): AnimationStateMachine {
   const nextStates = machine.states.map((st) => {
     if (st.id !== stateId) return st;
@@ -244,12 +244,13 @@ export function updateStateInMachine(
       patch.speed !== undefined && Number.isFinite(patch.speed)
         ? Math.min(STATE_MACHINE_LIMITS.MAX_SPEED, Math.max(STATE_MACHINE_LIMITS.MIN_SPEED, Number(patch.speed.toFixed(2))))
         : st.speed;
-    return {
+    const nextState: AnimationStateNode = {
       ...st,
       ...(patch.name !== undefined ? { name: patch.name.trim() || st.name } : {}),
       ...(patch.clipId !== undefined ? { clipId: patch.clipId } : {}),
       ...(patch.speed !== undefined ? { speed: nextSpeed } : {}),
       ...(patch.playbackMode !== undefined ? { playbackMode: patch.playbackMode as StatePlaybackMode } : {}),
+      ...(patch.blend1D !== undefined ? { blend1D: patch.blend1D } : {}),
       ...(patch.editorPosition !== undefined
         ? {
             editorPosition: {
@@ -259,6 +260,10 @@ export function updateStateInMachine(
           }
         : {}),
     };
+    if ('blend1D' in patch && patch.blend1D === undefined) {
+      delete nextState.blend1D;
+    }
+    return nextState;
   });
   return {
     ...machine,
