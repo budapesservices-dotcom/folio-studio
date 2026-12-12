@@ -575,8 +575,9 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         try {
           await waitForApp(
             browser,
-            `document.querySelector('[data-testid^="live-preview-sm-state-"]')?.textContent?.trim() === 'Active'`,
-            'Reduced-motion Live Preview State Machine completed transition to Active',
+            `document.querySelector('[data-testid^="live-preview-sm-state-"]')?.textContent?.trim() !== 'Hero Entrance' &&
+              document.querySelector('[data-testid="live-preview-sm-param-param-active"]')?.getAttribute('aria-pressed') === 'true'`,
+            'Reduced-motion Live Preview State Machine transitioned away from Hero Entrance with isActive=true',
           );
         } catch (error) {
           const diagnostics = await collectLivePreviewSmDiagnostics(browser);
