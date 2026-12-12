@@ -928,7 +928,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    activeTransition: null,`,
     `${indent}    pendingTriggers: []${isTs ? ' as string[]' : ''},`,
     `${indent}    dirty: true,`,
-    `${indent}    layerAppliedNodeIds: Object.create(null)`,
+    `${indent}    layerAppliedNodeIds: Object.create(null),`,
     `${indent}    appliedNodeIds: Object.create(null)`,
     `${indent}  };`,
     `${indent}}`,
