@@ -131,8 +131,9 @@ async function readNativeProjects(browser) {
     'open.onblocked=()=>reject(new Error("IndexedDB read blocked"));});' +
     'if(db.version!==3){const version=db.version;db.close();throw new Error("Expected IndexedDB v3, got "+version);}' +
     'if(!db.objectStoreNames.contains("projects")){db.close();throw new Error("Native projects object store missing");}' +
-    'const tx=db.transaction("projects","readonly");const request=tx.objectStore("projects").getAll();let records=[];' +
-    'request.onsuccess=()=>{records=request.result||[];};' +
+    'const tx=db.transaction(["projects","app-state"],"readonly");const request=tx.objectStore("projects").getAll();let records=[];' +
+    'const journalRequest=tx.objectStore("app-state").get("component-deletion-recovery");let journal=null;' +
+    'request.onsuccess=()=>{records=request.result||[];};journalRequest.onsuccess=()=>{journal=journalRequest.result||null;};' +
     'await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error("Native read failed"));' +
     'tx.onabort=()=>reject(tx.error||new Error("Native read aborted"));});db.close();' +
     'const roots=records.filter((record)=>record&&record.metadata&&typeof record.metadata.id==="string"&&' +
@@ -141,7 +142,7 @@ async function readNativeProjects(browser) {
     'const root=roots[0];const buffer=records.find((record)=>record&&record.metadata?.id==="folio-component-canvas")||null;' +
     'const getNodes=(project)=>{const page=project?.pages?.find((item)=>item.id===project.activePageId)||project?.pages?.[0];' +
     'return Array.isArray(page?.document?.nodes)?page.document.nodes:[];};' +
-    'return {databaseVersion:3,root:{id:root.metadata.id,name:root.metadata.name,formatVersion:root.formatVersion,' +
+    'return {databaseVersion:3,journal,root:{id:root.metadata.id,name:root.metadata.name,formatVersion:root.formatVersion,' +
     'components:(root.components||[]).map((component)=>({id:component.id,name:component.name,' +
     'documentId:component.document?.id,nodeCount:Array.isArray(component.document?.nodes)?component.document.nodes.length:0,' +
     'nodes:(component.document?.nodes||[]).map((node)=>({id:node.id,name:node.name,type:node.type,parentId:node.parentId}))}))},' +
@@ -792,5 +793,129 @@ describe('Component Canvas deletion and recovery — actual App / Chromium / Ind
       }
     },
     120000,
+
+  browserIt(
+    'resumes a durable recovery copy after browser reload without creating a duplicate',
+    async () => {
+      let context;
+      try {
+        context = await startDisposableApp();
+        const browser = context.browser;
+        await installNativeDeletionProbe(browser);
+        const master = await createDirtyActiveMaster(browser);
+        await clickDeleteMaster(browser, master.name);
+        await armNativeDeletionProbe(browser, master.masterId, master.name, 'deletion');
+        await clickDialogAction(browser, 'Save buffer as a new component');
+        await waitForApp(
+          browser,
+          'document.querySelector(".toast")?.textContent.includes("deletion persistence failed")===true',
+          'deletion failure leaves a durable recovery marker',
+        );
+
+        const interrupted = await waitForNativeProjects(
+          browser,
+          (value) => value.journal?.phase === 'recovery-saved' &&
+            value.journal.recoveryComponentId &&
+            value.root.components.some((component) => component.id === master.masterId) &&
+            value.buffer?.nodeCount === 1,
+          'recovery copy and restart marker are durable while original master and buffer remain',
+        );
+        expect(interrupted.root.components.filter((component) =>
+          component.name === master.name + ' (Recovered)')).toHaveLength(1);
+        expect(interrupted.journal.originalMasterUpdatedAt).toBeTruthy();
+
+        await browser.reload();
+        await waitForAppReload(browser);
+        await waitForApp(
+          browser,
+          'document.querySelector(".component-deletion-dialog h2")?.textContent.includes("Recovery copy saved; deletion needs retry")===true',
+          'recovery decision is reconstructed after browser reload',
+        );
+        const restoredPending = await readNativeProjects(browser);
+        expect(restoredPending.journal?.phase).toBe('recovery-saved');
+        expect(restoredPending.root.components.some((component) => component.id === master.masterId)).toBe(true);
+        expect(restoredPending.root.components.filter((component) =>
+          component.name === master.name + ' (Recovered)')).toHaveLength(1);
+        expect(restoredPending.buffer.nodes.map((node) => node.id)).toEqual(master.buffer.nodes.map((node) => node.id));
+
+        await clickDialogAction(browser, 'Retry deletion using saved recovery');
+        await waitForDialogClosed(browser);
+        const completed = await waitForNativeProjects(
+          browser,
+          (value) => !value.root.components.some((component) => component.id === master.masterId) &&
+            value.buffer?.nodeCount === 0 && value.journal === null,
+          'restart retry deletes the original and clears the buffer plus journal atomically',
+        );
+        expect(completed.root.components.filter((component) =>
+          component.name === master.name + ' (Recovered)')).toHaveLength(1);
+
+        await browser.reload();
+        await waitForAppReload(browser);
+        expect(await browser.evaluate('document.querySelector(".component-deletion-dialog")===null')).toBe(true);
+        const finalState = await readNativeProjects(browser);
+        expect(finalState.journal).toBeNull();
+        expect(finalState.root.components.filter((component) =>
+          component.name === master.name + ' (Recovered)')).toHaveLength(1);
+        expect(finalState.buffer.nodeCount).toBe(0);
+      } finally {
+        await closeDisposableApp(context);
+      }
+    },
+    120000,
+  );
+
+  browserIt(
+    'restores the cleanup-only recovery step after a browser reload',
+    async () => {
+      let context;
+      try {
+        context = await startDisposableApp();
+        const browser = context.browser;
+        await installNativeDeletionProbe(browser);
+        const master = await createDirtyActiveMaster(browser);
+        await clickDeleteMaster(browser, master.name);
+        await armNativeDeletionProbe(browser, master.masterId, master.name, 'cleanup');
+        await clickDialogAction(browser, 'Save buffer as a new component');
+        await waitForApp(
+          browser,
+          'document.querySelector(".component-deletion-dialog h2")?.textContent.includes("Deletion saved; buffer cleanup pending")===true',
+          'cleanup failure leaves the deletion stage durable',
+        );
+
+        const interrupted = await readNativeProjects(browser);
+        expect(interrupted.journal?.phase).toBe('deletion-saved');
+        expect(interrupted.root.components.some((component) => component.id === master.masterId)).toBe(false);
+        expect(interrupted.root.components.filter((component) =>
+          component.name === master.name + ' (Recovered)')).toHaveLength(1);
+        expect(interrupted.buffer.nodes.map((node) => node.id)).toEqual(master.buffer.nodes.map((node) => node.id));
+
+        await browser.reload();
+        await waitForAppReload(browser);
+        await waitForApp(
+          browser,
+          'document.querySelector(".component-deletion-dialog h2")?.textContent.includes("Deletion saved; buffer cleanup pending")===true',
+          'cleanup-only decision is reconstructed after browser reload',
+        );
+        await clickDialogAction(browser, 'Retry durable cleanup');
+        await waitForDialogClosed(browser);
+        const completed = await waitForNativeProjects(
+          browser,
+          (value) => value.journal === null && value.buffer?.nodeCount === 0,
+          'cleanup retry clears the preserved buffer and recovery marker atomically',
+        );
+        expect(completed.root.components.some((component) => component.id === master.masterId)).toBe(false);
+        expect(completed.root.components.filter((component) =>
+          component.name === master.name + ' (Recovered)')).toHaveLength(1);
+        await browser.reload();
+        await waitForAppReload(browser);
+        const finalState = await readNativeProjects(browser);
+        expect(finalState.journal).toBeNull();
+        expect(finalState.buffer.nodeCount).toBe(0);
+      } finally {
+        await closeDisposableApp(context);
+      }
+    },
+    120000,
+  );
   );
 });
