@@ -1797,7 +1797,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         id: 'e2e-grid-drag-snap-shape',
         name: 'E2E Grid Drag Snap Shape',
         parentId: shapeGrid.id,
-        x: shapeQuarterX - 24 / 2 + 10,
+        x: shapeQuarterX - 24 / 2 + 60,
         y: shapeGrid.y + 14,
         width: 24,
         height: 24,
@@ -1808,7 +1808,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         id: 'e2e-grid-drag-snap-path',
         name: 'E2E Grid Drag Snap Path',
         parentId: pathGrid.id,
-        x: pathThreeQuarterX - 36 / 2 + 10,
+        x: pathThreeQuarterX - 36 / 2 + 60,
         y: pathGrid.y + 14,
         layoutChild: { position: 'absolute' },
       };
@@ -1820,7 +1820,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         id: 'e2e-grid-drag-snap-line',
         name: 'E2E Grid Drag Snap Line',
         parentId: lineGrid.id,
-        x: lineHalfX - 42 / 2 + 10,
+        x: lineHalfX - 42 / 2 + 60,
         y: lineGrid.y + 14,
         layoutChild: { position: 'absolute' },
       };
@@ -2125,46 +2125,16 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           Boolean,
           2500,
         );
-        // The layer is already selected and the Canvas hit point was measured after
-        // selection settled. Reproject the anchor defensively in case the viewport still
-        // shifts during pointer capture, preserving the original document-space point.
-        const pointerAnchor = await browser.evaluate(`((initial) => {
-          const svg = document.querySelector('svg.artboard');
-          const current = svg?.getScreenCTM();
-          if (!current) throw new Error('Canvas screen matrix unavailable after layer selection.');
-          const m = initial.screenMatrix;
-          const det = m.a * m.d - m.b * m.c;
-          if (Math.abs(det) < 1e-9) throw new Error('Initial Canvas screen matrix is singular.');
-          const px = initial.x - m.e;
-          const py = initial.y - m.f;
-          const world = {
-            x: (m.d * px - m.c * py) / det,
-            y: (-m.b * px + m.a * py) / det,
-          };
-          return {
-            x: current.a * world.x + current.c * world.y + current.e,
-            y: current.b * world.x + current.d * world.y + current.f,
-            worldXToScreen: current.a,
-            initialMatrix: m,
-            currentMatrix: { a: current.a, b: current.b, c: current.c, d: current.d, e: current.e, f: current.f },
-            worldPoint: world,
-          };
-        })(${JSON.stringify({x:start.x,y:start.y,screenMatrix:start.screenMatrix})})`);
-        await browser.send('Input.dispatchMouseEvent', {
-          type: 'mouseMoved',
-          x: pointerAnchor.x,
-          y: pointerAnchor.y,
-          button: 'left',
-          buttons: 1,
-          modifiers: 8,
-        });
-        const endX = pointerAnchor.x + worldDx * pointerAnchor.worldXToScreen;
+        // Keep a real hit-tested Canvas drag. Shift is held during movement so the
+        // intended horizontal snap test cannot be contaminated by viewport reflow on
+        // pointerdown; use a 60-unit move so the horizontal axis is unambiguously dominant.
+        const endX = start.x + worldDx * start.worldXToScreen;
         for (let step = 1; step <= 6; step += 1) {
           const t = step / 6;
           await browser.send('Input.dispatchMouseEvent', {
             type: 'mouseMoved',
-            x: pointerAnchor.x + (endX - pointerAnchor.x) * t,
-            y: pointerAnchor.y,
+            x: start.x + (endX - start.x) * t,
+            y: start.y,
             button: 'left',
             buttons: 1,
             modifiers: 8,
@@ -2303,7 +2273,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           })}`);
         }
         await browser.send('Input.dispatchMouseEvent', {
-          type: 'mouseReleased', x: endX, y: pointerAnchor.y, button: 'left', buttons: 0, clickCount: 1, modifiers: 8,
+          type: 'mouseReleased', x: endX, y: start.y, button: 'left', buttons: 0, clickCount: 1, modifiers: 8,
         });
         return guides;
       };
@@ -2375,7 +2345,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         );
         expect(affineSaved).toBeCloseTo(75, 2);
 
-        const dragGuides = await dragObjectToSnap(standardDragShape.id, -10, 'Grid C1 · 1/4');
+        const dragGuides = await dragObjectToSnap(standardDragShape.id, -60, 'Grid C1 · 1/4');
         expect(dragGuides.labels).toContain('Grid C1 · 1/4');
         expect(dragGuides.fractionalGuideCount).toBeGreaterThan(0);
         const dragSaved = await waitUntil(
@@ -2388,7 +2358,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const pathSavedBefore = (await readPersistedNodes()).find((node) => node.id === standardDragPath.id);
         expect(pathSavedBefore?.type).toBe('path');
         const pathGeometryBefore = JSON.stringify(pathSavedBefore?.points);
-        const pathGuides = await dragObjectToSnap(standardDragPath.id, -10, 'Grid C2 · 3/4');
+        const pathGuides = await dragObjectToSnap(standardDragPath.id, -60, 'Grid C2 · 3/4');
         expect(pathGuides.labels).toContain('Grid C2 · 3/4');
         expect(pathGuides.fractionalGuideCount).toBeGreaterThan(0);
         const pathSaved = await waitUntil(
@@ -2413,7 +2383,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(lineSavedBefore?.type).toBe('path');
         expect(lineSavedBefore?.closed).toBe(false);
         const lineGeometryBefore = JSON.stringify(lineSavedBefore?.points);
-        const lineGuides = await dragObjectToSnap(standardDragLine.id, -10, 'Grid C1 · 1/2');
+        const lineGuides = await dragObjectToSnap(standardDragLine.id, -60, 'Grid C1 · 1/2');
         expect(lineGuides.labels).toContain('Grid C1 · 1/2');
         expect(lineGuides.fractionalGuideCount).toBeGreaterThan(0);
         const lineSaved = await waitUntil(
