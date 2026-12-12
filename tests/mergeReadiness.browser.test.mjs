@@ -2362,7 +2362,15 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           (node) => Number.isFinite(node?.x) && Math.abs(node.x - (pathThreeQuarterX - standardDragPath.width / 2)) < 0.02,
         );
         expect(pathSaved.x).toBeCloseTo(pathThreeQuarterX - standardDragPath.width / 2, 2);
-        expect(pathSaved.y).toBeCloseTo(standardDragPath.y, 2);
+        const pathPersistedScene = await readPersistedNodes();
+        const pathDragDiagnostic = {
+          original: { x: standardDragPath.x, y: standardDragPath.y, width: standardDragPath.width, height: standardDragPath.height },
+          saved: { x: pathSaved.x, y: pathSaved.y, width: pathSaved.width, height: pathSaved.height },
+          guides: pathGuides,
+          grid: pathPersistedScene.find((node) => node.id === pathGrid.id) ?? null,
+          scope: pathPersistedScene.find((node) => node.id === pathScope.id) ?? null,
+        };
+        expect(pathSaved.y, JSON.stringify(pathDragDiagnostic)).toBeCloseTo(standardDragPath.y, 2);
         expect(JSON.stringify(pathSaved.points)).toBe(pathGeometryBefore);
 
         const lineSavedBefore = (await readPersistedNodes()).find((node) => node.id === standardDragLine.id);
