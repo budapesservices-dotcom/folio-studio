@@ -166,11 +166,17 @@ export function useComponentMasterLifecycle({
   useEffect(() => {
     if (!isProjectLoaded || !componentReady || componentRecoveryJournalHydratedRef.current) return;
     let active = true;
+    let retryWhenProjectChanges = false;
 
     void loadComponentDeletionRecoveryJournal()
       .then((journal) => {
         if (!active || !journal) return;
         const project = canonicalStore.getSnapshot().editorState.project;
+        if (journal.projectId !== project.metadata.id) {
+          retryWhenProjectChanges = true;
+          setNotice('A Component Canvas recovery belongs to another project. Switch back to the original project before continuing; no deletion or buffer cleanup was attempted.');
+          return;
+        }
         const original = project.components.find((item) => item.id === journal.originalComponentId);
         const recovered = journal.recoveryComponentId
           ? project.components.find((item) => item.id === journal.recoveryComponentId)
@@ -240,7 +246,7 @@ export function useComponentMasterLifecycle({
         }
       })
       .finally(() => {
-        if (active) componentRecoveryJournalHydratedRef.current = true;
+        if (active && !retryWhenProjectChanges) componentRecoveryJournalHydratedRef.current = true;
       });
 
     return () => { active = false; };
@@ -249,6 +255,7 @@ export function useComponentMasterLifecycle({
     componentReady,
     canonicalStore,
     componentState.project,
+    state.project.metadata.id,
     setComponentCanvasClosed,
     setComponentCanvasMinimized,
     setActiveEditorId,
