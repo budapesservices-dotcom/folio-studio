@@ -568,6 +568,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
         class={`node-logic-right-sidebar-portal-host${nodeLogicSidebarActive ? '' : ' is-inactive'}`}
         data-testid="node-logic-right-sidebar-host"
       />
+      {!nodeLogicSidebarActive && (
+        <>
       <input
         id="folio-inspector-image-input"
         type="file"
@@ -642,6 +644,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
           onUpdatePageHeight: props.onUpdatePageHeight,
           onCommitEdit: props.onCommitEdit,
         })
+      )}
+        </>
       )}
     </aside>
   );
