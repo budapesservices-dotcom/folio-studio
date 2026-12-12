@@ -350,14 +350,14 @@ const LayersPanelInner = memo(function LayersPanelInner({
         ref={resizeHandleRef}
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize Layers sidebar"
+        aria-label={nodeLogicSidebarActive ? "Resize Node Logic palette sidebar" : "Resize Layers sidebar"}
         aria-valuenow={width}
         aria-valuemin={PANEL_RESIZE_CONSTRAINTS.layers.minWidth}
         aria-valuemax={PANEL_RESIZE_CONSTRAINTS.layers.maxWidth}
         tabIndex={visible ? 0 : -1}
         data-resize-panel="layers"
         class={`panel-resize-handle panel-resize-handle-right ${isResizing ? 'is-active' : ''}`}
-        title="Drag to resize Layers sidebar (double-click to reset)"
+        title={nodeLogicSidebarActive ? "Drag to resize Node Logic palette sidebar (double-click to reset)" : "Drag to resize Layers sidebar (double-click to reset)"}
         onPointerDown={(event) => event.stopPropagation()}
         onMouseDown={(event) => onStartResize('layers', event)}
         onDblClick={(event) => onResizeDoubleClick('layers', event)}
