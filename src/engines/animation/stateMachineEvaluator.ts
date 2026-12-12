@@ -183,7 +183,33 @@ function resolveStateMachineOutputBlendMode(
   const targetState = targetStateId
     ? machine.states.find((state) => state.id === targetStateId)
     : undefined;
+  if (machine.layer?.blendMode) return machine.layer.blendMode;
   return targetState?.blendMode === 'additive' ? 'additive' : 'override';
+}
+
+function filterRigPoseLayersByBoneMask(
+  poseLayers: readonly MotionPoseLayer[],
+  rigs: readonly RigDefinition[] | undefined,
+  boneMask: Readonly<Record<string, readonly string[]>> | undefined,
+): MotionPoseLayer[] {
+  if (!boneMask) return [...poseLayers];
+  const allowedNodeIds = new Set<string>();
+  for (const rig of rigs ?? []) {
+    const allowedBoneIds = new Set(boneMask[rig.id] ?? []);
+    if (allowedBoneIds.size === 0) continue;
+    for (const binding of rig.bindings) {
+      if (allowedBoneIds.has(binding.boneId)) allowedNodeIds.add(binding.targetNodeId);
+    }
+  }
+  return poseLayers
+    .map((layer) => {
+      const poses: MotionPoseMap = {};
+      for (const nodeId in layer.poses) {
+        if (allowedNodeIds.has(nodeId)) poses[nodeId] = layer.poses[nodeId];
+      }
+      return { ...layer, poses };
+    })
+    .filter((layer) => Object.keys(layer.poses).length > 0);
 }
 
 /**
@@ -852,6 +878,7 @@ export function evaluateStateMachineOnDocument(
     const activeClip = activeState?.clipId ? clipsById.get(activeState.clipId) : undefined;
     if (
       activeClip &&
+      machine.layer === undefined &&
       outputBlendMode === 'override' &&
       !hasActiveStateMachineRigConstraints(machine)
     ) {
@@ -892,8 +919,10 @@ export function evaluateStateMachineOnDocument(
     nextState.parameters,
   );
 
-  const clipPriority = options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
-  const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
+  const layerWeight = machine.layer?.weight ?? 1;
+  const layerPriority = machine.layer?.priority;
+  const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
+  const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
 
   const layers: MotionPoseLayer[] = [];
   const stateVisualPoses = outputBlendMode === 'additive'
@@ -904,7 +933,7 @@ export function evaluateStateMachineOnDocument(
       id: `state-machine:${machine.id}`,
       source: 'keyframe-clip',
       blendMode: outputBlendMode,
-      weight: 1,
+      weight: layerWeight,
       coordinateSpace: outputBlendMode === 'additive' ? 'delta' : 'absolute',
       priority: clipPriority,
       poses: stateVisualPoses,
@@ -913,15 +942,20 @@ export function evaluateStateMachineOnDocument(
 
   const canonicalRigs = evaluateDocumentRigsFk(document, effectiveRigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
-    weight: options.rigWeight ?? 1,
+    weight: (options.rigWeight ?? 1) * layerWeight,
     priority: rigPriority,
   });
   const rigs = outputBlendMode === 'additive'
     ? convertRigResultsToAdditive(canonicalRigs, hierarchy.nodeById)
     : canonicalRigs;
 
-  for (let i = 0; i < rigs.poseLayers.length; i += 1) {
-    layers.push(rigs.poseLayers[i]);
+  const composedRigPoseLayers = filterRigPoseLayersByBoneMask(
+    rigs.poseLayers,
+    document.rigs,
+    machine.layer?.boneMask,
+  );
+  for (let i = 0; i < composedRigPoseLayers.length; i += 1) {
+    layers.push(composedRigPoseLayers[i]);
   }
 
   if (layers.length === 0) {
@@ -994,6 +1028,7 @@ export function evaluateStateMachineOnComponentInstance(
     const activeClip = activeState?.clipId ? clipsById.get(activeState.clipId) : undefined;
     if (
       activeClip &&
+      machine.layer === undefined &&
       outputBlendMode === 'override' &&
       !hasActiveStateMachineRigConstraints(machine)
     ) {
@@ -1038,8 +1073,10 @@ export function evaluateStateMachineOnComponentInstance(
     nextState.parameters,
   );
 
-  const clipPriority = options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
-  const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
+  const layerWeight = machine.layer?.weight ?? 1;
+  const layerPriority = machine.layer?.priority;
+  const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
+  const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
 
   const layers: MotionPoseLayer[] = [];
   const stateVisualPoses = outputBlendMode === 'additive'
@@ -1050,7 +1087,7 @@ export function evaluateStateMachineOnComponentInstance(
       id: `state-machine:${instancePath}:${machine.id}`,
       source: 'keyframe-clip',
       blendMode: outputBlendMode,
-      weight: 1,
+      weight: layerWeight,
       coordinateSpace: outputBlendMode === 'additive' ? 'delta' : 'absolute',
       priority: clipPriority,
       poses: stateVisualPoses,
@@ -1059,15 +1096,20 @@ export function evaluateStateMachineOnComponentInstance(
 
   const canonicalRigs = evaluateDocumentRigsFk(component.document, effectiveRigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
-    weight: options.rigWeight ?? 1,
+    weight: (options.rigWeight ?? 1) * layerWeight,
     priority: rigPriority,
   });
 
   const finalCanonicalRigs = outputBlendMode === 'additive'
     ? convertRigResultsToAdditive(canonicalRigs, hierarchy.nodeById)
     : canonicalRigs;
-  for (let i = 0; i < finalCanonicalRigs.poseLayers.length; i += 1) {
-    layers.push(finalCanonicalRigs.poseLayers[i]);
+  const composedRigPoseLayers = filterRigPoseLayersByBoneMask(
+    finalCanonicalRigs.poseLayers,
+    component.document.rigs,
+    machine.layer?.boneMask,
+  );
+  for (let i = 0; i < composedRigPoseLayers.length; i += 1) {
+    layers.push(composedRigPoseLayers[i]);
   }
   // Scope only the returned diagnostic/result shape. Composition above must use
   // canonical IDs so the final scopedPoses projection applies the instance prefix once.
