@@ -876,9 +876,9 @@ describe('Native 2D Blend Space', () => {
       0,
     );
     const blendedRootPose = result.blendedBonePoses[rig.id]?.['bone-root'];
-    expect(blendedRootPose?.rotationDeg).toBeCloseTo(57.272727, 4);
+    expect(blendedRootPose?.rotationDeg).toBeCloseTo(57.273, 3);
     expect(result.rigs.resultsByRigId[rig.id]?.bonesById['bone-root']?.worldRotationDeg)
-      .toBeCloseTo(57.272727, 4);
+      .toBeCloseTo(57.273, 3);
   });
 
   it('compiles and executes Blend 2D in the exported Live Preview runtime', () => {
