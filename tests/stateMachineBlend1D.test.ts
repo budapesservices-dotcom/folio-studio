@@ -129,15 +129,18 @@ describe('Native 1D Blend State', () => {
     const exitTransitionMachine: AnimationStateMachine = {
       ...fixture.machine,
       exitBehavior: 'hold-last-pose',
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'param-exit', name: 'Exit', type: 'trigger' },
+      ],
       transitions: [{
         id: 'exit-transition',
         fromStateId: fixture.machine.defaultStateId,
         toStateId: STATE_MACHINE_EXIT_STATE_ID,
         priority: 0,
-        hasExitTime: true,
-        exitTimeNormalized: 0.1,
+        hasExitTime: false,
         durationMs: 1000,
-        conditions: [],
+        conditions: [{ id: 'exit-condition', parameterId: 'param-exit', op: 'fired' }],
       }],
     };
     const createRuntime = (machine: AnimationStateMachine, style: Record<string, string>) => {
@@ -156,7 +159,7 @@ describe('Native 1D Blend State', () => {
       const mockWindow: Record<string, unknown> = {
         document: mockDocument,
         parent: { postMessage: () => undefined },
-        matchMedia: () => ({ matches: true }),
+        matchMedia: () => ({ matches: false }),
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
       };
@@ -165,6 +168,7 @@ describe('Native 1D Blend State', () => {
       if (!script) throw new Error('Expected an exported Exit transition runtime.');
       new Function('window', 'document', script)(mockWindow, mockDocument);
       return mockWindow.__FOLIO_SM__ as {
+        fireTrigger: (machineId: string, parameterId: string) => boolean;
         step: (dtMs: number) => boolean;
         getSnapshots: () => Array<{ transition: null | { toStateId: string; progress: number } }>;
       };
@@ -172,14 +176,16 @@ describe('Native 1D Blend State', () => {
 
     const exitStyle: Record<string, string> = {};
     const exitApi = createRuntime(exitTransitionMachine, exitStyle);
-    for (let i = 0; i < 7; i += 1) exitApi.step(100);
+    expect(exitApi.fireTrigger(exitTransitionMachine.id, 'param-exit')).toBe(true);
+    const baselineStyle: Record<string, string> = {};
+    const baselineApi = createRuntime({ ...exitTransitionMachine, transitions: [] }, baselineStyle);
+    for (let i = 0; i < 5; i += 1) {
+      exitApi.step(100);
+      baselineApi.step(100);
+    }
     const transition = exitApi.getSnapshots()[0]?.transition;
     expect(transition?.toStateId).toBe(STATE_MACHINE_EXIT_STATE_ID);
     expect(transition?.progress).toBeCloseTo(0.5, 1);
-
-    const baselineStyle: Record<string, string> = {};
-    const baselineApi = createRuntime({ ...exitTransitionMachine, transitions: [] }, baselineStyle);
-    for (let i = 0; i < 7; i += 1) baselineApi.step(100);
 
     // Hold-last-pose must preserve the live source pose during the transition,
     // exactly as if the machine had kept evaluating that source state.
