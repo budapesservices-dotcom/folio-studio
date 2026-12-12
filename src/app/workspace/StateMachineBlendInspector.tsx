@@ -424,7 +424,7 @@ export function StateMachineBlendInspector({
               </select>
             </label>
           </div>
-          <div class="sm-blend-entries" data-testid="sm-blend2d-entries">
+          <div class="sm-blend-entries sm-blend2d-entries" data-testid="sm-blend2d-entries">
             <div class="sm-blend-entries-header">
               <span>X</span><span>Y</span><span>Animation Clip</span><span aria-hidden="true" />
             </div>
@@ -486,7 +486,7 @@ export function StateMachineBlendInspector({
             X and Y parameters locate the motion point. The 2D runtime normalizes distances and blends the nearby clip poses on one shared timeline.
           </span>
         </>
-      ) : (
+      ) : blend ? (
         <>
           <label class="sm-field">
             <span class="sm-field-label">Blend Parameter</span>
@@ -571,7 +571,7 @@ export function StateMachineBlendInspector({
             Clips are sampled together on a normalized timeline. Values between thresholds blend smoothly.
           </span>
         </>
-      )}
+      ) : null}
     </>
   );
 }

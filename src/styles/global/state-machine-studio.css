@@ -888,6 +888,15 @@
   min-width: 0;
 }
 
+.sm-blend2d-entries .sm-blend-entries-header,
+.sm-blend2d-entry {
+  grid-template-columns: 54px 54px minmax(0, 1fr) 28px;
+}
+
+.sm-blend2d-entry .sm-select {
+  min-width: 0;
+}
+
 .sm-events-block {
   display: flex;
   flex-direction: column;
