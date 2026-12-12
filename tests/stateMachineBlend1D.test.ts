@@ -483,6 +483,51 @@ describe('Native 1D Blend State', () => {
     expect(additiveEvaluation.poses[fixture.node.id]?.x).toBeCloseTo(187.5, 5);
   });
 
+  it('executes Additive State mode in the exported Live Preview runtime', () => {
+    const fixture = createBlendFixture();
+    const additiveMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      states: fixture.machine.states.map((state) => ({ ...state, blendMode: 'additive' })),
+    };
+    const project = { ...fixture.project, stateMachines: [additiveMachine] };
+    const payload = compilePageStateMachinesPayload(project, fixture.page);
+    expect(payload[0]?.states[0]?.blendMode).toBe('additive');
+
+    const script = buildLivePreviewStateMachineScript(project, fixture.page);
+    expect(script).toContain('convertPoseToAdditiveDelta');
+    expect(script).toContain('activeBlendMode');
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: true }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    if (!script) throw new Error('Expected an exported Additive State runtime script.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
+      getSnapshots: () => Array<{ activeBlendMode: string }>;
+    };
+    expect(api.getSnapshots()[0]?.activeBlendMode).toBe('additive');
+    expect(api.setParameter(additiveMachine.id, 'param-speed', 10)).toBe(true);
+    expect(style.transform).toContain('translate(100px, 0px)');
+  });
+
   it('recovers an invalid state blend mode to the legacy Override default', () => {
     const fixture = createBlendFixture();
     const invalidMachine = {

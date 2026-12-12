@@ -814,10 +814,6 @@ export function evaluateStateMachineOnComponentInstance(
   const rigPriority = options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
 
   const layers: MotionPoseLayer[] = [];
-  const scopedBaseNodesById = new Map<string, DesignNode>();
-  for (const [nodeId, node] of hierarchy.nodeById) {
-    scopedBaseNodesById.set(scopeNodeId(instancePath, nodeId), node);
-  }
   const stateVisualPoses = outputBlendMode === 'additive'
     ? convertAbsoluteVisualPosesToAdditive(sampled.visualPoses, hierarchy.nodeById)
     : sampled.visualPoses;
