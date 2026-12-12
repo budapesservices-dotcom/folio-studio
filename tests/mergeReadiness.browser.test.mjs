@@ -1131,6 +1131,19 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           const initialNodeCount = document.querySelectorAll('.nl-node-card').length;
           const initialWireCount = document.querySelectorAll('.nl-wire-group').length;
 
+          // Node Logic owns the existing shared sidebar slots; its palette and inspector
+          // must not remain duplicated inside the docked workspace body.
+          const sharedLeftPalette = document.querySelector('.layers-panel .nl-palette');
+          const sharedRightInspector = document.querySelector('.inspector-panel .nl-inspector');
+          const paletteStillInsideWindow = Boolean(document.querySelector('.node-logic-window .nl-palette'));
+          const inspectorStillInsideWindow = Boolean(document.querySelector('.node-logic-window .nl-inspector'));
+          const nodeLogicSidebarHosts = {
+            left: Boolean(document.querySelector('.layers-panel.is-node-logic-sidebar #node-logic-left-sidebar-portal-host, .layers-panel.is-node-logic-sidebar [data-testid="node-logic-left-sidebar-host"] .nl-palette')),
+            right: Boolean(document.querySelector('.inspector-panel.is-node-logic-sidebar [data-testid="node-logic-right-sidebar-host"] .nl-inspector')),
+            leftTitleHidden: getComputedStyle(document.querySelector('.layers-panel.is-node-logic-sidebar > .panel-heading')).display === 'none',
+            rightTitleHidden: getComputedStyle(document.querySelector('.inspector-panel.is-node-logic-sidebar > .panel-heading')).display === 'none',
+          };
+
           // 3. Add a node from the categorized palette
           const firstPaletteItem = document.querySelector('.nl-palette-item');
           firstPaletteItem?.click();
@@ -1163,6 +1176,11 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             optionCount: optionItems.length,
             initialNodeCount,
             initialWireCount,
+            sharedLeftPalette: Boolean(sharedLeftPalette),
+            sharedRightInspector: Boolean(sharedRightInspector),
+            paletteStillInsideWindow,
+            inspectorStillInsideWindow,
+            nodeLogicSidebarHosts,
             afterAddNodeCount,
             simValues,
             traceCount,
@@ -1176,6 +1194,16 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(result.optionCount).toBeGreaterThanOrEqual(5);
         expect(result.initialNodeCount).toBe(9);
         expect(result.initialWireCount).toBe(8);
+        expect(result.sharedLeftPalette).toBe(true);
+        expect(result.sharedRightInspector).toBe(true);
+        expect(result.paletteStillInsideWindow).toBe(false);
+        expect(result.inspectorStillInsideWindow).toBe(false);
+        expect(result.nodeLogicSidebarHosts).toEqual({
+          left: true,
+          right: true,
+          leftTitleHidden: true,
+          rightTitleHidden: true,
+        });
         expect(result.afterAddNodeCount).toBe(10);
         expect(result.simValues.some((v) => v.includes('clickCount') && v.includes('1'))).toBe(true);
         expect(result.simValues.some((v) => v.includes('accentActive') && v.includes('true'))).toBe(true);
