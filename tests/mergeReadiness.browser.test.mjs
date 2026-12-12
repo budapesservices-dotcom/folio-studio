@@ -1733,8 +1733,8 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       const browser = await launchChromium(sharedServer.url);
 
       const zeroPadding = { top: 0, right: 0, bottom: 0, left: 0 };
-      const makeScope = (id, x, transform = {}) => ({
-        ...createFrameNode(x, 80, 600, 420),
+      const makeScope = (id, x, transform = {}, y = 80, width = 600, height = 420) => ({
+        ...createFrameNode(x, y, width, height),
         id,
         name: id,
         ...transform,
@@ -1768,12 +1768,15 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       const standardScope = makeScope('e2e-resize-standard-scope', 60);
       const standardGrid = makeGrid('e2e-resize-standard-grid', standardScope.id);
       const standardMoving = makeMovingFrame('e2e-resize-standard-moving', standardScope.id);
-      // Keep each object-drag acceptance case in its own nested Grid scope.
-      // This prevents the other test objects from becoming higher-priority
-      // alignment candidates while verifying the same fractional guide behavior.
-      const shapeGrid = makeGrid('e2e-grid-shape-scope', standardScope.id, 80, 350, 160, 120);
-      const pathGrid = makeGrid('e2e-grid-path-scope', standardScope.id, 280, 350, 160, 120);
-      const lineGrid = makeGrid('e2e-grid-line-scope', standardScope.id, 480, 350, 160, 120);
+      // Keep each object-drag acceptance case in a separate, sufficiently wide
+      // nested Grid scope. Wide columns keep the 1/4 guide clear of Frame-edge
+      // geometry candidates, while independent scopes prevent sibling collisions.
+      const shapeScope = makeScope('e2e-grid-shape-outer-scope', 60, {}, 520, 400, 200);
+      const shapeGrid = makeGrid('e2e-grid-shape-scope', shapeScope.id, 80, 560, 360, 120);
+      const pathScope = makeScope('e2e-grid-path-outer-scope', 520, {}, 520, 400, 200);
+      const pathGrid = makeGrid('e2e-grid-path-scope', pathScope.id, 540, 560, 360, 120);
+      const lineScope = makeScope('e2e-grid-line-outer-scope', 960, {}, 520, 400, 200);
+      const lineGrid = makeGrid('e2e-grid-line-scope', lineScope.id, 980, 560, 360, 120);
       const affineScope = makeScope('e2e-resize-affine-scope', 720, {
         rotation: 14,
         scaleX: 1.1,
@@ -1828,8 +1831,11 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         standardScope,
         standardGrid,
         standardMoving,
+        shapeScope,
         shapeGrid,
+        pathScope,
         pathGrid,
+        lineScope,
         lineGrid,
         standardDragShape,
         standardDragPath,
