@@ -765,6 +765,7 @@ function recoverStateMachineList(
       }
       const normalizedEntries: AnimationBlend2D['entries'] = [];
       const coordinateKeys = new Set<string>();
+      let coordinatesChanged = false;
       for (const entry of recoveredState.blend2D.entries) {
         const x = Math.min(parameterX.max ?? Number.POSITIVE_INFINITY, Math.max(parameterX.min ?? Number.NEGATIVE_INFINITY, entry.x));
         const y = Math.min(parameterY.max ?? Number.POSITIVE_INFINITY, Math.max(parameterY.min ?? Number.NEGATIVE_INFINITY, entry.y));
@@ -776,14 +777,18 @@ function recoverStateMachineList(
         }
         coordinateKeys.add(key);
         normalizedEntries.push({ ...entry, x, y });
-        if (x !== entry.x || y !== entry.y) machineMutated = true;
+        if (x !== entry.x || y !== entry.y) {
+          coordinatesChanged = true;
+          machineMutated = true;
+          report.recovered = true;
+        }
       }
       if (normalizedEntries.length < 3) {
         recoveredState.clipId = normalizedEntries[0]?.clipId ?? recoveredState.blend2D.entries[0]?.clipId ?? recoveredState.clipId;
         delete recoveredState.blend2D;
         machineMutated = true;
         report.recovered = true;
-      } else if (normalizedEntries.length !== recoveredState.blend2D.entries.length) {
+      } else if (coordinatesChanged || normalizedEntries.length !== recoveredState.blend2D.entries.length) {
         recoveredState.blend2D = { ...recoveredState.blend2D, entries: normalizedEntries };
         machineMutated = true;
         report.recovered = true;

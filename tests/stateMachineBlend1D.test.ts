@@ -704,6 +704,32 @@ describe('Native 2D Blend Space', () => {
     return { ...fixture, up, clips, machine, project };
   }
 
+  it('persists recovered Blend 2D point clamps even when no points are removed', () => {
+    const fixture = createBlend2DFixture();
+    const brokenMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      states: [{
+        ...fixture.machine.states[0],
+        blend2D: {
+          ...fixture.machine.states[0].blend2D!,
+          entries: fixture.machine.states[0].blend2D!.entries.map((entry, index) =>
+            index === 0 ? { ...entry, x: -5, y: 15 } : entry,
+          ),
+        },
+      }],
+    };
+    const recovered = recoverLegacyStateMachinesOnRawProject({
+      ...fixture.project,
+      stateMachines: [brokenMachine],
+    }, { now: NOW });
+    const recoveredProject = recovered.project as typeof fixture.project;
+    const recoveredBlend = recoveredProject.stateMachines[0].states[0].blend2D;
+    expect(recovered.report.recovered).toBe(true);
+    expect(recoveredBlend?.entries).toHaveLength(3);
+    expect(recoveredBlend?.entries[0]).toMatchObject({ x: 0, y: 10 });
+    expect(validateProject(recoveredProject).ok).toBe(true);
+  });
+
   it('validates two distinct Number axes and at least three unique 2D clip points', () => {
     const fixture = createBlend2DFixture();
     expect(validateProject(fixture.project).ok).toBe(true);
