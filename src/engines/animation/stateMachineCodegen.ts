@@ -438,9 +438,13 @@ function compileSingleMachinePayload(args: {
       ? {
           layer: {
             weight: Math.max(0, Math.min(1, machine.layer.weight ?? 1)),
-            ...(machine.layer.weightParameterId ? { weightParameterId: machine.layer.weightParameterId } : {}),
-            weightTransitionMs: Math.max(0, Math.min(10000, machine.layer.weightTransitionMs ?? 180)),
-            weightEasingBezier: toBezierTuple(machine.layer.weightEasing ?? 'ease-in-out'),
+            ...(machine.layer.weightParameterId
+              ? {
+                  weightParameterId: machine.layer.weightParameterId,
+                  weightTransitionMs: Math.max(0, Math.min(10000, machine.layer.weightTransitionMs ?? 180)),
+                  weightEasingBezier: toBezierTuple(machine.layer.weightEasing ?? 'ease-in-out'),
+                }
+              : {}),
             priority: Math.max(-1000, Math.min(1000, machine.layer.priority ?? 0)),
             ...(machine.layer.blendMode ? { blendMode: machine.layer.blendMode } : {}),
             ...(machine.layer.boneMask

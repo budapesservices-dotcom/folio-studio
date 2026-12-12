@@ -2044,12 +2044,7 @@ describe('Native 2D Blend Space', () => {
     expect(payloads).toHaveLength(2);
     expect(payloads[0].layerGroupKey).toBe(`page:${fixture.page.id}`);
     expect(payloads[1].layerGroupKey).toBe(payloads[0].layerGroupKey);
-    expect(payloads[0].layer).toEqual({
-      weight: 1,
-      priority: 0,
-      weightTransitionMs: 180,
-      weightEasingBezier: [0.42, 0, 0.58, 1],
-    });
+    expect(payloads[0].layer).toEqual({ weight: 1, priority: 0 });
     expect(payloads[1].layer).toEqual({
       weight: 0.45,
       priority: 30,
