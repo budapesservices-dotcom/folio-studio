@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  STATE_MACHINE_ANY_STATE_ID,
   STATE_MACHINE_SCHEMA_VERSION,
   type AnimationClip,
   type AnimationStateMachine,
@@ -12,6 +13,7 @@ import {
   recoverLegacyStateMachinesOnRawProject,
 } from '../src/core/document/stateMachineModel';
 import {
+  fitBlendEntriesToNumberParameter,
   removeParameterFromMachine,
   updateParameterInMachine,
 } from '../src/app/workspace/stateMachineEditorModel';
@@ -19,7 +21,10 @@ import {
   createInitialBlend,
   getNextBlend1DThreshold,
 } from '../src/app/workspace/StateMachineBlendInspector';
-import { createStateMachineRuntimeState } from '../src/engines/animation/stateMachine';
+import {
+  createStateMachineRuntimeState,
+  stepStateMachine,
+} from '../src/engines/animation/stateMachine';
 import { evaluateStateMachineOnDocument } from '../src/engines/animation/stateMachineEvaluator';
 import {
   buildLivePreviewStateMachineScript,
@@ -183,6 +188,26 @@ describe('Native 1D Blend State', () => {
     expect(validateProject({ ...fixture.project, stateMachines: [next] }).ok).toBe(true);
   });
 
+  it('remaps thresholds when a Blend State switches to a Number parameter with a different range', () => {
+    const fixture = createBlendFixture();
+    const parameter = {
+      id: 'param-weight',
+      name: 'Weight',
+      type: 'number' as const,
+      defaultValue: 30,
+      min: 20,
+      max: 40,
+    };
+    const entries = fitBlendEntriesToNumberParameter(
+      fixture.machine.states[0].blend1D!.entries,
+      parameter,
+    );
+    expect(entries?.map((entry) => entry.threshold)).toEqual([20, 40]);
+    expect(entries?.every((entry, index) =>
+      index === 0 || entry.threshold > entries[index - 1].threshold
+    )).toBe(true);
+  });
+
   it('recovers valid Blend entries when another entry is malformed', () => {
     const fixture = createBlendFixture();
     const brokenMachine = {
@@ -235,6 +260,114 @@ describe('Native 1D Blend State', () => {
     const recoveredState = recoveredProject.stateMachines[0].states[0];
     expect(recoveredState.blend1D).toBeUndefined();
     expect(recoveredState.clipId).toBe(fixture.slow.id);
+  });
+
+  it('recovers a single valid clip when the Blend parameter reference is malformed', () => {
+    const fixture = createBlendFixture();
+    const brokenMachine = {
+      ...fixture.machine,
+      states: [{
+        ...fixture.machine.states[0],
+        clipId: null,
+        blend1D: {
+          parameterId: '',
+          entries: [
+            { id: 'entry-slow', clipId: fixture.slow.id, threshold: 0 },
+          ],
+        },
+      }],
+    };
+    const recovered = recoverLegacyStateMachinesOnRawProject({
+      ...fixture.project,
+      stateMachines: [brokenMachine],
+    }, { now: NOW });
+    const recoveredProject = recovered.project as typeof fixture.project;
+    const recoveredState = recoveredProject.stateMachines[0].states[0];
+    expect(recovered.report.recovered).toBe(true);
+    expect(recoveredState.blend1D).toBeUndefined();
+    expect(recoveredState.clipId).toBe(fixture.slow.id);
+  });
+
+  it('keeps Blend state poses and their parameter snapshots when a standalone transition is interrupted', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'param-go', name: 'Go', type: 'boolean', defaultValue: false },
+        { id: 'param-interrupt', name: 'Interrupt', type: 'boolean', defaultValue: false },
+      ],
+      states: [
+        ...fixture.machine.states,
+        {
+          id: 'state-destination',
+          name: 'Destination',
+          clipId: fixture.slow.id,
+          speed: 1,
+          playbackMode: 'once',
+        },
+        {
+          id: 'state-final',
+          name: 'Final',
+          clipId: fixture.fast.id,
+          speed: 1,
+          playbackMode: 'once',
+        },
+      ],
+      transitions: [
+        {
+          id: 'transition-blend-to-destination',
+          fromStateId: 'state-blend',
+          toStateId: 'state-destination',
+          priority: 1,
+          hasExitTime: false,
+          durationMs: 1000,
+          easing: 'linear',
+          interruptionPolicy: 'any',
+          conditions: [{ id: 'condition-go', parameterId: 'param-go', op: 'isTrue' }],
+        },
+        {
+          id: 'transition-interrupt-to-final',
+          fromStateId: STATE_MACHINE_ANY_STATE_ID,
+          toStateId: 'state-final',
+          priority: 10,
+          hasExitTime: false,
+          durationMs: 1000,
+          easing: 'linear',
+          interruptionPolicy: 'none',
+          conditions: [{ id: 'condition-interrupt', parameterId: 'param-interrupt', op: 'isTrue' }],
+        },
+      ],
+    };
+    const initial = createStateMachineRuntimeState(machine);
+    const firstStep = stepStateMachine(machine, initial, [fixture.slow, fixture.fast], 200, {
+      parameters: { 'param-go': true },
+    });
+    expect(firstStep.nextState.activeTransition?.fromStateId).toBe('state-blend');
+    const interrupted = stepStateMachine(
+      machine,
+      firstStep.nextState,
+      [fixture.slow, fixture.fast],
+      200,
+      { parameters: { 'param-speed': 10, 'param-interrupt': true } },
+    );
+    const descriptor = interrupted.nextState.activeTransition?.fromInterruptedBlend;
+    expect(descriptor?.fromStateId).toBe('state-blend');
+    expect(descriptor?.fromParameters?.['param-speed']).toBe(5);
+    expect(descriptor?.toStateId).toBe('state-destination');
+    expect(descriptor?.toParameters?.['param-speed']).toBe(5);
+    expect(interrupted.nextState.parameters['param-speed']).toBe(10);
+
+    const evaluated = evaluateStateMachineOnDocument(
+      fixture.document,
+      [fixture.slow, fixture.fast],
+      machine,
+      interrupted.nextState,
+      0,
+    );
+    // Source Blend at Speed 5 is x=165 at 20% of the shared timeline.
+    // Its cross-fade to Destination (x=110) is 20% complete: 165 -> 110 = 154.
+    expect(evaluated.poses[fixture.node.id]?.x).toBeCloseTo(154, 5);
   });
 
   it('blends neighboring clip poses at the Number parameter and synchronizes different clip durations', () => {

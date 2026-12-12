@@ -5,7 +5,10 @@ import type {
   StateMachineNumberParameter,
 } from '../../core/document/types';
 import { STATE_MACHINE_LIMITS } from '../../core/document/stateMachineModel';
-import { updateStateInMachine } from './stateMachineEditorModel';
+import {
+  fitBlendEntriesToNumberParameter,
+  updateStateInMachine,
+} from './stateMachineEditorModel';
 
 interface StateMachineBlendInspectorProps {
   machine: AnimationStateMachine;
@@ -224,9 +227,14 @@ export function StateMachineBlendInspector({
               data-testid="sm-blend-parameter-select"
               value={blend.parameterId}
               onChange={(event) => {
-                const parameterId = event.currentTarget.value;
-                if (!numericParameters.some((parameter) => parameter.id === parameterId)) return;
-                patchBlend({ ...blend, parameterId }, `Change 1D Blend parameter for "${state.name}"`);
+                const parameter = numericParameters.find((candidate) => candidate.id === event.currentTarget.value);
+                if (!parameter) return;
+                const fittedEntries = fitBlendEntriesToNumberParameter(blend.entries, parameter);
+                if (!fittedEntries) return;
+                patchBlend(
+                  { ...blend, parameterId: parameter.id, entries: fittedEntries },
+                  `Change 1D Blend parameter for "${state.name}"`,
+                );
               }}
             >
               {numericParameters.map((parameter) => (

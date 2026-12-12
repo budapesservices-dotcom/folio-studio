@@ -107,6 +107,7 @@ async function collectLivePreviewSmDiagnostics(browser) {
         srcDocLength: srcDoc.length,
         srcDocHasRuntimeGlobal: srcDoc.includes('window.__FOLIO_SM__'),
         srcDocHasSnapshotBridge: srcDoc.includes('folio:sm-snapshots'),
+        srcDocHasBlendPayload: srcDoc.includes('"blend1D"'),
         srcDocCompiledMachineCount: metaMatch ? Number.parseInt(metaMatch[1], 10) : 0,
         srcDocSignature: metaMatch ? metaMatch[2] : null,
         hudTogglePresent: Boolean(toggle),
@@ -340,6 +341,94 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           'Page State Machine created',
         );
 
+        // Author a 1D Blend state from the active Page clips.
+        await browser.evaluate(`document.querySelector('[data-testid="sm-add-num-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('.sm-param-num-input').length === 1`,
+          'First Number parameter added',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="sm-add-num-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('.sm-param-num-input').length === 2`,
+          'Second Number parameter added',
+        );
+        await browser.evaluate(`(() => {
+          const stateButton = Array.from(document.querySelectorAll('.sm-node-state-select-btn'))
+            .find((button) => button.textContent.trim() === 'Hero Entrance');
+          if (!stateButton) throw new Error('Hero Entrance state button not found.');
+          stateButton.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="sm-state-type-select"]'))`,
+          'State Inspector opened for Hero Entrance',
+        );
+        await browser.evaluate(`(() => {
+          const select = document.querySelector('[data-testid="sm-state-type-select"]');
+          select.value = 'blend1D';
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid="sm-blend-entry"]').length === 2`,
+          '1D Blend State authored with two clip entries',
+        );
+        const blendAuthoring = await browser.evaluate(`(() => {
+          const selector = document.querySelector('[data-testid="sm-blend-parameter-select"]');
+          const entries = Array.from(document.querySelectorAll('[data-testid="sm-blend-entry"]'));
+          return {
+            parameterOptions: selector?.options.length ?? 0,
+            selectedParameter: selector?.value ?? '',
+            entryCount: entries.length,
+            thresholds: entries.map((entry) => Number(entry.querySelector('input[type="number"]')?.value)),
+            graphLabel: document.querySelector('.sm-node-state-clip')?.textContent?.trim() ?? '',
+          };
+        })()`);
+        expect(blendAuthoring.parameterOptions).toBe(2);
+        expect(blendAuthoring.entryCount).toBe(2);
+        expect(blendAuthoring.thresholds[0]).toBeLessThan(blendAuthoring.thresholds[1]);
+        expect(blendAuthoring.graphLabel).toContain('1D Blend');
+        await browser.evaluate(`(() => {
+          const selector = document.querySelector('[data-testid="sm-blend-parameter-select"]');
+          selector.value = selector.options[1].value;
+          selector.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-blend-parameter-select"]')?.selectedIndex === 1 && document.querySelectorAll('[data-testid="sm-blend-entry"]').length === 2`,
+          'Blend thresholds remain valid after switching Number parameters',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="sm-live-play-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-live-status"]')?.textContent?.trim() === 'Hero Entrance'`,
+          'Blend State entered in Live Play',
+        );
+        const liveNumberId = await browser.evaluate(
+          `document.querySelector('[data-testid="sm-blend-parameter-select"]').value`,
+        );
+        const liveNumberTestId = `sm-param-input-${liveNumberId}`;
+        await browser.evaluate(`(() => {
+          const input = document.querySelector('[data-testid="${liveNumberTestId}"]');
+          if (!input) throw new Error('Selected Blend Number input not found in Live Play.');
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          setter.call(input, '50');
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="${liveNumberTestId}"]')?.value === '50'`,
+          'Live Blend parameter updated to 50',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="sm-live-play-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-live-play-btn"]')?.textContent?.includes('Play Live')`,
+          'Live Play stopped after Blend validation',
+        );
+
         // 2. Open Node Logic -> add Media & Animation -> bind to Page State Machine & inspect parameters
         await browser.evaluate(`document.querySelector('button[aria-label="Open Node Logic"]').click()`);
         await waitForApp(
@@ -418,6 +507,7 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         expect(previewMeta.iframeSandbox).toBe('allow-scripts');
         expect(previewMeta.srcDocHasRuntimeGlobal).toBe(true);
         expect(previewMeta.srcDocHasSnapshotBridge).toBe(true);
+        expect(previewMeta.srcDocHasBlendPayload).toBe(true);
         expect(previewMeta.srcDocCompiledMachineCount).toBe(1);
         expect(previewMeta.handshake?.listenerReady).toBe(true);
         expect(previewMeta.handshake?.iframeReadyReceived).toBe(true);
@@ -450,6 +540,19 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           browser,
           `document.querySelector('[data-testid^="live-preview-sm-state-"]')?.textContent?.trim() === 'Hero Entrance'`,
           'Live Preview SM HUD Reset restored Hero Entrance state',
+        );
+        const exportedBlendTestId = `live-preview-sm-param-${liveNumberId}`;
+        await browser.evaluate(`(() => {
+          const input = document.querySelector('[data-testid="${exportedBlendTestId}"]');
+          if (!input) throw new Error('Exported Blend Number input not found in Preview HUD.');
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          setter.call(input, '50');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="${exportedBlendTestId}"]')?.value === '50'`,
+          'Exported Live Preview Blend Number parameter updated to 50',
         );
 
         const runtimeErrors = await browser.evaluate(`window.__folioSmErrors || []`);

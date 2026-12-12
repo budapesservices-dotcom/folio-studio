@@ -446,64 +446,73 @@ function recoverStateMachineList(
       };
       if (rawState.blend1D !== undefined) {
         const rawBlend = rawState.blend1D;
-        if (
+        const rawBlendEntries = isRecord(rawBlend) && Array.isArray(rawBlend.entries)
+          ? rawBlend.entries as unknown[]
+          : [];
+        const blendParameterId =
           isRecord(rawBlend) &&
-          isNonEmptyBoundedString(rawBlend.parameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) &&
-          Array.isArray(rawBlend.entries) &&
-          rawBlend.entries.length >= 2 &&
-          rawBlend.entries.length <= STATE_MACHINE_LIMITS.MAX_BLEND_1D_ENTRIES
-        ) {
-          const rawBlendEntries = rawBlend.entries as unknown[];
-          const blendEntries: AnimationBlend1D['entries'] = [];
-          const entryIds = new Set<string>();
-          const entryClipIds = new Set<string>();
-          const entryThresholds = new Set<number>();
-          let droppedBlendEntry = false;
-          for (const rawEntry of rawBlendEntries) {
-            if (
-              !isRecord(rawEntry) ||
-              !isNonEmptyBoundedString(rawEntry.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
-              !isNonEmptyBoundedString(rawEntry.clipId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
-              !validClipIds.has(rawEntry.clipId) ||
-              typeof rawEntry.threshold !== 'number' ||
-              !Number.isFinite(rawEntry.threshold) ||
-              entryIds.has(rawEntry.id) ||
-              entryClipIds.has(rawEntry.clipId) ||
-              entryThresholds.has(rawEntry.threshold)
-            ) {
-              droppedBlendEntry = true;
-              continue;
-            }
-            entryIds.add(rawEntry.id);
-            entryClipIds.add(rawEntry.clipId);
-            entryThresholds.add(rawEntry.threshold);
-            blendEntries.push({
-              id: rawEntry.id,
-              clipId: rawEntry.clipId,
-              threshold: rawEntry.threshold,
-            });
+          isNonEmptyBoundedString(rawBlend.parameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
+            ? rawBlend.parameterId
+            : null;
+        const consideredEntries = rawBlendEntries.slice(0, STATE_MACHINE_LIMITS.MAX_BLEND_1D_ENTRIES);
+        const blendEntries: AnimationBlend1D['entries'] = [];
+        const entryIds = new Set<string>();
+        const entryClipIds = new Set<string>();
+        const entryThresholds = new Set<number>();
+        let droppedBlendEntry = rawBlendEntries.length > consideredEntries.length;
+        for (const rawEntry of consideredEntries) {
+          if (
+            !isRecord(rawEntry) ||
+            !isNonEmptyBoundedString(rawEntry.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
+            !isNonEmptyBoundedString(rawEntry.clipId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) ||
+            !validClipIds.has(rawEntry.clipId) ||
+            typeof rawEntry.threshold !== 'number' ||
+            !Number.isFinite(rawEntry.threshold) ||
+            entryIds.has(rawEntry.id) ||
+            entryClipIds.has(rawEntry.clipId) ||
+            entryThresholds.has(rawEntry.threshold)
+          ) {
+            droppedBlendEntry = true;
+            continue;
           }
-          blendEntries.sort((a, b) => a.threshold - b.threshold);
-          const orderChanged = blendEntries.some((entry, index) => {
-            const originalEntry = rawBlendEntries[index];
-            return !isRecord(originalEntry) || originalEntry.id !== entry.id;
+          entryIds.add(rawEntry.id);
+          entryClipIds.add(rawEntry.clipId);
+          entryThresholds.add(rawEntry.threshold);
+          blendEntries.push({
+            id: rawEntry.id,
+            clipId: rawEntry.clipId,
+            threshold: rawEntry.threshold,
           });
-          if (droppedBlendEntry || blendEntries.length !== rawBlendEntries.length || orderChanged) {
-            machineMutated = true;
-            report.recovered = true;
-          }
-          if (blendEntries.length >= 2) {
-            nextState.clipId = null;
-            nextState.blend1D = {
-              parameterId: rawBlend.parameterId,
-              entries: blendEntries,
-            };
-          } else {
-            nextState.clipId = clipId ?? blendEntries[0]?.clipId ?? null;
-            machineMutated = true;
-          }
-        } else {
+        }
+        blendEntries.sort((a, b) => a.threshold - b.threshold);
+        const orderChanged = blendEntries.some((entry, index) => {
+          const originalEntry = consideredEntries[index];
+          return !isRecord(originalEntry) || originalEntry.id !== entry.id;
+        });
+        const canPreserveBlend =
+          Boolean(blendParameterId) &&
+          rawBlendEntries.length >= 2 &&
+          blendEntries.length >= 2;
+        if (
+          !canPreserveBlend ||
+          droppedBlendEntry ||
+          blendEntries.length !== rawBlendEntries.length ||
+          orderChanged
+        ) {
           machineMutated = true;
+          report.recovered = true;
+        }
+
+        if (canPreserveBlend && blendParameterId) {
+          nextState.clipId = null;
+          nextState.blend1D = {
+            parameterId: blendParameterId,
+            entries: blendEntries,
+          };
+        } else {
+          // A partially malformed Blend still owns useful animation data.
+          // Keep its first surviving clip rather than silently converting to Rest Pose.
+          nextState.clipId = clipId ?? blendEntries[0]?.clipId ?? null;
         }
       }
       if (typeof rawState.speed === 'number' && Number.isFinite(rawState.speed)) {

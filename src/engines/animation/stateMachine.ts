@@ -78,9 +78,14 @@ export interface StateMachineFrozenPoseSnapshot {
  * without a pose-capture callback. Always capped to depth 1 (never cascades).
  */
 export interface StateMachineInterruptedBlendDescriptor {
+  /** Optional state references preserve multi-clip Blend poses without a captured visual snapshot. */
+  readonly fromStateId?: string | null;
+  readonly fromParameters?: Readonly<Record<string, boolean | number>>;
   readonly fromClipId: string | null;
   readonly fromTimeMs: number;
   readonly fromLoop: boolean;
+  readonly toStateId?: string | null;
+  readonly toParameters?: Readonly<Record<string, boolean | number>>;
   readonly toClipId: string | null;
   readonly toTimeMs: number;
   readonly toLoop: boolean;
@@ -1038,28 +1043,51 @@ export function stepStateMachine(
           } else {
             // Capture single pose snapshot (never cascade nested blend trees)
             const capturedPose = inputs?.captureCurrentPose ? inputs.captureCurrentPose() : undefined;
+            const previousInterruptedBlend =
+              activeTransition.fromStateId === STATE_MACHINE_SNAPSHOT_SOURCE_ID
+                ? activeTransition.fromInterruptedBlend
+                : undefined;
+            const preferPreviousDestination = Boolean(
+              previousInterruptedBlend && previousInterruptedBlend.alpha >= 0.5,
+            );
+            const previousPole = previousInterruptedBlend
+              ? preferPreviousDestination
+                ? {
+                    stateId: previousInterruptedBlend.toStateId ?? null,
+                    parameters: previousInterruptedBlend.toParameters,
+                    clipId: previousInterruptedBlend.toClipId,
+                    timeMs: previousInterruptedBlend.toTimeMs,
+                    isLoop: previousInterruptedBlend.toLoop,
+                  }
+                : {
+                    stateId: previousInterruptedBlend.fromStateId ?? null,
+                    parameters: previousInterruptedBlend.fromParameters,
+                    clipId: previousInterruptedBlend.fromClipId,
+                    timeMs: previousInterruptedBlend.fromTimeMs,
+                    isLoop: previousInterruptedBlend.fromLoop,
+                  }
+              : null;
             const blendFallback: StateMachineInterruptedBlendDescriptor | undefined = capturedPose
               ? undefined
               : {
-                  // Collapse to depth 1: if previous was already a snapshot, snap source to its nearer pole
-                  fromClipId:
-                    activeTransition.fromStateId === STATE_MACHINE_SNAPSHOT_SOURCE_ID &&
-                    activeTransition.fromInterruptedBlend
-                      ? (activeTransition.fromInterruptedBlend.alpha >= 0.5
-                          ? activeTransition.fromInterruptedBlend.toClipId
-                          : activeTransition.fromInterruptedBlend.fromClipId)
-                      : activeTransition.fromClipId,
-                  fromTimeMs:
-                    activeTransition.fromStateId === STATE_MACHINE_SNAPSHOT_SOURCE_ID &&
-                    activeTransition.fromInterruptedBlend
-                      ? (activeTransition.fromInterruptedBlend.alpha >= 0.5
-                          ? activeTransition.fromInterruptedBlend.toTimeMs
-                          : activeTransition.fromInterruptedBlend.fromTimeMs)
-                      : fromClock.nextTimeMs,
-                  fromLoop: activeTransition.fromStateLoop,
+                  // Collapse nested interruptions to one level, but retain the selected state
+                  // and its Number parameters so a Blend source can still be sampled exactly.
+                  fromStateId: previousPole
+                    ? previousPole.stateId
+                    : activeTransition.fromStateId === STATE_MACHINE_SNAPSHOT_SOURCE_ID
+                      ? null
+                      : activeTransition.fromStateId,
+                  fromParameters: previousPole?.parameters ?? state.parameters,
+                  fromClipId: previousPole?.clipId ?? activeTransition.fromClipId,
+                  fromTimeMs: previousPole?.timeMs ?? fromClock.nextTimeMs,
+                  fromLoop: previousPole?.isLoop ?? fromClock.isLoop,
+                  toStateId: activeTransition.toStateId === STATE_MACHINE_EXIT_STATE_ID
+                    ? null
+                    : activeTransition.toStateId,
+                  toParameters: state.parameters,
                   toClipId: activeTransition.toClipId,
                   toTimeMs: toClock.nextTimeMs,
-                  toLoop: activeTransition.toStateLoop,
+                  toLoop: toClock.isLoop,
                   alpha: easedAlpha,
                 };
             const nextDestNode =

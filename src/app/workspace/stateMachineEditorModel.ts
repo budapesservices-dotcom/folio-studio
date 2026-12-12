@@ -338,7 +338,7 @@ export function addParameterToMachine(
   };
 }
 
-function fitBlendEntriesToNumberParameter(
+export function fitBlendEntriesToNumberParameter(
   entries: AnimationBlend1D['entries'],
   parameter: Extract<StateMachineParameter, { type: 'number' }>,
 ): AnimationBlend1D['entries'] | null {

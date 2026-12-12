@@ -354,16 +354,42 @@ function resolveCurrentRuntimePoses(
         fromSnapshot = transition.fromFrozenPose;
       } else if (transition.fromInterruptedBlend) {
         const desc = transition.fromInterruptedBlend;
-        const innerFrom = sampleClipVisualAndBonePoses(
-          desc.fromClipId ? clipsById.get(desc.fromClipId) : undefined,
-          desc.fromTimeMs,
-          desc.fromLoop,
-        );
-        const innerTo = sampleClipVisualAndBonePoses(
-          desc.toClipId ? clipsById.get(desc.toClipId) : undefined,
-          desc.toTimeMs,
-          desc.toLoop,
-        );
+        const innerFromState = desc.fromStateId
+          ? prepared.statesById.get(desc.fromStateId)
+          : undefined;
+        const innerToState = desc.toStateId
+          ? prepared.statesById.get(desc.toStateId)
+          : undefined;
+        const innerFrom = innerFromState
+          ? sampleStateVisualAndBonePoses(
+              innerFromState,
+              desc.fromTimeMs,
+              desc.fromLoop,
+              desc.fromParameters ?? runtimeState.parameters,
+              machine,
+              clipsById,
+              baseNodesById,
+            )
+          : sampleClipVisualAndBonePoses(
+              desc.fromClipId ? clipsById.get(desc.fromClipId) : undefined,
+              desc.fromTimeMs,
+              desc.fromLoop,
+            );
+        const innerTo = innerToState
+          ? sampleStateVisualAndBonePoses(
+              innerToState,
+              desc.toTimeMs,
+              desc.toLoop,
+              desc.toParameters ?? runtimeState.parameters,
+              machine,
+              clipsById,
+              baseNodesById,
+            )
+          : sampleClipVisualAndBonePoses(
+              desc.toClipId ? clipsById.get(desc.toClipId) : undefined,
+              desc.toTimeMs,
+              desc.toLoop,
+            );
         fromSnapshot = {
           visualPoses: blendVisualMotionPoses(
             baseNodesById,
