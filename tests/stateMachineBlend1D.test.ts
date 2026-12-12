@@ -1653,8 +1653,11 @@ describe('Native 2D Blend Space', () => {
     expect(result.blendedBonePoses[rig.id]?.['bone-root']).toBeUndefined();
     expect(result.blendedBonePoses[rig.id]?.['bone-child']).toBeDefined();
     expect(result.rigs.resultsByRigId[rig.id]?.bonesById['bone-child']?.worldRotationDeg).toBeCloseTo(42, 1);
-    expect(result.poses[fixture.node.id]).toBeUndefined();
-    expect(result.poses[childNode.id]).toBeDefined();
+    // The parent node also has an independent keyframe X track, so only the
+    // rig-FK layer (not the composed whole-node pose) is restricted by Bone Mask.
+    expect(rigLayers.some((layer) => layer.poses[fixture.node.id] !== undefined)).toBe(false);
+    expect(rigLayers.some((layer) => layer.poses[childNode.id] !== undefined)).toBe(true);
+    expect(result.poses[fixture.node.id]).toBeDefined();
 
     const pageWithRig = {
       ...fixture.page,
