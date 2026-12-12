@@ -61,12 +61,30 @@ export type StateTransitionInterruptionPolicy =
   | 'destination-only'
   | 'any';
 
+export interface AnimationBlend1DEntry {
+  /** Stable entry ID used by the State Inspector. */
+  id: string;
+  /** Permanent AnimationClip.id in the same owner scope. */
+  clipId: string;
+  /** Numeric parameter value at which this clip has full weight. Entries are strictly ascending. */
+  threshold: number;
+}
+
+export interface AnimationBlend1D {
+  /** Must reference a numeric parameter on the owning state machine. */
+  parameterId: string;
+  /** Two or more clips sampled on the same normalized state timeline. */
+  entries: AnimationBlend1DEntry[];
+}
+
 export interface AnimationStateNode {
   /** Permanent stable state ID (never `__any__`, `__exit__`, or `__entry__`). */
   id: string;
   name: string;
   /** Permanent `AnimationClip.id` in the same owner scope, or `null` for an empty/rest state. */
   clipId: string | null;
+  /** Optional 1D Blend State definition. When present, `clipId` must be null. */
+  blend1D?: AnimationBlend1D;
   /** Playback speed multiplier in `[0.1, 4.0]`. Defaults to `1`. */
   speed?: number;
   /** Overrides `clip.loop` when set; `'clip-default'` inherits `clip.loop`. */
