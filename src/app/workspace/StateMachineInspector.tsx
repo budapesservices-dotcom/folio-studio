@@ -13,6 +13,7 @@ import {
   type StateMachineAimConstraint,
   type StateMachineFollowConstraint,
   type StateMachineParameter,
+  type StateMachineLayerConfig,
   type RigDefinition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
@@ -667,6 +668,143 @@ export function StateMachineInspector({
             ))}
           </select>
         </label>
+
+        <section class="sm-ik-constraints" data-testid="sm-animation-layer-settings">
+          <div class="sm-ik-constraints-heading">
+            <div>
+              <span class="sm-field-label">Animation Layer</span>
+              <span class="sm-field-hint">Blend this machine with other enabled layers in the same Page or Component Instance.</span>
+            </div>
+            <label class="sm-checkbox-label">
+              <input
+                type="checkbox"
+                aria-label="Enable Animation Layer"
+                data-testid="sm-layer-enabled"
+                checked={machine.layer !== undefined}
+                onChange={(e) => {
+                  const layer: StateMachineLayerConfig | undefined = e.currentTarget.checked
+                    ? (machine.layer ?? { weight: 1, priority: 0 })
+                    : undefined;
+                  onUpdateMachine(updateMachineMeta(machine, { layer }), e.currentTarget.checked ? 'Enable Animation Layer' : 'Disable Animation Layer');
+                }}
+              />
+              <span>Layer Mode</span>
+            </label>
+          </div>
+          {machine.layer !== undefined && (
+            <>
+              <label class="sm-field">
+                <span class="sm-field-label">Layer Weight</span>
+                <input
+                  type="number"
+                  class="sm-input"
+                  aria-label="Animation layer weight"
+                  data-testid="sm-layer-weight"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={machine.layer.weight ?? 1}
+                  onChange={(e) => {
+                    const value = Number.parseFloat(e.currentTarget.value);
+                    if (!Number.isFinite(value)) return;
+                    const layer = { ...machine.layer!, weight: Math.max(0, Math.min(1, value)) };
+                    onUpdateMachine(updateMachineMeta(machine, { layer }), 'Update Animation Layer weight', `sm-layer-weight:${machine.id}`);
+                  }}
+                />
+              </label>
+              <label class="sm-field">
+                <span class="sm-field-label">Layer Priority</span>
+                <input
+                  type="number"
+                  class="sm-input"
+                  aria-label="Animation layer priority"
+                  data-testid="sm-layer-priority"
+                  min="-1000"
+                  max="1000"
+                  step="1"
+                  value={machine.layer.priority ?? 0}
+                  onChange={(e) => {
+                    const value = Number.parseInt(e.currentTarget.value, 10);
+                    if (!Number.isFinite(value)) return;
+                    const layer = { ...machine.layer!, priority: Math.max(-1000, Math.min(1000, value)) };
+                    onUpdateMachine(updateMachineMeta(machine, { layer }), 'Update Animation Layer priority', `sm-layer-priority:${machine.id}`);
+                  }}
+                />
+              </label>
+              <label class="sm-field">
+                <span class="sm-field-label">Layer Blend Mode</span>
+                <select
+                  class="sm-select"
+                  aria-label="Animation layer blend mode"
+                  data-testid="sm-layer-blend-mode"
+                  value={machine.layer.blendMode ?? 'state'}
+                  onChange={(e) => {
+                    const { blendMode: _previous, ...withoutBlendMode } = machine.layer!;
+                    const layer = e.currentTarget.value === 'state'
+                      ? withoutBlendMode
+                      : { ...withoutBlendMode, blendMode: e.currentTarget.value as StateBlendMode };
+                    onUpdateMachine(updateMachineMeta(machine, { layer }), 'Update Animation Layer blend mode');
+                  }}
+                >
+                  <option value="state">Follow State</option>
+                  <option value="override">Override</option>
+                  <option value="additive">Additive</option>
+                </select>
+              </label>
+              <label class="sm-checkbox-label">
+                <input
+                  type="checkbox"
+                  aria-label="Restrict Animation Layer to selected bones"
+                  data-testid="sm-layer-mask-enabled"
+                  checked={machine.layer.boneMask !== undefined}
+                  onChange={(e) => {
+                    const boneMask = e.currentTarget.checked
+                      ? Object.fromEntries(rigs.map((rig) => [rig.id, rig.bones.map((bone) => bone.id)]))
+                      : undefined;
+                    const layer = { ...machine.layer!, ...(boneMask ? { boneMask } : { boneMask: undefined }) };
+                    onUpdateMachine(updateMachineMeta(machine, { layer }), e.currentTarget.checked ? 'Enable Animation Layer bone mask' : 'Clear Animation Layer bone mask');
+                  }}
+                />
+                <span>Restrict Bone Influence</span>
+              </label>
+              {machine.layer.boneMask !== undefined && (
+                <div class="sm-layer-bone-mask" data-testid="sm-layer-bone-mask">
+                  {rigs.map((rig) => (
+                    <div class="sm-layer-bone-rig" key={rig.id}>
+                      <strong>{rig.name}</strong>
+                      {rig.bones.map((bone) => {
+                        const selected = machine.layer?.boneMask?.[rig.id]?.includes(bone.id) ?? false;
+                        return (
+                          <label class="sm-checkbox-label" key={bone.id}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Layer bone ${bone.name}`}
+                              data-testid={`sm-layer-bone-${rig.id}-${bone.id}`}
+                              checked={selected}
+                              onChange={(e) => {
+                                const currentMask = machine.layer?.boneMask ?? {};
+                                const currentBones = currentMask[rig.id] ?? [];
+                                const nextBones = e.currentTarget.checked
+                                  ? [...currentBones, bone.id]
+                                  : currentBones.filter((id) => id !== bone.id);
+                                const layer = {
+                                  ...machine.layer!,
+                                  boneMask: { ...currentMask, [rig.id]: nextBones },
+                                };
+                                onUpdateMachine(updateMachineMeta(machine, { layer }), `Update Animation Layer bone mask for ${rig.name}`);
+                              }}
+                            />
+                            <span>{bone.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </section>
 
         <section class="sm-ik-constraints" data-testid="sm-ik-constraints">
           <div class="sm-ik-constraints-heading">
