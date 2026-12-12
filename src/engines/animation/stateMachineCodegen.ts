@@ -974,7 +974,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    inst.layerWeight = target; inst.layerWeightTarget = target; inst.layerWeightTransition = null;`,
     `${indent}    return Math.abs(before - target) > 1e-6;`,
     `${indent}  }`,
-    `${indent}  ${v} active = inst.layerWeightTransition;`,
+    `${indent}  ${l} active = inst.layerWeightTransition;`,
     `${indent}  ${v} bezier = layer && layer.weightEasingBezier ? layer.weightEasingBezier : [0.42, 0, 0.58, 1];`,
     `${indent}  if (!active || Math.abs(inst.layerWeightTarget - target) > 1e-6 || active.durationMs !== duration) {`,
     `${indent}    inst.layerWeightTarget = target;`,
