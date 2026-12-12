@@ -316,10 +316,11 @@ export function App() {
         ?? (activeEditorId === 'component' && componentMaster.editingComponent
           ? { scope: 'component', componentId: componentMaster.editingComponent.id }
           : { scope: 'page', pageId: activePageId });
+      toolShell.setToolRackOpen(null);
       setNodeLogicOwnerContext(resolvedOwner);
       windows.openNodeLogic({ preserveEditor: resolvedOwner.scope === 'component' });
     },
-    [activeEditorId, componentMaster.editingComponent, activePageId, windows],
+    [activeEditorId, componentMaster.editingComponent, activePageId, windows, toolShell.setToolRackOpen],
   );
 
   const mergedWorkspaceAssets = useMemo(
