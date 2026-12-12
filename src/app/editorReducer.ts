@@ -1334,7 +1334,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         const cleanedStateMachines = cleanupStateMachinesForRigReferences(
           nextProject.stateMachines,
           nextProject.pages.find((page) => page.id === action.address.owner.id)?.document.rigs,
-          action.rig.updatedAt,
+          action.rig.updatedAt ?? new Date().toISOString(),
           action.address.owner.id,
         );
         if (cleanedStateMachines) {
@@ -1346,7 +1346,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         const cleanedStateMachines = cleanupStateMachinesForRigReferences(
           targetComp?.stateMachines,
           targetComp?.document.rigs,
-          action.rig.updatedAt,
+          action.rig.updatedAt ?? new Date().toISOString(),
         );
         if ((targetComp && cleanedAnimations) || (targetComp && cleanedStateMachines)) {
           nextProject = {
