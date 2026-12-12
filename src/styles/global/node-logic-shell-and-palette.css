@@ -579,3 +579,28 @@
   text-align: center;
   font-size: 11px;
 }
+
+/* Shared application sidebar mode: Node Logic palette moves into the left dock. */
+.nl-palette.nl-palette-shared-sidebar {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  border-right: 0;
+}
+
+.node-logic-left-sidebar-portal-host {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.node-logic-left-sidebar-portal-host.is-inactive {
+  display: none;
+}
+
+.layers-panel.is-node-logic-sidebar > :not(.panel-resize-handle):not(.node-logic-left-sidebar-portal-host) {
+  display: none !important;
+}
