@@ -857,10 +857,17 @@ describe('Native 2D Blend Space', () => {
     const api = mockWindow.__FOLIO_SM__ as {
       setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
       step: (dtMs: number) => boolean;
+      getSnapshots: () => Array<{
+        activeStateTimeMs: number;
+        parameters: Array<{ id: string; value: number | boolean | null }>;
+      }>;
     };
     expect(api.setParameter(fixture.machine.id, 'param-speed', 10)).toBe(true);
     // The initial render samples t=0; advance the bounded runtime clock to the end.
     for (let tick = 0; tick < 20; tick += 1) api.step(100);
+    const snapshot = api.getSnapshots()[0];
+    expect(snapshot?.activeStateTimeMs).toBe(2000);
+    expect(snapshot?.parameters.find((parameter) => parameter.id === 'param-speed')?.value).toBe(10);
     expect(style.transform).toContain('translate(200px, 0px)');
   });
 
