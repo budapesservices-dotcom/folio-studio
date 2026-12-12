@@ -1124,7 +1124,14 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           // 2. Open Node Logic Workspace
           document.querySelector('.node-logic-header-toggle')?.click();
           const deadline = Date.now() + 5000;
-          while (Date.now() < deadline && !document.querySelector('.nl-studio')) {
+          while (
+            Date.now() < deadline &&
+            (
+              !document.querySelector('.nl-studio') ||
+              !document.querySelector('.layers-panel.is-node-logic-sidebar .nl-palette') ||
+              !document.querySelector('.inspector-panel.is-node-logic-sidebar .nl-inspector')
+            )
+          ) {
             await new Promise((r) => setTimeout(r, 40));
           }
 
