@@ -1330,7 +1330,13 @@ describe('Native 2D Blend Space', () => {
       priority: 0,
       hasExitTime: true,
       durationMs: 0,
-      conditions: [],
+      conditions: index === 0
+        ? Array.from({ length: STATE_MACHINE_LIMITS.MAX_CONDITIONS_PER_TRANSITION + 1 }, (_, conditionIndex) => ({
+            id: `oversized-condition-${conditionIndex}`,
+            parameterId: `oversized-param-${conditionIndex}`,
+            op: 'isTrue' as const,
+          }))
+        : [],
     }));
     const machine = {
       ...fixture.machine,
@@ -1346,8 +1352,9 @@ describe('Native 2D Blend Space', () => {
     expect(recovered.report.recovered).toBe(true);
     expect(restored?.states).toHaveLength(STATE_MACHINE_LIMITS.MAX_STATES_PER_MACHINE);
     expect(restored?.parameters).toHaveLength(STATE_MACHINE_LIMITS.MAX_PARAMETERS_PER_MACHINE);
-    expect(restored?.transitions).toHaveLength(STATE_MACHINE_LIMITS.MAX_TRANSITIONS_PER_MACHINE);
-    expect(recovered.report.droppedTransitionCount).toBe(1);
+    expect(restored?.transitions).toHaveLength(STATE_MACHINE_LIMITS.MAX_TRANSITIONS_PER_MACHINE - 1);
+    expect(restored?.transitions.some((transition) => transition.id === 'oversized-transition-0')).toBe(false);
+    expect(recovered.report.droppedTransitionCount).toBe(2);
   });
 
   it('clamps transition timing, drops invalid optional values, and preserves custom easing curves', () => {
