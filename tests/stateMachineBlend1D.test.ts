@@ -436,7 +436,7 @@ describe('Native 1D Blend State', () => {
     expect(api.setParameter(machine.id, 'param-layer-weight', 10)).toBe(true);
     const fullWeightPose = style.transform;
 
-    expect(zeroWeightPose).toBeTruthy();
+    expect(zeroWeightPose).toBe('');
     expect(halfWeightPose).not.toBe(zeroWeightPose);
     expect(fullWeightPose).not.toBe(halfWeightPose);
     expect(fullWeightPose).not.toBe(zeroWeightPose);

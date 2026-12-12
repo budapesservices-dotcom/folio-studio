@@ -22,7 +22,7 @@ import {
   STATE_TRANSITION_INTERRUPTION_POLICIES,
   TRIGGER_CONDITION_OPERATORS,
 } from '../stateMachineModel';
-import { isAnimationStateMachineLayer, validateStateMachineLayerRigReferences } from './stateMachineLayer';
+import { hasValidStateMachineLayerWeightParameter, isAnimationStateMachineLayer, validateStateMachineLayerRigReferences } from './stateMachineLayer';
 import { isAnimationEasing } from './animation';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
@@ -362,15 +362,9 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     !validatePointConstraintList(value.followConstraints, STATE_MACHINE_LIMITS.MAX_FOLLOW_CONSTRAINTS_PER_MACHINE, 'follow')
   ) return false;
 
-  if (value.layer !== undefined) {
-    if (!isAnimationStateMachineLayer(value.layer)) return false;
-    if (value.layer.weightParameterId !== undefined) {
-      const weightParameter = paramById.get(value.layer.weightParameterId);
-      if (!weightParameter || (weightParameter.type !== 'boolean' && weightParameter.type !== 'number')) {
-        return false;
-      }
-    }
-  }
+  if (value.layer !== undefined && (
+    !isAnimationStateMachineLayer(value.layer) || !hasValidStateMachineLayerWeightParameter(value.layer, paramById)
+  )) return false;
 
   return true;
 }

@@ -1,4 +1,4 @@
-import type { RigDefinition, StateBlendMode, StateMachineLayerConfig } from '../types';
+import type { RigDefinition, StateBlendMode, StateMachineLayerConfig, StateMachineParameter } from '../types';
 import { STATE_BLEND_MODES, STATE_MACHINE_LIMITS } from '../stateMachineModel';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
@@ -54,6 +54,16 @@ export function isAnimationStateMachineLayer(value: unknown): value is StateMach
     }
   }
   return true;
+}
+
+export function hasValidStateMachineLayerWeightParameter(
+  layer: StateMachineLayerConfig | undefined,
+  parametersById: ReadonlyMap<string, StateMachineParameter>,
+): boolean {
+  const parameterId = layer?.weightParameterId;
+  if (!parameterId) return true;
+  const parameter = parametersById.get(parameterId);
+  return parameter?.type === 'boolean' || parameter?.type === 'number';
 }
 
 /** Ensures a layer's Bone Mask points only to rigs and bones owned by its document. */
