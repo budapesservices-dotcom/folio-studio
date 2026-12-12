@@ -2,6 +2,7 @@ import {
   STATE_MACHINE_EXIT_STATE_ID,
   type AnimationClip,
   type AnimationStateMachine,
+  type AnimationStateNode,
   type BonePose,
   type ComponentDefinition,
   type DesignNode,
@@ -220,6 +221,102 @@ function sampleClipVisualAndBonePoses(
   return { visualPoses, bonePoses };
 }
 
+function resolveStateBlendLoop(
+  stateNode: AnimationStateNode | undefined,
+  clipsById: ReadonlyMap<string, AnimationClip>,
+): boolean {
+  if (!stateNode) return false;
+  if (stateNode.playbackMode === 'loop') return true;
+  if (stateNode.playbackMode === 'once' || stateNode.playbackMode === 'hold') return false;
+  if (!stateNode.blend1D) {
+    return Boolean(stateNode.clipId && clipsById.get(stateNode.clipId)?.loop);
+  }
+  return stateNode.blend1D.entries.every((entry) => Boolean(clipsById.get(entry.clipId)?.loop));
+}
+
+function sampleStateVisualAndBonePoses(
+  stateNode: AnimationStateNode | undefined,
+  timeMs: number,
+  isLoop: boolean,
+  parameters: Readonly<Record<string, boolean | number>>,
+  machine: AnimationStateMachine,
+  clipsById: ReadonlyMap<string, AnimationClip>,
+  baseNodesById: ReadonlyMap<string, DesignNode>,
+): StateMachineFrozenPoseSnapshot {
+  if (!stateNode?.blend1D) {
+    const clip = stateNode?.clipId ? clipsById.get(stateNode.clipId) : undefined;
+    return sampleClipVisualAndBonePoses(clip, timeMs, isLoop);
+  }
+
+  const blend = stateNode.blend1D;
+  const parameter = machine.parameters.find((candidate) =>
+    candidate.id === blend.parameterId && candidate.type === 'number',
+  );
+  const rawValue = parameters[blend.parameterId];
+  const blendValue = typeof rawValue === 'number' && Number.isFinite(rawValue)
+    ? rawValue
+    : parameter && parameter.type === 'number' ? parameter.defaultValue : blend.entries[0].threshold;
+
+  const availableEntries = blend.entries.filter((entry) => clipsById.has(entry.clipId));
+  if (availableEntries.length === 0) return { visualPoses: {}, bonePoses: {} };
+  if (availableEntries.length === 1) {
+    const onlyClip = clipsById.get(availableEntries[0].clipId);
+    return sampleClipVisualAndBonePoses(onlyClip, timeMs, isLoop);
+  }
+
+  let durationMs = 1;
+  for (const entry of availableEntries) {
+    durationMs = Math.max(durationMs, clipsById.get(entry.clipId)?.durationMs ?? 0);
+  }
+  const normalizedTime = isLoop
+    ? ((timeMs % durationMs) + durationMs) % durationMs / durationMs
+    : Math.max(0, Math.min(1, timeMs / durationMs));
+
+  let lower = availableEntries[0];
+  let upper = availableEntries[availableEntries.length - 1];
+  let alpha = 0;
+  if (blendValue <= lower.threshold) {
+    upper = lower;
+  } else if (blendValue >= upper.threshold) {
+    lower = upper;
+  } else {
+    for (let i = 0; i < availableEntries.length - 1; i += 1) {
+      const candidateA = availableEntries[i];
+      const candidateB = availableEntries[i + 1];
+      if (blendValue >= candidateA.threshold && blendValue <= candidateB.threshold) {
+        lower = candidateA;
+        upper = candidateB;
+        alpha = (blendValue - candidateA.threshold) / (candidateB.threshold - candidateA.threshold);
+        break;
+      }
+    }
+  }
+
+  const clipA = clipsById.get(lower.clipId);
+  const clipB = clipsById.get(upper.clipId);
+  const snapshotA = sampleClipVisualAndBonePoses(
+    clipA,
+    normalizedTime * (clipA?.durationMs ?? durationMs),
+    isLoop,
+  );
+  if (lower.id === upper.id || !clipB) return snapshotA;
+
+  const snapshotB = sampleClipVisualAndBonePoses(
+    clipB,
+    normalizedTime * clipB.durationMs,
+    isLoop,
+  );
+  return {
+    visualPoses: blendVisualMotionPoses(
+      baseNodesById,
+      snapshotA.visualPoses,
+      snapshotB.visualPoses,
+      alpha,
+    ),
+    bonePoses: blendDocumentRigPoses(snapshotA.bonePoses, snapshotB.bonePoses, alpha),
+  };
+}
+
 function resolveCurrentRuntimePoses(
   machine: AnimationStateMachine,
   runtimeState: StateMachineRuntimeState,
@@ -229,9 +326,22 @@ function resolveCurrentRuntimePoses(
   const prepared = getPreparedStateMachine(machine);
 
   if (runtimeState.exited) {
-    if (runtimeState.exitBehaviorApplied === 'hold-last-pose' && runtimeState.exitHeldClipId) {
-      const heldClip = clipsById.get(runtimeState.exitHeldClipId);
-      return sampleClipVisualAndBonePoses(heldClip, runtimeState.exitHeldTimeMs, runtimeState.exitHeldLoop);
+    if (runtimeState.exitBehaviorApplied === 'hold-last-pose') {
+      if (runtimeState.exitHeldStateId) {
+        return sampleStateVisualAndBonePoses(
+          prepared.statesById.get(runtimeState.exitHeldStateId),
+          runtimeState.exitHeldTimeMs,
+          runtimeState.exitHeldLoop,
+          runtimeState.exitHeldParameters ?? runtimeState.parameters,
+          machine,
+          clipsById,
+          baseNodesById,
+        );
+      }
+      if (runtimeState.exitHeldClipId) {
+        const heldClip = clipsById.get(runtimeState.exitHeldClipId);
+        return sampleClipVisualAndBonePoses(heldClip, runtimeState.exitHeldTimeMs, runtimeState.exitHeldLoop);
+      }
     }
     return { visualPoses: {}, bonePoses: {} };
   }
@@ -267,11 +377,14 @@ function resolveCurrentRuntimePoses(
         fromSnapshot = { visualPoses: {}, bonePoses: {} };
       }
     } else {
-      const fromClip = transition.fromClipId ? clipsById.get(transition.fromClipId) : undefined;
-      fromSnapshot = sampleClipVisualAndBonePoses(
-        fromClip,
+      fromSnapshot = sampleStateVisualAndBonePoses(
+        prepared.statesById.get(transition.fromStateId),
         transition.fromStateTimeMs,
         transition.fromStateLoop,
+        runtimeState.parameters,
+        machine,
+        clipsById,
+        baseNodesById,
       );
     }
 
@@ -280,10 +393,14 @@ function resolveCurrentRuntimePoses(
         ? prepared.exitBehavior === 'reset-to-rest'
           ? { visualPoses: {}, bonePoses: {} }
           : fromSnapshot
-        : sampleClipVisualAndBonePoses(
-            transition.toClipId ? clipsById.get(transition.toClipId) : undefined,
+        : sampleStateVisualAndBonePoses(
+            prepared.statesById.get(transition.toStateId),
             transition.toStateTimeMs,
             transition.toStateLoop,
+            runtimeState.parameters,
+            machine,
+            clipsById,
+            baseNodesById,
           );
 
     return {
@@ -301,9 +418,16 @@ function resolveCurrentRuntimePoses(
     return { visualPoses: {}, bonePoses: {} };
   }
   const activeState = prepared.statesById.get(runtimeState.activeStateId);
-  const activeClip = activeState?.clipId ? clipsById.get(activeState.clipId) : undefined;
-  const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
-  return sampleClipVisualAndBonePoses(activeClip, runtimeState.activeStateTimeMs, effectiveLoop);
+  const effectiveLoop = resolveStateBlendLoop(activeState, clipsById);
+  return sampleStateVisualAndBonePoses(
+    activeState,
+    runtimeState.activeStateTimeMs,
+    effectiveLoop,
+    runtimeState.parameters,
+    machine,
+    clipsById,
+    baseNodesById,
+  );
 }
 
 function buildClipLookup(clips: readonly AnimationClip[] | undefined): Map<string, AnimationClip> {
