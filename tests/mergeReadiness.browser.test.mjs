@@ -2020,9 +2020,22 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       };
 
       const dragObjectToSnap = async (nodeId, worldDx, expectedGuideLabel) => {
-        // Start from an unselected object so its fixed-size resize handles do not cover
-        // the entire hit area at the test zoom. The real pointerdown selects the object
-        // and creates its move session in one normal Canvas interaction.
+        // Select through Layers before measuring the Canvas hit point. Selection can
+        // reflow the viewport; measuring only after that settles prevents the following
+        // pointerdown from mixing old screen coordinates with the new Canvas matrix.
+        await browser.evaluate(`(() => {
+          const row = Array.from(document.querySelectorAll('.layer-row'))
+            .find((item) => (item.getAttribute('title') || '').includes('(' + ${JSON.stringify(nodeId)} + ')'));
+          if (!row) throw new Error('Layer row not found for ' + ${JSON.stringify(nodeId)});
+          row.click();
+        })()`);
+        await waitUntil(
+          `Layer panel selected ${nodeId} before Canvas drag`,
+          () => browser.evaluate(`Array.from(document.querySelectorAll('.layer-row.selected'))
+            .some((row) => (row.getAttribute('title') || '').includes('(' + ${JSON.stringify(nodeId)} + ')'))`),
+          Boolean,
+          2500,
+        );
         let previousRect = null;
         let stableRectSamples = 0;
         const start = await waitUntil(
@@ -2125,9 +2138,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           Boolean,
           2500,
         );
-        // Selecting a nested layer can reflow/scroll the Canvas viewport. Keep the
-        // pointer anchored to the same document-space point after that reflow so a
-        // horizontal drag cannot become an accidental vertical world-space drag.
+        // The layer is already selected and the Canvas hit point was measured after
+        // selection settled. Reproject the anchor defensively in case the viewport still
+        // shifts during pointer capture, preserving the original document-space point.
         const pointerAnchor = await browser.evaluate(`((initial) => {
           const svg = document.querySelector('svg.artboard');
           const current = svg?.getScreenCTM();
