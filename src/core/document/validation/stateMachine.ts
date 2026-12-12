@@ -360,6 +360,37 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     !validatePointConstraintList(value.followConstraints, STATE_MACHINE_LIMITS.MAX_FOLLOW_CONSTRAINTS_PER_MACHINE, 'follow')
   ) return false;
 
+  if (value.layer !== undefined) {
+    if (!isRecord(value.layer)) return false;
+    const layer = value.layer;
+    if (layer.weight !== undefined && (!isFiniteNumber(layer.weight) || layer.weight < 0 || layer.weight > 1)) return false;
+    if (
+      layer.priority !== undefined &&
+      (!isFiniteNumber(layer.priority) || !Number.isSafeInteger(layer.priority) ||
+        layer.priority < STATE_MACHINE_LIMITS.MIN_PRIORITY || layer.priority > STATE_MACHINE_LIMITS.MAX_PRIORITY)
+    ) return false;
+    if (layer.blendMode !== undefined &&
+        (!isString(layer.blendMode) || !STATE_BLEND_MODES.has(layer.blendMode as StateBlendMode))) return false;
+    if (layer.boneMask !== undefined) {
+      if (!isRecord(layer.boneMask)) return false;
+      const rigIds = Object.keys(layer.boneMask);
+      if (rigIds.length > STATE_MACHINE_LIMITS.MAX_LAYER_MASK_RIGS) return false;
+      for (const rigId of rigIds) {
+        const boneIds = layer.boneMask[rigId];
+        if (
+          !isString(rigId) || rigId.trim().length === 0 || rigId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+          !Array.isArray(boneIds) || boneIds.length > STATE_MACHINE_LIMITS.MAX_LAYER_MASK_BONES_PER_RIG
+        ) return false;
+        const uniqueBoneIds = new Set<string>();
+        for (const boneId of boneIds) {
+          if (!isString(boneId) || boneId.trim().length === 0 || boneId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+              uniqueBoneIds.has(boneId)) return false;
+          uniqueBoneIds.add(boneId);
+        }
+      }
+    }
+  }
+
   return true;
 }
 
@@ -387,7 +418,7 @@ export function validateStateMachineScopeReferences(
   },
 ): string | null {
   const countByPage = new Map<string, number>();
-  const enabledByPage = new Set<string>();
+  const enabledLayerModeByPage = new Map<string, boolean>();
   const clipIdsByPage = new Map<string, Set<string>>();
 
   for (const clip of options.clips ?? []) {
@@ -416,10 +447,12 @@ export function validateStateMachineScopeReferences(
     countByPage.set(machine.pageId, pageCount);
 
     if (machine.enabled) {
-      if (enabledByPage.has(machine.pageId)) {
-        return `Owner "${machine.pageId}" in ${options.ownerLabel} cannot have more than one enabled state machine.`;
+      const alreadyEnabled = enabledLayerModeByPage.has(machine.pageId);
+      const allEnabledAreLayers = enabledLayerModeByPage.get(machine.pageId) === true;
+      if (alreadyEnabled && (!allEnabledAreLayers || machine.layer === undefined)) {
+        return `Owner "${machine.pageId}" in ${options.ownerLabel} can run multiple enabled state machines only when every machine is configured as an Animation Layer.`;
       }
-      enabledByPage.add(machine.pageId);
+      if (!alreadyEnabled) enabledLayerModeByPage.set(machine.pageId, machine.layer !== undefined);
     }
 
     const validClipIds = clipIdsByPage.get(machine.pageId);
