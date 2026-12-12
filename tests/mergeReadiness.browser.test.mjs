@@ -2065,6 +2065,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
               x: hitPoint?.x ?? centerX,
               y: hitPoint?.y ?? centerY,
               worldXToScreen: matrix.a,
+              screenMatrix: { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d, e: matrix.e, f: matrix.f },
               hitNodeId: hitPoint ? id : null,
               hitPoint,
               samplesChecked,
@@ -2091,7 +2092,6 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           },
           4000,
         );
-        const endX = start.x + worldDx * start.worldXToScreen;
         await browser.evaluate(`(() => {
           window.__folioDragEvents = [];
           const svg = document.querySelector('svg.artboard');
@@ -2125,12 +2125,45 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           Boolean,
           2500,
         );
+        // Selecting a nested layer can reflow/scroll the Canvas viewport. Keep the
+        // pointer anchored to the same document-space point after that reflow so a
+        // horizontal drag cannot become an accidental vertical world-space drag.
+        const pointerAnchor = await browser.evaluate(`((initial) => {
+          const svg = document.querySelector('svg.artboard');
+          const current = svg?.getScreenCTM();
+          if (!current) throw new Error('Canvas screen matrix unavailable after layer selection.');
+          const m = initial.screenMatrix;
+          const det = m.a * m.d - m.b * m.c;
+          if (Math.abs(det) < 1e-9) throw new Error('Initial Canvas screen matrix is singular.');
+          const px = initial.x - m.e;
+          const py = initial.y - m.f;
+          const world = {
+            x: (m.d * px - m.c * py) / det,
+            y: (-m.b * px + m.a * py) / det,
+          };
+          return {
+            x: current.a * world.x + current.c * world.y + current.e,
+            y: current.b * world.x + current.d * world.y + current.f,
+            worldXToScreen: current.a,
+            initialMatrix: m,
+            currentMatrix: { a: current.a, b: current.b, c: current.c, d: current.d, e: current.e, f: current.f },
+            worldPoint: world,
+          };
+        })(${JSON.stringify({x:start.x,y:start.y,screenMatrix:start.screenMatrix})})`);
+        await browser.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: pointerAnchor.x,
+          y: pointerAnchor.y,
+          button: 'left',
+          buttons: 1,
+        });
+        const endX = pointerAnchor.x + worldDx * pointerAnchor.worldXToScreen;
         for (let step = 1; step <= 6; step += 1) {
           const t = step / 6;
           await browser.send('Input.dispatchMouseEvent', {
             type: 'mouseMoved',
-            x: start.x + (endX - start.x) * t,
-            y: start.y,
+            x: pointerAnchor.x + (endX - pointerAnchor.x) * t,
+            y: pointerAnchor.y,
             button: 'left',
             buttons: 1,
           });
@@ -2365,6 +2398,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const pathPersistedScene = await readPersistedNodes();
         const pathDragDiagnostic = {
           original: { x: standardDragPath.x, y: standardDragPath.y, width: standardDragPath.width, height: standardDragPath.height },
+          beforeDrag: { x: pathSavedBefore?.x ?? null, y: pathSavedBefore?.y ?? null },
           saved: { x: pathSaved.x, y: pathSaved.y, width: pathSaved.width, height: pathSaved.height },
           guides: pathGuides,
           grid: pathPersistedScene.find((node) => node.id === pathGrid.id) ?? null,
