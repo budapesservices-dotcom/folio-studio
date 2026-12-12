@@ -1148,6 +1148,116 @@ describe('Native 2D Blend Space', () => {
     expect(style.transform).toContain('translate(25px, 0px)');
   });
 
+  it('exports Aim and Follow constraints with the same bone rotation as the native evaluator', () => {
+    const fixture = createBlendFixture();
+    for (const scenario of [
+      { kind: 'aim' as const, id: 'aim-root', name: 'Root Aim', targetX: 0, targetY: 80 },
+      { kind: 'follow' as const, id: 'follow-root', name: 'Root Follow', targetX: 0, targetY: 60 },
+    ]) {
+      const rigDraft: RigDefinition = {
+        id: `rig-${scenario.kind}-export`,
+        name: `${scenario.kind} export rig`,
+        schemaVersion: 1,
+        rootBoneId: 'bone-root',
+        rootAnchor: { x: 0, y: 0, pinned: true },
+        bones: [{
+          id: 'bone-root',
+          name: 'Root',
+          parentBoneId: null,
+          attachRatio: 1,
+          joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+          capabilities: { rigid: true },
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 60, scaleX: 1, scaleY: 1 },
+        }],
+        bindings: [],
+      };
+      const rig: RigDefinition = {
+        ...rigDraft,
+        bindings: [createRigidBoneBinding(rigDraft, 'bone-root', fixture.node)],
+      };
+      const document = { ...fixture.document, rigs: [rig] };
+      const page = { ...fixture.page, document };
+      const common = {
+        id: scenario.id,
+        name: scenario.name,
+        rigId: rig.id,
+        boneId: 'bone-root',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        weight: 1,
+      };
+      const machine: AnimationStateMachine = {
+        ...fixture.machine,
+        parameters: [
+          ...fixture.machine.parameters,
+          { id: 'point-target-x', name: 'Point Target X', type: 'number', defaultValue: scenario.targetX },
+          { id: 'point-target-y', name: 'Point Target Y', type: 'number', defaultValue: scenario.targetY },
+        ],
+        ...(scenario.kind === 'aim'
+          ? { aimConstraints: [{ ...common, offsetDeg: 0 }] }
+          : { followConstraints: [{ ...common, maxIterations: 64, tolerancePx: 0.1, damping: 1 }] }),
+      };
+      const project = {
+        ...fixture.project,
+        pages: fixture.project.pages.map((candidate) => candidate.id === page.id ? page : candidate),
+        stateMachines: [machine],
+      };
+      const runtime = {
+        ...createStateMachineRuntimeState(machine),
+        parameters: {
+          'param-speed': 5,
+          'point-target-x': scenario.targetX,
+          'point-target-y': scenario.targetY,
+        },
+      };
+      const native = evaluateStateMachineOnDocument(document, fixture.project.animations, machine, runtime, 0);
+      const nativeWorldRotation = native.rigs.resultsByRigId[rig.id]?.bonesById['bone-root']?.worldRotationDeg;
+      expect(nativeWorldRotation).toBeDefined();
+      expect(nativeWorldRotation).toBeCloseTo(90, 1);
+
+      const payload = compilePageStateMachinesPayload(project, page);
+      expect(scenario.kind === 'aim' ? payload[0]?.aimConstraints : payload[0]?.followConstraints).toHaveLength(1);
+      const script = buildLivePreviewStateMachineScript(project, page);
+      expect(script).toContain('applyMachineRigConstraints');
+      expect(buildReactStateMachineHookSource()).toContain('applyMachineRigConstraints');
+
+      const style: Record<string, string> = {};
+      const element = {
+        style,
+        getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+        querySelector: () => null,
+      };
+      const mockDocument = {
+        documentElement: { style: {}, setAttribute: () => undefined },
+        readyState: 'complete',
+        querySelector: () => null,
+        querySelectorAll: () => [element],
+      };
+      const mockWindow: Record<string, unknown> = {
+        document: mockDocument,
+        parent: { postMessage: () => undefined },
+        matchMedia: () => ({ matches: true }),
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      };
+      mockWindow.window = mockWindow;
+      if (!script) throw new Error('Expected an exported Aim/Follow State Machine runtime.');
+      new Function('window', 'document', script)(mockWindow, mockDocument);
+      const api = mockWindow.__FOLIO_SM__ as {
+        setParameter: (machineId: string, parameterId: string, value: number) => boolean;
+      };
+      expect(api.setParameter(machine.id, 'point-target-x', scenario.targetX)).toBe(true);
+      expect(api.setParameter(machine.id, 'point-target-y', scenario.targetY)).toBe(true);
+      const exportedRotation = /rotate\(([-\d.]+)deg\)/.exec(style.transform);
+      expect(exportedRotation).not.toBeNull();
+      if (!exportedRotation || nativeWorldRotation === undefined) {
+        throw new Error(`Expected an exported ${scenario.kind} rotation.`);
+      }
+      expect(Number(exportedRotation[1])).toBeCloseTo(nativeWorldRotation, 1);
+    }
+  });
+
   it('fits 2D point coordinates when parameter ranges change and downgrades safely when an axis is removed', () => {
     const fixture = createBlend2DFixture();
     const resized = updateParameterInMachine(fixture.machine, 'param-speed', { min: 2, max: 8 });
