@@ -889,7 +889,7 @@ describe('Native 2D Blend Space', () => {
     for (let tick = 0; tick < 10; tick += 1) api.step(100);
     expect(api.getSnapshots()[0]?.activeStateTimeMs).toBe(1000);
 
-    const translate = /translate\\(([-\\d.]+)px/.exec(style.transform);
+    const translate = /translate\(([-\d.]+)px/.exec(style.transform);
     expect(translate).not.toBeNull();
     if (!translate || expectedX === undefined) throw new Error('Expected a finite in-between 2D pose.');
     const exportedX = fixture.node.x + Number(translate[1]);
