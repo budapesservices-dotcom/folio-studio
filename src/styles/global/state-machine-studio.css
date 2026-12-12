@@ -856,6 +856,38 @@
   border-top: 1px solid rgba(148, 163, 184, 0.12);
 }
 
+.sm-field-hint {
+  display: block;
+  color: #94a3b8;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.sm-blend-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sm-blend-entries-header,
+.sm-blend-entry {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 5px;
+}
+
+.sm-blend-entries-header {
+  color: #94a3b8;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sm-blend-entry .sm-select {
+  min-width: 0;
+}
+
 .sm-events-block {
   display: flex;
   flex-direction: column;
@@ -979,4 +1011,9 @@
   background: #fef3c7;
   border-color: rgba(217, 119, 6, 0.45);
   color: #92400e;
+}
+
+[data-studio-theme="light"] .sm-field-hint,
+[data-studio-theme="light"] .sm-blend-entries-header {
+  color: #64748b;
 }
