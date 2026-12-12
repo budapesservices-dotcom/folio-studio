@@ -76,6 +76,8 @@ export interface LayersPanelProps {
   onSelectAllLayers?: () => void;
   onQuickAddLayer?: (kind: 'rect' | 'ellipse' | 'triangle' | 'text' | 'frame') => void;
   rigPanel?: LayersPanelRigTabConfig;
+  nodeLogicSidebarActive?: boolean;
+  nodeLogicSidebarPortalRef?: RefObject<HTMLDivElement>;
 }
 
 interface LayersPanelInnerProps {
@@ -109,6 +111,8 @@ interface LayersPanelInnerProps {
   hasSelectAllLayers: boolean;
   hasQuickAddLayer: boolean;
   rigPanel?: LayersPanelRigTabConfig;
+  nodeLogicSidebarActive: boolean;
+  nodeLogicSidebarPortalRef?: RefObject<HTMLDivElement>;
   propsRef: { current: LayersPanelProps };
 }
 
@@ -154,6 +158,8 @@ const LayersPanelInner = memo(function LayersPanelInner({
   hasSelectAllLayers,
   hasQuickAddLayer,
   rigPanel,
+  nodeLogicSidebarActive,
+  nodeLogicSidebarPortalRef,
   propsRef,
 }: LayersPanelInnerProps) {
   const onSearchQueryChange = hasSearchQueryChange
@@ -337,7 +343,7 @@ const LayersPanelInner = memo(function LayersPanelInner({
 
   return (
     <aside
-      class={`layers-panel ${visible ? '' : 'is-hidden'}${activeEditorId === 'component' ? ' is-component-context' : ''}`}
+      class={`layers-panel ${visible ? '' : 'is-hidden'}${activeEditorId === 'component' ? ' is-component-context' : ''}${nodeLogicSidebarActive ? ' is-node-logic-sidebar' : ''}`}
       onMouseEnter={onHoverHint}
     >
       <div
@@ -356,6 +362,11 @@ const LayersPanelInner = memo(function LayersPanelInner({
         onMouseDown={(event) => onStartResize('layers', event)}
         onDblClick={(event) => onResizeDoubleClick('layers', event)}
         onKeyDown={(event) => onResizeKeyDown('layers', event)}
+      />
+      <div
+        ref={nodeLogicSidebarPortalRef}
+        class={`node-logic-left-sidebar-portal-host${nodeLogicSidebarActive ? '' : ' is-inactive'}`}
+        data-testid="node-logic-left-sidebar-host"
       />
       <div class="panel-heading">
         <h2>Layers</h2>
@@ -893,7 +904,9 @@ const LayersPanelInner = memo(function LayersPanelInner({
   prev.hasPasteLayers === next.hasPasteLayers &&
   prev.hasSelectAllLayers === next.hasSelectAllLayers &&
   prev.hasQuickAddLayer === next.hasQuickAddLayer &&
-  prev.rigPanel === next.rigPanel
+  prev.rigPanel === next.rigPanel &&
+  prev.nodeLogicSidebarActive === next.nodeLogicSidebarActive &&
+  prev.nodeLogicSidebarPortalRef === next.nodeLogicSidebarPortalRef
 ));
 
 export function LayersPanel(props: LayersPanelProps) {
@@ -931,6 +944,8 @@ export function LayersPanel(props: LayersPanelProps) {
       hasSelectAllLayers={Boolean(props.onSelectAllLayers)}
       hasQuickAddLayer={Boolean(props.onQuickAddLayer)}
       rigPanel={props.rigPanel}
+      nodeLogicSidebarActive={props.nodeLogicSidebarActive ?? false}
+      nodeLogicSidebarPortalRef={props.nodeLogicSidebarPortalRef}
       propsRef={propsRef}
     />
   );
