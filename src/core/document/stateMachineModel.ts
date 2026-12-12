@@ -356,11 +356,24 @@ function recoverStateMachineList(
   }
 
   let changed = false;
+  const candidateMachines = rawList.slice(0, STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER);
+  if (candidateMachines.length !== rawList.length) {
+    changed = true;
+    report.recovered = true;
+    report.droppedMachineCount += rawList.length - candidateMachines.length;
+    report.notices.push({
+      severity: 'warning',
+      code: 'state-machine-dropped-malformed',
+      scope,
+      ownerId,
+      message: `Dropped ${rawList.length - candidateMachines.length} excess state machine entries in ${scope} "${ownerId}".`,
+    });
+  }
   const seenMachineIds = new Set<string>();
   const enabledOwnerKeys = new Set<string>();
   const recoveredMachines: AnimationStateMachine[] = [];
 
-  for (const rawMachine of rawList) {
+  for (const rawMachine of candidateMachines) {
     if (!isRecord(rawMachine)) {
       changed = true;
       report.recovered = true;
@@ -452,7 +465,12 @@ function recoverStateMachineList(
       continue;
     }
 
-    const rawStates = Array.isArray(rawMachine.states) ? rawMachine.states : [];
+    const allRawStates = Array.isArray(rawMachine.states) ? rawMachine.states : [];
+    const rawStates = allRawStates.slice(0, STATE_MACHINE_LIMITS.MAX_STATES_PER_MACHINE);
+    if (rawStates.length !== allRawStates.length) {
+      machineMutated = true;
+      report.recovered = true;
+    }
     const validClipIds = validClipIdsByPage.get(pageId) ?? new Set<string>();
     const seenStateIds = new Set<string>();
     const recoveredStates: AnimationStateNode[] = [];
@@ -703,7 +721,12 @@ function recoverStateMachineList(
     }
 
     // Recover parameters
-    const rawParams = Array.isArray(rawMachine.parameters) ? rawMachine.parameters : [];
+    const allRawParams = Array.isArray(rawMachine.parameters) ? rawMachine.parameters : [];
+    const rawParams = allRawParams.slice(0, STATE_MACHINE_LIMITS.MAX_PARAMETERS_PER_MACHINE);
+    if (rawParams.length !== allRawParams.length) {
+      machineMutated = true;
+      report.recovered = true;
+    }
     if (!Array.isArray(rawMachine.parameters)) {
       machineMutated = true;
       report.recovered = true;
@@ -1120,7 +1143,13 @@ function recoverStateMachineList(
     }
 
     // Recover transitions
-    const rawTransitions = Array.isArray(rawMachine.transitions) ? rawMachine.transitions : [];
+    const allRawTransitions = Array.isArray(rawMachine.transitions) ? rawMachine.transitions : [];
+    const rawTransitions = allRawTransitions.slice(0, STATE_MACHINE_LIMITS.MAX_TRANSITIONS_PER_MACHINE);
+    if (rawTransitions.length !== allRawTransitions.length) {
+      machineMutated = true;
+      report.recovered = true;
+      report.droppedTransitionCount += allRawTransitions.length - rawTransitions.length;
+    }
     if (!Array.isArray(rawMachine.transitions)) {
       machineMutated = true;
       report.recovered = true;
@@ -1157,10 +1186,20 @@ function recoverStateMachineList(
         continue;
       }
 
-      const rawConds = Array.isArray(rawTr.conditions) ? rawTr.conditions : [];
+      const allRawConds = Array.isArray(rawTr.conditions) ? rawTr.conditions : [];
+      const rawConds = allRawConds.slice(0, STATE_MACHINE_LIMITS.MAX_CONDITIONS_PER_TRANSITION);
       const seenCondIds = new Set<string>();
       const validConds: StateTransitionCondition[] = [];
       let condDropped = rawTr.conditions !== undefined && !Array.isArray(rawTr.conditions);
+      if (rawConds.length !== allRawConds.length) {
+        condDropped = true;
+        machineMutated = true;
+        report.recovered = true;
+      }
+      if (rawTr.conditions === undefined) {
+        machineMutated = true;
+        report.recovered = true;
+      }
       for (const rawCond of rawConds) {
         if (!isRecord(rawCond)) {
           condDropped = true;
