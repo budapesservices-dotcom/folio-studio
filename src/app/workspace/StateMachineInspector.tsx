@@ -736,6 +736,46 @@ export function StateMachineInspector({
                 </select>
                 <span class="sm-field-hint">Boolean maps Off/On to 0/100%. Number maps its Min–Max range to 0–100% (default 0–1).</span>
               </label>
+              {machine.layer.weightParameterId && (
+                <>
+                  <label class="sm-field">
+                    <span class="sm-field-label">Weight Transition Duration (ms)</span>
+                    <input
+                      type="number"
+                      class="sm-input"
+                      aria-label="Animation layer weight transition duration"
+                      data-testid="sm-layer-weight-transition-ms"
+                      min="0"
+                      max="10000"
+                      step="10"
+                      value={machine.layer.weightTransitionMs ?? 180}
+                      onChange={(e) => {
+                        const value = Number.parseInt(e.currentTarget.value, 10);
+                        if (!Number.isFinite(value)) return;
+                        const layer = { ...machine.layer!, weightTransitionMs: Math.max(0, Math.min(10000, value)) };
+                        onUpdateMachine(updateMachineMeta(machine, { layer }), 'Update Animation Layer weight transition duration', `sm-layer-weight-transition:${machine.id}`);
+                      }}
+                    />
+                  </label>
+                  <label class="sm-field">
+                    <span class="sm-field-label">Weight Transition Easing</span>
+                    <select
+                      class="sm-select"
+                      aria-label="Animation layer weight transition easing"
+                      data-testid="sm-layer-weight-easing"
+                      value={machine.layer.weightEasing ?? 'ease-in-out'}
+                      onChange={(e) => {
+                        const layer = { ...machine.layer!, weightEasing: e.currentTarget.value as AnimationEasing };
+                        onUpdateMachine(updateMachineMeta(machine, { layer }), 'Update Animation Layer weight transition easing');
+                      }}
+                    >
+                      {EASING_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
               <label class="sm-field">
                 <span class="sm-field-label">Layer Priority</span>
                 <input

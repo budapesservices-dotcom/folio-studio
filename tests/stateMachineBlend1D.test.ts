@@ -346,7 +346,7 @@ describe('Native 1D Blend State', () => {
     const fixture = createBlendFixture();
     const numberMachine: AnimationStateMachine = {
       ...fixture.machine,
-      layer: { weight: 0.8, weightParameterId: 'param-speed' },
+      layer: { weight: 0.8, weightParameterId: 'param-speed', weightTransitionMs: 0 },
     };
     const numberResult = evaluateStateMachineOnDocument(
       fixture.document,
@@ -364,7 +364,7 @@ describe('Native 1D Blend State', () => {
         ...fixture.machine.parameters,
         { id: 'param-enabled', name: 'Layer Enabled', type: 'boolean', defaultValue: false },
       ],
-      layer: { weight: 0.8, weightParameterId: 'param-enabled' },
+      layer: { weight: 0.8, weightParameterId: 'param-enabled', weightTransitionMs: 0 },
     };
     const disabled = evaluateStateMachineOnDocument(
       fixture.document,
@@ -393,7 +393,7 @@ describe('Native 1D Blend State', () => {
         ...fixture.machine.parameters,
         { id: 'param-layer-weight', name: 'Layer Weight', type: 'number', defaultValue: 10, min: 0, max: 10 },
       ],
-      layer: { weight: 1, weightParameterId: 'param-layer-weight' },
+      layer: { weight: 1, weightParameterId: 'param-layer-weight', weightTransitionMs: 0 },
     };
     const project = { ...fixture.project, stateMachines: [machine] };
     const compiled = compilePageStateMachinesPayload(project, fixture.page);
@@ -440,6 +440,110 @@ describe('Native 1D Blend State', () => {
     expect(halfWeightPose).not.toBe(zeroWeightPose);
     expect(fullWeightPose).not.toBe(halfWeightPose);
     expect(fullWeightPose).not.toBe(zeroWeightPose);
+  });
+
+  it('smooths native Animation Layer weights and retargets from the current influence', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      layer: { weight: 0.8, weightParameterId: 'param-speed', weightTransitionMs: 400, weightEasing: 'linear' },
+    };
+    const initial = createStateMachineRuntimeState(machine);
+    expect(initial.layerWeight).toBeCloseTo(0.4, 5);
+
+    const started = stepStateMachine(machine, initial, [fixture.slow, fixture.fast], 0, {
+      parameters: { 'param-speed': 10 },
+    }).nextState;
+    expect(started.layerWeight).toBeCloseTo(0.4, 5);
+    expect(started.activeLayerWeightTransition?.toWeight).toBeCloseTo(0.8, 5);
+
+    const halfway = stepStateMachine(machine, started, [fixture.slow, fixture.fast], 200).nextState;
+    expect(halfway.layerWeight).toBeCloseTo(0.6, 5);
+
+    const retargeted = stepStateMachine(machine, halfway, [fixture.slow, fixture.fast], 0, {
+      parameters: { 'param-speed': 0 },
+    }).nextState;
+    expect(retargeted.layerWeight).toBeCloseTo(0.6, 5);
+    expect(retargeted.activeLayerWeightTransition?.fromWeight).toBeCloseTo(0.6, 5);
+    expect(retargeted.activeLayerWeightTransition?.toWeight).toBeCloseTo(0, 5);
+
+    const retargetHalfway = stepStateMachine(machine, retargeted, [fixture.slow, fixture.fast], 200).nextState;
+    expect(retargetHalfway.layerWeight).toBeCloseTo(0.3, 5);
+    const completed = stepStateMachine(machine, retargetHalfway, [fixture.slow, fixture.fast], 200).nextState;
+    expect(completed.layerWeight).toBe(0);
+    expect(completed.activeLayerWeightTransition).toBeNull();
+  });
+
+  it('smooths exported Live Preview layer weight and preserves continuity when retargeted', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'param-layer-weight', name: 'Layer Weight', type: 'number', defaultValue: 10, min: 0, max: 10 },
+      ],
+      layer: {
+        weight: 1,
+        weightParameterId: 'param-layer-weight',
+        weightTransitionMs: 400,
+        weightEasing: 'linear',
+      },
+    };
+    const project = { ...fixture.project, stateMachines: [machine] };
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: false }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    const script = buildLivePreviewStateMachineScript(project, fixture.page);
+    if (!script) throw new Error('Expected a smoothed Animation Layer runtime.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
+      step: (dtMs: number) => boolean;
+      getSnapshots: () => Array<{ layerWeight: number; layerWeightTarget: number; layerWeightTransitionProgress: number | null }>;
+    };
+
+    api.step(100);
+    const fullWeightPose = style.transform;
+    expect(api.setParameter(machine.id, 'param-layer-weight', 0)).toBe(true);
+    expect(style.transform).toBe(fullWeightPose);
+    api.step(100);
+    const threeQuarterPose = style.transform;
+    expect(api.getSnapshots()[0]?.layerWeight).toBeCloseTo(0.75, 3);
+    expect(threeQuarterPose).not.toBe(fullWeightPose);
+
+    api.step(100);
+    const halfwayPose = style.transform;
+    expect(api.getSnapshots()[0]?.layerWeight).toBeCloseTo(0.5, 3);
+    expect(halfwayPose).not.toBe(threeQuarterPose);
+
+    expect(api.setParameter(machine.id, 'param-layer-weight', 10)).toBe(true);
+    expect(style.transform).toBe(halfwayPose);
+    expect(api.getSnapshots()[0]?.layerWeightTransitionProgress).toBe(0);
+    api.step(100);
+    expect(api.getSnapshots()[0]?.layerWeight).toBeCloseTo(0.625, 3);
+    api.step(100);
+    expect(api.getSnapshots()[0]?.layerWeight).toBeCloseTo(0.75, 3);
+    api.step(100);
+    api.step(100);
+    expect(api.getSnapshots()[0]?.layerWeight).toBeCloseTo(1, 3);
+    expect(buildReactStateMachineHookSource()).toContain('stepInstanceLayerWeight');
   });
 
   it('keeps Page Animation Layer masks valid when a rig bone or rig is deleted', () => {

@@ -998,7 +998,7 @@ export function evaluateStateMachineOnDocument(
     nextState.parameters,
   );
 
-  const layerWeight = resolveStateMachineLayerWeight(machine, nextState.parameters);
+  const layerWeight = nextState.layerWeight ?? resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
   const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
   const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
@@ -1152,7 +1152,7 @@ export function evaluateStateMachineOnComponentInstance(
     nextState.parameters,
   );
 
-  const layerWeight = resolveStateMachineLayerWeight(machine, nextState.parameters);
+  const layerWeight = nextState.layerWeight ?? resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
   const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
   const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];

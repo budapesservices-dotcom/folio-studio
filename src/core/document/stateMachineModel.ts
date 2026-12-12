@@ -498,6 +498,24 @@ function recoverStateMachineList(
           report.recovered = true;
         }
       }
+      if (layer.weightTransitionMs !== undefined) {
+        if (typeof layer.weightTransitionMs === 'number' && Number.isSafeInteger(layer.weightTransitionMs)) {
+          nextLayer.weightTransitionMs = Math.max(0, Math.min(STATE_MACHINE_LIMITS.MAX_DURATION_MS, layer.weightTransitionMs));
+          if (nextLayer.weightTransitionMs !== layer.weightTransitionMs) {
+            machineMutated = true;
+            report.recovered = true;
+          }
+        } else {
+          machineMutated = true;
+          report.recovered = true;
+        }
+      }
+      if (isAnimationEasing(layer.weightEasing)) {
+        nextLayer.weightEasing = layer.weightEasing;
+      } else if (layer.weightEasing !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
+      }
       if (layer.boneMask !== undefined) {
         if (isRecord(layer.boneMask)) {
           const masks: Record<string, string[]> = {};

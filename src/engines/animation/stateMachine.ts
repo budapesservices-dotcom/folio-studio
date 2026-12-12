@@ -111,6 +111,14 @@ export interface ActiveStateTransition {
   readonly alpha: number;
 }
 
+export interface ActiveLayerWeightTransition {
+  readonly fromWeight: number;
+  readonly toWeight: number;
+  readonly elapsedMs: number;
+  readonly durationMs: number;
+  readonly easing: AnimationEasing;
+}
+
 export interface StateMachineRuntimeState {
   readonly machineId: string;
   readonly activeStateId: string | null;
@@ -126,6 +134,10 @@ export interface StateMachineRuntimeState {
   readonly activeTransition: ActiveStateTransition | null;
   /** Current boolean/number parameter values keyed by `StateMachineParameter.id`. */
   readonly parameters: Readonly<Record<string, boolean | number>>;
+  /** Current rendered Animation Layer influence in [0, 1]. */
+  readonly layerWeight?: number;
+  /** In-flight smoothing from the current influence to the latest parameter target. */
+  readonly activeLayerWeightTransition?: ActiveLayerWeightTransition | null;
   /** Queued trigger parameter IDs active for the next tick. */
   readonly pendingTriggers: readonly string[];
   readonly tickCount: number;
@@ -346,6 +358,70 @@ function buildInitialParameters(
   return params;
 }
 
+function resolveLayerWeightTarget(
+  machine: AnimationStateMachine,
+  parameters: Readonly<Record<string, boolean | number>>,
+): number {
+  const baseWeight = Math.min(1, Math.max(0, machine.layer?.weight ?? 1));
+  const parameterId = machine.layer?.weightParameterId;
+  if (!parameterId) return baseWeight;
+
+  const parameter = machine.parameters.find((candidate) => candidate.id === parameterId);
+  if (!parameter) return baseWeight;
+  const rawValue = parameters[parameterId];
+  if (parameter.type === 'boolean') {
+    const booleanValue = typeof rawValue === 'boolean' ? rawValue : parameter.defaultValue;
+    return baseWeight * (booleanValue ? 1 : 0);
+  }
+  if (parameter.type !== 'number') return baseWeight;
+
+  const value = typeof rawValue === 'number' && Number.isFinite(rawValue)
+    ? rawValue
+    : parameter.defaultValue;
+  const min = parameter.min ?? 0;
+  const max = parameter.max ?? 1;
+  const normalized = max > min ? (value - min) / (max - min) : (value >= max ? 1 : 0);
+  return baseWeight * Math.min(1, Math.max(0, normalized));
+}
+
+function advanceLayerWeight(
+  machine: AnimationStateMachine,
+  previousState: StateMachineRuntimeState,
+  parameters: Readonly<Record<string, boolean | number>>,
+  dtMs: number,
+): Pick<StateMachineRuntimeState, 'layerWeight' | 'activeLayerWeightTransition'> {
+  const targetWeight = resolveLayerWeightTarget(machine, parameters);
+  const previousTarget = resolveLayerWeightTarget(machine, previousState.parameters);
+  let currentWeight = typeof previousState.layerWeight === 'number' && Number.isFinite(previousState.layerWeight)
+    ? Math.min(1, Math.max(0, previousState.layerWeight))
+    : previousTarget;
+  const layer = machine.layer;
+  const durationMs = layer?.weightParameterId
+    ? Math.min(STATE_MACHINE_LIMITS.MAX_DURATION_MS, Math.max(0, layer.weightTransitionMs ?? 180))
+    : 0;
+  const easing = layer?.weightEasing ?? 'ease-in-out';
+  let active = previousState.activeLayerWeightTransition ?? null;
+
+  if (durationMs <= 0) return { layerWeight: targetWeight, activeLayerWeightTransition: null };
+  if (Math.abs(targetWeight - currentWeight) <= 1e-6) {
+    return { layerWeight: targetWeight, activeLayerWeightTransition: null };
+  }
+  if (
+    !active ||
+    Math.abs(active.toWeight - targetWeight) > 1e-6 ||
+    active.durationMs !== durationMs ||
+    active.easing !== easing
+  ) {
+    active = { fromWeight: currentWeight, toWeight: targetWeight, elapsedMs: 0, durationMs, easing };
+  }
+
+  const elapsedMs = Math.min(durationMs, active.elapsedMs + dtMs);
+  const easedProgress = evaluateEasing(active.easing, durationMs > 0 ? elapsedMs / durationMs : 1);
+  currentWeight = Math.min(1, Math.max(0, active.fromWeight + (active.toWeight - active.fromWeight) * easedProgress));
+  if (elapsedMs >= durationMs) return { layerWeight: targetWeight, activeLayerWeightTransition: null };
+  return { layerWeight: currentWeight, activeLayerWeightTransition: { ...active, elapsedMs } };
+}
+
 /**
  * Creates a fresh deterministic runtime state for an `AnimationStateMachine` at `t = 0`.
  */
@@ -367,6 +443,7 @@ export function createStateMachineRuntimeState(
     });
   }
   const parameters = buildInitialParameters(prepared, initialParameters, warnings);
+  const layerWeight = resolveLayerWeightTarget(machine, parameters);
   return {
     machineId: machine.id,
     activeStateId: prepared.validDefaultStateId,
@@ -380,6 +457,8 @@ export function createStateMachineRuntimeState(
     exitHeldParameters: null,
     activeTransition: null,
     parameters,
+    layerWeight,
+    activeLayerWeightTransition: null,
     pendingTriggers: [],
     tickCount: 0,
     recoveryWarnings: warnings,
@@ -750,6 +829,8 @@ export function stepStateMachine(
     }
   }
 
+  const layerWeightState = advanceLayerWeight(machine, state, nextParams, safeDtMs);
+
   const pendingTriggers = new Set<string>(state.pendingTriggers);
   if (inputs?.triggers) {
     for (let i = 0; i < inputs.triggers.length; i += 1) {
@@ -780,6 +861,7 @@ export function stepStateMachine(
         exitHeldParameters: null,
         activeTransition: null,
         parameters: nextParams,
+        ...layerWeightState,
         pendingTriggers: [],
         tickCount: state.tickCount + 1,
         recoveryWarnings: warnings,
@@ -796,6 +878,7 @@ export function stepStateMachine(
         ...state,
         machineId: machine.id,
         parameters: nextParams,
+        ...layerWeightState,
         pendingTriggers: [],
         tickCount: state.tickCount + 1,
         recoveryWarnings: warnings,
@@ -1235,6 +1318,7 @@ export function stepStateMachine(
       exitHeldParameters,
       activeTransition,
       parameters: nextParams,
+      ...layerWeightState,
       pendingTriggers: [],
       tickCount: state.tickCount + 1,
       recoveryWarnings: warnings,

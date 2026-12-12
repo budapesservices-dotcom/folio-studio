@@ -1,6 +1,7 @@
 import type { RigDefinition, StateBlendMode, StateMachineLayerConfig, StateMachineParameter } from '../types';
 import { STATE_BLEND_MODES, STATE_MACHINE_LIMITS } from '../stateMachineModel';
 import { isFiniteNumber, isRecord, isString } from './primitives';
+import { isAnimationEasing } from './animation';
 
 /** Validates optional State Machine Animation Layer settings without coupling them to UI code. */
 export function isAnimationStateMachineLayer(value: unknown): value is StateMachineLayerConfig {
@@ -16,6 +17,14 @@ export function isAnimationStateMachineLayer(value: unknown): value is StateMach
   ) {
     return false;
   }
+  if (
+    layer.weightTransitionMs !== undefined &&
+    (!isFiniteNumber(layer.weightTransitionMs) || !Number.isSafeInteger(layer.weightTransitionMs) ||
+      layer.weightTransitionMs < 0 || layer.weightTransitionMs > STATE_MACHINE_LIMITS.MAX_DURATION_MS)
+  ) {
+    return false;
+  }
+  if (layer.weightEasing !== undefined && !isAnimationEasing(layer.weightEasing)) return false;
   if (
     layer.priority !== undefined &&
     (!isFiniteNumber(layer.priority) || !Number.isSafeInteger(layer.priority) ||

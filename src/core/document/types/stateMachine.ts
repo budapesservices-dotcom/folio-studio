@@ -67,6 +67,10 @@ export interface StateMachineLayerConfig {
   weight?: number;
   /** Optional Boolean/Number parameter that scales the base weight at runtime. */
   weightParameterId?: string;
+  /** Smoothing duration for parameter-driven weight changes. Defaults to 180ms; 0 disables smoothing. */
+  weightTransitionMs?: number;
+  /** Easing curve for parameter-driven weight changes. Defaults to ease-in-out. */
+  weightEasing?: AnimationEasing;
   /** Lower priorities compose first; higher priorities are applied on top. */
   priority?: number;
   /** Optional machine-wide blend mode overriding each state's blend mode. */
