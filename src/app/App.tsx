@@ -73,6 +73,8 @@ export function App() {
     [],
   );
   const appShellRef = useRef<HTMLDivElement | null>(null);
+  const nodeLogicLeftSidebarPortalRef = useRef<HTMLDivElement>(null);
+  const nodeLogicRightSidebarPortalRef = useRef<HTMLDivElement>(null);
   const selectionSourceRef = useRef<'layers' | 'canvas'>('canvas');
   const clipboardRef = useRef<StudioClipboardPayload | null>(null);
   const setProjectNameEditingRef = useRef<(editing: boolean) => void>(() => {});
@@ -830,6 +832,8 @@ export function App() {
         width={panelResize.panelWidths.layers}
         isResizing={panelResize.resizingPanel === 'layers'}
         resizeHandleRef={panelResize.layersResizeHandleRef}
+        nodeLogicSidebarActive={windows.activeSidebarTab === 'node-logic'}
+        nodeLogicSidebarPortalRef={nodeLogicLeftSidebarPortalRef}
         activeEditorId={activeEditorId}
         focusedPageId={focusedPage?.id ?? undefined}
         layerContextLabel={layerContextLabel}
@@ -1039,6 +1043,8 @@ export function App() {
         componentCanRedo={componentState.future.length > 0}
         componentCanvasVisible={componentCanvasVisible}
         nodeLogicVisible={nodeLogicVisible}
+        nodeLogicLeftSidebarPortalRef={nodeLogicLeftSidebarPortalRef}
+        nodeLogicRightSidebarPortalRef={nodeLogicRightSidebarPortalRef}
         animationWorkspaceVisible={animationWorkspaceVisible}
         pendingOpenComponentName={pendingOpenComponentName}
         mainCommandClient={mainCommandClient}
@@ -1088,6 +1094,7 @@ export function App() {
         focusedCommandClient={focusedCommandClient}
         windows={windows}
         panelResize={panelResize}
+        nodeLogicSidebarPortalRef={nodeLogicRightSidebarPortalRef}
         designSystem={designSystem}
         selectionActions={selectionActions}
         pageActions={pageActions}
