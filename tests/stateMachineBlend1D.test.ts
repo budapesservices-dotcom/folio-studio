@@ -184,6 +184,19 @@ describe('Native 1D Blend State', () => {
     // Hold-last-pose must preserve the live source pose during the transition,
     // exactly as if the machine had kept evaluating that source state.
     expect(exitStyle.transform).toBe(baselineStyle.transform);
+
+    for (let i = 0; i < 5; i += 1) {
+      exitApi.step(100);
+      baselineApi.step(100);
+    }
+    const exitedSnapshot = exitApi.getSnapshots()[0] as {
+      exited?: boolean;
+      transition?: null | { toStateId: string; progress: number };
+    };
+    expect(exitedSnapshot.exited).toBe(true);
+    expect(exitedSnapshot.transition).toBeNull();
+    // Completing an Exit transition must continue holding the captured source pose.
+    expect(exitStyle.transform).toBe(baselineStyle.transform);
   });
 
   it('keeps Page Animation Layer masks valid when a rig bone or rig is deleted', () => {
