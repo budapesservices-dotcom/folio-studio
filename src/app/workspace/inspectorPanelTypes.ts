@@ -43,6 +43,8 @@ export interface InspectorPanelProps {
   width: number;
   isResizing: boolean;
   resizeHandleRef: RefObject<HTMLDivElement>;
+  nodeLogicSidebarActive?: boolean;
+  nodeLogicSidebarPortalRef?: RefObject<HTMLDivElement>;
   activeEditorId: EditorTarget;
   selectedNode: DesignNode | null;
   selectedNodes: readonly DesignNode[];
