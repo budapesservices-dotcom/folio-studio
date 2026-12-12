@@ -1,6 +1,7 @@
 import type { WindowId } from '../windowManager';
 
-export const TAB_SIDEBAR_MEMORY_STORAGE_KEY = 'folio.workspace-tab-sidebars.v1';
+export const TAB_SIDEBAR_MEMORY_STORAGE_KEY = 'folio.workspace-tab-sidebars.v2';
+const LEGACY_TAB_SIDEBAR_MEMORY_STORAGE_KEY = 'folio.workspace-tab-sidebars.v1';
 
 export const WORKSPACE_SIDEBAR_TABS = [
   'main-canvas',
@@ -54,8 +55,10 @@ export function createDefaultTabSidebarMemory(options?: {
       inspector: true,
     },
     'node-logic': {
-      layers: false,
-      inspector: false,
+      // Node Logic keeps its own palette and inspector in the shared sidebar slots.
+      // Match its former always-visible workspace panels on first open.
+      layers: true,
+      inspector: true,
     },
     'animation-workspace': {
       layers: true,
@@ -82,8 +85,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Loads per-tab left/right sidebar visibility preferences from localStorage.
- * Falls back safely per tab when missing or malformed so `node-logic` always
- * defaults to both sidebars closed and design tabs default to open.
+ * Falls back safely per tab when missing or malformed. Node Logic defaults to
+ * both shared sidebars open so its palette and inspector remain available.
  */
 export function loadTabSidebarMemory(
   options: LoadTabSidebarMemoryOptions = {},
@@ -96,8 +99,13 @@ export function loadTabSidebarMemory(
   if (!storage) return defaults;
 
   let raw: string | null = null;
+  let migratedLegacyMemory = false;
   try {
     raw = storage.getItem(TAB_SIDEBAR_MEMORY_STORAGE_KEY);
+    if (!raw) {
+      raw = storage.getItem(LEGACY_TAB_SIDEBAR_MEMORY_STORAGE_KEY);
+      migratedLegacyMemory = Boolean(raw);
+    }
   } catch {
     return defaults;
   }
@@ -128,6 +136,19 @@ export function loadTabSidebarMemory(
     if (typeof entry.inspector === 'boolean') {
       result[tabId].inspector = entry.inspector;
     }
+  }
+
+  // V1 always persisted Node Logic as closed by default. In V2 those panels are
+  // hosted by the shared left/right sidebar slots and retain their old visible
+  // workspace behavior on first launch. Preserve any explicitly-open V1 side.
+  if (
+    migratedLegacyMemory &&
+    tabsSource['node-logic'] &&
+    isPlainRecord(tabsSource['node-logic']) &&
+    tabsSource['node-logic'].layers === false &&
+    tabsSource['node-logic'].inspector === false
+  ) {
+    result['node-logic'] = { ...defaults['node-logic'] };
   }
 
   return result;
