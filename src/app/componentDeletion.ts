@@ -3,6 +3,7 @@ import { shouldProtectComponentCanvasBuffer, type ComponentCanvasSyncSession } f
 import type { CanonicalEditorStore, CanonicalEditorStoreSnapshot } from './editorStore';
 import { createMainCanvasCommandClient } from './mainCanvasCommandClient';
 import { executeNativeSnapshotRollback } from './nativeCommandExecutor';
+import type { ComponentDeletionRecoveryJournal } from '../core/persistence/indexedDb';
 
 export interface ComponentDeletionTarget {
   readonly componentId: string;
@@ -249,7 +250,11 @@ export interface ComponentDurableDeletionResult {
 }
 
 export type ComponentProjectWriteLock = <T>(
-  operation: (persist: (project: FolioProject, projectRevision?: number) => Promise<void>) => Promise<T>,
+  operation: (persist: (
+    project: FolioProject,
+    projectRevision?: number,
+    componentRecoveryJournal?: ComponentDeletionRecoveryJournal | null,
+  ) => Promise<void>) => Promise<T>,
 ) => Promise<T>;
 
 function rollbackCanonicalSnapshot(
@@ -295,8 +300,17 @@ export async function recoverAndDeleteComponentDurably(
         snapshot: recovery.snapshot,
       };
 
+      const recoveryJournal: ComponentDeletionRecoveryJournal = {
+        version: 1,
+        phase: 'recovery-saved',
+        originalComponentId: target.componentId,
+        originalComponentName: master.name,
+        recoveryComponentId: recovery.component.id,
+        updatedAt: new Date().toISOString(),
+      };
       try {
-        await persist(recovery.snapshot.editorState.project, recovery.snapshot.projectRevision);
+        // The recovery copy and its restart marker commit in the same IndexedDB transaction.
+        await persist(recovery.snapshot.editorState.project, recovery.snapshot.projectRevision, recoveryJournal);
       } catch {
         const snapshot = rollbackCanonicalSnapshot(store, before.editorState, mutationLease);
         return { status: 'recovery-persist-failed', snapshot };
@@ -316,7 +330,11 @@ export async function recoverAndDeleteComponentDurably(
       };
 
       try {
-        await persist(deletion.snapshot.editorState.project, deletion.snapshot.projectRevision);
+        await persist(deletion.snapshot.editorState.project, deletion.snapshot.projectRevision, {
+          ...recoveryJournal,
+          phase: 'deletion-saved',
+          updatedAt: new Date().toISOString(),
+        });
       } catch {
         // Recovery copy is durable. Reverting is a new guarded commit; revision
         // remains monotonic and the durable recovery snapshot stays authoritative.
@@ -325,7 +343,8 @@ export async function recoverAndDeleteComponentDurably(
       }
 
       try {
-        await persist(emptyBufferProject);
+        // Clearing the buffer and the restart marker is one atomic IndexedDB transaction.
+        await persist(emptyBufferProject, undefined, null);
       } catch {
         // Do not reset the UI/session; keep the current buffer available for retry.
         return { status: 'cleanup-persist-failed', snapshot: store.getSnapshot(),
@@ -348,20 +367,29 @@ export async function deleteComponentDurably(
   try {
     return await store.withMutationLock(async (mutationLease) => withProjectWriteLock(async (persist) => {
       const before = store.getSnapshot();
-      if (!matchesCurrentMaster(before, target)) return { status: 'stale-master', snapshot: before };
+      const originalMaster = before.editorState.project.components.find((item) => item.id === target.componentId);
+      if (!originalMaster || !matchesCurrentMaster(before, target)) return { status: 'stale-master', snapshot: before };
       const deletion = deleteComponentIfCurrent(store, target, mutationLease);
       if (deletion.status !== 'deleted') return {
         status: deletion.status === 'stale-master' ? 'stale-master' : 'failed',
         snapshot: deletion.snapshot,
       };
+      const deletionJournal: ComponentDeletionRecoveryJournal = {
+        version: 1,
+        phase: 'deletion-saved',
+        originalComponentId: target.componentId,
+        originalComponentName: originalMaster.name,
+        recoveryComponentId: null,
+        updatedAt: new Date().toISOString(),
+      };
       try {
-        await persist(deletion.snapshot.editorState.project, deletion.snapshot.projectRevision);
+        await persist(deletion.snapshot.editorState.project, deletion.snapshot.projectRevision, deletionJournal);
       } catch {
         const snapshot = rollbackCanonicalSnapshot(store, before.editorState, mutationLease);
         return { status: 'deletion-persist-failed', snapshot };
       }
       try {
-        await persist(emptyBufferProject);
+        await persist(emptyBufferProject, undefined, null);
       } catch {
         return { status: 'cleanup-persist-failed', snapshot: store.getSnapshot() };
       }
@@ -384,7 +412,8 @@ export async function deleteComponentAfterDurableRecovery(
     return await store.withMutationLock(async (mutationLease) => withProjectWriteLock(async (persist) => {
       const before = store.getSnapshot();
       const recoveryComponent = before.editorState.project.components.find((item) => item.id === recoveryComponentId);
-      if (!recoveryComponent || !matchesCurrentMaster(before, target)) {
+      const originalMaster = before.editorState.project.components.find((item) => item.id === target.componentId);
+      if (!recoveryComponent || !originalMaster || !matchesCurrentMaster(before, target)) {
         return { status: 'stale-master', snapshot: before,
           ...(recoveryComponent ? { recoveryComponent } : {}) };
       }
@@ -394,14 +423,22 @@ export async function deleteComponentAfterDurableRecovery(
         snapshot: deletion.snapshot,
         recoveryComponent,
       };
+      const deletionJournal: ComponentDeletionRecoveryJournal = {
+        version: 1,
+        phase: 'deletion-saved',
+        originalComponentId: target.componentId,
+        originalComponentName: originalMaster.name,
+        recoveryComponentId,
+        updatedAt: new Date().toISOString(),
+      };
       try {
-        await persist(deletion.snapshot.editorState.project, deletion.snapshot.projectRevision);
+        await persist(deletion.snapshot.editorState.project, deletion.snapshot.projectRevision, deletionJournal);
       } catch {
         const snapshot = rollbackCanonicalSnapshot(store, before.editorState, mutationLease);
         return { status: 'deletion-persist-failed', snapshot, recoveryComponent };
       }
       try {
-        await persist(emptyBufferProject);
+        await persist(emptyBufferProject, undefined, null);
       } catch {
         return { status: 'cleanup-persist-failed', snapshot: store.getSnapshot(), recoveryComponent };
       }
