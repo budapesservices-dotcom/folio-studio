@@ -2020,22 +2020,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       };
 
       const dragObjectToSnap = async (nodeId, worldDx, expectedGuideLabel) => {
-        // Select through Layers before measuring the Canvas hit point. Selection can
-        // reflow the viewport; measuring only after that settles prevents the following
-        // pointerdown from mixing old screen coordinates with the new Canvas matrix.
-        await browser.evaluate(`(() => {
-          const row = Array.from(document.querySelectorAll('.layer-row'))
-            .find((item) => (item.getAttribute('title') || '').includes('(' + ${JSON.stringify(nodeId)} + ')'));
-          if (!row) throw new Error('Layer row not found for ' + ${JSON.stringify(nodeId)});
-          row.click();
-        })()`);
-        await waitUntil(
-          `Layer panel selected ${nodeId} before Canvas drag`,
-          () => browser.evaluate(`Array.from(document.querySelectorAll('.layer-row.selected'))
-            .some((row) => (row.getAttribute('title') || '').includes('(' + ${JSON.stringify(nodeId)} + ')'))`),
-          Boolean,
-          2500,
-        );
+        // Start from an unselected object so its fixed-size resize handles do not cover
+        // the entire hit area at test zoom. Pointerdown selects and starts the move session.
+        // Shift is held only during movement to isolate horizontal fractional snapping.
         let previousRect = null;
         let stableRectSamples = 0;
         const start = await waitUntil(
@@ -2169,6 +2156,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           y: pointerAnchor.y,
           button: 'left',
           buttons: 1,
+          modifiers: 8,
         });
         const endX = pointerAnchor.x + worldDx * pointerAnchor.worldXToScreen;
         for (let step = 1; step <= 6; step += 1) {
@@ -2179,6 +2167,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             y: pointerAnchor.y,
             button: 'left',
             buttons: 1,
+            modifiers: 8,
           });
           await delay(24);
         }
@@ -2314,7 +2303,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           })}`);
         }
         await browser.send('Input.dispatchMouseEvent', {
-          type: 'mouseReleased', x: endX, y: start.y, button: 'left', buttons: 0, clickCount: 1,
+          type: 'mouseReleased', x: endX, y: pointerAnchor.y, button: 'left', buttons: 0, clickCount: 1, modifiers: 8,
         });
         return guides;
       };
