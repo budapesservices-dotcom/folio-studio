@@ -445,6 +445,62 @@ describe('Native 1D Blend State', () => {
     expect(style.transform).toContain('translate(100px, 0px)');
   });
 
+  it('keeps legacy states in Override mode and emits explicit base-relative Additive layers', () => {
+    const fixture = createBlendFixture();
+    const legacyEvaluation = evaluateStateMachineOnDocument(
+      fixture.document,
+      [fixture.slow, fixture.fast],
+      fixture.machine,
+      {
+        ...createStateMachineRuntimeState(fixture.machine),
+        activeStateTimeMs: 1000,
+        parameters: { 'param-speed': 5 },
+      },
+      0,
+    );
+    expect(legacyEvaluation.layers[0]?.blendMode).toBe('override');
+    expect(legacyEvaluation.layers[0]?.coordinateSpace).toBe('absolute');
+    expect(legacyEvaluation.layers[0]?.poses[fixture.node.id]?.x).toBeCloseTo(187.5, 5);
+
+    const additiveMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      states: fixture.machine.states.map((state) => ({ ...state, blendMode: 'additive' })),
+    };
+    const additiveEvaluation = evaluateStateMachineOnDocument(
+      fixture.document,
+      [fixture.slow, fixture.fast],
+      additiveMachine,
+      {
+        ...createStateMachineRuntimeState(additiveMachine),
+        activeStateTimeMs: 1000,
+        parameters: { 'param-speed': 5 },
+      },
+      0,
+    );
+    expect(additiveEvaluation.layers[0]?.blendMode).toBe('additive');
+    expect(additiveEvaluation.layers[0]?.coordinateSpace).toBe('delta');
+    expect(additiveEvaluation.layers[0]?.poses[fixture.node.id]?.x).toBeCloseTo(87.5, 5);
+    expect(additiveEvaluation.poses[fixture.node.id]?.x).toBeCloseTo(187.5, 5);
+  });
+
+  it('recovers an invalid state blend mode to the legacy Override default', () => {
+    const fixture = createBlendFixture();
+    const invalidMachine = {
+      ...fixture.machine,
+      states: [{ ...fixture.machine.states[0], blendMode: 'multiply' }],
+    };
+    const recovered = recoverLegacyStateMachinesOnRawProject({
+      ...fixture.project,
+      stateMachines: [invalidMachine],
+    }, { now: NOW });
+    const recoveredMachine = (recovered.project as typeof fixture.project).stateMachines[0];
+    expect(recovered.report.recovered).toBe(true);
+    expect(recoveredMachine.states[0].blendMode).toBeUndefined();
+    expect(validateProject({
+      ...(recovered.project as typeof fixture.project),
+    }).ok).toBe(true);
+  });
+
   it('completes exported State Machine transitions immediately when reduced motion disables the frame loop', () => {
     const fixture = createBlendFixture();
     const machine: AnimationStateMachine = {

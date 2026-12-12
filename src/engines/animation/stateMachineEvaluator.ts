@@ -839,13 +839,15 @@ export function evaluateStateMachineOnComponentInstance(
     priority: rigPriority,
   });
 
-  const scopedRigs = scopeDocumentRigsResult(canonicalRigs, instancePath);
-  const finalScopedRigs = outputBlendMode === 'additive'
-    ? convertRigResultsToAdditive(scopedRigs, scopedBaseNodesById)
-    : scopedRigs;
-  for (let i = 0; i < finalScopedRigs.poseLayers.length; i += 1) {
-    layers.push(finalScopedRigs.poseLayers[i]);
+  const finalCanonicalRigs = outputBlendMode === 'additive'
+    ? convertRigResultsToAdditive(canonicalRigs, hierarchy.nodeById)
+    : canonicalRigs;
+  for (let i = 0; i < finalCanonicalRigs.poseLayers.length; i += 1) {
+    layers.push(finalCanonicalRigs.poseLayers[i]);
   }
+  // Scope only the returned diagnostic/result shape. Composition above must use
+  // canonical IDs so the final scopedPoses projection applies the instance prefix once.
+  const scopedRigs = scopeDocumentRigsResult(finalCanonicalRigs, instancePath);
 
   if (layers.length === 0) {
     return {
@@ -853,7 +855,7 @@ export function evaluateStateMachineOnComponentInstance(
       document: component.document,
       poses: {},
       layers: [],
-      rigs: finalScopedRigs,
+      rigs: scopedRigs,
       instancePath,
       scopedPoses: {},
       nextState,
@@ -877,7 +879,7 @@ export function evaluateStateMachineOnComponentInstance(
     document: evaluatedDoc,
     poses,
     layers,
-    rigs: finalScopedRigs,
+    rigs: scopedRigs,
     instancePath,
     scopedPoses,
     nextState,
