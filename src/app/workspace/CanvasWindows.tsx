@@ -1,6 +1,7 @@
 import { createPortal, lazy, Suspense } from 'preact/compat';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AssetReference, BreakpointId, ComponentDefinition, DesignNode, DesignTokenCollection, FolioDocument, FolioProject, MotionPathBinding } from '../../core/document/types';
+import type { RefObject } from 'preact';
 import type { InstanceRigPoseMap } from '../../engines/canvas/artwork';
 import type { MotionPathSpacingDot } from '../../core/document/pathStudio';
 import type { PathfinderOperation } from '../../core/document/vector';
@@ -1481,6 +1482,8 @@ export function ComponentCanvasWindow({
 }
 
 export interface NodeLogicWindowProps {
+  leftSidebarPortalRef?: RefObject<HTMLDivElement>;
+  rightSidebarPortalRef?: RefObject<HTMLDivElement>;
   visible: boolean;
   minimized: boolean;
   closed: boolean;
@@ -1519,6 +1522,8 @@ export interface NodeLogicWindowProps {
 }
 
 export function NodeLogicWindow({
+  leftSidebarPortalRef,
+  rightSidebarPortalRef,
   visible,
   minimized,
   closed,
@@ -1633,6 +1638,8 @@ export function NodeLogicWindow({
                 focusRequest={focusRequest}
                 autoArrangeRequestNonce={autoArrangeRequestNonce}
                 onActiveGraphNodeCountChange={setActiveGraphNodeCount}
+                leftSidebarPortalRef={leftSidebarPortalRef}
+                rightSidebarPortalRef={rightSidebarPortalRef}
                 onRuntimeSnapshotChange={onRuntimeSnapshotChange}
               />
             </Suspense>
