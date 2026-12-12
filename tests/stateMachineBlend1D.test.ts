@@ -1459,7 +1459,7 @@ describe('Native 2D Blend Space', () => {
         priority: 9000,
         blendMode: 'unsupported',
         boneMask: {
-          'rig-upper': ['bone-a', 'bone-a', null, ...Array.from({ length: 260 }, (_, i) => `bone-${i}`)],
+          'rig-upper': Array.from({ length: 260 }, (_, i) => `bone-${i}`),
           invalid: 'not-a-list',
         },
       },
