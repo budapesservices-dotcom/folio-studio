@@ -939,7 +939,7 @@ export function evaluateStateMachineOnComponentInstance(
   }
 
   // Cross-fade / empty / exited path: single pre-FK pass + instance scoping
-  const sampled = resolveCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
+  const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
   const effectiveRigPoses = applyStateMachineIkConstraints(
     machine,
     component.document.rigs,
