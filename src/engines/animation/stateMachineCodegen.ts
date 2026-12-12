@@ -152,6 +152,7 @@ export interface LivePreviewStateMachineSnapshot {
   readonly instanceName: string | null;
   readonly activeStateId: string;
   readonly activeStateName: string;
+  readonly activeBlendMode: StateBlendMode;
   readonly activeStateTimeMs: number;
   readonly exited: boolean;
   readonly transition: {

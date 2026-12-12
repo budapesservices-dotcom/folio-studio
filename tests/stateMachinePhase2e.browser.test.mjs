@@ -218,6 +218,28 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           'Trigger parameter added',
         );
 
+        // State pose blend is an editable AST property and must survive reload.
+        await browser.evaluate(`document.querySelector('.sm-node-state-select-btn').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="sm-state-blend-mode-select"]'))`,
+          'State Inspector exposes Pose Blend mode',
+        );
+        const initialBlendMode = await browser.evaluate(
+          `document.querySelector('[data-testid="sm-state-blend-mode-select"]').value`,
+        );
+        expect(initialBlendMode).toBe('override');
+        await browser.evaluate(`(() => {
+          const select = document.querySelector('[data-testid="sm-state-blend-mode-select"]');
+          select.value = 'additive';
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value === 'additive'`,
+          'State pose blend changed to Additive',
+        );
+
         // 3. Start Live Play, verify initial state, toggle Boolean -> transitions to Active
         await browser.evaluate(`document.querySelector('[data-testid="sm-live-play-btn"]').click()`);
         await waitForApp(
@@ -282,6 +304,12 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           browser,
           `document.querySelectorAll('[data-testid^="sm-node-state-"]').length === 2 && document.querySelectorAll('[data-testid^="sm-param-fire-"]').length === 1`,
           'Page State Machine states and Trigger parameter persisted across IndexedDB reload',
+        );
+        await browser.evaluate(`document.querySelector('.sm-node-state-select-btn').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value === 'additive'`,
+          'Additive pose blend persisted across IndexedDB reload',
         );
 
         const runtimeErrors = await browser.evaluate(`window.__folioSmErrors || []`);

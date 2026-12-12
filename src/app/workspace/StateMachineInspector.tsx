@@ -7,6 +7,7 @@ import {
   type StateConditionOperator,
   type StateExitBehavior,
   type StatePlaybackMode,
+  type StateBlendMode,
   type StateTransitionCondition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
@@ -135,6 +136,28 @@ export function StateMachineInspector({
             pageClips={pageClips}
             onUpdateMachine={onUpdateMachine}
           />
+
+          <label class="sm-field">
+            <span class="sm-field-label">Pose Blend</span>
+            <select
+              class="sm-select"
+              aria-label="State pose blend mode"
+              data-testid="sm-state-blend-mode-select"
+              value={selectedState.blendMode ?? 'override'}
+              onChange={(e) => {
+                const next = updateStateInMachine(machine, selectedState.id, {
+                  blendMode: e.currentTarget.value as StateBlendMode,
+                });
+                onUpdateMachine(next, `Update pose blend mode for "${selectedState.name}"`);
+              }}
+            >
+              <option value="override">Override</option>
+              <option value="additive">Additive</option>
+            </select>
+            <span class="sm-empty-hint">
+              Additive layers numeric pose deltas on the base; fill and stroke stay unchanged.
+            </span>
+          </label>
 
           <div class="sm-field-row">
             <label class="sm-field">
