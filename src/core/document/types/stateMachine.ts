@@ -56,6 +56,25 @@ export interface StateTransitionCondition {
 export type StatePlaybackMode = 'clip-default' | 'loop' | 'once' | 'hold';
 /** How a state's sampled numeric pose composes with lower-priority motion layers. */
 export type StateBlendMode = 'override' | 'additive';
+
+/**
+ * Composition settings for one independently evaluated State Machine layer.
+ * Machines with the same owner may run concurrently only when every enabled
+ * machine declares a layer configuration.
+ */
+export interface StateMachineLayerConfig {
+  /** Normalized influence in [0, 1]. Defaults to 1. */
+  weight?: number;
+  /** Lower priorities compose first; higher priorities are applied on top. */
+  priority?: number;
+  /** Optional machine-wide blend mode overriding each state's blend mode. */
+  blendMode?: StateBlendMode;
+  /**
+   * Optional rigId -> selected bone IDs map. Omitted means every rig/bone.
+   * When present, only listed bones (and their bound nodes) are affected.
+   */
+  boneMask?: Record<string, string[]>;
+}
 export type StateExitBehavior = 'hold-last-pose' | 'reset-to-rest' | 'restart-entry';
 export type StateTransitionInterruptionPolicy =
   | 'none'
@@ -208,6 +227,8 @@ export interface AnimationStateMachine {
   defaultStateId: string;
   /** Behavior when a transition targets `STATE_MACHINE_EXIT_STATE_ID` (`'__exit__'`). Default `'hold-last-pose'`. */
   exitBehavior?: StateExitBehavior;
+  /** Optional independently composable Animation Layer settings. */
+  layer?: StateMachineLayerConfig;
   /** Procedural constraints run after pose blending in deterministic IK → Follow → Aim order. */
   ikConstraints?: StateMachineIkConstraint[];
   aimConstraints?: StateMachineAimConstraint[];
