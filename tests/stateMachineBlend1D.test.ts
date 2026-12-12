@@ -1618,7 +1618,7 @@ describe('Native 2D Blend Space', () => {
       layer: {
         weight: 0.35,
         priority: 24,
-        boneMask: { [rig.id]: ['bone-root'] },
+        boneMask: { [rig.id]: ['bone-child'] },
       },
     };
     const result = evaluateStateMachineOnDocument(
@@ -1644,8 +1644,48 @@ describe('Native 2D Blend Space', () => {
     expect(stateLayer?.priority).toBe(24);
     expect(rigLayers.length).toBeGreaterThan(0);
     expect(rigLayers.every((layer) => layer.weight === 0.35 && layer.priority === 24)).toBe(true);
-    expect(result.poses[fixture.node.id]).toBeDefined();
-    expect(result.poses[childNode.id]).toBeUndefined();
+    // Bone Mask is applied before FK: the unselected root remains at rest,
+    // so the selected child resolves from its own 42° local pose rather than inheriting 18°.
+    expect(result.blendedBonePoses[rig.id]?.['bone-root']).toBeUndefined();
+    expect(result.blendedBonePoses[rig.id]?.['bone-child']).toBeDefined();
+    expect(result.rigs.resultsByRigId[rig.id]?.bonesById['bone-child']?.worldRotationDeg).toBeCloseTo(42, 1);
+    expect(result.poses[fixture.node.id]).toBeUndefined();
+    expect(result.poses[childNode.id]).toBeDefined();
+
+    const pageWithRig = {
+      ...fixture.page,
+      document: { ...document, rigs: [rig] },
+    };
+    const validMaskedMachine = {
+      ...fixture.machine,
+      layer: { weight: 0.35, priority: 24, boneMask: { [rig.id]: ['bone-child'] } },
+    };
+    const projectWithRig = {
+      ...fixture.project,
+      pages: fixture.project.pages.map((page) => page.id === pageWithRig.id ? pageWithRig : page),
+      stateMachines: [validMaskedMachine],
+    };
+    expect(validateProject(projectWithRig).ok).toBe(true);
+
+    const missingRigResult = validateProject({
+      ...projectWithRig,
+      stateMachines: [{
+        ...validMaskedMachine,
+        layer: { ...validMaskedMachine.layer, boneMask: { 'missing-rig': ['bone-child'] } },
+      }],
+    });
+    expect(missingRigResult.ok).toBe(false);
+    expect(missingRigResult.ok ? '' : missingRigResult.error).toContain('missing or out-of-scope rig');
+
+    const missingBoneResult = validateProject({
+      ...projectWithRig,
+      stateMachines: [{
+        ...validMaskedMachine,
+        layer: { ...validMaskedMachine.layer, boneMask: { [rig.id]: ['missing-bone'] } },
+      }],
+    });
+    expect(missingBoneResult.ok).toBe(false);
+    expect(missingBoneResult.ok ? '' : missingBoneResult.error).toContain('references missing bone');
   });
 
   it('recovers malformed Animation Layer settings without dropping the State Machine', () => {
