@@ -321,18 +321,18 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           window.addEventListener('unhandledrejection', (e) => window.__folioSmErrors.push(String(e.reason || e)));
         })()`);
 
-        // 1. Create two real Animation Clips first through the Bone mode exposed by Main Canvas.
+        // 1. Page Rig Mode requires a rig before Bone Timeline exposes clip controls.
         await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
         await waitForApp(
           browser,
-          `Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
-          'Main Canvas timeline mode switcher ready',
+          `Boolean(document.querySelector('[data-testid="bone-timeline-empty-no-rig"]')) && Boolean(document.querySelector('[data-testid="bone-timeline-create-rig-btn"]'))`,
+          'Page Bone Timeline empty state and Create Rig action ready',
         );
-        await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-bones"]').click()`);
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-create-rig-btn"]').click()`);
         await waitForApp(
           browser,
-          `Boolean(document.querySelector('[data-testid="bone-timeline-create-clip-btn"]'))`,
-          'Bone Timeline opened from the mode switcher',
+          `Boolean(document.querySelector('[data-testid="bone-timeline-create-clip-btn"]')) && Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
+          'Page Rig created and Bone Timeline clip controls ready',
         );
         await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-create-clip-btn"]').click()`);
         await waitForApp(
