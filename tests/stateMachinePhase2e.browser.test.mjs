@@ -267,7 +267,13 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           'Live Play stopped',
         );
 
-        // 4. Undo removes Trigger parameter, Redo restores it
+        // 4. Undo follows chronological AST edits: revert Blend Mode first, then Trigger.
+        await browser.evaluate(`document.querySelector('button[aria-label="Undo"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value === 'override' && document.querySelectorAll('[data-testid^="sm-param-fire-"]').length === 1`,
+          'Undo reverted State Pose Blend without removing Trigger',
+        );
         await browser.evaluate(`document.querySelector('button[aria-label="Undo"]').click()`);
         await waitForApp(
           browser,
@@ -277,8 +283,14 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         await browser.evaluate(`document.querySelector('button[aria-label="Redo"]').click()`);
         await waitForApp(
           browser,
-          `document.querySelectorAll('[data-testid^="sm-param-fire-"]').length === 1`,
+          `document.querySelectorAll('[data-testid^="sm-param-fire-"]').length === 1 && document.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value === 'override'`,
           'Redo restored Trigger parameter',
+        );
+        await browser.evaluate(`document.querySelector('button[aria-label="Redo"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value === 'additive'`,
+          'Redo restored Additive State Pose Blend',
         );
 
         // 5. Wait for debounced IndexedDB autosave, reload, and verify State Machine persists
