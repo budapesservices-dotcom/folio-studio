@@ -1121,8 +1121,17 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
           await new Promise((r) => setTimeout(r, 40));
 
+          // Opening Node Logic must dismiss the transient Toolrack menu, not its shared sidebars.
+          const toolRackTrigger = Array.from(document.querySelectorAll('.tool-rack-group-trigger[aria-expanded]'))
+            .find((button) => button.getAttribute('aria-expanded') === 'false');
+          toolRackTrigger?.click();
+          await new Promise((r) => setTimeout(r, 40));
+          const toolRackOpenBeforeNodeLogic = Boolean(document.querySelector('.tool-rack-menu'));
+
           // 2. Open Node Logic Workspace
           document.querySelector('.node-logic-header-toggle')?.click();
+          await new Promise((r) => setTimeout(r, 40));
+          const toolRackClosedOnNodeLogic = !document.querySelector('.tool-rack-menu');
           const deadline = Date.now() + 5000;
           while (
             Date.now() < deadline &&
@@ -1219,6 +1228,8 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
             editCount: editItems.length,
             toolsCount: toolsItems.length,
             optionCount: optionItems.length,
+            toolRackOpenBeforeNodeLogic,
+            toolRackClosedOnNodeLogic,
             initialNodeCount,
             initialWireCount,
             sharedLeftPalette: Boolean(sharedLeftPalette),
@@ -1238,6 +1249,8 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         expect(result.editCount).toBeGreaterThanOrEqual(10);
         expect(result.toolsCount).toBeGreaterThanOrEqual(14);
         expect(result.optionCount).toBeGreaterThanOrEqual(5);
+        expect(result.toolRackOpenBeforeNodeLogic).toBe(true);
+        expect(result.toolRackClosedOnNodeLogic).toBe(true);
         expect(result.initialNodeCount).toBe(9);
         expect(result.initialWireCount).toBe(8);
         expect(result.sharedLeftPalette).toBe(true);
