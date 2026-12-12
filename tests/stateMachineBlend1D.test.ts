@@ -931,6 +931,7 @@ describe('Native 2D Blend Space', () => {
 
     const api = mockWindow.__FOLIO_SM__ as {
       setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
+      reset: (machineId: string) => boolean;
       step: (dtMs: number) => boolean;
       getSnapshots: () => Array<{
         activeStateTimeMs: number;
@@ -944,6 +945,15 @@ describe('Native 2D Blend Space', () => {
     expect(snapshot?.activeStateTimeMs).toBe(2000);
     expect(snapshot?.parameters.find((parameter) => parameter.id === 'param-speed')?.value).toBe(10);
     expect(style.transform).toContain('translate(200px, 0px)');
+
+    // Selecting a 1000ms clip at its exact point must retain the 2000ms shared space clock.
+    expect(api.reset(fixture.machine.id)).toBe(true);
+    expect(api.setParameter(fixture.machine.id, 'param-speed', 0)).toBe(true);
+    for (let tick = 0; tick < 10; tick += 1) api.step(100);
+    const slowSnapshot = api.getSnapshots()[0];
+    expect(slowSnapshot?.activeStateTimeMs).toBe(1000);
+    expect(slowSnapshot?.parameters.find((parameter) => parameter.id === 'param-speed')?.value).toBe(0);
+    expect(style.transform).toContain('translate(25px, 0px)');
   });
 
   it('fits 2D point coordinates when parameter ranges change and downgrades safely when an axis is removed', () => {
