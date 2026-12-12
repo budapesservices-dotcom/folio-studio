@@ -928,15 +928,15 @@ function recoverStateMachineList(
             id, name, rigId, boneId, targetXParameterId: xId, targetYParameterId: yId,
             enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
           };
-          if (name !== raw.name || raw.enabled === undefined) machineMutated = true;
+          if (name !== raw.name || raw.enabled === undefined) machineMutated = true; report.recovered = true;
           if (typeof raw.offsetDeg === 'number' && Number.isFinite(raw.offsetDeg)) {
             constraint.offsetDeg = Math.max(-3600, Math.min(3600, raw.offsetDeg));
-            if (constraint.offsetDeg !== raw.offsetDeg) machineMutated = true;
-          } else if (raw.offsetDeg !== undefined) machineMutated = true;
+            if (constraint.offsetDeg !== raw.offsetDeg) machineMutated = true; report.recovered = true;
+          } else if (raw.offsetDeg !== undefined) machineMutated = true; report.recovered = true;
           if (typeof raw.weight === 'number' && Number.isFinite(raw.weight)) {
             constraint.weight = Math.max(0, Math.min(1, raw.weight));
-            if (constraint.weight !== raw.weight) machineMutated = true;
-          } else if (raw.weight !== undefined) machineMutated = true;
+            if (constraint.weight !== raw.weight) machineMutated = true; report.recovered = true;
+          } else if (raw.weight !== undefined) machineMutated = true; report.recovered = true;
           seenIds.add(id);
           recoveredAimConstraints.push(constraint);
         }
@@ -968,23 +968,23 @@ function recoverStateMachineList(
             id, name, rigId, boneId, targetXParameterId: xId, targetYParameterId: yId,
             enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
           };
-          if (name !== raw.name || raw.enabled === undefined) machineMutated = true;
+          if (name !== raw.name || raw.enabled === undefined) machineMutated = true; report.recovered = true;
           if (typeof raw.maxIterations === 'number' && Number.isSafeInteger(raw.maxIterations)) {
             constraint.maxIterations = Math.max(1, Math.min(128, raw.maxIterations));
-            if (constraint.maxIterations !== raw.maxIterations) machineMutated = true;
-          } else if (raw.maxIterations !== undefined) machineMutated = true;
+            if (constraint.maxIterations !== raw.maxIterations) machineMutated = true; report.recovered = true;
+          } else if (raw.maxIterations !== undefined) machineMutated = true; report.recovered = true;
           if (typeof raw.tolerancePx === 'number' && Number.isFinite(raw.tolerancePx) && raw.tolerancePx > 0) {
             constraint.tolerancePx = Math.max(0.0001, Math.min(10000, raw.tolerancePx));
-            if (constraint.tolerancePx !== raw.tolerancePx) machineMutated = true;
-          } else if (raw.tolerancePx !== undefined) machineMutated = true;
+            if (constraint.tolerancePx !== raw.tolerancePx) machineMutated = true; report.recovered = true;
+          } else if (raw.tolerancePx !== undefined) machineMutated = true; report.recovered = true;
           if (typeof raw.damping === 'number' && Number.isFinite(raw.damping)) {
             constraint.damping = Math.max(0.05, Math.min(1, raw.damping));
-            if (constraint.damping !== raw.damping) machineMutated = true;
-          } else if (raw.damping !== undefined) machineMutated = true;
+            if (constraint.damping !== raw.damping) machineMutated = true; report.recovered = true;
+          } else if (raw.damping !== undefined) machineMutated = true; report.recovered = true;
           if (typeof raw.weight === 'number' && Number.isFinite(raw.weight)) {
             constraint.weight = Math.max(0, Math.min(1, raw.weight));
-            if (constraint.weight !== raw.weight) machineMutated = true;
-          } else if (raw.weight !== undefined) machineMutated = true;
+            if (constraint.weight !== raw.weight) machineMutated = true; report.recovered = true;
+          } else if (raw.weight !== undefined) machineMutated = true; report.recovered = true;
           seenIds.add(id);
           recoveredFollowConstraints.push(constraint);
         }
