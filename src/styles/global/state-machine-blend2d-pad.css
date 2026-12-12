@@ -1,0 +1,117 @@
+/* Interactive 2D Blend Space pad */
+.sm-blend2d-pad-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.22);
+}
+.sm-blend2d-pad-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 600;
+}
+.sm-blend2d-pad-heading span:last-child {
+  color: #94a3b8;
+  font-size: 9px;
+  font-weight: 400;
+}
+.sm-blend2d-pad {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 10 / 7;
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+}
+.sm-blend2d-pad-background {
+  fill: rgba(2, 6, 23, 0.36);
+  stroke: rgba(148, 163, 184, 0.25);
+  stroke-width: 1;
+}
+.sm-blend2d-pad-grid {
+  stroke: rgba(148, 163, 184, 0.18);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+.sm-blend2d-pad-axis {
+  stroke: rgba(148, 163, 184, 0.45);
+  stroke-width: 1;
+}
+.sm-blend2d-pad-range,
+.sm-blend2d-pad-y-label {
+  fill: #94a3b8;
+  font-size: 8px;
+}
+.sm-blend2d-pad-point {
+  cursor: grab;
+  outline: none;
+  touch-action: none;
+}
+.sm-blend2d-pad-point:active {
+  cursor: grabbing;
+}
+.sm-blend2d-pad-point-ring {
+  fill: rgba(56, 189, 248, 0.12);
+  stroke: transparent;
+  stroke-width: 2;
+}
+.sm-blend2d-pad-point:focus-visible .sm-blend2d-pad-point-ring {
+  stroke: #fbbf24;
+}
+.sm-blend2d-pad-point-dot {
+  fill: #38bdf8;
+  stroke: #e0f2fe;
+  stroke-width: 1.5;
+}
+.sm-blend2d-pad-point-index {
+  fill: #082f49;
+  font-size: 7px;
+  text-anchor: middle;
+  pointer-events: none;
+  font-weight: 700;
+}
+.sm-blend2d-pad-point-name {
+  fill: #e2e8f0;
+  font-size: 8px;
+  paint-order: stroke;
+  stroke: rgba(15, 23, 42, 0.9);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+[data-studio-theme="light"] .sm-blend2d-pad-wrap {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+[data-studio-theme="light"] .sm-blend2d-pad-heading {
+  color: #334155;
+}
+[data-studio-theme="light"] .sm-blend2d-pad-heading span:last-child {
+  color: #64748b;
+}
+[data-studio-theme="light"] .sm-blend2d-pad-background {
+  fill: #f8fafc;
+  stroke: rgba(15, 23, 42, 0.2);
+}
+[data-studio-theme="light"] .sm-blend2d-pad-grid {
+  stroke: rgba(15, 23, 42, 0.12);
+}
+[data-studio-theme="light"] .sm-blend2d-pad-axis {
+  stroke: rgba(15, 23, 42, 0.35);
+}
+[data-studio-theme="light"] .sm-blend2d-pad-range,
+[data-studio-theme="light"] .sm-blend2d-pad-y-label {
+  fill: #64748b;
+}
+[data-studio-theme="light"] .sm-blend2d-pad-point-name {
+  fill: #0f172a;
+  stroke: rgba(255, 255, 255, 0.95);
+}

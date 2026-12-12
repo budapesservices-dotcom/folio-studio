@@ -104,7 +104,11 @@ describe('State Machine 2D Blend Pad', () => {
       preventDefault: vi.fn(),
       stopPropagation: vi.fn(),
     });
-    down(pointerEvent(BLEND2D_PAD_LAYOUT.width / 2, BLEND2D_PAD_LAYOUT.height / 2, 1));
+    down(pointerEvent(
+      BLEND2D_PAD_LAYOUT.left + (BLEND2D_PAD_LAYOUT.width - BLEND2D_PAD_LAYOUT.left - BLEND2D_PAD_LAYOUT.right) / 2,
+      BLEND2D_PAD_LAYOUT.top + (BLEND2D_PAD_LAYOUT.height - BLEND2D_PAD_LAYOUT.top - BLEND2D_PAD_LAYOUT.bottom) / 2,
+      1,
+    ));
     expect(setPointerCapture).toHaveBeenCalledWith(7);
     expect(onMoveEntry).toHaveBeenLastCalledWith('point-walk', { x: 5, y: 0 });
     move(pointerEvent(BLEND2D_PAD_LAYOUT.width - BLEND2D_PAD_LAYOUT.right, BLEND2D_PAD_LAYOUT.top, 1));
