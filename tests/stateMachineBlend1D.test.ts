@@ -1309,6 +1309,22 @@ describe('Native 2D Blend Space', () => {
     expect(validateProject({ ...fixture.project, stateMachines: [removed] }).ok).toBe(true);
   });
 
+  it('reports recovery when malformed State Machine records are discarded', () => {
+    const fixture = createBlendFixture();
+    const brokenMachine = {
+      ...fixture.machine,
+      states: [...fixture.machine.states, null],
+      parameters: [...fixture.machine.parameters, null],
+    };
+    const rawProject = { ...fixture.project, stateMachines: [brokenMachine] };
+    const recovered = recoverLegacyStateMachinesOnRawProject(rawProject, { now: NOW });
+    const restored = (recovered.project as typeof rawProject).stateMachines?.[0];
+
+    expect(recovered.report.recovered).toBe(true);
+    expect(restored?.states).toHaveLength(1);
+    expect(restored?.parameters).toHaveLength(1);
+  });
+
   it('does not report recovery when IK, Aim, and Follow constraints are already valid', () => {
     const fixture = createBlendFixture();
     const machine: AnimationStateMachine = {
