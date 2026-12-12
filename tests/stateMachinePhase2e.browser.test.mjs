@@ -321,12 +321,18 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           window.addEventListener('unhandledrejection', (e) => window.__folioSmErrors.push(String(e.reason || e)));
         })()`);
 
-        // 1. Create two real Animation Clips first; this Main Canvas entry opens Bone Timeline.
+        // 1. Create two real Animation Clips first through the Bone mode exposed by Main Canvas.
         await browser.evaluate(`document.querySelector('[data-testid="main-canvas-rig-mode-btn"]').click()`);
         await waitForApp(
           browser,
-          `Boolean(document.querySelector('[data-testid="bone-timeline-create-clip-btn"]')) && Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
-          'Bone Timeline and State Machine mode switcher ready',
+          `Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
+          'Main Canvas timeline mode switcher ready',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-bones"]').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="bone-timeline-create-clip-btn"]'))`,
+          'Bone Timeline opened from the mode switcher',
         );
         await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-create-clip-btn"]').click()`);
         await waitForApp(
