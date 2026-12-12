@@ -550,14 +550,14 @@ export function InspectorPanel(props: InspectorPanelProps) {
         ref={resizeHandleRef}
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize Inspector panel"
+        aria-label={nodeLogicSidebarActive ? "Resize Node Logic Inspector sidebar" : "Resize Inspector panel"}
         aria-valuenow={width}
         aria-valuemin={PANEL_RESIZE_CONSTRAINTS.inspector.minWidth}
         aria-valuemax={PANEL_RESIZE_CONSTRAINTS.inspector.maxWidth}
         tabIndex={visible ? 0 : -1}
         data-resize-panel="inspector"
         class={`panel-resize-handle panel-resize-handle-left ${isResizing ? 'is-active' : ''}`}
-        title="Drag to resize Inspector panel (double-click to reset)"
+        title={nodeLogicSidebarActive ? "Drag to resize Node Logic Inspector sidebar (double-click to reset)" : "Drag to resize Inspector panel (double-click to reset)"}
         onPointerDown={(event) => event.stopPropagation()}
         onMouseDown={(event) => onStartResize('inspector', event)}
         onDblClick={(event) => onResizeDoubleClick('inspector', event)}
