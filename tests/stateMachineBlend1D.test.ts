@@ -1309,7 +1309,7 @@ describe('Native 2D Blend Space', () => {
     expect(validateProject({ ...fixture.project, stateMachines: [removed] }).ok).toBe(true);
   });
 
-  it('does not report recovery when Aim and Follow constraints are already valid', () => {
+  it('does not report recovery when IK, Aim, and Follow constraints are already valid', () => {
     const fixture = createBlendFixture();
     const machine: AnimationStateMachine = {
       ...fixture.machine,
@@ -1318,6 +1318,20 @@ describe('Native 2D Blend Space', () => {
         { id: 'point-target-x', name: 'Point Target X', type: 'number', defaultValue: 40 },
         { id: 'point-target-y', name: 'Point Target Y', type: 'number', defaultValue: 80 },
       ],
+      ikConstraints: [{
+        id: 'ik-clean',
+        name: 'IK Clean',
+        rigId: 'rig-clean',
+        endEffectorBoneId: 'bone-end-effector',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        chainLength: 1,
+        maxIterations: 32,
+        tolerancePx: 0.25,
+        damping: 0.8,
+        weight: 0.75,
+      }],
       aimConstraints: [{
         id: 'aim-clean',
         name: 'Aim Clean',
@@ -1348,6 +1362,41 @@ describe('Native 2D Blend Space', () => {
 
     expect(recovered.report.recovered).toBe(false);
     expect((recovered.project as typeof rawProject).stateMachines?.[0]).toEqual(machine);
+  });
+
+  it('reports recovery when procedural IK numeric fields are clamped', () => {
+    const fixture = createBlendFixture();
+    const machine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'ik-target-x', name: 'IK Target X', type: 'number' as const, defaultValue: 40 },
+        { id: 'ik-target-y', name: 'IK Target Y', type: 'number' as const, defaultValue: 80 },
+      ],
+      ikConstraints: [{
+        id: 'ik-clamp',
+        name: 'IK Clamp',
+        rigId: 'rig-clamp',
+        endEffectorBoneId: 'bone-end-effector',
+        targetXParameterId: 'ik-target-x',
+        targetYParameterId: 'ik-target-y',
+        enabled: true,
+        chainLength: 999,
+        maxIterations: 999,
+        tolerancePx: 0.00000001,
+        damping: 5,
+        weight: -1,
+      }],
+    };
+    const rawProject = { ...fixture.project, stateMachines: [machine] };
+    const recovered = recoverLegacyStateMachinesOnRawProject(rawProject, { now: NOW });
+    const restored = (recovered.project as typeof rawProject).stateMachines?.[0];
+
+    expect(recovered.report.recovered).toBe(true);
+    expect(restored?.ikConstraints?.[0]?.maxIterations).toBe(128);
+    expect(restored?.ikConstraints?.[0]?.tolerancePx).toBe(0.0001);
+    expect(restored?.ikConstraints?.[0]?.damping).toBe(1);
+    expect(restored?.ikConstraints?.[0]?.weight).toBe(0);
   });
 
   it('recovers malformed IK, Aim, and Follow constraint values without discarding the State Machine', () => {
