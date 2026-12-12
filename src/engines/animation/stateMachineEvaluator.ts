@@ -187,6 +187,27 @@ function resolveStateMachineOutputBlendMode(
   return targetState?.blendMode === 'additive' ? 'additive' : 'override';
 }
 
+function filterDocumentRigPoseInputsByBoneMask(
+  sourcePoses: Readonly<DocumentRigPoseInput>,
+  boneMask: Readonly<Record<string, readonly string[]>> | undefined,
+): DocumentRigPoseInput {
+  if (!boneMask) return sourcePoses as DocumentRigPoseInput;
+  const filtered: DocumentRigPoseInput = {};
+  for (const rigId of Object.keys(boneMask)) {
+    const sourceRigPoses = sourcePoses[rigId];
+    if (!sourceRigPoses) continue;
+    const allowedBoneIds = new Set(boneMask[rigId] ?? []);
+    if (allowedBoneIds.size === 0) continue;
+    const rigPoses: RigPoseMap = {};
+    for (const boneId of allowedBoneIds) {
+      const pose = sourceRigPoses[boneId];
+      if (pose) rigPoses[boneId] = pose;
+    }
+    if (Object.keys(rigPoses).length > 0) filtered[rigId] = rigPoses;
+  }
+  return filtered;
+}
+
 function filterRigPoseLayersByBoneMask(
   poseLayers: readonly MotionPoseLayer[],
   rigs: readonly RigDefinition[] | undefined,
@@ -261,21 +282,24 @@ function applyStateMachineRigConstraints(
   const ikConstraints = machine.ikConstraints ?? [];
   const followConstraints = machine.followConstraints ?? [];
   const aimConstraints = machine.aimConstraints ?? [];
+  const maskedSourcePoses = filterDocumentRigPoseInputsByBoneMask(sourcePoses, machine.layer?.boneMask);
   if (!hasActiveStateMachineRigConstraints(machine) || !rigs?.length) {
-    return sourcePoses as DocumentRigPoseInput;
+    return maskedSourcePoses;
   }
 
   const rigById = new Map(rigs.map((rig) => [rig.id, rig]));
   const result: DocumentRigPoseInput = {};
-  for (const rigId of Object.keys(sourcePoses)) {
-    result[rigId] = { ...(sourcePoses[rigId] ?? {}) };
+  for (const rigId of Object.keys(maskedSourcePoses)) {
+    result[rigId] = { ...(maskedSourcePoses[rigId] ?? {}) };
   }
+  const isBoneAllowed = (rigId: string, boneId: string): boolean =>
+    !machine.layer?.boneMask || (machine.layer.boneMask[rigId] ?? []).includes(boneId);
 
   const parameterById = new Map(machine.parameters.map((parameter) => [parameter.id, parameter]));
   for (const constraint of ikConstraints) {
     if (constraint.enabled === false || (constraint.weight ?? 1) <= 0) continue;
     const rig = rigById.get(constraint.rigId);
-    if (!rig) continue;
+    if (!rig || !isBoneAllowed(constraint.rigId, constraint.endEffectorBoneId)) continue;
     const parameterX = parameterById.get(constraint.targetXParameterId);
     const parameterY = parameterById.get(constraint.targetYParameterId);
     if (parameterX?.type !== 'number' || parameterY?.type !== 'number') continue;
@@ -305,7 +329,7 @@ function applyStateMachineRigConstraints(
   for (const constraint of followConstraints) {
     if (constraint.enabled === false || (constraint.weight ?? 1) <= 0) continue;
     const rig = rigById.get(constraint.rigId);
-    if (!rig) continue;
+    if (!rig || !isBoneAllowed(constraint.rigId, constraint.boneId)) continue;
     const parameterX = parameterById.get(constraint.targetXParameterId);
     const parameterY = parameterById.get(constraint.targetYParameterId);
     if (parameterX?.type !== 'number' || parameterY?.type !== 'number') continue;
@@ -333,7 +357,7 @@ function applyStateMachineRigConstraints(
   for (const constraint of aimConstraints) {
     if (constraint.enabled === false || (constraint.weight ?? 1) <= 0) continue;
     const rig = rigById.get(constraint.rigId);
-    if (!rig) continue;
+    if (!rig || !isBoneAllowed(constraint.rigId, constraint.boneId)) continue;
     const bone = rig.bones.find((candidate) => candidate.id === constraint.boneId);
     if (!bone || (bone.joint.type !== 'hinge' && bone.joint.type !== 'free')) continue;
     const parameterX = parameterById.get(constraint.targetXParameterId);
@@ -365,7 +389,7 @@ function applyStateMachineRigConstraints(
     };
   }
 
-  return result;
+  return filterDocumentRigPoseInputsByBoneMask(result, machine.layer?.boneMask);
 }
 
 function convertRigResultsToAdditive(
