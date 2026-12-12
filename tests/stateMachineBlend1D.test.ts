@@ -8,6 +8,7 @@ import { createInitialProject, createRectNode } from '../src/core/document/facto
 import { getActivePage } from '../src/core/document/project';
 import { validateProject } from '../src/core/document/validation';
 import { cleanupStateMachinesForClips } from '../src/core/document/stateMachineModel';
+import { removeParameterFromMachine } from '../src/app/workspace/stateMachineEditorModel';
 import { createStateMachineRuntimeState } from '../src/engines/animation/stateMachine';
 import { evaluateStateMachineOnDocument } from '../src/engines/animation/stateMachineEvaluator';
 import {
@@ -194,6 +195,8 @@ describe('Native 1D Blend State', () => {
       removeEventListener: () => undefined,
     };
     mockWindow.window = mockWindow;
+    expect(script).not.toBeNull();
+    if (!script) throw new Error('Expected a compiled Blend State runtime script.');
     const runner = new Function('window', 'document', script);
     runner(mockWindow, mockDocument);
 
@@ -213,5 +216,13 @@ describe('Native 1D Blend State', () => {
     );
     expect(next?.[0].states[0].blend1D).toBeUndefined();
     expect(next?.[0].states[0].clipId).toBe(fixture.fast.id);
+  });
+
+  it('downgrades a Blend State to its first clip when its Number parameter is removed', () => {
+    const fixture = createBlendFixture();
+    const next = removeParameterFromMachine(fixture.machine, 'param-speed');
+    expect(next.states[0].blend1D).toBeUndefined();
+    expect(next.states[0].clipId).toBe(fixture.slow.id);
+    expect(validateProject({ ...fixture.project, stateMachines: [next] }).ok).toBe(true);
   });
 });
