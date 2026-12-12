@@ -11,6 +11,7 @@ import { getActivePage } from '../src/core/document/project';
 import { validateProject } from '../src/core/document/validation';
 import {
   cleanupStateMachinesForClips,
+  cleanupStateMachinesForRigReferences,
   recoverLegacyStateMachinesOnRawProject,
   STATE_MACHINE_LIMITS,
 } from '../src/core/document/stateMachineModel';
@@ -121,6 +122,65 @@ function createBlendFixture() {
 }
 
 describe('Native 1D Blend State', () => {
+  it('cleans Bone Mask references after rig/bone edits without unmasking remaining rigs', () => {
+    const fixture = createBlendFixture();
+    const layerMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      layer: {
+        weight: 0.7,
+        priority: 12,
+        boneMask: {
+          'rig-upper': ['bone-root', 'bone-child'],
+          'rig-lower': ['bone-foot'],
+        },
+      },
+    };
+    const machines = [layerMachine];
+    const rigUpper = {
+      id: 'rig-upper',
+      bones: [{ id: 'bone-child' }],
+    };
+    const rigLower = {
+      id: 'rig-lower',
+      bones: [{ id: 'bone-foot' }],
+    };
+
+    const afterBoneDelete = cleanupStateMachinesForRigReferences(
+      machines,
+      [rigUpper, rigLower],
+      NOW,
+      fixture.page.id,
+    );
+    expect(afterBoneDelete?.[0]?.layer?.boneMask).toEqual({
+      'rig-upper': ['bone-child'],
+      'rig-lower': ['bone-foot'],
+    });
+    expect(afterBoneDelete?.[0]?.updatedAt).toBe(NOW);
+
+    const afterRigDelete = cleanupStateMachinesForRigReferences(
+      afterBoneDelete,
+      [rigUpper],
+      NOW,
+      fixture.page.id,
+    );
+    expect(afterRigDelete?.[0]?.layer?.boneMask).toEqual({
+      'rig-upper': ['bone-child'],
+    });
+
+    const afterAllRigDelete = cleanupStateMachinesForRigReferences(
+      afterRigDelete,
+      [],
+      NOW,
+      fixture.page.id,
+    );
+    expect(afterAllRigDelete?.[0]?.layer?.boneMask).toEqual({});
+    expect(cleanupStateMachinesForRigReferences(machines, [rigUpper, rigLower], NOW, 'another-page')).toBe(machines);
+    expect(cleanupStateMachinesForRigReferences(machines, [
+      { id: 'rig-upper', bones: [{ id: 'bone-root' }, { id: 'bone-child' }] },
+      rigLower,
+    ], NOW, fixture.page.id)).toBe(machines);
+  });
+
   it('validates a numeric blend parameter, unique clips, and ascending thresholds', () => {
     const fixture = createBlendFixture();
     expect(validateProject(fixture.project).ok).toBe(true);
