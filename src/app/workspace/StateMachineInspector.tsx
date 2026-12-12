@@ -757,7 +757,7 @@ export function StateMachineInspector({
                         onChange={(event) => patchConstraint({ endEffectorBoneId: event.currentTarget.value })}
                         disabled={!selectedRig}
                       >
-                        {followBones.map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
+                        {(selectedRig?.bones ?? []).map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
                       </select>
                     </label>
                     <div class="sm-field-row">
@@ -1016,7 +1016,7 @@ export function StateMachineInspector({
                       <span class="sm-field-label">Follow Bone</span>
                       <select class="sm-select" aria-label={`Follow bone ${constraint.name}`} value={constraint.boneId}
                         onChange={(event) => patch({ boneId: event.currentTarget.value })} disabled={!selectedRig}>
-                        {(selectedRig?.bones ?? []).map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
+                        {followBones.map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
                       </select>
                     </label>
                     <div class="sm-field-row">
