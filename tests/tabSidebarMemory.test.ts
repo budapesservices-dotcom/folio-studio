@@ -89,6 +89,34 @@ describe('Per-tab sidebar memory & Node Logic shared sidebars', () => {
     expect(migrated['node-logic']).toEqual({ layers: true, inspector: true });
   });
 
+  it('assigns shared sidebars to the topmost workspace when persisted active id is stale', () => {
+    expect(
+      resolveActiveSidebarTab({
+        activeWindowId: 'main-canvas',
+        windowOrder: ['main-canvas', 'node-logic'],
+        canvasOpen: true,
+        componentCanvasOpen: false,
+        nodeLogicOpen: true,
+        animationWorkspaceOpen: false,
+        animationWorkspaceFloating: false,
+        animationWorkspaceFocused: false,
+      }),
+    ).toBe('node-logic');
+
+    expect(
+      resolveActiveSidebarTab({
+        activeWindowId: 'node-logic',
+        windowOrder: ['node-logic', 'main-canvas'],
+        canvasOpen: true,
+        componentCanvasOpen: false,
+        nodeLogicOpen: true,
+        animationWorkspaceOpen: false,
+        animationWorkspaceFloating: false,
+        animationWorkspaceFocused: false,
+      }),
+    ).toBe('main-canvas');
+  });
+
   it('resolves the active sidebar tab across opening, focusing, minimizing, closing, and floating racks', () => {
     // Opening Node Logic switches active tab to node-logic
     expect(
