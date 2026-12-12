@@ -1450,6 +1450,146 @@ describe('Native 2D Blend Space', () => {
     }).ok).toBe(false);
   });
 
+  it('compiles concurrent Animation Layers into one owner group for Live Preview and React export', () => {
+    const fixture = createBlendFixture();
+    const upperBody: AnimationStateMachine = {
+      ...fixture.machine,
+      id: 'machine-upper-body',
+      name: 'Upper Body',
+      layer: {
+        weight: 0.45,
+        priority: 30,
+        blendMode: 'additive',
+        boneMask: { 'rig-character': ['bone-spine', 'bone-arm'] },
+      },
+    };
+    const lowerBody: AnimationStateMachine = {
+      ...fixture.machine,
+      layer: { weight: 1, priority: 0 },
+    };
+    const project = {
+      ...fixture.project,
+      stateMachines: [lowerBody, upperBody],
+    };
+    const payloads = compilePageStateMachinesPayload(project, fixture.page);
+
+    expect(payloads).toHaveLength(2);
+    expect(payloads[0].layerGroupKey).toBe(`page:${fixture.page.id}`);
+    expect(payloads[1].layerGroupKey).toBe(payloads[0].layerGroupKey);
+    expect(payloads[0].layer).toEqual({ weight: 1, priority: 0 });
+    expect(payloads[1].layer).toEqual({
+      weight: 0.45,
+      priority: 30,
+      blendMode: 'additive',
+      boneMask: { 'rig-character': ['bone-spine', 'bone-arm'] },
+    });
+
+    const previewScript = buildLivePreviewStateMachineScript(project, fixture.page);
+    const reactHook = buildReactStateMachineHookSource();
+    expect(previewScript).toContain('function composeMachineLayerPoses');
+    expect(previewScript).toContain('function stepAndApplyMachineLayers');
+    expect(previewScript).toContain('layerAppliedNodeIds: Object.create(null)');
+    expect(previewScript).toContain('layerGroupKey');
+    expect(reactHook).toContain('stepAndApplyMachineLayers');
+  });
+
+  it('applies native Animation Layer weight and Bone Mask to Page rig pose outputs', () => {
+    const fixture = createBlendFixture();
+    const childNode = {
+      ...createRectNode(1),
+      id: 'mask-child-node',
+      name: 'Masked Child',
+      x: 200,
+      y: 80,
+      width: 40,
+      height: 30,
+    };
+    const rig: RigDefinition = {
+      id: 'rig-layer-mask',
+      name: 'Layer Mask Rig',
+      schemaVersion: 1,
+      rootBoneId: 'bone-root',
+      rootAnchor: { x: 0, y: 0 },
+      bones: [
+        {
+          id: 'bone-root',
+          name: 'Root',
+          parentBoneId: null,
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+          joint: { type: 'free' },
+          capabilities: {},
+        },
+        {
+          id: 'bone-child',
+          name: 'Child',
+          parentBoneId: 'bone-root',
+          attachRatio: 1,
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+          joint: { type: 'free' },
+          capabilities: {},
+        },
+      ],
+      bindings: [
+        {
+          id: 'binding-root',
+          kind: 'rigid',
+          boneId: 'bone-root',
+          targetNodeId: fixture.node.id,
+          offsetX: 0,
+          offsetY: 0,
+          rotationOffsetDeg: 0,
+        },
+        {
+          id: 'binding-child',
+          kind: 'rigid',
+          boneId: 'bone-child',
+          targetNodeId: childNode.id,
+          offsetX: 0,
+          offsetY: 0,
+          rotationOffsetDeg: 0,
+        },
+      ],
+    };
+    const document = {
+      ...fixture.document,
+      nodes: [...fixture.document.nodes, childNode],
+      rigs: [rig],
+    };
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      layer: {
+        weight: 0.35,
+        priority: 24,
+        boneMask: { [rig.id]: ['bone-root'] },
+      },
+    };
+    const result = evaluateStateMachineOnDocument(
+      document,
+      [fixture.slow, fixture.fast],
+      machine,
+      createStateMachineRuntimeState(machine),
+      0,
+      undefined,
+      {
+        interactiveRigPoses: {
+          [rig.id]: {
+            'bone-root': { rotationDeg: 18 },
+            'bone-child': { rotationDeg: 42 },
+          },
+        },
+      },
+    );
+
+    const stateLayer = result.layers.find((layer) => layer.id === `state-machine:${machine.id}`);
+    const rigLayers = result.layers.filter((layer) => layer.source === 'rig-fk');
+    expect(stateLayer?.weight).toBe(0.35);
+    expect(stateLayer?.priority).toBe(24);
+    expect(rigLayers.length).toBeGreaterThan(0);
+    expect(rigLayers.every((layer) => layer.weight === 0.35 && layer.priority === 24)).toBe(true);
+    expect(result.poses[fixture.node.id]).toBeDefined();
+    expect(result.poses[childNode.id]).toBeUndefined();
+  });
+
   it('recovers malformed Animation Layer settings without dropping the State Machine', () => {
     const fixture = createBlendFixture();
     const machine = {
