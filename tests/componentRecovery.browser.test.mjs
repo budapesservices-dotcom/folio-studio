@@ -793,6 +793,7 @@ describe('Component Canvas deletion and recovery — actual App / Chromium / Ind
       }
     },
     120000,
+  );
 
   browserIt(
     'resumes a durable recovery copy after browser reload without creating a duplicate',
@@ -916,6 +917,5 @@ describe('Component Canvas deletion and recovery — actual App / Chromium / Ind
       }
     },
     120000,
-  );
   );
 });
