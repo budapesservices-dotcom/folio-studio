@@ -38,8 +38,9 @@ describe('Per-tab sidebar memory & Node Logic shared sidebars', () => {
     memory = updateTabSidebarVisibility(memory, 'main-canvas', 'inspector', false);
     // Hide layers on Component Canvas
     memory = updateTabSidebarVisibility(memory, 'component-canvas', 'layers', false);
-    // Open layers on Node Logic manually
+    // Node Logic keeps independent panel state, including manually hidden sides.
     memory = updateTabSidebarVisibility(memory, 'node-logic', 'layers', true);
+    memory = updateTabSidebarVisibility(memory, 'node-logic', 'inspector', false);
     // Hide both on Animation Workspace
     memory = updateTabSidebarVisibility(memory, 'animation-workspace', 'layers', false);
     memory = updateTabSidebarVisibility(memory, 'animation-workspace', 'inspector', false);
