@@ -10,6 +10,8 @@ import {
   type StateBlendMode,
   type StateTransitionCondition,
   type StateMachineIkConstraint,
+  type StateMachineAimConstraint,
+  type StateMachineFollowConstraint,
   type StateMachineParameter,
   type RigDefinition,
   type StateTransitionInterruptionPolicy,
@@ -17,6 +19,8 @@ import {
 import type { StateMachineStepEvent } from '../../engines/animation';
 import {
   addIkConstraintToMachine,
+  addAimConstraintToMachine,
+  addFollowConstraintToMachine,
   createDefaultConditionForParameter,
   getAllowedOperatorsForParameter,
   isOperatorValidForParameter,
@@ -26,6 +30,10 @@ import {
   updateStateInMachine,
   updateIkConstraintInMachine,
   removeIkConstraintFromMachine,
+  updateAimConstraintInMachine,
+  removeAimConstraintFromMachine,
+  updateFollowConstraintInMachine,
+  removeFollowConstraintFromMachine,
   updateTransitionInMachine,
 } from './stateMachineEditorModel';
 import { StateMachineBlendInspector } from './StateMachineBlendInspector';
@@ -74,10 +82,15 @@ const PLAYBACK_MODE_OPTIONS: readonly { value: StatePlaybackMode; label: string 
 
 function resolveRigLeafBone(rig: RigDefinition | undefined): RigDefinition['bones'][number] | undefined {
   if (!rig?.bones.length) return undefined;
-  const parentIds = new Set(
-    rig.bones.map((bone) => bone.parentBoneId).filter((id): id is string => Boolean(id)),
-  );
+  const parentIds = new Set(rig.bones.map((bone) => bone.parentBoneId).filter((id): id is string => Boolean(id)));
   return [...rig.bones].reverse().find((bone) => !parentIds.has(bone.id)) ?? rig.bones[rig.bones.length - 1];
+}
+
+function resolveRigAimBone(rig: RigDefinition | undefined): RigDefinition['bones'][number] | undefined {
+  if (!rig?.bones.length) return undefined;
+  const leaf = resolveRigLeafBone(rig);
+  if (leaf && (leaf.joint.type === 'hinge' || leaf.joint.type === 'free')) return leaf;
+  return [...rig.bones].reverse().find((bone) => bone.joint.type === 'hinge' || bone.joint.type === 'free');
 }
 
 const INTERRUPTION_OPTIONS: readonly { value: StateTransitionInterruptionPolicy; label: string }[] = [
@@ -814,6 +827,228 @@ export function StateMachineInspector({
                         `Remove IK constraint "${constraint.name}"`,
                       )}>
                       Remove IK
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section class="sm-ik-constraints" data-testid="sm-aim-constraints">
+          <div class="sm-ik-constraints-heading">
+            <div>
+              <span class="sm-field-label">Aim Constraints</span>
+              <span class="sm-field-hint">Rotate a hinge/free bone toward a target from its head pivot.</span>
+            </div>
+            <button type="button" class="mt-btn sm-btn-compact" data-testid="sm-add-aim-constraint"
+              disabled={rigs.length === 0 || machine.parameters.filter((p) => p.type === 'number').length < 2 ||
+                (machine.aimConstraints?.length ?? 0) >= 16 || !resolveRigAimBone(rigs[0])}
+              onClick={() => {
+                const rig = rigs.find((candidate) => resolveRigAimBone(candidate));
+                const bone = resolveRigAimBone(rig);
+                const parameters = machine.parameters.filter(
+                  (p): p is Extract<StateMachineParameter, { type: 'number' }> => p.type === 'number',
+                );
+                if (!rig || !bone || parameters.length < 2) return;
+                const x = parameters[parameters.length - 2], y = parameters[parameters.length - 1];
+                const created = addAimConstraintToMachine(machine, {
+                  rigId: rig.id, boneId: bone.id, targetXParameterId: x.id, targetYParameterId: y.id,
+                });
+                if (created) onUpdateMachine(created.machine, `Add Aim constraint "${created.createdConstraint.name}"`);
+              }}>
+              + Add Aim
+            </button>
+          </div>
+          {(machine.aimConstraints?.length ?? 0) === 0 ? (
+            <p class="sm-empty-hint">Aim rotates a hinge/free bone toward the X/Y target parameters.</p>
+          ) : (
+            <div class="sm-ik-constraint-list">
+              {(machine.aimConstraints ?? []).map((constraint) => {
+                const selectedRig = rigs.find((rig) => rig.id === constraint.rigId);
+                const aimBones = (selectedRig?.bones ?? []).filter((bone) => bone.joint.type === 'hinge' || bone.joint.type === 'free');
+                const parameters = machine.parameters.filter(
+                  (p): p is Extract<StateMachineParameter, { type: 'number' }> => p.type === 'number',
+                );
+                const patch = (values: Partial<Omit<StateMachineAimConstraint, 'id'>>) =>
+                  onUpdateMachine(updateAimConstraintInMachine(machine, constraint.id, values), `Update Aim "${constraint.name}"`);
+                return (
+                  <div class="sm-ik-constraint-card" key={constraint.id} data-testid={`sm-aim-constraint-${constraint.id}`}>
+                    <div class="sm-ik-constraint-title">
+                      <strong>{constraint.name}</strong>
+                      <label class="sm-checkbox-label">
+                        <input type="checkbox" aria-label={`Enable Aim ${constraint.name}`}
+                          checked={constraint.enabled !== false} onChange={(event) => patch({ enabled: event.currentTarget.checked })} />
+                        <span>On</span>
+                      </label>
+                    </div>
+                    <label class="sm-field">
+                      <span class="sm-field-label">Rig</span>
+                      <select class="sm-select" aria-label={`Aim rig ${constraint.name}`} value={constraint.rigId}
+                        onChange={(event) => {
+                          const rig = rigs.find((item) => item.id === event.currentTarget.value);
+                          const bone = resolveRigAimBone(rig);
+                          patch({ rigId: event.currentTarget.value, ...(bone ? { boneId: bone.id } : {}) });
+                        }}>
+                        {rigs.map((rig) => <option value={rig.id} key={rig.id}>{rig.name}</option>)}
+                      </select>
+                    </label>
+                    <label class="sm-field">
+                      <span class="sm-field-label">Aim Bone</span>
+                      <select class="sm-select" aria-label={`Aim bone ${constraint.name}`} value={constraint.boneId}
+                        onChange={(event) => patch({ boneId: event.currentTarget.value })} disabled={!selectedRig}>
+                        {aimBones.map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
+                      </select>
+                    </label>
+                    <div class="sm-field-row">
+                      <label class="sm-field">
+                        <span class="sm-field-label">Target X</span>
+                        <select class="sm-select" aria-label={`Aim target X ${constraint.name}`} value={constraint.targetXParameterId}
+                          onChange={(event) => patch({ targetXParameterId: event.currentTarget.value })}>
+                          {parameters.map((p) => <option value={p.id} key={p.id}>{p.name}</option>)}
+                        </select>
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Target Y</span>
+                        <select class="sm-select" aria-label={`Aim target Y ${constraint.name}`} value={constraint.targetYParameterId}
+                          onChange={(event) => patch({ targetYParameterId: event.currentTarget.value })}>
+                          {parameters.map((p) => <option value={p.id} key={p.id}>{p.name}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div class="sm-field-row">
+                      <label class="sm-field">
+                        <span class="sm-field-label">Offset (deg)</span>
+                        <input type="number" class="sm-input sm-input-num" min={-3600} max={3600} step={1}
+                          aria-label={`Aim offset ${constraint.name}`} value={constraint.offsetDeg ?? 0}
+                          onChange={(event) => {
+                            const value = Number.parseFloat(event.currentTarget.value);
+                            if (Number.isFinite(value)) patch({ offsetDeg: Math.max(-3600, Math.min(3600, value)) });
+                          }} />
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Weight</span>
+                        <input type="number" class="sm-input sm-input-num" min={0} max={1} step={0.05}
+                          aria-label={`Aim weight ${constraint.name}`} value={constraint.weight ?? 1}
+                          onChange={(event) => {
+                            const value = Number.parseFloat(event.currentTarget.value);
+                            if (Number.isFinite(value)) patch({ weight: Math.max(0, Math.min(1, value)) });
+                          }} />
+                      </label>
+                    </div>
+                    <button type="button" class="mt-btn sm-btn-danger" aria-label={`Delete Aim ${constraint.name}`}
+                      onClick={() => onUpdateMachine(removeAimConstraintFromMachine(machine, constraint.id), `Remove Aim "${constraint.name}"`)}>
+                      Remove Aim
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section class="sm-ik-constraints" data-testid="sm-follow-constraints">
+          <div class="sm-ik-constraints-heading">
+            <div>
+              <span class="sm-field-label">Follow Constraints</span>
+              <span class="sm-field-hint">Drive one bone tail to a target with a one-bone solve.</span>
+            </div>
+            <button type="button" class="mt-btn sm-btn-compact" data-testid="sm-add-follow-constraint"
+              disabled={rigs.length === 0 || machine.parameters.filter((p) => p.type === 'number').length < 2 ||
+                (machine.followConstraints?.length ?? 0) >= 16 || !resolveRigLeafBone(rigs[0])}
+              onClick={() => {
+                const rig = rigs[0], bone = resolveRigLeafBone(rig);
+                const parameters = machine.parameters.filter(
+                  (p): p is Extract<StateMachineParameter, { type: 'number' }> => p.type === 'number',
+                );
+                if (!rig || !bone || parameters.length < 2) return;
+                const x = parameters[parameters.length - 2], y = parameters[parameters.length - 1];
+                const created = addFollowConstraintToMachine(machine, {
+                  rigId: rig.id, boneId: bone.id, targetXParameterId: x.id, targetYParameterId: y.id,
+                });
+                if (created) onUpdateMachine(created.machine, `Add Follow constraint "${created.createdConstraint.name}"`);
+              }}>
+              + Add Follow
+            </button>
+          </div>
+          {(machine.followConstraints?.length ?? 0) === 0 ? (
+            <p class="sm-empty-hint">Follow drives a selected bone endpoint to the X/Y target parameters.</p>
+          ) : (
+            <div class="sm-ik-constraint-list">
+              {(machine.followConstraints ?? []).map((constraint) => {
+                const selectedRig = rigs.find((rig) => rig.id === constraint.rigId);
+                const parameters = machine.parameters.filter(
+                  (p): p is Extract<StateMachineParameter, { type: 'number' }> => p.type === 'number',
+                );
+                const patch = (values: Partial<Omit<StateMachineFollowConstraint, 'id'>>) =>
+                  onUpdateMachine(updateFollowConstraintInMachine(machine, constraint.id, values), `Update Follow "${constraint.name}"`);
+                return (
+                  <div class="sm-ik-constraint-card" key={constraint.id} data-testid={`sm-follow-constraint-${constraint.id}`}>
+                    <div class="sm-ik-constraint-title">
+                      <strong>{constraint.name}</strong>
+                      <label class="sm-checkbox-label">
+                        <input type="checkbox" aria-label={`Enable Follow ${constraint.name}`}
+                          checked={constraint.enabled !== false} onChange={(event) => patch({ enabled: event.currentTarget.checked })} />
+                        <span>On</span>
+                      </label>
+                    </div>
+                    <label class="sm-field">
+                      <span class="sm-field-label">Rig</span>
+                      <select class="sm-select" aria-label={`Follow rig ${constraint.name}`} value={constraint.rigId}
+                        onChange={(event) => {
+                          const rig = rigs.find((item) => item.id === event.currentTarget.value);
+                          const bone = resolveRigLeafBone(rig);
+                          patch({ rigId: event.currentTarget.value, ...(bone ? { boneId: bone.id } : {}) });
+                        }}>
+                        {rigs.map((rig) => <option value={rig.id} key={rig.id}>{rig.name}</option>)}
+                      </select>
+                    </label>
+                    <label class="sm-field">
+                      <span class="sm-field-label">Follow Bone</span>
+                      <select class="sm-select" aria-label={`Follow bone ${constraint.name}`} value={constraint.boneId}
+                        onChange={(event) => patch({ boneId: event.currentTarget.value })} disabled={!selectedRig}>
+                        {(selectedRig?.bones ?? []).map((bone) => <option value={bone.id} key={bone.id}>{bone.name}</option>)}
+                      </select>
+                    </label>
+                    <div class="sm-field-row">
+                      <label class="sm-field">
+                        <span class="sm-field-label">Target X</span>
+                        <select class="sm-select" aria-label={`Follow target X ${constraint.name}`} value={constraint.targetXParameterId}
+                          onChange={(event) => patch({ targetXParameterId: event.currentTarget.value })}>
+                          {parameters.map((p) => <option value={p.id} key={p.id}>{p.name}</option>)}
+                        </select>
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Target Y</span>
+                        <select class="sm-select" aria-label={`Follow target Y ${constraint.name}`} value={constraint.targetYParameterId}
+                          onChange={(event) => patch({ targetYParameterId: event.currentTarget.value })}>
+                          {parameters.map((p) => <option value={p.id} key={p.id}>{p.name}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <div class="sm-field-row">
+                      <label class="sm-field">
+                        <span class="sm-field-label">Weight</span>
+                        <input type="number" class="sm-input sm-input-num" min={0} max={1} step={0.05}
+                          aria-label={`Follow weight ${constraint.name}`} value={constraint.weight ?? 1}
+                          onChange={(event) => {
+                            const value = Number.parseFloat(event.currentTarget.value);
+                            if (Number.isFinite(value)) patch({ weight: Math.max(0, Math.min(1, value)) });
+                          }} />
+                      </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Iterations</span>
+                        <input type="number" class="sm-input sm-input-num" min={1} max={128} step={1}
+                          aria-label={`Follow iterations ${constraint.name}`} value={constraint.maxIterations ?? 24}
+                          onChange={(event) => {
+                            const value = Number.parseInt(event.currentTarget.value, 10);
+                            if (Number.isFinite(value)) patch({ maxIterations: Math.max(1, Math.min(128, value)) });
+                          }} />
+                      </label>
+                    </div>
+                    <button type="button" class="mt-btn sm-btn-danger" aria-label={`Delete Follow ${constraint.name}`}
+                      onClick={() => onUpdateMachine(removeFollowConstraintFromMachine(machine, constraint.id), `Remove Follow "${constraint.name}"`)}>
+                      Remove Follow
                     </button>
                   </div>
                 );
