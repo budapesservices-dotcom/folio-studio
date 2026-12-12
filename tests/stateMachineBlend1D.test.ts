@@ -1737,8 +1737,24 @@ describe('Native 2D Blend Space', () => {
         },
       ],
       bindings: [
-        createRigidBoneBinding({ id: 'rig-live-layer-mask', bones: [] } as never, 'bone-root', fixture.node),
-        createRigidBoneBinding({ id: 'rig-live-layer-mask', bones: [] } as never, 'bone-child', childNode),
+        {
+          id: 'binding-live-root',
+          kind: 'rigid',
+          boneId: 'bone-root',
+          targetNodeId: fixture.node.id,
+          offsetX: 0,
+          offsetY: 0,
+          rotationOffsetDeg: 0,
+        },
+        {
+          id: 'binding-live-child',
+          kind: 'rigid',
+          boneId: 'bone-child',
+          targetNodeId: childNode.id,
+          offsetX: 0,
+          offsetY: 0,
+          rotationOffsetDeg: 0,
+        },
       ],
     };
     const makeRigClip = (clip: AnimationClip): AnimationClip => ({
