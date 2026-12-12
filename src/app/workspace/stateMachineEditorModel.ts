@@ -409,6 +409,13 @@ export function removeParameterFromMachine(
   const nextParameters = machine.parameters.filter((p) => p.id !== parameterId);
   if (nextParameters.length === machine.parameters.length) return machine;
 
+  const nextStates = machine.states.map((state) => {
+    if (state.blend1D?.parameterId !== parameterId) return state;
+    const firstClipId = state.blend1D.entries[0]?.clipId ?? null;
+    const { blend1D: _removedBlend, ...rest } = state;
+    return { ...rest, clipId: firstClipId };
+  });
+
   // Strip removed parameter from transition conditions; preserve validity by
   // either promoting regular transitions to exit-time or dropping now-invalid __any__ transitions.
   const nextTransitions: StateTransition[] = [];
@@ -439,6 +446,7 @@ export function removeParameterFromMachine(
   return {
     ...machine,
     parameters: nextParameters,
+    states: nextStates,
     transitions: nextTransitions,
     updatedAt: new Date().toISOString(),
   };
