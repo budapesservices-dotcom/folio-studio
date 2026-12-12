@@ -807,9 +807,9 @@ describe('Native 2D Blend Space', () => {
     expect(between.every((item) => Number.isFinite(item.weight) && item.weight >= 0)).toBe(true);
   });
 
-  it('evaluates the selected clip at its shared normalized timeline', () => {
+  it('evaluates exact points on the shared max-clip normalized timeline', () => {
     const fixture = createBlend2DFixture();
-    const result = evaluateStateMachineOnDocument(
+    const fastPoint = evaluateStateMachineOnDocument(
       fixture.document,
       fixture.clips,
       fixture.machine,
@@ -820,7 +820,22 @@ describe('Native 2D Blend Space', () => {
       },
       0,
     );
-    expect(result.poses[fixture.node.id]?.x).toBeCloseTo(300, 5);
+    expect(fastPoint.poses[fixture.node.id]?.x).toBeCloseTo(300, 5);
+
+    // At the slow point, t=1000ms is 50% of the 2000ms shared space duration,
+    // even though the selected slow clip itself is only 1000ms long.
+    const slowPointHalfway = evaluateStateMachineOnDocument(
+      fixture.document,
+      fixture.clips,
+      fixture.machine,
+      {
+        ...createStateMachineRuntimeState(fixture.machine),
+        activeStateTimeMs: 1000,
+        parameters: { 'param-speed': 0, 'param-depth': 0 },
+      },
+      0,
+    );
+    expect(slowPointHalfway.poses[fixture.node.id]?.x).toBeCloseTo(125, 5);
   });
 
   it('blends 2D bone tracks in pre-FK joint space before evaluating the rig once', () => {

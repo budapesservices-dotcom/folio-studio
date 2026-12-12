@@ -320,8 +320,10 @@ function sampleStateVisualAndBonePoses(
     const availableEntries = stateNode.blend2D.entries.filter((entry) => clipsById.has(entry.clipId));
     const weights = resolveBlend2DWeights(stateNode.blend2D, machine.parameters, parameters, availableEntries);
     if (weights.length === 0) return { visualPoses: {}, bonePoses: {} };
+    // The blend timeline must not change when the query lands exactly on a point
+    // (which intentionally returns a single weighted entry).
     let durationMs = 1;
-    for (const { entry } of weights) durationMs = Math.max(durationMs, clipsById.get(entry.clipId)?.durationMs ?? 0);
+    for (const entry of availableEntries) durationMs = Math.max(durationMs, clipsById.get(entry.clipId)?.durationMs ?? 0);
     const normalizedTime = isLoop
       ? ((timeMs % durationMs) + durationMs) % durationMs / durationMs
       : Math.max(0, Math.min(1, timeMs / durationMs));
