@@ -91,6 +91,40 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     ) {
       return false;
     }
+    if (st.blend1D !== undefined) {
+      if (
+        st.clipId !== null ||
+        !isRecord(st.blend1D) ||
+        !isString(st.blend1D.parameterId) ||
+        st.blend1D.parameterId.trim().length === 0 ||
+        !Array.isArray(st.blend1D.entries) ||
+        st.blend1D.entries.length < 2 ||
+        st.blend1D.entries.length > STATE_MACHINE_LIMITS.MAX_BLEND_1D_ENTRIES
+      ) {
+        return false;
+      }
+      const blendParameter = paramById.get(st.blend1D.parameterId);
+      if (!blendParameter || blendParameter.type !== 'number') return false;
+      const entryIds = new Set<string>();
+      const entryClipIds = new Set<string>();
+      let previousThreshold = Number.NEGATIVE_INFINITY;
+      for (const entry of st.blend1D.entries) {
+        if (
+          !isRecord(entry) ||
+          !isString(entry.id) || entry.id.trim().length === 0 || entry.id.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+          !isString(entry.clipId) || entry.clipId.trim().length === 0 || entry.clipId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH ||
+          !isFiniteNumber(entry.threshold) ||
+          entryIds.has(entry.id) ||
+          entryClipIds.has(entry.clipId) ||
+          entry.threshold <= previousThreshold
+        ) {
+          return false;
+        }
+        entryIds.add(entry.id);
+        entryClipIds.add(entry.clipId);
+        previousThreshold = entry.threshold;
+      }
+    }
     if (
       st.speed !== undefined &&
       (!isFiniteNumber(st.speed) || st.speed < STATE_MACHINE_LIMITS.MIN_SPEED || st.speed > STATE_MACHINE_LIMITS.MAX_SPEED)
@@ -262,6 +296,11 @@ export function validateStateMachineScopeReferences(
     for (const st of machine.states) {
       if (st.clipId !== null && (!validClipIds || !validClipIds.has(st.clipId))) {
         return `State machine "${machine.name}" in ${options.ownerLabel} references missing or out-of-scope clip "${st.clipId}" on state "${st.name}".`;
+      }
+      for (const entry of st.blend1D?.entries ?? []) {
+        if (!validClipIds || !validClipIds.has(entry.clipId)) {
+          return `State machine "${machine.name}" in ${options.ownerLabel} references missing or out-of-scope blend clip "${entry.clipId}" on state "${st.name}".`;
+        }
       }
     }
   }
