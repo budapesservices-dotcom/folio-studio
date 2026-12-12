@@ -165,7 +165,6 @@ export function useComponentMasterLifecycle({
   // Resume an interrupted component deletion only from its durable IndexedDB journal.
   useEffect(() => {
     if (!isProjectLoaded || !componentReady || componentRecoveryJournalHydratedRef.current) return;
-    componentRecoveryJournalHydratedRef.current = true;
     let active = true;
 
     void loadComponentDeletionRecoveryJournal()
@@ -239,6 +238,9 @@ export function useComponentMasterLifecycle({
           setNotice('Folio could not read the saved component recovery journal. The project and Component Canvas buffer were left untouched.');
           console.warn('Folio could not restore a pending component recovery:', error);
         }
+      })
+      .finally(() => {
+        if (active) componentRecoveryJournalHydratedRef.current = true;
       });
 
     return () => { active = false; };
