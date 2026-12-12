@@ -490,7 +490,7 @@ function sampleStateVisualAndBonePoses(
   };
 }
 
-function resolveCurrentRuntimePoses(
+function sampleCurrentRuntimePoses(
   machine: AnimationStateMachine,
   runtimeState: StateMachineRuntimeState,
   clipsById: ReadonlyMap<string, AnimationClip>,
@@ -629,6 +629,23 @@ function resolveCurrentRuntimePoses(
   );
 }
 
+function resolveCurrentRuntimePoses(
+  machine: AnimationStateMachine,
+  runtimeState: StateMachineRuntimeState,
+  clipsById: ReadonlyMap<string, AnimationClip>,
+  baseNodesById: ReadonlyMap<string, DesignNode>,
+  rigs: readonly RigDefinition[] | undefined,
+): StateMachineFrozenPoseSnapshot {
+  const snapshot = sampleCurrentRuntimePoses(machine, runtimeState, clipsById, baseNodesById);
+  const parameters = runtimeState.exited
+    ? runtimeState.exitHeldParameters ?? runtimeState.parameters
+    : runtimeState.parameters;
+  return {
+    ...snapshot,
+    bonePoses: applyStateMachineIkConstraints(machine, rigs, snapshot.bonePoses, parameters),
+  };
+}
+
 function buildClipLookup(clips: readonly AnimationClip[] | undefined): Map<string, AnimationClip> {
   const map = new Map<string, AnimationClip>();
   if (!clips) return map;
@@ -731,7 +748,7 @@ export function evaluateStateMachineOnDocument(
   const stepResult = stepStateMachine(machine, runtimeState, clips, dtMs, {
     ...inputs,
     captureCurrentPose: () =>
-      resolveCurrentRuntimePoses(machine, runtimeState, clipsById, hierarchy.nodeById),
+      resolveCurrentRuntimePoses(machine, runtimeState, clipsById, hierarchy.nodeById, document.rigs),
   });
 
   const nextState = stepResult.nextState;
@@ -873,7 +890,7 @@ export function evaluateStateMachineOnComponentInstance(
   const stepResult = stepStateMachine(machine, runtimeState, clips, dtMs, {
     ...inputs,
     captureCurrentPose: () =>
-      resolveCurrentRuntimePoses(machine, runtimeState, clipsById, hierarchy.nodeById),
+      resolveCurrentRuntimePoses(machine, runtimeState, clipsById, hierarchy.nodeById, component.document.rigs),
   });
 
   const nextState = stepResult.nextState;
