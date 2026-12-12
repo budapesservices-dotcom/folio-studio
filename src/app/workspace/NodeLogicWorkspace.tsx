@@ -188,8 +188,6 @@ export default function NodeLogicWorkspace({
   const [leftSidebarPortalTarget, setLeftSidebarPortalTarget] = useState<HTMLDivElement | null>(null);
   const [rightSidebarPortalTarget, setRightSidebarPortalTarget] = useState<HTMLDivElement | null>(null);
 
-  // Portal hosts live in the persistent shared sidebar shells. Resolve them after
-  // mount so opening Node Logic never renders a second fixed palette/inspector.
   useEffect(() => {
     setLeftSidebarPortalTarget(leftSidebarPortalRef?.current ?? null);
     setRightSidebarPortalTarget(rightSidebarPortalRef?.current ?? null);
@@ -1328,110 +1326,112 @@ export default function NodeLogicWorkspace({
                     : `No Logic Graphs on Page “${ownerBreadcrumb.ownerName}”`}
               </strong>
               <p>
-                {effe        {rightSidebarPortalRef
-          ? (rightSidebarPortalTarget
-              ? createPortal(nodeLogicInspector, rightSidebarPortalTarget)
-              : null)
-          : nodeLogicInspector}d(null)}
+                {effectiveOwnerContext.scope === 'component'
+                  ? `Logic created here belongs exclusively to Component “${ownerBreadcrumb.ownerName}” and runs independently per instance.`
+                  : 'Connect visual events, state variables, branches, and live actions over your .flop AST.'}
+              </p>
+              <div class="nl-empty-actions">
+                <button type="button" class="nl-primary-btn" onClick={handleLoadStarterFlow}>
+                  {effectiveOwnerContext.scope === 'component'
+                    ? 'Create Component Starter Flow'
+                    : 'Load Starter Interaction Flow'}
+                </button>
+                <button type="button" class="nl-secondary-btn" onClick={handleCreateEmptyGraph}>
+                  {effectiveOwnerContext.scope === 'component'
+                    ? 'Create Blank Component Graph'
+                    : 'Create Blank Graph'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <NodeLogicCanvasWorld
+              activeGraph={activeGraph}
+              viewport={viewport}
+              displayFrames={displayFrames}
+              displayNodes={displayNodes}
+              displayNodesById={displayNodesById}
+              bakedFrameByChildId={bakedFrameByChildId}
+              selectedFrameId={selectedFrameId}
+              selectedNodeId={selectedNodeId}
+              selectedNodeIds={selectedNodeIds}
+              selectedConnectionId={selectedConnectionId}
+              openGuideNodeId={openGuideNodeId}
+              connectedPortKeys={connectedPortKeys}
+              wirePatch={wirePatch}
+              isWireActivelyShown={isWireActivelyShown}
+              isUnpluggingWire={isUnpluggingWire}
+              pendingWirePath={pendingWirePath}
+              marqueeRect={marqueeRect}
+              diagnosticsByNodeId={diagnosticsByNodeId}
+              scopedAstNodes={scopedAstNodes}
+              availableVariables={availableVariables}
+              themes={designTokens.themes}
+              animations={project.animations ?? []}
+              pages={project.pages}
+              components={project.components}
+              onCommitGraphUpdate={commitGraphUpdate}
+              onSelectFrameId={setSelectedFrameId}
+              onSelectNodeId={setSelectedNodeId}
+              onSelectNodeIds={setSelectedNodeIds}
+              onSelectConnectionId={setSelectedConnectionId}
+              onSetInspectorTab={setInspectorTab}
+              onSetOpenGuideNodeId={setOpenGuideNodeId}
+              onSetFrameDrag={setFrameDrag}
+              onSetNodeDrag={setNodeDrag}
+              onSetWireLiftCandidate={setWireLiftCandidate}
+              onBakeFrame={handleBakeFrame}
+              onUnbakeFrame={handleUnbakeFrame}
+              onPortPointerDown={handlePortPointerDown}
+              onPortClick={handlePortClick}
+            />
+          )}
+
+          {openNodeGuide && openGuideNode && (
+            <NodeLogicGuidePopover
+              guide={openNodeGuide}
+              onClose={() => setOpenGuideNodeId(null)}
+            />
+          )}
+
+          {isWireActivelyShown && wirePatch && (
+            <div class={`nl-wire-banner ${isUnpluggingWire ? 'is-unplugging' : ''}`} role="status">
+              {wirePatch.detachedConnection
+                ? wirePatch.snapTarget
+                  ? 'Release to re-patch wire onto highlighted port'
+                  : 'Release on empty canvas to disconnect wire · Drag onto a port to re-patch'
+                : wirePatch.snapTarget
+                  ? 'Release to connect wire'
+                  : wirePatch.mode === 'drag'
+                    ? 'Drag onto a highlighted compatible port to connect · Release on canvas to cancel'
+                    : 'Click a highlighted compatible port to connect · Press Escape to cancel'}
+            </div>
+          )}
+        </div>
+
+        {activeTransformPreviewTarget && activeGraph && (
+          <NodeLogicTransformPreview
+            document={scopedPreviewDocument}
+            components={project.components}
+            assets={project.assets}
+            tokens={designTokens}
+            logicNode={activeTransformPreviewTarget.node}
+            multiActionTargetId={activeTransformPreviewTarget.targetId}
+            multiActionPropId={activeTransformPreviewTarget.propId}
+            ownerLabel={ownerBreadcrumb.ownerName}
+            snapProfile={activeGraph.scope === 'component' ? 'component' : 'main'}
+            onUpdateNodeData={(nodeId, patch) => {
+              commitGraphUpdate(updateNodeDataInGraph(activeGraph, nodeId, patch), 'Update transform visually in canvas preview');
+            }}
+            onClose={() => setTransformPreviewNodeId(null)}
           />
         )}
 
         {/* Right Node, Variables & Simulation Inspector */}
-        <NodeLogicInspector
-          activeTab={inspectorTab}
-          graph={activeGraph}
-          selectedNode={selectedNode}
-          selectedFrame={selectedFrame}
-          selectedConnection={selectedConnection}
-          frameBakeErrors={frameBakeErrors}
-          scopedAstNodes={scopedAstNodes}
-          availableVariables={availableVariables}
-          components={project.components}
-          pages={project.pages}
-          themes={designTokens.themes}
-          animations={project.animations ?? []}
-          stateMachines={project.stateMachines ?? []}
-          diagnostics={diagnostics}
-          runtimeSnapshot={runtimeSnapshot}
-          onChangeTab={setInspectorTab}
-          onUpdateNodeData={(nodeId, patch) => {
-            if (!activeGraph) return;
-            commitGraphUpdate(updateNodeDataInGraph(activeGraph, nodeId, patch), 'Update logic node properties');
-          }}
-          onUpdateFrame={handleUpdateFrame}
-          onBakeFrame={handleBakeFrame}
-          onUnbakeFrame={handleUnbakeFrame}
-          onSaveFramePreset={handleSaveFramePreset}
-          onDeleteFrame={handleDeleteFrame}
-          onDeleteNode={(nodeId) => {
-            if (!activeGraph) return;
-            commitGraphUpdate(removeNodeFromGraph(activeGraph, nodeId), 'Delete logic node');
-            setSelectedNodeId(null);
-            setSelectedNodeIds((prev) => prev.filter((id) => id !== nodeId));
-          }}
-          onDeleteConnection={(connectionId) => {
-            if (!activeGraph) return;
-            commitGraphUpdate(removeConnectionFromGraph(activeGraph, connectionId), 'Disconnect logic wire');
-            setSelectedConnectionId(null);
-          }}
-          onFocusNode={(nodeId) => {
-            setSelectedNodeId(nodeId);
-            setSelectedNodeIds([nodeId]);
-            setSelectedFrameId(null);
-            setSelectedConnectionId(null);
-            setInspectorTab('node');
-            const target = activeGraph?.nodes.find((n) => n.id === nodeId);
-            const rect = stageRef.current?.getBoundingClientRect();
-            if (target && rect) {
-              setViewport((current) => ({
-                ...current,
-                panX: Math.round(rect.width / 2 - (target.x + LOGIC_NODE_WIDTH / 2) * current.zoom),
-                panY: Math.round(rect.height / 2 - (target.y + 70) * current.zoom),
-              }));
-            }
-          }}
-          onAddVariable={(args: {
-            name: string;
-            valueType: LogicValueType;
-            initialValue: LogicVariableValue;
-            scope?: LogicVariableScope;
-            persist?: LogicVariablePersist;
-            computed?: boolean;
-            computedExpression?: string;
-          }) => {
-            if (!activeGraph) return;
-            const { graph: nextGraph, variable } = addVariableToGraph(activeGraph, args);
-            commitGraphUpdate(nextGraph, `Add logic variable "${variable.name}"`);
-            onNotice(`Declared variable “${variable.name}” (${variable.valueType}).`);
-          }}
-          onUpdateVariable={(variableId, patch) => {
-            if (!activeGraph) return;
-            commitGraphUpdate(updateVariableInGraph(activeGraph, variableId, patch), 'Update logic variable');
-          }}
-          onDeleteVariable={(variableId) => {
-            if (!activeGraph) return;
-            commitGraphUpdate(removeVariableFromGraph(activeGraph, variableId), 'Delete logic variable');
-          }}
-          onUpdateNetworkSettings={(patch: Partial<LogicNetworkSettings>) => {
-            if (!activeGraph) return;
-            commitGraphUpdate(updateNetworkSettingsInGraph(activeGraph, patch), 'Update project network settings');
-          }}
-          onRunMount={handleRunMount}
-          onTriggerNodeEvent={handleTriggerNodeEvent}
-          onResetRuntime={handleResetRuntime}
-          onUpgradeLegacyNode={(nodeId) => {
-            if (!activeGraph) return;
-            const nextGraph = migrateLegacyNodeInGraph(activeGraph, nodeId);
-            if (nextGraph === activeGraph) return;
-            const upgradedNode = nextGraph.nodes.find((n) => n.id === nodeId);
-            const upgradedDef = upgradedNode ? getLogicNodeDefinition(upgradedNode.type) : undefined;
-            commitGraphUpdate(nextGraph, `Upgrade legacy node to ${upgradedDef?.label ?? 'modern node'}`);
-            onNotice(`Upgraded legacy node to “${upgradedDef?.label ?? 'modern node'}”.`);
-          }}
-          onToggleComponentNodeLogic={onToggleComponentNodeLogic}
-          activeTransformPreviewNodeId={activeTransformPreviewTarget ? transformPreviewNodeId : null}
-          onToggleTransformPreview={(logicNodeId) => setTransformPreviewNodeId(logicNodeId)}
-        />
+        {rightSidebarPortalRef
+          ? (rightSidebarPortalTarget
+              ? createPortal(nodeLogicInspector, rightSidebarPortalTarget)
+              : null)
+          : nodeLogicInspector}
       </div>
       {stageContextMenu && (
         <StudioContextMenu
