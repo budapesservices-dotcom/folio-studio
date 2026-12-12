@@ -660,8 +660,9 @@ export function useComponentMasterLifecycle({
     setDurableRecoveryComponentId(null);
   };
 
-  const keepComponentAfterStaleDeletion = (message: string) => {
-    const clearRecoveryJournal = recoveredDeletionAfterRestartRef.current || durableRecoveryComponentId !== null;
+  const keepComponentAfterStaleDeletion = (message: string, clearPersistedRecovery = false) => {
+    const clearRecoveryJournal = clearPersistedRecovery ||
+      recoveredDeletionAfterRestartRef.current || durableRecoveryComponentId !== null;
     clearPendingComponentDeletion();
     if (clearRecoveryJournal) {
       void clearComponentDeletionRecoveryJournal().catch(() => {
@@ -839,7 +840,7 @@ export function useComponentMasterLifecycle({
       const message = result.recoveryComponent
         ? `“${result.recoveryComponent.name}” is durably saved; the original master changed, so it and the local buffer were kept.`
         : 'The master changed before recovery could be applied. The master and local buffer were kept.';
-      keepComponentAfterStaleDeletion(message);
+      keepComponentAfterStaleDeletion(message, result.recoveryComponent !== undefined);
       componentAutosave.schedule(componentState.project);
     } else if (result.status === 'recovery-persist-failed') {
       componentAutosave.schedule(componentState.project);
