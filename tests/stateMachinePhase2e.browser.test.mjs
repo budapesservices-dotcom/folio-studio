@@ -516,6 +516,9 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         );
 
         // 4. Switch to Split view -> verify Live Preview HTML5 runtime & Interactive State Machine HUD
+        await browser.send('Emulation.setEmulatedMedia', {
+          features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+        });
         await browser.evaluate(`(() => {
           const btn = Array.from(document.querySelectorAll('.code-studio-header button')).find((b) => b.textContent.trim() === 'Split');
           btn.click();
@@ -548,12 +551,41 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           'Live Preview SM HUD opened showing initial Hero Entrance state',
         );
 
-        await browser.evaluate(`document.querySelector('[data-testid^="live-preview-sm-param-"]').click()`);
-        await waitForApp(
-          browser,
-          `document.querySelector('[data-testid^="live-preview-sm-state-"]')?.textContent?.trim() === 'Active'`,
-          'Live Preview SM HUD transitioned live to Active',
-        );
+        const previewReducedMotion = await browser.evaluate(`
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        `);
+        expect(previewReducedMotion).toBe(true);
+        const exportedBooleanParam = await browser.evaluate(`
+          (() => {
+            const input = document.querySelector('[data-testid="live-preview-sm-param-param-active"]');
+            return input ? {
+              pressed: input.getAttribute('aria-pressed'),
+              label: input.closest('.live-preview-sm-param')?.querySelector('.live-preview-sm-param-name')?.textContent?.trim(),
+            } : null;
+          })()
+        `);
+        expect(exportedBooleanParam?.label).toBe('isActive');
+        expect(exportedBooleanParam?.pressed).toBe('false');
+        await browser.evaluate(`document.querySelector('[data-testid="live-preview-sm-param-param-active"]').click()`);
+        try {
+          await waitForApp(
+            browser,
+            `document.querySelector('[data-testid^="live-preview-sm-state-"]')?.textContent?.trim() === 'Active'`,
+            'Reduced-motion Live Preview State Machine completed transition to Active',
+          );
+        } catch (error) {
+          const diagnostics = await collectLivePreviewSmDiagnostics(browser);
+          const hudState = await browser.evaluate(`(() => ({
+            state: document.querySelector('[data-testid^="live-preview-sm-state-"]')?.textContent?.trim() ?? null,
+            parameters: Array.from(document.querySelectorAll('.live-preview-sm-param')).map((row) => ({
+              name: row.querySelector('.live-preview-sm-param-name')?.textContent?.trim() ?? '',
+              testId: row.querySelector('[data-testid]')?.getAttribute('data-testid') ?? '',
+              value: row.querySelector('input')?.value ?? null,
+              pressed: row.querySelector('button[aria-pressed]')?.getAttribute('aria-pressed') ?? null,
+            })),
+          }))()`);
+          throw new Error(`Reduced-motion Preview transition failed: ${error instanceof Error ? error.message : String(error)}; diagnostics=${JSON.stringify({ diagnostics, hudState })}`);
+        }
 
         await browser.evaluate(`(() => {
           const hud = document.querySelector('[data-testid="live-preview-sm-hud"]');

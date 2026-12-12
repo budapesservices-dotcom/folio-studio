@@ -445,6 +445,70 @@ describe('Native 1D Blend State', () => {
     expect(style.transform).toContain('translate(100px, 0px)');
   });
 
+  it('completes exported State Machine transitions immediately when reduced motion disables the frame loop', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'param-go', name: 'Go', type: 'boolean', defaultValue: false },
+      ],
+      states: [
+        ...fixture.machine.states,
+        {
+          id: 'state-destination',
+          name: 'Destination',
+          clipId: fixture.slow.id,
+          speed: 1,
+          playbackMode: 'once',
+        },
+      ],
+      transitions: [{
+        id: 'transition-to-destination',
+        fromStateId: 'state-blend',
+        toStateId: 'state-destination',
+        priority: 0,
+        hasExitTime: false,
+        durationMs: 250,
+        easing: 'linear',
+        interruptionPolicy: 'none',
+        conditions: [{ id: 'condition-go', parameterId: 'param-go', op: 'isTrue' }],
+      }],
+    };
+    const project = { ...fixture.project, stateMachines: [machine] };
+    const script = buildLivePreviewStateMachineScript(project, fixture.page);
+    const element = {
+      style: {} as Record<string, string>,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: true }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    expect(script).not.toBeNull();
+    if (!script) throw new Error('Expected a compiled State Machine runtime script.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
+      getSnapshots: () => Array<{ activeStateName: string; transition: unknown }>;
+    };
+    expect(api.setParameter(machine.id, 'param-go', true)).toBe(true);
+    expect(api.getSnapshots()[0]?.activeStateName).toBe('Destination');
+    expect(api.getSnapshots()[0]?.transition).toBeNull();
+  });
+
   it('downgrades a blend state safely when clip deletion leaves fewer than two entries', () => {
     const fixture = createBlendFixture();
     const next = cleanupStateMachinesForClips(

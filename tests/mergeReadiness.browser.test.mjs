@@ -1740,8 +1740,8 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         ...transform,
         layout: { mode: 'none', direction: 'row', gap: 0, padding: zeroPadding },
       });
-      const makeGrid = (id, parentId) => ({
-        ...createFrameNode(120, 110, 360, 220),
+      const makeGrid = (id, parentId, x = 120, y = 110, width = 360, height = 220) => ({
+        ...createFrameNode(x, y, width, height),
         id,
         name: id,
         parentId,
@@ -1768,6 +1768,12 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       const standardScope = makeScope('e2e-resize-standard-scope', 60);
       const standardGrid = makeGrid('e2e-resize-standard-grid', standardScope.id);
       const standardMoving = makeMovingFrame('e2e-resize-standard-moving', standardScope.id);
+      // Keep each object-drag acceptance case in its own nested Grid scope.
+      // This prevents the other test objects from becoming higher-priority
+      // alignment candidates while verifying the same fractional guide behavior.
+      const shapeGrid = makeGrid('e2e-grid-shape-scope', standardScope.id, 80, 350, 160, 120);
+      const pathGrid = makeGrid('e2e-grid-path-scope', standardScope.id, 280, 350, 160, 120);
+      const lineGrid = makeGrid('e2e-grid-line-scope', standardScope.id, 480, 350, 160, 120);
       const affineScope = makeScope('e2e-resize-affine-scope', 720, {
         rotation: 14,
         scaleX: 1.1,
@@ -1777,16 +1783,22 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
       const affineMoving = makeMovingFrame('e2e-resize-affine-moving', affineScope.id);
       const gridFirstColumnWidth = (standardGrid.width - standardGrid.layout.columnGap) / 2;
       // Nested Frame children store document/canvas coordinates, not parent-local offsets.
-      const gridFirstQuarterX = standardGrid.x + gridFirstColumnWidth / 4;
-      const gridSecondThreeQuarterX = standardGrid.x + gridFirstColumnWidth + standardGrid.layout.columnGap + (gridFirstColumnWidth * 3) / 4;
-      const gridFirstHalfX = standardGrid.x + gridFirstColumnWidth / 2;
+      const shapeQuarterX = standardGrid.x + gridFirstColumnWidth / 4;
+      const pathThreeQuarterX = standardGrid.x + gridFirstColumnWidth + standardGrid.layout.columnGap + (gridFirstColumnWidth * 3) / 4;
+      const lineHalfX = standardGrid.x + gridFirstColumnWidth / 2;
+      const shapeColumnWidth = (shapeGrid.width - shapeGrid.layout.columnGap) / 2;
+      const shapeQuarterX = shapeGrid.x + shapeColumnWidth / 4;
+      const pathColumnWidth = (pathGrid.width - pathGrid.layout.columnGap) / 2;
+      const pathThreeQuarterX = pathGrid.x + pathColumnWidth + pathGrid.layout.columnGap + (pathColumnWidth * 3) / 4;
+      const lineColumnWidth = (lineGrid.width - lineGrid.layout.columnGap) / 2;
+      const lineHalfX = lineGrid.x + lineColumnWidth / 2;
       const standardDragShape = {
         ...createRectNode(9001),
         id: 'e2e-grid-drag-snap-shape',
         name: 'E2E Grid Drag Snap Shape',
-        parentId: standardGrid.id,
-        x: gridFirstQuarterX - 24 / 2 + 10,
-        y: standardGrid.y + 14,
+        parentId: shapeGrid.id,
+        x: shapeQuarterX - 24 / 2 + 10,
+        y: shapeGrid.y + 14,
         width: 24,
         height: 24,
         layoutChild: { position: 'absolute' },
@@ -1795,9 +1807,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         ...createPolygonNode(0, 0, 36, 34, 3),
         id: 'e2e-grid-drag-snap-path',
         name: 'E2E Grid Drag Snap Path',
-        parentId: standardGrid.id,
-        x: gridSecondThreeQuarterX - 36 / 2 + 10,
-        y: standardGrid.y + 60,
+        parentId: pathGrid.id,
+        x: pathThreeQuarterX - 36 / 2 + 10,
+        y: pathGrid.y + 14,
         layoutChild: { position: 'absolute' },
       };
       // Fractional Grid guides snap the selection's horizontal center. Place each
@@ -1807,15 +1819,18 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         ...createLineNode(0, 0, 42, 28, { stroke: '#111111', strokeWidth: 6 }),
         id: 'e2e-grid-drag-snap-line',
         name: 'E2E Grid Drag Snap Line',
-        parentId: standardGrid.id,
-        x: gridFirstHalfX - 42 / 2 + 10,
-        y: standardGrid.y + 128,
+        parentId: lineGrid.id,
+        x: lineHalfX - 42 / 2 + 10,
+        y: lineGrid.y + 14,
         layoutChild: { position: 'absolute' },
       };
       const sceneNodes = [
         standardScope,
         standardGrid,
         standardMoving,
+        shapeGrid,
+        pathGrid,
+        lineGrid,
         standardDragShape,
         standardDragPath,
         standardDragLine,
@@ -2241,9 +2256,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
               nodeId,
               expectedGuideLabel,
               worldDx,
-              gridFirstQuarterX,
-              gridSecondThreeQuarterX,
-              gridFirstHalfX,
+              shapeQuarterX,
+              pathThreeQuarterX,
+              lineHalfX,
             },
             diagnostic,
             persistedFocus,
@@ -2328,9 +2343,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const dragSaved = await waitUntil(
           'real mouse drag snapped the Grid child position into IndexedDB',
           async () => (await readPersistedNodes()).find((node) => node.id === standardDragShape.id)?.x,
-          (x) => Number.isFinite(x) && Math.abs(x - (gridFirstQuarterX - standardDragShape.width / 2)) < 0.02,
+          (x) => Number.isFinite(x) && Math.abs(x - (shapeQuarterX - standardDragShape.width / 2)) < 0.02,
         );
-        expect(dragSaved).toBeCloseTo(gridFirstQuarterX - standardDragShape.width / 2, 2);
+        expect(dragSaved).toBeCloseTo(shapeQuarterX - standardDragShape.width / 2, 2);
 
         const pathSavedBefore = (await readPersistedNodes()).find((node) => node.id === standardDragPath.id);
         expect(pathSavedBefore?.type).toBe('path');
@@ -2341,9 +2356,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const pathSaved = await waitUntil(
           'whole Path object drag snapped position persisted',
           async () => (await readPersistedNodes()).find((node) => node.id === standardDragPath.id),
-          (node) => Number.isFinite(node?.x) && Math.abs(node.x - (gridSecondThreeQuarterX - standardDragPath.width / 2)) < 0.02,
+          (node) => Number.isFinite(node?.x) && Math.abs(node.x - (pathThreeQuarterX - standardDragPath.width / 2)) < 0.02,
         );
-        expect(pathSaved.x).toBeCloseTo(gridSecondThreeQuarterX - standardDragPath.width / 2, 2);
+        expect(pathSaved.x).toBeCloseTo(pathThreeQuarterX - standardDragPath.width / 2, 2);
         expect(pathSaved.y).toBeCloseTo(standardDragPath.y, 2);
         expect(JSON.stringify(pathSaved.points)).toBe(pathGeometryBefore);
 
@@ -2357,9 +2372,9 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         const lineSaved = await waitUntil(
           'whole Line object drag snapped position persisted',
           async () => (await readPersistedNodes()).find((node) => node.id === standardDragLine.id),
-          (node) => Number.isFinite(node?.x) && Math.abs(node.x - (gridFirstHalfX - standardDragLine.width / 2)) < 0.02,
+          (node) => Number.isFinite(node?.x) && Math.abs(node.x - (lineHalfX - standardDragLine.width / 2)) < 0.02,
         );
-        expect(lineSaved.x).toBeCloseTo(gridFirstHalfX - standardDragLine.width / 2, 2);
+        expect(lineSaved.x).toBeCloseTo(lineHalfX - standardDragLine.width / 2, 2);
         expect(lineSaved.y).toBeCloseTo(standardDragLine.y, 2);
         expect(lineSaved.closed).toBe(false);
         expect(JSON.stringify(lineSaved.points)).toBe(lineGeometryBefore);
