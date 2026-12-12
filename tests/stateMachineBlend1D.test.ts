@@ -838,6 +838,63 @@ describe('Native 2D Blend Space', () => {
     expect(slowPointHalfway.poses[fixture.node.id]?.x).toBeCloseTo(125, 5);
   });
 
+  it('keeps non-exact 2D weights and shared timeline aligned between native evaluator and Live Preview', () => {
+    const fixture = createBlend2DFixture();
+    const runtimeState = {
+      ...createStateMachineRuntimeState(fixture.machine),
+      activeStateTimeMs: 1000,
+      parameters: { 'param-speed': 5, 'param-depth': 5 },
+    };
+    const native = evaluateStateMachineOnDocument(
+      fixture.document,
+      fixture.clips,
+      fixture.machine,
+      runtimeState,
+      0,
+    );
+    const expectedX = native.poses[fixture.node.id]?.x;
+    expect(expectedX).toBeCloseTo(241.6666667, 5);
+
+    const script = buildLivePreviewStateMachineScript(fixture.project, fixture.page);
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: true }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    if (!script) throw new Error('Expected an exported Blend 2D runtime script.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
+      step: (dtMs: number) => boolean;
+      getSnapshots: () => Array<{ activeStateTimeMs: number }>;
+    };
+    expect(api.setParameter(fixture.machine.id, 'param-speed', 5)).toBe(true);
+    expect(api.setParameter(fixture.machine.id, 'param-depth', 5)).toBe(true);
+    for (let tick = 0; tick < 10; tick += 1) api.step(100);
+    expect(api.getSnapshots()[0]?.activeStateTimeMs).toBe(1000);
+
+    const translate = /translate\\(([-\\d.]+)px/.exec(style.transform);
+    expect(translate).not.toBeNull();
+    if (!translate || expectedX === undefined) throw new Error('Expected a finite in-between 2D pose.');
+    const exportedX = fixture.node.x + Number(translate[1]);
+    expect(exportedX).toBeCloseTo(expectedX, 2);
+  });
   it('blends 2D bone tracks in pre-FK joint space before evaluating the rig once', () => {
     const fixture = createBlend2DFixture();
     const rigDraft: RigDefinition = {
