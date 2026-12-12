@@ -27,6 +27,7 @@ export interface ComponentDeletionRecoveryJournal {
   readonly phase: 'recovery-saved' | 'deletion-saved';
   readonly originalComponentId: string;
   readonly originalComponentName: string;
+  readonly originalMasterUpdatedAt: string;
   readonly recoveryComponentId: string | null;
   readonly updatedAt: string;
 }
@@ -38,6 +39,7 @@ function isComponentDeletionRecoveryJournal(value: unknown): value is ComponentD
     (record.phase === 'recovery-saved' || record.phase === 'deletion-saved') &&
     typeof record.originalComponentId === 'string' && record.originalComponentId.length > 0 &&
     typeof record.originalComponentName === 'string' && record.originalComponentName.length > 0 &&
+    typeof record.originalMasterUpdatedAt === 'string' && !Number.isNaN(Date.parse(record.originalMasterUpdatedAt)) &&
     (record.recoveryComponentId === null ||
       (typeof record.recoveryComponentId === 'string' && record.recoveryComponentId.length > 0)) &&
     typeof record.updatedAt === 'string' && !Number.isNaN(Date.parse(record.updatedAt)) &&
@@ -389,6 +391,7 @@ export async function loadComponentDeletionRecoveryJournal(): Promise<ComponentD
     phase: stored.phase,
     originalComponentId: stored.originalComponentId,
     originalComponentName: stored.originalComponentName,
+    originalMasterUpdatedAt: stored.originalMasterUpdatedAt,
     recoveryComponentId: stored.recoveryComponentId,
     updatedAt: stored.updatedAt,
   };
