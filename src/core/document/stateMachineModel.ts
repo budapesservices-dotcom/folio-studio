@@ -18,6 +18,7 @@ import {
   type StateMachineIkConstraint,
   type StateMachineAimConstraint,
   type StateMachineFollowConstraint,
+  type StateMachineLayerConfig,
 } from './types';
 import { isAnimationEasing } from './validation/animation';
 
@@ -42,6 +43,8 @@ export const STATE_MACHINE_LIMITS = Object.freeze({
   MAX_IK_CHAIN_LENGTH: 256,
   MAX_AIM_CONSTRAINTS_PER_MACHINE: 16,
   MAX_FOLLOW_CONSTRAINTS_PER_MACHINE: 16,
+  MAX_LAYER_MASK_RIGS: 16,
+  MAX_LAYER_MASK_BONES_PER_RIG: 256,
   MAX_ID_LENGTH: 128,
   MAX_NAME_LENGTH: 128,
   MAX_PARAM_NAME_LENGTH: 64,
@@ -370,7 +373,7 @@ function recoverStateMachineList(
     });
   }
   const seenMachineIds = new Set<string>();
-  const enabledOwnerKeys = new Set<string>();
+  const enabledOwnerLayerModes = new Map<string, boolean>();
   const recoveredMachines: AnimationStateMachine[] = [];
 
   for (const rawMachine of candidateMachines) {
@@ -408,6 +411,81 @@ function recoverStateMachineList(
 
     let pageId = typeof rawMachine.pageId === 'string' ? rawMachine.pageId : '';
     let machineMutated = false;
+    let recoveredLayer: StateMachineLayerConfig | undefined;
+    if (rawMachine.layer !== undefined) {
+      const layer = isRecord(rawMachine.layer) ? rawMachine.layer : {};
+      const nextLayer: StateMachineLayerConfig = {};
+      if (rawMachine.layer !== layer) {
+        machineMutated = true;
+        report.recovered = true;
+      }
+      if (layer.weight !== undefined) {
+        if (typeof layer.weight === 'number' && Number.isFinite(layer.weight)) {
+          nextLayer.weight = Math.min(1, Math.max(0, layer.weight));
+          if (nextLayer.weight !== layer.weight) {
+            machineMutated = true;
+            report.recovered = true;
+          }
+        } else {
+          machineMutated = true;
+          report.recovered = true;
+        }
+      }
+      if (layer.priority !== undefined) {
+        if (typeof layer.priority === 'number' && Number.isSafeInteger(layer.priority)) {
+          nextLayer.priority = Math.min(STATE_MACHINE_LIMITS.MAX_PRIORITY, Math.max(STATE_MACHINE_LIMITS.MIN_PRIORITY, layer.priority));
+          if (nextLayer.priority !== layer.priority) {
+            machineMutated = true;
+            report.recovered = true;
+          }
+        } else {
+          machineMutated = true;
+          report.recovered = true;
+        }
+      }
+      if (layer.blendMode === 'override' || layer.blendMode === 'additive') {
+        nextLayer.blendMode = layer.blendMode;
+      } else if (layer.blendMode !== undefined) {
+        machineMutated = true;
+        report.recovered = true;
+      }
+      if (layer.boneMask !== undefined) {
+        if (isRecord(layer.boneMask)) {
+          const masks: Record<string, string[]> = {};
+          const rigEntries = Object.entries(layer.boneMask).slice(0, STATE_MACHINE_LIMITS.MAX_LAYER_MASK_RIGS);
+          if (rigEntries.length !== Object.keys(layer.boneMask).length) {
+            machineMutated = true;
+            report.recovered = true;
+          }
+          for (const [rigId, rawBoneIds] of rigEntries) {
+            if (!isNonEmptyBoundedString(rigId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) || !Array.isArray(rawBoneIds)) {
+              machineMutated = true;
+              report.recovered = true;
+              continue;
+            }
+            const ids = new Set<string>();
+            for (const boneId of rawBoneIds.slice(0, STATE_MACHINE_LIMITS.MAX_LAYER_MASK_BONES_PER_RIG)) {
+              if (!isNonEmptyBoundedString(boneId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH) || ids.has(boneId)) {
+                machineMutated = true;
+                report.recovered = true;
+                continue;
+              }
+              ids.add(boneId);
+            }
+            if (rawBoneIds.length > STATE_MACHINE_LIMITS.MAX_LAYER_MASK_BONES_PER_RIG) {
+              machineMutated = true;
+              report.recovered = true;
+            }
+            masks[rigId] = [...ids];
+          }
+          nextLayer.boneMask = masks;
+        } else {
+          machineMutated = true;
+          report.recovered = true;
+        }
+      }
+      recoveredLayer = nextLayer;
+    }
     if (rawMachine.schemaVersion !== STATE_MACHINE_SCHEMA_VERSION) {
       machineMutated = true;
       report.recovered = true;
@@ -1315,7 +1393,9 @@ function recoverStateMachineList(
     let enabled = typeof rawMachine.enabled === 'boolean' ? rawMachine.enabled : false;
     const ownerKey = scope === 'component' ? `component:${ownerId}` : `page:${pageId}`;
     if (enabled) {
-      if (enabledOwnerKeys.has(ownerKey)) {
+      const alreadyEnabled = enabledOwnerLayerModes.has(ownerKey);
+      const priorMachinesAreLayers = enabledOwnerLayerModes.get(ownerKey) === true;
+      if (alreadyEnabled && (!priorMachinesAreLayers || recoveredLayer === undefined)) {
         enabled = false;
         machineMutated = true;
         report.recovered = true;
@@ -1326,10 +1406,10 @@ function recoverStateMachineList(
           scope,
           ownerId,
           machineId,
-          message: `Disabled duplicate enabled state machine "${machineId}" for ${ownerKey}.`,
+          message: `Disabled duplicate enabled state machine "${machineId}" for ${ownerKey}; every concurrently enabled machine must be configured as an Animation Layer.`,
         });
-      } else {
-        enabledOwnerKeys.add(ownerKey);
+      } else if (!alreadyEnabled) {
+        enabledOwnerLayerModes.set(ownerKey, recoveredLayer !== undefined);
       }
     }
 
@@ -1352,6 +1432,7 @@ function recoverStateMachineList(
         parameters: recoveredParams,
         states: recoveredStates,
         transitions: recoveredTransitions,
+        ...(recoveredLayer !== undefined ? { layer: recoveredLayer } : {}),
         ...(recoveredIkConstraints.length > 0 ? { ikConstraints: recoveredIkConstraints } : {}),
         ...(recoveredAimConstraints.length > 0 ? { aimConstraints: recoveredAimConstraints } : {}),
         ...(recoveredFollowConstraints.length > 0 ? { followConstraints: recoveredFollowConstraints } : {}),
