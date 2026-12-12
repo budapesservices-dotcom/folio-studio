@@ -431,6 +431,7 @@ function recoverStateMachineList(
     for (const rawState of rawStates) {
       if (!isRecord(rawState)) {
         machineMutated = true;
+        report.recovered = true;
         continue;
       }
       const stateId = isNonEmptyBoundedString(rawState.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
@@ -438,13 +439,17 @@ function recoverStateMachineList(
         : null;
       if (!stateId || RESERVED_STATE_MACHINE_STATE_IDS.has(stateId) || seenStateIds.has(stateId)) {
         machineMutated = true;
+        report.recovered = true;
         continue;
       }
       seenStateIds.add(stateId);
       const stateName = isNonEmptyBoundedString(rawState.name, STATE_MACHINE_LIMITS.MAX_NAME_LENGTH)
         ? rawState.name
         : stateId;
-      if (stateName !== rawState.name) machineMutated = true;
+      if (stateName !== rawState.name) {
+        machineMutated = true;
+        report.recovered = true;
+      }
 
       let clipId: string | null = null;
       if (typeof rawState.clipId === 'string') {
@@ -467,6 +472,7 @@ function recoverStateMachineList(
       } else if (rawState.clipId !== null && rawState.clipId !== undefined) {
         clipId = null;
         machineMutated = true;
+        report.recovered = true;
       }
 
       const nextState: AnimationStateNode = {
@@ -600,7 +606,10 @@ function recoverStateMachineList(
           Math.max(STATE_MACHINE_LIMITS.MIN_SPEED, rawState.speed),
         );
         nextState.speed = clampedSpeed;
-        if (clampedSpeed !== rawState.speed) machineMutated = true;
+        if (clampedSpeed !== rawState.speed) {
+          machineMutated = true;
+          report.recovered = true;
+        }
       }
       if (
         typeof rawState.playbackMode === 'string' &&
@@ -609,6 +618,7 @@ function recoverStateMachineList(
         nextState.playbackMode = rawState.playbackMode as StatePlaybackMode;
       } else if (rawState.playbackMode !== undefined) {
         machineMutated = true;
+        report.recovered = true;
       }
       if (
         isRecord(rawState.editorPosition) &&
@@ -667,6 +677,7 @@ function recoverStateMachineList(
     for (const rawParam of rawParams) {
       if (!isRecord(rawParam)) {
         machineMutated = true;
+        report.recovered = true;
         continue;
       }
       const pId = isNonEmptyBoundedString(rawParam.id, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
@@ -677,6 +688,7 @@ function recoverStateMachineList(
         : null;
       if (!pId || !pName || seenParamIds.has(pId) || seenParamNames.has(pName)) {
         machineMutated = true;
+        report.recovered = true;
         continue;
       }
       if (rawParam.type === 'boolean' && typeof rawParam.defaultValue === 'boolean') {
@@ -707,6 +719,7 @@ function recoverStateMachineList(
           delete param.min;
           delete param.max;
           machineMutated = true;
+          report.recovered = true;
         }
         seenParamIds.add(pId);
         seenParamNames.add(pName);
@@ -724,6 +737,7 @@ function recoverStateMachineList(
         recoveredParams.push(param);
       } else {
         machineMutated = true;
+        report.recovered = true;
       }
     }
 
@@ -736,6 +750,7 @@ function recoverStateMachineList(
         recoveredState.clipId = recoveredState.blend1D.entries[0]?.clipId ?? recoveredState.clipId;
         delete recoveredState.blend1D;
         machineMutated = true;
+        report.recovered = true;
         continue;
       }
       const fittedEntries = fitRecoveredBlendEntries(
@@ -746,6 +761,7 @@ function recoverStateMachineList(
         recoveredState.clipId = recoveredState.blend1D.entries[0]?.clipId ?? recoveredState.clipId;
         delete recoveredState.blend1D;
         machineMutated = true;
+        report.recovered = true;
         continue;
       }
       if (fittedEntries.some((entry, index) =>
@@ -756,6 +772,7 @@ function recoverStateMachineList(
           entries: fittedEntries,
         };
         machineMutated = true;
+        report.recovered = true;
       }
     }
 
