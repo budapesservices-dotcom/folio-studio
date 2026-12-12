@@ -548,7 +548,6 @@ export function StateMachinePanel({
           <StateMachineGraphCanvas
             machine={activeMachine}
             pageClips={pageClips}
-            rigs={rigs}
             selection={selection}
             connectFromId={connectFromId}
             isLivePlaying={isLivePlaying}
@@ -566,6 +565,7 @@ export function StateMachinePanel({
           <StateMachineInspector
             machine={activeMachine}
             pageClips={pageClips}
+            rigs={rigs}
             selection={selection}
             recentEvents={recentEvents}
             onUpdateMachine={updateMachine}

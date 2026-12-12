@@ -9,7 +9,6 @@ import {
   type StateMachineParameter,
   type StatePlaybackMode,
   type StateTransitionInterruptionPolicy,
-  type StateMachineIkConstraint,
 } from '../types';
 import {
   BOOLEAN_CONDITION_OPERATORS,

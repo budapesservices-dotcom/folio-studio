@@ -296,7 +296,6 @@ export function removeStateFromMachine(
     defaultStateId: nextDefaultStateId,
     states: remaining,
     transitions: nextTransitions,
-    ikConstraints: nextIkConstraints.length > 0 ? nextIkConstraints : undefined,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -618,6 +617,7 @@ export function removeParameterFromMachine(
     parameters: nextParameters,
     states: nextStates,
     transitions: nextTransitions,
+    ikConstraints: nextIkConstraints.length > 0 ? nextIkConstraints : undefined,
     updatedAt: new Date().toISOString(),
   };
 }
