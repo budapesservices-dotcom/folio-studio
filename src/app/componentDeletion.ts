@@ -305,6 +305,7 @@ export async function recoverAndDeleteComponentDurably(
         phase: 'recovery-saved',
         originalComponentId: target.componentId,
         originalComponentName: master.name,
+        originalMasterUpdatedAt: master.updatedAt,
         recoveryComponentId: recovery.component.id,
         updatedAt: new Date().toISOString(),
       };
@@ -379,6 +380,7 @@ export async function deleteComponentDurably(
         phase: 'deletion-saved',
         originalComponentId: target.componentId,
         originalComponentName: originalMaster.name,
+        originalMasterUpdatedAt: originalMaster.updatedAt,
         recoveryComponentId: null,
         updatedAt: new Date().toISOString(),
       };
@@ -428,6 +430,7 @@ export async function deleteComponentAfterDurableRecovery(
         phase: 'deletion-saved',
         originalComponentId: target.componentId,
         originalComponentName: originalMaster.name,
+        originalMasterUpdatedAt: originalMaster.updatedAt,
         recoveryComponentId,
         updatedAt: new Date().toISOString(),
       };
