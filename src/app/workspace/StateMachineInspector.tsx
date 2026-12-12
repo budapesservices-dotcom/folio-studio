@@ -763,7 +763,7 @@ export function StateMachineInspector({
                       class="sm-select"
                       aria-label="Animation layer weight transition easing"
                       data-testid="sm-layer-weight-easing"
-                      value={machine.layer.weightEasing ?? 'ease-in-out'}
+                      value={typeof machine.layer.weightEasing === 'string' ? machine.layer.weightEasing : 'ease-in-out'}
                       onChange={(e) => {
                         const layer = { ...machine.layer!, weightEasing: e.currentTarget.value as AnimationEasing };
                         onUpdateMachine(updateMachineMeta(machine, { layer }), 'Update Animation Layer weight transition easing');
