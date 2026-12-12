@@ -105,6 +105,10 @@ export interface CompiledStateMachineState {
   readonly clipId: string | null;
   readonly playbackMode: StatePlaybackMode;
   readonly speed: number;
+  readonly blend1D?: {
+    readonly parameterId: string;
+    readonly entries: readonly { readonly id: string; readonly clipId: string; readonly threshold: number }[];
+  };
 }
 
 export interface CompiledStateMachineTransition {
@@ -254,9 +258,14 @@ function compileSingleMachinePayload(args: {
     }
   }
 
+  const referencedClipIds = new Set<string>();
   for (const state of machine.states) {
-    if (!state.clipId || compiledClips[state.clipId]) continue;
-    const clip = clipMap.get(state.clipId);
+    if (state.clipId) referencedClipIds.add(state.clipId);
+    for (const entry of state.blend1D?.entries ?? []) referencedClipIds.add(entry.clipId);
+  }
+  for (const clipId of referencedClipIds) {
+    if (compiledClips[clipId]) continue;
+    const clip = clipMap.get(clipId);
     if (!clip) continue;
     const compiledTracks: CompiledStateMachineTrack[] = [];
     for (const track of clip.tracks) {
@@ -312,13 +321,24 @@ function compileSingleMachinePayload(args: {
       ...(p.type === 'number' && p.min !== undefined ? { min: p.min } : {}),
       ...(p.type === 'number' && p.max !== undefined ? { max: p.max } : {}),
     })),
-    states: machine.states.map((s) => ({
-      id: s.id,
-      name: s.name,
-      clipId: s.clipId && compiledClips[s.clipId] ? s.clipId : null,
-      playbackMode: s.playbackMode ?? 'clip-default',
-      speed: typeof s.speed === 'number' && Number.isFinite(s.speed) && s.speed > 0 ? s.speed : 1,
-    })),
+    states: machine.states.map((s) => {
+      const validBlendEntries = s.blend1D?.entries.filter((entry) => Boolean(compiledClips[entry.clipId])) ?? [];
+      return {
+        id: s.id,
+        name: s.name,
+        clipId: s.clipId && compiledClips[s.clipId] ? s.clipId : null,
+        playbackMode: s.playbackMode ?? 'clip-default',
+        speed: typeof s.speed === 'number' && Number.isFinite(s.speed) && s.speed > 0 ? s.speed : 1,
+        ...(s.blend1D && validBlendEntries.length >= 2
+          ? {
+              blend1D: {
+                parameterId: s.blend1D.parameterId,
+                entries: validBlendEntries.map((entry) => ({ ...entry })),
+              },
+            }
+          : {}),
+      };
+    }),
     transitions: machine.transitions.map((tr) => ({
       id: tr.id,
       fromStateId: tr.fromStateId,
@@ -531,6 +551,83 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));`,
     `${indent}  return sampleBoneTracksIntoMap(clip.boneTracks, sampleT, out);`,
     `${indent}}`,
+    `${indent}function stateDuration(state${anyT}, machine${anyT})${numT} {`,
+    `${indent}  if (!state) return 0;`,
+    `${indent}  if (!state.blend1D) {`,
+    `${indent}    ${v} clip = state.clipId ? machine.clips[state.clipId] : null;`,
+    `${indent}    return clip ? Math.max(1, clip.durationMs || 1) : 0;`,
+    `${indent}  }`,
+    `${indent}  ${l} maxDuration = 0;`,
+    `${indent}  for (${l} i = 0; i < state.blend1D.entries.length; i++) {`,
+    `${indent}    ${v} clip = machine.clips[state.blend1D.entries[i].clipId];`,
+    `${indent}    if (clip) maxDuration = Math.max(maxDuration, clip.durationMs || 1);`,
+    `${indent}  }`,
+    `${indent}  return maxDuration;`,
+    `${indent}}`,
+    `${indent}function resolveStateMachineLoop(state${anyT}, machine${anyT})${boolT} {`,
+    `${indent}  if (!state) return false;`,
+    `${indent}  if (state.playbackMode === "loop") return true;`,
+    `${indent}  if (state.playbackMode === "once" || state.playbackMode === "hold") return false;`,
+    `${indent}  if (!state.blend1D) return resolveStateLoop(state, state.clipId ? machine.clips[state.clipId] : null);`,
+    `${indent}  if (!state.blend1D.entries.length) return false;`,
+    `${indent}  for (${l} i = 0; i < state.blend1D.entries.length; i++) {`,
+    `${indent}    ${v} clip = machine.clips[state.blend1D.entries[i].clipId];`,
+    `${indent}    if (!clip || !clip.loop) return false;`,
+    `${indent}  }`,
+    `${indent}  return true;`,
+    `${indent}}`,
+    `${indent}function resolveBlendPair(state${anyT}, machine${anyT}, params${anyT})${anyT} {`,
+    `${indent}  if (!state || !state.blend1D || !state.blend1D.entries.length) return null;`,
+    `${indent}  ${v} entries = state.blend1D.entries;`,
+    `${indent}  ${v} raw = params[state.blend1D.parameterId];`,
+    `${indent}  ${v} parameter = machine.parameters.filter(function (p${anyT}) { return p.id === state.blend1D.parameterId; })[0];`,
+    `${indent}  ${v} value = typeof raw === "number" && Number.isFinite(raw) ? raw : (parameter && typeof parameter.defaultValue === "number" ? parameter.defaultValue : entries[0].threshold);`,
+    `${indent}  if (value <= entries[0].threshold) return { a: entries[0], b: entries[0], alpha: 0 };`,
+    `${indent}  ${v} last = entries[entries.length - 1];`,
+    `${indent}  if (value >= last.threshold) return { a: last, b: last, alpha: 0 };`,
+    `${indent}  for (${l} i = 0; i < entries.length - 1; i++) {`,
+    `${indent}    ${v} a = entries[i], b = entries[i + 1];`,
+    `${indent}    if (value >= a.threshold && value <= b.threshold) return { a: a, b: b, alpha: (value - a.threshold) / (b.threshold - a.threshold) };`,
+    `${indent}  }`,
+    `${indent}  return { a: last, b: last, alpha: 0 };`,
+    `${indent}}`,
+    `${indent}function resolveBlendSampleTime(state${anyT}, machine${anyT}, timeMs${numT}, loop${boolT})${numT} {`,
+    `${indent}  ${v} duration = stateDuration(state, machine);`,
+    `${indent}  if (duration <= 0) return 0;`,
+    `${indent}  ${v} sampleTime = loop ? ((timeMs % duration) + duration) % duration : Math.max(0, Math.min(duration, timeMs));`,
+    `${indent}  return sampleTime / duration;`,
+    `${indent}}`,
+    `${indent}function sampleStateVisualPose(machine${anyT}, state${anyT}, timeMs${numT}, loop${boolT}, params${anyT})${anyT} {`,
+    `${indent}  if (!state) return Object.create(null);`,
+    `${indent}  if (!state.blend1D) {`,
+    `${indent}    ${v} clip = state.clipId ? machine.clips[state.clipId] : null;`,
+    `${indent}    return sampleClipPose(machine, state.clipId, timeMs, resolveStateLoop(state, clip));`,
+    `${indent}  }`,
+    `${indent}  ${v} pair = resolveBlendPair(state, machine, params);`,
+    `${indent}  if (!pair) return Object.create(null);`,
+    `${indent}  ${v} progress = resolveBlendSampleTime(state, machine, timeMs, loop);`,
+    `${indent}  ${v} clipA = machine.clips[pair.a.clipId], clipB = machine.clips[pair.b.clipId];`,
+    `${indent}  ${v} poseA = sampleClipPose(machine, pair.a.clipId, progress * (clipA ? clipA.durationMs : 0), loop);`,
+    `${indent}  if (pair.a.id === pair.b.id || !clipB) return poseA;`,
+    `${indent}  ${v} poseB = sampleClipPose(machine, pair.b.clipId, progress * clipB.durationMs, loop);`,
+    `${indent}  return blendPoses(machine, poseA, poseB, pair.alpha);`,
+    `${indent}}`,
+    `${indent}function sampleStateBonePoses(machine${anyT}, state${anyT}, timeMs${numT}, loop${boolT}, params${anyT})${anyT} {`,
+    `${indent}  ${v} empty = Object.create(null);`,
+    `${indent}  if (!state) return empty;`,
+    `${indent}  if (!state.blend1D) {`,
+    `${indent}    ${v} clip = state.clipId ? machine.clips[state.clipId] : null;`,
+    `${indent}    return sampleClipBonePoses(machine, state.clipId, timeMs, resolveStateLoop(state, clip));`,
+    `${indent}  }`,
+    `${indent}  ${v} pair = resolveBlendPair(state, machine, params);`,
+    `${indent}  if (!pair) return empty;`,
+    `${indent}  ${v} progress = resolveBlendSampleTime(state, machine, timeMs, loop);`,
+    `${indent}  ${v} clipA = machine.clips[pair.a.clipId], clipB = machine.clips[pair.b.clipId];`,
+    `${indent}  ${v} posesA = sampleClipBonePoses(machine, pair.a.clipId, progress * (clipA ? clipA.durationMs : 0), loop);`,
+    `${indent}  if (pair.a.id === pair.b.id || !clipB) return posesA;`,
+    `${indent}  ${v} posesB = sampleClipBonePoses(machine, pair.b.clipId, progress * clipB.durationMs, loop);`,
+    `${indent}  return blendRigPosesPreFk(posesA, posesB, pair.alpha);`,
+    `${indent}}`,
     `${indent}function getRestPropValue(base${anyT}, prop${strT})${anyT} {`,
     `${indent}  if (!base) return undefined;`,
     `${indent}  if (prop === "x") return base.x;`,
@@ -639,16 +736,16 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  }`,
     `${indent}  if (inst.activeTransition) {`,
     `${indent}    ${v} tr = inst.activeTransition;`,
-    `${indent}    ${v} poseA = tr.fromFrozenPose || sampleClipPose(m, tr.fromClipId, tr.fromTimeMs, tr.fromLoop);`,
-    `${indent}    ${v} poseB = sampleClipPose(m, tr.toClipId, tr.toTimeMs, tr.toLoop);`,
+    `${indent}    ${v} fromSt = inst.statesById[tr.fromStateId];`,
+    `${indent}    ${v} toSt = inst.statesById[tr.toStateId];`,
+    `${indent}    ${v} poseA = tr.fromFrozenPose || (fromSt ? sampleStateVisualPose(m, fromSt, tr.fromTimeMs, tr.fromLoop, inst.params) : sampleClipPose(m, tr.fromClipId, tr.fromTimeMs, tr.fromLoop));`,
+    `${indent}    ${v} poseB = toSt ? sampleStateVisualPose(m, toSt, tr.toTimeMs, tr.toLoop, inst.params) : Object.create(null);`,
     `${indent}    ${v} rawT = tr.durationMs > 0 ? Math.max(0, Math.min(1, tr.elapsedMs / tr.durationMs)) : 1;`,
     `${indent}    ${v} alpha = solveBezier(tr.bezier, rawT);`,
     `${indent}    return blendPoses(m, poseA, poseB, alpha);`,
     `${indent}  }`,
     `${indent}  ${v} st = inst.statesById[inst.activeStateId];`,
-    `${indent}  if (!st || !st.clipId) return Object.create(null);`,
-    `${indent}  ${v} clip = m.clips[st.clipId];`,
-    `${indent}  return sampleClipPose(m, st.clipId, inst.activeStateTimeMs, resolveStateLoop(st, clip));`,
+    `${indent}  return sampleStateVisualPose(m, st, inst.activeStateTimeMs, resolveStateMachineLoop(st, m), inst.params);`,
     `${indent}}`,
     `${indent}function evaluateInstanceBonePoses(inst${anyT})${anyT} {`,
     `${indent}  ${v} m = inst.machine;`,
@@ -659,16 +756,16 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  }`,
     `${indent}  if (inst.activeTransition) {`,
     `${indent}    ${v} tr = inst.activeTransition;`,
-    `${indent}    ${v} boneA = tr.fromFrozenBonePoses || sampleClipBonePoses(m, tr.fromClipId, tr.fromTimeMs, tr.fromLoop);`,
-    `${indent}    ${v} boneB = sampleClipBonePoses(m, tr.toClipId, tr.toTimeMs, tr.toLoop);`,
+    `${indent}    ${v} fromSt = inst.statesById[tr.fromStateId];`,
+    `${indent}    ${v} toSt = inst.statesById[tr.toStateId];`,
+    `${indent}    ${v} boneA = tr.fromFrozenBonePoses || (fromSt ? sampleStateBonePoses(m, fromSt, tr.fromTimeMs, tr.fromLoop, inst.params) : sampleClipBonePoses(m, tr.fromClipId, tr.fromTimeMs, tr.fromLoop));`,
+    `${indent}    ${v} boneB = toSt ? sampleStateBonePoses(m, toSt, tr.toTimeMs, tr.toLoop, inst.params) : Object.create(null);`,
     `${indent}    ${v} rawT = tr.durationMs > 0 ? Math.max(0, Math.min(1, tr.elapsedMs / tr.durationMs)) : 1;`,
     `${indent}    ${v} alpha = solveBezier(tr.bezier, rawT);`,
     `${indent}    return blendRigPosesPreFk(boneA, boneB, alpha);`,
     `${indent}  }`,
     `${indent}  ${v} st = inst.statesById[inst.activeStateId];`,
-    `${indent}  if (!st || !st.clipId) return Object.create(null);`,
-    `${indent}  ${v} clip = m.clips[st.clipId];`,
-    `${indent}  return sampleClipBonePoses(m, st.clipId, inst.activeStateTimeMs, resolveStateLoop(st, clip));`,
+    `${indent}  return sampleStateBonePoses(m, st, inst.activeStateTimeMs, resolveStateMachineLoop(st, m), inst.params);`,
     `${indent}}`,
     `${indent}function evaluateInstancePose(inst${anyT})${anyT} {`,
     `${indent}  ${v} m = inst.machine;`,
@@ -692,8 +789,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}}`,
     `${indent}function pickMatchingTransition(inst${anyT}, sourceStateId${strT}, stateTimeMs${numT}, firedSet${anyT}, allowAny${boolT})${anyT} {`,
     `${indent}  ${v} st = inst.statesById[sourceStateId];`,
-    `${indent}  ${v} clip = st && st.clipId ? inst.machine.clips[st.clipId] : null;`,
-    `${indent}  ${v} clipDur = clip ? clip.durationMs : 0;`,
+    `${indent}  ${v} clipDur = stateDuration(st, inst.machine);`,
     `${indent}  for (${l} i = 0; i < inst.sortedTransitions.length; i++) {`,
     `${indent}    ${v} tr = inst.sortedTransitions[i].tr;`,
     `${indent}    ${v} isAny = tr.fromStateId === ANY_ID;`,
@@ -744,7 +840,6 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        inst.activeStateId = interruptTr.toStateId; inst.activeStateTimeMs = 0; inst.activeTransition = null;`,
     `${indent}      } else {`,
     `${indent}        ${v} nextDest = inst.statesById[interruptTr.toStateId];`,
-    `${indent}        ${v} nextDestClip = nextDest && nextDest.clipId ? m.clips[nextDest.clipId] : null;`,
     `${indent}        inst.activeTransition = {`,
     `${indent}          id: interruptTr.id, fromStateId: tr.toStateId, toStateId: interruptTr.toStateId,`,
     `${indent}          fromClipId: null, fromTimeMs: 0, fromLoop: false, fromFrozenPose: frozen, fromFrozenBonePoses: frozenBones,`,
@@ -783,12 +878,10 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      }`,
     `${indent}      ${v} srcSt = inst.statesById[inst.activeStateId];`,
     `${indent}      ${v} dstSt = inst.statesById[matched.toStateId];`,
-    `${indent}      ${v} srcClip = srcSt && srcSt.clipId ? m.clips[srcSt.clipId] : null;`,
-    `${indent}      ${v} dstClip = dstSt && dstSt.clipId ? m.clips[dstSt.clipId] : null;`,
     `${indent}      inst.activeTransition = {`,
     `${indent}        id: matched.id, fromStateId: inst.activeStateId, toStateId: matched.toStateId,`,
-    `${indent}        fromClipId: srcSt ? srcSt.clipId : null, fromTimeMs: inst.activeStateTimeMs, fromLoop: resolveStateLoop(srcSt, srcClip), fromFrozenPose: null, fromFrozenBonePoses: null,`,
-    `${indent}        toClipId: dstSt ? dstSt.clipId : null, toTimeMs: 0, toLoop: resolveStateLoop(dstSt, dstClip),`,
+    `${indent}        fromClipId: srcSt ? srcSt.clipId : null, fromTimeMs: inst.activeStateTimeMs, fromLoop: resolveStateMachineLoop(srcSt, m), fromFrozenPose: null, fromFrozenBonePoses: null,`,
+    `${indent}        toClipId: dstSt ? dstSt.clipId : null, toTimeMs: 0, toLoop: resolveStateMachineLoop(dstSt, m),`,
     `${indent}        elapsedMs: 0, durationMs: matched.durationMs, bezier: matched.bezier, interruptionPolicy: matched.interruptionPolicy`,
     `${indent}      };`,
     `${indent}      break;`,
