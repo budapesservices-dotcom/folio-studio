@@ -20,6 +20,29 @@ const APP_STATE_STORE = 'app-state';
 const TEMPLATE_STORE = 'templates';
 const ACTIVE_PROJECT_RECORD_KEY = 'active-project';
 const RESERVED_COMPONENT_PROJECT_ID = 'folio-component-canvas';
+const COMPONENT_DELETION_RECOVERY_KEY = 'component-deletion-recovery';
+
+export interface ComponentDeletionRecoveryJournal {
+  readonly version: 1;
+  readonly phase: 'recovery-saved' | 'deletion-saved';
+  readonly originalComponentId: string;
+  readonly originalComponentName: string;
+  readonly recoveryComponentId: string | null;
+  readonly updatedAt: string;
+}
+
+function isComponentDeletionRecoveryJournal(value: unknown): value is ComponentDeletionRecoveryJournal {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return record.version === 1 &&
+    (record.phase === 'recovery-saved' || record.phase === 'deletion-saved') &&
+    typeof record.originalComponentId === 'string' && record.originalComponentId.length > 0 &&
+    typeof record.originalComponentName === 'string' && record.originalComponentName.length > 0 &&
+    (record.recoveryComponentId === null ||
+      (typeof record.recoveryComponentId === 'string' && record.recoveryComponentId.length > 0)) &&
+    typeof record.updatedAt === 'string' && !Number.isNaN(Date.parse(record.updatedAt)) &&
+    (record.phase !== 'recovery-saved' || typeof record.recoveryComponentId === 'string');
+}
 const CROSS_TAB_LOCK_NAME = 'folio-studio:indexeddb-write';
 const CROSS_TAB_CHANNEL_NAME = 'folio-studio:persistence-sync';
 
@@ -174,6 +197,7 @@ async function persistProjectUnlocked(
   activate: boolean,
   revisionFence?: ProjectRevisionFence,
   alreadyValidated = false,
+  componentRecoveryJournal?: ComponentDeletionRecoveryJournal | null,
 ): Promise<boolean> {
   const project = alreadyValidated ? input : requireValidProject(sanitizeProjectNetworkSecrets(input));
   if (activate && project.metadata.id === RESERVED_COMPONENT_PROJECT_ID) {
@@ -211,7 +235,9 @@ async function persistProjectUnlocked(
     }
 
     await new Promise<void>((resolve, reject) => {
-      const stores = activate ? [PROJECT_STORE, APP_STATE_STORE] : PROJECT_STORE;
+      const stores = activate || componentRecoveryJournal !== undefined
+        ? [PROJECT_STORE, APP_STATE_STORE]
+        : PROJECT_STORE;
       const transaction = database.transaction(stores, 'readwrite');
       activeTransaction = transaction;
       transaction.oncomplete = () => resolve();
@@ -241,6 +267,17 @@ async function persistProjectUnlocked(
           key: ACTIVE_PROJECT_RECORD_KEY,
           projectId: project.metadata.id,
         });
+      }
+      if (componentRecoveryJournal !== undefined) {
+        const appStateStore = transaction.objectStore(APP_STATE_STORE);
+        if (componentRecoveryJournal === null) {
+          appStateStore.delete(COMPONENT_DELETION_RECOVERY_KEY);
+        } else {
+          appStateStore.put({
+            key: COMPONENT_DELETION_RECOVERY_KEY,
+            ...componentRecoveryJournal,
+          });
+        }
       }
     });
     if (!revisionInvalidated) {
@@ -312,17 +349,66 @@ export function saveProjectIfRevisionCurrent(
 
 /** Serializes a multi-transaction barrier against every ordinary project save. */
 export function withProjectWriteLock<T>(
-  operation: (persist: (project: FolioProject, projectRevision?: number) => Promise<void>) => Promise<T>,
+  operation: (persist: (
+    project: FolioProject,
+    projectRevision?: number,
+    componentRecoveryJournal?: ComponentDeletionRecoveryJournal | null,
+  ) => Promise<void>) => Promise<T>,
 ): Promise<T> {
-  return enqueueProjectWrite(() => operation(async (input, projectRevision) => {
+  return enqueueProjectWrite(() => operation(async (input, projectRevision, componentRecoveryJournal) => {
     const project = requireValidProject(sanitizeProjectNetworkSecrets(input));
     const persistedRevision = persistedProjectRevisions.get(project.metadata.id);
     if (projectRevision !== undefined && persistedRevision !== undefined && projectRevision < persistedRevision) return;
-    await persistProjectUnlocked(project, false);
+    await persistProjectUnlocked(project, false, undefined, true, componentRecoveryJournal);
     if (projectRevision !== undefined) {
       persistedProjectRevisions.set(project.metadata.id, Math.max(projectRevision, persistedRevision ?? projectRevision));
     }
   }));
+}
+
+export async function loadComponentDeletionRecoveryJournal(): Promise<ComponentDeletionRecoveryJournal | null> {
+  const database = await openDatabase();
+  let stored: unknown = null;
+  try {
+    stored = await new Promise<unknown>((resolve, reject) => {
+      const transaction = database.transaction(APP_STATE_STORE, 'readonly');
+      const request = transaction.objectStore(APP_STATE_STORE).get(COMPONENT_DELETION_RECOVERY_KEY);
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error ?? new Error('Could not read the component recovery journal.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('Component recovery journal read was cancelled.'));
+    });
+  } finally {
+    database.close();
+  }
+  if (stored === null) return null;
+  if (!isComponentDeletionRecoveryJournal(stored)) {
+    throw new Error('The saved component recovery journal is invalid. Your project and Component Canvas buffer were not changed.');
+  }
+  return {
+    version: stored.version,
+    phase: stored.phase,
+    originalComponentId: stored.originalComponentId,
+    originalComponentName: stored.originalComponentName,
+    recoveryComponentId: stored.recoveryComponentId,
+    updatedAt: stored.updatedAt,
+  };
+}
+
+export function clearComponentDeletionRecoveryJournal(): Promise<void> {
+  return enqueueProjectWrite(async () => {
+    const database = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(APP_STATE_STORE, 'readwrite');
+        transaction.objectStore(APP_STATE_STORE).delete(COMPONENT_DELETION_RECOVERY_KEY);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error ?? new Error('Could not clear the component recovery journal.'));
+        transaction.onabort = () => reject(transaction.error ?? new Error('Component recovery journal cleanup was cancelled.'));
+      });
+    } finally {
+      database.close();
+    }
+  });
 }
 
 /**
