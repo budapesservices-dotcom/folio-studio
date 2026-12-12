@@ -1,3 +1,4 @@
+import type { RefObject } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type {
   AssetReference,
@@ -42,6 +43,7 @@ export interface WorkspaceInspectorHostProps {
   focusedCommandClient: MainCanvasCommandClient;
   windows: ReturnType<typeof useWorkspaceWindows>;
   panelResize: ReturnType<typeof usePanelResizeController>;
+  nodeLogicSidebarPortalRef: RefObject<HTMLDivElement>;
   designSystem: ReturnType<typeof useDesignSystemActions>;
   selectionActions: ReturnType<typeof useSelectionAndVectorActions>;
   pageActions: ReturnType<typeof usePageAndTemplateActions>;
@@ -84,6 +86,7 @@ export function WorkspaceInspectorHost({
   focusedCommandClient,
   windows,
   panelResize,
+  nodeLogicSidebarPortalRef,
   designSystem,
   selectionActions,
   pageActions,
@@ -200,6 +203,8 @@ export function WorkspaceInspectorHost({
       width={panelResize.panelWidths.inspector}
       isResizing={panelResize.resizingPanel === 'inspector'}
       resizeHandleRef={panelResize.inspectorResizeHandleRef}
+      nodeLogicSidebarActive={windows.activeSidebarTab === 'node-logic'}
+      nodeLogicSidebarPortalRef={nodeLogicSidebarPortalRef}
       activeEditorId={activeEditorId}
       selectedNode={inspectorSelectedNode}
       selectedNodes={[...inspectorSelectedNodes]}
