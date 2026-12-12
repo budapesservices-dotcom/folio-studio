@@ -1,3 +1,4 @@
+import type { RefObject } from 'preact';
 import { buildVisualBoundsOptionsFromOverrides, computeResizeArtboardToContent } from './canvasViewState';
 import type { AssetReference, FolioDocument, FolioPage, FolioProject } from '../../core/document/types';
 import type { NativeCommandEnvelope } from '../../core/commands/types';
@@ -39,6 +40,8 @@ export interface WorkspaceSecondaryWindowsHostProps {
   componentCanRedo: boolean;
   componentCanvasVisible: boolean;
   nodeLogicVisible?: boolean;
+  nodeLogicLeftSidebarPortalRef: RefObject<HTMLDivElement>;
+  nodeLogicRightSidebarPortalRef: RefObject<HTMLDivElement>;
   animationWorkspaceVisible: boolean;
   pendingOpenComponentName: string | null;
   mainCommandClient: MainCanvasCommandClient;
@@ -93,6 +96,8 @@ export function WorkspaceSecondaryWindowsHost({
   componentCanRedo,
   componentCanvasVisible,
   nodeLogicVisible,
+  nodeLogicLeftSidebarPortalRef,
+  nodeLogicRightSidebarPortalRef,
   animationWorkspaceVisible,
   pendingOpenComponentName,
   mainCommandClient,
@@ -311,6 +316,8 @@ export function WorkspaceSecondaryWindowsHost({
         position={windows.nodeLogicPosition}
         size={windows.nodeLogicSize}
         zIndex={getWindowZIndex(windows.windowOrder, 'node-logic')}
+        leftSidebarPortalRef={nodeLogicLeftSidebarPortalRef}
+        rightSidebarPortalRef={nodeLogicRightSidebarPortalRef}
         project={project}
         activePageId={activePageId}
         mainCommandClient={mainCommandClient}
