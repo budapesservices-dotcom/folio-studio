@@ -1299,7 +1299,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        ${v} nextValue = incoming[prop];`,
     `${indent}        if (typeof nextValue !== "number" || !Number.isFinite(nextValue)) continue;`,
     `${indent}        ${v} previous = target[prop];`,
-    `${indent}        if (additive && !isRigPose) {`,
+    `${indent}        if (additive) {`,
     `${indent}          ${v} anchor = previous !== undefined ? previous : getRestPropValue(base, prop);`,
     `${indent}          if (typeof anchor !== "number" || !Number.isFinite(anchor)) anchor = prop === "scale" ? 1 : 0;`,
     `${indent}          ${v} delta = prop === "scale" ? (nextValue - 1) * weight : nextValue * weight;`,
