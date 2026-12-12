@@ -19,6 +19,7 @@ import {
   type StateMachineAimConstraint,
   type StateMachineFollowConstraint,
 } from './types';
+import { isAnimationEasing } from './validation/animation';
 
 export const STATE_MACHINE_NUMBER_EPSILON = 1e-6;
 export const MAX_TRANSITIONS_PER_TICK = 4;
@@ -1244,8 +1245,8 @@ function recoverStateMachineList(
         machineMutated = true;
         report.recovered = true;
       }
-      if (typeof rawTr.easing === 'string') {
-        recoveredTr.easing = rawTr.easing as StateTransition['easing'];
+      if (isAnimationEasing(rawTr.easing)) {
+        recoveredTr.easing = rawTr.easing;
       } else if (rawTr.easing !== undefined) {
         machineMutated = true;
         report.recovered = true;
