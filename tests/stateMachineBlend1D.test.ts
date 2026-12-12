@@ -1309,6 +1309,39 @@ describe('Native 2D Blend Space', () => {
     expect(validateProject({ ...fixture.project, stateMachines: [removed] }).ok).toBe(true);
   });
 
+  it('repairs malformed state machine metadata, arrays, and optional state/transition fields', () => {
+    const fixture = createBlendFixture();
+    const brokenMachine = {
+      ...fixture.machine,
+      name: '',
+      schemaVersion: 99,
+      enabled: 'yes',
+      createdAt: null,
+      updatedAt: 42,
+      parameters: {},
+      transitions: {},
+      exitBehavior: 'teleport',
+      states: [{
+        ...fixture.machine.states[0],
+        speed: 'fast',
+        editorPosition: { x: 10, y: 'invalid' },
+      }],
+    };
+    const rawProject = { ...fixture.project, stateMachines: [brokenMachine] };
+    const recovered = recoverLegacyStateMachinesOnRawProject(rawProject, { now: NOW });
+    const restored = (recovered.project as typeof rawProject).stateMachines?.[0];
+
+    expect(recovered.report.recovered).toBe(true);
+    expect(restored?.name).toBe(fixture.machine.id);
+    expect(restored?.schemaVersion).toBe(STATE_MACHINE_SCHEMA_VERSION);
+    expect(restored?.enabled).toBe(false);
+    expect(restored?.parameters).toEqual([]);
+    expect(restored?.transitions).toEqual([]);
+    expect(restored?.exitBehavior).toBeUndefined();
+    expect(restored?.states[0]?.speed).toBeUndefined();
+    expect(restored?.states[0]?.editorPosition).toBeUndefined();
+  });
+
   it('reports recovery when malformed State Machine records are discarded', () => {
     const fixture = createBlendFixture();
     const brokenMachine = {
