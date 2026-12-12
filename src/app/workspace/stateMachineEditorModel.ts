@@ -675,6 +675,9 @@ export function removeParameterFromMachine(
     parameters: nextParameters,
     states: nextStates,
     transitions: nextTransitions,
+    layer: machine.layer?.weightParameterId === parameterId
+      ? { ...machine.layer, weightParameterId: undefined }
+      : machine.layer,
     ikConstraints: nextIkConstraints.length > 0 ? nextIkConstraints : undefined,
     aimConstraints: nextAimConstraints.length > 0 ? nextAimConstraints : undefined,
     followConstraints: nextFollowConstraints.length > 0 ? nextFollowConstraints : undefined,

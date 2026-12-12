@@ -183,6 +183,7 @@ export interface CompiledStateMachinePayload {
   readonly instanceName: string | null;
   readonly layer?: {
     readonly weight: number;
+    readonly weightParameterId?: string;
     readonly priority: number;
     readonly blendMode?: StateBlendMode;
     readonly boneMask?: Readonly<Record<string, readonly string[]>>;
@@ -435,6 +436,7 @@ function compileSingleMachinePayload(args: {
       ? {
           layer: {
             weight: Math.max(0, Math.min(1, machine.layer.weight ?? 1)),
+            ...(machine.layer.weightParameterId ? { weightParameterId: machine.layer.weightParameterId } : {}),
             priority: Math.max(-1000, Math.min(1000, machine.layer.priority ?? 0)),
             ...(machine.layer.blendMode ? { blendMode: machine.layer.blendMode } : {}),
             ...(machine.layer.boneMask
@@ -939,6 +941,25 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  ${v} state = stateId ? inst.statesById[stateId] : null;`,
     `${indent}  return state && state.blendMode === "additive" ? "additive" : "override";`,
     `${indent}}`,
+    `${indent}function resolveInstanceLayerWeight(inst${anyT})${numT} {`,
+    `${indent}  ${v} layer = inst.machine.layer;`,
+    `${indent}  ${v} baseWeight = Math.max(0, Math.min(1, layer && typeof layer.weight === "number" ? layer.weight : 1));`,
+    `${indent}  ${v} parameterId = layer && layer.weightParameterId;`,
+    `${indent}  if (!parameterId) return baseWeight;`,
+    `${indent}  ${v} parameters = inst.machine.parameters;`,
+    `${indent}  ${l} parameter${anyT} = null;`,
+    `${indent}  for (${l} pi = 0; pi < parameters.length; pi++) if (parameters[pi].id === parameterId) { parameter = parameters[pi]; break; }`,
+    `${indent}  if (!parameter) return baseWeight;`,
+    `${indent}  ${v} rawValue = inst.params[parameterId];`,
+    `${indent}  if (parameter.type === "boolean") return baseWeight * (rawValue === true ? 1 : 0);`,
+    `${indent}  if (parameter.type !== "number") return baseWeight;`,
+    `${indent}  ${l} numericValue = typeof rawValue === "number" && Number.isFinite(rawValue) ? rawValue : parameter.defaultValue;`,
+    `${indent}  if (typeof numericValue !== "number" || !Number.isFinite(numericValue)) return baseWeight;`,
+    `${indent}  ${v} min = typeof parameter.min === "number" ? parameter.min : 0;`,
+    `${indent}  ${v} max = typeof parameter.max === "number" ? parameter.max : 1;`,
+    `${indent}  ${v} normalized = max > min ? (numericValue - min) / (max - min) : (numericValue >= max ? 1 : 0);`,
+    `${indent}  return baseWeight * Math.max(0, Math.min(1, normalized));`,
+    `${indent}}`,
     `${indent}function convertPoseToAdditiveDelta(machine${anyT}, pose${anyT})${anyT} {`,
     `${indent}  ${v} out${anyT} = Object.create(null);`,
     `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
@@ -1312,7 +1333,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    ${v} entry = ordered[i];`,
     `${indent}    ${v} inst = entry.inst;`,
     `${indent}    ${v} m = inst.machine;`,
-    `${indent}    ${v} weight = Math.max(0, Math.min(1, m.layer ? (m.layer.weight === undefined ? 1 : m.layer.weight) : 1));`,
+    `${indent}    ${v} weight = resolveInstanceLayerWeight(inst);`,
     `${indent}    if (weight <= 0) continue;`,
     `${indent}    ${v} additive = resolveInstanceBlendMode(inst) === "additive";`,
     `${indent}    for (${v} baseId in m.baseNodes) if (bases[baseId] === undefined) bases[baseId] = m.baseNodes[baseId];`,
@@ -1644,7 +1665,7 @@ export function buildReactStateMachineHookSource(): string {
     "  readonly scopeKind: 'page' | 'component-instance';",
     '  readonly instanceId: string | null;',
     '  readonly instanceName: string | null;',
-    '  readonly layer?: { readonly weight: number; readonly priority: number; readonly blendMode?: "override" | "additive"; readonly boneMask?: Readonly<Record<string, readonly string[]>> };',
+    '  readonly layer?: { readonly weight: number; readonly weightParameterId?: string; readonly priority: number; readonly blendMode?: "override" | "additive"; readonly boneMask?: Readonly<Record<string, readonly string[]>> };',
     '  readonly layerGroupKey?: string;',
     '  readonly defaultStateId: string;',
     "  readonly exitBehavior: 'hold-last-pose' | 'reset-to-rest' | 'restart-entry';",

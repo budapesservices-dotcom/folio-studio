@@ -187,6 +187,29 @@ function resolveStateMachineOutputBlendMode(
   return targetState?.blendMode === 'additive' ? 'additive' : 'override';
 }
 
+function resolveStateMachineLayerWeight(
+  machine: AnimationStateMachine,
+  parameters: Readonly<Record<string, boolean | number>>,
+): number {
+  const baseWeight = Math.min(1, Math.max(0, machine.layer?.weight ?? 1));
+  const parameterId = machine.layer?.weightParameterId;
+  if (!parameterId) return baseWeight;
+
+  const parameter = machine.parameters.find((candidate) => candidate.id === parameterId);
+  if (!parameter) return baseWeight;
+  const rawValue = parameters[parameterId] ?? parameter.defaultValue;
+  if (parameter.type === 'boolean') return baseWeight * (rawValue === true ? 1 : 0);
+  if (parameter.type !== 'number') return baseWeight;
+
+  const value = typeof rawValue === 'number' && Number.isFinite(rawValue)
+    ? rawValue
+    : parameter.defaultValue;
+  const min = parameter.min ?? 0;
+  const max = parameter.max ?? 1;
+  const normalized = max > min ? (value - min) / (max - min) : (value >= max ? 1 : 0);
+  return baseWeight * Math.min(1, Math.max(0, normalized));
+}
+
 function filterDocumentRigPoseInputsByBoneMask(
   sourcePoses: Readonly<DocumentRigPoseInput>,
   boneMask: Readonly<Record<string, readonly string[]>> | undefined,
@@ -972,7 +995,7 @@ export function evaluateStateMachineOnDocument(
     nextState.parameters,
   );
 
-  const layerWeight = machine.layer?.weight ?? 1;
+  const layerWeight = resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
   const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
   const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];
@@ -1126,7 +1149,7 @@ export function evaluateStateMachineOnComponentInstance(
     nextState.parameters,
   );
 
-  const layerWeight = machine.layer?.weight ?? 1;
+  const layerWeight = resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
   const clipPriority = layerPriority ?? options.clipPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip'];
   const rigPriority = layerPriority ?? options.rigPriority ?? MOTION_SOURCE_DEFAULT_PRIORITY['rig-fk'];

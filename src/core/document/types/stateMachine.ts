@@ -65,6 +65,8 @@ export type StateBlendMode = 'override' | 'additive';
 export interface StateMachineLayerConfig {
   /** Normalized influence in [0, 1]. Defaults to 1. */
   weight?: number;
+  /** Optional Boolean/Number parameter that scales the base weight at runtime. */
+  weightParameterId?: string;
   /** Lower priorities compose first; higher priorities are applied on top. */
   priority?: number;
   /** Optional machine-wide blend mode overriding each state's blend mode. */

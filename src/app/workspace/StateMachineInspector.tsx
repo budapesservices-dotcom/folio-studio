@@ -713,6 +713,30 @@ export function StateMachineInspector({
                 />
               </label>
               <label class="sm-field">
+                <span class="sm-field-label">Drive Weight With Parameter</span>
+                <select
+                  class="sm-select"
+                  aria-label="Animation layer weight parameter"
+                  data-testid="sm-layer-weight-parameter"
+                  value={machine.layer.weightParameterId ?? ''}
+                  onChange={(e) => {
+                    const { weightParameterId: _previous, ...withoutWeightParameter } = machine.layer!;
+                    const layer = e.currentTarget.value
+                      ? { ...withoutWeightParameter, weightParameterId: e.currentTarget.value }
+                      : withoutWeightParameter;
+                    onUpdateMachine(updateMachineMeta(machine, { layer }), 'Bind Animation Layer weight parameter');
+                  }}
+                >
+                  <option value="">Static Weight</option>
+                  {machine.parameters.filter((parameter) => parameter.type !== 'trigger').map((parameter) => (
+                    <option key={parameter.id} value={parameter.id}>
+                      {parameter.name} ({parameter.type === 'boolean' ? 'Boolean' : parameter.type === 'number' ? `Number · ${parameter.min ?? 0}–${parameter.max ?? 1}` : 'Trigger'})
+                    </option>
+                  ))}
+                </select>
+                <span class="sm-field-hint">Boolean maps Off/On to 0/100%. Number maps its Min–Max range to 0–100% (default 0–1).</span>
+              </label>
+              <label class="sm-field">
                 <span class="sm-field-label">Layer Priority</span>
                 <input
                   type="number"

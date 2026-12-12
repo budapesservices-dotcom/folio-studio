@@ -362,7 +362,15 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     !validatePointConstraintList(value.followConstraints, STATE_MACHINE_LIMITS.MAX_FOLLOW_CONSTRAINTS_PER_MACHINE, 'follow')
   ) return false;
 
-  if (value.layer !== undefined && !isAnimationStateMachineLayer(value.layer)) return false;
+  if (value.layer !== undefined) {
+    if (!isAnimationStateMachineLayer(value.layer)) return false;
+    if (value.layer.weightParameterId !== undefined) {
+      const weightParameter = paramById.get(value.layer.weightParameterId);
+      if (!weightParameter || (weightParameter.type !== 'boolean' && weightParameter.type !== 'number')) {
+        return false;
+      }
+    }
+  }
 
   return true;
 }

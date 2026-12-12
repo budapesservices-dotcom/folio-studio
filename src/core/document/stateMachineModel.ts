@@ -490,6 +490,14 @@ function recoverStateMachineList(
         machineMutated = true;
         report.recovered = true;
       }
+      if (layer.weightParameterId !== undefined) {
+        if (isNonEmptyBoundedString(layer.weightParameterId, STATE_MACHINE_LIMITS.MAX_ID_LENGTH)) {
+          nextLayer.weightParameterId = layer.weightParameterId;
+        } else {
+          machineMutated = true;
+          report.recovered = true;
+        }
+      }
       if (layer.boneMask !== undefined) {
         if (isRecord(layer.boneMask)) {
           const masks: Record<string, string[]> = {};
@@ -924,6 +932,17 @@ function recoverStateMachineList(
         paramById.set(pId, param);
         recoveredParams.push(param);
       } else {
+        machineMutated = true;
+        report.recovered = true;
+      }
+    }
+
+    if (recoveredLayer?.weightParameterId !== undefined) {
+      const weightParameter = paramById.get(recoveredLayer.weightParameterId);
+      if (!weightParameter || (weightParameter.type !== 'boolean' && weightParameter.type !== 'number')) {
+        const repairedLayer = { ...recoveredLayer };
+        delete repairedLayer.weightParameterId;
+        recoveredLayer = repairedLayer;
         machineMutated = true;
         report.recovered = true;
       }

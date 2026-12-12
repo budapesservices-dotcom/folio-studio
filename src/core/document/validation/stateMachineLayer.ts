@@ -10,6 +10,13 @@ export function isAnimationStateMachineLayer(value: unknown): value is StateMach
     return false;
   }
   if (
+    layer.weightParameterId !== undefined &&
+    (!isString(layer.weightParameterId) || layer.weightParameterId.trim().length === 0 ||
+      layer.weightParameterId.length > STATE_MACHINE_LIMITS.MAX_ID_LENGTH)
+  ) {
+    return false;
+  }
+  if (
     layer.priority !== undefined &&
     (!isFiniteNumber(layer.priority) || !Number.isSafeInteger(layer.priority) ||
       layer.priority < STATE_MACHINE_LIMITS.MIN_PRIORITY || layer.priority > STATE_MACHINE_LIMITS.MAX_PRIORITY)

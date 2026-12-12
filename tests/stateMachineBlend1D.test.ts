@@ -307,6 +307,141 @@ describe('Native 1D Blend State', () => {
     expect(exitStyle.transform).toBe(baselineStyle.transform);
   });
 
+  it('validates, recovers, and cleans parameter-driven Animation Layer bindings', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      layer: { weight: 0.8, weightParameterId: 'param-speed' },
+    };
+    expect(validateProject({ ...fixture.project, stateMachines: [machine] }).ok).toBe(true);
+
+    const missingBinding = {
+      ...machine,
+      layer: { ...machine.layer!, weightParameterId: 'param-missing' },
+    };
+    expect(validateProject({ ...fixture.project, stateMachines: [missingBinding] }).ok).toBe(false);
+
+    const triggerBinding = {
+      ...machine,
+      parameters: [...machine.parameters, { id: 'param-trigger', name: 'Trigger', type: 'trigger' as const }],
+      layer: { ...machine.layer!, weightParameterId: 'param-trigger' },
+    };
+    expect(validateProject({ ...fixture.project, stateMachines: [triggerBinding] }).ok).toBe(false);
+
+    const removed = removeParameterFromMachine(machine, 'param-speed');
+    expect(removed.layer?.weightParameterId).toBeUndefined();
+    expect(validateProject({ ...fixture.project, stateMachines: [removed] }).ok).toBe(true);
+
+    const recovered = recoverLegacyStateMachinesOnRawProject({
+      ...fixture.project,
+      stateMachines: [missingBinding],
+    }, { now: NOW });
+    const recoveredProject = recovered.project as typeof fixture.project;
+    expect(recovered.report.recovered).toBe(true);
+    expect(recoveredProject.stateMachines[0].layer?.weight).toBe(0.8);
+    expect(recoveredProject.stateMachines[0].layer?.weightParameterId).toBeUndefined();
+  });
+
+  it('scales native Animation Layer weight from normalized Number and Boolean parameters', () => {
+    const fixture = createBlendFixture();
+    const numberMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      layer: { weight: 0.8, weightParameterId: 'param-speed' },
+    };
+    const numberResult = evaluateStateMachineOnDocument(
+      fixture.document,
+      [fixture.slow, fixture.fast],
+      numberMachine,
+      createStateMachineRuntimeState(numberMachine),
+      0,
+      { parameters: { 'param-speed': 5 } },
+    );
+    expect(numberResult.layers.find((layer) => layer.id === `state-machine:${numberMachine.id}`)?.weight).toBeCloseTo(0.4, 5);
+
+    const booleanMachine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'param-enabled', name: 'Layer Enabled', type: 'boolean', defaultValue: false },
+      ],
+      layer: { weight: 0.8, weightParameterId: 'param-enabled' },
+    };
+    const disabled = evaluateStateMachineOnDocument(
+      fixture.document,
+      [fixture.slow, fixture.fast],
+      booleanMachine,
+      createStateMachineRuntimeState(booleanMachine),
+      0,
+    );
+    const enabled = evaluateStateMachineOnDocument(
+      fixture.document,
+      [fixture.slow, fixture.fast],
+      booleanMachine,
+      createStateMachineRuntimeState(booleanMachine),
+      0,
+      { parameters: { 'param-enabled': true } },
+    );
+    expect(disabled.layers.find((layer) => layer.id === `state-machine:${booleanMachine.id}`)?.weight).toBe(0);
+    expect(enabled.layers.find((layer) => layer.id === `state-machine:${booleanMachine.id}`)?.weight).toBeCloseTo(0.8, 5);
+  });
+
+  it('updates exported Live Preview layer influence immediately when its Number parameter changes', () => {
+    const fixture = createBlendFixture();
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      parameters: [
+        ...fixture.machine.parameters,
+        { id: 'param-layer-weight', name: 'Layer Weight', type: 'number', defaultValue: 10, min: 0, max: 10 },
+      ],
+      layer: { weight: 1, weightParameterId: 'param-layer-weight' },
+    };
+    const project = { ...fixture.project, stateMachines: [machine] };
+    const compiled = compilePageStateMachinesPayload(project, fixture.page);
+    expect(compiled[0]?.layer?.weightParameterId).toBe('param-layer-weight');
+    expect(buildReactStateMachineHookSource()).toContain('weightParameterId');
+
+    const style: Record<string, string> = {};
+    const element = {
+      style,
+      getAttribute: (name: string) => name === 'data-folio-id' ? fixture.node.id : null,
+      querySelector: () => null,
+    };
+    const mockDocument = {
+      documentElement: { style: {}, setAttribute: () => undefined },
+      readyState: 'complete',
+      querySelector: () => null,
+      querySelectorAll: () => [element],
+    };
+    const mockWindow: Record<string, unknown> = {
+      document: mockDocument,
+      parent: { postMessage: () => undefined },
+      matchMedia: () => ({ matches: false }),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    mockWindow.window = mockWindow;
+    const script = buildLivePreviewStateMachineScript(project, fixture.page);
+    if (!script) throw new Error('Expected a parameter-driven Animation Layer runtime.');
+    new Function('window', 'document', script)(mockWindow, mockDocument);
+    const api = mockWindow.__FOLIO_SM__ as {
+      setParameter: (machineId: string, parameterId: string, value: boolean | number) => boolean;
+      step: (dtMs: number) => boolean;
+    };
+
+    expect(api.setParameter(machine.id, 'param-layer-weight', 0)).toBe(true);
+    api.step(500);
+    const zeroWeightPose = style.transform;
+    expect(api.setParameter(machine.id, 'param-layer-weight', 5)).toBe(true);
+    const halfWeightPose = style.transform;
+    expect(api.setParameter(machine.id, 'param-layer-weight', 10)).toBe(true);
+    const fullWeightPose = style.transform;
+
+    expect(zeroWeightPose).toBeTruthy();
+    expect(halfWeightPose).not.toBe(zeroWeightPose);
+    expect(fullWeightPose).not.toBe(halfWeightPose);
+    expect(fullWeightPose).not.toBe(zeroWeightPose);
+  });
+
   it('keeps Page Animation Layer masks valid when a rig bone or rig is deleted', () => {
     const fixture = createBlendFixture();
     const childNode = {
