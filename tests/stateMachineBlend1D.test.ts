@@ -7,6 +7,7 @@ import {
   type RigDefinition,
 } from '../src/core/document/types';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
+import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import { getActivePage } from '../src/core/document/project';
 import { validateProject } from '../src/core/document/validation';
 import {
@@ -122,6 +123,90 @@ function createBlendFixture() {
 }
 
 describe('Native 1D Blend State', () => {
+  it('keeps Page Animation Layer masks valid when a rig bone or rig is deleted', () => {
+    const fixture = createBlendFixture();
+    const childNode = {
+      ...createRectNode(1),
+      id: 'cleanup-mask-child-node',
+      name: 'Cleanup Mask Child',
+      x: 200,
+      y: 80,
+      width: 40,
+      height: 30,
+    };
+    const rig: RigDefinition = {
+      id: 'rig-cleanup-mask',
+      name: 'Cleanup Mask Rig',
+      schemaVersion: 1,
+      rootBoneId: 'bone-root',
+      rootAnchor: { x: 0, y: 0 },
+      bones: [
+        {
+          id: 'bone-root',
+          name: 'Root',
+          parentBoneId: null,
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+          joint: { type: 'free' },
+          capabilities: {},
+        },
+        {
+          id: 'bone-child',
+          name: 'Child',
+          parentBoneId: 'bone-root',
+          attachRatio: 1,
+          restPose: { x: 0, y: 0, rotationDeg: 0, length: 40 },
+          joint: { type: 'free' },
+          capabilities: {},
+        },
+      ],
+      bindings: [{
+        id: 'cleanup-mask-binding',
+        kind: 'rigid',
+        boneId: 'bone-child',
+        targetNodeId: childNode.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+      }],
+    };
+    const pageWithRig = {
+      ...fixture.page,
+      document: { ...fixture.document, nodes: [...fixture.document.nodes, childNode], rigs: [rig] },
+    };
+    const machine: AnimationStateMachine = {
+      ...fixture.machine,
+      layer: { weight: 0.8, priority: 16, boneMask: { [rig.id]: ['bone-root', 'bone-child'] } },
+    };
+    const project = {
+      ...fixture.project,
+      pages: fixture.project.pages.map((page) => page.id === pageWithRig.id ? pageWithRig : page),
+      stateMachines: [machine],
+    };
+    const address = {
+      projectId: project.metadata.id,
+      owner: { kind: 'page' as const, id: pageWithRig.id },
+      documentId: pageWithRig.document.id,
+    };
+
+    const afterBoneDelete = editorReducer(createEditorState(project), {
+      type: 'update-rig',
+      address,
+      rig: { ...rig, bones: rig.bones.filter((bone) => bone.id !== 'bone-root'), rootBoneId: 'bone-child', updatedAt: NOW },
+    });
+    expect(afterBoneDelete.project.stateMachines?.[0]?.layer?.boneMask).toEqual({
+      [rig.id]: ['bone-child'],
+    });
+    expect(validateProject(afterBoneDelete.project).ok).toBe(true);
+
+    const afterRigDelete = editorReducer(afterBoneDelete, {
+      type: 'delete-rig',
+      address,
+      rigId: rig.id,
+    });
+    expect(afterRigDelete.project.stateMachines?.[0]?.layer?.boneMask).toEqual({});
+    expect(validateProject(afterRigDelete.project).ok).toBe(true);
+  });
+
   it('cleans Bone Mask references after rig/bone edits without unmasking remaining rigs', () => {
     const fixture = createBlendFixture();
     const layerMachine: AnimationStateMachine = {
