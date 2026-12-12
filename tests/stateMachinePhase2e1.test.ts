@@ -1418,6 +1418,116 @@ describe('Phase 2E.1 — Unified Motion & Pre-FK Bone Rig Blending + Multi-Insta
     expect(component).toEqual(masterBefore);
   });
 
+  it('evaluates Aim constraints from target parameters around the selected bone head pivot', () => {
+    const { doc, rig } = createTwoBoneChainDoc();
+    const machine = makeSimpleMachine('sm-aim-native', 'page-aim-native', null, null, {
+      parameters: [
+        { id: 'aim-target-x', name: 'Aim X', type: 'number', defaultValue: 0 },
+        { id: 'aim-target-y', name: 'Aim Y', type: 'number', defaultValue: 100 },
+      ],
+      aimConstraints: [{
+        id: 'aim-upper',
+        name: 'Upper Aim',
+        rigId: rig.id,
+        boneId: 'bone-upper',
+        targetXParameterId: 'aim-target-x',
+        targetYParameterId: 'aim-target-y',
+        enabled: true,
+        weight: 1,
+      }],
+    });
+    const result = evaluateStateMachineOnDocument(
+      doc,
+      [],
+      machine,
+      createStateMachineRuntimeState(machine),
+      0,
+    );
+    const upper = result.rigs.resultsByRigId[rig.id]?.bonesById['bone-upper'];
+    expect(upper).toBeDefined();
+    expect(upper?.headX).toBeCloseTo(0, 5);
+    expect(upper?.headY).toBeCloseTo(0, 5);
+    expect(upper?.worldRotationDeg).toBeCloseTo(90, 3);
+    expect(result.blendedBonePoses[rig.id]?.['bone-upper']?.rotationDeg).toBeCloseTo(90, 3);
+  });
+
+  it('evaluates Follow constraints by solving only the selected bone tail to the parameter target', () => {
+    const { doc, rig } = createTwoBoneChainDoc();
+    const machine = makeSimpleMachine('sm-follow-native', 'page-follow-native', null, null, {
+      parameters: [
+        { id: 'follow-target-x', name: 'Follow X', type: 'number', defaultValue: 100 },
+        { id: 'follow-target-y', name: 'Follow Y', type: 'number', defaultValue: 50 },
+      ],
+      followConstraints: [{
+        id: 'follow-lower',
+        name: 'Lower Follow',
+        rigId: rig.id,
+        boneId: 'bone-lower',
+        targetXParameterId: 'follow-target-x',
+        targetYParameterId: 'follow-target-y',
+        enabled: true,
+        maxIterations: 64,
+        tolerancePx: 0.1,
+        damping: 1,
+        weight: 1,
+      }],
+    });
+    const result = evaluateStateMachineOnDocument(
+      doc,
+      [],
+      machine,
+      createStateMachineRuntimeState(machine),
+      0,
+    );
+    const lower = result.rigs.resultsByRigId[rig.id]?.bonesById['bone-lower'];
+    expect(lower).toBeDefined();
+    expect(lower?.tailX).toBeCloseTo(100, 1);
+    expect(lower?.tailY).toBeCloseTo(50, 1);
+    expect(result.blendedBonePoses[rig.id]?.['bone-upper']).toBeUndefined();
+    expect(result.blendedBonePoses[rig.id]?.['bone-lower']?.rotationDeg).toBeCloseTo(90, 1);
+  });
+
+  it('keeps Follow and Aim targets isolated across Component Instances without mutating the master rig', () => {
+    const { doc, rig } = createTwoBoneChainDoc();
+    const component: ComponentDefinition = {
+      id: 'comp-point-constraints',
+      name: 'Point Constraint Component',
+      document: doc,
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+      animations: [],
+    };
+    const machine = makeSimpleMachine('sm-point-instance', 'component-master', null, null, {
+      parameters: [
+        { id: 'point-target-x', name: 'Target X', type: 'number', defaultValue: 100 },
+        { id: 'point-target-y', name: 'Target Y', type: 'number', defaultValue: 50 },
+      ],
+      followConstraints: [{
+        id: 'follow-instance',
+        name: 'Instance Follow',
+        rigId: rig.id,
+        boneId: 'bone-lower',
+        targetXParameterId: 'point-target-x',
+        targetYParameterId: 'point-target-y',
+        enabled: true,
+        weight: 1,
+        maxIterations: 64,
+        damping: 1,
+        tolerancePx: 0.1,
+      }],
+    });
+    const initial = createStateMachineRuntimeState(machine);
+    const runtimeA = setStateMachineParameter(machine, initial, 'point-target-y', 50);
+    const runtimeB = setStateMachineParameter(machine, initial, 'point-target-y', -50);
+    const masterBefore = structuredClone(component);
+    const evaluatedA = evaluateStateMachineOnComponentInstance(component, 'point-instance-a', machine, runtimeA, 0);
+    const evaluatedB = evaluateStateMachineOnComponentInstance(component, 'point-instance-b', machine, runtimeB, 0);
+    expect(evaluatedA.rigs.resultsByRigId[rig.id]?.scopedRigId).toBe(`point-instance-a__${rig.id}`);
+    expect(evaluatedB.rigs.resultsByRigId[rig.id]?.scopedRigId).toBe(`point-instance-b__${rig.id}`);
+    expect(evaluatedA.blendedBonePoses[rig.id]).not.toEqual(evaluatedB.blendedBonePoses[rig.id]);
+    expect(component).toEqual(masterBefore);
+  });
+
   it('reports honest runtime parity for motion.state-machine in RUNTIME_FEATURE_PARITY_MATRIX', () => {
     const entry = RUNTIME_FEATURE_PARITY_MATRIX.find((item) => item.feature === 'motion.state-machine');
     expect(entry).toBeDefined();
