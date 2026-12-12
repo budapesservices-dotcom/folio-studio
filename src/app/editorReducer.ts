@@ -40,6 +40,7 @@ import {
 } from '../core/document/boneAnimationModel';
 import {
   cleanupStateMachinesForClips,
+  cleanupStateMachinesForRigReferences,
   normalizeStateMachinesForComponentMaster,
   stabilizeStateMachineTimestamps,
   unbindDeletedClipFromStateMachines,
@@ -1330,15 +1331,33 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         if (cleanedAnimations) {
           nextProject = { ...nextProject, animations: cleanedAnimations };
         }
+        const cleanedStateMachines = cleanupStateMachinesForRigReferences(
+          nextProject.stateMachines,
+          nextProject.pages.find((page) => page.id === action.address.owner.id)?.document.rigs,
+          action.rig.updatedAt,
+          action.address.owner.id,
+        );
+        if (cleanedStateMachines) {
+          nextProject = { ...nextProject, stateMachines: cleanedStateMachines };
+        }
       } else if (action.address.owner.kind === 'component') {
         const targetComp = nextProject.components.find((c) => c.id === action.address.owner.id);
         const cleanedAnimations = cleanupBoneTracksForUpdatedRig(targetComp?.animations, action.rig);
-        if (targetComp && cleanedAnimations) {
+        const cleanedStateMachines = cleanupStateMachinesForRigReferences(
+          targetComp?.stateMachines,
+          targetComp?.document.rigs,
+          action.rig.updatedAt,
+        );
+        if ((targetComp && cleanedAnimations) || (targetComp && cleanedStateMachines)) {
           nextProject = {
             ...nextProject,
-            components: nextProject.components.map((c) =>
-              c.id === targetComp.id ? { ...c, animations: cleanedAnimations } : c,
-            ),
+            components: nextProject.components.map((c) => c.id === targetComp.id
+              ? {
+                  ...c,
+                  ...(cleanedAnimations ? { animations: cleanedAnimations } : {}),
+                  ...(cleanedStateMachines ? { stateMachines: cleanedStateMachines } : {}),
+                }
+              : c),
           };
         }
       }
@@ -1373,15 +1392,33 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         if (cleanedAnimations) {
           nextProject = { ...nextProject, animations: cleanedAnimations };
         }
+        const cleanedStateMachines = cleanupStateMachinesForRigReferences(
+          nextProject.stateMachines,
+          nextProject.pages.find((page) => page.id === action.address.owner.id)?.document.rigs,
+          new Date().toISOString(),
+          action.address.owner.id,
+        );
+        if (cleanedStateMachines) {
+          nextProject = { ...nextProject, stateMachines: cleanedStateMachines };
+        }
       } else if (action.address.owner.kind === 'component') {
         const targetComp = nextProject.components.find((c) => c.id === action.address.owner.id);
         const cleanedAnimations = cleanupBoneTracksForDeletedRig(targetComp?.animations, action.rigId);
-        if (targetComp && cleanedAnimations) {
+        const cleanedStateMachines = cleanupStateMachinesForRigReferences(
+          targetComp?.stateMachines,
+          targetComp?.document.rigs,
+          new Date().toISOString(),
+        );
+        if ((targetComp && cleanedAnimations) || (targetComp && cleanedStateMachines)) {
           nextProject = {
             ...nextProject,
-            components: nextProject.components.map((c) =>
-              c.id === targetComp.id ? { ...c, animations: cleanedAnimations } : c,
-            ),
+            components: nextProject.components.map((c) => c.id === targetComp.id
+              ? {
+                  ...c,
+                  ...(cleanedAnimations ? { animations: cleanedAnimations } : {}),
+                  ...(cleanedStateMachines ? { stateMachines: cleanedStateMachines } : {}),
+                }
+              : c),
           };
         }
       }
