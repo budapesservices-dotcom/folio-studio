@@ -368,6 +368,8 @@ const LayersPanelInner = memo(function LayersPanelInner({
         class={`node-logic-left-sidebar-portal-host${nodeLogicSidebarActive ? '' : ' is-inactive'}`}
         data-testid="node-logic-left-sidebar-host"
       />
+      {!nodeLogicSidebarActive && (
+        <>
       <div class="panel-heading">
         <h2>Layers</h2>
       </div>
@@ -869,6 +871,8 @@ const LayersPanelInner = memo(function LayersPanelInner({
             return entries;
           })()}
         />
+      )}
+        </>
       )}
         </>
       )}
