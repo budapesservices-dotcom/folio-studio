@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
+import { getActivePage } from '../src/core/document/project';
+import type { VNode } from 'preact';
+import { DocumentArtworkContent, MaskedNodeArtwork } from '../src/engines/canvas/artwork';
 import { computeNodeWorldMatrix, transformBoxToWorldCorners } from '../src/core/transform';
 import { getActiveDocument } from '../src/core/document/project';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
@@ -13,6 +16,64 @@ import {
   resizeNodes,
   snapTranslation,
 } from '../src/engines/canvas/geometry';
+
+
+describe('Canvas editor pasteboard rendering', () => {
+  it('renders off-artboard layers in editor mode while preserving Web Preview filtering by default', () => {
+    const base = createInitialProject('Pasteboard Visibility');
+    const page = getActivePage(base);
+    const pasteboardNode = {
+      ...createRectNode(0),
+      id: 'pasteboard-layer',
+      name: 'Pasteboard Layer',
+      x: -120,
+      y: 40,
+      width: 80,
+      height: 60,
+      onCanvas: false,
+    };
+    const document = {
+      ...page.document,
+      nodes: [pasteboardNode],
+    };
+
+    const webPreviewTree = DocumentArtworkContent({
+      document,
+      components: [],
+      maskPrefix: 'pasteboard-web-preview',
+    });
+    const editorTree = DocumentArtworkContent({
+      document,
+      components: [],
+      maskPrefix: 'pasteboard-editor',
+      includeOffCanvasNodes: true,
+    });
+
+    const webPreviewNodes = collectVNodes(webPreviewTree)
+      .filter((vnode) => vnode.type === MaskedNodeArtwork)
+      .map((vnode) => (vnode.props.node as DesignNode).id);
+    const editorNodes = collectVNodes(editorTree)
+      .filter((vnode) => vnode.type === MaskedNodeArtwork)
+      .map((vnode) => (vnode.props.node as DesignNode).id);
+
+    expect(webPreviewNodes).toEqual([]);
+    expect(editorNodes).toEqual(['pasteboard-layer']);
+  });
+});
+
+
+function collectVNodes(input: unknown, output: VNode<Record<string, unknown>>[] = []) {
+  if (!input || typeof input !== 'object') return output;
+  if (Array.isArray(input)) {
+    input.forEach((item) => collectVNodes(item, output));
+    return output;
+  }
+  const vnode = input as VNode<Record<string, unknown>>;
+  if (!('type' in vnode)) return output;
+  output.push(vnode);
+  collectVNodes(vnode.props?.children, output);
+  return output;
+}
 
 describe('Canvas geometry engine', () => {
   it('calculates the shared bounds of a multi-selection', () => {
