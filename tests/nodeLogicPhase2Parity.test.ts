@@ -710,7 +710,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
 
   it('proves 3-runtime behavioral execution parity for Sources, Lifecycle, Hover, and State-Change events (Headless ↔ Live Preview ↔ Executed React TSX)', () => {
     const fx = createParityFixture();
-    const originalTransformOrigin = '25% 75%';
+    const originalTransformOrigin = 'bottom-right' as const;
     const projectWithOriginalOrigin: FolioProject = {
       ...fx.project,
       pages: fx.project.pages.map((page) => ({
