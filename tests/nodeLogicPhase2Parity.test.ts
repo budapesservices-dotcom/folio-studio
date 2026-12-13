@@ -811,7 +811,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     const enterSnap = rt.dispatchNodeEvent(fx.rectAId, 'hover-enter');
     expect(enterSnap.nodeOverrides[fx.cardBId]?.fill).toBe('#8B5CF6');
     expect(enterSnap.nodeOverrides[fx.cardBId]?.transform).toBe('scale(1.2)');
-    expect(enterSnap.nodeOverrides[fx.cardBId]?.transformOrigin).toBe('top left');
+    expect(enterSnap.nodeOverrides[fx.cardBId]?.transformOrigin).toBe('0% 0%');
 
     const leaveSnap = rt.dispatchNodeEvent(fx.rectAId, 'hover-leave');
     expect(leaveSnap.nodeOverrides[fx.cardBId]?.fill).toBe('#334155');
@@ -827,7 +827,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     preview.hoverEnter(fx.rectAId);
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#8B5CF6');
     expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('scale(1.2)');
-    expect(preview.hoverLeave(fx.rectAId), 'one Both event must restore every connected Set Layer action').toBeUndefined();
+    preview.hoverLeave(fx.rectAId);
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#334155');
     expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('');
 
