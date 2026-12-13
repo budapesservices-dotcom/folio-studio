@@ -27,9 +27,22 @@ export type LogicNodeEventKind =
   | 'hover-enter'
   | 'hover-leave'
   | 'input'
+  | 'input-change'
+  | 'input-focus'
+  | 'input-blur'
+  | 'input-submit'
   | 'key-press'
+  | 'key-down'
+  | 'key-up'
   | 'drag'
-  | 'scroll-view';
+  | 'drag-start'
+  | 'drag-move'
+  | 'drag-drop'
+  | 'scroll-view'
+  | 'enter-view'
+  | 'leave-view'
+  | 'page-scroll'
+  | 'element-scroll';
 
 export interface LogicExecutionTraceEntry {
   readonly step: number;
