@@ -39,7 +39,6 @@ import {
 } from '../animation/clipResolver';
 import {
   isBuiltInLogicNodeType,
-  SOURCE_ELEMENT_EVENT_PORT_TO_KIND,
   type BuiltInLogicNodeType,
 } from './catalog';
 import {
