@@ -1252,6 +1252,7 @@ export function ClipMaskArtwork({
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
+  includeOffCanvasNodes?: boolean;
 }) {
   const scopedMaskBaseId = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
 
@@ -1363,7 +1364,7 @@ export function ClipMaskArtwork({
     );
     const childOverridePrefix = `${scopedMaskBaseId}__`;
     const visibleChildren = applyPrototypeOverridesToNodes(
-      resolved.filter((child) => child.onCanvas !== false),
+      includeOffCanvasNodes ? resolved : resolved.filter((child) => child.onCanvas !== false),
       nodeOverrides,
       childOverridePrefix,
     );
@@ -1394,6 +1395,7 @@ export function ClipMaskArtwork({
               nodeOverrides={nodeOverrides}
               instanceRigPosesByPath={instanceRigPosesByPath}
               overrideIdPrefix={childOverridePrefix}
+              includeOffCanvasNodes={includeOffCanvasNodes}
             />
           </defs>
           {getLayerRenderOrder(visibleChildren)
@@ -1495,6 +1497,7 @@ export interface DocumentMaskDefsProps {
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
+  includeOffCanvasNodes?: boolean;
 }
 
 function areDocumentMaskDefsPropsEqual(
@@ -1515,6 +1518,7 @@ function areDocumentMaskDefsPropsEqual(
     prev.nodeOverrides !== next.nodeOverrides ||
     prev.instanceRigPosesByPath !== next.instanceRigPosesByPath ||
     prev.overrideIdPrefix !== next.overrideIdPrefix ||
+    prev.includeOffCanvasNodes !== next.includeOffCanvasNodes ||
     prev.clipMaskMap !== next.clipMaskMap ||
     prev.frameClipMap !== next.frameClipMap
   ) {
@@ -1571,6 +1575,7 @@ export function DocumentMaskDefs({
   nodeOverrides,
   instanceRigPosesByPath,
   overrideIdPrefix = '',
+  includeOffCanvasNodes = false,
 }: DocumentMaskDefsProps) {
   const resolvedNodeById = nodeById ?? new Map(nodes.map((node) => [node.id, node]));
   const resolvedClipMaskMap = clipMaskMap ?? buildLayerClipMaskMap(nodes, resolvedNodeById);
@@ -1626,6 +1631,7 @@ export function DocumentMaskDefs({
               nodeOverrides={nodeOverrides}
               instanceRigPosesByPath={instanceRigPosesByPath}
               overrideIdPrefix={overrideIdPrefix}
+              includeOffCanvasNodes={includeOffCanvasNodes}
             />
           ),
         );
