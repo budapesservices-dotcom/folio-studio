@@ -35,7 +35,13 @@ export function renderSourceNodeFields(ctx: NodeLogicFieldContext): JSX.Element 
               class="select-field nl-source-select"
               aria-label="Source canvas layer"
               value={targetNodeId}
-              onChange={(event) => onUpdateNodeData(node.id, { targetNodeId: event.currentTarget.value })}
+              onChange={(event) => {
+                const nextTargetNodeId = event.currentTarget.value;
+                onUpdateNodeData(node.id, {
+                  targetNodeId: nextTargetNodeId,
+                  ...(nextTargetNodeId && componentId ? { componentId: '' } : {}),
+                });
+              }}
             >
               <option value="">Select available layer…</option>
               {scopedAstNodes.map((item) => {
@@ -56,7 +62,13 @@ export function renderSourceNodeFields(ctx: NodeLogicFieldContext): JSX.Element 
                 class="select-field nl-source-select"
                 aria-label="Source sent component"
                 value={componentId}
-                onChange={(event) => onUpdateNodeData(node.id, { componentId: event.currentTarget.value })}
+                onChange={(event) => {
+                  const nextComponentId = event.currentTarget.value;
+                  onUpdateNodeData(node.id, {
+                    componentId: nextComponentId,
+                    ...(nextComponentId ? { targetNodeId: '' } : {}),
+                  });
+                }}
               >
                 <option value="">None (use layer above)</option>
                 {enabledComponents.map((comp) => (
