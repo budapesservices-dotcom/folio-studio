@@ -599,9 +599,19 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
     await expect(saveProject(recoveryProject)).resolves.toBeUndefined();
     await expect(saveProject(fixture.bufferProject)).resolves.toBeUndefined();
 
+    const staleBufferProject: FolioProject = {
+      ...fixture.bufferProject,
+      pages: fixture.bufferProject.pages.map((page) => ({
+        ...page,
+        document: {
+          ...page.document,
+          nodes: page.document.nodes.map((node) => ({ ...node, x: node.x + 99 })),
+        },
+      })),
+    };
     await expect(saveProject(fixture.mainProject))
       .rejects.toThrow('Project autosave is paused while Component Canvas recovery is pending.');
-    await expect(saveProject(fixture.bufferProject))
+    await expect(saveProject(staleBufferProject))
       .rejects.toThrow('Component Canvas autosave is paused while a durable deletion is pending.');
     expect((await loadProjectById(fixture.mainProject.metadata.id))?.components)
       .toHaveLength(2);
