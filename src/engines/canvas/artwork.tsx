@@ -1311,6 +1311,7 @@ export function ClipMaskArtwork({
             nodeOverrides={nodeOverrides}
             instanceRigPosesByPath={instanceRigPosesByPath}
             overrideIdPrefix={overrideIdPrefix}
+            includeOffCanvasNodes={includeOffCanvasNodes}
           />
         ))}
       </g>
@@ -1432,6 +1433,7 @@ export function ClipMaskArtwork({
                     nodeOverrides={nodeOverrides}
                     instanceRigPosesByPath={instanceRigPosesByPath}
                     overrideIdPrefix={childOverridePrefix}
+                    includeOffCanvasNodes={includeOffCanvasNodes}
                   />
                 )
                 : (
@@ -1679,6 +1681,7 @@ export function DocumentMaskDefs({
               nodeOverrides={nodeOverrides}
               instanceRigPosesByPath={instanceRigPosesByPath}
               overrideIdPrefix={overrideIdPrefix}
+              includeOffCanvasNodes={includeOffCanvasNodes}
             />
           ),
         );
