@@ -178,7 +178,27 @@ describe('Full-Snapshot Motion Auto-Key & Node Logic Connection Guide', () => {
 
     const elementGuide = getLogicNodeGuide('source.element');
     expect(elementGuide.inHints).toHaveLength(0);
-    expect(elementGuide.outHints.map((h) => h.portId)).toEqual(['onClick', 'onHover', 'value', 'target']);
+    expect(elementGuide.outHints.map((h) => h.portId)).toEqual([
+      'onClick',
+      'onDoubleClick',
+      'onClickOutside',
+      'onHover',
+      'onHoverLeave',
+      'onChange',
+      'onFocus',
+      'onBlur',
+      'onSubmit',
+      'onKeyDown',
+      'onKeyUp',
+      'onDragStart',
+      'onDragMove',
+      'onDrop',
+      'onEnterView',
+      'onLeaveView',
+      'onScroll',
+      'value',
+      'target',
+    ]);
 
     // Action nodes explain both incoming triggers/data and outgoing chainable actions
     const setLayerGuide = getLogicNodeGuide('action.set-layer');
