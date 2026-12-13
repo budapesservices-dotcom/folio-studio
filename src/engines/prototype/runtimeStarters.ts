@@ -158,7 +158,7 @@ export function buildNodeEventStarters(
           indexed,
           nodeId: node.id,
           context: createPipelineContext(env.nextExecutionId('hover'), 'hover-enter', originRef),
-          initialStepPayload: { targetLayerId: nodeId, isHovered: true },
+          initialStepPayload: { targetLayerId: nodeId, isHovered: true, ...(node.data.phase === 'both' ? { hoverMode: 'both' } : {}) },
         });
       } else if (
         event === 'hover-leave' &&
@@ -170,7 +170,7 @@ export function buildNodeEventStarters(
           indexed,
           nodeId: node.id,
           context: createPipelineContext(env.nextExecutionId('hover'), 'hover-leave', originRef),
-          initialStepPayload: { targetLayerId: nodeId, isHovered: false },
+          initialStepPayload: { targetLayerId: nodeId, isHovered: false, hoverMode: 'both' },
         });
       } else if (
         (event === 'input' || event.startsWith('input-')) &&
@@ -269,7 +269,7 @@ export function buildNodeEventStarters(
             initialStepPayload: {
               targetLayerId: nodeId,
               ...(event === 'hover-enter' || event === 'hover-leave'
-                ? { isHovered: event === 'hover-enter' }
+                ? { isHovered: event === 'hover-enter', ...(sourceEventPort === 'onHoverBoth' ? { hoverMode: 'both' } : {}) }
                 : {}),
               ...eventPayload,
             },
