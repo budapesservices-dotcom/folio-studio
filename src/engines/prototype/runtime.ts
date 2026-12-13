@@ -52,6 +52,7 @@ import {
   type PipelineStepOutput,
 } from './pipeline';
 import { executeLogicStepNode, type RuntimeStepEnv } from './runtimeActionHandlers';
+import type { HoverRevertSnapshot } from './runtimeSetLayerAction';
 import type { RuntimeDataEvalContext } from './runtimeDataEvaluator';
 import {
   buildMountStarters,
@@ -356,6 +357,7 @@ export function createPrototypeRuntime(
   };
 
   let activeTransitions = new Map<string, ActiveLayerTransition>();
+  let hoverRevertSnapshots = new Map<string, HoverRevertSnapshot>();
 
   const resetState = () => {
     activeThemeId = tokens.activeThemeId;
@@ -365,6 +367,7 @@ export function createPrototypeRuntime(
     memoryStorage = { local: new Map(), session: new Map() };
     nodeOverrides = {};
     activeTransitions = new Map();
+    hoverRevertSnapshots = new Map();
     playedAnimations = [];
     stateMachineCommands = [];
     toasts = [];
@@ -648,6 +651,7 @@ export function createPrototypeRuntime(
     get memoryStorage() { return memoryStorage; },
     get nodeOverrides() { return nodeOverrides; },
     get activeTransitions() { return activeTransitions; },
+    get hoverRevertSnapshots() { return hoverRevertSnapshots; },
     get playedAnimations() { return playedAnimations; },
     get stateMachineCommands() { return stateMachineCommands; },
     get toasts() { return toasts; },
