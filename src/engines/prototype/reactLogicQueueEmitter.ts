@@ -246,7 +246,7 @@ export function emitReactLogicDrainQueueLines(
       '          const portHasVal = hasDynIn(step.ig, n, "value", ctx);',
       '          const portVal = portHasVal ? resolveIn(step.ig, n, "value", null, seen, ctx) : undefined;',
       '          const seenMulti = new Set<string>();',
-      '          const prepared: Array<{ tid: string; propId: string; prop: string; val: unknown; transMs: number; timingFn: string }> = [];',
+      '          const prepared: Array<{ tid: string; propId: string; prop: string; val: unknown; transMs: number; timingFn: string; hoverKey?: string; hoverRestore?: boolean; restoreTransformOrigin?: string | null }> = [];',
       '          let aborted = false;',
       '          for (const grp of parsedSl.targets) {',
       '            if (aborted) break;',
@@ -306,7 +306,25 @@ export function emitReactLogicDrainQueueLines(
       ...(flags.usesSetLayerTimingFns
         ? ['              const tFn = logicLayerTimingFns[`${step.ig.graph.id}::${n.id}::${gId}::${pId}`] ?? logicLayerTimingFns[`${n.id}::${gId}::${pId}`] ?? "ease-out";']
         : ['              const tFn = "ease-out";']),
-      '              prepared.push({ tid: mTid, propId: pId, prop: pk, val: nextVal, transMs: tMs, timingFn: tFn });',
+      ...(flags.usesSetLayerMulti
+        ? [
+            '              let hoverKey: string | undefined; let hoverRestore = false; let restoreTransformOrigin: string | null | undefined;',
+            '              if (hoverBothPayload) {',
+            '                hoverKey = [step.ig.graph.id, step.ig.graph.instanceId ?? "", ctx.origin?.instanceId ?? "", n.id, mTid, pk].join(":");',
+            '                const hoverMeta = logicNodeMeta[mTid] as unknown as Record<string, unknown>;',
+            '                const hoverOverride = nextOverrides[mTid] as unknown as Record<string, unknown> | undefined;',
+            '                const hoverCurrent = hoverOverride && Object.prototype.hasOwnProperty.call(hoverOverride, pk) ? hoverOverride[pk] : (pk === "visible" ? (logicInitialVisible[mTid] ?? hoverMeta.visible ?? true) : pk === "opacity" ? (hoverMeta.opacity ?? 1) : pk === "fill" ? (hoverMeta.fill ?? "") : pk === "text" ? (hoverMeta.text ?? "") : pk === "image" ? (hoverMeta.imageUrl ?? "") : pk === "disabled" ? (hoverMeta.disabled ?? false) : "");',
+            '                if (hoverBothPayload.isHovered) {',
+            '                  if (!Object.prototype.hasOwnProperty.call(logicHoverRevertRef.current, hoverKey)) logicHoverRevertRef.current[hoverKey] = { value: hoverCurrent, ...(pk === "transform" ? { transformOrigin: (hoverOverride?.transformOrigin as string | null | undefined) ?? (hoverMeta.transformOrigin as string | null | undefined) ?? null } : {}) };',
+            '                } else {',
+            '                  const snapshot = logicHoverRevertRef.current[hoverKey];',
+            '                  if (!snapshot) continue;',
+            '                  nextVal = snapshot.value; hoverRestore = true; restoreTransformOrigin = snapshot.transformOrigin;',
+            '                }',
+            '              }',
+          ]
+        : []),
+      '              prepared.push({ tid: mTid, propId: pId, prop: pk, val: nextVal, transMs: tMs, timingFn: tFn, ...(hoverKey ? { hoverKey, hoverRestore, restoreTransformOrigin } : {}) });',
       '            }',
       '          }',
       '          if (aborted) {',
@@ -348,6 +366,10 @@ export function emitReactLogicDrainQueueLines(
         : []),
       '              else if (op.prop === "image") nextOverrides[op.tid] = { ...baseOv, imageUrl: String(op.val ?? "") };',
       '              else if (op.prop === "disabled") nextOverrides[op.tid] = { ...baseOv, disabled: Boolean(op.val) };',
+      '              if (op.hoverRestore && op.hoverKey) {',
+      '                if (op.prop === "transform") { const restored = { ...(nextOverrides[op.tid] ?? {}) }; if (op.restoreTransformOrigin) restored.transformOrigin = op.restoreTransformOrigin; else delete restored.transformOrigin; nextOverrides[op.tid] = restored; }',
+      '                delete logicHoverRevertRef.current[op.hoverKey];',
+      '              }',
       '              lastOut = { targetNodeId: op.tid, property: op.prop, value: committedVal };',
       '            }',
       '            enqueueOut(step.ig, n.id, "next", cloneCtx(ctx, n.id, { targetsCount: touched.size, propertiesCount: prepared.length, ...lastOut }));',
@@ -357,7 +379,19 @@ export function emitReactLogicDrainQueueLines(
     const legacyBody: string[] = [
       '        const tid = resolveTargetId(n, ctx);',
       '        const prop = String(n.data.property ?? "text");',
-      '        const hasVal = hasDynIn(step.ig, n, "value", ctx, "pipelineRef");',
+      ...(flags.usesSetLayerLegacy
+        ? [
+            '        const hoverKey = [step.ig.graph.id, step.ig.graph.instanceId ?? "", ctx.origin?.instanceId ?? "", n.id, tid, prop].join(":");',
+            '        const hoverMeta = logicNodeMeta[tid] as unknown as Record<string, unknown> | undefined;',
+            '        const hoverOverride = nextOverrides[tid] as unknown as Record<string, unknown> | undefined;',
+            '        const hoverCurrent = hoverOverride && Object.prototype.hasOwnProperty.call(hoverOverride, prop) ? hoverOverride[prop] : (prop === "visible" ? (logicInitialVisible[tid] ?? hoverMeta?.visible ?? true) : prop === "opacity" ? (hoverMeta?.opacity ?? 1) : prop === "fill" ? (hoverMeta?.fill ?? "") : prop === "text" ? (hoverMeta?.text ?? "") : prop === "image" ? (hoverMeta?.imageUrl ?? "") : prop === "disabled" ? (hoverMeta?.disabled ?? false) : "");',
+            '        const hoverSnapshot = hoverBothPayload ? logicHoverRevertRef.current[hoverKey] : undefined;',
+            '        const hoverRestore = Boolean(hoverBothPayload && !hoverBothPayload.isHovered && hoverSnapshot);',
+            '        const shouldApplyHoverAction = !hoverBothPayload || hoverBothPayload.isHovered || Boolean(hoverSnapshot);',
+            '        if (hoverBothPayload?.isHovered && !hoverSnapshot) logicHoverRevertRef.current[hoverKey] = { value: hoverCurrent, ...(prop === "transform" ? { transformOrigin: (hoverOverride?.transformOrigin as string | null | undefined) ?? (hoverMeta?.transformOrigin as string | null | undefined) ?? null } : {}) };',
+          ]
+        : []),
+      '        const hasVal = hasDynIn(step.ig, n, "value", ctx, "pipelineRef");'
       '        const val = hasVal ? resolveIn(step.ig, n, "value", null, seen, ctx, "pipelineRef") : undefined;',
       '        const rawTransMs = Number(n.data.transitionMs ?? 0);',
       '        const transMs = Number.isFinite(rawTransMs) && rawTransMs > 0 ? Math.min(5000, Math.round(rawTransMs)) : 0;',
@@ -365,7 +399,9 @@ export function emitReactLogicDrainQueueLines(
         ? ['        const timingFn = logicLayerTimingFns[`${step.ig.graph.id}::${n.id}`] ?? logicLayerTimingFns[n.id] ?? "ease-out";']
         : ['        const timingFn = "ease-out";']),
       '        let applied: unknown = null;',
-      '        if (tid) {',
+      ...(flags.usesSetLayerLegacy
+        ? ['        if (tid && shouldApplyHoverAction) {']
+        : ['        if (tid) {']),
       '          const prevOv = nextOverrides[tid] ?? {};',
       '          const nextPropTr: Record<string, string> = { ...(prevOv.propTransitions ?? {}) };',
       '          const cssTrProps = prop === "transform" ? ["transform"] : prop === "opacity" || prop === "disabled" || prop === "visible" ? ["opacity"] : prop === "fill" ? (logicNodeMeta[tid]?.type === "text" ? ["color"] : logicNodeMeta[tid]?.type === "path" ? ["fill"] : ["background-color", "background"]) : [];',
@@ -422,6 +458,23 @@ export function emitReactLogicDrainQueueLines(
       '            const dis = hasVal ? Boolean(val) : Boolean(n.data.disabled);',
       '            nextOverrides[tid] = { ...baseOv, disabled: dis }; applied = dis;',
       '          }',
+      ...(flags.usesSetLayerLegacy
+        ? [
+            '          if (hoverRestore && hoverSnapshot) {',
+            '            const restored = { ...(nextOverrides[tid] ?? {}) };',
+            '            if (prop === "visible") restored.visible = Boolean(hoverSnapshot.value);',
+            '            else if (prop === "text") restored.text = String(hoverSnapshot.value ?? "");',
+            '            else if (prop === "fill") restored.fill = String(hoverSnapshot.value ?? "");',
+            '            else if (prop === "opacity") restored.opacity = Number(hoverSnapshot.value);',
+            '            else if (prop === "transform") { restored.transform = String(hoverSnapshot.value ?? ""); if (hoverSnapshot.transformOrigin) restored.transformOrigin = hoverSnapshot.transformOrigin; else delete restored.transformOrigin; }',
+            '            else if (prop === "image") restored.imageUrl = String(hoverSnapshot.value ?? "");',
+            '            else if (prop === "disabled") restored.disabled = Boolean(hoverSnapshot.value);',
+            '            nextOverrides[tid] = restored;',
+            '            applied = hoverSnapshot.value;',
+            '            delete logicHoverRevertRef.current[hoverKey];',
+            '          }',
+          ]
+        : []),
       '          enqueueOut(step.ig, n.id, "next", cloneCtx(ctx, n.id, { targetNodeId: tid, property: prop, value: applied }));',
       '        } else {',
       '          enqueueOut(step.ig, n.id, "next", ctx);',
@@ -945,6 +998,9 @@ export function emitReactLogicDrainQueueLines(
         ]
       : []),
     '        const ctx = step.ctx;',
+    ...(flags.usesSetLayerLegacy || flags.usesSetLayerMulti
+      ? ['        const hoverBothPayload = Object.values(ctx.steps).find((payload) => payload.hoverMode === "both" && typeof payload.isHovered === "boolean") as Record<string, unknown> | undefined;']
+      : []),
     ...(flags.usesResolveIn ? ['        const seen = new Set<string>();'] : []),
     ...branchLines,
     '      }',
