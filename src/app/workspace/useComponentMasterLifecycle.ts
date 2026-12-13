@@ -842,11 +842,16 @@ export function useComponentMasterLifecycle({
     const pending = pendingComponentDeletion;
     if (!pending || componentDeletionBusy || componentCleanupPending) return;
     setComponentDeletionBusy(true);
-    const bufferSaved = await componentAutosave.flush(componentState.project);
-    if (!bufferSaved) {
-      setComponentDeletionBusy(false);
-      setNotice('Component Canvas buffer could not be saved durably. No recovery or deletion commit was attempted; retry the buffer save.');
-      return;
+    // Once a recovery copy is durable, the buffer is intentionally frozen in
+    // IndexedDB until deletion completes. Re-flushing it here would race the
+    // recovery journal and prevent a safe retry.
+    if (durableRecoveryComponentId === null) {
+      const bufferSaved = await componentAutosave.flush(componentState.project);
+      if (!bufferSaved) {
+        setComponentDeletionBusy(false);
+        setNotice('Component Canvas buffer could not be saved durably. No recovery or deletion commit was attempted; retry the buffer save.');
+        return;
+      }
     }
     const target = componentDeletionTarget(pending);
     const bufferDocument = getActiveDocument(componentState.project);
@@ -879,12 +884,12 @@ export function useComponentMasterLifecycle({
       setNotice('Recovery-copy persistence failed. No deletion was attempted; the master and local buffer remain. Retry is safe.');
     } else if (result.status === 'deletion-persist-failed') {
       if (result.recoveryComponent) setDurableRecoveryComponentId(result.recoveryComponent.id);
-      componentAutosave.schedule(componentState.project);
+      componentAutosave.cancel();
       setNotice('The recovery copy is durable, but deletion persistence failed. The master and buffer remain in memory; retry deletion without creating another recovery copy.');
     } else if (result.status === 'cleanup-persist-failed') {
       showComponentCleanupPending(pending);
       if (result.recoveryComponent) setDurableRecoveryComponentId(result.recoveryComponent.id);
-      componentAutosave.schedule(componentState.project);
+      componentAutosave.cancel();
       setNotice('The recovered component and master deletion are durable, but buffer cleanup failed. The local buffer remains preserved; retry cleanup.');
     } else {
       componentAutosave.schedule(componentState.project);

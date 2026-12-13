@@ -594,6 +594,11 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
 
     await withProjectWriteLock((persist) => persist(recoveryProject, 1, recoveryJournal));
 
+    // A reload may schedule an identical autosave. That no-op must remain safe
+    // while stale copies from other tabs are rejected.
+    await expect(saveProject(recoveryProject)).resolves.toBeUndefined();
+    await expect(saveProject(fixture.bufferProject)).resolves.toBeUndefined();
+
     await expect(saveProject(fixture.mainProject))
       .rejects.toThrow('Project autosave is paused while Component Canvas recovery is pending.');
     await expect(saveProject(fixture.bufferProject))

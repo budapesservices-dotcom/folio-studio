@@ -91,6 +91,15 @@ function sameRecoveryOperation(
     left.recoveryComponentId === right.recoveryComponentId;
 }
 
+function isIdenticalStoredProjectSnapshot(project: FolioProject, previousProject: unknown): boolean {
+  if (!previousProject || typeof previousProject !== 'object') return false;
+  try {
+    return JSON.stringify(project) === JSON.stringify(previousProject);
+  } catch {
+    return false;
+  }
+}
+
 /** Run inside the same readwrite transaction as the project put. */
 function validateRecoveryProjectWrite(
   project: FolioProject,
@@ -124,6 +133,9 @@ function validateRecoveryProjectWrite(
       }
       return null;
     }
+    // A tab reloaded during Recovery may debounce the exact same durable buffer.
+    // Permit this no-op snapshot only; changed/stale buffer content stays fenced.
+    if (!incomingJournal && isIdenticalStoredProjectSnapshot(project, previousProject)) return null;
     if (
       validJournal.phase !== 'deletion-saved' ||
       !incomingJournal ||
@@ -141,6 +153,10 @@ function validateRecoveryProjectWrite(
     return new Error('Another project has an unfinished Component Canvas recovery. Resolve it before starting a second deletion.');
   }
   if (validJournal?.projectId === projectId) {
+    // A reload can schedule an autosave of the exact Recovery snapshot that is
+    // already durable. Let that no-op complete, but reject every older/different
+    // snapshot until the explicit deletion transition arrives.
+    if (!incomingJournal && isIdenticalStoredProjectSnapshot(project, previousProject)) return null;
     if (
       validJournal.phase !== 'recovery-saved' ||
       !incomingJournal ||
