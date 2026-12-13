@@ -384,6 +384,7 @@ describe('Phase 2E.1 — .flop v2 Backward Compatibility, Migration Recovery & D
     const page = getActivePage(base);
     const clipValid = makeClip('clip-ok', page.id);
     const compClip = makeClip('comp-clip-1', 'component-master');
+    const compMachine = makeSimpleMachine('sm-comp-1', 'wrong-page-id', compClip.id, 'missing-comp-clip');
     const compDef: ComponentDefinition = {
       id: 'comp-1',
       name: 'Button',
@@ -397,20 +398,29 @@ describe('Phase 2E.1 — .flop v2 Backward Compatibility, Migration Recovery & D
         nodes: [createRectNode(0)],
       },
       animations: [compClip],
-      stateMachines: [
-        makeSimpleMachine('sm-comp-1', 'wrong-page-id', compClip.id, 'missing-comp-clip'),
-      ],
+      stateMachines: [{
+        ...compMachine,
+        layer: { blendMode: 'additive', weight: 0.65, priority: 3 },
+        states: compMachine.states.map((state) =>
+          state.id === 'st-walk' ? { ...state, blendMode: 'additive' } : state,
+        ),
+      }],
       createdAt: NOW_ISO,
       updatedAt: NOW_ISO,
     };
 
+    const pageMachine = makeSimpleMachine('sm-p1-a', page.id, clipValid.id, 'deleted-clip-id');
     const rawCorrupted = structuredClone({
       ...base,
       animations: [clipValid],
       components: [compDef],
       stateMachines: [
         {
-          ...makeSimpleMachine('sm-p1-a', page.id, clipValid.id, 'deleted-clip-id'),
+          ...pageMachine,
+          layer: { blendMode: 'additive', weight: 0.7, priority: 5 },
+          states: pageMachine.states.map((state) =>
+            state.id === 'st-walk' ? { ...state, blendMode: 'additive' } : state,
+          ),
           defaultStateId: 'missing-default',
           transitions: [
             {
@@ -456,6 +466,13 @@ describe('Phase 2E.1 — .flop v2 Backward Compatibility, Migration Recovery & D
     const recoveredCompSm = migrated.project.components[0]?.stateMachines?.[0];
     expect(recoveredCompSm?.pageId).toBe('component-master');
     expect(recoveredCompSm?.states.find((s) => s.id === 'st-walk')?.clipId).toBeNull();
+    expect(recoveredCompSm?.layer?.blendMode).toBe('additive');
+    expect(recoveredCompSm?.states.find((s) => s.id === 'st-walk')?.blendMode).toBe('additive');
+
+    // Additive layer and per-state pose mode survive recovery even when a state's source clip is unbound.
+    const recoveredPageSm = migrated.project.stateMachines?.[0];
+    expect(recoveredPageSm?.layer?.blendMode).toBe('additive');
+    expect(recoveredPageSm?.states.find((state) => state.id === 'st-walk')?.blendMode).toBe('additive');
 
     // Second page machine demoted to enabled: false
     expect(migrated.project.stateMachines?.[0]?.enabled).toBe(true);
