@@ -1365,7 +1365,6 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      if (typeof grayscaleValue === "number" && (p.grayscale !== undefined || grayscaleValue > 0)) fParts.push("grayscale(" + Math.max(0, Math.round(grayscaleValue * 100) / 100) + "%)");`,
     `${indent}      el.style.filter = fParts.join(" ");`,
     `${indent}    }`,
-    `${indent}    }`,
     `${indent}    if (p.backdropBlur !== undefined) {`,
     `${indent}      el.style.backdropFilter = "blur(" + Math.max(0, Math.round(p.backdropBlur * 100) / 100) + "px)";`,
     `${indent}    }`,
