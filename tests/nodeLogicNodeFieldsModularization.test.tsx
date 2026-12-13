@@ -19,6 +19,7 @@ import type {
 } from '../src/core/document/types';
 import {
   BUILT_IN_LOGIC_NODE_TYPES,
+  LOGIC_NODE_CATALOG,
   createLogicGraph,
   type BuiltInLogicNodeType,
 } from '../src/engines/prototype';
@@ -176,6 +177,52 @@ describe('NodeLogicNodeFields modularization parity across all node categories',
     const testedTypes = Object.keys(BUILT_IN_FIELD_EXPECTATIONS).sort();
     const catalogTypes = [...BUILT_IN_LOGIC_NODE_TYPES].sort();
     expect(testedTypes).toEqual(catalogTypes);
+  });
+
+  it('offers a combined Enter & Leave hover phase on one event node', () => {
+    const hover = renderForType('event.on-hover', { targetNodeId: 'layer-rect', phase: 'both' });
+    const phase = hover.elements.find((element) =>
+      element.type === 'select' && element.props?.value === 'both',
+    );
+    expect(phase).toBeDefined();
+    const options = hover.elements.filter((element) => element.type === 'option')
+      .map((element) => element.props?.value);
+    expect(options).toContain('enter');
+    expect(options).toContain('leave');
+    expect(options).toContain('both');
+    (phase?.props?.onChange as ((event: { currentTarget: { value: string } }) => void) | undefined)?.({
+      currentTarget: { value: 'both' },
+    });
+    expect(hover.updates).toEqual([
+      { nodeId: 'node-event-on-hover', patch: { phase: 'both' } },
+    ]);
+  });
+
+  it('publishes the complete target-scoped event output contract for Element / Layer', () => {
+    const ports = LOGIC_NODE_CATALOG['source.element'].ports;
+    expect(ports.filter((port) => port.direction === 'out' && port.dataType === 'exec')
+      .map((port) => port.id)).toEqual([
+        'onClick',
+        'onDoubleClick',
+        'onClickOutside',
+        'onHover',
+        'onHoverLeave',
+        'onChange',
+        'onFocus',
+        'onBlur',
+        'onSubmit',
+        'onKeyDown',
+        'onKeyUp',
+        'onDragStart',
+        'onDragMove',
+        'onDrop',
+        'onEnterView',
+        'onLeaveView',
+        'onScroll',
+      ]);
+    expect(ports.filter((port) => port.direction === 'out' && port.dataType !== 'exec')
+      .map((port) => port.id)).toEqual(['value', 'target']);
+    expect(ports.find((port) => port.id === 'onHover')?.label).toBe('On Hover Enter');
   });
 
   it.each(
