@@ -503,7 +503,12 @@ async function persistProjectUnlocked(
         }
 
         projectStore.put(project);
-        if (validFence && validFence.projectId === project.metadata.id) {
+        const completedFence = fenceRequest?.result;
+        if (
+          isComponentDeletionRecoveryJournal(completedFence) &&
+          completedFence.phase === 'completed' &&
+          completedFence.projectId === project.metadata.id
+        ) {
           // Consume the one-time stale-tab fence only after a valid current
           // snapshot is committed; future edits may freely manage the Recovery copy.
           appStateStore.delete(componentRecoveryFenceKey(project.metadata.id));
