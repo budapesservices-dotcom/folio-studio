@@ -177,7 +177,7 @@ export function useCanvasSceneData({
   const staticCanvasNodes = useMemo(
     () =>
       applyPrototypeOverridesToNodes(
-        resolvedLayoutNodes.filter((node) => node.onCanvas !== false),
+        resolvedLayoutNodes,
         nodeOverrides,
       ),
     [resolvedLayoutNodes, nodeOverrides],
@@ -314,7 +314,7 @@ export function useCanvasSceneData({
     () =>
       previewNodes && previewNodes.length > 0
         ? applyPrototypeOverridesToNodes(
-            displayedNodes.filter((node) => node.onCanvas !== false),
+            displayedNodes,
             nodeOverrides,
           )
         : staticCanvasNodes,
@@ -350,9 +350,7 @@ export function useCanvasSceneData({
       const byId = new Map(staticSceneData.nodeById);
       for (let i = 0; i < previewNodes.length; i += 1) {
         const preview = previewNodes[i];
-        if (preview.onCanvas !== false) {
-          byId.set(preview.id, preview);
-        }
+        byId.set(preview.id, preview);
       }
       return {
         nodeById: byId,
