@@ -359,15 +359,29 @@ export function withProjectWriteLock<T>(
     componentRecoveryJournal?: ComponentDeletionRecoveryJournal | null,
   ) => Promise<void>) => Promise<T>,
 ): Promise<T> {
-  return enqueueProjectWrite(() => operation(async (input, projectRevision, componentRecoveryJournal) => {
-    const project = requireValidProject(sanitizeProjectNetworkSecrets(input));
-    const persistedRevision = persistedProjectRevisions.get(project.metadata.id);
-    if (projectRevision !== undefined && persistedRevision !== undefined && projectRevision < persistedRevision) return;
-    await persistProjectUnlocked(project, false, undefined, true, componentRecoveryJournal);
-    if (projectRevision !== undefined) {
-      persistedProjectRevisions.set(project.metadata.id, Math.max(projectRevision, persistedRevision ?? projectRevision));
-    }
-  }));
+  return enqueueProjectWrite(() => {
+    // Keep the fence local to this serialized barrier and advance it after
+    // every completed transaction, including later writes in the same barrier.
+    let latestDurableRevision: number | undefined;
+    return operation(async (input, projectRevision, componentRecoveryJournal) => {
+      const project = requireValidProject(sanitizeProjectNetworkSecrets(input));
+      if (
+        projectRevision !== undefined &&
+        latestDurableRevision !== undefined &&
+        projectRevision < latestDurableRevision
+      ) {
+        throw new Error(
+          `Refusing to persist stale project revision ${projectRevision}; latest durable revision is ${latestDurableRevision}.`,
+        );
+      }
+
+      await persistProjectUnlocked(project, false, undefined, true, componentRecoveryJournal);
+      if (projectRevision !== undefined) {
+        latestDurableRevision = Math.max(projectRevision, latestDurableRevision ?? projectRevision);
+        persistedProjectRevisions.set(project.metadata.id, latestDurableRevision);
+      }
+    });
+  });
 }
 
 export async function loadComponentDeletionRecoveryJournal(): Promise<ComponentDeletionRecoveryJournal | null> {

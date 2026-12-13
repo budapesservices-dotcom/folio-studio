@@ -1295,6 +1295,37 @@ describe('serialized IndexedDB write barriers', () => {
     expect((await loadProjectById(initial.metadata.id))?.metadata.name)
       .toBe('Durable before failure');
   });
+
+  it('rejects a stale revision instead of reporting an uncommitted barrier write as durable', async () => {
+    const initial = projectWithId(
+      'barrier-stale-entry-project',
+      'Durable revision five',
+      '2026-11-20T12:11:00.000Z',
+    );
+    const stale = { ...initial, metadata: { ...initial.metadata, name: 'Must not overwrite' } };
+    await saveProject(initial, 5);
+
+    await expect(withProjectWriteLock((persist) => persist(stale, 4)))
+      .rejects.toThrow('Refusing to persist stale project revision 4; latest durable revision is 5.');
+    expect((await loadProjectById(initial.metadata.id))?.metadata.name).toBe('Durable revision five');
+  });
+
+  it('advances the durable revision fence after every transaction inside one barrier', async () => {
+    const initial = projectWithId(
+      'barrier-stale-between-project',
+      'Before recovery',
+      '2026-11-20T12:12:00.000Z',
+    );
+    const recovery = { ...initial, metadata: { ...initial.metadata, name: 'Recovery durable' } };
+    const stale = { ...initial, metadata: { ...initial.metadata, name: 'Stale overwrite' } };
+    await saveProject(initial, 0);
+
+    await expect(withProjectWriteLock(async (persist) => {
+      await persist(recovery, 1);
+      await persist(stale, 0);
+    })).rejects.toThrow('Refusing to persist stale project revision 0; latest durable revision is 1.');
+    expect((await loadProjectById(initial.metadata.id))?.metadata.name).toBe('Recovery durable');
+  });
 });
 
 describe('Component Canvas recovery with the real IndexedDB adapter', () => {
