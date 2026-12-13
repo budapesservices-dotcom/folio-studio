@@ -727,6 +727,7 @@ export function NodeLogicTransformPreview({
             maskPrefix={`nl-xform-${logicNode.id}`}
             tokens={tokens}
             nodeOverrides={previewOverrides}
+            includeOffCanvasNodes
           />
           {targetNode && overlayGeom && (
             <g class="nl-transform-preview-guides">
