@@ -18,7 +18,7 @@ export function emitReactLogicRunTriggerHelpersLines(
   return [
     '    type PipelineOrigin = { layerId: string; name: string; type: string; instanceId?: string; animationIds: string[]; children: Array<{ id: string; name: string; type: string }> };',
     '    type PipelineCtx = { executionId: string; eventKind: string; origin: PipelineOrigin | null; steps: Record<string, Record<string, unknown>> };',
-    ...(flags.usesTransformActions
+    ...(flags.usesSetLayerLegacy || flags.usesSetLayerMulti
       ? [
           '    const normalizeLogicTransformOriginCss = (raw: unknown): string | undefined => {',
           '      if (typeof raw !== "string") return undefined;',
@@ -28,8 +28,7 @@ export function emitReactLogicRunTriggerHelpersLines(
           '      if (named[key]) return named[key];',
           '      const pairs: Record<string, string> = { "left top": "0% 0%", "center top": "50% 0%", "right top": "100% 0%", "left center": "0% 50%", "center center": "50% 50%", "right center": "100% 50%", "left bottom": "0% 100%", "center bottom": "50% 100%", "right bottom": "100% 100%", "0% 0%": "0% 0%", "50% 0%": "50% 0%", "100% 0%": "100% 0%", "0% 50%": "0% 50%", "50% 50%": "50% 50%", "100% 50%": "100% 50%", "0% 100%": "0% 100%", "50% 100%": "50% 100%", "100% 100%": "100% 100%" };',
           '      if (pairs[key]) return pairs[key];',
-          '      const pair = /^([+-]?(?:\\\\d+\\\\.?\\\\d*|\\\\.\\\\d+)(?:%|px)|left|center|right)\\\\s+([+-]?(?:\\\\d+\\\\.?\\\\d*|\\\\.\\\\d+)(?:%|px)|top|center|bottom)$/i.exec(value);',
-          '      return pair ? pair[1] + " " + pair[2] : value;',
+          '      return value;',
           '    };',
         ]
       : []),
