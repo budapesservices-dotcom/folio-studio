@@ -238,8 +238,14 @@ export function renderSetLayerTargetCard({
           <div class="nl-sl-prop-list">
             {group.properties.map((propItem, propIndex) => {
               const propCollapseKey = `${nodeId}:${group.id}:${propItem.id}`;
-              const targetNode = group.target.targetNodeId
-                ? overrideCandidates.find((candidate) => candidate.id === group.target.targetNodeId)
+              const pipelineTargetId = group.target.pipelineChildId
+                ? (seenPipelineChildIds.has(group.target.pipelineChildId) ? group.target.pipelineChildId : '')
+                : (primaryOrigin?.layerId ?? '');
+              const resolvedTargetId = group.target.targetMode === 'pipeline'
+                ? pipelineTargetId
+                : group.target.targetNodeId;
+              const targetNode = resolvedTargetId
+                ? overrideCandidates.find((candidate) => candidate.id === resolvedTargetId)
                 : undefined;
               return renderSetLayerPropertyCard({
                 nodeId,
@@ -258,6 +264,7 @@ export function renderSetLayerTargetCard({
                 targetNodeBounds: targetNode
                   ? { x: targetNode.x, y: targetNode.y, width: targetNode.width, height: targetNode.height }
                   : undefined,
+                targetNodeTransformOrigin: targetNode?.transformOrigin,
                 onToggleTransformPreview,
                 onToggleCollapse: () => onTogglePropertyCollapse(propCollapseKey),
                 onRemoveProperty: () => onRemoveProperty(propItem.id),

@@ -296,14 +296,13 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
     type: 'event.on-hover',
     category: 'event',
     label: 'On Hover',
-    description: 'Fires when the pointer enters or leaves the targeted design layer.',
+    description: 'Runs connected actions when the pointer enters and restores their visual changes when it leaves.',
     ports: [
       { id: 'exec', label: 'Exec', direction: 'out', dataType: 'exec' },
       { id: 'isHovered', label: 'Hovered', direction: 'out', dataType: 'boolean' },
     ],
     defaultData: {
       targetNodeId: '',
-      phase: 'enter',
       ...EVENT_COMMON_DEFAULT_DATA,
     },
   }),

@@ -833,11 +833,8 @@ export function discoverDynamicReactTargets(
         else if (mode === 'click-outside') clickOutsideNodes.add(targetId);
         else clickNodes.add(targetId);
       } else if (node.type === 'event.on-hover' && targetId) {
-        if (node.data.phase === 'leave') hoverLeaveNodes.add(targetId);
-        else if (node.data.phase === 'both') {
-          hoverEnterNodes.add(targetId);
-          hoverLeaveNodes.add(targetId);
-        } else hoverEnterNodes.add(targetId);
+        hoverEnterNodes.add(targetId);
+        hoverLeaveNodes.add(targetId);
       } else if (node.type === 'event.on-input' && targetId) {
         const trig = String(node.data.mode ?? node.data.trigger ?? 'change');
         if (trig === 'focus') inputFocusNodes.add(targetId);

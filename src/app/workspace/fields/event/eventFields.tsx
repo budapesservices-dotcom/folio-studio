@@ -106,18 +106,9 @@ export function renderEventNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
       return (
         <>
           {renderAstTargetPicker(ctx, 'Target layer', scopedAstNodes)}
-          <label class="nl-field">
-            <span>Hover phase</span>
-            <select
-              class="select-field"
-              value={node.data.phase === 'leave' ? 'leave' : node.data.phase === 'both' ? 'both' : 'enter'}
-              onChange={(event) => onUpdateNodeData(node.id, { phase: event.currentTarget.value })}
-            >
-              <option value="enter">Enter</option>
-              <option value="leave">Leave</option>
-              <option value="both">Enter &amp; Leave</option>
-            </select>
-          </label>
+          <p class="nl-inspector-hint" data-testid="nl-hover-auto-restore-hint">
+            Connected actions run on pointer enter. Their visual changes are restored automatically on pointer leave.
+          </p>
           {renderEventControls(ctx)}
         </>
       );

@@ -55,6 +55,7 @@ export interface NodeLogicTransformPreviewProps {
   logicNode: LogicNode;
   multiActionTargetId?: string | null;
   multiActionPropId?: string | null;
+  resolvedTargetNodeId?: string | null;
   ownerLabel: string;
   snapProfile?: SnapProfile;
   onUpdateNodeData: (nodeId: string, patch: Record<string, string | number | boolean | null>) => void;
@@ -242,6 +243,7 @@ export function NodeLogicTransformPreview({
   logicNode,
   multiActionTargetId = null,
   multiActionPropId = null,
+  resolvedTargetNodeId,
   ownerLabel,
   snapProfile = 'main',
   onUpdateNodeData,
@@ -272,12 +274,14 @@ export function NodeLogicTransformPreview({
     nextTransform: string | null,
     nextOrigin?: ReferenceOrigin | null,
   ) => {
+    const shouldOverrideTarget = nextTargetNodeId !== null
+      && (resolvedTargetNodeId === undefined || nextTargetNodeId !== resolvedTargetNodeId);
     if (parsedMulti.mode === 'multi' && activeMultiGroup && activeMultiProp) {
       const nextTargets = parsedMulti.config.targets.map((group) => {
         if (group.id !== activeMultiGroup.id) return group;
         return {
           ...group,
-          ...(nextTargetNodeId !== null
+          ...(shouldOverrideTarget
             ? {
                 target: {
                   ...group.target,
@@ -306,7 +310,7 @@ export function NodeLogicTransformPreview({
     }
 
     const patch: Record<string, string | number | boolean | null> = {};
-    if (nextTargetNodeId !== null) {
+    if (shouldOverrideTarget) {
       patch.targetMode = 'override';
       patch.targetNodeId = nextTargetNodeId;
     }
@@ -354,9 +358,11 @@ export function NodeLogicTransformPreview({
     [canvasNodes, document.width, document.height],
   );
 
-  const targetNodeId = activeMultiGroup
-    ? activeMultiGroup.target.targetNodeId
-    : (typeof logicNode.data.targetNodeId === 'string' ? logicNode.data.targetNodeId : '');
+  const targetNodeId = resolvedTargetNodeId !== undefined
+    ? (resolvedTargetNodeId ?? '')
+    : activeMultiGroup
+      ? activeMultiGroup.target.targetNodeId
+      : (typeof logicNode.data.targetNodeId === 'string' ? logicNode.data.targetNodeId : '');
   const targetNode: DesignNode | null = useMemo(
     () => document.nodes.find((node) => node.id === targetNodeId) ?? null,
     [document.nodes, targetNodeId],

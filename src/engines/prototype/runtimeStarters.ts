@@ -151,26 +151,24 @@ export function buildNodeEventStarters(
       } else if (
         event === 'hover-enter' &&
         node.type === 'event.on-hover' &&
-        node.data.targetNodeId === nodeId &&
-        (node.data.phase === undefined || node.data.phase === 'enter' || node.data.phase === 'both')
+        node.data.targetNodeId === nodeId
       ) {
         starters.push({
           indexed,
           nodeId: node.id,
           context: createPipelineContext(env.nextExecutionId('hover'), 'hover-enter', originRef),
-          initialStepPayload: { targetLayerId: nodeId, isHovered: true, ...(node.data.phase === 'both' ? { hoverMode: 'both' } : {}) },
+          initialStepPayload: { targetLayerId: nodeId, isHovered: true, hoverMode: 'both' },
         });
       } else if (
         event === 'hover-leave' &&
         node.type === 'event.on-hover' &&
-        node.data.targetNodeId === nodeId &&
-        (node.data.phase === 'leave' || node.data.phase === 'both')
+        node.data.targetNodeId === nodeId
       ) {
         starters.push({
           indexed,
           nodeId: node.id,
           context: createPipelineContext(env.nextExecutionId('hover'), 'hover-leave', originRef),
-          initialStepPayload: { targetLayerId: nodeId, isHovered: false, ...(node.data.phase === 'both' ? { hoverMode: 'both' } : {}) },
+          initialStepPayload: { targetLayerId: nodeId, isHovered: false, hoverMode: 'both' },
         });
       } else if (
         (event === 'input' || event.startsWith('input-')) &&

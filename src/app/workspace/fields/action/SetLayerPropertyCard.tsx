@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import type { Dispatch, StateUpdater } from 'preact/hooks';
+import type { ReferenceOrigin } from '../../../../core/transform';
 import { isSafeCssColorValue } from '../../../../core/document/tokens';
 import {
   DEFAULT_LAYER_SPRING_PARAMS,
@@ -29,6 +30,7 @@ export interface SetLayerPropertyCardProps {
   readonly setTransformModeByNodeId: Dispatch<StateUpdater<Record<string, 'visual' | 'css'>>>;
   readonly activeTransformPreviewNodeId?: string | null;
   readonly targetNodeBounds?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly targetNodeTransformOrigin?: ReferenceOrigin;
   readonly onToggleTransformPreview?: (logicNodeId: string | null) => void;
   readonly onToggleCollapse: () => void;
   readonly onRemoveProperty: () => void;
@@ -50,6 +52,7 @@ export function renderSetLayerPropertyCard({
   setTransformModeByNodeId,
   activeTransformPreviewNodeId,
   targetNodeBounds,
+  targetNodeTransformOrigin,
   onToggleTransformPreview,
   onToggleCollapse,
   onRemoveProperty,
@@ -270,6 +273,7 @@ export function renderSetLayerPropertyCard({
             setTransformModeByNodeId,
             activeTransformPreviewNodeId,
             targetNodeBounds,
+            targetNodeTransformOrigin,
             onToggleTransformPreview,
             onUpdateProperty,
           })}

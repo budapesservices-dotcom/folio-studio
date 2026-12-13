@@ -21,6 +21,7 @@ import type {
 import {
   getLogicNodeDefinition,
   getLogicNodeGuide,
+  getUpstreamPipelineOrigins,
   loadStoredLogicFramePresets,
   parseSetLayerActionsConfig,
   validateLogicGraphSemantics,
@@ -432,6 +433,7 @@ export default function NodeLogicWorkspace({
     readonly node: LogicNode;
     readonly targetId: string | null;
     readonly propId: string | null;
+    readonly resolvedTargetNodeId: string | null;
   } | null>(() => {
     if (!transformPreviewNodeId || !activeGraph) return null;
     const parts = transformPreviewNodeId.split('::');
@@ -440,17 +442,72 @@ export default function NodeLogicWorkspace({
     const propId = parts[2] ?? null;
     const found = activeGraph.nodes.find((n) => n.id === baseNodeId);
     if (!found || found.type !== 'action.set-layer') return null;
+
+    const astNodesById = new Map(scopedPreviewDocument.nodes.map((item) => [item.id, item]));
+    const componentsById = new Map(project.components.map((item) => [item.id, item]));
+    const upstreamOrigins = getUpstreamPipelineOrigins(
+      activeGraph.nodes,
+      activeGraph.connections,
+      found.id,
+      astNodesById,
+      componentsById,
+      project.animations ?? [],
+      designTokens,
+    );
+    const resolveTargetNodeId = (selector: {
+      readonly targetMode?: unknown;
+      readonly targetNodeId?: unknown;
+      readonly pipelineChildId?: unknown;
+    }): string | null => {
+      const directTargetId = typeof selector.targetNodeId === 'string'
+        ? selector.targetNodeId.trim()
+        : '';
+      if (selector.targetMode === 'override' || (selector.targetMode !== 'pipeline' && directTargetId)) {
+        return directTargetId || null;
+      }
+      const pipelineChildId = typeof selector.pipelineChildId === 'string'
+        ? selector.pipelineChildId.trim()
+        : '';
+      if (pipelineChildId) {
+        return upstreamOrigins.some((origin) =>
+          origin.children?.some((child) => child.id === pipelineChildId),
+        ) ? pipelineChildId : null;
+      }
+      return upstreamOrigins[0]?.layerId ?? null;
+    };
+
     const parsedMulti = parseSetLayerActionsConfig(found.data);
     if (parsedMulti.mode === 'multi') {
       if (!targetId || !propId) return null;
       const grp = parsedMulti.config.targets.find((g) => g.id === targetId);
       const pr = grp?.properties.find((p) => p.id === propId);
-      if (!pr || pr.property !== 'transform') return null;
-      return { node: found, targetId, propId };
+      if (!grp || !pr || pr.property !== 'transform') return null;
+      return {
+        node: found,
+        targetId,
+        propId,
+        resolvedTargetNodeId: resolveTargetNodeId(grp.target),
+      };
     }
     if (found.data.property !== 'transform') return null;
-    return { node: found, targetId: null, propId: null };
-  }, [transformPreviewNodeId, activeGraph]);
+    return {
+      node: found,
+      targetId: null,
+      propId: null,
+      resolvedTargetNodeId: resolveTargetNodeId({
+        targetMode: found.data.targetMode,
+        targetNodeId: found.data.targetNodeId,
+        pipelineChildId: found.data.pipelineChildId,
+      }),
+    };
+  }, [
+    transformPreviewNodeId,
+    activeGraph,
+    scopedPreviewDocument,
+    project.components,
+    project.animations,
+    designTokens,
+  ]);
 
   const availableVariables: readonly LogicVariableDefinition[] = useMemo(() => {
     if (!activeGraph) return [];
@@ -1417,6 +1474,7 @@ export default function NodeLogicWorkspace({
             logicNode={activeTransformPreviewTarget.node}
             multiActionTargetId={activeTransformPreviewTarget.targetId}
             multiActionPropId={activeTransformPreviewTarget.propId}
+            resolvedTargetNodeId={activeTransformPreviewTarget.resolvedTargetNodeId}
             ownerLabel={ownerBreadcrumb.ownerName}
             snapProfile={activeGraph.scope === 'component' ? 'component' : 'main'}
             onUpdateNodeData={(nodeId, patch) => {

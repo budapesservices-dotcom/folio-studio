@@ -562,7 +562,8 @@ export function createPrototypeRuntime(
       const ctx = next.context;
 
       // Respect Once flag on event nodes
-      if (node.type.startsWith('event.') && node.data.once === true) {
+      const isHoverRestore = node.type === 'event.on-hover' && ctx.eventKind === 'hover-leave';
+      if (node.type.startsWith('event.') && node.data.once === true && !isHoverRestore) {
         const onceKey = `${next.indexed.graph.id}:${node.id}`;
         if (firedOnceEvents.has(onceKey)) continue;
         firedOnceEvents.add(onceKey);

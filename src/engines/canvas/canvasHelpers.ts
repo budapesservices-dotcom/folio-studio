@@ -42,30 +42,18 @@ export function computeEditorPasteboardInsets(
   let minY = 0;
   let maxX = width;
   let maxY = height;
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
 
   for (const node of nodes) {
     if (node.visible === false) continue;
-    const values = [node.x, node.y, node.width, node.height, node.rotation];
+    const bounds = getNodeWorldGeometry(node, nodeById).worldBounds;
+    const values = [bounds.x, bounds.y, bounds.width, bounds.height];
     if (!values.every(Number.isFinite)) continue;
 
-    const nodeWidth = Math.max(0, node.width);
-    const nodeHeight = Math.max(0, node.height);
-    const radians = (node.rotation * Math.PI) / 180;
-    const halfWidth = (
-      Math.abs(Math.cos(radians)) * nodeWidth
-      + Math.abs(Math.sin(radians)) * nodeHeight
-    ) / 2;
-    const halfHeight = (
-      Math.abs(Math.sin(radians)) * nodeWidth
-      + Math.abs(Math.cos(radians)) * nodeHeight
-    ) / 2;
-    const centerX = node.x + nodeWidth / 2;
-    const centerY = node.y + nodeHeight / 2;
-
-    minX = Math.min(minX, centerX - halfWidth);
-    minY = Math.min(minY, centerY - halfHeight);
-    maxX = Math.max(maxX, centerX + halfWidth);
-    maxY = Math.max(maxY, centerY + halfHeight);
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + Math.max(0, bounds.width));
+    maxY = Math.max(maxY, bounds.y + Math.max(0, bounds.height));
   }
 
   return {

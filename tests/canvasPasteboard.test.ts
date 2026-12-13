@@ -38,6 +38,31 @@ describe('Editor pasteboard bounds', () => {
     });
   });
 
+  it('includes nested persistent parent transforms when reserving pasteboard space', () => {
+    const parent = {
+      ...createRectNode(0),
+      id: 'scaled-parent',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      scaleX: 2,
+      scaleY: 2,
+    };
+    const child = {
+      ...createRectNode(1),
+      id: 'off-canvas-child',
+      parentId: parent.id,
+      x: 140,
+      y: 30,
+      width: 20,
+      height: 20,
+    };
+
+    const insets = computeEditorPasteboardInsets([parent, child], 200, 160);
+    expect(insets.right).toBeGreaterThan(48);
+  });
+
   it('keeps a consistent minimum editor margin when all visible nodes stay inside the artboard', () => {
     expect(computeEditorPasteboardInsets([createRectNode(0)], 1440, 900)).toEqual({
       left: 48,

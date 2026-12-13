@@ -223,16 +223,13 @@ export function NodeLogicInspector({
           const targetId = typeof node.data.targetNodeId === 'string' ? node.data.targetNodeId : '';
           if (!targetId) return [];
           const targetAst = scopedAstNodes.find((item) => item.id === targetId);
-          const eventKind: LogicNodeEventKind = node.data.phase === 'leave' ? 'hover-leave' : 'hover-enter';
+          const eventKind: LogicNodeEventKind = 'hover-enter';
           return [
             {
               logicNodeId: node.id,
               targetNodeId: targetId,
               eventKind,
-              label:
-                eventKind === 'hover-leave'
-                  ? `Hover Leave “${targetAst?.name ?? 'Unbound'}”`
-                  : `Hover Enter “${targetAst?.name ?? 'Unbound'}”`,
+              label: `Hover “${targetAst?.name ?? 'Unbound'}” · restores on leave`,
             },
           ];
         }

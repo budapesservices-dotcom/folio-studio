@@ -265,13 +265,8 @@ export function analyzeReactLogicUsage(
         else if (mode === 'click-outside') usedTriggerKinds.add('click-outside');
         else usedTriggerKinds.add('click');
       } else if (n.type === 'event.on-hover') {
-        const phase = String(data.phase ?? 'enter');
-        if (phase === 'both') {
-          usedTriggerKinds.add('hover-enter');
-          usedTriggerKinds.add('hover-leave');
-        } else {
-          usedTriggerKinds.add(phase === 'leave' ? 'hover-leave' : 'hover-enter');
-        }
+        usedTriggerKinds.add('hover-enter');
+        usedTriggerKinds.add('hover-leave');
       } else if (n.type === 'event.on-input') {
         const mode = String(data.mode ?? data.trigger ?? 'change');
         usedTriggerKinds.add(`input-${mode}`);

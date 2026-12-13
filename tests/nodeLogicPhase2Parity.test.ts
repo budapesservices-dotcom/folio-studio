@@ -766,7 +766,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     const onHoverBoth = createLogicNode({
       id: 'ev-hover-both',
       type: 'event.on-hover',
-      data: { targetNodeId: fx.rectAId, phase: 'both' },
+      data: { targetNodeId: fx.rectAId, phase: 'legacy-invalid', once: true },
     });
     const fillCardOn = createLogicNode({
       id: 'act-card-on',

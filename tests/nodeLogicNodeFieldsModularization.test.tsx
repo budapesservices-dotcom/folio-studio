@@ -99,12 +99,16 @@ function makeNode(type: string, data: Record<string, string | number | boolean |
   };
 }
 
-function renderForType(type: string, data: Record<string, string | number | boolean | null> = {}) {
+function renderForType(
+  type: string,
+  data: Record<string, string | number | boolean | null> = {},
+  scopedAstNodes: readonly DesignNode[] = SAMPLE_AST_NODES,
+) {
   const updates: Array<{ nodeId: string; patch: Record<string, string | number | boolean | null> }> = [];
   const tree = NodeLogicNodeFields({
     node: makeNode(type, data),
     graph: SAMPLE_GRAPH,
-    scopedAstNodes: SAMPLE_AST_NODES,
+    scopedAstNodes,
     availableVariables: SAMPLE_VARS,
     components: [],
     pages: SAMPLE_PAGES,
@@ -128,7 +132,7 @@ const BUILT_IN_FIELD_EXPECTATIONS: Record<BuiltInLogicNodeType, string> = {
   'source.theme': 'Theme (Legacy)',
   // Events + legacy
   'event.on-click': 'Click mode',
-  'event.on-hover': 'Hover phase',
+  'event.on-hover': 'automatically restores',
   'event.on-input': 'Input event',
   'event.on-key-press': 'Key / Shortcut combo',
   'event.on-drag': 'Drag phase',
@@ -179,23 +183,41 @@ describe('NodeLogicNodeFields modularization parity across all node categories',
     expect(testedTypes).toEqual(catalogTypes);
   });
 
-  it('offers a combined Enter & Leave hover phase on one event node', () => {
-    const hover = renderForType('event.on-hover', { targetNodeId: 'layer-rect', phase: 'both' });
-    const phase = hover.elements.find((element) =>
-      element.type === 'select' && element.props?.value === 'both',
-    );
-    expect(phase).toBeDefined();
-    const options = hover.elements.filter((element) => element.type === 'option')
-      .map((element) => element.props?.value);
-    expect(options).toContain('enter');
-    expect(options).toContain('leave');
-    expect(options).toContain('both');
-    (phase?.props?.onChange as ((event: { currentTarget: { value: string } }) => void) | undefined)?.({
-      currentTarget: { value: 'both' },
+  it('uses one reversible hover action and ignores legacy phase metadata', () => {
+    const hover = renderForType('event.on-hover', {
+      targetNodeId: 'layer-rect',
+      phase: 'legacy-invalid',
     });
-    expect(hover.updates).toEqual([
-      { nodeId: 'node-event-on-hover', patch: { phase: 'both' } },
-    ]);
+    expect(hover.text).toContain('visual changes are restored automatically on pointer leave');
+    expect(hover.text).not.toContain('Hover phase');
+    expect(hover.updates).toEqual([]);
+  });
+
+  it('uses the target layer Origin as the initial value until the action stores its own', () => {
+    const targetNodes: readonly DesignNode[] = [
+      { ...SAMPLE_AST_NODES[0], transformOrigin: 'top-left' },
+      SAMPLE_AST_NODES[1],
+    ];
+    const rendered = renderForType('action.set-layer', {
+      targetMode: 'override',
+      targetNodeId: 'layer-rect',
+      property: 'transform',
+      transform: 'scale(1)',
+    }, targetNodes);
+    const topLeftButton = rendered.elements.find(
+      (element) => element.props?.['data-testid'] === 'nl-transform-origin-top-left',
+    );
+    const centerButton = rendered.elements.find(
+      (element) => element.props?.['data-testid'] === 'nl-transform-origin-center',
+    );
+
+    expect(topLeftButton?.props?.['aria-pressed']).toBe(true);
+    expect(centerButton?.props?.['aria-pressed']).toBe(false);
+    (centerButton?.props?.onClick as (() => void) | undefined)?.();
+    expect(rendered.updates).toContainEqual({
+      nodeId: 'node-action-set-layer',
+      patch: { transformOrigin: 'center' },
+    });
   });
 
   it('persists reference-origin changes from the legacy Set Layer editor', () => {

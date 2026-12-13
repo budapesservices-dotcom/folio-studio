@@ -720,17 +720,6 @@ export function validateLogicGraphSemantics(
             { nodeId: node.id },
           );
         }
-        if (node.type === 'event.on-hover') {
-          const phase = node.data.phase;
-          if (phase !== undefined && phase !== 'enter' && phase !== 'leave' && phase !== 'both') {
-            push(
-              'error',
-              'INVALID_NODE_CONFIG',
-              `On Hover node "${node.id}" phase must be "enter", "leave", or "both".`,
-              { nodeId: node.id },
-            );
-          }
-        }
         if (typeof node.data.debounceMs === 'number' && node.data.debounceMs < 0) {
           push('error', 'INVALID_NODE_CONFIG', `${def.label} node "${node.id}" debounceMs must be >= 0.`, { nodeId: node.id });
         }

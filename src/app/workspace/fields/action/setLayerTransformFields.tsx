@@ -6,6 +6,7 @@ import {
   getReferenceOriginLabel,
   normalizeReferenceOrigin,
   type Bounds2D,
+  type ReferenceOrigin,
 } from '../../../../core/transform';
 import {
   parseCssTransformForVisual,
@@ -25,6 +26,7 @@ export interface SetLayerTransformEditorParams {
   readonly setTransformModeByNodeId: Dispatch<StateUpdater<Record<string, 'visual' | 'css'>>>;
   readonly activeTransformPreviewNodeId?: string | null;
   readonly targetNodeBounds?: Bounds2D;
+  readonly targetNodeTransformOrigin?: ReferenceOrigin;
   readonly onToggleTransformPreview?: (logicNodeId: string | null) => void;
   readonly onUpdateProperty: (patch: Partial<SetLayerPropertyAction>) => void;
 }
@@ -39,6 +41,7 @@ export function renderSetLayerTransformEditor({
   setTransformModeByNodeId,
   activeTransformPreviewNodeId,
   targetNodeBounds,
+  targetNodeTransformOrigin,
   onToggleTransformPreview,
   onUpdateProperty,
 }: SetLayerTransformEditorParams): JSX.Element {
@@ -218,7 +221,10 @@ export function renderSetLayerTransformEditor({
             <span class="nl-transform-origin-label">Origin</span>
             <div class="nl-transform-origin-grid">
               {REFERENCE_ORIGIN_LIST.map((originKey) => {
-                const activeOrigin = normalizeReferenceOrigin(propItem.transformOrigin, 'center');
+                const activeOrigin = normalizeReferenceOrigin(
+    propItem.transformOrigin ?? targetNodeTransformOrigin,
+    'center',
+  );
                 const isSelected = activeOrigin === originKey;
                 return (
                   <button
@@ -267,7 +273,7 @@ export function renderSetLayerTransformEditor({
               })}
             </div>
             <span class="nl-transform-origin-value">
-              {getReferenceOriginLabel(propItem.transformOrigin, 'center')}
+              {getReferenceOriginLabel(propItem.transformOrigin ?? targetNodeTransformOrigin, 'center')}
             </span>
           </div>
 

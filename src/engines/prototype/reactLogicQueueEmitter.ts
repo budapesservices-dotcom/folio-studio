@@ -988,16 +988,17 @@ export function emitReactLogicDrainQueueLines(
     '        steps += 1;',
     '        const n = step.ig.graph.nodes.find((item) => item.id === step.nodeId);',
     '        if (!n) continue;',
+    '        const ctx = step.ctx;',
     ...(flags.usesOnceEvents
       ? [
-          '        if (n.type.startsWith("event.") && n.data.once === true) {',
+          '        const isHoverRestore = n.type === "event.on-hover" && ctx.eventKind === "hover-leave";',
+          '        if (n.type.startsWith("event.") && n.data.once === true && !isHoverRestore) {',
           '          const onceKey = `${step.ig.graph.id}:${n.id}`;',
           '          if (firedOnce[onceKey]) continue;',
           '          firedOnce[onceKey] = true;',
           '        }',
         ]
       : []),
-    '        const ctx = step.ctx;',
     ...(flags.usesSetLayerLegacy || flags.usesSetLayerMulti
       ? ['        const hoverBothPayload = Object.values(ctx.steps).find((payload) => payload.hoverMode === "both" && typeof payload.isHovered === "boolean") as Record<string, unknown> | undefined;']
       : []),
