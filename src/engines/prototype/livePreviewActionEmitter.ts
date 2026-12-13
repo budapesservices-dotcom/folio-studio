@@ -189,7 +189,11 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '              } else if (mp.property === "disabled") {',
     '                mVal = mHasDyn ? Boolean(mDynVal) : Boolean(mp.disabled);',
     '              }',
-    '              batchOps.push({ tid: mTid, el: mEl, meta: mMeta, prop: mp, val: mVal });',
+    '              var mHoverKey = [g.id, g.instanceId || "", ctx.origin && ctx.origin.instanceId || "", n.id, mTid, mp.property].join(":");
+              var mHoverCycle = beginHoverRevert(ctx, mHoverKey, getCurrentSetLayerValue(mTid, mp.property, mEl, mMeta), mEl.style && mEl.style.transformOrigin);
+              if (mHoverCycle && mHoverCycle.skip) continue;
+              if (mHoverCycle && mHoverCycle.isLeave) mVal = mHoverCycle.snapshot.value;
+              batchOps.push({ tid: mTid, el: mEl, meta: mMeta, prop: mp, val: mVal, hoverCycle: mHoverCycle });',
     '            }',
     '          }',
     '          if (batchAbort) {',
@@ -268,7 +272,11 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '                else op.el.style.opacity = mDis ? "0.5" : "";',
     '                markExplicitProp(op.tid, "disabled");',
     '              }',
-    '              lastStepOut = { targetNodeId: op.tid, property: opProp, value: opVal };',
+    '              if (op.hoverCycle && op.hoverCycle.isLeave) {
+                if (opProp === "transform" && op.el.style) op.el.style.transformOrigin = op.hoverCycle.snapshot.transformOrigin || "";
+                delete hoverRevertSnapshots[op.hoverCycle.key];
+              }
+              lastStepOut = { targetNodeId: op.tid, property: opProp, value: opVal };',
     '            }',
     '            var batchStep = Object.assign({ targetsCount: touchedCount, propertiesCount: batchOps.length }, lastStepOut || {});',
     '            pushOut(g, n.id, "next", cloneCtx(ctx, n.id, batchStep));',
@@ -372,7 +380,11 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '            }',
     '            markExplicitProp(slTarget, "disabled");',
     '          }',
-    '          pushOut(g, n.id, "next", cloneCtx(ctx, n.id, { targetNodeId: slTarget, property: slProp, value: appliedVal }));',
+    '          if (slHoverCycle && slHoverCycle.isLeave) {
+            applyHoverRevertSnapshot(slTarget, slProp, slEl, slMeta, slHoverCycle, slDur, slEasing, slSpring);
+            appliedVal = slHoverCycle.snapshot.value;
+          }
+          pushOut(g, n.id, "next", cloneCtx(ctx, n.id, { targetNodeId: slTarget, property: slProp, value: appliedVal }));',
     '        } else {',
     '          pushOut(g, n.id, "next", ctx);',
     '        }',
