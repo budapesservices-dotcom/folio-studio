@@ -40,7 +40,11 @@ function renderEventControls(ctx: NodeLogicFieldContext): JSX.Element {
           checked={Boolean(node.data.once)}
           onChange={(event) => onUpdateNodeData(node.id, { once: event.currentTarget.checked })}
         />
-        <span>Once (fire only on first trigger)</span>
+        <span>
+          {node.type === 'event.on-hover'
+            ? 'Once (fire on first entry; leave always restores)'
+            : 'Once (fire only on first trigger)'}
+        </span>
       </label>
       <div class="nl-field-grid nl-field-grid-2">
         <label class="nl-field">

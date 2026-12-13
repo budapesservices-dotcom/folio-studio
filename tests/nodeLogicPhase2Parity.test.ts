@@ -832,6 +832,9 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(leaveSnap.nodeOverrides[fx.cardBId]?.fill).toBe('#334155');
     expect(leaveSnap.nodeOverrides[fx.cardBId]?.transform).toBe('');
     expect(leaveSnap.nodeOverrides[fx.cardBId]?.transformOrigin).toBe(originalTransformOrigin);
+    const enterAgainSnap = rt.dispatchNodeEvent(fx.rectAId, 'hover-enter');
+    expect(enterAgainSnap.nodeOverrides[fx.cardBId]?.fill).toBe('#334155');
+    expect(enterAgainSnap.nodeOverrides[fx.cardBId]?.transform).toBe('');
 
     // 2. Live Preview Micro-Runtime
     const script = buildLivePreviewLogicScript(project, page)!;
@@ -846,6 +849,9 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#334155');
     expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('');
     expect(preview.elements.get(fx.cardBId)?.style.transformOrigin).toBe(originalTransformOrigin);
+    preview.hoverEnter(fx.rectAId);
+    expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#334155');
+    expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('');
 
     // 3. Real Executed React TSX
     const reactHarness = createReactTsxHarness(project, fx.pageId);
@@ -857,6 +863,9 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#334155');
     expect(reactHarness.getStyle(fx.cardBId).transform).toBe('');
     expect(reactHarness.getStyle(fx.cardBId).transformOrigin).toBe(originalTransformOrigin);
+    reactHarness.hoverEnter(fx.rectAId);
+    expect(reactHarness.getStyle(fx.cardBId).background).toBe('#334155');
+    expect(reactHarness.getStyle(fx.cardBId).transform).toBe('');
   });
 
   it('routes Source → Element / Layer event outputs across Headless, Live Preview, and React TSX', () => {
