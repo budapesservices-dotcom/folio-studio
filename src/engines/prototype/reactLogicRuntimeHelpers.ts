@@ -290,14 +290,15 @@ export function emitReactLogicRunTriggerHelpersLines(
         branches.push('((triggerKind === "key-down" || triggerKind === "key-up") && n.type === "event.on-key-press" && String(n.data.direction ?? "down") === (triggerKind === "key-up" ? "up" : "down") && matchKeyCombo(extraPayload, n.data.keyCombo)) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, ig.graph.instanceId), initPayload: extraPayload });');
       }
       if (usedNodeTypes.has('source.element')) {
+        const sourceElementExtraPayload = flags.usesExtraPayloadParam ? '...(extraPayload ?? {}),' : '';
         const sourceElementRoutes = Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)
           .filter(([, eventKind]) => usedTriggerKinds.has(eventKind))
           .map(([portId, eventKind]) =>
-            `if (triggerKind === "${eventKind}") queue.push({ ig, nodeId: n.id, outPortId: "${portId}", ctx: createCtx("${eventKind}", targetNodeId), initPayload: { targetLayerId: targetNodeId, ...(extraPayload ?? {}), ${portId === 'onHoverBoth' ? 'isHovered: triggerKind === "hover-enter", hoverMode: "both"' : ''} } });`,
+            `if (triggerKind === "${eventKind}") queue.push({ ig, nodeId: n.id, outPortId: "${portId}", ctx: createCtx("${eventKind}", targetNodeId), initPayload: { targetLayerId: targetNodeId, ${sourceElementExtraPayload} ${portId === 'onHoverBoth' ? 'isHovered: triggerKind === "hover-enter", hoverMode: "both"' : ''} } });`,
           );
         if (usedTriggerKinds.has('hover-leave')) {
           sourceElementRoutes.push(
-            `if (triggerKind === "hover-leave" && ig.graph.connections.some((connection) => connection.sourceNodeId === n.id && connection.sourcePortId === "onHoverBoth")) queue.push({ ig, nodeId: n.id, outPortId: "onHoverBoth", ctx: createCtx("hover-leave", targetNodeId), initPayload: { targetLayerId: targetNodeId, ...(extraPayload ?? {}), isHovered: false, hoverMode: "both" } });`,
+            `if (triggerKind === "hover-leave" && ig.graph.connections.some((connection) => connection.sourceNodeId === n.id && connection.sourcePortId === "onHoverBoth")) queue.push({ ig, nodeId: n.id, outPortId: "onHoverBoth", ctx: createCtx("hover-leave", targetNodeId), initPayload: { targetLayerId: targetNodeId, ${sourceElementExtraPayload} isHovered: false, hoverMode: "both" } });`,
           );
         }
         if (sourceElementRoutes.length > 0) {
