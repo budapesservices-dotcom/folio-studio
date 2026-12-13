@@ -788,8 +788,7 @@ export function App() {
         onApprove={windows.approveWorkspacePreferencesReview}
       />
 
-      {shouldShowGlobalToolRail(nodeLogicVisible, windows.activeWindowId) && (
-      <ToolRail
+      {shouldShowGlobalToolRail(nodeLogicVisible, windows.activeWindowId) && <ToolRail
         toolRailRef={toolShell.toolRailRef}
         activeEditorId={effectiveToolEditorId}
         workspaceMode={workspaceToolMode}
@@ -828,8 +827,7 @@ export function App() {
         onUndo={() => focusedCommandClient.undo()}
         onRedo={() => focusedCommandClient.redo()}
         onUpdateToolbarHint={toolShell.updateToolbarHint}
-      />
-      )}
+      />}
 
       <LayersPanel
         visible={windows.layersVisible}
