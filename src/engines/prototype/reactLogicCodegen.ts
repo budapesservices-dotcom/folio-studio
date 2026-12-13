@@ -27,7 +27,7 @@ export const REACT_LOGIC_OVERRIDE_TYPE =
   '{ visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; transformOrigin?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }';
 
 export const REACT_LOGIC_EVENT_KIND_UNION =
-  '"click" | "double-click" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop"';
+  '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "key-down" | "key-up" | "drag-start" | "drag-move" | "drag-drop" | "enter-view" | "leave-view" | "element-scroll"';
 
 export interface ReactPageLogicPlan {
   readonly hasLogic: boolean;
@@ -148,7 +148,7 @@ export function buildReactPageLogicPlan(
   const nodeMetaType =
     'Record<string, { name: string; type: string; visible: boolean; display: string; text?: string; fill?: string; opacity?: number; componentId?: string; instanceId?: string; variantSelection?: Record<string, string>; baseText?: string; baseFill?: string; baseStroke?: string; baseVisible?: boolean; lockText?: boolean; lockFill?: boolean; lockStroke?: boolean; lockVisible?: boolean; animationIds?: string[]; children?: Array<{ id: string; name: string; type: string }> }>';
   const triggerKindUnion =
-    '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop" | "enter-view" | "leave-view" | "page-scroll" | "resize" | "page-load" | "key-down" | "key-up" | "__resume__"';
+    '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop" | "enter-view" | "leave-view" | "page-scroll" | "element-scroll" | "resize" | "page-load" | "key-down" | "key-up" | "__resume__"';
   const usesStorage = graphsUseStorage(graphs);
   const usesComputed = graphsUseComputed(graphs);
   const usesLiveHttp = graphsUseLiveHttp(graphs);
@@ -513,6 +513,24 @@ export function buildReactPageLogicPlan(
       if (targets.inputSubmitNodes.has(nodeId)) {
         attrs.push(
           `onSubmit={(ev) => { ev.preventDefault(); runLogicTrigger("input-submit", ${JSON.stringify(nodeId)}, { value: (ev.currentTarget as unknown as { value?: string }).value ?? ev.currentTarget.textContent ?? "" }); }}`,
+        );
+      }
+      if (targets.keyDownNodes.has(nodeId) || targets.keyUpNodes.has(nodeId)) {
+        attrs.push('tabIndex={0}');
+      }
+      if (targets.keyDownNodes.has(nodeId)) {
+        attrs.push(
+          `onKeyDown={(ev) => runLogicTrigger("key-down", ${JSON.stringify(nodeId)}, { key: ev.key, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, shiftKey: ev.shiftKey, altKey: ev.altKey })}`,
+        );
+      }
+      if (targets.keyUpNodes.has(nodeId)) {
+        attrs.push(
+          `onKeyUp={(ev) => runLogicTrigger("key-up", ${JSON.stringify(nodeId)}, { key: ev.key, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, shiftKey: ev.shiftKey, altKey: ev.altKey })}`,
+        );
+      }
+      if (targets.elementScrollTargets.has(nodeId)) {
+        attrs.push(
+          `onScroll={(ev) => runLogicTrigger("element-scroll", ${JSON.stringify(nodeId)}, { scrollTop: ev.currentTarget.scrollTop ?? 0, scrollLeft: ev.currentTarget.scrollLeft ?? 0 })}`,
         );
       }
       if (targets.dragStartNodes.has(nodeId)) {
