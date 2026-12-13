@@ -1995,6 +1995,7 @@ export function MaskedNodeArtwork({
   nodeOverrides,
   instanceRigPosesByPath,
   overrideIdPrefix = '',
+  includeOffCanvasNodes = false,
 }: {
   node: DesignNode;
   nodes: DesignNode[];
