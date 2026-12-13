@@ -1,5 +1,13 @@
 import { getWindowZIndex, type WorkspaceStackTarget } from '../windowManager';
 
+/** The global canvas Tool Rail has no tools in Node Logic; its workspace has a dedicated palette. */
+export function shouldShowGlobalToolRail(
+  nodeLogicVisible: boolean,
+  activeWindowId: WorkspaceStackTarget,
+): boolean {
+  return !(nodeLogicVisible && activeWindowId === 'node-logic');
+}
+
 export interface WorkspaceWindowVisibilityInput {
   readonly windowOrder: readonly WorkspaceStackTarget[];
   readonly canvasClosed: boolean;
