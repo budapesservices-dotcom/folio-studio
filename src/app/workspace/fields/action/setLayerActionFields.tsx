@@ -113,6 +113,7 @@ export function renderSetLayerActionFields(ctx: NodeLogicFieldContext): JSX.Elem
       if (patch.fill !== undefined) scalarPatch.fill = patch.fill;
       if (patch.opacity !== undefined) scalarPatch.opacity = patch.opacity;
       if (patch.transform !== undefined) scalarPatch.transform = patch.transform;
+      if (patch.transformOrigin !== undefined) scalarPatch.transformOrigin = patch.transformOrigin;
       if (patch.text !== undefined) scalarPatch.text = patch.text;
       if (patch.imageUrl !== undefined) scalarPatch.imageUrl = patch.imageUrl;
       if (patch.disabled !== undefined) scalarPatch.disabled = patch.disabled;
