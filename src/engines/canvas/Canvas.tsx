@@ -1,4 +1,5 @@
-import { resolveNodeEffectiveSvgTransform } from './transformUtils';
+import {
+  computeEditorPasteboardInsets, resolveNodeEffectiveSvgTransform } from './transformUtils';
 import { computeTextVerticalOffset, wrapTextLines } from '../../core/document/typography';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
@@ -1053,35 +1054,10 @@ export function Canvas({
     shapeBuilderHoverArrangement,
   });
 
-  const pasteboardInsets = useMemo(() => {
-    let minX = 0;
-    let minY = 0;
-    let maxX = effectiveDocWidth;
-    let maxY = effectiveDocHeight;
-    for (const node of canvasNodes) {
-      if (node.visible === false) continue;
-      const values = [node.x, node.y, node.width, node.height, node.rotation];
-      if (!values.every(Number.isFinite)) continue;
-      const width = Math.max(0, node.width);
-      const height = Math.max(0, node.height);
-      const radians = (node.rotation * Math.PI) / 180;
-      const halfWidth = (Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height) / 2;
-      const halfHeight = (Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height) / 2;
-      const centerX = node.x + width / 2;
-      const centerY = node.y + height / 2;
-      minX = Math.min(minX, centerX - halfWidth);
-      minY = Math.min(minY, centerY - halfHeight);
-      maxX = Math.max(maxX, centerX + halfWidth);
-      maxY = Math.max(maxY, centerY + halfHeight);
-    }
-    const padding = 48;
-    return {
-      left: Math.max(padding, padding - minX),
-      top: Math.max(padding, padding - minY),
-      right: Math.max(padding, maxX - effectiveDocWidth + padding),
-      bottom: Math.max(padding, maxY - effectiveDocHeight + padding),
-    };
-  }, [canvasNodes, effectiveDocWidth, effectiveDocHeight]);
+  const pasteboardInsets = useMemo(
+    () => computeEditorPasteboardInsets(canvasNodes, effectiveDocWidth, effectiveDocHeight),
+    [canvasNodes, effectiveDocWidth, effectiveDocHeight],
+  );
 
   const builtContextMenu = contextMenu && contextMenuActions
     ? buildCanvasContextMenuEntries({
