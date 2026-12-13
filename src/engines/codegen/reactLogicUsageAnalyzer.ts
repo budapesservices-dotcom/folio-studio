@@ -1,3 +1,4 @@
+import { SOURCE_ELEMENT_EVENT_PORT_TO_KIND } from '../prototype/catalog';
 import { parseSetLayerActionsConfig } from '../prototype/setLayerActions';
 
 export interface LogicGraphUsageNode {
@@ -280,7 +281,15 @@ export function analyzeReactLogicUsage(
       } else if (n.type === 'event.on-key-press') {
         const dir = String(data.direction ?? 'down');
         usedTriggerKinds.add(dir === 'up' ? 'key-up' : 'key-down');
-      } else if (n.type === 'source.element' || n.type === 'source.component') {
+      } else if (n.type === 'source.element') {
+        const outgoingPorts = new Set(
+          g.connections.filter((connection) => connection.sourceNodeId === n.id)
+            .map((connection) => connection.sourcePortId),
+        );
+        for (const [portId, eventKind] of Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)) {
+          if (outgoingPorts.has(portId)) usedTriggerKinds.add(eventKind);
+        }
+      } else if (n.type === 'source.component') {
         usedTriggerKinds.add('click');
         usedTriggerKinds.add('hover-enter');
       }
@@ -584,6 +593,10 @@ export function analyzeReactLogicUsage(
   const usesExtraPayloadParam =
     usedTriggerKinds.has('resize')
     || usedTriggerKinds.has('page-scroll')
+    || usedTriggerKinds.has('element-scroll')
+    || Array.from(usedTriggerKinds).some((kind) =>
+      kind.startsWith('input-') || kind.startsWith('drag-') || kind.startsWith('key-'),
+    )
     || usedNodeTypes.has('event.on-input')
     || usedNodeTypes.has('event.on-drag')
     || usedNodeTypes.has('event.on-key-press');
