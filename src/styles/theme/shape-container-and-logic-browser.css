@@ -685,6 +685,7 @@
 }
 
 .nl-transform-preview-svg {
+  flex: 0 0 auto;
   width: 100%;
   height: auto;
   max-width: none;
