@@ -178,7 +178,7 @@ function validateRecoveryProjectWrite(
     return null;
   }
 
-  if (validFence && validFence.projectId === projectId && !activate) {
+  if (validFence && validFence.projectId === projectId) {
     if (!matchesCompletedRecoveryFence(project, validFence)) {
       return new Error('This tab has an older project snapshot and cannot overwrite a completed Recovery. Reload the latest project first.');
     }
