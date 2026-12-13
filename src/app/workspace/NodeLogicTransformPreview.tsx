@@ -293,7 +293,7 @@ export function NodeLogicTransformPreview({
   const parsed = useMemo(() => parseCssTransformForVisual(activeCss), [activeCss]);
 
   const canvasNodes = useMemo(
-    () => document.nodes.filter((node) => node.onCanvas !== false),
+    () => document.nodes,
     [document.nodes],
   );
   const orderedCanvasNodes = useMemo(
