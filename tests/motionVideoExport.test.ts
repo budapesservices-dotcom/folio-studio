@@ -3,7 +3,7 @@ import { createInitialProject } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
 import type { FolioProjectV2, RectNode } from '../src/core/document/types';
 import { serializeDocumentToSvgString } from '../src/app/visualExport';
-import { createStarterHeroEntranceClip } from '../src/engines/animation';
+import { createAnimationClip, createStarterHeroEntranceClip } from '../src/engines/animation';
 import { encodeAnimatedGif } from '../src/engines/animation/gifEncoder';
 import { muxIsoBmffVideo, muxWebmVideo } from '../src/engines/animation/videoMuxer';
 import {
