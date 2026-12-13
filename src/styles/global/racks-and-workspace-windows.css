@@ -827,3 +827,53 @@
 .layer-row.layer-not-on-canvas { opacity: .58; }
 .layer-row.layer-not-on-canvas:hover { opacity: 1; }
 
+
+
+/* Node Logic replaces the global Tool Rail with its own palette.
+   Collapse the reserved grid track as well as removing the rail element. */
+.app-shell.is-node-logic-active {
+  grid-template-columns: 0px var(--layers-panel-width) minmax(320px, 1fr) var(--inspector-panel-width);
+}
+.app-shell.is-node-logic-active.layers-hidden {
+  grid-template-columns: 0px 0 minmax(320px, 1fr) var(--inspector-panel-width);
+}
+.app-shell.is-node-logic-active.inspector-hidden {
+  grid-template-columns: 0px var(--layers-panel-width) minmax(320px, 1fr) 0;
+}
+.app-shell.is-node-logic-active.layers-hidden.inspector-hidden {
+  grid-template-columns: 0px 0 minmax(320px, 1fr) 0;
+}
+
+@media (max-width: 1120px) {
+  .app-shell.is-node-logic-active {
+    grid-template-columns: 0px min(var(--layers-panel-width), 340px) minmax(300px, 1fr) min(var(--inspector-panel-width), 360px);
+  }
+  .app-shell.is-node-logic-active.layers-hidden {
+    grid-template-columns: 0px 0 minmax(300px, 1fr) min(var(--inspector-panel-width), 360px);
+  }
+  .app-shell.is-node-logic-active.inspector-hidden {
+    grid-template-columns: 0px min(var(--layers-panel-width), 340px) minmax(300px, 1fr) 0;
+  }
+  .app-shell.is-node-logic-active.layers-hidden.inspector-hidden {
+    grid-template-columns: 0px 0 minmax(300px, 1fr) 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-shell.is-node-logic-active {
+    grid-template-columns: 0px min(var(--layers-panel-width), 280px) minmax(280px, 1fr);
+  }
+  .app-shell.is-node-logic-active.layers-hidden,
+  .app-shell.is-node-logic-active.layers-hidden.inspector-hidden {
+    grid-template-columns: 0px 0 minmax(280px, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .app-shell.is-node-logic-active,
+  .app-shell.is-node-logic-active.layers-hidden,
+  .app-shell.is-node-logic-active.inspector-hidden,
+  .app-shell.is-node-logic-active.layers-hidden.inspector-hidden {
+    grid-template-columns: 0px minmax(0, 1fr);
+  }
+}
