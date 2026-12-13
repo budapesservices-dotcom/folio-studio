@@ -272,6 +272,13 @@ async function readNativeDeletionProbe(browser) {
   );
 }
 
+async function resumeNativeDeletionProbe(browser) {
+  return browser.evaluate(
+    '(()=>{const p=window.__folioComponentRecoveryProbe;if(!p)throw new Error("Native deletion probe is not installed");' +
+    'p.generation=(p.generation||0)+1;p.abortPhase=null;p.tracking=true;return true;})()',
+  );
+}
+
 async function ensureComponentRackOpen(browser) {
   const isOpen = await browser.evaluate(
     'document.querySelector(".component-rack-panel")?.classList.contains("is-open")===true',
@@ -625,6 +632,9 @@ describe('Component Canvas deletion and recovery — actual App / Chromium / Ind
         expect(afterFailure.buffer.nodes.map((node) => node.id)).toEqual(master.buffer.nodes.map((node) => node.id));
         expect(await browser.evaluate('document.querySelector(".component-deletion-dialog")!==null')).toBe(true);
 
+        // readNativeDeletionProbe stops observation; start a fresh generation for the retry
+        // while preserving the first abort event so both attempts remain auditable.
+        await resumeNativeDeletionProbe(browser);
         await clickDialogAction(browser, 'Save buffer as a new component');
         await waitForDialogClosed(browser);
         const finalState = await waitForNativeProjects(
