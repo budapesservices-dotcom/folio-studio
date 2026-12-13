@@ -110,11 +110,12 @@ export function renderEventNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
             <span>Hover phase</span>
             <select
               class="select-field"
-              value={node.data.phase === 'leave' ? 'leave' : 'enter'}
+              value={node.data.phase === 'leave' ? 'leave' : node.data.phase === 'both' ? 'both' : 'enter'}
               onChange={(event) => onUpdateNodeData(node.id, { phase: event.currentTarget.value })}
             >
               <option value="enter">Enter</option>
               <option value="leave">Leave</option>
+              <option value="both">Enter &amp; Leave</option>
             </select>
           </label>
           {renderEventControls(ctx)}
