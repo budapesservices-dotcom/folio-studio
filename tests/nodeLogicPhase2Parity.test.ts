@@ -759,6 +759,18 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
       data: { targetMode: 'override', targetNodeId: fx.cardBId, property: 'fill', fill: '#8B5CF6' },
     });
 
+    const transformCardOn = createLogicNode({
+      id: 'act-card-transform-on',
+      type: 'action.set-layer',
+      data: {
+        targetMode: 'override',
+        targetNodeId: fx.cardBId,
+        property: 'transform',
+        transform: 'scale(1.2)',
+        transformOrigin: 'top-left',
+      },
+    });
+
     const graph = createLogicGraph({
       id: 'graph-sources-events-parity',
       name: 'Sources & Events Behavioral Parity',
@@ -774,6 +786,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
         writeMount,
         onHoverBoth,
         fillCardOn,
+        transformCardOn,
       ],
       connections: [
         createLogicConnection({ id: 'se1', sourceNodeId: onLifecycle.id, sourcePortId: 'exec', targetNodeId: setWidth.id, targetPortId: 'exec' }),
@@ -781,6 +794,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
         createLogicConnection({ id: 'sd1', sourceNodeId: ctxViewport.id, sourcePortId: 'value', targetNodeId: setWidth.id, targetPortId: 'value' }),
         createLogicConnection({ id: 'sd2', sourceNodeId: formatMount.id, sourcePortId: 'text', targetNodeId: writeMount.id, targetPortId: 'value' }),
         createLogicConnection({ id: 'se3', sourceNodeId: onHoverBoth.id, sourcePortId: 'exec', targetNodeId: fillCardOn.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'se4', sourceNodeId: onHoverBoth.id, sourcePortId: 'exec', targetNodeId: transformCardOn.id, targetPortId: 'exec' }),
       ],
     });
 
@@ -796,9 +810,13 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
 
     const enterSnap = rt.dispatchNodeEvent(fx.rectAId, 'hover-enter');
     expect(enterSnap.nodeOverrides[fx.cardBId]?.fill).toBe('#8B5CF6');
+    expect(enterSnap.nodeOverrides[fx.cardBId]?.transform).toBe('scale(1.2)');
+    expect(enterSnap.nodeOverrides[fx.cardBId]?.transformOrigin).toBe('top left');
 
     const leaveSnap = rt.dispatchNodeEvent(fx.rectAId, 'hover-leave');
     expect(leaveSnap.nodeOverrides[fx.cardBId]?.fill).toBe('#334155');
+    expect(leaveSnap.nodeOverrides[fx.cardBId]?.transform).toBe('');
+    expect(leaveSnap.nodeOverrides[fx.cardBId]?.transformOrigin).toBeUndefined();
 
     // 2. Live Preview Micro-Runtime
     const script = buildLivePreviewLogicScript(project, page)!;
@@ -808,16 +826,20 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(preview.elements.get(fx.statusTextId)?.textContent).toBe('VP=1440');
     preview.hoverEnter(fx.rectAId);
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#8B5CF6');
-    preview.hoverLeave(fx.rectAId);
+    expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('scale(1.2)');
+    expect(preview.hoverLeave(fx.rectAId), 'one Both event must restore every connected Set Layer action').toBeUndefined();
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#334155');
+    expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('');
 
     // 3. Real Executed React TSX
     const reactHarness = createReactTsxHarness(project, fx.pageId);
     expect(reactHarness.getText(fx.statusTextId)).toBe('VP=1440');
     reactHarness.hoverEnter(fx.rectAId);
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#8B5CF6');
+    expect(reactHarness.getStyle(fx.cardBId).transform).toBe('scale(1.2)');
     reactHarness.hoverLeave(fx.rectAId);
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#334155');
+    expect(reactHarness.getStyle(fx.cardBId).transform).toBe('');
   });
 
   it('routes Source → Element / Layer event outputs across Headless, Live Preview, and React TSX', () => {
