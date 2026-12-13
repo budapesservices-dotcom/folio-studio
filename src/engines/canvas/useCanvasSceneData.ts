@@ -493,7 +493,29 @@ export function useCanvasSceneData({
     [sceneCanvasNodes],
   );
 
+  const hasPasteboardNodes = useMemo(
+    () => sceneCanvasNodes.some((node) => {
+      if (node.onCanvas === false) return true;
+      if (node.visible === false) return false;
+      const values = [node.x, node.y, node.width, node.height, node.rotation];
+      if (!values.every(Number.isFinite)) return false;
+      const width = Math.max(0, node.width);
+      const height = Math.max(0, node.height);
+      const radians = (node.rotation * Math.PI) / 180;
+      const halfWidth = (Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height) / 2;
+      const halfHeight = (Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height) / 2;
+      const centerX = node.x + width / 2;
+      const centerY = node.y + height / 2;
+      return centerX - halfWidth < 0
+        || centerY - halfHeight < 0
+        || centerX + halfWidth > effectiveDocWidth
+        || centerY + halfHeight > effectiveDocHeight;
+    }),
+    [sceneCanvasNodes, effectiveDocWidth, effectiveDocHeight],
+  );
+
   const gpuHybridActive =
+    !hasPasteboardNodes &&
     !hasAnimatedComponentInstance &&
     !hasRuntimeOverrides &&
     !hasMediaFillNodes &&
