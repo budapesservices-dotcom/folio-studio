@@ -373,14 +373,36 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-state-machine"]').click()`);
         await waitForApp(
           browser,
-          `document.querySelectorAll('[data-testid^="sm-node-state-"]').length === 2 && document.querySelectorAll('[data-testid^="sm-param-fire-"]').length === 1`,
+          `(() => {
+            const panel = document.querySelector('[data-testid="state-machine-panel"][data-scope="main"]');
+            return panel?.querySelectorAll('[data-testid^="sm-node-state-"]').length === 2
+              && panel?.querySelectorAll('[data-testid^="sm-param-fire-"]').length === 1;
+          })()`,
           'Page State Machine states and Trigger parameter persisted across IndexedDB reload',
         );
-        await browser.evaluate(`document.querySelector('[data-testid="sm-node-state-${selectedStateId}"] .sm-node-state-select-btn').click()`);
+
+        // Confirm that hydration/recovery did not rewrite the persisted state after reload.
+        const persistedStateAfterReload = await readPersistedStateMachineState(browser, selectedStateId);
+        expect(persistedStateAfterReload).toMatchObject({ stateId: selectedStateId, blendMode: 'additive' });
+
+        // Scope selection and inspector assertions to the Main Canvas State Machine panel.
+        await browser.evaluate(`(() => {
+          const panel = document.querySelector('[data-testid="state-machine-panel"][data-scope="main"]');
+          const node = panel?.querySelector('[data-testid="sm-node-state-${selectedStateId}"]');
+          const button = node?.querySelector('.sm-node-state-select-btn');
+          if (!button) throw new Error('Reloaded State Machine state selection button is missing.');
+          button.click();
+        })()`);
         await waitForApp(
           browser,
-          `document.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value === 'additive'`,
-          'Additive pose blend persisted across IndexedDB reload for the same State ID',
+          `(() => {
+            const panel = document.querySelector('[data-testid="state-machine-panel"][data-scope="main"]');
+            const selectedNode = panel?.querySelector('.sm-node-state.is-selected');
+            const selectedId = selectedNode?.getAttribute('data-testid')?.slice('sm-node-state-'.length);
+            const blendMode = panel?.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value;
+            return selectedId === '${selectedStateId}' && blendMode === 'additive';
+          })()`,
+          'Main State Machine Inspector restores Additive pose blend for the selected State ID after reload',
         );
 
         const runtimeErrors = await browser.evaluate(`window.__folioSmErrors || []`);
