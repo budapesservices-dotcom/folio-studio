@@ -241,20 +241,38 @@ export function buildNodeEventStarters(
         node.type === 'source.element' &&
         (node.data.targetNodeId === nodeId || (targetComponentId && node.data.componentId === targetComponentId))
       ) {
-        const sourceEventPort = Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)
-          .find(([, eventKind]) => eventKind === event)?.[0] ??
-          (event === 'input' ? 'onChange' :
+        const sourceEventPorts = Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)
+          .filter(([, eventKind]) => eventKind === event)
+          .map(([portId]) => portId);
+        if (
+          event === 'hover-leave' &&
+          indexed.graph.connections.some((connection) =>
+            connection.sourceNodeId === node.id && connection.sourcePortId === 'onHoverBoth',
+          )
+        ) {
+          sourceEventPorts.push('onHoverBoth');
+        }
+        if (sourceEventPorts.length === 0) {
+          const legacyPort = event === 'input' ? 'onChange' :
             event === 'key-press' ? 'onKeyDown' :
               event === 'drag' ? 'onDragStart' :
-                event === 'scroll-view' ? 'onEnterView' : undefined);
-        if (sourceEventPort) {
-          const eventPayload = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+                event === 'scroll-view' ? 'onEnterView' : undefined;
+          if (legacyPort) sourceEventPorts.push(legacyPort);
+        }
+        const eventPayload = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+        for (const sourceEventPort of sourceEventPorts) {
           starters.push({
             indexed,
             nodeId: node.id,
             outPortId: sourceEventPort,
             context: createPipelineContext(env.nextExecutionId('src-event'), event, originRef),
-            initialStepPayload: { targetLayerId: nodeId, ...eventPayload },
+            initialStepPayload: {
+              targetLayerId: nodeId,
+              ...(event === 'hover-enter' || event === 'hover-leave'
+                ? { isHovered: event === 'hover-enter' }
+                : {}),
+              ...eventPayload,
+            },
           });
         }
       } else if (
