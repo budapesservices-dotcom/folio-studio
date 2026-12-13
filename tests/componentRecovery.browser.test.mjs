@@ -417,6 +417,36 @@ async function clickDeleteMaster(browser, name) {
   );
 }
 
+async function openSecondaryAppTab(browser, url) {
+  await browser.evaluate(
+    '(() => {const anchor=document.createElement("a");anchor.id="folio-recovery-race-open-tab";' +
+    'anchor.href=' + JSON.stringify(url) + ';anchor.textContent="Open Recovery race tab";' +
+    'anchor.style.cssText="position:fixed;left:4px;top:4px;width:32px;height:24px;z-index:2147483647;opacity:.2";' +
+    'anchor.addEventListener("click",(event)=>{event.preventDefault();' +
+    'window.__folioRecoverySecondaryTab=window.open(anchor.href,"folio-recovery-race-secondary");});' +
+    'document.body.appendChild(anchor);return true;})()',
+  );
+  await browser.click("#folio-recovery-race-open-tab");
+  await waitForApp(
+    browser,
+    'Boolean(window.__folioRecoverySecondaryTab && !window.__folioRecoverySecondaryTab.closed)',
+    'a second real Chromium tab opens in the same browser profile',
+  );
+  const secondary = {
+    evaluate: (expression) => browser.evaluate(
+      '(() => {const tab=window.__folioRecoverySecondaryTab;' +
+      'if(!tab||tab.closed)throw new Error("Secondary Recovery tab is unavailable");' +
+      'return tab.eval(' + JSON.stringify(expression) + ');})()',
+    ),
+  };
+  await waitForApp(
+    secondary,
+    'document.querySelector(".app-shell")?.getAttribute("aria-busy")==="false"',
+    'second Folio App hydrates against the shared IndexedDB database',
+  );
+  return secondary;
+}
+
 async function waitForDialogClosed(browser) {
   await waitForApp(browser, 'document.querySelector(".component-deletion-dialog")===null', 'Component deletion dialog closes');
 }
@@ -918,5 +948,78 @@ describe('Component Canvas deletion and recovery — actual App / Chromium / Ind
       }
     },
     120000,
+  );
+
+  browserIt(
+    'prevents a stale Recovery tab from cancelling a deletion advanced by another tab, then completes cleanup',
+    async () => {
+      let context;
+      try {
+        context = await startDisposableApp();
+        const tabA = context.browser;
+        await installNativeDeletionProbe(tabA);
+        const master = await createDirtyActiveMaster(tabA);
+        await clickDeleteMaster(tabA, master.name);
+
+        // Tab A commits only the Recovery copy; deletion is deliberately
+        // interrupted so its dialog still represents the cancellable phase.
+        await armNativeDeletionProbe(tabA, master.masterId, master.name, 'deletion');
+        await clickDialogAction(tabA, 'Save buffer as a new component');
+        await waitForApp(
+          tabA,
+          'document.querySelector(".component-deletion-dialog h2")?.textContent.includes("Recovery copy saved; deletion needs retry")===true',
+          'Tab A retains the Recovery decision after deletion transaction aborts',
+        );
+        const recoveryState = await readNativeProjects(tabA);
+        expect(recoveryState.journal?.phase).toBe('recovery-saved');
+        expect(recoveryState.root.components.some((component) => component.id === master.masterId)).toBe(true);
+
+        const tabB = await openSecondaryAppTab(tabA, context.origin);
+        await waitForApp(
+          tabB,
+          'document.querySelector(".component-deletion-dialog h2")?.textContent.includes("Recovery copy saved; deletion needs retry")===true',
+          'Tab B independently restores the same durable Recovery operation',
+        );
+        await installNativeDeletionProbe(tabB);
+        await armNativeDeletionProbe(tabB, master.masterId, master.name, 'cleanup');
+        await clickDialogAction(tabB, 'Retry deletion using saved recovery');
+        await waitForApp(
+          tabB,
+          'document.querySelector(".component-deletion-dialog h2")?.textContent.includes("Deletion saved; buffer cleanup pending")===true',
+          'Tab B durably advances the journal to deletion-saved before cleanup is interrupted',
+        );
+
+        await waitForApp(
+          tabA,
+          'document.querySelector(".toast")?.textContent.includes("Another Folio tab saved newer project data")===true',
+          'Tab A receives the cross-tab project commit notification',
+        );
+        await clickDialogAction(tabA, 'Cancel');
+        await waitForApp(
+          tabA,
+          'document.querySelector(".component-deletion-dialog")!==null',
+          'stale Tab A cannot close the Recovery dialog by cancelling the advanced operation',
+        );
+        const protectedState = await readNativeProjects(tabA);
+        expect(protectedState.journal?.phase).toBe('deletion-saved');
+        expect(protectedState.root.components.some((component) => component.id === master.masterId)).toBe(false);
+        expect(protectedState.buffer.nodes.map((node) => node.id)).toEqual(master.buffer.nodes.map((node) => node.id));
+
+        await clickDialogAction(tabB, 'Retry durable cleanup');
+        await waitForDialogClosed(tabB);
+        const completed = await waitForNativeProjects(
+          tabB,
+          (value) => value.journal === null && value.buffer?.nodeCount === 0,
+          'the current tab completes cleanup without losing the advanced journal',
+        );
+        expect(completed.root.components.some((component) => component.id === master.masterId)).toBe(false);
+        expect(completed.root.components.filter((component) =>
+          component.name === master.name + ' (Recovered)')).toHaveLength(1);
+        expect(completed.buffer.nodeCount).toBe(0);
+      } finally {
+        await closeDisposableApp(context);
+      }
+    },
+    150000,
   );
 });
