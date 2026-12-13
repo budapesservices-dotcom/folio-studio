@@ -36,6 +36,35 @@ import {
   updateVariableInGraph,
 } from '../src/app/workspace/nodeLogicGraphHelpers';
 import { computePresetsMenuLayout } from '../src/app/workspace/NodeLogicPresetsMenu';
+import { getSvgDocumentPoint } from '../src/app/workspace/NodeLogicTransformPreview';
+
+describe('Node Logic transform preview coordinate mapping', () => {
+  it('uses the live SVG screen matrix to map pointer coordinates into document space', () => {
+    const svgPoint = {
+      x: 0,
+      y: 0,
+      matrixTransform(this: { x: number; y: number }) {
+        return { x: (this.x - 100) / 0.5, y: (this.y - 50) / 0.5 };
+      },
+    };
+    const svg = {
+      getScreenCTM: () => ({
+        a: 0.5, b: 0, c: 0, d: 0.5, e: 100, f: 50,
+        inverse: () => ({}),
+      }),
+      createSVGPoint: () => svgPoint,
+      getBoundingClientRect: () => ({
+        left: 0, top: 0, width: 800, height: 600,
+      }),
+    } as unknown as SVGSVGElement;
+
+    expect(getSvgDocumentPoint(svg, 200, 150, 800, 600)).toEqual({
+      x: 200,
+      y: 200,
+      unitsPerPixel: 2,
+    });
+  });
+});
 
 describe('Node Logic Workspace Helpers & Starter Experience', () => {
   it('computes deterministic port positions and cubic Bezier paths', () => {
