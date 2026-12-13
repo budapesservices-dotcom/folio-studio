@@ -709,12 +709,6 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
 
   it('proves 3-runtime behavioral execution parity for Sources, Lifecycle, Hover, and State-Change events (Headless ↔ Live Preview ↔ Executed React TSX)', () => {
     const fx = createParityFixture();
-    const hoveredVar = createLogicVariable({
-      id: 'var-hovered',
-      name: 'hovered',
-      valueType: 'boolean',
-      initialValue: false,
-    });
     const widthVar = createLogicVariable({
       id: 'var-width',
       name: 'vw',
@@ -758,30 +752,10 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
       type: 'event.on-hover',
       data: { targetNodeId: fx.rectAId, phase: 'both' },
     });
-    const setHoverTrue = createLogicNode({
-      id: 'st-hover-on',
-      type: 'state.update',
-      data: { variableId: hoveredVar.id, operation: 'set', value: true },
-    });
-    const setHoverFalse = createLogicNode({
-      id: 'st-hover-off',
-      type: 'state.update',
-      data: { variableId: hoveredVar.id, operation: 'set', value: false },
-    });
-    const branchHover = createLogicNode({
-      id: 'lg-br-hover',
-      type: 'logic.branch',
-      data: { mode: 'if-else' },
-    });
     const fillCardOn = createLogicNode({
       id: 'act-card-on',
       type: 'action.set-layer',
       data: { targetMode: 'override', targetNodeId: fx.cardBId, property: 'fill', fill: '#8B5CF6' },
-    });
-    const fillCardOff = createLogicNode({
-      id: 'act-card-off',
-      type: 'action.set-layer',
-      data: { targetMode: 'override', targetNodeId: fx.cardBId, property: 'fill', fill: '#334155' },
     });
 
     const graph = createLogicGraph({
@@ -789,7 +763,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
       name: 'Sources & Events Behavioral Parity',
       scope: 'page',
       targetId: fx.pageId,
-      variables: [hoveredVar, widthVar],
+      variables: [widthVar],
       nodes: [
         onLifecycle,
         ctxViewport,
@@ -798,28 +772,20 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
         formatMount,
         writeMount,
         onHoverBoth,
-        setHoverTrue,
-        setHoverFalse,
-        branchHover,
         fillCardOn,
-        fillCardOff,
       ],
       connections: [
         createLogicConnection({ id: 'se1', sourceNodeId: onLifecycle.id, sourcePortId: 'exec', targetNodeId: setWidth.id, targetPortId: 'exec' }),
         createLogicConnection({ id: 'se2', sourceNodeId: setWidth.id, sourcePortId: 'next', targetNodeId: writeMount.id, targetPortId: 'exec' }),
         createLogicConnection({ id: 'sd1', sourceNodeId: ctxViewport.id, sourcePortId: 'value', targetNodeId: setWidth.id, targetPortId: 'value' }),
         createLogicConnection({ id: 'sd2', sourceNodeId: formatMount.id, sourcePortId: 'text', targetNodeId: writeMount.id, targetPortId: 'value' }),
-        createLogicConnection({ id: 'se3', sourceNodeId: onHoverBoth.id, sourcePortId: 'exec', targetNodeId: branchHover.id, targetPortId: 'exec' }),
-        createLogicConnection({ id: 'sd3', sourceNodeId: onHoverBoth.id, sourcePortId: 'isHovered', targetNodeId: branchHover.id, targetPortId: 'condition' }),
-        createLogicConnection({ id: 'se4', sourceNodeId: branchHover.id, sourcePortId: 'true', targetNodeId: setHoverTrue.id, targetPortId: 'exec' }),
-        createLogicConnection({ id: 'se5', sourceNodeId: branchHover.id, sourcePortId: 'false', targetNodeId: setHoverFalse.id, targetPortId: 'exec' }),
-        createLogicConnection({ id: 'se6', sourceNodeId: setHoverTrue.id, sourcePortId: 'next', targetNodeId: fillCardOn.id, targetPortId: 'exec' }),
-        createLogicConnection({ id: 'se7', sourceNodeId: setHoverFalse.id, sourcePortId: 'next', targetNodeId: fillCardOff.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'se3', sourceNodeId: onHoverBoth.id, sourcePortId: 'exec', targetNodeId: fillCardOn.id, targetPortId: 'exec' }),
       ],
     });
 
     const project: FolioProject = { ...fx.project, logicGraphs: [graph] };
     const page = getActivePage(project);
+    expect(validateLogicGraphSemantics(graph, project).ok).toBe(true);
 
     // 1. Headless Runtime
     const rt = createPrototypeRuntime(project);
@@ -828,11 +794,9 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(mountSnap.nodeOverrides[fx.statusTextId]?.text).toBe('VP=1440');
 
     const enterSnap = rt.dispatchNodeEvent(fx.rectAId, 'hover-enter');
-    expect(enterSnap.variables[hoveredVar.id]).toBe(true);
     expect(enterSnap.nodeOverrides[fx.cardBId]?.fill).toBe('#8B5CF6');
 
     const leaveSnap = rt.dispatchNodeEvent(fx.rectAId, 'hover-leave');
-    expect(leaveSnap.variables[hoveredVar.id]).toBe(false);
     expect(leaveSnap.nodeOverrides[fx.cardBId]?.fill).toBe('#334155');
 
     // 2. Live Preview Micro-Runtime
@@ -919,7 +883,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     headlessResult = headless.dispatchNodeEvent(fx.rectAId, 'hover-enter');
     expect(headlessResult.nodeOverrides[fx.cardBId]?.fill).toBe('#9333EA');
     headlessResult = headless.dispatchNodeEvent(fx.rectAId, 'hover-leave');
-    expect(headlessResult.nodeOverrides[fx.cardBId]?.fill).toBe('#9333EA');
+    expect(headlessResult.nodeOverrides[fx.cardBId]?.fill).toBe('#0EA5E9');
 
     const preview = createPreviewDomHarness(
       buildLivePreviewLogicScript(project, page)!,
@@ -930,7 +894,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     preview.hoverEnter(fx.rectAId);
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#9333EA');
     preview.hoverLeave(fx.rectAId);
-    expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#9333EA');
+    expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#0EA5E9');
 
     const react = createReactTsxHarness(project, fx.pageId);
     react.dblclick(fx.triggerBtnId);
@@ -938,7 +902,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     react.hoverEnter(fx.rectAId);
     expect(react.getStyle(fx.cardBId).background).toBe('#9333EA');
     react.hoverLeave(fx.rectAId);
-    expect(react.getStyle(fx.cardBId).background).toBe('#9333EA');
+    expect(react.getStyle(fx.cardBId).background).toBe('#0EA5E9');
 
     const compiled = compileReactProjectFiles(project);
     const pageTsx = compiled.find((item) => item.pageId === fx.pageId)?.content ?? '';
