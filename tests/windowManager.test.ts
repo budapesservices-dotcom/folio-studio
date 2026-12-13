@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { shouldShowGlobalToolRail } from '../src/app/workspace/workspaceWindowVisibility';
+import {
+  isNodeLogicWorkspaceActive,
+  shouldShowGlobalToolRail,
+} from '../src/app/workspace/workspaceWindowVisibility';
 import {
   WINDOW_CHROME,
   WINDOW_LAYERING,
@@ -39,6 +42,9 @@ function expectInsideViewport(layout: WindowLayout, viewport: WindowViewport) {
 
 describe('Node Logic workspace chrome', () => {
   it('hides the global Tool Rail only while Node Logic is the visible foreground workspace', () => {
+    expect(isNodeLogicWorkspaceActive(true, 'node-logic')).toBe(true);
+    expect(isNodeLogicWorkspaceActive(false, 'node-logic')).toBe(false);
+    expect(isNodeLogicWorkspaceActive(true, 'main-canvas')).toBe(false);
     expect(shouldShowGlobalToolRail(true, 'node-logic')).toBe(false);
     expect(shouldShowGlobalToolRail(false, 'node-logic')).toBe(true);
     expect(shouldShowGlobalToolRail(true, 'main-canvas')).toBe(true);
