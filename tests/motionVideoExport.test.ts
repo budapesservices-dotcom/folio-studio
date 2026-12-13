@@ -14,6 +14,9 @@ import {
   computeTargetBitrate,
   createMotionExportFilename,
   exportMotionAnimation,
+  resolveActiveExportPageClips,
+  exportScopeContainsBoneAnimation,
+  resolveBoneAnimationExportWarning,
 } from '../src/engines/animation/videoExport';
 
 function readAscii(bytes: Uint8Array, offset: number, length: number): string {
@@ -260,6 +263,82 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
     expect(parsedJson.schema).toBe('folio.motion.v1');
     expect(parsedJson.clip.id).toBe(clip.id);
     expect(buildMotionClipJson(projectWithClip, page, clip)).toContain('folio.motion.v1');
+  });
+
+  it('keeps bone-only clips in raster export scope and reports unsupported vector/JSON targets accurately', () => {
+    const project = createInitialProject('Bone-Only Export Scope');
+    const page = getActivePage(project);
+    const boneOnlyClip = {
+      ...createAnimationClip({
+        id: 'clip-bone-only',
+        pageId: page.id,
+        name: 'Bone Only',
+        durationMs: 1000,
+        loop: true,
+        autoplay: true,
+      }),
+      boneTracks: [{
+        id: 'track-bone-only',
+        rigId: 'rig-export',
+        boneId: 'bone-root',
+        keyframes: [{
+          id: 'kf-bone-only',
+          timeMs: 0,
+          pose: { rotationDeg: 0 },
+          easing: 'linear' as const,
+        }],
+      }],
+    };
+    const selectedBoneClip = {
+      ...createAnimationClip({
+        id: 'clip-selected-bone',
+        pageId: page.id,
+        name: 'Selected Bone',
+        durationMs: 1000,
+        loop: false,
+        autoplay: false,
+      }),
+      boneTracks: [{
+        id: 'track-selected-bone',
+        rigId: 'rig-export',
+        boneId: 'bone-root',
+        keyframes: [{
+          id: 'kf-selected-bone',
+          timeMs: 0,
+          pose: { rotationDeg: 0 },
+          easing: 'linear' as const,
+        }],
+      }],
+    };
+    const projectWithBoneClips: FolioProjectV2 = {
+      ...project,
+      animations: [boneOnlyClip, selectedBoneClip],
+    };
+
+    // Bone-only clips have no visual tracks, but are playable animation and must be exported.
+    const activeClips = resolveActiveExportPageClips(projectWithBoneClips, page, selectedBoneClip);
+    expect(activeClips.map((clip) => clip.id)).toEqual([boneOnlyClip.id, selectedBoneClip.id]);
+
+    const rasterScope = exportScopeContainsBoneAnimation(projectWithBoneClips, page, selectedBoneClip, 'mp4');
+    expect(rasterScope).toEqual({
+      hasBoneAnimation: true,
+      pageClipIds: [boneOnlyClip.id, selectedBoneClip.id],
+      componentInstanceClipIds: [],
+    });
+    expect(resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'mp4')).toBeNull();
+    expect(resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'gif')).toBeNull();
+    expect(resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'png-sequence')).toBeNull();
+
+    const svgWarning = resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'svg');
+    expect(svgWarning?.support).toBe('unsupported');
+    expect(svgWarning?.scope.pageClipIds).toEqual([boneOnlyClip.id, selectedBoneClip.id]);
+
+    const cssWarning = resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'css');
+    expect(cssWarning?.support).toBe('unsupported');
+
+    const jsonWarning = resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'json');
+    expect(jsonWarning?.support).toBe('partial');
+    expect(jsonWarning?.scope.pageClipIds).toEqual([selectedBoneClip.id]);
   });
 
   it('composes SVG filter (layerBlur) and CSS filter (brightness) on nested groups in exported frames', () => {
