@@ -664,7 +664,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  }`,
     `${indent}  ${v} m = /^rgba?\\(\\s*([+-]?(?:\\d*\\.)?\\d+)(%)?\\s*(?:,\\s*|\\s+)([+-]?(?:\\d*\\.)?\\d+)(%)?\\s*(?:,\\s*|\\s+)([+-]?(?:\\d*\\.)?\\d+)(%)?(?:\\s*(?:,|\\/)\\s*([+-]?(?:\\d*\\.)?\\d+)(%)?)?\\s*\\)$/i.exec(s);`,
     `${indent}  if (m) {`,
-    `${indent}    ${v} channel = function (value, percent) { return Math.max(0, Math.min(255, Number(value) * (percent ? 2.55 : 1))); };`,
+    `${indent}    ${v} channel = function (value${isTs ? ': string' : ''}, percent${isTs ? ': string | undefined' : ''}) { return Math.max(0, Math.min(255, Number(value) * (percent ? 2.55 : 1))); };`,
     `${indent}    ${v} alpha = m[7] !== undefined ? Number(m[7]) / (m[8] ? 100 : 1) : 1;`,
     `${indent}    return [channel(m[1], m[2]), channel(m[3], m[4]), channel(m[5], m[6]), Math.max(0, Math.min(1, alpha))];`,
     `${indent}  }`,
