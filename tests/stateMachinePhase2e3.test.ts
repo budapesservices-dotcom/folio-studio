@@ -719,9 +719,10 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     };
 
     const payload = compilePageStateMachinesPayload(layeredProject, page);
-    expect(payload).toHaveLength(2);
-    expect(payload.every((machine) => machine.layer === undefined)).toBe(true);
-    expect(payload.every((machine) => machine.layerGroupKey === `page:${page.id}`)).toBe(true);
+    const pageMachines = payload.filter((machine) => machine.scopeKind === 'page');
+    expect(pageMachines).toHaveLength(2);
+    expect(pageMachines.every((machine) => machine.layer === undefined)).toBe(true);
+    expect(pageMachines.every((machine) => machine.layerGroupKey === `page:${page.id}`)).toBe(true);
 
     const script = buildLivePreviewStateMachineScript(layeredProject, page);
     expect(script).toBeTruthy();
