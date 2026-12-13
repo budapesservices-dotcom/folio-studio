@@ -51,7 +51,7 @@ export function renderSourceNodeFields(ctx: NodeLogicFieldContext): JSX.Element 
 
           {enabledComponents.length > 0 && (
             <label class="nl-field">
-              <span>Or sent component (optional)</span>
+              <span>Or target component (optional)</span>
               <select
                 class="select-field nl-source-select"
                 aria-label="Source sent component"
@@ -88,7 +88,7 @@ export function renderSourceNodeFields(ctx: NodeLogicFieldContext): JSX.Element 
           </label>
 
           <p class="nl-inspector-hint">
-            Layers already bound to another Element / Layer node are greyed out. Wire Property into Condition, Text, or Update State.
+            Connected event outputs listen to this target: click, hover enter/leave, input, keyboard, drag/drop, enter/leave view, and scroll. Wire Property into Condition, Text, or Update State to read its data.
           </p>
 
           {onToggleComponentNodeLogic && disabledComponents.length > 0 && (
