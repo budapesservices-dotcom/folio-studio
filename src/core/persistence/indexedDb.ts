@@ -191,6 +191,18 @@ function validateRecoveryProjectWrite(
     ) {
       return new Error('The Component Canvas recovery marker does not match the project being persisted.');
     }
+    // A recovery-backed deletion must advance the exact durable recovery
+    // journal. Never accept a deletion marker that can bypass a lost/cleared
+    // Recovery copy. Clean deletion (recoveryComponentId === null) is separate.
+    if (
+      incomingJournal.phase === 'deletion-saved' &&
+      incomingJournal.recoveryComponentId !== null &&
+      (!validJournal ||
+        validJournal.phase !== 'recovery-saved' ||
+        !sameRecoveryOperation(validJournal, incomingJournal))
+    ) {
+      return new Error('The durable Recovery copy is missing or does not match this deletion. The original master was preserved.');
+    }
     if (incomingJournal.phase === 'recovery-saved') {
       const original = getStoredComponent(project, incomingJournal.originalComponentId);
       const recovered = incomingJournal.recoveryComponentId

@@ -632,6 +632,37 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
       .toHaveLength(0);
   });
 
+  it('rejects a recovery-backed deletion when its durable recovery journal is missing', async () => {
+    const fixture = createDurableComponentFixture();
+    await saveProject(fixture.mainProject);
+    const recoveryComponent: ComponentDefinition = {
+      ...fixture.master,
+      id: 'orphaned-recovery-copy',
+      name: 'Durable Master (Recovered)',
+    };
+    const deletionProject: FolioProject = {
+      ...fixture.mainProject,
+      components: [recoveryComponent],
+    };
+    const orphanedDeletionJournal = {
+      version: 1 as const,
+      phase: 'deletion-saved' as const,
+      projectId: fixture.mainProject.metadata.id,
+      originalComponentId: fixture.master.id,
+      originalComponentName: fixture.master.name,
+      originalMasterUpdatedAt: fixture.master.updatedAt,
+      recoveryComponentId: recoveryComponent.id,
+      sourceProjectUpdatedAt: fixture.mainProject.metadata.updatedAt,
+      updatedAt: '2026-12-13T00:12:00.000Z',
+    };
+
+    await expect(withProjectWriteLock((persist) =>
+      persist(deletionProject, 1, orphanedDeletionJournal),
+    )).rejects.toThrow('The durable Recovery copy is missing or does not match this deletion.');
+    expect((await loadProjectById(fixture.mainProject.metadata.id))?.components.map((item) => item.id))
+      .toEqual([fixture.master.id]);
+  });
+
   it('rejects Recovery when another tab changed the persisted project after this tab loaded it', async () => {
     const fixture = createDurableComponentFixture();
     await saveProject(fixture.mainProject);
