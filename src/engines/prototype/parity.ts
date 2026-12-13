@@ -871,6 +871,10 @@ export function discoverDynamicReactTargets(
           if (outgoingPorts.has('onClickOutside')) clickOutsideNodes.add(sourceTargetId);
           if (outgoingPorts.has('onHover')) hoverEnterNodes.add(sourceTargetId);
           if (outgoingPorts.has('onHoverLeave')) hoverLeaveNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onHoverBoth')) {
+            hoverEnterNodes.add(sourceTargetId);
+            hoverLeaveNodes.add(sourceTargetId);
+          }
           if (outgoingPorts.has('onChange')) inputChangeNodes.add(sourceTargetId);
           if (outgoingPorts.has('onFocus')) inputFocusNodes.add(sourceTargetId);
           if (outgoingPorts.has('onBlur')) inputBlurNodes.add(sourceTargetId);
