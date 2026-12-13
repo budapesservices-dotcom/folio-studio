@@ -636,6 +636,8 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
 
     await expect(saveProject(fixture.mainProject))
       .rejects.toThrow('This tab has an older project snapshot and cannot overwrite a completed Recovery.');
+    await expect(saveProjectAndActivate(fixture.mainProject))
+      .rejects.toThrow('This tab has an older project snapshot and cannot overwrite a completed Recovery.');
     expect((await loadProjectById(fixture.mainProject.metadata.id))?.components.map((item) => item.id))
       .toEqual([recoveryComponent.id]);
     expect((await loadProjectById('folio-component-canvas'))?.pages[0].document.nodes)
