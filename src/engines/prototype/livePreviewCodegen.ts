@@ -287,7 +287,7 @@ export function buildLivePreviewLogicScript(
     '        else if (kind === "double-click" && n.type === "event.on-click" && n.data.targetNodeId === nodeId && n.data.mode === "double-click") starters.push({ g: g, nodeId: n.id, ctx: createCtx("double-click", nodeId), initPayload: { targetLayerId: nodeId } });',
     '        else if (kind === "click-outside" && n.type === "event.on-click" && n.data.targetNodeId === nodeId && n.data.mode === "click-outside") starters.push({ g: g, nodeId: n.id, ctx: createCtx("click-outside", nodeId), initPayload: { targetLayerId: nodeId } });',
     '        else if (kind === "hover-enter" && n.type === "event.on-hover" && n.data.targetNodeId === nodeId) starters.push({ g: g, nodeId: n.id, ctx: createCtx("hover-enter", nodeId), initPayload: { targetLayerId: nodeId, isHovered: true, hoverMode: "both" } });',
-    '        else if (kind === "hover-leave" && n.type === "event.on-hover" && n.data.targetNodeId === nodeId) starters.push({ g: g, nodeId: n.id, ctx: createCtx("hover-leave", nodeId), initPayload: { targetLayerId: nodeId, isHovered: false, hoverMode: "both" } });'
+    '        else if (kind === "hover-leave" && n.type === "event.on-hover" && n.data.targetNodeId === nodeId) starters.push({ g: g, nodeId: n.id, ctx: createCtx("hover-leave", nodeId), initPayload: { targetLayerId: nodeId, isHovered: false, hoverMode: "both" } });',
     '        else if (kind.indexOf("input-") === 0 && n.type === "event.on-input" && n.data.targetNodeId === nodeId && (n.data.mode || n.data.trigger || "change") === kind.slice(6)) starters.push({ g: g, nodeId: n.id, ctx: createCtx(kind, nodeId), initPayload: Object.assign({ targetLayerId: nodeId }, extraPayload || {}) });',
     '        else if (kind.indexOf("drag-") === 0 && n.type === "event.on-drag" && n.data.targetNodeId === nodeId && (n.data.phase || "start") === kind.slice(5)) starters.push({ g: g, nodeId: n.id, ctx: createCtx(kind, nodeId), initPayload: Object.assign({ targetLayerId: nodeId }, extraPayload || {}) });',
     '        else if ((kind === "enter-view" || kind === "leave-view") && n.type === "event.on-scroll-view" && n.data.targetNodeId === nodeId && ((n.data.mode || n.data.trigger || "enter-view") === kind || (kind === "enter-view" && (n.data.mode || n.data.trigger) === "enter") || (kind === "leave-view" && (n.data.mode || n.data.trigger) === "leave"))) starters.push({ g: g, nodeId: n.id, ctx: createCtx(kind, nodeId), initPayload: { targetLayerId: nodeId } });',
@@ -409,7 +409,7 @@ export function buildLivePreviewLogicScript(
     '          bindClickTarget(tid, n.data.mode);',
     '        } else if (n.type === "event.on-hover") {',
     '          bindHoverTarget(tid, "hover-enter");',
-    '          bindHoverTarget(tid, "hover-leave");'
+    '          bindHoverTarget(tid, "hover-leave");',
     '        } else if (n.type === "event.on-input") {',
     '          bindInputTarget(tid, n.data.mode || n.data.trigger);',
     '        } else if (n.type === "event.on-key-press") {',
