@@ -1053,6 +1053,36 @@ export function Canvas({
     shapeBuilderHoverArrangement,
   });
 
+  const pasteboardInsets = useMemo(() => {
+    let minX = 0;
+    let minY = 0;
+    let maxX = effectiveDocWidth;
+    let maxY = effectiveDocHeight;
+    for (const node of canvasNodes) {
+      if (node.visible === false) continue;
+      const values = [node.x, node.y, node.width, node.height, node.rotation];
+      if (!values.every(Number.isFinite)) continue;
+      const width = Math.max(0, node.width);
+      const height = Math.max(0, node.height);
+      const radians = (node.rotation * Math.PI) / 180;
+      const halfWidth = (Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height) / 2;
+      const halfHeight = (Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height) / 2;
+      const centerX = node.x + width / 2;
+      const centerY = node.y + height / 2;
+      minX = Math.min(minX, centerX - halfWidth);
+      minY = Math.min(minY, centerY - halfHeight);
+      maxX = Math.max(maxX, centerX + halfWidth);
+      maxY = Math.max(maxY, centerY + halfHeight);
+    }
+    const padding = 48;
+    return {
+      left: Math.max(padding, padding - minX),
+      top: Math.max(padding, padding - minY),
+      right: Math.max(padding, maxX - effectiveDocWidth + padding),
+      bottom: Math.max(padding, maxY - effectiveDocHeight + padding),
+    };
+  }, [canvasNodes, effectiveDocWidth, effectiveDocHeight]);
+
   const builtContextMenu = contextMenu && contextMenuActions
     ? buildCanvasContextMenuEntries({
         hasObjectContext: contextMenu.hasObjectContext,
@@ -1148,7 +1178,14 @@ export function Canvas({
             data-preview-node-ids={previewNodes?.map((node) => node.id).join(',') ?? ''}
             data-guide-count={guides.length}
             data-pointer-captured={capturedPointerRef.current ? 'true' : 'false'}
-            style={{ cursor: effectiveCursor }}
+            style={{
+              cursor: effectiveCursor,
+              overflow: 'visible',
+              marginLeft: `${pasteboardInsets.left / Math.max(0.001, invZoom)}px`,
+              marginTop: `${pasteboardInsets.top / Math.max(0.001, invZoom)}px`,
+              marginRight: `${pasteboardInsets.right / Math.max(0.001, invZoom)}px`,
+              marginBottom: `${pasteboardInsets.bottom / Math.max(0.001, invZoom)}px`,
+            }}
             viewBox={'0 0 ' + effectiveDocWidth + ' ' + effectiveDocHeight}
             role="application"
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
