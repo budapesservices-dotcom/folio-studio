@@ -660,6 +660,7 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
       diags.map((d) => `${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
 
     expect(formatDiags(boneDiags)).toEqual([]);
+    if (smDiags.length > 0) throw new Error(`Generated State Machine hook TypeScript diagnostics:\n${formatDiags(smDiags).join('\n')}`);
     expect(formatDiags(smDiags)).toEqual([]);
 
     // B. CSP safety & zero-eval / zero-innerHTML verification

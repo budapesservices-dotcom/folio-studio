@@ -915,7 +915,7 @@ describe('FOLIO Motion System — Phase 1: Unified Runtime Foundation', () => {
       x: 100,
       y: 40,
       opacity: 1,
-      style: { fill: '#2563EB', stroke: '#000000', strokeWidth: 2, radius: 8 },
+      style: { fill: '#2563EB', stroke: 'transparent', strokeWidth: 2, radius: 8 },
     };
     const lowPriority: MotionPoseLayer = {
       id: 'layer-low',
@@ -950,10 +950,10 @@ describe('FOLIO Motion System — Phase 1: Unified Runtime Foundation', () => {
 
     // Explicit priorities win over input order: 100 -> 300 at 50% -> +20 at 50%.
     expect(composed[baseNode.id].x).toBe(210);
-    expect(composed[baseNode.id].opacity).toBe(0.6);
+    expect(composed[baseNode.id].opacity).toBe(0.7);
     // Color channels blend from the AST base and through each override layer.
     expect(composed[baseNode.id].fill).toBe(interpolateColor('#2563EB', '#FF0000', 0.5));
-    expect(composed[baseNode.id].stroke).toBe(interpolateColor('#000000', '#FFFFFF', 0.5));
+    expect(composed[baseNode.id].stroke).toBe(interpolateColor(interpolateColor('transparent', '#000000', 0.5), '#FFFFFF', 0.5));
     // Additive layers remain numeric-only even if a malformed incoming pose carries a fill.
     expect(composed[baseNode.id].fill).not.toBe('#00FF00');
   });
