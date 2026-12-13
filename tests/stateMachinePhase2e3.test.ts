@@ -522,8 +522,9 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
   it('composes concurrent Page State Machine layers by priority and weight in Live Preview', () => {
     const { project, heroBoxId } = buildTestProjectWithPageAndComponentStateMachines();
     const page = project.pages[0];
-    const baseMachine = project.stateMachines[0];
-    const idleClip = project.animations.find((clip) => clip.id === 'clip-idle');
+    const baseMachine = project.stateMachines?.[0];
+    const idleClip = project.animations?.find((clip) => clip.id === 'clip-idle');
+    if (!baseMachine) throw new Error('Expected base state machine in fixture.');
     if (!idleClip) throw new Error('Expected base idle clip in state machine fixture.');
 
     const baseClipWithColor: AnimationClip = {
@@ -643,7 +644,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const layeredProject: FolioProject = {
       ...project,
       animations: [
-        ...project.animations.filter((clip) => clip.id !== idleClip.id),
+        ...(project.animations ?? []).filter((clip) => clip.id !== idleClip.id),
         baseClipWithColor,
         overlayClip,
         additiveClip,
