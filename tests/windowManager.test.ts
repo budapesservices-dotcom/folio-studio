@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { shouldShowGlobalToolRail } from '../src/app/workspace/workspaceWindowVisibility';
 import {
   WINDOW_CHROME,
   WINDOW_LAYERING,
@@ -35,6 +36,15 @@ function expectInsideViewport(layout: WindowLayout, viewport: WindowViewport) {
     viewport.height - Math.min(WINDOW_CHROME.footer, Math.max(0, viewport.height - WINDOW_CHROME.header - 1)),
   );
 }
+
+describe('Node Logic workspace chrome', () => {
+  it('hides the global Tool Rail only while Node Logic is the visible foreground workspace', () => {
+    expect(shouldShowGlobalToolRail(true, 'node-logic')).toBe(false);
+    expect(shouldShowGlobalToolRail(false, 'node-logic')).toBe(true);
+    expect(shouldShowGlobalToolRail(true, 'main-canvas')).toBe(true);
+    expect(shouldShowGlobalToolRail(true, 'component-canvas')).toBe(true);
+  });
+});
 
 describe('Window layering policy', () => {
   it('keeps all floating workspace windows below Component Rack and app chrome', () => {
