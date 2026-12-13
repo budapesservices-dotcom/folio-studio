@@ -170,7 +170,7 @@ export function buildNodeEventStarters(
           indexed,
           nodeId: node.id,
           context: createPipelineContext(env.nextExecutionId('hover'), 'hover-leave', originRef),
-          initialStepPayload: { targetLayerId: nodeId, isHovered: false, hoverMode: 'both' },
+          initialStepPayload: { targetLayerId: nodeId, isHovered: false, ...(node.data.phase === 'both' ? { hoverMode: 'both' } : {}) },
         });
       } else if (
         (event === 'input' || event.startsWith('input-')) &&
