@@ -320,6 +320,36 @@ export function NodeLogicTransformPreview({
     return map;
   }, [canvasNodes]);
 
+  const pasteboardInsets = useMemo(() => {
+    let minX = 0;
+    let minY = 0;
+    let maxX = Math.max(1, document.width);
+    let maxY = Math.max(1, document.height);
+    for (const node of canvasNodes) {
+      if (node.visible === false) continue;
+      const values = [node.x, node.y, node.width, node.height, node.rotation];
+      if (!values.every(Number.isFinite)) continue;
+      const width = Math.max(0, node.width);
+      const height = Math.max(0, node.height);
+      const radians = (node.rotation * Math.PI) / 180;
+      const halfWidth = (Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height) / 2;
+      const halfHeight = (Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height) / 2;
+      const centerX = node.x + width / 2;
+      const centerY = node.y + height / 2;
+      minX = Math.min(minX, centerX - halfWidth);
+      minY = Math.min(minY, centerY - halfHeight);
+      maxX = Math.max(maxX, centerX + halfWidth);
+      maxY = Math.max(maxY, centerY + halfHeight);
+    }
+    const padding = 40;
+    return {
+      left: Math.max(padding, padding - minX),
+      top: Math.max(padding, padding - minY),
+      right: Math.max(padding, maxX - Math.max(1, document.width) + padding),
+      bottom: Math.max(padding, maxY - Math.max(1, document.height) + padding),
+    };
+  }, [canvasNodes, document.width, document.height]);
+
   const targetNodeId = activeMultiGroup
     ? activeMultiGroup.target.targetNodeId
     : (typeof logicNode.data.targetNodeId === 'string' ? logicNode.data.targetNodeId : '');
