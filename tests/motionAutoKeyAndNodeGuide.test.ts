@@ -184,6 +184,7 @@ describe('Full-Snapshot Motion Auto-Key & Node Logic Connection Guide', () => {
       'onClickOutside',
       'onHover',
       'onHoverLeave',
+      'onHoverBoth',
       'onChange',
       'onFocus',
       'onBlur',
