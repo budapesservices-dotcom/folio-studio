@@ -132,7 +132,7 @@ const BUILT_IN_FIELD_EXPECTATIONS: Record<BuiltInLogicNodeType, string> = {
   'source.theme': 'Theme (Legacy)',
   // Events + legacy
   'event.on-click': 'Click mode',
-  'event.on-hover': 'automatically restores',
+  'event.on-hover': 'restored automatically',
   'event.on-input': 'Input event',
   'event.on-key-press': 'Key / Shortcut combo',
   'event.on-drag': 'Drag phase',
