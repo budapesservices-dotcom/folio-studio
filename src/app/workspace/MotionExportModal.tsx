@@ -58,9 +58,7 @@ export function MotionExportModal({
     () => (project.stateMachines ?? []).filter((machine) => machine.pageId === activePage.id),
     [project.stateMachines, activePage.id],
   );
-  const [exportTarget, setExportTarget] = useState<'clip' | 'state-machine'>('clip');
   const [selectedClipId, setSelectedClipId] = useState<string>(activeClip?.id ?? pageClips[0]?.id ?? '');
-  const [selectedStateMachineId, setSelectedStateMachineId] = useState<string>(pageStateMachines[0]?.id ?? '');
   const [format, setFormat] = useState<MotionExportFormatId>('mp4');
   const [resolution, setResolution] = useState<MotionExportResolutionId>('canvas');
   const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
@@ -68,6 +66,9 @@ export function MotionExportModal({
   const [quality, setQuality] = useState<MotionExportQualityId>('high');
   const [transparentBackground, setTransparentBackground] = useState<boolean>(false);
   const [loopCount, setLoopCount] = useState<number>(1);
+  // Append new state after legacy controls to preserve existing hook order for modal integrations/tests.
+  const [exportTarget, setExportTarget] = useState<'clip' | 'state-machine'>('clip');
+  const [selectedStateMachineId, setSelectedStateMachineId] = useState<string>(pageStateMachines[0]?.id ?? '');
 
   const selectedClip = useMemo(
     () => pageClips.find((c) => c.id === selectedClipId) ?? activeClip ?? pageClips[0] ?? null,
