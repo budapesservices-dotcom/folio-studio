@@ -76,6 +76,7 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
       animationTimeMs={animationTimeMs}
       nodeOverrides={nodeOverrides}
       instanceRigPosesByPath={instanceRigPosesByPath}
+      includeOffCanvasNodes
     />
   );
   if (eraserMode === 'slice' && liveEraserMaskId) {
@@ -151,7 +152,6 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   nodeOverrides,
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
-  const artboardClipId = `${maskPrefix}--artboard-clip`;
   const checkerboardId = `${maskPrefix}--checkerboard`;
   const isTransparentBg = isTransparentColor(background);
   const liveEraserMaskId = `${maskPrefix}--live-eraser-mask`;
@@ -169,9 +169,6 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   return (
     <>
       <defs>
-        <clipPath id={artboardClipId}>
-          <rect x="0" y="0" width={width} height={height} />
-        </clipPath>
         {isTransparentBg && (
           <pattern
             id={checkerboardId}
@@ -228,6 +225,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
           animationTimeMs={animationTimeMs}
           nodeOverrides={nodeOverrides}
           instanceRigPosesByPath={instanceRigPosesByPath}
+          includeOffCanvasNodes
         />
       </defs>
       <rect
@@ -238,7 +236,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         fill={isTransparentBg ? `url(#${checkerboardId})` : background}
         data-artboard-background={isTransparentBg ? 'transparent' : background}
       />
-      <g clip-path={`url(#${artboardClipId})`}>
+      <g>
         {renderNodes.map((node) => {
           if (inlineEditNodeId === node.id || hiddenNodeIds?.has(node.id)) return null;
           const isEraserTarget = Boolean(liveEraserPreview?.targetNodeIds.has(node.id));
