@@ -4,6 +4,7 @@ import { getActivePage } from '../src/core/document/project';
 import type { FolioProjectV2, RectNode } from '../src/core/document/types';
 import { serializeDocumentToSvgString } from '../src/app/visualExport';
 import { createAnimationClip, createStarterHeroEntranceClip, recordRigPoseSnapshotInClip } from '../src/engines/animation';
+import { createDefaultStateMachineForScope } from '../src/app/workspace/stateMachineEditorModel';
 import { bindNodeToBone, createRigFromDrag } from '../src/engines/rig';
 import { encodeAnimatedGif } from '../src/engines/animation/gifEncoder';
 import { muxIsoBmffVideo, muxWebmVideo } from '../src/engines/animation/videoMuxer';
@@ -19,6 +20,8 @@ import {
   exportScopeContainsBoneAnimation,
   resolveBoneAnimationExportWarning,
   renderAnimatedFrameToCanvas,
+  createStateMachineRasterExportSession,
+  renderStateMachineFrameToCanvas,
 } from '../src/engines/animation/videoExport';
 
 function readAscii(bytes: Uint8Array, offset: number, length: number): string {
@@ -460,6 +463,173 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
       expect(renderedBlobs).toHaveLength(2);
       const [restFrameSvg, rotatedFrameSvg] = await Promise.all(renderedBlobs.map((blob) => blob.text()));
       expect(restFrameSvg).not.toBe(rotatedFrameSvg);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('rasterizes Page State Machine transitions through the native evaluator and resets on loop rollover', async () => {
+    const project = createInitialProject('State Machine Raster Frames');
+    const page = getActivePage(project);
+    const arm: RectNode = {
+      id: 'state-machine-raster-arm',
+      type: 'rect',
+      name: 'State Machine Raster Arm',
+      parentId: null,
+      x: 120,
+      y: 140,
+      width: 100,
+      height: 24,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      style: { fill: '#38bdf8', stroke: '#ffffff', strokeWidth: 1 },
+    };
+    const builtRig = createRigFromDrag(
+      { x: 120, y: 152 },
+      { x: 220, y: 152 },
+      { name: 'State Machine Raster Rig' },
+    );
+    const rig = bindNodeToBone(builtRig.rig, builtRig.rootBoneId, arm).rig;
+    const document = { ...page.document, nodes: [arm], rigs: [rig] };
+    const exportPage = { ...page, document };
+
+    let idleClip = createAnimationClip({
+      id: 'clip-sm-raster-idle',
+      pageId: page.id,
+      name: 'Idle Pose',
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+    });
+    idleClip = recordRigPoseSnapshotInClip(idleClip, rig, 0, {
+      [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 0 } },
+    });
+    idleClip = recordRigPoseSnapshotInClip(
+      idleClip,
+      rig,
+      1000,
+      { [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 30 } } },
+      { easing: 'linear' },
+    );
+
+    let activeClip = createAnimationClip({
+      id: 'clip-sm-raster-active',
+      pageId: page.id,
+      name: 'Active Pose',
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+    });
+    activeClip = recordRigPoseSnapshotInClip(activeClip, rig, 0, {
+      [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 90 } },
+    });
+    activeClip = recordRigPoseSnapshotInClip(
+      activeClip,
+      rig,
+      1000,
+      { [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 120 } } },
+      { easing: 'linear' },
+    );
+
+    const starterMachine = createDefaultStateMachineForScope(page.id, [idleClip, activeClip], []);
+    const machine = {
+      ...starterMachine,
+      parameters: [],
+      states: starterMachine.states.map((state) => ({ ...state, playbackMode: 'once' as const })),
+      transitions: [{
+        id: 'tr-sm-raster-exit-time',
+        fromStateId: 'st-idle',
+        toStateId: 'st-active',
+        priority: 0,
+        hasExitTime: true,
+        exitTimeNormalized: 0.25,
+        durationMs: 100,
+        easing: 'linear' as const,
+        interruptionPolicy: 'any' as const,
+        conditions: [],
+      }],
+    };
+    const projectWithMachine: FolioProjectV2 = {
+      ...project,
+      animations: [idleClip, activeClip],
+      stateMachines: [machine],
+      pages: project.pages.map((candidate) =>
+        candidate.id === page.id ? { ...candidate, document } : candidate,
+      ),
+    };
+    const session = createStateMachineRasterExportSession(machine);
+
+    const objectUrls = new Map<string, Blob>();
+    const renderedBlobs: Blob[] = [];
+    let nextUrl = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      const url = `blob:folio-sm-raster-test-${++nextUrl}`;
+      objectUrls.set(url, blob as Blob);
+      return url;
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+
+    class MockImage {
+      naturalWidth = document.width;
+      naturalHeight = document.height;
+      decoding = '';
+      onload: (() => void) | null = null;
+      onerror: ((error: unknown) => void) | null = null;
+
+      set src(url: string) {
+        const blob = objectUrls.get(url);
+        if (!blob) {
+          queueMicrotask(() => this.onerror?.(new Error('State Machine SVG object URL was not registered.')));
+          return;
+        }
+        renderedBlobs.push(blob);
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    const context = {
+      fillStyle: '',
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: 'low' as ImageSmoothingQuality,
+      clearRect() {},
+      fillRect() {},
+      drawImage() {},
+    };
+    const canvas = {
+      width: document.width,
+      height: document.height,
+      getContext: () => context,
+    } as unknown as HTMLCanvasElement;
+
+    try {
+      await renderStateMachineFrameToCanvas(projectWithMachine, exportPage, session, 0, canvas, {
+        transparentBackground: false,
+      });
+      await renderStateMachineFrameToCanvas(projectWithMachine, exportPage, session, 250, canvas, {
+        transparentBackground: false,
+      });
+      await renderStateMachineFrameToCanvas(projectWithMachine, exportPage, session, 500, canvas, {
+        transparentBackground: false,
+      });
+      await renderStateMachineFrameToCanvas(projectWithMachine, exportPage, session, 800, canvas, {
+        transparentBackground: false,
+      });
+
+      expect(session.runtimeState.activeStateId).toBe('st-active');
+      expect(renderedBlobs).toHaveLength(4);
+      const [entryFrameSvg, , , activeFrameSvg] = await Promise.all(renderedBlobs.map((blob) => blob.text()));
+      expect(entryFrameSvg).not.toBe(activeFrameSvg);
+
+      // A lower timestamp denotes a new export loop pass and must restart from default state.
+      await renderStateMachineFrameToCanvas(projectWithMachine, exportPage, session, 0, canvas, {
+        transparentBackground: false,
+      });
+      expect(session.runtimeState.activeStateId).toBe('st-idle');
+      expect(await renderedBlobs[4].text()).toBe(entryFrameSvg);
     } finally {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
