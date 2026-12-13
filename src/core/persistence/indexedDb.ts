@@ -38,6 +38,12 @@ export interface ComponentDeletionRecoveryJournal {
   readonly updatedAt: string;
 }
 
+export type ComponentDeletionRecoveryJournalIdentity = Pick<
+  ComponentDeletionRecoveryJournal,
+  'projectId' | 'originalComponentId' | 'originalComponentName' |
+  'originalMasterUpdatedAt' | 'recoveryComponentId'
+>;
+
 function isComponentDeletionRecoveryJournal(value: unknown): value is ComponentDeletionRecoveryJournal {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
@@ -91,6 +97,17 @@ function sameRecoveryOperation(
     left.originalComponentName === right.originalComponentName &&
     left.originalMasterUpdatedAt === right.originalMasterUpdatedAt &&
     left.recoveryComponentId === right.recoveryComponentId;
+}
+
+function matchesRecoveryJournalIdentity(
+  journal: ComponentDeletionRecoveryJournal,
+  identity: ComponentDeletionRecoveryJournalIdentity,
+): boolean {
+  return journal.projectId === identity.projectId &&
+    journal.originalComponentId === identity.originalComponentId &&
+    journal.originalComponentName === identity.originalComponentName &&
+    journal.originalMasterUpdatedAt === identity.originalMasterUpdatedAt &&
+    journal.recoveryComponentId === identity.recoveryComponentId;
 }
 
 function isIdenticalStoredProjectSnapshot(project: FolioProject, previousProject: unknown): boolean {
@@ -690,17 +707,39 @@ export async function loadComponentDeletionRecoveryJournal(): Promise<ComponentD
   };
 }
 
-export function clearComponentDeletionRecoveryJournal(): Promise<void> {
+/**
+ * Clears only the exact, still-cancellable Recovery stage observed by the caller.
+ * The read and delete share one readwrite transaction so a stale tab cannot erase
+ * a journal another tab has already advanced to deletion-saved.
+ */
+export function clearComponentDeletionRecoveryJournal(
+  expected: ComponentDeletionRecoveryJournalIdentity,
+): Promise<boolean> {
   return enqueueProjectWrite(async () => {
     const database = await openDatabase();
+    let cleared = false;
     try {
       await new Promise<void>((resolve, reject) => {
         const transaction = database.transaction(APP_STATE_STORE, 'readwrite');
-        transaction.objectStore(APP_STATE_STORE).delete(COMPONENT_DELETION_RECOVERY_KEY);
+        const store = transaction.objectStore(APP_STATE_STORE);
+        const request = store.get(COMPONENT_DELETION_RECOVERY_KEY);
+        request.onsuccess = () => {
+          const stored = request.result;
+          if (
+            isComponentDeletionRecoveryJournal(stored) &&
+            stored.phase === 'recovery-saved' &&
+            matchesRecoveryJournalIdentity(stored, expected)
+          ) {
+            store.delete(COMPONENT_DELETION_RECOVERY_KEY);
+            cleared = true;
+          }
+        };
+        request.onerror = () => reject(request.error ?? new Error('Could not inspect the component recovery journal before clearing it.'));
         transaction.oncomplete = () => resolve();
         transaction.onerror = () => reject(transaction.error ?? new Error('Could not clear the component recovery journal.'));
         transaction.onabort = () => reject(transaction.error ?? new Error('Component recovery journal cleanup was cancelled.'));
       });
+      return cleared;
     } finally {
       database.close();
     }
