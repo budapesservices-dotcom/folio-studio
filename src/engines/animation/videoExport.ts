@@ -1581,6 +1581,7 @@ export async function exportMotionAnimation(
         transparentBackground: false,
         breakpoint: options.breakpoint,
         fitMode: options.fitMode,
+        stateMachineSession,
         signal: options.signal,
         onProgress: options.onProgress,
       });
@@ -1620,6 +1621,7 @@ export async function exportMotionAnimation(
         transparentBackground: false,
         breakpoint: options.breakpoint,
         fitMode: options.fitMode,
+        stateMachineSession,
         signal: options.signal,
         onProgress: options.onProgress,
       });
