@@ -299,6 +299,9 @@ export function buildReactPageLogicPlan(
       ? [`  const logicStateRef = React.useRef<Record<string, ${varValType}>>(logicState);`]
       : []),
     `  const logicOverridesRef = React.useRef<Record<string, ${overrideType}>>(logicOverrides);`,
+    ...(flags.usesSetLayerLegacy || flags.usesSetLayerMulti
+      ? ['  const logicHoverRevertRef = React.useRef<Record<string, { value: unknown; transformOrigin?: string | null }>>({});']
+      : []),
     ...(flags.usesRouteRef
       ? [`  const logicRouteRef = React.useRef<string>(${JSON.stringify(config.activeRoute)});`]
       : []),
