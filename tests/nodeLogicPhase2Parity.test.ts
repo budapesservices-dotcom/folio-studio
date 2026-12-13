@@ -872,12 +872,27 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
         fill: '#0EA5E9',
       },
     });
+    const hoverSource = createLogicNode({
+      id: 'src-layer-hover-both',
+      type: 'source.element',
+      data: { targetNodeId: fx.rectAId, property: 'text' },
+    });
+    const setHoverFill = createLogicNode({
+      id: 'act-source-hover-both',
+      type: 'action.set-layer',
+      data: {
+        targetMode: 'override',
+        targetNodeId: fx.cardBId,
+        property: 'fill',
+        fill: '#9333EA',
+      },
+    });
     const graph = createLogicGraph({
       id: 'graph-source-element-events',
       name: 'Source Element Events',
       scope: 'page',
       targetId: fx.pageId,
-      nodes: [source, setFill],
+      nodes: [source, setFill, hoverSource, setHoverFill],
       connections: [
         createLogicConnection({
           id: 'source-double-click-flow',
@@ -886,29 +901,50 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
           targetNodeId: setFill.id,
           targetPortId: 'exec',
         }),
+        createLogicConnection({
+          id: 'source-hover-both-flow',
+          sourceNodeId: hoverSource.id,
+          sourcePortId: 'onHoverBoth',
+          targetNodeId: setHoverFill.id,
+          targetPortId: 'exec',
+        }),
       ],
     });
     const project: FolioProject = { ...fx.project, logicGraphs: [graph] };
     const page = getActivePage(project);
 
     const headless = createPrototypeRuntime(project);
-    const headlessResult = headless.dispatchNodeEvent(fx.triggerBtnId, 'double-click');
+    let headlessResult = headless.dispatchNodeEvent(fx.triggerBtnId, 'double-click');
     expect(headlessResult.nodeOverrides[fx.cardBId]?.fill).toBe('#0EA5E9');
+    headlessResult = headless.dispatchNodeEvent(fx.rectAId, 'hover-enter');
+    expect(headlessResult.nodeOverrides[fx.cardBId]?.fill).toBe('#9333EA');
+    headlessResult = headless.dispatchNodeEvent(fx.rectAId, 'hover-leave');
+    expect(headlessResult.nodeOverrides[fx.cardBId]?.fill).toBe('#9333EA');
 
     const preview = createPreviewDomHarness(
       buildLivePreviewLogicScript(project, page)!,
-      [fx.triggerBtnId, fx.cardBId],
+      [fx.triggerBtnId, fx.rectAId, fx.cardBId],
     );
     preview.dblclick(fx.triggerBtnId);
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#0EA5E9');
+    preview.hoverEnter(fx.rectAId);
+    expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#9333EA');
+    preview.hoverLeave(fx.rectAId);
+    expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#9333EA');
 
     const react = createReactTsxHarness(project, fx.pageId);
     react.dblclick(fx.triggerBtnId);
     expect(react.getStyle(fx.cardBId).background).toBe('#0EA5E9');
+    react.hoverEnter(fx.rectAId);
+    expect(react.getStyle(fx.cardBId).background).toBe('#9333EA');
+    react.hoverLeave(fx.rectAId);
+    expect(react.getStyle(fx.cardBId).background).toBe('#9333EA');
 
     const compiled = compileReactProjectFiles(project);
     const pageTsx = compiled.find((item) => item.pageId === fx.pageId)?.content ?? '';
     expect(pageTsx).toContain('onDoubleClick={() => runLogicTrigger("double-click", "btn-run")}');
+    expect(pageTsx).toContain('onMouseEnter');
+    expect(pageTsx).toContain('onMouseLeave');
   });
 
   it('proves 3-runtime behavioral execution parity for Actions (navigate, media-animation), Flow (control), and Network (http/json/socket)', () => {
