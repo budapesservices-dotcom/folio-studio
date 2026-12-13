@@ -1,5 +1,6 @@
 import type {
   AnimationClip,
+  AnimationStateMachine,
   BreakpointId,
   FolioDocument,
   FolioPage,
@@ -10,6 +11,11 @@ import { serializeDocumentToSvgString } from '../../app/visualExport';
 import { buildLivePreviewHtml } from '../codegen/htmlCssCompiler';
 import { buildZipArchive, type ZipArchiveEntry } from '../codegen/zipArchive';
 import { clipHasBoneKeyframes } from './boneAnimation';
+import {
+  createStateMachineRuntimeState,
+  type StateMachineRuntimeState,
+} from './stateMachine';
+import { evaluateStateMachineOnDocument } from './stateMachineEvaluator';
 import { collectScopedComponentAnimationsFromNodes } from './clipResolver';
 import { compilePageAnimationsCss } from './codegen';
 import { evaluateDocumentWithRigsAtTime } from './evaluator';
@@ -724,12 +730,35 @@ export function resolveBoneAnimationExportWarning(
 }
 
 /**
- * Renders a single evaluated animation frame onto `canvas` with exact aspect-ratio fit.
+ * Stateful, deterministic Page State Machine evaluator context for sequential raster export.
+ * Reuse one session for each rendered frame sequence; decreasing timestamps reset it for
+ * the next loop pass. Component-scoped State Machines are intentionally evaluated by their
+ * own instance runtime and are not implicitly merged into this Page-scoped session.
  */
-export async function renderAnimatedFrameToCanvas(
+export interface StateMachineRasterExportSession {
+  readonly machine: AnimationStateMachine;
+  readonly initialParameters: Readonly<Record<string, boolean | number>> | undefined;
+  runtimeState: StateMachineRuntimeState;
+  lastTimeMs: number | null;
+}
+
+export function createStateMachineRasterExportSession(
+  machine: AnimationStateMachine,
+  initialParameters?: Readonly<Record<string, boolean | number>>,
+): StateMachineRasterExportSession {
+  return {
+    machine,
+    initialParameters,
+    runtimeState: createStateMachineRuntimeState(machine, initialParameters),
+    lastTimeMs: null,
+  };
+}
+
+async function rasterizeEvaluatedDocumentToCanvas(
   project: FolioProject,
   page: FolioPage,
-  clip: AnimationClip | null,
+  frameDoc: FolioDocument,
+  title: string,
   timeMs: number,
   canvas: HTMLCanvasElement,
   options: {
@@ -743,18 +772,12 @@ export async function renderAnimatedFrameToCanvas(
     throw new Error('2D canvas context is unavailable for animation frame rendering.');
   }
 
-  let frameDoc: FolioDocument = page.document;
-  const activePageClips = resolveActiveExportPageClips(project, page, clip);
-  if (activePageClips.length > 0) {
-    frameDoc = evaluateDocumentWithRigsAtTime(page.document, activePageClips, timeMs).document;
-  }
   if (options.transparentBackground) {
     frameDoc = { ...frameDoc, background: 'transparent' };
   }
-
   const tokens = getProjectDesignTokens(project);
   const svg = serializeDocumentToSvgString(frameDoc, project.components, {
-    title: `${project.metadata.name} - ${clip?.name ?? page.name}`,
+    title,
     designTokens: tokens,
     assets: project.assets,
     breakpoint: options.breakpoint ?? 'desktop',
@@ -764,7 +787,6 @@ export async function renderAnimatedFrameToCanvas(
 
   const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
   const svgUrl = URL.createObjectURL(svgBlob);
-
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
@@ -796,6 +818,84 @@ export async function renderAnimatedFrameToCanvas(
   } finally {
     URL.revokeObjectURL(svgUrl);
   }
+}
+
+/**
+ * Renders a single evaluated AnimationClip frame onto `canvas` with exact aspect-ratio fit.
+ */
+export async function renderAnimatedFrameToCanvas(
+  project: FolioProject,
+  page: FolioPage,
+  clip: AnimationClip | null,
+  timeMs: number,
+  canvas: HTMLCanvasElement,
+  options: {
+    transparentBackground: boolean;
+    breakpoint?: BreakpointId;
+    fitMode?: 'contain' | 'cover';
+  },
+): Promise<void> {
+  let frameDoc: FolioDocument = page.document;
+  const activePageClips = resolveActiveExportPageClips(project, page, clip);
+  if (activePageClips.length > 0) {
+    frameDoc = evaluateDocumentWithRigsAtTime(page.document, activePageClips, timeMs).document;
+  }
+  await rasterizeEvaluatedDocumentToCanvas(
+    project,
+    page,
+    frameDoc,
+    `${project.metadata.name} - ${clip?.name ?? page.name}`,
+    timeMs,
+    canvas,
+    options,
+  );
+}
+
+/**
+ * Renders a deterministic Page State Machine frame. The same native State Machine
+ * evaluator used by Live Preview handles transitions, clip timing, 1D/2D blends,
+ * Override/Additive composition, constraints, and Bone Rig FK. Supply frames in
+ * nondecreasing time order; a timestamp rollback starts a fresh playback pass.
+ */
+export async function renderStateMachineFrameToCanvas(
+  project: FolioProject,
+  page: FolioPage,
+  session: StateMachineRasterExportSession,
+  timeMs: number,
+  canvas: HTMLCanvasElement,
+  options: {
+    transparentBackground: boolean;
+    breakpoint?: BreakpointId;
+    fitMode?: 'contain' | 'cover';
+  },
+): Promise<void> {
+  const safeTimeMs = Math.max(0, Number.isFinite(timeMs) ? timeMs : 0);
+  let previousTimeMs = session.lastTimeMs ?? 0;
+  if (session.lastTimeMs !== null && safeTimeMs + 1e-6 < session.lastTimeMs) {
+    session.runtimeState = createStateMachineRuntimeState(session.machine, session.initialParameters);
+    previousTimeMs = 0;
+  }
+
+  const pageClips = (project.animations ?? []).filter((clip) => clip.pageId === page.id);
+  const evaluation = evaluateStateMachineOnDocument(
+    page.document,
+    pageClips,
+    session.machine,
+    session.runtimeState,
+    Math.max(0, safeTimeMs - previousTimeMs),
+  );
+  session.runtimeState = evaluation.nextState;
+  session.lastTimeMs = safeTimeMs;
+
+  await rasterizeEvaluatedDocumentToCanvas(
+    project,
+    page,
+    evaluation.document,
+    `${project.metadata.name} - ${session.machine.name}`,
+    safeTimeMs,
+    canvas,
+    options,
+  );
 }
 
 async function canvasToBytes(canvas: HTMLCanvasElement, mime: 'image/png' | 'image/jpeg', quality?: number): Promise<Uint8Array> {
