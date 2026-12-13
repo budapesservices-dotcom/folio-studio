@@ -298,8 +298,13 @@ export function emitReactLogicRunTriggerHelpersLines(
           .map(([portId, eventKind]) =>
             `if (triggerKind === "${eventKind}") queue.push({ ig, nodeId: n.id, outPortId: "${portId}", ctx: createCtx("${eventKind}", targetNodeId)${initialPayload} });`,
           );
+        if (usedTriggerKinds.has('hover-leave')) {
+          sourceElementRoutes.push(
+            `if (triggerKind === "hover-leave" && ig.graph.connections.some((connection) => connection.sourceNodeId === n.id && connection.sourcePortId === "onHoverBoth")) queue.push({ ig, nodeId: n.id, outPortId: "onHoverBoth", ctx: createCtx("hover-leave", targetNodeId)${initialPayload} });`,
+          );
+        }
         if (sourceElementRoutes.length > 0) {
-          branches.push(`(n.type === "source.element" && (n.data.targetNodeId === targetNodeId || (targetCompId && n.data.componentId === targetCompId))) {\n          ${sourceElementRoutes.join('\n          else ')}\n        }`);
+          branches.push(`(n.type === "source.element" && (n.data.targetNodeId === targetNodeId || (targetCompId && n.data.componentId === targetCompId))) {\n          ${sourceElementRoutes.join('\n          ')}\n        }`);
         }
       }
       if (usedNodeTypes.has('source.component')) {
