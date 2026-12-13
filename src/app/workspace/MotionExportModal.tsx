@@ -1,7 +1,7 @@
 import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useStudioPortalContainer } from '../../shared/ui/portalHost';
-import type { AnimationClip, BreakpointId, FolioPage, FolioProject } from '../../core/document/types';
+import type { AnimationClip, AnimationStateMachine, BreakpointId, FolioPage, FolioProject } from '../../core/document/types';
 import { getEffectivePageAnimationDurationMs } from '../../engines/animation/svgExport';
 import {
   MOTION_EXPORT_FORMATS,
@@ -11,7 +11,10 @@ import {
   detectVideoExportCapabilities,
   exportMotionAnimation,
   formatFileSize,
+  getStateMachineRasterExportDurationMs,
+  createStateMachineRasterExportSession,
   renderAnimatedFrameToCanvas,
+  renderStateMachineFrameToCanvas,
   resolveBoneAnimationExportWarning,
   triggerMotionBlobDownload,
   type MotionExportFormatId,
@@ -33,6 +36,7 @@ export interface MotionExportModalProps {
 }
 
 const FPS_OPTIONS = [15, 24, 30, 60] as const;
+const STATE_MACHINE_RASTER_FORMATS: readonly MotionExportFormatId[] = ['mp4', 'mov', 'webm', 'gif', 'png-sequence'];
 const QUALITY_OPTIONS: ReadonlyArray<{ id: MotionExportQualityId; label: string }> = [
   { id: 'draft', label: 'Draft' },
   { id: 'standard', label: 'Standard' },
@@ -50,7 +54,13 @@ export function MotionExportModal({
   onClose,
 }: MotionExportModalProps) {
   const portalHost = useStudioPortalContainer();
+  const pageStateMachines = useMemo(
+    () => (project.stateMachines ?? []).filter((machine) => machine.pageId === activePage.id),
+    [project.stateMachines, activePage.id],
+  );
+  const [exportTarget, setExportTarget] = useState<'clip' | 'state-machine'>('clip');
   const [selectedClipId, setSelectedClipId] = useState<string>(activeClip?.id ?? pageClips[0]?.id ?? '');
+  const [selectedStateMachineId, setSelectedStateMachineId] = useState<string>(pageStateMachines[0]?.id ?? '');
   const [format, setFormat] = useState<MotionExportFormatId>('mp4');
   const [resolution, setResolution] = useState<MotionExportResolutionId>('canvas');
   const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
@@ -63,10 +73,19 @@ export function MotionExportModal({
     () => pageClips.find((c) => c.id === selectedClipId) ?? activeClip ?? pageClips[0] ?? null,
     [pageClips, selectedClipId, activeClip],
   );
-
+  const selectedStateMachine = useMemo(
+    () => pageStateMachines.find((machine) => machine.id === selectedStateMachineId) ?? pageStateMachines[0] ?? null,
+    [pageStateMachines, selectedStateMachineId],
+  );
   const clipDurationMs = useMemo(
     () => getEffectivePageAnimationDurationMs(project, activePage, selectedClip),
     [project, activePage, selectedClip],
+  );
+  const selectedDurationMs = useMemo(
+    () => exportTarget === 'state-machine' && selectedStateMachine
+      ? getStateMachineRasterExportDurationMs(project, activePage, selectedStateMachine)
+      : clipDurationMs,
+    [exportTarget, selectedStateMachine, project, activePage, clipDurationMs],
   );
   const [startMs, setStartMs] = useState<number>(0);
   const [endMs, setEndMs] = useState<number>(clipDurationMs);
@@ -89,16 +108,24 @@ export function MotionExportModal({
     [selectedClip],
   );
   const boneExportWarning = useMemo(
-    () => resolveBoneAnimationExportWarning(project, activePage, selectedClip, format),
-    [project, activePage, selectedClip, format],
+    () => exportTarget === 'clip'
+      ? resolveBoneAnimationExportWarning(project, activePage, selectedClip, format)
+      : null,
+    [exportTarget, project, activePage, selectedClip, format],
   );
 
   useEffect(() => {
+    if (selectedStateMachine && !pageStateMachines.some((machine) => machine.id === selectedStateMachineId)) {
+      setSelectedStateMachineId(selectedStateMachine.id);
+    }
+  }, [pageStateMachines, selectedStateMachine, selectedStateMachineId]);
+
+  useEffect(() => {
     setStartMs(0);
-    setEndMs(clipDurationMs);
+    setEndMs(selectedDurationMs);
     setLastResult(null);
     setErrorMessage(null);
-  }, [selectedClip?.id, clipDurationMs]);
+  }, [exportTarget, selectedClip?.id, selectedStateMachine?.id, selectedDurationMs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,11 +171,22 @@ export function MotionExportModal({
     canvas.width = Math.max(2, Math.round(dims.width * scale));
     canvas.height = Math.max(2, Math.round(dims.height * scale));
 
-    renderAnimatedFrameToCanvas(project, activePage, selectedClip, startMs, canvas, {
+    const frameOptions = {
       transparentBackground: formatSpec.supportsAlpha && transparentBackground,
       breakpoint,
       fitMode,
-    })
+    };
+    const previewTask = exportTarget === 'state-machine' && selectedStateMachine
+      ? renderStateMachineFrameToCanvas(
+          project,
+          activePage,
+          createStateMachineRasterExportSession(selectedStateMachine),
+          startMs,
+          canvas,
+          frameOptions,
+        )
+      : renderAnimatedFrameToCanvas(project, activePage, selectedClip, startMs, canvas, frameOptions);
+    previewTask
       .then(() => {
         if (!cancelled) {
           setPreviewUrl(canvas.toDataURL('image/png'));
@@ -166,6 +204,8 @@ export function MotionExportModal({
     project,
     activePage,
     selectedClip,
+    selectedStateMachine,
+    exportTarget,
     startMs,
     resolution,
     format,
@@ -180,8 +220,8 @@ export function MotionExportModal({
     [activePage.document.width, activePage.document.height, resolution, format],
   );
 
-  const safeStartMs = Math.max(0, Math.min(startMs, clipDurationMs));
-  const safeEndMs = Math.max(safeStartMs, Math.min(endMs, Math.max(clipDurationMs, safeStartMs + 100)));
+  const safeStartMs = Math.max(0, Math.min(startMs, selectedDurationMs));
+  const safeEndMs = Math.max(safeStartMs, Math.min(endMs, Math.max(selectedDurationMs, safeStartMs + 100)));
   const effectivePasses = format === 'gif' ? 1 : Math.max(1, loopCount);
   const frameCount = useMemo(
     () => (formatSpec.supportsFps ? buildFrameSchedule(safeStartMs, safeEndMs, fps, effectivePasses).length : 1),
@@ -190,6 +230,7 @@ export function MotionExportModal({
 
   const handleSelectFormat = (nextFormat: MotionExportFormatId) => {
     if (isExporting) return;
+    if (exportTarget === 'state-machine' && !STATE_MACHINE_RASTER_FORMATS.includes(nextFormat)) return;
     setFormat(nextFormat);
     setLastResult(null);
     setErrorMessage(null);
@@ -239,7 +280,11 @@ export function MotionExportModal({
     abortRef.current = controller;
 
     try {
-      const result = await exportMotionAnimation(project, activePage, selectedClip, {
+      const result = await exportMotionAnimation(
+        project,
+        activePage,
+        exportTarget === 'state-machine' ? null : selectedClip,
+        {
         format,
         resolution,
         fps,
@@ -248,6 +293,9 @@ export function MotionExportModal({
         endMs: safeEndMs,
         loopCount: format === 'gif' ? loopCount : Math.max(1, loopCount),
         transparentBackground: formatSpec.supportsAlpha && transparentBackground,
+        ...(exportTarget === 'state-machine' && selectedStateMachine
+          ? { stateMachine: selectedStateMachine }
+          : {}),
         breakpoint,
         fitMode,
         signal: controller.signal,
@@ -257,7 +305,8 @@ export function MotionExportModal({
             setPreviewUrl(prog.previewDataUrl);
           }
         },
-      });
+      },
+      );
       setLastResult(result);
       triggerMotionBlobDownload(result.blob, result.filename);
       onNotice?.(`Exported ${result.filename} (${result.codecLabel} · ${formatFileSize(result.sizeBytes)}).`);
@@ -299,7 +348,9 @@ export function MotionExportModal({
             <span class="mex-badge">EXPORT</span>
             <h2 class="mex-title">Export Animation &amp; Video</h2>
             <span class="mex-subtitle">
-              {selectedClip ? `${selectedClip.name} · ${activePage.name}` : activePage.name}
+              {exportTarget === 'state-machine' && selectedStateMachine
+                ? `${selectedStateMachine.name} · ${activePage.name}`
+                : selectedClip ? `${selectedClip.name} · ${activePage.name}` : activePage.name}
             </span>
           </div>
           <button
@@ -328,7 +379,7 @@ export function MotionExportModal({
                     aria-checked={isActive}
                     data-format={item.id}
                     class={`mex-format-card${isActive ? ' is-active' : ''}`}
-                    disabled={isExporting}
+                    disabled={isExporting || (exportTarget === 'state-machine' && !STATE_MACHINE_RASTER_FORMATS.includes(item.id))}
                     onClick={() => handleSelectFormat(item.id)}
                   >
                     <div class="mex-format-card-top">
@@ -372,6 +423,32 @@ export function MotionExportModal({
 
           {/* RIGHT: Clip, Resolution, FPS, Quality, Range & Alpha Controls */}
           <div class="mex-right-col">
+            {pageStateMachines.length > 0 && (
+              <label class="mex-field">
+                <span class="mex-field-label">Export Target</span>
+                <select
+                  class="mex-select"
+                  aria-label="Animation export target"
+                  data-testid="motion-export-target"
+                  value={exportTarget}
+                  disabled={isExporting}
+                  onChange={(event) => {
+                    const nextTarget = event.currentTarget.value as 'clip' | 'state-machine';
+                    setExportTarget(nextTarget);
+                    if (nextTarget === 'state-machine' && !STATE_MACHINE_RASTER_FORMATS.includes(format)) {
+                      setFormat('mp4');
+                    }
+                    setLastResult(null);
+                    setErrorMessage(null);
+                  }}
+                >
+                  <option value="clip">Animation Clip</option>
+                  <option value="state-machine">Page State Machine</option>
+                </select>
+              </label>
+            )}
+
+            {exportTarget === 'clip' ? (
             <label class="mex-field">
               <span class="mex-field-label">Animation Clip</span>
               <select
@@ -392,6 +469,28 @@ export function MotionExportModal({
                 )}
               </select>
             </label>
+            ) : (
+              <>
+                <label class="mex-field">
+                  <span class="mex-field-label">Page State Machine</span>
+                  <select
+                    class="mex-select"
+                    aria-label="Page State Machine to export"
+                    data-testid="motion-export-state-machine"
+                    value={selectedStateMachine?.id ?? ''}
+                    disabled={isExporting || pageStateMachines.length === 0}
+                    onChange={(event) => setSelectedStateMachineId(event.currentTarget.value)}
+                  >
+                    {pageStateMachines.map((machine) => (
+                      <option key={machine.id} value={machine.id}>{machine.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <div class="mex-format-desc" role="note" data-testid="motion-export-state-machine-note">
+                  Raster export runs this Page State Machine through FOLIO's native evaluator. Saved Boolean/Number defaults are used; interactive trigger scripts and Component-scoped machines are not included yet.
+                </div>
+              </>
+            )}
 
             {formatSpec.supportsResolution && (
               <div class="mex-row-2">
@@ -620,6 +719,7 @@ export function MotionExportModal({
         <footer class="mex-footer">
           <span class="mex-footer-hint">
             100% client-side native encoding · Preserves Modern Effects, Alpha &amp; Custom Easing Curves
+            {exportTarget === 'state-machine' ? ' · Page State Machine raster export' : ''}
           </span>
           <div class="mex-footer-actions">
             {isExporting ? (
