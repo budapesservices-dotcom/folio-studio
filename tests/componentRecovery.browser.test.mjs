@@ -994,7 +994,7 @@ describe('Component Canvas deletion and recovery — actual App / Chromium / Ind
           'document.querySelector(".toast")?.textContent.includes("Another Folio tab saved newer project data")===true',
           'Tab A receives the cross-tab project commit notification',
         );
-        await clickDialogAction(tabA, 'Cancel');
+        await clickDialogAction(tabA, 'Cancel and keep both');
         await waitForApp(
           tabA,
           'document.querySelector(".component-deletion-dialog")!==null',
