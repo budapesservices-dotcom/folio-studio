@@ -845,10 +845,11 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     preview.hoverEnter(fx.rectAId);
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#8B5CF6');
     expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('scale(1.2)');
+    expect(preview.elements.get(fx.cardBId)?.style.transformOrigin).toBe('0% 0%');
     preview.hoverLeave(fx.rectAId);
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#334155');
     expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('');
-    expect(preview.elements.get(fx.cardBId)?.style.transformOrigin).toBe(originalTransformOrigin);
+    expect(preview.elements.get(fx.cardBId)?.style.transformOrigin).toBe('100% 100%');
     preview.hoverEnter(fx.rectAId);
     expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#334155');
     expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('');
@@ -859,10 +860,11 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     reactHarness.hoverEnter(fx.rectAId);
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#8B5CF6');
     expect(reactHarness.getStyle(fx.cardBId).transform).toBe('scale(1.2)');
+    expect(reactHarness.getStyle(fx.cardBId).transformOrigin).toBe('0% 0%');
     reactHarness.hoverLeave(fx.rectAId);
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#334155');
     expect(reactHarness.getStyle(fx.cardBId).transform ?? '').toBe('');
-    expect(reactHarness.getStyle(fx.cardBId).transformOrigin).toBe(originalTransformOrigin);
+    expect(reactHarness.getStyle(fx.cardBId).transformOrigin).toBe('100% 100%');
     reactHarness.hoverEnter(fx.rectAId);
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#334155');
     expect(reactHarness.getStyle(fx.cardBId).transform ?? '').toBe('');

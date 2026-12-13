@@ -7,6 +7,7 @@ import {
 import { hasActiveTrimPath } from '../../core/document/pathStudio';
 import { getActivePage } from '../../core/document/project';
 import { getProjectDesignTokens } from '../../core/document/tokens';
+import { toCssTransformOrigin } from '../../core/transform';
 import type {
   DesignNode,
   DesignTokenCollection,
@@ -434,6 +435,7 @@ function buildPageReactFile(
           || instanceDynamicVisible
           || instanceDynamicOpacity
           || instanceDynamicTransform
+          || Boolean(node.transformOrigin)
           || instanceDynamicDisabled
           || instanceDynamicTransition;
 
@@ -473,6 +475,9 @@ function buildPageReactFile(
             );
           }
           const wrapperStyles: string[] = [];
+          if (node.transformOrigin) {
+            wrapperStyles.push(`transformOrigin: ${escapeTsString(toCssTransformOrigin(node.transformOrigin))}`);
+          }
           if (instanceDynamicVisible) {
             wrapperStyles.push(
               `...(logicOverrides[${escapeTsString(node.id)}]?.visible === false ? { display: "none" } : logicOverrides[${escapeTsString(node.id)}]?.visible === true ? { display: "block" } : {})`,
@@ -486,6 +491,9 @@ function buildPageReactFile(
           if (instanceDynamicTransform) {
             wrapperStyles.push(
               `...(logicOverrides[${escapeTsString(node.id)}]?.transform ? { transform: logicOverrides[${escapeTsString(node.id)}]?.transform } : {})`,
+            );
+            wrapperStyles.push(
+              `...(logicOverrides[${escapeTsString(node.id)}]?.transformOrigin ? { transformOrigin: logicOverrides[${escapeTsString(node.id)}]?.transformOrigin } : {})`,
             );
           }
           if (instanceDynamicTransform || instanceDynamicOpacity) {
@@ -603,6 +611,9 @@ function buildPageReactFile(
     }
 
     const logicStyleParts: string[] = [];
+    if (node.transformOrigin) {
+      logicStyleParts.push(`transformOrigin: ${escapeTsString(toCssTransformOrigin(node.transformOrigin))}`);
+    }
     if (logicPlan.hasDynamicVisible(node.id)) {
       const shownDisplay = isAutoLayoutContainerNode(node)
         ? node.layout.mode === 'flex'
@@ -629,6 +640,9 @@ function buildPageReactFile(
     if (logicPlan.hasDynamicTransform(node.id)) {
       logicStyleParts.push(
         `...(logicOverrides[${escapeTsString(node.id)}]?.transform ? { transform: logicOverrides[${escapeTsString(node.id)}]?.transform } : {})`,
+      );
+      logicStyleParts.push(
+        `...(logicOverrides[${escapeTsString(node.id)}]?.transformOrigin ? { transformOrigin: logicOverrides[${escapeTsString(node.id)}]?.transformOrigin } : {})`,
       );
     }
     if (logicPlan.hasDynamicImage(node.id) && node.type !== 'image') {
