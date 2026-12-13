@@ -9,7 +9,11 @@ import type {
 } from '../../core/document/types';
 import { getEffectiveLayerStates, getLayerRenderOrder, type EffectiveLayerState } from '../../core/document/layers';
 import {
+  applyMatrixToPoint,
+  compensateLocalTransformForOriginSwitch,
   normalizeReferenceOrigin,
+  REFERENCE_ORIGIN_LIST,
+  resolveOriginPointInBox,
   toCssTransformOrigin,
   type ReferenceOrigin,
 } from '../../core/transform';
@@ -33,6 +37,7 @@ import {
   type TransformVisualValues,
 } from '../../engines/prototype';
 import {
+  buildNodeLogicPreviewMatrix,
   computeTransformPreviewOverlayGeometry,
   hitTestTransformPreviewTarget,
   solveTransformPreviewRotateDrag,
@@ -58,7 +63,8 @@ export interface NodeLogicTransformPreviewProps {
 type PreviewDragMode =
   | { readonly kind: 'move' }
   | { readonly kind: 'scale'; readonly handle: TransformPreviewScaleHandle }
-  | { readonly kind: 'rotate' };
+  | { readonly kind: 'rotate' }
+  | { readonly kind: 'origin' };
 
 interface DragSession {
   pointerId: number;
@@ -217,6 +223,8 @@ export function NodeLogicTransformPreview({
   const draftCssRef = useRef<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [draftCss, setDraftCss] = useState<string | null>(null);
+  const [draftOrigin, setDraftOrigin] = useState<ReferenceOrigin | null>(null);
+  const draftOriginRef = useRef<ReferenceOrigin | null>(null);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [invZoom, setInvZoom] = useState(1);
 
@@ -321,8 +329,8 @@ export function NodeLogicTransformPreview({
   );
 
   const effectiveOrigin: ReferenceOrigin = useMemo(
-    () => normalizeReferenceOrigin(rawOrigin ?? targetNode?.transformOrigin, 'center'),
-    [rawOrigin, targetNode?.transformOrigin],
+    () => normalizeReferenceOrigin(draftOrigin ?? rawOrigin ?? targetNode?.transformOrigin, 'center'),
+    [draftOrigin, rawOrigin, targetNode?.transformOrigin],
   );
 
   const previewOverrides = useMemo<Readonly<Record<string, PrototypeNodeOverride>> | undefined>(() => {
@@ -388,6 +396,10 @@ export function NodeLogicTransformPreview({
     // Check if the user grabbed a direct Scale/Resize or Rotate handle via data attributes
     const rawEl = event.target as Element | null;
     const scaleHandleAttr = rawEl?.getAttribute?.('data-nl-scale-handle') as TransformPreviewScaleHandle | null;
+    if (targetNode && rawEl?.closest?.('[data-nl-origin-handle="true"]')) {
+      startHandleDrag(event, { kind: 'origin' }, targetNode);
+      return;
+    }
     if (targetNode && scaleHandleAttr) {
       startHandleDrag(event, { kind: 'scale', handle: scaleHandleAttr }, targetNode);
       return;
@@ -430,6 +442,60 @@ export function NodeLogicTransformPreview({
       document.height,
     );
     setInvZoom(current.unitsPerPixel);
+
+    if (session.mode.kind === 'origin') {
+      let nearestOrigin = session.origin;
+      let nearestDistance = Number.POSITIVE_INFINITY;
+      for (const candidate of REFERENCE_ORIGIN_LIST) {
+        const candidateMatrix = buildNodeLogicPreviewMatrix(session.targetNode, session.startValues, candidate);
+        const candidatePoint = applyMatrixToPoint(
+          candidateMatrix,
+          resolveOriginPointInBox(session.targetNode, candidate),
+        );
+        const dx = current.x - candidatePoint.x;
+        const dy = current.y - candidatePoint.y;
+        const distance = dx * dx + dy * dy;
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestOrigin = candidate;
+        }
+      }
+      if (nearestOrigin !== draftOriginRef.current) {
+        const compensated = compensateLocalTransformForOriginSwitch({
+          bounds: {
+            x: session.targetNode.x,
+            y: session.targetNode.y,
+            width: session.targetNode.width,
+            height: session.targetNode.height,
+          },
+          translateX: session.startValues.translateX,
+          translateY: session.startValues.translateY,
+          rotationDeg: session.startValues.rotate,
+          scaleX: session.startValues.scaleX,
+          scaleY: session.startValues.uniformScale ? session.startValues.scaleX : session.startValues.scaleY,
+          fromOrigin: session.origin,
+          toOrigin: nearestOrigin,
+        });
+        const hasTransform =
+          Math.abs(session.startValues.translateX) > 1e-4 ||
+          Math.abs(session.startValues.translateY) > 1e-4 ||
+          Math.abs(session.startValues.rotate) > 1e-4 ||
+          Math.abs(session.startValues.scaleX - 1) > 1e-4 ||
+          Math.abs(session.startValues.scaleY - 1) > 1e-4;
+        const nextCss = hasTransform
+          ? serializeVisualTransformToCss({
+              ...session.startValues,
+              translateX: compensated.translateX,
+              translateY: compensated.translateY,
+            })
+          : null;
+        draftOriginRef.current = nearestOrigin;
+        setDraftOrigin(nearestOrigin);
+        draftCssRef.current = nextCss;
+        setDraftCss(nextCss);
+      }
+      return;
+    }
 
     if (session.mode.kind === 'scale') {
       const nextValues = solveTransformPreviewScaleDrag({
@@ -511,11 +577,14 @@ export function NodeLogicTransformPreview({
     }
 
     const committedCss = draftCssRef.current ?? draftCss;
+    const committedOrigin = draftOriginRef.current;
     draftCssRef.current = null;
-    if (commit && committedCss !== null) {
-      commitTransformPreviewPatch(session.targetNode.id, committedCss);
+    draftOriginRef.current = null;
+    if (commit && (committedCss !== null || committedOrigin !== null)) {
+      commitTransformPreviewPatch(session.targetNode.id, committedCss, committedOrigin);
     }
     setDraftCss(null);
+    setDraftOrigin(null);
   };
 
   const docWidth = Math.max(1, document.width);
@@ -668,9 +737,21 @@ export function NodeLogicTransformPreview({
               {/* Reference Origin crosshair pin */}
               <g
                 class="nl-transform-origin-pin"
-                pointer-events="none"
+                pointer-events="all"
+                style={{ cursor: 'grab' }}
+                data-nl-origin-handle="true"
                 data-testid="nl-transform-origin-pin"
               >
+                <circle
+                  cx={overlayGeom.transformedOriginPoint.x}
+                  cy={overlayGeom.transformedOriginPoint.y}
+                  r={Math.max(9, 12 * invZoom)}
+                  fill="transparent"
+                  stroke="none"
+                  pointer-events="all"
+                  data-nl-origin-handle="true"
+                  data-testid="nl-transform-origin-hit-target"
+                />
                 <circle
                   cx={overlayGeom.transformedOriginPoint.x}
                   cy={overlayGeom.transformedOriginPoint.y}
