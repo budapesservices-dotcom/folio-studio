@@ -37,6 +37,7 @@ import {
 import { easingToCubicBezier } from './easing';
 import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
+import { getDefaultNodePropertyValue } from './evaluator/properties';
 
 const SUPPORTED_DOM_TRACK_PROPERTIES = new Set<AnimationTrack['property']>([
   'x',
@@ -89,6 +90,12 @@ export interface CompiledStateMachineBaseNode {
   readonly fill?: string;
   readonly stroke?: string;
   readonly strokeWidth?: number;
+  readonly layerBlur?: number;
+  readonly backdropBlur?: number;
+  readonly brightness?: number;
+  readonly contrast?: number;
+  readonly saturate?: number;
+  readonly grayscale?: number;
   readonly isText?: boolean;
   readonly isPath?: boolean;
 }
@@ -190,7 +197,7 @@ export interface CompiledStateMachinePayload {
     readonly blendMode?: StateBlendMode;
     readonly boneMask?: Readonly<Record<string, readonly string[]>>;
   };
-  readonly layerGroupKey?: string;
+  readonly layerGroupKey: string;
   readonly defaultStateId: string;
   readonly exitBehavior: StateExitBehavior;
   readonly parameters: readonly CompiledStateMachineParameter[];
@@ -269,6 +276,12 @@ function extractBaseNodeInfo(node: DesignNode): CompiledStateMachineBaseNode {
     ...(fill !== undefined ? { fill } : {}),
     ...(stroke !== undefined ? { stroke } : {}),
     ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+    layerBlur: getDefaultNodePropertyValue(node, 'layerBlur') as number,
+    backdropBlur: getDefaultNodePropertyValue(node, 'backdropBlur') as number,
+    brightness: getDefaultNodePropertyValue(node, 'brightness') as number,
+    contrast: getDefaultNodePropertyValue(node, 'contrast') as number,
+    saturate: getDefaultNodePropertyValue(node, 'saturate') as number,
+    grayscale: getDefaultNodePropertyValue(node, 'grayscale') as number,
     ...(isText ? { isText: true } : {}),
     ...(isPath ? { isPath: true } : {}),
   };
@@ -451,9 +464,9 @@ function compileSingleMachinePayload(args: {
               ? { boneMask: Object.fromEntries(Object.entries(machine.layer.boneMask).map(([rigId, boneIds]) => [rigId, [...boneIds]])) }
               : {}),
           },
-          layerGroupKey: scopeKind === "page" ? `page:${machine.pageId}` : `instance:${instanceId ?? ""}`,
         }
       : {}),
+    layerGroupKey: scopeKind === 'page' ? `page:${machine.pageId}` : `instance:${instanceId ?? ''}`,
     defaultStateId: validDefaultStateId,
     exitBehavior: machine.exitBehavior ?? 'hold-last-pose',
     parameters: machine.parameters.map((p) => ({
@@ -649,8 +662,12 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16), hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1];`,
     `${indent}    }`,
     `${indent}  }`,
-    `${indent}  ${v} m = /^rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d*(?:\\.\\d+)?))?\\s*\\)$/i.exec(s);`,
-    `${indent}  if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];`,
+    `${indent}  ${v} m = /^rgba?\\(\\s*([+-]?(?:\\d*\\.)?\\d+)(%)?\\s*(?:,\\s*|\\s+)([+-]?(?:\\d*\\.)?\\d+)(%)?\\s*(?:,\\s*|\\s+)([+-]?(?:\\d*\\.)?\\d+)(%)?(?:\\s*(?:,|\\/)\\s*([+-]?(?:\\d*\\.)?\\d+)(%)?)?\\s*\\)$/i.exec(s);`,
+    `${indent}  if (m) {`,
+    `${indent}    ${v} channel = function (value, percent) { return Math.max(0, Math.min(255, Number(value) * (percent ? 2.55 : 1))); };`,
+    `${indent}    ${v} alpha = m[7] !== undefined ? Number(m[7]) / (m[8] ? 100 : 1) : 1;`,
+    `${indent}    return [channel(m[1], m[2]), channel(m[3], m[4]), channel(m[5], m[6]), Math.max(0, Math.min(1, alpha))];`,
+    `${indent}  }`,
     `${indent}  return null;`,
     `${indent}}`,
     `${indent}function lerpColor(a${anyT}, b${anyT}, t${numT})${strT} {`,
@@ -859,8 +876,12 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (prop === "fill") return base.fill != null ? base.fill : "transparent";`,
     `${indent}  if (prop === "stroke") return base.stroke != null ? base.stroke : "transparent";`,
     `${indent}  if (prop === "strokeWidth") return base.strokeWidth != null ? base.strokeWidth : 0;`,
-    `${indent}  if (prop === "layerBlur" || prop === "backdropBlur" || prop === "grayscale") return 0;`,
-    `${indent}  if (prop === "brightness" || prop === "contrast" || prop === "saturate") return 100;`,
+    `${indent}  if (prop === "layerBlur") return base.layerBlur != null ? base.layerBlur : 0;`,
+    `${indent}  if (prop === "backdropBlur") return base.backdropBlur != null ? base.backdropBlur : 0;`,
+    `${indent}  if (prop === "grayscale") return base.grayscale != null ? base.grayscale : 0;`,
+    `${indent}  if (prop === "brightness") return base.brightness != null ? base.brightness : 100;`,
+    `${indent}  if (prop === "contrast") return base.contrast != null ? base.contrast : 100;`,
+    `${indent}  if (prop === "saturate") return base.saturate != null ? base.saturate : 100;`,
     `${indent}  return undefined;`,
     `${indent}}`,
     `${indent}function blendPoses(machine${anyT}, poseA${anyT}, poseB${anyT}, alpha${numT})${anyT} {`,
@@ -1332,12 +1353,18 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    }`,
     `${indent}    if (p.layerBlur !== undefined || p.brightness !== undefined || p.contrast !== undefined || p.saturate !== undefined || p.grayscale !== undefined) {`,
     `${indent}      ${v} fParts${isTs ? ': string[]' : ''} = [];`,
-    `${indent}      if (p.layerBlur !== undefined) fParts.push("blur(" + Math.max(0, Math.round(p.layerBlur * 100) / 100) + "px)");`,
-    `${indent}      if (p.brightness !== undefined) fParts.push("brightness(" + Math.max(0, Math.round(((additive ? 100 : 0) + p.brightness) * 100) / 100) + "%)");`,
-    `${indent}      if (p.contrast !== undefined) fParts.push("contrast(" + Math.max(0, Math.round(((additive ? 100 : 0) + p.contrast) * 100) / 100) + "%)");`,
-    `${indent}      if (p.saturate !== undefined) fParts.push("saturate(" + Math.max(0, Math.round(((additive ? 100 : 0) + p.saturate) * 100) / 100) + "%)");`,
-    `${indent}      if (p.grayscale !== undefined) fParts.push("grayscale(" + Math.max(0, Math.round(p.grayscale * 100) / 100) + "%)");`,
+    `${indent}      ${v} blurValue = p.layerBlur !== undefined ? p.layerBlur : (base ? base.layerBlur : undefined);`,
+    `${indent}      if (typeof blurValue === "number" && (p.layerBlur !== undefined || blurValue > 0)) fParts.push("blur(" + Math.max(0, Math.round(blurValue * 100) / 100) + "px)");`,
+    `${indent}      ${v} brightnessValue = p.brightness !== undefined ? p.brightness : (base ? base.brightness : undefined);`,
+    `${indent}      if (typeof brightnessValue === "number" && (p.brightness !== undefined || brightnessValue !== 100)) fParts.push("brightness(" + Math.max(0, Math.round(brightnessValue * 100) / 100) + "%)");`,
+    `${indent}      ${v} contrastValue = p.contrast !== undefined ? p.contrast : (base ? base.contrast : undefined);`,
+    `${indent}      if (typeof contrastValue === "number" && (p.contrast !== undefined || contrastValue !== 100)) fParts.push("contrast(" + Math.max(0, Math.round(contrastValue * 100) / 100) + "%)");`,
+    `${indent}      ${v} saturateValue = p.saturate !== undefined ? p.saturate : (base ? base.saturate : undefined);`,
+    `${indent}      if (typeof saturateValue === "number" && (p.saturate !== undefined || saturateValue !== 100)) fParts.push("saturate(" + Math.max(0, Math.round(saturateValue * 100) / 100) + "%)");`,
+    `${indent}      ${v} grayscaleValue = p.grayscale !== undefined ? p.grayscale : (base ? base.grayscale : undefined);`,
+    `${indent}      if (typeof grayscaleValue === "number" && (p.grayscale !== undefined || grayscaleValue > 0)) fParts.push("grayscale(" + Math.max(0, Math.round(grayscaleValue * 100) / 100) + "%)");`,
     `${indent}      el.style.filter = fParts.join(" ");`,
+    `${indent}    }`,
     `${indent}    }`,
     `${indent}    if (p.backdropBlur !== undefined) {`,
     `${indent}      el.style.backdropFilter = "blur(" + Math.max(0, Math.round(p.backdropBlur * 100) / 100) + "px)";`,

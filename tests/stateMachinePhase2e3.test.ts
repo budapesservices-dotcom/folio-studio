@@ -571,7 +571,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
           id: 'tr-layer-overlay-fill',
           targetNodeId: heroBoxId,
           property: 'fill',
-          keyframes: [{ id: 'kf-layer-overlay-fill', timeMs: 0, value: '#FF0000', easing: 'linear' }],
+          keyframes: [{ id: 'kf-layer-overlay-fill', timeMs: 0, value: 'rgb(100% 0% 0% / 100%)', easing: 'linear' }],
         },
         {
           id: 'tr-layer-overlay-stroke',
@@ -661,6 +661,73 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(dom.elements.get(heroBoxId)?.style.opacity).toBe('0.6');
     expect(dom.elements.get(heroBoxId)?.style.backgroundColor).toBe('rgb(146,50,118)');
     expect(dom.elements.get(heroBoxId)?.style.borderColor).toBe('rgba(128,128,128,0.75)');
+  });
+
+  it('coordinates multiple Page State Machines even when neither declares an explicit layer', () => {
+    const { project, heroBoxId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const now = '2026-12-13T00:00:00.000Z';
+    const makeXClip = (id: string, value: number): AnimationClip => ({
+      id,
+      name: id,
+      pageId: page.id,
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+      createdAt: now,
+      updatedAt: now,
+      tracks: [{
+        id: `track-${id}`,
+        targetNodeId: heroBoxId,
+        property: 'x',
+        keyframes: [{ id: `keyframe-${id}`, timeMs: 0, value, easing: 'linear' }],
+      }],
+    });
+    const overrideClip = makeXClip('clip-layerless-override', 200);
+    const additiveClip = makeXClip('clip-layerless-additive', 120);
+    const makeMachine = (
+      id: string,
+      clipId: string,
+      blendMode: 'override' | 'additive',
+    ): AnimationStateMachine => ({
+      id,
+      name: id,
+      schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+      pageId: page.id,
+      enabled: true,
+      defaultStateId: `${id}-state`,
+      parameters: [],
+      states: [{
+        id: `${id}-state`,
+        name: id,
+        clipId,
+        playbackMode: 'hold',
+        speed: 1,
+        blendMode,
+      }],
+      transitions: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    const layeredProject: FolioProject = {
+      ...project,
+      animations: [overrideClip, additiveClip],
+      stateMachines: [
+        makeMachine('sm-layerless-override', overrideClip.id, 'override'),
+        makeMachine('sm-layerless-additive', additiveClip.id, 'additive'),
+      ],
+    };
+
+    const payload = compilePageStateMachinesPayload(layeredProject, page);
+    expect(payload).toHaveLength(2);
+    expect(payload.every((machine) => machine.layer === undefined)).toBe(true);
+    expect(payload.every((machine) => machine.layerGroupKey === `page:${page.id}`)).toBe(true);
+
+    const script = buildLivePreviewStateMachineScript(layeredProject, page);
+    expect(script).toBeTruthy();
+    const dom = runScriptInMockDom(script!, [heroBoxId]);
+    // Base X=100, override X=200, then additive clip contributes +20 => final X=220.
+    expect(dom.elements.get(heroBoxId)?.style.transform).toBe('translate(120px, 0px)');
   });
 
   it('emits State Machine runtime in Live Preview HTML and React TSX only when enabled', () => {

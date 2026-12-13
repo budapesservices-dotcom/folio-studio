@@ -1,6 +1,7 @@
 import type {
   AnimationClip,
   AnimationKeyframe,
+  AnimatableProperty,
   AnimationTrack,
   DesignNode,
   MotionPathBinding,
@@ -15,6 +16,7 @@ import {
   type PreparedMorphPair,
 } from '../../core/document/pathMorph';
 import { interpolateColor } from './colorInterpolation';
+import { getDefaultNodePropertyValue } from './evaluator/properties';
 import {
   MOTION_SOURCE_DEFAULT_PRIORITY,
   type MotionPoseLayer,
@@ -435,24 +437,8 @@ export interface ComposeMotionPoseLayersOptions {
 
 function getBaseNumericPoseValue(node: DesignNode | undefined, key: NumericPoseKey): number | undefined {
   if (!node) return undefined;
-  switch (key) {
-    case 'x':
-      return node.x;
-    case 'y':
-      return node.y;
-    case 'width':
-      return node.width;
-    case 'height':
-      return node.height;
-    case 'rotation':
-      return node.rotation || 0;
-    case 'opacity':
-      return node.opacity;
-    case 'scale':
-      return 1;
-    default:
-      return undefined;
-  }
+  const value = getDefaultNodePropertyValue(node, key as AnimatableProperty);
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 function getBaseColorPoseValue(
