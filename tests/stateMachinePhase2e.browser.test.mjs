@@ -538,7 +538,8 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           if (!input) throw new Error('Selected Blend Number input not found in Live Play.');
           const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
           setter.call(input, '50');
-          input.dispatchEvent(new Event('change', { bubbles: true }));
+          // The Live Preview Number control publishes parameters from its onInput handler.
+          input.dispatchEvent(new Event('input', { bubbles: true }));
         })()`);
         await waitForApp(
           browser,
