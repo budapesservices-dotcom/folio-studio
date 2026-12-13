@@ -1,11 +1,19 @@
 import { getWindowZIndex, type WorkspaceStackTarget } from '../windowManager';
 
+/** True only while Node Logic owns the foreground workspace chrome. */
+export function isNodeLogicWorkspaceActive(
+  nodeLogicVisible: boolean,
+  activeWindowId: WorkspaceStackTarget,
+): boolean {
+  return nodeLogicVisible && activeWindowId === 'node-logic';
+}
+
 /** The global canvas Tool Rail has no tools in Node Logic; its workspace has a dedicated palette. */
 export function shouldShowGlobalToolRail(
   nodeLogicVisible: boolean,
   activeWindowId: WorkspaceStackTarget,
 ): boolean {
-  return !(nodeLogicVisible && activeWindowId === 'node-logic');
+  return !isNodeLogicWorkspaceActive(nodeLogicVisible, activeWindowId);
 }
 
 export interface WorkspaceWindowVisibilityInput {
