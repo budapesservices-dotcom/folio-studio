@@ -1,7 +1,7 @@
 import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useStudioPortalContainer } from '../../shared/ui/portalHost';
-import type { AnimationClip, AnimationStateMachine, BreakpointId, FolioPage, FolioProject } from '../../core/document/types';
+import type { AnimationClip, BreakpointId, FolioPage, FolioProject } from '../../core/document/types';
 import { getEffectivePageAnimationDurationMs } from '../../engines/animation/svgExport';
 import {
   MOTION_EXPORT_FORMATS,
@@ -115,10 +115,14 @@ export function MotionExportModal({
   );
 
   useEffect(() => {
-    if (selectedStateMachine && !pageStateMachines.some((machine) => machine.id === selectedStateMachineId)) {
-      setSelectedStateMachineId(selectedStateMachine.id);
+    if (pageStateMachines.length === 0) {
+      if (exportTarget === 'state-machine') setExportTarget('clip');
+      return;
     }
-  }, [pageStateMachines, selectedStateMachine, selectedStateMachineId]);
+    if (!pageStateMachines.some((machine) => machine.id === selectedStateMachineId)) {
+      setSelectedStateMachineId(pageStateMachines[0].id);
+    }
+  }, [pageStateMachines, exportTarget, selectedStateMachineId]);
 
   useEffect(() => {
     setStartMs(0);
@@ -273,6 +277,10 @@ export function MotionExportModal({
 
   const handleStartExport = async () => {
     if (isExporting) return;
+    if (exportTarget === 'state-machine' && !selectedStateMachine) {
+      setErrorMessage('Select an available Page State Machine before exporting.');
+      return;
+    }
     setIsExporting(true);
     setErrorMessage(null);
     setLastResult(null);
