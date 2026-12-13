@@ -111,7 +111,7 @@ function readTransformOrigin(
   effectiveAst: DesignNode | undefined,
   astNode: DesignNode,
 ): string | null {
-  return override?.transformOrigin ?? effectiveAst?.transformOrigin ?? astNode.transformOrigin ?? null;
+  return override?.transformOrigin ?? astNode.transformOrigin ?? effectiveAst?.transformOrigin ?? null;
 }
 
 export interface SetLayerActionEnv {
