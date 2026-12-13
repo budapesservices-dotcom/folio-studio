@@ -1,4 +1,5 @@
 import type { LogicRuntimeFeatureFlags } from '../codegen/reactLogicUsageAnalyzer';
+import { SOURCE_ELEMENT_EVENT_PORT_TO_KIND } from './catalog';
 import { emitSafeRegexTestLines } from './codegenHelpers';
 
 export interface ReactLogicRunTriggerHelpersOptions {
@@ -289,7 +290,17 @@ export function emitReactLogicRunTriggerHelpersLines(
         branches.push('((triggerKind === "key-down" || triggerKind === "key-up") && n.type === "event.on-key-press" && String(n.data.direction ?? "down") === (triggerKind === "key-up" ? "up" : "down") && matchKeyCombo(extraPayload, n.data.keyCombo)) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, ig.graph.instanceId), initPayload: extraPayload });');
       }
       if (usedNodeTypes.has('source.element')) {
-        branches.push('(n.type === "source.element" && n.data.targetNodeId === targetNodeId) {\n          if (triggerKind === "click") queue.push({ ig, nodeId: n.id, outPortId: "onClick", ctx: createCtx("click", targetNodeId) });\n          else if (triggerKind === "hover-enter") queue.push({ ig, nodeId: n.id, outPortId: "onHover", ctx: createCtx("hover-enter", targetNodeId) });\n        }');
+        const initialPayload = flags.usesExtraPayloadParam
+          ? ', initPayload: { targetLayerId: targetNodeId, ...(extraPayload ?? {}) }'
+          : ', initPayload: { targetLayerId: targetNodeId }';
+        const sourceElementRoutes = Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)
+          .filter(([, eventKind]) => usedTriggerKinds.has(eventKind))
+          .map(([portId, eventKind]) =>
+            `triggerKind === "${eventKind}" ? queue.push({ ig, nodeId: n.id, outPortId: "${portId}", ctx: createCtx("${eventKind}", targetNodeId)${initialPayload} }) : undefined`,
+          );
+        if (sourceElementRoutes.length > 0) {
+          branches.push(`(n.type === "source.element" && n.data.targetNodeId === targetNodeId) {\n          ${sourceElementRoutes.join(';\n          else ')};\n        }`);
+        }
       }
       if (usedNodeTypes.has('source.component')) {
         branches.push('(n.type === "source.component" && (typeof n.data.targetNodeId === "string" && n.data.targetNodeId ? n.data.targetNodeId === targetNodeId : (targetCompId && n.data.componentId === targetCompId))) {\n          if (triggerKind === "click") queue.push({ ig, nodeId: n.id, outPortId: "onClick", ctx: createCtx("click", targetNodeId) });\n          else if (triggerKind === "hover-enter") queue.push({ ig, nodeId: n.id, outPortId: "onHover", ctx: createCtx("hover-enter", targetNodeId) });\n        }');
