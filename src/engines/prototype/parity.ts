@@ -215,6 +215,7 @@ export interface CompiledRuntimeNodeMeta {
   readonly text?: string;
   readonly fill?: string;
   readonly opacity?: number;
+  readonly transformOrigin?: string;
   readonly componentId?: string;
   readonly instanceId?: string;
   readonly animationIds?: readonly string[];
@@ -462,6 +463,7 @@ export function compilePageLogicRuntimeConfig(
       ...(node.type === 'text' ? { text: node.text } : {}),
       ...(fill !== undefined ? { fill } : {}),
       opacity: node.opacity,
+      ...(node.transformOrigin ? { transformOrigin: node.transformOrigin } : {}),
       ...(node.type === 'component-instance' ? { componentId: node.componentId } : {}),
       ...(node.type === 'component-instance' && node.variantSelection
         ? { variantSelection: { ...node.variantSelection } }
@@ -526,6 +528,7 @@ export function compilePageLogicRuntimeConfig(
         ...(resolvedChild.type === 'text' ? { text: resolvedChild.text } : {}),
         ...(childFill !== undefined ? { fill: childFill } : {}),
         opacity: resolvedChild.opacity,
+        ...(resolvedChild.transformOrigin ? { transformOrigin: resolvedChild.transformOrigin } : {}),
         ...(resolvedChild.type === 'component-instance' ? { componentId: resolvedChild.componentId } : {}),
         ...(resolvedChild.type === 'component-instance' && resolvedChild.variantSelection
           ? { variantSelection: { ...resolvedChild.variantSelection } }

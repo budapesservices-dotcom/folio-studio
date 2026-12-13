@@ -119,7 +119,7 @@ export function emitLivePreviewPreambleLines(options: LivePreviewPreambleOptions
     '    var payload = findHoverBothPayload(ctx);',
     '    if (!payload || !key) return null;',
     '    if (payload.isHovered) {',
-    '      if (!Object.prototype.hasOwnProperty.call(hoverRevertSnapshots, key)) hoverRevertSnapshots[key] = { value: currentValue, transformOrigin: transformOrigin || null };',
+    '      if (!Object.prototype.hasOwnProperty.call(hoverRevertSnapshots, key)) hoverRevertSnapshots[key] = { value: currentValue, transformOrigin: transformOrigin || meta.transformOrigin || null };',
     '      return { key: key, isLeave: false, snapshot: hoverRevertSnapshots[key] };',
     '    }',
     '    var snapshot = hoverRevertSnapshots[key];',
