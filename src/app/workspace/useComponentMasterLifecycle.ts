@@ -22,6 +22,7 @@ import {
   loadComponentDeletionRecoveryJournal,
   loadProjectById,
   saveProject,
+  subscribeExternalPersistenceSync,
   withProjectWriteLock,
 } from '../../core/persistence/indexedDb';
 import { createDebouncedAutosave } from '../debouncedAutosave';
@@ -121,6 +122,7 @@ export function useComponentMasterLifecycle({
   const deletionFocusReturnRef = useRef<HTMLElement | null>(null);
   const [componentSaveStatus, setComponentSaveStatus] = useState<'saving' | 'saved' | 'error'>('saving');
   const [componentSaveError, setComponentSaveError] = useState<string | null>(null);
+  const externalProjectConflictIdsRef = useRef(new Set<string>());
 
   const componentAutosave = useMemo(() => createDebouncedAutosave<FolioProject>(
     (project) => saveProject(project),
@@ -264,12 +266,29 @@ export function useComponentMasterLifecycle({
     setNotice,
   ]);
 
-  // Schedule debounced Component Canvas buffer autosave
+  // A second tab may have committed a newer master/recovery snapshot.
+  // Stop this tab's buffer autosave until the user reloads the current project.
+  useEffect(() => subscribeExternalPersistenceSync((event) => {
+    if (event.projectId !== state.project.metadata.id) return;
+    externalProjectConflictIdsRef.current.add(event.projectId);
+    componentAutosave.cancel();
+    const session = componentSyncSessionRef.current;
+    if (session) componentSyncSessionRef.current = { ...session, conflicted: true };
+    if (editingComponentId) {
+      setComponentRecoveryStatus('conflict');
+      setNotice('Another Folio tab saved newer project data. Component Canvas autosave is paused to protect the newer master and Recovery data; reload this project before continuing.');
+    }
+  }), [state.project.metadata.id, editingComponentId, componentAutosave, setNotice]);
+
+  // Schedule debounced Component Canvas buffer autosave only for a fresh project snapshot.
   useEffect(() => {
-    if (!componentReady) return;
+    if (!componentReady || externalProjectConflictIdsRef.current.has(state.project.metadata.id)) {
+      if (componentReady) setComponentSaveStatus('error');
+      return;
+    }
     componentAutosave.schedule(componentState.project);
     return () => componentAutosave.cancel();
-  }, [componentState.project, componentReady, componentAutosave]);
+  }, [componentState.project, componentReady, componentAutosave, state.project.metadata.id]);
 
   const getLiveMergedComponentAssets = useCallback((): AssetReference[] => {
     const latestMainAssets = canonicalStore.getSnapshot().editorState.project.assets;
@@ -733,6 +752,10 @@ export function useComponentMasterLifecycle({
   };
 
   const deleteComponent = async (component: ComponentDefinition) => {
+    if (externalProjectConflictIdsRef.current.has(state.project.metadata.id)) {
+      setNotice('Another Folio tab saved newer project data. Reload this project before deleting or recovering a component.');
+      return;
+    }
     if (pendingComponentDeletionRef.current || componentCleanupPending) return;
     const isActiveMaster = editingComponentId === component.id;
     const trigger = document.activeElement;
@@ -902,7 +925,19 @@ export function useComponentMasterLifecycle({
     setComponentDeletionBusy(true);
     await componentAutosave.cancelAndWait();
     try {
-      await withProjectWriteLock((persist) => persist(componentInitialProject, undefined, null));
+      const journal = await loadComponentDeletionRecoveryJournal();
+      if (
+        !journal ||
+        journal.phase !== 'deletion-saved' ||
+        journal.projectId !== canonicalStore.getSnapshot().editorState.project.metadata.id
+      ) {
+        throw new Error('The durable component cleanup journal is missing or belongs to another project.');
+      }
+      await withProjectWriteLock((persist) => persist(componentInitialProject, undefined, {
+        ...journal,
+        phase: 'completed',
+        updatedAt: new Date().toISOString(),
+      }));
       setComponentDeletionBusy(false);
       completeDurableComponentDeletion(pending, 'Component Canvas cleanup is now durable. The recovered component and master deletion remain saved.');
     } catch {

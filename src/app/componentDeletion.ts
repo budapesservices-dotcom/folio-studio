@@ -308,6 +308,8 @@ export async function recoverAndDeleteComponentDurably(
         originalComponentName: master.name,
         originalMasterUpdatedAt: master.updatedAt,
         recoveryComponentId: recovery.component.id,
+        sourceProjectUpdatedAt: before.editorState.project.metadata.updatedAt,
+        recoveryProjectUpdatedAt: recovery.snapshot.editorState.project.metadata.updatedAt,
         updatedAt: new Date().toISOString(),
       };
       try {
@@ -346,7 +348,11 @@ export async function recoverAndDeleteComponentDurably(
 
       try {
         // Clearing the buffer and the restart marker is one atomic IndexedDB transaction.
-        await persist(emptyBufferProject, undefined, null);
+        await persist(emptyBufferProject, undefined, {
+          ...recoveryJournal,
+          phase: 'completed',
+          updatedAt: new Date().toISOString(),
+        });
       } catch {
         // Do not reset the UI/session; keep the current buffer available for retry.
         return { status: 'cleanup-persist-failed', snapshot: store.getSnapshot(),
@@ -384,6 +390,7 @@ export async function deleteComponentDurably(
         originalComponentName: originalMaster.name,
         originalMasterUpdatedAt: originalMaster.updatedAt,
         recoveryComponentId: null,
+        sourceProjectUpdatedAt: before.editorState.project.metadata.updatedAt,
         updatedAt: new Date().toISOString(),
       };
       try {
@@ -393,7 +400,11 @@ export async function deleteComponentDurably(
         return { status: 'deletion-persist-failed', snapshot };
       }
       try {
-        await persist(emptyBufferProject, undefined, null);
+        await persist(emptyBufferProject, undefined, {
+          ...deletionJournal,
+          phase: 'completed',
+          updatedAt: new Date().toISOString(),
+        });
       } catch {
         return { status: 'cleanup-persist-failed', snapshot: store.getSnapshot() };
       }
@@ -435,6 +446,8 @@ export async function deleteComponentAfterDurableRecovery(
         originalComponentName: originalMaster.name,
         originalMasterUpdatedAt: originalMaster.updatedAt,
         recoveryComponentId,
+        sourceProjectUpdatedAt: before.editorState.project.metadata.updatedAt,
+        recoveryProjectUpdatedAt: before.editorState.project.metadata.updatedAt,
         updatedAt: new Date().toISOString(),
       };
       try {
@@ -444,7 +457,11 @@ export async function deleteComponentAfterDurableRecovery(
         return { status: 'deletion-persist-failed', snapshot, recoveryComponent };
       }
       try {
-        await persist(emptyBufferProject, undefined, null);
+        await persist(emptyBufferProject, undefined, {
+          ...deletionJournal,
+          phase: 'completed',
+          updatedAt: new Date().toISOString(),
+        });
       } catch {
         return { status: 'cleanup-persist-failed', snapshot: store.getSnapshot(), recoveryComponent };
       }

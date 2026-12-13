@@ -21,15 +21,21 @@ const TEMPLATE_STORE = 'templates';
 const ACTIVE_PROJECT_RECORD_KEY = 'active-project';
 const RESERVED_COMPONENT_PROJECT_ID = 'folio-component-canvas';
 const COMPONENT_DELETION_RECOVERY_KEY = 'component-deletion-recovery';
+const COMPONENT_DELETION_RECOVERY_FENCE_PREFIX = 'component-deletion-recovery-fence:';
+const COMPONENT_DELETION_RECOVERY_FENCE_PREFIX = 'component-deletion-recovery-fence:';
 
 export interface ComponentDeletionRecoveryJournal {
   readonly version: 1;
-  readonly phase: 'recovery-saved' | 'deletion-saved';
+  readonly phase: 'recovery-saved' | 'deletion-saved' | 'completed';
   readonly projectId: string;
   readonly originalComponentId: string;
   readonly originalComponentName: string;
   readonly originalMasterUpdatedAt: string;
   readonly recoveryComponentId: string | null;
+  /** Project timestamp observed before the first durable Recovery barrier. */
+  readonly sourceProjectUpdatedAt?: string;
+  /** Project timestamp written alongside the durable recovery copy. */
+  readonly recoveryProjectUpdatedAt?: string;
   readonly updatedAt: string;
 }
 
@@ -37,18 +43,171 @@ function isComponentDeletionRecoveryJournal(value: unknown): value is ComponentD
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
   return record.version === 1 &&
-    (record.phase === 'recovery-saved' || record.phase === 'deletion-saved') &&
+    (record.phase === 'recovery-saved' || record.phase === 'deletion-saved' || record.phase === 'completed') &&
     typeof record.projectId === 'string' && record.projectId.length > 0 &&
     typeof record.originalComponentId === 'string' && record.originalComponentId.length > 0 &&
     typeof record.originalComponentName === 'string' && record.originalComponentName.length > 0 &&
     typeof record.originalMasterUpdatedAt === 'string' && !Number.isNaN(Date.parse(record.originalMasterUpdatedAt)) &&
     (record.recoveryComponentId === null ||
       (typeof record.recoveryComponentId === 'string' && record.recoveryComponentId.length > 0)) &&
+    (record.sourceProjectUpdatedAt === undefined ||
+      (typeof record.sourceProjectUpdatedAt === 'string' && !Number.isNaN(Date.parse(record.sourceProjectUpdatedAt)))) &&
+    (record.recoveryProjectUpdatedAt === undefined ||
+      (typeof record.recoveryProjectUpdatedAt === 'string' && !Number.isNaN(Date.parse(record.recoveryProjectUpdatedAt)))) &&
     typeof record.updatedAt === 'string' && !Number.isNaN(Date.parse(record.updatedAt)) &&
     (record.phase !== 'recovery-saved' || typeof record.recoveryComponentId === 'string');
 }
+
+function componentRecoveryFenceKey(projectId: string): string {
+  return COMPONENT_DELETION_RECOVERY_FENCE_PREFIX + projectId;
+}
+
+function getStoredComponent(
+  project: unknown,
+  componentId: string,
+): { id: string; updatedAt?: string } | undefined {
+  if (!project || typeof project !== 'object') return undefined;
+  const components = (project as { components?: unknown }).components;
+  if (!Array.isArray(components)) return undefined;
+  return components.find((item): item is { id: string; updatedAt?: string } =>
+    !!item && typeof item === 'object' &&
+    (item as { id?: unknown }).id === componentId,
+  );
+}
+
+function matchesCompletedRecoveryFence(project: FolioProject, fence: ComponentDeletionRecoveryJournal): boolean {
+  if (fence.phase !== 'completed' || fence.projectId !== project.metadata.id) return false;
+  if (getStoredComponent(project, fence.originalComponentId)) return false;
+  return fence.recoveryComponentId === null || !!getStoredComponent(project, fence.recoveryComponentId);
+}
+
+function sameRecoveryOperation(
+  left: ComponentDeletionRecoveryJournal,
+  right: ComponentDeletionRecoveryJournal,
+): boolean {
+  return left.projectId === right.projectId &&
+    left.originalComponentId === right.originalComponentId &&
+    left.originalComponentName === right.originalComponentName &&
+    left.originalMasterUpdatedAt === right.originalMasterUpdatedAt &&
+    left.recoveryComponentId === right.recoveryComponentId;
+}
+
+/** Run inside the same readwrite transaction as the project put. */
+function validateRecoveryProjectWrite(
+  project: FolioProject,
+  previousProject: unknown,
+  storedJournal: unknown,
+  storedFence: unknown,
+  incomingJournal: ComponentDeletionRecoveryJournal | null | undefined,
+  activate: boolean,
+): Error | null {
+  const isBufferProject = project.metadata.id === RESERVED_COMPONENT_PROJECT_ID;
+  const journalExists = storedJournal !== null && storedJournal !== undefined;
+  const fenceExists = storedFence !== null && storedFence !== undefined;
+  const validJournal = journalExists && isComponentDeletionRecoveryJournal(storedJournal)
+    ? storedJournal
+    : null;
+  const validFence = fenceExists && isComponentDeletionRecoveryJournal(storedFence)
+    ? storedFence
+    : null;
+
+  if (journalExists && !validJournal) {
+    return new Error('The Component Canvas recovery journal is invalid. No project or buffer data was overwritten.');
+  }
+  if (fenceExists && !validFence) {
+    return new Error('The completed Component Canvas recovery fence is invalid. No project data was overwritten.');
+  }
+
+  if (isBufferProject) {
+    if (!validJournal) {
+      if (incomingJournal?.phase === 'completed') {
+        return new Error('The active Component Canvas recovery journal is missing; cleanup was not applied.');
+      }
+      return null;
+    }
+    if (
+      validJournal.phase !== 'deletion-saved' ||
+      !incomingJournal ||
+      incomingJournal.phase !== 'completed' ||
+      !sameRecoveryOperation(validJournal, incomingJournal) ||
+      getActiveDocument(project).nodes.length !== 0
+    ) {
+      return new Error('Component Canvas autosave is paused while a durable deletion is pending. Retry recovery cleanup before writing the buffer.');
+    }
+    return null;
+  }
+
+  const projectId = project.metadata.id;
+  if (validJournal && validJournal.projectId !== projectId && incomingJournal) {
+    return new Error('Another project has an unfinished Component Canvas recovery. Resolve it before starting a second deletion.');
+  }
+  if (validJournal?.projectId === projectId) {
+    if (
+      validJournal.phase !== 'recovery-saved' ||
+      !incomingJournal ||
+      incomingJournal.phase !== 'deletion-saved' ||
+      !sameRecoveryOperation(validJournal, incomingJournal)
+    ) {
+      return new Error('Project autosave is paused while Component Canvas recovery is pending. Complete or cancel the recovery operation first.');
+    }
+    if (
+      validJournal.recoveryProjectUpdatedAt &&
+      (previousProject as FolioProject | null)?.metadata?.updatedAt !== validJournal.recoveryProjectUpdatedAt
+    ) {
+      return new Error('The durable project changed after its recovery copy was saved. The newer project was preserved; deletion was not applied.');
+    }
+    if (getStoredComponent(project, incomingJournal.originalComponentId) ||
+        (incomingJournal.recoveryComponentId !== null && !getStoredComponent(project, incomingJournal.recoveryComponentId))) {
+      return new Error('The deletion snapshot does not match the durable recovery copy. The project was not overwritten.');
+    }
+    return null;
+  }
+
+  if (validFence && validFence.projectId === projectId && !activate) {
+    if (!matchesCompletedRecoveryFence(project, validFence)) {
+      return new Error('This tab has an older project snapshot and cannot overwrite a completed Recovery. Reload the latest project first.');
+    }
+  }
+
+  if (incomingJournal) {
+    if (
+      incomingJournal.projectId !== projectId ||
+      incomingJournal.phase === 'completed'
+    ) {
+      return new Error('The Component Canvas recovery marker does not match the project being persisted.');
+    }
+    if (incomingJournal.phase === 'recovery-saved') {
+      const original = getStoredComponent(project, incomingJournal.originalComponentId);
+      const recovered = incomingJournal.recoveryComponentId
+        ? getStoredComponent(project, incomingJournal.recoveryComponentId)
+        : undefined;
+      if (!original || original.updatedAt !== incomingJournal.originalMasterUpdatedAt || !recovered) {
+        return new Error('The Recovery snapshot is incomplete or stale. The original project was preserved.');
+      }
+    } else {
+      if (getStoredComponent(project, incomingJournal.originalComponentId) ||
+          (incomingJournal.recoveryComponentId !== null && !getStoredComponent(project, incomingJournal.recoveryComponentId))) {
+        return new Error('The deletion snapshot does not match its Recovery marker. The original project was preserved.');
+      }
+    }
+    const previous = previousProject as FolioProject | null;
+    if (previous && incomingJournal.sourceProjectUpdatedAt &&
+        previous.metadata?.updatedAt !== incomingJournal.sourceProjectUpdatedAt) {
+      return new Error('The project changed in another tab before Recovery could commit. Reload the latest project and retry.');
+    }
+    if (previous) {
+      const previousOriginal = getStoredComponent(previous, incomingJournal.originalComponentId);
+      if (!previousOriginal || previousOriginal.updatedAt !== incomingJournal.originalMasterUpdatedAt) {
+        return new Error('The original component master changed in another tab. Recovery was stopped without overwriting the newer project.');
+      }
+    }
+  }
+
+  return null;
+}
 const CROSS_TAB_LOCK_NAME = 'folio-studio:indexeddb-write';
 const CROSS_TAB_CHANNEL_NAME = 'folio-studio:persistence-sync';
+const CROSS_TAB_STORAGE_KEY = 'folio-studio:persistence-sync:event';
 
 const TAB_SESSION_ID = `folio-tab-${
   typeof globalThis.crypto?.randomUUID === 'function'
@@ -93,57 +252,83 @@ function getPersistenceChannel(): BroadcastChannel | null {
   return sharedBroadcastChannel;
 }
 
+function isExternalPersistenceEvent(value: unknown): value is ExternalPersistenceEvent {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return record.type === 'project-saved' &&
+    typeof record.projectId === 'string' &&
+    typeof record.updatedAt === 'string' &&
+    typeof record.tabId === 'string' &&
+    typeof record.activated === 'boolean';
+}
+
 function broadcastProjectSaved(project: FolioProject, activated: boolean): void {
   if (project.metadata.id === RESERVED_COMPONENT_PROJECT_ID) return;
+  const payload: ExternalPersistenceEvent = {
+    type: 'project-saved',
+    projectId: project.metadata.id,
+    updatedAt: project.metadata.updatedAt,
+    tabId: TAB_SESSION_ID,
+    activated,
+  };
   const channel = getPersistenceChannel();
-  if (!channel) return;
+  if (channel) {
+    try {
+      channel.postMessage(payload);
+      return;
+    } catch {
+      // Fall through to the storage-event transport when BroadcastChannel fails.
+    }
+  }
   try {
-    const payload: ExternalPersistenceEvent = {
-      type: 'project-saved',
-      projectId: project.metadata.id,
-      updatedAt: project.metadata.updatedAt,
-      tabId: TAB_SESSION_ID,
-      activated,
-    };
-    channel.postMessage(payload);
+    // Storage events are delivered to other tabs, not this writer. The timestamp
+    // makes repeated saves observable even when every other field is identical.
+    globalThis.localStorage?.setItem(
+      CROSS_TAB_STORAGE_KEY,
+      JSON.stringify({ ...payload, nonce: Date.now() }),
+    );
   } catch {
-    // Ignore detached or unavailable BroadcastChannel environments.
+    // Private browsing or disabled storage may reject localStorage access.
   }
 }
 
 /**
  * Subscribes to IndexedDB project commits originating from OTHER open browser tabs.
- * Never fires for writes committed by the current tab.
+ * Uses BroadcastChannel where available and a localStorage storage event fallback.
  */
 export function subscribeExternalPersistenceSync(
   listener: (event: ExternalPersistenceEvent) => void,
 ): () => void {
-  if (typeof BroadcastChannel !== 'function') return () => undefined;
-  let channel: BroadcastChannel;
-  try {
-    channel = new BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
-  } catch {
-    return () => undefined;
+  const deliver = (value: unknown) => {
+    if (!isExternalPersistenceEvent(value) || value.tabId === TAB_SESSION_ID) return;
+    listener(value);
+  };
+
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel === 'function') {
+    try {
+      channel = new BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
+    } catch {
+      channel = null;
+    }
   }
-  const onMessage = (messageEvent: MessageEvent<unknown>) => {
-    const data = messageEvent.data;
-    if (!data || typeof data !== 'object') return;
-    const record = data as Record<string, unknown>;
-    if (
-      record.type === 'project-saved' &&
-      typeof record.projectId === 'string' &&
-      typeof record.updatedAt === 'string' &&
-      typeof record.tabId === 'string' &&
-      typeof record.activated === 'boolean' &&
-      record.tabId !== TAB_SESSION_ID
-    ) {
-      listener(record as unknown as ExternalPersistenceEvent);
+  const onMessage = (messageEvent: MessageEvent<unknown>) => deliver(messageEvent.data);
+  channel?.addEventListener('message', onMessage);
+
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== CROSS_TAB_STORAGE_KEY || !event.newValue) return;
+    try {
+      deliver(JSON.parse(event.newValue));
+    } catch {
+      // Ignore malformed cross-tab notifications; they never contain project data.
     }
   };
-  channel.addEventListener('message', onMessage);
+  globalThis.addEventListener?.('storage', onStorage);
+
   return () => {
-    channel.removeEventListener('message', onMessage);
-    channel.close();
+    channel?.removeEventListener('message', onMessage);
+    channel?.close();
+    globalThis.removeEventListener?.('storage', onStorage);
   };
 }
 
@@ -210,6 +395,7 @@ async function persistProjectUnlocked(
 
   const database = await openDatabase();
   let revisionInvalidated = false;
+  let transactionGuardError: Error | null = null;
   let activeTransaction: IDBTransaction | null = null;
   let unsubscribe: () => void = () => undefined;
 
@@ -226,9 +412,6 @@ async function persistProjectUnlocked(
 
   try {
     if (revisionFence) {
-      // Subscribe before the post-open check. The active listener then remains
-      // installed until the transaction settles, allowing revision changes to
-      // abort a staged readwrite transaction rather than merely relabel it.
       unsubscribe = revisionFence.subscribe(() => {
         if (!revisionFence.isCurrent()) invalidateRevision();
       });
@@ -239,24 +422,22 @@ async function persistProjectUnlocked(
     }
 
     await new Promise<void>((resolve, reject) => {
-      const stores = activate || componentRecoveryJournal !== undefined
-        ? [PROJECT_STORE, APP_STATE_STORE]
-        : PROJECT_STORE;
-      const transaction = database.transaction(stores, 'readwrite');
+      // Read and validate the recovery marker in the same transaction as every
+      // root/buffer write. This remains safe even when Web Locks are unavailable.
+      const transaction = database.transaction([PROJECT_STORE, APP_STATE_STORE], 'readwrite');
       activeTransaction = transaction;
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => {
         const error = transaction.error;
-        // Ignore only the AbortError caused by our own revision invalidation.
-        // A quota, I/O, or other real transaction failure remains an error,
-        // even if a revision update happens around the same time.
-        if (!(revisionInvalidated && (!error || error.name === 'AbortError'))) {
+        if (transactionGuardError) reject(transactionGuardError);
+        else if (!(revisionInvalidated && (!error || error.name === 'AbortError'))) {
           reject(error ?? new Error('Could not save the project.'));
         }
       };
       transaction.onabort = () => {
         const error = transaction.error;
-        if (revisionInvalidated && (!error || error.name === 'AbortError')) resolve();
+        if (transactionGuardError) reject(transactionGuardError);
+        else if (revisionInvalidated && (!error || error.name === 'AbortError')) resolve();
         else reject(error ?? new Error('Project save was cancelled.'));
       };
 
@@ -265,23 +446,74 @@ async function persistProjectUnlocked(
         return;
       }
 
-      transaction.objectStore(PROJECT_STORE).put(project);
-      if (activate) {
-        transaction.objectStore(APP_STATE_STORE).put({
-          key: ACTIVE_PROJECT_RECORD_KEY,
-          projectId: project.metadata.id,
-        });
-      }
-      if (componentRecoveryJournal !== undefined) {
-        const appStateStore = transaction.objectStore(APP_STATE_STORE);
-        if (componentRecoveryJournal === null) {
-          appStateStore.delete(COMPONENT_DELETION_RECOVERY_KEY);
-        } else {
-          appStateStore.put({
-            key: COMPONENT_DELETION_RECOVERY_KEY,
-            ...componentRecoveryJournal,
-          });
+      const projectStore = transaction.objectStore(PROJECT_STORE);
+      const appStateStore = transaction.objectStore(APP_STATE_STORE);
+      const previousProjectRequest = projectStore.get(project.metadata.id);
+      const journalRequest = appStateStore.get(COMPONENT_DELETION_RECOVERY_KEY);
+      const fenceRequest = project.metadata.id === RESERVED_COMPONENT_PROJECT_ID
+        ? null
+        : appStateStore.get(componentRecoveryFenceKey(project.metadata.id));
+      let previousProjectReady = false;
+      let journalReady = false;
+      let fenceReady = fenceRequest === null;
+      let writesStaged = false;
+
+      const stageWritesWhenReady = () => {
+        if (writesStaged || !previousProjectReady || !journalReady || !fenceReady) return;
+        writesStaged = true;
+        const validationError = validateRecoveryProjectWrite(
+          project,
+          previousProjectRequest.result ?? null,
+          journalRequest.result ?? null,
+          fenceRequest?.result ?? null,
+          componentRecoveryJournal,
+          activate,
+        );
+        if (validationError) {
+          transactionGuardError = validationError;
+          try { transaction.abort(); } catch { /* onabort reports the guard error. */ }
+          return;
         }
+
+        projectStore.put(project);
+        if (activate) {
+          appStateStore.put({
+            key: ACTIVE_PROJECT_RECORD_KEY,
+            projectId: project.metadata.id,
+          });
+          appStateStore.delete(componentRecoveryFenceKey(project.metadata.id));
+        }
+        if (componentRecoveryJournal !== undefined) {
+          if (componentRecoveryJournal === null) {
+            appStateStore.delete(COMPONENT_DELETION_RECOVERY_KEY);
+          } else if (componentRecoveryJournal.phase === 'completed') {
+            appStateStore.put({
+              key: componentRecoveryFenceKey(componentRecoveryJournal.projectId),
+              ...componentRecoveryJournal,
+            });
+            appStateStore.delete(COMPONENT_DELETION_RECOVERY_KEY);
+          } else {
+            appStateStore.put({
+              key: COMPONENT_DELETION_RECOVERY_KEY,
+              ...componentRecoveryJournal,
+            });
+          }
+        }
+      };
+
+      previousProjectRequest.onsuccess = () => {
+        previousProjectReady = true;
+        stageWritesWhenReady();
+      };
+      journalRequest.onsuccess = () => {
+        journalReady = true;
+        stageWritesWhenReady();
+      };
+      if (fenceRequest) {
+        fenceRequest.onsuccess = () => {
+          fenceReady = true;
+          stageWritesWhenReady();
+        };
       }
     });
     if (!revisionInvalidated) {
@@ -415,6 +647,8 @@ export async function loadComponentDeletionRecoveryJournal(): Promise<ComponentD
     originalComponentName: stored.originalComponentName,
     originalMasterUpdatedAt: stored.originalMasterUpdatedAt,
     recoveryComponentId: stored.recoveryComponentId,
+    ...(stored.sourceProjectUpdatedAt ? { sourceProjectUpdatedAt: stored.sourceProjectUpdatedAt } : {}),
+    ...(stored.recoveryProjectUpdatedAt ? { recoveryProjectUpdatedAt: stored.recoveryProjectUpdatedAt } : {}),
     updatedAt: stored.updatedAt,
   };
 }

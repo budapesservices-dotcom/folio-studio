@@ -513,7 +513,9 @@ describe('persistent active-project selection', () => {
 });
 
 
-function createDurableComponentFixture(mainProjectId = 'durable-main') {
+let durableFixtureSequence = 0;
+
+function createDurableComponentFixture(mainProjectId = `durable-main-${++durableFixtureSequence}`) {
   const mainProject = projectWithId(mainProjectId, 'Durable Main', '2026-11-20T12:00:00.000Z');
   const masterDocument: FolioDocument = {
     ...mainProject.pages[0].document,
@@ -556,6 +558,108 @@ function createDurableComponentFixture(mainProjectId = 'durable-main') {
 }
 
 describe('Component Canvas recovery with the real IndexedDB adapter', () => {
+  it('blocks stale root and buffer autosaves during Recovery and fences stale root tabs after cleanup', async () => {
+    const fixture = createDurableComponentFixture();
+    await saveProject(fixture.mainProject);
+    await saveProject(fixture.bufferProject);
+
+    const recoveryComponent: ComponentDefinition = {
+      ...fixture.master,
+      id: 'durable-recovery-fence-copy',
+      name: 'Durable Master (Recovered)',
+      document: {
+        ...fixture.master.document,
+        id: 'durable-recovery-fence-document',
+        nodes: fixture.bufferDocument.nodes.map((node) => ({ ...node })),
+      },
+      createdAt: '2026-12-13T00:00:00.000Z',
+      updatedAt: '2026-12-13T00:00:00.000Z',
+    };
+    const recoveryProject: FolioProject = {
+      ...fixture.mainProject,
+      components: [...fixture.mainProject.components, recoveryComponent],
+    };
+    const recoveryJournal = {
+      version: 1 as const,
+      phase: 'recovery-saved' as const,
+      projectId: fixture.mainProject.metadata.id,
+      originalComponentId: fixture.master.id,
+      originalComponentName: fixture.master.name,
+      originalMasterUpdatedAt: fixture.master.updatedAt,
+      recoveryComponentId: recoveryComponent.id,
+      sourceProjectUpdatedAt: fixture.mainProject.metadata.updatedAt,
+      recoveryProjectUpdatedAt: recoveryProject.metadata.updatedAt,
+      updatedAt: '2026-12-13T00:00:00.000Z',
+    };
+
+    await withProjectWriteLock((persist) => persist(recoveryProject, 1, recoveryJournal));
+
+    await expect(saveProject(fixture.mainProject))
+      .rejects.toThrow('Project autosave is paused while Component Canvas recovery is pending.');
+    await expect(saveProject(fixture.bufferProject))
+      .rejects.toThrow('Component Canvas autosave is paused while a durable deletion is pending.');
+    expect((await loadProjectById(fixture.mainProject.metadata.id))?.components)
+      .toHaveLength(2);
+    expect((await loadProjectById('folio-component-canvas'))?.pages[0].document.nodes)
+      .toHaveLength(1);
+
+    const deletionProject: FolioProject = {
+      ...recoveryProject,
+      components: [recoveryComponent],
+    };
+    const deletionJournal = {
+      ...recoveryJournal,
+      phase: 'deletion-saved' as const,
+      updatedAt: '2026-12-13T00:00:01.000Z',
+    };
+    await withProjectWriteLock((persist) => persist(deletionProject, 2, deletionJournal));
+    await withProjectWriteLock((persist) => persist(fixture.emptyBuffer, undefined, {
+      ...deletionJournal,
+      phase: 'completed',
+      updatedAt: '2026-12-13T00:00:02.000Z',
+    }));
+
+    await expect(saveProject(fixture.mainProject))
+      .rejects.toThrow('This tab has an older project snapshot and cannot overwrite a completed Recovery.');
+    expect((await loadProjectById(fixture.mainProject.metadata.id))?.components.map((item) => item.id))
+      .toEqual([recoveryComponent.id]);
+    expect((await loadProjectById('folio-component-canvas'))?.pages[0].document.nodes)
+      .toHaveLength(0);
+  });
+
+  it('rejects Recovery when another tab changed the persisted project after this tab loaded it', async () => {
+    const fixture = createDurableComponentFixture();
+    await saveProject(fixture.mainProject);
+    await saveProject(fixture.bufferProject);
+    const externallyUpdated: FolioProject = {
+      ...fixture.mainProject,
+      metadata: {
+        ...fixture.mainProject.metadata,
+        updatedAt: '2026-12-13T00:10:00.000Z',
+      },
+    };
+    await saveProject(externallyUpdated);
+
+    const result = await recoverAndDeleteComponentDurably(
+      fixture.store,
+      fixture.target,
+      fixture.protection,
+      fixture.bufferDocument,
+      fixture.emptyBuffer,
+      withProjectWriteLock,
+      '2026-12-13T00:11:00.000Z',
+      fixture.idFactory,
+    );
+
+    expect(result.status).toBe('recovery-persist-failed');
+    expect((await loadProjectById(fixture.mainProject.metadata.id))?.metadata.updatedAt)
+      .toBe(externallyUpdated.metadata.updatedAt);
+    expect((await loadProjectById(fixture.mainProject.metadata.id))?.components.map((item) => item.id))
+      .toEqual([fixture.master.id]);
+    expect((await loadProjectById('folio-component-canvas'))?.pages[0].document.nodes)
+      .toHaveLength(1);
+  });
+
   it('keeps the original project and durable local buffer when recovery-copy transaction aborts', async () => {
     const fixture = createDurableComponentFixture();
     await saveProject(fixture.mainProject);
@@ -585,10 +689,10 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
     const failSecondBarrier: ComponentProjectWriteLock = (operation) =>
       withProjectWriteLock(async (persist) => {
         let writes = 0;
-        return operation(async (project, revision) => {
+        return operation(async (project, revision, recoveryJournal) => {
           writes += 1;
           if (writes === 2) fakeIndexedDB.database!.failNextPutForStore('projects');
-          await persist(project, revision);
+          await persist(project, revision, recoveryJournal);
         });
       });
 
@@ -616,10 +720,10 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
     const failCleanup: ComponentProjectWriteLock = (operation) =>
       withProjectWriteLock(async (persist) => {
         let writes = 0;
-        return operation(async (project, revision) => {
+        return operation(async (project, revision, recoveryJournal) => {
           writes += 1;
           if (writes === 3) fakeIndexedDB.database!.failNextPutForStore('projects');
-          await persist(project, revision);
+          await persist(project, revision, recoveryJournal);
         });
       });
 
@@ -659,7 +763,7 @@ describe('Main Canvas revision-fenced autosave', () => {
     // completes the monotonic in-memory rollback before the barrier is released.
     const controlledWriteBarrier: ComponentProjectWriteLock = (operation) =>
       withProjectWriteLock(async (persist) => {
-        const result = await operation(async (project, revision) => {
+        const result = await operation(async (project, revision, recoveryJournal) => {
           if (!staleAutosave) {
             expect(revision).toBe(1);
             staleAutosave = saveProjectIfRevisionCurrent(
@@ -671,7 +775,7 @@ describe('Main Canvas revision-fenced autosave', () => {
             void staleAutosave.then(() => { staleAutosaveSettled = true; });
             database.failNextPutForStore('projects');
           }
-          await persist(project, revision);
+          await persist(project, revision, recoveryJournal);
         });
 
         enterControlledBarrier();
@@ -1336,8 +1440,8 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
 
     let recoveryBarrierCompleted = false;
     const tracedWrite: ComponentProjectWriteLock = (operation) =>
-      withProjectWriteLock(async (persist) => operation(async (project, revision) => {
-        await persist(project, revision);
+      withProjectWriteLock(async (persist) => operation(async (project, revision, recoveryJournal) => {
+        await persist(project, revision, recoveryJournal);
         if (project.metadata.id === fixture.mainProject.metadata.id &&
             project.components.some((item) => item.id === fixture.master.id) &&
             project.components.length === 2) {

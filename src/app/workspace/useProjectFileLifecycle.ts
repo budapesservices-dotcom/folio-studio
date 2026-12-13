@@ -633,13 +633,19 @@ export function useProjectFileLifecycle({
     return () => { active = false; };
   }, [mainCommandClient]);
 
-  // Multi-tab persistence awareness: warn immediately if another tab commits newer changes
+  const pendingAutosaveFlushRef = useRef<(() => void) | null>(null);
+  const externalPersistenceConflictIdsRef = useRef(new Set<string>());
+
+  // Multi-tab persistence awareness: freeze stale tabs as soon as another tab commits.
   useEffect(() => {
     return subscribeExternalPersistenceSync((event) => {
       const currentProject = getCanonicalProject();
       if (event.projectId === currentProject.metadata.id) {
+        externalPersistenceConflictIdsRef.current.add(event.projectId);
+        pendingAutosaveFlushRef.current?.();
+        setSaveStatus('error');
         setNotice(
-          'Another Folio tab saved newer changes to this project. Reload or export a .flop backup to avoid overwriting newer work.',
+          'Another Folio tab saved newer changes to this project. Autosave is paused in this tab to protect the newer snapshot. Reload the project before continuing.',
         );
       } else if (event.activated) {
         setNotice(
@@ -648,8 +654,6 @@ export function useProjectFileLifecycle({
       }
     });
   }, [getCanonicalProject, setNotice]);
-
-  const pendingAutosaveFlushRef = useRef<(() => void) | null>(null);
 
   // Register pagehide/visibilitychange autosave flush listeners once while loaded
   useEffect(() => {
@@ -673,9 +677,13 @@ export function useProjectFileLifecycle({
   // Revision-fenced debounced autosave for primary project with pagehide/visibility flush
   useEffect(() => {
     if (!isProjectLoaded) return;
+    const canonicalProject = getCanonicalProject();
+    if (externalPersistenceConflictIdsRef.current.has(canonicalProject.metadata.id)) {
+      setSaveStatus('error');
+      return;
+    }
     setSaveStatus((prev) => (prev === 'saving' ? prev : 'saving'));
     const projectRevision = getCanonicalRevision();
-    const canonicalProject = getCanonicalProject();
     let flushed = false;
 
     const persistNow = () => {
@@ -685,6 +693,10 @@ export function useProjectFileLifecycle({
         pendingAutosaveFlushRef.current = null;
       }
       window.clearTimeout(timer);
+      if (externalPersistenceConflictIdsRef.current.has(canonicalProject.metadata.id)) {
+        setSaveStatus('error');
+        return;
+      }
       saveProjectIfRevisionCurrent(
         canonicalProject,
         projectRevision,
