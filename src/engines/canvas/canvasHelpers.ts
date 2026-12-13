@@ -17,6 +17,65 @@ import { getNodeWorldGeometry } from './snapping/snappingGeometry';
  */
 export const CANVAS_VIEWPORT_CULL_THRESHOLD = 250;
 
+export interface EditorPasteboardInsets {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * Computes editor-only pasteboard space from every visible document node.
+ * Nodes marked off-canvas remain part of the editor pasteboard so they can be
+ * seen and recovered; Web Preview intentionally does not use this helper.
+ */
+export function computeEditorPasteboardInsets(
+  nodes: readonly DesignNode[],
+  documentWidth: number,
+  documentHeight: number,
+  padding = 48,
+): EditorPasteboardInsets {
+  const width = Math.max(1, Number.isFinite(documentWidth) ? documentWidth : 1);
+  const height = Math.max(1, Number.isFinite(documentHeight) ? documentHeight : 1);
+  const safePadding = Math.max(0, Number.isFinite(padding) ? padding : 48);
+  let minX = 0;
+  let minY = 0;
+  let maxX = width;
+  let maxY = height;
+
+  for (const node of nodes) {
+    if (node.visible === false) continue;
+    const values = [node.x, node.y, node.width, node.height, node.rotation];
+    if (!values.every(Number.isFinite)) continue;
+
+    const nodeWidth = Math.max(0, node.width);
+    const nodeHeight = Math.max(0, node.height);
+    const radians = (node.rotation * Math.PI) / 180;
+    const halfWidth = (
+      Math.abs(Math.cos(radians)) * nodeWidth
+      + Math.abs(Math.sin(radians)) * nodeHeight
+    ) / 2;
+    const halfHeight = (
+      Math.abs(Math.sin(radians)) * nodeWidth
+      + Math.abs(Math.cos(radians)) * nodeHeight
+    ) / 2;
+    const centerX = node.x + nodeWidth / 2;
+    const centerY = node.y + nodeHeight / 2;
+
+    minX = Math.min(minX, centerX - halfWidth);
+    minY = Math.min(minY, centerY - halfHeight);
+    maxX = Math.max(maxX, centerX + halfWidth);
+    maxY = Math.max(maxY, centerY + halfHeight);
+  }
+
+  return {
+    left: Math.max(safePadding, safePadding - minX),
+    top: Math.max(safePadding, safePadding - minY),
+    right: Math.max(safePadding, maxX - width + safePadding),
+    bottom: Math.max(safePadding, maxY - height + safePadding),
+  };
+}
+
 export function toCanvasPoint(svg: SVGSVGElement, clientX: number, clientY: number): { x: number; y: number } {
   const matrix = svg.getScreenCTM();
   if (matrix && Math.abs(matrix.a) > 1e-6 && Math.abs(matrix.d) > 1e-6) {
