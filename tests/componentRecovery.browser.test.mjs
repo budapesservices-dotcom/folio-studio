@@ -168,6 +168,7 @@ function installNativeDeletionProbeSource() {
     masterName: null,
     abortPhase: null,
     tracking: false,
+    generation: 0,
     writes: [],
     events: [],
     triggerErrors: [],
@@ -221,13 +222,18 @@ function installNativeDeletionProbeSource() {
     if (probe.tracking) {
       probe.writes.push(entry);
       const transaction = this.transaction;
+      // A prior IndexedDB transaction can finish after the next probe phase is armed.
+      // Its completion must never mutate or append to the newer phase's evidence.
+      const generation = probe.generation;
       transaction.addEventListener('complete', () => {
+        if (probe.generation !== generation) return;
         if (phase === 'deletion' || phase === 'plain-deletion') {
           probe.canonicalDeletionCommitted = true;
         }
         probe.events.push({ phase, event: 'complete', projectId: entry.projectId });
       }, { once: true });
       transaction.addEventListener('abort', () => {
+        if (probe.generation !== generation) return;
         probe.events.push({ phase, event: 'abort', projectId: entry.projectId });
       }, { once: true });
     }
@@ -252,7 +258,7 @@ async function installNativeDeletionProbe(browser) {
 async function armNativeDeletionProbe(browser, masterId, masterName, abortPhase = null) {
   return browser.evaluate(
     '(() => { const p=window.__folioComponentRecoveryProbe; if(!p)throw new Error("Native deletion probe is not installed");' +
-    'p.masterId=' + JSON.stringify(masterId) + ';p.masterName=' + JSON.stringify(masterName) + ';' +
+    'p.generation=(p.generation||0)+1;p.masterId=' + JSON.stringify(masterId) + ';p.masterName=' + JSON.stringify(masterName) + ';' +
     'p.abortPhase=' + JSON.stringify(abortPhase) + ';p.canonicalDeletionCommitted=false;' +
     'p.tracking=true;p.writes=[];p.events=[];p.triggerErrors=[];return true;})()',
   );
@@ -261,8 +267,8 @@ async function armNativeDeletionProbe(browser, masterId, masterName, abortPhase 
 async function readNativeDeletionProbe(browser) {
   return browser.evaluate(
     '(()=>{const p=window.__folioComponentRecoveryProbe;if(!p)return null;' +
-    'return {masterId:p.masterId,masterName:p.masterName,abortPhase:p.abortPhase,' +
-    'writes:p.writes,events:p.events,triggerErrors:p.triggerErrors};})()',
+    'const result={masterId:p.masterId,masterName:p.masterName,abortPhase:p.abortPhase,' +
+    'writes:p.writes,events:p.events,triggerErrors:p.triggerErrors};p.tracking=false;return result;})()',
   );
 }
 
@@ -472,7 +478,10 @@ async function waitForAppReload(browser) {
 function assertPhaseOrder(events, phases) {
   const completed = phases.map((phase) => events.findIndex((event) => event.phase === phase && event.event === 'complete'));
   expect(completed.every((index) => index >= 0)).toBe(true);
-  expect([...completed].sort((a, b) => a - b)).toEqual(completed);
+  expect([...completed].sort((a, b) => a - b)).toEqual(
+    completed,
+    `Durable phase events were observed out of order: ${JSON.stringify({ phases, events, completed })}`,
+  );
 }
 
 describe('Component Canvas deletion and recovery — actual App / Chromium / IndexedDB v2', () => {
