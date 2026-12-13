@@ -14,6 +14,7 @@ import {
   resolveAstNodeById,
   type PipelineContext,
 } from './pipeline';
+import { SOURCE_ELEMENT_EVENT_PORT_TO_KIND } from './catalog';
 import type {
   ExecutionQueueItem,
   IndexedGraph,
@@ -151,7 +152,7 @@ export function buildNodeEventStarters(
         event === 'hover-enter' &&
         node.type === 'event.on-hover' &&
         node.data.targetNodeId === nodeId &&
-        (node.data.phase === undefined || node.data.phase === 'enter')
+        (node.data.phase === undefined || node.data.phase === 'enter' || node.data.phase === 'both')
       ) {
         starters.push({
           indexed,
@@ -163,7 +164,7 @@ export function buildNodeEventStarters(
         event === 'hover-leave' &&
         node.type === 'event.on-hover' &&
         node.data.targetNodeId === nodeId &&
-        node.data.phase === 'leave'
+        (node.data.phase === 'leave' || node.data.phase === 'both')
       ) {
         starters.push({
           indexed,
@@ -171,58 +172,89 @@ export function buildNodeEventStarters(
           context: createPipelineContext(env.nextExecutionId('hover'), 'hover-leave', originRef),
           initialStepPayload: { targetLayerId: nodeId, isHovered: false },
         });
-      } else if (event === 'input' && node.type === 'event.on-input' && node.data.targetNodeId === nodeId) {
+      } else if (
+        (event === 'input' || event.startsWith('input-')) &&
+        node.type === 'event.on-input' &&
+        node.data.targetNodeId === nodeId
+      ) {
+        const mode = String(node.data.mode ?? node.data.trigger ?? 'change');
+        const requestedMode = event === 'input' ? 'change' : event.slice(6);
+        if (event !== 'input' && requestedMode !== mode) continue;
+        const eventPayload = payload && typeof payload === 'object'
+          ? payload as Record<string, unknown>
+          : { value: payload ?? '' };
         starters.push({
           indexed,
           nodeId: node.id,
-          context: createPipelineContext(env.nextExecutionId('input'), 'input', originRef),
-          initialStepPayload: { targetLayerId: nodeId, value: payload ?? '' },
+          context: createPipelineContext(env.nextExecutionId('input'), event === 'input' ? 'input' : event, originRef),
+          initialStepPayload: { targetLayerId: nodeId, ...eventPayload },
         });
-      } else if (event === 'key-press' && node.type === 'event.on-key-press') {
+      } else if (
+        (event === 'key-press' || event === 'key-down' || event === 'key-up') &&
+        node.type === 'event.on-key-press'
+      ) {
         const expectedCombo = typeof node.data.keyCombo === 'string' ? node.data.keyCombo.trim().toLowerCase() : '';
-        const actualCombo = typeof payload === 'string' ? payload.trim().toLowerCase() : '';
+        const eventPayload = payload && typeof payload === 'object'
+          ? payload as Record<string, unknown>
+          : { key: payload ?? node.data.keyCombo ?? 'Enter' };
+        const actualCombo = typeof eventPayload.key === 'string' ? eventPayload.key.trim().toLowerCase() : '';
+        const direction = String(node.data.direction ?? node.data.phase ?? 'down');
+        if (event !== 'key-press' && direction !== (event === 'key-up' ? 'up' : 'down')) continue;
         if (actualCombo && expectedCombo && actualCombo !== expectedCombo) continue;
         starters.push({
           indexed,
           nodeId: node.id,
-          context: createPipelineContext(env.nextExecutionId('key'), 'key-press', originRef),
-          initialStepPayload: { key: payload ?? node.data.keyCombo ?? 'Enter' },
+          context: createPipelineContext(env.nextExecutionId('key'), event === 'key-press' ? 'key-press' : event, originRef),
+          initialStepPayload: eventPayload,
         });
-      } else if (event === 'drag' && node.type === 'event.on-drag' && node.data.targetNodeId === nodeId) {
+      } else if (
+        (event === 'drag' || event === 'drag-start' || event === 'drag-move' || event === 'drag-drop') &&
+        node.type === 'event.on-drag' &&
+        node.data.targetNodeId === nodeId
+      ) {
+        const phase = String(node.data.phase ?? 'start');
+        const requestedPhase = event === 'drag' ? phase : event.slice(5);
+        if (event !== 'drag' && requestedPhase !== phase) continue;
+        const eventPayload = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
         starters.push({
           indexed,
           nodeId: node.id,
-          context: createPipelineContext(env.nextExecutionId('drag'), 'drag', originRef),
-          initialStepPayload: { targetLayerId: nodeId, phase: String(node.data.phase ?? 'start') },
+          context: createPipelineContext(env.nextExecutionId('drag'), event === 'drag' ? 'drag' : event, originRef),
+          initialStepPayload: { targetLayerId: nodeId, phase, ...eventPayload },
         });
       } else if (
-        event === 'scroll-view' &&
+        (event === 'scroll-view' || event === 'enter-view' || event === 'leave-view' || event === 'page-scroll') &&
         node.type === 'event.on-scroll-view' &&
         (node.data.mode === 'page-scroll' || node.data.targetNodeId === nodeId)
       ) {
+        const mode = String(node.data.mode ?? node.data.trigger ?? 'enter-view');
+        const matchesMode = event === 'scroll-view' ||
+          (event === 'page-scroll' ? mode === 'page-scroll' : mode === event);
+        if (!matchesMode) continue;
         starters.push({
           indexed,
           nodeId: node.id,
-          context: createPipelineContext(env.nextExecutionId('scroll'), 'scroll-view', originRef),
-          initialStepPayload: { progress: typeof payload === 'number' ? payload : 1 },
+          context: createPipelineContext(env.nextExecutionId('scroll'), event, originRef),
+          initialStepPayload: { targetLayerId: nodeId, ...(payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}) },
         });
       } else if (
         node.type === 'source.element' &&
         (node.data.targetNodeId === nodeId || (targetComponentId && node.data.componentId === targetComponentId))
       ) {
-        if (event === 'click') {
+        const sourceEventPort = Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)
+          .find(([, eventKind]) => eventKind === event)?.[0] ??
+          (event === 'input' ? 'onChange' :
+            event === 'key-press' ? 'onKeyDown' :
+              event === 'drag' ? 'onDragStart' :
+                event === 'scroll-view' ? 'onEnterView' : undefined);
+        if (sourceEventPort) {
+          const eventPayload = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
           starters.push({
             indexed,
             nodeId: node.id,
-            outPortId: 'onClick',
-            context: createPipelineContext(env.nextExecutionId('src-click'), 'click', originRef),
-          });
-        } else if (event === 'hover-enter') {
-          starters.push({
-            indexed,
-            nodeId: node.id,
-            outPortId: 'onHover',
-            context: createPipelineContext(env.nextExecutionId('src-hover'), 'hover-enter', originRef),
+            outPortId: sourceEventPort,
+            context: createPipelineContext(env.nextExecutionId('src-event'), event, originRef),
+            initialStepPayload: { targetLayerId: nodeId, ...eventPayload },
           });
         }
       } else if (
