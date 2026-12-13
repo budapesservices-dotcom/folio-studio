@@ -18,6 +18,7 @@ import {
   type ReferenceOrigin,
 } from '../../core/transform';
 import { DocumentArtworkContent } from '../../engines/canvas/artwork';
+import { computeEditorPasteboardInsets } from '../../engines/canvas/canvasHelpers';
 import { hitTestNodesAtPoint } from '../../engines/canvas/hitTest';
 import {
   areSnapGuidesEqual,
@@ -177,13 +178,41 @@ function getSvgDocumentMetrics(
   };
 }
 
-function getSvgDocumentPoint(
+export function getSvgDocumentPoint(
   svg: SVGSVGElement,
   clientX: number,
   clientY: number,
   docWidth: number,
   docHeight: number,
 ): { x: number; y: number; unitsPerPixel: number } {
+  const screenMatrix = svg.getScreenCTM?.();
+  if (screenMatrix) {
+    try {
+      const inverse = screenMatrix.inverse();
+      const point = svg.createSVGPoint();
+      point.x = clientX;
+      point.y = clientY;
+      const local = point.matrixTransform(inverse);
+      const xScale = Math.hypot(screenMatrix.a, screenMatrix.b);
+      const yScale = Math.hypot(screenMatrix.c, screenMatrix.d);
+      const scale = (xScale + yScale) / 2;
+      if (
+        Number.isFinite(local.x)
+        && Number.isFinite(local.y)
+        && Number.isFinite(scale)
+        && scale > 0.0001
+      ) {
+        return {
+          x: local.x,
+          y: local.y,
+          unitsPerPixel: 1 / scale,
+        };
+      }
+    } catch {
+      // Detached SVGs and incomplete DOM shims fall back to measured bounds.
+    }
+  }
+
   const { scale, offsetX, offsetY, rect } = getSvgDocumentMetrics(svg, docWidth, docHeight);
   return {
     x: (clientX - rect.left - offsetX) / scale,
@@ -320,35 +349,10 @@ export function NodeLogicTransformPreview({
     return map;
   }, [canvasNodes]);
 
-  const pasteboardInsets = useMemo(() => {
-    let minX = 0;
-    let minY = 0;
-    let maxX = Math.max(1, document.width);
-    let maxY = Math.max(1, document.height);
-    for (const node of canvasNodes) {
-      if (node.visible === false) continue;
-      const values = [node.x, node.y, node.width, node.height, node.rotation];
-      if (!values.every(Number.isFinite)) continue;
-      const width = Math.max(0, node.width);
-      const height = Math.max(0, node.height);
-      const radians = (node.rotation * Math.PI) / 180;
-      const halfWidth = (Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height) / 2;
-      const halfHeight = (Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height) / 2;
-      const centerX = node.x + width / 2;
-      const centerY = node.y + height / 2;
-      minX = Math.min(minX, centerX - halfWidth);
-      minY = Math.min(minY, centerY - halfHeight);
-      maxX = Math.max(maxX, centerX + halfWidth);
-      maxY = Math.max(maxY, centerY + halfHeight);
-    }
-    const padding = 40;
-    return {
-      left: Math.max(padding, padding - minX),
-      top: Math.max(padding, padding - minY),
-      right: Math.max(padding, maxX - Math.max(1, document.width) + padding),
-      bottom: Math.max(padding, maxY - Math.max(1, document.height) + padding),
-    };
-  }, [canvasNodes, document.width, document.height]);
+  const pasteboardInsets = useMemo(
+    () => computeEditorPasteboardInsets(canvasNodes, document.width, document.height),
+    [canvasNodes, document.width, document.height],
+  );
 
   const targetNodeId = activeMultiGroup
     ? activeMultiGroup.target.targetNodeId
