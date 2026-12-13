@@ -280,6 +280,10 @@ export interface MotionExportOptions {
   /** Number of playback passes for video/sequence, or GIF loop count (0 = infinite). */
   readonly loopCount: number;
   readonly transparentBackground: boolean;
+  /** When present, raster formats play this Page-scoped State Machine instead of a single clip. */
+  readonly stateMachine?: AnimationStateMachine;
+  /** Optional initial Boolean/Number overrides; Trigger values are not exported as an input script. */
+  readonly stateMachineInitialParameters?: Readonly<Record<string, boolean | number>>;
   readonly breakpoint?: BreakpointId;
   readonly fitMode?: 'contain' | 'cover';
   readonly signal?: AbortSignal;
@@ -754,6 +758,32 @@ export function createStateMachineRasterExportSession(
   };
 }
 
+/** Estimates a useful default export range from the clips referenced by the machine states. */
+export function getStateMachineRasterExportDurationMs(
+  project: FolioProject,
+  page: FolioPage,
+  machine: AnimationStateMachine,
+): number {
+  const clipsById = new Map(
+    (project.animations ?? [])
+      .filter((clip) => clip.pageId === page.id)
+      .map((clip) => [clip.id, clip] as const),
+  );
+  let totalMs = 0;
+  for (const state of machine.states) {
+    const clipIds = new Set<string>();
+    if (state.clipId) clipIds.add(state.clipId);
+    for (const entry of state.blend1D?.entries ?? []) clipIds.add(entry.clipId);
+    for (const entry of state.blend2D?.entries ?? []) clipIds.add(entry.clipId);
+    let stateDurationMs = 0;
+    for (const clipId of clipIds) {
+      stateDurationMs = Math.max(stateDurationMs, clipsById.get(clipId)?.durationMs ?? 0);
+    }
+    totalMs += stateDurationMs;
+  }
+  return Math.max(1000, Math.min(60_000, totalMs));
+}
+
 async function rasterizeEvaluatedDocumentToCanvas(
   project: FolioProject,
   page: FolioPage,
@@ -833,8 +863,17 @@ export async function renderAnimatedFrameToCanvas(
     transparentBackground: boolean;
     breakpoint?: BreakpointId;
     fitMode?: 'contain' | 'cover';
+    stateMachineSession?: StateMachineRasterExportSession;
   },
 ): Promise<void> {
+  if (options.stateMachineSession) {
+    await renderStateMachineFrameToCanvas(project, page, options.stateMachineSession, timeMs, canvas, {
+      transparentBackground: options.transparentBackground,
+      breakpoint: options.breakpoint,
+      fitMode: options.fitMode,
+    });
+    return;
+  }
   let frameDoc: FolioDocument = page.document;
   const activePageClips = resolveActiveExportPageClips(project, page, clip);
   if (activePageClips.length > 0) {
@@ -929,6 +968,7 @@ async function encodeFramesWithWebCodecs(
     transparentBackground: boolean;
     breakpoint?: BreakpointId;
     fitMode?: 'contain' | 'cover';
+    stateMachineSession?: StateMachineRasterExportSession;
     signal?: AbortSignal;
     onProgress?: (progress: MotionExportProgress) => void;
   },
@@ -985,6 +1025,7 @@ async function encodeFramesWithWebCodecs(
         transparentBackground: config.transparentBackground,
         breakpoint: config.breakpoint,
         fitMode: config.fitMode,
+        stateMachineSession: config.stateMachineSession,
       });
 
       const frame = new VideoFrame(canvas, {
@@ -1043,6 +1084,7 @@ async function encodeFramesWithMediaRecorder(
     transparentBackground: boolean;
     breakpoint?: BreakpointId;
     fitMode?: 'contain' | 'cover';
+    stateMachineSession?: StateMachineRasterExportSession;
     signal?: AbortSignal;
     onProgress?: (progress: MotionExportProgress) => void;
   },
@@ -1072,6 +1114,7 @@ async function encodeFramesWithMediaRecorder(
         transparentBackground: config.transparentBackground,
         breakpoint: config.breakpoint,
         fitMode: config.fitMode,
+        stateMachineSession: config.stateMachineSession,
       });
       config.onProgress?.({
         phase: 'encoding',
@@ -1135,13 +1178,25 @@ export async function exportMotionAnimation(
   clip: AnimationClip | null,
   options: MotionExportOptions,
 ): Promise<MotionExportResult> {
-  const clipName = clip?.name ?? page.name;
+  const rasterFormats: readonly MotionExportFormatId[] = ['mp4', 'mov', 'webm', 'gif', 'png-sequence'];
+  if (options.stateMachine && !rasterFormats.includes(options.format)) {
+    throw new Error('Page State Machine export is currently available as MP4, MOV, WebM, GIF, or PNG Sequence. SVG, HTML5, CSS, and Motion JSON do not yet bundle the State Machine runtime.');
+  }
+  if (options.stateMachine && options.stateMachine.pageId !== page.id) {
+    throw new Error('The selected State Machine does not belong to the active Page.');
+  }
+  const clipName = options.stateMachine?.name ?? clip?.name ?? page.name;
   const filename = createMotionExportFilename(project.metadata.name, clipName, options.format);
   const startMs = Math.max(0, Math.round(options.startMs));
   const rawEnd = Math.round(options.endMs);
-  const effectiveDuration = getEffectivePageAnimationDurationMs(project, page, clip);
+  const effectiveDuration = options.stateMachine
+    ? getStateMachineRasterExportDurationMs(project, page, options.stateMachine)
+    : getEffectivePageAnimationDurationMs(project, page, clip);
   const endMs = Math.max(startMs, rawEnd > startMs ? rawEnd : effectiveDuration);
   const durationMs = Math.max(100, endMs - startMs);
+  const stateMachineSession = options.stateMachine
+    ? createStateMachineRasterExportSession(options.stateMachine, options.stateMachineInitialParameters)
+    : undefined;
 
   // --- Lightweight Web / Code Formats (Instant, zero canvas rasterization needed) ---
   if (options.format === 'svg') {
@@ -1294,6 +1349,7 @@ export async function exportMotionAnimation(
         transparentBackground: options.transparentBackground,
         breakpoint: options.breakpoint,
         fitMode: options.fitMode,
+        stateMachineSession,
       });
       const pngBytes = await canvasToBytes(canvas, 'image/png');
       const frameIndex = String(i + 1).padStart(padLen, '0');
@@ -1317,6 +1373,18 @@ export async function exportMotionAnimation(
         schema: 'folio.png-sequence.v1',
         projectName: project.metadata.name,
         clipName,
+        ...(options.stateMachine ? {
+          exportTarget: 'page-state-machine',
+          stateMachineId: options.stateMachine.id,
+          stateMachineName: options.stateMachine.name,
+          parameterDefaults: options.stateMachine.parameters
+            .filter((parameter) => parameter.type !== 'trigger')
+            .map((parameter) => ({
+              id: parameter.id,
+              name: parameter.name,
+              value: options.stateMachineInitialParameters?.[parameter.id] ?? parameter.defaultValue,
+            })),
+        } : { exportTarget: 'clip' }),
         width,
         height,
         fps,
@@ -1336,7 +1404,9 @@ export async function exportMotionAnimation(
       blob,
       filename,
       format: 'png-sequence',
-      codecLabel: options.transparentBackground ? 'Lossless PNG RGBA (ZIP)' : 'Lossless PNG RGB (ZIP)',
+      codecLabel: options.stateMachine
+        ? (options.transparentBackground ? 'Page State Machine · Lossless PNG RGBA (ZIP)' : 'Page State Machine · Lossless PNG (ZIP)')
+        : (options.transparentBackground ? 'Lossless PNG RGBA (ZIP)' : 'Lossless PNG RGB (ZIP)'),
       width,
       height,
       fps,
@@ -1357,6 +1427,7 @@ export async function exportMotionAnimation(
         transparentBackground: options.transparentBackground,
         breakpoint: options.breakpoint,
         fitMode: options.fitMode,
+        stateMachineSession,
       });
       const imgData = ctx.getImageData(0, 0, width, height);
       gifFrames.push({
@@ -1390,7 +1461,9 @@ export async function exportMotionAnimation(
       blob,
       filename,
       format: 'gif',
-      codecLabel: options.transparentBackground ? 'GIF89a (LZW + Alpha)' : 'GIF89a (LZW 256-Color)',
+      codecLabel: options.stateMachine
+        ? (options.transparentBackground ? 'Page State Machine · GIF89a (LZW + Alpha)' : 'Page State Machine · GIF89a (LZW)')
+        : (options.transparentBackground ? 'GIF89a (LZW + Alpha)' : 'GIF89a (LZW 256-Color)'),
       width,
       height,
       fps,
@@ -1468,6 +1541,7 @@ export async function exportMotionAnimation(
       transparentBackground: false,
       breakpoint: options.breakpoint,
       fitMode: options.fitMode,
+      stateMachineSession,
       signal: options.signal,
       onProgress: options.onProgress,
     });
@@ -1573,6 +1647,7 @@ export async function exportMotionAnimation(
         transparentBackground: false,
         breakpoint: options.breakpoint,
         fitMode: options.fitMode,
+        stateMachineSession,
       });
       const jpgBytes = await canvasToBytes(canvas, 'image/jpeg', jpegQuality);
       samples.push({
@@ -1627,6 +1702,7 @@ export async function exportMotionAnimation(
       transparentBackground: false,
       breakpoint: options.breakpoint,
       fitMode: options.fitMode,
+      stateMachineSession,
       signal: options.signal,
       onProgress: options.onProgress,
     });
@@ -1667,6 +1743,7 @@ export async function exportMotionAnimation(
       transparentBackground: false,
       breakpoint: options.breakpoint,
       fitMode: options.fitMode,
+      stateMachineSession,
       signal: options.signal,
       onProgress: options.onProgress,
     });
