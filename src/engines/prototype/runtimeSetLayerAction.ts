@@ -463,6 +463,10 @@ export function executeSetLayerNodeAction(
     : undefined;
   const prevEffectiveOv = env.getEffectiveNodeOverride(targetNodeId);
   const effectiveAst = env.resolveEffectiveAstNodeById(targetNodeId);
+  // Capture before mutating the override: prevEffectiveOv can alias the same object.
+  const initialTransformOrigin = property === 'transform'
+    ? readTransformOrigin(prevEffectiveOv, effectiveAst, astNode)
+    : null;
   const ov = env.ensureNodeOverride(targetNodeId);
   let appliedValue: unknown = null;
   let fromValue: unknown = undefined;
@@ -552,7 +556,7 @@ export function executeSetLayerNodeAction(
         env.hoverRevertSnapshots.set(hoverSnapshotKey, {
           value: fromValue,
           ...(property === 'transform'
-            ? { transformOrigin: readTransformOrigin(prevEffectiveOv, effectiveAst, astNode) }
+            ? { transformOrigin: initialTransformOrigin }
             : {}),
         });
       }
