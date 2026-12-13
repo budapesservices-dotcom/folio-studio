@@ -107,7 +107,6 @@ function validateRecoveryProjectWrite(
   storedJournal: unknown,
   storedFence: unknown,
   incomingJournal: ComponentDeletionRecoveryJournal | null | undefined,
-  activate: boolean,
 ): Error | null {
   const isBufferProject = project.metadata.id === RESERVED_COMPONENT_PROJECT_ID;
   const journalExists = storedJournal !== null && storedJournal !== undefined;
@@ -494,7 +493,6 @@ async function persistProjectUnlocked(
           journalRequest.result ?? null,
           fenceRequest?.result ?? null,
           componentRecoveryJournal,
-          activate,
         );
         if (validationError) {
           transactionGuardError = validationError;
