@@ -19,6 +19,8 @@ import {
   listSavedProjects,
   loadMostRecentProject,
   loadProjectById,
+  clearComponentDeletionRecoveryJournal,
+  loadComponentDeletionRecoveryJournal,
   saveProject,
   saveProjectIfRevisionCurrent,
   saveProjectAndActivate,
@@ -651,6 +653,84 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
     };
     await expect(saveProject(userManagedRecoveryCopy)).resolves.toBeUndefined();
     expect((await loadProjectById(fixture.mainProject.metadata.id))?.components).toEqual([]);
+  });
+
+  it('clears only the matching Recovery stage and preserves a journal advanced to deletion-saved', async () => {
+    const fixture = createDurableComponentFixture();
+    await saveProject(fixture.mainProject);
+    await saveProject(fixture.bufferProject);
+
+    const recoveryComponent: ComponentDefinition = {
+      ...fixture.master,
+      id: 'durable-recovery-cas-copy',
+      name: 'Durable Master (Recovered)',
+      document: {
+        ...fixture.master.document,
+        id: 'durable-recovery-cas-document',
+        nodes: fixture.bufferDocument.nodes.map((node) => ({ ...node })),
+      },
+      createdAt: '2026-12-13T00:00:00.000Z',
+      updatedAt: '2026-12-13T00:00:00.000Z',
+    };
+    const recoveryProject: FolioProject = {
+      ...fixture.mainProject,
+      components: [...fixture.mainProject.components, recoveryComponent],
+    };
+    const recoveryJournal = {
+      version: 1 as const,
+      phase: 'recovery-saved' as const,
+      projectId: fixture.mainProject.metadata.id,
+      originalComponentId: fixture.master.id,
+      originalComponentName: fixture.master.name,
+      originalMasterUpdatedAt: fixture.master.updatedAt,
+      recoveryComponentId: recoveryComponent.id,
+      sourceProjectUpdatedAt: fixture.mainProject.metadata.updatedAt,
+      recoveryProjectUpdatedAt: recoveryProject.metadata.updatedAt,
+      updatedAt: '2026-12-13T00:00:00.000Z',
+    };
+
+    await withProjectWriteLock((persist) => persist(recoveryProject, 1, recoveryJournal));
+    expect(await clearComponentDeletionRecoveryJournal({
+      ...recoveryJournal,
+      originalMasterUpdatedAt: '2026-12-13T00:01:00.000Z',
+    })).toBe(false);
+    expect(await loadComponentDeletionRecoveryJournal()).toMatchObject({
+      phase: 'recovery-saved',
+      recoveryComponentId: recoveryComponent.id,
+    });
+
+    expect(await clearComponentDeletionRecoveryJournal(recoveryJournal)).toBe(true);
+    expect(await loadComponentDeletionRecoveryJournal()).toBeNull();
+
+    // Recreate the Recovery marker, then let another writer durably advance it.
+    await withProjectWriteLock((persist) => persist(recoveryProject, 2, recoveryJournal));
+    const deletionProject: FolioProject = {
+      ...recoveryProject,
+      components: [recoveryComponent],
+    };
+    const deletionJournal = {
+      ...recoveryJournal,
+      phase: 'deletion-saved' as const,
+      updatedAt: '2026-12-13T00:00:01.000Z',
+    };
+    await withProjectWriteLock((persist) => persist(deletionProject, 3, deletionJournal));
+
+    // A stale Cancel still holding the earlier Recovery identity must not erase
+    // the newer deletion stage. The cleanup barrier remains able to finish.
+    expect(await clearComponentDeletionRecoveryJournal(recoveryJournal)).toBe(false);
+    expect(await loadComponentDeletionRecoveryJournal()).toMatchObject({
+      phase: 'deletion-saved',
+      projectId: fixture.mainProject.metadata.id,
+      recoveryComponentId: recoveryComponent.id,
+    });
+
+    await withProjectWriteLock((persist) => persist(fixture.emptyBuffer, undefined, {
+      ...deletionJournal,
+      phase: 'completed',
+      updatedAt: '2026-12-13T00:00:02.000Z',
+    }));
+    expect(await loadComponentDeletionRecoveryJournal()).toBeNull();
+    expect((await loadProjectById('folio-component-canvas'))?.pages[0].document.nodes).toHaveLength(0);
   });
 
   it('rejects a recovery-backed deletion when its durable recovery journal is missing', async () => {
