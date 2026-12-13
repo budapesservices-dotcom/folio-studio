@@ -722,11 +722,11 @@ export function validateLogicGraphSemantics(
         }
         if (node.type === 'event.on-hover') {
           const phase = node.data.phase;
-          if (phase !== undefined && phase !== 'enter' && phase !== 'leave') {
+          if (phase !== undefined && phase !== 'enter' && phase !== 'leave' && phase !== 'both') {
             push(
               'error',
               'INVALID_NODE_CONFIG',
-              `On Hover node "${node.id}" phase must be "enter" or "leave".`,
+              `On Hover node "${node.id}" phase must be "enter", "leave", or "both".`,
               { nodeId: node.id },
             );
           }
