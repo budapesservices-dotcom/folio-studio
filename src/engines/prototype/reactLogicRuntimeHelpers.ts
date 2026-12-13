@@ -269,10 +269,10 @@ export function emitReactLogicRunTriggerHelpersLines(
         branches.push('(triggerKind === "click-outside" && n.type === "event.on-click" && n.data.targetNodeId === targetNodeId && n.data.mode === "click-outside") queue.push({ ig, nodeId: n.id, ctx: createCtx("click-outside", targetNodeId), initPayload: { targetLayerId: targetNodeId } });');
       }
       if (usedNodeTypes.has('event.on-hover') && usedTriggerKinds.has('hover-enter')) {
-        branches.push('(triggerKind === "hover-enter" && n.type === "event.on-hover" && n.data.targetNodeId === targetNodeId && (!n.data.phase || n.data.phase === "enter")) queue.push({ ig, nodeId: n.id, ctx: createCtx("hover-enter", targetNodeId), initPayload: { targetLayerId: targetNodeId, isHovered: true } });');
+        branches.push('(triggerKind === "hover-enter" && n.type === "event.on-hover" && n.data.targetNodeId === targetNodeId && (!n.data.phase || n.data.phase === "enter" || n.data.phase === "both")) queue.push({ ig, nodeId: n.id, ctx: createCtx("hover-enter", targetNodeId), initPayload: { targetLayerId: targetNodeId, isHovered: true } });');
       }
       if (usedNodeTypes.has('event.on-hover') && usedTriggerKinds.has('hover-leave')) {
-        branches.push('(triggerKind === "hover-leave" && n.type === "event.on-hover" && n.data.targetNodeId === targetNodeId && n.data.phase === "leave") queue.push({ ig, nodeId: n.id, ctx: createCtx("hover-leave", targetNodeId), initPayload: { targetLayerId: targetNodeId, isHovered: false } });');
+        branches.push('(triggerKind === "hover-leave" && n.type === "event.on-hover" && n.data.targetNodeId === targetNodeId && (n.data.phase === "leave" || n.data.phase === "both")) queue.push({ ig, nodeId: n.id, ctx: createCtx("hover-leave", targetNodeId), initPayload: { targetLayerId: targetNodeId, isHovered: false } });');
       }
       if (usedNodeTypes.has('event.on-input')) {
         branches.push('(triggerKind.startsWith("input-") && n.type === "event.on-input" && n.data.targetNodeId === targetNodeId && String(n.data.mode ?? n.data.trigger ?? "change") === triggerKind.slice(6)) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, targetNodeId), initPayload: { targetLayerId: targetNodeId, ...(extraPayload ?? {}) } });');
@@ -296,10 +296,10 @@ export function emitReactLogicRunTriggerHelpersLines(
         const sourceElementRoutes = Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)
           .filter(([, eventKind]) => usedTriggerKinds.has(eventKind))
           .map(([portId, eventKind]) =>
-            `triggerKind === "${eventKind}" ? queue.push({ ig, nodeId: n.id, outPortId: "${portId}", ctx: createCtx("${eventKind}", targetNodeId)${initialPayload} }) : undefined`,
+            `if (triggerKind === "${eventKind}") queue.push({ ig, nodeId: n.id, outPortId: "${portId}", ctx: createCtx("${eventKind}", targetNodeId)${initialPayload} });`,
           );
         if (sourceElementRoutes.length > 0) {
-          branches.push(`(n.type === "source.element" && n.data.targetNodeId === targetNodeId) {\n          ${sourceElementRoutes.join(';\n          else ')};\n        }`);
+          branches.push(`(n.type === "source.element" && (n.data.targetNodeId === targetNodeId || (targetCompId && n.data.componentId === targetCompId))) {\n          ${sourceElementRoutes.join('\n          else ')}\n        }`);
         }
       }
       if (usedNodeTypes.has('source.component')) {
@@ -307,7 +307,7 @@ export function emitReactLogicRunTriggerHelpersLines(
       }
       if (branches.length === 0) return [];
       return [
-        ...(usedNodeTypes.has('source.component')
+        ...(usedNodeTypes.has('source.component') || usedNodeTypes.has('source.element')
           ? ['    const targetCompId = targetNodeId ? logicInstanceComponentById[targetNodeId] : undefined;']
           : []),
         '    for (const ig of indexedGraphs) {',
