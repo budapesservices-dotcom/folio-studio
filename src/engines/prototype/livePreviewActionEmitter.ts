@@ -189,11 +189,11 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '              } else if (mp.property === "disabled") {',
     '                mVal = mHasDyn ? Boolean(mDynVal) : Boolean(mp.disabled);',
     '              }',
-    '              var mHoverKey = [g.id, g.instanceId || "", ctx.origin && ctx.origin.instanceId || "", n.id, mTid, mp.property].join(":");
-              var mHoverCycle = beginHoverRevert(ctx, mHoverKey, getCurrentSetLayerValue(mTid, mp.property, mEl, mMeta), mEl.style && mEl.style.transformOrigin);
-              if (mHoverCycle && mHoverCycle.skip) continue;
-              if (mHoverCycle && mHoverCycle.isLeave) mVal = mHoverCycle.snapshot.value;
-              batchOps.push({ tid: mTid, el: mEl, meta: mMeta, prop: mp, val: mVal, hoverCycle: mHoverCycle });',
+    '              '              var mHoverKey = [g.id, g.instanceId || "", ctx.origin && ctx.origin.instanceId || "", n.id, mTid, mp.property].join(":");',
+              '              var mHoverCycle = beginHoverRevert(ctx, mHoverKey, getCurrentSetLayerValue(mTid, mp.property, mEl, mMeta), mEl.style && mEl.style.transformOrigin);',
+              '              if (mHoverCycle && mHoverCycle.skip) continue;',
+              '              if (mHoverCycle && mHoverCycle.isLeave) mVal = mHoverCycle.snapshot.value;',
+              '              batchOps.push({ tid: mTid, el: mEl, meta: mMeta, prop: mp, val: mVal, hoverCycle: mHoverCycle });',',
     '            }',
     '          }',
     '          if (batchAbort) {',
@@ -272,11 +272,11 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '                else op.el.style.opacity = mDis ? "0.5" : "";',
     '                markExplicitProp(op.tid, "disabled");',
     '              }',
-    '              if (op.hoverCycle && op.hoverCycle.isLeave) {
-                if (opProp === "transform" && op.el.style) op.el.style.transformOrigin = op.hoverCycle.snapshot.transformOrigin || "";
-                delete hoverRevertSnapshots[op.hoverCycle.key];
-              }
-              lastStepOut = { targetNodeId: op.tid, property: opProp, value: opVal };',
+    '              '              if (op.hoverCycle && op.hoverCycle.isLeave) {',
+              '                if (opProp === "transform" && op.el.style) op.el.style.transformOrigin = op.hoverCycle.snapshot.transformOrigin || "";',
+              '                delete hoverRevertSnapshots[op.hoverCycle.key];',
+              '              }',
+              '              lastStepOut = { targetNodeId: op.tid, property: opProp, value: opVal };',',
     '            }',
     '            var batchStep = Object.assign({ targetsCount: touchedCount, propertiesCount: batchOps.length }, lastStepOut || {});',
     '            pushOut(g, n.id, "next", cloneCtx(ctx, n.id, batchStep));',
@@ -287,7 +287,7 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '        var slHoverKey = [g.id, g.instanceId || "", ctx.origin && ctx.origin.instanceId || "", n.id, slTarget, slProp].join(":");',
     '        var slHoverCycle = slEl && slMeta ? beginHoverRevert(ctx, slHoverKey, getCurrentSetLayerValue(slTarget, slProp, slEl, slMeta), slEl.style && slEl.style.transformOrigin) : null;',
     '        if (slEl && slMeta && !(slHoverCycle && slHoverCycle.skip)) {',
-    '          var hasSlVal = hasDynIn(g, n, "value", ctx, "pipelineRef");'
+    '          var hasSlVal = hasDynIn(g, n, "value", ctx, "pipelineRef");',
     '          var slVal = hasSlVal ? resolveIn(g, n, "value", null, v, ctx, "pipelineRef") : undefined;',
     '          var appliedVal = null;',
     '          var slDur = typeof n.data.transitionMs === "number" && n.data.transitionMs > 0 ? Math.min(5000, Math.round(n.data.transitionMs)) : 0;',
