@@ -7,6 +7,7 @@ import { createAnimationClip, createStarterHeroEntranceClip, recordRigPoseSnapsh
 import { createDefaultStateMachineForScope } from '../src/app/workspace/stateMachineEditorModel';
 import { bindNodeToBone, createRigFromDrag } from '../src/engines/rig';
 import { encodeAnimatedGif } from '../src/engines/animation/gifEncoder';
+import { parseZipArchive } from '../src/engines/codegen/zipArchive';
 import { muxIsoBmffVideo, muxWebmVideo } from '../src/engines/animation/videoMuxer';
 import {
   MOTION_EXPORT_FORMATS,
@@ -603,9 +604,16 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
       width: document.width,
       height: document.height,
       getContext: () => context,
+      toBlob: (callback: BlobCallback, type?: string) => callback(
+        new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], {
+          type: type ?? 'image/png',
+        }),
+      ),
+      toDataURL: () => 'data:image/png;base64,Zm9saW8=',
     } as unknown as HTMLCanvasElement;
 
     try {
+      vi.stubGlobal('document', { createElement: () => canvas });
       await renderStateMachineFrameToCanvas(projectWithMachine, exportPage, session, 0, canvas, {
         transparentBackground: false,
       });
@@ -630,6 +638,28 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
       });
       expect(session.runtimeState.activeStateId).toBe('st-idle');
       expect(await renderedBlobs[4].text()).toBe(entryFrameSvg);
+
+      // Exercise the public export entry point, not just the frame renderer.
+      const exported = await exportMotionAnimation(projectWithMachine, exportPage, null, {
+        format: 'png-sequence',
+        resolution: 'canvas',
+        fps: 5,
+        quality: 'high',
+        startMs: 0,
+        endMs: 500,
+        loopCount: 1,
+        transparentBackground: false,
+        stateMachine: machine,
+      });
+      expect(exported.filename).toContain('state-machine');
+      expect(exported.format).toBe('png-sequence');
+      const archive = parseZipArchive(new Uint8Array(await exported.blob.arrayBuffer()));
+      const manifestEntry = archive.find((entry) => entry.path === 'manifest.json');
+      expect(manifestEntry).toBeTruthy();
+      const manifest = new TextDecoder().decode(manifestEntry!.data);
+      expect(manifest).toContain('"exportTarget": "page-state-machine"');
+      expect(manifest).toContain(`"stateMachineId": "${machine.id}"`);
+      expect(archive.some((entry) => entry.path.startsWith('frames/frame_'))).toBe(true);
     } finally {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
