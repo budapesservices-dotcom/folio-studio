@@ -190,7 +190,11 @@ export function useComponentMasterLifecycle({
             return;
           }
           if (original.updatedAt !== journal.originalMasterUpdatedAt) {
-            void clearComponentDeletionRecoveryJournal().catch(() => {
+            void clearComponentDeletionRecoveryJournal(journal).then((cleared) => {
+              if (!cleared) {
+                setNotice('The original master changed after its recovery copy was saved, and another tab may have advanced the Recovery journal. Reload this project before continuing; the durable marker was preserved.');
+              }
+            }).catch(() => {
               setNotice('The original master changed after its recovery copy was saved. Both versions remain preserved; the recovery marker could not be cleared, so review the Component Rack before retrying.');
             });
             setNotice('The original master changed after its recovery copy was saved. Both versions remain preserved; Folio will not delete the newer master automatically.');
@@ -688,14 +692,33 @@ export function useComponentMasterLifecycle({
     setDurableRecoveryComponentId(null);
   };
 
-  const keepComponentAfterStaleDeletion = (message: string, clearPersistedRecovery = false) => {
+  const keepComponentAfterStaleDeletion = (
+    message: string,
+    clearPersistedRecovery = false,
+    recoveryComponentId: string | null = durableRecoveryComponentId,
+  ) => {
     const clearRecoveryJournal = clearPersistedRecovery ||
       recoveredDeletionAfterRestartRef.current || durableRecoveryComponentId !== null;
+    const recoveryIdentity = clearRecoveryJournal && pendingComponentDeletion && recoveryComponentId
+      ? {
+          projectId: state.project.metadata.id,
+          originalComponentId: pendingComponentDeletion.id,
+          originalComponentName: pendingComponentDeletion.name,
+          originalMasterUpdatedAt: pendingComponentDeletion.updatedAt,
+          recoveryComponentId,
+        }
+      : null;
     clearPendingComponentDeletion();
-    if (clearRecoveryJournal) {
-      void clearComponentDeletionRecoveryJournal().catch(() => {
+    if (clearRecoveryJournal && recoveryIdentity) {
+      void clearComponentDeletionRecoveryJournal(recoveryIdentity).then((cleared) => {
+        if (!cleared) {
+          setNotice('The master and local buffer were kept, but another tab has advanced the Recovery journal. Reload this project so Folio can resume the durable step safely.');
+        }
+      }).catch(() => {
         setNotice('Both masters and the local buffer were kept, but Folio could not clear the recovery marker. Review the Component Rack before retrying.');
       });
+    } else if (clearRecoveryJournal) {
+      setNotice('The Recovery journal could not be matched to this tab. Reload the project before continuing; the durable marker was left untouched.');
     }
     const session = componentSyncSessionRef.current;
     if (session) componentSyncSessionRef.current = { ...session, conflicted: true };
@@ -821,20 +844,47 @@ export function useComponentMasterLifecycle({
     setNotice(`“${component.name}” deleted; any linked instances were detached.`);
   };
 
-  const cancelComponentDeletion = () => {
+  const cancelComponentDeletion = async () => {
     if (!pendingComponentDeletion || componentDeletionBusy) return;
+    if (externalProjectConflictIdsRef.current.has(state.project.metadata.id)) {
+      setNotice('Another Folio tab has saved newer project data. Reload this project before cancelling Recovery; its durable journal is protected.');
+      return;
+    }
     if (componentCleanupPending) {
       setNotice('The master deletion is already durable. Keep this recovery dialog open and retry the buffer cleanup; the protected buffer has not been discarded.');
       return;
     }
-    componentSyncPauseAfterCancelRef.current = getActiveDocument(componentState.project);
+
     const clearRecoveryJournal = recoveredDeletionAfterRestartRef.current || durableRecoveryComponentId !== null;
-    clearPendingComponentDeletion();
     if (clearRecoveryJournal) {
-      void clearComponentDeletionRecoveryJournal().catch(() => {
-        setNotice('Deletion was cancelled and both masters plus the local buffer were kept, but the recovery marker could not be cleared.');
-      });
+      if (!durableRecoveryComponentId) {
+        setNotice('Folio could not identify the Recovery operation to cancel safely. Reload this project; the durable marker was left untouched.');
+        return;
+      }
+      setComponentDeletionBusy(true);
+      let cleared = false;
+      try {
+        cleared = await clearComponentDeletionRecoveryJournal({
+          projectId: state.project.metadata.id,
+          originalComponentId: pendingComponentDeletion.id,
+          originalComponentName: pendingComponentDeletion.name,
+          originalMasterUpdatedAt: pendingComponentDeletion.updatedAt,
+          recoveryComponentId: durableRecoveryComponentId,
+        });
+      } catch {
+        setComponentDeletionBusy(false);
+        setNotice('Deletion was not cancelled because Folio could not verify the Recovery journal. The master and local buffer remain preserved; retry or reload safely.');
+        return;
+      }
+      if (!cleared) {
+        setComponentDeletionBusy(false);
+        setNotice('Another Folio tab has already advanced this Recovery operation. Cancellation was blocked and the durable journal was preserved; reload this project.');
+        return;
+      }
     }
+
+    componentSyncPauseAfterCancelRef.current = getActiveDocument(componentState.project);
+    clearPendingComponentDeletion();
     setNotice('Deletion cancelled. The master, local Component Canvas buffer, and recovery session were kept.');
   };
 
@@ -877,7 +927,11 @@ export function useComponentMasterLifecycle({
       const message = result.recoveryComponent
         ? `“${result.recoveryComponent.name}” is durably saved; the original master changed, so it and the local buffer were kept.`
         : 'The master changed before recovery could be applied. The master and local buffer were kept.';
-      keepComponentAfterStaleDeletion(message, result.recoveryComponent !== undefined);
+      keepComponentAfterStaleDeletion(
+        message,
+        result.recoveryComponent !== undefined,
+        result.recoveryComponent?.id ?? durableRecoveryComponentId,
+      );
       componentAutosave.schedule(componentState.project);
     } else if (result.status === 'recovery-persist-failed') {
       componentAutosave.schedule(componentState.project);
