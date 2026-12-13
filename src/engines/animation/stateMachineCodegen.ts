@@ -654,7 +654,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  return null;`,
     `${indent}}`,
     `${indent}function lerpColor(a${anyT}, b${anyT}, t${numT})${strT} {`,
-    `${indent}  ${v} ca = parseHexRgb(a), cb = parseHexRgb(b);`,
+    `${indent}  ${l} ca = parseHexRgb(a), cb = parseHexRgb(b);`,
     `${indent}  ${v} transparentA = typeof a === "string" && (!a.trim() || a.trim().toLowerCase() === "transparent" || a.trim().toLowerCase() === "none");`,
     `${indent}  ${v} transparentB = typeof b === "string" && (!b.trim() || b.trim().toLowerCase() === "transparent" || b.trim().toLowerCase() === "none");`,
     `${indent}  if (!ca && cb && transparentA) ca = [cb[0], cb[1], cb[2], 0];`,

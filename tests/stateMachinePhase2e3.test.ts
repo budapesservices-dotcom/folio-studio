@@ -660,7 +660,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(dom.elements.get(heroBoxId)?.style.transform).toBe('translate(110px, 0px)');
     expect(dom.elements.get(heroBoxId)?.style.opacity).toBe('0.6');
     expect(dom.elements.get(heroBoxId)?.style.backgroundColor).toBe('rgb(146,50,118)');
-    expect(dom.elements.get(heroBoxId)?.style.borderColor).toBe('rgb(128,128,128)');
+    expect(dom.elements.get(heroBoxId)?.style.borderColor).toBe('rgba(128,128,128,0.75)');
   });
 
   it('emits State Machine runtime in Live Preview HTML and React TSX only when enabled', () => {
