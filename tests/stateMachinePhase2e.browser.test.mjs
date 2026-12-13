@@ -81,6 +81,47 @@ async function waitForApp(browser, expression, description, timeout = 15000) {
   );
 }
 
+
+async function readPersistedStateMachineState(browser, stateId) {
+  return browser.evaluate(
+    `(async()=> {
+      const open=indexedDB.open('folio-studio');
+      const db=await new Promise((resolve,reject)=>{
+        open.onsuccess=()=>resolve(open.result);
+        open.onerror=()=>reject(open.error||new Error('IndexedDB open failed while reading State Machine persistence'));
+        open.onblocked=()=>reject(new Error('IndexedDB read was blocked'));
+      });
+      try {
+        if(!db.objectStoreNames.contains('projects'))throw new Error('Native projects object store missing');
+        const tx=db.transaction('projects','readonly');
+        const request=tx.objectStore('projects').getAll();
+        let records=[];
+        request.onsuccess=()=>{records=request.result||[];};
+        await new Promise((resolve,reject)=>{
+          tx.oncomplete=resolve;
+          tx.onerror=()=>reject(tx.error||new Error('State Machine persistence read failed'));
+          tx.onabort=()=>reject(tx.error||new Error('State Machine persistence read aborted'));
+        });
+        const roots=records.filter((record)=>record&&record.metadata&&typeof record.metadata.id==='string'&&
+          record.metadata.id!=='folio-component-canvas'&&!record.metadata.id.startsWith('folio-page-'));
+        if(roots.length!==1)throw new Error('Expected one root project, found '+roots.length);
+        const project=roots[0];
+        const machine=(project.stateMachines||[]).find((item)=>item.pageId===project.activePageId);
+        const state=machine?.states?.find((item)=>item.id===${JSON.stringify(stateId)});
+        return {
+          projectId:project.metadata.id,
+          activePageId:project.activePageId,
+          machineId:machine?.id??null,
+          stateId:state?.id??null,
+          blendMode:state?.blendMode??null,
+        };
+      } finally {
+        db.close();
+      }
+    })()`,
+  );
+}
+
 async function collectLivePreviewSmDiagnostics(browser) {
   try {
     const domDiag = await browser.evaluate(`(() => {
@@ -225,6 +266,12 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           `Boolean(document.querySelector('[data-testid="sm-state-blend-mode-select"]'))`,
           'State Inspector exposes Pose Blend mode',
         );
+        const selectedStateId = await browser.evaluate(`(() => {
+          const button = document.querySelector('.sm-node-state-select-btn');
+          const node = button?.closest('[data-testid^="sm-node-state-"]');
+          return node?.getAttribute('data-testid')?.slice('sm-node-state-'.length) ?? null;
+        })()`);
+        expect(selectedStateId).toBeTruthy();
         const initialBlendMode = await browser.evaluate(
           `document.querySelector('[data-testid="sm-state-blend-mode-select"]').value`,
         );
@@ -293,8 +340,20 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           'Redo restored Additive State Pose Blend',
         );
 
-        // 5. Wait for debounced IndexedDB autosave, reload, and verify State Machine persists
-        await delay(900);
+        // 5. Wait for the final canonical revision to be durably committed before reload.
+        // The status transitions are revision-fenced; save-saved is published only after the IndexedDB transaction completes.
+        await waitForApp(
+          browser,
+          `document.querySelector('.statusbar .status-right')?.classList.contains('save-saving')`,
+          'Final State Machine revision entered autosave',
+        );
+        await waitForApp(
+          browser,
+          `document.querySelector('.statusbar .status-right')?.classList.contains('save-saved')`,
+          'Final State Machine revision committed to IndexedDB',
+        );
+        const persistedStateBeforeReload = await readPersistedStateMachineState(browser, selectedStateId);
+        expect(persistedStateBeforeReload).toMatchObject({ stateId: selectedStateId, blendMode: 'additive' });
         await browser.evaluate(`(() => {
           window.__folioSmPreReload = true;
           window.location.reload();
@@ -317,11 +376,11 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           `document.querySelectorAll('[data-testid^="sm-node-state-"]').length === 2 && document.querySelectorAll('[data-testid^="sm-param-fire-"]').length === 1`,
           'Page State Machine states and Trigger parameter persisted across IndexedDB reload',
         );
-        await browser.evaluate(`document.querySelector('.sm-node-state-select-btn').click()`);
+        await browser.evaluate(`document.querySelector('[data-testid="sm-node-state-${selectedStateId}"] .sm-node-state-select-btn').click()`);
         await waitForApp(
           browser,
           `document.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value === 'additive'`,
-          'Additive pose blend persisted across IndexedDB reload',
+          'Additive pose blend persisted across IndexedDB reload for the same State ID',
         );
 
         const runtimeErrors = await browser.evaluate(`window.__folioSmErrors || []`);
