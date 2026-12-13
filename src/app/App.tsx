@@ -677,7 +677,6 @@ export function App() {
     && !componentCoversDockedNodeLogic
     && !(animationWorkspaceCoversDocked && !windows.nodeLogicFloating);
   const animationWorkspaceVisible = windows.animationWorkspaceOpen;
-  const nodeLogicWorkspaceActive = isNodeLogicWorkspaceActive(nodeLogicVisible, windows.activeWindowId);
   const pendingOpenComponentName = componentMaster.pendingComponentOpenId
     ? (state.project.components.find((item) => item.id === componentMaster.pendingComponentOpenId)?.name ?? 'another master')
     : null;
@@ -701,7 +700,7 @@ export function App() {
   return (
     <div
       ref={appShellRef}
-      class={`app-shell ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${nodeLogicWorkspaceActive ? 'is-node-logic-active' : ''} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
+      class={`app-shell ${windows.layersVisible ? '' : 'layers-hidden'} ${windows.inspectorVisible ? '' : 'inspector-hidden'} ${isNodeLogicWorkspaceActive(nodeLogicVisible, windows.activeWindowId) ? 'is-node-logic-active' : ''} ${isHydrating ? 'is-hydrating' : ''} ${panelResize.resizingPanel ? 'is-resizing-panel' : ''}`}
       style={{
         '--layers-panel-width': `${panelResize.panelWidthsRef.current.layers}px`,
         '--inspector-panel-width': `${panelResize.panelWidthsRef.current.inspector}px`,
