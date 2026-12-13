@@ -1235,6 +1235,7 @@ export function ClipMaskArtwork({
   nodeOverrides,
   instanceRigPosesByPath,
   overrideIdPrefix = '',
+  includeOffCanvasNodes = false,
 }: {
   node: DesignNode;
   nodes: DesignNode[];
@@ -1789,6 +1790,7 @@ export function NodeArtwork({
   instanceRigPosesByPath,
   overrideIdPrefix = '',
   nodeById,
+  includeOffCanvasNodes = false,
 }: {
   node: DesignNode;
   components?: ComponentDefinition[];
@@ -1805,6 +1807,7 @@ export function NodeArtwork({
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
+  includeOffCanvasNodes?: boolean;
 }) {
   const resolvedAssets = getAssetById(assets, assetById);
 
@@ -1849,7 +1852,7 @@ export function NodeArtwork({
             ? computeAutoLayoutNodes(resolvedRaw, { breakpoint: 'desktop', tokens, canvasWidth: component.document.width })
             : resolvedRaw;
           return applyPrototypeOverridesToNodes(
-            laidOut.filter((child) => child.onCanvas !== false),
+            includeOffCanvasNodes ? laidOut : laidOut.filter((child) => child.onCanvas !== false),
             nodeOverrides,
             childOverridePrefix,
           );
@@ -1892,6 +1895,7 @@ export function NodeArtwork({
                 nodeOverrides={nodeOverrides}
                 instanceRigPosesByPath={instanceRigPosesByPath}
                 overrideIdPrefix={childOverridePrefix}
+                includeOffCanvasNodes={includeOffCanvasNodes}
               />
             </defs>
             <rect
@@ -2007,6 +2011,7 @@ export function MaskedNodeArtwork({
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   instanceRigPosesByPath?: InstanceRigPoseMap;
   overrideIdPrefix?: string;
+  includeOffCanvasNodes?: boolean;
 }) {
   const resolvedNodeById =
     resolvedMaskIds !== undefined && resolvedFrameIds !== undefined && resolvedAncestorTransforms !== undefined
@@ -2047,6 +2052,7 @@ export function MaskedNodeArtwork({
       nodeOverrides={nodeOverrides}
       instanceRigPosesByPath={instanceRigPosesByPath}
       overrideIdPrefix={overrideIdPrefix}
+      includeOffCanvasNodes={includeOffCanvasNodes}
     />
   );
   const groupTransformed = ancestorGroupTransforms.reduceRight(
@@ -2078,6 +2084,7 @@ export function DocumentArtworkContent({
   animationTimeMs,
   nodeOverrides,
   instanceRigPosesByPath,
+  includeOffCanvasNodes = false,
 }: {
   document: FolioDocument;
   components?: ComponentDefinition[];
@@ -2087,6 +2094,7 @@ export function DocumentArtworkContent({
   animationTimeMs?: number;
   nodeOverrides?: Readonly<Record<string, PrototypeNodeOverride>>;
   instanceRigPosesByPath?: InstanceRigPoseMap;
+  includeOffCanvasNodes?: boolean;
 }) {
   const resolvedNodes = computeAutoLayoutNodes(document.nodes, {
     breakpoint: 'desktop',
@@ -2094,7 +2102,7 @@ export function DocumentArtworkContent({
     canvasWidth: document.width,
   });
   const canvasNodes = applyPrototypeOverridesToNodes(
-    resolvedNodes.filter((node) => node.onCanvas !== false),
+    includeOffCanvasNodes ? resolvedNodes : resolvedNodes.filter((node) => node.onCanvas !== false),
     nodeOverrides,
   );
   const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
@@ -2150,6 +2158,7 @@ export function DocumentArtworkContent({
             animationTimeMs={animationTimeMs}
             nodeOverrides={nodeOverrides}
             instanceRigPosesByPath={instanceRigPosesByPath}
+            includeOffCanvasNodes={includeOffCanvasNodes}
           />
         ))}
     </>
