@@ -856,26 +856,34 @@ export function discoverDynamicReactTargets(
         else if (targetId) scrollViewTargets.add(targetId);
       } else if (node.type === 'event.on-key-press') {
         hasKeyPress = true;
-      } else if (node.type === 'source.element' && targetId) {
+      } else if (node.type === 'source.element') {
         const outgoingPorts = new Set(
           graph.connections.filter((c) => c.sourceNodeId === node.id).map((c) => c.sourcePortId),
         );
-        if (outgoingPorts.has('onClick')) clickNodes.add(targetId);
-        if (outgoingPorts.has('onDoubleClick')) doubleClickNodes.add(targetId);
-        if (outgoingPorts.has('onClickOutside')) clickOutsideNodes.add(targetId);
-        if (outgoingPorts.has('onHover')) hoverEnterNodes.add(targetId);
-        if (outgoingPorts.has('onHoverLeave')) hoverLeaveNodes.add(targetId);
-        if (outgoingPorts.has('onChange')) inputChangeNodes.add(targetId);
-        if (outgoingPorts.has('onFocus')) inputFocusNodes.add(targetId);
-        if (outgoingPorts.has('onBlur')) inputBlurNodes.add(targetId);
-        if (outgoingPorts.has('onSubmit')) inputSubmitNodes.add(targetId);
-        if (outgoingPorts.has('onKeyDown')) keyDownNodes.add(targetId);
-        if (outgoingPorts.has('onKeyUp')) keyUpNodes.add(targetId);
-        if (outgoingPorts.has('onDragStart')) dragStartNodes.add(targetId);
-        if (outgoingPorts.has('onDragMove')) dragMoveNodes.add(targetId);
-        if (outgoingPorts.has('onDrop')) dragDropNodes.add(targetId);
-        if (outgoingPorts.has('onEnterView') || outgoingPorts.has('onLeaveView')) scrollViewTargets.add(targetId);
-        if (outgoingPorts.has('onScroll')) elementScrollTargets.add(targetId);
+        const sourceTargetIds = targetId
+          ? [targetId]
+          : typeof node.data.componentId === 'string' && node.data.componentId
+            ? expandedInstances.filter((instance) => instance.componentId === node.data.componentId)
+              .map((instance) => instance.instanceId)
+            : [];
+        for (const sourceTargetId of sourceTargetIds) {
+          if (outgoingPorts.has('onClick')) clickNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onDoubleClick')) doubleClickNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onClickOutside')) clickOutsideNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onHover')) hoverEnterNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onHoverLeave')) hoverLeaveNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onChange')) inputChangeNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onFocus')) inputFocusNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onBlur')) inputBlurNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onSubmit')) inputSubmitNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onKeyDown')) keyDownNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onKeyUp')) keyUpNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onDragStart')) dragStartNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onDragMove')) dragMoveNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onDrop')) dragDropNodes.add(sourceTargetId);
+          if (outgoingPorts.has('onEnterView') || outgoingPorts.has('onLeaveView')) scrollViewTargets.add(sourceTargetId);
+          if (outgoingPorts.has('onScroll')) elementScrollTargets.add(sourceTargetId);
+        }
       } else if (node.type === 'source.component') {
         const outgoingPorts = new Set(
           graph.connections.filter((c) => c.sourceNodeId === node.id).map((c) => c.sourcePortId),
