@@ -292,9 +292,10 @@ export function buildLivePreviewLogicScript(
     '        else if (kind.indexOf("drag-") === 0 && n.type === "event.on-drag" && n.data.targetNodeId === nodeId && (n.data.phase || "start") === kind.slice(5)) starters.push({ g: g, nodeId: n.id, ctx: createCtx(kind, nodeId), initPayload: Object.assign({ targetLayerId: nodeId }, extraPayload || {}) });',
     '        else if ((kind === "enter-view" || kind === "leave-view") && n.type === "event.on-scroll-view" && n.data.targetNodeId === nodeId && ((n.data.mode || n.data.trigger || "enter-view") === kind || (kind === "enter-view" && (n.data.mode || n.data.trigger) === "enter") || (kind === "leave-view" && (n.data.mode || n.data.trigger) === "leave"))) starters.push({ g: g, nodeId: n.id, ctx: createCtx(kind, nodeId), initPayload: { targetLayerId: nodeId } });',
     '        else if (n.type === "source.element" && (n.data.targetNodeId === nodeId || (targetCompId && n.data.componentId === targetCompId))) {',
-    ...Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND).map(([portId, eventKind], index) =>
-      '          ' + (index === 0 ? 'if' : 'else if') + ' (kind === "' + eventKind + '") starters.push({ g: g, nodeId: n.id, outPortId: "' + portId + '", ctx: createCtx(kind, nodeId), initPayload: Object.assign({ targetLayerId: nodeId }, extraPayload || {}) });',
+    ...Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND).map(([portId, eventKind]) =>
+      '          if (kind === "' + eventKind + '") starters.push({ g: g, nodeId: n.id, outPortId: "' + portId + '", ctx: createCtx(kind, nodeId), initPayload: Object.assign({ targetLayerId: nodeId }, extraPayload || {}) });',
     ),
+    '          if (kind === "hover-leave" && g.out && g.out[n.id + ":onHoverBoth"] && g.out[n.id + ":onHoverBoth"].length) starters.push({ g: g, nodeId: n.id, outPortId: "onHoverBoth", ctx: createCtx(kind, nodeId), initPayload: Object.assign({ targetLayerId: nodeId, isHovered: false }, extraPayload || {}) });',
     '        } else if (n.type === "source.component" && (n.data && n.data.targetNodeId ? n.data.targetNodeId === nodeId : (targetCompId && n.data.componentId === targetCompId))) {',
     '          if (kind === "click") starters.push({ g: g, nodeId: n.id, outPortId: "onClick", ctx: createCtx("click", nodeId) });',
     '          else if (kind === "hover-enter") starters.push({ g: g, nodeId: n.id, outPortId: "onHover", ctx: createCtx("hover-enter", nodeId) });',
@@ -370,6 +371,10 @@ export function buildLivePreviewLogicScript(
     '      if (hasSourceOutput(graph, sourceNode.id, "onClickOutside")) bindClickTarget(targetId, "click-outside");',
     '      if (hasSourceOutput(graph, sourceNode.id, "onHover")) bindHoverTarget(targetId, "hover-enter");',
     '      if (hasSourceOutput(graph, sourceNode.id, "onHoverLeave")) bindHoverTarget(targetId, "hover-leave");',
+    '      if (hasSourceOutput(graph, sourceNode.id, "onHoverBoth")) {',
+    '        bindHoverTarget(targetId, "hover-enter");',
+    '        bindHoverTarget(targetId, "hover-leave");',
+    '      }',
     '      if (hasSourceOutput(graph, sourceNode.id, "onChange")) bindInputTarget(targetId, "change");',
     '      if (hasSourceOutput(graph, sourceNode.id, "onFocus")) bindInputTarget(targetId, "focus");',
     '      if (hasSourceOutput(graph, sourceNode.id, "onBlur")) bindInputTarget(targetId, "blur");',
