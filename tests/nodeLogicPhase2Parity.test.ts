@@ -258,6 +258,7 @@ function createParityFixture() {
     y: 40,
     width: 160,
     height: 80,
+    style: { ...createRectNode(4).style, fill: '#334155' },
   };
   const modalBox: DesignNode = {
     ...createRectNode(5),
