@@ -70,12 +70,57 @@ export function normalizeRuntimeTransformOriginCss(raw: string): string {
   return toCssTransformOrigin(trimmed);
 }
 
+export interface HoverRevertSnapshot {
+  readonly value: unknown;
+  readonly transformOrigin?: string | null;
+}
+
+interface HoverBothState {
+  readonly isHovered: boolean;
+}
+
+function getHoverBothState(ctx: PipelineContext): HoverBothState | null {
+  for (const step of Object.values(ctx.steps)) {
+    if (step.hoverMode === 'both' && typeof step.isHovered === 'boolean') {
+      return { isHovered: step.isHovered };
+    }
+  }
+  return null;
+}
+
+function getHoverRevertSnapshotKey(
+  next: ExecutionQueueItem,
+  ctx: PipelineContext,
+  actionNodeId: string,
+  targetNodeId: string,
+  property: string,
+): string {
+  return [
+    next.indexed.graph.id,
+    next.indexed.instanceId ?? '',
+    ctx.origin?.instanceId ?? '',
+    ctx.origin?.layerId ?? '',
+    actionNodeId,
+    targetNodeId,
+    property,
+  ].join(':');
+}
+
+function readTransformOrigin(
+  override: PrototypeNodeOverride | undefined,
+  effectiveAst: DesignNode | undefined,
+  astNode: DesignNode,
+): string | null {
+  return override?.transformOrigin ?? effectiveAst?.transformOrigin ?? astNode.transformOrigin ?? null;
+}
+
 export interface SetLayerActionEnv {
   readonly tokens: DesignTokenCollection;
   readonly astNodesById: ReadonlyMap<string, DesignNode>;
   readonly componentsById: ReadonlyMap<string, ComponentDefinition>;
   readonly nodeOverrides: Record<string, PrototypeNodeOverride>;
   readonly activeTransitions: Map<string, ActiveLayerTransition>;
+  readonly hoverRevertSnapshots: Map<string, HoverRevertSnapshot>;
   readonly trace: LogicExecutionTraceEntry[];
   readonly warnings: string[];
   readonly dataEvalCtx: RuntimeDataEvalContext;
@@ -116,6 +161,10 @@ export function executeSetLayerNodeAction(
       readonly fromValue: unknown;
       readonly appliedValue: unknown;
       readonly transitionSpec: LayerPropertyTransitionSpec | undefined;
+      readonly hoverSnapshotKey?: string;
+      readonly hoverSnapshotToCapture?: HoverRevertSnapshot;
+      readonly consumeHoverSnapshot?: boolean;
+      readonly restoreTransformOrigin?: string | null;
     }
 
     const preparedOps: PreparedMultiOp[] = [];
@@ -233,6 +282,34 @@ export function executeSetLayerNodeAction(
           appliedValue = hasDynVal ? Boolean(connectedVal) : Boolean(prop.disabled);
         }
 
+        let hoverSnapshotKey: string | undefined;
+        let hoverSnapshotToCapture: HoverRevertSnapshot | undefined;
+        let consumeHoverSnapshot = false;
+        let restoreTransformOrigin: string | null | undefined;
+        const hoverBoth = getHoverBothState(ctx);
+        if (opValid && hoverBoth) {
+          hoverSnapshotKey = getHoverRevertSnapshotKey(next, ctx, node.id, targetNodeId, prop.property);
+          if (hoverBoth.isHovered) {
+            if (!env.hoverRevertSnapshots.has(hoverSnapshotKey)) {
+              hoverSnapshotToCapture = {
+                value: fromValue,
+                ...(prop.property === 'transform'
+                  ? { transformOrigin: readTransformOrigin(prevEffectiveOv, effectiveAst, astNode) }
+                  : {}),
+              };
+            }
+          } else {
+            const snapshot = env.hoverRevertSnapshots.get(hoverSnapshotKey);
+            if (!snapshot) {
+              opValid = false;
+            } else {
+              appliedValue = snapshot.value;
+              restoreTransformOrigin = snapshot.transformOrigin;
+              consumeHoverSnapshot = true;
+            }
+          }
+        }
+
         if (opValid) {
           const transitionSpec = buildLayerPropertyTransitionSpec(
             prop.property,
@@ -247,6 +324,9 @@ export function executeSetLayerNodeAction(
             fromValue,
             appliedValue,
             transitionSpec,
+            ...(hoverSnapshotKey ? { hoverSnapshotKey } : {}),
+            ...(hoverSnapshotToCapture ? { hoverSnapshotToCapture } : {}),
+            ...(consumeHoverSnapshot ? { consumeHoverSnapshot: true, restoreTransformOrigin } : {}),
           });
         }
       }
@@ -267,6 +347,12 @@ export function executeSetLayerNodeAction(
     const touchedTargets = new Set<string>();
     for (const op of preparedOps) {
       touchedTargets.add(op.targetNodeId);
+      if (op.hoverSnapshotKey && op.hoverSnapshotToCapture && !env.hoverRevertSnapshots.has(op.hoverSnapshotKey)) {
+        env.hoverRevertSnapshots.set(op.hoverSnapshotKey, op.hoverSnapshotToCapture);
+      }
+      if (op.hoverSnapshotKey && op.consumeHoverSnapshot) {
+        env.hoverRevertSnapshots.delete(op.hoverSnapshotKey);
+      }
       const ov = env.ensureNodeOverride(op.targetNodeId);
       switch (op.prop.property) {
         case 'visible':
@@ -289,6 +375,10 @@ export function executeSetLayerNodeAction(
             ov.transformOrigin = normalizeRuntimeTransformOriginCss(op.prop.transformOrigin);
           } else if (!appliedTr.trim() || appliedTr.trim().toLowerCase() === 'none') {
             delete ov.transformOrigin;
+          }
+          if (op.consumeHoverSnapshot) {
+            if (op.restoreTransformOrigin) ov.transformOrigin = op.restoreTransformOrigin;
+            else delete ov.transformOrigin;
           }
           break;
         }
@@ -363,6 +453,10 @@ export function executeSetLayerNodeAction(
     return;
   }
   const property = String(node.data.property ?? 'text');
+  const hoverBoth = getHoverBothState(ctx);
+  const hoverSnapshotKey = hoverBoth
+    ? getHoverRevertSnapshotKey(next, ctx, node.id, targetNodeId, property)
+    : undefined;
   const hasDynVal = hasDynamicInput(next.indexed, node, 'value', ctx, 'pipelineRef');
   const connectedVal = hasDynVal
     ? resolveInputValue(env.dataEvalCtx, next.indexed, node, 'value', null, visiting, ctx, 'pipelineRef')
@@ -449,6 +543,44 @@ export function executeSetLayerNodeAction(
     fromValue = prevEffectiveOv?.disabled ?? false;
     ov.disabled = hasDynVal ? Boolean(connectedVal) : Boolean(node.data.disabled);
     appliedValue = ov.disabled;
+  }
+
+  let consumeHoverSnapshot = false;
+  let restoreHoverTransformOrigin: string | null | undefined;
+  if (didApply && hoverBoth && hoverSnapshotKey) {
+    if (hoverBoth.isHovered) {
+      if (!env.hoverRevertSnapshots.has(hoverSnapshotKey)) {
+        env.hoverRevertSnapshots.set(hoverSnapshotKey, {
+          value: fromValue,
+          ...(property === 'transform'
+            ? { transformOrigin: readTransformOrigin(prevEffectiveOv, effectiveAst, astNode) }
+            : {}),
+        });
+      }
+    } else {
+      const snapshot = env.hoverRevertSnapshots.get(hoverSnapshotKey);
+      if (!snapshot) {
+        didApply = false;
+      } else {
+        appliedValue = snapshot.value;
+        restoreHoverTransformOrigin = snapshot.transformOrigin;
+        consumeHoverSnapshot = true;
+        switch (property) {
+          case 'visible': ov.visible = Boolean(appliedValue); break;
+          case 'fill': ov.fill = String(appliedValue ?? ''); break;
+          case 'opacity': ov.opacity = Number(appliedValue); break;
+          case 'transform':
+            ov.transform = String(appliedValue ?? '');
+            if (restoreHoverTransformOrigin) ov.transformOrigin = restoreHoverTransformOrigin;
+            else delete ov.transformOrigin;
+            break;
+          case 'text': ov.text = String(appliedValue ?? ''); break;
+          case 'image': ov.imageUrl = String(appliedValue ?? ''); break;
+          case 'disabled': ov.disabled = Boolean(appliedValue); break;
+        }
+        env.hoverRevertSnapshots.delete(hoverSnapshotKey);
+      }
+    }
   }
 
   if (didApply) {
