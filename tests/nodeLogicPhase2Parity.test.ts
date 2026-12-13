@@ -753,15 +753,10 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
       data: { targetMode: 'override', targetNodeId: fx.statusTextId, property: 'text' },
     });
 
-    const onHoverEnter = createLogicNode({
-      id: 'ev-hover-in',
+    const onHoverBoth = createLogicNode({
+      id: 'ev-hover-both',
       type: 'event.on-hover',
-      data: { targetNodeId: fx.rectAId, phase: 'enter' },
-    });
-    const onHoverLeave = createLogicNode({
-      id: 'ev-hover-out',
-      type: 'event.on-hover',
-      data: { targetNodeId: fx.rectAId, phase: 'leave' },
+      data: { targetNodeId: fx.rectAId, phase: 'both' },
     });
     const setHoverTrue = createLogicNode({
       id: 'st-hover-on',
@@ -773,20 +768,10 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
       type: 'state.update',
       data: { variableId: hoveredVar.id, operation: 'set', value: false },
     });
-    const onStateChange = createLogicNode({
-      id: 'ev-state-chg',
-      type: 'event.on-state-change',
-      data: { variableId: hoveredVar.id },
-    });
     const branchHover = createLogicNode({
       id: 'lg-br-hover',
       type: 'logic.branch',
       data: { mode: 'if-else' },
-    });
-    const getHover = createLogicNode({
-      id: 'st-get-hover',
-      type: 'state.get',
-      data: { variableId: hoveredVar.id },
     });
     const fillCardOn = createLogicNode({
       id: 'act-card-on',
@@ -812,12 +797,9 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
         setWidth,
         formatMount,
         writeMount,
-        onHoverEnter,
-        onHoverLeave,
+        onHoverBoth,
         setHoverTrue,
         setHoverFalse,
-        onStateChange,
-        getHover,
         branchHover,
         fillCardOn,
         fillCardOff,
@@ -827,12 +809,12 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
         createLogicConnection({ id: 'se2', sourceNodeId: setWidth.id, sourcePortId: 'next', targetNodeId: writeMount.id, targetPortId: 'exec' }),
         createLogicConnection({ id: 'sd1', sourceNodeId: ctxViewport.id, sourcePortId: 'value', targetNodeId: setWidth.id, targetPortId: 'value' }),
         createLogicConnection({ id: 'sd2', sourceNodeId: formatMount.id, sourcePortId: 'text', targetNodeId: writeMount.id, targetPortId: 'value' }),
-        createLogicConnection({ id: 'se3', sourceNodeId: onHoverEnter.id, sourcePortId: 'exec', targetNodeId: setHoverTrue.id, targetPortId: 'exec' }),
-        createLogicConnection({ id: 'se4', sourceNodeId: onHoverLeave.id, sourcePortId: 'exec', targetNodeId: setHoverFalse.id, targetPortId: 'exec' }),
-        createLogicConnection({ id: 'se5', sourceNodeId: onStateChange.id, sourcePortId: 'exec', targetNodeId: branchHover.id, targetPortId: 'exec' }),
-        createLogicConnection({ id: 'sd3', sourceNodeId: getHover.id, sourcePortId: 'value', targetNodeId: branchHover.id, targetPortId: 'condition' }),
-        createLogicConnection({ id: 'se6', sourceNodeId: branchHover.id, sourcePortId: 'true', targetNodeId: fillCardOn.id, targetPortId: 'exec' }),
-        createLogicConnection({ id: 'se7', sourceNodeId: branchHover.id, sourcePortId: 'false', targetNodeId: fillCardOff.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'se3', sourceNodeId: onHoverBoth.id, sourcePortId: 'exec', targetNodeId: branchHover.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'sd3', sourceNodeId: onHoverBoth.id, sourcePortId: 'isHovered', targetNodeId: branchHover.id, targetPortId: 'condition' }),
+        createLogicConnection({ id: 'se4', sourceNodeId: branchHover.id, sourcePortId: 'true', targetNodeId: setHoverTrue.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'se5', sourceNodeId: branchHover.id, sourcePortId: 'false', targetNodeId: setHoverFalse.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'se6', sourceNodeId: setHoverTrue.id, sourcePortId: 'next', targetNodeId: fillCardOn.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'se7', sourceNodeId: setHoverFalse.id, sourcePortId: 'next', targetNodeId: fillCardOff.id, targetPortId: 'exec' }),
       ],
     });
 
@@ -871,6 +853,62 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#8B5CF6');
     reactHarness.hoverLeave(fx.rectAId);
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#334155');
+  });
+
+  it('routes Source → Element / Layer event outputs across Headless, Live Preview, and React TSX', () => {
+    const fx = createParityFixture();
+    const source = createLogicNode({
+      id: 'src-layer-events',
+      type: 'source.element',
+      data: { targetNodeId: fx.triggerBtnId, property: 'text' },
+    });
+    const setFill = createLogicNode({
+      id: 'act-source-double-click',
+      type: 'action.set-layer',
+      data: {
+        targetMode: 'override',
+        targetNodeId: fx.cardBId,
+        property: 'fill',
+        fill: '#0EA5E9',
+      },
+    });
+    const graph = createLogicGraph({
+      id: 'graph-source-element-events',
+      name: 'Source Element Events',
+      scope: 'page',
+      targetId: fx.pageId,
+      nodes: [source, setFill],
+      connections: [
+        createLogicConnection({
+          id: 'source-double-click-flow',
+          sourceNodeId: source.id,
+          sourcePortId: 'onDoubleClick',
+          targetNodeId: setFill.id,
+          targetPortId: 'exec',
+        }),
+      ],
+    });
+    const project: FolioProject = { ...fx.project, logicGraphs: [graph] };
+    const page = getActivePage(project);
+
+    const headless = createPrototypeRuntime(project);
+    const headlessResult = headless.dispatchNodeEvent(fx.triggerBtnId, 'double-click');
+    expect(headlessResult.nodeOverrides[fx.cardBId]?.fill).toBe('#0EA5E9');
+
+    const preview = createPreviewDomHarness(
+      buildLivePreviewLogicScript(project, page)!,
+      [fx.triggerBtnId, fx.cardBId],
+    );
+    preview.dblclick(fx.triggerBtnId);
+    expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#0EA5E9');
+
+    const react = createReactTsxHarness(project, fx.pageId);
+    react.dblclick(fx.triggerBtnId);
+    expect(react.getStyle(fx.cardBId).background).toBe('#0EA5E9');
+
+    const compiled = compileReactProjectFiles(project);
+    const pageTsx = compiled.find((item) => item.pageId === fx.pageId)?.content ?? '';
+    expect(pageTsx).toContain('onDoubleClick={() => runLogicTrigger("double-click", "btn-run")}');
   });
 
   it('proves 3-runtime behavioral execution parity for Actions (navigate, media-animation), Flow (control), and Network (http/json/socket)', () => {
