@@ -391,7 +391,7 @@ export function emitReactLogicDrainQueueLines(
             '        if (hoverBothPayload?.isHovered && !hoverSnapshot) logicHoverRevertRef.current[hoverKey] = { value: hoverCurrent, ...(prop === "transform" ? { transformOrigin: (hoverOverride?.transformOrigin as string | null | undefined) ?? (hoverMeta?.transformOrigin as string | null | undefined) ?? null } : {}) };',
           ]
         : []),
-      '        const hasVal = hasDynIn(step.ig, n, "value", ctx, "pipelineRef");'
+      '        const hasVal = hasDynIn(step.ig, n, "value", ctx, "pipelineRef");',
       '        const val = hasVal ? resolveIn(step.ig, n, "value", null, seen, ctx, "pipelineRef") : undefined;',
       '        const rawTransMs = Number(n.data.transitionMs ?? 0);',
       '        const transMs = Number.isFinite(rawTransMs) && rawTransMs > 0 ? Math.min(5000, Math.round(rawTransMs)) : 0;',
