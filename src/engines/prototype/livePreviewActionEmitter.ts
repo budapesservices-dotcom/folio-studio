@@ -283,9 +283,11 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '          }',
     '        } else {',
     '        var slTarget = resolveTargetId(n, ctx); var slEl = findEl(slTarget); var slMeta = CONFIG.nodeMeta[slTarget];',
-    '        if (slEl && slMeta) {',
-    '          var slProp = String(n.data.property || "text");',
-    '          var hasSlVal = hasDynIn(g, n, "value", ctx, "pipelineRef");',
+    '        var slProp = String(n.data.property || "text");',
+    '        var slHoverKey = [g.id, g.instanceId || "", ctx.origin && ctx.origin.instanceId || "", n.id, slTarget, slProp].join(":");',
+    '        var slHoverCycle = slEl && slMeta ? beginHoverRevert(ctx, slHoverKey, getCurrentSetLayerValue(slTarget, slProp, slEl, slMeta), slEl.style && slEl.style.transformOrigin) : null;',
+    '        if (slEl && slMeta && !(slHoverCycle && slHoverCycle.skip)) {',
+    '          var hasSlVal = hasDynIn(g, n, "value", ctx, "pipelineRef");'
     '          var slVal = hasSlVal ? resolveIn(g, n, "value", null, v, ctx, "pipelineRef") : undefined;',
     '          var appliedVal = null;',
     '          var slDur = typeof n.data.transitionMs === "number" && n.data.transitionMs > 0 ? Math.min(5000, Math.round(n.data.transitionMs)) : 0;',
@@ -380,11 +382,8 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '            }',
     '            markExplicitProp(slTarget, "disabled");',
     '          }',
-    '          if (slHoverCycle && slHoverCycle.isLeave) {
-            applyHoverRevertSnapshot(slTarget, slProp, slEl, slMeta, slHoverCycle, slDur, slEasing, slSpring);
-            appliedVal = slHoverCycle.snapshot.value;
-          }
-          pushOut(g, n.id, "next", cloneCtx(ctx, n.id, { targetNodeId: slTarget, property: slProp, value: appliedVal }));',
+    '          if (slHoverCycle && slHoverCycle.isLeave) { applyHoverRevertSnapshot(slTarget, slProp, slEl, slMeta, slHoverCycle, slDur, slEasing, slSpring); appliedVal = slHoverCycle.snapshot.value; }',
+    '          pushOut(g, n.id, "next", cloneCtx(ctx, n.id, { targetNodeId: slTarget, property: slProp, value: appliedVal }));',
     '        } else {',
     '          pushOut(g, n.id, "next", ctx);',
     '        }',
