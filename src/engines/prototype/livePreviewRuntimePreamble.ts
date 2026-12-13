@@ -88,7 +88,7 @@ export function emitLivePreviewPreambleLines(options: LivePreviewPreambleOptions
     '    firedOnce[key] = true;',
     '    return true;',
     '  }',
-    '  var activeTimers = Object.create(null);'
+    '  var activeTimers = Object.create(null);',
     '  var activeTimeouts = [];',
     '  var httpResponseByNodeId = Object.create(null);',
     '  var externalDataByNodeId = Object.create(null);',
