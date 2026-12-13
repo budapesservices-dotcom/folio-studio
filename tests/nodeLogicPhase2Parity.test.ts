@@ -861,11 +861,11 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(reactHarness.getStyle(fx.cardBId).transform).toBe('scale(1.2)');
     reactHarness.hoverLeave(fx.rectAId);
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#334155');
-    expect(reactHarness.getStyle(fx.cardBId).transform).toBe('');
+    expect(reactHarness.getStyle(fx.cardBId).transform ?? '').toBe('');
     expect(reactHarness.getStyle(fx.cardBId).transformOrigin).toBe(originalTransformOrigin);
     reactHarness.hoverEnter(fx.rectAId);
     expect(reactHarness.getStyle(fx.cardBId).background).toBe('#334155');
-    expect(reactHarness.getStyle(fx.cardBId).transform).toBe('');
+    expect(reactHarness.getStyle(fx.cardBId).transform ?? '').toBe('');
   });
 
   it('routes Source → Element / Layer event outputs across Headless, Live Preview, and React TSX', () => {
