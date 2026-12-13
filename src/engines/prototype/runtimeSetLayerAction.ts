@@ -545,7 +545,6 @@ export function executeSetLayerNodeAction(
     appliedValue = ov.disabled;
   }
 
-  let consumeHoverSnapshot = false;
   let restoreHoverTransformOrigin: string | null | undefined;
   if (didApply && hoverBoth && hoverSnapshotKey) {
     if (hoverBoth.isHovered) {
@@ -564,7 +563,6 @@ export function executeSetLayerNodeAction(
       } else {
         appliedValue = snapshot.value;
         restoreHoverTransformOrigin = snapshot.transformOrigin;
-        consumeHoverSnapshot = true;
         switch (property) {
           case 'visible': ov.visible = Boolean(appliedValue); break;
           case 'fill': ov.fill = String(appliedValue ?? ''); break;
