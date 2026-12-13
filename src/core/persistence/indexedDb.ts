@@ -360,11 +360,15 @@ export function withProjectWriteLock<T>(
   ) => Promise<void>) => Promise<T>,
 ): Promise<T> {
   return enqueueProjectWrite(() => {
-    // Keep the fence local to this serialized barrier and advance it after
-    // every completed transaction, including later writes in the same barrier.
-    let latestDurableRevision: number | undefined;
+    // Each project has its own durable revision fence. A component recovery
+    // barrier writes both the root project and the separate canvas buffer.
+    const durableRevisions = new Map<string, number>();
     return operation(async (input, projectRevision, componentRecoveryJournal) => {
       const project = requireValidProject(sanitizeProjectNetworkSecrets(input));
+      const projectId = project.metadata.id;
+      const latestDurableRevision = durableRevisions.has(projectId)
+        ? durableRevisions.get(projectId)
+        : persistedProjectRevisions.get(projectId);
       if (
         projectRevision !== undefined &&
         latestDurableRevision !== undefined &&
@@ -377,8 +381,9 @@ export function withProjectWriteLock<T>(
 
       await persistProjectUnlocked(project, false, undefined, true, componentRecoveryJournal);
       if (projectRevision !== undefined) {
-        latestDurableRevision = Math.max(projectRevision, latestDurableRevision ?? projectRevision);
-        persistedProjectRevisions.set(project.metadata.id, latestDurableRevision);
+        const nextDurableRevision = Math.max(projectRevision, latestDurableRevision ?? projectRevision);
+        durableRevisions.set(projectId, nextDurableRevision);
+        persistedProjectRevisions.set(projectId, nextDurableRevision);
       }
     });
   });
