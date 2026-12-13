@@ -521,7 +521,7 @@ export function analyzeReactLogicUsage(
     usesEvalData && (usedNodeTypes.has('source.page') || usedNodeTypes.has('source.context'));
   const usesActivePageId = usedNodeTypes.has('source.page') || usedNodeTypes.has('source.context');
   const usesThemeRef = usesActionSetTheme || (usesEvalData && usedNodeTypes.has('source.context'));
-  const usesInstanceComponentById = usesActionSetVariant || usedNodeTypes.has('source.component');
+  const usesInstanceComponentById = usesActionSetVariant || usedNodeTypes.has('source.component') || usedNodeTypes.has('source.element');
 
   const usesNodeInitialVisible = usesSetLayerVisible || usedNodeTypes.has('action.set-visible');
 
