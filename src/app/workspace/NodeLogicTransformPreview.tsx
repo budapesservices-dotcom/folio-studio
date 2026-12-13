@@ -706,7 +706,14 @@ export function NodeLogicTransformPreview({
           class="nl-transform-preview-svg"
           data-testid="nl-transform-preview-svg"
           viewBox={`0 0 ${docWidth} ${docHeight}`}
-          style={{ aspectRatio: `${docWidth} / ${docHeight}` }}
+          style={{
+            aspectRatio: `${docWidth} / ${docHeight}`,
+            overflow: 'visible',
+            marginLeft: `${pasteboardInsets.left / Math.max(0.001, invZoom)}px`,
+            marginTop: `${pasteboardInsets.top / Math.max(0.001, invZoom)}px`,
+            marginRight: `${pasteboardInsets.right / Math.max(0.001, invZoom)}px`,
+            marginBottom: `${pasteboardInsets.bottom / Math.max(0.001, invZoom)}px`,
+          }}
           preserveAspectRatio="xMidYMid meet"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
