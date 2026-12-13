@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createInitialProject } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
 import type { FolioProjectV2, RectNode } from '../src/core/document/types';
 import { serializeDocumentToSvgString } from '../src/app/visualExport';
-import { createAnimationClip, createStarterHeroEntranceClip } from '../src/engines/animation';
+import { createAnimationClip, createStarterHeroEntranceClip, recordRigPoseSnapshotInClip } from '../src/engines/animation';
+import { bindNodeToBone, createRigFromDrag } from '../src/engines/rig';
 import { encodeAnimatedGif } from '../src/engines/animation/gifEncoder';
 import { muxIsoBmffVideo, muxWebmVideo } from '../src/engines/animation/videoMuxer';
 import {
@@ -17,6 +18,7 @@ import {
   resolveActiveExportPageClips,
   exportScopeContainsBoneAnimation,
   resolveBoneAnimationExportWarning,
+  renderAnimatedFrameToCanvas,
 } from '../src/engines/animation/videoExport';
 
 function readAscii(bytes: Uint8Array, offset: number, length: number): string {
@@ -339,6 +341,129 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
     const jsonWarning = resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'json');
     expect(jsonWarning?.support).toBe('partial');
     expect(jsonWarning?.scope.pageClipIds).toEqual([selectedBoneClip.id]);
+  });
+
+  it('rasterizes bone-only rig clips at each requested frame timestamp', async () => {
+    const project = createInitialProject('Bone-Only Raster Frames');
+    const page = getActivePage(project);
+    const arm: RectNode = {
+      id: 'raster-bone-only-arm',
+      type: 'rect',
+      name: 'Raster Bone Arm',
+      parentId: null,
+      x: 120,
+      y: 140,
+      width: 100,
+      height: 24,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      style: { fill: '#38bdf8', stroke: '#ffffff', strokeWidth: 1 },
+    };
+
+    const builtRig = createRigFromDrag(
+      { x: 120, y: 152 },
+      { x: 220, y: 152 },
+      { name: 'Raster Bone Rig' },
+    );
+    const rig = bindNodeToBone(builtRig.rig, builtRig.rootBoneId, arm).rig;
+    const document = {
+      ...page.document,
+      nodes: [arm],
+      rigs: [rig],
+    };
+    const exportPage = { ...page, document };
+
+    let boneOnlyClip = createAnimationClip({
+      id: 'clip-raster-bone-only',
+      pageId: page.id,
+      name: 'Raster Bone Only',
+      durationMs: 1000,
+      loop: true,
+      autoplay: true,
+    });
+    boneOnlyClip = recordRigPoseSnapshotInClip(boneOnlyClip, rig, 0, {
+      [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 0 } },
+    });
+    boneOnlyClip = recordRigPoseSnapshotInClip(
+      boneOnlyClip,
+      rig,
+      500,
+      { [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 60 } } },
+      { easing: 'linear' },
+    );
+
+    // This clip has no visual property tracks: the frame change must come from boneTracks.
+    expect(boneOnlyClip.tracks).toHaveLength(0);
+    expect(boneOnlyClip.boneTracks?.some((track) => track.keyframes.length > 1)).toBe(true);
+
+    const projectWithRigClip: FolioProjectV2 = {
+      ...project,
+      animations: [boneOnlyClip],
+      pages: project.pages.map((candidate) =>
+        candidate.id === page.id ? { ...candidate, document } : candidate,
+      ),
+    };
+
+    const objectUrls = new Map<string, Blob>();
+    const renderedBlobs: Blob[] = [];
+    let nextUrl = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      const url = `blob:folio-raster-test-${++nextUrl}`;
+      objectUrls.set(url, blob as Blob);
+      return url;
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+
+    class MockImage {
+      naturalWidth = document.width;
+      naturalHeight = document.height;
+      decoding = '';
+      onload: (() => void) | null = null;
+      onerror: ((error: unknown) => void) | null = null;
+
+      set src(url: string) {
+        const blob = objectUrls.get(url);
+        if (!blob) {
+          queueMicrotask(() => this.onerror?.(new Error('Raster SVG object URL was not registered.')));
+          return;
+        }
+        renderedBlobs.push(blob);
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    const context = {
+      fillStyle: '',
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: 'low' as ImageSmoothingQuality,
+      clearRect() {},
+      fillRect() {},
+      drawImage() {},
+    };
+    const canvas = {
+      width: document.width,
+      height: document.height,
+      getContext: () => context,
+    } as unknown as HTMLCanvasElement;
+
+    try {
+      await renderAnimatedFrameToCanvas(projectWithRigClip, exportPage, boneOnlyClip, 0, canvas, {
+        transparentBackground: false,
+      });
+      await renderAnimatedFrameToCanvas(projectWithRigClip, exportPage, boneOnlyClip, 500, canvas, {
+        transparentBackground: false,
+      });
+
+      expect(renderedBlobs).toHaveLength(2);
+      const [restFrameSvg, rotatedFrameSvg] = await Promise.all(renderedBlobs.map((blob) => blob.text()));
+      expect(restFrameSvg).not.toBe(rotatedFrameSvg);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 
   it('composes SVG filter (layerBlur) and CSS filter (brightness) on nested groups in exported frames', () => {
