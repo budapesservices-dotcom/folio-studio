@@ -75,9 +75,11 @@ function getStoredComponent(
 }
 
 function matchesCompletedRecoveryFence(project: FolioProject, fence: ComponentDeletionRecoveryJournal): boolean {
-  if (fence.phase !== 'completed' || fence.projectId !== project.metadata.id) return false;
-  if (getStoredComponent(project, fence.originalComponentId)) return false;
-  return fence.recoveryComponentId === null || !!getStoredComponent(project, fence.recoveryComponentId);
+  // The fence prevents an older tab from resurrecting the deleted master.
+  // The recovery copy remains normal user data and may later be edited/deleted.
+  return fence.phase === 'completed' &&
+    fence.projectId === project.metadata.id &&
+    !getStoredComponent(project, fence.originalComponentId);
 }
 
 function sameRecoveryOperation(
@@ -501,6 +503,11 @@ async function persistProjectUnlocked(
         }
 
         projectStore.put(project);
+        if (validFence && validFence.projectId === project.metadata.id) {
+          // Consume the one-time stale-tab fence only after a valid current
+          // snapshot is committed; future edits may freely manage the Recovery copy.
+          appStateStore.delete(componentRecoveryFenceKey(project.metadata.id));
+        }
         if (activate) {
           appStateStore.put({
             key: ACTIVE_PROJECT_RECORD_KEY,

@@ -642,6 +642,15 @@ describe('Component Canvas recovery with the real IndexedDB adapter', () => {
       .toEqual([recoveryComponent.id]);
     expect((await loadProjectById('folio-component-canvas'))?.pages[0].document.nodes)
       .toHaveLength(0);
+
+    // The completed fence is one-shot: once a current snapshot that keeps the
+    // original master deleted is committed, the Recovery copy is ordinary data.
+    const userManagedRecoveryCopy: FolioProject = {
+      ...deletionProject,
+      components: [],
+    };
+    await expect(saveProject(userManagedRecoveryCopy)).resolves.toBeUndefined();
+    expect((await loadProjectById(fixture.mainProject.metadata.id))?.components).toEqual([]);
   });
 
   it('rejects a recovery-backed deletion when its durable recovery journal is missing', async () => {
