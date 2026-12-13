@@ -413,6 +413,8 @@ export function NodeLogicTransformPreview({
       snapLock: null,
     };
     draftCssRef.current = null;
+    draftOriginRef.current = null;
+    setDraftOrigin(null);
     setDragging(true);
     setGuides([]);
   };
@@ -646,7 +648,9 @@ export function NodeLogicTransformPreview({
             title="Reset transform delta, scale, and rotation"
             onClick={() => {
               draftCssRef.current = null;
+              draftOriginRef.current = null;
               setDraftCss(null);
+              setDraftOrigin(null);
               setGuides([]);
               commitTransformPreviewPatch(null, 'scale(1)', rawOrigin ? 'center' : null);
             }}
@@ -768,6 +772,8 @@ export function NodeLogicTransformPreview({
               <g
                 class="nl-transform-origin-pin"
                 pointer-events="all"
+                role="button"
+                aria-label="Drag to change transform origin"
                 style={{ cursor: 'grab' }}
                 data-nl-origin-handle="true"
                 data-testid="nl-transform-origin-pin"
