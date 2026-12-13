@@ -519,6 +519,149 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     ).toBe(true);
   });
 
+  it('composes concurrent Page State Machine layers by priority and weight in Live Preview', () => {
+    const { project, heroBoxId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const baseMachine = project.stateMachines[0];
+    const idleClip = project.animations.find((clip) => clip.id === 'clip-idle');
+    if (!idleClip) throw new Error('Expected base idle clip in state machine fixture.');
+
+    const baseClipWithColor: AnimationClip = {
+      ...idleClip,
+      tracks: [
+        ...idleClip.tracks,
+        {
+          id: 'tr-layer-base-fill',
+          targetNodeId: heroBoxId,
+          property: 'fill',
+          keyframes: [{ id: 'kf-layer-base-fill', timeMs: 0, value: '#2563EB', easing: 'linear' }],
+        },
+        {
+          id: 'tr-layer-base-stroke',
+          targetNodeId: heroBoxId,
+          property: 'stroke',
+          keyframes: [{ id: 'kf-layer-base-stroke', timeMs: 0, value: '#000000', easing: 'linear' }],
+        },
+      ],
+    };
+    const overlayClip: AnimationClip = {
+      id: 'clip-layer-overlay',
+      name: 'Overlay Layer',
+      pageId: page.id,
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      tracks: [
+        {
+          id: 'tr-layer-overlay-x',
+          targetNodeId: heroBoxId,
+          property: 'x',
+          keyframes: [{ id: 'kf-layer-overlay-x', timeMs: 0, value: 300, easing: 'linear' }],
+        },
+        {
+          id: 'tr-layer-overlay-opacity',
+          targetNodeId: heroBoxId,
+          property: 'opacity',
+          keyframes: [{ id: 'kf-layer-overlay-opacity', timeMs: 0, value: 0.2, easing: 'linear' }],
+        },
+        {
+          id: 'tr-layer-overlay-fill',
+          targetNodeId: heroBoxId,
+          property: 'fill',
+          keyframes: [{ id: 'kf-layer-overlay-fill', timeMs: 0, value: '#FF0000', easing: 'linear' }],
+        },
+        {
+          id: 'tr-layer-overlay-stroke',
+          targetNodeId: heroBoxId,
+          property: 'stroke',
+          keyframes: [{ id: 'kf-layer-overlay-stroke', timeMs: 0, value: '#FFFFFF', easing: 'linear' }],
+        },
+      ],
+    };
+    const additiveClip: AnimationClip = {
+      id: 'clip-layer-additive',
+      name: 'Additive Offset',
+      pageId: page.id,
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      tracks: [{
+        id: 'tr-layer-additive-x',
+        targetNodeId: heroBoxId,
+        property: 'x',
+        keyframes: [{ id: 'kf-layer-additive-x', timeMs: 0, value: 120, easing: 'linear' }],
+      }],
+    };
+    const makeMachine = (args: {
+      id: string;
+      name: string;
+      clipId: string;
+      priority: number;
+      blendMode?: 'override' | 'additive';
+    }): AnimationStateMachine => ({
+      id: args.id,
+      name: args.name,
+      schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+      pageId: page.id,
+      enabled: true,
+      defaultStateId: `${args.id}-state`,
+      layer: { weight: 0.5, priority: args.priority, ...(args.blendMode ? { blendMode: args.blendMode } : {}) },
+      parameters: [],
+      states: [{
+        id: `${args.id}-state`,
+        name: args.name,
+        clipId: args.clipId,
+        playbackMode: 'hold',
+        speed: 1,
+      }],
+      transitions: [],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const lowMachine: AnimationStateMachine = {
+      ...baseMachine,
+      layer: { weight: 0.5, priority: 0 },
+    };
+    const overlayMachine = makeMachine({
+      id: 'sm-layer-overlay',
+      name: 'Overlay Layer',
+      clipId: overlayClip.id,
+      priority: 10,
+    });
+    const additiveMachine = makeMachine({
+      id: 'sm-layer-additive',
+      name: 'Additive Offset',
+      clipId: additiveClip.id,
+      priority: 20,
+      blendMode: 'additive',
+    });
+    const layeredProject: FolioProject = {
+      ...project,
+      animations: [
+        ...project.animations.filter((clip) => clip.id !== idleClip.id),
+        baseClipWithColor,
+        overlayClip,
+        additiveClip,
+      ],
+      // Reverse the declared order to prove explicit layer priority is authoritative.
+      stateMachines: [additiveMachine, overlayMachine, lowMachine],
+    };
+
+    const script = buildLivePreviewStateMachineScript(layeredProject, page);
+    expect(script).toBeTruthy();
+    const dom = runScriptInMockDom(script!, [heroBoxId]);
+
+    expect(dom.elements.get(heroBoxId)?.style.transform).toBe('translate(110px, 0px)');
+    expect(dom.elements.get(heroBoxId)?.style.opacity).toBe('0.6');
+    expect(dom.elements.get(heroBoxId)?.style.backgroundColor).toBe('rgb(146,50,118)');
+    expect(dom.elements.get(heroBoxId)?.style.borderColor).toBe('rgb(128,128,128)');
+  });
+
   it('emits State Machine runtime in Live Preview HTML and React TSX only when enabled', () => {
     const { project } = buildTestProjectWithPageAndComponentStateMachines();
     const page = project.pages[0];

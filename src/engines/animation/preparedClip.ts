@@ -14,6 +14,7 @@ import {
   type EvaluatedMorphGeometry,
   type PreparedMorphPair,
 } from '../../core/document/pathMorph';
+import { interpolateColor } from './colorInterpolation';
 import {
   MOTION_SOURCE_DEFAULT_PRIORITY,
   type MotionPoseLayer,
@@ -454,6 +455,15 @@ function getBaseNumericPoseValue(node: DesignNode | undefined, key: NumericPoseK
   }
 }
 
+function getBaseColorPoseValue(
+  node: DesignNode | undefined,
+  key: 'fill' | 'stroke',
+): string | undefined {
+  if (!node || !('style' in node) || !node.style) return undefined;
+  const value = (node.style as unknown as Record<string, unknown>)[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
 /**
  * Composes multiple ordered `MotionPoseLayer`s into a single `MotionPoseMap`
  * with explicit priority ordering and explicit coordinate-space handling:
@@ -544,23 +554,32 @@ export function composeMotionPoseLayers(
         }
       }
 
-      // Non-numeric / discrete pose channels follow weight threshold for override
-      if (weight >= 0.5 || target.fill === undefined) {
-        if (incoming.fill !== undefined) target.fill = incoming.fill;
-      }
-      if (weight >= 0.5 || target.stroke === undefined) {
-        if (incoming.stroke !== undefined) target.stroke = incoming.stroke;
-      }
-      if (weight >= 0.5 || target.pathMorph === undefined) {
-        if (incoming.pathMorph !== undefined) target.pathMorph = incoming.pathMorph;
-      }
-      if (weight >= 0.5 || target.pathMorphGeometry === undefined) {
-        if (incoming.pathMorphGeometry !== undefined) {
-          target.pathMorphGeometry = incoming.pathMorphGeometry;
+      // Colors are continuous channels: blend from the prior composed color or AST base.
+      // Additive layers remain numeric-only and never replace discrete visual channels.
+      if (!isDeltaLayer) {
+        const previousFill = target.fill ?? getBaseColorPoseValue(baseNode, 'fill');
+        if (incoming.fill !== undefined) {
+          target.fill = previousFill !== undefined
+            ? interpolateColor(previousFill, incoming.fill, weight)
+            : incoming.fill;
         }
-      }
-      if (weight >= 0.5 || target.trimMode === undefined) {
-        if (incoming.trimMode !== undefined) target.trimMode = incoming.trimMode;
+        const previousStroke = target.stroke ?? getBaseColorPoseValue(baseNode, 'stroke');
+        if (incoming.stroke !== undefined) {
+          target.stroke = previousStroke !== undefined
+            ? interpolateColor(previousStroke, incoming.stroke, weight)
+            : incoming.stroke;
+        }
+        if (weight >= 0.5 || target.pathMorph === undefined) {
+          if (incoming.pathMorph !== undefined) target.pathMorph = incoming.pathMorph;
+        }
+        if (weight >= 0.5 || target.pathMorphGeometry === undefined) {
+          if (incoming.pathMorphGeometry !== undefined) {
+            target.pathMorphGeometry = incoming.pathMorphGeometry;
+          }
+        }
+        if (weight >= 0.5 || target.trimMode === undefined) {
+          if (incoming.trimMode !== undefined) target.trimMode = incoming.trimMode;
+        }
       }
       if (incoming.motionPathCenterX !== undefined) {
         target.motionPathCenterX =
@@ -574,7 +593,7 @@ export function composeMotionPoseLayers(
             ? round3(target.motionPathCenterY + (incoming.motionPathCenterY - target.motionPathCenterY) * weight)
             : incoming.motionPathCenterY;
       }
-      if (incoming.motionPathAutoOrient !== undefined && (weight >= 0.5 || target.motionPathAutoOrient === undefined)) {
+      if (!isDeltaLayer && incoming.motionPathAutoOrient !== undefined && (weight >= 0.5 || target.motionPathAutoOrient === undefined)) {
         target.motionPathAutoOrient = incoming.motionPathAutoOrient;
       }
       if (incoming.motionPathRotationDeg !== undefined) {

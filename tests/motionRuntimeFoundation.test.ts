@@ -908,6 +908,56 @@ describe('FOLIO Motion System — Phase 1: Unified Runtime Foundation', () => {
     expect(composed.hero.opacity).toBe(0.9);
   });
 
+  it('coordinates prioritized override and additive layers across transforms, opacity, fill, and stroke', () => {
+    const baseNode = {
+      ...createRectNode(0),
+      id: 'layered-hero',
+      x: 100,
+      y: 40,
+      opacity: 1,
+      style: { fill: '#2563EB', stroke: '#000000', strokeWidth: 2, radius: 8 },
+    };
+    const lowPriority: MotionPoseLayer = {
+      id: 'layer-low',
+      source: 'state-machine',
+      blendMode: 'override',
+      weight: 0.5,
+      priority: 0,
+      poses: { [baseNode.id]: { x: 100, opacity: 1, fill: '#2563EB', stroke: '#000000' } },
+    };
+    const highPriority: MotionPoseLayer = {
+      id: 'layer-high',
+      source: 'state-machine',
+      blendMode: 'override',
+      weight: 0.5,
+      priority: 10,
+      poses: { [baseNode.id]: { x: 300, opacity: 0.2, fill: '#FF0000', stroke: '#FFFFFF' } },
+    };
+    const additive: MotionPoseLayer = {
+      id: 'layer-additive',
+      source: 'state-machine',
+      blendMode: 'additive',
+      coordinateSpace: 'delta',
+      weight: 0.5,
+      priority: 20,
+      poses: { [baseNode.id]: { x: 20, opacity: 0.2, fill: '#00FF00' } },
+    };
+
+    const composed = composeMotionPoseLayers(
+      [additive, highPriority, lowPriority],
+      { baseNodesById: new Map([[baseNode.id, baseNode]]) },
+    );
+
+    // Explicit priorities win over input order: 100 -> 300 at 50% -> +20 at 50%.
+    expect(composed[baseNode.id].x).toBe(210);
+    expect(composed[baseNode.id].opacity).toBe(0.6);
+    // Color channels blend from the AST base and through each override layer.
+    expect(composed[baseNode.id].fill).toBe(interpolateColor('#2563EB', '#FF0000', 0.5));
+    expect(composed[baseNode.id].stroke).toBe(interpolateColor('#000000', '#FFFFFF', 0.5));
+    // Additive layers remain numeric-only even if a malformed incoming pose carries a fill.
+    expect(composed[baseNode.id].fill).not.toBe('#00FF00');
+  });
+
   it('preserves full legacy .flop v2 project compatibility and morph/component round-trip', () => {
     const project = createInitialProject('Legacy Flop Roundtrip');
     const circle = { ...createEllipseNode(0), id: 'legacy-orb', x: 40, y: 40, width: 80, height: 80 };
