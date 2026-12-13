@@ -198,6 +198,28 @@ describe('NodeLogicNodeFields modularization parity across all node categories',
     ]);
   });
 
+  it('persists reference-origin changes from the legacy Set Layer editor', () => {
+    const rendered = renderForType('action.set-layer', {
+      targetMode: 'override',
+      targetNodeId: 'layer-rect',
+      property: 'transform',
+      transform: 'scale(1)',
+      transformOrigin: 'center',
+    });
+    const originButton = rendered.elements.find(
+      (element) => element.props?.['data-testid'] === 'nl-transform-origin-top-left',
+    );
+    expect(originButton).toBeDefined();
+    expect(typeof originButton?.props?.onClick).toBe('function');
+    (originButton?.props?.onClick as (() => void) | undefined)?.();
+    expect(rendered.updates).toEqual([
+      {
+        nodeId: 'node-action-set-layer',
+        patch: { transformOrigin: 'top-left' },
+      },
+    ]);
+  });
+
   it('publishes the complete target-scoped event output contract for Element / Layer', () => {
     const ports = LOGIC_NODE_CATALOG['source.element'].ports;
     expect(ports.filter((port) => port.direction === 'out' && port.dataType === 'exec')
