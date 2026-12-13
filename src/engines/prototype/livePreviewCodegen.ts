@@ -340,6 +340,8 @@ export function buildLivePreviewLogicScript(
     '      });',
     '    }',
     '    function hasSourceOutput(graph, nodeId, portId) {',
+    '      var outgoing = graph.out && graph.out[nodeId + ":" + portId];',
+    '      if (Array.isArray(outgoing)) return outgoing.length > 0;',
     '      return (graph.connections || []).some(function (connection) { return connection.sourceNodeId === nodeId && connection.sourcePortId === portId; });',
     '    }',
     '    function bindKeyTarget(tid, direction) {',
