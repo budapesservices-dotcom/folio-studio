@@ -37,7 +37,11 @@ import {
   resolveAnimationClipInContext,
   resolvePageMotionClipIndex,
 } from '../animation/clipResolver';
-import { isBuiltInLogicNodeType, type BuiltInLogicNodeType } from './catalog';
+import {
+  isBuiltInLogicNodeType,
+  SOURCE_ELEMENT_EVENT_PORT_TO_KIND,
+  type BuiltInLogicNodeType,
+} from './catalog';
 import {
   COMPONENT_INSTANCE_NODE_SEP,
   COMPONENT_INSTANCE_VAR_SEP,
@@ -696,6 +700,9 @@ export interface DiscoveredReactLogicTargets {
   readonly dragStartNodes: ReadonlySet<string>;
   readonly dragMoveNodes: ReadonlySet<string>;
   readonly dragDropNodes: ReadonlySet<string>;
+  readonly keyDownNodes: ReadonlySet<string>;
+  readonly keyUpNodes: ReadonlySet<string>;
+  readonly elementScrollTargets: ReadonlySet<string>;
   readonly scrollViewTargets: ReadonlySet<string>;
   readonly visibleTargets: ReadonlySet<string>;
   readonly textTargets: ReadonlySet<string>;
@@ -789,6 +796,9 @@ export function discoverDynamicReactTargets(
   const dragStartNodes = new Set<string>();
   const dragMoveNodes = new Set<string>();
   const dragDropNodes = new Set<string>();
+  const keyDownNodes = new Set<string>();
+  const keyUpNodes = new Set<string>();
+  const elementScrollTargets = new Set<string>();
   const scrollViewTargets = new Set<string>();
   const visibleTargets = new Set<string>();
   const textTargets = new Set<string>();
@@ -825,7 +835,10 @@ export function discoverDynamicReactTargets(
         else clickNodes.add(targetId);
       } else if (node.type === 'event.on-hover' && targetId) {
         if (node.data.phase === 'leave') hoverLeaveNodes.add(targetId);
-        else hoverEnterNodes.add(targetId);
+        else if (node.data.phase === 'both') {
+          hoverEnterNodes.add(targetId);
+          hoverLeaveNodes.add(targetId);
+        } else hoverEnterNodes.add(targetId);
       } else if (node.type === 'event.on-input' && targetId) {
         const trig = String(node.data.mode ?? node.data.trigger ?? 'change');
         if (trig === 'focus') inputFocusNodes.add(targetId);
@@ -848,7 +861,21 @@ export function discoverDynamicReactTargets(
           graph.connections.filter((c) => c.sourceNodeId === node.id).map((c) => c.sourcePortId),
         );
         if (outgoingPorts.has('onClick')) clickNodes.add(targetId);
+        if (outgoingPorts.has('onDoubleClick')) doubleClickNodes.add(targetId);
+        if (outgoingPorts.has('onClickOutside')) clickOutsideNodes.add(targetId);
         if (outgoingPorts.has('onHover')) hoverEnterNodes.add(targetId);
+        if (outgoingPorts.has('onHoverLeave')) hoverLeaveNodes.add(targetId);
+        if (outgoingPorts.has('onChange')) inputChangeNodes.add(targetId);
+        if (outgoingPorts.has('onFocus')) inputFocusNodes.add(targetId);
+        if (outgoingPorts.has('onBlur')) inputBlurNodes.add(targetId);
+        if (outgoingPorts.has('onSubmit')) inputSubmitNodes.add(targetId);
+        if (outgoingPorts.has('onKeyDown')) keyDownNodes.add(targetId);
+        if (outgoingPorts.has('onKeyUp')) keyUpNodes.add(targetId);
+        if (outgoingPorts.has('onDragStart')) dragStartNodes.add(targetId);
+        if (outgoingPorts.has('onDragMove')) dragMoveNodes.add(targetId);
+        if (outgoingPorts.has('onDrop')) dragDropNodes.add(targetId);
+        if (outgoingPorts.has('onEnterView') || outgoingPorts.has('onLeaveView')) scrollViewTargets.add(targetId);
+        if (outgoingPorts.has('onScroll')) elementScrollTargets.add(targetId);
       } else if (node.type === 'source.component') {
         const outgoingPorts = new Set(
           graph.connections.filter((c) => c.sourceNodeId === node.id).map((c) => c.sourcePortId),
@@ -986,6 +1013,9 @@ export function discoverDynamicReactTargets(
     dragStartNodes,
     dragMoveNodes,
     dragDropNodes,
+    keyDownNodes,
+    keyUpNodes,
+    elementScrollTargets,
     scrollViewTargets,
     visibleTargets,
     textTargets,
