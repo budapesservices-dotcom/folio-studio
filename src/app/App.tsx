@@ -39,6 +39,7 @@ import { StatusBar } from './workspace/StatusBar';
 import { WorkspaceInspectorHost } from './workspace/WorkspaceInspectorHost';
 import { WorkspaceSecondaryWindowsHost } from './workspace/WorkspaceSecondaryWindowsHost';
 import { WorkspaceShellOverlays } from './workspace/WorkspaceShellOverlays';
+import { shouldShowGlobalToolRail } from './workspace/workspaceWindowVisibility';
 import { useRigEditorController } from './workspace/useRigEditorController';
 import type { DocumentRigPoseInput } from '../core/document/types';
 import type { WorkspaceToolMode } from '../engines/canvas/tools/types';
@@ -787,6 +788,7 @@ export function App() {
         onApprove={windows.approveWorkspacePreferencesReview}
       />
 
+      {shouldShowGlobalToolRail(nodeLogicVisible, windows.activeWindowId) && (
       <ToolRail
         toolRailRef={toolShell.toolRailRef}
         activeEditorId={effectiveToolEditorId}
@@ -827,6 +829,7 @@ export function App() {
         onRedo={() => focusedCommandClient.redo()}
         onUpdateToolbarHint={toolShell.updateToolbarHint}
       />
+      )}
 
       <LayersPanel
         visible={windows.layersVisible}
