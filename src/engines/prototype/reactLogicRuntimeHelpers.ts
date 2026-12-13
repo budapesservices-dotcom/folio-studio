@@ -290,9 +290,6 @@ export function emitReactLogicRunTriggerHelpersLines(
         branches.push('((triggerKind === "key-down" || triggerKind === "key-up") && n.type === "event.on-key-press" && String(n.data.direction ?? "down") === (triggerKind === "key-up" ? "up" : "down") && matchKeyCombo(extraPayload, n.data.keyCombo)) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, ig.graph.instanceId), initPayload: extraPayload });');
       }
       if (usedNodeTypes.has('source.element')) {
-        const initialPayload = flags.usesExtraPayloadParam
-          ? ', initPayload: { targetLayerId: targetNodeId, ...(extraPayload ?? {}) }'
-          : ', initPayload: { targetLayerId: targetNodeId }';
         const sourceElementRoutes = Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)
           .filter(([, eventKind]) => usedTriggerKinds.has(eventKind))
           .map(([portId, eventKind]) =>
