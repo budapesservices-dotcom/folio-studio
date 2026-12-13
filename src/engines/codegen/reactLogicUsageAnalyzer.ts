@@ -294,6 +294,7 @@ export function analyzeReactLogicUsage(
         for (const [portId, eventKind] of Object.entries(SOURCE_ELEMENT_EVENT_PORT_TO_KIND)) {
           if (outgoingPorts.has(portId)) usedTriggerKinds.add(eventKind);
         }
+        if (outgoingPorts.has('onHoverBoth')) usedTriggerKinds.add('hover-leave');
       } else if (n.type === 'source.component') {
         usedTriggerKinds.add('click');
         usedTriggerKinds.add('hover-enter');
