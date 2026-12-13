@@ -22,7 +22,6 @@ const ACTIVE_PROJECT_RECORD_KEY = 'active-project';
 const RESERVED_COMPONENT_PROJECT_ID = 'folio-component-canvas';
 const COMPONENT_DELETION_RECOVERY_KEY = 'component-deletion-recovery';
 const COMPONENT_DELETION_RECOVERY_FENCE_PREFIX = 'component-deletion-recovery-fence:';
-const COMPONENT_DELETION_RECOVERY_FENCE_PREFIX = 'component-deletion-recovery-fence:';
 
 export interface ComponentDeletionRecoveryJournal {
   readonly version: 1;
