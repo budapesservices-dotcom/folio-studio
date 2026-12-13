@@ -1,5 +1,4 @@
-import {
-  computeEditorPasteboardInsets, resolveNodeEffectiveSvgTransform } from './transformUtils';
+import { resolveNodeEffectiveSvgTransform } from './transformUtils';
 import { computeTextVerticalOffset, wrapTextLines } from '../../core/document/typography';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
@@ -11,7 +10,7 @@ import {
   extractToolOperationsFromTransition,
   type ToolOperation,
 } from '../../core/tools/operationContract';
-import { buildCanvasPointerInput, toCanvasPoint } from './canvasHelpers';
+import { buildCanvasPointerInput, computeEditorPasteboardInsets, toCanvasPoint } from './canvasHelpers';
 import { hitTestNodesAtPoint } from './hitTest';
 import { CanvasInteractiveOverlays, type HoveredAutoLayoutHandle } from './CanvasOverlays';
 import { MotionPathOverlay } from './MotionPathOverlay';
