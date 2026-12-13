@@ -56,7 +56,31 @@ export type LogicNodeCategory =
   | 'network';
 
 export type LogicCompareOperator = '==' | '!=' | '>' | '>=' | '<' | '<=';
-export type LogicHoverPhase = 'enter' | 'leave';
+export type LogicHoverPhase = 'enter' | 'leave' | 'both';
+
+/** Event kind emitted by each target-scoped execution output on Source → Element / Layer. */
+export const SOURCE_ELEMENT_EVENT_PORT_TO_KIND = Object.freeze({
+  onClick: 'click',
+  onDoubleClick: 'double-click',
+  onClickOutside: 'click-outside',
+  onHover: 'hover-enter',
+  onHoverLeave: 'hover-leave',
+  onChange: 'input-change',
+  onFocus: 'input-focus',
+  onBlur: 'input-blur',
+  onSubmit: 'input-submit',
+  onKeyDown: 'key-down',
+  onKeyUp: 'key-up',
+  onDragStart: 'drag-start',
+  onDragMove: 'drag-move',
+  onDrop: 'drag-drop',
+  onEnterView: 'enter-view',
+  onLeaveView: 'leave-view',
+  onScroll: 'element-scroll',
+} as const);
+
+export type SourceElementEventPortId = keyof typeof SOURCE_ELEMENT_EVENT_PORT_TO_KIND;
+export type SourceElementEventKind = (typeof SOURCE_ELEMENT_EVENT_PORT_TO_KIND)[SourceElementEventPortId];
 export type LogicVisibilityMode = 'show' | 'hide' | 'toggle';
 
 export const PRIMARY_LOGIC_NODE_TYPES = [
@@ -181,10 +205,25 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
     category: 'source',
     label: 'Element / Layer',
     paletteSubtitle: 'Source · Advanced property reader',
-    description: 'Advanced data source for reading live properties (value, text, fill, visibility, bounds) from a specific layer, form input, or component. For standard button clicks, prefer Event → On Click.',
+    description: 'Reads live properties and exposes target-scoped event outputs for clicks, hover enter/leave, input, keyboard, drag/drop, viewport visibility, and scrolling.',
     ports: [
       { id: 'onClick', label: 'On Click', direction: 'out', dataType: 'exec' },
-      { id: 'onHover', label: 'On Hover', direction: 'out', dataType: 'exec' },
+      { id: 'onDoubleClick', label: 'On Double Click', direction: 'out', dataType: 'exec' },
+      { id: 'onClickOutside', label: 'On Click Outside', direction: 'out', dataType: 'exec' },
+      { id: 'onHover', label: 'On Hover Enter', direction: 'out', dataType: 'exec' },
+      { id: 'onHoverLeave', label: 'On Hover Leave', direction: 'out', dataType: 'exec' },
+      { id: 'onChange', label: 'On Change', direction: 'out', dataType: 'exec' },
+      { id: 'onFocus', label: 'On Focus', direction: 'out', dataType: 'exec' },
+      { id: 'onBlur', label: 'On Blur', direction: 'out', dataType: 'exec' },
+      { id: 'onSubmit', label: 'On Submit', direction: 'out', dataType: 'exec' },
+      { id: 'onKeyDown', label: 'On Key Down', direction: 'out', dataType: 'exec' },
+      { id: 'onKeyUp', label: 'On Key Up', direction: 'out', dataType: 'exec' },
+      { id: 'onDragStart', label: 'On Drag Start', direction: 'out', dataType: 'exec' },
+      { id: 'onDragMove', label: 'On Drag Move', direction: 'out', dataType: 'exec' },
+      { id: 'onDrop', label: 'On Drop', direction: 'out', dataType: 'exec' },
+      { id: 'onEnterView', label: 'On Enter View', direction: 'out', dataType: 'exec' },
+      { id: 'onLeaveView', label: 'On Leave View', direction: 'out', dataType: 'exec' },
+      { id: 'onScroll', label: 'On Scroll', direction: 'out', dataType: 'exec' },
       { id: 'value', label: 'Property', direction: 'out', dataType: 'any' },
       { id: 'target', label: 'Layer ID', direction: 'out', dataType: 'string' },
     ],
