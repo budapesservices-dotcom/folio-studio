@@ -460,6 +460,75 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(entryB!.baseNodes[`${instBId}__${compChildId}`]).toBeDefined();
   });
 
+  it('reports State Machine tracks omitted by the DOM runtime and exposes diagnostics to preview/export consumers', () => {
+    const { project, heroBoxId } = buildTestProjectWithPageAndComponentStateMachines();
+    const baseClip = project.animations?.find((clip) => clip.id === 'clip-idle');
+    if (!baseClip) throw new Error('Expected idle clip in State Machine fixture.');
+
+    const clipWithUnsupportedTracks: AnimationClip = {
+      ...baseClip,
+      tracks: [
+        ...baseClip.tracks,
+        {
+          id: 'tr-unsupported-morph',
+          targetNodeId: heroBoxId,
+          property: 'pathMorph',
+          keyframes: [{ id: 'kf-unsupported-morph', timeMs: 0, value: '{}', easing: 'linear' }],
+        },
+        {
+          id: 'tr-unsupported-motion-path',
+          targetNodeId: heroBoxId,
+          property: 'motionPathProgress',
+          keyframes: [{ id: 'kf-unsupported-motion-path', timeMs: 0, value: 50, easing: 'linear' }],
+        },
+        {
+          id: 'tr-unsupported-trim',
+          targetNodeId: heroBoxId,
+          property: 'trimStart',
+          keyframes: [{ id: 'kf-unsupported-trim', timeMs: 0, value: 20, easing: 'linear' }],
+        },
+        {
+          id: 'tr-unsupported-shadow',
+          targetNodeId: heroBoxId,
+          property: 'shadowBlur',
+          keyframes: [{ id: 'kf-unsupported-shadow', timeMs: 0, value: 12, easing: 'linear' }],
+        },
+        {
+          id: 'tr-missing-target',
+          targetNodeId: 'missing-runtime-target',
+          property: 'x',
+          keyframes: [{ id: 'kf-missing-target', timeMs: 0, value: 80, easing: 'linear' }],
+        },
+      ],
+    };
+    const projectWithUnsupportedTracks: FolioProject = {
+      ...project,
+      animations: project.animations?.map((clip) =>
+        clip.id === baseClip.id ? clipWithUnsupportedTracks : clip,
+      ),
+    };
+    const page = projectWithUnsupportedTracks.pages[0];
+    const payload = compilePageStateMachinesPayload(projectWithUnsupportedTracks, page);
+    const pageMachine = payload.find((machine) => machine.scopeKind === 'page');
+    expect(pageMachine).toBeDefined();
+    expect(pageMachine!.trackDiagnostics.map((item) => [item.code, item.property])).toEqual([
+      ['unsupported-property', 'pathMorph'],
+      ['unsupported-property', 'motionPathProgress'],
+      ['unsupported-property', 'trimStart'],
+      ['unsupported-property', 'shadowBlur'],
+      ['missing-target', 'x'],
+    ]);
+    expect(pageMachine!.clips[baseClip.id]?.tracks.map((track) => track.property)).toContain('opacity');
+    expect(pageMachine!.trackDiagnostics.every((item) => item.severity === 'warning')).toBe(true);
+
+    const livePreviewScript = buildLivePreviewStateMachineScript(projectWithUnsupportedTracks, page);
+    expect(livePreviewScript).toContain('getTrackDiagnostics');
+    expect(livePreviewScript).toContain('trackDiagnostics');
+    const reactHook = buildReactStateMachineHookSource();
+    expect(reactHook).toContain('FolioStateMachineTrackDiagnostic');
+    expect(reactHook).toContain('getTrackDiagnostics');
+  });
+
   it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
     const { project, heroBoxId, pageSmId, compSmId, instAId, instBId, compChildId } =
       buildTestProjectWithPageAndComponentStateMachines();
