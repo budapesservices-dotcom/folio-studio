@@ -366,6 +366,8 @@ describe('Native Path Skinning Kernel — M1', () => {
     expect(scratch.boneDeltaMatrices).toBe(matrices);
   });
 
+});
+
 describe('Native Path Skinning Kernel — M1.1 hot-path validation', () => {
   it('accepts transient coordinate and handle edits while retaining stable topology', () => {
     const original = makePathNode();
