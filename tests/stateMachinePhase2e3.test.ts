@@ -1205,8 +1205,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       const payload = compilePageStateMachinesPayload(projectWithMorph, page);
       const compiledPath = payload.find((machine) => machine.machineId === pageSmId)
         ?.clips[activeClip.id]?.motionPaths?.[0];
-      expect(compiledPath?.points).toHaveLength(3);
-      expect(compiledPath?.pathKeyframes?.map((frame) => frame.points.length)).toEqual([3, 3]);
+      expect(compiledPath?.points).toHaveLength(2);
+      expect(compiledPath?.pathKeyframes?.map((frame) => frame.points.length)).toEqual([2, 3]);
       expect(compiledPath?.pathKeyframes?.[1].easing).toEqual(easing);
 
       const script = buildLivePreviewStateMachineScript(projectWithMorph, page);
@@ -1232,6 +1232,115 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       expect(Number(translation?.[2])).toBeCloseTo(expected!.y - 140, 2);
       expect(Number(rotation?.[1])).toBeCloseTo(expected!.tangentAngleDeg + 13, 2);
     }
+  });
+
+  it('resamples each adjacent Motion Path shape-keyframe pair independently across 2→3→4 anchors', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+
+    const pointsA: MotionPathBinding['points'] = [
+      { id: 'pair-a0', x: 200, y: 140, handleOut: { x: 245, y: 70 }, pointType: 'smooth' },
+      { id: 'pair-a1', x: 440, y: 160, handleIn: { x: 360, y: 235 }, pointType: 'smooth' },
+    ];
+    const pointsB: MotionPathBinding['points'] = [
+      { id: 'pair-b0', x: 200, y: 140, handleOut: { x: 220, y: 220 }, pointType: 'smooth' },
+      { id: 'pair-b1', x: 310, y: 320, handleIn: { x: 275, y: 280 }, handleOut: { x: 365, y: 300 }, pointType: 'symmetric' },
+      { id: 'pair-b2', x: 450, y: 170, handleIn: { x: 420, y: 95 }, pointType: 'smooth' },
+    ];
+    const pointsC: MotionPathBinding['points'] = [
+      { id: 'pair-c0', x: 195, y: 145, handleOut: { x: 235, y: 60 }, pointType: 'smooth' },
+      { id: 'pair-c1', x: 285, y: 250, handleIn: { x: 250, y: 215 }, handleOut: { x: 330, y: 290 }, pointType: 'symmetric' },
+      { id: 'pair-c2', x: 390, y: 330, handleIn: { x: 355, y: 355 }, handleOut: { x: 425, y: 305 }, pointType: 'smooth' },
+      { id: 'pair-c3', x: 475, y: 165, handleIn: { x: 455, y: 105 }, pointType: 'smooth' },
+    ];
+    const binding: MotionPathBinding = {
+      id: 'sm-pairwise-resample-path',
+      targetNodeId: heroBoxId,
+      points: pointsA,
+      pathKeyframes: [
+        { id: 'sm-pair-a', timeMs: 0, points: pointsA, easing: 'linear' },
+        { id: 'sm-pair-b', timeMs: 500, points: pointsB, easing: 'linear' },
+        { id: 'sm-pair-c', timeMs: 1000, points: pointsC, easing: 'linear' },
+      ],
+      closed: false,
+      autoOrient: true,
+      orientOffsetDeg: 7,
+      reverse: false,
+      startPct: 0,
+      endPct: 100,
+      offsetPx: 0,
+      constantSpeed: true,
+      loopMode: 'none',
+    };
+    const progressTrack: AnimationClip['tracks'][number] = {
+      id: 'sm-pairwise-progress-track',
+      targetNodeId: heroBoxId,
+      property: 'motionPathProgress',
+      keyframes: [
+        { id: 'sm-pairwise-progress-start', timeMs: 0, value: 0, easing: 'linear' },
+        { id: 'sm-pairwise-progress-end', timeMs: 1000, value: 100, easing: 'linear' },
+      ],
+    };
+    const projectWithMorph: FolioProject = {
+      ...project,
+      stateMachines: project.stateMachines?.map((machine) =>
+        machine.id === pageSmId
+          ? {
+              ...machine,
+              defaultStateId: 'st-active',
+              parameters: machine.parameters.map((parameter) =>
+                parameter.id === 'p-open' && parameter.type === 'boolean'
+                  ? { ...parameter, defaultValue: true }
+                  : parameter,
+              ),
+            }
+          : machine,
+      ),
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, tracks: [...clip.tracks, progressTrack], motionPaths: [binding] }
+        : clip),
+    };
+
+    const payload = compilePageStateMachinesPayload(projectWithMorph, page);
+    const compiledPath = payload.find((machine) => machine.machineId === pageSmId)
+      ?.clips[activeClip.id]?.motionPaths?.[0];
+    expect(compiledPath?.points).toHaveLength(2);
+    expect(compiledPath?.pathKeyframes?.map((frame) => frame.points.length)).toEqual([2, 3, 4]);
+
+    const script = buildLivePreviewStateMachineScript(projectWithMorph, page);
+    if (!script) throw new Error('Expected Live Preview State Machine script.');
+    const dom = runScriptInMockDom(script, [heroBoxId]);
+
+    const assertMatchesPathStudio = (expectedTimeMs: number) => {
+      const snapshot = dom.api.getSnapshots().find((entry) => entry.machineId === pageSmId);
+      expect(snapshot?.activeStateId).toBe('st-active');
+      expect(snapshot?.activeStateTimeMs).toBe(expectedTimeMs);
+      const timedBinding = evaluateMotionPathBindingAtTime(binding, expectedTimeMs, evaluateEasing);
+      const expected = evaluateMotionPathAtProgress(timedBinding, expectedTimeMs / 10);
+      expect(expected).not.toBeNull();
+      const transform = dom.elements.get(heroBoxId)?.style.transform ?? '';
+      const translation = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
+      const rotation = /rotate\((-?[\d.]+)deg\)/.exec(transform);
+      expect(translation).not.toBeNull();
+      expect(rotation).not.toBeNull();
+      expect(Number(translation?.[1])).toBeCloseTo(expected!.x - 200, 2);
+      expect(Number(translation?.[2])).toBeCloseTo(expected!.y - 140, 2);
+      expect(Number(rotation?.[1])).toBeCloseTo(expected!.tangentAngleDeg + 7, 2);
+    };
+
+    dom.api.step(100);
+    dom.api.step(100);
+    dom.api.step(50);
+    assertMatchesPathStudio(250);
+
+    dom.api.step(100);
+    dom.api.step(100);
+    dom.api.step(100);
+    dom.api.step(100);
+    dom.api.step(100);
+    assertMatchesPathStudio(750);
   });
 
   it('matches Path Studio Loop, Ping-Pong, and clamp behavior for State Machine Motion Paths', () => {
