@@ -918,7 +918,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     dom.api.step(500);
     expect(element?.style.transform).toBe('translate(200px, 20px)');
   });
-\n  it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
+
+  it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
     const { project, heroBoxId, pageSmId, compSmId, instAId, instBId, compChildId } =
       buildTestProjectWithPageAndComponentStateMachines();
     const page = project.pages[0];
