@@ -3,6 +3,7 @@ import {
   STATE_MACHINE_SCHEMA_VERSION,
   type AnimationStateMachine,
   type ComponentDefinition,
+  type DesignNode,
   type FolioDocument,
   type PathNode,
   type RigBone,
@@ -75,7 +76,7 @@ function makeScene() {
     scaleY: 0.8,
   };
   const node = makePathNode();
-  const hierarchy = new Map([[frame.id, frame], [node.id, node]]);
+  const hierarchy = new Map<string, DesignNode>([[frame.id, frame], [node.id, node]]);
   const nodeWorld = computeNodeWorldMatrix(node, hierarchy);
   const rootAnchor = applyMatrixToPoint(nodeWorld, { x: node.x + 50, y: node.y + 40 });
   const authored = bindPathPointsToRig(makeRig(rootAnchor), node, node.points.map((point) => ({
@@ -130,7 +131,7 @@ function findPath(document: FolioDocument): PathNode {
 function worldAnchor(document: FolioDocument, node: PathNode, pointId: string) {
   const anchor = node.points.find((candidate) => candidate.id === pointId);
   if (!anchor) throw new Error('Missing PathNode anchor: ' + pointId);
-  const nodesById = new Map(document.nodes.map((candidate) => [candidate.id, candidate]));
+  const nodesById = new Map<string, DesignNode>(document.nodes.map((candidate) => [candidate.id, candidate] as const));
   const worldMatrix = computeNodeWorldMatrix(node, nodesById);
   return applyMatrixToPoint(worldMatrix, { x: node.x + anchor.x, y: node.y + anchor.y });
 }
