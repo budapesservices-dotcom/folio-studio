@@ -994,7 +994,7 @@ export function emitReactLogicDrainQueueLines(
     '        const ctx = step.ctx;',
     ...(flags.usesOnceEvents
       ? [
-          '        const isHoverRestore = n.type === "event.on-hover" && ctx.eventKind === "hover-leave";',
+          '        const isHoverRestore = n.type === "event.on-hover" && ctx.eventKind === "hover-leave" && (n.data.phase === "both" || (n.data.phase !== "enter" && n.data.phase !== "leave"));',
           '        if (n.type.startsWith("event.") && n.data.once === true && !isHoverRestore) {',
           '          const onceKey = `${step.ig.graph.id}:${n.id}`;',
           '          if (firedOnce[onceKey]) continue;',
