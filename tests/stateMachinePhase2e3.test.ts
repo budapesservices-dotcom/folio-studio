@@ -1130,12 +1130,13 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
 
     const cases: Array<{
       loopMode: MotionPathBinding['loopMode'];
+      progressEnd: number;
       expectedX: number;
       expectedRotation: number;
     }> = [
-      { loopMode: 'none', expectedX: 200, expectedRotation: 0 },
-      { loopMode: 'loop', expectedX: 100, expectedRotation: 0 },
-      { loopMode: 'ping-pong', expectedX: 200, expectedRotation: 180 },
+      { loopMode: 'none', progressEnd: 200, expectedX: 200, expectedRotation: 0 },
+      { loopMode: 'loop', progressEnd: 200, expectedX: 100, expectedRotation: 0 },
+      { loopMode: 'ping-pong', progressEnd: 100, expectedX: 100, expectedRotation: 180 },
     ];
 
     for (const testCase of cases) {
@@ -1162,7 +1163,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
         property: 'motionPathProgress',
         keyframes: [
           { id: 'sm-loop-progress-0-' + testCase.loopMode, timeMs: 0, value: 0, easing: 'linear' },
-          { id: 'sm-loop-progress-100-' + testCase.loopMode, timeMs: 1000, value: 200, easing: 'linear' },
+          { id: 'sm-loop-progress-100-' + testCase.loopMode, timeMs: 1000, value: testCase.progressEnd, easing: 'linear' },
         ],
       };
       const projectWithLoop: FolioProject = {
