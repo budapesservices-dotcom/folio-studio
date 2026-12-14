@@ -325,6 +325,7 @@ function compileSingleMachinePayload(args: {
   const clipMap = new Map(clips.map((c) => [c.id, c]));
   const compiledClips: Record<string, CompiledStateMachineClip> = {};
   const baseNodes: Record<string, CompiledStateMachineBaseNode> = {};
+  const trackDiagnostics: CompiledStateMachineTrackDiagnostic[] = [];
 
   const compiledRigsResult = compileDocumentBoneRigs(rigs, nodesById, rewriteNodeId);
   const validRigIds = new Set(compiledRigsResult.rigs.map((r) => r.id));
@@ -422,10 +423,33 @@ function compileSingleMachinePayload(args: {
     if (!clip) continue;
     const compiledTracks: CompiledStateMachineTrack[] = [];
     for (const track of clip.tracks) {
-      if (!SUPPORTED_DOM_TRACK_PROPERTIES.has(track.property) || track.keyframes.length === 0) continue;
+      if (track.keyframes.length === 0) continue;
+      if (!SUPPORTED_DOM_TRACK_PROPERTIES.has(track.property)) {
+        trackDiagnostics.push({
+          severity: 'warning',
+          code: 'unsupported-property',
+          clipId: clip.id,
+          trackId: track.id,
+          targetNodeId: track.targetNodeId,
+          property: track.property,
+          message: 'State Machine DOM runtime does not support "' + track.property + '" yet; this track is omitted from Live Preview, HTML5, and React runtime playback.',
+        });
+        continue;
+      }
       const emittedNodeId = rewriteNodeId ? rewriteNodeId(track.targetNodeId) : track.targetNodeId;
       const designNode = nodesById.get(track.targetNodeId) ?? nodesById.get(emittedNodeId);
-      if (!designNode) continue;
+      if (!designNode) {
+        trackDiagnostics.push({
+          severity: 'warning',
+          code: 'missing-target',
+          clipId: clip.id,
+          trackId: track.id,
+          targetNodeId: track.targetNodeId,
+          property: track.property,
+          message: 'State Machine track "' + track.id + '" targets missing node "' + track.targetNodeId + '" and is omitted from runtime playback.',
+        });
+        continue;
+      }
       if (!baseNodes[emittedNodeId]) {
         baseNodes[emittedNodeId] = extractBaseNodeInfo(designNode);
       }
@@ -543,6 +567,7 @@ function compileSingleMachinePayload(args: {
     ...(compiledFollowConstraints.length > 0 ? { followConstraints: compiledFollowConstraints } : {}),
     clips: compiledClips,
     baseNodes,
+    trackDiagnostics,
     ...(compiledRigsResult.rigs.length > 0 ? { rigs: compiledRigsResult.rigs } : {}),
   };
 }
