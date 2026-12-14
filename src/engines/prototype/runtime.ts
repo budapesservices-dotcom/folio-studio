@@ -22,7 +22,7 @@ import {
   resolveComponentMasterMotionClips,
   resolvePageMotionClipIndex,
 } from '../animation/clipResolver';
-import { isBuiltInLogicNodeType } from './catalog';
+import { isBuiltInLogicNodeType, resolveLogicHoverPhase } from './catalog';
 import { COMPONENT_INSTANCE_NODE_SEP, COMPONENT_INSTANCE_VAR_SEP } from './componentScope';
 import {
   evaluateComputedExpression,
@@ -562,7 +562,7 @@ export function createPrototypeRuntime(
       const ctx = next.context;
 
       // Respect Once flag on event nodes
-      const isHoverRestore = node.type === 'event.on-hover' && ctx.eventKind === 'hover-leave';
+      const isHoverRestore = node.type === 'event.on-hover' && ctx.eventKind === 'hover-leave' && resolveLogicHoverPhase(node.data.phase) === 'both';
       if (node.type.startsWith('event.') && node.data.once === true && !isHoverRestore) {
         const onceKey = `${next.indexed.graph.id}:${node.id}`;
         if (firedOnceEvents.has(onceKey)) continue;
