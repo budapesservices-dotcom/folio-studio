@@ -494,12 +494,6 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
           keyframes: [{ id: 'kf-unsupported-trim', timeMs: 0, value: 20, easing: 'linear' }],
         },
         {
-          id: 'tr-unsupported-shadow',
-          targetNodeId: heroBoxId,
-          property: 'shadowBlur',
-          keyframes: [{ id: 'kf-unsupported-shadow', timeMs: 0, value: 12, easing: 'linear' }],
-        },
-        {
           id: 'tr-missing-target',
           targetNodeId: 'missing-runtime-target',
           property: 'x',
@@ -521,7 +515,6 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       ['unsupported-property', 'pathMorph'],
       ['unsupported-property', 'motionPathProgress'],
       ['unsupported-property', 'trimStart'],
-      ['unsupported-property', 'shadowBlur'],
       ['missing-target', 'x'],
     ]);
     expect(pageMachine!.clips[baseClip.id]?.tracks.map((track) => track.property)).toContain('opacity');
@@ -535,12 +528,88 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       ['unsupported-property', 'pathMorph'],
       ['unsupported-property', 'motionPathProgress'],
       ['unsupported-property', 'trimStart'],
-      ['unsupported-property', 'shadowBlur'],
       ['missing-target', 'x'],
     ]);
     const reactHook = buildReactStateMachineHookSource();
     expect(reactHook).toContain('FolioStateMachineTrackDiagnostic');
     expect(reactHook).toContain('getTrackDiagnostics');
+  });
+
+  it('applies State Machine drop-shadow channels with base-relative cross-fades and restores the original shadow', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const hero = page.document.nodes.find((node) => node.id === heroBoxId);
+    if (!hero) throw new Error('Expected Hero Box in State Machine fixture.');
+    const pageWithBaseShadow = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: page.document.nodes.map((node) => node.id === heroBoxId
+          ? {
+              ...node,
+              effects: [{
+                id: 'fx-base-shadow',
+                type: 'drop-shadow' as const,
+                x: 2,
+                y: 4,
+                blur: 6,
+                spread: 1,
+                color: 'rgba(15, 23, 42, 0.5)',
+                visible: true,
+              }],
+            }
+          : node),
+      },
+    };
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+    const shadowTracks: AnimationClip['tracks'] = [
+      { id: 'tr-shadow-x', targetNodeId: heroBoxId, property: 'shadowOffsetX', keyframes: [{ id: 'kf-shadow-x', timeMs: 0, value: 6, easing: 'linear' }] },
+      { id: 'tr-shadow-y', targetNodeId: heroBoxId, property: 'shadowOffsetY', keyframes: [{ id: 'kf-shadow-y', timeMs: 0, value: 8, easing: 'linear' }] },
+      { id: 'tr-shadow-blur', targetNodeId: heroBoxId, property: 'shadowBlur', keyframes: [{ id: 'kf-shadow-blur', timeMs: 0, value: 12, easing: 'linear' }] },
+      { id: 'tr-shadow-spread', targetNodeId: heroBoxId, property: 'shadowSpread', keyframes: [{ id: 'kf-shadow-spread', timeMs: 0, value: 5, easing: 'linear' }] },
+      { id: 'tr-shadow-opacity', targetNodeId: heroBoxId, property: 'shadowOpacity', keyframes: [{ id: 'kf-shadow-opacity', timeMs: 0, value: 0.8, easing: 'linear' }] },
+    ];
+    const projectWithShadow: FolioProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? pageWithBaseShadow : candidate),
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, tracks: [...clip.tracks, ...shadowTracks] }
+        : clip),
+    };
+    const payload = compilePageStateMachinesPayload(projectWithShadow, pageWithBaseShadow);
+    const pageMachine = payload.find((machine) => machine.machineId === pageSmId);
+    expect(pageMachine).toBeDefined();
+    expect(pageMachine!.trackDiagnostics).toEqual([]);
+    expect(pageMachine!.clips[activeClip.id]?.tracks.map((track) => track.property)).toEqual(
+      expect.arrayContaining(['shadowOffsetX', 'shadowOffsetY', 'shadowBlur', 'shadowSpread', 'shadowOpacity']),
+    );
+    expect(pageMachine!.baseNodes[heroBoxId]).toMatchObject({
+      shadowOffsetX: 2,
+      shadowOffsetY: 4,
+      shadowBlur: 6,
+      shadowSpread: 1,
+      shadowOpacity: 0.5,
+      shadowColor: 'rgba(15, 23, 42, 0.5)',
+      hasDropShadow: true,
+    });
+
+    const script = buildLivePreviewStateMachineScript(projectWithShadow, pageWithBaseShadow);
+    if (!script) throw new Error('Expected Live Preview State Machine script.');
+    const dom = runScriptInMockDom(script, [heroBoxId]);
+    const element = dom.elements.get(heroBoxId);
+    expect(element?.style.boxShadow).toBe('2px 4px 6px 1px rgba(15,23,42,0.5)');
+
+    expect(dom.api.setParameter(pageSmId, 'p-open', true)).toBe(true);
+    dom.api.step(100);
+    expect(element?.style.boxShadow).toBe('4px 6px 9px 3px rgba(15,23,42,0.65)');
+
+    dom.api.step(100);
+    expect(element?.style.boxShadow).toBe('6px 8px 12px 5px rgba(15,23,42,0.8)');
+
+    expect(dom.api.setParameter(pageSmId, 'p-open', false)).toBe(true);
+    dom.api.step(16);
+    expect(element?.style.boxShadow).toBe('2px 4px 6px 1px rgba(15,23,42,0.5)');
   });
 
   it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
