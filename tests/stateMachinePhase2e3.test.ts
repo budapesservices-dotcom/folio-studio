@@ -610,6 +610,27 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(dom.api.setParameter(pageSmId, 'p-open', false)).toBe(true);
     dom.api.step(16);
     expect(element?.style.boxShadow).toBe('2px 4px 6px 1px rgba(15,23,42,0.5)');
+
+    // A node without a base shadow must not retain the animated shadow after returning to Idle.
+    const pageWithoutShadow = project.pages[0];
+    const projectWithoutBaseShadow: FolioProject = {
+      ...project,
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, tracks: [...clip.tracks, ...shadowTracks] }
+        : clip),
+    };
+    const scriptWithoutBaseShadow = buildLivePreviewStateMachineScript(projectWithoutBaseShadow, pageWithoutShadow);
+    if (!scriptWithoutBaseShadow) throw new Error('Expected State Machine script without a base shadow.');
+    const domWithoutBaseShadow = runScriptInMockDom(scriptWithoutBaseShadow, [heroBoxId]);
+    const elementWithoutBaseShadow = domWithoutBaseShadow.elements.get(heroBoxId);
+    expect(domWithoutBaseShadow.api.setParameter(pageSmId, 'p-open', true)).toBe(true);
+    domWithoutBaseShadow.api.step(100);
+    expect(elementWithoutBaseShadow?.style.boxShadow).toBe('3px 4px 6px 2.5px rgba(15,23,42,0.4)');
+    domWithoutBaseShadow.api.step(100);
+    expect(elementWithoutBaseShadow?.style.boxShadow).toBe('6px 8px 12px 5px rgba(15,23,42,0.8)');
+    expect(domWithoutBaseShadow.api.setParameter(pageSmId, 'p-open', false)).toBe(true);
+    domWithoutBaseShadow.api.step(16);
+    expect(elementWithoutBaseShadow?.style.boxShadow).toBe('none');
   });
 
   it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
