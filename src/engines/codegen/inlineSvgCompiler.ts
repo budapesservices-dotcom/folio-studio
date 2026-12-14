@@ -148,14 +148,15 @@ export function buildInlineSvgMarkup(
     node.style.fillRule === 'evenodd' || (node.subpaths && node.subpaths.length > 0)
       ? ' clip-rule="evenodd"'
       : '';
+  const morphClipAttr = isMorphTarget ? ' data-folio-morph-clip="true"' : '';
   const containerClipDef = containerClipId
-    ? `<clipPath id="${escapeAttr(containerClipId)}" clipPathUnits="userSpaceOnUse"><path d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
+    ? `<clipPath id="${escapeAttr(containerClipId)}"${morphClipAttr} clipPathUnits="userSpaceOnUse"><path d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
     : '';
 
   const hasMediaFill = visibleFills.some((paint) => paint.type === 'image' || paint.type === 'video');
   const mediaClipId = hasMediaFill ? `${paintPrefix}--mediaclip--${node.id.replace(/[^a-zA-Z0-9_-]/g, '-')}` : '';
   const mediaClipDef = hasMediaFill
-    ? `<clipPath id="${escapeAttr(mediaClipId)}" clipPathUnits="userSpaceOnUse"><path d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
+    ? `<clipPath id="${escapeAttr(mediaClipId)}"${morphClipAttr} clipPathUnits="userSpaceOnUse"><path d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
     : '';
 
   if (hasGradientOrMultiFill) {
