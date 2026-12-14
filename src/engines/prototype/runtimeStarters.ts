@@ -14,7 +14,7 @@ import {
   resolveAstNodeById,
   type PipelineContext,
 } from './pipeline';
-import { SOURCE_ELEMENT_EVENT_PORT_TO_KIND } from './catalog';
+import { resolveLogicHoverPhase, SOURCE_ELEMENT_EVENT_PORT_TO_KIND } from './catalog';
 import type {
   ExecutionQueueItem,
   IndexedGraph,
@@ -151,24 +151,34 @@ export function buildNodeEventStarters(
       } else if (
         event === 'hover-enter' &&
         node.type === 'event.on-hover' &&
-        node.data.targetNodeId === nodeId
+        node.data.targetNodeId === nodeId &&
+        resolveLogicHoverPhase(node.data.phase) !== 'leave'
       ) {
         starters.push({
           indexed,
           nodeId: node.id,
           context: createPipelineContext(env.nextExecutionId('hover'), 'hover-enter', originRef),
-          initialStepPayload: { targetLayerId: nodeId, isHovered: true, hoverMode: 'both' },
+          initialStepPayload: {
+            targetLayerId: nodeId,
+            isHovered: true,
+            ...(resolveLogicHoverPhase(node.data.phase) === 'both' ? { hoverMode: 'both' } : {}),
+          },
         });
       } else if (
         event === 'hover-leave' &&
         node.type === 'event.on-hover' &&
-        node.data.targetNodeId === nodeId
+        node.data.targetNodeId === nodeId &&
+        resolveLogicHoverPhase(node.data.phase) !== 'enter'
       ) {
         starters.push({
           indexed,
           nodeId: node.id,
           context: createPipelineContext(env.nextExecutionId('hover'), 'hover-leave', originRef),
-          initialStepPayload: { targetLayerId: nodeId, isHovered: false, hoverMode: 'both' },
+          initialStepPayload: {
+            targetLayerId: nodeId,
+            isHovered: false,
+            ...(resolveLogicHoverPhase(node.data.phase) === 'both' ? { hoverMode: 'both' } : {}),
+          },
         });
       } else if (
         (event === 'input' || event.startsWith('input-')) &&
