@@ -131,6 +131,12 @@ function runScriptInMockDom(script: string, nodeIds: readonly string[]) {
         transition: { fromStateId: string; toStateId: string; progress: number } | null;
         parameters: Array<{ id: string; name: string; type: string; value: unknown }>;
       }>;
+      getTrackDiagnostics: () => Array<{
+        code: string;
+        property: string;
+        scopeKey: string;
+        machineId: string;
+      }>;
     },
     sendParentMessage: (data: unknown) => {
       for (const fn of messageListeners) {
@@ -524,6 +530,14 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const livePreviewScript = buildLivePreviewStateMachineScript(projectWithUnsupportedTracks, page);
     expect(livePreviewScript).toContain('getTrackDiagnostics');
     expect(livePreviewScript).toContain('trackDiagnostics');
+    const livePreviewRuntime = runScriptInMockDom(livePreviewScript!, [heroBoxId]);
+    expect(livePreviewRuntime.api.getTrackDiagnostics().map((item) => [item.code, item.property])).toEqual([
+      ['unsupported-property', 'pathMorph'],
+      ['unsupported-property', 'motionPathProgress'],
+      ['unsupported-property', 'trimStart'],
+      ['unsupported-property', 'shadowBlur'],
+      ['missing-target', 'x'],
+    ]);
     const reactHook = buildReactStateMachineHookSource();
     expect(reactHook).toContain('FolioStateMachineTrackDiagnostic');
     expect(reactHook).toContain('getTrackDiagnostics');
