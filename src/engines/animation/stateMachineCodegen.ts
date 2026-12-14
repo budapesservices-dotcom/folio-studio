@@ -19,6 +19,8 @@ import {
   type AnimationBlend2DEntry,
   type StateTransitionCondition,
   type StateTransitionInterruptionPolicy,
+  type MotionPathBinding,
+  type VectorAnchorPoint,
 } from '../../core/document/types';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import { sanitizeJsText } from '../codegen/sanitize';
@@ -38,6 +40,7 @@ import { easingToCubicBezier } from './easing';
 import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
+import { resampleVectorAnchorPoints } from '../../core/document/pathStudio';
 
 /**
  * Properties that the State Machine DOM runtime can currently apply to HTML/SVG nodes.
@@ -55,6 +58,10 @@ export const STATE_MACHINE_DOM_TRACK_PROPERTIES: readonly AnimationTrack['proper
   'fill',
   'stroke',
   'strokeWidth',
+  'motionPathProgress',
+  'motionPathStart',
+  'motionPathEnd',
+  'motionPathOffset',
   'trimStart',
   'trimEnd',
   'trimOffset',
@@ -85,11 +92,32 @@ export interface CompiledStateMachineTrack {
   readonly keyframes: readonly CompiledStateMachineKeyframe[];
 }
 
+export interface CompiledStateMachineMotionPath {
+  readonly id: string;
+  readonly nodeId: string;
+  readonly points: readonly VectorAnchorPoint[];
+  readonly pathKeyframes?: readonly {
+    readonly timeMs: number;
+    readonly points: readonly VectorAnchorPoint[];
+    readonly bezier: readonly [number, number, number, number];
+  }[];
+  readonly closed: boolean;
+  readonly autoOrient: boolean;
+  readonly orientOffsetDeg: number;
+  readonly reverse: boolean;
+  readonly startPct: number;
+  readonly endPct: number;
+  readonly offsetPx: number;
+  readonly constantSpeed: boolean;
+  readonly loopMode: MotionPathBinding['loopMode'];
+}
+
 export interface CompiledStateMachineClip {
   readonly id: string;
   readonly durationMs: number;
   readonly loop: boolean;
   readonly tracks: readonly CompiledStateMachineTrack[];
+  readonly motionPaths?: readonly CompiledStateMachineMotionPath[];
   readonly boneTracks?: readonly CompiledBoneTrack[];
 }
 
@@ -461,6 +489,63 @@ function compileSingleMachinePayload(args: {
     const clip = clipMap.get(clipId);
     if (!clip) continue;
     const compiledTracks: CompiledStateMachineTrack[] = [];
+    const compiledMotionPaths: CompiledStateMachineMotionPath[] = [];
+    for (const binding of clip.motionPaths ?? []) {
+      if (binding.points.length < 2) {
+        trackDiagnostics.push({
+          severity: 'warning',
+          code: 'unsupported-property',
+          clipId: clip.id,
+          trackId: binding.id,
+          targetNodeId: binding.targetNodeId,
+          property: 'motionPathProgress',
+          message: 'State Machine Motion Path binding "' + binding.id + '" requires at least two anchors; this binding is omitted from runtime playback.',
+        });
+        continue;
+      }
+      const emittedNodeId = rewriteNodeId ? rewriteNodeId(binding.targetNodeId) : binding.targetNodeId;
+      const designNode = nodesById.get(binding.targetNodeId) ?? nodesById.get(emittedNodeId);
+      if (!designNode) {
+        trackDiagnostics.push({
+          severity: 'warning',
+          code: 'missing-target',
+          clipId: clip.id,
+          trackId: binding.id,
+          targetNodeId: binding.targetNodeId,
+          property: 'motionPathProgress',
+          message: 'State Machine Motion Path "' + binding.id + '" targets missing node "' + binding.targetNodeId + '" and is omitted from runtime playback.',
+        });
+        continue;
+      }
+      if (!baseNodes[emittedNodeId]) baseNodes[emittedNodeId] = extractBaseNodeInfo(designNode);
+      const sourceFrames = (binding.pathKeyframes ?? []).filter((frame) => frame.points.length >= 2).slice().sort((a, b) => a.timeMs - b.timeMs);
+      const targetPointCount = Math.max(binding.points.length, ...sourceFrames.map((frame) => frame.points.length));
+      const normalizePoints = (points: readonly VectorAnchorPoint[]) =>
+        points.length === targetPointCount
+          ? points.map((point) => ({ ...point, ...(point.handleIn ? { handleIn: { ...point.handleIn } } : {}), ...(point.handleOut ? { handleOut: { ...point.handleOut } } : {}) }))
+          : resampleVectorAnchorPoints(points, binding.closed, targetPointCount);
+      compiledMotionPaths.push({
+        id: binding.id,
+        nodeId: emittedNodeId,
+        points: normalizePoints(binding.points),
+        ...(sourceFrames.length > 0 ? {
+          pathKeyframes: sourceFrames.map((frame) => ({
+            timeMs: frame.timeMs,
+            points: normalizePoints(frame.points),
+            bezier: toBezierTuple(frame.easing),
+          })),
+        } : {}),
+        closed: binding.closed,
+        autoOrient: binding.autoOrient,
+        orientOffsetDeg: binding.orientOffsetDeg ?? 0,
+        reverse: binding.reverse,
+        startPct: binding.startPct,
+        endPct: binding.endPct,
+        offsetPx: binding.offsetPx,
+        constantSpeed: binding.constantSpeed,
+        loopMode: binding.loopMode,
+      });
+    }
     for (const track of clip.tracks) {
       if (track.keyframes.length === 0) continue;
       if (!SUPPORTED_DOM_TRACK_PROPERTIES.has(track.property)) {
@@ -545,6 +630,7 @@ function compileSingleMachinePayload(args: {
       durationMs: Math.max(1, clip.durationMs),
       loop: Boolean(clip.loop),
       tracks: compiledTracks,
+      ...(compiledMotionPaths.length > 0 ? { motionPaths: compiledMotionPaths } : {}),
       ...(compiledBoneTracks.length > 0 ? { boneTracks: compiledBoneTracks } : {}),
     };
   }
