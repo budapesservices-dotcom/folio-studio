@@ -39,7 +39,11 @@ import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
 
-const SUPPORTED_DOM_TRACK_PROPERTIES = new Set<AnimationTrack['property']>([
+/**
+ * Properties that the State Machine DOM runtime can currently apply to HTML/SVG nodes.
+ * Unsupported editor channels are deliberately excluded until their DOM adapters exist.
+ */
+export const STATE_MACHINE_DOM_TRACK_PROPERTIES: readonly AnimationTrack['property'][] = Object.freeze([
   'x',
   'y',
   'width',
@@ -58,6 +62,7 @@ const SUPPORTED_DOM_TRACK_PROPERTIES = new Set<AnimationTrack['property']>([
   'saturate',
   'grayscale',
 ]);
+const SUPPORTED_DOM_TRACK_PROPERTIES = new Set<AnimationTrack['property']>(STATE_MACHINE_DOM_TRACK_PROPERTIES);
 
 export interface CompiledStateMachineKeyframe {
   readonly timeMs: number;
@@ -77,6 +82,16 @@ export interface CompiledStateMachineClip {
   readonly loop: boolean;
   readonly tracks: readonly CompiledStateMachineTrack[];
   readonly boneTracks?: readonly CompiledBoneTrack[];
+}
+
+export interface CompiledStateMachineTrackDiagnostic {
+  readonly severity: 'warning';
+  readonly code: 'unsupported-property' | 'missing-target';
+  readonly clipId: string;
+  readonly trackId: string;
+  readonly targetNodeId: string;
+  readonly property: AnimationTrack['property'];
+  readonly message: string;
 }
 
 export interface CompiledStateMachineBaseNode {
@@ -208,6 +223,8 @@ export interface CompiledStateMachinePayload {
   readonly followConstraints?: readonly CompiledStateMachineFollowConstraint[];
   readonly clips: Readonly<Record<string, CompiledStateMachineClip>>;
   readonly baseNodes: Readonly<Record<string, CompiledStateMachineBaseNode>>;
+  /** Non-fatal track omissions that preview/export tooling must surface. */
+  readonly trackDiagnostics: readonly CompiledStateMachineTrackDiagnostic[];
   readonly rigs?: readonly CompiledBoneRig[];
 }
 
