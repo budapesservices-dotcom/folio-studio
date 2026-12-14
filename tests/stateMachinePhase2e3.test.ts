@@ -32,6 +32,7 @@ import {
   RUNTIME_FEATURE_PARITY_MATRIX,
 } from '../src/engines/prototype';
 import { validateLogicGraphSemantics } from '../src/engines/prototype/validator';
+import { evaluateMotionPathAtProgress } from '../src/core/document/pathStudio';
 
 interface MockSvgGeometry {
   readonly attributes: Record<string, string>;
@@ -921,6 +922,105 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
 
     dom.api.step(500);
     expect(element?.style.transform).toBe('translate(200px, 20px)');
+  });
+
+  it('matches Path Studio sampling for curved State Machine paths with animated window and offset controls', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+
+    const binding: MotionPathBinding = {
+      id: 'sm-motion-path-curved-parity',
+      targetNodeId: heroBoxId,
+      points: [
+        {
+          id: 'sm-motion-curve-p0',
+          x: 200,
+          y: 140,
+          handleOut: { x: 245, y: 48 },
+          pointType: 'smooth',
+        },
+        {
+          id: 'sm-motion-curve-p1',
+          x: 300,
+          y: 92,
+          handleIn: { x: 260, y: 126 },
+          handleOut: { x: 348, y: 58 },
+          pointType: 'smooth',
+        },
+        {
+          id: 'sm-motion-curve-p2',
+          x: 450,
+          y: 170,
+          handleIn: { x: 382, y: 150 },
+          pointType: 'smooth',
+        },
+      ],
+      closed: false,
+      autoOrient: true,
+      orientOffsetDeg: 17,
+      reverse: true,
+      startPct: 8,
+      endPct: 92,
+      offsetPx: -20,
+      constantSpeed: true,
+      loopMode: 'none',
+    };
+    const makeTrack = (
+      id: string,
+      property: 'motionPathProgress' | 'motionPathStart' | 'motionPathEnd' | 'motionPathOffset',
+      from: number,
+      to: number,
+    ): AnimationClip['tracks'][number] => ({
+      id,
+      targetNodeId: heroBoxId,
+      property,
+      keyframes: [
+        { id: id + '-0', timeMs: 0, value: from, easing: 'linear' },
+        { id: id + '-100', timeMs: 1000, value: to, easing: 'linear' },
+      ],
+    });
+    const tracks = [
+      makeTrack('sm-curve-progress', 'motionPathProgress', 0, 100),
+      makeTrack('sm-curve-start', 'motionPathStart', 8, 26),
+      makeTrack('sm-curve-end', 'motionPathEnd', 92, 76),
+      makeTrack('sm-curve-offset', 'motionPathOffset', -20, 36),
+    ];
+    const projectWithMotionPath: FolioProject = {
+      ...project,
+      stateMachines: project.stateMachines?.map((machine) =>
+        machine.id === pageSmId ? { ...machine, defaultStateId: 'st-active' } : machine,
+      ),
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, tracks: [...clip.tracks, ...tracks], motionPaths: [binding] }
+        : clip),
+    };
+
+    const script = buildLivePreviewStateMachineScript(projectWithMotionPath, page);
+    if (!script) throw new Error('Expected Live Preview State Machine script.');
+    const dom = runScriptInMockDom(script, [heroBoxId]);
+    for (let i = 0; i < 4; i += 1) dom.api.step(100);
+    dom.api.step(20);
+
+    const progressPct = 42;
+    const effectiveBinding: MotionPathBinding = {
+      ...binding,
+      startPct: 8 + (26 - 8) * 0.42,
+      endPct: 92 + (76 - 92) * 0.42,
+      offsetPx: -20 + (36 - -20) * 0.42,
+    };
+    const expected = evaluateMotionPathAtProgress(effectiveBinding, progressPct);
+    expect(expected).not.toBeNull();
+
+    const transform = dom.elements.get(heroBoxId)?.style.transform ?? '';
+    const translation = /translate\\((-?[\\d.]+)px, (-?[\\d.]+)px\\)/.exec(transform);
+    const rotation = /rotate\\((-?[\\d.]+)deg\\)/.exec(transform);
+    expect(translation).not.toBeNull();
+    expect(rotation).not.toBeNull();
+    expect(Number(translation?.[1])).toBeCloseTo(expected!.x - 200, 2);
+    expect(Number(translation?.[2])).toBeCloseTo(expected!.y - 140, 2);
+    expect(Number(rotation?.[1])).toBeCloseTo(expected!.tangentAngleDeg + 17, 2);
   });
 
   it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
