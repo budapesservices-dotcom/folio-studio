@@ -5,7 +5,7 @@ import type {
   LogicNode,
   LogicVariableDefinition,
 } from '../../../core/document/types';
-import { summarizeSetLayerNode } from '../../../engines/prototype';
+import { resolveLogicHoverPhase, summarizeSetLayerNode } from '../../../engines/prototype';
 
 export function getLogicNodeSummary(
   node: LogicNode,
@@ -72,8 +72,11 @@ export function getLogicNodeSummary(
     }
     case 'event.on-click':
       return `${findNodeName(node.data.targetNodeId)} · ${String(node.data.mode ?? 'click')}`;
-    case 'event.on-hover':
-      return `${findNodeName(node.data.targetNodeId)} · ${node.data.phase === 'leave' ? 'leave' : 'enter'}`;
+    case 'event.on-hover': {
+      const phase = resolveLogicHoverPhase(node.data.phase);
+      const phaseLabel = phase === 'both' ? 'Auto Restore' : phase === 'leave' ? 'Leave' : 'Enter';
+      return `${findNodeName(node.data.targetNodeId)} · ${phaseLabel}`;
+    }
     case 'event.on-input':
       return `${findNodeName(node.data.targetNodeId)} · ${String(node.data.mode ?? 'change')}`;
     case 'event.on-key-press':
