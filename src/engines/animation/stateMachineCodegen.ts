@@ -973,7 +973,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      var pa = a.points[j], pb = b.points[j], handleIn = null, handleOut = null;`,
     `${indent}      if (pa.handleIn || pb.handleIn) { var ahi = pa.handleIn || pa, bhi = pb.handleIn || pb; handleIn = { x: ahi.x + (bhi.x - ahi.x) * alpha, y: ahi.y + (bhi.y - ahi.y) * alpha }; }`,
     `${indent}      if (pa.handleOut || pb.handleOut) { var aho = pa.handleOut || pa, bho = pb.handleOut || pb; handleOut = { x: aho.x + (bho.x - aho.x) * alpha, y: aho.y + (bho.y - aho.y) * alpha }; }`,
-    `${indent}      var item = { id: pa.id || pb.id, x: pa.x + (pb.x - pa.x) * alpha, y: pa.y + (pb.y - pa.y) * alpha, pointType: alpha < 0.5 ? pa.pointType : pb.pointType };`,
+    `${indent}      var item${anyT} = { id: pa.id || pb.id, x: pa.x + (pb.x - pa.x) * alpha, y: pa.y + (pb.y - pa.y) * alpha, pointType: alpha < 0.5 ? pa.pointType : pb.pointType };`,
     `${indent}      if (handleIn) item.handleIn = handleIn;`,
     `${indent}      if (handleOut) item.handleOut = handleOut;`,
     `${indent}      out.push(item);`,
