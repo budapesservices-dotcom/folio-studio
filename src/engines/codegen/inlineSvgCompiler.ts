@@ -205,6 +205,12 @@ export function buildInlineSvgMarkup(
       svgLines.push(
         `${indent}  <path${morphAttr} d="${escapeAttr(d)}" fill="${escapeAttr(fill)}" stroke="none"${fillRule} />`,
       );
+    } else if (isMorphTarget && d) {
+      // Keep an invisible geometry carrier for stroke-only Morph targets. Trim strokes
+      // are separate contour overlays and are intentionally excluded by the Morph runtime.
+      svgLines.push(
+        `${indent}  <path${morphAttr} data-folio-morph-geometry="true" d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
+      );
     }
     emitTrimContourStrokes();
   } else {
