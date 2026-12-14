@@ -182,7 +182,9 @@ describe('Native Path Skinning Kernel — M1', () => {
     );
     expect(frame.valid).toBe(true);
 
-    const deformed = applyPathSkinningBufferToNode(original, prepared, scratch);
+    const deformed = frame.deformedPointCount === 0
+      ? original
+      : applyPathSkinningBufferToNode(original, prepared, scratch);
     expect(deformed.points).toEqual(original.points);
     expect(deformed.subpaths).toEqual(original.subpaths);
     expect(deformed.points[3]).toBe(original.points[3]);

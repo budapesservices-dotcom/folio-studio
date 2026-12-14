@@ -574,7 +574,18 @@ export function evaluatePreparedPathSkinningIntoBuffer(
       influenceCount: 0,
     };
   }
+  const poseWeight = Math.min(1, Math.max(0, evaluatedRig.poseLayer.weight));
+  if (poseWeight <= 1e-6 || prepared.influenceCount === 0) {
+    return {
+      valid: true,
+      diagnostics: [],
+      deformedPointCount: 0,
+      influenceCount: prepared.influenceCount,
+    };
+  }
+
   const boneDeltas = scratch.boneDeltaMatrices;
+  let hasActiveDeformation = false;
   for (let i = 0; i < prepared.usedBoneIds.length; i += 1) {
     const boneId = prepared.usedBoneIds[i];
     const boneState = evaluatedRig.bonesById[boneId];
@@ -602,12 +613,21 @@ export function evaluatePreparedPathSkinningIntoBuffer(
     const invTx = prepared.inverseBindMatrices[inverseOffset + 4];
     const invTy = prepared.inverseBindMatrices[inverseOffset + 5];
     const outOffset = i * 6;
-    const a = current.a * invA + current.c * invB;
-    const b = current.b * invA + current.d * invB;
-    const c = current.a * invC + current.c * invD;
-    const d = current.b * invC + current.d * invD;
-    const tx = current.a * invTx + current.c * invTy + current.tx;
-    const ty = current.b * invTx + current.d * invTy + current.ty;
+    const rawA = current.a * invA + current.c * invB;
+    const rawB = current.b * invA + current.d * invB;
+    const rawC = current.a * invC + current.c * invD;
+    const rawD = current.b * invC + current.d * invD;
+    const rawTx = current.a * invTx + current.c * invTy + current.tx;
+    const rawTy = current.b * invTx + current.d * invTy + current.ty;
+    // A weighted rig layer blends its per-bone delta from identity before LBS.
+    // This keeps path skinning consistent with MotionPoseLayer.weight for both
+    // override and additive rig layers.
+    const a = 1 + (rawA - 1) * poseWeight;
+    const b = rawB * poseWeight;
+    const c = rawC * poseWeight;
+    const d = 1 + (rawD - 1) * poseWeight;
+    const tx = rawTx * poseWeight;
+    const ty = rawTy * poseWeight;
     if (
       !Number.isFinite(a) ||
       !Number.isFinite(b) ||
@@ -636,6 +656,25 @@ export function evaluatePreparedPathSkinningIntoBuffer(
     boneDeltas[outOffset + 3] = d;
     boneDeltas[outOffset + 4] = tx;
     boneDeltas[outOffset + 5] = ty;
+    if (
+      Math.abs(a - 1) > 1e-8 ||
+      Math.abs(b) > 1e-8 ||
+      Math.abs(c) > 1e-8 ||
+      Math.abs(d - 1) > 1e-8 ||
+      Math.abs(tx) > 1e-8 ||
+      Math.abs(ty) > 1e-8
+    ) {
+      hasActiveDeformation = true;
+    }
+  }
+
+  if (!hasActiveDeformation) {
+    return {
+      valid: true,
+      diagnostics: [],
+      deformedPointCount: 0,
+      influenceCount: prepared.influenceCount,
+    };
   }
 
   const nodeWorldMatrix = nodeTransform?.worldMatrix ?? computeNodeWorldMatrix(node, nodeById);
@@ -871,7 +910,7 @@ export function deformPathNodeWithRigSkin(params: {
     scratch,
     params.nodeTransform,
   );
-  if (!frame.valid) {
+  if (!frame.valid || frame.deformedPointCount === 0) {
     return { ...frame, node, prepared: preparation.prepared };
   }
   return {

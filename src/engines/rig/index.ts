@@ -130,6 +130,11 @@ export {
 } from '../../core/document/pathSkinning';
 
 export {
+  applyRigPathSkinningToDocument,
+  type DocumentPathSkinningResult,
+} from './pathSkinningRuntime';
+
+export {
   applyPathSkinningBufferToNode,
   createPathSkinningScratchBuffer,
   deformPathNodeWithRigSkin,

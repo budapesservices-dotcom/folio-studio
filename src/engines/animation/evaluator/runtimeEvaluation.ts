@@ -22,6 +22,8 @@ import {
   mergeDocumentRigPoses,
 } from '../boneAnimation';
 import { getPreparedTransformHierarchy } from '../transformHierarchy';
+import { applyRigPathSkinningToDocument } from '../../rig/pathSkinningRuntime';
+import type { PathSkinningIssue } from '../../rig/pathSkinningKernel';
 import {
   evaluateDocumentRigsFk,
   scopeBoneId,
@@ -197,6 +199,8 @@ export interface UnifiedMotionRigEvaluationResult {
   readonly poses: MotionPoseMap;
   readonly layers: readonly MotionPoseLayer[];
   readonly rigs: DocumentRigsEvaluationResult;
+  /** Non-fatal vector path skinning diagnostics for the transient geometry stage. */
+  readonly pathSkinningDiagnostics?: readonly PathSkinningIssue[];
 }
 
 /**
@@ -254,12 +258,14 @@ export function evaluateDocumentWithRigsAtTime(
   }
 
   if (layers.length === 0) {
+    const skinned = applyRigPathSkinningToDocument(document, document, rigs.results);
     return {
       timeMs,
-      document,
+      document: skinned.document,
       poses: {},
       layers: [],
       rigs,
+      pathSkinningDiagnostics: skinned.diagnostics,
     };
   }
 
@@ -267,14 +273,16 @@ export function evaluateDocumentWithRigsAtTime(
   const poses = composeMotionPoseLayers(layers, {
     baseNodesById: hierarchy.nodeById,
   });
-  const evaluatedDoc = applyAnimatedPosesToDocument(document, poses);
+  const posedDocument = applyAnimatedPosesToDocument(document, poses);
+  const skinned = applyRigPathSkinningToDocument(document, posedDocument, rigs.results);
 
   return {
     timeMs,
-    document: evaluatedDoc,
+    document: skinned.document,
     poses,
     layers,
     rigs,
+    pathSkinningDiagnostics: skinned.diagnostics,
   };
 }
 
@@ -429,14 +437,16 @@ export function evaluateComponentInstanceWithRigsAtTime(
   const scopedRigs = scopeDocumentRigsEvaluationResult(canonicalRigs, instancePath);
 
   if (layers.length === 0) {
+    const skinned = applyRigPathSkinningToDocument(component.document, component.document, canonicalRigs.results);
     return {
       timeMs,
-      document: component.document,
+      document: skinned.document,
       poses: {},
       layers: [],
       rigs: scopedRigs,
       instancePath,
       scopedPoses: {},
+      pathSkinningDiagnostics: skinned.diagnostics,
     };
   }
 
@@ -444,7 +454,8 @@ export function evaluateComponentInstanceWithRigsAtTime(
   const poses = composeMotionPoseLayers(layers, {
     baseNodesById: hierarchy.nodeById,
   });
-  const evaluatedDoc = applyAnimatedPosesToDocument(component.document, poses);
+  const posedDocument = applyAnimatedPosesToDocument(component.document, poses);
+  const skinned = applyRigPathSkinningToDocument(component.document, posedDocument, canonicalRigs.results);
 
   const scopedPoses: MotionPoseMap = {};
   for (const nodeId in poses) {
@@ -453,11 +464,12 @@ export function evaluateComponentInstanceWithRigsAtTime(
 
   return {
     timeMs,
-    document: evaluatedDoc,
+    document: skinned.document,
     poses,
     layers,
     rigs: scopedRigs,
     instancePath,
     scopedPoses,
+    pathSkinningDiagnostics: skinned.diagnostics,
   };
 }
