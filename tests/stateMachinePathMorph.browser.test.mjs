@@ -369,7 +369,7 @@ describe("State Machine Path Morph browser runtime", () => {
 ${markup}
 </div>
 <script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
-<script>${mediaProbeRuntime}</script>
+<script>${runtime}</script>
 </body></html>`;
     const browser = await launchChromiumHtml(html, {
       chromiumBin: chromium,
@@ -632,7 +632,7 @@ ${markup}
   </svg>
 </div>
 <script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
-<script>${runtime}</script>
+<script>${mediaProbeRuntime}</script>
 </body></html>`;
     const browser = await launchChromiumHtml(html, {
       chromiumBin: chromium,
