@@ -1435,7 +1435,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    }`,
     `${indent}    ${v} hasShadowPose = p.shadowOffsetX !== undefined || p.shadowOffsetY !== undefined || p.shadowBlur !== undefined || p.shadowSpread !== undefined || p.shadowOpacity !== undefined;`,
     `${indent}    ${v} hasShadowBase = Boolean(base && base.hasDropShadow);`,
-    `${indent}    if (p.layerBlur !== undefined || p.brightness !== undefined || p.contrast !== undefined || p.saturate !== undefined || p.grayscale !== undefined || hasShadowPose || hasShadowBase) {`,
+    `${indent}    ${v} hasShadowRuntime = Boolean(el.__folioSmShadowActive);
+    `${indent}    if (p.layerBlur !== undefined || p.brightness !== undefined || p.contrast !== undefined || p.saturate !== undefined || p.grayscale !== undefined || hasShadowPose || hasShadowBase || hasShadowRuntime) {`,
     `${indent}      ${v} fParts${isTs ? ': string[]' : ''} = [];`,
     `${indent}      ${v} blurValue = p.layerBlur !== undefined ? p.layerBlur : (base ? base.layerBlur : undefined);`,
     `${indent}      if (typeof blurValue === "number" && (p.layerBlur !== undefined || blurValue > 0)) fParts.push("blur(" + Math.max(0, Math.round(blurValue * 100) / 100) + "px)");`,
@@ -1457,6 +1458,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        ${v} shadowRgb = parseHexRgb(shadowColor);`,
     `${indent}        ${v} shadowCssColor = shadowRgb ? "rgba(" + Math.round(shadowRgb[0]) + "," + Math.round(shadowRgb[1]) + "," + Math.round(shadowRgb[2]) + "," + Math.max(0, Math.min(1, shadowAlpha)) + ")" : shadowColor;`,
     `${indent}        ${v} sx = Math.round(shadowX * 100) / 100, sy = Math.round(shadowY * 100) / 100, sb = Math.max(0, Math.round(shadowBlur * 100) / 100), ss = Math.round(shadowSpread * 100) / 100;`,
+    `${indent}        el.__folioSmShadowActive = shadowAlpha > 0;`,
     `${indent}        if (base && base.isPath) {`,
     `${indent}          if (shadowAlpha > 0) fParts.push("drop-shadow(" + sx + "px " + sy + "px " + sb + "px " + shadowCssColor + ")");`,
     `${indent}        } else if (base && base.isText) {`,
