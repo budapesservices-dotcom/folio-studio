@@ -129,13 +129,17 @@ describe("State Machine Path Morph browser runtime", () => {
         const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
         return {
           morphD: root.querySelector("[data-folio-morph-path]").getAttribute("d"),
+          fillRule: root.querySelector("[data-folio-morph-path]").getAttribute("fill-rule"),
           clipD: root.querySelector("[data-folio-morph-clip] path").getAttribute("d"),
+          clipRule: root.querySelector("[data-folio-morph-clip] path").getAttribute("clip-rule"),
           trimDs: Array.from(root.querySelectorAll("[data-folio-trim-contour]")).map((path) => path.getAttribute("d")),
           morphSubpathCount: (root.querySelector("[data-folio-morph-path]").getAttribute("d").match(/M /g) || []).length,
         };
       })()`);
       expect(animated.morphD).not.toBe(BASE_D);
+      expect(animated.fillRule).toBe("evenodd");
       expect(animated.clipD).toBe(animated.morphD);
+      expect(animated.clipRule).toBe("evenodd");
       expect(animated.morphSubpathCount).toBe(2);
       expect(animated.trimDs).toHaveLength(2);
       expect(animated.trimDs.every((path) => path && path !== BASE_D)).toBe(true);
@@ -146,12 +150,16 @@ describe("State Machine Path Morph browser runtime", () => {
         const path = root.querySelector("[data-folio-morph-path]");
         return {
           opacity: Number(path.style.opacity),
+          fillRule: path.getAttribute("fill-rule"),
+          cloneFillRule: root.querySelector("[data-folio-morph-fade]")?.getAttribute("fill-rule"),
           cloneCount: root.querySelectorAll("[data-folio-morph-fade]").length,
           clipD: root.querySelector("[data-folio-morph-clip] path").getAttribute("d"),
         };
       })()`);
       expect(crossFade.opacity).toBeGreaterThan(0);
       expect(crossFade.opacity).toBeLessThan(1);
+      expect(crossFade.fillRule).toBe("evenodd");
+      expect(crossFade.cloneFillRule).toBe("nonzero");
       expect(crossFade.cloneCount).toBe(1);
       expect(crossFade.clipD).toBe(BASE_D);
 
@@ -161,7 +169,9 @@ describe("State Machine Path Morph browser runtime", () => {
         const path = root.querySelector("[data-folio-morph-path]");
         return {
           morphD: path.getAttribute("d"),
+          fillRule: path.getAttribute("fill-rule"),
           clipD: root.querySelector("[data-folio-morph-clip] path").getAttribute("d"),
+          clipRule: root.querySelector("[data-folio-morph-clip] path").getAttribute("clip-rule"),
           trimDs: Array.from(root.querySelectorAll("[data-folio-trim-contour]")).map((item) => item.getAttribute("d")),
           opacity: path.style.opacity,
           cloneCount: root.querySelectorAll("[data-folio-morph-fade]").length,
@@ -169,7 +179,9 @@ describe("State Machine Path Morph browser runtime", () => {
         };
       })()`);
       expect(restored.morphD).toBe(BASE_D);
+      expect(restored.fillRule).toBe("nonzero");
       expect(restored.clipD).toBe(BASE_D);
+      expect(restored.clipRule).toBe("nonzero");
       expect(restored.trimDs).toEqual([BASE_D]);
       expect(restored.opacity).toBe("");
       expect(restored.cloneCount).toBe(0);
