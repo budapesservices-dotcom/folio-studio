@@ -27,6 +27,7 @@ import {
   hasSessionNetworkTestToken,
   isSafeSecretRef,
   resolveAstNodeById,
+  resolveLogicHoverPhase,
   resolveEffectiveComponentVariantSummary,
   setSessionNetworkTestToken,
   type LogicDiagnostic,
@@ -223,13 +224,31 @@ export function NodeLogicInspector({
           const targetId = typeof node.data.targetNodeId === 'string' ? node.data.targetNodeId : '';
           if (!targetId) return [];
           const targetAst = scopedAstNodes.find((item) => item.id === targetId);
-          const eventKind: LogicNodeEventKind = 'hover-enter';
+          const targetName = targetAst?.name ?? 'Unbound';
+          const phase = resolveLogicHoverPhase(node.data.phase);
+          if (phase === 'both') {
+            return [
+              {
+                logicNodeId: node.id,
+                targetNodeId: targetId,
+                eventKind: 'hover-enter' as LogicNodeEventKind,
+                label: `Hover Enter “${targetName}”`,
+              },
+              {
+                logicNodeId: node.id,
+                targetNodeId: targetId,
+                eventKind: 'hover-leave' as LogicNodeEventKind,
+                label: `Hover Leave “${targetName}” · auto restore`,
+              },
+            ];
+          }
+          const eventKind: LogicNodeEventKind = phase === 'leave' ? 'hover-leave' : 'hover-enter';
           return [
             {
               logicNodeId: node.id,
               targetNodeId: targetId,
               eventKind,
-              label: `Hover “${targetAst?.name ?? 'Unbound'}” · restores on leave`,
+              label: `Hover ${phase === 'leave' ? 'Leave' : 'Enter'} “${targetName}”`,
             },
           ];
         }
