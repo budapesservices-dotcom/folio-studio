@@ -631,6 +631,23 @@ ${markup}
           trimCloneCount: root.querySelectorAll("[data-folio-morph-fade-trim]").length,
           mediaCount: mediaLayers.length,
           mediaOpacityTotal: mediaLayers.reduce((sum, item) => sum + Number(item.style.opacity || 1), 0),
+          mediaCandidates: [...root.querySelectorAll("[clip-path]")].map((item) => ({
+            tag: item.tagName,
+            id: item.id,
+            clipPath: item.getAttribute("clip-path"),
+            stackClone: item.getAttribute("data-folio-sm-morph-stack-clone"),
+            morphPath: item.getAttribute("data-folio-morph-path"),
+            fadePath: item.getAttribute("data-folio-morph-fade"),
+            stateCloneCount: item.__folioSmMorphStackState?.clones?.length ?? null,
+            cloneParents: item.__folioSmMorphStackState?.clones?.map((clone) => clone?.parentNode?.nodeName ?? null) ?? null,
+          })),
+          morphClipMap: root.__folioSmMorphStackClipMap
+            ? Object.fromEntries(Object.entries(root.__folioSmMorphStackClipMap).map(([id, item]) => [id, {
+                baseAttached: Boolean(item.base?.parentNode),
+                cloneCount: item.clones?.length ?? 0,
+                cloneIds: item.clones?.map((clone) => clone?.id ?? clone?.node?.id ?? null) ?? [],
+              }]))
+            : null,
           stackCloneCount: root.querySelectorAll("[data-folio-sm-morph-stack-clone]").length,
           runtimeErrors: window.__folioSmErrors,
           stateMachines: window.__FOLIO_SM__.getSnapshots(),
@@ -643,7 +660,7 @@ ${markup}
       expect(composed.pathOpacityTotal).toBeCloseTo(1, 2);
       expect(composed.clipCloneCount).toBe(3);
       expect(composed.trimCloneCount).toBeGreaterThanOrEqual(3);
-      expect(composed.mediaCount).toBe(4);
+      expect(composed.mediaCount, JSON.stringify(composed)).toBe(4);
       expect(composed.mediaOpacityTotal).toBeCloseTo(1, 2);
       expect(composed.stackCloneCount).toBeGreaterThanOrEqual(9);
       expect(composed.runtimeErrors).toEqual([]);
