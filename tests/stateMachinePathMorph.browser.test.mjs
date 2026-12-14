@@ -11,7 +11,7 @@ import { findChromium, launchChromiumHtml } from "./helpers/chromiumHarness.mjs"
 const chromium = findChromium();
 const BASE_D = "M 0 0 L 200 0 L 200 120 L 0 120 Z";
 
-function buildMorphBrowserFixture(layerWeight) {
+function buildMorphBrowserFixture(layerWeight, layerCount = 1, blendMode = "override") {
   const baseProject = createInitialProject("State Machine Morph Browser");
   const sourcePage = baseProject.pages[0];
   const page = {
@@ -30,33 +30,23 @@ function buildMorphBrowserFixture(layerWeight) {
       }],
     },
   };
-  const square = JSON.parse(createMorphPresetSnapshot("square", 200, 120));
-  const triangle = JSON.parse(createMorphPresetSnapshot("triangle", 200, 120));
-  const circle = JSON.parse(createMorphPresetSnapshot("circle", 200, 120));
-  const squareCompound = JSON.stringify({ ...square, subpaths: [{ closed: true, points: circle.points }] });
-  const triangleCompound = JSON.stringify({ ...triangle, subpaths: [{ closed: true, points: circle.points }] });
-  const createdAt = "2026-12-14T00:00:00.000Z";
-  const idleClip = {
-    id: "sm-browser-idle-clip",
-    name: "Morphing",
-    pageId: page.id,
-    durationMs: 1000,
-    loop: true,
-    autoplay: false,
-    createdAt,
-    updatedAt: createdAt,
-    tracks: [{
-      id: "sm-browser-morph-track",
-      targetNodeId: "sm-browser-morph-target",
-      property: "pathMorph",
-      keyframes: [
-        { id: "sm-browser-kf-square", timeMs: 0, value: squareCompound, easing: "linear" },
-        { id: "sm-browser-kf-triangle", timeMs: 1000, value: triangleCompound, easing: "linear" },
-      ],
-    }],
+  const snapshots = {
+    square: JSON.parse(createMorphPresetSnapshot("square", 200, 120)),
+    triangle: JSON.parse(createMorphPresetSnapshot("triangle", 200, 120)),
+    circle: JSON.parse(createMorphPresetSnapshot("circle", 200, 120)),
+    rounded: JSON.parse(createMorphPresetSnapshot("rounded-rect", 200, 120)),
+    arrow: JSON.parse(createMorphPresetSnapshot("arrow", 200, 120)),
+    star: JSON.parse(createMorphPresetSnapshot("star", 200, 120)),
   };
-  const restClip = {
-    id: "sm-browser-rest-clip",
+  const compound = (shape, hole = snapshots.circle) =>
+    JSON.stringify({ ...shape, subpaths: [{ closed: true, points: hole.points }] });
+  const shapePairs = [
+    [compound(snapshots.square), compound(snapshots.triangle)],
+    [compound(snapshots.rounded), compound(snapshots.arrow)],
+    [compound(snapshots.star), compound(snapshots.circle)],
+  ];
+  const createdAt = "2026-12-14T00:00:00.000Z";
+  const restClipBase = {
     name: "Rest",
     pageId: page.id,
     durationMs: 1000,
@@ -66,22 +56,15 @@ function buildMorphBrowserFixture(layerWeight) {
     updatedAt: createdAt,
     tracks: [],
   };
-  const machine = {
-    id: "sm-browser-morph-machine",
+  const machineBase = {
     schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
-    name: "Morph Transition",
     pageId: page.id,
     enabled: true,
     exitBehavior: "hold-last-pose",
     createdAt,
     updatedAt: createdAt,
     parameters: [{ id: "open", name: "open", type: "boolean", defaultValue: false }],
-    states: [
-      { id: "morph", name: "Morph", clipId: idleClip.id, playbackMode: "loop", speed: 1 },
-      { id: "rest", name: "Rest", clipId: restClip.id, playbackMode: "hold", speed: 1 },
-    ],
     defaultStateId: "morph",
-    ...(typeof layerWeight === "number" ? { layer: { weight: layerWeight, priority: 0 } } : {}),
     transitions: [{
       id: "to-rest",
       fromStateId: "morph",
@@ -94,17 +77,64 @@ function buildMorphBrowserFixture(layerWeight) {
       interruptionPolicy: "any",
     }],
   };
+  const count = Math.max(1, Math.min(shapePairs.length, Math.floor(layerCount) || 1));
+  const effectiveWeight = typeof layerWeight === "number" ? layerWeight : (count > 1 ? 0.35 : undefined);
+  const animations = [];
+  const machines = [];
+  for (let index = 0; index < count; index += 1) {
+    const clipId = index === 0 ? "sm-browser-idle-clip" : `sm-browser-idle-clip-${index}`;
+    const restId = index === 0 ? "sm-browser-rest-clip" : `sm-browser-rest-clip-${index}`;
+    const morphTrack = {
+      id: `sm-browser-morph-track-${index}`,
+      targetNodeId: "sm-browser-morph-target",
+      property: "pathMorph",
+      keyframes: [
+        { id: `sm-browser-kf-from-${index}`, timeMs: 0, value: shapePairs[index][0], easing: "linear" },
+        { id: `sm-browser-kf-to-${index}`, timeMs: 1000, value: shapePairs[index][1], easing: "linear" },
+      ],
+    };
+    const morphClip = {
+      id: clipId,
+      name: `Morphing ${index + 1}`,
+      pageId: page.id,
+      durationMs: 1000,
+      loop: true,
+      autoplay: false,
+      createdAt,
+      updatedAt: createdAt,
+      tracks: [morphTrack],
+    };
+    const restClip = { ...restClipBase, id: restId };
+    const machine = {
+      ...machineBase,
+      id: index === 0 ? "sm-browser-morph-machine" : `sm-browser-morph-machine-${index}`,
+      name: `Morph Transition ${index + 1}`,
+      states: [
+        { id: "morph", name: "Morph", clipId, playbackMode: "loop", speed: 1 },
+        { id: "rest", name: "Rest", clipId: restId, playbackMode: "hold", speed: 1 },
+      ],
+      ...(typeof effectiveWeight === "number" || blendMode !== "override" || count > 1
+        ? { layer: { weight: effectiveWeight ?? 1, priority: index, blendMode } }
+        : {}),
+      transitions: [{
+        ...machineBase.transitions[0],
+        id: `to-rest-${index}`,
+        conditions: [{ id: `open-condition-${index}`, parameterId: "open", op: "isTrue" }],
+      }],
+    };
+    animations.push(morphClip, restClip);
+    machines.push(machine);
+  }
   const project = {
     ...baseProject,
     pages: baseProject.pages.map((candidate) => candidate.id === page.id ? page : candidate),
-    animations: [idleClip, restClip],
-    stateMachines: [machine],
+    animations,
+    stateMachines: machines,
   };
   const runtime = buildLivePreviewStateMachineScript(project, page);
   if (!runtime) throw new Error("State Machine browser runtime was not generated.");
   return runtime;
 }
-
 describe("State Machine Path Morph browser runtime", () => {
   it("emits a dedicated Morph geometry carrier for stroke-only paths with Trim", () => {
     const line = {
