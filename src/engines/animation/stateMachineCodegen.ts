@@ -1230,7 +1230,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (closed) parts.push("Z");`,
     `${indent}}`,
     `${indent}function buildSmMorphPathD(seg${anyT}, t${numT})${strT} {`,
-    `${indent}  var parts = [];`,
+    `${indent}  var parts${isTs ? ": string[]" : ""} = [];`,
     `${indent}  appendSmMorphContourD(parts, seg.n, seg.closed, seg.from, seg.to, t);`,
     `${indent}  if (seg.subpaths && seg.subpaths.length) {`,
     `${indent}    for (var i = 0; i < seg.subpaths.length; i++) { var sp = seg.subpaths[i]; appendSmMorphContourD(parts, sp.n, sp.closed, sp.from, sp.to, t); }`,
