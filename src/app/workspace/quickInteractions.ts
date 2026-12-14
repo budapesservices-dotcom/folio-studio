@@ -7,10 +7,10 @@ import type {
   LogicGraph,
   LogicNode,
 } from '../../core/document/types';
-import { getLogicNodeDefinition, type BuiltInLogicNodeType } from '../../engines/prototype/catalog';
+import { getLogicNodeDefinition, resolveLogicHoverPhase, type BuiltInLogicNodeType } from '../../engines/prototype/catalog';
 
 export type QuickInteractionTrigger = 'on-click' | 'on-hover' | 'on-submit';
-export type QuickInteractionHoverPhase = 'enter' | 'leave';
+export type QuickInteractionHoverPhase = 'enter' | 'leave' | 'both';
 export type QuickInteractionActionKind =
   | 'visibility'
   | 'navigate'
@@ -194,7 +194,7 @@ export function createDefaultQuickInteractionConfig(options: {
 
   return {
     trigger: isFormLike ? 'on-submit' : 'on-click',
-    hoverPhase: 'enter',
+    hoverPhase: 'both',
     actionKind: 'visibility',
     targetNodeId: pickDefaultVisibilityTarget(scopedNodes, selectedNode.id),
     visibleMode: 'toggle',
@@ -351,6 +351,11 @@ export function validateQuickInteractionConfig(
 
 type LogicNodeDataMap = Record<string, string | number | boolean | null>;
 
+function resolveQuickInteractionHoverPhase(config: QuickInteractionConfig): QuickInteractionHoverPhase {
+  if (config.actionKind === 'visibility' || config.actionKind === 'set-layer-property') return 'both';
+  return config.hoverPhase === 'leave' ? 'leave' : 'enter';
+}
+
 function buildTriggerNodeSpec(
   layerId: string,
   config: QuickInteractionConfig,
@@ -360,7 +365,7 @@ function buildTriggerNodeSpec(
       type: 'event.on-hover',
       data: {
         targetNodeId: layerId,
-        phase: config.hoverPhase === 'leave' ? 'leave' : 'enter',
+        phase: resolveQuickInteractionHoverPhase(config),
         once: false,
         debounceMs: 0,
         throttleMs: 0,
@@ -469,11 +474,11 @@ function parseTriggerNode(
     return { trigger: 'on-click', hoverPhase: 'enter', label: 'On Click' };
   }
   if (node.type === 'event.on-hover') {
-    const phase: QuickInteractionHoverPhase = node.data.phase === 'leave' ? 'leave' : 'enter';
+    const phase = resolveLogicHoverPhase(node.data.phase);
     return {
       trigger: 'on-hover',
       hoverPhase: phase,
-      label: phase === 'leave' ? 'On Hover Leave' : 'On Hover',
+      label: phase === 'leave' ? 'On Hover Leave' : phase === 'both' ? 'On Hover · Auto Restore' : 'On Hover Enter',
     };
   }
   if (node.type === 'event.on-input') {
@@ -492,7 +497,8 @@ function getAnyTriggerLabel(node: LogicNode): string {
     return 'On Click';
   }
   if (node.type === 'event.on-hover') {
-    return node.data.phase === 'leave' ? 'On Hover Leave' : 'On Hover';
+    const phase = resolveLogicHoverPhase(node.data.phase);
+    return phase === 'leave' ? 'On Hover Leave' : phase === 'both' ? 'On Hover · Auto Restore' : 'On Hover Enter';
   }
   if (node.type === 'event.on-input') {
     const mode = String(node.data.mode ?? node.data.trigger ?? 'change');
