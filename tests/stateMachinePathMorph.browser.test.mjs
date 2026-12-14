@@ -184,6 +184,7 @@ ${markup}
       commandTimeoutMs: 15000,
     });
     try {
+      const originalD = await browser.evaluate('document.querySelector("[data-folio-morph-geometry]").getAttribute("d")');
       await browser.evaluate("window.__FOLIO_SM__.step(400)");
       const animated = await browser.evaluate(`(() => {
         const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
@@ -196,7 +197,7 @@ ${markup}
           mediaRef: media && media.getAttribute("clip-path"),
         };
       })()`);
-      expect(animated.geometryD).not.toBe(BASE_D);
+      expect(animated.geometryD).not.toBe(originalD);
       expect(animated.clipD).toBe(animated.geometryD);
       expect(animated.mediaRef).toBe("url(#sm-browser-media--mediaclip--sm-browser-morph-target)");
 
