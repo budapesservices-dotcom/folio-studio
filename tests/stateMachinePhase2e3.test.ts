@@ -894,7 +894,9 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
               ...machine,
               defaultStateId: 'st-active',
               parameters: machine.parameters.map((parameter) =>
-                parameter.id === 'p-open' ? { ...parameter, defaultValue: true } : parameter,
+                parameter.id === 'p-open' && parameter.type === 'boolean'
+                  ? { ...parameter, defaultValue: true }
+                  : parameter,
               ),
             }
           : machine,
@@ -1003,7 +1005,9 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
               ...machine,
               defaultStateId: 'st-active',
               parameters: machine.parameters.map((parameter) =>
-                parameter.id === 'p-open' ? { ...parameter, defaultValue: true } : parameter,
+                parameter.id === 'p-open' && parameter.type === 'boolean'
+                  ? { ...parameter, defaultValue: true }
+                  : parameter,
               ),
             }
           : machine,
