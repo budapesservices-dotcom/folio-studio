@@ -1435,7 +1435,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    }`,
     `${indent}    ${v} hasShadowPose = p.shadowOffsetX !== undefined || p.shadowOffsetY !== undefined || p.shadowBlur !== undefined || p.shadowSpread !== undefined || p.shadowOpacity !== undefined;`,
     `${indent}    ${v} hasShadowBase = Boolean(base && base.hasDropShadow);`,
-    `${indent}    ${v} hasShadowRuntime = Boolean(el.__folioSmShadowActive);
+    `${indent}    ${v} hasShadowRuntime = Boolean(el.__folioSmShadowActive);`,
     `${indent}    if (p.layerBlur !== undefined || p.brightness !== undefined || p.contrast !== undefined || p.saturate !== undefined || p.grayscale !== undefined || hasShadowPose || hasShadowBase || hasShadowRuntime) {`,
     `${indent}      ${v} fParts${isTs ? ': string[]' : ''} = [];`,
     `${indent}      ${v} blurValue = p.layerBlur !== undefined ? p.layerBlur : (base ? base.layerBlur : undefined);`,
@@ -1448,7 +1448,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      if (typeof saturateValue === "number" && (p.saturate !== undefined || saturateValue !== 100)) fParts.push("saturate(" + Math.max(0, Math.round(saturateValue * 100) / 100) + "%)");`,
     `${indent}      ${v} grayscaleValue = p.grayscale !== undefined ? p.grayscale : (base ? base.grayscale : undefined);`,
     `${indent}      if (typeof grayscaleValue === "number" && (p.grayscale !== undefined || grayscaleValue > 0)) fParts.push("grayscale(" + Math.max(0, Math.round(grayscaleValue * 100) / 100) + "%)");`,
-    `${indent}      if (hasShadowPose || hasShadowBase) {`,
+    `${indent}      if (hasShadowPose || hasShadowBase || hasShadowRuntime) {`,
     `${indent}        ${v} shadowX = p.shadowOffsetX !== undefined ? (additive && base ? (base.shadowOffsetX || 0) + p.shadowOffsetX : p.shadowOffsetX) : (base ? base.shadowOffsetX || 0 : 0);`,
     `${indent}        ${v} shadowY = p.shadowOffsetY !== undefined ? (additive && base ? (base.shadowOffsetY || 0) + p.shadowOffsetY : p.shadowOffsetY) : (base ? base.shadowOffsetY || 0 : 0);`,
     `${indent}        ${v} shadowBlur = p.shadowBlur !== undefined ? (additive && base ? (base.shadowBlur || 0) + p.shadowBlur : p.shadowBlur) : (base ? base.shadowBlur || 0 : 0);`,
