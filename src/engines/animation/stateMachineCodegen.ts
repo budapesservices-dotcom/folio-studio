@@ -55,6 +55,11 @@ export const STATE_MACHINE_DOM_TRACK_PROPERTIES: readonly AnimationTrack['proper
   'fill',
   'stroke',
   'strokeWidth',
+  'shadowOffsetX',
+  'shadowOffsetY',
+  'shadowBlur',
+  'shadowSpread',
+  'shadowOpacity',
   'layerBlur',
   'backdropBlur',
   'brightness',
@@ -105,6 +110,13 @@ export interface CompiledStateMachineBaseNode {
   readonly fill?: string;
   readonly stroke?: string;
   readonly strokeWidth?: number;
+  readonly shadowOffsetX?: number;
+  readonly shadowOffsetY?: number;
+  readonly shadowBlur?: number;
+  readonly shadowSpread?: number;
+  readonly shadowOpacity?: number;
+  readonly shadowColor?: string;
+  readonly hasDropShadow?: boolean;
   readonly layerBlur?: number;
   readonly backdropBlur?: number;
   readonly brightness?: number;
@@ -281,6 +293,10 @@ function extractBaseNodeInfo(node: DesignNode): CompiledStateMachineBaseNode {
     'style' in node && node.style && 'strokeWidth' in node.style && typeof node.style.strokeWidth === 'number'
       ? node.style.strokeWidth
       : undefined;
+  const dropShadow = (node.effects ?? []).find(
+    (effect): effect is Extract<NonNullable<DesignNode['effects']>[number], { type: 'drop-shadow' }> =>
+      effect.type === 'drop-shadow' && effect.visible !== false,
+  );
 
   return {
     x: node.x,
@@ -293,6 +309,13 @@ function extractBaseNodeInfo(node: DesignNode): CompiledStateMachineBaseNode {
     ...(fill !== undefined ? { fill } : {}),
     ...(stroke !== undefined ? { stroke } : {}),
     ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+    shadowOffsetX: getDefaultNodePropertyValue(node, 'shadowOffsetX') as number,
+    shadowOffsetY: getDefaultNodePropertyValue(node, 'shadowOffsetY') as number,
+    shadowBlur: getDefaultNodePropertyValue(node, 'shadowBlur') as number,
+    shadowSpread: getDefaultNodePropertyValue(node, 'shadowSpread') as number,
+    shadowOpacity: getDefaultNodePropertyValue(node, 'shadowOpacity') as number,
+    shadowColor: dropShadow?.color ?? '#0F172A',
+    hasDropShadow: Boolean(dropShadow),
     layerBlur: getDefaultNodePropertyValue(node, 'layerBlur') as number,
     backdropBlur: getDefaultNodePropertyValue(node, 'backdropBlur') as number,
     brightness: getDefaultNodePropertyValue(node, 'brightness') as number,
@@ -918,6 +941,11 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (prop === "fill") return base.fill != null ? base.fill : "transparent";`,
     `${indent}  if (prop === "stroke") return base.stroke != null ? base.stroke : "transparent";`,
     `${indent}  if (prop === "strokeWidth") return base.strokeWidth != null ? base.strokeWidth : 0;`,
+    `${indent}  if (prop === "shadowOffsetX") return base.shadowOffsetX != null ? base.shadowOffsetX : 0;`,
+    `${indent}  if (prop === "shadowOffsetY") return base.shadowOffsetY != null ? base.shadowOffsetY : 0;`,
+    `${indent}  if (prop === "shadowBlur") return base.shadowBlur != null ? base.shadowBlur : 0;`,
+    `${indent}  if (prop === "shadowSpread") return base.shadowSpread != null ? base.shadowSpread : 0;`,
+    `${indent}  if (prop === "shadowOpacity") return base.shadowOpacity != null ? base.shadowOpacity : 0;`,
     `${indent}  if (prop === "layerBlur") return base.layerBlur != null ? base.layerBlur : 0;`,
     `${indent}  if (prop === "backdropBlur") return base.backdropBlur != null ? base.backdropBlur : 0;`,
     `${indent}  if (prop === "grayscale") return base.grayscale != null ? base.grayscale : 0;`,
@@ -1065,7 +1093,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}}`,
     `${indent}function convertPoseToAdditiveDelta(machine${anyT}, pose${anyT})${anyT} {`,
     `${indent}  ${v} out${anyT} = Object.create(null);`,
-    `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
+    `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","shadowOffsetX","shadowOffsetY","shadowBlur","shadowSpread","shadowOpacity","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
     `${indent}  for (${l} nid in pose) {`,
     `${indent}    ${v} source = pose[nid];`,
     `${indent}    if (!source) continue;`,
