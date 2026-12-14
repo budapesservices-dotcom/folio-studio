@@ -1372,7 +1372,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (el.__folioSmMorphStackClipMap) delete el.__folioSmMorphStackClipMap;`,
     `${indent}}`,
     `${indent}function applySmMorphLayerStackToElement(el${anyT}, stack${anyT}, fallbackEvenOdd${boolT})${boolT} {`,
-    `${indent}  restoreSmMorphAuxCrossFades(el);`,
+    `${indent}  if (!el || !el.__folioSmMorphStackClipMap) restoreSmMorphAuxCrossFades(el);`,
     `${indent}  if (!el || !stack || !Array.isArray(stack.layers)) return false;`,
     `${indent}  var layers${isTs ? ": any[]" : ""} = stack.layers.filter(function (item${anyT}) { return item && typeof item.d === "string" && Number.isFinite(item.weight) && item.weight > 1e-8; });`,
     `${indent}  if (!layers.length) return false;`,
