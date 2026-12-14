@@ -1072,7 +1072,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  var next = points.slice(); next[segmentIndex] = nextA; next[nextIndex] = nextB; next.splice(segmentIndex + 1, 0, inserted); return next;`,
     `${indent}}`,
     `${indent}function buildSmMotionAnchorSegments(points${anyT}, closed${boolT})${anyT} {`,
-    `${indent}  var count = points.length, segmentCount = closed ? count : count - 1, segments = [];`,
+    `${indent}  var count = points.length, segmentCount = closed ? count : count - 1, segments${anyT} = [];`,
     `${indent}  if (count < 2 || segmentCount < 1) return segments;`,
     `${indent}  for (var i = 0; i < segmentCount; i++) {`,
     `${indent}    var a = points[i], b = points[(i + 1) % count], c1 = a.handleOut || a, c2 = b.handleIn || b;`,
