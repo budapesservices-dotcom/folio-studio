@@ -17,6 +17,7 @@ import {
   createEmptyDocument,
   createInitialProject,
   createRectNode,
+  createTextNode,
   createVectorPathNode,
 } from '../src/core/document/factory';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
@@ -495,6 +496,12 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
 
   it('reports State Machine tracks omitted by the DOM runtime and exposes diagnostics to preview/export consumers', () => {
     const { project, heroBoxId } = buildTestProjectWithPageAndComponentStateMachines();
+    const basePage = project.pages[0];
+    const unsupportedTrimTarget = { ...createTextNode(0), id: 'unsupported-trim-target' };
+    const pageWithUnsupportedTrimTarget = {
+      ...basePage,
+      document: { ...basePage.document, nodes: [...basePage.document.nodes, unsupportedTrimTarget] },
+    };
     const baseClip = project.animations?.find((clip) => clip.id === 'clip-idle');
     if (!baseClip) throw new Error('Expected idle clip in State Machine fixture.');
 
@@ -516,7 +523,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
         },
         {
           id: 'tr-unsupported-trim',
-          targetNodeId: heroBoxId,
+          targetNodeId: unsupportedTrimTarget.id,
           property: 'trimStart',
           keyframes: [{ id: 'kf-unsupported-trim', timeMs: 0, value: 20, easing: 'linear' }],
         },
@@ -530,6 +537,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     };
     const projectWithUnsupportedTracks: FolioProject = {
       ...project,
+      pages: project.pages.map((candidate) => candidate.id === basePage.id ? pageWithUnsupportedTrimTarget : candidate),
       animations: project.animations?.map((clip) =>
         clip.id === baseClip.id ? clipWithUnsupportedTracks : clip,
       ),
@@ -541,6 +549,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(pageMachine!.trackDiagnostics.map((item) => [item.code, item.property])).toEqual([
       ['unsupported-property', 'pathMorph'],
       ['unsupported-property', 'motionPathProgress'],
+      ['unsupported-property', 'trimStart'],
       ['missing-target', 'x'],
     ]);
     expect(pageMachine!.clips[baseClip.id]?.tracks.map((track) => track.property)).toContain('opacity');
@@ -553,6 +562,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(livePreviewRuntime.api.getTrackDiagnostics().map((item) => [item.code, item.property])).toEqual([
       ['unsupported-property', 'pathMorph'],
       ['unsupported-property', 'motionPathProgress'],
+      ['unsupported-property', 'trimStart'],
       ['missing-target', 'x'],
     ]);
     const reactHook = buildReactStateMachineHookSource();
@@ -745,7 +755,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const trimTracks: AnimationClip['tracks'] = [
       { id: 'tr-trim-path-start', targetNodeId: trimPath.id, property: 'trimStart', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-start', timeMs: 0, value: 20, easing: 'linear' }] },
       { id: 'tr-trim-path-end', targetNodeId: trimPath.id, property: 'trimEnd', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-end', timeMs: 0, value: 70, easing: 'linear' }] },
-      { id: 'tr-trim-path-offset', targetNodeId: trimPath.id, property: 'trimOffset', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-offset', timeMs: 0, value: 10, easing: 'linear' }] },
+      { id: 'tr-trim-path-offset', targetNodeId: trimPath.id, property: 'trimOffset', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-offset', timeMs: 0, value: 50, easing: 'linear' }] },
       { id: 'tr-trim-rect-end', targetNodeId: heroBoxId, property: 'trimEnd', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-rect-end', timeMs: 0, value: 50, easing: 'linear' }] },
       { id: 'tr-trim-compound-end', targetNodeId: compoundPath.id, property: 'trimEnd', trimMode: 'sequential', keyframes: [{ id: 'kf-trim-compound-end', timeMs: 0, value: 50, easing: 'linear' }] },
     ];
@@ -803,13 +813,13 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     dom.api.step(100);
     expect(heroContour?.getAttribute('stroke-dasharray')).toBe('75 104');
     expect(heroContour?.getAttribute('stroke-dashoffset')).toBe('0');
-    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('75 104');
-    expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('-15');
+    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('10 25 65');
+    expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('0');
 
     dom.api.step(100);
     expect(heroContour?.getAttribute('stroke-dasharray')).toBe('50 104');
-    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('50 104');
-    expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('-30');
+    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('20 50 30');
+    expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('0');
     expect(compoundContours[0]?.getAttribute('stroke-dasharray')).toBe('8 4');
     expect(compoundContours[1]?.getAttribute('stroke-dasharray')).toBe('50 204');
 
