@@ -17,6 +17,8 @@ const EXPECTED_SUBMODULES = [
   'validation.ts',
   'presetsAndExtraction.ts',
   'prepareAndCache.ts',
+  'bufferEvaluation.ts',
+  'preparedEvaluation.ts',
   'evaluation.ts',
 ] as const;
 
