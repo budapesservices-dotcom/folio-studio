@@ -109,7 +109,7 @@ export function buildInlineSvgMarkup(
   ];
 
   const emitTrimContourStrokes = () => {
-    if (strokeWidth <= 0 || !stroke || stroke === 'none') return;
+    if (!isTrimTarget && (strokeWidth <= 0 || !stroke || stroke === 'none')) return;
     const contours = getPathNodeContours(node);
     const lengths = getNodeContourLengths(node);
     const perContour = hasStaticTrim
@@ -235,11 +235,12 @@ export function buildShapeTrimOverlaySvgMarkup(
   node: Extract<DesignNode, { type: 'rect' | 'frame' | 'ellipse' }>,
   tokens: DesignTokenCollection,
   indent: string,
+  forceDynamic = false,
 ): string[] {
   const sw = Math.max(0, roundCss(node.style.strokeWidth));
   const strokeVar = resolveTokenCssVar(tokens, node.tokenBindings?.stroke);
   const stroke = strokeVar ?? sanitizeCssValue(node.style.stroke || 'none', 'none');
-  if (sw <= 0 || !stroke || stroke === 'none') return [];
+  if (!forceDynamic && (sw <= 0 || !stroke || stroke === 'none')) return [];
   const w = Math.max(1, roundCss(node.width));
   const h = Math.max(1, roundCss(node.height));
   let dashAttr = '';
