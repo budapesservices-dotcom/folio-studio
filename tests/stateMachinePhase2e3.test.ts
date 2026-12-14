@@ -898,7 +898,9 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const payload = compilePageStateMachinesPayload(projectWithMotionPath, page);
     const machine = payload.find((entry) => entry.machineId === pageSmId);
     expect(machine).toBeDefined();
+    expect(machine!.defaultStateId).toBe('st-active');
     expect(machine!.trackDiagnostics).toEqual([]);
+    expect(machine!.baseNodes[heroBoxId]).toMatchObject({ x: 100, y: 80, width: 200, height: 120 });
     expect(machine!.clips[activeClip.id]?.motionPaths).toHaveLength(1);
     expect(machine!.clips[activeClip.id]?.tracks.map((track) => track.property)).toContain('motionPathProgress');
 
@@ -910,6 +912,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
 
     const dom = runScriptInMockDom(script, [heroBoxId]);
     const element = dom.elements.get(heroBoxId);
+    expect(dom.api.getSnapshots().find((snapshot) => snapshot.machineId === pageSmId)?.activeStateId).toBe('st-active');
+    dom.api.step(0);
     expect(element?.style.transform).toBe('translate(0px, 20px)');
 
     dom.api.step(500);
