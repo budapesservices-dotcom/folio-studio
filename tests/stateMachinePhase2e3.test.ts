@@ -7,6 +7,7 @@ import {
 import {
   STATE_MACHINE_SCHEMA_VERSION,
   type AnimationClip,
+  type AnimationEasing,
   type AnimationStateMachine,
   type ComponentDefinition,
   type ComponentInstanceNode,
@@ -36,6 +37,7 @@ import {
   evaluateMotionPathAtProgress,
   evaluateMotionPathBindingAtTime,
 } from '../src/core/document/pathStudio';
+import { evaluateEasing } from '../src/engines/animation/easing';
 
 interface MockSvgGeometry {
   readonly attributes: Record<string, string>;
@@ -1122,6 +1124,109 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(Number(rotation?.[1])).toBeCloseTo(expected!.tangentAngleDeg + 13, 2);
   });
 
+  it('matches Path Studio when Motion Path shape keyframes have different anchor counts and native easing', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+
+    const pointsA: MotionPathBinding['points'] = [
+      { id: 'morph-a0', x: 200, y: 140, handleOut: { x: 260, y: 80 }, pointType: 'smooth' },
+      { id: 'morph-a1', x: 440, y: 160, handleIn: { x: 370, y: 240 }, pointType: 'smooth' },
+    ];
+    const pointsB: MotionPathBinding['points'] = [
+      { id: 'morph-b0', x: 200, y: 140, handleOut: { x: 220, y: 230 }, pointType: 'smooth' },
+      { id: 'morph-b1', x: 310, y: 300, handleIn: { x: 270, y: 260 }, handleOut: { x: 350, y: 330 }, pointType: 'symmetric' },
+      { id: 'morph-b2', x: 450, y: 170, handleIn: { x: 420, y: 110 }, pointType: 'smooth' },
+    ];
+    const easings: AnimationEasing[] = [
+      'spring-bouncy',
+      {
+        type: 'multi-point',
+        points: [
+          { x: 0, y: 0 },
+          { x: 0.28, y: 0.04 },
+          { x: 0.68, y: 0.96 },
+          { x: 1, y: 1 },
+        ],
+      },
+    ];
+    const progressTrack: AnimationClip['tracks'][number] = {
+      id: 'morph-progress-track',
+      targetNodeId: heroBoxId,
+      property: 'motionPathProgress',
+      keyframes: [
+        { id: 'morph-progress-start', timeMs: 0, value: 0, easing: 'linear' },
+        { id: 'morph-progress-end', timeMs: 1000, value: 100, easing: 'linear' },
+      ],
+    };
+
+    for (let index = 0; index < easings.length; index += 1) {
+      const easing = easings[index];
+      const binding: MotionPathBinding = {
+        id: 'sm-mismatched-shape-path-' + index,
+        targetNodeId: heroBoxId,
+        points: pointsA,
+        pathKeyframes: [
+          { id: 'sm-morph-start-' + index, timeMs: 0, points: pointsA, easing: 'linear' },
+          { id: 'sm-morph-end-' + index, timeMs: 1000, points: pointsB, easing },
+        ],
+        closed: false,
+        autoOrient: true,
+        orientOffsetDeg: 13,
+        reverse: false,
+        startPct: 0,
+        endPct: 100,
+        offsetPx: 0,
+        constantSpeed: true,
+        loopMode: 'none',
+      };
+      const projectWithMorph: FolioProject = {
+        ...project,
+        stateMachines: project.stateMachines?.map((machine) =>
+          machine.id === pageSmId
+            ? {
+                ...machine,
+                defaultStateId: 'st-active',
+                parameters: machine.parameters.map((parameter) =>
+                  parameter.id === 'p-open' && parameter.type === 'boolean'
+                    ? { ...parameter, defaultValue: true }
+                    : parameter,
+                ),
+              }
+            : machine,
+        ),
+        animations: project.animations?.map((clip) => clip.id === activeClip.id
+          ? { ...clip, tracks: [...clip.tracks, progressTrack], motionPaths: [binding] }
+          : clip),
+      };
+
+      const payload = compilePageStateMachinesPayload(projectWithMorph, page);
+      const compiledPath = payload.find((machine) => machine.machineId === pageSmId)
+        ?.clips[activeClip.id]?.motionPaths?.[0];
+      expect(compiledPath?.points).toHaveLength(3);
+      expect(compiledPath?.pathKeyframes?.map((frame) => frame.points.length)).toEqual([3, 3]);
+      expect(compiledPath?.pathKeyframes?.[1].easing).toEqual(easing);
+
+      const script = buildLivePreviewStateMachineScript(projectWithMorph, page);
+      if (!script) throw new Error('Expected Live Preview State Machine script.');
+      const dom = runScriptInMockDom(script, [heroBoxId]);
+      dom.api.step(375);
+
+      const timedBinding = evaluateMotionPathBindingAtTime(binding, 375, evaluateEasing);
+      const expected = evaluateMotionPathAtProgress(timedBinding, 37.5);
+      expect(expected).not.toBeNull();
+      const transform = dom.elements.get(heroBoxId)?.style.transform ?? '';
+      const translation = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
+      const rotation = /rotate\((-?[\d.]+)deg\)/.exec(transform);
+      expect(translation).not.toBeNull();
+      expect(rotation).not.toBeNull();
+      expect(Number(translation?.[1])).toBeCloseTo(expected!.x - 200, 2);
+      expect(Number(translation?.[2])).toBeCloseTo(expected!.y - 140, 2);
+      expect(Number(rotation?.[1])).toBeCloseTo(expected!.tangentAngleDeg + 13, 2);
+    }
+  });
+
   it('matches Path Studio Loop, Ping-Pong, and clamp behavior for State Machine Motion Paths', () => {
     const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
     const page = project.pages[0];
@@ -1261,8 +1366,10 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(hookFile!.content).toContain('function resolveSmMotionPathPoints');
     expect(hookFile!.content).toContain('function resolveSmMotionLoopProgress');
     expect(hookFile!.content).toContain('function evaluateSmMotionPath');
+    expect(hookFile!.content).toContain('function resolveSmMotionShapeEasing');
     expect(pageFile!.content).toContain('"loopMode":"ping-pong"');
     expect(pageFile!.content).toContain('"pathKeyframes"');
+    expect(pageFile!.content).toContain('"easing":"ease-in-out"');
     expect(pageFile!.content).toContain('"orientOffsetDeg":9');
   });
 
