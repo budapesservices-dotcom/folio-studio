@@ -167,6 +167,7 @@ function runScriptInMockDom(
         instanceId: string | null;
         activeStateId: string;
         activeStateName: string;
+        activeStateTimeMs: number;
         exited: boolean;
         transition: { fromStateId: string; toStateId: string; progress: number } | null;
         parameters: Array<{ id: string; name: string; type: string; value: unknown }>;
@@ -1213,7 +1214,10 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       const dom = runScriptInMockDom(script, [heroBoxId]);
       dom.api.step(375);
 
-      const timedBinding = evaluateMotionPathBindingAtTime(binding, 375, evaluateEasing);
+      const snapshot = dom.api.getSnapshots().find((entry) => entry.machineId === pageSmId);
+      expect(snapshot?.activeStateId).toBe('st-active');
+      expect(snapshot?.activeStateTimeMs).toBe(375);
+      const timedBinding = evaluateMotionPathBindingAtTime(binding, snapshot!.activeStateTimeMs, evaluateEasing);
       const expected = evaluateMotionPathAtProgress(timedBinding, 37.5);
       expect(expected).not.toBeNull();
       const transform = dom.elements.get(heroBoxId)?.style.transform ?? '';
