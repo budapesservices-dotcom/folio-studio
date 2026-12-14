@@ -60,9 +60,9 @@ function createMockElement(id: string, trimLengths: readonly number[] = []): Moc
     return {
       attributes,
       getTotalLength: () => length,
-      getAttribute: (name) => attributes[name] ?? null,
-      setAttribute: (name, value) => { attributes[name] = value; },
-      removeAttribute: (name) => { delete attributes[name]; },
+      getAttribute: (name: string) => attributes[name] ?? null,
+      setAttribute: (name: string, value: string) => { attributes[name] = value; },
+      removeAttribute: (name: string) => { delete attributes[name]; },
     };
   });
   return {
@@ -702,6 +702,35 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
         trimMode: 'simultaneous' as const,
       },
     };
+    const compoundBase = createVectorPathNode([
+      { id: 'compound-p0', x: 0, y: 0, pointType: 'corner' },
+      { id: 'compound-p1', x: 100, y: 0, pointType: 'corner' },
+    ], {
+      id: 'state-machine-trim-compound',
+      name: 'Sequential Trim Path',
+      closed: false,
+      fill: 'none',
+      stroke: '#2563EB',
+      strokeWidth: 4,
+      strokeDasharray: '8 4',
+    });
+    const compoundPath = {
+      ...compoundBase,
+      subpaths: [{
+        points: [
+          { id: 'compound-sub-p0', x: 0, y: 10, pointType: 'corner' as const },
+          { id: 'compound-sub-p1', x: 100, y: 10, pointType: 'corner' as const },
+        ],
+        closed: false,
+      }],
+      style: {
+        ...compoundBase.style,
+        trimStart: 0,
+        trimEnd: 100,
+        trimOffset: 0,
+        trimMode: 'sequential' as const,
+      },
+    };
     const pageWithTrim = {
       ...page,
       document: {
@@ -709,6 +738,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
         nodes: [
           ...page.document.nodes.map((node) => node.id === heroBoxId ? heroWithStroke : node),
           trimPath,
+          compoundPath,
         ],
       },
     };
@@ -717,6 +747,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       { id: 'tr-trim-path-end', targetNodeId: trimPath.id, property: 'trimEnd', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-end', timeMs: 0, value: 70, easing: 'linear' }] },
       { id: 'tr-trim-path-offset', targetNodeId: trimPath.id, property: 'trimOffset', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-offset', timeMs: 0, value: 10, easing: 'linear' }] },
       { id: 'tr-trim-rect-end', targetNodeId: heroBoxId, property: 'trimEnd', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-rect-end', timeMs: 0, value: 50, easing: 'linear' }] },
+      { id: 'tr-trim-compound-end', targetNodeId: compoundPath.id, property: 'trimEnd', trimMode: 'sequential', keyframes: [{ id: 'kf-trim-compound-end', timeMs: 0, value: 50, easing: 'linear' }] },
     ];
     const projectWithTrim: FolioProject = {
       ...project,
@@ -733,8 +764,9 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const compiledTrimTracks = pageMachine!.clips[activeClip.id]?.tracks.filter((track) =>
       track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'trimOffset',
     );
-    expect(compiledTrimTracks).toHaveLength(4);
-    expect(compiledTrimTracks?.every((track) => track.trimMode === 'simultaneous')).toBe(true);
+    expect(compiledTrimTracks).toHaveLength(5);
+    expect(compiledTrimTracks?.filter((track) => track.nodeId === compoundPath.id).every((track) => track.trimMode === 'sequential')).toBe(true);
+    expect(compiledTrimTracks?.filter((track) => track.nodeId !== compoundPath.id).every((track) => track.trimMode === 'simultaneous')).toBe(true);
     expect(pageMachine!.baseNodes[trimPath.id]).toMatchObject({
       isTrimCapable: true,
       trimStart: 0,
@@ -742,23 +774,30 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       trimOffset: 0,
       trimMode: 'simultaneous',
     });
+    expect(pageMachine!.baseNodes[compoundPath.id]).toMatchObject({
+      isTrimCapable: true,
+      trimMode: 'sequential',
+    });
 
     const html = buildLivePreviewHtml(projectWithTrim, { pageId: page.id });
-    expect(html.match(/data-folio-trim-contour=/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(html.match(/data-folio-trim-contour=/g)?.length).toBeGreaterThanOrEqual(4);
     const script = buildLivePreviewStateMachineScript(projectWithTrim, pageWithTrim);
     if (!script) throw new Error('Expected State Machine Live Preview script.');
     const reactHook = buildReactStateMachineHookSource();
     expect(reactHook).toContain('applySmTrimToElement');
     expect(reactHook).toContain('trimStart');
 
-    const dom = runScriptInMockDom(script, [heroBoxId, trimPath.id], {
+    const dom = runScriptInMockDom(script, [heroBoxId, trimPath.id, compoundPath.id], {
       [heroBoxId]: [100],
       [trimPath.id]: [100],
+      [compoundPath.id]: [100, 200],
     });
     const heroContour = dom.elements.get(heroBoxId)?.trimContours[0];
     const pathContour = dom.elements.get(trimPath.id)?.trimContours[0];
+    const compoundContours = dom.elements.get(compoundPath.id)?.trimContours ?? [];
     heroContour?.setAttribute('stroke-dasharray', '8 4');
     pathContour?.setAttribute('stroke-dasharray', '8 4');
+    compoundContours.forEach((contour) => contour.setAttribute('stroke-dasharray', '8 4'));
 
     expect(dom.api.setParameter(pageSmId, 'p-open', true)).toBe(true);
     dom.api.step(100);
@@ -771,6 +810,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(heroContour?.getAttribute('stroke-dasharray')).toBe('50 104');
     expect(pathContour?.getAttribute('stroke-dasharray')).toBe('50 104');
     expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('-30');
+    expect(compoundContours[0]?.getAttribute('stroke-dasharray')).toBe('8 4');
+    expect(compoundContours[1]?.getAttribute('stroke-dasharray')).toBe('50 204');
 
     expect(dom.api.setParameter(pageSmId, 'p-open', false)).toBe(true);
     dom.api.step(16);
@@ -778,6 +819,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(heroContour?.getAttribute('stroke-dashoffset')).toBeNull();
     expect(pathContour?.getAttribute('stroke-dasharray')).toBe('8 4');
     expect(pathContour?.getAttribute('stroke-dashoffset')).toBeNull();
+    expect(compoundContours[0]?.getAttribute('stroke-dasharray')).toBe('8 4');
+    expect(compoundContours[1]?.getAttribute('stroke-dasharray')).toBe('8 4');
   });
 
   it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
