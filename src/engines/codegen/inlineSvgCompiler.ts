@@ -190,6 +190,13 @@ export function buildInlineSvgMarkup(
         `${indent}  <path${morphAttr} d="${escapeAttr(d)}" fill="${escapeAttr(paintFill)}"${fillOpacityAttr} stroke="none"${fillRule} />`,
       );
     });
+    if (isMorphTarget && d && !visibleFills.some((paint) => paint.type !== 'image' && paint.type !== 'video')) {
+      // Media-only fills live in clipped image/video groups. Keep a separate invisible
+      // path as the source geometry for State Machine Morph and its clipPath cross-fades.
+      svgLines.push(
+        `${indent}  <path${morphAttr} data-folio-morph-geometry="true" d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
+      );
+    }
     if (useTrimContours) {
       emitTrimContourStrokes();
     } else if (d && strokeWidth > 0 && stroke && stroke !== 'none') {
