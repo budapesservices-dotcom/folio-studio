@@ -1483,6 +1483,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(hookFile!.content).toContain('function resolveSmMotionLoopProgress');
     expect(hookFile!.content).toContain('function evaluateSmMotionPath');
     expect(hookFile!.content).toContain('function resolveSmMotionShapeEasing');
+    expect(hookFile!.content).toContain('function resampleSmMotionAnchorPoints');
+    expect(hookFile!.content).toContain('function getSmMotionPathPairPoints');
     expect(pageFile!.content).toContain('"loopMode":"ping-pong"');
     expect(pageFile!.content).toContain('"pathKeyframes"');
     expect(pageFile!.content).toContain('"easing":"ease-in-out"');
