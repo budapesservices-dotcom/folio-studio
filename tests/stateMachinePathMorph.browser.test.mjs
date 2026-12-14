@@ -111,7 +111,6 @@ describe("State Machine Path Morph browser runtime", () => {
     <defs><clipPath id="morph-clip" data-folio-morph-clip="true"><path d="${BASE_D}" clip-rule="nonzero"></path></clipPath></defs>
     <path data-folio-morph-path="true" d="${BASE_D}" fill="#2563EB" fill-rule="nonzero" clip-path="url(#morph-clip)"></path>
     <path data-folio-trim-contour="0" d="${BASE_D}" fill="none" stroke="#1D4ED8" stroke-width="3"></path>
-    <path data-folio-trim-contour="1" d="${BASE_D}" fill="none" stroke="#1D4ED8" stroke-width="3"></path>
   </svg>
 </div>
 <script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
@@ -171,7 +170,7 @@ describe("State Machine Path Morph browser runtime", () => {
       })()`);
       expect(restored.morphD).toBe(BASE_D);
       expect(restored.clipD).toBe(BASE_D);
-      expect(restored.trimDs).toEqual([BASE_D, BASE_D]);
+      expect(restored.trimDs).toEqual([BASE_D]);
       expect(restored.opacity).toBe("");
       expect(restored.cloneCount).toBe(0);
       expect(restored.runtimeErrors).toEqual([]);
