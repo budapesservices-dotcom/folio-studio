@@ -106,7 +106,7 @@ function createMockElement(
     if (attached) svgChildren.push(path);
     return path;
   };
-  const trimContours = trimLengths.map((length, index) =>
+  const trimContours = trimLengths.map((length) =>
     createGeometry({}, length, true),
   );
   const morphPaths = initialTrimAttributes.map((attributes, index) =>
