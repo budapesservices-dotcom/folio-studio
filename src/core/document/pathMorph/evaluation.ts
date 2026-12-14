@@ -203,28 +203,36 @@ export function evaluatePreparedMorphPairToGeometry(
     };
   }
 
-  const sourceSnapshot = pair.fromSnapshot;
-  const targetSnapshot = pair.toSnapshot;
-  const points = t <= 0
-    ? decodeAnchors(sourceSnapshot.points, templateAnchors, idPrefix)
-    : t >= 1
-      ? decodeAnchors(targetSnapshot.points, templateAnchors, idPrefix)
-      : lerpContourBuffersToAnchors(
-          pair.fromBuf,
-          pair.toBuf,
-          pair.flags,
-          pair.fromTypes,
-          pair.toTypes,
-          pair.pointCount,
-          t,
-          templateAnchors,
-          idPrefix,
-        );
-  const subpaths = evaluatePreparedSubpaths(pair, Math.min(1, Math.max(0, t)), idPrefix);
+  if (t <= 0) {
+    const snapshot = pair.fromSnapshot;
+    const subpaths = decodeSubpathsFromSnapshot(snapshot, idPrefix);
+    return {
+      points: decodeAnchors(snapshot.points, templateAnchors, idPrefix),
+      closed: snapshot.closed,
+      ...(subpaths ? {
+        subpaths,
+        subpathSourceIndices: snapshot.subpaths?.map((_subpath, index) => index),
+      } : {}),
+    };
+  }
+
+  const safeT = Math.min(1, t);
+  const points = lerpContourBuffersToAnchors(
+    pair.fromBuf,
+    pair.toBuf,
+    pair.flags,
+    pair.fromTypes,
+    pair.toTypes,
+    pair.pointCount,
+    safeT,
+    templateAnchors,
+    idPrefix,
+  );
+  const subpaths = evaluatePreparedSubpaths(pair, safeT, idPrefix);
 
   return {
     points,
-    closed: t >= 1 ? targetSnapshot.closed : sourceSnapshot.closed,
+    closed: t >= 1 ? pair.toSnapshot.closed : pair.closed,
     ...subpaths,
   };
 }

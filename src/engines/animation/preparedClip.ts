@@ -200,17 +200,30 @@ export function evaluatePreparedMorphTrackAtSegment(
     return getCachedMorphEndpoint(prepared, 0, idPrefix);
   }
   if (segmentIndex >= sorted.length - 1) {
+    const finalSegment = prepared.morphSegments?.[sorted.length - 2];
+    if (finalSegment?.pair) {
+      recordMorphPreparedHit();
+      return evaluatePreparedMorphPairToGeometry(finalSegment.pair, 1, undefined, idPrefix);
+    }
     return getCachedMorphEndpoint(prepared, sorted.length - 1, idPrefix);
   }
 
+  const seg = prepared.morphSegments?.[segmentIndex];
   if (easedT <= 0) {
+    if (seg?.pair) {
+      recordMorphPreparedHit();
+      return evaluatePreparedMorphPairToGeometry(seg.pair, 0, undefined, idPrefix);
+    }
     return getCachedMorphEndpoint(prepared, segmentIndex, idPrefix);
   }
   if (easedT >= 1) {
+    if (seg?.pair) {
+      recordMorphPreparedHit();
+      return evaluatePreparedMorphPairToGeometry(seg.pair, 1, undefined, idPrefix);
+    }
     return getCachedMorphEndpoint(prepared, segmentIndex + 1, idPrefix);
   }
 
-  const seg = prepared.morphSegments?.[segmentIndex];
   if (seg) {
     if (seg.fromStr === seg.toStr) {
       return getCachedMorphEndpoint(prepared, segmentIndex, idPrefix);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PathNode, PathMorphSnapshot } from '../src/core/document/types';
+import type { PathNode } from '../src/core/document/types';
+import type { PathMorphSnapshot } from '../src/core/document/pathMorph';
 import {
   applyMorphGeometryToDesignNode,
   evaluateMorphSnapshotsToAnchors,
