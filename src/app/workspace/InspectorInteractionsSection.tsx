@@ -157,25 +157,11 @@ function InteractionConfigFields({
       </label>
 
       {config.trigger === 'on-hover' && (
-        <div class="field-label">
-          Hover Phase
-          <div class="style-segmented-row" role="group" aria-label="Hover phase">
-            {([
-              { value: 'enter', label: 'Enter' },
-              { value: 'leave', label: 'Leave' },
-            ] as const).map((phase) => (
-              <button
-                key={phase.value}
-                type="button"
-                class={`style-seg-btn${config.hoverPhase === phase.value ? ' is-active' : ''}`}
-                aria-pressed={config.hoverPhase === phase.value}
-                onClick={() => onChange({ ...config, hoverPhase: phase.value })}
-              >
-                {phase.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <p style={{ margin: '2px 0 8px', fontSize: '11px', opacity: 0.72 }}>
+          {config.actionKind === 'visibility' || config.actionKind === 'set-layer-property'
+            ? 'Applies on pointer enter and automatically restores the previous value on leave.'
+            : 'Runs once when the pointer enters.'}
+        </p>
       )}
 
       <label class="field-label" htmlFor={`${idPrefix}-action`}>
