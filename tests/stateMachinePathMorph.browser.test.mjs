@@ -10,7 +10,7 @@ import { findChromium, launchChromiumHtml } from "./helpers/chromiumHarness.mjs"
 const chromium = findChromium();
 const BASE_D = "M 0 0 L 200 0 L 200 120 L 0 120 Z";
 
-function buildMorphBrowserFixture() {
+function buildMorphBrowserFixture(layerWeight) {
   const baseProject = createInitialProject("State Machine Morph Browser");
   const sourcePage = baseProject.pages[0];
   const page = {
@@ -80,6 +80,7 @@ function buildMorphBrowserFixture() {
       { id: "rest", name: "Rest", clipId: restClip.id, playbackMode: "hold", speed: 1 },
     ],
     defaultStateId: "morph",
+    ...(typeof layerWeight === "number" ? { layer: { weight: layerWeight, priority: 0 } } : {}),
     transitions: [{
       id: "to-rest",
       fromStateId: "morph",
@@ -119,6 +120,61 @@ describe("State Machine Path Morph browser runtime", () => {
     expect(geometry).toContain('stroke="none"');
     expect(markup).toContain('data-folio-trim-contour="0"');
   });
+
+  it.skipIf(!chromium)("honors a fractional Morph State Machine layer weight from rest geometry", async () => {
+    const runtime = buildMorphBrowserFixture(0.25);
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<div data-folio-id="sm-browser-morph-target">
+  <svg width="200" height="120" viewBox="0 0 200 120">
+    <defs><clipPath id="morph-clip" data-folio-morph-clip="true"><path d="${BASE_D}" clip-rule="nonzero"></path></clipPath></defs>
+    <path data-folio-morph-path="true" d="${BASE_D}" fill="#2563EB" clip-path="url(#morph-clip)"></path>
+    <path data-folio-trim-contour="0" d="${BASE_D}" fill="none" stroke="#1D4ED8" stroke-width="3"></path>
+  </svg>
+</div>
+<script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
+<script>${runtime}</script>
+</body></html>`;
+    const browser = await launchChromiumHtml(html, {
+      chromiumBin: chromium,
+      profilePrefix: "folio-sm-morph-layer-weight-",
+      commandTimeoutMs: 15000,
+    });
+    try {
+      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      const state = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const base = root.querySelector("[data-folio-morph-path]");
+        const fade = root.querySelector("[data-folio-morph-fade]");
+        const baseTrim = root.querySelector("[data-folio-trim-contour]");
+        const fadeTrim = root.querySelector("[data-folio-morph-fade-trim]");
+        const baseClip = root.querySelector("[data-folio-morph-clip] path");
+        const fadeClip = root.querySelector("[data-folio-morph-fade-clip] path");
+        return {
+          baseD: base.getAttribute("d"),
+          fadeD: fade && fade.getAttribute("d"),
+          baseOpacity: Number(base.style.opacity),
+          fadeOpacity: fade ? Number(fade.style.opacity) : NaN,
+          baseTrimOpacity: Number(baseTrim.style.opacity),
+          fadeTrimOpacity: fadeTrim ? Number(fadeTrim.style.opacity) : NaN,
+          baseClipD: baseClip.getAttribute("d"),
+          fadeClipD: fadeClip && fadeClip.getAttribute("d"),
+          runtimeErrors: window.__folioSmErrors,
+        };
+      })()`);
+      expect(state.baseD).toBe(BASE_D);
+      expect(state.fadeD).not.toBe(BASE_D);
+      expect(state.baseOpacity).toBeCloseTo(0.75, 2);
+      expect(state.fadeOpacity).toBeCloseTo(0.25, 2);
+      expect(state.baseTrimOpacity).toBeCloseTo(0.75, 2);
+      expect(state.fadeTrimOpacity).toBeCloseTo(0.25, 2);
+      expect(state.baseClipD).toBe(BASE_D);
+      expect(state.fadeClipD).not.toBe(BASE_D);
+      expect(state.runtimeErrors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
 
   it.skipIf(!chromium)("cross-fades incompatible state geometry and keeps compound Trim + SVG clips synchronized", async () => {
     const runtime = buildMorphBrowserFixture();
@@ -172,6 +228,11 @@ describe("State Machine Path Morph browser runtime", () => {
           cloneFillRule: root.querySelector("[data-folio-morph-fade]")?.getAttribute("fill-rule"),
           cloneCount: root.querySelectorAll("[data-folio-morph-fade]").length,
           clipD: root.querySelector("[data-folio-morph-clip] path").getAttribute("d"),
+          clipCloneD: root.querySelector("[data-folio-morph-fade-clip] path")?.getAttribute("d"),
+          clipCloneCount: root.querySelectorAll("[data-folio-morph-fade-clip]").length,
+          baseClipRef: path.getAttribute("clip-path"),
+          fadeClipRef: root.querySelector("[data-folio-morph-fade]")?.getAttribute("clip-path"),
+          trimCloneDs: Array.from(root.querySelectorAll("[data-folio-morph-fade-trim]")).map((item) => item.getAttribute("d")),
         };
       })()`);
       expect(crossFade.opacity).toBeGreaterThan(0);
@@ -179,7 +240,13 @@ describe("State Machine Path Morph browser runtime", () => {
       expect(crossFade.fillRule).toBe("evenodd");
       expect(crossFade.cloneFillRule).toBe("nonzero");
       expect(crossFade.cloneCount).toBe(1);
-      expect(crossFade.clipD).toBe(BASE_D);
+      expect(crossFade.clipD).not.toBe(BASE_D);
+      expect(crossFade.clipCloneD).toBe(BASE_D);
+      expect(crossFade.clipCloneCount).toBe(1);
+      expect(crossFade.baseClipRef).toBe("url(#morph-clip)");
+      expect(crossFade.fadeClipRef).toContain("--folio-morph-fade-");
+      expect(crossFade.trimCloneDs).toHaveLength(2);
+      expect(crossFade.trimCloneDs[0]).toBe(BASE_D);
 
       await browser.evaluate("window.__FOLIO_SM__.step(100)");
       const restored = await browser.evaluate(`(() => {
@@ -193,6 +260,8 @@ describe("State Machine Path Morph browser runtime", () => {
           trimDs: Array.from(root.querySelectorAll("[data-folio-trim-contour]")).map((item) => item.getAttribute("d")),
           opacity: path.style.opacity,
           cloneCount: root.querySelectorAll("[data-folio-morph-fade]").length,
+          clipCloneCount: root.querySelectorAll("[data-folio-morph-fade-clip]").length,
+          trimCloneCount: root.querySelectorAll("[data-folio-morph-fade-trim]").length,
           runtimeErrors: window.__folioSmErrors,
         };
       })()`);
@@ -203,6 +272,8 @@ describe("State Machine Path Morph browser runtime", () => {
       expect(restored.trimDs).toEqual([BASE_D]);
       expect(restored.opacity).toBe("");
       expect(restored.cloneCount).toBe(0);
+      expect(restored.clipCloneCount).toBe(0);
+      expect(restored.trimCloneCount).toBe(0);
       expect(restored.runtimeErrors).toEqual([]);
     } finally {
       await browser.close();
