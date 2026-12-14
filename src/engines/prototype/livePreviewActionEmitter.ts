@@ -11,7 +11,7 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '      var item = queue.shift();',
     '      var g = item.g; var n = g.byId[item.nodeId]; if (!n) continue;',
     '      var ctx = item.ctx || createCtx("exec", null);',
-    '      var isHoverRestore = n.type === "event.on-hover" && ctx.eventKind === "hover-leave";',
+    '      var isHoverRestore = n.type === "event.on-hover" && ctx.eventKind === "hover-leave" && (n.data.phase === "both" || (n.data.phase !== "enter" && n.data.phase !== "leave"));',
     '      if (n.type.indexOf("event.") === 0 && n.data && n.data.once === true && !isHoverRestore) {',
     '        var onceKey = g.id + ":" + n.id;',
     '        if (firedOnce[onceKey]) continue;',
