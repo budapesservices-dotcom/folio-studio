@@ -245,6 +245,7 @@ export {
 } from './stateMachineEvaluator';
 
 export {
+  STATE_MACHINE_DOM_TRACK_PROPERTIES,
   buildLivePreviewStateMachineScript,
   buildReactStateMachineHookSource,
   compilePageStateMachinesPayload,
@@ -253,6 +254,7 @@ export {
   type CompiledStateMachineKeyframe,
   type CompiledStateMachinePayload,
   type CompiledStateMachineTrack,
+  type CompiledStateMachineTrackDiagnostic,
   type LivePreviewStateMachineSnapshot,
 } from './stateMachineCodegen';
 
