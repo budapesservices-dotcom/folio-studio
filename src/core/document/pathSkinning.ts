@@ -155,6 +155,29 @@ export function validateRigPathSkinBindingsAgainstNodes(
 }
 
 /**
+ * Enforces PathNode skin ownership across a whole document, not just inside one rig.
+ * A path can have one skin owner and cannot simultaneously be rigid-bound in any rig.
+ */
+export function validateDocumentPathSkinBindings(
+  rigs: readonly RigDefinition[],
+  nodes: readonly DesignNode[],
+): boolean {
+  const rigidTargets = new Set<string>();
+  const skinTargets = new Set<string>();
+  for (const rig of rigs) {
+    for (const binding of rig.bindings) rigidTargets.add(binding.targetNodeId);
+  }
+  for (const rig of rigs) {
+    if (!validateRigPathSkinBindingsAgainstNodes(rig, nodes).valid) return false;
+    for (const binding of rig.pathSkinBindings ?? []) {
+      if (skinTargets.has(binding.targetNodeId) || rigidTargets.has(binding.targetNodeId)) return false;
+      skinTargets.add(binding.targetNodeId);
+    }
+  }
+  return true;
+}
+
+/**
  * Reconciles skin weights after a PathNode edit. Weights are keyed by stable point ID,
  * so surviving points retain their influences through coordinate edits and reorderings.
  * Deleted points are removed; newly inserted points remain unweighted until authored.

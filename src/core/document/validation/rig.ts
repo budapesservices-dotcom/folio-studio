@@ -226,3 +226,5 @@ export function isRigList(value: unknown): value is RigDefinition[] {
   }
   return true;
 }
+
+export { validateDocumentPathSkinBindings } from '../pathSkinning';
