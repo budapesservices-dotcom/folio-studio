@@ -140,6 +140,114 @@ describe("State Machine Path Morph browser runtime", () => {
     expect(markup).toContain('clip-path="url(#media-only--mediaclip--media-only-morph)"');
   });
 
+  it.skipIf(!chromium)("cross-fades the actual compiler-emitted media SVG and its clipPath in Chromium", async () => {
+    const sourceLine = createLineNode(0, 0, 200, 120);
+    const mediaPath = {
+      ...sourceLine,
+      id: "sm-browser-morph-target",
+      width: 200,
+      height: 120,
+      style: {
+        ...sourceLine.style,
+        fills: [{
+          id: "sm-browser-media-fill",
+          type: "image",
+          url: "https://example.com/folio-morph-media-fill.png",
+          fit: "cover",
+          opacity: 1,
+        }],
+      },
+    };
+    const markup = buildInlineSvgMarkup(
+      mediaPath,
+      createDefaultDesignTokens(),
+      "  ",
+      true,
+      "sm-browser-media",
+    ).join("\n");
+    expect(markup).toContain('data-folio-morph-clip="true"');
+    expect(markup).toContain('data-folio-morph-geometry="true"');
+    expect(markup).toContain('<image href="https://example.com/folio-morph-media-fill.png"');
+
+    const runtime = buildMorphBrowserFixture();
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<div data-folio-id="sm-browser-morph-target">
+${markup}
+</div>
+<script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
+<script>${runtime}</script>
+</body></html>`;
+    const browser = await launchChromiumHtml(html, {
+      chromiumBin: chromium,
+      profilePrefix: "folio-sm-morph-media-integration-",
+      commandTimeoutMs: 15000,
+    });
+    try {
+      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      const animated = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const geometry = root.querySelector("[data-folio-morph-geometry]");
+        const clip = root.querySelector("[data-folio-morph-clip]");
+        const media = root.querySelector("g[clip-path]");
+        return {
+          geometryD: geometry && geometry.getAttribute("d"),
+          clipD: clip && clip.querySelector("path")?.getAttribute("d"),
+          mediaRef: media && media.getAttribute("clip-path"),
+        };
+      })()`);
+      expect(animated.geometryD).not.toBe(BASE_D);
+      expect(animated.clipD).toBe(animated.geometryD);
+      expect(animated.mediaRef).toBe("url(#sm-browser-media--mediaclip--sm-browser-morph-target)");
+
+      await browser.evaluate("window.__FOLIO_SM__.setParameter(\"sm-browser-morph-machine\", \"open\", true); window.__FOLIO_SM__.step(100)");
+      const crossFade = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const baseMedia = root.querySelector("g[clip-path]");
+        const fadeMedia = root.querySelector("[data-folio-morph-fade-group]");
+        const baseClip = root.querySelector("[data-folio-morph-clip] path");
+        const fadeClip = root.querySelector("[data-folio-morph-fade-clip] path");
+        return {
+          baseMediaRef: baseMedia && baseMedia.getAttribute("clip-path"),
+          fadeMediaRef: fadeMedia && fadeMedia.getAttribute("clip-path"),
+          baseMediaOpacity: Number(baseMedia && baseMedia.style.opacity || 1),
+          fadeMediaOpacity: Number(fadeMedia && fadeMedia.style.opacity || 0),
+          baseClipD: baseClip && baseClip.getAttribute("d"),
+          fadeClipD: fadeClip && fadeClip.getAttribute("d"),
+          clipCloneCount: root.querySelectorAll("[data-folio-morph-fade-clip]").length,
+          runtimeErrors: window.__folioSmErrors,
+        };
+      })()`);
+      expect(crossFade.baseMediaRef).toBe(animated.mediaRef);
+      expect(crossFade.fadeMediaRef).toContain("--folio-morph-fade-");
+      expect(crossFade.baseMediaOpacity).toBeGreaterThan(0);
+      expect(crossFade.baseMediaOpacity).toBeLessThan(1);
+      expect(crossFade.fadeMediaOpacity).toBeGreaterThan(0);
+      expect(crossFade.fadeMediaOpacity).toBeLessThan(1);
+      expect(crossFade.baseClipD).not.toBe(crossFade.fadeClipD);
+      expect(crossFade.clipCloneCount).toBe(1);
+      expect(crossFade.runtimeErrors).toEqual([]);
+
+      await browser.evaluate("window.__FOLIO_SM__.step(100)");
+      const cleaned = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const media = root.querySelector("g[clip-path]");
+        return {
+          fadeGroups: root.querySelectorAll("[data-folio-morph-fade-group]").length,
+          fadeClips: root.querySelectorAll("[data-folio-morph-fade-clip]").length,
+          mediaOpacity: media.style.opacity,
+          mediaClip: media.getAttribute("clip-path"),
+        };
+      })()`);
+      expect(cleaned.fadeGroups).toBe(0);
+      expect(cleaned.fadeClips).toBe(0);
+      expect(cleaned.mediaOpacity).toBe("");
+      expect(cleaned.mediaClip).toBe(animated.mediaRef);
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
+
   it.skipIf(!chromium)("honors a fractional Morph State Machine layer weight from rest geometry", async () => {
     const runtime = buildMorphBrowserFixture(0.25);
     const html = `<!doctype html>
