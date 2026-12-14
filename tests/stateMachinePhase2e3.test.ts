@@ -1014,8 +1014,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(expected).not.toBeNull();
 
     const transform = dom.elements.get(heroBoxId)?.style.transform ?? '';
-    const translation = /translate\\((-?[\\d.]+)px, (-?[\\d.]+)px\\)/.exec(transform);
-    const rotation = /rotate\\((-?[\\d.]+)deg\\)/.exec(transform);
+    const translation = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
+    const rotation = /rotate\((-?[\d.]+)deg\)/.exec(transform);
     expect(translation).not.toBeNull();
     expect(rotation).not.toBeNull();
     expect(Number(translation?.[1])).toBeCloseTo(expected!.x - 200, 2);
