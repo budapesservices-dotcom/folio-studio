@@ -137,9 +137,11 @@ export {
   preparePathSkinning,
   type PathSkinDeformationResult,
   type PathSkinningFrameResult,
+  type PathSkinningNodeTransform,
   type PathSkinningIssue,
   type PathSkinningIssueCode,
   type PathSkinningPreparationResult,
   type PathSkinningScratchBuffer,
   type PreparedPathSkinning,
+  type PreparedPathSubpathTopology,
 } from './pathSkinningKernel';

@@ -31,6 +31,12 @@ export interface PathSkinningIssue {
   readonly pointId?: string;
 }
 
+export interface PreparedPathSubpathTopology {
+  readonly firstPointId: string;
+  readonly closed: boolean;
+  readonly pointIds: readonly string[];
+}
+
 export interface PreparedPathSkinning {
   readonly rigRef: RigDefinition;
   readonly bindingRef: BonePathSkinBinding;
@@ -39,6 +45,11 @@ export interface PreparedPathSkinning {
   /** Stable anchor IDs in preparation order (main contour followed by stored subpaths). */
   readonly pointIds: readonly string[];
   readonly pointIndexById: ReadonlyMap<string, number>;
+  readonly mainClosed: boolean;
+  readonly mainPointIds: readonly string[];
+  /** Subpath input order is intentionally irrelevant, matching the canonical M0 topology signature. */
+  readonly subpathTopologies: readonly PreparedPathSubpathTopology[];
+  readonly subpathIndexByFirstPointId: ReadonlyMap<string, number>;
   /** CSR offsets: influences for point i live in [offsets[i], offsets[i + 1]). */
   readonly pointInfluenceOffsets: Uint32Array;
   /** Compact indices into usedBoneIds, one entry per influence. */
@@ -60,10 +71,20 @@ export interface PathSkinningPreparationResult {
 export interface PathSkinningScratchBuffer {
   capacityPoints: number;
   capacityBones: number;
+  capacitySubpaths: number;
   /** Six values per point: anchor x/y, handleIn x/y, handleOut x/y. */
   coordinates: Float64Array;
   /** Six values per used bone: delta matrix a,b,c,d,tx,ty. */
   boneDeltaMatrices: Float64Array;
+  /** Reused marker array to validate canonicalized compound contour membership without per-frame Sets. */
+  subpathSeen: Uint8Array;
+}
+
+export interface PathSkinningNodeTransform {
+  /** Exact transform mapping PathNode-local document coordinates into document world space. */
+  readonly worldMatrix: Matrix2D;
+  /** Exact inverse of worldMatrix, computed once by the shared transform pipeline. */
+  readonly inverseWorldMatrix: Matrix2D;
 }
 
 export interface PathSkinningFrameResult {
@@ -114,6 +135,47 @@ function collectPointIds(node: PathNode): string[] {
     for (const point of subpath.points) ids[cursor++] = point.id;
   }
   return ids;
+}
+
+/**
+ * O(pointCount) structural validation against prepared IDs. Unlike the authoring-time
+ * topology signature builder, this hot-path check does not stringify, sort, or create
+ * Maps/Sets. Compound subpaths may be reordered, but their own point order and closure
+ * flags remain topology-significant.
+ */
+function matchesPreparedPathTopology(
+  node: PathNode,
+  prepared: PreparedPathSkinning,
+  scratch: PathSkinningScratchBuffer,
+): boolean {
+  if (
+    node.id !== prepared.targetNodeId ||
+    node.closed !== prepared.mainClosed ||
+    node.points.length !== prepared.mainPointIds.length
+  ) return false;
+
+  for (let i = 0; i < prepared.mainPointIds.length; i += 1) {
+    if (node.points[i].id !== prepared.mainPointIds[i]) return false;
+  }
+
+  const subpaths = node.subpaths;
+  const subpathCount = subpaths?.length ?? 0;
+  if (subpathCount !== prepared.subpathTopologies.length) return false;
+  scratch.subpathSeen.fill(0, 0, subpathCount);
+  for (let subpathIndex = 0; subpathIndex < subpathCount; subpathIndex += 1) {
+    const subpath = subpaths![subpathIndex];
+    const firstPointId = subpath.points[0]?.id;
+    if (!firstPointId) return false;
+    const topologyIndex = prepared.subpathIndexByFirstPointId.get(firstPointId);
+    if (topologyIndex === undefined || scratch.subpathSeen[topologyIndex] !== 0) return false;
+    scratch.subpathSeen[topologyIndex] = 1;
+    const expected = prepared.subpathTopologies[topologyIndex];
+    if (subpath.closed !== expected.closed || subpath.points.length !== expected.pointIds.length) return false;
+    for (let i = 0; i < expected.pointIds.length; i += 1) {
+      if (subpath.points[i].id !== expected.pointIds[i]) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -173,6 +235,16 @@ export function preparePathSkinning(
   }
 
   const pointIds = collectPointIds(node);
+  const mainPointIds = Object.freeze(node.points.map((point) => point.id));
+  const subpathTopologies = (node.subpaths ?? []).map((subpath) => Object.freeze({
+    firstPointId: subpath.points[0].id,
+    closed: subpath.closed,
+    pointIds: Object.freeze(subpath.points.map((point) => point.id)),
+  }));
+  const subpathIndexByFirstPointId = new Map<string, number>();
+  for (let i = 0; i < subpathTopologies.length; i += 1) {
+    subpathIndexByFirstPointId.set(subpathTopologies[i].firstPointId, i);
+  }
   const pointIndexById = new Map<string, number>();
   for (let i = 0; i < pointIds.length; i += 1) pointIndexById.set(pointIds[i], i);
 
@@ -315,8 +387,12 @@ export function preparePathSkinning(
     bindingRef: binding,
     targetNodeId: node.id,
     topologySignature: topology.signature,
-    pointIds,
+    pointIds: Object.freeze(pointIds),
     pointIndexById,
+    mainClosed: node.closed,
+    mainPointIds,
+    subpathTopologies: Object.freeze(subpathTopologies),
+    subpathIndexByFirstPointId,
     pointInfluenceOffsets,
     influenceBoneIndices: new Uint32Array(influenceBoneIndices),
     influenceWeights: new Float64Array(influenceWeights),
@@ -342,14 +418,18 @@ export function preparePathSkinning(
 export function createPathSkinningScratchBuffer(
   initialPointCapacity = 16,
   initialBoneCapacity = 4,
+  initialSubpathCapacity = 4,
 ): PathSkinningScratchBuffer {
   const pointCapacity = Math.max(1, initialPointCapacity);
   const boneCapacity = Math.max(1, initialBoneCapacity);
+  const subpathCapacity = Math.max(1, initialSubpathCapacity);
   return {
     capacityPoints: pointCapacity,
     capacityBones: boneCapacity,
+    capacitySubpaths: subpathCapacity,
     coordinates: new Float64Array(pointCapacity * 6),
     boneDeltaMatrices: new Float64Array(boneCapacity * 6),
+    subpathSeen: new Uint8Array(subpathCapacity),
   };
 }
 
@@ -357,6 +437,7 @@ function ensurePathSkinningScratchCapacity(
   scratch: PathSkinningScratchBuffer,
   pointCount: number,
   boneCount: number,
+  subpathCount: number,
 ): void {
   if (scratch.capacityPoints < pointCount) {
     scratch.capacityPoints = Math.max(pointCount, scratch.capacityPoints * 2);
@@ -366,10 +447,21 @@ function ensurePathSkinningScratchCapacity(
     scratch.capacityBones = Math.max(boneCount, scratch.capacityBones * 2);
     scratch.boneDeltaMatrices = new Float64Array(scratch.capacityBones * 6);
   }
+  if (scratch.capacitySubpaths < subpathCount) {
+    scratch.capacitySubpaths = Math.max(subpathCount, scratch.capacitySubpaths * 2);
+    scratch.subpathSeen = new Uint8Array(scratch.capacitySubpaths);
+  }
 }
 
 function isFiniteMatrix(matrix: Matrix2D): boolean {
-  return matrix.every(Number.isFinite);
+  return (
+    Number.isFinite(matrix[0]) &&
+    Number.isFinite(matrix[1]) &&
+    Number.isFinite(matrix[2]) &&
+    Number.isFinite(matrix[3]) &&
+    Number.isFinite(matrix[4]) &&
+    Number.isFinite(matrix[5])
+  );
 }
 
 function writeWeightedPosition(
@@ -445,24 +537,8 @@ export function evaluatePreparedPathSkinningIntoBuffer(
   evaluatedRig: RigEvaluationResult,
   nodeById: ReadonlyMap<string, DesignNode>,
   scratch: PathSkinningScratchBuffer,
+  nodeTransform?: PathSkinningNodeTransform,
 ): PathSkinningFrameResult {
-  if (
-    node.id !== prepared.targetNodeId ||
-    createPathSkinTopology(node)?.signature !== prepared.topologySignature
-  ) {
-    return {
-      valid: false,
-      diagnostics: [issue(
-        'PATH_TOPOLOGY_MISMATCH',
-        prepared.rigRef.id,
-        node.id,
-        'The evaluated PathNode no longer matches the prepared skin topology.',
-        prepared.bindingRef.id,
-      )],
-      deformedPointCount: 0,
-      influenceCount: 0,
-    };
-  }
   if (evaluatedRig.rigId !== prepared.rigRef.id || !evaluatedRig.valid) {
     return {
       valid: false,
@@ -478,7 +554,26 @@ export function evaluatePreparedPathSkinningIntoBuffer(
     };
   }
 
-  ensurePathSkinningScratchCapacity(scratch, prepared.pointCount, prepared.usedBoneIds.length);
+  ensurePathSkinningScratchCapacity(
+    scratch,
+    prepared.pointCount,
+    prepared.usedBoneIds.length,
+    prepared.subpathTopologies.length,
+  );
+  if (!matchesPreparedPathTopology(node, prepared, scratch)) {
+    return {
+      valid: false,
+      diagnostics: [issue(
+        'PATH_TOPOLOGY_MISMATCH',
+        prepared.rigRef.id,
+        node.id,
+        'The evaluated PathNode no longer matches the prepared skin topology.',
+        prepared.bindingRef.id,
+      )],
+      deformedPointCount: 0,
+      influenceCount: 0,
+    };
+  }
   const boneDeltas = scratch.boneDeltaMatrices;
   for (let i = 0; i < prepared.usedBoneIds.length; i += 1) {
     const boneId = prepared.usedBoneIds[i];
@@ -513,7 +608,14 @@ export function evaluatePreparedPathSkinningIntoBuffer(
     const d = current.b * invC + current.d * invD;
     const tx = current.a * invTx + current.c * invTy + current.tx;
     const ty = current.b * invTx + current.d * invTy + current.ty;
-    if (![a, b, c, d, tx, ty].every(Number.isFinite)) {
+    if (
+      !Number.isFinite(a) ||
+      !Number.isFinite(b) ||
+      !Number.isFinite(c) ||
+      !Number.isFinite(d) ||
+      !Number.isFinite(tx) ||
+      !Number.isFinite(ty)
+    ) {
       return {
         valid: false,
         diagnostics: [issue(
@@ -536,9 +638,9 @@ export function evaluatePreparedPathSkinningIntoBuffer(
     boneDeltas[outOffset + 5] = ty;
   }
 
-  const nodeWorldMatrix = computeNodeWorldMatrix(node, nodeById);
-  const inverseNodeWorldMatrix = invertMatrix(nodeWorldMatrix);
-  if (!inverseNodeWorldMatrix || !isFiniteMatrix(nodeWorldMatrix)) {
+  const nodeWorldMatrix = nodeTransform?.worldMatrix ?? computeNodeWorldMatrix(node, nodeById);
+  const inverseNodeWorldMatrix = nodeTransform?.inverseWorldMatrix ?? invertMatrix(nodeWorldMatrix);
+  if (!inverseNodeWorldMatrix || !isFiniteMatrix(nodeWorldMatrix) || !isFiniteMatrix(inverseNodeWorldMatrix)) {
     return {
       valid: false,
       diagnostics: [issue(
@@ -554,58 +656,10 @@ export function evaluatePreparedPathSkinningIntoBuffer(
   }
 
   let deformedPointCount = 0;
-  const coordinates = scratch.coordinates;
-  const processPoint = (point: VectorAnchorPoint): boolean => {
-    const pointIndex = prepared.pointIndexById.get(point.id);
-    if (pointIndex === undefined) return false;
-    const offset = pointIndex * 6;
-    coordinates[offset] = point.x;
-    coordinates[offset + 1] = point.y;
-    coordinates[offset + 2] = point.handleIn?.x ?? 0;
-    coordinates[offset + 3] = point.handleIn?.y ?? 0;
-    coordinates[offset + 4] = point.handleOut?.x ?? 0;
-    coordinates[offset + 5] = point.handleOut?.y ?? 0;
 
-    if (prepared.pointInfluenceOffsets[pointIndex] === prepared.pointInfluenceOffsets[pointIndex + 1]) {
-      return true;
-    }
-    if (!writeWeightedPosition(point.x, point.y, pointIndex, 0, node, nodeWorldMatrix, inverseNodeWorldMatrix, prepared, scratch)) {
-      return false;
-    }
-    if (
-      point.handleIn &&
-      !writeWeightedPosition(
-        point.handleIn.x,
-        point.handleIn.y,
-        pointIndex,
-        2,
-        node,
-        nodeWorldMatrix,
-        inverseNodeWorldMatrix,
-        prepared,
-        scratch,
-      )
-    ) return false;
-    if (
-      point.handleOut &&
-      !writeWeightedPosition(
-        point.handleOut.x,
-        point.handleOut.y,
-        pointIndex,
-        4,
-        node,
-        nodeWorldMatrix,
-        inverseNodeWorldMatrix,
-        prepared,
-        scratch,
-      )
-    ) return false;
-    deformedPointCount += 1;
-    return true;
-  };
-
-  for (const point of node.points) {
-    if (!processPoint(point)) {
+  for (let pointIndex = 0; pointIndex < node.points.length; pointIndex += 1) {
+    const point = node.points[pointIndex];
+    if (!writePathPointToBuffer(point, prepared, node, nodeWorldMatrix, inverseNodeWorldMatrix, scratch)) {
       return {
         valid: false,
         diagnostics: [issue(
@@ -622,9 +676,12 @@ export function evaluatePreparedPathSkinningIntoBuffer(
       };
     }
   }
-  for (const subpath of node.subpaths ?? []) {
-    for (const point of subpath.points) {
-      if (!processPoint(point)) {
+  const subpaths = node.subpaths;
+  for (let subpathIndex = 0; subpaths && subpathIndex < subpaths.length; subpathIndex += 1) {
+    const points = subpaths[subpathIndex].points;
+    for (let pointIndex = 0; pointIndex < points.length; pointIndex += 1) {
+      const point = points[pointIndex];
+      if (!writePathPointToBuffer(point, prepared, node, nodeWorldMatrix, inverseNodeWorldMatrix, scratch)) {
         return {
           valid: false,
           diagnostics: [issue(
@@ -643,12 +700,71 @@ export function evaluatePreparedPathSkinningIntoBuffer(
     }
   }
 
+  for (let i = 0; i < prepared.pointCount; i += 1) {
+    if (prepared.pointInfluenceOffsets[i] !== prepared.pointInfluenceOffsets[i + 1]) deformedPointCount += 1;
+  }
   return {
     valid: true,
     diagnostics: [],
     deformedPointCount,
     influenceCount: prepared.influenceCount,
   };
+}
+
+function writePathPointToBuffer(
+  point: VectorAnchorPoint,
+  prepared: PreparedPathSkinning,
+  node: PathNode,
+  nodeWorldMatrix: Matrix2D,
+  inverseNodeWorldMatrix: Matrix2D,
+  scratch: PathSkinningScratchBuffer,
+): boolean {
+  const pointIndex = prepared.pointIndexById.get(point.id);
+  if (pointIndex === undefined) return false;
+  const offset = pointIndex * 6;
+  const coordinates = scratch.coordinates;
+  coordinates[offset] = point.x;
+  coordinates[offset + 1] = point.y;
+  coordinates[offset + 2] = point.handleIn?.x ?? 0;
+  coordinates[offset + 3] = point.handleIn?.y ?? 0;
+  coordinates[offset + 4] = point.handleOut?.x ?? 0;
+  coordinates[offset + 5] = point.handleOut?.y ?? 0;
+
+  if (prepared.pointInfluenceOffsets[pointIndex] === prepared.pointInfluenceOffsets[pointIndex + 1]) {
+    return true;
+  }
+  if (!writeWeightedPosition(point.x, point.y, pointIndex, 0, node, nodeWorldMatrix, inverseNodeWorldMatrix, prepared, scratch)) {
+    return false;
+  }
+  if (
+    point.handleIn &&
+    !writeWeightedPosition(
+      point.handleIn.x,
+      point.handleIn.y,
+      pointIndex,
+      2,
+      node,
+      nodeWorldMatrix,
+      inverseNodeWorldMatrix,
+      prepared,
+      scratch,
+    )
+  ) return false;
+  if (
+    point.handleOut &&
+    !writeWeightedPosition(
+      point.handleOut.x,
+      point.handleOut.y,
+      pointIndex,
+      4,
+      node,
+      nodeWorldMatrix,
+      inverseNodeWorldMatrix,
+      prepared,
+      scratch,
+    )
+  ) return false;
+  return true;
 }
 
 /** Applies a successful scratch evaluation as a new immutable PathNode geometry object. */
@@ -702,9 +818,29 @@ export function deformPathNodeWithRigSkin(params: {
   readonly nodes?: readonly DesignNode[];
   readonly nodeById?: ReadonlyMap<string, DesignNode>;
   readonly scratch?: PathSkinningScratchBuffer;
+  /** Reuse a topology/bind preparation when deforming a transient Morph sample of the same path. */
+  readonly prepared?: PreparedPathSkinning;
+  /** Shared hierarchy matrices avoid recomputing the same PathNode transform in sibling engines. */
+  readonly nodeTransform?: PathSkinningNodeTransform;
 }): PathSkinDeformationResult {
   const { rig, node, evaluatedRig } = params;
-  const preparation = preparePathSkinning(rig, node);
+  if (params.prepared && params.prepared.rigRef !== rig) {
+    return {
+      valid: false,
+      node,
+      diagnostics: [issue(
+        'INVALID_RIG',
+        rig.id,
+        node.id,
+        'The supplied prepared skin data belongs to a different RigDefinition.',
+      )],
+      deformedPointCount: 0,
+      influenceCount: 0,
+    };
+  }
+  const preparation = params.prepared
+    ? { valid: true, prepared: params.prepared, diagnostics: [] }
+    : preparePathSkinning(rig, node);
   if (!preparation.valid || !preparation.prepared) {
     return {
       valid: false,
@@ -733,6 +869,7 @@ export function deformPathNodeWithRigSkin(params: {
     evaluatedRig,
     nodeById,
     scratch,
+    params.nodeTransform,
   );
   if (!frame.valid) {
     return { ...frame, node, prepared: preparation.prepared };

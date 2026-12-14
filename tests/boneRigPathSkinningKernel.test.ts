@@ -19,7 +19,7 @@ import {
   multiplyAffine,
   evaluateRigFk,
 } from '../src/engines/rig';
-import { applyMatrixToPoint, computeNodeWorldMatrix } from '../src/core/transform';
+import { applyMatrixToPoint, computeNodeWorldMatrix, invertMatrix } from '../src/core/transform';
 
 function makeBone(
   id: string,
@@ -365,4 +365,178 @@ describe('Native Path Skinning Kernel — M1', () => {
     expect(scratch.coordinates).toBe(coordinates);
     expect(scratch.boneDeltaMatrices).toBe(matrices);
   });
+
+describe('Native Path Skinning Kernel — M1.1 hot-path validation', () => {
+  it('accepts transient coordinate and handle edits while retaining stable topology', () => {
+    const original = makePathNode();
+    const rig = addSkinBinding(makeRig(), original);
+    const prepared = preparePathSkinning(rig, original).prepared!;
+    const changedGeometry: PathNode = {
+      ...original,
+      points: original.points.map((point, index) => ({
+        ...point,
+        x: point.x + index * 2,
+        ...(point.handleIn ? { handleIn: { x: point.handleIn.x + 5, y: point.handleIn.y - 3 } } : {}),
+      })),
+      subpaths: original.subpaths?.map((subpath) => ({
+        ...subpath,
+        points: subpath.points.map((point) => ({ ...point, y: point.y + 7 })),
+      })),
+    };
+    const scratch = createPathSkinningScratchBuffer();
+    const frame = evaluatePreparedPathSkinningIntoBuffer(
+      prepared,
+      changedGeometry,
+      evaluateRigFk(rig, { 'bone-root': { rotationDeg: 30 } }),
+      new Map([[changedGeometry.id, changedGeometry]]),
+      scratch,
+    );
+    expect(frame.valid).toBe(true);
+  });
+
+  it('accepts compound subpath reordering because contour order is not topology-significant', () => {
+    const base = makePathNode();
+    const original = makePathNode({
+      subpaths: [
+        ...base.subpaths!,
+        { closed: false, points: [{ id: 'contour-a-1', x: 1, y: 1, pointType: 'corner' }, { id: 'contour-a-2', x: 2, y: 2, pointType: 'corner' }] },
+        { closed: true, points: [{ id: 'contour-b-1', x: 3, y: 3, pointType: 'corner' }, { id: 'contour-b-2', x: 4, y: 4, pointType: 'corner' }] },
+      ],
+    });
+    const rig = addSkinBinding(makeRig(), original);
+    const prepared = preparePathSkinning(rig, original).prepared!;
+    const reordered: PathNode = { ...original, subpaths: [...original.subpaths!].reverse() };
+    const frame = evaluatePreparedPathSkinningIntoBuffer(
+      prepared,
+      reordered,
+      evaluateRigFk(rig, {}),
+      new Map([[reordered.id, reordered]]),
+      createPathSkinningScratchBuffer(),
+    );
+    expect(frame.valid).toBe(true);
+  });
+
+  it.each([
+    ['main path closure', (node: PathNode): PathNode => ({ ...node, closed: !node.closed })],
+    ['main point order', (node: PathNode): PathNode => ({ ...node, points: [...node.points].reverse() })],
+    ['subpath closure', (node: PathNode): PathNode => ({
+      ...node,
+      subpaths: node.subpaths?.map((subpath) => ({ ...subpath, closed: !subpath.closed })),
+    })],
+    ['subpath point order', (node: PathNode): PathNode => ({
+      ...node,
+      subpaths: node.subpaths?.map((subpath) => ({ ...subpath, points: [...subpath.points].reverse() })),
+    })],
+    ['missing contour', (node: PathNode): PathNode => ({ ...node, subpaths: [] })],
+  ])('rejects stale topology after %s changes', (_label, mutate) => {
+    const original = makePathNode();
+    const rig = addSkinBinding(makeRig(), original);
+    const prepared = preparePathSkinning(rig, original).prepared!;
+    const stale = mutate(original);
+    const frame = evaluatePreparedPathSkinningIntoBuffer(
+      prepared,
+      stale,
+      evaluateRigFk(rig, {}),
+      new Map([[stale.id, stale]]),
+      createPathSkinningScratchBuffer(),
+    );
+    expect(frame.valid).toBe(false);
+    expect(frame.diagnostics[0].code).toBe('PATH_TOPOLOGY_MISMATCH');
+  });
+
+  it('reuses the same prepared bind data against transient node revisions and accepts shared hierarchy matrices', () => {
+    const original = makePathNode();
+    const rig = addSkinBinding(makeRig(), original);
+    const prepared = preparePathSkinning(rig, original).prepared!;
+    const changed = { ...original, rotation: 17, points: original.points.map((point) => ({ ...point, x: point.x + 1 })) };
+    const nodeById = new Map([[changed.id, changed]]);
+    const posed = evaluateRigFk(rig, {});
+    const automaticScratch = createPathSkinningScratchBuffer();
+    const automaticFrame = evaluatePreparedPathSkinningIntoBuffer(prepared, changed, posed, nodeById, automaticScratch);
+    const worldMatrix = computeNodeWorldMatrix(changed, nodeById);
+    const inverseWorldMatrix = invertMatrix(worldMatrix)!;
+    const sharedScratch = createPathSkinningScratchBuffer();
+    const sharedFrame = evaluatePreparedPathSkinningIntoBuffer(
+      prepared,
+      changed,
+      posed,
+      nodeById,
+      sharedScratch,
+      { worldMatrix, inverseWorldMatrix },
+    );
+    expect(automaticFrame.valid).toBe(true);
+    expect(sharedFrame.valid).toBe(true);
+    expect(sharedFrame.deformedPointCount).toBe(4);
+    expect(sharedScratch.coordinates).toEqual(automaticScratch.coordinates);
+  });
+
+  it('reuses the subpath validation marker buffer across frames', () => {
+    const original = makePathNode();
+    const rig = addSkinBinding(makeRig(), original);
+    const prepared = preparePathSkinning(rig, original).prepared!;
+    const scratch = createPathSkinningScratchBuffer();
+    const seen = scratch.subpathSeen;
+    const nodeById = new Map([[original.id, original]]);
+    const posed = evaluateRigFk(rig, {});
+    expect(evaluatePreparedPathSkinningIntoBuffer(prepared, original, posed, nodeById, scratch).valid).toBe(true);
+    expect(evaluatePreparedPathSkinningIntoBuffer(prepared, original, posed, nodeById, scratch).valid).toBe(true);
+    expect(scratch.subpathSeen).toBe(seen);
+  });
+
+  it('grows and reuses the contour marker buffer for paths with more than four subpaths', () => {
+    const base = makePathNode();
+    const additional = Array.from({ length: 6 }, (_, contourIndex) => ({
+      closed: contourIndex % 2 === 0,
+      points: [
+        { id: 'extra-' + contourIndex + '-a', x: contourIndex, y: 1, pointType: 'corner' as const },
+        { id: 'extra-' + contourIndex + '-b', x: contourIndex + 1, y: 2, pointType: 'corner' as const },
+      ],
+    }));
+    const original = makePathNode({ subpaths: [...base.subpaths!, ...additional] });
+    const rig = addSkinBinding(makeRig(), original);
+    const prepared = preparePathSkinning(rig, original).prepared!;
+    const scratch = createPathSkinningScratchBuffer();
+    const nodeById = new Map([[original.id, original]]);
+    const posed = evaluateRigFk(rig, {});
+    const initialSeen = scratch.subpathSeen;
+
+    const first = evaluatePreparedPathSkinningIntoBuffer(prepared, original, posed, nodeById, scratch);
+    expect(first.valid).toBe(true);
+    expect(scratch.capacitySubpaths).toBeGreaterThanOrEqual(7);
+    const grownSeen = scratch.subpathSeen;
+    const second = evaluatePreparedPathSkinningIntoBuffer(prepared, original, posed, nodeById, scratch);
+    expect(second.valid).toBe(true);
+    expect(scratch.subpathSeen).toBe(grownSeen);
+    expect(grownSeen).not.toBe(initialSeen);
+  });
+
+  it('rejects duplicated compound contours even when the contour count is unchanged', () => {
+    const base = makePathNode();
+    const original = makePathNode({
+      subpaths: [
+        ...base.subpaths!,
+        { closed: true, points: [
+          { id: 'second-contour-a', x: 1, y: 1, pointType: 'corner' },
+          { id: 'second-contour-b', x: 2, y: 2, pointType: 'corner' },
+        ] },
+      ],
+    });
+    const rig = addSkinBinding(makeRig(), original);
+    const prepared = preparePathSkinning(rig, original).prepared!;
+    const stale: PathNode = {
+      ...original,
+      subpaths: [original.subpaths![0], { ...original.subpaths![0], points: [...original.subpaths![0].points] }],
+    };
+    const frame = evaluatePreparedPathSkinningIntoBuffer(
+      prepared,
+      stale,
+      evaluateRigFk(rig, {}),
+      new Map([[stale.id, stale]]),
+      createPathSkinningScratchBuffer(),
+    );
+    expect(frame.valid).toBe(false);
+    expect(frame.diagnostics[0].code).toBe('PATH_TOPOLOGY_MISMATCH');
+  });
+
 });
+
