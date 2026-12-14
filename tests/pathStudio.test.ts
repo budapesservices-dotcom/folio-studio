@@ -140,6 +140,69 @@ describe('FOLIO Path Studio — Pillar 1: Motion Path Engine', () => {
     expect(midParam!.x).toBeCloseTo(400, 1);
   });
 
+
+  it('keeps closed Motion Path seams continuous through Constant Speed, Auto Orient, Loop, and mismatched Shape Keyframes', () => {
+    const pointsA: VectorAnchorPoint[] = [
+      { id: 'closed-a0', x: 100, y: 0, handleIn: { x: 70, y: 10 }, handleOut: { x: 130, y: -10 }, pointType: 'smooth' },
+      { id: 'closed-a1', x: 220, y: 100, handleIn: { x: 220, y: 70 }, handleOut: { x: 250, y: 130 }, pointType: 'smooth' },
+      { id: 'closed-a2', x: 100, y: 200, handleIn: { x: 130, y: 210 }, handleOut: { x: 70, y: 210 }, pointType: 'smooth' },
+    ];
+    const pointsB: VectorAnchorPoint[] = [
+      { id: 'closed-b0', x: 110, y: 10, handleIn: { x: 80, y: 20 }, handleOut: { x: 140, y: 0 }, pointType: 'smooth' },
+      { id: 'closed-b1', x: 240, y: 90, handleIn: { x: 215, y: 70 }, handleOut: { x: 275, y: 120 }, pointType: 'smooth' },
+      { id: 'closed-b2', x: 180, y: 220, handleIn: { x: 200, y: 180 }, handleOut: { x: 150, y: 250 }, pointType: 'smooth' },
+      { id: 'closed-b3', x: 60, y: 180, handleIn: { x: 90, y: 220 }, handleOut: { x: 30, y: 140 }, pointType: 'smooth' },
+    ];
+    const binding: MotionPathBinding = {
+      id: 'closed-morphing-motion-path',
+      targetNodeId: 'closed-mover',
+      points: pointsA,
+      pathKeyframes: [
+        { id: 'closed-shape-a', timeMs: 0, points: pointsA, easing: 'linear' },
+        { id: 'closed-shape-b', timeMs: 1000, points: pointsB, easing: 'ease-in-out' },
+      ],
+      closed: true,
+      autoOrient: true,
+      orientOffsetDeg: 17,
+      reverse: false,
+      startPct: 0,
+      endPct: 100,
+      offsetPx: 12,
+      constantSpeed: true,
+      loopMode: 'loop',
+    };
+
+    const timed = evaluateMotionPathBindingAtTime(binding, 500, evaluateEasing);
+    expect(timed.closed).toBe(true);
+    expect(timed.points).toHaveLength(4);
+
+    const table = buildPathArcLengthTable(timed.points, true);
+    expect(table.segments).toHaveLength(4);
+    expect(table.totalLength).toBeGreaterThan(0);
+    expect(table.segments[table.segments.length - 1].p3x).toBeCloseTo(timed.points[0].x, 4);
+    expect(table.segments[table.segments.length - 1].p3y).toBeCloseTo(timed.points[0].y, 4);
+
+    const seamStart = evaluateMotionPathAtProgress({ ...timed, loopMode: 'none' }, 0);
+    const seamEnd = evaluateMotionPathAtProgress({ ...timed, loopMode: 'none' }, 100);
+    expect(seamStart).not.toBeNull();
+    expect(seamEnd).not.toBeNull();
+    expect(seamEnd!.x).toBeCloseTo(seamStart!.x, 2);
+    expect(seamEnd!.y).toBeCloseTo(seamStart!.y, 2);
+    expect(seamEnd!.tangentAngleDeg).toBeCloseTo(seamStart!.tangentAngleDeg, 1);
+
+    const wrapped = evaluateMotionPathAtProgress(timed, 150);
+    const halfway = evaluateMotionPathAtProgress({ ...timed, loopMode: 'none' }, 50);
+    expect(wrapped).not.toBeNull();
+    expect(halfway).not.toBeNull();
+    expect(wrapped!.x).toBeCloseTo(halfway!.x, 2);
+    expect(wrapped!.y).toBeCloseTo(halfway!.y, 2);
+    expect(wrapped!.tangentAngleDeg).toBeCloseTo(halfway!.tangentAngleDeg, 1);
+
+    const justAfterSeam = evaluateMotionPathAtProgress(timed, 100.01);
+    expect(justAfterSeam).not.toBeNull();
+    expect(Math.hypot(justAfterSeam!.x - seamStart!.x, justAfterSeam!.y - seamStart!.y)).toBeLessThan(1);
+  });
+
   it('supports Auto Orient, orientOffsetDeg, Reverse, Start/End range, perpendicular Offset, and Loop / Ping-Pong', () => {
     const binding: MotionPathBinding = {
       id: 'mp-opts',
