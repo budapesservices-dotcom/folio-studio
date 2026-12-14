@@ -819,12 +819,12 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     dom.api.step(100);
     expect(heroContour?.getAttribute('stroke-dasharray')).toBe('75 104');
     expect(heroContour?.getAttribute('stroke-dashoffset')).toBe('0');
-    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('10 25 65');
+    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('10 25 65 4');
     expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('0');
 
     dom.api.step(100);
     expect(heroContour?.getAttribute('stroke-dasharray')).toBe('50 104');
-    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('20 50 30');
+    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('20 50 30 4');
     expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('0');
     expect(compoundContours[0]?.getAttribute('stroke-dasharray')).toBe('8 4');
     expect(compoundContours[1]?.getAttribute('stroke-dasharray')).toBe('50 204');
