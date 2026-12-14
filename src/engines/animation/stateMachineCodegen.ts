@@ -37,6 +37,7 @@ import {
   emitDomMaskSyncHelperLines,
 } from '../prototype/codegenHelpers';
 import { easingToCubicBezier } from './easing';
+import { compileMorphTrack, type CompiledMorphTrack } from './codegen';
 import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
@@ -57,6 +58,7 @@ export const STATE_MACHINE_DOM_TRACK_PROPERTIES: readonly AnimationTrack['proper
   'fill',
   'stroke',
   'strokeWidth',
+  'pathMorph',
   'motionPathProgress',
   'motionPathStart',
   'motionPathEnd',
@@ -119,6 +121,7 @@ export interface CompiledStateMachineClip {
   readonly loop: boolean;
   readonly tracks: readonly CompiledStateMachineTrack[];
   readonly motionPaths?: readonly CompiledStateMachineMotionPath[];
+  readonly morphTracks?: readonly CompiledMorphTrack[];
   readonly boneTracks?: readonly CompiledBoneTrack[];
 }
 
@@ -163,6 +166,7 @@ export interface CompiledStateMachineBaseNode {
   readonly grayscale?: number;
   readonly isText?: boolean;
   readonly isPath?: boolean;
+  readonly isMorphCapable?: boolean;
 }
 
 export interface CompiledStateMachineParameter {
@@ -490,6 +494,7 @@ function compileSingleMachinePayload(args: {
     const clip = clipMap.get(clipId);
     if (!clip) continue;
     const compiledTracks: CompiledStateMachineTrack[] = [];
+    const compiledMorphTracks: CompiledMorphTrack[] = [];
     const compiledMotionPaths: CompiledStateMachineMotionPath[] = [];
     for (const binding of clip.motionPaths ?? []) {
       if (binding.points.length < 2) {
@@ -591,6 +596,37 @@ function compileSingleMachinePayload(args: {
         });
         continue;
       }
+      if (track.property === 'pathMorph') {
+        if (!(designNode.type === 'path' || designNode.type === 'rect' || designNode.type === 'frame' || designNode.type === 'ellipse')) {
+          trackDiagnostics.push({
+            severity: 'warning',
+            code: 'unsupported-property',
+            clipId: clip.id,
+            trackId: track.id,
+            targetNodeId: track.targetNodeId,
+            property: track.property,
+            message: 'State Machine Path Morph tracks require path, rect, frame, or ellipse geometry; this ' + designNode.type + ' target is omitted from runtime playback.',
+          });
+          continue;
+        }
+        const morphTrack = compileMorphTrack(clip.id, { ...track, targetNodeId: emittedNodeId }, clip.durationMs);
+        if (!morphTrack) {
+          trackDiagnostics.push({
+            severity: 'warning',
+            code: 'unsupported-property',
+            clipId: clip.id,
+            trackId: track.id,
+            targetNodeId: track.targetNodeId,
+            property: track.property,
+            message: 'State Machine Path Morph track "' + track.id + '" has invalid or incompatible geometry snapshots; this track is omitted from runtime playback.',
+          });
+          continue;
+        }
+        if (!baseNodes[emittedNodeId]) baseNodes[emittedNodeId] = extractBaseNodeInfo(designNode);
+        baseNodes[emittedNodeId] = { ...baseNodes[emittedNodeId], isMorphCapable: true };
+        compiledMorphTracks.push({ ...morphTrack, nodeId: emittedNodeId });
+        continue;
+      }
       const isTrimTrack = track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'trimOffset';
       if (isTrimTrack && !(designNode.type === 'path' || designNode.type === 'rect' || designNode.type === 'frame' || designNode.type === 'ellipse')) {
         trackDiagnostics.push({
@@ -648,6 +684,7 @@ function compileSingleMachinePayload(args: {
       loop: Boolean(clip.loop),
       tracks: compiledTracks,
       ...(compiledMotionPaths.length > 0 ? { motionPaths: compiledMotionPaths } : {}),
+      ...(compiledMorphTracks.length > 0 ? { morphTracks: compiledMorphTracks } : {}),
       ...(compiledBoneTracks.length > 0 ? { boneTracks: compiledBoneTracks } : {}),
     };
   }
