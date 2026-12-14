@@ -369,7 +369,7 @@ describe("State Machine Path Morph browser runtime", () => {
 ${markup}
 </div>
 <script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
-<script>${runtime}</script>
+<script>${mediaProbeRuntime}</script>
 </body></html>`;
     const browser = await launchChromiumHtml(html, {
       chromiumBin: chromium,
@@ -597,6 +597,30 @@ ${markup}
 
   it.skipIf(!chromium)("preserves three incompatible weighted Morph layers and cleans every generated path, clip, Trim, and media clone", async () => {
     const runtime = buildMorphBrowserFixture(0.35, 3);
+    const mediaProbeRuntime = runtime
+      .replace(
+        'var baseTargets = el.querySelectorAll("[clip-path]");',
+        'var baseTargets = el.querySelectorAll("[clip-path]"); el.__folioSmMorphMediaProbe = { targetCount: baseTargets.length, candidates: [] };',
+      )
+      .replace(
+        "var target = baseTargets[ti];",
+        'var target = baseTargets[ti]; var probe = { tag: target && target.tagName, id: target && target.id, clipPath: target && target.getAttribute("clip-path"), stackClone: target && target.getAttribute("data-folio-sm-morph-stack-clone"), morphPath: target && target.getAttribute("data-folio-morph-path"), fadePath: target && target.getAttribute("data-folio-morph-fade") }; el.__folioSmMorphMediaProbe.candidates.push(probe);',
+      )
+      .replace(
+        'if (!target || target.getAttribute("data-folio-sm-morph-stack-clone") != null || target.getAttribute("data-folio-morph-path") != null || target.getAttribute("data-folio-morph-fade") != null) continue;',
+        'if (!target || target.getAttribute("data-folio-sm-morph-stack-clone") != null || target.getAttribute("data-folio-morph-path") != null || target.getAttribute("data-folio-morph-fade") != null) { probe.skip = "generated-or-missing"; continue; }',
+      )
+      .replace(
+        'if (!refMatch || !clipMap[refMatch[1]]) continue;',
+        'if (!refMatch || !clipMap[refMatch[1]]) { probe.skip = "clip-map-miss"; probe.ref = ref; probe.mapKeys = Object.keys(clipMap); continue; } probe.matched = true; probe.mapCloneCount = clipMap[refMatch[1]].clones.length;',
+      )
+      .replace(
+        "mediaState.clones.push(mediaClone);",
+        "mediaState.clones.push(mediaClone); probe.cloneCount = mediaState.clones.length;",
+      );
+    if (mediaProbeRuntime === runtime || !mediaProbeRuntime.includes("__folioSmMorphMediaProbe")) {
+      throw new Error("Morph media probe could not instrument the generated runtime.");
+    }
     const html = `<!doctype html>
 <html><head><meta charset="utf-8"></head><body>
 <div data-folio-id="sm-browser-morph-target">
@@ -631,6 +655,7 @@ ${markup}
           trimCloneCount: root.querySelectorAll("[data-folio-morph-fade-trim]").length,
           mediaCount: mediaLayers.length,
           mediaOpacityTotal: mediaLayers.reduce((sum, item) => sum + Number(item.style.opacity || 1), 0),
+          mediaProbe: root.__folioSmMorphMediaProbe ?? null,
           mediaCandidates: [...root.querySelectorAll("[clip-path]")].map((item) => {
             const clipPath = item.getAttribute("clip-path") || "";
             const clipMatch = clipPath.match(/url\\(#([^)]*)\\)/);
