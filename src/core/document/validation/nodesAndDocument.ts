@@ -30,6 +30,7 @@ import {
   validatedFrozenNodes,
 } from './primitives';
 import { isRigList } from './rig';
+import { validateRigPathSkinBindingsAgainstNodes } from '../pathSkinning';
 
 const TEXT_VERTICAL_ALIGN_VALUES = new Set(['top', 'middle', 'bottom']);
 const TEXT_TRANSFORM_VALUES = new Set(['none', 'uppercase', 'lowercase', 'capitalize']);
@@ -450,7 +451,21 @@ export function isDocument(value: unknown): value is FolioDocument {
     ids.add(id);
   }
   if (!isValidLayerHierarchy(nodes)) return false;
-  if (value.rigs !== undefined && !isRigList(value.rigs)) return false;
+  if (value.rigs !== undefined) {
+    if (!isRigList(value.rigs)) return false;
+    const rigidTargets = new Set<string>();
+    const skinTargets = new Set<string>();
+    for (const rig of value.rigs) {
+      for (const binding of rig.bindings) rigidTargets.add(binding.targetNodeId);
+    }
+    for (const rig of value.rigs) {
+      if (!validateRigPathSkinBindingsAgainstNodes(rig, nodes).valid) return false;
+      for (const binding of rig.pathSkinBindings ?? []) {
+        if (skinTargets.has(binding.targetNodeId) || rigidTargets.has(binding.targetNodeId)) return false;
+        skinTargets.add(binding.targetNodeId);
+      }
+    }
+  }
   if (deeplyFrozenObjects.has(value as object)) {
     validatedFrozenDocuments.add(value as object);
   }

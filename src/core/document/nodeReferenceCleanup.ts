@@ -1,4 +1,5 @@
 import type { AnimationClip, CodeModuleRecord, FolioDocument, FolioProject, LogicGraph } from './types';
+import { reconcileRigPathSkinBindings } from './pathSkinning';
 
 export interface DocumentRigCleanupResult {
   readonly document: FolioDocument;
@@ -28,12 +29,17 @@ export function cleanupDocumentDanglingRigBindings(
 
   const nextRigs = rigs.map((rig) => {
     const filteredBindings = rig.bindings.filter((binding) => nodeIdSet.has(binding.targetNodeId));
-    const delta = rig.bindings.length - filteredBindings.length;
-    if (delta === 0) return rig;
-    removedBindingCount += delta;
+    const removedRigidBindingCount = rig.bindings.length - filteredBindings.length;
+    const baseRig = removedRigidBindingCount > 0
+      ? { ...rig, bindings: filteredBindings }
+      : rig;
+    const reconciledSkin = reconcileRigPathSkinBindings(baseRig, document.nodes, nodeIdSet, updatedAt);
+    if (removedRigidBindingCount === 0 && !reconciledSkin.changed) return rig;
+
+    removedBindingCount += removedRigidBindingCount + reconciledSkin.removedBindingCount;
     mutated = true;
     return {
-      ...rig,
+      ...reconciledSkin.rig,
       bindings: filteredBindings,
       updatedAt,
     };
@@ -287,26 +293,10 @@ export function cleanupDeletedNodeReferences(
   let rigsChanged = false;
   const nextPages = project.pages.map((page) => {
     if (page.id !== pageId || !page.document.rigs || page.document.rigs.length === 0) return page;
-    let pageRigsMutated = false;
-    const nextRigs = page.document.rigs.map((rig) => {
-      const filteredBindings = rig.bindings.filter((b) => !removedNodeIds.has(b.targetNodeId));
-      if (filteredBindings.length === rig.bindings.length) return rig;
-      pageRigsMutated = true;
-      return {
-        ...rig,
-        bindings: filteredBindings,
-        updatedAt: now,
-      };
-    });
-    if (!pageRigsMutated) return page;
+    const cleanedDocument = cleanupDocumentDanglingRigBindings(page.document, undefined, now).document;
+    if (cleanedDocument === page.document) return page;
     rigsChanged = true;
-    return {
-      ...page,
-      document: {
-        ...page.document,
-        rigs: nextRigs,
-      },
-    };
+    return { ...page, document: cleanedDocument };
   });
 
   if (!logicChanged && !animationsChanged && !codeModulesChanged && !rigsChanged) {

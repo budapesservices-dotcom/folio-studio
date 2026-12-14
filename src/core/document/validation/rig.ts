@@ -1,5 +1,6 @@
 import type { RigDefinition } from '../types';
 import { isFiniteNumber, isOptionalFiniteNumber, isRecord, isString } from './primitives';
+import { MAX_PATH_SKIN_INFLUENCES, PATH_SKIN_TOPOLOGY_SIGNATURE_PREFIX } from '../pathSkinning';
 
 const VALID_BONE_JOINT_TYPES = new Set(['fixed', 'hinge', 'slider', 'free']);
 const VALID_BONE_BINDING_KINDS = new Set(['rigid']);
@@ -100,6 +101,49 @@ function isBoneBinding(value: unknown, boneIds: ReadonlySet<string>): boolean {
   return true;
 }
 
+export function isBonePathSkinBinding(value: unknown, boneIds: ReadonlySet<string>): boolean {
+  if (!isRecord(value)) return false;
+  if (!isString(value.id) || !value.id.trim()) return false;
+  if (!isString(value.targetNodeId) || !value.targetNodeId.trim()) return false;
+  if (
+    !isString(value.topologySignature) ||
+    !value.topologySignature.startsWith(PATH_SKIN_TOPOLOGY_SIGNATURE_PREFIX)
+  ) return false;
+  if (!Array.isArray(value.pointWeights) || value.pointWeights.length === 0) return false;
+
+  const pointIds = new Set<string>();
+  for (const pointWeight of value.pointWeights) {
+    if (
+      !isRecord(pointWeight) ||
+      !isString(pointWeight.pointId) ||
+      !pointWeight.pointId.trim() ||
+      !Array.isArray(pointWeight.influences) ||
+      pointWeight.influences.length === 0 ||
+      pointWeight.influences.length > MAX_PATH_SKIN_INFLUENCES
+    ) return false;
+    if (pointIds.has(pointWeight.pointId)) return false;
+    pointIds.add(pointWeight.pointId);
+
+    const influenceBoneIds = new Set<string>();
+    let totalWeight = 0;
+    for (const influence of pointWeight.influences) {
+      if (
+        !isRecord(influence) ||
+        !isString(influence.boneId) ||
+        !boneIds.has(influence.boneId) ||
+        influenceBoneIds.has(influence.boneId) ||
+        !isFiniteNumber(influence.weight) ||
+        influence.weight <= 0 ||
+        influence.weight > 1
+      ) return false;
+      influenceBoneIds.add(influence.boneId);
+      totalWeight += influence.weight;
+    }
+    if (!Number.isFinite(totalWeight) || Math.abs(totalWeight - 1) > 1e-3) return false;
+  }
+  return true;
+}
+
 export function isRigDefinition(value: unknown): value is RigDefinition {
   if (!isRecord(value)) return false;
   if (!isString(value.id) || value.id.trim().length === 0) return false;
@@ -153,6 +197,19 @@ export function isRigDefinition(value: unknown): value is RigDefinition {
     const bId = (binding as { id: string }).id;
     if (bindingIds.has(bId)) return false;
     bindingIds.add(bId);
+  }
+
+  if (value.pathSkinBindings !== undefined) {
+    if (!Array.isArray(value.pathSkinBindings)) return false;
+    const skinTargets = new Set<string>();
+    for (const binding of value.pathSkinBindings) {
+      if (!isBonePathSkinBinding(binding, boneIds)) return false;
+      const typedBinding = binding as { id: string; targetNodeId: string };
+      if (bindingIds.has(typedBinding.id) || skinTargets.has(typedBinding.targetNodeId)) return false;
+      if (value.bindings.some((rigid) => rigid.targetNodeId === typedBinding.targetNodeId)) return false;
+      bindingIds.add(typedBinding.id);
+      skinTargets.add(typedBinding.targetNodeId);
+    }
   }
 
   return true;

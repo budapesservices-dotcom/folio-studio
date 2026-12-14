@@ -125,6 +125,32 @@ export interface BoneBinding {
   bindHeight?: number;
 }
 
+/** A single bone influence for a stable PathNode anchor point. */
+export interface BonePathSkinInfluence {
+  boneId: string;
+  /** Normalized influence weight; all influences for one point sum to 1. */
+  weight: number;
+}
+
+/** Normalized bone influences keyed by a permanent VectorAnchorPoint.id. */
+export interface BonePathPointWeights {
+  pointId: string;
+  influences: BonePathSkinInfluence[];
+}
+
+/**
+ * Separate vector-path skin binding. Rigid BoneBinding remains an object transform
+ * and is intentionally not overloaded with per-point geometry deformation.
+ */
+export interface BonePathSkinBinding {
+  id: string;
+  targetNodeId: string;
+  /** Versioned PathNode topology signature captured when the binding was authored. */
+  topologySignature: string;
+  /** A partial list is allowed; unweighted points remain at their authored positions. */
+  pointWeights: BonePathPointWeights[];
+}
+
 export interface RigDefinition {
   /** Permanent stable rig ID. */
   id: string;
@@ -134,6 +160,8 @@ export interface RigDefinition {
   rootAnchor: RigRootAnchorConfig;
   bones: RigBone[];
   bindings: BoneBinding[];
+  /** Optional stable PathNode anchor skin bindings; absent on existing .flop files. */
+  pathSkinBindings?: BonePathSkinBinding[];
   createdAt?: string;
   updatedAt?: string;
 }

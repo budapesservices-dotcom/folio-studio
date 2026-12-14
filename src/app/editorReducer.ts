@@ -353,7 +353,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         nodes = document.nodes.flatMap((node) => (node.id === action.nodeId ? action.nodes : [node]));
       }
 
-      const updatedProject = updateActiveDocument(state.project, { ...document, nodes });
+      const cleanedDocument = cleanupDocumentDanglingRigBindings({ ...document, nodes }).document;
+      const updatedProject = updateActiveDocument(state.project, cleanedDocument);
       const cleanedProject = targetRemoved
         ? cleanupDeletedNodeReferences(updatedProject, new Set([action.nodeId]), state.project.activePageId).project
         : updatedProject;
@@ -392,7 +393,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const actuallyRemovedIds = new Set(
         document.nodes.filter((node) => !finalIds.has(node.id)).map((node) => node.id),
       );
-      const updatedProject = updateActiveDocument(state.project, { ...document, nodes });
+      const cleanedDocument = cleanupDocumentDanglingRigBindings({ ...document, nodes }).document;
+      const updatedProject = updateActiveDocument(state.project, cleanedDocument);
       const cleanedProject = actuallyRemovedIds.size > 0
         ? cleanupDeletedNodeReferences(updatedProject, actuallyRemovedIds, state.project.activePageId).project
         : updatedProject;
@@ -411,7 +413,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         ...document,
         nodes: document.nodes.map((node) => (node.id === action.node.id ? action.node : node)),
       };
-      const nextProject = touch(updateActiveDocument(state.project, nextDocument));
+      const cleanedDocument = cleanupDocumentDanglingRigBindings(nextDocument).document;
+      const nextProject = touch(updateActiveDocument(state.project, cleanedDocument));
       const past = pushDeltaToPast(state, nextProject, action.coalesceKey);
       const nextHistoryGroup =
         action.coalesceKey && past.length > 0 && past[past.length - 1].coalesceKey === action.coalesceKey
@@ -466,7 +469,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         ...document,
         nodes: document.nodes.map((node) => (node.id === action.node.id ? action.node : node)),
       };
-      return withSnapshot(state, touch(updateActiveDocument(state.project, nextDocument)));
+      const cleanedDocument = cleanupDocumentDanglingRigBindings(nextDocument).document;
+      return withSnapshot(state, touch(updateActiveDocument(state.project, cleanedDocument)));
     }
 
     case 'transform-nodes': {
@@ -480,9 +484,10 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         return replacement;
       });
       if (!changed) return state;
+      const cleanedDocument = cleanupDocumentDanglingRigBindings({ ...document, nodes }).document;
       return withSnapshot(
         state,
-        touch(updateActiveDocument(state.project, { ...document, nodes })),
+        touch(updateActiveDocument(state.project, cleanedDocument)),
       );
     }
 

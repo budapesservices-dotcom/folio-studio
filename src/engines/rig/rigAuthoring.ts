@@ -33,6 +33,7 @@ import {
   evaluateRigFk,
 } from './fkEvaluator';
 import { DEFAULT_MAX_STRETCH, DEFAULT_MIN_STRETCH, validateRigHierarchy } from './preparedRig';
+import { removeBonesFromPathSkinBindings } from '../../core/document/pathSkinning';
 
 export const MIN_BONE_LENGTH_PX = 4;
 export const DEFAULT_BONE_LENGTH_PX = 80;
@@ -787,6 +788,7 @@ export function deleteBoneSafely(
     return bone;
   });
 
+  const cleanedPathSkinBindings = removeBonesFromPathSkinBindings(rig.pathSkinBindings, deletedSet);
   const nextRig: RigDefinition = {
     ...rig,
     rootBoneId: nextRootBoneId,
@@ -795,6 +797,11 @@ export function deleteBoneSafely(
     bindings: rig.bindings.filter((binding) => !deletedSet.has(binding.boneId)),
     updatedAt: now,
   };
+  if (cleanedPathSkinBindings.bindings && cleanedPathSkinBindings.bindings.length > 0) {
+    nextRig.pathSkinBindings = cleanedPathSkinBindings.bindings;
+  } else {
+    delete nextRig.pathSkinBindings;
+  }
 
   return {
     deleteRig: false,

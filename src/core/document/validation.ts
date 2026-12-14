@@ -72,7 +72,7 @@ export {
   isResponsiveOverrides,
 } from './validation/layoutAndStyle';
 export { isComponentSlotsList, isComponentVariantsList } from './validation/nodesAndDocument';
-export { isRigDefinition, isRigList } from './validation/rig';
+export { isBonePathSkinBinding, isRigDefinition, isRigList } from './validation/rig';
 export {
   isLogicFrame,
   isLogicFramePreset,

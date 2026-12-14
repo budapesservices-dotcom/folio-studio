@@ -108,3 +108,23 @@ export {
   type RigIkStatus,
 } from './ikSolver';
 
+
+export {
+  bindPathPointsToRig,
+  normalizePathSkinInfluences,
+  unbindPathFromRig,
+  type BindPathToRigResult,
+} from './pathSkinAuthoring';
+
+export {
+  createPathSkinTopology,
+  MAX_PATH_SKIN_INFLUENCES,
+  PATH_SKIN_TOPOLOGY_SIGNATURE_PREFIX,
+  reconcileRigPathSkinBindings,
+  removeBonesFromPathSkinBindings,
+  validateRigPathSkinBindingsAgainstNodes,
+  type PathSkinBindingIssue,
+  type PathSkinBindingValidationResult,
+  type PathSkinReconciliationResult,
+  type PathSkinTopology,
+} from '../../core/document/pathSkinning';
