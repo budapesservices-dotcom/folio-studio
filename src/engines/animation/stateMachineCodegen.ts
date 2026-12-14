@@ -167,6 +167,7 @@ export interface CompiledStateMachineBaseNode {
   readonly isText?: boolean;
   readonly isPath?: boolean;
   readonly isMorphCapable?: boolean;
+  readonly morphEvenOdd?: boolean;
 }
 
 export interface CompiledStateMachineParameter {
@@ -372,7 +373,7 @@ function extractBaseNodeInfo(node: DesignNode): CompiledStateMachineBaseNode {
     saturate: getDefaultNodePropertyValue(node, 'saturate') as number,
     grayscale: getDefaultNodePropertyValue(node, 'grayscale') as number,
     ...(isText ? { isText: true } : {}),
-    ...(isPath ? { isPath: true } : {}),
+    ...(isPath ? { isPath: true, morphEvenOdd: node.style.fillRule === 'evenodd' || Boolean(node.subpaths?.length) } : {}),
   };
 }
 
@@ -1354,9 +1355,13 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    path.setAttribute("d", fade.from); state.clone.setAttribute("d", fade.to);`,
     `${indent}    if (path.style) path.style.opacity = String(1 - alpha);`,
     `${indent}    if (state.clone.style) state.clone.style.opacity = String(alpha);`,
-    `${indent}    if (evenOdd) { path.setAttribute("fill-rule", "evenodd"); state.clone.setAttribute("fill-rule", "evenodd"); }`,
+    `${indent}    var original = path.__folioSmMorphOriginal;`,
+    `${indent}    var fromEvenOdd = typeof fade.fromEvenOdd === "boolean" ? fade.fromEvenOdd : evenOdd;`,
+    `${indent}    var toEvenOdd = typeof fade.toEvenOdd === "boolean" ? fade.toEvenOdd : evenOdd;`,
+    `${indent}    if (fromEvenOdd) path.setAttribute("fill-rule", "evenodd"); else if (original.fillRule == null) path.removeAttribute("fill-rule"); else path.setAttribute("fill-rule", original.fillRule);`,
+    `${indent}    if (toEvenOdd) state.clone.setAttribute("fill-rule", "evenodd"); else if (original.fillRule == null) state.clone.removeAttribute("fill-rule"); else state.clone.setAttribute("fill-rule", original.fillRule);`,
     `${indent}  }`,
-    `${indent}  syncSmMorphClipPaths(el, alpha < 0.5 ? fade.from : fade.to, evenOdd);`,
+    `${indent}  syncSmMorphClipPaths(el, alpha < 0.5 ? fade.from : fade.to, alpha < 0.5 ? (typeof fade.fromEvenOdd === "boolean" ? fade.fromEvenOdd : evenOdd) : (typeof fade.toEvenOdd === "boolean" ? fade.toEvenOdd : evenOdd));`,
     `${indent}  syncSmMorphTrimContours(el, alpha < 0.5 ? fade.from : fade.to);`,
     `${indent}  return true;`,
     `${indent}}`,
@@ -1367,7 +1372,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    if (!path.__folioSmMorphOriginal) path.__folioSmMorphOriginal = { d: path.getAttribute("d"), fillRule: path.getAttribute("fill-rule"), styleOpacity: path.style ? path.style.opacity : "" };`,
     `${indent}    removeSmMorphFade(path);`,
     `${indent}    var original = path.__folioSmMorphOriginal; path.setAttribute("d", d);`,
-    `${indent}    if (evenOdd && original.fillRule == null) path.setAttribute("fill-rule", "evenodd");`,
+    `${indent}    if (evenOdd) path.setAttribute("fill-rule", "evenodd");`,
     `${indent}    else if (original.fillRule == null) path.removeAttribute("fill-rule"); else path.setAttribute("fill-rule", original.fillRule);`,
     `${indent}  }`,
     `${indent}  syncSmMorphClipPaths(el, d, evenOdd); syncSmMorphTrimContours(el, d);`,
@@ -1568,6 +1573,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (prop === "scale") return 1;`,
     `${indent}  if (prop === "opacity") return base.opacity;`,
     `${indent}  if (prop === "radius") return base.radius != null ? base.radius : 0;`,
+    `${indent}  if (prop === "pathMorphEvenOdd") return base.morphEvenOdd === true;`,
     `${indent}  if (prop === "fill") return base.fill != null ? base.fill : "transparent";`,
     `${indent}  if (prop === "stroke") return base.stroke != null ? base.stroke : "transparent";`,
     `${indent}  if (prop === "strokeWidth") return base.strokeWidth != null ? base.strokeWidth : 0;`,
