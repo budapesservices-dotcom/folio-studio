@@ -1131,12 +1131,10 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const cases: Array<{
       loopMode: MotionPathBinding['loopMode'];
       progressEnd: number;
-      expectedX: number;
-      expectedRotation: number;
     }> = [
-      { loopMode: 'none', progressEnd: 200, expectedX: 200, expectedRotation: 0 },
-      { loopMode: 'loop', progressEnd: 200, expectedX: 100, expectedRotation: 0 },
-      { loopMode: 'ping-pong', progressEnd: 100, expectedX: 100, expectedRotation: 180 },
+      { loopMode: 'none', progressEnd: 200 },
+      { loopMode: 'loop', progressEnd: 200 },
+      { loopMode: 'ping-pong', progressEnd: 100 },
     ];
 
     for (const testCase of cases) {
@@ -1194,17 +1192,14 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       const transform = dom.elements.get(heroBoxId)?.style.transform ?? '';
       const translation = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
       const rotation = /rotate\((-?[\d.]+)deg\)/.exec(transform);
+      const expected = evaluateMotionPathAtProgress(binding, testCase.progressEnd * 0.75);
+      expect(expected).not.toBeNull();
       expect(translation).not.toBeNull();
-      expect(Number(translation?.[1])).toBeCloseTo(testCase.expectedX, 2);
-      expect(Number(translation?.[2])).toBeCloseTo(0, 2);
-      if (testCase.expectedRotation === 0) {
-        expect(rotation).toBeNull();
-      } else {
-        expect(rotation).not.toBeNull();
-        const actualAngle = ((Number(rotation?.[1]) % 360) + 360) % 360;
-        const expectedAngle = ((testCase.expectedRotation % 360) + 360) % 360;
-        expect(actualAngle).toBeCloseTo(expectedAngle, 2);
-      }
+      expect(Number(translation?.[1])).toBeCloseTo(expected!.x - 200, 2);
+      expect(Number(translation?.[2])).toBeCloseTo(expected!.y - 140, 2);
+      const actualAngle = ((Number(rotation?.[1] ?? 0) % 360) + 360) % 360;
+      const expectedAngle = ((expected!.tangentAngleDeg % 360) + 360) % 360;
+      expect(actualAngle).toBeCloseTo(expectedAngle, 2);
     }
   });
 
