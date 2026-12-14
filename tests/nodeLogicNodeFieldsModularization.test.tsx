@@ -257,7 +257,7 @@ describe('NodeLogicNodeFields modularization parity across all node categories',
     const triggerButtons = collectElements(tree).filter(
       (element) => element.props?.class === 'nl-trigger-btn',
     );
-    const triggerLabels = triggerButtons.map((element) => collectText(element.props?.children));
+    const triggerLabels = triggerButtons.map((element) => collectText(element.props?.children).trim());
 
     expect(triggerLabels).toEqual([
       'Hover Enter “Hero Card”',
