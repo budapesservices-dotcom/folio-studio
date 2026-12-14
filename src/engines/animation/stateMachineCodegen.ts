@@ -1578,7 +1578,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      }`,
     `${indent}    }`,
     `${indent}    ${v} hasTrimPose = p.trimStart !== undefined || p.trimEnd !== undefined || p.trimOffset !== undefined;`,
-    `${indent}    ${v} hasTrimBase = Boolean(base && base.isTrimCapable);`,
+    `${indent}    ${v} hasTrimBase = Boolean(base && base.isTrimCapable && ((base.trimStart != null && base.trimStart !== 0) || (base.trimEnd != null && base.trimEnd !== 100) || (base.trimOffset != null && base.trimOffset !== 0)));`,
     `${indent}    ${v} hasTrimRuntime = Boolean(el.__folioSmTrimActive);`,
     `${indent}    if (hasTrimPose || hasTrimBase || hasTrimRuntime) {`,
     `${indent}      ${v} trimStart = p.trimStart !== undefined ? (additive && base ? (base.trimStart || 0) + p.trimStart : p.trimStart) : (base ? (base.trimStart == null ? 0 : base.trimStart) : 0);`,
