@@ -23,6 +23,8 @@ import {
   createLogicGraph,
   type BuiltInLogicNodeType,
 } from '../src/engines/prototype';
+import { NodeLogicInspector } from '../src/app/workspace/NodeLogicInspector';
+import { getLogicNodeSummary } from '../src/app/workspace/nodeLogic/summaries';
 import { NodeLogicNodeFields } from '../src/app/workspace/NodeLogicNodeFields';
 
 interface MockVNode {
@@ -181,6 +183,93 @@ describe('NodeLogicNodeFields modularization parity across all node categories',
     const testedTypes = Object.keys(BUILT_IN_FIELD_EXPECTATIONS).sort();
     const catalogTypes = [...BUILT_IN_LOGIC_NODE_TYPES].sort();
     expect(testedTypes).toEqual(catalogTypes);
+  });
+
+  it('labels both-phase On Hover as Auto Restore in the compact node summary', () => {
+    const hover = makeNode('event.on-hover', {
+      targetNodeId: 'layer-rect',
+      phase: 'both',
+    });
+    const summary = getLogicNodeSummary(
+      hover,
+      SAMPLE_AST_NODES,
+      SAMPLE_VARS,
+      SAMPLE_THEMES,
+    );
+    expect(summary).toBe('Hero Card · Auto Restore');
+
+    const enter = getLogicNodeSummary(
+      { ...hover, data: { ...hover.data, phase: 'enter' } },
+      SAMPLE_AST_NODES,
+      SAMPLE_VARS,
+      SAMPLE_THEMES,
+    );
+    const leave = getLogicNodeSummary(
+      { ...hover, data: { ...hover.data, phase: 'leave' } },
+      SAMPLE_AST_NODES,
+      SAMPLE_VARS,
+      SAMPLE_THEMES,
+    );
+    expect(enter).toBe('Hero Card · Enter');
+    expect(leave).toBe('Hero Card · Leave');
+  });
+
+  it('offers Enter and Leave simulator triggers for one reversible On Hover node', () => {
+    const hover = makeNode('event.on-hover', {
+      targetNodeId: 'layer-rect',
+      phase: 'both',
+    });
+    const graph: LogicGraph = { ...SAMPLE_GRAPH, nodes: [hover], connections: [] };
+    const triggered: Array<{ targetId: string; eventKind: string }> = [];
+    const tree = NodeLogicInspector({
+      activeTab: 'simulate',
+      graph,
+      selectedNode: hover,
+      selectedFrame: null,
+      selectedConnection: null,
+      frameBakeErrors: [],
+      scopedAstNodes: SAMPLE_AST_NODES,
+      availableVariables: SAMPLE_VARS,
+      components: [],
+      pages: SAMPLE_PAGES,
+      themes: SAMPLE_THEMES,
+      animations: SAMPLE_ANIMATIONS,
+      diagnostics: [],
+      runtimeSnapshot: null,
+      onChangeTab: () => undefined,
+      onUpdateNodeData: () => undefined,
+      onUpdateFrame: () => undefined,
+      onBakeFrame: () => undefined,
+      onUnbakeFrame: () => undefined,
+      onSaveFramePreset: () => undefined,
+      onDeleteFrame: () => undefined,
+      onDeleteNode: () => undefined,
+      onDeleteConnection: () => undefined,
+      onFocusNode: () => undefined,
+      onAddVariable: () => undefined,
+      onUpdateVariable: () => undefined,
+      onDeleteVariable: () => undefined,
+      onUpdateNetworkSettings: () => undefined,
+      onRunMount: () => undefined,
+      onTriggerNodeEvent: (targetId, eventKind) => triggered.push({ targetId, eventKind }),
+      onResetRuntime: () => undefined,
+    });
+    const triggerButtons = collectElements(tree).filter(
+      (element) => element.props?.class === 'nl-trigger-btn',
+    );
+    const triggerLabels = triggerButtons.map((element) => collectText(element.props?.children));
+
+    expect(triggerLabels).toEqual([
+      'Hover Enter “Hero Card”',
+      'Hover Leave “Hero Card” · auto restore',
+    ]);
+    for (const button of triggerButtons) {
+      (button.props?.onClick as (() => void) | undefined)?.();
+    }
+    expect(triggered).toEqual([
+      { targetId: 'layer-rect', eventKind: 'hover-enter' },
+      { targetId: 'layer-rect', eventKind: 'hover-leave' },
+    ]);
   });
 
   it('uses one reversible hover action and ignores legacy phase metadata', () => {
