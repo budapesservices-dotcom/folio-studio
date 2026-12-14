@@ -243,7 +243,9 @@ export function buildShapeTrimOverlaySvgMarkup(
   if (!forceDynamic && (sw <= 0 || !stroke || stroke === 'none')) return [];
   const w = Math.max(1, roundCss(node.width));
   const h = Math.max(1, roundCss(node.height));
-  let dashAttr = '';
+  let dashAttr = node.style.strokeDasharray
+    ? ` stroke-dasharray="${escapeAttr(node.style.strokeDasharray)}"`
+    : '';
   let offsetAttr = '';
   let opacityAttr = '';
   if (hasActiveTrimPath(node.style)) {
