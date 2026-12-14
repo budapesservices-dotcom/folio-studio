@@ -38,6 +38,7 @@ import {
   evaluateMotionPathBindingAtTime,
 } from '../src/core/document/pathStudio';
 import { evaluateEasing } from '../src/engines/animation/easing';
+import { createMorphPresetSnapshot } from '../src/core/document/pathMorph';
 
 interface MockSvgGeometry {
   readonly attributes: Record<string, string>;
@@ -88,7 +89,7 @@ function createMockElement(
     trimContours,
     getAttribute: (name: string) => (name === 'data-folio-id' ? id : null),
     querySelector: (selector: string) => selector === 'svg path' ? trimContours[0] ?? null : null,
-    querySelectorAll: (selector: string) => selector === '[data-folio-trim-contour]' ? trimContours : [],
+    querySelectorAll: (selector: string) => selector === '[data-folio-trim-contour]' || selector === '[data-folio-morph-path]' ? trimContours : [],
   };
 }
 
@@ -581,6 +582,73 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const reactHook = buildReactStateMachineHookSource();
     expect(reactHook).toContain('FolioStateMachineTrackDiagnostic');
     expect(reactHook).toContain('getTrackDiagnostics');
+  });
+
+  it('plays State Machine Path Morph geometry, cross-fades compatible shapes, and restores the base SVG path', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const baseClip = project.animations?.find((clip) => clip.id === 'clip-idle');
+    if (!baseClip) throw new Error('Expected idle clip in State Machine fixture.');
+
+    const square = createMorphPresetSnapshot('square', 200, 120);
+    const triangle = createMorphPresetSnapshot('triangle', 200, 120);
+    const clipWithMorph: AnimationClip = {
+      ...baseClip,
+      tracks: [
+        ...baseClip.tracks,
+        {
+          id: 'tr-sm-path-morph',
+          targetNodeId: heroBoxId,
+          property: 'pathMorph',
+          keyframes: [
+            { id: 'kf-sm-morph-square', timeMs: 0, value: square, easing: 'linear' },
+            { id: 'kf-sm-morph-triangle', timeMs: 1000, value: triangle, easing: 'ease-in-out' },
+          ],
+        },
+      ],
+    };
+    const projectWithMorph: FolioProject = {
+      ...project,
+      animations: project.animations?.map((clip) => clip.id === baseClip.id ? clipWithMorph : clip),
+    };
+
+    const payload = compilePageStateMachinesPayload(projectWithMorph, page);
+    const machine = payload.find((item) => item.scopeKind === 'page');
+    expect(machine).toBeDefined();
+    const compiledClip = machine!.clips[baseClip.id];
+    expect(compiledClip.morphTracks).toHaveLength(1);
+    expect(compiledClip.morphTracks?.[0].nodeId).toBe(heroBoxId);
+    expect(compiledClip.morphTracks?.[0].segments).toHaveLength(1);
+    expect(compiledClip.tracks.map((track) => track.property)).not.toContain('pathMorph');
+    expect(machine!.baseNodes[heroBoxId].isMorphCapable).toBe(true);
+    expect(machine!.trackDiagnostics).toEqual([]);
+
+    const script = buildLivePreviewStateMachineScript(projectWithMorph, page);
+    expect(script).toContain('evalSmMorphTrack');
+    expect(script).toContain('applySmMorphToElement');
+    const runtime = runScriptInMockDom(
+      script!,
+      [heroBoxId],
+      { [heroBoxId]: [100] },
+      { [heroBoxId]: [{ d: 'M 0 0 L 200 0 Z', 'fill-rule': 'nonzero' }] },
+    );
+    const path = runtime.elements.get(heroBoxId)!.trimContours[0];
+    const originalD = 'M 0 0 L 200 0 Z';
+    expect(path.getAttribute('d')).not.toBe(originalD);
+    for (let i = 0; i < 4; i++) runtime.api.step(100);
+    const midMorphD = path.getAttribute('d');
+    expect(midMorphD).toBeTruthy();
+    expect(midMorphD).toContain('C');
+
+    expect(runtime.api.setParameter(pageSmId, 'p-open', true)).toBe(true);
+    runtime.api.step(100);
+    runtime.api.step(100);
+    expect(path.getAttribute('d')).toBe(originalD);
+    expect(path.getAttribute('fill-rule')).toBe('nonzero');
+
+    const reactHook = buildReactStateMachineHookSource();
+    expect(reactHook).toContain('evalSmMorphTrack');
+    expect(reactHook).toContain('morphTracks');
   });
 
   it('applies State Machine drop-shadow channels with base-relative cross-fades and restores the original shadow', () => {
