@@ -473,6 +473,18 @@ function compileSingleMachinePayload(args: {
         });
         continue;
       }
+      if (track.property === 'shadowSpread' && (designNode.type === 'path' || designNode.type === 'text')) {
+        trackDiagnostics.push({
+          severity: 'warning',
+          code: 'unsupported-property',
+          clipId: clip.id,
+          trackId: track.id,
+          targetNodeId: track.targetNodeId,
+          property: track.property,
+          message: 'State Machine DOM runtime cannot apply spread to ' + designNode.type + ' shadows yet; this track is omitted from runtime playback.',
+        });
+        continue;
+      }
       if (!baseNodes[emittedNodeId]) {
         baseNodes[emittedNodeId] = extractBaseNodeInfo(designNode);
       }
