@@ -2610,7 +2610,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}          } else reportSmMorphAdditiveMismatch(m, nid);`,
     `${indent}        } else if (typeof incoming.pathMorph === "string") {`,
     `${indent}          var incomingMorphEvenOdd = incoming.pathMorphEvenOdd === true;`,
-    `${indent}          if (typeof previousMorph === "string" || weight >= 1) {`,
+    `${indent}          if (typeof previousMorph === "string" || (previousMorph && typeof previousMorph === "object" && (previousMorph.__folioMorphCrossFade || previousMorph.__folioMorphLayerStack)) || weight >= 1) {`,
     `${indent}            var blendedMorph = blendSmMorphPathD(previousMorph, incoming.pathMorph, weight);`,
     `${indent}            if (blendedMorph && typeof blendedMorph === "object" && blendedMorph.__folioMorphCrossFade) { blendedMorph.fromEvenOdd = previousMorphEvenOdd; blendedMorph.toEvenOdd = incomingMorphEvenOdd; }`,
     `${indent}            else if (blendedMorph && blendedMorph.__folioMorphLayerStack && blendedMorph.layers && blendedMorph.layers.length) { for (var layerIndex = 0; layerIndex < blendedMorph.layers.length - 1; layerIndex++) blendedMorph.layers[layerIndex].evenOdd = previousMorphEvenOdd; blendedMorph.layers[blendedMorph.layers.length - 1].evenOdd = incomingMorphEvenOdd; }`,
