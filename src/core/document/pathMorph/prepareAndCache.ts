@@ -237,6 +237,7 @@ function prepareSubpathPairs(
     fromClosed: boolean;
     toClosed: boolean;
     collapsed: boolean;
+    sourceSubpathIndex: number | null;
   }> = [];
 
   // Greedy nearest-centroid assignment for shared contour count
@@ -268,6 +269,7 @@ function prepareSubpathPairs(
         fromClosed: fromMeta[bestFrom].closed,
         toClosed: toMeta[bestTo].closed,
         collapsed: false,
+        sourceSubpathIndex: bestFrom,
       });
     }
   }
@@ -280,6 +282,7 @@ function prepareSubpathPairs(
         fromClosed: fm.closed,
         toClosed: fm.closed,
         collapsed: true,
+        sourceSubpathIndex: fm.idx,
       });
     }
   }
@@ -291,12 +294,13 @@ function prepareSubpathPairs(
         fromClosed: tm.closed,
         toClosed: tm.closed,
         collapsed: true,
+        sourceSubpathIndex: null,
       });
     }
   }
 
-  return matchedPairs.map((item) =>
-    prepareSingleContourPair(
+  return matchedPairs.map((item) => ({
+    ...prepareSingleContourPair(
       item.fromPts,
       item.toPts,
       item.collapsed ? 'index' : matchMode,
@@ -306,7 +310,8 @@ function prepareSubpathPairs(
       item.fromClosed,
       item.toClosed,
     ),
-  );
+    sourceSubpathIndex: item.sourceSubpathIndex,
+  }));
 }
 
 /**

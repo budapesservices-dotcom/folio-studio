@@ -116,6 +116,8 @@ export interface MorphCacheStats {
  *   [i*7 + 6] = cornerRadius
  */
 export interface PreparedMorphContourPair {
+  /** Source PathNode subpath index this contour was matched from; null means a newly emerging contour. */
+  sourceSubpathIndex?: number | null;
   pointCount: number;
   closed: boolean;
   cyclicShift: number;
@@ -133,6 +135,8 @@ export interface EvaluatedMorphGeometry {
   points: VectorAnchorPoint[];
   closed: boolean;
   subpaths?: VectorSubpath[];
+  /** Transient source-contour correspondence used to preserve stable PathNode anchor IDs. */
+  subpathSourceIndices?: readonly (number | null)[];
 }
 
 export type MorphTopologyTransition =
