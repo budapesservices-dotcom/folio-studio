@@ -91,6 +91,20 @@ export function buildInlineJsxSvgLines(
           : []),
       ];
       svgLines.push(`${indent}  <path ${fillAttrs.join(' ')} />`);
+    } else if (options?.isMorphTarget && d) {
+      // Keep the canonical shape geometry addressable when a trimmed path is stroke-only.
+      // The visible stroke remains on the separate per-contour paths below.
+      const geometryAttrs = [
+        `d=${escapeTsString(d)}`,
+        'fill="none"',
+        'stroke="none"',
+        'data-folio-morph-path="true"',
+        'data-folio-morph-geometry="true"',
+        ...(options?.forceEvenOdd || node.style.fillRule === 'evenodd' || (node.subpaths && node.subpaths.length > 0)
+          ? ['fillRule="evenodd"']
+          : []),
+      ];
+      svgLines.push(`${indent}  <path ${geometryAttrs.join(' ')} />`);
     }
     if (strokeWidth > 0 && baseStroke !== 'none') {
       const contours = getPathNodeContours(node);
