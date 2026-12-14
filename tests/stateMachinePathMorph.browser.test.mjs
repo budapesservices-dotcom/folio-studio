@@ -631,16 +631,25 @@ ${markup}
           trimCloneCount: root.querySelectorAll("[data-folio-morph-fade-trim]").length,
           mediaCount: mediaLayers.length,
           mediaOpacityTotal: mediaLayers.reduce((sum, item) => sum + Number(item.style.opacity || 1), 0),
-          mediaCandidates: [...root.querySelectorAll("[clip-path]")].map((item) => ({
+          mediaCandidates: [...root.querySelectorAll("[clip-path]")].map((item) => {
+            const clipPath = item.getAttribute("clip-path") || "";
+            const clipMatch = clipPath.match(/url\\(#([^)]*)\\)/);
+            const clipId = clipMatch?.[1] ?? null;
+            const clipEntry = clipId ? root.__folioSmMorphStackClipMap?.[clipId] : null;
+            return {
             tag: item.tagName,
             id: item.id,
-            clipPath: item.getAttribute("clip-path"),
+            clipPath,
+            clipId,
+            clipMapHit: Boolean(clipEntry),
+            clipMapCloneCount: clipEntry?.clones?.length ?? null,
             stackClone: item.getAttribute("data-folio-sm-morph-stack-clone"),
             morphPath: item.getAttribute("data-folio-morph-path"),
             fadePath: item.getAttribute("data-folio-morph-fade"),
             stateCloneCount: item.__folioSmMorphStackState?.clones?.length ?? null,
             cloneParents: item.__folioSmMorphStackState?.clones?.map((clone) => clone?.parentNode?.nodeName ?? null) ?? null,
-          })),
+            };
+          }),
           morphClipMap: root.__folioSmMorphStackClipMap
             ? Object.fromEntries(Object.entries(root.__folioSmMorphStackClipMap).map(([id, item]) => [id, {
                 baseAttached: Boolean(item.base?.parentNode),
