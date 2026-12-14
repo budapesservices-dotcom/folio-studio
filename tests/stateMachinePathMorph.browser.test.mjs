@@ -135,6 +135,103 @@ function buildMorphBrowserFixture(layerWeight, layerCount = 1, blendMode = "over
   if (!runtime) throw new Error("State Machine browser runtime was not generated.");
   return runtime;
 }
+function buildMorph2DBrowserFixture() {
+  const project = createInitialProject("State Machine Morph 2D Blend Browser");
+  const sourcePage = project.pages[0];
+  const page = {
+    ...sourcePage,
+    document: {
+      ...sourcePage.document,
+      nodes: [{
+        ...createRectNode(0),
+        id: "sm-browser-morph-target",
+        name: "Morph Target",
+        x: 80,
+        y: 70,
+        width: 200,
+        height: 120,
+        style: { fill: "#2563EB", stroke: "#1D4ED8", strokeWidth: 3, radius: 0 },
+      }],
+    },
+  };
+  const circle = JSON.parse(createMorphPresetSnapshot("circle", 200, 120));
+  const pairs = [
+    [
+      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("square", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
+      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("triangle", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
+    ],
+    [
+      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("rounded-rect", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
+      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("arrow", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
+    ],
+    [
+      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("star", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
+      JSON.stringify({ ...circle, subpaths: [{ closed: true, points: circle.points }] }),
+    ],
+  ];
+  const createdAt = "2026-12-14T00:00:00.000Z";
+  const animations = pairs.map(([from, to], index) => ({
+    id: `sm-browser-blend-clip-${index}`,
+    name: `Morph Blend ${index + 1}`,
+    pageId: page.id,
+    durationMs: 1000,
+    loop: true,
+    autoplay: false,
+    createdAt,
+    updatedAt: createdAt,
+    tracks: [{
+      id: `sm-browser-blend-track-${index}`,
+      targetNodeId: "sm-browser-morph-target",
+      property: "pathMorph",
+      keyframes: [
+        { id: `sm-browser-blend-from-${index}`, timeMs: 0, value: from, easing: "linear" },
+        { id: `sm-browser-blend-to-${index}`, timeMs: 1000, value: to, easing: "linear" },
+      ],
+    }],
+  }));
+  const machine = {
+    id: "sm-browser-morph-machine",
+    schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+    name: "Morph 2D Blend",
+    pageId: page.id,
+    enabled: true,
+    exitBehavior: "hold-last-pose",
+    createdAt,
+    updatedAt: createdAt,
+    parameters: [
+      { id: "morph-x", name: "Morph X", type: "number", defaultValue: 5, min: 0, max: 10 },
+      { id: "morph-y", name: "Morph Y", type: "number", defaultValue: 5, min: 0, max: 10 },
+    ],
+    states: [{
+      id: "blend",
+      name: "Blend",
+      clipId: null,
+      playbackMode: "loop",
+      speed: 1,
+      blend2D: {
+        parameterXId: "morph-x",
+        parameterYId: "morph-y",
+        entries: [
+          { id: "blend-square", clipId: animations[0].id, x: 0, y: 0 },
+          { id: "blend-rounded", clipId: animations[1].id, x: 10, y: 0 },
+          { id: "blend-star", clipId: animations[2].id, x: 0, y: 10 },
+        ],
+      },
+    }],
+    defaultStateId: "blend",
+    transitions: [],
+  };
+  const blendProject = {
+    ...project,
+    pages: project.pages.map((candidate) => candidate.id === page.id ? page : candidate),
+    animations,
+    stateMachines: [machine],
+  };
+  const runtime = buildLivePreviewStateMachineScript(blendProject, page);
+  if (!runtime) throw new Error("State Machine Morph 2D Blend runtime was not generated.");
+  return runtime;
+}
+
 describe("State Machine Path Morph browser runtime", () => {
   it("emits a dedicated Morph geometry carrier for stroke-only paths with Trim", () => {
     const line = {
@@ -418,6 +515,45 @@ ${markup}
       expect(state.baseClipD).toBe(BASE_D);
       expect(state.fadeClipD).not.toBe(BASE_D);
       expect(state.runtimeErrors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
+
+  it.skipIf(!chromium)("preserves N-way Morph layers produced inside a 2D Blend State", async () => {
+    const runtime = buildMorph2DBrowserFixture();
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<div data-folio-id="sm-browser-morph-target">
+  <svg width="200" height="120" viewBox="0 0 200 120">
+    <path data-folio-morph-path="true" d="${BASE_D}" fill="#2563EB"></path>
+  </svg>
+</div>
+<script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
+<script>${runtime}</script>
+</body></html>`;
+    const browser = await launchChromiumHtml(html, {
+      chromiumBin: chromium,
+      profilePrefix: "folio-sm-morph-blend2d-",
+      commandTimeoutMs: 15000,
+    });
+    try {
+      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      const state = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const base = root.querySelector("[data-folio-morph-path]");
+        const layers = [base, ...root.querySelectorAll("[data-folio-morph-fade]")];
+        return {
+          pathCount: layers.length,
+          paths: layers.map((path) => path.getAttribute("d")),
+          opacityTotal: layers.reduce((sum, path) => sum + Number(path.style.opacity || 1), 0),
+          errors: window.__folioSmErrors,
+        };
+      })()`);
+      expect(state.pathCount).toBe(3);
+      expect(new Set(state.paths).size).toBe(3);
+      expect(state.opacityTotal).toBeCloseTo(1, 2);
+      expect(state.errors).toEqual([]);
     } finally {
       await browser.close();
     }
