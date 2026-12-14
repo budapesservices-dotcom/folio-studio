@@ -11,14 +11,10 @@ import { prepareMorphPair } from './prepareAndCache';
 import {
   decodeAnchors,
   type EvaluatedMorphGeometry,
-  type PathMorphPoint,
   type PathMorphSnapshot,
   type PathMorphSubpath,
 } from './types';
-import {
-  lerpContourBuffersToAnchors,
-  lerpContourBuffersToMorphPoints,
-} from './bufferEvaluation';
+import { lerpContourBuffersToMorphPoints } from './bufferEvaluation';
 import {
   decodeSubpathsFromSnapshot,
   evaluatePreparedMorphPairToGeometry,
