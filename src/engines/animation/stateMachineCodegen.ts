@@ -1364,7 +1364,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  for (var mi = 0; mi < media.length; mi++) {`,
     `${indent}    var mediaNode = media[mi], mediaOriginal = mediaNode && mediaNode.__folioSmMorphStackOriginal;`,
     `${indent}    if (mediaOriginal && mediaNode.style) mediaNode.style.opacity = mediaOriginal.styleOpacity == null ? "" : mediaOriginal.styleOpacity;`,
-    if (mediaNode) { delete mediaNode.__folioSmMorphStackOriginal; delete mediaNode.__folioSmMorphStackState; }
+    `${indent}    if (mediaNode) { delete mediaNode.__folioSmMorphStackOriginal; delete mediaNode.__folioSmMorphStackState; }`,
     `${indent}  }`,
     `${indent}  var clones = el.querySelectorAll("[data-folio-sm-morph-stack-clone]");`,
     `${indent}  for (var ri = clones.length - 1; ri >= 0; ri--) if (clones[ri].parentNode) clones[ri].parentNode.removeChild(clones[ri]);`,
