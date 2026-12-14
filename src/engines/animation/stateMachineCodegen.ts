@@ -1499,7 +1499,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  });`,
     `${indent}  ${v} result${anyT} = Object.create(null);`,
     `${indent}  ${v} bases${anyT} = Object.create(null);`,
-    `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
+    `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","shadowOffsetX","shadowOffsetY","shadowBlur","shadowSpread","shadowOpacity","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
     `${indent}  for (${l} i = 0; i < ordered.length; i++) {`,
     `${indent}    ${v} entry = ordered[i];`,
     `${indent}    ${v} inst = entry.inst;`,
