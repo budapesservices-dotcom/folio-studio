@@ -574,6 +574,20 @@ function compileSingleMachinePayload(args: {
         });
         continue;
       }
+      const isMotionPathControlTrack = track.property === 'motionPathProgress' || track.property === 'motionPathStart' || track.property === 'motionPathEnd' || track.property === 'motionPathOffset';
+      const hasMotionPathBinding = (clip.motionPaths ?? []).some((binding) => binding.targetNodeId === track.targetNodeId && binding.points.length >= 2);
+      if (isMotionPathControlTrack && !hasMotionPathBinding) {
+        trackDiagnostics.push({
+          severity: 'warning',
+          code: 'unsupported-property',
+          clipId: clip.id,
+          trackId: track.id,
+          targetNodeId: track.targetNodeId,
+          property: track.property,
+          message: 'State Machine ' + track.property + ' tracks require a valid Motion Path binding on the same target; this control track is omitted from runtime playback.',
+        });
+        continue;
+      }
       const isTrimTrack = track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'trimOffset';
       if (isTrimTrack && !(designNode.type === 'path' || designNode.type === 'rect' || designNode.type === 'frame' || designNode.type === 'ellipse')) {
         trackDiagnostics.push({
