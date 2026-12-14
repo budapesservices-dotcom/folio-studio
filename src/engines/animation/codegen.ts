@@ -22,7 +22,6 @@ import { evaluateTrackAtTime, sortKeyframes } from './evaluator';
 import { easingToCubicBezier, evaluateEasing, isMultiPointEasing, toCssTimingFunction } from './easing';
 import { sanitizeCssValue } from '../codegen/sanitize';
 import {
-  parsePathMorphSnapshot,
   prepareMorphPair,
 } from '../../core/document/pathMorph';
 import {
@@ -1638,7 +1637,7 @@ export type CompiledMorphEasing =
   | { t: 'cb'; b: readonly [number, number, number, number] }
   | { t: 'lut'; y: number[] };
 
-export export interface CompiledMorphContour {
+export interface CompiledMorphContour {
   n: number;
   closed: boolean;
   /** Interleaved [x, y, hiX, hiY, hoX, hoY] * n (6 numbers per anchor) */
