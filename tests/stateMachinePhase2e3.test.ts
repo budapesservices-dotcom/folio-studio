@@ -1212,7 +1212,10 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       const script = buildLivePreviewStateMachineScript(projectWithMorph, page);
       if (!script) throw new Error('Expected Live Preview State Machine script.');
       const dom = runScriptInMockDom(script, [heroBoxId]);
-      dom.api.step(375);
+      dom.api.step(100);
+      dom.api.step(100);
+      dom.api.step(100);
+      dom.api.step(75);
 
       const snapshot = dom.api.getSnapshots().find((entry) => entry.machineId === pageSmId);
       expect(snapshot?.activeStateId).toBe('st-active');
