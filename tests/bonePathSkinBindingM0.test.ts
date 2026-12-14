@@ -10,8 +10,8 @@ import { getActivePage } from '../src/core/document/project';
 import {
   createPathSkinTopology,
   validateRigPathSkinBindingsAgainstNodes,
-  cleanupDocumentDanglingRigBindings,
 } from '../src/core/document/pathSkinning';
+import { cleanupDocumentDanglingRigBindings } from '../src/core/document/nodeReferenceCleanup';
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import { bindPathPointsToRig } from '../src/engines/rig/pathSkinAuthoring';
 import { deleteBoneSafely } from '../src/engines/rig/rigAuthoring';
