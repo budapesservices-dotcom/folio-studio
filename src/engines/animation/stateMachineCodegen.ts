@@ -1321,7 +1321,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (path.style) path.style.opacity = fade.originalOpacity == null ? "" : fade.originalOpacity;`,
     `${indent}  delete path.__folioSmMorphFade;`,
     `${indent}}`,
-    `${indent}var smMorphCloneSequence = 0,`,
+    `${indent}var smMorphCloneSequence = 0;`,
     `${indent}function restoreSmMorphLayerStackAux(el) {`,
     `${indent}  if (!el || typeof el.querySelectorAll !== "function") return;`,
     `${indent}  var bases = getSmMorphPaths(el);`,
