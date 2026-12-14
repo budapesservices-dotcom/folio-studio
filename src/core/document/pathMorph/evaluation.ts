@@ -156,6 +156,28 @@ export function evaluatePreparedMorphPairToAnchors(
  * Evaluates a cached `PreparedMorphPair` into full geometry including any
  * multi-contour `subpaths` (holes/compound contours).
  */
+function getTargetPointSourceIndices(pair: {
+  readonly fromPoints: readonly PathMorphPoint[];
+  readonly toPoints: readonly PathMorphPoint[];
+  readonly pointCount: number;
+  readonly cyclicShift: number;
+  readonly reversed: boolean;
+}): readonly number[] | undefined {
+  const count = pair.toPoints.length;
+  if (count === 0 || pair.fromPoints.length !== count || pair.pointCount !== count) {
+    return undefined;
+  }
+
+  const shift = ((pair.cyclicShift % count) + count) % count;
+  const sourceIndices = new Array<number>(count);
+  for (let sourceIndex = 0; sourceIndex < count; sourceIndex += 1) {
+    const alignedTargetIndex = (sourceIndex + shift) % count;
+    const targetIndex = pair.reversed ? count - 1 - alignedTargetIndex : alignedTargetIndex;
+    sourceIndices[targetIndex] = sourceIndex;
+  }
+  return sourceIndices;
+}
+
 function evaluatePreparedSubpaths(
   pair: PreparedMorphPair,
   t: number,
@@ -180,6 +202,30 @@ function evaluatePreparedSubpaths(
       ),
     })),
     subpathSourceIndices: pairs.map((spPair) => spPair.sourceSubpathIndex ?? null),
+  };
+}
+
+function getTargetSubpathCorrespondence(
+  pair: PreparedMorphPair,
+): Pick<EvaluatedMorphGeometry, 'subpathSourceIndices' | 'subpathPointSourceIndices'> {
+  const targetCount = pair.toSnapshot.subpaths?.length ?? 0;
+  if (targetCount === 0) return {};
+
+  const sourceIndices: Array<number | null> = new Array(targetCount).fill(null);
+  const pointSourceIndices: Array<readonly number[] | null> = new Array(targetCount).fill(null);
+  for (const spPair of pair.subpathPairs ?? []) {
+    const targetIndex = spPair.targetSubpathIndex;
+    const sourceIndex = spPair.sourceSubpathIndex;
+    if (targetIndex === null || targetIndex === undefined) continue;
+    sourceIndices[targetIndex] = sourceIndex ?? null;
+    if (sourceIndex !== null && sourceIndex !== undefined) {
+      pointSourceIndices[targetIndex] = getTargetPointSourceIndices(spPair) ?? null;
+    }
+  }
+
+  return {
+    subpathSourceIndices: sourceIndices,
+    subpathPointSourceIndices: pointSourceIndices,
   };
 }
 
@@ -209,6 +255,7 @@ export function evaluatePreparedMorphPairToGeometry(
     return {
       points: decodeAnchors(snapshot.points, templateAnchors, idPrefix),
       closed: snapshot.closed,
+      preservePointIds: true,
       ...(subpaths ? {
         subpaths,
         subpathSourceIndices: snapshot.subpaths?.map((_subpath, index) => index),
@@ -216,7 +263,24 @@ export function evaluatePreparedMorphPairToGeometry(
     };
   }
 
-  const safeT = Math.min(1, t);
+  if (t >= 1) {
+    const snapshot = pair.toSnapshot;
+    const subpaths = decodeSubpathsFromSnapshot(snapshot, idPrefix);
+    const pointSourceIndices = getTargetPointSourceIndices({
+      fromPoints: pair.fromSnapshot.points,
+      toPoints: pair.toSnapshot.points,
+      pointCount: pair.pointCount,
+      cyclicShift: pair.cyclicShift,
+      reversed: pair.reversed,
+    });
+    return {
+      points: decodeAnchors(snapshot.points, templateAnchors, idPrefix),
+      closed: snapshot.closed,
+      ...(pointSourceIndices ? { preservePointIds: true, pointSourceIndices } : {}),
+      ...(subpaths ? { subpaths, ...getTargetSubpathCorrespondence(pair) } : {}),
+    };
+  }
+
   const points = lerpContourBuffersToAnchors(
     pair.fromBuf,
     pair.toBuf,
@@ -224,15 +288,16 @@ export function evaluatePreparedMorphPairToGeometry(
     pair.fromTypes,
     pair.toTypes,
     pair.pointCount,
-    safeT,
+    t,
     templateAnchors,
     idPrefix,
   );
-  const subpaths = evaluatePreparedSubpaths(pair, safeT, idPrefix);
+  const subpaths = evaluatePreparedSubpaths(pair, t, idPrefix);
 
   return {
     points,
-    closed: t >= 1 ? pair.toSnapshot.closed : pair.closed,
+    closed: pair.closed,
+    preservePointIds: pair.pointCount === pair.fromSnapshot.points.length,
     ...subpaths,
   };
 }
@@ -256,6 +321,7 @@ export function evaluateMorphSnapshotsToAnchors(
     return {
       points: decodeAnchors(snap.points, templateAnchors, idPrefix),
       closed: snap.closed,
+      preservePointIds: true,
       ...(subpaths ? {
         subpaths,
         subpathSourceIndices: snap.subpaths?.map((_subpath, index) => index),
@@ -269,6 +335,7 @@ export function evaluateMorphSnapshotsToAnchors(
     return {
       points: decodeAnchors(snap.points, templateAnchors, idPrefix),
       closed: snap.closed,
+      preservePointIds: true,
       ...(subpaths ? {
         subpaths,
         subpathSourceIndices: snap.subpaths?.map((_subpath, index) => index),
@@ -365,6 +432,12 @@ export function applyPathMorphSnapshotToNode(node: PathNode, snapshotJson: strin
  *
  * Canonical base geometry in the project document is NEVER mutated.
  */
+function geometryIsMorphResult(
+  geometry: EvaluatedMorphGeometry | string,
+): geometry is EvaluatedMorphGeometry {
+  return typeof geometry !== 'string';
+}
+
 export function applyMorphGeometryToDesignNode(
   node: DesignNode,
   geometry: EvaluatedMorphGeometry | string,
@@ -412,6 +485,7 @@ export function applyMorphGeometryToDesignNode(
     if (geometry.subpaths && geometry.subpaths.length > 0) {
       nextSubpaths = geometry.subpaths;
       const sourceIndices = geometry.subpathSourceIndices;
+      const pointSourceIndices = geometry.subpathPointSourceIndices;
       if (node.type === 'path' && sourceIndices?.length === nextSubpaths.length) {
         nextSubpaths = nextSubpaths.map((subpath, outputIndex) => {
           const sourceIndex = sourceIndices[outputIndex];
@@ -424,12 +498,16 @@ export function applyMorphGeometryToDesignNode(
           ) {
             return subpath;
           }
+          const pointMap = pointSourceIndices?.[outputIndex];
+          if (pointSourceIndices && !pointMap) return subpath;
+          if (pointMap && pointMap.length !== subpath.points.length) return subpath;
           return {
             ...subpath,
-            points: subpath.points.map((point, pointIndex) => ({
-              ...point,
-              id: template.points[pointIndex].id,
-            })),
+            points: subpath.points.map((point, pointIndex) => {
+              const sourcePointIndex = pointMap?.[pointIndex] ?? pointIndex;
+              const sourcePoint = template.points[sourcePointIndex];
+              return sourcePoint ? { ...point, id: sourcePoint.id } : point;
+            }),
           };
         });
       }
@@ -438,13 +516,19 @@ export function applyMorphGeometryToDesignNode(
 
   if (
     node.type === 'path' &&
+    geometryIsMorphResult(geometry) &&
+    geometry.preservePointIds === true &&
     closed === node.closed &&
     points.length === node.points.length
   ) {
-    points = points.map((point, index) => ({
-      ...point,
-      id: node.points[index].id,
-    }));
+    const pointMap = geometry.pointSourceIndices;
+    if (!pointMap || pointMap.length === points.length) {
+      points = points.map((point, index) => {
+        const sourcePointIndex = pointMap?.[index] ?? index;
+        const sourcePoint = node.points[sourcePointIndex];
+        return sourcePoint ? { ...point, id: sourcePoint.id } : point;
+      });
+    }
   }
 
   if (node.type === 'path') {

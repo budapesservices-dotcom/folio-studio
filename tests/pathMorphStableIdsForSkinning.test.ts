@@ -4,6 +4,8 @@ import type { PathMorphSnapshot } from '../src/core/document/pathMorph';
 import {
   applyMorphGeometryToDesignNode,
   evaluateMorphSnapshotsToAnchors,
+  evaluatePreparedMorphPairToGeometry,
+  prepareMorphPair,
 } from '../src/core/document/pathMorph';
 
 function makeAnchors(prefix: string, left: number, top: number) {
@@ -66,8 +68,10 @@ describe('Shape Morph — stable anchor identity for Path Skinning', () => {
     );
     // The second source contour is the closest match to target contour 1, so
     // greedy centroid matching emits source index 1 before source index 0.
+    const toMain = makeAnchors('to-main', 12, 12);
+    const rotatedToMain = [toMain[2], toMain[3], toMain[0], toMain[1]];
     const to = makeSnapshot(
-      makeAnchors('to-main', 12, 12),
+      rotatedToMain,
       [makeAnchors('to-a', -100, 0), makeAnchors('to-b', 110, 0)],
     );
     const geometry = evaluateMorphSnapshotsToAnchors(
@@ -88,6 +92,27 @@ describe('Shape Morph — stable anchor identity for Path Skinning', () => {
     );
     expect(projected.subpaths?.[1].points.map((point) => point.id)).toEqual(
       source.subpaths?.[0].points.map((point) => point.id),
+    );
+
+    const prepared = prepareMorphPair(JSON.stringify(from), JSON.stringify(to));
+    expect(prepared?.compatible).toBe(true);
+    const endpointGeometry = evaluatePreparedMorphPairToGeometry(prepared!, 1, undefined, source.id);
+    const endpoint = applyMorphGeometryToDesignNode(source, endpointGeometry);
+    if (endpoint.type !== 'path') throw new Error('Expected a PathNode at the Morph endpoint.');
+    expect(endpoint.points.map((point) => point.id)).toEqual([
+      source.points[2].id,
+      source.points[3].id,
+      source.points[0].id,
+      source.points[1].id,
+    ]);
+    expect(endpoint.points.map((point) => [point.x, point.y])).toEqual(
+      rotatedToMain.map((point) => [point.x, point.y]),
+    );
+    expect(endpoint.subpaths?.[0].points.map((point) => point.id)).toEqual(
+      source.subpaths?.[0].points.map((point) => point.id),
+    );
+    expect(endpoint.subpaths?.[1].points.map((point) => point.id)).toEqual(
+      source.subpaths?.[1].points.map((point) => point.id),
     );
   });
 

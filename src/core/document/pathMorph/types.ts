@@ -118,6 +118,8 @@ export interface MorphCacheStats {
 export interface PreparedMorphContourPair {
   /** Source PathNode subpath index this contour was matched from; null means a newly emerging contour. */
   sourceSubpathIndex?: number | null;
+  /** Target snapshot subpath index this contour was matched to; null means a disappearing contour. */
+  targetSubpathIndex?: number | null;
   pointCount: number;
   closed: boolean;
   cyclicShift: number;
@@ -135,8 +137,14 @@ export interface EvaluatedMorphGeometry {
   points: VectorAnchorPoint[];
   closed: boolean;
   subpaths?: VectorSubpath[];
+  /** True only when the evaluated main contour still maps one-to-one onto source anchors. */
+  preservePointIds?: boolean;
+  /** For raw target endpoints, maps each target anchor index back to its source anchor index. */
+  pointSourceIndices?: readonly number[];
   /** Transient source-contour correspondence used to preserve stable PathNode anchor IDs. */
   subpathSourceIndices?: readonly (number | null)[];
+  /** Optional per-target-subpath anchor correspondence; null means topology cannot be preserved. */
+  subpathPointSourceIndices?: readonly (readonly number[] | null)[];
 }
 
 export type MorphTopologyTransition =
