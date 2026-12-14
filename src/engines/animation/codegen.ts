@@ -1638,7 +1638,7 @@ export type CompiledMorphEasing =
   | { t: 'cb'; b: readonly [number, number, number, number] }
   | { t: 'lut'; y: number[] };
 
-export interface CompiledMorphContour {
+export export interface CompiledMorphContour {
   n: number;
   closed: boolean;
   /** Interleaved [x, y, hiX, hiY, hoX, hoY] * n (6 numbers per anchor) */
@@ -1646,7 +1646,7 @@ export interface CompiledMorphContour {
   to: number[];
 }
 
-export interface CompiledMorphSegment {
+export export interface CompiledMorphSegment {
   t0: number;
   t1: number;
   easing: CompiledMorphEasing;
@@ -1659,7 +1659,7 @@ export interface CompiledMorphSegment {
   subpaths?: CompiledMorphContour[];
 }
 
-export interface CompiledMorphTrack {
+export export interface CompiledMorphTrack {
   nodeId: string;
   kfName: string;
   segments: CompiledMorphSegment[];
@@ -1713,6 +1713,84 @@ function packBuffer6(buf: Float64Array, flags: Uint8Array, count: number): numbe
  * Shared by Live Preview, standalone HTML5 export, AND React TSX runtime export so
  * all three targets produce 1:1 identical single-contour and multi-contour Bezier motion.
  */
+/**
+ * Compiles one Shape Morph track into the same normalized Bézier segments used by
+ * Live Preview and HTML/React exports. State Machine codegen consumes this helper
+ * so morph topology matching and easing stay identical across playback targets.
+ */
+export function compileMorphTrack(
+  clipId: string,
+  track: AnimationTrack,
+  durationMs: number,
+): CompiledMorphTrack | null {
+  if (track.property !== 'pathMorph' || track.keyframes.length === 0) return null;
+  const sorted = sortKeyframes(track.keyframes);
+  const segments: CompiledMorphSegment[] = [];
+
+  if (sorted.length === 1) {
+    const snapStr = String(sorted[0].value);
+    const pair = prepareMorphPair(snapStr, snapStr);
+    if (pair && pair.compatible && pair.pointCount >= 2) {
+      const packed = packBuffer6(pair.fromBuf, pair.flags, pair.pointCount);
+      const subpaths: CompiledMorphContour[] | undefined =
+        pair.subpathPairs && pair.subpathPairs.length > 0
+          ? pair.subpathPairs.map((sp) => {
+              const spPacked = packBuffer6(sp.fromBuf, sp.flags, sp.pointCount);
+              return { n: sp.pointCount, closed: sp.closed, from: spPacked, to: spPacked };
+            })
+          : undefined;
+      segments.push({
+        t0: 0,
+        t1: Math.max(1, durationMs),
+        easing: 'linear',
+        n: pair.pointCount,
+        closed: pair.closed,
+        from: packed,
+        to: packed,
+        ...(subpaths ? { subpaths } : {}),
+      });
+    }
+  } else {
+    for (let i = 0; i < sorted.length - 1; i += 1) {
+      const a = sorted[i];
+      const b = sorted[i + 1];
+      const pair = prepareMorphPair(String(a.value), String(b.value));
+      if (!pair || !pair.compatible || pair.pointCount < 2) continue;
+      const subpaths: CompiledMorphContour[] | undefined =
+        pair.subpathPairs && pair.subpathPairs.length > 0
+          ? pair.subpathPairs.map((sp) => ({
+              n: sp.pointCount,
+              closed: sp.closed,
+              from: packBuffer6(sp.fromBuf, sp.flags, sp.pointCount),
+              to: packBuffer6(sp.toBuf, sp.flags, sp.pointCount),
+            }))
+          : undefined;
+      segments.push({
+        t0: Math.round(a.timeMs),
+        t1: Math.round(b.timeMs),
+        easing: compileMorphEasing(b.easing),
+        n: pair.pointCount,
+        closed: pair.closed,
+        from: packBuffer6(pair.fromBuf, pair.flags, pair.pointCount),
+        to: packBuffer6(pair.toBuf, pair.flags, pair.pointCount),
+        ...(subpaths ? { subpaths } : {}),
+      });
+    }
+  }
+
+  if (segments.length === 0) return null;
+  return {
+    nodeId: track.targetNodeId,
+    kfName: getKeyframesName(clipId, track.targetNodeId),
+    segments,
+  };
+}
+
+/**
+ * Single canonical compiler for page + component-instance `pathMorph` animation clips.
+ * Shared by Live Preview, standalone HTML5 export, AND React TSX runtime export so
+ * all three targets produce 1:1 identical single-contour and multi-contour Bezier motion.
+ */
 export function compilePageMorphClips(
   project: FolioProject,
   page: FolioPage,
@@ -1725,76 +1803,9 @@ export function compilePageMorphClips(
   for (const clip of clips) {
     const morphTracks: CompiledMorphTrack[] = [];
     for (const track of clip.tracks) {
-      if (track.property !== 'pathMorph' || track.keyframes.length === 0) continue;
-      const sorted = sortKeyframes(track.keyframes);
-      const segments: CompiledMorphSegment[] = [];
-
-      if (sorted.length === 1) {
-        const snapStr = String(sorted[0].value);
-        const pair = prepareMorphPair(snapStr, snapStr);
-        if (pair && pair.compatible && pair.pointCount >= 2) {
-          const packed = packBuffer6(pair.fromBuf, pair.flags, pair.pointCount);
-          const subpaths: CompiledMorphContour[] | undefined =
-            pair.subpathPairs && pair.subpathPairs.length > 0
-              ? pair.subpathPairs.map((sp) => {
-                  const spPacked = packBuffer6(sp.fromBuf, sp.flags, sp.pointCount);
-                  return { n: sp.pointCount, closed: sp.closed, from: spPacked, to: spPacked };
-                })
-              : undefined;
-          segments.push({
-            t0: 0,
-            t1: Math.max(1, clip.durationMs),
-            easing: 'linear',
-            n: pair.pointCount,
-            closed: pair.closed,
-            from: packed,
-            to: packed,
-            ...(subpaths ? { subpaths } : {}),
-          });
-        }
-      } else {
-        for (let i = 0; i < sorted.length - 1; i += 1) {
-          const a = sorted[i];
-          const b = sorted[i + 1];
-          const fromStr = String(a.value);
-          const toStr = String(b.value);
-          const pair = prepareMorphPair(fromStr, toStr);
-          if (!pair || !pair.compatible || pair.pointCount < 2) {
-            const parsedA = parsePathMorphSnapshot(fromStr);
-            if (!parsedA) continue;
-            continue;
-          }
-          const subpaths: CompiledMorphContour[] | undefined =
-            pair.subpathPairs && pair.subpathPairs.length > 0
-              ? pair.subpathPairs.map((sp) => ({
-                  n: sp.pointCount,
-                  closed: sp.closed,
-                  from: packBuffer6(sp.fromBuf, sp.flags, sp.pointCount),
-                  to: packBuffer6(sp.toBuf, sp.flags, sp.pointCount),
-                }))
-              : undefined;
-          segments.push({
-            t0: Math.round(a.timeMs),
-            t1: Math.round(b.timeMs),
-            easing: compileMorphEasing(b.easing),
-            n: pair.pointCount,
-            closed: pair.closed,
-            from: packBuffer6(pair.fromBuf, pair.flags, pair.pointCount),
-            to: packBuffer6(pair.toBuf, pair.flags, pair.pointCount),
-            ...(subpaths ? { subpaths } : {}),
-          });
-        }
-      }
-
-      if (segments.length > 0) {
-        morphTracks.push({
-          nodeId: track.targetNodeId,
-          kfName: getKeyframesName(clip.id, track.targetNodeId),
-          segments,
-        });
-      }
+      const compiledTrack = compileMorphTrack(clip.id, track, clip.durationMs);
+      if (compiledTrack) morphTracks.push(compiledTrack);
     }
-
     if (morphTracks.length > 0) {
       compiledClips.push({
         id: clip.id,
