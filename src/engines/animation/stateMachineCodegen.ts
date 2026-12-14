@@ -40,7 +40,6 @@ import { easingToCubicBezier } from './easing';
 import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
-import { resampleVectorAnchorPoints } from '../../core/document/pathStudio';
 
 /**
  * Properties that the State Machine DOM runtime can currently apply to HTML/SVG nodes.
@@ -1061,7 +1060,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      ...(point.handleOut ? { handleOut: { x: point.handleOut.x, y: point.handleOut.y } } : {}) };`,
     `${indent}  });`,
     `${indent}}`,
-    `${indent}function insertSmMotionAnchorAtMidpoint(points${anyT}, segmentIndex${numT}, closed${boolT})${anyT} {`,
+    `${indent}function insertSmMotionAnchorAtMidpoint(points${anyT}, segmentIndex${numT})${anyT} {`,
     `${indent}  var count = points.length, nextIndex = (segmentIndex + 1) % count, a = points[segmentIndex], b = points[nextIndex];`,
     `${indent}  var p0 = { x: a.x, y: a.y }, p1 = a.handleOut || p0, p2 = b.handleIn || { x: b.x, y: b.y }, p3 = { x: b.x, y: b.y };`,
     `${indent}  var lerp = function (p${anyT}, q${anyT}) { return { x: p.x + (q.x - p.x) * 0.5, y: p.y + (q.y - p.y) * 0.5 }; };`,
@@ -1083,7 +1082,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      var polygon = Math.hypot(seg.c1x - seg.p0x, seg.c1y - seg.p0y) + Math.hypot(seg.c2x - seg.c1x, seg.c2y - seg.c1y) + Math.hypot(seg.p3x - seg.c2x, seg.p3y - seg.c2y);`,
     `${indent}      var estimate = (chord + polygon) * 0.5; if (estimate > longestEstimate) { longestEstimate = estimate; longestIndex = i; }`,
     `${indent}    }`,
-    `${indent}    working = insertSmMotionAnchorAtMidpoint(working, longestIndex, closed);`,
+    `${indent}    working = insertSmMotionAnchorAtMidpoint(working, longestIndex);`,
     `${indent}  }`,
     `${indent}  return working;`,
     `${indent}}`,
