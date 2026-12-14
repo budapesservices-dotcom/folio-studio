@@ -103,7 +103,7 @@ function buildMorphBrowserFixture() {
 
 describe("State Machine Path Morph browser runtime", () => {
   it.skipIf(!chromium)("cross-fades incompatible state geometry and keeps compound Trim + SVG clips synchronized", async () => {
-    const runtime = buildMorphBrowserFixture().replace(/<\\/script/gi, "<\\\\/script");
+    const runtime = buildMorphBrowserFixture();
     const html = `<!doctype html>
 <html><head><meta charset="utf-8"></head><body>
 <div data-folio-id="sm-browser-morph-target">
