@@ -708,6 +708,58 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(pageTsx).not.toContain('dangerouslySetInnerHTML');
   });
 
+  it('honors On Hover Enter-only phase consistently across Headless, Live Preview, and React TSX', () => {
+    const fx = createParityFixture();
+    const onHoverEnter = createLogicNode({
+      id: 'ev-hover-enter-only',
+      type: 'event.on-hover',
+      data: { targetNodeId: fx.rectAId, phase: 'enter' },
+    });
+    const setFill = createLogicNode({
+      id: 'act-hover-enter-only',
+      type: 'action.set-layer',
+      data: {
+        targetMode: 'override',
+        targetNodeId: fx.cardBId,
+        property: 'fill',
+        fill: '#F59E0B',
+      },
+    });
+    const graph = createLogicGraph({
+      id: 'graph-hover-enter-only',
+      name: 'Hover Enter Only',
+      scope: 'page',
+      targetId: fx.pageId,
+      nodes: [onHoverEnter, setFill],
+      connections: [createLogicConnection({
+        id: 'hover-enter-only-flow',
+        sourceNodeId: onHoverEnter.id,
+        sourcePortId: 'exec',
+        targetNodeId: setFill.id,
+        targetPortId: 'exec',
+      })],
+    });
+    const project: FolioProject = { ...fx.project, logicGraphs: [graph] };
+    const page = getActivePage(project);
+    const headless = createPrototypeRuntime(project);
+    expect(headless.dispatchNodeEvent(fx.rectAId, 'hover-enter').nodeOverrides[fx.cardBId]?.fill).toBe('#F59E0B');
+    expect(headless.dispatchNodeEvent(fx.rectAId, 'hover-leave').nodeOverrides[fx.cardBId]?.fill).toBe('#F59E0B');
+    const preview = createPreviewDomHarness(buildLivePreviewLogicScript(project, page)!, [fx.rectAId, fx.cardBId]);
+    preview.hoverEnter(fx.rectAId);
+    expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#F59E0B');
+    preview.hoverLeave(fx.rectAId);
+    expect(preview.elements.get(fx.cardBId)?.style.background).toBe('#F59E0B');
+    const react = createReactTsxHarness(project, fx.pageId);
+    react.hoverEnter(fx.rectAId);
+    expect(react.getStyle(fx.cardBId).background).toBe('#F59E0B');
+    react.hoverLeave(fx.rectAId);
+    expect(react.getStyle(fx.cardBId).background).toBe('#F59E0B');
+    const compiled = compileReactProjectFiles(project);
+    const pageTsx = compiled.find((item) => item.pageId === fx.pageId)?.content ?? '';
+    expect(pageTsx).toContain('onMouseEnter={() => runLogicTrigger("hover-enter", "' + fx.rectAId + '")}');
+    expect(pageTsx).not.toContain('onMouseLeave={() => runLogicTrigger("hover-leave", "' + fx.rectAId + '")}');
+  });
+
   it('proves 3-runtime behavioral execution parity for Sources, Lifecycle, Hover, and State-Change events (Headless ↔ Live Preview ↔ Executed React TSX)', () => {
     const fx = createParityFixture();
     const originalTransformOrigin = 'bottom-right' as const;
