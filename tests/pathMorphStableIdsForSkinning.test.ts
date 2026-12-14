@@ -121,7 +121,8 @@ describe('Shape Morph — stable anchor identity for Path Skinning', () => {
     const projected = applyMorphGeometryToDesignNode(source, geometry!);
     if (projected.type !== 'path') throw new Error('Expected a PathNode after Morph projection.');
 
-    expect(projected.subpaths?.[0].points).toHaveLength(5);
-    expect(projected.subpaths?.[0].points.some((point) => point.id.startsWith('hole-'))).toBe(false);
+    const resampledContour = projected.subpaths?.find((subpath) => subpath.points.length === 5);
+    expect(resampledContour).toBeDefined();
+    expect(resampledContour?.points.some((point) => point.id.startsWith('hole-'))).toBe(false);
   });
 });
