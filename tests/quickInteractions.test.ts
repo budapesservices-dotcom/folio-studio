@@ -228,8 +228,11 @@ describe('Quick Interaction Builder (Phase 3)', () => {
     const projToast: FolioProject = { ...fixture.project, logicGraphs: [resToast.graph] };
     expect(validateLogicGraphSemantics(resToast.graph, projToast).ok).toBe(true);
     const rtToast = createPrototypeRuntime(projToast, { pageId: fixture.pageId });
+    expect(resToast.graph.nodes[0].data.phase).toBe('enter');
     rtToast.dispatchNodeEvent(fixture.buttonId, 'hover-enter');
     expect(rtToast.getSnapshot().toasts?.[0]?.message).toBe('Saved successfully');
+    const toastLeave = rtToast.dispatchNodeEvent(fixture.buttonId, 'hover-leave');
+    expect(toastLeave.toasts).toHaveLength(1);
 
     // 2. On Click -> Navigate to /about
     const navConfig = adaptQuickInteractionConfigForActionKind(base, 'navigate', {
@@ -314,6 +317,42 @@ describe('Quick Interaction Builder (Phase 3)', () => {
     expect(previewScript).toContain('n.data.mode || n.data.trigger');
   });
 
+  it('uses one reversible On Hover action and restores the captured layer value on leave', () => {
+    const fixture = buildFixtureProject();
+    const page = fixture.project.pages[0];
+    const button = page.document.nodes.find((n) => n.id === fixture.buttonId)!;
+    const base = createDefaultQuickInteractionConfig({
+      selectedNode: button,
+      scopedNodes: page.document.nodes,
+      pages: fixture.project.pages,
+      activePageId: fixture.pageId,
+      components: fixture.project.components,
+    });
+    const config = {
+      ...adaptQuickInteractionConfigForActionKind(base, 'visibility', {
+        layerId: fixture.buttonId,
+        scopedNodes: page.document.nodes,
+        pages: fixture.project.pages,
+        activePageId: fixture.pageId,
+        components: fixture.project.components,
+      }),
+      trigger: 'on-hover' as const,
+      targetNodeId: fixture.modalId,
+      visibleMode: 'hide' as const,
+    };
+    const created = createQuickInteractionInProject(
+      fixture.project,
+      { scope: 'page', scopeTargetId: fixture.pageId, scopeName: page.name, layerId: fixture.buttonId },
+      config,
+    );
+    expect(created.graph.nodes[0].data.phase).toBe('both');
+    const runtime = createPrototypeRuntime({ ...fixture.project, logicGraphs: [created.graph] }, { pageId: fixture.pageId });
+    const entered = runtime.dispatchNodeEvent(fixture.buttonId, 'hover-enter');
+    expect(entered.nodeOverrides[fixture.modalId]?.visible).toBe(false);
+    const left = runtime.dispatchNodeEvent(fixture.buttonId, 'hover-leave');
+    expect(left.nodeOverrides[fixture.modalId]?.visible).toBe(true);
+  });
+
   it('maintains two-way sync with LogicGraph and supports full Undo/Redo via canonical store', () => {
     const fixture = buildFixtureProject();
     const page = fixture.project.pages[0];
@@ -368,7 +407,7 @@ describe('Quick Interaction Builder (Phase 3)', () => {
 
     extracted = extractLayerInteractions(project, 'page', fixture.pageId, fixture.buttonId, page.document.nodes);
     expect(extracted[0].config?.trigger).toBe('on-hover');
-    expect(extracted[0].config?.hoverPhase).toBe('leave');
+    expect(extracted[0].config?.hoverPhase).toBe('both');
     expect(extracted[0].config?.visibleMode).toBe('hide');
 
     // 3. Simulate external edit inside Node Logic Graph -> reflected back in Inspector extraction
