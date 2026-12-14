@@ -122,7 +122,7 @@ describe("State Machine Path Morph browser runtime", () => {
       commandTimeoutMs: 15000,
     });
     try {
-      const ready = await browser.evaluate("Boolean(window.__FOLIO_SM__ && document.querySelector('[data-folio-id=\\\"sm-browser-morph-target\\\"]'))");
+      const ready = await browser.evaluate('Boolean(window.__FOLIO_SM__ && document.querySelector("[data-folio-id=sm-browser-morph-target]"))');
       expect(ready).toBe(true);
       await browser.evaluate("window.__FOLIO_SM__.step(400)");
       const animated = await browser.evaluate(`(() => {
