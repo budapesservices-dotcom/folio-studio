@@ -11,6 +11,36 @@ import { findChromium, launchChromiumHtml } from "./helpers/chromiumHarness.mjs"
 const chromium = findChromium();
 const BASE_D = "M 0 0 L 200 0 L 200 120 L 0 120 Z";
 
+// Keep a different anchor count per clip. Shape Morph normalizes each keyframe
+// pair internally, so built-in presets can converge on identical SVG command
+// signatures and accidentally fail to exercise incompatible N-way stacks.
+function createDistinctMorphSnapshot(anchorCount, scale = 1, phase = 0) {
+  const points = Array.from({ length: anchorCount }, (_, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / anchorCount + phase;
+    return {
+      x: Number((100 + Math.cos(angle) * 84 * scale).toFixed(2)),
+      y: Number((60 + Math.sin(angle) * 48 * scale).toFixed(2)),
+      pt: "c",
+    };
+  });
+  return JSON.stringify({
+    v: 1,
+    closed: true,
+    points,
+    w: 200,
+    h: 120,
+    morph: { matchMode: "index" },
+  });
+}
+
+function createCompoundMorphSnapshot(anchorCount, scale, phase, holePoints) {
+  const primary = JSON.parse(createDistinctMorphSnapshot(anchorCount, scale, phase));
+  return JSON.stringify({
+    ...primary,
+    subpaths: [{ closed: true, points: holePoints.map((point) => ({ ...point })) }],
+  });
+}
+
 function buildMorphBrowserFixture(layerWeight, layerCount = 1, blendMode = "override") {
   const baseProject = createInitialProject("State Machine Morph Browser");
   const sourcePage = baseProject.pages[0];
@@ -38,12 +68,19 @@ function buildMorphBrowserFixture(layerWeight, layerCount = 1, blendMode = "over
     arrow: JSON.parse(createMorphPresetSnapshot("arrow", 200, 120)),
     star: JSON.parse(createMorphPresetSnapshot("star", 200, 120)),
   };
-  const compound = (shape, hole = snapshots.circle) =>
-    JSON.stringify({ ...shape, subpaths: [{ closed: true, points: hole.points }] });
   const shapePairs = [
-    [compound(snapshots.square), compound(snapshots.triangle)],
-    [compound(snapshots.rounded), compound(snapshots.arrow)],
-    [compound(snapshots.star), compound(snapshots.circle)],
+    [
+      createCompoundMorphSnapshot(3, 0.68, 0, snapshots.circle.points),
+      createCompoundMorphSnapshot(3, 0.94, 0.06, snapshots.circle.points),
+    ],
+    [
+      createCompoundMorphSnapshot(4, 0.68, 0, snapshots.circle.points),
+      createCompoundMorphSnapshot(4, 0.94, 0.06, snapshots.circle.points),
+    ],
+    [
+      createCompoundMorphSnapshot(5, 0.68, 0, snapshots.circle.points),
+      createCompoundMorphSnapshot(5, 0.94, 0.06, snapshots.circle.points),
+    ],
   ];
   const createdAt = "2026-12-14T00:00:00.000Z";
   const restClipBase = {
@@ -154,19 +191,18 @@ function buildMorph2DBrowserFixture() {
       }],
     },
   };
-  const circle = JSON.parse(createMorphPresetSnapshot("circle", 200, 120));
   const pairs = [
     [
-      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("square", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
-      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("triangle", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
+      createDistinctMorphSnapshot(3, 0.58, 0),
+      createDistinctMorphSnapshot(3, 0.96, 0.06),
     ],
     [
-      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("rounded-rect", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
-      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("arrow", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
+      createDistinctMorphSnapshot(4, 0.58, 0),
+      createDistinctMorphSnapshot(4, 0.96, 0.06),
     ],
     [
-      JSON.stringify({ ...JSON.parse(createMorphPresetSnapshot("star", 200, 120)), subpaths: [{ closed: true, points: circle.points }] }),
-      JSON.stringify({ ...circle, subpaths: [{ closed: true, points: circle.points }] }),
+      createDistinctMorphSnapshot(5, 0.58, 0),
+      createDistinctMorphSnapshot(5, 0.96, 0.06),
     ],
   ];
   const createdAt = "2026-12-14T00:00:00.000Z";
