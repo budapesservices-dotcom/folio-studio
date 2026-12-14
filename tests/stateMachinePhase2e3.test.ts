@@ -32,7 +32,10 @@ import {
   RUNTIME_FEATURE_PARITY_MATRIX,
 } from '../src/engines/prototype';
 import { validateLogicGraphSemantics } from '../src/engines/prototype/validator';
-import { evaluateMotionPathAtProgress } from '../src/core/document/pathStudio';
+import {
+  evaluateMotionPathAtProgress,
+  evaluateMotionPathBindingAtTime,
+} from '../src/core/document/pathStudio';
 
 interface MockSvgGeometry {
   readonly attributes: Record<string, string>;
@@ -1041,6 +1044,228 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(Number(translation?.[1])).toBeCloseTo(expected!.x - 200, 2);
     expect(Number(translation?.[2])).toBeCloseTo(expected!.y - 140, 2);
     expect(Number(rotation?.[1])).toBeCloseTo(expected!.tangentAngleDeg + 17, 2);
+  });
+
+  it('interpolates Motion Path shape keyframes with the Path Studio evaluator in State Machine playback', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+
+    const pointsA: MotionPathBinding['points'] = [
+      { id: 'shape-a-0', x: 200, y: 140, handleOut: { x: 260, y: 140 }, pointType: 'smooth' },
+      { id: 'shape-a-1', x: 400, y: 140, handleIn: { x: 340, y: 140 }, pointType: 'smooth' },
+    ];
+    const pointsB: MotionPathBinding['points'] = [
+      { id: 'shape-b-0', x: 200, y: 140, handleOut: { x: 200, y: 200 }, pointType: 'smooth' },
+      { id: 'shape-b-1', x: 200, y: 340, handleIn: { x: 200, y: 280 }, pointType: 'smooth' },
+    ];
+    const binding: MotionPathBinding = {
+      id: 'sm-shape-keyframed-path',
+      targetNodeId: heroBoxId,
+      points: pointsA,
+      pathKeyframes: [
+        { id: 'sm-shape-kf-a', timeMs: 0, points: pointsA, easing: 'linear' },
+        { id: 'sm-shape-kf-b', timeMs: 1000, points: pointsB, easing: 'linear' },
+      ],
+      closed: false,
+      autoOrient: true,
+      orientOffsetDeg: 13,
+      reverse: false,
+      startPct: 0,
+      endPct: 100,
+      offsetPx: 0,
+      constantSpeed: true,
+      loopMode: 'none',
+    };
+    const projectWithShapeKeyframes: FolioProject = {
+      ...project,
+      stateMachines: project.stateMachines?.map((machine) =>
+        machine.id === pageSmId
+          ? {
+              ...machine,
+              defaultStateId: 'st-active',
+              parameters: machine.parameters.map((parameter) =>
+                parameter.id === 'p-open' && parameter.type === 'boolean'
+                  ? { ...parameter, defaultValue: true }
+                  : parameter,
+              ),
+            }
+          : machine,
+      ),
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, motionPaths: [binding] }
+        : clip),
+    };
+
+    const payload = compilePageStateMachinesPayload(projectWithShapeKeyframes, page);
+    const machine = payload.find((entry) => entry.machineId === pageSmId);
+    const compiledPath = machine?.clips[activeClip.id]?.motionPaths?.[0];
+    expect(compiledPath?.pathKeyframes).toHaveLength(2);
+    expect(compiledPath?.pathKeyframes?.[0].points).toHaveLength(2);
+
+    const script = buildLivePreviewStateMachineScript(projectWithShapeKeyframes, page);
+    if (!script) throw new Error('Expected Live Preview State Machine script.');
+    const dom = runScriptInMockDom(script, [heroBoxId]);
+    for (let frame = 0; frame < 5; frame += 1) dom.api.step(100);
+
+    const timedBinding = evaluateMotionPathBindingAtTime(binding, 500);
+    const expected = evaluateMotionPathAtProgress(timedBinding, 50);
+    expect(expected).not.toBeNull();
+    const transform = dom.elements.get(heroBoxId)?.style.transform ?? '';
+    const translation = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
+    const rotation = /rotate\((-?[\d.]+)deg\)/.exec(transform);
+    expect(translation).not.toBeNull();
+    expect(rotation).not.toBeNull();
+    expect(Number(translation?.[1])).toBeCloseTo(expected!.x - 200, 2);
+    expect(Number(translation?.[2])).toBeCloseTo(expected!.y - 140, 2);
+    expect(Number(rotation?.[1])).toBeCloseTo(expected!.tangentAngleDeg + 13, 2);
+  });
+
+  it('matches Path Studio Loop, Ping-Pong, and clamp behavior for State Machine Motion Paths', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+
+    const cases: Array<{
+      loopMode: MotionPathBinding['loopMode'];
+      expectedX: number;
+      expectedRotation: number;
+    }> = [
+      { loopMode: 'none', expectedX: 200, expectedRotation: 0 },
+      { loopMode: 'loop', expectedX: 100, expectedRotation: 0 },
+      { loopMode: 'ping-pong', expectedX: 200, expectedRotation: 180 },
+    ];
+
+    for (const testCase of cases) {
+      const binding: MotionPathBinding = {
+        id: 'sm-loop-path-' + testCase.loopMode,
+        targetNodeId: heroBoxId,
+        points: [
+          { id: 'sm-loop-p0', x: 200, y: 140, pointType: 'corner' },
+          { id: 'sm-loop-p1', x: 400, y: 140, pointType: 'corner' },
+        ],
+        closed: false,
+        autoOrient: true,
+        orientOffsetDeg: 0,
+        reverse: false,
+        startPct: 0,
+        endPct: 100,
+        offsetPx: 0,
+        constantSpeed: true,
+        loopMode: testCase.loopMode,
+      };
+      const progressTrack: AnimationClip['tracks'][number] = {
+        id: 'sm-loop-progress-' + testCase.loopMode,
+        targetNodeId: heroBoxId,
+        property: 'motionPathProgress',
+        keyframes: [
+          { id: 'sm-loop-progress-0-' + testCase.loopMode, timeMs: 0, value: 0, easing: 'linear' },
+          { id: 'sm-loop-progress-100-' + testCase.loopMode, timeMs: 1000, value: 200, easing: 'linear' },
+        ],
+      };
+      const projectWithLoop: FolioProject = {
+        ...project,
+        stateMachines: project.stateMachines?.map((machine) =>
+          machine.id === pageSmId
+            ? {
+                ...machine,
+                defaultStateId: 'st-active',
+                parameters: machine.parameters.map((parameter) =>
+                  parameter.id === 'p-open' && parameter.type === 'boolean'
+                    ? { ...parameter, defaultValue: true }
+                    : parameter,
+                ),
+              }
+            : machine,
+        ),
+        animations: project.animations?.map((clip) => clip.id === activeClip.id
+          ? { ...clip, tracks: [...clip.tracks, progressTrack], motionPaths: [binding] }
+          : clip),
+      };
+      const script = buildLivePreviewStateMachineScript(projectWithLoop, page);
+      if (!script) throw new Error('Expected Live Preview State Machine script.');
+      const dom = runScriptInMockDom(script, [heroBoxId]);
+      for (let frame = 0; frame < 7; frame += 1) dom.api.step(100);
+      dom.api.step(50);
+
+      const transform = dom.elements.get(heroBoxId)?.style.transform ?? '';
+      const translation = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
+      const rotation = /rotate\((-?[\d.]+)deg\)/.exec(transform);
+      expect(translation).not.toBeNull();
+      expect(Number(translation?.[1])).toBeCloseTo(testCase.expectedX, 2);
+      expect(Number(translation?.[2])).toBeCloseTo(0, 2);
+      if (testCase.expectedRotation === 0) {
+        expect(rotation).toBeNull();
+      } else {
+        expect(rotation).not.toBeNull();
+        expect(Number(rotation?.[1])).toBeCloseTo(testCase.expectedRotation, 2);
+      }
+    }
+  });
+
+  it('exports Motion Path shape keys and loop semantics through the generated React State Machine runtime', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+    const pointsA: MotionPathBinding['points'] = [
+      { id: 'react-mp-a0', x: 200, y: 140, handleOut: { x: 250, y: 130 }, pointType: 'smooth' },
+      { id: 'react-mp-a1', x: 400, y: 140, handleIn: { x: 350, y: 150 }, pointType: 'smooth' },
+    ];
+    const pointsB: MotionPathBinding['points'] = [
+      { id: 'react-mp-b0', x: 200, y: 140, handleOut: { x: 210, y: 210 }, pointType: 'smooth' },
+      { id: 'react-mp-b1', x: 280, y: 300, handleIn: { x: 270, y: 230 }, pointType: 'smooth' },
+    ];
+    const binding: MotionPathBinding = {
+      id: 'sm-react-motion-path',
+      targetNodeId: heroBoxId,
+      points: pointsA,
+      pathKeyframes: [
+        { id: 'sm-react-shape-a', timeMs: 0, points: pointsA, easing: 'linear' },
+        { id: 'sm-react-shape-b', timeMs: 1000, points: pointsB, easing: 'ease-in-out' },
+      ],
+      closed: false,
+      autoOrient: true,
+      orientOffsetDeg: 9,
+      reverse: true,
+      startPct: 5,
+      endPct: 95,
+      offsetPx: 14,
+      constantSpeed: true,
+      loopMode: 'ping-pong',
+    };
+    const projectWithReactPath: FolioProject = {
+      ...project,
+      stateMachines: project.stateMachines?.map((machine) =>
+        machine.id === pageSmId
+          ? {
+              ...machine,
+              defaultStateId: 'st-active',
+              parameters: machine.parameters.map((parameter) =>
+                parameter.id === 'p-open' && parameter.type === 'boolean'
+                  ? { ...parameter, defaultValue: true }
+                  : parameter,
+              ),
+            }
+          : machine,
+      ),
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, motionPaths: [binding] }
+        : clip),
+    };
+    const files = compileReactProjectFiles(projectWithReactPath, page.id);
+    const hookFile = files.find((file) => file.path === 'src/motion/useFolioStateMachine.ts');
+    const pageFile = files.find((file) => file.path.startsWith('src/pages/') && file.path.endsWith('.tsx'));
+    expect(hookFile).toBeDefined();
+    expect(pageFile).toBeDefined();
+    expect(hookFile!.content).toContain('function resolveSmMotionPathPoints');
+    expect(hookFile!.content).toContain('function resolveSmMotionLoopProgress');
+    expect(hookFile!.content).toContain('function evaluateSmMotionPath');
+    expect(pageFile!.content).toContain('"loopMode":"ping-pong"');
+    expect(pageFile!.content).toContain('"pathKeyframes"');
+    expect(pageFile!.content).toContain('"orientOffsetDeg":9');
   });
 
   it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
