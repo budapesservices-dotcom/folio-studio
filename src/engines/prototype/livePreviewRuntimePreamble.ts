@@ -83,7 +83,7 @@ export function emitLivePreviewPreambleLines(options: LivePreviewPreambleOptions
     '  var firedHoverOnce = Object.create(null);',
     '  function allowHoverOnce(g, n, kind) {',
     '    if (!n || n.type !== "event.on-hover" || !n.data || n.data.once !== true) return true;',
-    '    if (kind === "hover-leave") return true;',
+    '    if (kind === "hover-leave" && (n.data.phase === "both" || (n.data.phase !== "enter" && n.data.phase !== "leave"))) return true;',
     '    var graphId = g && g.graph && g.graph.id ? g.graph.id : (g && g.id ? g.id : "default");',
     '    var key = String(graphId) + ":" + String(n.id);',
     '    if (firedHoverOnce[key]) return false;',
