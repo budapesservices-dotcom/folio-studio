@@ -146,7 +146,7 @@ describe('Unified Motion Pipeline — Path Skinning M2', () => {
   });
 
   it('integrates into Component Instance evaluation without leaking to the master document', () => {
-    const { document, node, rig } = makeDocument();
+    const { document, node } = makeDocument();
     const component: ComponentDefinition = {
       id: 'component-character',
       name: 'Character',
