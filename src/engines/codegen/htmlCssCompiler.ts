@@ -958,7 +958,7 @@ export function compilePageHtmlCss(
       const trimOverlayLines =
         (node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse') &&
         (trimNodeIds.has(emittedId) || hasActiveTrimPath(node.style))
-          ? buildShapeTrimOverlaySvgMarkup(node, tokens, `${indent}  `)
+          ? buildShapeTrimOverlaySvgMarkup(node, tokens, `${indent}  `, trimNodeIds.has(emittedId))
           : [];
       const mediaFillLines = buildNodeMediaFillHtmlLines(
         node,
