@@ -16,6 +16,7 @@ import {
 import { exportMotionAnimation } from '../src/engines/animation/videoExport';
 import { serializeDocumentToSvgString } from '../src/app/visualExport';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
+import { compileFolioProject } from '../src/engines/codegen';
 import { getActivePage } from '../src/core/document/project';
 import { createInitialProject } from '../src/core/document/factory';
 import {
@@ -202,6 +203,55 @@ function getPathBounds(d: string): { minX: number; maxX: number; minY: number; m
 }
 
 describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animated SVG', () => {
+  it('exports identical autoplay keyframe CSS through HTML/CSS and React project targets', () => {
+    const baseProject = createInitialProject('React Animation CSS Parity');
+    const page = getActivePage(baseProject);
+    const animatedNode = makeRect({
+      id: 'react-animation-parity-node',
+      name: 'Animated Card',
+      x: 80,
+      y: 60,
+      width: 180,
+      height: 100,
+    });
+    page.document.nodes = [animatedNode];
+
+    let clip = createAnimationClip({
+      id: 'clip-react-animation-parity',
+      name: 'React Animation Parity',
+      pageId: page.id,
+      durationMs: 1000,
+      loop: true,
+      autoplay: true,
+    });
+    clip = addKf(clip, animatedNode.id, 'opacity', 0, 0.2, 'linear');
+    clip = addKf(clip, animatedNode.id, 'opacity', 1000, 1, 'ease-in-out');
+
+    const project: FolioProject = { ...baseProject, animations: [clip] };
+    const expectedAnimationCss = compilePageAnimationsCss(project, page);
+    expect(expectedAnimationCss).toContain('@keyframes');
+    expect(expectedAnimationCss).toContain(animatedNode.id);
+
+    const htmlOutput = compileFolioProject(project, { target: 'html-css', pageId: page.id });
+    const reactOutput = compileFolioProject(project, { target: 'react', pageId: page.id });
+    const htmlPageCss = htmlOutput.files.find((file) =>
+      file.language === 'css' && file.content.includes(expectedAnimationCss),
+    );
+    const reactPageCss = reactOutput.files.find((file) =>
+      file.path.startsWith('src/styles/') && file.content.includes(expectedAnimationCss),
+    );
+    const reactPageTsx = reactOutput.files.find((file) =>
+      file.language === 'tsx' && file.pageId === page.id,
+    );
+
+    expect(htmlPageCss, 'HTML/CSS export must include the shared keyframe CSS').toBeTruthy();
+    expect(reactPageCss, 'React export must include the exact same keyframe CSS').toBeTruthy();
+    expect(reactPageCss?.content).toContain(expectedAnimationCss);
+    expect(reactPageTsx?.content).toContain('import ../styles/');
+    expect(reactPageTsx?.content).toContain('react-animation-parity-node');
+  });
+
+
   it('SVG SMIL morph never collapses straight-segment handles to node top-left (0, 0)', () => {
     const node = makeEllipse({
       id: 'morph-shape-1',
