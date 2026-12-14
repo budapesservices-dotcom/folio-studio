@@ -889,7 +889,15 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const projectWithMotionPath: FolioProject = {
       ...project,
       stateMachines: project.stateMachines?.map((machine) =>
-        machine.id === pageSmId ? { ...machine, defaultStateId: 'st-active' } : machine,
+        machine.id === pageSmId
+          ? {
+              ...machine,
+              defaultStateId: 'st-active',
+              parameters: machine.parameters.map((parameter) =>
+                parameter.id === 'p-open' ? { ...parameter, defaultValue: true } : parameter,
+              ),
+            }
+          : machine,
       ),
       animations: project.animations?.map((clip) => clip.id === activeClip.id
         ? { ...clip, tracks: [...clip.tracks, progressTrack], motionPaths: [binding] }
@@ -990,7 +998,15 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const projectWithMotionPath: FolioProject = {
       ...project,
       stateMachines: project.stateMachines?.map((machine) =>
-        machine.id === pageSmId ? { ...machine, defaultStateId: 'st-active' } : machine,
+        machine.id === pageSmId
+          ? {
+              ...machine,
+              defaultStateId: 'st-active',
+              parameters: machine.parameters.map((parameter) =>
+                parameter.id === 'p-open' ? { ...parameter, defaultValue: true } : parameter,
+              ),
+            }
+          : machine,
       ),
       animations: project.animations?.map((clip) => clip.id === activeClip.id
         ? { ...clip, tracks: [...clip.tracks, ...tracks], motionPaths: [binding] }
