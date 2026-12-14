@@ -40,17 +40,27 @@ import {
 import { evaluateEasing } from '../src/engines/animation/easing';
 import { createMorphPresetSnapshot } from '../src/core/document/pathMorph';
 
+interface MockSvgParent {
+  readonly children: MockSvgGeometry[];
+  insertBefore: (node: MockSvgGeometry, reference: MockSvgGeometry | null) => void;
+  removeChild: (node: MockSvgGeometry) => void;
+}
+
 interface MockSvgGeometry {
   readonly attributes: Record<string, string>;
+  readonly style: Record<string, string>;
+  parentNode?: MockSvgParent;
   getTotalLength: () => number;
   getAttribute: (name: string) => string | null;
   setAttribute: (name: string, value: string) => void;
   removeAttribute: (name: string) => void;
+  cloneNode: (deep?: boolean) => MockSvgGeometry;
 }
 
 interface MockDomElement {
   readonly id: string;
   readonly trimContours: MockSvgGeometry[];
+  readonly morphPaths: MockSvgGeometry[];
   readonly style: Record<string, string>;
   readonly classList: {
     add: (...cls: string[]) => void;
@@ -68,31 +78,59 @@ function createMockElement(
   initialTrimAttributes: readonly Record<string, string>[] = [],
 ): MockDomElement {
   const classes = new Set<string>();
-  const trimContours: MockSvgGeometry[] = trimLengths.map((length, index) => {
-    const attributes: Record<string, string> = { ...(initialTrimAttributes[index] ?? {}) };
-    return {
-      attributes,
+  const svgChildren: MockSvgGeometry[] = [];
+  const parent: MockSvgParent = {
+    children: svgChildren,
+    insertBefore: (node, reference) => {
+      const index = reference ? svgChildren.indexOf(reference) : -1;
+      if (index < 0) svgChildren.push(node); else svgChildren.splice(index, 0, node);
+      node.parentNode = parent;
+    },
+    removeChild: (node) => {
+      const index = svgChildren.indexOf(node);
+      if (index >= 0) svgChildren.splice(index, 1);
+      node.parentNode = undefined;
+    },
+  };
+  const createGeometry = (attributes: Record<string, string>, length: number, attached: boolean): MockSvgGeometry => {
+    const path: MockSvgGeometry = {
+      attributes: { ...attributes },
+      style: {},
+      ...(attached ? { parentNode: parent } : {}),
       getTotalLength: () => length,
-      getAttribute: (name: string) => attributes[name] ?? null,
-      setAttribute: (name: string, value: string) => { attributes[name] = value; },
-      removeAttribute: (name: string) => { delete attributes[name]; },
+      getAttribute: (name) => path.attributes[name] ?? null,
+      setAttribute: (name, value) => { path.attributes[name] = value; },
+      removeAttribute: (name) => { delete path.attributes[name]; },
+      cloneNode: () => createGeometry(path.attributes, length, false),
     };
-  });
+    if (attached) svgChildren.push(path);
+    return path;
+  };
+  const trimContours = trimLengths.map((length, index) =>
+    createGeometry({}, length, true),
+  );
+  const morphPaths = initialTrimAttributes.map((attributes, index) =>
+    createGeometry(attributes, trimLengths[index] ?? 100, true),
+  );
   return {
     id,
     style: {},
     classList: {
-      add: (...cls: string[]) => cls.forEach((c) => classes.add(c)),
-      remove: (...cls: string[]) => cls.forEach((c) => classes.delete(c)),
+      add: (...cls: string[]) => cls.forEach((clsName) => classes.add(clsName)),
+      remove: (...cls: string[]) => cls.forEach((clsName) => classes.delete(clsName)),
       contains: (cls: string) => classes.has(cls),
     },
     trimContours,
-    getAttribute: (name: string) => (name === 'data-folio-id' ? id : null),
-    querySelector: (selector: string) => selector === 'svg path' ? trimContours[0] ?? null : null,
-    querySelectorAll: (selector: string) => selector === '[data-folio-trim-contour]' || selector === '[data-folio-morph-path]' ? trimContours : [],
+    morphPaths,
+    getAttribute: (name) => (name === "data-folio-id" ? id : null),
+    querySelector: (selector) => selector === "svg path" ? morphPaths[0] ?? trimContours[0] ?? null : null,
+    querySelectorAll: (selector) => {
+      if (selector === "[data-folio-trim-contour]") return trimContours;
+      if (selector === "[data-folio-morph-path]") return morphPaths;
+      return [];
+    },
   };
 }
-
 function runScriptInMockDom(
   script: string,
   nodeIds: readonly string[],
@@ -626,13 +664,16 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const script = buildLivePreviewStateMachineScript(projectWithMorph, page);
     expect(script).toContain('evalSmMorphTrack');
     expect(script).toContain('applySmMorphToElement');
+    expect(script).toContain('applySmMorphCrossFadeToElement');
+    expect(script).toContain('syncSmMorphClipPaths');
+    expect(script).toContain('syncSmMorphTrimContours');
     const runtime = runScriptInMockDom(
       script!,
       [heroBoxId],
       { [heroBoxId]: [100] },
       { [heroBoxId]: [{ d: 'M 0 0 L 200 0 Z', 'fill-rule': 'nonzero' }] },
     );
-    const path = runtime.elements.get(heroBoxId)!.trimContours[0];
+    const path = runtime.elements.get(heroBoxId)!.morphPaths[0];
     const originalD = 'M 0 0 L 200 0 Z';
     expect(path.getAttribute('d')).not.toBe(originalD);
     for (let i = 0; i < 4; i++) runtime.api.step(100);
@@ -642,8 +683,13 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
 
     expect(runtime.api.setParameter(pageSmId, 'p-open', true)).toBe(true);
     runtime.api.step(100);
+    expect(Number(path.style.opacity)).toBeGreaterThan(0);
+    expect(Number(path.style.opacity)).toBeLessThan(1);
+    expect(path.parentNode?.children.length).toBeGreaterThan(2);
     runtime.api.step(100);
     expect(path.getAttribute('d')).toBe(originalD);
+    expect(path.style.opacity).toBe('');
+    expect(path.parentNode?.children.length).toBe(2);
     expect(path.getAttribute('fill-rule')).toBe('nonzero');
 
     const reactHook = buildReactStateMachineHookSource();
