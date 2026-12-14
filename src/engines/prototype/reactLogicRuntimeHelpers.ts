@@ -283,10 +283,10 @@ export function emitReactLogicRunTriggerHelpersLines(
         branches.push('(triggerKind === "click-outside" && n.type === "event.on-click" && n.data.targetNodeId === targetNodeId && n.data.mode === "click-outside") queue.push({ ig, nodeId: n.id, ctx: createCtx("click-outside", targetNodeId), initPayload: { targetLayerId: targetNodeId } });');
       }
       if (usedNodeTypes.has('event.on-hover') && usedTriggerKinds.has('hover-enter')) {
-        branches.push('(triggerKind === "hover-enter" && n.type === "event.on-hover" && n.data.targetNodeId === targetNodeId) queue.push({ ig, nodeId: n.id, ctx: createCtx("hover-enter", targetNodeId), initPayload: { targetLayerId: targetNodeId, isHovered: true, hoverMode: "both" } });');
+        branches.push('(triggerKind === "hover-enter" && n.type === "event.on-hover" && n.data.targetNodeId === targetNodeId && n.data.phase !== "leave") queue.push({ ig, nodeId: n.id, ctx: createCtx("hover-enter", targetNodeId), initPayload: { targetLayerId: targetNodeId, isHovered: true, hoverMode: (n.data.phase === "both" || (n.data.phase !== "enter" && n.data.phase !== "leave")) ? "both" : undefined } });');
       }
       if (usedNodeTypes.has('event.on-hover') && usedTriggerKinds.has('hover-leave')) {
-        branches.push('(triggerKind === "hover-leave" && n.type === "event.on-hover" && n.data.targetNodeId === targetNodeId) queue.push({ ig, nodeId: n.id, ctx: createCtx("hover-leave", targetNodeId), initPayload: { targetLayerId: targetNodeId, isHovered: false, hoverMode: "both" } });');
+        branches.push('(triggerKind === "hover-leave" && n.type === "event.on-hover" && n.data.targetNodeId === targetNodeId && n.data.phase !== "enter") queue.push({ ig, nodeId: n.id, ctx: createCtx("hover-leave", targetNodeId), initPayload: { targetLayerId: targetNodeId, isHovered: false, hoverMode: (n.data.phase === "both" || (n.data.phase !== "enter" && n.data.phase !== "leave")) ? "both" : undefined } });');
       }
       if (usedNodeTypes.has('event.on-input')) {
         branches.push('(triggerKind.startsWith("input-") && n.type === "event.on-input" && n.data.targetNodeId === targetNodeId && String(n.data.mode ?? n.data.trigger ?? "change") === triggerKind.slice(6)) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, targetNodeId), initPayload: { targetLayerId: targetNodeId, ...(extraPayload ?? {}) } });');
