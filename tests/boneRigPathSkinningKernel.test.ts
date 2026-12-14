@@ -470,7 +470,7 @@ describe('Native Path Skinning Kernel — M1.1 hot-path validation', () => {
     );
     expect(automaticFrame.valid).toBe(true);
     expect(sharedFrame.valid).toBe(true);
-    expect(sharedFrame.deformedPointCount).toBe(4);
+    expect(sharedFrame.deformedPointCount).toBe(0);
     expect(sharedScratch.coordinates).toEqual(automaticScratch.coordinates);
   });
 

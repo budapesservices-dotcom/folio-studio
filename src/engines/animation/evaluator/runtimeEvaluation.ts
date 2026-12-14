@@ -36,7 +36,6 @@ import {
 import { clamp } from './math';
 import { evaluateClipAtTime } from './interpolation';
 import { applyAnimatedPosesToDocument } from './poseApplication';
-
 export interface EvaluateComponentMotionOptions extends ComponentClipPlaybackPolicyOptions {
   /**
    * Optional explicit subset of clip IDs to evaluate (in canonical `animations` order),
@@ -44,7 +43,6 @@ export interface EvaluateComponentMotionOptions extends ComponentClipPlaybackPol
    */
   readonly clipIds?: ReadonlySet<string>;
 }
-
 /**
  * Evaluates all active animation clips owned by a `ComponentDefinition` at `timeMs`
  * using the canonical multi-clip playback policy and `composeMotionPoseLayers`:
@@ -61,20 +59,16 @@ export function evaluateComponentPosesAtTime(
 ): MotionPoseMap {
   const policyEntries = resolveComponentClipsPlaybackPolicy(animations, options);
   if (policyEntries.length === 0) return {};
-
   const activeEntries = options?.clipIds
     ? policyEntries.filter((entry) => options.clipIds!.has(entry.clip.id))
     : policyEntries.filter((entry) => entry.effectiveAutoplay);
-
   if (activeEntries.length === 0) return {};
-
   // Fast path: single active clip avoids intermediate layer array & composition overhead
   if (activeEntries.length === 1) {
     const { clip, effectiveLoop } = activeEntries[0];
     const sampleTime = resolveClipSampleTimeMs(clip.durationMs, timeMs, effectiveLoop);
     return evaluateClipAtTime(clip, sampleTime);
   }
-
   const layers: MotionPoseLayer[] = [];
   for (let i = 0; i < activeEntries.length; i += 1) {
     const { clip, effectiveLoop } = activeEntries[i];
@@ -89,7 +83,6 @@ export function evaluateComponentPosesAtTime(
       poses,
     });
   }
-
   return composeMotionPoseLayers(layers);
 }
 
