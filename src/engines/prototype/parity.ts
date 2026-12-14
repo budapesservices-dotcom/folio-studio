@@ -39,6 +39,7 @@ import {
 } from '../animation/clipResolver';
 import {
   isBuiltInLogicNodeType,
+  resolveLogicHoverPhase,
   type BuiltInLogicNodeType,
 } from './catalog';
 import {
@@ -836,8 +837,9 @@ export function discoverDynamicReactTargets(
         else if (mode === 'click-outside') clickOutsideNodes.add(targetId);
         else clickNodes.add(targetId);
       } else if (node.type === 'event.on-hover' && targetId) {
-        hoverEnterNodes.add(targetId);
-        hoverLeaveNodes.add(targetId);
+        const hoverPhase = resolveLogicHoverPhase(node.data.phase);
+        if (hoverPhase !== 'leave') hoverEnterNodes.add(targetId);
+        if (hoverPhase !== 'enter') hoverLeaveNodes.add(targetId);
       } else if (node.type === 'event.on-input' && targetId) {
         const trig = String(node.data.mode ?? node.data.trigger ?? 'change');
         if (trig === 'focus') inputFocusNodes.add(targetId);
