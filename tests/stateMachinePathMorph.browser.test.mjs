@@ -633,9 +633,12 @@ ${markup}
           mediaOpacityTotal: mediaLayers.reduce((sum, item) => sum + Number(item.style.opacity || 1), 0),
           stackCloneCount: root.querySelectorAll("[data-folio-sm-morph-stack-clone]").length,
           runtimeErrors: window.__folioSmErrors,
+          stateMachines: window.__FOLIO_SM__.getSnapshots(),
+          machineDiagnostics: window.__FOLIO_SM__.getTrackDiagnostics(),
+          morphSource: root.querySelector("[data-folio-morph-path]").getAttribute("d"),
         };
       })()`);
-      expect(composed.pathCount).toBe(4);
+      expect(composed.pathCount, JSON.stringify(composed)).toBe(4);
       expect(new Set(composed.pathDs).size).toBe(4);
       expect(composed.pathOpacityTotal).toBeCloseTo(1, 2);
       expect(composed.clipCloneCount).toBe(3);
