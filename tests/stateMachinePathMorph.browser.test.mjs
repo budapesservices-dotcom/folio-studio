@@ -3,6 +3,7 @@ import { buildLivePreviewStateMachineScript } from "../src/engines/animation";
 import { createDefaultDesignTokens } from "../src/core/document/tokens";
 import { createInitialProject, createLineNode, createRectNode } from "../src/core/document/factory";
 import { buildInlineSvgMarkup } from "../src/engines/codegen/inlineSvgCompiler";
+import { buildInlineJsxSvgLines } from "../src/engines/codegen/reactSvgMarkup";
 import { STATE_MACHINE_SCHEMA_VERSION } from "../src/core/document/types";
 import { createMorphPresetSnapshot } from "../src/core/document/pathMorph";
 import { findChromium, launchChromiumHtml } from "./helpers/chromiumHarness.mjs";
@@ -112,6 +113,35 @@ describe("State Machine Path Morph browser runtime", () => {
       style: { ...createLineNode(0, 0, 180, 36).style, trimStart: 12, trimEnd: 84 },
     };
     const markup = buildInlineSvgMarkup(line, createDefaultDesignTokens(), "", true, "stroke-only", false, true).join("\n");
+    const geometry = markup.match(/<path[^>]*data-folio-morph-geometry="true"[^>]*>/)?.[0];
+
+    expect(geometry).toBeDefined();
+    expect(geometry).toContain('data-folio-morph-path="true"');
+    expect(geometry).toContain('fill="none"');
+    expect(geometry).toContain('stroke="none"');
+    expect(markup).toContain('data-folio-trim-contour="0"');
+  });
+
+  it("emits a dedicated React Morph geometry carrier for stroke-only Trim paths", () => {
+    const line = createLineNode(0, 0, 180, 36);
+    const strokeOnly = {
+      ...line,
+      style: {
+        ...line.style,
+        fill: "none",
+        stroke: "#2563EB",
+        strokeWidth: 3,
+        trimStart: 12,
+        trimEnd: 84,
+      },
+    };
+    const markup = buildInlineJsxSvgLines(
+      strokeOnly,
+      createDefaultDesignTokens(),
+      "",
+      undefined,
+      { isMorphTarget: true, isTrimTarget: true },
+    ).join("\n");
     const geometry = markup.match(/<path[^>]*data-folio-morph-geometry="true"[^>]*>/)?.[0];
 
     expect(geometry).toBeDefined();
