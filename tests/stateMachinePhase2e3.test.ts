@@ -1429,6 +1429,117 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     }
   });
 
+
+  it('keeps closed State Machine Motion Paths in Path Studio parity across shape morph, Constant Speed, Auto Orient, and Loop', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+
+    const pointsA: MotionPathBinding['points'] = [
+      { id: 'sm-closed-a0', x: 200, y: 140, handleIn: { x: 160, y: 200 }, handleOut: { x: 240, y: 80 }, pointType: 'smooth' },
+      { id: 'sm-closed-a1', x: 420, y: 140, handleIn: { x: 360, y: 110 }, handleOut: { x: 470, y: 140 }, pointType: 'smooth' },
+      { id: 'sm-closed-a2', x: 310, y: 340, handleIn: { x: 360, y: 320 }, handleOut: { x: 260, y: 340 }, pointType: 'smooth' },
+    ];
+    const pointsB: MotionPathBinding['points'] = [
+      { id: 'sm-closed-b0', x: 200, y: 140, handleIn: { x: 170, y: 200 }, handleOut: { x: 230, y: 80 }, pointType: 'smooth' },
+      { id: 'sm-closed-b1', x: 400, y: 150, handleIn: { x: 350, y: 120 }, handleOut: { x: 440, y: 180 }, pointType: 'smooth' },
+      { id: 'sm-closed-b2', x: 360, y: 330, handleIn: { x: 380, y: 280 }, handleOut: { x: 330, y: 380 }, pointType: 'smooth' },
+      { id: 'sm-closed-b3', x: 180, y: 300, handleIn: { x: 210, y: 350 }, handleOut: { x: 140, y: 260 }, pointType: 'smooth' },
+    ];
+    const binding: MotionPathBinding = {
+      id: 'sm-closed-loop-shape-path',
+      targetNodeId: heroBoxId,
+      points: pointsA,
+      pathKeyframes: [
+        { id: 'sm-closed-shape-a', timeMs: 0, points: pointsA, easing: 'linear' },
+        { id: 'sm-closed-shape-b', timeMs: 1000, points: pointsB, easing: 'ease-in-out' },
+      ],
+      closed: true,
+      autoOrient: true,
+      orientOffsetDeg: 11,
+      reverse: false,
+      startPct: 0,
+      endPct: 100,
+      offsetPx: 8,
+      constantSpeed: true,
+      loopMode: 'loop',
+    };
+    const progressTrack: AnimationClip['tracks'][number] = {
+      id: 'sm-closed-loop-progress',
+      targetNodeId: heroBoxId,
+      property: 'motionPathProgress',
+      keyframes: [
+        { id: 'sm-closed-loop-progress-0', timeMs: 0, value: 0, easing: 'linear' },
+        { id: 'sm-closed-loop-progress-1000', timeMs: 1000, value: 200, easing: 'linear' },
+      ],
+    };
+    const projectWithClosedPath: FolioProject = {
+      ...project,
+      stateMachines: project.stateMachines?.map((machine) =>
+        machine.id === pageSmId
+          ? {
+              ...machine,
+              defaultStateId: 'st-active',
+              parameters: machine.parameters.map((parameter) =>
+                parameter.id === 'p-open' && parameter.type === 'boolean'
+                  ? { ...parameter, defaultValue: true }
+                  : parameter,
+              ),
+            }
+          : machine,
+      ),
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, tracks: [...clip.tracks, progressTrack], motionPaths: [binding] }
+        : clip),
+    };
+
+    const payload = compilePageStateMachinesPayload(projectWithClosedPath, page);
+    const compiledPath = payload.find((machine) => machine.machineId === pageSmId)
+      ?.clips[activeClip.id]?.motionPaths?.[0];
+    expect(compiledPath?.closed).toBe(true);
+    expect(compiledPath?.constantSpeed).toBe(true);
+    expect(compiledPath?.autoOrient).toBe(true);
+    expect(compiledPath?.loopMode).toBe('loop');
+    expect(compiledPath?.pathKeyframes?.map((frame) => frame.points.length)).toEqual([3, 4]);
+
+    const script = buildLivePreviewStateMachineScript(projectWithClosedPath, page);
+    if (!script) throw new Error('Expected Live Preview State Machine script.');
+    const reactHook = buildReactStateMachineHookSource();
+    expect(reactHook).toContain('resampleSmMotionAnchorPoints');
+    expect(reactHook).toContain('getSmMotionPathPairPoints');
+    expect(reactHook).toContain('evaluateSmMotionPath');
+
+    const dom = runScriptInMockDom(script, [heroBoxId]);
+    const element = dom.elements.get(heroBoxId);
+    dom.api.step(0);
+
+    const assertMatchesPathStudio = (timeMs: number, progressPct: number) => {
+      const snapshot = dom.api.getSnapshots().find((entry) => entry.machineId === pageSmId);
+      expect(snapshot?.activeStateId).toBe('st-active');
+      expect(snapshot?.activeStateTimeMs).toBe(timeMs);
+      const timedBinding = evaluateMotionPathBindingAtTime(binding, timeMs, evaluateEasing);
+      const expected = evaluateMotionPathAtProgress(timedBinding, progressPct);
+      expect(expected).not.toBeNull();
+
+      const transform = element?.style.transform ?? '';
+      const translation = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(transform);
+      const rotation = /rotate\((-?[\d.]+)deg\)/.exec(transform);
+      expect(translation).not.toBeNull();
+      expect(rotation).not.toBeNull();
+      expect(Number(translation?.[1])).toBeCloseTo(expected!.x - 200, 2);
+      expect(Number(translation?.[2])).toBeCloseTo(expected!.y - 140, 2);
+      expect(Number(rotation?.[1])).toBeCloseTo(expected!.tangentAngleDeg + 11, 2);
+    };
+
+    for (let frame = 0; frame < 5; frame += 1) dom.api.step(100);
+    assertMatchesPathStudio(500, 100);
+
+    for (let frame = 0; frame < 2; frame += 1) dom.api.step(100);
+    dom.api.step(50);
+    assertMatchesPathStudio(750, 150);
+  });
+
   it('exports Motion Path shape keys and loop semantics through the generated React State Machine runtime', () => {
     const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
     const page = project.pages[0];
