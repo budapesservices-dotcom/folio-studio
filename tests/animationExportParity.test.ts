@@ -247,7 +247,7 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
     expect(htmlPageCss, 'HTML/CSS export must include the shared keyframe CSS').toBeTruthy();
     expect(reactPageCss, 'React export must include the exact same keyframe CSS').toBeTruthy();
     expect(reactPageCss?.content).toContain(expectedAnimationCss);
-    expect(reactPageTsx?.content).toContain('import ../styles/');
+    expect(reactPageTsx?.content).toContain("import '../styles/");
     expect(reactPageTsx?.content).toContain('react-animation-parity-node');
   });
 
