@@ -1196,98 +1196,98 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  var normalX = -uy, normalY = ux, offset = Number.isFinite(binding.offsetPx) ? binding.offsetPx : 0;`,
     `${indent}  return { x: basePoint.x + normalX * offset, y: basePoint.y + normalY * offset, tangentAngleDeg: Math.atan2(uy, ux) * 180 / Math.PI };`,
     `${indent}}`,
-    `${indent}function evalSmMorphEasing(e${anyT}, x${numT})${numT} {`
-    `${indent}  if (x <= 0) return 0; if (x >= 1) return 1;`
-    `${indent}  if (e === "linear") return x;`
-    `${indent}  if (e === "spring") return 1 - Math.exp(-6 * x) * Math.cos(x * Math.PI * 2.5);`
-    `${indent}  if (e === "elastic-out") return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * (2 * Math.PI / 3)) + 1;`
-    `${indent}  if (e === "bounce-out") {`
-    `${indent}    var n1 = 7.5625, d1 = 2.75;`
-    `${indent}    if (x < 1 / d1) return n1 * x * x;`
-    `${indent}    if (x < 2 / d1) { x -= 1.5 / d1; return n1 * x * x + 0.75; }`
-    `${indent}    if (x < 2.5 / d1) { x -= 2.25 / d1; return n1 * x * x + 0.9375; }`
-    `${indent}    x -= 2.625 / d1; return n1 * x * x + 0.984375;`
-    `${indent}  }`
-    `${indent}  if (e && e.t === "cb") return solveBezier(e.b, x);`
-    `${indent}  if (e && e.t === "lut" && e.y && e.y.length > 1) {`
-    `${indent}    var idx = x * (e.y.length - 1), lo = Math.floor(idx), hi = Math.min(e.y.length - 1, lo + 1), f = idx - lo;`
-    `${indent}    return e.y[lo] + (e.y[hi] - e.y[lo]) * f;`
-    `${indent}  }`
-    `${indent}  return x;`
-    `${indent}}`
-    `${indent}function appendSmMorphContourD(parts${anyT}, n${numT}, closed${boolT}, a${anyT}, b${anyT}, t${numT})${isTs ? ": void" : ""} {`
-    `${indent}  if (n < 2) return;`
-    `${indent}  var x0 = a[0] + (b[0] - a[0]) * t, y0 = a[1] + (b[1] - a[1]) * t;`
-    `${indent}  parts.push("M " + x0.toFixed(2) + " " + y0.toFixed(2));`
-    `${indent}  for (var i = 0; i < n; i++) {`
-    `${indent}    var j = (i + 1) % n; if (!closed && j === 0) break;`
-    `${indent}    var bi = i * 6, bj = j * 6;`
-    `${indent}    var c1x = a[bi + 4] + (b[bi + 4] - a[bi + 4]) * t, c1y = a[bi + 5] + (b[bi + 5] - a[bi + 5]) * t;`
-    `${indent}    var c2x = a[bj + 2] + (b[bj + 2] - a[bj + 2]) * t, c2y = a[bj + 3] + (b[bj + 3] - a[bj + 3]) * t;`
-    `${indent}    var ex = a[bj] + (b[bj] - a[bj]) * t, ey = a[bj + 1] + (b[bj + 1] - a[bj + 1]) * t;`
-    `${indent}    parts.push("C " + c1x.toFixed(2) + " " + c1y.toFixed(2) + " " + c2x.toFixed(2) + " " + c2y.toFixed(2) + " " + ex.toFixed(2) + " " + ey.toFixed(2));`
-    `${indent}  }`
-    `${indent}  if (closed) parts.push("Z");`
-    `${indent}}`
-    `${indent}function buildSmMorphPathD(seg${anyT}, t${numT})${strT} {`
-    `${indent}  var parts = [];`
-    `${indent}  appendSmMorphContourD(parts, seg.n, seg.closed, seg.from, seg.to, t);`
-    `${indent}  if (seg.subpaths && seg.subpaths.length) {`
-    `${indent}    for (var i = 0; i < seg.subpaths.length; i++) { var sp = seg.subpaths[i]; appendSmMorphContourD(parts, sp.n, sp.closed, sp.from, sp.to, t); }`
-    `${indent}  }`
-    `${indent}  return parts.join(" ");`
-    `${indent}}`
-    `${indent}function evalSmMorphTrack(track${anyT}, timeMs${numT})${anyT} {`
-    `${indent}  var segs = track && track.segments; if (!segs || !segs.length) return null;`
-    `${indent}  if (timeMs <= segs[0].t0) return { d: buildSmMorphPathD(segs[0], 0), evenOdd: Boolean(segs[0].subpaths && segs[0].subpaths.length) };`
-    `${indent}  var last = segs[segs.length - 1];`
-    `${indent}  if (timeMs >= last.t1) return { d: buildSmMorphPathD(last, 1), evenOdd: Boolean(last.subpaths && last.subpaths.length) };`
-    `${indent}  for (var i = 0; i < segs.length; i++) {`
-    `${indent}    var seg = segs[i];`
-    `${indent}    if (timeMs >= seg.t0 && timeMs <= seg.t1) {`
-    `${indent}      var span = seg.t1 - seg.t0, raw = span > 0 ? (timeMs - seg.t0) / span : 1;`
-    `${indent}      return { d: buildSmMorphPathD(seg, evalSmMorphEasing(seg.easing, raw)), evenOdd: Boolean(seg.subpaths && seg.subpaths.length) };`
-    `${indent}    }`
-    `${indent}  }`
-    `${indent}  return { d: buildSmMorphPathD(last, 1), evenOdd: Boolean(last.subpaths && last.subpaths.length) };`
-    `${indent}}`
-    `${indent}function blendSmMorphPathD(a${anyT}, b${anyT}, t${numT})${strT} {`
-    `${indent}  if (typeof a !== "string") return String(b); if (typeof b !== "string") return String(a);`
-    `${indent}  if (t <= 0) return a; if (t >= 1) return b;`
-    `${indent}  var pattern = /[-+]?(?:\\d*\\.?\\d+)(?:[eE][-+]?\\d+)?/g;`
-    `${indent}  var av = a.match(pattern) || [], bv = b.match(pattern) || [];`
-    `${indent}  if (av.length !== bv.length || a.replace(pattern, "#") !== b.replace(pattern, "#")) return t < 0.5 ? a : b;`
-    `${indent}  var index = 0;`
-    `${indent}  return a.replace(pattern, function () { var value = Number(av[index]) + (Number(bv[index]) - Number(av[index])) * t; index++; return String(Math.round(value * 100) / 100); });`
-    `${indent}}`
-    `${indent}function getSmMorphPaths(el${anyT})${anyT} {`
-    `${indent}  if (!el || typeof el.querySelectorAll !== "function") return [];`
-    `${indent}  var paths = el.querySelectorAll("[data-folio-morph-path]");`
-    `${indent}  if (paths && paths.length) return paths;`
-    `${indent}  var path = typeof el.querySelector === "function" ? el.querySelector("svg path") : null;`
-    `${indent}  return path ? [path] : [];`
-    `${indent}}`
-    `${indent}function restoreSmMorphOnElement(el${anyT})${isTs ? ": void" : ""} {`
-    `${indent}  var paths = getSmMorphPaths(el);`
-    `${indent}  for (var i = 0; i < paths.length; i++) {`
-    `${indent}    var path = paths[i], original = path && path.__folioSmMorphOriginal;`
-    `${indent}    if (!original || typeof path.setAttribute !== "function" || typeof path.removeAttribute !== "function") continue;`
-    `${indent}    if (original.d == null) path.removeAttribute("d"); else path.setAttribute("d", original.d);`
-    `${indent}    if (original.fillRule == null) path.removeAttribute("fill-rule"); else path.setAttribute("fill-rule", original.fillRule);`
-    `${indent}    delete path.__folioSmMorphOriginal;`
-    `${indent}  }`
-    `${indent}}`
-    `${indent}function applySmMorphToElement(el${anyT}, d${strT}, evenOdd${boolT})${boolT} {`
-    `${indent}  var paths = getSmMorphPaths(el); if (!paths.length) return false;`
-    `${indent}  for (var i = 0; i < paths.length; i++) {`
-    `${indent}    var path = paths[i]; if (!path || typeof path.setAttribute !== "function" || typeof path.getAttribute !== "function" || typeof path.removeAttribute !== "function") continue;`
-    `${indent}    if (!path.__folioSmMorphOriginal) path.__folioSmMorphOriginal = { d: path.getAttribute("d"), fillRule: path.getAttribute("fill-rule") };`
-    `${indent}    var original = path.__folioSmMorphOriginal; path.setAttribute("d", d);`
-    `${indent}    if (evenOdd && original.fillRule == null) path.setAttribute("fill-rule", "evenodd");`
-    `${indent}    else if (original.fillRule == null) path.removeAttribute("fill-rule"); else path.setAttribute("fill-rule", original.fillRule);`
-    `${indent}  }`
-    `${indent}  return true;`
-    `${indent}}`
+    `${indent}function evalSmMorphEasing(e${anyT}, x${numT})${numT} {`,
+    `${indent}  if (x <= 0) return 0; if (x >= 1) return 1;`,
+    `${indent}  if (e === "linear") return x;`,
+    `${indent}  if (e === "spring") return 1 - Math.exp(-6 * x) * Math.cos(x * Math.PI * 2.5);`,
+    `${indent}  if (e === "elastic-out") return Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * (2 * Math.PI / 3)) + 1;`,
+    `${indent}  if (e === "bounce-out") {`,
+    `${indent}    var n1 = 7.5625, d1 = 2.75;`,
+    `${indent}    if (x < 1 / d1) return n1 * x * x;`,
+    `${indent}    if (x < 2 / d1) { x -= 1.5 / d1; return n1 * x * x + 0.75; }`,
+    `${indent}    if (x < 2.5 / d1) { x -= 2.25 / d1; return n1 * x * x + 0.9375; }`,
+    `${indent}    x -= 2.625 / d1; return n1 * x * x + 0.984375;`,
+    `${indent}  }`,
+    `${indent}  if (e && e.t === "cb") return solveBezier(e.b, x);`,
+    `${indent}  if (e && e.t === "lut" && e.y && e.y.length > 1) {`,
+    `${indent}    var idx = x * (e.y.length - 1), lo = Math.floor(idx), hi = Math.min(e.y.length - 1, lo + 1), f = idx - lo;`,
+    `${indent}    return e.y[lo] + (e.y[hi] - e.y[lo]) * f;`,
+    `${indent}  }`,
+    `${indent}  return x;`,
+    `${indent}}`,
+    `${indent}function appendSmMorphContourD(parts${anyT}, n${numT}, closed${boolT}, a${anyT}, b${anyT}, t${numT})${isTs ? ": void" : ""} {`,
+    `${indent}  if (n < 2) return;`,
+    `${indent}  var x0 = a[0] + (b[0] - a[0]) * t, y0 = a[1] + (b[1] - a[1]) * t;`,
+    `${indent}  parts.push("M " + x0.toFixed(2) + " " + y0.toFixed(2));`,
+    `${indent}  for (var i = 0; i < n; i++) {`,
+    `${indent}    var j = (i + 1) % n; if (!closed && j === 0) break;`,
+    `${indent}    var bi = i * 6, bj = j * 6;`,
+    `${indent}    var c1x = a[bi + 4] + (b[bi + 4] - a[bi + 4]) * t, c1y = a[bi + 5] + (b[bi + 5] - a[bi + 5]) * t;`,
+    `${indent}    var c2x = a[bj + 2] + (b[bj + 2] - a[bj + 2]) * t, c2y = a[bj + 3] + (b[bj + 3] - a[bj + 3]) * t;`,
+    `${indent}    var ex = a[bj] + (b[bj] - a[bj]) * t, ey = a[bj + 1] + (b[bj + 1] - a[bj + 1]) * t;`,
+    `${indent}    parts.push("C " + c1x.toFixed(2) + " " + c1y.toFixed(2) + " " + c2x.toFixed(2) + " " + c2y.toFixed(2) + " " + ex.toFixed(2) + " " + ey.toFixed(2));`,
+    `${indent}  }`,
+    `${indent}  if (closed) parts.push("Z");`,
+    `${indent}}`,
+    `${indent}function buildSmMorphPathD(seg${anyT}, t${numT})${strT} {`,
+    `${indent}  var parts = [];`,
+    `${indent}  appendSmMorphContourD(parts, seg.n, seg.closed, seg.from, seg.to, t);`,
+    `${indent}  if (seg.subpaths && seg.subpaths.length) {`,
+    `${indent}    for (var i = 0; i < seg.subpaths.length; i++) { var sp = seg.subpaths[i]; appendSmMorphContourD(parts, sp.n, sp.closed, sp.from, sp.to, t); }`,
+    `${indent}  }`,
+    `${indent}  return parts.join(" ");`,
+    `${indent}}`,
+    `${indent}function evalSmMorphTrack(track${anyT}, timeMs${numT})${anyT} {`,
+    `${indent}  var segs = track && track.segments; if (!segs || !segs.length) return null;`,
+    `${indent}  if (timeMs <= segs[0].t0) return { d: buildSmMorphPathD(segs[0], 0), evenOdd: Boolean(segs[0].subpaths && segs[0].subpaths.length) };`,
+    `${indent}  var last = segs[segs.length - 1];`,
+    `${indent}  if (timeMs >= last.t1) return { d: buildSmMorphPathD(last, 1), evenOdd: Boolean(last.subpaths && last.subpaths.length) };`,
+    `${indent}  for (var i = 0; i < segs.length; i++) {`,
+    `${indent}    var seg = segs[i];`,
+    `${indent}    if (timeMs >= seg.t0 && timeMs <= seg.t1) {`,
+    `${indent}      var span = seg.t1 - seg.t0, raw = span > 0 ? (timeMs - seg.t0) / span : 1;`,
+    `${indent}      return { d: buildSmMorphPathD(seg, evalSmMorphEasing(seg.easing, raw)), evenOdd: Boolean(seg.subpaths && seg.subpaths.length) };`,
+    `${indent}    }`,
+    `${indent}  }`,
+    `${indent}  return { d: buildSmMorphPathD(last, 1), evenOdd: Boolean(last.subpaths && last.subpaths.length) };`,
+    `${indent}}`,
+    `${indent}function blendSmMorphPathD(a${anyT}, b${anyT}, t${numT})${strT} {`,
+    `${indent}  if (typeof a !== "string") return String(b); if (typeof b !== "string") return String(a);`,
+    `${indent}  if (t <= 0) return a; if (t >= 1) return b;`,
+    `${indent}  var pattern = /[-+]?(?:\\d*\\.?\\d+)(?:[eE][-+]?\\d+)?/g;`,
+    `${indent}  var av = a.match(pattern) || [], bv = b.match(pattern) || [];`,
+    `${indent}  if (av.length !== bv.length || a.replace(pattern, "#") !== b.replace(pattern, "#")) return t < 0.5 ? a : b;`,
+    `${indent}  var index = 0;`,
+    `${indent}  return a.replace(pattern, function () { var value = Number(av[index]) + (Number(bv[index]) - Number(av[index])) * t; index++; return String(Math.round(value * 100) / 100); });`,
+    `${indent}}`,
+    `${indent}function getSmMorphPaths(el${anyT})${anyT} {`,
+    `${indent}  if (!el || typeof el.querySelectorAll !== "function") return [];`,
+    `${indent}  var paths = el.querySelectorAll("[data-folio-morph-path]");`,
+    `${indent}  if (paths && paths.length) return paths;`,
+    `${indent}  var path = typeof el.querySelector === "function" ? el.querySelector("svg path") : null;`,
+    `${indent}  return path ? [path] : [];`,
+    `${indent}}`,
+    `${indent}function restoreSmMorphOnElement(el${anyT})${isTs ? ": void" : ""} {`,
+    `${indent}  var paths = getSmMorphPaths(el);`,
+    `${indent}  for (var i = 0; i < paths.length; i++) {`,
+    `${indent}    var path = paths[i], original = path && path.__folioSmMorphOriginal;`,
+    `${indent}    if (!original || typeof path.setAttribute !== "function" || typeof path.removeAttribute !== "function") continue;`,
+    `${indent}    if (original.d == null) path.removeAttribute("d"); else path.setAttribute("d", original.d);`,
+    `${indent}    if (original.fillRule == null) path.removeAttribute("fill-rule"); else path.setAttribute("fill-rule", original.fillRule);`,
+    `${indent}    delete path.__folioSmMorphOriginal;`,
+    `${indent}  }`,
+    `${indent}}`,
+    `${indent}function applySmMorphToElement(el${anyT}, d${strT}, evenOdd${boolT})${boolT} {`,
+    `${indent}  var paths = getSmMorphPaths(el); if (!paths.length) return false;`,
+    `${indent}  for (var i = 0; i < paths.length; i++) {`,
+    `${indent}    var path = paths[i]; if (!path || typeof path.setAttribute !== "function" || typeof path.getAttribute !== "function" || typeof path.removeAttribute !== "function") continue;`,
+    `${indent}    if (!path.__folioSmMorphOriginal) path.__folioSmMorphOriginal = { d: path.getAttribute("d"), fillRule: path.getAttribute("fill-rule") };`,
+    `${indent}    var original = path.__folioSmMorphOriginal; path.setAttribute("d", d);`,
+    `${indent}    if (evenOdd && original.fillRule == null) path.setAttribute("fill-rule", "evenodd");`,
+    `${indent}    else if (original.fillRule == null) path.removeAttribute("fill-rule"); else path.setAttribute("fill-rule", original.fillRule);`,
+    `${indent}  }`,
+    `${indent}  return true;`,
+    `${indent}}`,
     `${indent}function sampleClipPose(machine${anyT}, clipId${anyT}, timeMs${numT}, loop${boolT})${anyT} {`,
     `${indent}  ${v} out${anyT} = Object.create(null);`,
     `${indent}  if (!clipId) return out;`,
