@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildLivePreviewStateMachineScript } from "../src/engines/animation";
-import { createInitialProject, createRectNode } from "../src/core/document/factory";
+import { createDefaultDesignTokens } from "../src/core/document/tokens";
+import { createInitialProject, createLineNode, createRectNode } from "../src/core/document/factory";
+import { buildInlineSvgMarkup } from "../src/engines/codegen/inlineSvgCompiler";
 import { STATE_MACHINE_SCHEMA_VERSION } from "../src/core/document/types";
 import { createMorphPresetSnapshot } from "../src/core/document/pathMorph";
 import { findChromium, launchChromiumHtml } from "./helpers/chromiumHarness.mjs";
@@ -102,6 +104,22 @@ function buildMorphBrowserFixture() {
 }
 
 describe("State Machine Path Morph browser runtime", () => {
+  it("emits a dedicated Morph geometry carrier for stroke-only paths with Trim", () => {
+    const line = {
+      ...createLineNode(0, 0, 180, 36),
+      id: "stroke-only-morph",
+      style: { ...createLineNode(0, 0, 180, 36).style, trimStart: 12, trimEnd: 84 },
+    };
+    const markup = buildInlineSvgMarkup(line, createDefaultDesignTokens(), "", true, "stroke-only", false, true).join("\n");
+    const geometry = markup.match(/<path[^>]*data-folio-morph-geometry="true"[^>]*>/)?.[0];
+
+    expect(geometry).toBeDefined();
+    expect(geometry).toContain('data-folio-morph-path="true"');
+    expect(geometry).toContain('fill="none"');
+    expect(geometry).toContain('stroke="none"');
+    expect(markup).toContain('data-folio-trim-contour="0"');
+  });
+
   it.skipIf(!chromium)("cross-fades incompatible state geometry and keeps compound Trim + SVG clips synchronized", async () => {
     const runtime = buildMorphBrowserFixture();
     const html = `<!doctype html>
