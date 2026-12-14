@@ -927,10 +927,10 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     dom.api.step(0);
     expect(element?.style.transform).toBe('translate(0px, 20px)');
 
-    dom.api.step(500);
+    for (let frame = 0; frame < 5; frame += 1) dom.api.step(100);
     expect(element?.style.transform).toBe('translate(100px, 20px)');
 
-    dom.api.step(500);
+    for (let frame = 0; frame < 5; frame += 1) dom.api.step(100);
     expect(element?.style.transform).toBe('translate(200px, 20px)');
   });
 
