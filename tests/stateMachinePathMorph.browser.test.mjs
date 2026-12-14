@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import { buildLivePreviewStateMachineScript } from "../src/engines/animation";
+import { createInitialProject, createRectNode } from "../src/core/document/factory";
+import { STATE_MACHINE_SCHEMA_VERSION } from "../src/core/document/types";
+import { createMorphPresetSnapshot } from "../src/core/document/pathMorph";
+import { findChromium, launchChromiumHtml } from "./helpers/chromiumHarness.mjs";
+
+const chromium = findChromium();
+const BASE_D = "M 0 0 L 200 0 L 200 120 L 0 120 Z";
+
+function buildMorphBrowserFixture() {
+  const baseProject = createInitialProject("State Machine Morph Browser");
+  const sourcePage = baseProject.pages[0];
+  const page = {
+    ...sourcePage,
+    document: {
+      ...sourcePage.document,
+      nodes: [{
+        ...createRectNode(0),
+        id: "sm-browser-morph-target",
+        name: "Morph Target",
+        x: 80,
+        y: 70,
+        width: 200,
+        height: 120,
+        style: { fill: "#2563EB", stroke: "#1D4ED8", strokeWidth: 3, radius: 0 },
+      }],
+    },
+  };
+  const square = JSON.parse(createMorphPresetSnapshot("square", 200, 120));
+  const triangle = JSON.parse(createMorphPresetSnapshot("triangle", 200, 120));
+  const circle = JSON.parse(createMorphPresetSnapshot("circle", 200, 120));
+  const squareCompound = JSON.stringify({ ...square, subpaths: [{ closed: true, points: circle.points }] });
+  const triangleCompound = JSON.stringify({ ...triangle, subpaths: [{ closed: true, points: circle.points }] });
+  const createdAt = "2026-12-14T00:00:00.000Z";
+  const idleClip = {
+    id: "sm-browser-idle-clip",
+    name: "Morphing",
+    pageId: page.id,
+    durationMs: 1000,
+    loop: true,
+    autoplay: false,
+    createdAt,
+    updatedAt: createdAt,
+    tracks: [{
+      id: "sm-browser-morph-track",
+      targetNodeId: "sm-browser-morph-target",
+      property: "pathMorph",
+      keyframes: [
+        { id: "sm-browser-kf-square", timeMs: 0, value: squareCompound, easing: "linear" },
+        { id: "sm-browser-kf-triangle", timeMs: 1000, value: triangleCompound, easing: "linear" },
+      ],
+    }],
+  };
+  const restClip = {
+    id: "sm-browser-rest-clip",
+    name: "Rest",
+    pageId: page.id,
+    durationMs: 1000,
+    loop: false,
+    autoplay: false,
+    createdAt,
+    updatedAt: createdAt,
+    tracks: [],
+  };
+  const machine = {
+    id: "sm-browser-morph-machine",
+    schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+    name: "Morph Transition",
+    pageId: page.id,
+    enabled: true,
+    exitBehavior: "hold-last-pose",
+    createdAt,
+    updatedAt: createdAt,
+    parameters: [{ id: "open", name: "open", type: "boolean", defaultValue: false }],
+    states: [
+      { id: "morph", name: "Morph", clipId: idleClip.id, playbackMode: "loop", speed: 1 },
+      { id: "rest", name: "Rest", clipId: restClip.id, playbackMode: "hold", speed: 1 },
+    ],
+    defaultStateId: "morph",
+    transitions: [{
+      id: "to-rest",
+      fromStateId: "morph",
+      toStateId: "rest",
+      conditions: [{ id: "open-condition", parameterId: "open", op: "isTrue" }],
+      durationMs: 200,
+      easing: "linear",
+      hasExitTime: false,
+      priority: 1,
+      interruptionPolicy: "any",
+    }],
+  };
+  const project = {
+    ...baseProject,
+    pages: baseProject.pages.map((candidate) => candidate.id === page.id ? page : candidate),
+    animations: [idleClip, restClip],
+    stateMachines: [machine],
+  };
+  const runtime = buildLivePreviewStateMachineScript(project, page);
+  if (!runtime) throw new Error("State Machine browser runtime was not generated.");
+  return runtime;
+}
+
+describe("State Machine Path Morph browser runtime", () => {
+  it.skipIf(!chromium)("cross-fades incompatible state geometry and keeps compound Trim + SVG clips synchronized", async () => {
+    const runtime = buildMorphBrowserFixture().replace(/<\\/script/gi, "<\\\\/script");
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<div data-folio-id="sm-browser-morph-target">
+  <svg width="200" height="120" viewBox="0 0 200 120">
+    <defs><clipPath id="morph-clip" data-folio-morph-clip="true"><path d="${BASE_D}" clip-rule="nonzero"></path></clipPath></defs>
+    <path data-folio-morph-path="true" d="${BASE_D}" fill="#2563EB" fill-rule="nonzero" clip-path="url(#morph-clip)"></path>
+    <path data-folio-trim-contour="0" d="${BASE_D}" fill="none" stroke="#1D4ED8" stroke-width="3"></path>
+    <path data-folio-trim-contour="1" d="${BASE_D}" fill="none" stroke="#1D4ED8" stroke-width="3"></path>
+  </svg>
+</div>
+<script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
+<script>${runtime}</script>
+</body></html>`;
+    const browser = await launchChromiumHtml(html, {
+      chromiumBin: chromium,
+      profilePrefix: "folio-sm-morph-browser-",
+      commandTimeoutMs: 15000,
+    });
+    try {
+      const ready = await browser.evaluate("Boolean(window.__FOLIO_SM__ && document.querySelector('[data-folio-id=\\\"sm-browser-morph-target\\\"]'))");
+      expect(ready).toBe(true);
+      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      const animated = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        return {
+          morphD: root.querySelector("[data-folio-morph-path]").getAttribute("d"),
+          clipD: root.querySelector("[data-folio-morph-clip] path").getAttribute("d"),
+          trimDs: Array.from(root.querySelectorAll("[data-folio-trim-contour]")).map((path) => path.getAttribute("d")),
+          morphSubpathCount: (root.querySelector("[data-folio-morph-path]").getAttribute("d").match(/M /g) || []).length,
+        };
+      })()`);
+      expect(animated.morphD).not.toBe(BASE_D);
+      expect(animated.clipD).toBe(animated.morphD);
+      expect(animated.morphSubpathCount).toBe(2);
+      expect(animated.trimDs).toHaveLength(2);
+      expect(animated.trimDs.every((path) => path && path !== BASE_D)).toBe(true);
+
+      await browser.evaluate("window.__FOLIO_SM__.setParameter(\"sm-browser-morph-machine\", \"open\", true); window.__FOLIO_SM__.step(100)");
+      const crossFade = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const path = root.querySelector("[data-folio-morph-path]");
+        return {
+          opacity: Number(path.style.opacity),
+          cloneCount: root.querySelectorAll("[data-folio-morph-fade]").length,
+          clipD: root.querySelector("[data-folio-morph-clip] path").getAttribute("d"),
+        };
+      })()`);
+      expect(crossFade.opacity).toBeGreaterThan(0);
+      expect(crossFade.opacity).toBeLessThan(1);
+      expect(crossFade.cloneCount).toBe(1);
+      expect(crossFade.clipD).toBe(BASE_D);
+
+      await browser.evaluate("window.__FOLIO_SM__.step(100)");
+      const restored = await browser.evaluate(`(() => {
+        const root = document.querySelector("[data-folio-id=sm-browser-morph-target]");
+        const path = root.querySelector("[data-folio-morph-path]");
+        return {
+          morphD: path.getAttribute("d"),
+          clipD: root.querySelector("[data-folio-morph-clip] path").getAttribute("d"),
+          trimDs: Array.from(root.querySelectorAll("[data-folio-trim-contour]")).map((item) => item.getAttribute("d")),
+          opacity: path.style.opacity,
+          cloneCount: root.querySelectorAll("[data-folio-morph-fade]").length,
+          runtimeErrors: window.__folioSmErrors,
+        };
+      })()`);
+      expect(restored.morphD).toBe(BASE_D);
+      expect(restored.clipD).toBe(BASE_D);
+      expect(restored.trimDs).toEqual([BASE_D, BASE_D]);
+      expect(restored.opacity).toBe("");
+      expect(restored.cloneCount).toBe(0);
+      expect(restored.runtimeErrors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
+});
