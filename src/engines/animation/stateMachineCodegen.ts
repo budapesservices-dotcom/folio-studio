@@ -55,6 +55,9 @@ export const STATE_MACHINE_DOM_TRACK_PROPERTIES: readonly AnimationTrack['proper
   'fill',
   'stroke',
   'strokeWidth',
+  'trimStart',
+  'trimEnd',
+  'trimOffset',
   'shadowOffsetX',
   'shadowOffsetY',
   'shadowBlur',
@@ -78,6 +81,7 @@ export interface CompiledStateMachineKeyframe {
 export interface CompiledStateMachineTrack {
   readonly nodeId: string;
   readonly property: string;
+  readonly trimMode?: NonNullable<AnimationTrack['trimMode']>;
   readonly keyframes: readonly CompiledStateMachineKeyframe[];
 }
 
@@ -110,6 +114,11 @@ export interface CompiledStateMachineBaseNode {
   readonly fill?: string;
   readonly stroke?: string;
   readonly strokeWidth?: number;
+  readonly trimStart?: number;
+  readonly trimEnd?: number;
+  readonly trimOffset?: number;
+  readonly trimMode?: NonNullable<AnimationTrack['trimMode']>;
+  readonly isTrimCapable?: boolean;
   readonly shadowOffsetX?: number;
   readonly shadowOffsetY?: number;
   readonly shadowBlur?: number;
@@ -293,6 +302,8 @@ function extractBaseNodeInfo(node: DesignNode): CompiledStateMachineBaseNode {
     'style' in node && node.style && 'strokeWidth' in node.style && typeof node.style.strokeWidth === 'number'
       ? node.style.strokeWidth
       : undefined;
+  const isTrimCapable = node.type === 'path' || node.type === 'rect' || node.type === 'frame' || node.type === 'ellipse';
+  const trimMode = isTrimCapable ? node.style.trimMode ?? 'simultaneous' : 'simultaneous';
   const dropShadow = (node.effects ?? []).find(
     (effect): effect is Extract<NonNullable<DesignNode['effects']>[number], { type: 'drop-shadow' }> =>
       effect.type === 'drop-shadow' && effect.visible !== false,
@@ -309,6 +320,11 @@ function extractBaseNodeInfo(node: DesignNode): CompiledStateMachineBaseNode {
     ...(fill !== undefined ? { fill } : {}),
     ...(stroke !== undefined ? { stroke } : {}),
     ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+    trimStart: getDefaultNodePropertyValue(node, 'trimStart') as number,
+    trimEnd: getDefaultNodePropertyValue(node, 'trimEnd') as number,
+    trimOffset: getDefaultNodePropertyValue(node, 'trimOffset') as number,
+    trimMode,
+    isTrimCapable,
     shadowOffsetX: getDefaultNodePropertyValue(node, 'shadowOffsetX') as number,
     shadowOffsetY: getDefaultNodePropertyValue(node, 'shadowOffsetY') as number,
     shadowBlur: getDefaultNodePropertyValue(node, 'shadowBlur') as number,
@@ -473,6 +489,19 @@ function compileSingleMachinePayload(args: {
         });
         continue;
       }
+      const isTrimTrack = track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'trimOffset';
+      if (isTrimTrack && !(designNode.type === 'path' || designNode.type === 'rect' || designNode.type === 'frame' || designNode.type === 'ellipse')) {
+        trackDiagnostics.push({
+          severity: 'warning',
+          code: 'unsupported-property',
+          clipId: clip.id,
+          trackId: track.id,
+          targetNodeId: track.targetNodeId,
+          property: track.property,
+          message: 'State Machine Trim Path tracks require path, rect, frame, or ellipse geometry; this ' + designNode.type + ' target is omitted from runtime playback.',
+        });
+        continue;
+      }
       if (track.property === 'shadowSpread' && (designNode.type === 'path' || designNode.type === 'text')) {
         trackDiagnostics.push({
           severity: 'warning',
@@ -492,6 +521,7 @@ function compileSingleMachinePayload(args: {
       compiledTracks.push({
         nodeId: emittedNodeId,
         property: track.property,
+        ...(isTrimTrack ? { trimMode: track.trimMode ?? designNode.style.trimMode ?? 'simultaneous' } : {}),
         keyframes: sorted.map((kf) => ({
           timeMs: kf.timeMs,
           value: kf.value,
@@ -796,6 +826,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    if (val === undefined) continue;`,
     `${indent}    if (!out[tr.nodeId]) out[tr.nodeId] = Object.create(null);`,
     `${indent}    out[tr.nodeId][tr.property] = val;`,
+    `${indent}    if (tr.property === "trimStart" || tr.property === "trimEnd" || tr.property === "trimOffset") out[tr.nodeId].__trimMode = tr.trimMode || "simultaneous";`,
     `${indent}  }`,
     `${indent}  return out;`,
     `${indent}}`,
@@ -953,6 +984,10 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (prop === "fill") return base.fill != null ? base.fill : "transparent";`,
     `${indent}  if (prop === "stroke") return base.stroke != null ? base.stroke : "transparent";`,
     `${indent}  if (prop === "strokeWidth") return base.strokeWidth != null ? base.strokeWidth : 0;`,
+    `${indent}  if (prop === "trimStart") return base.trimStart != null ? base.trimStart : 0;`,
+    `${indent}  if (prop === "trimEnd") return base.trimEnd != null ? base.trimEnd : 100;`,
+    `${indent}  if (prop === "trimOffset") return base.trimOffset != null ? base.trimOffset : 0;`,
+    `${indent}  if (prop === "__trimMode") return base.trimMode || "simultaneous";`,
     `${indent}  if (prop === "shadowOffsetX") return base.shadowOffsetX != null ? base.shadowOffsetX : 0;`,
     `${indent}  if (prop === "shadowOffsetY") return base.shadowOffsetY != null ? base.shadowOffsetY : 0;`,
     `${indent}  if (prop === "shadowBlur") return base.shadowBlur != null ? base.shadowBlur : 0;`,
@@ -984,6 +1019,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      ${v} vb = pB && pB[prop] !== undefined ? pB[prop] : getRestPropValue(base, prop);`,
     `${indent}      if (va === undefined) { out[nid][prop] = vb; continue; }`,
     `${indent}      if (vb === undefined) { out[nid][prop] = va; continue; }`,
+    `${indent}      if (prop === "__trimMode") { out[nid][prop] = alpha < 0.5 ? va : vb; continue; }`,
     `${indent}      if (typeof va === "number" && typeof vb === "number") {`,
     `${indent}        out[nid][prop] = va + (vb - va) * alpha;`,
     `${indent}      } else {`,
@@ -1105,7 +1141,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}}`,
     `${indent}function convertPoseToAdditiveDelta(machine${anyT}, pose${anyT})${anyT} {`,
     `${indent}  ${v} out${anyT} = Object.create(null);`,
-    `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","shadowOffsetX","shadowOffsetY","shadowBlur","shadowSpread","shadowOpacity","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
+    `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","trimStart","trimEnd","trimOffset","shadowOffsetX","shadowOffsetY","shadowBlur","shadowSpread","shadowOpacity","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
     `${indent}  for (${l} nid in pose) {`,
     `${indent}    ${v} source = pose[nid];`,
     `${indent}    if (!source) continue;`,
@@ -1132,6 +1168,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      ${v} baseValue = getRestPropValue(base, prop);`,
     `${indent}      if (typeof baseValue === "number" && Number.isFinite(baseValue)) target[prop] = value - baseValue;`,
     `${indent}    }`,
+    `${indent}    if (source.__trimMode !== undefined) target.__trimMode = source.__trimMode;`,
     `${indent}    if (Object.keys(target).length) out[nid] = target;`,
     `${indent}  }`,
     `${indent}  return out;`,
@@ -1501,7 +1538,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  });`,
     `${indent}  ${v} result${anyT} = Object.create(null);`,
     `${indent}  ${v} bases${anyT} = Object.create(null);`,
-    `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","shadowOffsetX","shadowOffsetY","shadowBlur","shadowSpread","shadowOpacity","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
+    `${indent}  ${v} numericProps = ["x","y","width","height","rotation","opacity","scale","radius","strokeWidth","trimStart","trimEnd","trimOffset","shadowOffsetX","shadowOffsetY","shadowBlur","shadowSpread","shadowOpacity","layerBlur","backdropBlur","brightness","contrast","saturate","grayscale"];`,
     `${indent}  for (${l} i = 0; i < ordered.length; i++) {`,
     `${indent}    ${v} entry = ordered[i];`,
     `${indent}    ${v} inst = entry.inst;`,
@@ -1542,6 +1579,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        if (incoming.stroke !== undefined) target.stroke = typeof previousStroke === "string" ? lerpColor(previousStroke, incoming.stroke, weight) : incoming.stroke;`,
     `${indent}        if (weight >= 0.5 || target.pathMorph === undefined) if (incoming.pathMorph !== undefined) target.pathMorph = incoming.pathMorph;`,
     `${indent}      }`,
+    `${indent}      if (incoming.__trimMode !== undefined && (weight >= 0.5 || target.__trimMode === undefined)) target.__trimMode = incoming.__trimMode;`,
     `${indent}      if (isRigPose) target.__isRigPose = true;`,
     `${indent}    }`,
     `${indent}  }`,
