@@ -309,6 +309,65 @@ ${markup}
     }
   }, 45000);
 
+  it.skipIf(!chromium)("applies additive Morph as a weighted delta from the base path geometry", async () => {
+    const overrideRuntime = buildMorphBrowserFixture(1, 1, "override");
+    const additiveRuntime = buildMorphBrowserFixture(0.25, 1, "additive");
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<div data-folio-id="sm-browser-morph-target">
+  <svg width="200" height="120" viewBox="0 0 200 120">
+    <path data-folio-morph-path="true" d="${BASE_D}" fill="#2563EB"></path>
+  </svg>
+</div>
+<script>window.requestAnimationFrame = undefined; window.__folioSmErrors = []; window.addEventListener("error", (event) => window.__folioSmErrors.push(String(event.message || event.error || event)));</script>
+<script>${overrideRuntime}</script>
+<script>
+  window.__FOLIO_SM__.step(0);
+  const sourcePath = document.querySelector("[data-folio-morph-path]");
+  sourcePath.__folioSmMorphOriginal.d = sourcePath.getAttribute("d");
+  window.__folioSmMorphBaseD = sourcePath.getAttribute("d");
+</script>
+<script>${additiveRuntime}</script>
+</body></html>`;
+    const browser = await launchChromiumHtml(html, {
+      chromiumBin: chromium,
+      profilePrefix: "folio-sm-morph-additive-",
+      commandTimeoutMs: 15000,
+    });
+    try {
+      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      const additiveResult = await browser.evaluate(`(() => ({
+        baseD: window.__folioSmMorphBaseD,
+        resultD: document.querySelector("[data-folio-morph-path]").getAttribute("d"),
+        runtimeErrors: window.__folioSmErrors,
+      }))()`);
+      expect(additiveResult.resultD).not.toBe(additiveResult.baseD);
+      expect(additiveResult.runtimeErrors).toEqual([]);
+
+      const injected = `(() => { const script = document.createElement("script"); script.textContent = ${JSON.stringify(overrideRuntime)}; document.body.appendChild(script); })()`;
+      await browser.evaluate(injected);
+      await browser.evaluate("window.__FOLIO_SM__.step(400)");
+      const expected = await browser.evaluate(`(() => {
+        const baseD = window.__folioSmMorphBaseD;
+        const targetD = document.querySelector("[data-folio-morph-path]").getAttribute("d");
+        const pattern = /[-+]?(?:\\d*\\.?\\d+)(?:[eE][-+]?\\d+)?/g;
+        const baseValues = baseD.match(pattern) || [];
+        const targetValues = targetD.match(pattern) || [];
+        if (baseValues.length !== targetValues.length || baseD.replace(pattern, "#") !== targetD.replace(pattern, "#")) return null;
+        let index = 0;
+        return baseD.replace(pattern, () => {
+          const value = Number(baseValues[index]) + (Number(targetValues[index]) - Number(baseValues[index])) * 0.25;
+          index += 1;
+          return String(Math.round(value * 100) / 100);
+        });
+      })()`);
+      expect(expected).toBeTruthy();
+      expect(additiveResult.resultD).toBe(expected);
+    } finally {
+      await browser.close();
+    }
+  }, 45000);
+
   it.skipIf(!chromium)("honors a fractional Morph State Machine layer weight from rest geometry", async () => {
     const runtime = buildMorphBrowserFixture(0.25);
     const html = `<!doctype html>
