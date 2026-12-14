@@ -1901,7 +1901,7 @@ export function buildReactStateMachineHookSource(): string {
     '      },',
     '      step: (dtMs: number): boolean => tickAll(dtMs),',
     '      getSnapshots: () => buildSnapshots(instances),',
-    '      getTrackDiagnostics: () => machines.flatMap((machine) => (machine.trackDiagnostics ?? []).map((diagnostic) => ({ ...diagnostic, scopeKey: machine.scopeKey, machineId: machine.machineId }))),',
+    '      getTrackDiagnostics: () => machines.flatMap((machine) => (machine.trackDiagnostics ?? []).map((diagnostic: FolioStateMachineTrackDiagnostic) => ({ ...diagnostic, scopeKey: machine.scopeKey, machineId: machine.machineId }))),',
     '    };',
     "    if (typeof window !== 'undefined') {",
     '      window.__FOLIO_SM__ = api;',
