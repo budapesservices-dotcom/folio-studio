@@ -517,11 +517,14 @@ function compileSingleMachinePayload(args: {
       if (!baseNodes[emittedNodeId]) {
         baseNodes[emittedNodeId] = extractBaseNodeInfo(designNode);
       }
+      const nodeTrimMode = designNode.type === 'path' || designNode.type === 'rect' || designNode.type === 'frame' || designNode.type === 'ellipse'
+        ? designNode.style.trimMode
+        : undefined;
       const sorted = sortKeyframes(track.keyframes);
       compiledTracks.push({
         nodeId: emittedNodeId,
         property: track.property,
-        ...(isTrimTrack ? { trimMode: track.trimMode ?? designNode.style.trimMode ?? 'simultaneous' } : {}),
+        ...(isTrimTrack ? { trimMode: track.trimMode ?? nodeTrimMode ?? 'simultaneous' } : {}),
         keyframes: sorted.map((kf) => ({
           timeMs: kf.timeMs,
           value: kf.value,
