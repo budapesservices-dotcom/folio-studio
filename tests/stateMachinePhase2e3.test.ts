@@ -54,10 +54,14 @@ interface MockDomElement {
   querySelectorAll: (selector: string) => MockSvgGeometry[];
 }
 
-function createMockElement(id: string, trimLengths: readonly number[] = []): MockDomElement {
+function createMockElement(
+  id: string,
+  trimLengths: readonly number[] = [],
+  initialTrimAttributes: readonly Record<string, string>[] = [],
+): MockDomElement {
   const classes = new Set<string>();
-  const trimContours: MockSvgGeometry[] = trimLengths.map((length) => {
-    const attributes: Record<string, string> = {};
+  const trimContours: MockSvgGeometry[] = trimLengths.map((length, index) => {
+    const attributes: Record<string, string> = { ...(initialTrimAttributes[index] ?? {}) };
     return {
       attributes,
       getTotalLength: () => length,
@@ -85,10 +89,11 @@ function runScriptInMockDom(
   script: string,
   nodeIds: readonly string[],
   trimLengthsByNodeId: Readonly<Record<string, readonly number[]>> = {},
+  initialTrimAttributesByNodeId: Readonly<Record<string, readonly Record<string, string>[]>> = {},
 ) {
   const elements = new Map<string, MockDomElement>();
   for (const id of nodeIds) {
-    elements.set(id, createMockElement(id, trimLengthsByNodeId[id] ?? []));
+    elements.set(id, createMockElement(id, trimLengthsByNodeId[id] ?? [], initialTrimAttributesByNodeId[id] ?? []));
   }
   const messageListeners: Array<(evt: { data: unknown }) => void> = [];
   const postedToParent: unknown[] = [];
@@ -801,13 +806,14 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
       [heroBoxId]: [100],
       [trimPath.id]: [100],
       [compoundPath.id]: [100, 200],
+    }, {
+      [heroBoxId]: [{ 'stroke-dasharray': '8 4' }],
+      [trimPath.id]: [{ 'stroke-dasharray': '8 4' }],
+      [compoundPath.id]: [{ 'stroke-dasharray': '8 4' }, { 'stroke-dasharray': '8 4' }],
     });
     const heroContour = dom.elements.get(heroBoxId)?.trimContours[0];
     const pathContour = dom.elements.get(trimPath.id)?.trimContours[0];
     const compoundContours = dom.elements.get(compoundPath.id)?.trimContours ?? [];
-    heroContour?.setAttribute('stroke-dasharray', '8 4');
-    pathContour?.setAttribute('stroke-dasharray', '8 4');
-    compoundContours.forEach((contour) => contour.setAttribute('stroke-dasharray', '8 4'));
 
     expect(dom.api.setParameter(pageSmId, 'p-open', true)).toBe(true);
     dom.api.step(100);
