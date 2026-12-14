@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
   BonePathPointWeights,
+  BonePathSkinBinding,
   FolioDocument,
   PathNode,
   RigDefinition,
@@ -15,7 +16,8 @@ import { cleanupDocumentDanglingRigBindings } from '../src/core/document/nodeRef
 import { createEditorState, editorReducer } from '../src/app/editorReducer';
 import { bindPathPointsToRig } from '../src/engines/rig/pathSkinAuthoring';
 import { deleteBoneSafely } from '../src/engines/rig/rigAuthoring';
-import { isDocument, isRigDefinition } from '../src/core/document/validation';
+import { isRigDefinition } from '../src/core/document/validation';
+import { isDocument } from '../src/core/document/validation/nodesAndDocument';
 
 function makePathNode(): PathNode {
   return {
@@ -220,7 +222,7 @@ describe('Bone Rig Path Skin Binding — M0 data contract', () => {
       nodes: [editedPath],
     });
 
-    const nextBinding = reconciled.document.rigs?.[0].pathSkinBindings?.[0];
+    const nextBinding: BonePathSkinBinding | undefined = reconciled.document.rigs?.[0].pathSkinBindings?.[0];
     expect(nextBinding?.pointWeights.map((entry) => entry.pointId)).toEqual([
       'point-head',
       'point-hip',
