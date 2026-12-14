@@ -1272,6 +1272,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  var pattern = /[-+]?(?:\\d*\\.?\\d+)(?:[eE][-+]?\\d+)?/g;`,
     `${indent}  var signature = usable[0].d.replace(pattern, "#"), firstValues = usable[0].d.match(pattern) || [], compatible = true, totalWeight = 0;`,
     `${indent}  for (var i = 0; i < usable.length; i++) { var values = usable[i].d.match(pattern) || []; if (values.length !== firstValues.length || usable[i].d.replace(pattern, "#") !== signature) compatible = false; totalWeight += usable[i].weight; }`,
+    `${indent}  if (!compatible && usable.length === 2 && totalWeight > 1e-8) return { __folioMorphCrossFade: true, from: usable[0].d, to: usable[1].d, alpha: usable[1].weight / totalWeight, fromEvenOdd: Boolean(usable[0].evenOdd), toEvenOdd: Boolean(usable[1].evenOdd) };`,
     `${indent}  if (compatible && totalWeight > 1e-8) {`,
     `${indent}    var outIndex = 0;`,
     `${indent}    return usable[0].d.replace(pattern, function () { var sum = 0; for (var j = 0; j < usable.length; j++) { var nums = usable[j].d.match(pattern) || []; sum += Number(nums[outIndex]) * usable[j].weight; } outIndex++; return String(Math.round((sum / totalWeight) * 100) / 100); });`,
