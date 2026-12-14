@@ -1142,6 +1142,11 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     ];
     const easings: AnimationEasing[] = [
       'spring-bouncy',
+      'steps-4',
+      'ease-in-sine',
+      'bounce-out',
+      'elastic-in-out',
+      { type: 'cubic-bezier', p1: [0.18, 0.42], p2: [0.72, 1.16] },
       {
         type: 'multi-point',
         points: [
