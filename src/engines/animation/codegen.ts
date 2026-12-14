@@ -1645,7 +1645,7 @@ export interface CompiledMorphContour {
   to: number[];
 }
 
-export export interface CompiledMorphSegment {
+export interface CompiledMorphSegment {
   t0: number;
   t1: number;
   easing: CompiledMorphEasing;
@@ -1658,7 +1658,7 @@ export export interface CompiledMorphSegment {
   subpaths?: CompiledMorphContour[];
 }
 
-export export interface CompiledMorphTrack {
+export interface CompiledMorphTrack {
   nodeId: string;
   kfName: string;
   segments: CompiledMorphSegment[];
