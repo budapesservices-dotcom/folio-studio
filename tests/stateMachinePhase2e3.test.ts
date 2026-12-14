@@ -17,6 +17,7 @@ import {
   createEmptyDocument,
   createInitialProject,
   createRectNode,
+  createVectorPathNode,
 } from '../src/core/document/factory';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
@@ -30,8 +31,17 @@ import {
 } from '../src/engines/prototype';
 import { validateLogicGraphSemantics } from '../src/engines/prototype/validator';
 
+interface MockSvgGeometry {
+  readonly attributes: Record<string, string>;
+  getTotalLength: () => number;
+  getAttribute: (name: string) => string | null;
+  setAttribute: (name: string, value: string) => void;
+  removeAttribute: (name: string) => void;
+}
+
 interface MockDomElement {
   readonly id: string;
+  readonly trimContours: MockSvgGeometry[];
   readonly style: Record<string, string>;
   readonly classList: {
     add: (...cls: string[]) => void;
@@ -39,11 +49,22 @@ interface MockDomElement {
     contains: (cls: string) => boolean;
   };
   getAttribute: (name: string) => string | null;
-  querySelector: (selector: string) => null;
+  querySelector: (selector: string) => MockSvgGeometry | null;
+  querySelectorAll: (selector: string) => MockSvgGeometry[];
 }
 
-function createMockElement(id: string): MockDomElement {
+function createMockElement(id: string, trimLengths: readonly number[] = []): MockDomElement {
   const classes = new Set<string>();
+  const trimContours: MockSvgGeometry[] = trimLengths.map((length) => {
+    const attributes: Record<string, string> = {};
+    return {
+      attributes,
+      getTotalLength: () => length,
+      getAttribute: (name) => attributes[name] ?? null,
+      setAttribute: (name, value) => { attributes[name] = value; },
+      removeAttribute: (name) => { delete attributes[name]; },
+    };
+  });
   return {
     id,
     style: {},
@@ -52,15 +73,21 @@ function createMockElement(id: string): MockDomElement {
       remove: (...cls: string[]) => cls.forEach((c) => classes.delete(c)),
       contains: (cls: string) => classes.has(cls),
     },
+    trimContours,
     getAttribute: (name: string) => (name === 'data-folio-id' ? id : null),
-    querySelector: () => null,
+    querySelector: (selector: string) => selector === 'svg path' ? trimContours[0] ?? null : null,
+    querySelectorAll: (selector: string) => selector === '[data-folio-trim-contour]' ? trimContours : [],
   };
 }
 
-function runScriptInMockDom(script: string, nodeIds: readonly string[]) {
+function runScriptInMockDom(
+  script: string,
+  nodeIds: readonly string[],
+  trimLengthsByNodeId: Readonly<Record<string, readonly number[]>> = {},
+) {
   const elements = new Map<string, MockDomElement>();
   for (const id of nodeIds) {
-    elements.set(id, createMockElement(id));
+    elements.set(id, createMockElement(id, trimLengthsByNodeId[id] ?? []));
   }
   const messageListeners: Array<(evt: { data: unknown }) => void> = [];
   const postedToParent: unknown[] = [];
@@ -514,7 +541,6 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(pageMachine!.trackDiagnostics.map((item) => [item.code, item.property])).toEqual([
       ['unsupported-property', 'pathMorph'],
       ['unsupported-property', 'motionPathProgress'],
-      ['unsupported-property', 'trimStart'],
       ['missing-target', 'x'],
     ]);
     expect(pageMachine!.clips[baseClip.id]?.tracks.map((track) => track.property)).toContain('opacity');
@@ -527,7 +553,6 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(livePreviewRuntime.api.getTrackDiagnostics().map((item) => [item.code, item.property])).toEqual([
       ['unsupported-property', 'pathMorph'],
       ['unsupported-property', 'motionPathProgress'],
-      ['unsupported-property', 'trimStart'],
       ['missing-target', 'x'],
     ]);
     const reactHook = buildReactStateMachineHookSource();
@@ -631,6 +656,128 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(domWithoutBaseShadow.api.setParameter(pageSmId, 'p-open', false)).toBe(true);
     domWithoutBaseShadow.api.step(16);
     expect(elementWithoutBaseShadow?.style.boxShadow).toBe('none');
+  });
+
+
+  it('animates Trim Path on SVG paths and shape overlays, blends modes, and restores original dash attributes', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+
+    const originalHero = page.document.nodes.find((node) => node.id === heroBoxId);
+    if (!originalHero || originalHero.type !== 'rect') throw new Error('Expected Hero Box rect in State Machine fixture.');
+    const heroWithStroke = {
+      ...originalHero,
+      style: {
+        ...originalHero.style,
+        stroke: '#2563EB',
+        strokeWidth: 4,
+        strokeDasharray: '8 4',
+        trimStart: 0,
+        trimEnd: 100,
+        trimOffset: 0,
+        trimMode: 'simultaneous' as const,
+      },
+    };
+    const basePath = createVectorPathNode([
+      { id: 'trim-p0', x: 0, y: 0, pointType: 'corner' },
+      { id: 'trim-p1', x: 100, y: 0, pointType: 'corner' },
+    ], {
+      id: 'state-machine-trim-path',
+      name: 'State Machine Trim Path',
+      closed: false,
+      fill: 'none',
+      stroke: '#2563EB',
+      strokeWidth: 4,
+      strokeDasharray: '8 4',
+    });
+    const trimPath = {
+      ...basePath,
+      style: {
+        ...basePath.style,
+        trimStart: 0,
+        trimEnd: 100,
+        trimOffset: 0,
+        trimMode: 'simultaneous' as const,
+      },
+    };
+    const pageWithTrim = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: [
+          ...page.document.nodes.map((node) => node.id === heroBoxId ? heroWithStroke : node),
+          trimPath,
+        ],
+      },
+    };
+    const trimTracks: AnimationClip['tracks'] = [
+      { id: 'tr-trim-path-start', targetNodeId: trimPath.id, property: 'trimStart', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-start', timeMs: 0, value: 20, easing: 'linear' }] },
+      { id: 'tr-trim-path-end', targetNodeId: trimPath.id, property: 'trimEnd', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-end', timeMs: 0, value: 70, easing: 'linear' }] },
+      { id: 'tr-trim-path-offset', targetNodeId: trimPath.id, property: 'trimOffset', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-path-offset', timeMs: 0, value: 10, easing: 'linear' }] },
+      { id: 'tr-trim-rect-end', targetNodeId: heroBoxId, property: 'trimEnd', trimMode: 'simultaneous', keyframes: [{ id: 'kf-trim-rect-end', timeMs: 0, value: 50, easing: 'linear' }] },
+    ];
+    const projectWithTrim: FolioProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? pageWithTrim : candidate),
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, tracks: [...clip.tracks, ...trimTracks] }
+        : clip),
+    };
+
+    const payload = compilePageStateMachinesPayload(projectWithTrim, pageWithTrim);
+    const pageMachine = payload.find((machine) => machine.machineId === pageSmId);
+    expect(pageMachine).toBeDefined();
+    expect(pageMachine!.trackDiagnostics).toEqual([]);
+    const compiledTrimTracks = pageMachine!.clips[activeClip.id]?.tracks.filter((track) =>
+      track.property === 'trimStart' || track.property === 'trimEnd' || track.property === 'trimOffset',
+    );
+    expect(compiledTrimTracks).toHaveLength(4);
+    expect(compiledTrimTracks?.every((track) => track.trimMode === 'simultaneous')).toBe(true);
+    expect(pageMachine!.baseNodes[trimPath.id]).toMatchObject({
+      isTrimCapable: true,
+      trimStart: 0,
+      trimEnd: 100,
+      trimOffset: 0,
+      trimMode: 'simultaneous',
+    });
+
+    const html = buildLivePreviewHtml(projectWithTrim, { pageId: page.id });
+    expect(html.match(/data-folio-trim-contour=/g)?.length).toBeGreaterThanOrEqual(2);
+    const script = buildLivePreviewStateMachineScript(projectWithTrim, pageWithTrim);
+    if (!script) throw new Error('Expected State Machine Live Preview script.');
+    const reactHook = buildReactStateMachineHookSource();
+    expect(reactHook).toContain('applySmTrimToElement');
+    expect(reactHook).toContain('trimStart');
+
+    const dom = runScriptInMockDom(script, [heroBoxId, trimPath.id], {
+      [heroBoxId]: [100],
+      [trimPath.id]: [100],
+    });
+    const heroContour = dom.elements.get(heroBoxId)?.trimContours[0];
+    const pathContour = dom.elements.get(trimPath.id)?.trimContours[0];
+    heroContour?.setAttribute('stroke-dasharray', '8 4');
+    pathContour?.setAttribute('stroke-dasharray', '8 4');
+
+    expect(dom.api.setParameter(pageSmId, 'p-open', true)).toBe(true);
+    dom.api.step(100);
+    expect(heroContour?.getAttribute('stroke-dasharray')).toBe('75 104');
+    expect(heroContour?.getAttribute('stroke-dashoffset')).toBe('0');
+    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('75 104');
+    expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('-15');
+
+    dom.api.step(100);
+    expect(heroContour?.getAttribute('stroke-dasharray')).toBe('50 104');
+    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('50 104');
+    expect(pathContour?.getAttribute('stroke-dashoffset')).toBe('-30');
+
+    expect(dom.api.setParameter(pageSmId, 'p-open', false)).toBe(true);
+    dom.api.step(16);
+    expect(heroContour?.getAttribute('stroke-dasharray')).toBe('8 4');
+    expect(heroContour?.getAttribute('stroke-dashoffset')).toBeNull();
+    expect(pathContour?.getAttribute('stroke-dasharray')).toBe('8 4');
+    expect(pathContour?.getAttribute('stroke-dashoffset')).toBeNull();
   });
 
   it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
