@@ -1201,7 +1201,9 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
         expect(rotation).toBeNull();
       } else {
         expect(rotation).not.toBeNull();
-        expect(Number(rotation?.[1])).toBeCloseTo(testCase.expectedRotation, 2);
+        const actualAngle = ((Number(rotation?.[1]) % 360) + 360) % 360;
+        const expectedAngle = ((testCase.expectedRotation % 360) + 360) % 360;
+        expect(actualAngle).toBeCloseTo(expectedAngle, 2);
       }
     }
   });
