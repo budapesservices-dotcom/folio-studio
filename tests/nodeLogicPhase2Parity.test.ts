@@ -708,6 +708,98 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(pageTsx).not.toContain('dangerouslySetInnerHTML');
   });
 
+  it('reverses one On Hover transform action to its captured origin across Headless, Live Preview, and React TSX', () => {
+    const fx = createParityFixture();
+    const originalTransformOrigin = 'bottom-right' as const;
+    const projectWithOriginalOrigin: FolioProject = {
+      ...fx.project,
+      pages: fx.project.pages.map((page) => ({
+        ...page,
+        document: {
+          ...page.document,
+          nodes: page.document.nodes.map((item) =>
+            item.id === fx.cardBId
+              ? { ...item, transformOrigin: originalTransformOrigin }
+              : item,
+          ),
+        },
+      })),
+    };
+    const onHover = createLogicNode({
+      id: 'ev-hover-single-reversible',
+      type: 'event.on-hover',
+      data: { targetNodeId: fx.rectAId, phase: 'both' },
+    });
+    const setTransform = createLogicNode({
+      id: 'act-hover-single-transform',
+      type: 'action.set-layer',
+      data: {
+        targetMode: 'override',
+        targetNodeId: fx.cardBId,
+        property: 'transform',
+        transform: 'scale(1.2)',
+        transformOrigin: 'top-left',
+        transitionMs: 120,
+      },
+    });
+    const graph = createLogicGraph({
+      id: 'graph-hover-single-reversible',
+      name: 'One Reversible Hover Action',
+      scope: 'page',
+      targetId: fx.pageId,
+      nodes: [onHover, setTransform],
+      connections: [
+        createLogicConnection({
+          id: 'hover-single-reversible-flow',
+          sourceNodeId: onHover.id,
+          sourcePortId: 'exec',
+          targetNodeId: setTransform.id,
+          targetPortId: 'exec',
+        }),
+      ],
+    });
+    const project: FolioProject = { ...projectWithOriginalOrigin, logicGraphs: [graph] };
+    const page = getActivePage(project);
+    expect(validateLogicGraphSemantics(graph, project).ok).toBe(true);
+
+    const headless = createPrototypeRuntime(project);
+    for (let cycle = 0; cycle < 2; cycle += 1) {
+      const entered = headless.dispatchNodeEvent(fx.rectAId, 'hover-enter');
+      expect(entered.nodeOverrides[fx.cardBId]?.transform).toBe('scale(1.2)');
+      expect(entered.nodeOverrides[fx.cardBId]?.transformOrigin).toBe('0% 0%');
+      const left = headless.dispatchNodeEvent(fx.rectAId, 'hover-leave');
+      expect(left.nodeOverrides[fx.cardBId]?.transform).toBe('');
+      expect(left.nodeOverrides[fx.cardBId]?.transformOrigin).toBe(originalTransformOrigin);
+    }
+
+    const preview = createPreviewDomHarness(
+      buildLivePreviewLogicScript(project, page)!,
+      [fx.rectAId, fx.cardBId],
+    );
+    for (let cycle = 0; cycle < 2; cycle += 1) {
+      preview.hoverEnter(fx.rectAId);
+      expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('scale(1.2)');
+      expect(preview.elements.get(fx.cardBId)?.style.transformOrigin).toBe('0% 0%');
+      preview.hoverLeave(fx.rectAId);
+      expect(preview.elements.get(fx.cardBId)?.style.transform).toBe('');
+      expect(preview.elements.get(fx.cardBId)?.style.transformOrigin).toBe('100% 100%');
+    }
+
+    const reactHarness = createReactTsxHarness(project, fx.pageId);
+    for (let cycle = 0; cycle < 2; cycle += 1) {
+      reactHarness.hoverEnter(fx.rectAId);
+      expect(reactHarness.getStyle(fx.cardBId).transform).toBe('scale(1.2)');
+      expect(reactHarness.getStyle(fx.cardBId).transformOrigin).toBe('0% 0%');
+      reactHarness.hoverLeave(fx.rectAId);
+      expect(reactHarness.getStyle(fx.cardBId).transform ?? '').toBe('');
+      expect(reactHarness.getStyle(fx.cardBId).transformOrigin).toBe('100% 100%');
+    }
+
+    const pageTsx = compileReactProjectFiles(project).find((item) => item.pageId === fx.pageId)?.content ?? '';
+    expect(pageTsx).toContain('onMouseEnter={() => runLogicTrigger("hover-enter", "' + fx.rectAId + '")}');
+    expect(pageTsx).toContain('onMouseLeave={() => runLogicTrigger("hover-leave", "' + fx.rectAId + '")}');
+  });
+
   it('honors On Hover Enter-only phase consistently across Headless, Live Preview, and React TSX', () => {
     const fx = createParityFixture();
     const onHoverEnter = createLogicNode({
