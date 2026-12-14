@@ -128,3 +128,18 @@ export {
   type PathSkinReconciliationResult,
   type PathSkinTopology,
 } from '../../core/document/pathSkinning';
+
+export {
+  applyPathSkinningBufferToNode,
+  createPathSkinningScratchBuffer,
+  deformPathNodeWithRigSkin,
+  evaluatePreparedPathSkinningIntoBuffer,
+  preparePathSkinning,
+  type PathSkinDeformationResult,
+  type PathSkinningFrameResult,
+  type PathSkinningIssue,
+  type PathSkinningIssueCode,
+  type PathSkinningPreparationResult,
+  type PathSkinningScratchBuffer,
+  type PreparedPathSkinning,
+} from './pathSkinningKernel';
