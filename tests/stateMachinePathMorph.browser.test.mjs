@@ -121,6 +121,25 @@ describe("State Machine Path Morph browser runtime", () => {
     expect(markup).toContain('data-folio-trim-contour="0"');
   });
 
+  it("emits Morph geometry for a media-only SVG fill", () => {
+    const line = createLineNode(0, 0, 180, 36);
+    const mediaPath = {
+      ...line,
+      id: "media-only-morph",
+      style: {
+        ...line.style,
+        fills: [{ id: "media-fill", type: "image", url: "https://example.com/morph-fill.png", fit: "cover" }],
+      },
+    };
+    const markup = buildInlineSvgMarkup(mediaPath, createDefaultDesignTokens(), "", true, "media-only").join("\n");
+    const geometry = markup.match(/<path[^>]*data-folio-morph-geometry="true"[^>]*>/)?.[0];
+
+    expect(geometry).toBeDefined();
+    expect(geometry).toContain('data-folio-morph-path="true"');
+    expect(markup).toContain('data-folio-morph-clip="true"');
+    expect(markup).toContain('clip-path="url(#media-only--mediaclip--media-only-morph)"');
+  });
+
   it.skipIf(!chromium)("honors a fractional Morph State Machine layer weight from rest geometry", async () => {
     const runtime = buildMorphBrowserFixture(0.25);
     const html = `<!doctype html>
