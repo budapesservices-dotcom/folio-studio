@@ -58,6 +58,11 @@ export type LogicNodeCategory =
 export type LogicCompareOperator = '==' | '!=' | '>' | '>=' | '<' | '<=';
 export type LogicHoverPhase = 'enter' | 'leave' | 'both';
 
+/** Missing or legacy-invalid hover phases retain the original enter+leave behavior. */
+export function resolveLogicHoverPhase(value: unknown): LogicHoverPhase {
+  return value === 'enter' || value === 'leave' || value === 'both' ? value : 'both';
+}
+
 /** Event kind emitted by each target-scoped execution output on Source → Element / Layer. */
 export const SOURCE_ELEMENT_EVENT_PORT_TO_KIND = Object.freeze({
   onClick: 'click',
@@ -303,6 +308,7 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
     ],
     defaultData: {
       targetNodeId: '',
+      phase: 'both',
       ...EVENT_COMMON_DEFAULT_DATA,
     },
   }),
