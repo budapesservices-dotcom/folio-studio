@@ -12,6 +12,7 @@ import {
   type ComponentInstanceNode,
   type FolioProject,
   type LogicGraph,
+  type MotionPathBinding,
 } from '../src/core/document/types';
 import {
   createEmptyDocument,
@@ -839,7 +840,85 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(compoundContours[1]?.getAttribute('stroke-dasharray')).toBe('8 4');
   });
 
-  it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
+
+  it('plays State Machine Motion Paths with constant-speed progress, normal offset, and auto-orientation in Live Preview and React export', () => {
+    const { project, heroBoxId, pageSmId } = buildTestProjectWithPageAndComponentStateMachines();
+    const page = project.pages[0];
+    const activeClip = project.animations?.find((clip) => clip.id === 'clip-active');
+    if (!activeClip) throw new Error('Expected Active Clip in State Machine fixture.');
+
+    const binding: MotionPathBinding = {
+      id: 'sm-motion-path-main',
+      targetNodeId: heroBoxId,
+      points: [
+        {
+          id: 'sm-motion-p0',
+          x: 200,
+          y: 140,
+          handleOut: { x: 266.6667, y: 140 },
+          pointType: 'smooth',
+        },
+        {
+          id: 'sm-motion-p1',
+          x: 400,
+          y: 140,
+          handleIn: { x: 333.3333, y: 140 },
+          pointType: 'smooth',
+        },
+      ],
+      closed: false,
+      autoOrient: true,
+      orientOffsetDeg: 0,
+      reverse: false,
+      startPct: 0,
+      endPct: 100,
+      offsetPx: 20,
+      constantSpeed: true,
+      loopMode: 'none',
+    };
+    const progressTrack: AnimationClip['tracks'][number] = {
+      id: 'sm-motion-progress-track',
+      targetNodeId: heroBoxId,
+      property: 'motionPathProgress',
+      keyframes: [
+        { id: 'sm-motion-progress-0', timeMs: 0, value: 0, easing: 'linear' },
+        { id: 'sm-motion-progress-100', timeMs: 1000, value: 100, easing: 'linear' },
+      ],
+    };
+    const projectWithMotionPath: FolioProject = {
+      ...project,
+      stateMachines: project.stateMachines?.map((machine) =>
+        machine.id === pageSmId ? { ...machine, defaultStateId: 'st-active' } : machine,
+      ),
+      animations: project.animations?.map((clip) => clip.id === activeClip.id
+        ? { ...clip, tracks: [...clip.tracks, progressTrack], motionPaths: [binding] }
+        : clip),
+    };
+
+    const payload = compilePageStateMachinesPayload(projectWithMotionPath, page);
+    const machine = payload.find((entry) => entry.machineId === pageSmId);
+    expect(machine).toBeDefined();
+    expect(machine!.trackDiagnostics).toEqual([]);
+    expect(machine!.clips[activeClip.id]?.motionPaths).toHaveLength(1);
+    expect(machine!.clips[activeClip.id]?.tracks.map((track) => track.property)).toContain('motionPathProgress');
+
+    const script = buildLivePreviewStateMachineScript(projectWithMotionPath, page);
+    if (!script) throw new Error('Expected Live Preview State Machine script.');
+    const reactHook = buildReactStateMachineHookSource();
+    expect(reactHook).toContain('evaluateSmMotionPath');
+    expect(reactHook).toContain('motionPaths');
+
+    const dom = runScriptInMockDom(script, [heroBoxId]);
+    const element = dom.elements.get(heroBoxId);
+    expect(element?.style.transform).toBe('translate(0px, 20px)');
+
+    dom.api.step(500);
+    expect(element?.style.transform).toBe('translate(100px, 20px)');
+
+    dom.api.step(500);
+    expect(element?.style.transform).toBe('translate(200px, 20px)');
+  });
+\n  it('executes deterministic transitions, cross-fade blending, instance isolation, and postMessage HUD sync in Live Preview script', () => {
     const { project, heroBoxId, pageSmId, compSmId, instAId, instBId, compChildId } =
       buildTestProjectWithPageAndComponentStateMachines();
     const page = project.pages[0];
