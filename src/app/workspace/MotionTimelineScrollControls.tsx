@@ -8,6 +8,7 @@ import type {
   ScrollPinConfig,
 } from '../../core/document/types';
 import { buildHorizontalSceneTransitionClip } from '../../engines/animation/scrollSceneTransitions';
+import { buildScrollMotionPreset, type ScrollMotionDirection, type ScrollMotionPreset } from '../../engines/animation/scrollMotionPresets';
 
 interface MotionTimelineScrollControlsProps {
   activeClip: AnimationClip | null;
@@ -67,6 +68,22 @@ export function MotionTimelineScrollControls({
     const contentRight = Math.max(0, ...scenes.map((scene) => scene.x + scene.width));
     return scenes.length >= 2 && scenes.every((scene) => scene.x >= -0.5) && contentRight > viewport.width;
   }), [nodes, nodesById]);
+  const scrollTargets = useMemo(
+    () => nodes.filter((node) => node.onCanvas !== false && node.visible),
+    [nodes],
+  );
+  const preferredScrollTargetId = selectedNodeIds.find((id) =>
+    scrollTargets.some((node) => node.id === id),
+  );
+  const [scrollTargetNodeId, setScrollTargetNodeId] = useState(
+    preferredScrollTargetId ?? scrollTargets[0]?.id ?? '',
+  );
+  const [scrollPreset, setScrollPreset] = useState<ScrollMotionPreset>('move-hold-zoom');
+  const [scrollDirection, setScrollDirection] = useState<ScrollMotionDirection>('up');
+  const [scrollDistanceDraft, setScrollDistanceDraft] = useState('180');
+  const [scrollScaleDraft, setScrollScaleDraft] = useState('1.25');
+  const [scrollHoldDraft, setScrollHoldDraft] = useState('55');
+  const [scrollMotionFeedback, setScrollMotionFeedback] = useState('');
   const preferredRailId = selectedNodeIds.find((id) => horizontalRails.some((node) => node.id === id));
   const [sceneRailNodeId, setSceneRailNodeId] = useState(preferredRailId ?? horizontalRails[0]?.id ?? '');
   const [sceneTransitionFeedback, setSceneTransitionFeedback] = useState('');
@@ -94,6 +111,14 @@ export function MotionTimelineScrollControls({
   useEffect(() => {
     setPinOffsetDraft(String(config.pin?.topPx ?? 0));
   }, [activeClip?.id, config.pin?.topPx]);
+
+  useEffect(() => {
+    setScrollTargetNodeId((current) =>
+      scrollTargets.some((node) => node.id === current)
+        ? current
+        : (preferredScrollTargetId ?? scrollTargets[0]?.id ?? ''),
+    );
+  }, [activeClip?.id, preferredScrollTargetId, scrollTargets]);
 
   if (!activeClip) return null;
 
@@ -193,6 +218,46 @@ export function MotionTimelineScrollControls({
     onUpdateClip(result.clip, 'Create horizontal scene transition', 'scroll-scene-horizontal');
     setSceneTransitionFeedback(
       `Created ${result.sceneCount} scenes · ${result.travelDistancePx}px horizontal travel.`,
+    );
+  };
+
+  const buildObjectScrollMotion = () => {
+    const target = scrollTargets.find((node) => node.id === scrollTargetNodeId);
+    if (!target) {
+      setScrollMotionFeedback('Pilih objek Canvas yang akan dianimasikan.');
+      return;
+    }
+    const parseDecimal = (raw: string) => {
+      const value = Number(raw.trim().replace(',', '.'));
+      return raw.trim() && Number.isFinite(value) ? value : null;
+    };
+    const distancePx = parseDecimal(scrollDistanceDraft);
+    const finalScale = parseDecimal(scrollScaleDraft);
+    const holdPercent = parseDecimal(scrollHoldDraft);
+    if (distancePx === null || finalScale === null || holdPercent === null) {
+      setScrollMotionFeedback('Isi jarak, skala akhir, dan titik berhenti dengan angka yang valid.');
+      return;
+    }
+    const result = buildScrollMotionPreset(activeClip, target, config, {
+      preset: scrollPreset,
+      direction: scrollDirection,
+      distancePx,
+      finalScale,
+      holdPercent,
+    });
+    if (!result.ok) {
+      setScrollMotionFeedback(result.reason);
+      return;
+    }
+    onUpdateClip(
+      result.clip,
+      scrollPreset === 'move-hold-zoom' ? 'Create scroll move-hold-zoom choreography' : 'Create scroll parallax motion',
+      'scroll-object-choreography',
+    );
+    setScrollMotionFeedback(
+      scrollPreset === 'move-hold-zoom'
+        ? `Created ${scrollDirection} movement · hold at ${Math.round((result.holdAtMs ?? 0) / activeClip.durationMs * 100)}% · scale to ${finalScale}×.`
+        : `Created ${scrollDirection} parallax · ${distancePx}px travel.`,
     );
   };
 
@@ -347,6 +412,107 @@ export function MotionTimelineScrollControls({
         <p class="mt-scroll-help">
           Pinning holds a root Frame/Section in the viewport during this clip's scroll range. Release spacing adds the same scroll distance to page height so the next scene can enter naturally. Nested Frames are intentionally excluded in this phase.
         </p>
+      </div>
+      <div class="mt-scroll-scene-tools" data-testid="scroll-object-choreography-tools">
+        <div class="mt-scroll-scene-tools-title">Object choreography</div>
+        <label class="mt-scroll-field">
+          <span>Target object</span>
+          <select
+            aria-label="Scroll motion target object"
+            value={scrollTargetNodeId}
+            onChange={(event) => {
+              setScrollTargetNodeId(event.currentTarget.value);
+              setScrollMotionFeedback('');
+            }}
+            data-testid="scroll-motion-target"
+          >
+            <option value="">Choose an object</option>
+            {scrollTargets.map((node) => (
+              <option key={node.id} value={node.id}>{node.name} · {node.type}</option>
+            ))}
+          </select>
+        </label>
+        <label class="mt-scroll-field">
+          <span>Effect preset</span>
+          <select
+            aria-label="Scroll motion effect preset"
+            value={scrollPreset}
+            onChange={(event) => {
+              setScrollPreset(event.currentTarget.value as ScrollMotionPreset);
+              setScrollMotionFeedback('');
+            }}
+            data-testid="scroll-motion-preset"
+          >
+            <option value="parallax">Parallax movement</option>
+            <option value="move-hold-zoom">Move → hold → zoom</option>
+          </select>
+        </label>
+        <label class="mt-scroll-field">
+          <span>Direction</span>
+          <select
+            aria-label="Scroll motion direction"
+            value={scrollDirection}
+            onChange={(event) => setScrollDirection(event.currentTarget.value as ScrollMotionDirection)}
+            data-testid="scroll-motion-direction"
+          >
+            <option value="up">Up</option>
+            <option value="down">Down</option>
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+          </select>
+        </label>
+        <label class="mt-scroll-field">
+          <span>Travel (px)</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            aria-label="Scroll motion travel distance"
+            value={scrollDistanceDraft}
+            onInput={(event) => setScrollDistanceDraft(event.currentTarget.value)}
+            data-testid="scroll-motion-distance"
+          />
+        </label>
+        {scrollPreset === 'move-hold-zoom' && (
+          <>
+            <label class="mt-scroll-field">
+              <span>Hold at (%)</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Scroll motion hold percentage"
+                value={scrollHoldDraft}
+                onInput={(event) => setScrollHoldDraft(event.currentTarget.value)}
+                data-testid="scroll-motion-hold"
+              />
+            </label>
+            <label class="mt-scroll-field">
+              <span>Final scale (×)</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Scroll motion final scale"
+                value={scrollScaleDraft}
+                onInput={(event) => setScrollScaleDraft(event.currentTarget.value)}
+                data-testid="scroll-motion-scale"
+              />
+            </label>
+          </>
+        )}
+        <button
+          type="button"
+          class="mt-scroll-action"
+          onClick={buildObjectScrollMotion}
+          disabled={!scrollTargetNodeId}
+          data-testid="scroll-motion-build"
+        >
+          Create object scroll effect
+        </button>
+        <p class="mt-scroll-help">
+          Creates editable native Motion tracks. Move → hold → zoom keeps the object at its destination, then scales it during the final part of the same scroll range. Combine it with a pinned root Frame for a scene that stays in view.
+        </p>
+        {scrollMotionFeedback && (
+          <p class="mt-scroll-scene-feedback" role="status">{scrollMotionFeedback}</p>
+        )}
       </div>
       <div class="mt-scroll-scene-tools" data-testid="scroll-scene-transition-tools">
         <div class="mt-scroll-scene-tools-title">Scene transition</div>
