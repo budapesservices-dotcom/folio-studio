@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type {
   AnimationClip,
+  AnimationEasingPreset,
   DesignNode,
   ScrollEdge,
   ScrollTriggerBoundary,
@@ -11,6 +12,7 @@ import { buildHorizontalSceneTransitionClip } from '../../engines/animation/scro
 import {
   buildMultiObjectScrollChoreography,
   buildScrollMotionPreset,
+  type MultiObjectScrollChoreographyObjectOptions,
   type ScrollMotionDirection,
   type ScrollMotionPreset,
 } from '../../engines/animation/scrollMotionPresets';
@@ -25,6 +27,36 @@ interface MotionTimelineScrollControlsProps {
 
 type BoundaryName = 'start' | 'end';
 type ScrollPreviewPhaseName = 'move' | 'hold' | 'zoom' | 'fade';
+type MultiScrollObjectDraft = {
+  delayPercent?: string;
+  moveDurationPercent?: string;
+  holdDurationPercent?: string;
+  zoomDurationPercent?: string;
+  fadeDurationPercent?: string;
+  moveEasing?: AnimationEasingPreset;
+  zoomEasing?: AnimationEasingPreset;
+  fadeEasing?: AnimationEasingPreset;
+};
+type MultiScrollObjectDraftKey = keyof MultiScrollObjectDraft;
+
+const MULTI_SCROLL_EASING_OPTIONS: ReadonlyArray<{ value: AnimationEasingPreset; label: string }> = [
+  { value: 'linear', label: 'Linear' },
+  { value: 'ease', label: 'Ease' },
+  { value: 'ease-in', label: 'Ease In' },
+  { value: 'ease-out', label: 'Ease Out' },
+  { value: 'ease-in-out', label: 'Ease In Out' },
+  { value: 'ease-in-sine', label: 'Sine In' },
+  { value: 'ease-out-sine', label: 'Sine Out' },
+  { value: 'ease-in-out-sine', label: 'Sine In Out' },
+  { value: 'ease-in-cubic', label: 'Cubic In' },
+  { value: 'ease-out-cubic', label: 'Cubic Out' },
+  { value: 'ease-in-out-cubic', label: 'Cubic In Out' },
+  { value: 'framer-smooth', label: 'Framer Smooth' },
+  { value: 'snappy-ui', label: 'Snappy UI' },
+  { value: 'spring-gentle', label: 'Spring Gentle' },
+  { value: 'spring-snappy', label: 'Spring Snappy' },
+  { value: 'bounce-out', label: 'Bounce Out' },
+];
 
 function parseScrollPreviewNumber(raw: string): number | null {
   const trimmed = raw.trim();
@@ -113,7 +145,25 @@ export function MotionTimelineScrollControls({
   const [multiScrollFadeDraft, setMultiScrollFadeDraft] = useState('20');
   const [multiScrollScaleDraft, setMultiScrollScaleDraft] = useState('1.25');
   const [multiScrollOpacityDraft, setMultiScrollOpacityDraft] = useState('0');
+  const [multiScrollObjectDrafts, setMultiScrollObjectDrafts] = useState<Record<string, MultiScrollObjectDraft>>({});
   const [multiScrollFeedback, setMultiScrollFeedback] = useState('');
+  const updateMultiScrollObjectDraft = (
+    nodeId: string,
+    key: MultiScrollObjectDraftKey,
+    value: string,
+  ) => {
+    setMultiScrollObjectDrafts((current) => ({
+      ...current,
+      [nodeId]: { ...current[nodeId], [key]: value },
+    }));
+  };
+  const resetMultiScrollObjectDraft = (nodeId: string) => {
+    setMultiScrollObjectDrafts((current) => {
+      const next = { ...current };
+      delete next[nodeId];
+      return next;
+    });
+  };
   const multiScrollPreview = useMemo(() => {
     const move = parseScrollPreviewNumber(multiScrollMoveDraft);
     const hold = parseScrollPreviewNumber(multiScrollHoldDraft);
@@ -125,34 +175,63 @@ export function MotionTimelineScrollControls({
         id: string;
         name: string;
         index: number;
-        phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number }>;
+        delayPercent: number;
+        phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number; easing: AnimationEasingPreset }>;
       }> };
     }
-    const durations = { move: move!, hold: hold!, zoom: zoom!, fade: fade! };
+    const parseOverride = (raw: string | undefined, fallback: number): number | null => {
+      if (raw === undefined || !raw.trim()) return fallback;
+      return parseScrollPreviewNumber(raw);
+    };
     const targets = selectedChoreographyTargets.slice(0, 12);
     const rows = targets.map((node, index) => {
-      const offset = index * stagger!;
-      let cursor = offset;
-      const phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number }> = [];
+      const draft = multiScrollObjectDrafts[node.id] ?? {};
+      const delay = parseOverride(draft.delayPercent, index * stagger!);
+      const moveDuration = parseOverride(draft.moveDurationPercent, move!);
+      const holdDuration = parseOverride(draft.holdDurationPercent, hold!);
+      const zoomDuration = parseOverride(draft.zoomDurationPercent, zoom!);
+      const fadeDuration = parseOverride(draft.fadeDurationPercent, fade!);
+      if ([delay, moveDuration, holdDuration, zoomDuration, fadeDuration].some((value) => value === null)) {
+        return null;
+      }
+      let cursor = delay!;
+      const phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number; easing: AnimationEasingPreset }> = [];
       for (const phase of [
-        { name: 'move' as const, label: 'Move', duration: durations.move },
-        { name: 'hold' as const, label: 'Hold', duration: durations.hold },
-        { name: 'zoom' as const, label: 'Zoom', duration: durations.zoom },
-        { name: 'fade' as const, label: 'Fade', duration: durations.fade },
+        { name: 'move' as const, label: 'Move', duration: moveDuration!, easing: draft.moveEasing ?? 'linear' },
+        { name: 'hold' as const, label: 'Hold', duration: holdDuration!, easing: 'linear' as const },
+        { name: 'zoom' as const, label: 'Zoom', duration: zoomDuration!, easing: draft.zoomEasing ?? 'linear' },
+        { name: 'fade' as const, label: 'Fade', duration: fadeDuration!, easing: draft.fadeEasing ?? 'linear' },
       ]) {
-        phases.push({ name: phase.name, label: phase.label, start: cursor, duration: phase.duration });
+        phases.push({ name: phase.name, label: phase.label, start: cursor, duration: phase.duration, easing: phase.easing });
         cursor += phase.duration;
       }
-      return { id: node.id, name: node.name || `Object ${index + 1}`, index, phases };
+      return {
+        id: node.id,
+        name: node.name || `Object ${index + 1}`,
+        index,
+        delayPercent: delay!,
+        phases,
+      };
     });
-    const scheduleEnd = rows.reduce(
+    if (rows.some((row) => row === null)) {
+      return { valid: false as const, scaleEnd: 100, rows: [] as Array<{
+        id: string;
+        name: string;
+        index: number;
+        delayPercent: number;
+        phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number; easing: AnimationEasingPreset }>;
+      }> };
+    }
+    const validRows = rows.filter((row): row is NonNullable<typeof row> => row !== null);
+    const scheduleEnd = validRows.reduce(
       (max, row) => Math.max(max, ...row.phases.map((phase) => phase.start + phase.duration)),
       0,
     );
     const scaleEnd = Math.max(100, Math.ceil(scheduleEnd / 25) * 25);
-    return { valid: true as const, scaleEnd, rows };
+    return { valid: true as const, scaleEnd, rows: validRows };
   }, [
     selectedChoreographyTargets,
+    multiScrollObjectDrafts,
     multiScrollMoveDraft,
     multiScrollHoldDraft,
     multiScrollZoomDraft,
@@ -384,6 +463,25 @@ export function MotionTimelineScrollControls({
       setMultiScrollFeedback('Isi seluruh parameter dengan angka yang valid.');
       return;
     }
+    const perObject: Record<string, MultiObjectScrollChoreographyObjectOptions> = {};
+    const parseOverride = (raw: string | undefined) => {
+      if (raw === undefined || !raw.trim()) return undefined;
+      return parseDecimal(raw) ?? Number.NaN;
+    };
+    for (const node of selectedChoreographyTargets) {
+      const draft = multiScrollObjectDrafts[node.id];
+      if (!draft) continue;
+      perObject[node.id] = {
+        ...(draft.delayPercent !== undefined ? { delayPercent: parseOverride(draft.delayPercent) } : {}),
+        ...(draft.moveDurationPercent !== undefined ? { moveDurationPercent: parseOverride(draft.moveDurationPercent) } : {}),
+        ...(draft.holdDurationPercent !== undefined ? { holdDurationPercent: parseOverride(draft.holdDurationPercent) } : {}),
+        ...(draft.zoomDurationPercent !== undefined ? { zoomDurationPercent: parseOverride(draft.zoomDurationPercent) } : {}),
+        ...(draft.fadeDurationPercent !== undefined ? { fadeDurationPercent: parseOverride(draft.fadeDurationPercent) } : {}),
+        ...(draft.moveEasing ? { moveEasing: draft.moveEasing } : {}),
+        ...(draft.zoomEasing ? { zoomEasing: draft.zoomEasing } : {}),
+        ...(draft.fadeEasing ? { fadeEasing: draft.fadeEasing } : {}),
+      };
+    }
     const result = buildMultiObjectScrollChoreography(
       activeClip,
       nodes,
@@ -399,6 +497,7 @@ export function MotionTimelineScrollControls({
         fadeDurationPercent: parsed.fadeDurationPercent!,
         finalScale: parsed.finalScale!,
         finalOpacity: parsed.finalOpacity!,
+        perObject,
       },
     );
     if (!result.ok) {
@@ -767,34 +866,109 @@ export function MotionTimelineScrollControls({
                     ))}
                   </div>
                 </div>
-                {multiScrollPreview.rows.map((row) => (
-                  <div class="mt-scroll-preview-row" key={row.id} data-preview-object={row.id}>
-                    <span class="mt-scroll-preview-object-label" title={row.name}>
-                      <strong>{row.index + 1}.</strong> {row.name}
-                    </span>
-                    <div class="mt-scroll-preview-track">
-                      <span
-                        class="mt-scroll-preview-clip-end"
-                        style={{ left: `${100 / multiScrollPreview.scaleEnd * 100}%` }}
-                        aria-label="Clip end at 100 percent"
-                      />
-                      {row.phases.map((phase) => phase.duration > 0 ? (
-                        <span
-                          key={phase.name}
-                          class={`mt-scroll-preview-phase is-${phase.name}`}
-                          data-preview-phase={phase.name}
-                          title={`${phase.label}: ${phase.start}%–${phase.start + phase.duration}%`}
-                          style={{
-                            left: `${phase.start / multiScrollPreview.scaleEnd * 100}%`,
-                            width: `${phase.duration / multiScrollPreview.scaleEnd * 100}%`,
-                          }}
-                        >
-                          {phase.label}
+                {multiScrollPreview.rows.map((row) => {
+                  const draft = multiScrollObjectDrafts[row.id] ?? {};
+                  const phaseDuration = (name: ScrollPreviewPhaseName) =>
+                    String(row.phases.find((phase) => phase.name === name)?.duration ?? 0);
+                  return (
+                    <div class="mt-scroll-preview-object" key={row.id}>
+                      <div class="mt-scroll-preview-row" data-preview-object={row.id}>
+                        <span class="mt-scroll-preview-object-label" title={row.name}>
+                          <strong>{row.index + 1}.</strong> {row.name}
                         </span>
-                      ) : null)}
+                        <div class="mt-scroll-preview-track">
+                          <span
+                            class="mt-scroll-preview-clip-end"
+                            style={{ left: `${100 / multiScrollPreview.scaleEnd * 100}%` }}
+                            aria-label="Clip end at 100 percent"
+                          />
+                          {row.phases.map((phase) => phase.duration > 0 ? (
+                            <span
+                              key={phase.name}
+                              class={`mt-scroll-preview-phase is-${phase.name}`}
+                              data-preview-phase={phase.name}
+                              data-preview-easing={phase.easing}
+                              title={`${phase.label}: ${phase.start}%–${phase.start + phase.duration}% · ${phase.easing}`}
+                              style={{
+                                left: `${phase.start / multiScrollPreview.scaleEnd * 100}%`,
+                                width: `${phase.duration / multiScrollPreview.scaleEnd * 100}%`,
+                              }}
+                            >
+                              {phase.label}
+                            </span>
+                          ) : null)}
+                        </div>
+                      </div>
+                      <details class="mt-scroll-object-editor" data-testid={`scroll-multi-object-editor-${row.id}`}>
+                        <summary>
+                          <span>Object {row.index + 1} · {row.name}</span>
+                          <span>Edit timing &amp; easing</span>
+                        </summary>
+                        <div class="mt-scroll-object-editor-grid">
+                          <label class="mt-scroll-field">
+                            <span>Delay (%)</span>
+                            <input type="text" inputMode="decimal" value={draft.delayPercent ?? String(row.delayPercent)}
+                              aria-label={`${row.name} delay percent`}
+                              data-testid={`scroll-multi-object-${row.id}-delay`}
+                              onInput={(event) => updateMultiScrollObjectDraft(row.id, 'delayPercent', event.currentTarget.value)} />
+                          </label>
+                          <label class="mt-scroll-field">
+                            <span>Move (%)</span>
+                            <input type="text" inputMode="decimal" value={draft.moveDurationPercent ?? phaseDuration('move')}
+                              aria-label={`${row.name} move duration`}
+                              data-testid={`scroll-multi-object-${row.id}-move`}
+                              onInput={(event) => updateMultiScrollObjectDraft(row.id, 'moveDurationPercent', event.currentTarget.value)} />
+                          </label>
+                          <label class="mt-scroll-field">
+                            <span>Hold (%)</span>
+                            <input type="text" inputMode="decimal" value={draft.holdDurationPercent ?? phaseDuration('hold')}
+                              aria-label={`${row.name} hold duration`}
+                              data-testid={`scroll-multi-object-${row.id}-hold`}
+                              onInput={(event) => updateMultiScrollObjectDraft(row.id, 'holdDurationPercent', event.currentTarget.value)} />
+                          </label>
+                          <label class="mt-scroll-field">
+                            <span>Zoom (%)</span>
+                            <input type="text" inputMode="decimal" value={draft.zoomDurationPercent ?? phaseDuration('zoom')}
+                              aria-label={`${row.name} zoom duration`}
+                              data-testid={`scroll-multi-object-${row.id}-zoom`}
+                              onInput={(event) => updateMultiScrollObjectDraft(row.id, 'zoomDurationPercent', event.currentTarget.value)} />
+                          </label>
+                          <label class="mt-scroll-field">
+                            <span>Fade (%)</span>
+                            <input type="text" inputMode="decimal" value={draft.fadeDurationPercent ?? phaseDuration('fade')}
+                              aria-label={`${row.name} fade duration`}
+                              data-testid={`scroll-multi-object-${row.id}-fade`}
+                              onInput={(event) => updateMultiScrollObjectDraft(row.id, 'fadeDurationPercent', event.currentTarget.value)} />
+                          </label>
+                          {([
+                            ['moveEasing', 'Move easing'],
+                            ['zoomEasing', 'Zoom easing'],
+                            ['fadeEasing', 'Fade easing'],
+                          ] as Array<[ 'moveEasing' | 'zoomEasing' | 'fadeEasing', string ]>).map(([key, label]) => (
+                            <label class="mt-scroll-field" key={key}>
+                              <span>{label}</span>
+                              <select
+                                value={draft[key] ?? 'linear'}
+                                aria-label={`${row.name} ${label.toLowerCase()}`}
+                                data-testid={`scroll-multi-object-${row.id}-${key}`}
+                                onChange={(event) => updateMultiScrollObjectDraft(row.id, key, event.currentTarget.value)}
+                              >
+                                {MULTI_SCROLL_EASING_OPTIONS.map((option) => (
+                                  <option key={option.value} value={option.value}>{option.label}</option>
+                                ))}
+                              </select>
+                            </label>
+                          ))}
+                          <button type="button" class="mt-scroll-object-reset"
+                            data-testid={`scroll-multi-object-${row.id}-reset`}
+                            onClick={() => resetMultiScrollObjectDraft(row.id)}>
+                            Reset to global
+                          </button>
+                        </div>
+                      </details>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ) : (
