@@ -195,6 +195,90 @@ describe('Scroll motion presets', () => {
     ]);
   });
 
+  it('applies per-object delay, phase durations and native easing independently', () => {
+    const { clip } = fixture();
+    const first = { ...createRectNode(), id: 'first', y: 20, opacity: 0.8 };
+    const second = { ...createRectNode(), id: 'second', y: 60, opacity: 1 };
+    const result = buildMultiObjectScrollChoreography(
+      clip,
+      [first, second],
+      ['first', 'second'],
+      trigger,
+      {
+        direction: 'up',
+        distancePx: 120,
+        staggerPercent: 5,
+        moveDurationPercent: 20,
+        holdDurationPercent: 10,
+        zoomDurationPercent: 20,
+        fadeDurationPercent: 15,
+        finalScale: 1.4,
+        finalOpacity: 0,
+        perObject: {
+          second: {
+            delayPercent: 10,
+            moveDurationPercent: 30,
+            holdDurationPercent: 5,
+            zoomDurationPercent: 10,
+            fadeDurationPercent: 10,
+            moveEasing: 'ease-out',
+            zoomEasing: 'spring-gentle',
+            fadeEasing: 'bounce-out',
+          },
+        },
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.lastEndPercent).toBe(65);
+
+    const trackFor = (nodeId: string, property: string) =>
+      result.clip.tracks.find((track) => track.targetNodeId === nodeId && track.property === property);
+    const secondMove = trackFor('second', 'y');
+    const secondScale = trackFor('second', 'scale');
+    const secondOpacity = trackFor('second', 'opacity');
+    expect(secondMove?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 60], [100, 60], [400, -60], [650, -60], [1000, -60],
+    ]);
+    expect(secondMove?.keyframes.find((frame) => frame.timeMs === 400)?.easing).toBe('ease-out');
+    expect(secondScale?.keyframes.find((frame) => frame.timeMs === 550)?.easing).toBe('spring-gentle');
+    expect(secondOpacity?.keyframes.find((frame) => frame.timeMs === 650)?.easing).toBe('bounce-out');
+    expect(trackFor('first', 'y')?.keyframes.find((frame) => frame.timeMs === 200)?.easing).toBe('linear');
+  });
+
+  it('rejects an individual object schedule that exceeds the clip range', () => {
+    const { clip } = fixture();
+    const first = { ...createRectNode(), id: 'first' };
+    const second = { ...createRectNode(), id: 'second' };
+    const result = buildMultiObjectScrollChoreography(
+      clip,
+      [first, second],
+      ['first', 'second'],
+      trigger,
+      {
+        direction: 'right',
+        distancePx: 100,
+        staggerPercent: 0,
+        moveDurationPercent: 20,
+        holdDurationPercent: 10,
+        zoomDurationPercent: 20,
+        fadeDurationPercent: 15,
+        finalScale: 1.2,
+        finalOpacity: 0,
+        perObject: {
+          second: {
+            delayPercent: 70,
+            moveDurationPercent: 30,
+          },
+        },
+      },
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toContain('second');
+    expect(clip.tracks).toHaveLength(0);
+  });
+
   it('rejects overflowing phase schedules and preserves the input clip', () => {
     const { clip } = fixture();
     const first = { ...createRectNode(), id: 'first' };
