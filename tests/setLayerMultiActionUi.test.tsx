@@ -98,6 +98,10 @@ function findControlInLabel(container: unknown, labelText: string, tagName: 'inp
     (vnode) => vnode.type === 'label' && collectText(vnode).includes(labelText),
   );
   for (const label of labels) {
+    if (tagName === 'input') {
+      const decimalControl = findOne(label, (vnode) => vnode.type === NumericTextInput);
+      if (decimalControl) return decimalControl;
+    }
     const control = findOne(label, (vnode) => vnode.type === tagName);
     if (control) return control;
   }
@@ -124,10 +128,13 @@ function invokeChange(vnode: VNodeLike | null, value: string): void {
 }
 
 function invokeInput(vnode: VNodeLike | null, value: string): void {
-  const rendered = vnode?.type === NumericTextInput
-    ? NumericTextInput(vnode.props as unknown as Parameters<typeof NumericTextInput>[0]) as unknown as VNodeLike
-    : vnode;
-  const handler = rendered?.props?.onInput ?? rendered?.props?.oninput;
+  if (vnode?.type === NumericTextInput) {
+    const handler = vnode.props?.onValueChange;
+    expect(typeof handler).toBe('function');
+    (handler as (nextValue: number | null) => void)(Number(value));
+    return;
+  }
+  const handler = vnode?.props?.onInput ?? vnode?.props?.oninput;
   expect(typeof handler).toBe('function');
   (handler as (event: { currentTarget: { value: string } }) => void)({
     currentTarget: { value },
