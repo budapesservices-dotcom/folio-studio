@@ -1,13 +1,15 @@
 import { render } from 'preact';
 import type {
+  AnimationClip,
   BonePathPointWeights,
   FolioDocument,
   PathNode,
 } from '../../src/core/document/types';
-import { createBlankProject } from '../../src/core/document/factory';
+import { createBlankProject, createFrameNode } from '../../src/core/document/factory';
 import { createDefaultDesignTokens } from '../../src/core/document/tokens';
 import { Canvas } from '../../src/engines/canvas/Canvas';
 import { evaluateDocumentWithRigsAtTime } from '../../src/engines/animation';
+import { applyMatrixToPoint, computeNodeWorldMatrix } from '../../src/core/transform';
 import {
   addBoneToRigFromDrag,
   bindPathPointsToRig,
@@ -24,6 +26,8 @@ interface CanvasPathSnapshot {
   readonly changedPointCount: number;
   readonly forearmTip: { readonly x: number; readonly y: number };
   readonly sourceUnchanged: boolean;
+  readonly frameTransform: string;
+  readonly parentId: string | null;
 }
 
 declare global {
@@ -57,6 +61,14 @@ const pathPoints = [
   { id: 'character-p15', x: 75, y: 90, pointType: 'corner' as const },
 ];
 
+const characterFrame = {
+  ...createFrameNode(40, 35, 460, 400, { name: 'Transformed Character Frame' }),
+  id: 'character-frame',
+  rotation: 17,
+  scaleX: 1.15,
+  scaleY: 0.85,
+};
+
 const characterPath: PathNode = {
   id: 'character-path',
   name: 'Rigged Character Silhouette',
@@ -72,7 +84,7 @@ const characterPath: PathNode = {
   visible: true,
   locked: false,
   onCanvas: true,
-  parentId: null,
+  parentId: characterFrame.id,
   points: pathPoints,
   closed: true,
   style: {
@@ -83,9 +95,15 @@ const characterPath: PathNode = {
   },
 };
 
+const sceneHierarchy = new Map([[characterFrame.id, characterFrame], [characterPath.id, characterPath]]);
+const pathWorldMatrix = computeNodeWorldMatrix(characterPath, sceneHierarchy);
+const rootHeadWorld = applyMatrixToPoint(pathWorldMatrix, { x: characterPath.x + 150, y: characterPath.y + 75 });
+const rootTailWorld = applyMatrixToPoint(pathWorldMatrix, { x: characterPath.x + 200, y: characterPath.y + 75 });
+const forearmTipWorld = applyMatrixToPoint(pathWorldMatrix, { x: characterPath.x + 265, y: characterPath.y + 75 });
+
 const rootBuilt = createRigFromDrag(
-  { x: characterPath.x + 150, y: characterPath.y + 75 },
-  { x: characterPath.x + 200, y: characterPath.y + 75 },
+  rootHeadWorld,
+  rootTailWorld,
   {
     rigId: 'character-rig',
     rootBoneId: 'bone-upper-arm',
@@ -96,8 +114,8 @@ const rootBuilt = createRigFromDrag(
 );
 const forearmBuilt = addBoneToRigFromDrag(
   rootBuilt.rig,
-  { x: characterPath.x + 200, y: characterPath.y + 75 },
-  { x: characterPath.x + 265, y: characterPath.y + 75 },
+  rootTailWorld,
+  forearmTipWorld,
   {
     parentBoneId: rootBuilt.rootBoneId,
     attachRatio: 1,
@@ -141,8 +159,39 @@ if (!binding.ok) {
 
 const sourceDocument: FolioDocument = {
   ...baseDocument,
-  nodes: [characterPath],
+  nodes: [characterFrame, characterPath],
   rigs: [binding.rig],
+};
+const morphSnapshot = (scaleX: number, scaleY: number, offsetY: number): string => JSON.stringify({
+  v: 1,
+  closed: true,
+  points: pathPoints.map((point) => ({
+    x: 140 + (point.x - 140) * scaleX,
+    y: 110 + (point.y - 110) * scaleY + offsetY,
+    pt: 'c',
+  })),
+  w: characterPath.width,
+  h: characterPath.height,
+  morph: { matchMode: 'index' },
+});
+const morphClip: AnimationClip = {
+  id: 'character-morph-clip',
+  name: 'Character Shape Flex',
+  pageId: project.pages[0].id,
+  durationMs: 1000,
+  loop: false,
+  autoplay: true,
+  createdAt: '2026-12-15T00:00:00.000Z',
+  updatedAt: '2026-12-15T00:00:00.000Z',
+  tracks: [{
+    id: 'character-path-morph-track',
+    targetNodeId: characterPath.id,
+    property: 'pathMorph',
+    keyframes: [
+      { id: 'character-morph-from', timeMs: 0, value: morphSnapshot(1, 1, 0), easing: 'linear' },
+      { id: 'character-morph-to', timeMs: 1000, value: morphSnapshot(1.12, 0.9, 8), easing: 'linear' },
+    ],
+  }],
 };
 const originalCanonicalPoints = JSON.stringify(characterPath.points);
 const rootElement = document.getElementById('canvas-root');
@@ -151,11 +200,11 @@ const root: HTMLElement = rootElement;
 
 let latestSnapshot: CanvasPathSnapshot | null = null;
 
-function evaluateAndRender(rotationDeg: number): CanvasPathSnapshot {
+function evaluateAndRender(rotationDeg: number, morphTimeMs?: number): CanvasPathSnapshot {
   const result = evaluateDocumentWithRigsAtTime(
     sourceDocument,
-    undefined,
-    0,
+    morphTimeMs === undefined ? undefined : [morphClip],
+    morphTimeMs ?? 0,
     {
       [binding.rig.id]: {
         [forearmBuilt.boneId]: { rotationDeg },
@@ -212,6 +261,8 @@ function evaluateAndRender(rotationDeg: number): CanvasPathSnapshot {
     changedPointCount,
     forearmTip: { x: forearmTip.x, y: forearmTip.y },
     sourceUnchanged: JSON.stringify(characterPath.points) === originalCanonicalPoints,
+    frameTransform: root.querySelector<SVGGElement>('.artboard [data-node-id="character-frame"]')?.getAttribute('transform') ?? '',
+    parentId: evaluatedPath.parentId ?? null,
   };
   return latestSnapshot;
 }
@@ -223,7 +274,7 @@ window.__FOLIO_PATH_SKINNING_CANVAS__ = {
     if (!latestSnapshot) throw new Error('Canvas skinning fixture has not rendered.');
     return latestSnapshot;
   },
-  setPose: (rotationDeg) => evaluateAndRender(rotationDeg),
+  setPose: (rotationDeg, morphTimeMs) => evaluateAndRender(rotationDeg, morphTimeMs),
   getCanonicalPathPoints: () =>
     characterPath.points.map((point) => ({ id: point.id, x: point.x, y: point.y })),
 };
