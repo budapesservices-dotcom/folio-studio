@@ -138,10 +138,6 @@ export function renderSetLayerTargetCard({
                   class={`nl-target-mode-btn ${group.target.targetMode === 'pipeline' ? 'is-active' : ''}`}
                   aria-pressed={group.target.targetMode === 'pipeline'}
                   title="Inherit from Pipeline"
-                  disabled={
-                    group.target.targetMode !== 'pipeline'
-                    && otherUsedPipelineKeys.has(group.target.pipelineChildId)
-                  }
                   onClick={() => onUpdateTargetSelector({ targetMode: 'pipeline' })}
                 >
                   Inherit Pipeline
