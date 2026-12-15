@@ -103,6 +103,13 @@ export function resolveHorizontalSceneSchedule(
     }
   }
 
+  for (const sceneId of sceneIds) {
+    const enterEasing = options.perScene?.[sceneId]?.enterEasing ?? 'linear';
+    if (!isAnimationEasing(enterEasing)) {
+      return { ok: false, reason: `Easing scene "${sceneId}" tidak valid.` };
+    }
+  }
+
   const totalTravelPercent = options.travelPercent * (sceneIds.length - 1);
   const remainingAfterTravel = 100 - totalTravelPercent;
   if (remainingAfterTravel < -SCHEDULE_EPSILON) {
@@ -176,9 +183,6 @@ export function resolveHorizontalSceneSchedule(
     const dwellEndPercent = cursor + dwellPercent;
     cursor = dwellEndPercent;
     const enterEasing = options.perScene?.[sceneId]?.enterEasing ?? 'linear';
-    if (!isAnimationEasing(enterEasing)) {
-      return { ok: false as const, reason: `Easing scene "${sceneId}" tidak valid.` };
-    }
     return {
       sceneId,
       index,
