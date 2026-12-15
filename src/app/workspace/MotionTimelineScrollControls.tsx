@@ -11,7 +11,6 @@ import { buildHorizontalSceneTransitionClip } from '../../engines/animation/scro
 import {
   buildMultiObjectScrollChoreography,
   buildScrollMotionPreset,
-  type ScrollChoreographyDirection,
   type ScrollMotionDirection,
   type ScrollMotionPreset,
 } from '../../engines/animation/scrollMotionPresets';
@@ -96,7 +95,7 @@ export function MotionTimelineScrollControls({
       .map((id) => nodesById.get(id))
       .filter((node): node is DesignNode => Boolean(node));
   }, [scrollTargets, selectedNodeIds]);
-  const [multiScrollDirection, setMultiScrollDirection] = useState<ScrollChoreographyDirection>('up');
+  const [multiScrollDirection, setMultiScrollDirection] = useState<ScrollMotionDirection>('up');
   const [multiScrollDistanceDraft, setMultiScrollDistanceDraft] = useState('140');
   const [multiScrollStaggerDraft, setMultiScrollStaggerDraft] = useState('6');
   const [multiScrollMoveDraft, setMultiScrollMoveDraft] = useState('22');
@@ -638,7 +637,7 @@ export function MotionTimelineScrollControls({
           <select
             aria-label="Multi-object choreography direction"
             value={multiScrollDirection}
-            onChange={(event) => setMultiScrollDirection(event.currentTarget.value as ScrollChoreographyDirection)}
+            onChange={(event) => setMultiScrollDirection(event.currentTarget.value as ScrollMotionDirection)}
             data-testid="scroll-multi-direction"
           >
             <option value="up">Up</option>
