@@ -131,13 +131,6 @@ export interface PathSkinningBenchmarkScene {
 }
 
 function buildScenario(definition: ScenarioDefinition): PathSkinningBenchmarkScene {
-  readonly document: FolioDocument;
-  readonly rigId: string;
-  readonly rootBoneId: string;
-  readonly childBoneId: string;
-  readonly totalAnchors: number;
-  readonly totalInfluences: number;
-} {
   const project = createBlankProject('Path Skinning Benchmark - ' + definition.name);
   const root = createRigFromDrag(
     { x: 120, y: 110 },
