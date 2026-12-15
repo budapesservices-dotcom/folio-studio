@@ -131,6 +131,13 @@ function invokeClick(vnode: VNodeLike | null): void {
   (handler as () => void)();
 }
 
+function invokePointer(vnode: VNodeLike | null, eventName: string, event: Record<string, unknown>): void {
+  expect(vnode).not.toBeNull();
+  const handler = vnode?.props?.[eventName];
+  expect(typeof handler).toBe('function');
+  (handler as (value: Record<string, unknown>) => void)(event);
+}
+
 function fixture(): { nodes: DesignNode[]; ids: string[] } {
   const first = {
     ...createRectNode(0),
@@ -200,6 +207,65 @@ describe('Multi-object scroll choreography phase preview', () => {
     expect(trackFor(ids[0], 'y')?.keyframes.find((frame) => frame.timeMs === 130)?.easing).toBe('ease-out');
     expect(trackFor(ids[0], 'scale')?.keyframes.find((frame) => frame.timeMs === 330)?.easing).toBe('spring-gentle');
     expect(trackFor(ids[0], 'opacity')?.keyframes.find((frame) => frame.timeMs === 530)?.easing).toBe('bounce-out');
+  });
+
+  it('drags phase ends and object delays directly on the timeline without writing native tracks', () => {
+    const { nodes, ids } = fixture();
+    const onUpdateClip = vi.fn();
+    const initial = renderControls(nodes, ids, onUpdateClip);
+    const track = findByTestId(initial.tree, `scroll-multi-track-${ids[0]}`);
+    const captureTarget = {
+      dataset: { scrollObjectTrack: ids[0] },
+      getBoundingClientRect: () => ({ width: 200 }),
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: () => true,
+      releasePointerCapture: vi.fn(),
+    };
+    const moveHandle = { dataset: { scrollDragEdge: 'end', scrollDragPhase: 'move' } };
+    invokePointer(track, 'onPointerDown', {
+      target: { closest: () => moveHandle },
+      currentTarget: captureTarget,
+      pointerId: 41,
+      clientX: 100,
+      preventDefault: vi.fn(),
+    });
+    expect(captureTarget.setPointerCapture).toHaveBeenCalledWith(41);
+
+    const draggingMove = renderControls(nodes, ids, onUpdateClip);
+    invokePointer(findByTestId(draggingMove.tree, `scroll-multi-track-${ids[0]}`), 'onPointerMove', {
+      target: moveHandle,
+      currentTarget: captureTarget,
+      pointerId: 41,
+      clientX: 120,
+    });
+    const moved = renderControls(nodes, ids, onUpdateClip);
+    const movedPhases = findAll(moved.tree, (vnode) =>
+      typeof vnode.props?.['data-preview-phase'] === 'string',
+    ).slice(0, 4);
+    expect(movedPhases[0].props?.style).toMatchObject({ width: '32%' });
+    expect(movedPhases[1].props?.style).toMatchObject({ left: '32%' });
+    expect(onUpdateClip).not.toHaveBeenCalled();
+
+    const delayTrack = findByTestId(moved.tree, `scroll-multi-track-${ids[0]}`);
+    const delayHandle = { dataset: { scrollDragEdge: 'start', scrollDragPhase: 'move' } };
+    invokePointer(delayTrack, 'onPointerDown', {
+      target: { closest: () => delayHandle },
+      currentTarget: captureTarget,
+      pointerId: 42,
+      clientX: 100,
+      preventDefault: vi.fn(),
+    });
+    const draggingDelay = renderControls(nodes, ids, onUpdateClip);
+    invokePointer(findByTestId(draggingDelay.tree, `scroll-multi-track-${ids[0]}`), 'onPointerMove', {
+      target: delayHandle,
+      currentTarget: captureTarget,
+      pointerId: 42,
+      clientX: 120,
+    });
+    const delayed = renderControls(nodes, ids, onUpdateClip);
+    const delayedMove = findAll(delayed.tree, (vnode) => vnode.props?.['data-preview-phase'] === 'move')[0];
+    expect(delayedMove.props?.style).toMatchObject({ left: '10%' });
+    expect(onUpdateClip).not.toHaveBeenCalled();
   });
 
   it('updates the stagger visualization immediately without creating native tracks', () => {

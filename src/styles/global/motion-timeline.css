@@ -815,6 +815,14 @@
 .mt-scroll-preview-phase.is-hold{background:#a6c9b0}
 .mt-scroll-preview-phase.is-zoom{background:#c0a5ff}
 .mt-scroll-preview-phase.is-fade{background:#f1b77d}
+.mt-scroll-preview-hint{margin:0;color:#71819b;font-size:9px;line-height:1.35}
+.mt-scroll-preview-track{touch-action:pan-y}
+.mt-scroll-preview-phase{user-select:none}
+.mt-scroll-phase-handle{position:absolute;z-index:4;top:-1px;bottom:-1px;width:8px;padding:0;border:1px solid rgba(18,24,37,.7);border-radius:2px;background:rgba(18,24,37,.78);opacity:.82;cursor:ew-resize;touch-action:none}
+.mt-scroll-phase-handle.is-start{left:0}
+.mt-scroll-phase-handle.is-end{right:0}
+.mt-scroll-phase-handle::after{content:"";position:absolute;top:3px;bottom:3px;left:2px;width:2px;border-radius:2px;background:#fff;opacity:.9}
+.mt-scroll-phase-handle:hover,.mt-scroll-phase-handle:focus-visible{opacity:1;outline:1px solid #fff;outline-offset:1px}
 .mt-scroll-preview-empty{margin:0;color:#8190a8;font-size:9px;line-height:1.4}
 @media(max-width:520px){.mt-scroll-preview{padding:6px}.mt-scroll-preview-ruler-row,.mt-scroll-preview-row{grid-template-columns:minmax(70px,88px) minmax(0,1fr);gap:6px}}
 
