@@ -838,3 +838,23 @@
 .mt-scroll-object-reset{min-height:24px;padding:3px 7px;border:1px solid #35415a;border-radius:4px;background:#192235;color:#aab8ce;font:inherit;font-size:9px;cursor:pointer}
 .mt-scroll-object-reset:hover{border-color:#8d7be2;color:#e5defd}
 @media(max-width:650px){.mt-scroll-object-editor{margin-left:0}.mt-scroll-object-editor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Multi-scene scroll journey authoring */
+.mt-scroll-scene-schedule{grid-column:1/-1;display:grid;gap:7px;min-width:0;padding:8px;border:1px solid #2b3850;border-radius:5px;background:#0e1420}
+.mt-scroll-scene-schedule-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#dce5f5;font-size:10px;font-weight:650}
+.mt-scroll-scene-schedule-heading span:last-child{color:#91cbb0;font-size:9px;font-weight:600}
+.mt-scroll-scene-schedule-track{position:relative;display:flex;height:20px;overflow:hidden;border:1px solid #2c3850;border-radius:3px;background:repeating-linear-gradient(90deg,#151e2d 0,#151e2d calc(25% - 1px),#253149 calc(25% - 1px),#253149 25%)}
+.mt-scroll-scene-schedule-segment{position:absolute;top:2px;bottom:2px;min-width:1px;border-radius:2px}
+.mt-scroll-scene-schedule-segment.is-dwell{background:#7ba890}
+.mt-scroll-scene-schedule-segment.is-transition{background:#9f8bef;opacity:.95}
+.mt-scroll-scene-schedule-end{position:absolute;top:0;right:0;bottom:0;width:1px;background:#ffb77a}
+.mt-scroll-scene-schedule-ruler{display:flex;justify-content:space-between;color:#71819b;font-size:8px;font-variant-numeric:tabular-nums}
+.mt-scroll-scene-schedule-list{display:grid;gap:5px}
+.mt-scroll-scene-schedule-row{display:grid;grid-template-columns:minmax(120px,1.25fr) minmax(85px,.7fr) minmax(105px,.8fr) auto;gap:7px;align-items:end;padding:6px;border:1px solid #253149;border-radius:4px;background:#111927}
+.mt-scroll-scene-schedule-name{display:grid;gap:3px;min-width:0}
+.mt-scroll-scene-schedule-name strong{overflow:hidden;color:#dce5f5;font-size:9.5px;text-overflow:ellipsis;white-space:nowrap}
+.mt-scroll-scene-schedule-name span{color:#7888a2;font-size:8.5px}
+.mt-scroll-scene-schedule-start{align-self:center;color:#7888a2;font-size:8.5px}
+.mt-scroll-scene-schedule-row .mt-scroll-field input,.mt-scroll-scene-schedule-row .mt-scroll-field select{height:23px;font-size:9px}
+@media(max-width:650px){.mt-scroll-scene-schedule-row{grid-template-columns:repeat(2,minmax(0,1fr))}.mt-scroll-scene-schedule-name{grid-column:1/-1}}
