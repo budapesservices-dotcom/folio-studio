@@ -380,11 +380,8 @@ export function buildMultiObjectScrollChoreography(
       return { ok: false as const, reason: `Timing objek "${target.name}" harus berisi angka yang valid.` };
     }
     if (schedule.delayPercent < 0 || schedule.delayPercent > 100 ||
-      schedule.moveStartPercent < 0 || schedule.moveStartPercent > 100 ||
-      schedule.holdStartPercent < 0 || schedule.holdStartPercent > 100 ||
-      schedule.zoomStartPercent < 0 || schedule.zoomStartPercent > 100 ||
-      schedule.fadeStartPercent < 0 || schedule.fadeStartPercent > 100) {
-      return { ok: false as const, reason: `Posisi fase objek "${target.name}" harus berada di antara 0% dan 100%.` };
+      schedule.moveStartPercent < 0 || schedule.moveStartPercent > 100) {
+      return { ok: false as const, reason: `Posisi awal Move objek "${target.name}" harus berada di antara 0% dan 100%.` };
     }
     if (schedule.moveDurationPercent < 5 || schedule.moveDurationPercent > 70) {
       return { ok: false as const, reason: `Durasi Move objek "${target.name}" harus berada di antara 5% dan 70%.` };

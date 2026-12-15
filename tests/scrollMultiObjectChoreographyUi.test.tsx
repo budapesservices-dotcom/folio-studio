@@ -312,8 +312,10 @@ describe('Multi-object scroll choreography phase preview', () => {
     const createdClip = onUpdateClip.mock.calls[0][0] as AnimationClip;
     const trackFor = (nodeId: string, property: string) =>
       createdClip.tracks.find((track) => track.targetNodeId === nodeId && track.property === property);
-    expect(trackFor(ids[0], 'scale')?.keyframes.find((frame) => frame.timeMs === 390)?.value).toBe(1.25);
-    expect(trackFor(ids[0], 'opacity')?.keyframes.find((frame) => frame.timeMs === 630)?.value).toBe(0);
+    expect(trackFor(ids[0], 'scale')?.keyframes.find((frame) => frame.timeMs === 390)?.value).toBe(1);
+    expect(trackFor(ids[0], 'scale')?.keyframes.find((frame) => frame.timeMs === 630)?.value).toBe(1.25);
+    expect(trackFor(ids[0], 'opacity')?.keyframes.find((frame) => frame.timeMs === 630)?.value).toBe(1);
+    expect(trackFor(ids[0], 'opacity')?.keyframes.find((frame) => frame.timeMs === 830)?.value).toBe(0);
   });
 
   it('updates the stagger visualization immediately without creating native tracks', () => {
