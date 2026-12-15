@@ -24,6 +24,15 @@ interface MotionTimelineScrollControlsProps {
 }
 
 type BoundaryName = 'start' | 'end';
+type ScrollPreviewPhaseName = 'move' | 'hold' | 'zoom' | 'fade';
+
+function parseScrollPreviewNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed.replace(',', '.'));
+  return Number.isFinite(value) ? value : null;
+}
+
 
 const DEFAULT_START: ScrollTriggerBoundary = {
   triggerEdge: 'start',
@@ -105,6 +114,56 @@ export function MotionTimelineScrollControls({
   const [multiScrollScaleDraft, setMultiScrollScaleDraft] = useState('1.25');
   const [multiScrollOpacityDraft, setMultiScrollOpacityDraft] = useState('0');
   const [multiScrollFeedback, setMultiScrollFeedback] = useState('');
+  const multiScrollPreview = useMemo(() => {
+    const move = parseScrollPreviewNumber(multiScrollMoveDraft);
+    const hold = parseScrollPreviewNumber(multiScrollHoldDraft);
+    const zoom = parseScrollPreviewNumber(multiScrollZoomDraft);
+    const fade = parseScrollPreviewNumber(multiScrollFadeDraft);
+    const stagger = parseScrollPreviewNumber(multiScrollStaggerDraft);
+    if ([move, hold, zoom, fade, stagger].some((value) => value === null)) {
+      return { valid: false as const, scaleEnd: 100, rows: [] as Array<{
+        id: string;
+        name: string;
+        index: number;
+        phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number }>;
+      }> };
+    }
+    const durations = { move: move!, hold: hold!, zoom: zoom!, fade: fade! };
+    const targets = selectedChoreographyTargets.slice(0, 12);
+    const rows = targets.map((node, index) => {
+      const offset = index * stagger!;
+      let cursor = offset;
+      const phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number }> = [];
+      for (const phase of [
+        { name: 'move' as const, label: 'Move', duration: durations.move },
+        { name: 'hold' as const, label: 'Hold', duration: durations.hold },
+        { name: 'zoom' as const, label: 'Zoom', duration: durations.zoom },
+        { name: 'fade' as const, label: 'Fade', duration: durations.fade },
+      ]) {
+        phases.push({ name: phase.name, label: phase.label, start: cursor, duration: phase.duration });
+        cursor += phase.duration;
+      }
+      return { id: node.id, name: node.name || `Object ${index + 1}`, index, phases };
+    });
+    const scheduleEnd = rows.reduce(
+      (max, row) => Math.max(max, ...row.phases.map((phase) => phase.start + phase.duration)),
+      0,
+    );
+    const scaleEnd = Math.max(100, Math.ceil(scheduleEnd / 25) * 25);
+    return { valid: true as const, scaleEnd, rows };
+  }, [
+    selectedChoreographyTargets,
+    multiScrollMoveDraft,
+    multiScrollHoldDraft,
+    multiScrollZoomDraft,
+    multiScrollFadeDraft,
+    multiScrollStaggerDraft,
+  ]);
+  const multiScrollPreviewTicks = Array.from(
+    { length: Math.floor(multiScrollPreview.scaleEnd / 25) + 1 },
+    (_, index) => index * 25,
+  );
+
   const preferredRailId = selectedNodeIds.find((id) => horizontalRails.some((node) => node.id === id));
   const [sceneRailNodeId, setSceneRailNodeId] = useState(preferredRailId ?? horizontalRails[0]?.id ?? '');
   const [sceneTransitionFeedback, setSceneTransitionFeedback] = useState('');
@@ -686,6 +745,65 @@ export function MotionTimelineScrollControls({
           <input type="text" inputMode="decimal" aria-label="Multi-object final opacity" value={multiScrollOpacityDraft}
             onInput={(event) => setMultiScrollOpacityDraft(event.currentTarget.value)} data-testid="scroll-multi-opacity" />
         </label>
+        <div class="mt-scroll-preview" data-testid="scroll-multi-preview" aria-label="Multi-object choreography timeline preview">
+          <div class="mt-scroll-preview-heading">
+            <span>Phase timeline preview</span>
+            <span>{multiScrollPreview.valid ? `0–${multiScrollPreview.scaleEnd}%` : 'Waiting for valid phase values'}</span>
+          </div>
+          {multiScrollPreview.valid && multiScrollPreview.rows.length > 0 ? (
+            <div class="mt-scroll-preview-scroll">
+              <div class="mt-scroll-preview-content" style={{ width: `${multiScrollPreview.scaleEnd}%` }}>
+                <div class="mt-scroll-preview-ruler-row">
+                  <span class="mt-scroll-preview-object-label">Object / order</span>
+                  <div class="mt-scroll-preview-ruler">
+                    {multiScrollPreviewTicks.map((tick) => (
+                      <span
+                        key={tick}
+                        class={tick === 100 ? 'is-clip-end' : ''}
+                        style={{ left: `${tick / multiScrollPreview.scaleEnd * 100}%` }}
+                      >
+                        {tick}%
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                {multiScrollPreview.rows.map((row) => (
+                  <div class="mt-scroll-preview-row" key={row.id} data-preview-object={row.id}>
+                    <span class="mt-scroll-preview-object-label" title={row.name}>
+                      <strong>{row.index + 1}.</strong> {row.name}
+                    </span>
+                    <div class="mt-scroll-preview-track">
+                      <span class="mt-scroll-preview-clip-end" aria-hidden="true" />
+                      {row.phases.map((phase) => phase.duration > 0 ? (
+                        <span
+                          key={phase.name}
+                          class={`mt-scroll-preview-phase is-${phase.name}`}
+                          data-preview-phase={phase.name}
+                          title={`${phase.label}: ${phase.start}%–${phase.start + phase.duration}%`}
+                          style={{
+                            left: `${phase.start / multiScrollPreview.scaleEnd * 100}%`,
+                            width: `${phase.duration / multiScrollPreview.scaleEnd * 100}%`,
+                          }}
+                        >
+                          {phase.label}
+                        </span>
+                      ) : null)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p class="mt-scroll-preview-empty">
+              {multiScrollPreview.valid
+                ? 'Pilih minimal dua objek untuk melihat urutan choreography.'
+                : 'Isi Move, Hold, Zoom, Fade, dan Stagger dengan angka valid untuk melihat preview.'}
+            </p>
+          )}
+          {selectedChoreographyTargets.length > 12 && (
+            <p class="mt-scroll-preview-empty">Preview menampilkan 12 objek pertama. Batas pembuatan choreography adalah 12 objek per clip.</p>
+          )}
+        </div>
         <button type="button" class="mt-scroll-action" onClick={buildMultiObjectChoreography}
           disabled={selectedChoreographyTargets.length < 2} data-testid="scroll-multi-build">
           Create multi-object choreography
