@@ -9,7 +9,11 @@ import type {
   ScrollTriggerConfig,
   ScrollPinConfig,
 } from '../../core/document/types';
-import { buildHorizontalSceneTransitionClip } from '../../engines/animation/scrollSceneTransitions';
+import {
+  buildHorizontalSceneTransitionClip,
+  resolveHorizontalSceneSchedule,
+  type HorizontalSceneTransitionOptions,
+} from '../../engines/animation/scrollSceneTransitions';
 import {
   buildMultiObjectScrollChoreography,
   buildScrollMotionPreset,
@@ -40,6 +44,10 @@ type MultiScrollObjectDraft = {
   phaseStartPercent?: Partial<Record<ScrollPreviewPhaseName, string>>;
 };
 type MultiScrollObjectDraftKey = keyof MultiScrollObjectDraft;
+type HorizontalSceneTimingDraft = {
+  dwellPercent?: string;
+  enterEasing?: AnimationEasingPreset;
+};
 type MultiScrollTimelineDrag = {
   pointerId: number;
   nodeId: string;
@@ -460,6 +468,66 @@ export function MotionTimelineScrollControls({
         : (preferredRailId ?? horizontalRails[0]?.id ?? ''),
     );
   }, [activeClip?.id, preferredRailId, horizontalRails]);
+  const sceneRailScenes = useMemo(
+    () => nodes
+      .filter((node): node is FrameNode =>
+        node.parentId === sceneRailNodeId &&
+        node.type === 'frame' &&
+        node.onCanvas !== false &&
+        node.visible,
+      )
+      .sort((a, b) => a.x - b.x || a.id.localeCompare(b.id)),
+    [nodes, sceneRailNodeId],
+  );
+  const [sceneTransitionTravelDraft, setSceneTransitionTravelDraft] = useState('16');
+  const [sceneTransitionSceneDrafts, setSceneTransitionSceneDrafts] = useState<Record<string, HorizontalSceneTimingDraft>>({});
+  const updateSceneTransitionDwell = (sceneId: string, value: string) => {
+    setSceneTransitionSceneDrafts((current) => ({
+      ...current,
+      [sceneId]: { ...current[sceneId], dwellPercent: value },
+    }));
+  };
+  const updateSceneTransitionEasing = (sceneId: string, value: AnimationEasingPreset) => {
+    setSceneTransitionSceneDrafts((current) => ({
+      ...current,
+      [sceneId]: { ...current[sceneId], enterEasing: value },
+    }));
+  };
+  const resetSceneTransitionDwell = (sceneId: string) => {
+    setSceneTransitionSceneDrafts((current) => {
+      const next = { ...current };
+      if (next[sceneId]) {
+        const { dwellPercent: _dwellPercent, ...rest } = next[sceneId];
+        if (Object.keys(rest).length) next[sceneId] = rest;
+        else delete next[sceneId];
+      }
+      return next;
+    });
+  };
+  const sceneTransitionTimingOptions = useMemo<HorizontalSceneTransitionOptions | null>(() => {
+    const travelPercent = parseScrollPreviewNumber(sceneTransitionTravelDraft);
+    if (travelPercent === null) return null;
+    const perScene: NonNullable<HorizontalSceneTransitionOptions['perScene']> = {};
+    for (const scene of sceneRailScenes) {
+      const draft = sceneTransitionSceneDrafts[scene.id];
+      if (!draft) continue;
+      const dwellRaw = draft.dwellPercent;
+      const dwellPercent = dwellRaw !== undefined && dwellRaw.trim()
+        ? (parseScrollPreviewNumber(dwellRaw) ?? Number.NaN)
+        : undefined;
+      perScene[scene.id] = {
+        ...(dwellPercent !== undefined ? { dwellPercent } : {}),
+        ...(draft.enterEasing ? { enterEasing: draft.enterEasing } : {}),
+      };
+    }
+    return { travelPercent, perScene };
+  }, [sceneTransitionTravelDraft, sceneTransitionSceneDrafts, sceneRailScenes]);
+  const sceneTransitionSchedule = useMemo(
+    () => sceneTransitionTimingOptions
+      ? resolveHorizontalSceneSchedule(sceneRailScenes.map((scene) => scene.id), sceneTransitionTimingOptions)
+      : { ok: false as const, reason: 'Isi durasi Travel dengan angka valid.' },
+    [sceneRailScenes, sceneTransitionTimingOptions],
+  );
   const pin = config.pin;
   const pinScope = pin?.scope ?? 'section';
   const pinTargets = pinScope === 'element' ? scrollTargets : rootFrames;
@@ -600,14 +668,23 @@ export function MotionTimelineScrollControls({
   };
 
   const buildHorizontalScene = () => {
-    const result = buildHorizontalSceneTransitionClip(activeClip, nodes, sceneRailNodeId);
+    if (!sceneTransitionTimingOptions || !sceneTransitionSchedule.ok) {
+      setSceneTransitionFeedback(sceneTransitionSchedule.reason);
+      return;
+    }
+    const result = buildHorizontalSceneTransitionClip(
+      activeClip,
+      nodes,
+      sceneRailNodeId,
+      sceneTransitionTimingOptions,
+    );
     if (!result.ok) {
       setSceneTransitionFeedback(result.reason);
       return;
     }
-    onUpdateClip(result.clip, 'Create horizontal scene transition', 'scroll-scene-horizontal');
+    onUpdateClip(result.clip, 'Create multi-scene scroll journey', 'scroll-scene-horizontal');
     setSceneTransitionFeedback(
-      `Created ${result.sceneCount} scenes · ${result.travelDistancePx}px horizontal travel.`,
+      `Created ${result.sceneCount} scenes · ${result.transitionCount} transitions · ${sceneTransitionSchedule.totalDwellPercent}% total dwell · ${result.travelDistancePx}px travel.`,
     );
   };
 
@@ -1270,17 +1347,128 @@ export function MotionTimelineScrollControls({
             })}
           </select>
         </label>
+        <label class="mt-scroll-field">
+          <span>Travel between scenes (%)</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            aria-label="Scene travel duration percent"
+            value={sceneTransitionTravelDraft}
+            onInput={(event) => setSceneTransitionTravelDraft(event.currentTarget.value)}
+            data-testid="scroll-scene-travel"
+          />
+        </label>
+        <div class="mt-scroll-scene-schedule" data-testid="scroll-scene-schedule">
+          <div class="mt-scroll-scene-schedule-heading">
+            <span>Scene sequence · {sceneRailScenes.length} scenes</span>
+            <span>{sceneTransitionSchedule.ok ? '100% scheduled' : 'Schedule needs attention'}</span>
+          </div>
+          {sceneTransitionSchedule.ok ? (
+            <>
+              <div class="mt-scroll-scene-schedule-track" role="img" aria-label="Scene dwell and transition schedule from 0 to 100 percent">
+                {sceneTransitionSchedule.scenes.flatMap((scene) => [
+                  ...(scene.index > 0 ? [(
+                    <span
+                      key={`transition-${scene.sceneId}`}
+                      class="mt-scroll-scene-schedule-segment is-transition"
+                      data-scene-schedule-segment="transition"
+                      data-scene-id={scene.sceneId}
+                      title={`Enter ${sceneRailScenes[scene.index]?.name}: ${scene.enterDurationPercent}% · ${String(scene.enterEasing)}`}
+                      style={{
+                        left: `${scene.enterStartPercent}%`,
+                        width: `${scene.enterDurationPercent}%`,
+                      }}
+                    />
+                  )] : []),
+                  (
+                    <span
+                      key={`dwell-${scene.sceneId}`}
+                      class="mt-scroll-scene-schedule-segment is-dwell"
+                      data-scene-schedule-segment="dwell"
+                      data-scene-id={scene.sceneId}
+                      title={`Stay ${sceneRailScenes[scene.index]?.name}: ${scene.dwellPercent}%`}
+                      style={{
+                        left: `${scene.dwellStartPercent}%`,
+                        width: `${scene.dwellPercent}%`,
+                      }}
+                    />
+                  ),
+                ])}
+                <span class="mt-scroll-scene-schedule-end" />
+              </div>
+              <div class="mt-scroll-scene-schedule-ruler">
+                {[0, 25, 50, 75, 100].map((tick) => <span key={tick}>{tick}%</span>)}
+              </div>
+              <div class="mt-scroll-scene-schedule-list">
+                {sceneTransitionSchedule.scenes.map((scene) => {
+                  const node = sceneRailScenes[scene.index];
+                  const draft = sceneTransitionSceneDrafts[scene.sceneId] ?? {};
+                  return (
+                    <div class="mt-scroll-scene-schedule-row" key={scene.sceneId} data-testid={`scroll-scene-row-${scene.sceneId}`}>
+                      <div class="mt-scroll-scene-schedule-name">
+                        <strong>{scene.index + 1}. {node?.name ?? scene.sceneId}</strong>
+                        <span>{scene.index === 0
+                          ? `Start · stay ${scene.dwellPercent}%`
+                          : `Enter ${scene.enterDurationPercent}% · stay ${scene.dwellPercent}%`}</span>
+                      </div>
+                      <label class="mt-scroll-field">
+                        <span>Dwell (%) · blank = Auto</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={draft.dwellPercent ?? ''}
+                          placeholder={scene.dwellPercent.toFixed(2)}
+                          aria-label={`${node?.name ?? scene.sceneId} dwell percent`}
+                          data-testid={`scroll-scene-dwell-${scene.sceneId}`}
+                          onInput={(event) => updateSceneTransitionDwell(scene.sceneId, event.currentTarget.value)}
+                        />
+                      </label>
+                      {scene.index > 0 ? (
+                        <label class="mt-scroll-field">
+                          <span>Enter easing</span>
+                          <select
+                            value={draft.enterEasing ?? 'linear'}
+                            aria-label={`${node?.name ?? scene.sceneId} enter easing`}
+                            data-testid={`scroll-scene-easing-${scene.sceneId}`}
+                            onChange={(event) => updateSceneTransitionEasing(scene.sceneId, event.currentTarget.value as AnimationEasingPreset)}
+                          >
+                            {MULTI_SCROLL_EASING_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <div class="mt-scroll-scene-schedule-start">Initial scene · no entry transition</div>
+                      )}
+                      <button
+                        type="button"
+                        class="mt-scroll-object-reset"
+                        disabled={draft.dwellPercent === undefined}
+                        onClick={() => resetSceneTransitionDwell(scene.sceneId)}
+                        data-testid={`scroll-scene-auto-${scene.sceneId}`}
+                      >
+                        Auto
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <p class="mt-scroll-preview-empty" role="status">{sceneTransitionSchedule.reason}</p>
+          )}
+        </div>
         <button
           type="button"
           class="mt-scroll-action"
           onClick={buildHorizontalScene}
-          disabled={!sceneRailNodeId}
+          disabled={!sceneRailNodeId || !sceneTransitionSchedule.ok}
           data-testid="scroll-scene-transition-build"
         >
-          Build vertical → horizontal transition
+          Create multi-scene scroll journey
         </button>
         <p class="mt-scroll-help">
-          Pins the root Frame viewport, measures the rendered rail overflow, then moves the rail horizontally with vertical scroll. The end boundary is calculated automatically. Requires at least two child Frame/Section scenes.
+          Pins the root Frame viewport while the rail travels horizontally. Travel sets the time between scenes; each Dwell sets how long a scene stays in view. Blank Dwell values share the remaining timeline automatically. Each incoming transition keeps its own easing. The schedule always fills 100% and the pin releases after the final scene.
         </p>
         {sceneTransitionFeedback && (
           <p class="mt-scroll-scene-feedback" role="status">{sceneTransitionFeedback}</p>
