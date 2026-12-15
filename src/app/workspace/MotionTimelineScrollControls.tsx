@@ -7,6 +7,7 @@ import type {
   ScrollTriggerConfig,
   ScrollPinConfig,
 } from '../../core/document/types';
+import { buildHorizontalSceneTransitionClip } from '../../engines/animation/scrollSceneTransitions';
 
 interface MotionTimelineScrollControlsProps {
   activeClip: AnimationClip | null;
@@ -55,6 +56,27 @@ export function MotionTimelineScrollControls({
   );
   const config = activeClip?.scrollTrigger ?? fallback;
   const rootFrames = nodes.filter((node) => node.type === 'frame' && node.parentId == null && node.onCanvas !== false);
+  const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const horizontalRails = useMemo(() => nodes.filter((node) => {
+    if ((node.type !== 'frame' && node.type !== 'group') || !node.parentId || node.onCanvas === false || !node.visible) return false;
+    const viewport = nodesById.get(node.parentId);
+    if (!viewport || viewport.type !== 'frame' || viewport.parentId != null || viewport.onCanvas === false || !viewport.visible) return false;
+    const scenes = nodes.filter((candidate) =>
+      candidate.parentId === node.id && candidate.type === 'frame' && candidate.onCanvas !== false && candidate.visible,
+    );
+    const contentRight = Math.max(0, ...scenes.map((scene) => scene.x + scene.width));
+    return scenes.length >= 2 && scenes.every((scene) => scene.x >= -0.5) && contentRight > viewport.width;
+  }), [nodes, nodesById]);
+  const preferredRailId = selectedNodeIds.find((id) => horizontalRails.some((node) => node.id === id));
+  const [sceneRailNodeId, setSceneRailNodeId] = useState(preferredRailId ?? horizontalRails[0]?.id ?? '');
+  const [sceneTransitionFeedback, setSceneTransitionFeedback] = useState('');
+  useEffect(() => {
+    setSceneRailNodeId((current) =>
+      horizontalRails.some((node) => node.id === current)
+        ? current
+        : (preferredRailId ?? horizontalRails[0]?.id ?? ''),
+    );
+  }, [activeClip?.id, preferredRailId, horizontalRails]);
   const pin = config.pin;
   const [pinOffsetDraft, setPinOffsetDraft] = useState(String(pin?.topPx ?? 0));
   const [offsetDrafts, setOffsetDrafts] = useState({
@@ -159,6 +181,18 @@ export function MotionTimelineScrollControls({
     updateConfig(
       triggerNodeId ? { ...config, triggerNodeId } : nextConfig,
       triggerNodeId ? 'Set scroll trigger element' : 'Use full page as scroll trigger',
+    );
+  };
+
+  const buildHorizontalScene = () => {
+    const result = buildHorizontalSceneTransitionClip(activeClip, nodes, sceneRailNodeId);
+    if (!result.ok) {
+      setSceneTransitionFeedback(result.reason);
+      return;
+    }
+    onUpdateClip(result.clip, 'Create horizontal scene transition', 'scroll-scene-horizontal');
+    setSceneTransitionFeedback(
+      `Created ${result.sceneCount} scenes · ${result.travelDistancePx}px horizontal travel.`,
     );
   };
 
@@ -310,6 +344,43 @@ export function MotionTimelineScrollControls({
         <p class="mt-scroll-help">
           Pinning holds a root Frame/Section in the viewport during this clip's scroll range. Release spacing adds the same scroll distance to page height so the next scene can enter naturally. Nested Frames are intentionally excluded in this phase.
         </p>
+      </div>
+      <div class="mt-scroll-scene-tools" data-testid="scroll-scene-transition-tools">
+        <div class="mt-scroll-scene-tools-title">Scene transition</div>
+        <label class="mt-scroll-field">
+          <span>Horizontal scene rail</span>
+          <select
+            aria-label="Horizontal scene rail"
+            value={sceneRailNodeId}
+            onChange={(event) => {
+              setSceneRailNodeId(event.currentTarget.value);
+              setSceneTransitionFeedback('');
+            }}
+            data-testid="scroll-scene-rail"
+          >
+            <option value="">Choose a rail</option>
+            {horizontalRails.map((rail) => {
+              const parent = nodesById.get(rail.parentId ?? '');
+              const count = nodes.filter((node) => node.parentId === rail.id && node.type === 'frame' && node.onCanvas !== false).length;
+              return <option key={rail.id} value={rail.id}>{parent?.name ?? 'Viewport'} · {rail.name} · {count} scenes</option>;
+            })}
+          </select>
+        </label>
+        <button
+          type="button"
+          class="mt-scroll-action"
+          onClick={buildHorizontalScene}
+          disabled={!sceneRailNodeId}
+          data-testid="scroll-scene-transition-build"
+        >
+          Build vertical → horizontal transition
+        </button>
+        <p class="mt-scroll-help">
+          Pins the root Frame viewport, then moves its child rail horizontally with the same vertical scroll progress. Requires at least two child Frame/Section scenes. Motion stays in this clip's native X keyframes.
+        </p>
+        {sceneTransitionFeedback && (
+          <p class="mt-scroll-scene-feedback" role="status">{sceneTransitionFeedback}</p>
+        )}
       </div>
       <div class="mt-scroll-boundaries">
         {renderBoundary('start', 'Start when')}

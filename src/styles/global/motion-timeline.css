@@ -777,3 +777,12 @@
 .mt-scroll-help{margin:0;color:#8492aa;font-size:10px;line-height:1.45}
 .mt-scroll-close{border:0;background:transparent;color:#8e9bb1;cursor:pointer;font:inherit;font-size:12px}
 @media(max-width:900px){.mt-scroll-settings-grid{grid-template-columns:repeat(2,minmax(100px,1fr))}.mt-scroll-boundaries{grid-template-columns:1fr}}
+
+.mt-scroll-scene-tools{display:grid;grid-template-columns:minmax(180px,1fr) auto;gap:8px;align-items:end;padding:8px;border:1px solid #35415a;border-radius:6px;background:#111723}
+.mt-scroll-scene-tools-title{grid-column:1/-1;color:#e4e9f5;font-size:11px;font-weight:650}
+.mt-scroll-action{min-height:25px;padding:4px 9px;border:1px solid #7569bc;border-radius:4px;background:#2b2850;color:#f0edff;font:inherit;font-size:10px;font-weight:600;cursor:pointer}
+.mt-scroll-action:hover:not(:disabled){background:#393365}
+.mt-scroll-action:disabled{opacity:.45;cursor:not-allowed}
+.mt-scroll-scene-tools .mt-scroll-help,.mt-scroll-scene-feedback{grid-column:1/-1}
+.mt-scroll-scene-feedback{margin:0;color:#a9dfc3;font-size:10px}
+@media(max-width:900px){.mt-scroll-scene-tools{grid-template-columns:1fr}}

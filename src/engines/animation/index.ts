@@ -1,3 +1,5 @@
+export { buildHorizontalSceneTransitionClip, type HorizontalSceneTransitionResult } from './scrollSceneTransitions';
+
 export {
   evaluateScrollDrivenClipAtScroll,
   evaluateScrollPinAtScroll,
