@@ -220,17 +220,15 @@ export function StateMachineInspector({
 
             <label class="sm-field sm-field-narrow">
               <span class="sm-field-label">Speed</span>
-              <input
-                type="number"
+              <NumericTextInput
                 class="sm-input sm-input-num"
-                aria-label="State playback speed"
+                ariaLabel="State playback speed"
                 min={0.1}
                 max={4}
                 step={0.1}
                 value={selectedState.speed}
-                onChange={(e) => {
-                  const parsed = Number.parseFloat(e.currentTarget.value);
-                  if (!Number.isFinite(parsed)) return;
+                onValueChange={(parsed) => {
+                  if (parsed === null) return;
                   const next = updateStateInMachine(machine, selectedState.id, { speed: parsed });
                   onUpdateMachine(next, `Update speed for "${selectedState.name}"`);
                 }}
@@ -434,17 +432,15 @@ export function StateMachineInspector({
                 <span>Has Exit Time</span>
               </label>
               {selectedTransition.hasExitTime && (
-                <input
-                  type="number"
+                <NumericTextInput
                   class="sm-input sm-input-num sm-exit-input"
-                  aria-label="Exit time normalized"
+                  ariaLabel="Exit time normalized"
                   min={0}
                   max={1}
                   step={0.05}
                   value={selectedTransition.exitTimeNormalized ?? 1}
-                  onChange={(e) => {
-                    const parsed = Number.parseFloat(e.currentTarget.value);
-                    if (!Number.isFinite(parsed)) return;
+                  onValueChange={(parsed) => {
+                    if (parsed === null) return;
                     patchTransition({ exitTimeNormalized: parsed }, 'Update exit time');
                   }}
                 />
@@ -541,14 +537,12 @@ export function StateMachineInspector({
                       </select>
 
                       {param?.type === 'number' && (
-                        <input
-                          type="number"
+                        <NumericTextInput
                           class="sm-input sm-input-num sm-cond-val"
-                          aria-label="Condition threshold value"
+                          ariaLabel="Condition threshold value"
                           value={cond.value ?? 0}
-                          onChange={(e) => {
-                            const parsed = Number.parseFloat(e.currentTarget.value);
-                            if (!Number.isFinite(parsed)) return;
+                          onValueChange={(parsed) => {
+                            if (parsed === null) return;
                             handleUpdateCondition(cond.id, (prev) => ({ ...prev, value: parsed }));
                           }}
                         />
@@ -695,18 +689,16 @@ export function StateMachineInspector({
             <>
               <label class="sm-field">
                 <span class="sm-field-label">Layer Weight</span>
-                <input
-                  type="number"
+                <NumericTextInput
                   class="sm-input"
-                  aria-label="Animation layer weight"
-                  data-testid="sm-layer-weight"
-                  min="0"
-                  max="1"
-                  step="0.01"
+                  ariaLabel="Animation layer weight"
+                  testId="sm-layer-weight"
+                  min={0}
+                  max={1}
+                  step={0.01}
                   value={machine.layer.weight ?? 1}
-                  onChange={(e) => {
-                    const value = Number.parseFloat(e.currentTarget.value);
-                    if (!Number.isFinite(value)) return;
+                  onValueChange={(value) => {
+                    if (value === null) return;
                     const layer = { ...machine.layer!, weight: Math.max(0, Math.min(1, value)) };
                     onUpdateMachine(updateMachineMeta(machine, { layer }), 'Update Animation Layer weight', `sm-layer-weight:${machine.id}`);
                   }}
