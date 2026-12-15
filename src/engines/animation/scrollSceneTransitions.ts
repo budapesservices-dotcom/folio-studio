@@ -142,8 +142,21 @@ export function resolveHorizontalSceneSchedule(
     };
   }
 
+  const automaticDwellByScene = new Map<string, number>();
+  if (autoSceneIds.length > 0) {
+    const usableRemainder = Math.max(0, remainingDwell);
+    const baseAutoDwell = round2(usableRemainder / autoSceneIds.length);
+    let allocatedAutoDwell = 0;
+    autoSceneIds.forEach((sceneId, index) => {
+      const dwell = index === autoSceneIds.length - 1
+        ? round2(usableRemainder - allocatedAutoDwell)
+        : baseAutoDwell;
+      automaticDwellByScene.set(sceneId, dwell);
+      allocatedAutoDwell += dwell;
+    });
+  }
   const automaticDwell = autoSceneIds.length > 0
-    ? Math.max(0, remainingDwell) / autoSceneIds.length
+    ? Math.max(0, ...automaticDwellByScene.values())
     : 0;
   if (automaticDwell > 70 + SCHEDULE_EPSILON) {
     return {
@@ -158,13 +171,13 @@ export function resolveHorizontalSceneSchedule(
     const enterStartPercent = cursor;
     const enterEndPercent = cursor + enterDurationPercent;
     cursor = enterEndPercent;
-    const dwellPercent = explicitDwell.get(sceneId) ?? automaticDwell;
+    const dwellPercent = explicitDwell.get(sceneId) ?? automaticDwellByScene.get(sceneId) ?? 0;
     const dwellStartPercent = cursor;
     const dwellEndPercent = cursor + dwellPercent;
     cursor = dwellEndPercent;
     const enterEasing = options.perScene?.[sceneId]?.enterEasing ?? 'linear';
     if (!isAnimationEasing(enterEasing)) {
-      throw new Error(`Easing scene "${sceneId}" tidak valid.`);
+      return { ok: false as const, reason: `Easing scene "${sceneId}" tidak valid.` };
     }
     return {
       sceneId,
