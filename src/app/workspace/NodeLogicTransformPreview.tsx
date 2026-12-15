@@ -327,8 +327,15 @@ export function NodeLogicTransformPreview({
     const svg = svgRef.current;
     if (!svg) return;
     event.preventDefault();
-    const point = getRootPoint(event);
-    if (!point) return;
+    // Zoom anchoring needs SVG-root coordinates, not already de-zoomed document coordinates.
+    const rootPoint = getSvgDocumentPoint(
+      svg,
+      event.clientX,
+      event.clientY,
+      document.width,
+      document.height,
+      DEFAULT_TRANSFORM_PREVIEW_VIEWPORT,
+    );
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2
       ? (stageRef.current?.clientHeight ?? 600)
       : 1;
@@ -338,7 +345,7 @@ export function NodeLogicTransformPreview({
     if (event.ctrlKey || event.metaKey) {
       const current = viewportRef.current;
       const factor = deltaY < 0 ? 1.12 : 1 / 1.12;
-      zoomViewportAtRootPoint(point, current.zoom * factor);
+      zoomViewportAtRootPoint(rootPoint, current.zoom * factor);
       return;
     }
 
@@ -347,10 +354,11 @@ export function NodeLogicTransformPreview({
       ? (deltaX !== 0 ? deltaX : deltaY)
       : deltaX;
     const verticalDelta = event.shiftKey ? 0 : deltaY;
+    const rootUnitsPerPixel = rootPoint.unitsPerPixel / Math.max(0.1, current.zoom);
     commitViewport({
       ...current,
-      panX: current.panX - horizontalDelta * point.unitsPerPixel,
-      panY: current.panY - verticalDelta * point.unitsPerPixel,
+      panX: current.panX - horizontalDelta * rootUnitsPerPixel,
+      panY: current.panY - verticalDelta * rootUnitsPerPixel,
     });
   };
 
@@ -712,8 +720,8 @@ export function NodeLogicTransformPreview({
       );
       commitViewport({
         ...viewportRef.current,
-        panX: panSession.startPanX + currentRoot.x - panSession.startRootX,
-        panY: panSession.startPanY + currentRoot.y - panSession.startRootY,
+        panX: panSession.startPanX + (currentRoot.x - panSession.startRootX) / Math.max(0.1, viewportRef.current.zoom),
+        panY: panSession.startPanY + (currentRoot.y - panSession.startRootY) / Math.max(0.1, viewportRef.current.zoom),
       });
       event.preventDefault();
       return;
