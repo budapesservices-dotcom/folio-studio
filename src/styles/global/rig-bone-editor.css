@@ -782,3 +782,146 @@
   border-color: rgba(217, 119, 6, 0.42);
   color: #78350f;
 }
+
+
+/* Path Skin Weights — stable PathNode anchor influence editor */
+.bone-path-skin-editor {
+  gap: 8px;
+}
+
+.bone-path-skin-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bone-path-skin-heading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.bone-path-skin-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bone-path-skin-points {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bone-path-skin-point {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.bone-path-skin-point-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #e2e8f0;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.bone-path-skin-coordinate {
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.bone-path-skin-percent {
+  margin-left: auto;
+  color: #fcd34d;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bone-path-skin-influences {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bone-path-skin-influence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 20px;
+  align-items: center;
+  gap: 4px;
+}
+
+.bone-path-skin-influence select {
+  min-width: 0;
+  width: 100%;
+  height: 23px;
+  padding: 0 5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  font-size: 10px;
+}
+
+.bone-path-skin-weight {
+  width: 100%;
+  min-width: 0;
+  height: 23px;
+  padding: 0 4px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bone-path-skin-unweighted {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+.bone-path-skin-add-influence {
+  align-self: flex-start;
+  min-height: 20px;
+  padding: 1px 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: #93c5fd;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.bone-path-skin-add-influence:hover:not(:disabled) {
+  border-color: rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.12);
+  color: #bfdbfe;
+}
+
+.bone-path-skin-add-influence:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
