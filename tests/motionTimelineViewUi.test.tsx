@@ -333,6 +333,8 @@ function buildViewProps(overrides: {
       formattedPlayhead: '0.60s',
       formattedDuration: '1.20s',
       pathStudioOpen: false,
+      scrollSettingsOpen: false,
+      onToggleScrollSettings: vi.fn(),
       hasPathStudioContent: true,
       canKeyframePathMorph: true,
       selectedMorphInfo: { supported: true, message: 'Morph supported' },
@@ -581,6 +583,12 @@ describe('MotionTimelineView — One-Shot Refactoring', () => {
     expect(findOne(psBtn, (n) => hasClass(n, 'ps-header-dot'))).not.toBeNull();
     invokeHandler(psBtn, 'onClick');
     expect(props.header.onTogglePathStudio).toHaveBeenCalledTimes(1);
+
+    const scrollLinkBtn = findByTestId(tree, 'timeline-scroll-trigger-btn');
+    expect(scrollLinkBtn?.props?.['aria-expanded']).toBe(false);
+    expect(scrollLinkBtn?.props?.['aria-pressed']).toBe(false);
+    invokeHandler(scrollLinkBtn, 'onClick');
+    expect(props.header.onToggleScrollSettings).toHaveBeenCalledTimes(1);
 
     invokeHandler(findByTestId(tree, 'timeline-keyframe-morph-btn'), 'onClick');
     expect(props.header.onKeyframePathMorph).toHaveBeenCalledTimes(1);
