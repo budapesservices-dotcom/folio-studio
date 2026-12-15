@@ -34,7 +34,7 @@ const hookMocks = vi.hoisted(() => ({
 vi.mock('preact/hooks', () => hookMocks);
 
 import { MotionTimelineScrollControls } from '../src/app/workspace/MotionTimelineScrollControls';
-import { createRectNode } from '../src/core/document/factory';
+import { createFrameNode, createRectNode } from '../src/core/document/factory';
 import type { AnimationClip, DesignNode } from '../src/core/document/types';
 
 interface VNodeLike {
@@ -152,10 +152,57 @@ function fixture(): { nodes: DesignNode[]; ids: string[] } {
   return { nodes: [first, second], ids: [first.id, second.id] };
 }
 
+function sceneFixture(): { nodes: DesignNode[]; ids: string[]; railId: string } {
+  const viewport = { ...createFrameNode(0, 0, 800, 600), id: 'scene-viewport', name: 'Viewport' };
+  const rail = { ...createFrameNode(0, 0, 2400, 600), id: 'scene-rail', parentId: viewport.id, name: 'Scene rail' };
+  const first = { ...createFrameNode(0, 0, 800, 600), id: 'scene-a', parentId: rail.id, name: 'Hero' };
+  const second = { ...createFrameNode(800, 0, 800, 600), id: 'scene-b', parentId: rail.id, name: 'Story' };
+  const third = { ...createFrameNode(1600, 0, 800, 600), id: 'scene-c', parentId: rail.id, name: 'Final CTA' };
+  return { nodes: [viewport, rail, first, second, third], ids: [first.id, second.id, third.id], railId: rail.id };
+}
+
 describe('Multi-object scroll choreography phase preview', () => {
   beforeEach(() => {
     hookState.reset();
     vi.clearAllMocks();
+  });
+
+  it('authors a multi-scene journey with auto-balanced dwell and independent incoming easing', () => {
+    const { nodes, ids } = sceneFixture();
+    const onUpdateClip = vi.fn();
+    const initial = renderControls(nodes, [], onUpdateClip);
+    const preview = findByTestId(initial.tree, 'scroll-scene-schedule');
+    expect(preview).not.toBeNull();
+    const dwellInputs = ids.map((id) => findByTestId(initial.tree, `scroll-scene-dwell-${id}`));
+    expect(dwellInputs).toHaveLength(3);
+    expect(dwellInputs[0]?.props?.placeholder).toBe('22.67');
+
+    invokeInput(findByTestId(initial.tree, 'scroll-scene-dwell-scene-a'), '15');
+    invokeInput(findByTestId(initial.tree, 'scroll-scene-dwell-scene-c'), '25');
+    invokeChange(findByTestId(initial.tree, 'scroll-scene-easing-scene-c'), 'ease-out');
+    const edited = renderControls(nodes, [], onUpdateClip);
+    expect(onUpdateClip).not.toHaveBeenCalled();
+
+    invokeClick(findByTestId(edited.tree, 'scroll-scene-transition-build'));
+    expect(onUpdateClip).toHaveBeenCalledTimes(1);
+    const createdClip = onUpdateClip.mock.calls[0][0] as AnimationClip;
+    const railTrack = createdClip.tracks.find((track) => track.targetNodeId === 'scene-rail' && track.property === 'x');
+    expect(railTrack?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 0], [150, 0], [310, -800], [590, -800], [750, -1600], [1000, -1600],
+    ]);
+    expect(railTrack?.keyframes.find((frame) => frame.timeMs === 750)?.easing).toBe('ease-out');
+  });
+
+  it('blocks building a scene journey when explicit dwell exceeds the available timeline', () => {
+    const { nodes, ids } = sceneFixture();
+    const initial = renderControls(nodes, []);
+    invokeInput(findByTestId(initial.tree, `scroll-scene-dwell-${ids[0]}`), '80');
+    const edited = renderControls(nodes, []);
+    const buildButton = findByTestId(edited.tree, 'scroll-scene-transition-build');
+    expect(buildButton?.props?.disabled).toBe(true);
+    const schedule = findByTestId(edited.tree, 'scroll-scene-schedule');
+    const errors = findAll(schedule, (vnode) => vnode.props?.role === 'status');
+    expect(errors[0]?.props?.children).toBeDefined();
   });
 
   it('renders Move, Hold, Zoom and Fade rows in Canvas selection order', () => {
