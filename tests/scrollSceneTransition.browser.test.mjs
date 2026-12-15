@@ -31,7 +31,7 @@ async function startHtmlServer(content) {
   return { instance, url: 'http://127.0.0.1:' + address.port + '/' };
 }
 
-function createSceneTransitionFixtureHtml() {
+function createSceneTransitionFixtureHtml(sceneTimingOptions) {
   const project = createInitialProject('Horizontal Scene Transition E2E');
   const page = getActivePage(project);
   const viewport = { ...createFrameNode(0, 800, 800, 600, { name: 'Pinned viewport' }), id: 'scene-viewport' };
@@ -52,7 +52,7 @@ function createSceneTransitionFixtureHtml() {
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
-  const built = buildHorizontalSceneTransitionClip(clip, page.document.nodes, rail.id);
+  const built = buildHorizontalSceneTransitionClip(clip, page.document.nodes, rail.id, sceneTimingOptions);
   if (!built.ok) throw new Error(built.reason);
   project.animations = [built.clip];
   const generated = buildLivePreviewHtml(project, { pageId: page.id });
@@ -70,6 +70,98 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
     await browser?.close();
     if (server) await new Promise((resolve) => server.close(resolve));
   });
+
+  it(
+    'keeps scene dwell sections still, travels between scenes, and releases after the last scene',
+    async () => {
+      const scheduledFixture = await startHtmlServer(createSceneTransitionFixtureHtml({
+        travelPercent: 20,
+        perScene: {
+          'scene-a': { dwellPercent: 15 },
+          'scene-c': { dwellPercent: 25, enterEasing: 'ease-out' },
+        },
+      }));
+      let scheduledBrowser;
+      try {
+        scheduledBrowser = await launchChromiumSession(scheduledFixture.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-scroll-scene-journey-e2e-',
+          matchUrlPrefix: scheduledFixture.url,
+          waitForComplete: true,
+          commandTimeoutMs: 15000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+        await delay(120);
+        const geometry = await scheduledBrowser.evaluate(`(() => {
+          const viewport = document.querySelector('[data-folio-id="scene-viewport"]');
+          const rail = document.querySelector('[data-folio-id="scene-rail"]');
+          const rect = viewport.getBoundingClientRect();
+          return { start: rect.top + window.scrollY, travel: rail.getBoundingClientRect().width - rect.width };
+        })()`);
+        expect(geometry.travel).toBeGreaterThan(1000);
+
+        await scheduledBrowser.evaluate('document.documentElement.style.scrollBehavior = "auto"; document.body.style.scrollBehavior = "auto"; window.scrollTo({ top: 0, behavior: "instant" })');
+
+        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.1) + ', behavior: "instant" })');
+        await delay(100);
+        const firstDwell = await scheduledBrowser.evaluate(`(() => {
+          const rail = document.querySelector('[data-folio-id="scene-rail"]');
+          const animation = document.getAnimations().find((entry) =>
+            typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scene-transition-e2e-scene-rail')
+          );
+          return { x: new DOMMatrixReadOnly(getComputedStyle(rail).transform).m41, time: animation?.currentTime };
+        })()`);
+        expect(firstDwell.x).toBeCloseTo(0, 0);
+        expect(Number(firstDwell.time)).toBeCloseTo(120, 0);
+
+        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.25) + ', behavior: "instant" })');
+        await delay(100);
+        const betweenScenes = await scheduledBrowser.evaluate(`(() => {
+          const rail = document.querySelector('[data-folio-id="scene-rail"]');
+          const animation = document.getAnimations().find((entry) =>
+            typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scene-transition-e2e-scene-rail')
+          );
+          return { x: new DOMMatrixReadOnly(getComputedStyle(rail).transform).m41, time: animation?.currentTime };
+        })()`);
+        expect(Number(betweenScenes.time)).toBeCloseTo(300, 0);
+        expect(betweenScenes.x).toBeLessThan(-300);
+        expect(betweenScenes.x).toBeGreaterThan(-500);
+
+        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.75) + ', behavior: "instant" })');
+        await delay(120);
+        const finalScene = await scheduledBrowser.evaluate(`(() => {
+          const viewport = document.querySelector('[data-folio-id="scene-viewport"]');
+          const rail = document.querySelector('[data-folio-id="scene-rail"]');
+          const animation = document.getAnimations().find((entry) =>
+            typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scene-transition-e2e-scene-rail')
+          );
+          return {
+            x: new DOMMatrixReadOnly(getComputedStyle(rail).transform).m41,
+            time: animation?.currentTime,
+            pinState: viewport.getAttribute('data-folio-pin-state'),
+          };
+        })()`);
+        expect(Number(finalScene.time)).toBeCloseTo(900, 0);
+        expect(finalScene.x).toBeCloseTo(-1600, 0);
+        expect(finalScene.pinState).toBe('pinned');
+
+        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel + 100) + ', behavior: "instant" })');
+        await delay(100);
+        const released = await scheduledBrowser.evaluate(`(() => {
+          const viewport = document.querySelector('[data-folio-id="scene-viewport"]');
+          return { position: getComputedStyle(viewport).position, state: viewport.getAttribute('data-folio-pin-state') };
+        })()`);
+        expect(released.position).toBe('absolute');
+        expect(released.state).toBe('released');
+        expect(scheduledBrowser.consoleErrors ?? []).toEqual([]);
+        expect(scheduledBrowser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await scheduledBrowser?.close();
+        await new Promise((resolve) => scheduledFixture.instance.close(resolve));
+      }
+    },
+    30_000,
+  );
 
   it(
     'measures rendered rail travel, pins the viewport, scrubs horizontal motion, releases and reverses',
