@@ -227,11 +227,14 @@ export function isAnimationClip(value: unknown): value is AnimationClip {
     value.durationMs > 60_000 ||
     typeof value.loop !== 'boolean' ||
     typeof value.autoplay !== 'boolean' ||
-    (value.scrollTrigger !== undefined && !isScrollTriggerConfig(value.scrollTrigger)) ||
-    !Array.isArray(value.tracks) || value.tracks.length > 256,
+    !Array.isArray(value.tracks) || value.tracks.length > 256 ||
     !isString(value.createdAt) || value.createdAt.trim().length === 0 ||
     !isString(value.updatedAt) || value.updatedAt.trim().length === 0
   ) {
+    return false;
+  }
+
+  if (value.scrollTrigger !== undefined && !isScrollTriggerConfig(value.scrollTrigger)) {
     return false;
   }
 
