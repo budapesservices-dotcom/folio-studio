@@ -96,6 +96,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
       });
 
       await delay(100);
+      await browser.evaluate('document.documentElement.style.scrollBehavior = "auto"; document.body.style.scrollBehavior = "auto"; window.scrollTo(0, 0)');
       await browser.evaluate('window.scrollTo(0, 1100)');
       await delay(120);
       const middle = await browser.evaluate(`(() => {
@@ -114,7 +115,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
         };
       })()`);
 
-      expect(middle.scrollY).toBeGreaterThan(900);
+      expect(middle.scrollY).toBeCloseTo(1100, 0);
       expect(middle.pinPosition).toBe('fixed');
       expect(middle.pinTop).toBeCloseTo(0, 0);
       expect(middle.pinState).toBe('pinned');
