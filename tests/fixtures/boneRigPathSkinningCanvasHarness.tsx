@@ -262,7 +262,7 @@ function evaluateAndRender(rotationDeg: number, morphTimeMs?: number): CanvasPat
     changedPointCount,
     forearmTip: { x: forearmTip.x, y: forearmTip.y },
     sourceUnchanged: JSON.stringify(characterPath.points) === originalCanonicalPoints,
-    frameTransform: root.querySelector<SVGGElement>('.artboard [data-node-id="character-frame"]')?.getAttribute('transform') ?? '',
+    frameTransform: root.querySelector<SVGGElement>('.artboard [data-node-id="character-frame"] .canvas-node')?.getAttribute('transform') ?? '',
     parentId: evaluatedPath.parentId ?? null,
   };
   return latestSnapshot;
