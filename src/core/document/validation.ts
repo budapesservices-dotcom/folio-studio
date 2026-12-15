@@ -16,8 +16,8 @@ import {
   isAnimationClipList,
   isCustomEasingPresetList,
   validateClipBoneTracksReferences,
-  validateScrollPinTargets,
 } from './validation/animation';
+import { validateScrollPinTargets } from './validation/scroll';
 import { isAssetReference, isCodeModuleList } from './validation/assetsAndCode';
 import {
   validateComponentCrossChecks,
@@ -86,11 +86,10 @@ export {
   isAnimationClip,
   isAnimationClipList,
   isAnimationEasing,
-  isScrollPinConfig,
-  isScrollTriggerConfig,
   isCustomEasingPresetList,
   isSafeAnimationColorValue,
 } from './validation/animation';
+export { isScrollPinConfig, isScrollTriggerConfig } from './validation/scroll';
 export { isAnimationStateMachine, isAnimationStateMachineList } from './validation/stateMachine';
 export { validateComponentGraphAcyclic } from './validation/crossChecks';
 
