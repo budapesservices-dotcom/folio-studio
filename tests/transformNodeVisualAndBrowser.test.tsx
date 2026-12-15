@@ -448,7 +448,7 @@ describe('Transform Node Visual Mode & CSS Mode', () => {
 
     const ghost = findByTestId(tree, 'nl-transform-ghost-origin');
     const targetBox = findByTestId(tree, 'nl-transform-target-box');
-    expect(ghost).toBeNull();
+    expect(ghost).toBeUndefined();
     expect(targetBox?.props?.x).toBe(110);
     expect(targetBox?.props?.y).toBe(40);
     expect(findByTestId(tree, 'nl-transform-preview-zoom')).toBeTruthy();
