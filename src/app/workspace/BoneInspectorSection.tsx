@@ -25,12 +25,6 @@ const JOINT_TYPE_DESCRIPTIONS: Record<BoneJointType, string> = {
   free: 'Translates on X/Y and rotates freely within optional bounds.',
 };
 
-function parseFiniteOrUndefined(raw: string): number | undefined {
-  const trimmed = raw.trim();
-  if (trimmed === '') return undefined;
-  const num = Number(trimmed);
-  return Number.isFinite(num) ? num : undefined;
-}
 
 export interface BoneInspectorSectionProps {
   rig: RigDefinition;
