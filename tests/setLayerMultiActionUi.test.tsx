@@ -1,38 +1,51 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const hookState = vi.hoisted(() => ({
-  slots: [] as unknown[],
+  contexts: new Map<string, unknown[]>(),
+  contextKey: 'NodeLogicFields',
   cursor: 0,
   reset() {
-    this.slots = [];
+    this.contexts.clear();
+    this.contextKey = 'NodeLogicFields';
     this.cursor = 0;
   },
   beginRender() {
+    this.contextKey = 'NodeLogicFields';
     this.cursor = 0;
+  },
+  getSlots() {
+    let slots = this.contexts.get(this.contextKey);
+    if (!slots) {
+      slots = [];
+      this.contexts.set(this.contextKey, slots);
+    }
+    return slots;
   },
 }));
 
 const hookMocks = vi.hoisted(() => ({
   useState: vi.fn((initial: unknown) => {
     const idx = hookState.cursor++;
-    if (!(idx in hookState.slots)) {
-      hookState.slots[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+    const slots = hookState.getSlots();
+    if (!(idx in slots)) {
+      slots[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
     }
     const setValue = (next: unknown) => {
-      hookState.slots[idx] = typeof next === 'function'
-        ? (next as (prev: unknown) => unknown)(hookState.slots[idx])
+      slots[idx] = typeof next === 'function'
+        ? (next as (prev: unknown) => unknown)(slots[idx])
         : next;
     };
-    return [hookState.slots[idx], setValue];
+    return [slots[idx], setValue];
   }),
   useEffect: vi.fn(),
   useLayoutEffect: vi.fn(),
   useRef: vi.fn((initial: unknown) => {
     const idx = hookState.cursor++;
-    if (!(idx in hookState.slots)) {
-      hookState.slots[idx] = { current: initial };
+    const slots = hookState.getSlots();
+    if (!(idx in slots)) {
+      slots[idx] = { current: initial };
     }
-    return hookState.slots[idx] as { current: unknown };
+    return slots[idx] as { current: unknown };
   }),
   useMemo: vi.fn((factory: () => unknown) => factory()),
   useCallback: vi.fn((fn: unknown) => fn),
@@ -74,7 +87,18 @@ function findAll(node: unknown, predicate: (vnode: VNodeLike) => boolean, out: V
     // Keep the component props queryable (numeric values stay numbers), while
     // also exposing its native input to label/control traversal.
     if (predicate(vnode)) out.push(vnode);
-    const rendered = NumericTextInput(vnode.props as unknown as Parameters<typeof NumericTextInput>[0]);
+    const props = vnode.props as unknown as Parameters<typeof NumericTextInput>[0];
+    const previousContextKey = hookState.contextKey;
+    const previousCursor = hookState.cursor;
+    hookState.contextKey = `NumericTextInput:${String(props.testId ?? props.ariaLabel)}`;
+    hookState.cursor = 0;
+    let rendered: ReturnType<typeof NumericTextInput>;
+    try {
+      rendered = NumericTextInput(props);
+    } finally {
+      hookState.contextKey = previousContextKey;
+      hookState.cursor = previousCursor;
+    }
     findAll(rendered, predicate, out);
     return out;
   }
@@ -135,9 +159,20 @@ function invokeChange(vnode: VNodeLike | null, value: string): void {
 }
 
 function invokeInput(vnode: VNodeLike | null, value: string): void {
-  const rendered = vnode?.type === NumericTextInput
-    ? NumericTextInput(vnode.props as unknown as Parameters<typeof NumericTextInput>[0]) as unknown as VNodeLike
-    : vnode;
+  let rendered = vnode;
+  if (vnode?.type === NumericTextInput) {
+    const props = vnode.props as unknown as Parameters<typeof NumericTextInput>[0];
+    const previousContextKey = hookState.contextKey;
+    const previousCursor = hookState.cursor;
+    hookState.contextKey = `NumericTextInput:${String(props.testId ?? props.ariaLabel)}`;
+    hookState.cursor = 0;
+    try {
+      rendered = NumericTextInput(props) as unknown as VNodeLike;
+    } finally {
+      hookState.contextKey = previousContextKey;
+      hookState.cursor = previousCursor;
+    }
+  }
   const handler = rendered?.props?.onInput ?? rendered?.props?.oninput;
   expect(typeof handler).toBe('function');
   (handler as (event: { currentTarget: { value: string } }) => void)({
