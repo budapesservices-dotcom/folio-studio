@@ -18,6 +18,7 @@ import {
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
 import type { StateMachineStepEvent } from '../../engines/animation';
+import { NumericTextInput } from './NumericTextInput';
 import {
   addIkConstraintToMachine,
   addAimConstraintToMachine,
