@@ -1,0 +1,94 @@
+
+import { describe, expect, it } from 'vitest';
+import { createInitialProject, createRectNode } from '../src/core/document/factory';
+import { getActivePage } from '../src/core/document/project';
+import type { AnimationClip, RectNode, ScrollTriggerConfig } from '../src/core/document/types';
+import {
+  buildLivePreviewMorphScript,
+  buildLivePreviewScrollScript,
+  compilePageAnimationsCss,
+} from '../src/engines/animation/codegen';
+import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
+
+const trigger: ScrollTriggerConfig = {
+  enabled: true,
+  axis: 'vertical',
+  triggerNodeId: 'scroll-section',
+  start: { triggerEdge: 'start', viewportEdge: 'end' },
+  end: { triggerEdge: 'end', viewportEdge: 'start' },
+};
+
+function makeScrollClip(targetNodeId: string, scrollTrigger = trigger): AnimationClip {
+  return {
+    id: 'scroll-reveal',
+    name: 'Scroll reveal',
+    pageId: 'page-main',
+    durationMs: 1000,
+    loop: true,
+    autoplay: true,
+    scrollTrigger,
+    tracks: [{
+      id: 'track-scroll-reveal',
+      targetNodeId,
+      property: 'x',
+      keyframes: [
+        { id: 'kf-scroll-0', timeMs: 0, value: 120, easing: 'linear' },
+        { id: 'kf-scroll-1', timeMs: 1000, value: 0, easing: 'linear' },
+      ],
+    }],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+function fixture() {
+  const project = createInitialProject('Scroll Runtime Codegen');
+  const page = getActivePage(project);
+  const target = { ...createRectNode(), id: 'scroll-target', x: 120, y: 300 } as RectNode;
+  const section = { ...createRectNode(), id: 'scroll-section', x: 0, y: 800, width: 900, height: 600 } as RectNode;
+  page.document.nodes = [section, target];
+  project.animations = [makeScrollClip(target.id)];
+  return { project, page };
+}
+
+describe('Scroll Experience Engine codegen', () => {
+  it('compiles scroll clips to paused keyframes without ambient autoplay', () => {
+    const { project, page } = fixture();
+    const css = compilePageAnimationsCss(project, page);
+    expect(css).toContain('@keyframes folio-kf-scroll-reveal-scroll-target');
+    expect(css).toContain('.folio-anim-play-scroll-reveal [data-folio-id="scroll-target"]');
+    expect(css).not.toContain('animation: folio-kf-scroll-reveal-scroll-target 1000ms linear infinite');
+  });
+
+  it('serializes trigger settings into a CSP-safe scroll driver runtime', () => {
+    const { project, page } = fixture();
+    const runtime = buildLivePreviewScrollScript(project, page);
+    expect(runtime).toContain('folio-scroll-progress');
+    expect(runtime).toContain('scroll-section');
+    expect(runtime).toContain('folio-kf-scroll-reveal-');
+    expect(runtime).toContain('window.addEventListener("scroll"');
+    expect(runtime).not.toContain('eval(');
+  });
+
+  it('forwards scroll progress to Shape Morph without starting its ambient clock', () => {
+    const { project, page } = fixture();
+    project.animations = [{
+      ...makeScrollClip('scroll-target'),
+      tracks: [{
+        id: 'morph-track',
+        targetNodeId: 'scroll-target',
+        property: 'pathMorph',
+        keyframes: [],
+      }],
+    }];
+    const morph = buildLivePreviewMorphScript(project, page);
+    expect(morph).toContain('folio-scroll-progress');
+  });
+
+  it('embeds the scroll driver in a complete Live Preview document', () => {
+    const { project } = fixture();
+    const html = buildLivePreviewHtml(project);
+    expect(html).toContain('folio-scroll-progress');
+    expect(html).toContain('scroll-section');
+  });
+});

@@ -283,6 +283,14 @@ export function collectScopedComponentAnimationsFromNodes(
               autoplay: effectiveAutoplay,
               loop: effectiveLoop,
               tracks: mappedTracks,
+              ...(clip.scrollTrigger
+                ? { scrollTrigger: {
+                    ...clip.scrollTrigger,
+                    ...(clip.scrollTrigger.triggerNodeId && childIdSet.has(clip.scrollTrigger.triggerNodeId)
+                      ? { triggerNodeId: `${childPrefix}${clip.scrollTrigger.triggerNodeId}` }
+                      : {}),
+                  } }
+                : {}),
               ...(mappedMotionPaths.length > 0 ? { motionPaths: mappedMotionPaths } : {}),
               ...(activeBoneTracks.length > 0 ? { boneTracks: activeBoneTracks } : {}),
             };

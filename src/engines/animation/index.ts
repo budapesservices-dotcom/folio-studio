@@ -95,12 +95,14 @@ export {
 export {
   buildLivePreviewAnimationPayload,
   buildLivePreviewMorphScript,
+  buildLivePreviewScrollScript,
   collectPageInitialMorphSnapshots,
   collectPageMorphNodeIds,
   collectPageTrimNodeIds,
   compilePageAnimationsCss,
   getClipCssClassName,
   type LivePreviewAnimationClipDescriptor,
+  type LivePreviewScrollClipDescriptor,
 } from './codegen';
 
 export {

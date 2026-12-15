@@ -8,6 +8,7 @@ import type {
   MotionPathBinding,
   TrimPathMode,
   VisualEffect,
+  ScrollTriggerConfig,
 } from '../../core/document/types';
 import { isAutoLayoutContainerNode } from '../../core/document/layers';
 import { formatNodeCssTransformOrigin } from '../../core/transform';
@@ -356,11 +357,12 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
   const pageClips = (project.animations ?? []).filter(
     (clip) =>
       clip.pageId === page.id &&
-      !clip.scrollTrigger?.enabled &&
       (clip.tracks.length > 0 || (clip.motionPaths !== undefined && clip.motionPaths.length > 0)),
   );
   const { scopedClips, scopedNodesById } = collectPageComponentInstanceAnimations(project, page);
-  const clips = [...pageClips, ...scopedClips];
+  const clips = [...pageClips, ...scopedClips].map((clip) =>
+    clip.scrollTrigger?.enabled ? { ...clip, autoplay: false, loop: false } : clip,
+  );
   if (clips.length === 0) return '';
 
   // Solve Auto-Layout first so animation baseline (node.x, node.y, width, height)
@@ -1608,6 +1610,7 @@ export interface LivePreviewAnimationClipDescriptor {
   componentId?: string;
   instanceId?: string;
   sourceClipId?: string;
+  scrollTrigger?: ScrollTriggerConfig;
 }
 
 export function buildLivePreviewAnimationPayload(
@@ -1627,6 +1630,7 @@ export function buildLivePreviewAnimationPayload(
     ...(entry.owner.componentId ? { componentId: entry.owner.componentId } : {}),
     ...(entry.owner.instanceId ? { instanceId: entry.owner.instanceId } : {}),
     sourceClipId: entry.owner.sourceClipId,
+    ...(entry.clip.scrollTrigger?.enabled ? { scrollTrigger: entry.clip.scrollTrigger } : {}),
   }));
 }
 
@@ -1813,7 +1817,7 @@ export function compilePageMorphClips(
         kfPrefix: `folio-kf-${slugifyMotionId(clip.id)}-`,
         durationMs: Math.max(1, clip.durationMs),
         loop: clip.loop,
-        autoplay: clip.autoplay,
+        autoplay: clip.autoplay && !clip.scrollTrigger?.enabled,
         tracks: morphTracks,
       });
     }
@@ -1978,6 +1982,10 @@ export function buildLivePreviewMorphScript(
     '      if(d){for(var k=0;k<els.length;k++){els[k].setAttribute("d",d);if(multi&&!els[k].getAttribute("fill-rule"))els[k].setAttribute("fill-rule","evenodd");}}',
     '    }',
     '  }',
+    '  document.addEventListener("folio-scroll-progress",function(event){',
+    '    var detail=event&&event.detail;if(!detail||typeof detail.clipId!=="string"||!isFinite(detail.timeMs))return;',
+    '    for(var i=0;i<states.length;i++){var st=states[i];if(st.clip.id===detail.clipId&&!st.clip.autoplay){st.playing=false;st.elapsed=detail.timeMs;renderAt(st,detail.timeMs);}}',
+    '  });',
     '  function syncClassState(){',
     '    var root=document.documentElement;',
     '    if(!root)return;',
@@ -2034,4 +2042,118 @@ export function buildLivePreviewMorphScript(
     '  if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",start);}else{start();}',
     '})();',
   ].join('\n');
+}
+
+
+export interface LivePreviewScrollClipDescriptor {
+  id: string;
+  className: string;
+  keyframePrefix: string;
+  durationMs: number;
+  targetNodeIds: string[];
+  scrollTrigger: ScrollTriggerConfig;
+}
+
+/**
+ * Builds a compact, CSP-safe scroll driver for existing Motion keyframes.
+ * The browser runtime only reads page geometry and scrubs CSS Animation.currentTime;
+ * all interpolation, easing and DOM keyframe construction stay in the canonical
+ * Animation compiler. Shape Morph receives the same clip-local time event.
+ */
+export function buildLivePreviewScrollScript(
+  project: FolioProject,
+  page: FolioPage,
+): string {
+  const index = resolvePageMotionClipIndex(project, page);
+  const clips: LivePreviewScrollClipDescriptor[] = index.allResolved
+    .filter((entry) => entry.clip.scrollTrigger?.enabled)
+    .map((entry) => ({
+      id: entry.scopedClipId,
+      className: entry.cssClassName,
+      keyframePrefix: `folio-kf-${slugifyMotionId(entry.scopedClipId)}-`,
+      durationMs: entry.clip.durationMs,
+      targetNodeIds: [...entry.targetNodeIds],
+      scrollTrigger: entry.clip.scrollTrigger!,
+    }));
+  if (clips.length === 0) return '';
+
+  const serialized = JSON.stringify(clips).replace(/</g, '\\u003c');
+  return [
+    '(function(){',
+    `  var CLIPS=${serialized};`,
+    '  var reduced=typeof window!=="undefined"&&window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;',
+    '  if(reduced||!CLIPS.length)return;',
+    '  var root=document.documentElement;',
+    '  var boundsByClip=Object.create(null);',
+    '  var scheduled=false;',
+    '  function edgeFactor(edge){return edge==="center"?0.5:edge==="end"?1:0;}',
+    '  function axisData(axis){',
+    '    var scroller=document.scrollingElement||root;',
+    '    if(axis==="horizontal"){',
+    '      return{offset:window.pageXOffset||scroller.scrollLeft||0,viewport:root.clientWidth||window.innerWidth||0,content:Math.max(scroller.scrollWidth||0,root.scrollWidth||0,document.body?document.body.scrollWidth:0)};',
+    '    }',
+    '    return{offset:window.pageYOffset||scroller.scrollTop||0,viewport:root.clientHeight||window.innerHeight||0,content:Math.max(scroller.scrollHeight||0,root.scrollHeight||0,document.body?document.body.scrollHeight:0)};',
+    '  }',
+    '  function measureBounds(){',
+    '    var classes=[];',
+    '    for(var i=0;i<CLIPS.length;i++){classes.push(CLIPS[i].className,CLIPS[i].className+"--paused");}',
+    '    for(var j=0;j<classes.length;j++)root.classList.remove(classes[j]);',
+    '    void root.offsetHeight;',
+    '    for(var k=0;k<CLIPS.length;k++){',
+    '      var c=CLIPS[k],id=c.scrollTrigger.triggerNodeId;',
+    '      if(!id){boundsByClip[c.id]=null;continue;}',
+    '      var esc=String(id).replace(/"/g,"\\\\\\"");',
+    '      var el=document.querySelector("[data-folio-id=\\""+esc+"\\"]");',
+    '      if(!el){boundsByClip[c.id]=false;continue;}',
+    '      var d=axisData(c.scrollTrigger.axis),rect=el.getBoundingClientRect();',
+    '      var start=c.scrollTrigger.axis==="horizontal"?rect.left+d.offset:rect.top+d.offset;',
+    '      var size=c.scrollTrigger.axis==="horizontal"?rect.width:rect.height;',
+    '      boundsByClip[c.id]=Number.isFinite(start)&&Number.isFinite(size)&&size>0?{start:start,size:size}:false;',
+    '    }',
+    '    for(var n=0;n<CLIPS.length;n++){root.classList.add(CLIPS[n].className,CLIPS[n].className+"--paused");}',
+    '    void root.offsetHeight;',
+    '  }',
+    '  function resolveRange(c,d){',
+    '    var b=boundsByClip[c.id],triggerStart=0,triggerSize=d.content;',
+    '    if(c.scrollTrigger.triggerNodeId){if(!b)return null;triggerStart=b.start;triggerSize=b.size;}',
+    '    if(!Number.isFinite(triggerStart)||!Number.isFinite(triggerSize)||triggerSize<=0||d.viewport<=0||d.content<=0)return null;',
+    '    var a=c.scrollTrigger.start,z=c.scrollTrigger.end;',
+    '    var start=triggerStart+edgeFactor(a.triggerEdge)*triggerSize-edgeFactor(a.viewportEdge)*d.viewport+(a.offsetPx||0);',
+    '    var end=triggerStart+edgeFactor(z.triggerEdge)*triggerSize-edgeFactor(z.viewportEdge)*d.viewport+(z.offsetPx||0);',
+    '    if(!Number.isFinite(start)||!Number.isFinite(end)||Math.abs(end-start)<0.001)return null;',
+    '    return{start:start,end:end};',
+    '  }',
+    '  function applyScrollProgress(){',
+    '    scheduled=false;',
+    '    if(!root)return;',
+    '    var animations=typeof document.getAnimations==="function"?document.getAnimations():[];',
+    '    for(var i=0;i<CLIPS.length;i++){',
+    '      var c=CLIPS[i],d=axisData(c.scrollTrigger.axis),range=resolveRange(c,d);',
+    '      if(!range)continue;',
+    '      var progress=(d.offset-range.start)/(range.end-range.start);',
+    '      if(!Number.isFinite(progress))continue;',
+    '      progress=Math.max(0,Math.min(1,progress));',
+    '      var timeMs=progress*c.durationMs;',
+    '      for(var j=0;j<animations.length;j++){',
+    '        var an=animations[j];',
+    '        if(!an||typeof an.animationName!=="string"||an.animationName.indexOf(c.keyframePrefix)!==0)continue;',
+    '        try{an.pause();an.currentTime=timeMs;}catch(_e){}',
+    '      }',
+    '      try{document.dispatchEvent(new CustomEvent("folio-scroll-progress",{detail:{clipId:c.id,progress:progress,timeMs:timeMs}}));}catch(_e){}',
+    '    }',
+    '  }',
+    '  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(applyScrollProgress);}',
+    '  function start(){',
+    '    measureBounds();',
+    '    applyScrollProgress();',
+    '    window.addEventListener("scroll",schedule,{passive:true});',
+    '    window.addEventListener("resize",function(){measureBounds();schedule();},{passive:true});',
+    '    if(typeof ResizeObserver!=="undefined"){',
+    '      var observer=new ResizeObserver(function(){measureBounds();schedule();});',
+    '      observer.observe(root);',
+    '    }',
+    '  }',
+    '  if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",start,{once:true});}else{start();}',
+    '})();',
+  ].join('\\n');
 }

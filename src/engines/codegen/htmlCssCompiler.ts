@@ -48,6 +48,7 @@ import { buildLivePreviewLogicScript } from '../prototype/codegen';
 import { getApplicableGraphsForPage } from '../prototype/runtime';
 import {
   buildLivePreviewMorphScript,
+  buildLivePreviewScrollScript,
   collectPageComponentInstanceAnimations,
   collectPageInitialMorphSnapshots,
   collectPageMorphNodeIds,
@@ -1144,6 +1145,10 @@ export function compilePageHtmlCss(
     assetMode === 'bundle' && !skipInstanceChildrenCss
       ? buildLivePreviewMorphScript(project, page)
       : null;
+  const bundleScrollScript =
+    assetMode === 'bundle' && !skipInstanceChildrenCss
+      ? buildLivePreviewScrollScript(project, page)
+      : null;
   const bundleStateMachineScript =
     assetMode === 'bundle' && !skipInstanceChildrenCss
       ? buildLivePreviewStateMachineScript(project, page)
@@ -1172,6 +1177,7 @@ export function compilePageHtmlCss(
     ...htmlBodyLines,
     '  </main>',
     ...wrapInlineScriptBlock(bundleMorphScript),
+    ...wrapInlineScriptBlock(bundleScrollScript),
     ...(bundleBoneRigScript
       ? [`  <script src="../scripts/folio-bone-rig-${slug}.js" defer></script>`]
       : []),
@@ -1291,6 +1297,7 @@ export function buildLivePreviewHtml(
       ? buildLivePreviewLogicScript(project, page)
       : null;
   const morphScript = buildLivePreviewMorphScript(project, page);
+  const scrollScript = buildLivePreviewScrollScript(project, page);
   const boneRigScript = buildLivePreviewBoneRigScript(project, page);
   const stateMachineScript = buildLivePreviewStateMachineScript(project, page);
 
@@ -1307,6 +1314,7 @@ export function buildLivePreviewHtml(
 
   const allScriptBlocks = [
     ...(morphScript ? [morphScript] : []),
+    ...(scrollScript ? [scrollScript] : []),
     ...(boneRigScript ? [boneRigScript] : []),
     ...(stateMachineScript ? [stateMachineScript] : []),
     ...(interactive3DScript ? [interactive3DScript] : []),
