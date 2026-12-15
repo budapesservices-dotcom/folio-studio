@@ -527,12 +527,14 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
             parameterOptions: selector?.options.length ?? 0,
             selectedParameter: selector?.value ?? '',
             entryCount: entries.length,
-            thresholds: entries.map((entry) => Number(entry.querySelector('input[type="number"]')?.value)),
+            thresholds: entries.map((entry) => Number(entry.querySelector('[data-testid^="sm-blend-threshold-"]')?.value)),
             graphLabel: document.querySelector('.sm-node-state-clip')?.textContent?.trim() ?? '',
           };
         })()`);
         expect(blendAuthoring.parameterOptions).toBe(2);
         expect(blendAuthoring.entryCount).toBe(2);
+        expect(blendAuthoring.thresholds).toHaveLength(2);
+        expect(blendAuthoring.thresholds.every(Number.isFinite)).toBe(true);
         expect(blendAuthoring.thresholds[0]).toBeLessThan(blendAuthoring.thresholds[1]);
         expect(blendAuthoring.graphLabel).toContain('1D Blend');
         await browser.evaluate(`(() => {
