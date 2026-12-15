@@ -1,4 +1,5 @@
 import type { JSX } from 'preact';
+import { NumericTextInput } from '../../NumericTextInput';
 import type { LogicValueType } from '../../../../core/document/types';
 import { renderVariablePicker } from '../shared/sharedControls';
 import type { NodeLogicFieldContext } from '../shared/types';
@@ -207,42 +208,33 @@ export function renderStateNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
             <div class="nl-field-grid">
               <label class="nl-field">
                 <span>Step</span>
-                <input
+                <NumericTextInput
                   class="nl-input nl-tabular"
-                  type="number"
+                  ariaLabel="Increment step"
                   value={typeof node.data.step === 'number' ? node.data.step : 1}
-                  onInput={(event) => {
-                    const next = Number(event.currentTarget.value);
-                    onUpdateNodeData(node.id, { step: Number.isFinite(next) ? next : 1 });
-                  }}
+                  onValueChange={(next) => onUpdateNodeData(node.id, { step: next ?? 1 })}
                 />
               </label>
               <label class="nl-field">
                 <span>Min</span>
-                <input
+                <NumericTextInput
                   class="nl-input nl-tabular"
-                  type="number"
+                  ariaLabel="Increment minimum"
                   placeholder="none"
-                  value={typeof node.data.min === 'number' ? node.data.min : ''}
-                  onInput={(event) => {
-                    const raw = event.currentTarget.value.trim();
-                    const parsed = raw === '' ? null : Number(raw);
-                    onUpdateNodeData(node.id, { min: parsed !== null && Number.isFinite(parsed) ? parsed : null });
-                  }}
+                  allowEmpty
+                  value={typeof node.data.min === 'number' ? node.data.min : null}
+                  onValueChange={(next) => onUpdateNodeData(node.id, { min: next })}
                 />
               </label>
               <label class="nl-field">
                 <span>Max</span>
-                <input
+                <NumericTextInput
                   class="nl-input nl-tabular"
-                  type="number"
+                  ariaLabel="Increment maximum"
                   placeholder="none"
-                  value={typeof node.data.max === 'number' ? node.data.max : ''}
-                  onInput={(event) => {
-                    const raw = event.currentTarget.value.trim();
-                    const parsed = raw === '' ? null : Number(raw);
-                    onUpdateNodeData(node.id, { max: parsed !== null && Number.isFinite(parsed) ? parsed : null });
-                  }}
+                  allowEmpty
+                  value={typeof node.data.max === 'number' ? node.data.max : null}
+                  onValueChange={(next) => onUpdateNodeData(node.id, { max: next })}
                 />
               </label>
             </div>
@@ -297,14 +289,11 @@ export function renderStateNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
                   <option value="false">false</option>
                 </select>
               ) : varType === 'number' && effectiveOp === 'set' ? (
-                <input
+                <NumericTextInput
                   class="nl-input nl-tabular"
-                  type="number"
+                  ariaLabel="Numeric fallback value"
                   value={typeof node.data.value === 'number' ? node.data.value : 0}
-                  onInput={(event) => {
-                    const next = Number(event.currentTarget.value);
-                    onUpdateNodeData(node.id, { value: Number.isFinite(next) ? next : 0 });
-                  }}
+                  onValueChange={(next) => onUpdateNodeData(node.id, { value: next ?? 0 })}
                 />
               ) : varType === 'list' && effectiveOp === 'remove' && removeMode === 'index' ? (
                 <input
@@ -375,11 +364,11 @@ export function renderStateNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
           {renderVariablePicker(ctx, 'number')}
           <label class="nl-field">
             <span>Step</span>
-            <input
+            <NumericTextInput
               class="nl-input nl-tabular"
-              type="number"
+              ariaLabel="Increment step"
               value={typeof node.data.step === 'number' ? node.data.step : 1}
-              onInput={(event) => onUpdateNodeData(node.id, { step: Number(event.currentTarget.value) || 1 })}
+              onValueChange={(next) => onUpdateNodeData(node.id, { step: next ?? 1 })}
             />
           </label>
         </>
