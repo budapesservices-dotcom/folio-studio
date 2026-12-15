@@ -9,6 +9,7 @@
 export type { CssLengthUnit, CssLengthValue } from './cssUnits';
 export * from './types/styling';
 export * from './types/vector';
+export * from './types/scroll';
 export * from './types/layout';
 export * from './types/rig';
 export * from './types/logic';

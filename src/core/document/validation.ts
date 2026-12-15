@@ -14,6 +14,7 @@ import { STATE_MACHINE_LIMITS } from './stateMachineModel';
 import { validateNodeTokenBindings } from './tokens';
 import {
   isAnimationClipList,
+  isScrollTriggerConfig,
   isCustomEasingPresetList,
   validateClipBoneTracksReferences,
 } from './validation/animation';
@@ -85,6 +86,7 @@ export {
   isAnimationClip,
   isAnimationClipList,
   isAnimationEasing,
+  isScrollTriggerConfig,
   isCustomEasingPresetList,
   isSafeAnimationColorValue,
 } from './validation/animation';
@@ -284,6 +286,19 @@ export function validateProject(input: unknown): ValidationResult {
         if (!isAnimationClipList(component.animations)) {
           return { ok: false, error: `Component "${component.name}" contains invalid animation clips.` };
         }
+        const missingComponentScrollClip = component.animations.find(
+          (clip) =>
+            clip.scrollTrigger?.triggerNodeId &&
+            !(component.document as FolioDocument).nodes.some(
+              (node) => node.id === clip.scrollTrigger?.triggerNodeId,
+            ),
+        );
+        if (missingComponentScrollClip?.scrollTrigger?.triggerNodeId) {
+          return {
+            ok: false,
+            error: `Animation clip "${missingComponentScrollClip.name}" references missing scroll trigger node "${missingComponentScrollClip.scrollTrigger.triggerNodeId}" in component "${component.name}".`,
+          };
+        }
         const compBoneRefError = validateClipBoneTracksReferences(
           component.animations,
           (component.document as FolioDocument).rigs,
@@ -404,6 +419,15 @@ export function validateProject(input: unknown): ValidationResult {
         const ownerPage = pageById.get(clip.pageId);
         if (!ownerPage) {
           return { ok: false, error: `Animation clip "${clip.name}" references missing page "${clip.pageId}".` };
+        }
+        if (
+          clip.scrollTrigger?.triggerNodeId &&
+          !ownerPage.document.nodes.some((node) => node.id === clip.scrollTrigger?.triggerNodeId)
+        ) {
+          return {
+            ok: false,
+            error: `Animation clip "${clip.name}" references missing scroll trigger node "${clip.scrollTrigger.triggerNodeId}" on page "${ownerPage.name}".`,
+          };
         }
         const pageBoneRefError = validateClipBoneTracksReferences(
           [clip],

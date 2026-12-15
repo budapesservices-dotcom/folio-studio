@@ -1,4 +1,15 @@
 export {
+  evaluateScrollDrivenClipAtScroll,
+  evaluateScrollTrigger,
+  resolveScrollTriggerRange,
+  type ScrollDrivenClipSample,
+  type ScrollProgressSnapshot,
+  type ScrollTriggerBounds,
+  type ScrollTriggerGeometry,
+  type ScrollTriggerStatus,
+} from './scroll';
+
+export {
   ANIMATION_EASINGS,
   ANIMATION_EASING_LABELS,
   EASING_CATEGORY_META,

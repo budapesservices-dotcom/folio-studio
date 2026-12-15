@@ -1211,7 +1211,9 @@ export function buildNodeSvgSmilAnimationsForClips(
   const rawList: readonly (AnimationClip | null | undefined)[] = Array.isArray(clips)
     ? clips
     : [clips as AnimationClip];
-  const clipList: AnimationClip[] = rawList.filter((c): c is AnimationClip => Boolean(c && c.durationMs > 0));
+  const clipList: AnimationClip[] = rawList.filter(
+    (c): c is AnimationClip => Boolean(c && c.durationMs > 0 && !c.scrollTrigger?.enabled),
+  );
   if (clipList.length === 0) return null;
   if (clipList.length === 1) {
     return buildNodeSvgSmilAnimations(node, clipList[0], allNodes);

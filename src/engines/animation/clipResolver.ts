@@ -134,18 +134,25 @@ export function resolveComponentClipsPlaybackPolicy(
   );
   if (playable.length === 0) return [];
 
-  const hasAnyExplicitAutoplay = playable.some((clip) => clip.autoplay);
+  const ambientPlayable = playable.filter((clip) => !clip.scrollTrigger?.enabled);
+  const hasAnyExplicitAutoplay = ambientPlayable.some((clip) => clip.autoplay);
   const useLegacySingleClipFallback =
     !options?.preserveAuthorFlags &&
     !options?.hasLogicControl &&
+    ambientPlayable.length === 1 &&
     playable.length === 1 &&
     !hasAnyExplicitAutoplay;
 
   return playable.map((clip) => ({
     clip,
-    effectiveAutoplay: useLegacySingleClipFallback ? true : clip.autoplay,
-    effectiveLoop: useLegacySingleClipFallback ? true : clip.loop,
-    usesLegacySingleClipFallback: useLegacySingleClipFallback,
+    // Scroll-driven clips are sampled from scroll position, never by the ambient clock.
+    effectiveAutoplay: clip.scrollTrigger?.enabled
+      ? false
+      : (useLegacySingleClipFallback ? true : clip.autoplay),
+    effectiveLoop: clip.scrollTrigger?.enabled
+      ? false
+      : (useLegacySingleClipFallback ? true : clip.loop),
+    usesLegacySingleClipFallback: !clip.scrollTrigger?.enabled && useLegacySingleClipFallback,
   }));
 }
 

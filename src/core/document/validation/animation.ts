@@ -3,12 +3,38 @@ import type {
   AnimationEasing,
   CustomEasingPreset,
   RigDefinition,
+  ScrollTriggerConfig,
 } from '../types';
 import { isValidPathMorphSnapshot } from '../pathMorph';
 import { isVectorAnchorPoint } from './nodesAndDocument';
 import { TRIM_PATH_MODES, isFiniteNumber, isRecord, isString } from './primitives';
 
 const MOTION_PATH_LOOP_MODES = new Set(['none', 'loop', 'ping-pong']);
+const SCROLL_AXES = new Set(['vertical', 'horizontal']);
+const SCROLL_EDGES = new Set(['start', 'center', 'end']);
+
+function isScrollTriggerBoundary(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    SCROLL_EDGES.has(String(value.triggerEdge)) &&
+    SCROLL_EDGES.has(String(value.viewportEdge)) &&
+    (value.offsetPx === undefined ||
+      (isFiniteNumber(value.offsetPx) && value.offsetPx >= -20_000 && value.offsetPx <= 20_000))
+  );
+}
+
+/** Validates persisted, browser-independent scroll-driver settings. */
+export function isScrollTriggerConfig(value: unknown): value is ScrollTriggerConfig {
+  return (
+    isRecord(value) &&
+    typeof value.enabled === 'boolean' &&
+    SCROLL_AXES.has(String(value.axis)) &&
+    (value.triggerNodeId === undefined ||
+      (isString(value.triggerNodeId) && value.triggerNodeId.trim().length > 0 && value.triggerNodeId.length <= 128)) &&
+    isScrollTriggerBoundary(value.start) &&
+    isScrollTriggerBoundary(value.end)
+  );
+}
 
 const ANIMATION_EASINGS_SET = new Set([
   'linear',
@@ -201,7 +227,8 @@ export function isAnimationClip(value: unknown): value is AnimationClip {
     value.durationMs > 60_000 ||
     typeof value.loop !== 'boolean' ||
     typeof value.autoplay !== 'boolean' ||
-    !Array.isArray(value.tracks) || value.tracks.length > 256 ||
+    (value.scrollTrigger !== undefined && !isScrollTriggerConfig(value.scrollTrigger)) ||
+    !Array.isArray(value.tracks) || value.tracks.length > 256,
     !isString(value.createdAt) || value.createdAt.trim().length === 0 ||
     !isString(value.updatedAt) || value.updatedAt.trim().length === 0
   ) {

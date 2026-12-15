@@ -318,7 +318,7 @@ export function collectPageInitialMorphSnapshots(
   const pageClips = (project.animations ?? []).filter((clip) => clip.pageId === page.id);
   const { scopedClips } = collectPageComponentInstanceAnimations(project, page);
   for (const clip of [...pageClips, ...scopedClips]) {
-    if (!clip.autoplay) continue;
+    if (!clip.autoplay || clip.scrollTrigger?.enabled) continue;
     for (const track of clip.tracks) {
       if (track.property !== 'pathMorph' || track.keyframes.length === 0) continue;
       const sorted = sortKeyframes(track.keyframes);
@@ -356,6 +356,7 @@ export function compilePageAnimationsCss(project: FolioProject, page: FolioPage)
   const pageClips = (project.animations ?? []).filter(
     (clip) =>
       clip.pageId === page.id &&
+      !clip.scrollTrigger?.enabled &&
       (clip.tracks.length > 0 || (clip.motionPaths !== undefined && clip.motionPaths.length > 0)),
   );
   const { scopedClips, scopedNodesById } = collectPageComponentInstanceAnimations(project, page);

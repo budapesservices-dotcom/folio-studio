@@ -1,6 +1,7 @@
 import type { BonePose } from './rig';
 import type { TrimPathMode } from './styling';
 import type { VectorAnchorPoint } from './vector';
+import type { ScrollTriggerConfig } from './scroll';
 
 export type LegacyAnimationEasing =
   | 'linear'
@@ -253,6 +254,8 @@ export interface AnimationClip {
   motionPaths?: MotionPathBinding[];
   /** Optional native Bone Rig animation tracks (Phase 2C) scoped to this clip. */
   boneTracks?: BoneAnimationTrack[];
+  /** Optional scroll-progress driver; enabled clips are not ambient-autoplayed. */
+  scrollTrigger?: ScrollTriggerConfig;
   createdAt: string;
   updatedAt: string;
 }
