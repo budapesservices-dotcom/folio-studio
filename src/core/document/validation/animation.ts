@@ -1,6 +1,7 @@
 import type {
   AnimationClip,
   AnimationEasing,
+  DesignNode,
   CustomEasingPreset,
   RigDefinition,
   ScrollTriggerConfig,
@@ -13,6 +14,23 @@ import { TRIM_PATH_MODES, isFiniteNumber, isRecord, isString } from './primitive
 const MOTION_PATH_LOOP_MODES = new Set(['none', 'loop', 'ping-pong']);
 const SCROLL_AXES = new Set(['vertical', 'horizontal']);
 const SCROLL_EDGES = new Set(['start', 'center', 'end']);
+
+/** Validates that scroll pin targets are root-level Frames/Sections in their owning document. */
+export function validateScrollPinTargets(
+  clips: readonly AnimationClip[],
+  nodes: readonly DesignNode[],
+  ownerLabel: string,
+): string | null {
+  for (const clip of clips) {
+    const pin = clip.scrollTrigger?.pin;
+    if (!pin?.enabled) continue;
+    const target = nodes.find((node) => node.id === pin.targetNodeId);
+    if (!target || target.type !== 'frame' || target.parentId != null) {
+      return `Animation clip "${clip.name}" pin target must be a root Frame/Section ${ownerLabel}.`;
+    }
+  }
+  return null;
+}
 
 export function isScrollPinConfig(value: unknown): value is ScrollPinConfig {
   return (

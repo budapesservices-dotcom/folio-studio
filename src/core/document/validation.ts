@@ -16,6 +16,7 @@ import {
   isAnimationClipList,
   isCustomEasingPresetList,
   validateClipBoneTracksReferences,
+  validateScrollPinTargets,
 } from './validation/animation';
 import { isAssetReference, isCodeModuleList } from './validation/assetsAndCode';
 import {
@@ -299,18 +300,12 @@ export function validateProject(input: unknown): ValidationResult {
             error: `Animation clip "${missingComponentScrollClip.name}" references missing scroll trigger node "${missingComponentScrollClip.scrollTrigger.triggerNodeId}" in component "${component.name}".`,
           };
         }
-        const invalidComponentPinClip = component.animations.find((clip) => {
-          const pin = clip.scrollTrigger?.pin;
-          if (!pin?.enabled) return false;
-          const target = (component.document as FolioDocument).nodes.find((node) => node.id === pin.targetNodeId);
-          return !target || target.type !== 'frame' || target.parentId != null;
-        });
-        if (invalidComponentPinClip?.scrollTrigger?.pin?.enabled) {
-          return {
-            ok: false,
-            error: `Animation clip "${invalidComponentPinClip.name}" pin target must be a root Frame/Section in component "${component.name}".`,
-          };
-        }
+        const componentPinError = validateScrollPinTargets(
+          component.animations,
+          (component.document as FolioDocument).nodes,
+          `in component "${component.name}"`,
+        );
+        if (componentPinError) return { ok: false, error: componentPinError };
         const compBoneRefError = validateClipBoneTracksReferences(
           component.animations,
           (component.document as FolioDocument).rigs,
@@ -441,15 +436,8 @@ export function validateProject(input: unknown): ValidationResult {
             error: `Animation clip "${clip.name}" references missing scroll trigger node "${clip.scrollTrigger.triggerNodeId}" on page "${ownerPage.name}".`,
           };
         }
-        if (clip.scrollTrigger?.pin?.enabled) {
-          const pinTarget = ownerPage.document.nodes.find((node) => node.id === clip.scrollTrigger?.pin?.targetNodeId);
-          if (!pinTarget || pinTarget.type !== 'frame' || pinTarget.parentId != null) {
-            return {
-              ok: false,
-              error: `Animation clip "${clip.name}" pin target must be a root Frame/Section on page "${ownerPage.name}".`,
-            };
-          }
-        }
+        const pagePinError = validateScrollPinTargets([clip], ownerPage.document.nodes, `on page "${ownerPage.name}"`);
+        if (pagePinError) return { ok: false, error: pagePinError };
         const pageBoneRefError = validateClipBoneTracksReferences(
           [clip],
           ownerPage.document.rigs,
