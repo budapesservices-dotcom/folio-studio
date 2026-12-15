@@ -173,6 +173,10 @@ export function WorkspaceInspectorHost({
             rigEditor.bindNode(rigEditor.activeRig!.id, nextBoneId, nodeId),
           onUnbindNode: (nodeId: string) =>
             rigEditor.unbindNode(rigEditor.activeRig!.id, nodeId),
+          onUpdatePathSkinWeights: (nodeId: string, pointWeights: Parameters<RigEditorController['updatePathSkinWeights']>[2]) =>
+            rigEditor.updatePathSkinWeights(rigEditor.activeRig!.id, nodeId, pointWeights),
+          onUnbindPathSkin: (nodeId: string) =>
+            rigEditor.unbindPathSkin(rigEditor.activeRig!.id, nodeId),
           onCommitEdit: () => rigEditor.commitRigEdit(),
         }
       : null;
