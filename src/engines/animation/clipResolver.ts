@@ -289,6 +289,14 @@ export function collectScopedComponentAnimationsFromNodes(
                     ...(clip.scrollTrigger.triggerNodeId && childIdSet.has(clip.scrollTrigger.triggerNodeId)
                       ? { triggerNodeId: `${childPrefix}${clip.scrollTrigger.triggerNodeId}` }
                       : {}),
+                    ...(clip.scrollTrigger.pin
+                      ? { pin: {
+                          ...clip.scrollTrigger.pin,
+                          ...(childIdSet.has(clip.scrollTrigger.pin.targetNodeId)
+                            ? { targetNodeId: `${childPrefix}${clip.scrollTrigger.pin.targetNodeId}` }
+                            : {}),
+                        } }
+                      : {}),
                   } }
                 : {}),
               ...(mappedMotionPaths.length > 0 ? { motionPaths: mappedMotionPaths } : {}),

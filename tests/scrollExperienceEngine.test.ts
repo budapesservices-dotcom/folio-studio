@@ -3,6 +3,7 @@ import type { AnimationClip, ScrollTriggerConfig } from '../src/core/document/ty
 import { isAnimationClip, isScrollTriggerConfig } from '../src/core/document/validation';
 import {
   evaluateScrollDrivenClipAtScroll,
+  evaluateScrollPinAtScroll,
   evaluateScrollTrigger,
   resolveScrollTriggerRange,
 } from '../src/engines/animation/scroll';
@@ -68,6 +69,43 @@ describe('FOLIO Scroll Experience Engine', () => {
     expect(after.rawProgress).toBeCloseTo(1.3333333);
     expect(after.progress).toBe(1);
     expect(after.isAfter).toBe(true);
+  });
+
+  it('pins between the configured start and end and releases in both directions', () => {
+    const pinConfig: ScrollTriggerConfig = {
+      ...elementTrigger,
+      start: { triggerEdge: 'start', viewportEdge: 'start' },
+      end: { triggerEdge: 'end', viewportEdge: 'start' },
+      pin: { enabled: true, targetNodeId: 'section-1', topPx: 24, releaseSpacing: true },
+    };
+    const before = evaluateScrollPinAtScroll(pinConfig, { ...elementGeometry, scrollOffset: 799 });
+    const active = evaluateScrollPinAtScroll(pinConfig, { ...elementGeometry, scrollOffset: 1000 });
+    const after = evaluateScrollPinAtScroll(pinConfig, { ...elementGeometry, scrollOffset: 1401 });
+
+    expect(before.status).toBe('before');
+    expect(active.status).toBe('pinned');
+    expect(active.isPinned).toBe(true);
+    expect(active.topPx).toBe(24);
+    expect(active.releaseDistancePx).toBe(600);
+    expect(active.releaseSpacing).toBe(true);
+    expect(after.status).toBe('after');
+  });
+
+  it('keeps ordinary horizontal and reverse scroll ranges valid while rejecting pinning them', () => {
+    const horizontal: ScrollTriggerConfig = {
+      ...elementTrigger,
+      axis: 'horizontal',
+      pin: { enabled: true, targetNodeId: 'section-1' },
+    };
+    const reversed: ScrollTriggerConfig = {
+      ...elementTrigger,
+      start: { triggerEdge: 'end', viewportEdge: 'start' },
+      end: { triggerEdge: 'start', viewportEdge: 'end' },
+      pin: { enabled: true, targetNodeId: 'section-1' },
+    };
+    expect(evaluateScrollPinAtScroll(horizontal, elementGeometry).status).toBe('invalid-axis');
+    expect(evaluateScrollPinAtScroll(reversed, elementGeometry).status).toBe('invalid-range');
+    expect(evaluateScrollTrigger(reversed, 1000, elementGeometry).status).toBe('ready');
   });
 
   it('uses the same geometry contract for horizontal scroll containers', () => {
@@ -171,6 +209,15 @@ describe('FOLIO Scroll Experience Engine', () => {
     expect(isAnimationClip(legacyClip)).toBe(true);
     expect(isAnimationClip(scrollClip)).toBe(true);
     expect(isScrollTriggerConfig(elementTrigger)).toBe(true);
+    expect(isScrollTriggerConfig({
+      ...elementTrigger,
+      pin: { enabled: true, targetNodeId: 'section-1' },
+    })).toBe(true);
+    expect(isScrollTriggerConfig({
+      ...elementTrigger,
+      axis: 'horizontal',
+      pin: { enabled: true, targetNodeId: 'section-1' },
+    })).toBe(false);
     expect(isScrollTriggerConfig(malformed)).toBe(false);
     expect(isAnimationClip({ ...scrollClip, scrollTrigger: malformed })).toBe(false);
   });

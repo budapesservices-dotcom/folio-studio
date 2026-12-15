@@ -20,3 +20,17 @@ Add a durable, browser-independent scroll-driver contract without creating a sec
 ## Not implemented in Phase 1
 
 Live browser measurements/listeners, visual authoring UI, pinning and release spacing, horizontal scene layout translation, snap points, scrub smoothing, touch handling, and HTML/React production runtime. These will be wired against this contract and covered by browser parity tests in later phases.
+
+
+## Phase 2 — Root Frame/Section Pin
+
+The optional `scrollTrigger.pin` block adds a root-Frame pin target to the same Motion clip.
+
+- The target must be a root-level `Frame` / `Section` on the owning page or component master.
+- Pinning is vertical-only and requires an element trigger so page-height compensation cannot change a full-page trigger's range.
+- During the configured start/end scroll range, the runtime temporarily fixes the Frame at the configured viewport top offset.
+- On release, the runtime restores its original inline style and advances its top coordinate by the pin distance. Optional release spacing increases page minimum height by that same distance.
+- Scrolling backwards restores the original top coordinate before the start boundary and re-enters the pin range deterministically.
+- The implementation does not move the AST hierarchy or rewrite child coordinates. Existing Motion transforms, keyframes and Morph remain on their normal runtime paths.
+
+Nested Frames, transformed ancestors, horizontally pinned scenes and multi-scene orchestration remain intentionally unsupported in this phase. The authoring UI restricts pin targets to root Frames/Sections rather than applying fixed positioning to arbitrary nested nodes.

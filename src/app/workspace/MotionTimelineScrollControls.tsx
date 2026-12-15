@@ -5,6 +5,7 @@ import type {
   ScrollEdge,
   ScrollTriggerBoundary,
   ScrollTriggerConfig,
+  ScrollPinConfig,
 } from '../../core/document/types';
 
 interface MotionTimelineScrollControlsProps {
@@ -53,6 +54,9 @@ export function MotionTimelineScrollControls({
     [selectedNodeIds, nodes],
   );
   const config = activeClip?.scrollTrigger ?? fallback;
+  const rootFrames = nodes.filter((node) => node.type === 'frame' && node.parentId == null && node.onCanvas !== false);
+  const pin = config.pin;
+  const [pinOffsetDraft, setPinOffsetDraft] = useState(String(pin?.topPx ?? 0));
   const [offsetDrafts, setOffsetDrafts] = useState({
     start: String(config.start.offsetPx ?? 0),
     end: String(config.end.offsetPx ?? 0),
@@ -64,6 +68,10 @@ export function MotionTimelineScrollControls({
       end: String(config.end.offsetPx ?? 0),
     });
   }, [activeClip?.id, config.start.offsetPx, config.end.offsetPx]);
+
+  useEffect(() => {
+    setPinOffsetDraft(String(config.pin?.topPx ?? 0));
+  }, [activeClip?.id, config.pin?.topPx]);
 
   if (!activeClip) return null;
 
@@ -102,6 +110,47 @@ export function MotionTimelineScrollControls({
       return;
     }
     updateBoundary(boundaryName, { offsetPx: parsed }, `Set scroll ${boundaryName} offset`);
+  };
+
+  const togglePin = (enabled: boolean) => {
+    if (!enabled) {
+      if (pin) updateConfig({ ...config, pin: { ...pin, enabled: false } }, 'Disable pinned scene');
+      return;
+    }
+    const targetNodeId =
+      pin?.targetNodeId ??
+      rootFrames.find((node) => node.id === config.triggerNodeId)?.id ??
+      rootFrames[0]?.id;
+    if (!targetNodeId) return;
+    const nextPin: ScrollPinConfig = {
+      enabled: true,
+      targetNodeId,
+      topPx: pin?.topPx ?? 0,
+      zIndex: pin?.zIndex ?? 1000,
+      releaseSpacing: pin?.releaseSpacing !== false,
+    };
+    updateConfig({
+      ...config,
+      axis: 'vertical',
+      triggerNodeId: config.triggerNodeId ?? targetNodeId,
+      start: { ...config.start, triggerEdge: 'start', viewportEdge: 'start' },
+      end: { ...config.end, triggerEdge: 'end', viewportEdge: 'start' },
+      pin: nextPin,
+    }, 'Enable pinned scene');
+  };
+
+  const updatePin = (patch: Partial<ScrollPinConfig>, description: string) => {
+    if (pin) updateConfig({ ...config, pin: { ...pin, ...patch } }, description, 'scroll-pin-settings');
+  };
+
+  const commitPinOffset = () => {
+    const raw = pinOffsetDraft.trim().replace(',', '.');
+    const parsed = Number(raw);
+    if (!raw || !Number.isFinite(parsed)) {
+      setPinOffsetDraft(String(pin?.topPx ?? 0));
+      return;
+    }
+    updatePin({ topPx: parsed }, 'Set pinned scene top offset');
   };
 
   const changeTrigger = (triggerNodeId: string) => {
@@ -212,8 +261,54 @@ export function MotionTimelineScrollControls({
             ))}
           </select>
         </label>
+        <label class="mt-scroll-enabled">
+          <input
+            type="checkbox"
+            checked={Boolean(pin?.enabled)}
+            disabled={rootFrames.length === 0}
+            onChange={(event) => togglePin(event.currentTarget.checked)}
+            data-testid="scroll-pin-enabled"
+          />
+          Pin a root Frame/Section
+        </label>
+        {pin?.enabled && (
+          <>
+            <label class="mt-scroll-field">
+              <span>Frame to pin</span>
+              <select
+                aria-label="Pinned Frame/Section"
+                value={pin.targetNodeId}
+                onChange={(event) => updatePin({ targetNodeId: event.currentTarget.value }, 'Change pinned scene target')}
+                data-testid="scroll-pin-target"
+              >
+                {rootFrames.map((node) => <option key={node.id} value={node.id}>{node.name}</option>)}
+              </select>
+            </label>
+            <label class="mt-scroll-field">
+              <span>Pin top (px)</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Pinned scene top offset"
+                value={pinOffsetDraft}
+                onInput={(event) => setPinOffsetDraft(event.currentTarget.value)}
+                onBlur={commitPinOffset}
+                data-testid="scroll-pin-top"
+              />
+            </label>
+            <label class="mt-scroll-enabled">
+              <input
+                type="checkbox"
+                checked={pin.releaseSpacing !== false}
+                onChange={(event) => updatePin({ releaseSpacing: event.currentTarget.checked }, 'Toggle pin release spacing')}
+                data-testid="scroll-pin-release-spacing"
+              />
+              Add release spacing
+            </label>
+          </>
+        )}
         <p class="mt-scroll-help">
-          The clip follows scroll progress from 0% to 100%. Animate X, Y, Scale, Opacity, Morph or other existing tracks in the Timeline.
+          Pinning holds a root Frame/Section in the viewport during this clip's scroll range. Release spacing adds the same scroll distance to page height so the next scene can enter naturally. Nested Frames are intentionally excluded in this phase.
         </p>
       </div>
       <div class="mt-scroll-boundaries">

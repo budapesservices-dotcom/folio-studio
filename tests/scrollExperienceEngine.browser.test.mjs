@@ -2,7 +2,7 @@ import http from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
-import { createInitialProject, createRectNode } from '../src/core/document/factory.ts';
+import { createInitialProject, createFrameNode, createRectNode } from '../src/core/document/factory.ts';
 import { getActivePage } from '../src/core/document/project.ts';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler.ts';
 
@@ -34,7 +34,7 @@ async function startHtmlServer(content) {
 function createScrollFixtureHtml() {
   const project = createInitialProject('Scroll Driver Browser E2E');
   const page = getActivePage(project);
-  const section = { ...createRectNode(), id: 'scroll-section', x: 0, y: 800, width: 900, height: 600 };
+  const section = { ...createFrameNode(0, 800, 900, 600, { name: 'Pinned scene', isSection: true }), id: 'scroll-section' };
   const target = { ...createRectNode(), id: 'scroll-target', x: 100, y: 900, width: 180, height: 120 };
   const tail = { ...createRectNode(), id: 'scroll-tail', x: 0, y: 1800, width: 10, height: 100 };
   page.document.nodes = [section, target, tail];
@@ -49,8 +49,9 @@ function createScrollFixtureHtml() {
       enabled: true,
       axis: 'vertical',
       triggerNodeId: 'scroll-section',
-      start: { triggerEdge: 'start', viewportEdge: 'end' },
+      start: { triggerEdge: 'start', viewportEdge: 'start' },
       end: { triggerEdge: 'end', viewportEdge: 'start' },
+      pin: { enabled: true, targetNodeId: 'scroll-section', topPx: 0, releaseSpacing: true },
     },
     tracks: [{
       id: 'scroll-e2e-track',
@@ -95,7 +96,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
       });
 
       await delay(100);
-      await browser.evaluate('window.scrollTo(0, 700)');
+      await browser.evaluate('window.scrollTo(0, 1100)');
       await delay(120);
       const middle = await browser.evaluate(`(() => {
         const animation = document.getAnimations().find((entry) =>
@@ -107,15 +108,56 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
           animationTime: animation?.currentTime ?? null,
           playState: animation?.playState ?? null,
           hasPausedClass: document.documentElement.classList.contains('folio-anim-play-scroll-e2e--paused'),
+          pinPosition: getComputedStyle(document.querySelector('[data-folio-id="scroll-section"]')).position,
+          pinTop: document.querySelector('[data-folio-id="scroll-section"]').getBoundingClientRect().top,
+          pinState: document.querySelector('[data-folio-id="scroll-section"]').getAttribute('data-folio-pin-state'),
         };
       })()`);
 
-      expect(middle.scrollY).toBeGreaterThan(500);
+      expect(middle.scrollY).toBeGreaterThan(900);
+      expect(middle.pinPosition).toBe('fixed');
+      expect(middle.pinTop).toBeCloseTo(0, 0);
+      expect(middle.pinState).toBe('pinned');
       expect(middle.animationTime).not.toBeNull();
       expect(Number(middle.animationTime)).toBeGreaterThan(300);
       expect(Number(middle.animationTime)).toBeLessThan(700);
       expect(middle.playState).toBe('paused');
       expect(middle.hasPausedClass).toBe(true);
+
+      await browser.evaluate('window.scrollTo(0, 1600)');
+      await delay(100);
+      const released = await browser.evaluate(`() => {
+        const section = document.querySelector('[data-folio-id="scroll-section"]');
+        return {
+          position: getComputedStyle(section).position,
+          top: getComputedStyle(section).top,
+          pinState: section.getAttribute('data-folio-pin-state'),
+          pageMinHeight: getComputedStyle(document.querySelector('main[data-folio-page]')).minHeight,
+        };
+      }`);
+      expect(released.position).toBe('absolute');
+      expect(Number.parseFloat(released.top)).toBeCloseTo(1400, 0);
+      expect(released.pinState).toBe('released');
+      expect(Number.parseFloat(released.pageMinHeight)).toBeGreaterThan(2000);
+
+      await browser.evaluate('window.scrollTo(0, 1000)');
+      await delay(100);
+      const reversePinned = await browser.evaluate(`() => {
+        const section = document.querySelector('[data-folio-id="scroll-section"]');
+        return { position: getComputedStyle(section).position, top: section.getBoundingClientRect().top };
+      }`);
+      expect(reversePinned.position).toBe('fixed');
+      expect(reversePinned.top).toBeCloseTo(0, 0);
+
+      await browser.evaluate('window.scrollTo(0, 700)');
+      await delay(100);
+      const before = await browser.evaluate(`() => {
+        const section = document.querySelector('[data-folio-id="scroll-section"]');
+        return { position: getComputedStyle(section).position, top: getComputedStyle(section).top, pinState: section.getAttribute('data-folio-pin-state') };
+      }`);
+      expect(before.position).toBe('absolute');
+      expect(Number.parseFloat(before.top)).toBeCloseTo(800, 0);
+      expect(before.pinState).toBe('before');
 
       await browser.evaluate('window.scrollTo(0, 100)');
       await delay(100);

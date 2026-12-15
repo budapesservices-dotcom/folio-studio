@@ -197,3 +197,57 @@ export function evaluateScrollDrivenClipAtScroll(
     poses: snapshot.ready ? evaluateClipAtTime(clip, snapshot.timeMs) : {},
   };
 }
+
+
+export type ScrollPinStatus =
+  | 'disabled'
+  | 'invalid-axis'
+  | 'missing-trigger'
+  | 'invalid-geometry'
+  | 'invalid-range'
+  | 'before'
+  | 'pinned'
+  | 'after';
+
+export interface ScrollPinSnapshot {
+  status: ScrollPinStatus;
+  targetNodeId: string | null;
+  isPinned: boolean;
+  releaseDistancePx: number;
+  topPx: number;
+  zIndex: number;
+  releaseSpacing: boolean;
+}
+
+/** Resolve the fixed/released phase for a root Frame/Section from the Motion scroll range. */
+export function evaluateScrollPinAtScroll(
+  config: ScrollTriggerConfig,
+  geometry: ScrollTriggerGeometry,
+): ScrollPinSnapshot {
+  const pin = config.pin;
+  const base = {
+    targetNodeId: pin?.targetNodeId ?? null,
+    topPx: pin?.topPx ?? 0,
+    zIndex: pin?.zIndex ?? 1000,
+    releaseSpacing: pin?.releaseSpacing !== false,
+  };
+  if (!pin?.enabled) return { ...base, status: 'disabled', isPinned: false, releaseDistancePx: 0 };
+  if (config.axis !== 'vertical') return { ...base, status: 'invalid-axis', isPinned: false, releaseDistancePx: 0 };
+  if (!config.triggerNodeId) return { ...base, status: 'missing-trigger', isPinned: false, releaseDistancePx: 0 };
+
+  const range = resolveScrollTriggerRange(config, geometry);
+  if (range.status !== 'ready') {
+    return { ...base, status: 'invalid-geometry', isPinned: false, releaseDistancePx: 0 };
+  }
+  const releaseDistancePx = range.endScroll - range.startScroll;
+  if (!Number.isFinite(releaseDistancePx) || releaseDistancePx <= 0) {
+    return { ...base, status: 'invalid-range', isPinned: false, releaseDistancePx: 0 };
+  }
+  if (geometry.scrollOffset < range.startScroll) {
+    return { ...base, status: 'before', isPinned: false, releaseDistancePx };
+  }
+  if (geometry.scrollOffset > range.endScroll) {
+    return { ...base, status: 'after', isPinned: false, releaseDistancePx };
+  }
+  return { ...base, status: 'pinned', isPinned: true, releaseDistancePx };
+}

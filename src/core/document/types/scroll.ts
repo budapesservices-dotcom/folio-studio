@@ -17,10 +17,23 @@ export interface ScrollTriggerBoundary {
  * Without triggerNodeId, boundaries measure the full page content. With one,
  * the owning runtime must supply the node's measured content-space bounds.
  */
+export interface ScrollPinConfig {
+  enabled: boolean;
+  /** Root Frame/Section that stays fixed while the clip scrubs. */
+  targetNodeId: string;
+  /** Viewport top offset while pinned. */
+  topPx?: number;
+  /** Stacking order while pinned. */
+  zIndex?: number;
+  /** Add the pin travel distance to page height after release. */
+  releaseSpacing?: boolean;
+}
+
 export interface ScrollTriggerConfig {
   enabled: boolean;
   axis: ScrollAxis;
   triggerNodeId?: string;
   start: ScrollTriggerBoundary;
   end: ScrollTriggerBoundary;
+  pin?: ScrollPinConfig;
 }

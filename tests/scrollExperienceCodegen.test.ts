@@ -61,6 +61,24 @@ describe('Scroll Experience Engine codegen', () => {
     expect(css).not.toContain('animation: folio-kf-scroll-reveal-scroll-target 1000ms linear infinite');
   });
 
+  it('serializes root Frame pinning and release spacing into the runtime', () => {
+    const { project, page } = fixture();
+    project.animations = [{
+      ...makeScrollClip('scroll-target'),
+      scrollTrigger: {
+        ...trigger,
+        start: { triggerEdge: 'start', viewportEdge: 'start' },
+        end: { triggerEdge: 'end', viewportEdge: 'start' },
+        pin: { enabled: true, targetNodeId: 'scroll-section', topPx: 28, releaseSpacing: true },
+      },
+    }];
+    const runtime = buildLivePreviewScrollScript(project, page);
+    expect(runtime).toContain('data-folio-pin-state');
+    expect(runtime).toContain('style.position="fixed"');
+    expect(runtime).toContain('pin.releaseSpacing!==false');
+    expect(runtime).toContain('scroll-section');
+  });
+
   it('serializes trigger settings into a CSP-safe scroll driver runtime', () => {
     const { project, page } = fixture();
     const runtime = buildLivePreviewScrollScript(project, page);

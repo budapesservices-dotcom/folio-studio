@@ -1,8 +1,11 @@
 export {
   evaluateScrollDrivenClipAtScroll,
+  evaluateScrollPinAtScroll,
   evaluateScrollTrigger,
   resolveScrollTriggerRange,
   type ScrollDrivenClipSample,
+  type ScrollPinSnapshot,
+  type ScrollPinStatus,
   type ScrollProgressSnapshot,
   type ScrollTriggerBounds,
   type ScrollTriggerGeometry,
