@@ -129,13 +129,10 @@ function invokeChange(vnode: VNodeLike | null, value: string): void {
 }
 
 function invokeInput(vnode: VNodeLike | null, value: string): void {
-  if (vnode?.type === NumericTextInput) {
-    const handler = vnode.props?.onValueChange;
-    expect(typeof handler).toBe('function');
-    (handler as (nextValue: number | null) => void)(Number(value));
-    return;
-  }
-  const handler = vnode?.props?.onInput ?? vnode?.props?.oninput;
+  const rendered = vnode?.type === NumericTextInput
+    ? NumericTextInput(vnode.props as unknown as Parameters<typeof NumericTextInput>[0]) as unknown as VNodeLike
+    : vnode;
+  const handler = rendered?.props?.onInput ?? rendered?.props?.oninput;
   expect(typeof handler).toBe('function');
   (handler as (event: { currentTarget: { value: string } }) => void)({
     currentTarget: { value },
