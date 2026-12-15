@@ -27,7 +27,13 @@ const hookMocks = vi.hoisted(() => ({
   }),
   useEffect: vi.fn(),
   useLayoutEffect: vi.fn(),
-  useRef: vi.fn((initial: unknown) => ({ current: initial })),
+  useRef: vi.fn((initial: unknown) => {
+    const idx = hookState.cursor++;
+    if (!(idx in hookState.slots)) {
+      hookState.slots[idx] = { current: initial };
+    }
+    return hookState.slots[idx] as { current: unknown };
+  }),
   useMemo: vi.fn((factory: () => unknown) => factory()),
   useCallback: vi.fn((fn: unknown) => fn),
 }));
