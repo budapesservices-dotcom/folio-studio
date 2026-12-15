@@ -817,3 +817,15 @@
 .mt-scroll-preview-phase.is-fade{background:#f1b77d}
 .mt-scroll-preview-empty{margin:0;color:#8190a8;font-size:9px;line-height:1.4}
 @media(max-width:520px){.mt-scroll-preview{padding:6px}.mt-scroll-preview-ruler-row,.mt-scroll-preview-row{grid-template-columns:minmax(70px,88px) minmax(0,1fr);gap:6px}}
+
+.mt-scroll-preview-object{display:grid;gap:3px;min-width:0}
+.mt-scroll-object-editor{margin:0 0 2px 120px;min-width:0;border:1px solid #26334a;border-radius:4px;background:#111927}
+.mt-scroll-object-editor summary{display:flex;justify-content:space-between;gap:8px;padding:4px 7px;color:#9eacc3;font-size:9px;cursor:pointer;list-style:none}
+.mt-scroll-object-editor summary::-webkit-details-marker{display:none}
+.mt-scroll-object-editor summary::after{content:"⌄";color:#9a8cff}
+.mt-scroll-object-editor[open] summary{border-bottom:1px solid #26334a;color:#e1e8f5}
+.mt-scroll-object-editor-grid{display:grid;grid-template-columns:repeat(4,minmax(75px,1fr));gap:7px;padding:7px;align-items:end}
+.mt-scroll-object-editor-grid .mt-scroll-field select,.mt-scroll-object-editor-grid .mt-scroll-field input{height:24px;font-size:10px}
+.mt-scroll-object-reset{min-height:24px;padding:3px 7px;border:1px solid #35415a;border-radius:4px;background:#192235;color:#aab8ce;font:inherit;font-size:9px;cursor:pointer}
+.mt-scroll-object-reset:hover{border-color:#8d7be2;color:#e5defd}
+@media(max-width:650px){.mt-scroll-object-editor{margin-left:0}.mt-scroll-object-editor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
