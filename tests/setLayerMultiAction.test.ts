@@ -1095,6 +1095,78 @@ describe('Multi-Action Set Layer — 3-Way Parity (Headless, Live Preview, React
   });
 });
 
+describe('Multi-Action Set Layer — independent property updates across chained nodes', () => {
+  it('keeps a final color change when another Set Layer node on the same object starts an opacity transition', () => {
+    const trigger = makeRect('btn-color-chain', 'Color Trigger', '#334155');
+    const box = makeRect('box-color-chain', 'Animated Card', '#1d4ed8');
+
+    const onClick = makeLogicNode('event.on-click', 0, 0, { targetNodeId: trigger.id });
+    const animateOpacity = makeLogicNode('action.set-layer', 220, 0, {
+      [SET_LAYER_ACTIONS_FIELD]: serializeSetLayerActionsConfig({
+        version: 1,
+        targets: [{
+          id: 'opacity-target',
+          target: { targetMode: 'override', targetNodeId: box.id, pipelineChildId: '' },
+          properties: [{
+            id: 'opacity-prop',
+            property: 'opacity',
+            opacity: 0.4,
+            transitionMs: 400,
+            transitionEasing: 'linear',
+          }],
+        }],
+      }),
+    });
+    const setColor = makeLogicNode('action.set-layer', 440, 0, {
+      [SET_LAYER_ACTIONS_FIELD]: serializeSetLayerActionsConfig({
+        version: 1,
+        targets: [{
+          id: 'fill-target',
+          target: { targetMode: 'override', targetNodeId: box.id, pipelineChildId: '' },
+          properties: [{
+            id: 'fill-prop',
+            property: 'fill',
+            fill: '#E85D3C',
+          }],
+        }],
+      }),
+    });
+
+    const { project, pageId } = buildMultiActionProject(
+      [trigger, box],
+      [onClick, animateOpacity, setColor],
+      [
+        makeLogicConn(onClick.id, 'exec', animateOpacity.id, 'exec'),
+        makeLogicConn(animateOpacity.id, 'next', setColor.id, 'exec'),
+      ],
+    );
+    const page = getActivePage(project);
+
+    const runtime = createPrototypeRuntime(project, { pageId });
+    const snapshot = runtime.dispatchNodeEvent(trigger.id, 'click');
+    expect(snapshot.nodeOverrides[box.id]?.fill).toBe('#E85D3C');
+    expect(snapshot.nodeOverrides[box.id]?.opacity).toBe(0.4);
+    expect(snapshot.nodeOverrides[box.id]?.transitions?.opacity?.durationMs).toBe(400);
+
+    const midFrame = runtime.evaluateOverridesAtTime(200);
+    expect(midFrame[box.id]?.fill).toBe('#E85D3C');
+    expect(midFrame[box.id]?.opacity).toBeCloseTo(0.7, 4);
+
+    const previewScript = buildLivePreviewLogicScript(project, page) ?? '';
+    const preview = createPreviewDomHarness(previewScript, [trigger.id, box.id]);
+    preview.click(trigger.id);
+    expect(preview.elements.get(box.id)?.style.background).toBe('#E85D3C');
+    expect(preview.elements.get(box.id)?.style.opacity).toBe('0.4');
+
+    const react = createReactTsxHarness(project, pageId);
+    react.click(trigger.id);
+    const style = react.getStyle(box.id);
+    expect(style.background).toBe('#E85D3C');
+    expect(style.opacity).toBe(0.4);
+    expect(String(style.transition ?? '')).toContain('opacity 400ms');
+  });
+});
+
 describe('Multi-Action Set Layer — Undo/Redo, .flop Round-Trip & Low-Spec Batch Performance', () => {
   it('supports canonical logic.update-graph Undo/Redo and lossless .flop export/import round-trip', () => {
     const trigger = makeRect('btn-1', 'Btn', '#334155');
