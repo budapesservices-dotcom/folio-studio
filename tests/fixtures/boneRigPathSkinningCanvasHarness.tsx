@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import type {
   AnimationClip,
+  DesignNode,
   BonePathPointWeights,
   FolioDocument,
   PathNode,
@@ -95,7 +96,7 @@ const characterPath: PathNode = {
   },
 };
 
-const sceneHierarchy = new Map([[characterFrame.id, characterFrame], [characterPath.id, characterPath]]);
+const sceneHierarchy = new Map<string, DesignNode>([[characterFrame.id, characterFrame], [characterPath.id, characterPath]]);
 const pathWorldMatrix = computeNodeWorldMatrix(characterPath, sceneHierarchy);
 const rootHeadWorld = applyMatrixToPoint(pathWorldMatrix, { x: characterPath.x + 150, y: characterPath.y + 75 });
 const rootTailWorld = applyMatrixToPoint(pathWorldMatrix, { x: characterPath.x + 200, y: characterPath.y + 75 });
