@@ -121,7 +121,16 @@ function buildPathNode(pathIndex: number, anchorCount: number): PathNode {
   };
 }
 
-function buildScenario(definition: ScenarioDefinition): {
+export interface PathSkinningBenchmarkScene {
+  readonly document: FolioDocument;
+  readonly rigId: string;
+  readonly rootBoneId: string;
+  readonly childBoneId: string;
+  readonly totalAnchors: number;
+  readonly totalInfluences: number;
+}
+
+function buildScenario(definition: ScenarioDefinition): PathSkinningBenchmarkScene {
   readonly document: FolioDocument;
   readonly rigId: string;
   readonly rootBoneId: string;
@@ -213,6 +222,29 @@ function createPoseInput(rigId: string, rootBoneId: string, childBoneId: string,
       },
     },
   };
+}
+
+export function createPathSkinningBenchmarkScene(
+  pathCount: number,
+  anchorsPerPath: number,
+  name = 'Canvas',
+): PathSkinningBenchmarkScene {
+  if (!Number.isInteger(pathCount) || pathCount < 1 || pathCount > 256) {
+    throw new Error('Path count must be an integer from 1 to 256.');
+  }
+  if (!Number.isInteger(anchorsPerPath) || anchorsPerPath < 4 || anchorsPerPath > 2048) {
+    throw new Error('Anchors per Path must be an integer from 4 to 2048.');
+  }
+  return buildScenario({ name, pathCount, anchorsPerPath });
+}
+
+export function createPathSkinningBenchmarkPoseInput(
+  rigId: string,
+  rootBoneId: string,
+  childBoneId: string,
+  frame: number,
+) {
+  return createPoseInput(rigId, rootBoneId, childBoneId, frame);
 }
 
 function getChecksum(document: FolioDocument): number {
