@@ -1,0 +1,175 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const hookState = vi.hoisted(() => ({
+  slots: [] as unknown[],
+  cursor: 0,
+  reset() {
+    this.slots = [];
+    this.cursor = 0;
+  },
+  beginRender() {
+    this.cursor = 0;
+  },
+}));
+
+const hookMocks = vi.hoisted(() => ({
+  useState: vi.fn((initial: unknown) => {
+    const index = hookState.cursor++;
+    if (!(index in hookState.slots)) {
+      hookState.slots[index] = typeof initial === 'function'
+        ? (initial as () => unknown)()
+        : initial;
+    }
+    const setValue = (next: unknown) => {
+      hookState.slots[index] = typeof next === 'function'
+        ? (next as (previous: unknown) => unknown)(hookState.slots[index])
+        : next;
+    };
+    return [hookState.slots[index], setValue];
+  }),
+  useEffect: vi.fn(),
+  useMemo: vi.fn((factory: () => unknown) => factory()),
+}));
+
+vi.mock('preact/hooks', () => hookMocks);
+
+import { MotionTimelineScrollControls } from '../src/app/workspace/MotionTimelineScrollControls';
+import { createRectNode } from '../src/core/document/factory';
+import type { DesignNode } from '../src/core/document/types';
+
+interface VNodeLike {
+  type?: unknown;
+  props?: Record<string, unknown>;
+}
+
+function expandVNode(node: unknown): unknown {
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) return node.map(expandVNode);
+  const vnode = node as VNodeLike;
+  if (typeof vnode.type === 'function') {
+    return expandVNode((vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props ?? {}));
+  }
+  if (vnode.props && 'children' in vnode.props) {
+    return {
+      ...vnode,
+      props: { ...vnode.props, children: expandVNode(vnode.props.children) },
+    };
+  }
+  return vnode;
+}
+
+function findAll(
+  node: unknown,
+  predicate: (vnode: VNodeLike) => boolean,
+  output: VNodeLike[] = [],
+): VNodeLike[] {
+  if (!node || typeof node !== 'object') return output;
+  if (Array.isArray(node)) {
+    for (const child of node) findAll(child, predicate, output);
+    return output;
+  }
+  const vnode = node as VNodeLike;
+  if (predicate(vnode)) output.push(vnode);
+  if (vnode.props && 'children' in vnode.props) findAll(vnode.props.children, predicate, output);
+  return output;
+}
+
+function findByTestId(node: unknown, testId: string): VNodeLike | null {
+  return findAll(node, (vnode) => vnode.props?.['data-testid'] === testId)[0] ?? null;
+}
+
+function renderControls(
+  nodes: readonly DesignNode[],
+  selectedNodeIds: readonly string[],
+  onUpdateClip = vi.fn(),
+): { tree: unknown; onUpdateClip: typeof onUpdateClip } {
+  hookState.beginRender();
+  const tree = expandVNode(MotionTimelineScrollControls({
+    activeClip: null,
+    nodes,
+    selectedNodeIds,
+    onUpdateClip,
+    onClose: vi.fn(),
+  }));
+  return { tree, onUpdateClip };
+}
+
+function invokeInput(vnode: VNodeLike | null, value: string): void {
+  expect(vnode).not.toBeNull();
+  const handler = vnode?.props?.onInput ?? vnode?.props?.oninput;
+  expect(typeof handler).toBe('function');
+  (handler as (event: { currentTarget: { value: string } }) => void)({
+    currentTarget: { value },
+  });
+}
+
+function fixture(): { nodes: DesignNode[]; ids: string[] } {
+  const first = {
+    ...createRectNode(0),
+    id: 'scroll-preview-hero',
+    name: 'Hero Artwork',
+  } as DesignNode;
+  const second = {
+    ...createRectNode(1),
+    id: 'scroll-preview-caption',
+    name: 'Intro Caption',
+  } as DesignNode;
+  return { nodes: [first, second], ids: [first.id, second.id] };
+}
+
+describe('Multi-object scroll choreography phase preview', () => {
+  beforeEach(() => {
+    hookState.reset();
+    vi.clearAllMocks();
+  });
+
+  it('renders Move, Hold, Zoom and Fade rows in Canvas selection order', () => {
+    const { nodes, ids } = fixture();
+    const { tree } = renderControls(nodes, ids);
+    const preview = findByTestId(tree, 'scroll-multi-preview');
+    expect(preview).not.toBeNull();
+
+    const rows = findAll(tree, (vnode) => typeof vnode.props?.['data-preview-object'] === 'string');
+    expect(rows.map((row) => row.props?.['data-preview-object'])).toEqual(ids);
+
+    const phases = findAll(tree, (vnode) => typeof vnode.props?.['data-preview-phase'] === 'string');
+    expect(phases.map((phase) => phase.props?.['data-preview-phase'])).toEqual([
+      'move', 'hold', 'zoom', 'fade',
+      'move', 'hold', 'zoom', 'fade',
+    ]);
+    expect(phases[4].props?.style).toMatchObject({ left: '6%' });
+  });
+
+  it('updates the stagger visualization immediately without creating native tracks', () => {
+    const { nodes, ids } = fixture();
+    const onUpdateClip = vi.fn();
+    const first = renderControls(nodes, ids, onUpdateClip);
+    invokeInput(findByTestId(first.tree, 'scroll-multi-stagger'), '12');
+    const second = renderControls(nodes, ids, onUpdateClip);
+
+    const phases = findAll(second.tree, (vnode) => vnode.props?.['data-preview-phase'] === 'move');
+    expect(phases).toHaveLength(2);
+    expect(phases[1].props?.style).toMatchObject({ left: '12%' });
+    expect(onUpdateClip).not.toHaveBeenCalled();
+  });
+
+  it('extends the preview beyond the clip end when the schedule exceeds 100 percent', () => {
+    const { nodes, ids } = fixture();
+    const { tree } = renderControls(nodes, ids);
+    invokeInput(findByTestId(tree, 'scroll-multi-move'), '50');
+    invokeInput(findByTestId(tree, 'scroll-multi-hold'), '30');
+    invokeInput(findByTestId(tree, 'scroll-multi-zoom'), '30');
+    invokeInput(findByTestId(tree, 'scroll-multi-fade'), '20');
+    const rerendered = renderControls(nodes, ids);
+
+    expect(findAll(rerendered.tree, (vnode) =>
+      typeof vnode.props?.['data-preview-phase'] === 'string',
+    ).length).toBe(8);
+    const previewContent = findByTestId(rerendered.tree, 'scroll-multi-preview');
+    expect(previewContent).not.toBeNull();
+    const rulerTicks = findAll(rerendered.tree, (vnode) =>
+      typeof vnode.props?.class === 'string' && vnode.props.class.includes('mt-scroll-preview-ruler'),
+    );
+    expect(rulerTicks.some((tick) => tick.props?.style && (tick.props.style as { left?: string }).left === '80%')).toBe(true);
+  });
+});
