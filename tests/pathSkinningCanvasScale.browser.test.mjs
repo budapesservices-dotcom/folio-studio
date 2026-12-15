@@ -57,7 +57,25 @@ async function waitForCanvasFixture(browser) {
     }
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
   }
-  throw new Error('Timed out waiting for all skinned PathNodes to render in the production Canvas.');
+  let debugState = 'unavailable';
+  try {
+    debugState = await browser.evaluate(`(() => JSON.stringify({
+      harnessReady: Boolean(window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__),
+      artboardCount: document.querySelectorAll('.artboard').length,
+      skinNodeCount: document.querySelectorAll('.artboard [data-node-id^="skin-path-"]').length,
+      skinPathCount: document.querySelectorAll('.artboard [data-node-id^="skin-path-"] path').length,
+      firstNode: Boolean(document.querySelector('.artboard [data-node-id="skin-path-0"]')),
+      lastNode: Boolean(document.querySelector('.artboard [data-node-id="skin-path-47"]')),
+    }))()`);
+  } catch (error) {
+    debugState = String(error);
+  }
+  throw new Error(
+    'Timed out waiting for all skinned PathNodes to render in the production Canvas.' +
+    ' DOM=' + debugState +
+    ' consoleErrors=' + JSON.stringify(browser.consoleErrors ?? []) +
+    ' pageErrors=' + JSON.stringify(browser.pageErrors ?? []),
+  );
 }
 
 describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => {
