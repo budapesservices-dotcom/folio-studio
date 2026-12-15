@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type {
   AnimationClip,
   AnimationEasingPreset,
+  FrameNode,
   DesignNode,
   ScrollEdge,
   ScrollTriggerBoundary,
@@ -508,7 +509,7 @@ export function MotionTimelineScrollControls({
   const sceneTransitionTimingOptions = useMemo<HorizontalSceneTransitionOptions | null>(() => {
     const travelPercent = parseScrollPreviewNumber(sceneTransitionTravelDraft);
     if (travelPercent === null) return null;
-    const perScene: NonNullable<HorizontalSceneTransitionOptions['perScene']> = {};
+    const perScene: Record<string, { dwellPercent?: number; enterEasing?: AnimationEasingPreset }> = {};
     for (const scene of sceneRailScenes) {
       const draft = sceneTransitionSceneDrafts[scene.id];
       if (!draft) continue;
@@ -670,7 +671,7 @@ export function MotionTimelineScrollControls({
 
   const buildHorizontalScene = () => {
     if (!sceneTransitionTimingOptions || !sceneTransitionSchedule.ok) {
-      setSceneTransitionFeedback(sceneTransitionSchedule.reason);
+      setSceneTransitionFeedback('reason' in sceneTransitionSchedule ? sceneTransitionSchedule.reason : 'Jadwal scene belum valid.');
       return;
     }
     const result = buildHorizontalSceneTransitionClip(
