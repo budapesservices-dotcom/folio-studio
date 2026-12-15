@@ -1,4 +1,5 @@
 import type { JSX } from 'preact';
+import { NumericTextInput } from '../../NumericTextInput';
 import type { Dispatch, StateUpdater } from 'preact/hooks';
 import type { ReferenceOrigin } from '../../../../core/transform';
 import { isSafeCssColorValue } from '../../../../core/document/tokens';
@@ -246,19 +247,14 @@ export function renderSetLayerPropertyCard({
           {property === 'opacity' && (
             <label class="nl-field">
               <span>Opacity (0 – 1)</span>
-              <input
+              <NumericTextInput
                 class="nl-input nl-tabular"
-                type="number"
+                ariaLabel={`Target ${targetIndex + 1} opacity`}
                 min={0}
                 max={1}
                 step={0.05}
                 value={typeof propItem.opacity === 'number' ? propItem.opacity : 1}
-                onInput={(event) => {
-                  const next = Math.max(0, Math.min(1, Number(event.currentTarget.value)));
-                  onUpdateProperty({
-                    opacity: Number.isFinite(next) ? next : 1,
-                  });
-                }}
+                onValueChange={(next) => onUpdateProperty({ opacity: next ?? 1 })}
               />
             </label>
           )}
@@ -421,26 +417,21 @@ export function renderSetLayerPropertyCard({
               </label>
               <label class="nl-field">
                 <span>Mass</span>
-                <input
+                <NumericTextInput
                   class="nl-input nl-tabular"
-                  type="number"
+                  ariaLabel={`Target ${targetIndex + 1} spring mass`}
                   min={0.1}
                   max={20}
                   step={0.1}
-                  data-testid={isPrimaryRow ? 'nl-spring-mass' : `nl-spring-mass-${groupId}-${propItem.id}`}
+                  testId={isPrimaryRow ? 'nl-spring-mass' : `nl-spring-mass-${groupId}-${propItem.id}`}
                   value={
                     typeof propItem.springMass === 'number'
                       ? propItem.springMass
                       : DEFAULT_LAYER_SPRING_PARAMS.mass
                   }
-                  onInput={(event) => {
-                    const next = Math.max(0.1, Math.min(20, Number(event.currentTarget.value)));
-                    onUpdateProperty({
-                      springMass: Number.isFinite(next)
-                        ? next
-                        : DEFAULT_LAYER_SPRING_PARAMS.mass,
-                    });
-                  }}
+                  onValueChange={(next) => onUpdateProperty({
+                    springMass: next ?? DEFAULT_LAYER_SPRING_PARAMS.mass,
+                  })}
                 />
               </label>
             </div>
