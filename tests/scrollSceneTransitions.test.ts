@@ -3,7 +3,10 @@ import { createFrameNode } from '../src/core/document/factory';
 import type { AnimationClip, DesignNode } from '../src/core/document/types';
 import { evaluateScrollDrivenClipAtScroll } from '../src/engines/animation/scroll';
 import { isScrollTriggerConfig } from '../src/core/document/validation';
-import { buildHorizontalSceneTransitionClip } from '../src/engines/animation/scrollSceneTransitions';
+import {
+  buildHorizontalSceneTransitionClip,
+  resolveHorizontalSceneSchedule,
+} from '../src/engines/animation/scrollSceneTransitions';
 
 function fixture(): { clip: AnimationClip; nodes: DesignNode[] } {
   const viewport = { ...createFrameNode(0, 0, 800, 600), id: 'viewport' };
@@ -63,6 +66,97 @@ describe('Scroll Scene Transition builder', () => {
     });
     expect(middle.progress).toBeCloseTo(0.5);
     expect(middle.poses.rail?.x).toBeCloseTo(-800);
+  });
+
+  it('resolves scene dwell automatically and keeps each incoming transition independently eased', () => {
+    const result = resolveHorizontalSceneSchedule(
+      ['scene-a', 'scene-b', 'scene-c'],
+      {
+        travelPercent: 20,
+        perScene: {
+          'scene-a': { dwellPercent: 15 },
+          'scene-c': { dwellPercent: 25, enterEasing: 'ease-out' },
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.totalTravelPercent).toBe(40);
+    expect(result.totalDwellPercent).toBe(60);
+    expect(result.scenes.map((scene) => [
+      scene.enterStartPercent,
+      scene.enterEndPercent,
+      scene.dwellStartPercent,
+      scene.dwellEndPercent,
+      scene.dwellPercent,
+    ])).toEqual([
+      [0, 0, 0, 15, 15],
+      [15, 35, 35, 55, 20],
+      [55, 75, 75, 100, 25],
+    ]);
+    expect(result.scenes[2].enterEasing).toBe('ease-out');
+  });
+
+  it('builds native rail keyframes for scene dwell, travel and per-scene incoming easing', () => {
+    const { clip, nodes } = fixture();
+    const result = buildHorizontalSceneTransitionClip(clip, nodes, 'rail', {
+      travelPercent: 20,
+      perScene: {
+        'scene-a': { dwellPercent: 15 },
+        'scene-c': { dwellPercent: 25, enterEasing: 'ease-out' },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.scheduled).toBe(true);
+    expect(result.transitionCount).toBe(2);
+    const railTrack = result.clip.tracks.find((track) => track.targetNodeId === 'rail' && track.property === 'x');
+    expect(railTrack?.keyframes.map((keyframe) => [keyframe.timeMs, keyframe.value])).toEqual([
+      [0, 0],
+      [180, 0],
+      [420, -800],
+      [660, -800],
+      [900, -1600],
+      [1200, -1600],
+    ]);
+    expect(railTrack?.keyframes.find((keyframe) => keyframe.timeMs === 900)?.easing).toBe('ease-out');
+    expect(result.clip.scrollTrigger?.pin).toMatchObject({ enabled: true, scope: 'section', releaseSpacing: true });
+  });
+
+  it('rejects over-allocated schedules and invalid incoming easing without throwing', () => {
+    const overAllocated = resolveHorizontalSceneSchedule(
+      ['scene-a', 'scene-b', 'scene-c'],
+      {
+        travelPercent: 20,
+        perScene: {
+          'scene-a': { dwellPercent: 40 },
+          'scene-b': { dwellPercent: 40 },
+          'scene-c': { dwellPercent: 10 },
+        },
+      },
+    );
+    expect(overAllocated.ok).toBe(false);
+    if (!overAllocated.ok) expect(overAllocated.reason).toContain('melebihi sisa timeline');
+
+    const invalidEasing = resolveHorizontalSceneSchedule(
+      ['scene-a', 'scene-b'],
+      { travelPercent: 20, perScene: { 'scene-b': { enterEasing: 'not-an-easing' as never } } },
+    );
+    expect(invalidEasing.ok).toBe(false);
+    if (!invalidEasing.ok) expect(invalidEasing.reason).toContain('Easing scene');
+  });
+
+  it('rejects overlapping scenes and a final scene that cannot align to the measured rail end', () => {
+    const { clip, nodes } = fixture();
+    const overlapping = nodes.map((node) => node.id === 'scene-b' ? { ...node, x: 400 } : node);
+    const overlapResult = buildHorizontalSceneTransitionClip(clip, overlapping, 'rail');
+    expect(overlapResult.ok).toBe(false);
+    if (!overlapResult.ok) expect(overlapResult.reason).toContain('bertumpuk');
+
+    const mismatchedLast = nodes.map((node) => node.id === 'scene-c' ? { ...node, width: 700 } : node);
+    const alignmentResult = buildHorizontalSceneTransitionClip(clip, mismatchedLast, 'rail');
+    expect(alignmentResult.ok).toBe(false);
+    if (!alignmentResult.ok) expect(alignmentResult.reason).toContain('Scene terakhir');
   });
 
   it('requires measured rendered rail travel before evaluating a scene transition', () => {
