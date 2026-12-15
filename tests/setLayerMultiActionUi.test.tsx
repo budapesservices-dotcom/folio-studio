@@ -519,12 +519,13 @@ describe('Set Layer UI — A. Target Management', () => {
     });
 
     const before = harness.render();
-    const inheritButton = findAll(
-      before,
+    const target2Card = findByTestId(before, 'nl-set-layer-target-card-target-2');
+    const inheritButton = findOne(
+      target2Card,
       (vnode) => vnode.type === 'button'
         && vnode.props?.title === 'Inherit from Pipeline'
         && collectText(vnode).includes('Inherit Pipeline'),
-    ).at(-1);
+    );
     expect(inheritButton).toBeTruthy();
     expect(inheritButton?.props?.disabled).not.toBe(true);
 
