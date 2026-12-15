@@ -165,11 +165,11 @@ describe('Multi-object scroll choreography phase preview', () => {
     expect(findAll(rerendered.tree, (vnode) =>
       typeof vnode.props?.['data-preview-phase'] === 'string',
     ).length).toBe(8);
-    const previewContent = findByTestId(rerendered.tree, 'scroll-multi-preview');
-    expect(previewContent).not.toBeNull();
-    const rulerTicks = findAll(rerendered.tree, (vnode) =>
-      typeof vnode.props?.class === 'string' && vnode.props.class.includes('mt-scroll-preview-ruler'),
+    const previewContent = findByTestId(rerendered.tree, 'scroll-multi-preview-content');
+    expect(previewContent?.props?.style).toMatchObject({ width: '150%' });
+    const clipEndMarker = findAll(rerendered.tree, (vnode) =>
+      vnode.props?.['aria-label'] === 'Clip end at 100 percent',
     );
-    expect(rulerTicks.some((tick) => tick.props?.style && (tick.props.style as { left?: string }).left === '80%')).toBe(true);
+    expect(clipEndMarker[0]?.props?.style).toMatchObject({ left: '66.66666666666666%' });
   });
 });
