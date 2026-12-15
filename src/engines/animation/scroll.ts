@@ -22,12 +22,15 @@ export interface ScrollTriggerGeometry {
   contentSize: number;
   /** Required when triggerNodeId is set; measured in content coordinates. */
   triggerBounds?: ScrollTriggerBounds;
+  /** Rendered horizontal rail overflow in viewport CSS pixels. */
+  sceneTransitionTravelPx?: number;
 }
 
 export type ScrollTriggerStatus =
   | 'ready'
   | 'disabled'
   | 'missing-trigger'
+  | 'missing-scene-rail'
   | 'invalid-geometry'
   | 'invalid-range';
 
@@ -121,12 +124,21 @@ export function resolveScrollTriggerRange(
     triggerSize,
     geometry.viewportSize,
   );
-  const endScroll = resolveBoundaryScrollOffset(
-    config.end,
-    triggerStart,
-    triggerSize,
-    geometry.viewportSize,
-  );
+  let endScroll: number;
+  if (config.sceneTransition) {
+    const travel = geometry.sceneTransitionTravelPx;
+    if (travel === undefined || !Number.isFinite(travel) || travel <= 0) {
+      return { status: 'missing-scene-rail', startScroll, endScroll: startScroll };
+    }
+    endScroll = startScroll + travel;
+  } else {
+    endScroll = resolveBoundaryScrollOffset(
+      config.end,
+      triggerStart,
+      triggerSize,
+      geometry.viewportSize,
+    );
+  }
   if (!Number.isFinite(startScroll) || !Number.isFinite(endScroll)) {
     return { status: 'invalid-geometry', startScroll: 0, endScroll: 0 };
   }

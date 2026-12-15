@@ -196,7 +196,7 @@ export function MotionTimelineScrollControls({
     );
   };
 
-  const renderBoundary = (name: BoundaryName, title: string) => {
+  const renderBoundary = (name: BoundaryName, title: string, disabled = false) => {
     const boundary = config[name];
     const label = name === 'start' ? 'Start' : 'End';
     return (
@@ -207,6 +207,7 @@ export function MotionTimelineScrollControls({
           <select
             aria-label={`${label} trigger edge`}
             value={boundary.triggerEdge}
+            disabled={disabled}
             onChange={(event) => updateBoundary(
               name,
               { triggerEdge: event.currentTarget.value as ScrollEdge },
@@ -223,6 +224,7 @@ export function MotionTimelineScrollControls({
           <select
             aria-label={`${label} viewport edge`}
             value={boundary.viewportEdge}
+            disabled={disabled}
             onChange={(event) => updateBoundary(
               name,
               { viewportEdge: event.currentTarget.value as ScrollEdge },
@@ -241,6 +243,7 @@ export function MotionTimelineScrollControls({
             inputMode="decimal"
             aria-label={`${label} scroll offset`}
             value={offsetDrafts[name]}
+            disabled={disabled}
             onInput={(event) => handleOffsetChange(name, event.currentTarget.value)}
             onBlur={() => commitOffset(name)}
           />
@@ -376,7 +379,7 @@ export function MotionTimelineScrollControls({
           Build vertical → horizontal transition
         </button>
         <p class="mt-scroll-help">
-          Pins the root Frame viewport, then moves its child rail horizontally with the same vertical scroll progress. Requires at least two child Frame/Section scenes. Motion stays in this clip's native X keyframes.
+          Pins the root Frame viewport, measures the rendered rail overflow, then moves the rail horizontally with vertical scroll. The end boundary is calculated automatically. Requires at least two child Frame/Section scenes.
         </p>
         {sceneTransitionFeedback && (
           <p class="mt-scroll-scene-feedback" role="status">{sceneTransitionFeedback}</p>
@@ -384,7 +387,7 @@ export function MotionTimelineScrollControls({
       </div>
       <div class="mt-scroll-boundaries">
         {renderBoundary('start', 'Start when')}
-        {renderBoundary('end', 'Finish when')}
+        {renderBoundary('end', 'Finish when', Boolean(config.sceneTransition))}
       </div>
     </section>
   );

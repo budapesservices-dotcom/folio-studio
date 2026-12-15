@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createFrameNode } from '../src/core/document/factory';
 import type { AnimationClip, DesignNode } from '../src/core/document/types';
 import { evaluateScrollDrivenClipAtScroll } from '../src/engines/animation/scroll';
+import { isScrollTriggerConfig } from '../src/core/document/validation';
 import { buildHorizontalSceneTransitionClip } from '../src/engines/animation/scrollSceneTransitions';
 
 function fixture(): { clip: AnimationClip; nodes: DesignNode[] } {
@@ -34,6 +35,7 @@ describe('Scroll Scene Transition builder', () => {
     expect(result.viewportNodeId).toBe('viewport');
     expect(result.sceneCount).toBe(3);
     expect(result.travelDistancePx).toBe(1600);
+    expect(isScrollTriggerConfig(result.clip.scrollTrigger)).toBe(true);
     expect(result.clip.autoplay).toBe(false);
     expect(result.clip.loop).toBe(false);
     expect(result.clip.scrollTrigger).toMatchObject({
@@ -41,8 +43,9 @@ describe('Scroll Scene Transition builder', () => {
       axis: 'vertical',
       triggerNodeId: 'viewport',
       start: { triggerEdge: 'start', viewportEdge: 'start' },
-      end: { triggerEdge: 'end', viewportEdge: 'start', offsetPx: 1000 },
+      end: { triggerEdge: 'end', viewportEdge: 'start' },
       pin: { enabled: true, targetNodeId: 'viewport', releaseSpacing: true },
+      sceneTransition: { type: 'horizontal-rail', railNodeId: 'rail' },
     });
 
     const railTrack = result.clip.tracks.find((track) => track.targetNodeId === 'rail' && track.property === 'x');
@@ -56,9 +59,26 @@ describe('Scroll Scene Transition builder', () => {
       viewportSize: 600,
       contentSize: 4000,
       triggerBounds: { start: 100, size: 600 },
+      sceneTransitionTravelPx: 1600,
     });
     expect(middle.progress).toBeCloseTo(0.5);
     expect(middle.poses.rail?.x).toBeCloseTo(-800);
+  });
+
+  it('requires measured rendered rail travel before evaluating a scene transition', () => {
+    const { clip, nodes } = fixture();
+    const result = buildHorizontalSceneTransitionClip(clip, nodes, 'rail');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const sample = evaluateScrollDrivenClipAtScroll(result.clip, {
+      scrollOffset: 900,
+      viewportSize: 600,
+      contentSize: 4000,
+      triggerBounds: { start: 100, size: 600 },
+    });
+    expect(sample.status).toBe('missing-scene-rail');
+    expect(sample.ready).toBe(false);
+    expect(sample.progress).toBe(0);
   });
 
   it('rejects a non-root viewport and a rail without multiple child scenes', () => {
@@ -70,7 +90,7 @@ describe('Scroll Scene Transition builder', () => {
     const singleScene = fixture();
     const invalidRail = buildHorizontalSceneTransitionClip(
       singleScene.clip,
-      singleScene.nodes.filter((node) => node.id !== 'scene-c'),
+      singleScene.nodes.filter((node) => node.id !== 'scene-b' && node.id !== 'scene-c'),
       'rail',
     );
     expect(invalidRail.ok).toBe(false);

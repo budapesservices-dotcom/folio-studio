@@ -29,6 +29,12 @@ export interface ScrollPinConfig {
   releaseSpacing?: boolean;
 }
 
+export interface ScrollSceneTransitionConfig {
+  /** Child rail translated horizontally while its parent viewport is pinned. */
+  type: 'horizontal-rail';
+  railNodeId: string;
+}
+
 export interface ScrollTriggerConfig {
   enabled: boolean;
   axis: ScrollAxis;
@@ -36,4 +42,6 @@ export interface ScrollTriggerConfig {
   start: ScrollTriggerBoundary;
   end: ScrollTriggerBoundary;
   pin?: ScrollPinConfig;
+  /** Optional scene orchestration measured by the runtime in rendered CSS pixels. */
+  sceneTransition?: ScrollSceneTransitionConfig;
 }

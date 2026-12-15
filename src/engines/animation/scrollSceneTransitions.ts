@@ -93,7 +93,6 @@ export function buildHorizontalSceneTransitionClip(
   };
 
   const currentPin = clip.scrollTrigger?.pin;
-  const endOffsetPx = Math.round((travelDistancePx - viewport.height) * 100) / 100;
   const now = new Date().toISOString();
   const nextClip: AnimationClip = {
     ...clip,
@@ -105,7 +104,7 @@ export function buildHorizontalSceneTransitionClip(
       axis: 'vertical',
       triggerNodeId: viewport.id,
       start: { triggerEdge: 'start', viewportEdge: 'start' },
-      end: { triggerEdge: 'end', viewportEdge: 'start', offsetPx: endOffsetPx },
+      end: { triggerEdge: 'end', viewportEdge: 'start' },
       pin: {
         enabled: true,
         targetNodeId: viewport.id,
@@ -113,6 +112,7 @@ export function buildHorizontalSceneTransitionClip(
         zIndex: currentPin?.zIndex ?? 1000,
         releaseSpacing: true,
       },
+      sceneTransition: { type: 'horizontal-rail', railNodeId: rail.id },
     },
     updatedAt: now,
   };

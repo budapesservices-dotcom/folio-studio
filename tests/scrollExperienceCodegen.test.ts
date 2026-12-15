@@ -80,6 +80,9 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('releaseDistance/parentScaleY');
     expect(runtime).toContain('releaseDistance/pageScaleY');
     expect(runtime).toContain('page.scrollHeight||0');
+    expect(runtime).toContain('sceneBoundsByClip');
+    expect(runtime).toContain('railRect.width-rect.width');
+    expect(runtime).toContain('scene.type==="horizontal-rail"');
     expect(runtime).toContain('scroll-section');
   });
 

@@ -89,7 +89,7 @@ export {
   isCustomEasingPresetList,
   isSafeAnimationColorValue,
 } from './validation/animation';
-export { isScrollPinConfig, isScrollTriggerConfig } from './validation/scroll';
+export { isScrollPinConfig, isScrollSceneTransitionConfig, isScrollTriggerConfig } from './validation/scroll';
 export { isAnimationStateMachine, isAnimationStateMachineList } from './validation/stateMachine';
 export { validateComponentGraphAcyclic } from './validation/crossChecks';
 

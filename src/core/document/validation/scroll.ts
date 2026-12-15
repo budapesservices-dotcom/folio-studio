@@ -2,12 +2,54 @@ import type {
   AnimationClip,
   DesignNode,
   ScrollPinConfig,
+  ScrollSceneTransitionConfig,
   ScrollTriggerConfig,
 } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
 const SCROLL_AXES = new Set(['vertical', 'horizontal']);
 const SCROLL_EDGES = new Set(['start', 'center', 'end']);
+
+export function validateScrollSceneTransitionTargets(
+  clips: readonly AnimationClip[],
+  nodes: readonly DesignNode[],
+  ownerLabel: string,
+): string | null {
+  for (const clip of clips) {
+    const transition = clip.scrollTrigger?.sceneTransition;
+    if (!transition) continue;
+    const viewport = nodes.find((node) => node.id === clip.scrollTrigger?.triggerNodeId);
+    const rail = nodes.find((node) => node.id === transition.railNodeId);
+    const validViewport =
+      viewport?.type === 'frame' &&
+      viewport.parentId == null &&
+      viewport.onCanvas !== false &&
+      viewport.visible;
+    const validRail =
+      rail &&
+      (rail.type === 'frame' || rail.type === 'group') &&
+      rail.parentId === viewport?.id &&
+      rail.onCanvas !== false &&
+      rail.visible;
+    const scenes = nodes.filter((node) =>
+      node.parentId === rail?.id &&
+      node.type === 'frame' &&
+      node.onCanvas !== false &&
+      node.visible,
+    );
+    if (
+      clip.scrollTrigger?.axis !== 'vertical' ||
+      !validViewport ||
+      !clip.scrollTrigger.pin?.enabled ||
+      clip.scrollTrigger.pin.targetNodeId !== viewport?.id ||
+      !validRail ||
+      scenes.length < 2
+    ) {
+      return `Animation clip "${clip.name}" horizontal scene rail must be a direct child of its pinned root Frame/Section viewport and contain at least two child Frames ${ownerLabel}.`;
+    }
+  }
+  return null;
+}
 
 export function validateScrollPinTargets(
   clips: readonly AnimationClip[],
@@ -22,7 +64,7 @@ export function validateScrollPinTargets(
       return `Animation clip "${clip.name}" pin target must be a root Frame/Section ${ownerLabel}.`;
     }
   }
-  return null;
+  return validateScrollSceneTransitionTargets(clips, nodes, ownerLabel);
 }
 
 export function isScrollPinConfig(value: unknown): value is ScrollPinConfig {
@@ -50,6 +92,16 @@ function isScrollTriggerBoundary(value: unknown): boolean {
   );
 }
 
+export function isScrollSceneTransitionConfig(value: unknown): value is ScrollSceneTransitionConfig {
+  return (
+    isRecord(value) &&
+    value.type === 'horizontal-rail' &&
+    isString(value.railNodeId) &&
+    value.railNodeId.trim().length > 0 &&
+    value.railNodeId.length <= 128
+  );
+}
+
 /** Validates persisted, browser-independent scroll-driver settings. */
 export function isScrollTriggerConfig(value: unknown): value is ScrollTriggerConfig {
   return (
@@ -63,6 +115,13 @@ export function isScrollTriggerConfig(value: unknown): value is ScrollTriggerCon
     (value.pin === undefined || isScrollPinConfig(value.pin)) &&
     (!isRecord(value.pin) ||
       value.pin.enabled !== true ||
-      (value.axis === 'vertical' && isString(value.triggerNodeId) && value.triggerNodeId.length > 0))
+      (value.axis === 'vertical' && isString(value.triggerNodeId) && value.triggerNodeId.length > 0)) &&
+    (value.sceneTransition === undefined || isScrollSceneTransitionConfig(value.sceneTransition)) &&
+    (!isRecord(value.sceneTransition) ||
+      (value.axis === 'vertical' &&
+        isString(value.triggerNodeId) &&
+        isRecord(value.pin) &&
+        value.pin.enabled === true &&
+        value.pin.targetNodeId === value.triggerNodeId))
   );
 }
