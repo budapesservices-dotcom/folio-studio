@@ -92,11 +92,33 @@ export function renderSetLayerActionFields(ctx: NodeLogicFieldContext): JSX.Elem
     }
     commitMultiConfig({
       ...editorConfig,
-      targets: editorConfig.targets.map((group) =>
-        group.id === groupId
-          ? { ...group, target: { ...group.target, ...patch } }
-          : group,
-      ),
+      targets: editorConfig.targets.map((group) => {
+        if (group.id !== groupId) return group;
+
+        if (patch.targetMode === 'pipeline') {
+          return {
+            ...group,
+            target: {
+              targetMode: 'pipeline',
+              targetNodeId: '',
+              pipelineChildId: '',
+            },
+          };
+        }
+
+        if (patch.targetMode === 'override') {
+          return {
+            ...group,
+            target: {
+              targetMode: 'override',
+              targetNodeId: group.target.targetMode === 'override' ? group.target.targetNodeId : '',
+              pipelineChildId: '',
+            },
+          };
+        }
+
+        return { ...group, target: { ...group.target, ...patch } };
+      }),
     });
   };
 
