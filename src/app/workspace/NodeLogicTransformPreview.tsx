@@ -317,12 +317,6 @@ export function NodeLogicTransformPreview({
 
   const resetViewport = () => commitViewport(DEFAULT_TRANSFORM_PREVIEW_VIEWPORT);
 
-  const getRootPoint = (event: { clientX: number; clientY: number }) => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    return getSvgDocumentPoint(svg, event.clientX, event.clientY, document.width, document.height);
-  };
-
   const handleWheel = (event: WheelEvent) => {
     const svg = svgRef.current;
     if (!svg) return;
