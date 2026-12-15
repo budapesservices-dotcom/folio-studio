@@ -48,8 +48,8 @@ export interface BoneInspectorSectionProps {
   onBindNode: (nodeId: string) => void;
   onRebindNode: (nodeId: string, nextBoneId: string) => void;
   onUnbindNode: (nodeId: string) => void;
-  onUpdatePathSkinWeights: (pathNodeId: string, pointWeights: readonly BonePathPointWeights[]) => void;
-  onUnbindPathSkin: (pathNodeId: string) => void;
+  onUpdatePathSkinWeights?: (pathNodeId: string, pointWeights: readonly BonePathPointWeights[]) => void;
+  onUnbindPathSkin?: (pathNodeId: string) => void;
   onCommitEdit?: () => void;
   onSwitchToLayerInspector?: () => void;
 }
@@ -769,14 +769,16 @@ export function BoneInspectorSection({
         )}
       </div>
 
-      <PathSkinWeightsEditor
-        rig={rig}
-        pathNodes={pathNodes}
-        selectedNodeId={selectedLayerNode?.type === 'path' ? selectedLayerNode.id : null}
-        activeBoneId={bone.id}
-        onUpdateWeights={onUpdatePathSkinWeights}
-        onUnbindPath={onUnbindPathSkin}
-      />
+      {onUpdatePathSkinWeights && onUnbindPathSkin && (
+        <PathSkinWeightsEditor
+          rig={rig}
+          pathNodes={pathNodes}
+          selectedNodeId={selectedLayerNode?.type === 'path' ? selectedLayerNode.id : null}
+          activeBoneId={bone.id}
+          onUpdateWeights={onUpdatePathSkinWeights}
+          onUnbindPath={onUnbindPathSkin}
+        />
+      )}
     </div>
   );
 }
