@@ -36,7 +36,7 @@ vi.mock('preact/hooks', () => hookMocks);
 
 import { NodeLogicNodeFields } from '../src/app/workspace/NodeLogicNodeFields';
 import { NumericTextInput } from '../src/app/workspace/NumericTextInput';
-import { createRectNode } from '../src/core/document/factory';
+import { createFrameNode, createRectNode } from '../src/core/document/factory';
 import type { DesignNode, LogicGraph, LogicNode, RectNode } from '../src/core/document/types';
 import {
   createLogicGraph,
@@ -487,7 +487,7 @@ describe('Set Layer UI — A. Target Management', () => {
   });
 
   it('lets a sibling target enter Inherit Pipeline even while the parent origin is already selected', () => {
-    const parentBox = makeRect('box-parent', 'Card Shell');
+    const parentBox = { ...createFrameNode(0, 0, 240, 160, { name: 'Card Shell' }), id: 'box-parent' };
     const childA: RectNode = { ...makeRect('child-a', 'Badge'), parentId: 'box-parent' };
     const childB: RectNode = { ...makeRect('child-b', 'Icon'), parentId: 'box-parent' };
     const clickEvent = createLogicNode({
