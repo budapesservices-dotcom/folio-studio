@@ -35,7 +35,7 @@ vi.mock('preact/hooks', () => hookMocks);
 
 import { MotionTimelineScrollControls } from '../src/app/workspace/MotionTimelineScrollControls';
 import { createRectNode } from '../src/core/document/factory';
-import type { DesignNode } from '../src/core/document/types';
+import type { AnimationClip, DesignNode } from '../src/core/document/types';
 
 interface VNodeLike {
   type?: unknown;
@@ -78,6 +78,18 @@ function findByTestId(node: unknown, testId: string): VNodeLike | null {
   return findAll(node, (vnode) => vnode.props?.['data-testid'] === testId)[0] ?? null;
 }
 
+const activeClipFixture: AnimationClip = {
+  id: 'scroll-preview-clip',
+  name: 'Scroll preview',
+  pageId: 'page-preview',
+  durationMs: 1000,
+  loop: false,
+  autoplay: false,
+  tracks: [],
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
 function renderControls(
   nodes: readonly DesignNode[],
   selectedNodeIds: readonly string[],
@@ -85,7 +97,7 @@ function renderControls(
 ): { tree: unknown; onUpdateClip: typeof onUpdateClip } {
   hookState.beginRender();
   const tree = expandVNode(MotionTimelineScrollControls({
-    activeClip: null,
+    activeClip: activeClipFixture,
     nodes,
     selectedNodeIds,
     onUpdateClip,
