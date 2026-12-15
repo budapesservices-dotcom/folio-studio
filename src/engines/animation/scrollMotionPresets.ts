@@ -1,9 +1,11 @@
 import type {
   AnimationClip,
+  AnimationEasing,
   AnimationTrack,
   DesignNode,
   ScrollTriggerConfig,
 } from '../../core/document/types';
+import { isAnimationEasing } from '../../core/document/validation/animation';
 import { createMotionId } from './evaluator/math';
 
 export type ScrollMotionPreset = 'parallax' | 'move-hold-zoom';
@@ -169,6 +171,18 @@ export function buildScrollMotionPreset(
 }
 
 
+export interface MultiObjectScrollChoreographyObjectOptions {
+  /** Absolute start delay for this object, overriding selection-order stagger. */
+  delayPercent?: number;
+  moveDurationPercent?: number;
+  holdDurationPercent?: number;
+  zoomDurationPercent?: number;
+  fadeDurationPercent?: number;
+  moveEasing?: AnimationEasing;
+  zoomEasing?: AnimationEasing;
+  fadeEasing?: AnimationEasing;
+}
+
 export interface MultiObjectScrollChoreographyOptions {
   direction: ScrollMotionDirection;
   distancePx: number;
@@ -184,6 +198,8 @@ export interface MultiObjectScrollChoreographyOptions {
   fadeDurationPercent: number;
   finalScale: number;
   finalOpacity: number;
+  /** Optional per-object overrides. Missing values inherit the global defaults. */
+  perObject?: Readonly<Record<string, MultiObjectScrollChoreographyObjectOptions>>;
 }
 
 export type MultiObjectScrollChoreographyResult =
@@ -200,13 +216,18 @@ export type MultiObjectScrollChoreographyResult =
     };
 
 function uniqueKeyframes(
-  frames: Array<{ timeMs: number; value: number }>,
-): Array<{ timeMs: number; value: number }> {
-  const byTime = new Map<number, number>();
-  for (const frame of frames) byTime.set(frame.timeMs, round2(frame.value));
+  frames: Array<{ timeMs: number; value: number; easing?: AnimationEasing }>,
+): Array<{ timeMs: number; value: number; easing: AnimationEasing }> {
+  const byTime = new Map<number, { value: number; easing: AnimationEasing }>();
+  for (const frame of frames) {
+    byTime.set(frame.timeMs, {
+      value: round2(frame.value),
+      easing: frame.easing ?? 'linear',
+    });
+  }
   return [...byTime.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([timeMs, value]) => ({ timeMs, value }));
+    .map(([timeMs, frame]) => ({ timeMs, ...frame }));
 }
 
 /**
@@ -314,18 +335,70 @@ export function buildMultiObjectScrollChoreography(
     }
   }
 
-  const totalPhasePercent =
-    options.moveDurationPercent +
-    options.holdDurationPercent +
-    options.zoomDurationPercent +
-    options.fadeDurationPercent;
-  const lastEndPercent = totalPhasePercent + options.staggerPercent * (targets.length - 1);
-  if (lastEndPercent > 100) {
-    return {
-      ok: false,
-      reason: `Total fase dan stagger mencapai ${round2(lastEndPercent)}%. Kurangi durasi fase atau jarak stagger agar maksimal 100%.`,
+  const schedules = targets.map((target, index) => {
+    const override = options.perObject?.[target.id] ?? {};
+    const schedule = {
+      delayPercent: override.delayPercent ?? index * options.staggerPercent,
+      moveDurationPercent: override.moveDurationPercent ?? options.moveDurationPercent,
+      holdDurationPercent: override.holdDurationPercent ?? options.holdDurationPercent,
+      zoomDurationPercent: override.zoomDurationPercent ?? options.zoomDurationPercent,
+      fadeDurationPercent: override.fadeDurationPercent ?? options.fadeDurationPercent,
+      moveEasing: override.moveEasing ?? 'linear',
+      zoomEasing: override.zoomEasing ?? 'linear',
+      fadeEasing: override.fadeEasing ?? 'linear',
     };
+    const timingValues = [
+      schedule.delayPercent,
+      schedule.moveDurationPercent,
+      schedule.holdDurationPercent,
+      schedule.zoomDurationPercent,
+      schedule.fadeDurationPercent,
+    ];
+    if (!timingValues.every(Number.isFinite)) {
+      return { ok: false as const, reason: `Timing objek "${target.name}" harus berisi angka yang valid.` };
+    }
+    if (schedule.delayPercent < 0 || schedule.delayPercent > 100) {
+      return { ok: false as const, reason: `Delay objek "${target.name}" harus berada di antara 0% dan 100%.` };
+    }
+    if (schedule.moveDurationPercent < 5 || schedule.moveDurationPercent > 70) {
+      return { ok: false as const, reason: `Durasi Move objek "${target.name}" harus berada di antara 5% dan 70%.` };
+    }
+    if (schedule.holdDurationPercent < 0 || schedule.holdDurationPercent > 50) {
+      return { ok: false as const, reason: `Durasi Hold objek "${target.name}" harus berada di antara 0% dan 50%.` };
+    }
+    if (schedule.zoomDurationPercent < 1 || schedule.zoomDurationPercent > 60) {
+      return { ok: false as const, reason: `Durasi Zoom objek "${target.name}" harus berada di antara 1% dan 60%.` };
+    }
+    if (schedule.fadeDurationPercent < 1 || schedule.fadeDurationPercent > 60) {
+      return { ok: false as const, reason: `Durasi Fade objek "${target.name}" harus berada di antara 1% dan 60%.` };
+    }
+    if (
+      !isAnimationEasing(schedule.moveEasing) ||
+      !isAnimationEasing(schedule.zoomEasing) ||
+      !isAnimationEasing(schedule.fadeEasing)
+    ) {
+      return { ok: false as const, reason: `Easing objek "${target.name}" tidak valid.` };
+    }
+    const endPercent =
+      schedule.delayPercent +
+      schedule.moveDurationPercent +
+      schedule.holdDurationPercent +
+      schedule.zoomDurationPercent +
+      schedule.fadeDurationPercent;
+    if (endPercent > 100) {
+      return {
+        ok: false as const,
+        reason: `Jadwal objek "${target.name}" berakhir di ${round2(endPercent)}%. Kurangi delay atau durasi fase agar maksimal 100%.`,
+      };
+    }
+    return { ok: true as const, target, ...schedule, endPercent };
+  });
+  const invalidSchedule = schedules.find((schedule) => !schedule.ok);
+  if (invalidSchedule && !invalidSchedule.ok) {
+    return { ok: false, reason: invalidSchedule.reason };
   }
+  const validSchedules = schedules.filter((schedule) => schedule.ok);
+  const lastEndPercent = round2(Math.max(0, ...validSchedules.map((schedule) => schedule.endPercent)));
 
   const horizontal = options.direction === 'left' || options.direction === 'right';
   const movementProperty: AnimationTrack['property'] = horizontal ? 'x' : 'y';
@@ -344,19 +417,17 @@ export function buildMultiObjectScrollChoreography(
   }
 
   const tracks: AnimationTrack[] = [];
-  for (let index = 0; index < targets.length; index += 1) {
-    const target = targets[index];
-    const offsetPercent = index * options.staggerPercent;
-    const moveStartPercent = offsetPercent;
-    const moveEndPercent = moveStartPercent + options.moveDurationPercent;
-    const zoomStartPercent = moveEndPercent + options.holdDurationPercent;
-    const zoomEndPercent = zoomStartPercent + options.zoomDurationPercent;
+  for (const schedule of validSchedules) {
+    const target = schedule.target;
+    const moveStartPercent = schedule.delayPercent;
+    const moveEndPercent = moveStartPercent + schedule.moveDurationPercent;
+    const zoomStartPercent = moveEndPercent + schedule.holdDurationPercent;
+    const zoomEndPercent = zoomStartPercent + schedule.zoomDurationPercent;
     const fadeStartPercent = zoomEndPercent;
-    const fadeEndPercent = fadeStartPercent + options.fadeDurationPercent;
+    const fadeEndPercent = fadeStartPercent + schedule.fadeDurationPercent;
     const at = (percent: number) => Math.max(0, Math.min(clip.durationMs, Math.round(clip.durationMs * percent / 100)));
     const xOrY = horizontal ? target.x : target.y;
     const destination = round2(xOrY + sign * options.distancePx);
-    const endTime = at(fadeEndPercent);
     const moveTrack: AnimationTrack = {
       id: createMotionId('track'),
       targetNodeId: target.id,
@@ -364,10 +435,10 @@ export function buildMultiObjectScrollChoreography(
       keyframes: uniqueKeyframes([
         { timeMs: 0, value: xOrY },
         { timeMs: at(moveStartPercent), value: xOrY },
-        { timeMs: at(moveEndPercent), value: destination },
-        { timeMs: endTime, value: destination },
+        { timeMs: at(moveEndPercent), value: destination, easing: schedule.moveEasing },
+        { timeMs: at(fadeEndPercent), value: destination },
         { timeMs: clip.durationMs, value: destination },
-      ]).map((frame) => ({ id: createMotionId('kf'), ...frame, easing: 'linear' })),
+      ]).map((frame) => ({ id: createMotionId('kf'), ...frame })),
     };
     const scaleTrack: AnimationTrack = {
       id: createMotionId('track'),
@@ -376,9 +447,9 @@ export function buildMultiObjectScrollChoreography(
       keyframes: uniqueKeyframes([
         { timeMs: 0, value: 1 },
         { timeMs: at(zoomStartPercent), value: 1 },
-        { timeMs: at(zoomEndPercent), value: options.finalScale },
+        { timeMs: at(zoomEndPercent), value: options.finalScale, easing: schedule.zoomEasing },
         { timeMs: clip.durationMs, value: options.finalScale },
-      ]).map((frame) => ({ id: createMotionId('kf'), ...frame, easing: 'linear' })),
+      ]).map((frame) => ({ id: createMotionId('kf'), ...frame })),
     };
     const opacityTrack: AnimationTrack = {
       id: createMotionId('track'),
@@ -387,9 +458,9 @@ export function buildMultiObjectScrollChoreography(
       keyframes: uniqueKeyframes([
         { timeMs: 0, value: target.opacity },
         { timeMs: at(fadeStartPercent), value: target.opacity },
-        { timeMs: at(fadeEndPercent), value: options.finalOpacity },
+        { timeMs: at(fadeEndPercent), value: options.finalOpacity, easing: schedule.fadeEasing },
         { timeMs: clip.durationMs, value: options.finalOpacity },
-      ]).map((frame) => ({ id: createMotionId('kf'), ...frame, easing: 'linear' })),
+      ]).map((frame) => ({ id: createMotionId('kf'), ...frame })),
     };
     tracks.push(moveTrack, scaleTrack, opacityTrack);
   }
