@@ -752,7 +752,7 @@ export function MotionTimelineScrollControls({
           </div>
           {multiScrollPreview.valid && multiScrollPreview.rows.length > 0 ? (
             <div class="mt-scroll-preview-scroll">
-              <div class="mt-scroll-preview-content" style={{ width: `${multiScrollPreview.scaleEnd}%` }}>
+              <div class="mt-scroll-preview-content" data-testid="scroll-multi-preview-content" style={{ width: `${multiScrollPreview.scaleEnd}%` }}>
                 <div class="mt-scroll-preview-ruler-row">
                   <span class="mt-scroll-preview-object-label">Object / order</span>
                   <div class="mt-scroll-preview-ruler">
@@ -773,7 +773,11 @@ export function MotionTimelineScrollControls({
                       <strong>{row.index + 1}.</strong> {row.name}
                     </span>
                     <div class="mt-scroll-preview-track">
-                      <span class="mt-scroll-preview-clip-end" aria-hidden="true" />
+                      <span
+                        class="mt-scroll-preview-clip-end"
+                        style={{ left: `${100 / multiScrollPreview.scaleEnd * 100}%` }}
+                        aria-label="Clip end at 100 percent"
+                      />
                       {row.phases.map((phase) => phase.duration > 0 ? (
                         <span
                           key={phase.name}
