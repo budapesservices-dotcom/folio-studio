@@ -115,6 +115,22 @@ function invokeInput(vnode: VNodeLike | null, value: string): void {
   });
 }
 
+function invokeChange(vnode: VNodeLike | null, value: string): void {
+  expect(vnode).not.toBeNull();
+  const handler = vnode?.props?.onChange ?? vnode?.props?.onchange;
+  expect(typeof handler).toBe('function');
+  (handler as (event: { currentTarget: { value: string } }) => void)({
+    currentTarget: { value },
+  });
+}
+
+function invokeClick(vnode: VNodeLike | null): void {
+  expect(vnode).not.toBeNull();
+  const handler = vnode?.props?.onClick ?? vnode?.props?.onclick;
+  expect(typeof handler).toBe('function');
+  (handler as () => void)();
+}
+
 function fixture(): { nodes: DesignNode[]; ids: string[] } {
   const first = {
     ...createRectNode(0),
@@ -150,6 +166,40 @@ describe('Multi-object scroll choreography phase preview', () => {
       'move', 'hold', 'zoom', 'fade',
     ]);
     expect(phases[4].props?.style).toMatchObject({ left: '6%' });
+  });
+
+  it('edits an individual object timeline and writes phase-specific easing to native tracks', () => {
+    const { nodes, ids } = fixture();
+    const onUpdateClip = vi.fn();
+    const initial = renderControls(nodes, ids, onUpdateClip);
+    invokeInput(findByTestId(initial.tree, `scroll-multi-object-${ids[0]}-delay`), '3');
+    invokeInput(findByTestId(initial.tree, `scroll-multi-object-${ids[0]}-move`), '10');
+    invokeInput(findByTestId(initial.tree, `scroll-multi-object-${ids[0]}-hold`), '5');
+    invokeInput(findByTestId(initial.tree, `scroll-multi-object-${ids[0]}-zoom`), '15');
+    invokeInput(findByTestId(initial.tree, `scroll-multi-object-${ids[0]}-fade`), '20');
+    invokeChange(findByTestId(initial.tree, `scroll-multi-object-${ids[0]}-moveEasing`), 'ease-out');
+    invokeChange(findByTestId(initial.tree, `scroll-multi-object-${ids[0]}-zoomEasing`), 'spring-gentle');
+    invokeChange(findByTestId(initial.tree, `scroll-multi-object-${ids[0]}-fadeEasing`), 'bounce-out');
+
+    const edited = renderControls(nodes, ids, onUpdateClip);
+    const firstRowPhases = findAll(edited.tree, (vnode) =>
+      typeof vnode.props?.['data-preview-phase'] === 'string',
+    ).slice(0, 4);
+    expect(firstRowPhases[0].props?.style).toMatchObject({ left: '3%', width: '10%' });
+    expect(firstRowPhases[2].props?.style).toMatchObject({ left: '18%', width: '15%' });
+    expect(firstRowPhases[0].props?.['data-preview-easing']).toBe('ease-out');
+    expect(firstRowPhases[2].props?.['data-preview-easing']).toBe('spring-gentle');
+    expect(firstRowPhases[3].props?.['data-preview-easing']).toBe('bounce-out');
+    expect(onUpdateClip).not.toHaveBeenCalled();
+
+    invokeClick(findByTestId(edited.tree, 'scroll-multi-build'));
+    expect(onUpdateClip).toHaveBeenCalledTimes(1);
+    const createdClip = onUpdateClip.mock.calls[0][0] as AnimationClip;
+    const trackFor = (nodeId: string, property: string) =>
+      createdClip.tracks.find((track) => track.targetNodeId === nodeId && track.property === property);
+    expect(trackFor(ids[0], 'y')?.keyframes.find((frame) => frame.timeMs === 130)?.easing).toBe('ease-out');
+    expect(trackFor(ids[0], 'scale')?.keyframes.find((frame) => frame.timeMs === 330)?.easing).toBe('spring-gentle');
+    expect(trackFor(ids[0], 'opacity')?.keyframes.find((frame) => frame.timeMs === 530)?.easing).toBe('bounce-out');
   });
 
   it('updates the stagger visualization immediately without creating native tracks', () => {
