@@ -98,8 +98,8 @@ export interface MotionTimelineHeaderProps {
   onToggleLoop: () => void;
   onDurationChange: (rawValue: string) => void;
   onTogglePathStudio: () => void;
-  scrollSettingsOpen: boolean;
-  onToggleScrollSettings: () => void;
+  scrollSettingsOpen?: boolean;
+  onToggleScrollSettings?: () => void;
   onKeyframePathMorph?: () => void;
   onImportMorphFromComponentById?: (componentId: string) => void;
   onKeyframeSelected: () => void;
@@ -201,7 +201,7 @@ export interface MotionTimelineViewProps {
   ruler: MotionTimelineRulerProps;
   trackLanes: MotionTimelineTrackLanesProps;
   inspector: MotionTimelineInspectorProps;
-  scrollControls: {
+  scrollControls?: {
     open: boolean;
     activeClip: AnimationClip | null;
     nodes: readonly DesignNode[];
@@ -441,11 +441,11 @@ export function MotionTimelineView({
             type="button"
             class={`mt-btn mt-scroll-trigger-btn${header.scrollSettingsOpen || header.activeClip?.scrollTrigger?.enabled ? ' active' : ''}`}
             disabled={!header.activeClip}
-            aria-expanded={header.scrollSettingsOpen}
+            aria-expanded={Boolean(header.scrollSettingsOpen)}
             aria-pressed={Boolean(header.activeClip?.scrollTrigger?.enabled)}
             data-testid="timeline-scroll-trigger-btn"
             title="Connect this Motion clip to page scrolling"
-            onClick={header.onToggleScrollSettings}
+            onClick={() => header.onToggleScrollSettings?.()}
           >
             Scroll Link
           </button>
@@ -610,7 +610,7 @@ export function MotionTimelineView({
         </div>
       </header>
 
-      {scrollControls.open && (
+      {scrollControls?.open && (
         <MotionTimelineScrollControls
           activeClip={scrollControls.activeClip}
           nodes={scrollControls.nodes}
