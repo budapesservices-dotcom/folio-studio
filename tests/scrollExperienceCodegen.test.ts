@@ -107,6 +107,10 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('pin.scope==="element"?"element":"section"');
     expect(runtime).toContain('pinScope==="element"||target.parentElement===page');
     expect(runtime).toContain('releaseOffset=pinScope==="element"||releaseSpacing');
+    expect(runtime).toContain('originalParent.insertBefore(state.el,state.originalNextSibling');
+    expect(runtime).toContain('document.body.appendChild(el)');
+    expect(runtime).toContain('preservePinInheritedStyles(state)');
+
     expect(runtime).toContain('data-folio-pin-scope');
     expect(runtime).toContain('if(releaseSpacing){');
   });
