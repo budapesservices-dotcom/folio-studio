@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import type {
   BoneJointType,
+  BonePathPointWeights,
   BonePose,
   DocumentRigPoseInput,
   FolioDocument,
@@ -11,6 +12,7 @@ import {
   addBoneToHierarchy,
   addBoneToRigFromDrag,
   bindNodeToBone,
+  bindPathPointsToRig,
   buildDefaultJointConfig,
   createRigFromDrag,
   deleteBoneSafely,
@@ -19,6 +21,7 @@ import {
   reparentBonePreserveRestPose,
   unbindAllNodesFromBone,
   unbindNodeFromRig,
+  unbindPathFromRig,
   updateBoneProperties,
   updateRigRootAnchor,
   validateRigHierarchy,
@@ -557,6 +560,57 @@ export function useRigEditorController({
     [activeScope, getScopeContext, onNotice],
   );
 
+  const updatePathSkinWeights = useCallback(
+    (
+      rigId: string,
+      nodeId: string,
+      pointWeights: readonly BonePathPointWeights[],
+      scope: EditorTarget = activeScope,
+    ) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      const node = ctx.document.nodes.find((entry) => entry.id === nodeId);
+      if (!rig || !node || node.type !== 'path') {
+        onNotice('Path Skin Weights requires a valid PathNode and active rig.');
+        return;
+      }
+
+      const conflictingRig = ctx.rigs.find((candidate) =>
+        candidate.id !== rigId && (
+          candidate.bindings.some((binding) => binding.targetNodeId === nodeId)
+          || candidate.pathSkinBindings?.some((binding) => binding.targetNodeId === nodeId)
+        ),
+      );
+      if (conflictingRig) {
+        onNotice(`"${node.name}" is already owned by another rig ("${conflictingRig.name}").`);
+        return;
+      }
+
+      const result = bindPathPointsToRig(rig, node, [...pointWeights]);
+      if (!result.ok) {
+        if (result.reason) onNotice(result.reason);
+        return;
+      }
+      ctx.client.updateRig(result.rig, `Update Path Skin Weights for "${node.name}"`);
+    },
+    [activeScope, getScopeContext, onNotice],
+  );
+
+  const unbindPathSkin = useCallback(
+    (rigId: string, nodeId: string, scope: EditorTarget = activeScope) => {
+      const ctx = getScopeContext(scope);
+      const rig = ctx.rigs.find((entry) => entry.id === rigId);
+      if (!rig) return;
+      const result = unbindPathFromRig(rig, nodeId);
+      if (!result.removed) {
+        onNotice('This PathNode has no skin binding in the active rig.');
+        return;
+      }
+      ctx.client.updateRig(result.rig, `Unbind Path Skin "${nodeId}"`);
+    },
+    [activeScope, getScopeContext, onNotice],
+  );
+
   const bindNodeToSelectedBone = useCallback(
     (nodeId: string, scope: EditorTarget = activeScope) => {
       const ctx = getScopeContext(scope);
@@ -972,6 +1026,8 @@ export function useRigEditorController({
     toggleRootAnchorPinned,
     bindNode,
     bindNodeToSelectedBone,
+    updatePathSkinWeights,
+    unbindPathSkin,
     unbindNode,
     unbindNodeOrBone,
     updateLiveBonePose,
