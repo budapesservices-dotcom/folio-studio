@@ -1,6 +1,7 @@
 
 import { describe, expect, it } from 'vitest';
-import { createInitialProject, createRectNode } from '../src/core/document/factory';
+import { createInitialProject, createRectNode, createTriangleNode } from '../src/core/document/factory';
+import { createMorphPresetSnapshot, extractMorphSnapshotFromNode } from '../src/core/document/pathMorph';
 import { getActivePage } from '../src/core/document/project';
 import type { AnimationClip, RectNode, ScrollTriggerConfig } from '../src/core/document/types';
 import {
@@ -72,17 +73,25 @@ describe('Scroll Experience Engine codegen', () => {
 
   it('forwards scroll progress to Shape Morph without starting its ambient clock', () => {
     const { project, page } = fixture();
+    const path = createTriangleNode(0, 0, 100, 100);
+    path.id = 'scroll-target';
+    const from = extractMorphSnapshotFromNode(path);
+    expect(from).toBeTruthy();
     project.animations = [{
       ...makeScrollClip('scroll-target'),
       tracks: [{
         id: 'morph-track',
         targetNodeId: 'scroll-target',
         property: 'pathMorph',
-        keyframes: [],
+        keyframes: [
+          { id: 'morph-kf-0', timeMs: 0, value: createMorphPresetSnapshot('star', 100, 100), easing: 'linear' },
+          { id: 'morph-kf-1', timeMs: 1000, value: from!, easing: 'linear' },
+        ],
       }],
     }];
     const morph = buildLivePreviewMorphScript(project, page);
     expect(morph).toContain('folio-scroll-progress');
+    expect(morph).toContain('st.elapsed=detail.timeMs');
   });
 
   it('embeds the scroll driver in a complete Live Preview document', () => {

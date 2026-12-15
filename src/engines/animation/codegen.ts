@@ -2148,12 +2148,8 @@ export function buildLivePreviewScrollScript(
     '    applyScrollProgress();',
     '    window.addEventListener("scroll",schedule,{passive:true});',
     '    window.addEventListener("resize",function(){measureBounds();schedule();},{passive:true});',
-    '    if(typeof ResizeObserver!=="undefined"){',
-    '      var observer=new ResizeObserver(function(){measureBounds();schedule();});',
-    '      observer.observe(root);',
-    '    }',
     '  }',
     '  if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",start,{once:true});}else{start();}',
     '})();',
-  ].join('\\n');
+  ].join('\n');
 }
