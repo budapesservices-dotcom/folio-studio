@@ -126,7 +126,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
 
       await browser.evaluate('window.scrollTo(0, 1600)');
       await delay(100);
-      const released = await browser.evaluate(`() => {
+      const released = await browser.evaluate(`(() => {
         const section = document.querySelector('[data-folio-id="scroll-section"]');
         return {
           position: getComputedStyle(section).position,
@@ -134,7 +134,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
           pinState: section.getAttribute('data-folio-pin-state'),
           pageMinHeight: getComputedStyle(document.querySelector('main[data-folio-page]')).minHeight,
         };
-      }`);
+      })()`);
       expect(released.position).toBe('absolute');
       expect(Number.parseFloat(released.top)).toBeCloseTo(1400, 0);
       expect(released.pinState).toBe('released');
@@ -142,19 +142,19 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
 
       await browser.evaluate('window.scrollTo(0, 1000)');
       await delay(100);
-      const reversePinned = await browser.evaluate(`() => {
+      const reversePinned = await browser.evaluate(`(() => {
         const section = document.querySelector('[data-folio-id="scroll-section"]');
         return { position: getComputedStyle(section).position, top: section.getBoundingClientRect().top };
-      }`);
+      })()`);
       expect(reversePinned.position).toBe('fixed');
       expect(reversePinned.top).toBeCloseTo(0, 0);
 
       await browser.evaluate('window.scrollTo(0, 700)');
       await delay(100);
-      const before = await browser.evaluate(`() => {
+      const before = await browser.evaluate(`(() => {
         const section = document.querySelector('[data-folio-id="scroll-section"]');
         return { position: getComputedStyle(section).position, top: getComputedStyle(section).top, pinState: section.getAttribute('data-folio-pin-state') };
-      }`);
+      })()`);
       expect(before.position).toBe('absolute');
       expect(Number.parseFloat(before.top)).toBeCloseTo(800, 0);
       expect(before.pinState).toBe('before');
