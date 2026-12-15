@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { NumericTextInput } from './NumericTextInput';
 import type {
   BoneJointLimits,
   BoneJointType,
@@ -181,23 +182,19 @@ export function BoneInspectorSection({
           {bone.parentBoneId && (
             <label class="bone-field">
               <span>Attach Ratio</span>
-              <input
-                type="number"
+              <NumericTextInput
+                ariaLabel="Bone attach ratio"
                 min={0}
                 max={1}
                 step={0.05}
                 value={bone.attachRatio ?? 1}
-                onInput={(event) => {
-                  const v = Number(event.currentTarget.value);
-                  if (Number.isFinite(v)) {
-                    onUpdateBone(
-                      { attachRatio: Math.max(0, Math.min(1, v)) },
-                      'Update bone attach ratio',
-                      `bone-attach:${bone.id}`,
-                    );
-                  }
+                onValueChange={(v) => {
+                  if (v !== null) onUpdateBone(
+                    { attachRatio: v },
+                    'Update bone attach ratio',
+                    `bone-attach:${bone.id}`,
+                  );
                 }}
-                onBlur={() => onCommitEdit?.()}
               />
             </label>
           )}
@@ -208,44 +205,32 @@ export function BoneInspectorSection({
             <div class="bone-field-grid is-three">
               <label class="bone-field">
                 <span>X</span>
-                <input
-                  type="number"
+                <NumericTextInput
+                  ariaLabel="Root anchor X"
                   value={Math.round(rig.rootAnchor.x * 10) / 10}
-                  onInput={(event) => {
-                    const v = Number(event.currentTarget.value);
-                    if (Number.isFinite(v)) {
-                      onUpdateRootAnchor({ x: v }, `root-anchor-x:${rig.id}`);
-                    }
+                  onValueChange={(v) => {
+                    if (v !== null) onUpdateRootAnchor({ x: v }, `root-anchor-x:${rig.id}`);
                   }}
-                  onBlur={() => onCommitEdit?.()}
                 />
               </label>
               <label class="bone-field">
                 <span>Y</span>
-                <input
-                  type="number"
+                <NumericTextInput
+                  ariaLabel="Root anchor Y"
                   value={Math.round(rig.rootAnchor.y * 10) / 10}
-                  onInput={(event) => {
-                    const v = Number(event.currentTarget.value);
-                    if (Number.isFinite(v)) {
-                      onUpdateRootAnchor({ y: v }, `root-anchor-y:${rig.id}`);
-                    }
+                  onValueChange={(v) => {
+                    if (v !== null) onUpdateRootAnchor({ y: v }, `root-anchor-y:${rig.id}`);
                   }}
-                  onBlur={() => onCommitEdit?.()}
                 />
               </label>
               <label class="bone-field">
                 <span>Rot°</span>
-                <input
-                  type="number"
+                <NumericTextInput
+                  ariaLabel="Root anchor rotation"
                   value={Math.round((rig.rootAnchor.rotationDeg ?? 0) * 10) / 10}
-                  onInput={(event) => {
-                    const v = Number(event.currentTarget.value);
-                    if (Number.isFinite(v)) {
-                      onUpdateRootAnchor({ rotationDeg: v }, `root-anchor-rot:${rig.id}`);
-                    }
+                  onValueChange={(v) => {
+                    if (v !== null) onUpdateRootAnchor({ rotationDeg: v }, `root-anchor-rot:${rig.id}`);
                   }}
-                  onBlur={() => onCommitEdit?.()}
                 />
               </label>
             </div>
@@ -292,24 +277,22 @@ export function BoneInspectorSection({
           <div class="bone-field-grid" data-testid="bone-limits-hinge">
             <label class="bone-field">
               <span>Min Rot°</span>
-              <input
-                type="number"
-                value={limits?.minRotationDeg ?? ''}
+              <NumericTextInput
+                ariaLabel="Minimum hinge rotation"
+                allowEmpty
+                value={limits?.minRotationDeg ?? null}
                 placeholder="-180"
-                onInput={(event) =>
-                  updateJointLimits({ minRotationDeg: parseFiniteOrUndefined(event.currentTarget.value) })
-                }
+                onValueChange={(v) => updateJointLimits({ minRotationDeg: v ?? undefined })}
               />
             </label>
             <label class="bone-field">
               <span>Max Rot°</span>
-              <input
-                type="number"
-                value={limits?.maxRotationDeg ?? ''}
+              <NumericTextInput
+                ariaLabel="Maximum hinge rotation"
+                allowEmpty
+                value={limits?.maxRotationDeg ?? null}
                 placeholder="180"
-                onInput={(event) =>
-                  updateJointLimits({ maxRotationDeg: parseFiniteOrUndefined(event.currentTarget.value) })
-                }
+                onValueChange={(v) => updateJointLimits({ maxRotationDeg: v ?? undefined })}
               />
             </label>
           </div>
@@ -320,29 +303,23 @@ export function BoneInspectorSection({
             <div class="bone-field-grid">
               <label class="bone-field">
                 <span>Axis X</span>
-                <input
-                  type="number"
+                <NumericTextInput
+                  ariaLabel="Slider axis X"
                   step={0.1}
                   value={bone.joint.sliderAxis?.x ?? 1}
-                  onInput={(event) => {
-                    const x = Number(event.currentTarget.value);
-                    if (Number.isFinite(x)) {
-                      updateSliderAxis({ x, y: bone.joint.sliderAxis?.y ?? 0 });
-                    }
+                  onValueChange={(x) => {
+                    if (x !== null) updateSliderAxis({ x, y: bone.joint.sliderAxis?.y ?? 0 });
                   }}
                 />
               </label>
               <label class="bone-field">
                 <span>Axis Y</span>
-                <input
-                  type="number"
+                <NumericTextInput
+                  ariaLabel="Slider axis Y"
                   step={0.1}
                   value={bone.joint.sliderAxis?.y ?? 0}
-                  onInput={(event) => {
-                    const y = Number(event.currentTarget.value);
-                    if (Number.isFinite(y)) {
-                      updateSliderAxis({ x: bone.joint.sliderAxis?.x ?? 1, y });
-                    }
+                  onValueChange={(y) => {
+                    if (y !== null) updateSliderAxis({ x: bone.joint.sliderAxis?.x ?? 1, y });
                   }}
                 />
               </label>
@@ -350,24 +327,22 @@ export function BoneInspectorSection({
             <div class="bone-field-grid">
               <label class="bone-field">
                 <span>Min Slide</span>
-                <input
-                  type="number"
-                  value={limits?.minTranslate ?? ''}
+                <NumericTextInput
+                  ariaLabel="Minimum slider travel"
+                  allowEmpty
+                  value={limits?.minTranslate ?? null}
                   placeholder="-80"
-                  onInput={(event) =>
-                    updateJointLimits({ minTranslate: parseFiniteOrUndefined(event.currentTarget.value) })
-                  }
+                  onValueChange={(v) => updateJointLimits({ minTranslate: v ?? undefined })}
                 />
               </label>
               <label class="bone-field">
                 <span>Max Slide</span>
-                <input
-                  type="number"
-                  value={limits?.maxTranslate ?? ''}
+                <NumericTextInput
+                  ariaLabel="Maximum slider travel"
+                  allowEmpty
+                  value={limits?.maxTranslate ?? null}
                   placeholder="80"
-                  onInput={(event) =>
-                    updateJointLimits({ maxTranslate: parseFiniteOrUndefined(event.currentTarget.value) })
-                  }
+                  onValueChange={(v) => updateJointLimits({ maxTranslate: v ?? undefined })}
                 />
               </label>
             </div>
@@ -379,70 +354,64 @@ export function BoneInspectorSection({
             <div class="bone-field-grid">
               <label class="bone-field">
                 <span>Min Rot°</span>
-                <input
-                  type="number"
-                  value={limits?.minRotationDeg ?? ''}
+                <NumericTextInput
+                  ariaLabel="Minimum free rotation"
+                  allowEmpty
+                  value={limits?.minRotationDeg ?? null}
                   placeholder="None"
-                  onInput={(event) =>
-                    updateJointLimits({ minRotationDeg: parseFiniteOrUndefined(event.currentTarget.value) })
-                  }
+                  onValueChange={(v) => updateJointLimits({ minRotationDeg: v ?? undefined })}
                 />
               </label>
               <label class="bone-field">
                 <span>Max Rot°</span>
-                <input
-                  type="number"
-                  value={limits?.maxRotationDeg ?? ''}
+                <NumericTextInput
+                  ariaLabel="Maximum free rotation"
+                  allowEmpty
+                  value={limits?.maxRotationDeg ?? null}
                   placeholder="None"
-                  onInput={(event) =>
-                    updateJointLimits({ maxRotationDeg: parseFiniteOrUndefined(event.currentTarget.value) })
-                  }
+                  onValueChange={(v) => updateJointLimits({ maxRotationDeg: v ?? undefined })}
                 />
               </label>
             </div>
             <div class="bone-field-grid">
               <label class="bone-field">
                 <span>Min X</span>
-                <input
-                  type="number"
-                  value={limits?.minTranslateX ?? ''}
+                <NumericTextInput
+                  ariaLabel="Minimum free X translation"
+                  allowEmpty
+                  value={limits?.minTranslateX ?? null}
                   placeholder="None"
-                  onInput={(event) =>
-                    updateJointLimits({ minTranslateX: parseFiniteOrUndefined(event.currentTarget.value) })
-                  }
+                  onValueChange={(v) => updateJointLimits({ minTranslateX: v ?? undefined })}
                 />
               </label>
               <label class="bone-field">
                 <span>Max X</span>
-                <input
-                  type="number"
-                  value={limits?.maxTranslateX ?? ''}
+                <NumericTextInput
+                  ariaLabel="Maximum free X translation"
+                  allowEmpty
+                  value={limits?.maxTranslateX ?? null}
                   placeholder="None"
-                  onInput={(event) =>
-                    updateJointLimits({ maxTranslateX: parseFiniteOrUndefined(event.currentTarget.value) })
-                  }
+                  onValueChange={(v) => updateJointLimits({ maxTranslateX: v ?? undefined })}
                 />
               </label>
               <label class="bone-field">
                 <span>Min Y</span>
-                <input
-                  type="number"
-                  value={limits?.minTranslateY ?? ''}
+                <NumericTextInput
+                  ariaLabel="Minimum free Y translation"
+                  allowEmpty
+                  value={limits?.minTranslateY ?? null}
                   placeholder="None"
-                  onInput={(event) =>
-                    updateJointLimits({ minTranslateY: parseFiniteOrUndefined(event.currentTarget.value) })
-                  }
+                  onValueChange={(v) => updateJointLimits({ minTranslateY: v ?? undefined })}
                 />
               </label>
               <label class="bone-field">
                 <span>Max Y</span>
-                <input
-                  type="number"
-                  value={limits?.maxTranslateY ?? ''}
+                <NumericTextInput
+                  ariaLabel="Maximum free Y translation"
+                  allowEmpty
+                  value={limits?.maxTranslateY ?? null}
                   placeholder="None"
-                  onInput={(event) =>
-                    updateJointLimits({ maxTranslateY: parseFiniteOrUndefined(event.currentTarget.value) })
-                  }
+                  onValueChange={(v) => updateJointLimits({ maxTranslateY: v ?? undefined })}
                 />
               </label>
             </div>
@@ -456,79 +425,63 @@ export function BoneInspectorSection({
         <div class="bone-field-grid">
           <label class="bone-field">
             <span>Local X</span>
-            <input
-              type="number"
-              data-testid="bone-rest-x"
+            <NumericTextInput
+              ariaLabel="Bone rest local X"
+              testId="bone-rest-x"
               value={Math.round(bone.restPose.x * 10) / 10}
-              onInput={(event) => {
-                const x = Number(event.currentTarget.value);
-                if (Number.isFinite(x)) {
-                  onUpdateBone(
-                    { restPose: { x } },
-                    'Update bone rest X',
-                    `bone-rest-x:${bone.id}`,
-                  );
-                }
+              onValueChange={(x) => {
+                if (x !== null) onUpdateBone(
+                  { restPose: { x } },
+                  'Update bone rest X',
+                  `bone-rest-x:${bone.id}`,
+                );
               }}
-              onBlur={() => onCommitEdit?.()}
             />
           </label>
           <label class="bone-field">
             <span>Local Y</span>
-            <input
-              type="number"
-              data-testid="bone-rest-y"
+            <NumericTextInput
+              ariaLabel="Bone rest local Y"
+              testId="bone-rest-y"
               value={Math.round(bone.restPose.y * 10) / 10}
-              onInput={(event) => {
-                const y = Number(event.currentTarget.value);
-                if (Number.isFinite(y)) {
-                  onUpdateBone(
-                    { restPose: { y } },
-                    'Update bone rest Y',
-                    `bone-rest-y:${bone.id}`,
-                  );
-                }
+              onValueChange={(y) => {
+                if (y !== null) onUpdateBone(
+                  { restPose: { y } },
+                  'Update bone rest Y',
+                  `bone-rest-y:${bone.id}`,
+                );
               }}
-              onBlur={() => onCommitEdit?.()}
             />
           </label>
           <label class="bone-field">
             <span>Rest Rot°</span>
-            <input
-              type="number"
-              data-testid="bone-rest-rot"
+            <NumericTextInput
+              ariaLabel="Bone rest rotation"
+              testId="bone-rest-rot"
               value={Math.round(bone.restPose.rotationDeg * 10) / 10}
-              onInput={(event) => {
-                const rot = Number(event.currentTarget.value);
-                if (Number.isFinite(rot)) {
-                  onUpdateBone(
-                    { restPose: { rotationDeg: rot } },
-                    'Update bone rest rotation',
-                    `bone-rest-rot:${bone.id}`,
-                  );
-                }
+              onValueChange={(rot) => {
+                if (rot !== null) onUpdateBone(
+                  { restPose: { rotationDeg: rot } },
+                  'Update bone rest rotation',
+                  `bone-rest-rot:${bone.id}`,
+                );
               }}
-              onBlur={() => onCommitEdit?.()}
             />
           </label>
           <label class="bone-field">
             <span>Length</span>
-            <input
-              type="number"
+            <NumericTextInput
+              ariaLabel="Bone rest length"
               min={1}
-              data-testid="bone-rest-length"
+              testId="bone-rest-length"
               value={Math.round(bone.restPose.length * 10) / 10}
-              onInput={(event) => {
-                const length = Number(event.currentTarget.value);
-                if (Number.isFinite(length) && length >= 1) {
-                  onUpdateBone(
-                    { restPose: { length } },
-                    'Update bone rest length',
-                    `bone-rest-len:${bone.id}`,
-                  );
-                }
+              onValueChange={(length) => {
+                if (length !== null) onUpdateBone(
+                  { restPose: { length } },
+                  'Update bone rest length',
+                  `bone-rest-len:${bone.id}`,
+                );
               }}
-              onBlur={() => onCommitEdit?.()}
             />
           </label>
         </div>
