@@ -263,6 +263,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
             position: getComputedStyle(target).position,
             top: Number.parseFloat(getComputedStyle(target).top),
             pageMinHeight: getComputedStyle(page).minHeight,
+            parentId: target.parentElement?.getAttribute('data-folio-id') ?? null,
           };
         })()`);
         expect(initial.position).toBe('absolute');
@@ -276,12 +277,14 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
             top: target.getBoundingClientRect().top,
             state: target.getAttribute('data-folio-pin-state'),
             scope: target.getAttribute('data-folio-pin-scope'),
+            isPortaledToBody: target.parentElement === document.body,
           };
         })()`);
         expect(pinned.position).toBe('fixed');
         expect(pinned.top).toBeCloseTo(32, 0);
         expect(pinned.state).toBe('pinned');
         expect(pinned.scope).toBe('element');
+        expect(pinned.isPortaledToBody).toBe(true);
 
         await elementBrowser.evaluate('window.scrollTo({ top: 1600, behavior: "instant" })');
         await delay(100);
@@ -293,21 +296,24 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
             top: Number.parseFloat(getComputedStyle(target).top),
             state: target.getAttribute('data-folio-pin-state'),
             pageMinHeight: getComputedStyle(page).minHeight,
+            parentId: target.parentElement?.getAttribute('data-folio-id') ?? null,
           };
         })()`);
         expect(released.position).toBe('absolute');
         expect(released.top).toBeGreaterThan(initial.top + 500);
         expect(released.state).toBe('released');
+        expect(released.parentId).toBe('element-pin-section');
         expect(released.pageMinHeight).toBe(initial.pageMinHeight);
 
         await elementBrowser.evaluate('window.scrollTo({ top: 1000, behavior: "instant" })');
         await delay(100);
         const reversePinned = await elementBrowser.evaluate(`(() => {
           const target = document.querySelector('[data-folio-id="element-pin-target"]');
-          return { position: getComputedStyle(target).position, top: target.getBoundingClientRect().top };
+          return { position: getComputedStyle(target).position, top: target.getBoundingClientRect().top, isPortaledToBody: target.parentElement === document.body };
         })()`);
         expect(reversePinned.position).toBe('fixed');
         expect(reversePinned.top).toBeCloseTo(32, 0);
+        expect(reversePinned.isPortaledToBody).toBe(true);
         expect(elementBrowser.consoleErrors ?? []).toEqual([]);
         expect(elementBrowser.pageErrors ?? []).toEqual([]);
       } finally {
