@@ -256,7 +256,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
         });
         await delay(100);
         await elementBrowser.evaluate('document.documentElement.style.scrollBehavior = "auto"; document.body.style.scrollBehavior = "auto"; window.scrollTo({ top: 0, behavior: "instant" })');
-        const initial = await elementBrowser.evaluate(`() => {
+        const initial = await elementBrowser.evaluate(`(() => {
           const target = document.querySelector('[data-folio-id="element-pin-target"]');
           const page = document.querySelector('main[data-folio-page]');
           return {
@@ -264,12 +264,12 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
             top: Number.parseFloat(getComputedStyle(target).top),
             pageMinHeight: getComputedStyle(page).minHeight,
           };
-        }`);
+        })()`);
         expect(initial.position).toBe('absolute');
 
         await elementBrowser.evaluate('window.scrollTo({ top: 1100, behavior: "instant" })');
         await delay(120);
-        const pinned = await elementBrowser.evaluate(`() => {
+        const pinned = await elementBrowser.evaluate(`(() => {
           const target = document.querySelector('[data-folio-id="element-pin-target"]');
           return {
             position: getComputedStyle(target).position,
@@ -277,7 +277,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
             state: target.getAttribute('data-folio-pin-state'),
             scope: target.getAttribute('data-folio-pin-scope'),
           };
-        }`);
+        })()`);
         expect(pinned.position).toBe('fixed');
         expect(pinned.top).toBeCloseTo(32, 0);
         expect(pinned.state).toBe('pinned');
@@ -285,7 +285,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
 
         await elementBrowser.evaluate('window.scrollTo({ top: 1600, behavior: "instant" })');
         await delay(100);
-        const released = await elementBrowser.evaluate(`() => {
+        const released = await elementBrowser.evaluate(`(() => {
           const target = document.querySelector('[data-folio-id="element-pin-target"]');
           const page = document.querySelector('main[data-folio-page]');
           return {
@@ -294,7 +294,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
             state: target.getAttribute('data-folio-pin-state'),
             pageMinHeight: getComputedStyle(page).minHeight,
           };
-        }`);
+        })()`);
         expect(released.position).toBe('absolute');
         expect(released.top).toBeGreaterThan(initial.top + 500);
         expect(released.state).toBe('released');
@@ -302,10 +302,10 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
 
         await elementBrowser.evaluate('window.scrollTo({ top: 1000, behavior: "instant" })');
         await delay(100);
-        const reversePinned = await elementBrowser.evaluate(`() => {
+        const reversePinned = await elementBrowser.evaluate(`(() => {
           const target = document.querySelector('[data-folio-id="element-pin-target"]');
           return { position: getComputedStyle(target).position, top: target.getBoundingClientRect().top };
-        }`);
+        })()`);
         expect(reversePinned.position).toBe('fixed');
         expect(reversePinned.top).toBeCloseTo(32, 0);
         expect(elementBrowser.consoleErrors ?? []).toEqual([]);
