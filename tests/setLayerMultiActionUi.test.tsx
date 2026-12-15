@@ -586,7 +586,10 @@ describe('Set Layer UI — A. Target Management', () => {
     expect(inheritButton?.props?.disabled).not.toBe(true);
 
     invokeClick(inheritButton ?? null);
+    expect(harness.getConfig().targets[1].target.targetMode).toBe('pipeline');
     const after = harness.render();
+    const target2PipelineBox = findByTestId(after, 'nl-pipeline-target-box-target-2');
+    expect(collectText(target2PipelineBox)).toContain('Origin: Card Shell');
     const target2PipelineSelect = findByAriaLabel(after, 'Target 2 pipeline target layer');
     expect(target2PipelineSelect).toBeTruthy();
     expect(target2PipelineSelect?.props?.value).toBe('');
@@ -1093,7 +1096,7 @@ describe('Set Layer UI — C. Transition & Spring Controls', () => {
     expect(findByTestId(tree, 'nl-set-layer-spring-params')).toBeTruthy();
     expect(findByTestId(tree, 'nl-spring-stiffness')?.props?.value).toBe(DEFAULT_LAYER_SPRING_PARAMS.stiffness);
     expect(findByTestId(tree, 'nl-spring-damping')?.props?.value).toBe(DEFAULT_LAYER_SPRING_PARAMS.damping);
-    expect(findByTestId(tree, 'nl-spring-mass')?.props?.value).toBe(DEFAULT_LAYER_SPRING_PARAMS.mass);
+    expect(Number(findByTestId(tree, 'nl-spring-mass')?.props?.value)).toBe(DEFAULT_LAYER_SPRING_PARAMS.mass);
 
     // Stiffness [10..2000]
     invokeInput(findByTestId(tree, 'nl-spring-stiffness'), '420');
@@ -1216,7 +1219,7 @@ describe('Set Layer UI — C. Transition & Spring Controls', () => {
     expect(findByTestId(tree, 'nl-set-layer-transition-easing')?.props?.value).toBe('spring');
     expect(findByTestId(tree, 'nl-spring-stiffness')?.props?.value).toBe(380);
     expect(findByTestId(tree, 'nl-spring-damping')?.props?.value).toBe(15);
-    expect(findByTestId(tree, 'nl-spring-mass')?.props?.value).toBe(1.8);
+    expect(Number(findByTestId(tree, 'nl-spring-mass')?.props?.value)).toBe(1.8);
   });
 });
 
