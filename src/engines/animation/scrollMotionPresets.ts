@@ -388,7 +388,7 @@ export function buildMultiObjectScrollChoreography(
     if (endPercent > 100) {
       return {
         ok: false as const,
-        reason: `Jadwal objek "${target.name}" berakhir di ${round2(endPercent)}%. Kurangi delay atau durasi fase agar maksimal 100%.`,
+        reason: `Jadwal objek "${target.name}" (${target.id}) berakhir di ${round2(endPercent)}%. Kurangi delay atau durasi fase agar maksimal 100%.`,
       };
     }
     return { ok: true as const, target, ...schedule, endPercent };
