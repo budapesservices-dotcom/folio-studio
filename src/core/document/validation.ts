@@ -14,7 +14,6 @@ import { STATE_MACHINE_LIMITS } from './stateMachineModel';
 import { validateNodeTokenBindings } from './tokens';
 import {
   isAnimationClipList,
-  isScrollPinConfig,
   isCustomEasingPresetList,
   validateClipBoneTracksReferences,
 } from './validation/animation';
