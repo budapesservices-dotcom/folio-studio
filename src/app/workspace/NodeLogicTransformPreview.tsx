@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   AssetReference,
   ComponentDefinition,
@@ -77,6 +77,16 @@ interface DragSession {
   startValues: TransformVisualValues;
   origin: ReferenceOrigin;
   snapLock: SnapLockState | null;
+}
+
+interface PreviewPanSession {
+  readonly pointerId: number;
+  readonly startClientX: number;
+  readonly startClientY: number;
+  readonly startPanX: number;
+  readonly startPanY: number;
+  readonly startRootX: number;
+  readonly startRootY: number;
 }
 
 export interface TransformPreviewSnapInput {
@@ -179,12 +189,25 @@ function getSvgDocumentMetrics(
   };
 }
 
+export interface TransformPreviewViewport {
+  readonly zoom: number;
+  readonly panX: number;
+  readonly panY: number;
+}
+
+export const DEFAULT_TRANSFORM_PREVIEW_VIEWPORT: TransformPreviewViewport = {
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+};
+
 export function getSvgDocumentPoint(
   svg: SVGSVGElement,
   clientX: number,
   clientY: number,
   docWidth: number,
   docHeight: number,
+  viewport: TransformPreviewViewport = DEFAULT_TRANSFORM_PREVIEW_VIEWPORT,
 ): { x: number; y: number; unitsPerPixel: number } {
   const screenMatrix = svg.getScreenCTM?.();
   if (screenMatrix) {
@@ -203,10 +226,11 @@ export function getSvgDocumentPoint(
         && Number.isFinite(scale)
         && scale > 0.0001
       ) {
+        const zoom = Math.max(0.05, viewport.zoom);
         return {
-          x: local.x,
-          y: local.y,
-          unitsPerPixel: 1 / scale,
+          x: (local.x - viewport.panX) / zoom,
+          y: (local.y - viewport.panY) / zoom,
+          unitsPerPixel: 1 / (scale * zoom),
         };
       }
     } catch {
@@ -215,10 +239,11 @@ export function getSvgDocumentPoint(
   }
 
   const { scale, offsetX, offsetY, rect } = getSvgDocumentMetrics(svg, docWidth, docHeight);
+  const zoom = Math.max(0.05, viewport.zoom);
   return {
-    x: (clientX - rect.left - offsetX) / scale,
-    y: (clientY - rect.top - offsetY) / scale,
-    unitsPerPixel: 1 / scale,
+    x: ((clientX - rect.left - offsetX) / scale - viewport.panX) / zoom,
+    y: ((clientY - rect.top - offsetY) / scale - viewport.panY) / zoom,
+    unitsPerPixel: 1 / (scale * zoom),
   };
 }
 
@@ -250,7 +275,14 @@ export function NodeLogicTransformPreview({
   onClose,
 }: NodeLogicTransformPreviewProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
+  const panSessionRef = useRef<PreviewPanSession | null>(null);
+  const [viewport, setViewport] = useState<TransformPreviewViewport>(DEFAULT_TRANSFORM_PREVIEW_VIEWPORT);
+  const viewportRef = useRef<TransformPreviewViewport>(DEFAULT_TRANSFORM_PREVIEW_VIEWPORT);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const spaceHeldRef = useRef(false);
+  const [panning, setPanning] = useState(false);
   const draftCssRef = useRef<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [draftCss, setDraftCss] = useState<string | null>(null);
@@ -258,6 +290,152 @@ export function NodeLogicTransformPreview({
   const draftOriginRef = useRef<ReferenceOrigin | null>(null);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [invZoom, setInvZoom] = useState(1);
+
+  viewportRef.current = viewport;
+
+  const commitViewport = (next: TransformPreviewViewport) => {
+    const normalized = {
+      zoom: Math.max(0.1, Math.min(8, Number.isFinite(next.zoom) ? next.zoom : 1)),
+      panX: Number.isFinite(next.panX) ? next.panX : 0,
+      panY: Number.isFinite(next.panY) ? next.panY : 0,
+    };
+    viewportRef.current = normalized;
+    setViewport(normalized);
+  };
+
+  const zoomViewportAtRootPoint = (rootPoint: { x: number; y: number }, nextZoom: number) => {
+    const current = viewportRef.current;
+    const zoom = Math.max(0.1, Math.min(8, nextZoom));
+    const worldX = (rootPoint.x - current.panX) / current.zoom;
+    const worldY = (rootPoint.y - current.panY) / current.zoom;
+    commitViewport({
+      zoom,
+      panX: rootPoint.x - worldX * zoom,
+      panY: rootPoint.y - worldY * zoom,
+    });
+  };
+
+  const resetViewport = () => commitViewport(DEFAULT_TRANSFORM_PREVIEW_VIEWPORT);
+
+  const getRootPoint = (event: { clientX: number; clientY: number }) => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    return getSvgDocumentPoint(svg, event.clientX, event.clientY, document.width, document.height);
+  };
+
+  const handleWheel = (event: WheelEvent) => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    event.preventDefault();
+    const point = getRootPoint(event);
+    if (!point) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2
+      ? (stageRef.current?.clientHeight ?? 600)
+      : 1;
+    const deltaX = event.deltaX * unit * 0.8;
+    const deltaY = event.deltaY * unit * 0.8;
+
+    if (event.ctrlKey || event.metaKey) {
+      const current = viewportRef.current;
+      const factor = deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomViewportAtRootPoint(point, current.zoom * factor);
+      return;
+    }
+
+    const current = viewportRef.current;
+    const horizontalDelta = event.shiftKey
+      ? (deltaX !== 0 ? deltaX : deltaY)
+      : deltaX;
+    const verticalDelta = event.shiftKey ? 0 : deltaY;
+    commitViewport({
+      ...current,
+      panX: current.panX - horizontalDelta * point.unitsPerPixel,
+      panY: current.panY - verticalDelta * point.unitsPerPixel,
+    });
+  };
+
+  const fitViewport = () => {
+    const stage = stageRef.current;
+    if (!stage) {
+      resetViewport();
+      return;
+    }
+    const availableWidth = Math.max(1, stage.clientWidth - 48);
+    const availableHeight = Math.max(1, stage.clientHeight - 48);
+    const zoom = Math.min(4, Math.max(0.1, Math.min(
+      availableWidth / Math.max(1, document.width),
+      availableHeight / Math.max(1, document.height),
+    )));
+    commitViewport({
+      zoom,
+      panX: (document.width - document.width * zoom) / 2,
+      panY: (document.height - document.height * zoom) / 2,
+    });
+  };
+
+  const handlePreviewKeyDown = (event: KeyboardEvent) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (target?.isContentEditable || target?.matches('input, textarea, select, button, [role="button"]')) return;
+
+    if (event.code === 'Space') {
+      spaceHeldRef.current = true;
+      setSpaceHeld(true);
+      event.preventDefault();
+      return;
+    }
+
+    const current = viewportRef.current;
+    if (event.key === '+' || event.key === '=' ) {
+      zoomViewportAtRootPoint(
+        { x: document.width / 2, y: document.height / 2 },
+        current.zoom * 1.12,
+      );
+      event.preventDefault();
+    } else if (event.key === '-' || event.key === '_') {
+      zoomViewportAtRootPoint(
+        { x: document.width / 2, y: document.height / 2 },
+        current.zoom / 1.12,
+      );
+      event.preventDefault();
+    } else if (event.key === '0' || event.key === 'Home') {
+      resetViewport();
+      event.preventDefault();
+    } else if (event.key.startsWith('Arrow')) {
+      const step = 36 / Math.max(0.1, current.zoom);
+      const dx = event.key === 'ArrowLeft' ? step : event.key === 'ArrowRight' ? -step : 0;
+      const dy = event.key === 'ArrowUp' ? step : event.key === 'ArrowDown' ? -step : 0;
+      commitViewport({ ...current, panX: current.panX + dx, panY: current.panY + dy });
+      event.preventDefault();
+    }
+  };
+
+  useEffect(() => {
+    const releaseSpace = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return;
+      spaceHeldRef.current = false;
+      setSpaceHeld(false);
+    };
+    const clearPan = () => {
+      const session = panSessionRef.current;
+      if (session) {
+        commitViewport({
+          ...viewportRef.current,
+          panX: session.startPanX,
+          panY: session.startPanY,
+        });
+      }
+      panSessionRef.current = null;
+      setPanning(false);
+      spaceHeldRef.current = false;
+      setSpaceHeld(false);
+    };
+    window.addEventListener('keyup', releaseSpace);
+    window.addEventListener('blur', clearPan);
+    return () => {
+      window.removeEventListener('keyup', releaseSpace);
+      window.removeEventListener('blur', clearPan);
+    };
+  }, []);
 
   const parsedMulti = useMemo(() => parseSetLayerActionsConfig(logicNode.data), [logicNode.data]);
   const activeMultiGroup = useMemo(() => {
@@ -398,7 +576,14 @@ export function NodeLogicTransformPreview({
   ) => {
     if (!svgRef.current) return;
     const svg = svgRef.current;
-    const docPoint = getSvgDocumentPoint(svg, event.clientX, event.clientY, document.width, document.height);
+    const docPoint = getSvgDocumentPoint(
+      svg,
+      event.clientX,
+      event.clientY,
+      document.width,
+      document.height,
+      viewportRef.current,
+    );
     setInvZoom(docPoint.unitsPerPixel);
     event.preventDefault();
     event.stopPropagation();
@@ -430,9 +615,51 @@ export function NodeLogicTransformPreview({
   };
 
   const handlePointerDown = (event: PointerEvent) => {
-    if (event.button !== 0 || !svgRef.current) return;
+    if (!svgRef.current) return;
     const svg = svgRef.current;
-    const docPoint = getSvgDocumentPoint(svg, event.clientX, event.clientY, document.width, document.height);
+
+    const isPanGesture =
+      event.button === 1 ||
+      (event.button === 0 && (spaceHeldRef.current || spaceHeld || event.altKey));
+    if (isPanGesture) {
+      const rootPoint = getSvgDocumentPoint(
+        svg,
+        event.clientX,
+        event.clientY,
+        document.width,
+        document.height,
+        DEFAULT_TRANSFORM_PREVIEW_VIEWPORT,
+      );
+      panSessionRef.current = {
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startPanX: viewportRef.current.panX,
+        startPanY: viewportRef.current.panY,
+        startRootX: rootPoint.x,
+        startRootY: rootPoint.y,
+      };
+      try {
+        svg.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Pan continues without capture when the browser rejects it.
+      }
+      setPanning(true);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
+    if (event.button !== 0) return;
+    stageRef.current?.focus();
+    const docPoint = getSvgDocumentPoint(
+      svg,
+      event.clientX,
+      event.clientY,
+      document.width,
+      document.height,
+      viewportRef.current,
+    );
     setInvZoom(docPoint.unitsPerPixel);
 
     // Check if the user grabbed a direct Scale/Resize or Rotate handle via data attributes
@@ -473,6 +700,25 @@ export function NodeLogicTransformPreview({
   };
 
   const handlePointerMove = (event: PointerEvent) => {
+    const panSession = panSessionRef.current;
+    if (panSession && panSession.pointerId === event.pointerId && svgRef.current) {
+      const currentRoot = getSvgDocumentPoint(
+        svgRef.current,
+        event.clientX,
+        event.clientY,
+        document.width,
+        document.height,
+        DEFAULT_TRANSFORM_PREVIEW_VIEWPORT,
+      );
+      commitViewport({
+        ...viewportRef.current,
+        panX: panSession.startPanX + currentRoot.x - panSession.startRootX,
+        panY: panSession.startPanY + currentRoot.y - panSession.startRootY,
+      });
+      event.preventDefault();
+      return;
+    }
+
     const session = dragRef.current;
     if (!session || session.pointerId !== event.pointerId || !svgRef.current) return;
     event.preventDefault();
@@ -482,6 +728,7 @@ export function NodeLogicTransformPreview({
       event.clientY,
       document.width,
       document.height,
+      viewportRef.current,
     );
     setInvZoom(current.unitsPerPixel);
 
@@ -607,6 +854,26 @@ export function NodeLogicTransformPreview({
   };
 
   const finishDrag = (event: PointerEvent, commit: boolean) => {
+    const panSession = panSessionRef.current;
+    if (panSession && panSession.pointerId === event.pointerId) {
+      panSessionRef.current = null;
+      setPanning(false);
+      if (!commit) {
+        commitViewport({
+          ...viewportRef.current,
+          panX: panSession.startPanX,
+          panY: panSession.startPanY,
+        });
+      }
+      try {
+        svgRef.current?.releasePointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore release errors when pointer capture was never active or already lost.
+      }
+      event.preventDefault();
+      return;
+    }
+
     const session = dragRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
     dragRef.current = null;
@@ -710,7 +977,21 @@ export function NodeLogicTransformPreview({
         )}
       </div>
 
-      <div class={`nl-transform-preview-stage${dragging ? ' is-dragging' : ''}`}>
+      <div
+        ref={stageRef}
+        class={`nl-transform-preview-stage${dragging ? ' is-dragging' : ''}${panning ? ' is-panning' : ''}${spaceHeld ? ' is-space-pan' : ''}`}
+        tabIndex={0}
+        role="region"
+        aria-label="Set in Canvas preview. Space or middle mouse to pan, mouse wheel to pan, Ctrl or Command plus wheel to zoom."
+        onWheel={handleWheel}
+        onKeyDown={handlePreviewKeyDown}
+        onKeyUp={(event) => {
+          if (event.code === 'Space') {
+            spaceHeldRef.current = false;
+            setSpaceHeld(false);
+          }
+        }}
+      >
         <svg
           ref={svgRef}
           class="nl-transform-preview-svg"
@@ -730,6 +1011,7 @@ export function NodeLogicTransformPreview({
           onPointerUp={(event) => finishDrag(event, true)}
           onPointerCancel={(event) => finishDrag(event, false)}
         >
+          <g transform={`translate(${viewport.panX} ${viewport.panY}) scale(${viewport.zoom})`}>
           <DocumentArtworkContent
             document={document}
             components={components}
@@ -741,19 +1023,6 @@ export function NodeLogicTransformPreview({
           />
           {targetNode && overlayGeom && (
             <g class="nl-transform-preview-guides">
-              {/* Dashed outline at the original AST position */}
-              <rect
-                x={targetNode.x}
-                y={targetNode.y}
-                width={targetNode.width}
-                height={targetNode.height}
-                fill="none"
-                stroke="#94A3B8"
-                stroke-width={strokeUnit}
-                stroke-dasharray="5 4"
-                pointer-events="none"
-                data-testid="nl-transform-ghost-origin"
-              />
               {/* Vector connector line from original center to destination center */}
               {(parsed.values.translateX !== 0 || parsed.values.translateY !== 0) && (
                 <line
@@ -1007,7 +1276,15 @@ export function NodeLogicTransformPreview({
               })}
             </g>
           )}
+          </g>
         </svg>
+        <div class="nl-transform-preview-viewport-controls" aria-label="Preview viewport controls">
+          <button type="button" aria-label="Zoom out preview" title="Zoom out (−)" onClick={() => zoomViewportAtRootPoint({ x: docWidth / 2, y: docHeight / 2 }, viewportRef.current.zoom / 1.12)}>−</button>
+          <span class="nl-transform-preview-zoom" data-testid="nl-transform-preview-zoom">{Math.round(viewport.zoom * 100)}%</span>
+          <button type="button" aria-label="Zoom in preview" title="Zoom in (+)" onClick={() => zoomViewportAtRootPoint({ x: docWidth / 2, y: docHeight / 2 }, viewportRef.current.zoom * 1.12)}>+</button>
+          <button type="button" aria-label="Fit preview" title="Fit artboard (Home)" onClick={fitViewport}>Fit</button>
+          <button type="button" aria-label="Reset preview view" title="Reset view (0)" onClick={resetViewport}>Reset View</button>
+        </div>
       </div>
     </section>
   );
