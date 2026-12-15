@@ -67,6 +67,10 @@ function findByTestId(tree: unknown, testId: string): VNodeLike | undefined {
   return collectElements(tree, (el) => el.props?.['data-testid'] === testId)[0];
 }
 
+function findByAriaLabel(tree: unknown, ariaLabel: string): VNodeLike | undefined {
+  return collectElements(tree, (el) => el.props?.['aria-label'] === ariaLabel)[0];
+}
+
 // Note: importing preact/compat (via canvas artwork memo) installs Preact's global options.vnode
 // normalizer which rewrites JSX `onInput` to lowercase `oninput` on intrinsic VNodes.
 function getInputHandler(vnode: VNodeLike | undefined): ((e: { currentTarget: { value: string } }) => void) | undefined {
