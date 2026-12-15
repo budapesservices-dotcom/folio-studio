@@ -7,6 +7,7 @@ import type {
 } from '../../core/document/types';
 import { STATE_MACHINE_LIMITS } from '../../core/document/stateMachineModel';
 import { StateMachineBlend2DPad } from './StateMachineBlend2DPad';
+import { NumericTextInput } from './NumericTextInput';
 import { resolveBlend2DAxisBounds } from './stateMachineBlend2DGeometry';
 import {
   fitBlendEntriesToNumberParameter,
@@ -440,24 +441,20 @@ export function StateMachineBlendInspector({
               const usedByOthers = new Set(blend2D.entries.filter((candidate) => candidate.id !== entry.id).map((candidate) => candidate.clipId));
               return (
                 <div class="sm-blend-entry" key={entry.id} data-testid="sm-blend2d-entry">
-                  <input
-                    type="number"
+                  <NumericTextInput
                     class="sm-input sm-input-num"
-                    aria-label={`Blend 2D X for ${entry.id}`}
+                    ariaLabel={`Blend 2D X for ${entry.id}`}
                     value={entry.x}
-                    onChange={(event) => {
-                      const x = Number.parseFloat(event.currentTarget.value);
-                      if (Number.isFinite(x)) updateBlend2DEntry(entry.id, { x });
+                    onValueChange={(x) => {
+                      if (x !== null) updateBlend2DEntry(entry.id, { x });
                     }}
                   />
-                  <input
-                    type="number"
+                  <NumericTextInput
                     class="sm-input sm-input-num"
-                    aria-label={`Blend 2D Y for ${entry.id}`}
+                    ariaLabel={`Blend 2D Y for ${entry.id}`}
                     value={entry.y}
-                    onChange={(event) => {
-                      const y = Number.parseFloat(event.currentTarget.value);
-                      if (Number.isFinite(y)) updateBlend2DEntry(entry.id, { y });
+                    onValueChange={(y) => {
+                      if (y !== null) updateBlend2DEntry(entry.id, { y });
                     }}
                   />
                   <select
@@ -529,16 +526,14 @@ export function StateMachineBlendInspector({
               const usedByOthers = new Set(blend.entries.filter((candidate) => candidate.id !== entry.id).map((candidate) => candidate.clipId));
               return (
                 <div class="sm-blend-entry" key={entry.id} data-testid="sm-blend-entry">
-                  <input
-                    type="number"
+                  <NumericTextInput
                     class="sm-input sm-input-num"
-                    aria-label={`Blend threshold for ${entry.id}`}
-                    data-testid={`sm-blend-threshold-${entry.id}`}
+                    ariaLabel={`Blend threshold for ${entry.id}`}
+                    testId={`sm-blend-threshold-${entry.id}`}
                     value={entry.threshold}
-                    step="0.1"
-                    onChange={(event) => {
-                      const threshold = Number.parseFloat(event.currentTarget.value);
-                      if (Number.isFinite(threshold)) updateEntry(entry.id, { threshold });
+                    step={0.1}
+                    onValueChange={(threshold) => {
+                      if (threshold !== null) updateEntry(entry.id, { threshold });
                     }}
                   />
                   <select
