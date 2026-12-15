@@ -995,29 +995,26 @@ export function StateMachineInspector({
                     <div class="sm-field-row">
                       <label class="sm-field">
                         <span class="sm-field-label">Weight</span>
-                        <input type="number" class="sm-input sm-input-num" min={0} max={1} step={0.05}
-                          aria-label={`IK weight ${constraint.name}`} value={constraint.weight ?? 1}
-                          onChange={(event) => {
-                            const value = Number.parseFloat(event.currentTarget.value);
-                            if (Number.isFinite(value)) patchConstraint({ weight: Math.max(0, Math.min(1, value)) });
+                        <NumericTextInput class="sm-input sm-input-num" min={0} max={1} step={0.05}
+                          ariaLabel={`IK weight ${constraint.name}`} value={constraint.weight ?? 1}
+                          onValueChange={(value) => {
+                            if (value !== null) patchConstraint({ weight: Math.max(0, Math.min(1, value)) });
                           }} />
                       </label>
                       <label class="sm-field">
                         <span class="sm-field-label">Damping</span>
-                        <input type="number" class="sm-input sm-input-num" min={0.05} max={1} step={0.05}
-                          aria-label={`IK damping ${constraint.name}`} value={constraint.damping ?? 0.85}
-                          onChange={(event) => {
-                            const value = Number.parseFloat(event.currentTarget.value);
-                            if (Number.isFinite(value)) patchConstraint({ damping: Math.max(0.05, Math.min(1, value)) });
+                        <NumericTextInput class="sm-input sm-input-num" min={0.05} max={1} step={0.05}
+                          ariaLabel={`IK damping ${constraint.name}`} value={constraint.damping ?? 0.85}
+                          onValueChange={(value) => {
+                            if (value !== null) patchConstraint({ damping: Math.max(0.05, Math.min(1, value)) });
                           }} />
                       </label>
                       <label class="sm-field">
                         <span class="sm-field-label">Tolerance (px)</span>
-                        <input type="number" class="sm-input sm-input-num" min={0.0001} max={10000} step={0.1}
-                          aria-label={`IK tolerance ${constraint.name}`} value={constraint.tolerancePx ?? 0.5}
-                          onChange={(event) => {
-                            const value = Number.parseFloat(event.currentTarget.value);
-                            if (Number.isFinite(value)) patchConstraint({ tolerancePx: Math.max(0.0001, Math.min(10000, value)) });
+                        <NumericTextInput class="sm-input sm-input-num" min={0.0001} max={10000} step={0.1}
+                          ariaLabel={`IK tolerance ${constraint.name}`} value={constraint.tolerancePx ?? 0.5}
+                          onValueChange={(value) => {
+                            if (value !== null) patchConstraint({ tolerancePx: Math.max(0.0001, Math.min(10000, value)) });
                           }} />
                       </label>
                     </div>
@@ -1120,20 +1117,18 @@ export function StateMachineInspector({
                     <div class="sm-field-row">
                       <label class="sm-field">
                         <span class="sm-field-label">Offset (deg)</span>
-                        <input type="number" class="sm-input sm-input-num" min={-3600} max={3600} step={1}
-                          aria-label={`Aim offset ${constraint.name}`} value={constraint.offsetDeg ?? 0}
-                          onChange={(event) => {
-                            const value = Number.parseFloat(event.currentTarget.value);
-                            if (Number.isFinite(value)) patch({ offsetDeg: Math.max(-3600, Math.min(3600, value)) });
+                        <NumericTextInput class="sm-input sm-input-num" min={-3600} max={3600} step={0.1}
+                          ariaLabel={`Aim offset ${constraint.name}`} value={constraint.offsetDeg ?? 0}
+                          onValueChange={(value) => {
+                            if (value !== null) patch({ offsetDeg: Math.max(-3600, Math.min(3600, value)) });
                           }} />
                       </label>
                       <label class="sm-field">
                         <span class="sm-field-label">Weight</span>
-                        <input type="number" class="sm-input sm-input-num" min={0} max={1} step={0.05}
-                          aria-label={`Aim weight ${constraint.name}`} value={constraint.weight ?? 1}
-                          onChange={(event) => {
-                            const value = Number.parseFloat(event.currentTarget.value);
-                            if (Number.isFinite(value)) patch({ weight: Math.max(0, Math.min(1, value)) });
+                        <NumericTextInput class="sm-input sm-input-num" min={0} max={1} step={0.05}
+                          ariaLabel={`Aim weight ${constraint.name}`} value={constraint.weight ?? 1}
+                          onValueChange={(value) => {
+                            if (value !== null) patch({ weight: Math.max(0, Math.min(1, value)) });
                           }} />
                       </label>
                     </div>
@@ -1232,11 +1227,10 @@ export function StateMachineInspector({
                     <div class="sm-field-row">
                       <label class="sm-field">
                         <span class="sm-field-label">Weight</span>
-                        <input type="number" class="sm-input sm-input-num" min={0} max={1} step={0.05}
-                          aria-label={`Follow weight ${constraint.name}`} value={constraint.weight ?? 1}
-                          onChange={(event) => {
-                            const value = Number.parseFloat(event.currentTarget.value);
-                            if (Number.isFinite(value)) patch({ weight: Math.max(0, Math.min(1, value)) });
+                        <NumericTextInput class="sm-input sm-input-num" min={0} max={1} step={0.05}
+                          ariaLabel={`Follow weight ${constraint.name}`} value={constraint.weight ?? 1}
+                          onValueChange={(value) => {
+                            if (value !== null) patch({ weight: Math.max(0, Math.min(1, value)) });
                           }} />
                       </label>
                       <label class="sm-field">
@@ -1252,20 +1246,18 @@ export function StateMachineInspector({
                     <div class="sm-field-row">
                       <label class="sm-field">
                         <span class="sm-field-label">Tolerance (px)</span>
-                        <input type="number" class="sm-input sm-input-num" min={0.0001} max={10000} step={0.1}
-                          aria-label={`Follow tolerance ${constraint.name}`} value={constraint.tolerancePx ?? 0.5}
-                          onChange={(event) => {
-                            const value = Number.parseFloat(event.currentTarget.value);
-                            if (Number.isFinite(value)) patch({ tolerancePx: Math.max(0.0001, Math.min(10000, value)) });
+                        <NumericTextInput class="sm-input sm-input-num" min={0.0001} max={10000} step={0.1}
+                          ariaLabel={`Follow tolerance ${constraint.name}`} value={constraint.tolerancePx ?? 0.5}
+                          onValueChange={(value) => {
+                            if (value !== null) patch({ tolerancePx: Math.max(0.0001, Math.min(10000, value)) });
                           }} />
                       </label>
                       <label class="sm-field">
                         <span class="sm-field-label">Damping</span>
-                        <input type="number" class="sm-input sm-input-num" min={0.05} max={1} step={0.05}
-                          aria-label={`Follow damping ${constraint.name}`} value={constraint.damping ?? 0.85}
-                          onChange={(event) => {
-                            const value = Number.parseFloat(event.currentTarget.value);
-                            if (Number.isFinite(value)) patch({ damping: Math.max(0.05, Math.min(1, value)) });
+                        <NumericTextInput class="sm-input sm-input-num" min={0.05} max={1} step={0.05}
+                          ariaLabel={`Follow damping ${constraint.name}`} value={constraint.damping ?? 0.85}
+                          onValueChange={(value) => {
+                            if (value !== null) patch({ damping: Math.max(0.05, Math.min(1, value)) });
                           }} />
                       </label>
                     </div>
