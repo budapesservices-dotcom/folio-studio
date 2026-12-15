@@ -497,8 +497,9 @@ export function MotionTimelineScrollControls({
     setSceneTransitionSceneDrafts((current) => {
       const next = { ...current };
       if (next[sceneId]) {
-        const { dwellPercent: _dwellPercent, ...rest } = next[sceneId];
-        if (Object.keys(rest).length) next[sceneId] = rest;
+        const draft = { ...next[sceneId] };
+        delete draft.dwellPercent;
+        if (Object.keys(draft).length) next[sceneId] = draft;
         else delete next[sceneId];
       }
       return next;
