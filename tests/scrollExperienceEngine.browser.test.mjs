@@ -96,11 +96,11 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
       });
 
       await delay(100);
-      const triggerRange = await browser.evaluate(`() => {
+      const triggerRange = await browser.evaluate(`(() => {
         const trigger = document.querySelector('[data-folio-id="scroll-section"]');
         const rect = trigger.getBoundingClientRect();
         return { start: rect.top + window.scrollY, end: rect.bottom + window.scrollY };
-      }`);
+      })()`);
       const middleScroll = (triggerRange.start + triggerRange.end) / 2;
       await browser.evaluate('document.documentElement.style.scrollBehavior = "auto"; document.body.style.scrollBehavior = "auto"; window.scrollTo(0, 0)');
       await browser.evaluate(`window.scrollTo(0, ${middleScroll})`);
