@@ -479,6 +479,76 @@ describe('Set Layer UI — A. Target Management', () => {
     expect(opts1After.find((o) => o.props?.value === 'box-c')?.props?.disabled).toBe(true);
   });
 
+  it('lets a sibling target enter Inherit Pipeline even while the parent origin is already selected', () => {
+    const parentBox = makeRect('box-parent', 'Card Shell');
+    const childA: RectNode = { ...makeRect('child-a', 'Badge'), parentId: 'box-parent' };
+    const childB: RectNode = { ...makeRect('child-b', 'Icon'), parentId: 'box-parent' };
+    const clickEvent = createLogicNode({
+      id: 'ev-click',
+      type: 'event.on-click',
+      x: 0,
+      y: 0,
+      data: { targetNodeId: 'box-parent', mode: 'click' },
+    });
+    const harness = createMultiHarness({
+      nodeId: 'ln-pipe-targets',
+      scopedAstNodes: [parentBox, childA, childB],
+      extraGraphNodes: [clickEvent],
+      connections: [{
+        id: 'conn-1',
+        sourceNodeId: 'ev-click',
+        sourcePortId: 'exec',
+        targetNodeId: 'ln-pipe-targets',
+        targetPortId: 'exec',
+      }],
+      config: {
+        version: 1,
+        targets: [
+          {
+            id: 'target-1',
+            target: { targetMode: 'pipeline', targetNodeId: '', pipelineChildId: '' },
+            properties: [{ id: 'prop-1', property: 'fill', fill: '#2563eb' }],
+          },
+          {
+            id: 'target-2',
+            target: { targetMode: 'override', targetNodeId: 'child-a', pipelineChildId: '' },
+            properties: [{ id: 'prop-1', property: 'opacity', opacity: 0.5 }],
+          },
+        ],
+      },
+    });
+
+    const before = harness.render();
+    const inheritButton = findAll(
+      before,
+      (vnode) => vnode.type === 'button'
+        && vnode.props?.title === 'Inherit from Pipeline'
+        && collectText(vnode).includes('Inherit Pipeline'),
+    ).at(-1);
+    expect(inheritButton).toBeTruthy();
+    expect(inheritButton?.props?.disabled).not.toBe(true);
+
+    invokeClick(inheritButton ?? null);
+    const after = harness.render();
+    const target2PipelineSelect = findByAriaLabel(after, 'Target 2 pipeline target layer');
+    expect(target2PipelineSelect).toBeTruthy();
+    expect(target2PipelineSelect?.props?.value).toBe('');
+    expect(findOptions(target2PipelineSelect).find((option) => option.props?.value === 'child-a')?.props?.disabled).toBe(false);
+
+    invokeChange(target2PipelineSelect, 'child-a');
+    const config = harness.getConfig();
+    expect(config.targets[0].target).toEqual({
+      targetMode: 'pipeline',
+      targetNodeId: '',
+      pipelineChildId: '',
+    });
+    expect(config.targets[1].target).toEqual({
+      targetMode: 'pipeline',
+      targetNodeId: '',
+      pipelineChildId: 'child-a',
+    });
+  });
+
   it('disables already-used pipeline origin/children across sibling targets and updates pipeline child selection cleanly', () => {
     const parentBox = makeRect('box-parent', 'Card Shell');
     const childA: RectNode = { ...makeRect('child-a', 'Badge'), parentId: 'box-parent' };
