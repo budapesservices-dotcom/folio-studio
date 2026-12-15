@@ -41,6 +41,7 @@ import type { DesignNode, LogicGraph, LogicNode, RectNode } from '../src/core/do
 import {
   createLogicGraph,
   createLogicNode,
+  getUpstreamPipelineOrigins,
   DEFAULT_LAYER_SPRING_PARAMS,
   parseSetLayerActionsConfig,
   serializeSetLayerActionsConfig,
@@ -509,6 +510,45 @@ describe('Set Layer UI — A. Target Management', () => {
       y: 0,
       data: { targetNodeId: 'box-parent', mode: 'click' },
     });
+    const diagnosticGraph = createLogicGraph({
+      id: 'g-pipeline-diagnostic',
+      name: 'Pipeline test',
+      scope: 'page',
+      targetId: 'page-1',
+      nodes: [
+        createLogicNode({
+          id: 'ev-click',
+          type: 'event.on-click',
+          x: 0,
+          y: 0,
+          data: { targetNodeId: 'box-parent', mode: 'click' },
+        }),
+        createLogicNode({
+          id: 'ln-pipe-targets',
+          type: 'action.set-layer',
+          x: 100,
+          y: 0,
+          data: {},
+        }),
+      ],
+      connections: [{
+        id: 'conn-diagnostic',
+        sourceNodeId: 'ev-click',
+        sourcePortId: 'exec',
+        targetNodeId: 'ln-pipe-targets',
+        targetPortId: 'exec',
+      }],
+    });
+    const directOrigins = getUpstreamPipelineOrigins(
+      diagnosticGraph.nodes,
+      diagnosticGraph.connections,
+      'ln-pipe-targets',
+      new Map<string, DesignNode>([[parentBox.id, parentBox], [childA.id, childA], [childB.id, childB]]),
+    );
+    expect(directOrigins).toHaveLength(1);
+    expect(directOrigins[0].layerId).toBe('box-parent');
+    expect(directOrigins[0].children?.map((child) => child.id)).toEqual(['child-a', 'child-b']);
+
     const harness = createMultiHarness({
       nodeId: 'ln-pipe-targets',
       scopedAstNodes: [parentBox, childA, childB],
