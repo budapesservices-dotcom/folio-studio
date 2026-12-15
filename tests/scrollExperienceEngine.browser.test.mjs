@@ -1,0 +1,134 @@
+import http from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
+import { createInitialProject, createRectNode } from '../src/core/document/factory.ts';
+import { getActivePage } from '../src/core/document/project.ts';
+import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler.ts';
+
+const chromium = findChromium();
+let server;
+let baseUrl;
+let browser;
+let html;
+
+async function startHtmlServer(content) {
+  const instance = http.createServer((req, res) => {
+    if ((req.url || '/').split('?')[0] !== '/') {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(content);
+  });
+  await new Promise((resolve, reject) => {
+    instance.once('error', reject);
+    instance.listen(0, '127.0.0.1', resolve);
+  });
+  const address = instance.address();
+  if (!address || typeof address === 'string') throw new Error('Scroll fixture server did not expose a port.');
+  return { instance, url: `http://127.0.0.1:${address.port}/` };
+}
+
+function createScrollFixtureHtml() {
+  const project = createInitialProject('Scroll Driver Browser E2E');
+  const page = getActivePage(project);
+  const section = { ...createRectNode(), id: 'scroll-section', x: 0, y: 800, width: 900, height: 600 };
+  const target = { ...createRectNode(), id: 'scroll-target', x: 100, y: 900, width: 180, height: 120 };
+  const tail = { ...createRectNode(), id: 'scroll-tail', x: 0, y: 1800, width: 10, height: 100 };
+  page.document.nodes = [section, target, tail];
+  project.animations = [{
+    id: 'scroll-e2e',
+    name: 'Scroll E2E',
+    pageId: page.id,
+    durationMs: 1000,
+    loop: false,
+    autoplay: false,
+    scrollTrigger: {
+      enabled: true,
+      axis: 'vertical',
+      triggerNodeId: 'scroll-section',
+      start: { triggerEdge: 'start', viewportEdge: 'end' },
+      end: { triggerEdge: 'end', viewportEdge: 'start' },
+    },
+    tracks: [{
+      id: 'scroll-e2e-track',
+      targetNodeId: 'scroll-target',
+      property: 'x',
+      keyframes: [
+        { id: 'scroll-e2e-kf-0', timeMs: 0, value: 120, easing: 'linear' },
+        { id: 'scroll-e2e-kf-1', timeMs: 1000, value: 0, easing: 'linear' },
+      ],
+    }],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }];
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
+describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
+  beforeAll(async () => {
+    html = createScrollFixtureHtml();
+    const fixture = await startHtmlServer(html);
+    server = fixture.instance;
+    baseUrl = fixture.url;
+  });
+
+  afterAll(async () => {
+    await browser?.close();
+    if (server) await new Promise((resolve) => server.close(resolve));
+  });
+
+  it(
+    'scrubs compiled Motion keyframes from scroll progress and reverses when the user scrolls back',
+    async () => {
+      browser = await launchChromiumSession(baseUrl, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-scroll-runtime-e2e-',
+        matchUrlPrefix: baseUrl,
+        waitForComplete: true,
+        commandTimeoutMs: 15000,
+        initialViewport: { width: 1280, height: 800 },
+      });
+
+      await delay(100);
+      await browser.evaluate('window.scrollTo(0, 700)');
+      await delay(120);
+      const middle = await browser.evaluate(`(() => {
+        const animation = document.getAnimations().find((entry) =>
+          typeof entry.animationName === 'string' &&
+          entry.animationName.startsWith('folio-kf-scroll-e2e-scroll-target')
+        );
+        return {
+          scrollY: window.scrollY,
+          animationTime: animation?.currentTime ?? null,
+          playState: animation?.playState ?? null,
+          hasPausedClass: document.documentElement.classList.contains('folio-anim-play-scroll-e2e--paused'),
+        };
+      })()`);
+
+      expect(middle.scrollY).toBeGreaterThan(500);
+      expect(middle.animationTime).not.toBeNull();
+      expect(Number(middle.animationTime)).toBeGreaterThan(300);
+      expect(Number(middle.animationTime)).toBeLessThan(700);
+      expect(middle.playState).toBe('paused');
+      expect(middle.hasPausedClass).toBe(true);
+
+      await browser.evaluate('window.scrollTo(0, 100)');
+      await delay(100);
+      const earlier = await browser.evaluate(`(() => {
+        const animation = document.getAnimations().find((entry) =>
+          typeof entry.animationName === 'string' &&
+          entry.animationName.startsWith('folio-kf-scroll-e2e-scroll-target')
+        );
+        return animation?.currentTime ?? null;
+      })()`);
+      expect(earlier).not.toBeNull();
+      expect(Number(earlier)).toBeLessThan(Number(middle.animationTime));
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    },
+    30_000,
+  );
+});
