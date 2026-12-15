@@ -415,7 +415,7 @@ describe('Transform Node Visual Mode & CSS Mode', () => {
     expect(cssInput?.props?.value).toBe('matrix(1, 0.2, -0.2, 1, 20, 10)');
   });
 
-  it('renders contextual Set in Canvas preview with origin ghost, destination box, and Reset/Done actions', () => {
+  it('renders contextual Set in Canvas preview without a stale origin ghost and exposes viewport plus Reset/Done controls', () => {
     const onUpdateNodeData = vi.fn();
     const onClose = vi.fn();
     const sunOrb = makeEllipse({ id: 'sun-orb', name: 'Sun Orb', x: 20, y: 30, width: 60, height: 60, fill: '#FACC15' });
@@ -444,10 +444,14 @@ describe('Transform Node Visual Mode & CSS Mode', () => {
 
     const ghost = findByTestId(tree, 'nl-transform-ghost-origin');
     const targetBox = findByTestId(tree, 'nl-transform-target-box');
-    expect(ghost?.props?.x).toBe(20);
-    expect(ghost?.props?.y).toBe(30);
+    expect(ghost).toBeNull();
     expect(targetBox?.props?.x).toBe(110);
     expect(targetBox?.props?.y).toBe(40);
+    expect(findByTestId(tree, 'nl-transform-preview-zoom')).toBeTruthy();
+    expect(findByAriaLabel(tree, 'Zoom in preview')).toBeTruthy();
+    expect(findByAriaLabel(tree, 'Zoom out preview')).toBeTruthy();
+    expect(findByAriaLabel(tree, 'Fit preview')).toBeTruthy();
+    expect(findByAriaLabel(tree, 'Reset preview view')).toBeTruthy();
 
     const resetBtn = findByTestId(tree, 'nl-transform-preview-reset');
     (resetBtn?.props?.onClick as () => void)();
