@@ -8,7 +8,13 @@ import type {
   ScrollPinConfig,
 } from '../../core/document/types';
 import { buildHorizontalSceneTransitionClip } from '../../engines/animation/scrollSceneTransitions';
-import { buildScrollMotionPreset, type ScrollMotionDirection, type ScrollMotionPreset } from '../../engines/animation/scrollMotionPresets';
+import {
+  buildMultiObjectScrollChoreography,
+  buildScrollMotionPreset,
+  type ScrollChoreographyDirection,
+  type ScrollMotionDirection,
+  type ScrollMotionPreset,
+} from '../../engines/animation/scrollMotionPresets';
 
 interface MotionTimelineScrollControlsProps {
   activeClip: AnimationClip | null;
@@ -84,6 +90,22 @@ export function MotionTimelineScrollControls({
   const [scrollScaleDraft, setScrollScaleDraft] = useState('1.25');
   const [scrollHoldDraft, setScrollHoldDraft] = useState('55');
   const [scrollMotionFeedback, setScrollMotionFeedback] = useState('');
+  const selectedChoreographyTargets = useMemo(() => {
+    const nodesById = new Map(scrollTargets.map((node) => [node.id, node]));
+    return [...new Set(selectedNodeIds)]
+      .map((id) => nodesById.get(id))
+      .filter((node): node is DesignNode => Boolean(node));
+  }, [scrollTargets, selectedNodeIds]);
+  const [multiScrollDirection, setMultiScrollDirection] = useState<ScrollChoreographyDirection>('up');
+  const [multiScrollDistanceDraft, setMultiScrollDistanceDraft] = useState('140');
+  const [multiScrollStaggerDraft, setMultiScrollStaggerDraft] = useState('6');
+  const [multiScrollMoveDraft, setMultiScrollMoveDraft] = useState('22');
+  const [multiScrollHoldDraft, setMultiScrollHoldDraft] = useState('12');
+  const [multiScrollZoomDraft, setMultiScrollZoomDraft] = useState('24');
+  const [multiScrollFadeDraft, setMultiScrollFadeDraft] = useState('20');
+  const [multiScrollScaleDraft, setMultiScrollScaleDraft] = useState('1.25');
+  const [multiScrollOpacityDraft, setMultiScrollOpacityDraft] = useState('0');
+  const [multiScrollFeedback, setMultiScrollFeedback] = useState('');
   const preferredRailId = selectedNodeIds.find((id) => horizontalRails.some((node) => node.id === id));
   const [sceneRailNodeId, setSceneRailNodeId] = useState(preferredRailId ?? horizontalRails[0]?.id ?? '');
   const [sceneTransitionFeedback, setSceneTransitionFeedback] = useState('');
@@ -282,6 +304,52 @@ export function MotionTimelineScrollControls({
       scrollPreset === 'move-hold-zoom'
         ? `Created ${scrollDirection} movement · hold at ${Math.round((result.holdAtMs ?? 0) / activeClip.durationMs * 100)}% · scale to ${finalScale}×.`
         : `Created ${scrollDirection} parallax · ${distancePx}px travel.`,
+    );
+  };
+
+  const buildMultiObjectChoreography = () => {
+    const parseDecimal = (raw: string) => {
+      const value = Number(raw.trim().replace(',', '.'));
+      return raw.trim() && Number.isFinite(value) ? value : null;
+    };
+    const parsed = {
+      distancePx: parseDecimal(multiScrollDistanceDraft),
+      staggerPercent: parseDecimal(multiScrollStaggerDraft),
+      moveDurationPercent: parseDecimal(multiScrollMoveDraft),
+      holdDurationPercent: parseDecimal(multiScrollHoldDraft),
+      zoomDurationPercent: parseDecimal(multiScrollZoomDraft),
+      fadeDurationPercent: parseDecimal(multiScrollFadeDraft),
+      finalScale: parseDecimal(multiScrollScaleDraft),
+      finalOpacity: parseDecimal(multiScrollOpacityDraft),
+    };
+    if (Object.values(parsed).some((value) => value === null)) {
+      setMultiScrollFeedback('Isi seluruh parameter dengan angka yang valid.');
+      return;
+    }
+    const result = buildMultiObjectScrollChoreography(
+      activeClip,
+      nodes,
+      selectedChoreographyTargets.map((node) => node.id),
+      config,
+      {
+        direction: multiScrollDirection,
+        distancePx: parsed.distancePx!,
+        staggerPercent: parsed.staggerPercent!,
+        moveDurationPercent: parsed.moveDurationPercent!,
+        holdDurationPercent: parsed.holdDurationPercent!,
+        zoomDurationPercent: parsed.zoomDurationPercent!,
+        fadeDurationPercent: parsed.fadeDurationPercent!,
+        finalScale: parsed.finalScale!,
+        finalOpacity: parsed.finalOpacity!,
+      },
+    );
+    if (!result.ok) {
+      setMultiScrollFeedback(result.reason);
+      return;
+    }
+    onUpdateClip(result.clip, 'Create multi-object scroll choreography', 'scroll-multi-object-choreography');
+    setMultiScrollFeedback(
+      `Created ${result.targetNodeIds.length} objects · ${result.trackCount} tracks · selection-order stagger · ends at ${result.lastEndPercent}%.`,
     );
   };
 
@@ -558,6 +626,75 @@ export function MotionTimelineScrollControls({
         {scrollMotionFeedback && (
           <p class="mt-scroll-scene-feedback" role="status">{scrollMotionFeedback}</p>
         )}
+      </div>
+      <div class="mt-scroll-scene-tools mt-scroll-multi-tools" data-testid="scroll-multi-object-choreography-tools">
+        <div class="mt-scroll-scene-tools-title">Multi-object choreography</div>
+        <p class="mt-scroll-help mt-scroll-multi-selection">
+          Uses the current Canvas selection in selection order. Select at least two objects; each one starts after the previous object by the stagger interval.
+          <strong>{selectedChoreographyTargets.length} selected</strong>
+        </p>
+        <label class="mt-scroll-field">
+          <span>Direction</span>
+          <select
+            aria-label="Multi-object choreography direction"
+            value={multiScrollDirection}
+            onChange={(event) => setMultiScrollDirection(event.currentTarget.value as ScrollChoreographyDirection)}
+            data-testid="scroll-multi-direction"
+          >
+            <option value="up">Up</option>
+            <option value="down">Down</option>
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+          </select>
+        </label>
+        <label class="mt-scroll-field">
+          <span>Travel (px)</span>
+          <input type="text" inputMode="decimal" aria-label="Multi-object travel distance" value={multiScrollDistanceDraft}
+            onInput={(event) => setMultiScrollDistanceDraft(event.currentTarget.value)} data-testid="scroll-multi-distance" />
+        </label>
+        <label class="mt-scroll-field">
+          <span>Stagger / object (%)</span>
+          <input type="text" inputMode="decimal" aria-label="Multi-object stagger percent" value={multiScrollStaggerDraft}
+            onInput={(event) => setMultiScrollStaggerDraft(event.currentTarget.value)} data-testid="scroll-multi-stagger" />
+        </label>
+        <label class="mt-scroll-field">
+          <span>Move (%)</span>
+          <input type="text" inputMode="decimal" aria-label="Multi-object move duration percent" value={multiScrollMoveDraft}
+            onInput={(event) => setMultiScrollMoveDraft(event.currentTarget.value)} data-testid="scroll-multi-move" />
+        </label>
+        <label class="mt-scroll-field">
+          <span>Hold (%)</span>
+          <input type="text" inputMode="decimal" aria-label="Multi-object hold duration percent" value={multiScrollHoldDraft}
+            onInput={(event) => setMultiScrollHoldDraft(event.currentTarget.value)} data-testid="scroll-multi-hold" />
+        </label>
+        <label class="mt-scroll-field">
+          <span>Zoom (%)</span>
+          <input type="text" inputMode="decimal" aria-label="Multi-object zoom duration percent" value={multiScrollZoomDraft}
+            onInput={(event) => setMultiScrollZoomDraft(event.currentTarget.value)} data-testid="scroll-multi-zoom" />
+        </label>
+        <label class="mt-scroll-field">
+          <span>Fade (%)</span>
+          <input type="text" inputMode="decimal" aria-label="Multi-object fade duration percent" value={multiScrollFadeDraft}
+            onInput={(event) => setMultiScrollFadeDraft(event.currentTarget.value)} data-testid="scroll-multi-fade" />
+        </label>
+        <label class="mt-scroll-field">
+          <span>Final scale (×)</span>
+          <input type="text" inputMode="decimal" aria-label="Multi-object final scale" value={multiScrollScaleDraft}
+            onInput={(event) => setMultiScrollScaleDraft(event.currentTarget.value)} data-testid="scroll-multi-scale" />
+        </label>
+        <label class="mt-scroll-field">
+          <span>Final opacity (0–1)</span>
+          <input type="text" inputMode="decimal" aria-label="Multi-object final opacity" value={multiScrollOpacityDraft}
+            onInput={(event) => setMultiScrollOpacityDraft(event.currentTarget.value)} data-testid="scroll-multi-opacity" />
+        </label>
+        <button type="button" class="mt-scroll-action" onClick={buildMultiObjectChoreography}
+          disabled={selectedChoreographyTargets.length < 2} data-testid="scroll-multi-build">
+          Create multi-object choreography
+        </button>
+        <p class="mt-scroll-help">
+          Each object moves, holds, zooms, then fades. Stagger sets the delay between objects. All tracks are created inside this clip and remain editable in Motion Timeline.
+        </p>
+        {multiScrollFeedback && <p class="mt-scroll-scene-feedback" role="status">{multiScrollFeedback}</p>}
       </div>
       <div class="mt-scroll-scene-tools" data-testid="scroll-scene-transition-tools">
         <div class="mt-scroll-scene-tools-title">Scene transition</div>

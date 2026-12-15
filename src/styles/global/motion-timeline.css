@@ -786,3 +786,11 @@
 .mt-scroll-scene-tools .mt-scroll-help,.mt-scroll-scene-feedback{grid-column:1/-1}
 .mt-scroll-scene-feedback{margin:0;color:#a9dfc3;font-size:10px}
 @media(max-width:900px){.mt-scroll-scene-tools{grid-template-columns:1fr}}
+
+
+.mt-scroll-multi-tools{grid-template-columns:repeat(4,minmax(90px,1fr))}
+.mt-scroll-multi-selection{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mt-scroll-multi-selection strong{flex:0 0 auto;color:#d7ceff;font-size:10px}
+.mt-scroll-multi-tools .mt-scroll-action{align-self:end}
+@media(max-width:900px){.mt-scroll-multi-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.mt-scroll-multi-tools{grid-template-columns:1fr}}

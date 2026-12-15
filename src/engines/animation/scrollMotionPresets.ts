@@ -167,3 +167,245 @@ export function buildScrollMotionPreset(
     holdAtMs,
   };
 }
+
+
+export interface MultiObjectScrollChoreographyOptions {
+  direction: ScrollMotionDirection;
+  distancePx: number;
+  /** Scroll-progress delay between each selected object, in percent. */
+  staggerPercent: number;
+  /** Duration of each object's travel phase, in percent of the full clip. */
+  moveDurationPercent: number;
+  /** Time each object holds at its destination before zooming. */
+  holdDurationPercent: number;
+  /** Duration of the scale-up phase. */
+  zoomDurationPercent: number;
+  /** Duration of the final fade phase. */
+  fadeDurationPercent: number;
+  finalScale: number;
+  finalOpacity: number;
+}
+
+export type MultiObjectScrollChoreographyResult =
+  | {
+      ok: true;
+      clip: AnimationClip;
+      targetNodeIds: string[];
+      trackCount: number;
+      lastEndPercent: number;
+    }
+  | {
+      ok: false;
+      reason: string;
+    };
+
+function uniqueKeyframes(
+  frames: Array<{ timeMs: number; value: number }>,
+): Array<{ timeMs: number; value: number }> {
+  const byTime = new Map<number, number>();
+  for (const frame of frames) byTime.set(frame.timeMs, round2(frame.value));
+  return [...byTime.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([timeMs, value]) => ({ timeMs, value }));
+}
+
+/**
+ * Creates one scroll-driven choreography for multiple selected Canvas nodes.
+ * Selection order determines the stagger order. Every target receives native
+ * X/Y, scale and opacity tracks with independent phase timestamps.
+ *
+ * All targets are validated before any tracks are created. The builder refuses
+ * ancestor/descendant selections and conflicting properties so it never
+ * silently double-transforms a nested hierarchy or overwrites designer tracks.
+ */
+export function buildMultiObjectScrollChoreography(
+  clip: AnimationClip,
+  nodes: readonly DesignNode[],
+  targetNodeIds: readonly string[],
+  scrollTrigger: ScrollTriggerConfig,
+  options: MultiObjectScrollChoreographyOptions,
+): MultiObjectScrollChoreographyResult {
+  if (!Number.isFinite(clip.durationMs) || clip.durationMs < 100) {
+    return { ok: false, reason: 'Durasi clip minimal 100 ms untuk menjaga jarak antar fase.' };
+  }
+  if (targetNodeIds.length < 2) {
+    return { ok: false, reason: 'Pilih minimal dua objek pada Canvas untuk membuat choreography.' };
+  }
+  if (targetNodeIds.length > 12) {
+    return { ok: false, reason: 'Choreography dibatasi maksimal 12 objek per clip agar tetap ringan dan mudah diedit.' };
+  }
+  if (new Set(targetNodeIds).size !== targetNodeIds.length) {
+    return { ok: false, reason: 'Daftar objek berisi ID duplikat. Pilih setiap objek satu kali.' };
+  }
+
+  const values = [
+    options.distancePx,
+    options.staggerPercent,
+    options.moveDurationPercent,
+    options.holdDurationPercent,
+    options.zoomDurationPercent,
+    options.fadeDurationPercent,
+    options.finalScale,
+    options.finalOpacity,
+  ];
+  if (!values.every(Number.isFinite)) {
+    return { ok: false, reason: 'Semua nilai choreography harus berupa angka yang valid.' };
+  }
+  if (options.distancePx <= 0 || options.distancePx > 10000) {
+    return { ok: false, reason: 'Jarak gerak harus lebih besar dari 0 dan maksimal 10000 px.' };
+  }
+  if (options.staggerPercent < 0 || options.staggerPercent > 30) {
+    return { ok: false, reason: 'Stagger harus berada di antara 0% dan 30% per objek.' };
+  }
+  if (options.moveDurationPercent < 5 || options.moveDurationPercent > 70) {
+    return { ok: false, reason: 'Durasi gerak harus berada di antara 5% dan 70%.' };
+  }
+  if (options.holdDurationPercent < 0 || options.holdDurationPercent > 50) {
+    return { ok: false, reason: 'Durasi hold harus berada di antara 0% dan 50%.' };
+  }
+  if (options.zoomDurationPercent < 1 || options.zoomDurationPercent > 60) {
+    return { ok: false, reason: 'Durasi zoom harus berada di antara 1% dan 60%.' };
+  }
+  if (options.fadeDurationPercent < 1 || options.fadeDurationPercent > 60) {
+    return { ok: false, reason: 'Durasi fade harus berada di antara 1% dan 60%.' };
+  }
+  if (options.finalScale < 0.1 || options.finalScale > 10) {
+    return { ok: false, reason: 'Skala akhir harus berada di antara 0.1 dan 10.' };
+  }
+  if (options.finalOpacity < 0 || options.finalOpacity > 1) {
+    return { ok: false, reason: 'Opacity akhir harus berada di antara 0 dan 1.' };
+  }
+
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const targets: DesignNode[] = [];
+  for (const id of targetNodeIds) {
+    const target = nodesById.get(id);
+    if (!target) return { ok: false, reason: `Objek "${id}" tidak ditemukan pada dokumen aktif.` };
+    if (target.onCanvas === false || !target.visible) {
+      return { ok: false, reason: `Objek "${target.name}" harus terlihat dan berada di Canvas.` };
+    }
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.y) || !Number.isFinite(target.opacity)) {
+      return { ok: false, reason: `Geometri atau opacity objek "${target.name}" tidak valid.` };
+    }
+    targets.push(target);
+  }
+
+  const isAncestorOf = (ancestorId: string, nodeId: string): boolean => {
+    let parentId = nodesById.get(nodeId)?.parentId ?? null;
+    const visited = new Set<string>();
+    while (parentId && !visited.has(parentId)) {
+      if (parentId === ancestorId) return true;
+      visited.add(parentId);
+      parentId = nodesById.get(parentId)?.parentId ?? null;
+    }
+    return false;
+  };
+  for (let i = 0; i < targets.length; i += 1) {
+    for (let j = i + 1; j < targets.length; j += 1) {
+      if (
+        isAncestorOf(targets[i].id, targets[j].id) ||
+        isAncestorOf(targets[j].id, targets[i].id)
+      ) {
+        return {
+          ok: false,
+          reason: `Jangan pilih parent dan child "${targets[i].name}" / "${targets[j].name}" bersamaan. Pilih objek pada level hierarki yang sama agar transform tidak terhitung dua kali.`,
+        };
+      }
+    }
+  }
+
+  const totalPhasePercent =
+    options.moveDurationPercent +
+    options.holdDurationPercent +
+    options.zoomDurationPercent +
+    options.fadeDurationPercent;
+  const lastEndPercent = totalPhasePercent + options.staggerPercent * (targets.length - 1);
+  if (lastEndPercent > 100) {
+    return {
+      ok: false,
+      reason: `Total fase dan stagger mencapai ${round2(lastEndPercent)}%. Kurangi durasi fase atau jarak stagger agar maksimal 100%.`,
+    };
+  }
+
+  const horizontal = options.direction === 'left' || options.direction === 'right';
+  const movementProperty: AnimationTrack['property'] = horizontal ? 'x' : 'y';
+  const sign = options.direction === 'up' || options.direction === 'left' ? -1 : 1;
+  const requiredProperties: AnimationTrack['property'][] = [movementProperty, 'scale', 'opacity'];
+  for (const target of targets) {
+    const conflict = clip.tracks.find((track) =>
+      track.targetNodeId === target.id && requiredProperties.includes(track.property),
+    );
+    if (conflict) {
+      return {
+        ok: false,
+        reason: `Objek "${target.name}" sudah memiliki track ${conflict.property}. Hapus atau gabungkan track itu sebelum membuat multi-object choreography.`,
+      };
+    }
+  }
+
+  const tracks: AnimationTrack[] = [];
+  for (let index = 0; index < targets.length; index += 1) {
+    const target = targets[index];
+    const offsetPercent = index * options.staggerPercent;
+    const moveStartPercent = offsetPercent;
+    const moveEndPercent = moveStartPercent + options.moveDurationPercent;
+    const zoomStartPercent = moveEndPercent + options.holdDurationPercent;
+    const zoomEndPercent = zoomStartPercent + options.zoomDurationPercent;
+    const fadeStartPercent = zoomEndPercent;
+    const fadeEndPercent = fadeStartPercent + options.fadeDurationPercent;
+    const at = (percent: number) => Math.max(0, Math.min(clip.durationMs, Math.round(clip.durationMs * percent / 100)));
+    const xOrY = horizontal ? target.x : target.y;
+    const destination = round2(xOrY + sign * options.distancePx);
+    const endTime = at(fadeEndPercent);
+    const moveTrack: AnimationTrack = {
+      id: createMotionId('track'),
+      targetNodeId: target.id,
+      property: movementProperty,
+      keyframes: uniqueKeyframes([
+        { timeMs: 0, value: xOrY },
+        { timeMs: at(moveStartPercent), value: xOrY },
+        { timeMs: at(moveEndPercent), value: destination },
+        { timeMs: endTime, value: destination },
+        { timeMs: clip.durationMs, value: destination },
+      ]).map((frame) => ({ id: createMotionId('kf'), ...frame, easing: 'linear' })),
+    };
+    const scaleTrack: AnimationTrack = {
+      id: createMotionId('track'),
+      targetNodeId: target.id,
+      property: 'scale',
+      keyframes: uniqueKeyframes([
+        { timeMs: 0, value: 1 },
+        { timeMs: at(zoomStartPercent), value: 1 },
+        { timeMs: at(zoomEndPercent), value: options.finalScale },
+        { timeMs: clip.durationMs, value: options.finalScale },
+      ]).map((frame) => ({ id: createMotionId('kf'), ...frame, easing: 'linear' })),
+    };
+    const opacityTrack: AnimationTrack = {
+      id: createMotionId('track'),
+      targetNodeId: target.id,
+      property: 'opacity',
+      keyframes: uniqueKeyframes([
+        { timeMs: 0, value: target.opacity },
+        { timeMs: at(fadeStartPercent), value: target.opacity },
+        { timeMs: at(fadeEndPercent), value: options.finalOpacity },
+        { timeMs: clip.durationMs, value: options.finalOpacity },
+      ]).map((frame) => ({ id: createMotionId('kf'), ...frame, easing: 'linear' })),
+    };
+    tracks.push(moveTrack, scaleTrack, opacityTrack);
+  }
+
+  return {
+    ok: true,
+    clip: {
+      ...clip,
+      autoplay: false,
+      loop: false,
+      tracks: [...clip.tracks, ...tracks],
+      scrollTrigger: { ...scrollTrigger, enabled: true },
+      updatedAt: new Date().toISOString(),
+    },
+    targetNodeIds: targets.map((target) => target.id),
+    trackCount: tracks.length,
+    lastEndPercent: round2(lastEndPercent),
+  };
+}

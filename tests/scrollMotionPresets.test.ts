@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AnimationClip, ScrollTriggerConfig } from '../src/core/document/types';
 import { createRectNode } from '../src/core/document/factory';
-import { buildScrollMotionPreset } from '../src/engines/animation/scrollMotionPresets';
+import {
+  buildMultiObjectScrollChoreography,
+  buildScrollMotionPreset,
+} from '../src/engines/animation/scrollMotionPresets';
 
 const trigger: ScrollTriggerConfig = {
   enabled: false,
@@ -144,4 +147,132 @@ describe('Scroll motion presets', () => {
     });
     expect(hiddenResult.ok).toBe(false);
   });
+  it('creates ordered native move, hold, zoom and fade tracks for multiple selected objects', () => {
+    const { clip } = fixture();
+    const first = { ...createRectNode(), id: 'first', x: 10, y: 20, opacity: 0.8 };
+    const second = { ...createRectNode(), id: 'second', x: 40, y: 60, opacity: 1 };
+    const third = { ...createRectNode(), id: 'third', x: 80, y: 100, opacity: 0.6 };
+    const result = buildMultiObjectScrollChoreography(
+      clip,
+      [first, second, third],
+      ['first', 'second', 'third'],
+      trigger,
+      {
+        direction: 'up',
+        distancePx: 120,
+        staggerPercent: 5,
+        moveDurationPercent: 20,
+        holdDurationPercent: 10,
+        zoomDurationPercent: 20,
+        fadeDurationPercent: 15,
+        finalScale: 1.4,
+        finalOpacity: 0,
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.targetNodeIds).toEqual(['first', 'second', 'third']);
+    expect(result.trackCount).toBe(9);
+    expect(result.lastEndPercent).toBe(75);
+    expect(result.clip.scrollTrigger?.enabled).toBe(true);
+    expect(result.clip.autoplay).toBe(false);
+    expect(result.clip.loop).toBe(false);
+
+    const trackFor = (nodeId: string, property: string) =>
+      result.clip.tracks.find((track) => track.targetNodeId === nodeId && track.property === property);
+    expect(trackFor('first', 'y')?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 20], [200, -100], [650, -100], [1000, -100],
+    ]);
+    expect(trackFor('second', 'y')?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 60], [50, 60], [250, -60], [700, -60], [1000, -60],
+    ]);
+    expect(trackFor('first', 'scale')?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 1], [300, 1], [500, 1.4], [1000, 1.4],
+    ]);
+    expect(trackFor('first', 'opacity')?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 0.8], [500, 0.8], [650, 0], [1000, 0],
+    ]);
+  });
+
+  it('rejects overflowing phase schedules and preserves the input clip', () => {
+    const { clip } = fixture();
+    const first = { ...createRectNode(), id: 'first' };
+    const second = { ...createRectNode(), id: 'second' };
+    const result = buildMultiObjectScrollChoreography(
+      clip,
+      [first, second],
+      ['first', 'second'],
+      trigger,
+      {
+        direction: 'right',
+        distancePx: 100,
+        staggerPercent: 20,
+        moveDurationPercent: 40,
+        holdDurationPercent: 20,
+        zoomDurationPercent: 20,
+        fadeDurationPercent: 20,
+        finalScale: 1.2,
+        finalOpacity: 0,
+      },
+    );
+    expect(result.ok).toBe(false);
+    expect(clip.tracks).toHaveLength(0);
+  });
+
+  it('rejects parent-child selections and any existing conflicting target property', () => {
+    const { clip } = fixture();
+    const parent = { ...createRectNode(), id: 'parent' };
+    const child = { ...createRectNode(), id: 'child', parentId: 'parent' };
+    const sibling = { ...createRectNode(), id: 'sibling' };
+    const nested = buildMultiObjectScrollChoreography(
+      clip,
+      [parent, child, sibling],
+      ['parent', 'child'],
+      trigger,
+      {
+        direction: 'down',
+        distancePx: 100,
+        staggerPercent: 0,
+        moveDurationPercent: 20,
+        holdDurationPercent: 10,
+        zoomDurationPercent: 20,
+        fadeDurationPercent: 15,
+        finalScale: 1.3,
+        finalOpacity: 0,
+      },
+    );
+    expect(nested.ok).toBe(false);
+    if (!nested.ok) expect(nested.reason).toContain('parent dan child');
+
+    clip.tracks.push({
+      id: 'existing-opacity',
+      targetNodeId: sibling.id,
+      property: 'opacity',
+      keyframes: [
+        { id: 'opacity-0', timeMs: 0, value: 1, easing: 'linear' },
+        { id: 'opacity-1', timeMs: 1000, value: 0, easing: 'linear' },
+      ],
+    });
+    const conflict = buildMultiObjectScrollChoreography(
+      clip,
+      [parent, sibling],
+      ['parent', 'sibling'],
+      trigger,
+      {
+        direction: 'down',
+        distancePx: 100,
+        staggerPercent: 0,
+        moveDurationPercent: 20,
+        holdDurationPercent: 10,
+        zoomDurationPercent: 20,
+        fadeDurationPercent: 15,
+        finalScale: 1.3,
+        finalOpacity: 0,
+      },
+    );
+    expect(conflict.ok).toBe(false);
+    if (!conflict.ok) expect(conflict.reason).toContain('track opacity');
+  });
+
 });
