@@ -5,6 +5,7 @@ import {
   createDefaultVisualEffect,
   getVisibleFillPaints,
 } from '../../core/document/styling';
+import { NumericTextInput } from './NumericTextInput';
 import type {
   BlendMode,
   DesignNode,
@@ -509,81 +510,65 @@ export function InspectorEffectsAndStyleSection({
                     <div class="field-grid style-effect-grid">
                       <label class="field-label">
                         X
-                        <input
+                        <NumericTextInput
                           class="number-field"
-                          type="number"
-                          aria-label={`${EFFECT_TYPE_LABELS[fx.type]} X offset`}
+                          ariaLabel={`${EFFECT_TYPE_LABELS[fx.type]} X offset`}
                           value={fx.x}
-                          onInput={(event) => {
-                            const val = parseFinite(event.currentTarget.value);
-                            if (val !== null) {
-                              updateEffectAt(fxIndex, (item) =>
-                                item.type === 'drop-shadow' || item.type === 'inner-shadow'
-                                  ? { ...item, x: val }
-                                  : item,
-                              );
-                            }
+                          onValueChange={(val) => {
+                            if (val !== null) updateEffectAt(fxIndex, (item) =>
+                              item.type === 'drop-shadow' || item.type === 'inner-shadow'
+                                ? { ...item, x: val }
+                                : item,
+                            );
                           }}
                         />
                       </label>
                       <label class="field-label">
                         Y
-                        <input
+                        <NumericTextInput
                           class="number-field"
-                          type="number"
-                          aria-label={`${EFFECT_TYPE_LABELS[fx.type]} Y offset`}
+                          ariaLabel={`${EFFECT_TYPE_LABELS[fx.type]} Y offset`}
                           value={fx.y}
-                          onInput={(event) => {
-                            const val = parseFinite(event.currentTarget.value);
-                            if (val !== null) {
-                              updateEffectAt(fxIndex, (item) =>
-                                item.type === 'drop-shadow' || item.type === 'inner-shadow'
-                                  ? { ...item, y: val }
-                                  : item,
-                              );
-                            }
+                          onValueChange={(val) => {
+                            if (val !== null) updateEffectAt(fxIndex, (item) =>
+                              item.type === 'drop-shadow' || item.type === 'inner-shadow'
+                                ? { ...item, y: val }
+                                : item,
+                            );
                           }}
                         />
                       </label>
                       <label class="field-label">
                         Blur
-                        <input
+                        <NumericTextInput
                           class="number-field"
-                          type="number"
-                          min="0"
-                          max="120"
-                          aria-label={`${EFFECT_TYPE_LABELS[fx.type]} blur`}
+                          min={0}
+                          max={120}
+                          ariaLabel={`${EFFECT_TYPE_LABELS[fx.type]} blur`}
                           value={fx.blur}
-                          onInput={(event) => {
-                            const val = parseFinite(event.currentTarget.value);
-                            if (val !== null) {
-                              updateEffectAt(fxIndex, (item) =>
-                                item.type === 'drop-shadow' || item.type === 'inner-shadow'
-                                  ? { ...item, blur: Math.max(0, val) }
-                                  : item,
-                              );
-                            }
+                          onValueChange={(val) => {
+                            if (val !== null) updateEffectAt(fxIndex, (item) =>
+                              item.type === 'drop-shadow' || item.type === 'inner-shadow'
+                                ? { ...item, blur: val }
+                                : item,
+                            );
                           }}
                         />
                       </label>
                       <label class="field-label">
                         Spread
-                        <input
+                        <NumericTextInput
                           class="number-field"
-                          type="number"
-                          min="-60"
-                          max="60"
-                          aria-label={`${EFFECT_TYPE_LABELS[fx.type]} spread`}
+                          min={-60}
+                          max={60}
+                          ariaLabel={`${EFFECT_TYPE_LABELS[fx.type]} spread`}
                           value={fx.spread ?? 0}
-                          onInput={(event) => {
-                            const val = parseFinite(event.currentTarget.value);
-                            if (val !== null) {
-                              updateEffectAt(fxIndex, (item) =>
-                                item.type === 'drop-shadow' || item.type === 'inner-shadow'
-                                  ? { ...item, spread: val }
-                                  : item,
-                              );
-                            }
+                          onValueChange={(val) => {
+                            if (val !== null) updateEffectAt(fxIndex, (item) =>
+                              item.type === 'drop-shadow' || item.type === 'inner-shadow'
+                                ? { ...item, spread: val }
+                                : item,
+                            );
                           }}
                         />
                       </label>
@@ -608,23 +593,19 @@ export function InspectorEffectsAndStyleSection({
                 ) : (
                   <div class="style-inline-row style-layer-body">
                     <span class="style-inline-label">Radius</span>
-                    <input
+                    <NumericTextInput
                       class="number-field style-mini-number"
-                      type="number"
-                      min="0"
-                      max="80"
-                      step="1"
-                      aria-label={`${EFFECT_TYPE_LABELS[fx.type]} radius`}
+                      min={0}
+                      max={80}
+                      step={0.1}
+                      ariaLabel={`${EFFECT_TYPE_LABELS[fx.type]} radius`}
                       value={fx.radius}
-                      onInput={(event) => {
-                        const val = parseFinite(event.currentTarget.value);
-                        if (val !== null) {
-                          updateEffectAt(fxIndex, (item) =>
-                            item.type === 'layer-blur' || item.type === 'backdrop-blur'
-                              ? { ...item, radius: Math.max(0, Math.min(80, val)) }
-                              : item,
-                          );
-                        }
+                      onValueChange={(val) => {
+                        if (val !== null) updateEffectAt(fxIndex, (item) =>
+                          item.type === 'layer-blur' || item.type === 'backdrop-blur'
+                            ? { ...item, radius: val }
+                            : item,
+                        );
                       }}
                     />
                     <span class="opacity-unit">px</span>
