@@ -34,7 +34,7 @@ declare global {
   interface Window {
     __FOLIO_PATH_SKINNING_CANVAS__?: {
       getSnapshot: () => CanvasPathSnapshot;
-      setPose: (rotationDeg: number) => CanvasPathSnapshot;
+      setPose: (rotationDeg: number, morphTimeMs?: number) => CanvasPathSnapshot;
       getCanonicalPathPoints: () => ReadonlyArray<{ id: string; x: number; y: number }>;
     };
   }
