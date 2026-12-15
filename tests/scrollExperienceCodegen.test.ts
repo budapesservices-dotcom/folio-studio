@@ -86,6 +86,31 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('scroll-section');
   });
 
+  it('serializes individual element pinning without adding section release spacing', () => {
+    const { project, page } = fixture();
+    project.animations = [{
+      ...makeScrollClip('scroll-target'),
+      scrollTrigger: {
+        ...trigger,
+        start: { triggerEdge: 'start', viewportEdge: 'start' },
+        end: { triggerEdge: 'end', viewportEdge: 'start' },
+        pin: {
+          enabled: true,
+          scope: 'element',
+          targetNodeId: 'scroll-target',
+          topPx: 32,
+          releaseSpacing: false,
+        },
+      },
+    }];
+    const runtime = buildLivePreviewScrollScript(project, page);
+    expect(runtime).toContain('pin.scope==="element"?"element":"section"');
+    expect(runtime).toContain('pinScope==="element"||target.parentElement===page');
+    expect(runtime).toContain('releaseOffset=pinScope==="element"||releaseSpacing');
+    expect(runtime).toContain('data-folio-pin-scope');
+    expect(runtime).toContain('if(releaseSpacing){');
+  });
+
   it('serializes trigger settings into a CSP-safe scroll driver runtime', () => {
     const { project, page } = fixture();
     const runtime = buildLivePreviewScrollScript(project, page);

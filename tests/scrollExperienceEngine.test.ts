@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AnimationClip, ScrollTriggerConfig } from '../src/core/document/types';
 import { isAnimationClip, isScrollTriggerConfig } from '../src/core/document/validation';
+import { validateScrollPinTargets } from '../src/core/document/validation/scroll';
+import { createFrameNode, createRectNode } from '../src/core/document/factory';
 import {
   evaluateScrollDrivenClipAtScroll,
   evaluateScrollPinAtScroll,
@@ -215,10 +217,34 @@ describe('FOLIO Scroll Experience Engine', () => {
     })).toBe(true);
     expect(isScrollTriggerConfig({
       ...elementTrigger,
+      pin: { enabled: true, scope: 'element', targetNodeId: 'image-1', releaseSpacing: false },
+    })).toBe(true);
+    expect(isScrollTriggerConfig({
+      ...elementTrigger,
+      pin: { enabled: true, scope: 'viewport', targetNodeId: 'image-1' },
+    })).toBe(false);
+    expect(isScrollTriggerConfig({
+      ...elementTrigger,
       axis: 'horizontal',
       pin: { enabled: true, targetNodeId: 'section-1' },
     })).toBe(false);
     expect(isScrollTriggerConfig(malformed)).toBe(false);
     expect(isAnimationClip({ ...scrollClip, scrollTrigger: malformed })).toBe(false);
   });
+  it('validates nested visible Canvas objects as individual pin targets', () => {
+    const section = { ...createFrameNode(0, 800, 900, 600), id: 'pin-section' };
+    const target = { ...createRectNode(), id: 'pin-object', parentId: section.id };
+    const clip = makeClip({
+      scrollTrigger: {
+        ...elementTrigger,
+        pin: { enabled: true, scope: 'element', targetNodeId: target.id },
+      },
+    });
+    expect(validateScrollPinTargets([clip], [section, target], 'on the active page')).toBeNull();
+
+    const hiddenTarget = { ...target, visible: false };
+    expect(validateScrollPinTargets([clip], [section, hiddenTarget], 'on the active page'))
+      .toContain('visible Canvas node');
+  });
+
 });

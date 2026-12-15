@@ -41,6 +41,7 @@ export function validateScrollSceneTransitionTargets(
       clip.scrollTrigger?.axis !== 'vertical' ||
       !validViewport ||
       !clip.scrollTrigger.pin?.enabled ||
+      clip.scrollTrigger.pin.scope === 'element' ||
       clip.scrollTrigger.pin.targetNodeId !== viewport?.id ||
       !validRail ||
       scenes.length < 2
@@ -60,8 +61,19 @@ export function validateScrollPinTargets(
     const pin = clip.scrollTrigger?.pin;
     if (!pin?.enabled) continue;
     const target = nodes.find((node) => node.id === pin.targetNodeId);
-    if (!target || target.type !== 'frame' || target.parentId != null) {
-      return `Animation clip "${clip.name}" pin target must be a root Frame/Section ${ownerLabel}.`;
+    const validElementTarget =
+      pin.scope === 'element' &&
+      target !== undefined &&
+      target.onCanvas !== false &&
+      target.visible;
+    const validSectionTarget =
+      pin.scope !== 'element' &&
+      target?.type === 'frame' &&
+      target.parentId == null;
+    if (!validElementTarget && !validSectionTarget) {
+      return pin.scope === 'element'
+        ? `Animation clip "${clip.name}" element pin target must be a visible Canvas node ${ownerLabel}.`
+        : `Animation clip "${clip.name}" pin target must be a root Frame/Section ${ownerLabel}.`;
     }
   }
   return validateScrollSceneTransitionTargets(clips, nodes, ownerLabel);
@@ -78,6 +90,7 @@ export function isScrollPinConfig(value: unknown): value is ScrollPinConfig {
       (isFiniteNumber(value.topPx) && value.topPx >= -2000 && value.topPx <= 4000)) &&
     (value.zIndex === undefined ||
       (isFiniteNumber(value.zIndex) && Number.isInteger(value.zIndex) && value.zIndex >= -1000 && value.zIndex <= 10000)) &&
+    (value.scope === undefined || value.scope === 'section' || value.scope === 'element') &&
     (value.releaseSpacing === undefined || typeof value.releaseSpacing === 'boolean')
   );
 }

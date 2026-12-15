@@ -70,6 +70,69 @@ function createScrollFixtureHtml() {
   return generated.replace('</main>', '</main><div id="scroll-fixture-spacer" style="height:3200px;width:1px;pointer-events:none"></div>');
 }
 
+
+function createElementPinFixtureHtml() {
+  const project = createInitialProject('Scroll Individual Element Pin E2E');
+  const page = getActivePage(project);
+  const section = {
+    ...createFrameNode(0, 800, 900, 600, { name: 'Story section', isSection: true }),
+    id: 'element-pin-section',
+  };
+  const target = {
+    ...createRectNode(),
+    id: 'element-pin-target',
+    parentId: section.id,
+    x: 120,
+    y: 140,
+    width: 180,
+    height: 120,
+  };
+  const tail = {
+    ...createRectNode(),
+    id: 'element-pin-tail',
+    x: 0,
+    y: 1800,
+    width: 10,
+    height: 100,
+  };
+  page.document.nodes = [section, target, tail];
+  project.animations = [{
+    id: 'element-pin-e2e',
+    name: 'Individual element pin',
+    pageId: page.id,
+    durationMs: 1000,
+    loop: false,
+    autoplay: false,
+    scrollTrigger: {
+      enabled: true,
+      axis: 'vertical',
+      triggerNodeId: section.id,
+      start: { triggerEdge: 'start', viewportEdge: 'start' },
+      end: { triggerEdge: 'end', viewportEdge: 'start' },
+      pin: {
+        enabled: true,
+        scope: 'element',
+        targetNodeId: target.id,
+        topPx: 32,
+        releaseSpacing: false,
+      },
+    },
+    tracks: [{
+      id: 'element-pin-opacity',
+      targetNodeId: target.id,
+      property: 'opacity',
+      keyframes: [
+        { id: 'element-pin-opacity-0', timeMs: 0, value: 1, easing: 'linear' },
+        { id: 'element-pin-opacity-1', timeMs: 1000, value: 0.65, easing: 'linear' },
+      ],
+    }],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }];
+  const generated = buildLivePreviewHtml(project, { pageId: page.id });
+  return generated.replace('</main>', '</main><div id="element-pin-fixture-spacer" style="height:3200px;width:1px;pointer-events:none"></div>');
+}
+
 describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
   beforeAll(async () => {
     html = createScrollFixtureHtml();
@@ -176,4 +239,83 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
     },
     30_000,
   );
+  it(
+    'pins one nested Canvas object independently and releases it without changing page height',
+    async () => {
+      const generated = createElementPinFixtureHtml();
+      const fixture = await startHtmlServer(generated);
+      let elementBrowser;
+      try {
+        elementBrowser = await launchChromiumSession(fixture.url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-scroll-element-pin-e2e-',
+          matchUrlPrefix: fixture.url,
+          waitForComplete: true,
+          commandTimeoutMs: 15000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+        await delay(100);
+        await elementBrowser.evaluate('document.documentElement.style.scrollBehavior = "auto"; document.body.style.scrollBehavior = "auto"; window.scrollTo({ top: 0, behavior: "instant" })');
+        const initial = await elementBrowser.evaluate(`() => {
+          const target = document.querySelector('[data-folio-id="element-pin-target"]');
+          const page = document.querySelector('main[data-folio-page]');
+          return {
+            position: getComputedStyle(target).position,
+            top: Number.parseFloat(getComputedStyle(target).top),
+            pageMinHeight: getComputedStyle(page).minHeight,
+          };
+        }`);
+        expect(initial.position).toBe('absolute');
+
+        await elementBrowser.evaluate('window.scrollTo({ top: 1100, behavior: "instant" })');
+        await delay(120);
+        const pinned = await elementBrowser.evaluate(`() => {
+          const target = document.querySelector('[data-folio-id="element-pin-target"]');
+          return {
+            position: getComputedStyle(target).position,
+            top: target.getBoundingClientRect().top,
+            state: target.getAttribute('data-folio-pin-state'),
+            scope: target.getAttribute('data-folio-pin-scope'),
+          };
+        }`);
+        expect(pinned.position).toBe('fixed');
+        expect(pinned.top).toBeCloseTo(32, 0);
+        expect(pinned.state).toBe('pinned');
+        expect(pinned.scope).toBe('element');
+
+        await elementBrowser.evaluate('window.scrollTo({ top: 1600, behavior: "instant" })');
+        await delay(100);
+        const released = await elementBrowser.evaluate(`() => {
+          const target = document.querySelector('[data-folio-id="element-pin-target"]');
+          const page = document.querySelector('main[data-folio-page]');
+          return {
+            position: getComputedStyle(target).position,
+            top: Number.parseFloat(getComputedStyle(target).top),
+            state: target.getAttribute('data-folio-pin-state'),
+            pageMinHeight: getComputedStyle(page).minHeight,
+          };
+        }`);
+        expect(released.position).toBe('absolute');
+        expect(released.top).toBeGreaterThan(initial.top + 500);
+        expect(released.state).toBe('released');
+        expect(released.pageMinHeight).toBe(initial.pageMinHeight);
+
+        await elementBrowser.evaluate('window.scrollTo({ top: 1000, behavior: "instant" })');
+        await delay(100);
+        const reversePinned = await elementBrowser.evaluate(`() => {
+          const target = document.querySelector('[data-folio-id="element-pin-target"]');
+          return { position: getComputedStyle(target).position, top: target.getBoundingClientRect().top };
+        }`);
+        expect(reversePinned.position).toBe('fixed');
+        expect(reversePinned.top).toBeCloseTo(32, 0);
+        expect(elementBrowser.consoleErrors ?? []).toEqual([]);
+        expect(elementBrowser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await elementBrowser?.close();
+        await new Promise((resolve) => fixture.instance.close(resolve));
+      }
+    },
+    30_000,
+  );
+
 });

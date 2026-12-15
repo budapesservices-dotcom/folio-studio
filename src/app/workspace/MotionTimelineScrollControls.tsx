@@ -95,6 +95,8 @@ export function MotionTimelineScrollControls({
     );
   }, [activeClip?.id, preferredRailId, horizontalRails]);
   const pin = config.pin;
+  const pinScope = pin?.scope ?? 'section';
+  const pinTargets = pinScope === 'element' ? scrollTargets : rootFrames;
   const [pinOffsetDraft, setPinOffsetDraft] = useState(String(pin?.topPx ?? 0));
   const [offsetDrafts, setOffsetDrafts] = useState({
     start: String(config.start.offsetPx ?? 0),
@@ -161,20 +163,25 @@ export function MotionTimelineScrollControls({
 
   const togglePin = (enabled: boolean) => {
     if (!enabled) {
-      if (pin) updateConfig({ ...config, pin: { ...pin, enabled: false } }, 'Disable pinned scene');
+      if (pin) updateConfig({ ...config, pin: { ...pin, enabled: false } }, 'Disable scroll pin');
       return;
     }
-    const targetNodeId =
-      pin?.targetNodeId ??
-      rootFrames.find((node) => node.id === config.triggerNodeId)?.id ??
-      rootFrames[0]?.id;
+    const scope = pin?.scope ?? 'section';
+    const allowedTargets = scope === 'element' ? scrollTargets : rootFrames;
+    const preferredTarget = scope === 'element'
+      ? (preferredScrollTargetId ?? scrollTargets[0]?.id)
+      : (rootFrames.find((node) => node.id === config.triggerNodeId)?.id ?? rootFrames[0]?.id);
+    const targetNodeId = allowedTargets.some((node) => node.id === pin?.targetNodeId)
+      ? pin?.targetNodeId
+      : preferredTarget;
     if (!targetNodeId) return;
     const nextPin: ScrollPinConfig = {
       enabled: true,
+      scope,
       targetNodeId,
       topPx: pin?.topPx ?? 0,
       zIndex: pin?.zIndex ?? 1000,
-      releaseSpacing: pin?.releaseSpacing !== false,
+      releaseSpacing: scope === 'element' ? false : pin?.releaseSpacing !== false,
     };
     updateConfig({
       ...config,
@@ -183,11 +190,28 @@ export function MotionTimelineScrollControls({
       start: { ...config.start, triggerEdge: 'start', viewportEdge: 'start' },
       end: { ...config.end, triggerEdge: 'end', viewportEdge: 'start' },
       pin: nextPin,
-    }, 'Enable pinned scene');
+    }, scope === 'element' ? 'Enable individual element pin' : 'Enable pinned scene');
   };
 
   const updatePin = (patch: Partial<ScrollPinConfig>, description: string) => {
     if (pin) updateConfig({ ...config, pin: { ...pin, ...patch } }, description, 'scroll-pin-settings');
+  };
+
+  const changePinScope = (scope: 'section' | 'element') => {
+    if (!pin) return;
+    const allowedTargets = scope === 'element' ? scrollTargets : rootFrames;
+    const preferredTarget = scope === 'element'
+      ? (preferredScrollTargetId ?? scrollTargets[0]?.id)
+      : (rootFrames.find((node) => node.id === config.triggerNodeId)?.id ?? rootFrames[0]?.id);
+    const targetNodeId = allowedTargets.some((node) => node.id === pin.targetNodeId)
+      ? pin.targetNodeId
+      : preferredTarget;
+    if (!targetNodeId) return;
+    updatePin({
+      scope,
+      targetNodeId,
+      releaseSpacing: scope === 'element' ? false : pin.releaseSpacing !== false,
+    }, scope === 'element' ? 'Pin individual Canvas object' : 'Pin root Frame/Section');
   };
 
   const commitPinOffset = () => {
@@ -367,23 +391,35 @@ export function MotionTimelineScrollControls({
           <input
             type="checkbox"
             checked={Boolean(pin?.enabled)}
-            disabled={rootFrames.length === 0}
+            disabled={(pinScope === 'element' ? scrollTargets.length : rootFrames.length) === 0}
             onChange={(event) => togglePin(event.currentTarget.checked)}
             data-testid="scroll-pin-enabled"
           />
-          Pin a root Frame/Section
+          Pin an element or section
         </label>
         {pin?.enabled && (
           <>
             <label class="mt-scroll-field">
-              <span>Frame to pin</span>
+              <span>Pin behavior</span>
               <select
-                aria-label="Pinned Frame/Section"
+                aria-label="Pin behavior"
+                value={pinScope}
+                onChange={(event) => changePinScope(event.currentTarget.value as 'section' | 'element')}
+                data-testid="scroll-pin-scope"
+              >
+                <option value="section">Pin Frame / Section</option>
+                <option value="element">Pin individual object</option>
+              </select>
+            </label>
+            <label class="mt-scroll-field">
+              <span>{pinScope === 'element' ? 'Object to pin' : 'Frame to pin'}</span>
+              <select
+                aria-label={pinScope === 'element' ? 'Pinned object' : 'Pinned Frame/Section'}
                 value={pin.targetNodeId}
-                onChange={(event) => updatePin({ targetNodeId: event.currentTarget.value }, 'Change pinned scene target')}
+                onChange={(event) => updatePin({ targetNodeId: event.currentTarget.value }, 'Change pinned target')}
                 data-testid="scroll-pin-target"
               >
-                {rootFrames.map((node) => <option key={node.id} value={node.id}>{node.name}</option>)}
+                {pinTargets.map((node) => <option key={node.id} value={node.id}>{node.name} · {node.type}</option>)}
               </select>
             </label>
             <label class="mt-scroll-field">
@@ -398,19 +434,28 @@ export function MotionTimelineScrollControls({
                 data-testid="scroll-pin-top"
               />
             </label>
-            <label class="mt-scroll-enabled">
-              <input
-                type="checkbox"
-                checked={pin.releaseSpacing !== false}
-                onChange={(event) => updatePin({ releaseSpacing: event.currentTarget.checked }, 'Toggle pin release spacing')}
-                data-testid="scroll-pin-release-spacing"
-              />
-              Add release spacing
-            </label>
+            {pinScope === 'section' && (
+              <label class="mt-scroll-enabled">
+                <input
+                  type="checkbox"
+                  checked={pin.releaseSpacing !== false}
+                  onChange={(event) => updatePin({ releaseSpacing: event.currentTarget.checked }, 'Toggle pin release spacing')}
+                  data-testid="scroll-pin-release-spacing"
+                />
+                Add release spacing
+              </label>
+            )}
+            {pinScope === 'element' && (
+              <p class="mt-scroll-help">
+                The selected object stays fixed while its trigger is active. On release it continues from the release edge without adding extra page height.
+              </p>
+            )}
           </>
         )}
         <p class="mt-scroll-help">
-          Pinning holds a root Frame/Section in the viewport during this clip's scroll range. Release spacing adds the same scroll distance to page height so the next scene can enter naturally. Nested Frames are intentionally excluded in this phase.
+          {pinScope === 'element'
+            ? 'Individual element pin holds one visible Canvas object at the viewport edge while the selected trigger range is active.'
+            : 'Section pin holds a root Frame/Section. Release spacing preserves the scroll distance so the next scene can enter naturally.'}
         </p>
       </div>
       <div class="mt-scroll-scene-tools" data-testid="scroll-object-choreography-tools">

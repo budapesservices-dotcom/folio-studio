@@ -17,9 +17,13 @@ export interface ScrollTriggerBoundary {
  * Without triggerNodeId, boundaries measure the full page content. With one,
  * the owning runtime must supply the node's measured content-space bounds.
  */
+export type ScrollPinScope = 'section' | 'element';
+
 export interface ScrollPinConfig {
   enabled: boolean;
-  /** Root Frame/Section that stays fixed while the clip scrubs. */
+  /** Section pins preserve page flow; element pins hold one Canvas object independently. */
+  scope?: ScrollPinScope;
+  /** Root Frame/Section for section scope, or any visible Canvas node for element scope. */
   targetNodeId: string;
   /** Viewport top offset while pinned. */
   topPx?: number;
