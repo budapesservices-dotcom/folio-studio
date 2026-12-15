@@ -42,6 +42,8 @@ jobs:
 
       - name: Run test suite
         run: npm test
+      - name: Native Path Skinning benchmark telemetry (512, 6.1k, 24.5k anchors)
+        run: npm run benchmark:path-skinning -- --scale=standard --samples=20
       - name: Canvas snapping performance telemetry — translation and resize (1.5k, 5k, 10k objects)
         run: npm run benchmark:snapping
 
