@@ -49,7 +49,7 @@ async function waitForCanvasFixture(browser) {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     try {
       const ready = await browser.evaluate(
-        'Boolean(window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__ && document.querySelector(".artboard [data-node-id=\\\\\\"skin-path-47\\\\\\"] path[fill]"))',
+        'Boolean(window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__ && document.querySelector(".artboard [data-node-id=\'skin-path-47\'] path"))'
       );
       if (ready) return;
     } catch {
