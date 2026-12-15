@@ -1,0 +1,142 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer as createViteServer } from 'vite';
+import { resolve } from 'node:path';
+import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
+
+const chromium = findChromium();
+const FIXTURE_PATH = '/tests/fixtures/pathSkinningCanvasScaleHarness.html';
+
+async function startViteFixtureServer() {
+  const server = await createViteServer({
+    configFile: resolve(process.cwd(), 'vite.config.ts'),
+    base: '/',
+    mode: 'test',
+    logLevel: 'error',
+    clearScreen: false,
+    server: { host: '127.0.0.1', port: 0, strictPort: false, open: false },
+  });
+  await server.listen();
+
+  const address = server.httpServer?.address();
+  if (!address || typeof address === 'string') {
+    await server.close();
+    throw new Error('Vite did not expose its HTTP server address.');
+  }
+
+  const url = 'http://127.0.0.1:' + address.port;
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    try {
+      const response = await fetch(url + FIXTURE_PATH);
+      if (response.ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      // Vite is still starting.
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
+  }
+  if (!ready) {
+    await server.close();
+    throw new Error('Path Skinning Canvas scale fixture did not become available through Vite.');
+  }
+
+  return { url, close: () => server.close() };
+}
+
+async function waitForCanvasFixture(browser) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    try {
+      const ready = await browser.evaluate(
+        'Boolean(window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__ && document.querySelector(".artboard [data-node-id=\\\\\\"skin-path-47\\\\\\"] path[fill]"))',
+      );
+      if (ready) return;
+    } catch {
+      // Ignore transient Vite navigation/module startup errors.
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  throw new Error('Timed out waiting for all skinned PathNodes to render in the production Canvas.');
+}
+
+describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => {
+  let viteServer = null;
+  let browser = null;
+
+  beforeAll(async () => {
+    if (!chromium) {
+      throw new Error('Chromium binary not found; set CHROMIUM_BIN or install Chromium.');
+    }
+    if (typeof WebSocket === 'undefined') {
+      throw new Error('Node WebSocket API is unavailable.');
+    }
+
+    viteServer = await startViteFixtureServer();
+    browser = await launchChromiumSession(viteServer.url + FIXTURE_PATH, {
+      chromiumBin: chromium,
+      profilePrefix: 'folio-path-skinning-canvas-scale-',
+      matchUrlPrefix: viteServer.url,
+      waitForComplete: true,
+      commandTimeoutMs: 30000,
+      initialViewport: { width: 1920, height: 1200 },
+    });
+    await waitForCanvasFixture(browser);
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    browser = null;
+    await viteServer?.close();
+    viteServer = null;
+  });
+
+  it(
+    'deforms and renders 48 weighted PathNodes / 24,576 anchors in the real SVG DOM Canvas',
+    async () => {
+      if (!browser) throw new Error('Chromium fixture was not initialized.');
+
+      const rest = await browser.evaluate(
+        'window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.getSnapshot()',
+      );
+      const posed = await browser.evaluate(
+        'window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.setPose(13)',
+      );
+
+      expect(rest.pathCount).toBe(48);
+      expect(rest.renderedPathCount).toBe(48);
+      expect(rest.totalAnchors).toBe(24_576);
+      expect(posed.renderedPathCount).toBe(48);
+      expect(posed.changedAnchorCount).toBeGreaterThan(12_000);
+      expect(posed.firstPathD).not.toBe(rest.firstPathD);
+      expect(posed.lastPathD).not.toBe(rest.lastPathD);
+      expect(posed.firstPathFill).toBe('#E85D3C');
+      expect(posed.bounds.width).toBeGreaterThan(0);
+      expect(posed.bounds.height).toBeGreaterThan(0);
+      expect(posed.rigValid).toBe(true);
+      expect(posed.diagnostics).toEqual([]);
+      expect(posed.sourceUnchanged).toBe(true);
+      expect(rest.sourceUnchanged).toBe(true);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+
+      const samples = [];
+      for (let frame = 14; frame < 22; frame += 1) {
+        const sample = await browser.evaluate(
+          'window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.setPose(' + frame + ')',
+        );
+        samples.push(sample.renderEvaluationMs);
+      }
+      const sorted = [...samples].sort((a, b) => a - b);
+      const average = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+      const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+      console.log(
+        '[PathSkinningCanvasScale] paths=48 anchors=24576 samples=' +
+        samples.length + ' avgEvaluateAndRenderMs=' + average.toFixed(3) +
+        ' p95EvaluateAndRenderMs=' + p95.toFixed(3),
+      );
+      expect(samples.every((value) => Number.isFinite(value) && value > 0)).toBe(true);
+    },
+    45_000,
+  );
+});
