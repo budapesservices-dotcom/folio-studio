@@ -145,8 +145,9 @@ const sourceDocument: FolioDocument = {
   rigs: [binding.rig],
 };
 const originalCanonicalPoints = JSON.stringify(characterPath.points);
-const root = document.getElementById('canvas-root');
-if (!root) throw new Error('Canvas fixture root was not found.');
+const rootElement = document.getElementById('canvas-root');
+if (!rootElement) throw new Error('Canvas fixture root was not found.');
+const root: HTMLElement = rootElement;
 
 let latestSnapshot: CanvasPathSnapshot | null = null;
 
