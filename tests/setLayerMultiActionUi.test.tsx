@@ -64,7 +64,9 @@ function findAll(node: unknown, predicate: (vnode: VNodeLike) => boolean, out: V
   }
   const vnode = node as VNodeLike;
   if (vnode.type === NumericTextInput) {
-    // Resolve the reusable input component so this unit harness can invoke its real input handlers.
+    // Keep the component props queryable (numeric values stay numbers), while
+    // also exposing its native input to label/control traversal.
+    if (predicate(vnode)) out.push(vnode);
     const rendered = NumericTextInput(vnode.props as unknown as Parameters<typeof NumericTextInput>[0]);
     findAll(rendered, predicate, out);
     return out;
@@ -122,7 +124,10 @@ function invokeChange(vnode: VNodeLike | null, value: string): void {
 }
 
 function invokeInput(vnode: VNodeLike | null, value: string): void {
-  const handler = vnode?.props?.onInput ?? vnode?.props?.oninput;
+  const rendered = vnode?.type === NumericTextInput
+    ? NumericTextInput(vnode.props as unknown as Parameters<typeof NumericTextInput>[0]) as unknown as VNodeLike
+    : vnode;
+  const handler = rendered?.props?.onInput ?? rendered?.props?.oninput;
   expect(typeof handler).toBe('function');
   (handler as (event: { currentTarget: { value: string } }) => void)({
     currentTarget: { value },
@@ -894,17 +899,17 @@ describe('Set Layer UI — B. Property Management & Value Callbacks', () => {
     invokeInput(getOpacityInput(tree), '0.35');
     expect(getProp('prop-op').opacity).toBe(0.35);
     tree = harness.render();
-    expect(getOpacityInput(tree)?.props?.value).toBe(0.35);
+    expect(Number(getOpacityInput(tree)?.props?.value)).toBe(0.35);
 
     invokeInput(getOpacityInput(tree), '-0.5');
     expect(getProp('prop-op').opacity).toBe(0);
     tree = harness.render();
-    expect(getOpacityInput(tree)?.props?.value).toBe(0);
+    expect(Number(getOpacityInput(tree)?.props?.value)).toBe(0);
 
     invokeInput(getOpacityInput(tree), '2.4');
     expect(getProp('prop-op').opacity).toBe(1);
     tree = harness.render();
-    expect(getOpacityInput(tree)?.props?.value).toBe(1);
+    expect(Number(getOpacityInput(tree)?.props?.value)).toBe(1);
 
     invokeInput(getOpacityInput(tree), 'abc');
     expect(getProp('prop-op').opacity).toBe(1);
