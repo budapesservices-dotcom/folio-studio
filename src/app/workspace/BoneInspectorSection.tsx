@@ -4,10 +4,12 @@ import { NumericTextInput } from './NumericTextInput';
 import type {
   BoneJointLimits,
   BoneJointType,
+  BonePathPointWeights,
   BonePose,
   ComponentDefinition,
   DesignNode,
   DocumentRigPoseInput,
+  PathNode,
   RigBone,
   RigDefinition,
 } from '../../core/document/types';
@@ -17,6 +19,7 @@ import {
   hasNonRestPose,
   type BonePropertiesPatch,
 } from '../../engines/rig';
+import { PathSkinWeightsEditor } from './PathSkinWeightsEditor';
 
 const JOINT_TYPE_DESCRIPTIONS: Record<BoneJointType, string> = {
   fixed: 'Inherits parent motion only. Local pose controls are locked.',
@@ -45,6 +48,8 @@ export interface BoneInspectorSectionProps {
   onBindNode: (nodeId: string) => void;
   onRebindNode: (nodeId: string, nextBoneId: string) => void;
   onUnbindNode: (nodeId: string) => void;
+  onUpdatePathSkinWeights: (pathNodeId: string, pointWeights: readonly BonePathPointWeights[]) => void;
+  onUnbindPathSkin: (pathNodeId: string) => void;
   onCommitEdit?: () => void;
   onSwitchToLayerInspector?: () => void;
 }
@@ -65,12 +70,15 @@ export function BoneInspectorSection({
   onBindNode,
   onRebindNode,
   onUnbindNode,
+  onUpdatePathSkinWeights,
+  onUnbindPathSkin,
   onCommitEdit,
   onSwitchToLayerInspector,
 }: BoneInspectorSectionProps) {
   const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
   const boundToThisBone = rig.bindings.filter((binding) => binding.boneId === bone.id);
   const selectedLayerNode = selectedNodeIds[0] ? nodeById.get(selectedNodeIds[0]) ?? null : null;
+  const pathNodes = canvasNodes.filter((node): node is PathNode => node.type === 'path');
   const isRootBone = bone.id === rig.rootBoneId || bone.parentBoneId === null;
   const pose = activePose ?? {};
   const canStretch = !bone.capabilities.rigid && (bone.capabilities.stretch || bone.capabilities.squashStretch);
@@ -760,6 +768,15 @@ export function BoneInspectorSection({
           </div>
         )}
       </div>
+
+      <PathSkinWeightsEditor
+        rig={rig}
+        pathNodes={pathNodes}
+        selectedNodeId={selectedLayerNode?.type === 'path' ? selectedLayerNode.id : null}
+        activeBoneId={bone.id}
+        onUpdateWeights={onUpdatePathSkinWeights}
+        onUnbindPath={onUnbindPathSkin}
+      />
     </div>
   );
 }
