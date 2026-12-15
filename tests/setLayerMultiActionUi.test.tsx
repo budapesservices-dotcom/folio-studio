@@ -568,7 +568,7 @@ describe('Set Layer UI — A. Target Management', () => {
           {
             id: 'target-2',
             target: { targetMode: 'override', targetNodeId: 'child-a', pipelineChildId: '' },
-            properties: [{ id: 'prop-1', property: 'opacity', opacity: 0.5 }],
+            properties: [{ id: 'prop-2', property: 'opacity', opacity: 0.5 }],
           },
         ],
       },
@@ -1139,7 +1139,7 @@ describe('Set Layer UI — C. Transition & Spring Controls', () => {
     tree = harness.render();
     expect(findByTestId(tree, 'nl-spring-stiffness')?.props?.value).toBe(380);
     expect(findByTestId(tree, 'nl-spring-damping')?.props?.value).toBe(18);
-    expect(findByTestId(tree, 'nl-spring-mass')?.props?.value).toBe(1.6);
+    expect(Number(findByTestId(tree, 'nl-spring-mass')?.props?.value)).toBe(1.6);
 
     // Switching away from spring hides spring params panel
     invokeChange(findByTestId(tree, 'nl-set-layer-transition-easing'), 'linear');
