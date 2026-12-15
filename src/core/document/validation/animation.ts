@@ -8,6 +8,8 @@ import { isValidPathMorphSnapshot } from '../pathMorph';
 import { isVectorAnchorPoint } from './nodesAndDocument';
 import { TRIM_PATH_MODES, isFiniteNumber, isRecord, isString } from './primitives';
 import { isScrollTriggerConfig } from './scroll';
+
+const MOTION_PATH_LOOP_MODES = new Set(['none', 'loop', 'ping-pong']);
 export { isScrollPinConfig, isScrollTriggerConfig } from './scroll';
 
 const ANIMATION_EASINGS_SET = new Set([
