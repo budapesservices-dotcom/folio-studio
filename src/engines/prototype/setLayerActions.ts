@@ -299,7 +299,14 @@ function parseActionsJsonUncached(rawJson: string): ParsedSetLayerActionsResult 
       pipelineChildId: typeof rawPipelineChildId === 'string' ? rawPipelineChildId.trim() : '',
     };
 
-    if (isConcreteSetLayerTargetSelector(target)) {
+    // An empty pipeline child is the editor's temporary "choose Origin or Child" state.
+    // Multiple sibling targets may pass through that state while the user configures each
+    // selector; only concrete pipeline children and explicit override IDs participate in
+    // duplicate-target validation.
+    const isPendingPipelineSelection =
+      target.targetMode === 'pipeline' && target.pipelineChildId.length === 0;
+
+    if (isConcreteSetLayerTargetSelector(target) && !isPendingPipelineSelection) {
       const selectorKey = getSetLayerTargetSelectorKey(target);
       if (seenSelectorKeys.has(selectorKey)) {
         errors.push({
