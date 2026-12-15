@@ -11,6 +11,7 @@ import {
   type LogicDiagnostic,
 } from '../../engines/prototype';
 import { StudioIcon } from './StudioIcon';
+import { NumericTextInput } from './NumericTextInput';
 
 export interface NodeLogicFrameInspectorProps {
   graph: LogicGraph;
@@ -260,16 +261,12 @@ export function NodeLogicFrameInspector({
                         <option value="true">true</option>
                       </select>
                     ) : param.type === 'number' ? (
-                      <input
-                        type="number"
+                      <NumericTextInput
                         class="nl-input nl-tabular"
-                        aria-label={param.label}
+                        ariaLabel={param.label}
                         value={typeof rawValue === 'number' ? rawValue : Number(rawValue ?? 0)}
-                        onInput={(event) => {
-                          const parsed = Number(event.currentTarget.value);
-                          if (Number.isFinite(parsed)) {
-                            onUpdateNodeData(param.nodeId, { [param.field]: parsed });
-                          }
+                        onValueChange={(parsed) => {
+                          if (parsed !== null) onUpdateNodeData(param.nodeId, { [param.field]: parsed });
                         }}
                       />
                     ) : param.type === 'select' && candidateMeta?.selectOptions ? (
