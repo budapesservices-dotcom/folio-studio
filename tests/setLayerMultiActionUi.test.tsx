@@ -65,7 +65,7 @@ function findAll(node: unknown, predicate: (vnode: VNodeLike) => boolean, out: V
   const vnode = node as VNodeLike;
   if (vnode.type === NumericTextInput) {
     // Resolve the reusable input component so this unit harness can invoke its real input handlers.
-    const rendered = NumericTextInput(vnode.props as Parameters<typeof NumericTextInput>[0]);
+    const rendered = NumericTextInput(vnode.props as unknown as Parameters<typeof NumericTextInput>[0]);
     findAll(rendered, predicate, out);
     return out;
   }
