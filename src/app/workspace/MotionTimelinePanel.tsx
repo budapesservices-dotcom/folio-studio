@@ -233,6 +233,7 @@ export function MotionTimelinePanel({
   const [graphEditorOpen, setGraphEditorOpen] = useState(false);
   const [graphEditorView, setGraphEditorView] = useState<MotionGraphViewMode>('easing');
   const [pathStudioOpen, setPathStudioOpen] = useState(false);
+  const [scrollSettingsOpen, setScrollSettingsOpen] = useState(false);
   const [expandedOverrides, setExpandedOverrides] = useState<Readonly<Record<string, boolean>>>(() => ({}));
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -1661,6 +1662,8 @@ export function MotionTimelinePanel({
         onToggleLoop: handleToggleLoop,
         onDurationChange: handleDurationChange,
         onTogglePathStudio: () => setPathStudioOpen((open) => !open),
+        scrollSettingsOpen,
+        onToggleScrollSettings: () => setScrollSettingsOpen((open) => !open),
         onKeyframePathMorph: onKeyframePathMorph
           ? () => {
               pendingMorphAutoSelectRef.current = { nodeIds: selectedNodeIds, timeMs: playheadMs };
@@ -1808,6 +1811,14 @@ export function MotionTimelinePanel({
           setGraphEditorOpen(true);
         },
         onOpenContextMenu: handleOpenTrackLaneContextMenu,
+      }}
+      scrollControls={{
+        open: scrollSettingsOpen,
+        activeClip,
+        nodes,
+        selectedNodeIds,
+        onUpdateClip,
+        onClose: () => setScrollSettingsOpen(false),
       }}
       inspector={{
         state: buildInspectorState(),

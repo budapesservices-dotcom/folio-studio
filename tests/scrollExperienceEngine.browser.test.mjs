@@ -64,7 +64,9 @@ function createScrollFixtureHtml() {
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
   }];
-  return buildLivePreviewHtml(project, { pageId: page.id });
+  const generated = buildLivePreviewHtml(project, { pageId: page.id });
+  // Keep a real root scroll range in the exported fixture even when page content is viewport-sized.
+  return generated.replace('</main>', '</main><div id="scroll-fixture-spacer" style="height:3200px;width:1px;pointer-events:none"></div>');
 }
 
 describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {

@@ -35,6 +35,7 @@ import {
   type StudioContextMenuPosition,
 } from './StudioContextMenu';
 import { StudioIcon } from './StudioIcon';
+import { MotionTimelineScrollControls } from './MotionTimelineScrollControls';
 import type { BoneTimelineModeSwitcherProps } from './BoneAnimationTimeline';
 
 export interface MotionTimelineTickMark {
@@ -97,6 +98,8 @@ export interface MotionTimelineHeaderProps {
   onToggleLoop: () => void;
   onDurationChange: (rawValue: string) => void;
   onTogglePathStudio: () => void;
+  scrollSettingsOpen: boolean;
+  onToggleScrollSettings: () => void;
   onKeyframePathMorph?: () => void;
   onImportMorphFromComponentById?: (componentId: string) => void;
   onKeyframeSelected: () => void;
@@ -198,6 +201,14 @@ export interface MotionTimelineViewProps {
   ruler: MotionTimelineRulerProps;
   trackLanes: MotionTimelineTrackLanesProps;
   inspector: MotionTimelineInspectorProps;
+  scrollControls: {
+    open: boolean;
+    activeClip: AnimationClip | null;
+    nodes: readonly DesignNode[];
+    selectedNodeIds: readonly string[];
+    onUpdateClip: (nextClip: AnimationClip, description?: string, coalesceKey?: string) => void;
+    onClose: () => void;
+  };
   graphEditor: MotionGraphEditorProps | null;
   contextMenu: MotionTimelineContextMenuViewProps;
 }
@@ -210,6 +221,7 @@ export function MotionTimelineView({
   ruler,
   trackLanes,
   inspector,
+  scrollControls,
   graphEditor,
   contextMenu,
 }: MotionTimelineViewProps) {
@@ -425,6 +437,18 @@ export function MotionTimelineView({
             Path Studio
             {header.hasPathStudioContent && <span class="ps-header-dot" aria-hidden="true" />}
           </button>
+          <button
+            type="button"
+            class={`mt-btn mt-scroll-trigger-btn${header.scrollSettingsOpen || header.activeClip?.scrollTrigger?.enabled ? ' active' : ''}`}
+            disabled={!header.activeClip}
+            aria-expanded={header.scrollSettingsOpen}
+            aria-pressed={Boolean(header.activeClip?.scrollTrigger?.enabled)}
+            data-testid="timeline-scroll-trigger-btn"
+            title="Connect this Motion clip to page scrolling"
+            onClick={header.onToggleScrollSettings}
+          >
+            Scroll Link
+          </button>
           {header.canKeyframePathMorph && header.onKeyframePathMorph && (
             <button
               type="button"
@@ -585,6 +609,16 @@ export function MotionTimelineView({
           </button>
         </div>
       </header>
+
+      {scrollControls.open && (
+        <MotionTimelineScrollControls
+          activeClip={scrollControls.activeClip}
+          nodes={scrollControls.nodes}
+          selectedNodeIds={scrollControls.selectedNodeIds}
+          onUpdateClip={scrollControls.onUpdateClip}
+          onClose={scrollControls.onClose}
+        />
+      )}
 
       {pathStudio.open && <PathStudioControls {...pathStudio.props} />}
 
