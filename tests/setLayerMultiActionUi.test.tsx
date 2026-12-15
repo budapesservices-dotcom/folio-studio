@@ -35,6 +35,7 @@ const hookMocks = vi.hoisted(() => ({
 vi.mock('preact/hooks', () => hookMocks);
 
 import { NodeLogicNodeFields } from '../src/app/workspace/NodeLogicNodeFields';
+import { NumericTextInput } from '../src/app/workspace/NumericTextInput';
 import { createRectNode } from '../src/core/document/factory';
 import type { DesignNode, LogicGraph, LogicNode, RectNode } from '../src/core/document/types';
 import {
@@ -62,6 +63,12 @@ function findAll(node: unknown, predicate: (vnode: VNodeLike) => boolean, out: V
     return out;
   }
   const vnode = node as VNodeLike;
+  if (vnode.type === NumericTextInput) {
+    // Resolve the reusable input component so this unit harness can invoke its real input handlers.
+    const rendered = NumericTextInput(vnode.props as Parameters<typeof NumericTextInput>[0]);
+    findAll(rendered, predicate, out);
+    return out;
+  }
   if (predicate(vnode)) {
     out.push(vnode);
   }
