@@ -64,6 +64,36 @@ describe('Node Logic transform preview coordinate mapping', () => {
       unitsPerPixel: 2,
     });
   });
+  it('maps pointer coordinates through the active preview zoom and pan transform', () => {
+    const svgPoint = {
+      x: 0,
+      y: 0,
+      matrixTransform(this: { x: number; y: number }) {
+        return { x: (this.x - 100) / 0.5, y: (this.y - 50) / 0.5 };
+      },
+    };
+    const svg = {
+      getScreenCTM: () => ({
+        a: 0.5, b: 0, c: 0, d: 0.5, e: 100, f: 50,
+        inverse: () => ({}),
+      }),
+      createSVGPoint: () => svgPoint,
+      getBoundingClientRect: () => ({
+        left: 0, top: 0, width: 800, height: 600,
+      }),
+    } as unknown as SVGSVGElement;
+
+    expect(getSvgDocumentPoint(svg, 200, 150, 800, 600, {
+      zoom: 2,
+      panX: 10,
+      panY: 20,
+    })).toEqual({
+      x: 95,
+      y: 90,
+      unitsPerPixel: 1,
+    });
+  });
+
 });
 
 describe('Node Logic Workspace Helpers & Starter Experience', () => {
