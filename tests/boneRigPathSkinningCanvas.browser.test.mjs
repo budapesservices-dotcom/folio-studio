@@ -122,4 +122,38 @@ describe('Bone Rig Path Skinning — real Canvas SVG DOM (Chromium)', () => {
     },
     30_000,
   );
+  it(
+    'applies Morph before weighted bone deformation inside a rotated, non-uniformly scaled Frame and renders the result in Canvas',
+    async () => {
+      if (!browser) throw new Error('Chromium fixture was not initialized.');
+
+      const rest = await browser.evaluate(
+        'window.__FOLIO_PATH_SKINNING_CANVAS__.getSnapshot()',
+      );
+      const morphOnly = await browser.evaluate(
+        'window.__FOLIO_PATH_SKINNING_CANVAS__.setPose(0, 500)',
+      );
+      const combined = await browser.evaluate(
+        'window.__FOLIO_PATH_SKINNING_CANVAS__.setPose(70, 500)',
+      );
+
+      expect(rest.renderer).toBe('svg-dom');
+      expect(morphOnly.pathD).not.toBe(rest.pathD);
+      expect(combined.pathD).not.toBe(morphOnly.pathD);
+      expect(combined.fill).toBe('#E85D3C');
+      expect(combined.rigValid).toBe(true);
+      expect(combined.diagnostics).toEqual([]);
+      expect(combined.changedPointCount).toBeGreaterThanOrEqual(3);
+      expect(combined.forearmTip).not.toEqual(morphOnly.forearmTip);
+      expect(combined.parentId).toBe('character-frame');
+      expect(combined.frameTransform.length).toBeGreaterThan(0);
+      expect(combined.sourceUnchanged).toBe(true);
+      expect(combined.bounds.width).toBeGreaterThan(0);
+      expect(combined.bounds.height).toBeGreaterThan(0);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    },
+    30_000,
+  );
+
 });
