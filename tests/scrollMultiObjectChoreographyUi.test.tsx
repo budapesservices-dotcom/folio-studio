@@ -268,6 +268,54 @@ describe('Multi-object scroll choreography phase preview', () => {
     expect(onUpdateClip).not.toHaveBeenCalled();
   });
 
+  it('moves a phase block with its downstream phases while preserving durations until Create', () => {
+    const { nodes, ids } = fixture();
+    const onUpdateClip = vi.fn();
+    const initial = renderControls(nodes, ids, onUpdateClip);
+    const zoomBody = { dataset: { scrollPhaseBody: 'zoom' } };
+    const track = findByTestId(initial.tree, `scroll-multi-track-${ids[0]}`);
+    const captureTarget = {
+      dataset: { scrollObjectTrack: ids[0] },
+      getBoundingClientRect: () => ({ width: 200 }),
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: () => true,
+      releasePointerCapture: vi.fn(),
+    };
+    invokePointer(track, 'onPointerDown', {
+      target: { closest: (selector: string) => selector === '[data-scroll-phase-body]' ? zoomBody : null },
+      currentTarget: captureTarget,
+      pointerId: 51,
+      clientX: 100,
+      preventDefault: vi.fn(),
+    });
+    expect(captureTarget.setPointerCapture).toHaveBeenCalledWith(51);
+
+    const dragging = renderControls(nodes, ids, onUpdateClip);
+    invokePointer(findByTestId(dragging.tree, `scroll-multi-track-${ids[0]}`), 'onPointerMove', {
+      target: zoomBody,
+      currentTarget: captureTarget,
+      pointerId: 51,
+      clientX: 110,
+    });
+    const moved = renderControls(nodes, ids, onUpdateClip);
+    const phases = findAll(moved.tree, (vnode) =>
+      typeof vnode.props?.['data-preview-phase'] === 'string',
+    ).slice(0, 4);
+    expect(phases[0].props?.style).toMatchObject({ left: '0%', width: '22%' });
+    expect(phases[1].props?.style).toMatchObject({ left: '22%', width: '12%' });
+    expect(phases[2].props?.style).toMatchObject({ left: '39%', width: '24%' });
+    expect(phases[3].props?.style).toMatchObject({ left: '63%', width: '20%' });
+    expect(onUpdateClip).not.toHaveBeenCalled();
+
+    invokeClick(findByTestId(moved.tree, 'scroll-multi-build'));
+    expect(onUpdateClip).toHaveBeenCalledTimes(1);
+    const createdClip = onUpdateClip.mock.calls[0][0] as AnimationClip;
+    const trackFor = (nodeId: string, property: string) =>
+      createdClip.tracks.find((track) => track.targetNodeId === nodeId && track.property === property);
+    expect(trackFor(ids[0], 'scale')?.keyframes.find((frame) => frame.timeMs === 390)?.value).toBe(1.25);
+    expect(trackFor(ids[0], 'opacity')?.keyframes.find((frame) => frame.timeMs === 630)?.value).toBe(0);
+  });
+
   it('updates the stagger visualization immediately without creating native tracks', () => {
     const { nodes, ids } = fixture();
     const onUpdateClip = vi.fn();

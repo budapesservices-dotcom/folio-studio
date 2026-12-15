@@ -171,9 +171,13 @@ export function buildScrollMotionPreset(
 }
 
 
+export type MultiObjectScrollChoreographyPhase = 'move' | 'hold' | 'zoom' | 'fade';
+
 export interface MultiObjectScrollChoreographyObjectOptions {
   /** Absolute start delay for this object, overriding selection-order stagger. */
   delayPercent?: number;
+  /** Absolute phase start positions. Missing phases continue from the previous phase end. */
+  phaseStartPercent?: Partial<Record<MultiObjectScrollChoreographyPhase, number>>;
   moveDurationPercent?: number;
   holdDurationPercent?: number;
   zoomDurationPercent?: number;
@@ -337,18 +341,36 @@ export function buildMultiObjectScrollChoreography(
 
   const schedules = targets.map((target, index) => {
     const override = options.perObject?.[target.id] ?? {};
+    const delayPercent = override.delayPercent ?? index * options.staggerPercent;
+    const moveDurationPercent = override.moveDurationPercent ?? options.moveDurationPercent;
+    const holdDurationPercent = override.holdDurationPercent ?? options.holdDurationPercent;
+    const zoomDurationPercent = override.zoomDurationPercent ?? options.zoomDurationPercent;
+    const fadeDurationPercent = override.fadeDurationPercent ?? options.fadeDurationPercent;
+    const phaseStarts = override.phaseStartPercent ?? {};
     const schedule = {
-      delayPercent: override.delayPercent ?? index * options.staggerPercent,
-      moveDurationPercent: override.moveDurationPercent ?? options.moveDurationPercent,
-      holdDurationPercent: override.holdDurationPercent ?? options.holdDurationPercent,
-      zoomDurationPercent: override.zoomDurationPercent ?? options.zoomDurationPercent,
-      fadeDurationPercent: override.fadeDurationPercent ?? options.fadeDurationPercent,
+      delayPercent,
+      moveDurationPercent,
+      holdDurationPercent,
+      zoomDurationPercent,
+      fadeDurationPercent,
+      moveStartPercent: phaseStarts.move ?? delayPercent,
+      holdStartPercent: phaseStarts.hold ?? (phaseStarts.move ?? delayPercent) + moveDurationPercent,
+      zoomStartPercent: phaseStarts.zoom ?? (phaseStarts.hold ?? (phaseStarts.move ?? delayPercent) + moveDurationPercent) + holdDurationPercent,
+      fadeStartPercent: phaseStarts.fade ?? (phaseStarts.zoom ?? (phaseStarts.hold ?? (phaseStarts.move ?? delayPercent) + moveDurationPercent) + holdDurationPercent) + zoomDurationPercent,
       moveEasing: override.moveEasing ?? 'linear',
       zoomEasing: override.zoomEasing ?? 'linear',
       fadeEasing: override.fadeEasing ?? 'linear',
     };
+    const moveEndPercent = schedule.moveStartPercent + schedule.moveDurationPercent;
+    const holdEndPercent = schedule.holdStartPercent + schedule.holdDurationPercent;
+    const zoomEndPercent = schedule.zoomStartPercent + schedule.zoomDurationPercent;
+    const fadeEndPercent = schedule.fadeStartPercent + schedule.fadeDurationPercent;
     const timingValues = [
       schedule.delayPercent,
+      schedule.moveStartPercent,
+      schedule.holdStartPercent,
+      schedule.zoomStartPercent,
+      schedule.fadeStartPercent,
       schedule.moveDurationPercent,
       schedule.holdDurationPercent,
       schedule.zoomDurationPercent,
@@ -357,8 +379,12 @@ export function buildMultiObjectScrollChoreography(
     if (!timingValues.every(Number.isFinite)) {
       return { ok: false as const, reason: `Timing objek "${target.name}" harus berisi angka yang valid.` };
     }
-    if (schedule.delayPercent < 0 || schedule.delayPercent > 100) {
-      return { ok: false as const, reason: `Delay objek "${target.name}" harus berada di antara 0% dan 100%.` };
+    if (schedule.delayPercent < 0 || schedule.delayPercent > 100 ||
+      schedule.moveStartPercent < 0 || schedule.moveStartPercent > 100 ||
+      schedule.holdStartPercent < 0 || schedule.holdStartPercent > 100 ||
+      schedule.zoomStartPercent < 0 || schedule.zoomStartPercent > 100 ||
+      schedule.fadeStartPercent < 0 || schedule.fadeStartPercent > 100) {
+      return { ok: false as const, reason: `Posisi fase objek "${target.name}" harus berada di antara 0% dan 100%.` };
     }
     if (schedule.moveDurationPercent < 5 || schedule.moveDurationPercent > 70) {
       return { ok: false as const, reason: `Durasi Move objek "${target.name}" harus berada di antara 5% dan 70%.` };
@@ -379,12 +405,16 @@ export function buildMultiObjectScrollChoreography(
     ) {
       return { ok: false as const, reason: `Easing objek "${target.name}" tidak valid.` };
     }
-    const endPercent =
-      schedule.delayPercent +
-      schedule.moveDurationPercent +
-      schedule.holdDurationPercent +
-      schedule.zoomDurationPercent +
-      schedule.fadeDurationPercent;
+    if (schedule.holdStartPercent < moveEndPercent) {
+      return { ok: false as const, reason: `Fase Hold objek "${target.name}" bertumpuk dengan Move. Geser Hold ke ${round2(moveEndPercent)}% atau sesudahnya.` };
+    }
+    if (schedule.zoomStartPercent < holdEndPercent) {
+      return { ok: false as const, reason: `Fase Zoom objek "${target.name}" bertumpuk dengan Hold. Geser Zoom ke ${round2(holdEndPercent)}% atau sesudahnya.` };
+    }
+    if (schedule.fadeStartPercent < zoomEndPercent) {
+      return { ok: false as const, reason: `Fase Fade objek "${target.name}" bertumpuk dengan Zoom. Geser Fade ke ${round2(zoomEndPercent)}% atau sesudahnya.` };
+    }
+    const endPercent = fadeEndPercent;
     if (endPercent > 100) {
       return {
         ok: false as const,
@@ -419,11 +449,11 @@ export function buildMultiObjectScrollChoreography(
   const tracks: AnimationTrack[] = [];
   for (const schedule of validSchedules) {
     const target = schedule.target;
-    const moveStartPercent = schedule.delayPercent;
+    const moveStartPercent = schedule.moveStartPercent;
     const moveEndPercent = moveStartPercent + schedule.moveDurationPercent;
-    const zoomStartPercent = moveEndPercent + schedule.holdDurationPercent;
+    const zoomStartPercent = schedule.zoomStartPercent;
     const zoomEndPercent = zoomStartPercent + schedule.zoomDurationPercent;
-    const fadeStartPercent = zoomEndPercent;
+    const fadeStartPercent = schedule.fadeStartPercent;
     const fadeEndPercent = fadeStartPercent + schedule.fadeDurationPercent;
     const at = (percent: number) => Math.max(0, Math.min(clip.durationMs, Math.round(clip.durationMs * percent / 100)));
     const xOrY = horizontal ? target.x : target.y;

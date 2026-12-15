@@ -37,12 +37,13 @@ type MultiScrollObjectDraft = {
   moveEasing?: AnimationEasingPreset;
   zoomEasing?: AnimationEasingPreset;
   fadeEasing?: AnimationEasingPreset;
+  phaseStartPercent?: Partial<Record<ScrollPreviewPhaseName, string>>;
 };
 type MultiScrollObjectDraftKey = keyof MultiScrollObjectDraft;
 type MultiScrollTimelineDrag = {
   pointerId: number;
   nodeId: string;
-  edge: 'start' | 'end';
+  mode: 'move' | 'resize';
   phaseName: ScrollPreviewPhaseName;
   startClientX: number;
   trackWidth: number;
@@ -50,6 +51,8 @@ type MultiScrollTimelineDrag = {
   startValue: number;
   minValue: number;
   maxValue: number;
+  endPercent: number;
+  phaseSchedule: Array<{ name: ScrollPreviewPhaseName; start: number; duration: number }>;
 };
 
 const MULTI_SCROLL_PHASE_DRAFT_KEYS: Record<ScrollPreviewPhaseName, MultiScrollObjectDraftKey> = {
@@ -205,6 +208,7 @@ export function MotionTimelineScrollControls({
         index: number;
         delayPercent: number;
         phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number; easing: AnimationEasingPreset }>;
+        endPercent: number;
       }> };
     }
     const parseOverride = (raw: string | undefined, fallback: number): number | null => {
@@ -222,23 +226,25 @@ export function MotionTimelineScrollControls({
       if ([delay, moveDuration, holdDuration, zoomDuration, fadeDuration].some((value) => value === null)) {
         return null;
       }
-      let cursor = delay!;
-      const phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number; easing: AnimationEasingPreset }> = [];
-      for (const phase of [
-        { name: 'move' as const, label: 'Move', duration: moveDuration!, easing: draft.moveEasing ?? 'linear' },
-        { name: 'hold' as const, label: 'Hold', duration: holdDuration!, easing: 'linear' as const },
-        { name: 'zoom' as const, label: 'Zoom', duration: zoomDuration!, easing: draft.zoomEasing ?? 'linear' },
-        { name: 'fade' as const, label: 'Fade', duration: fadeDuration!, easing: draft.fadeEasing ?? 'linear' },
-      ]) {
-        phases.push({ name: phase.name, label: phase.label, start: cursor, duration: phase.duration, easing: phase.easing });
-        cursor += phase.duration;
-      }
+      const moveStart = parseOverride(draft.phaseStartPercent?.move, delay!);
+      const holdStart = parseOverride(draft.phaseStartPercent?.hold, moveStart! + moveDuration!);
+      const zoomStart = parseOverride(draft.phaseStartPercent?.zoom, holdStart! + holdDuration!);
+      const fadeStart = parseOverride(draft.phaseStartPercent?.fade, zoomStart! + zoomDuration!);
+      if ([moveStart, holdStart, zoomStart, fadeStart].some((value) => value === null)) return null;
+      const phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number; easing: AnimationEasingPreset }> = [
+        { name: 'move', label: 'Move', start: moveStart!, duration: moveDuration!, easing: draft.moveEasing ?? 'linear' },
+        { name: 'hold', label: 'Hold', start: holdStart!, duration: holdDuration!, easing: 'linear' },
+        { name: 'zoom', label: 'Zoom', start: zoomStart!, duration: zoomDuration!, easing: draft.zoomEasing ?? 'linear' },
+        { name: 'fade', label: 'Fade', start: fadeStart!, duration: fadeDuration!, easing: draft.fadeEasing ?? 'linear' },
+      ];
+      const endPercent = Math.max(...phases.map((phase) => phase.start + phase.duration));
       return {
         id: node.id,
         name: node.name || `Object ${index + 1}`,
         index,
-        delayPercent: delay!,
+        delayPercent: moveStart!,
         phases,
+        endPercent,
       };
     });
     if (rows.some((row) => row === null)) {
@@ -248,6 +254,7 @@ export function MotionTimelineScrollControls({
         index: number;
         delayPercent: number;
         phases: Array<{ name: ScrollPreviewPhaseName; label: string; start: number; duration: number; easing: AnimationEasingPreset }>;
+        endPercent: number;
       }> };
     }
     const validRows = rows.filter((row): row is NonNullable<typeof row> => row !== null);
@@ -273,28 +280,86 @@ export function MotionTimelineScrollControls({
 
   const getTimelineDragRange = (
     row: (typeof multiScrollPreview.rows)[number],
-    edge: 'start' | 'end',
+    mode: 'move' | 'resize',
     phaseName: ScrollPreviewPhaseName,
   ) => {
-    if (edge === 'start') {
-      const totalDuration = row.phases.reduce((total, phase) => total + phase.duration, 0);
+    const phaseIndex = row.phases.findIndex((phase) => phase.name === phaseName);
+    const phase = row.phases[phaseIndex];
+    if (!phase) return { startValue: 0, minValue: 0, maxValue: 0 };
+    if (mode === 'move') {
+      const previous = row.phases[phaseIndex - 1];
+      const previousEnd = previous ? previous.start + previous.duration : 0;
       return {
-        startValue: row.delayPercent,
-        minValue: 0,
-        maxValue: Math.max(0, Math.min(100, 100 - totalDuration)),
+        startValue: phase.start,
+        minValue: previousEnd - phase.start,
+        maxValue: Math.max(0, 100 - row.endPercent),
       };
     }
-    const phase = row.phases.find((candidate) => candidate.name === phaseName);
     const limits = MULTI_SCROLL_PHASE_LIMITS[phaseName];
-    const otherDuration = row.phases.reduce(
-      (total, candidate) => candidate.name === phaseName ? total : total + candidate.duration,
-      0,
-    );
     return {
-      startValue: phase?.duration ?? limits.min,
+      startValue: phase.duration,
       minValue: limits.min,
-      maxValue: Math.max(limits.min, Math.min(limits.max, 100 - row.delayPercent - otherDuration)),
+      maxValue: Math.max(limits.min, Math.min(limits.max, phase.duration + 100 - row.endPercent)),
     };
+  };
+
+  const applyPhaseBlockMove = (
+    row: (typeof multiScrollPreview.rows)[number],
+    phaseName: ScrollPreviewPhaseName,
+    requestedDelta: number,
+  ) => {
+    const range = getTimelineDragRange(row, 'move', phaseName);
+    const delta = Math.max(range.minValue, Math.min(range.maxValue, requestedDelta));
+    const phaseIndex = row.phases.findIndex((phase) => phase.name === phaseName);
+    if (phaseIndex < 0 || Math.abs(delta) < 0.001) return;
+    setMultiScrollObjectDrafts((current) => {
+      const existing = current[row.id] ?? {};
+      const phaseStartPercent = { ...existing.phaseStartPercent };
+      let delayPercent = existing.delayPercent;
+      for (const phase of row.phases.slice(phaseIndex)) {
+        const nextStart = String(Math.round((phase.start + delta) * 100) / 100);
+        if (phase.name === 'move') delayPercent = nextStart;
+        else phaseStartPercent[phase.name] = nextStart;
+      }
+      return {
+        ...current,
+        [row.id]: {
+          ...existing,
+          ...(delayPercent !== undefined ? { delayPercent } : {}),
+          phaseStartPercent,
+        },
+      };
+    });
+  };
+
+  const applyPhaseDurationResize = (
+    row: (typeof multiScrollPreview.rows)[number],
+    phaseName: ScrollPreviewPhaseName,
+    requestedDuration: number,
+  ) => {
+    const range = getTimelineDragRange(row, 'resize', phaseName);
+    const nextDuration = Math.max(range.minValue, Math.min(range.maxValue, requestedDuration));
+    const phase = row.phases.find((candidate) => candidate.name === phaseName);
+    if (!phase) return;
+    const delta = nextDuration - phase.duration;
+    const phaseIndex = row.phases.findIndex((candidate) => candidate.name === phaseName);
+    const durationKey = MULTI_SCROLL_PHASE_DRAFT_KEYS[phaseName];
+    const nextDurationDraft = String(Math.round(nextDuration * 100) / 100);
+    setMultiScrollObjectDrafts((current) => {
+      const existing = current[row.id] ?? {};
+      const phaseStartPercent = { ...existing.phaseStartPercent };
+      for (const laterPhase of row.phases.slice(phaseIndex + 1)) {
+        phaseStartPercent[laterPhase.name] = String(Math.round((laterPhase.start + delta) * 100) / 100);
+      }
+      return {
+        ...current,
+        [row.id]: {
+          ...existing,
+          [durationKey]: nextDurationDraft,
+          phaseStartPercent,
+        },
+      };
+    });
   };
 
   const nudgeTimelineBoundary = (
@@ -303,58 +368,78 @@ export function MotionTimelineScrollControls({
     phaseName: ScrollPreviewPhaseName,
     delta: number,
   ) => {
-    const range = getTimelineDragRange(row, edge, phaseName);
-    const value = Math.max(range.minValue, Math.min(range.maxValue, range.startValue + delta));
-    const nextValue = String(Math.round(value * 100) / 100);
-    const key = edge === 'start' ? 'delayPercent' : MULTI_SCROLL_PHASE_DRAFT_KEYS[phaseName];
-    setMultiScrollObjectDrafts((current) => ({
-      ...current,
-      [row.id]: { ...current[row.id], [key]: nextValue },
-    }));
+    if (edge === 'start') {
+      applyPhaseBlockMove(row, phaseName, delta);
+      return;
+    }
+    const phase = row.phases.find((candidate) => candidate.name === phaseName);
+    if (phase) applyPhaseDurationResize(row, phaseName, phase.duration + delta);
   };
 
-  const handleMultiScrollPointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    const handle = target?.closest('[data-scroll-drag-handle]') as HTMLElement | null;
-    if (!handle) return;
-    const edge = handle.dataset.scrollDragEdge;
-    const phaseName = handle.dataset.scrollDragPhase as ScrollPreviewPhaseName | undefined;
-    if ((edge !== 'start' && edge !== 'end') || !phaseName || !(phaseName in MULTI_SCROLL_PHASE_LIMITS)) return;
-    if (edge === 'start' && phaseName !== 'move') return;
+  const beginMultiScrollTimelineDrag = (
+    event: JSX.TargetedPointerEvent<HTMLDivElement>,
+    mode: 'move' | 'resize',
+    phaseName: ScrollPreviewPhaseName,
+  ) => {
     const rowId = event.currentTarget.dataset.scrollObjectTrack;
     const row = multiScrollPreview.rows.find((candidate) => candidate.id === rowId);
     if (!row) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     if (bounds.width <= 0) return;
-    const range = getTimelineDragRange(row, edge, phaseName);
+    const range = getTimelineDragRange(row, mode, phaseName);
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     setMultiScrollTimelineDrag({
       pointerId: event.pointerId,
       nodeId: row.id,
-      edge,
+      mode,
       phaseName,
       startClientX: event.clientX,
       trackWidth: bounds.width,
       scaleEnd: multiScrollPreview.scaleEnd,
+      endPercent: row.endPercent,
+      phaseSchedule: row.phases.map((phase) => ({
+        name: phase.name,
+        start: phase.start,
+        duration: phase.duration,
+      })),
       ...range,
     });
+  };
+
+  const handleMultiScrollPointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const handle = target?.closest('[data-scroll-drag-handle]') as HTMLElement | null;
+    if (handle) {
+      const edge = handle.dataset.scrollDragEdge;
+      const phaseName = handle.dataset.scrollDragPhase as ScrollPreviewPhaseName | undefined;
+      if (!phaseName || !(phaseName in MULTI_SCROLL_PHASE_LIMITS)) return;
+      beginMultiScrollTimelineDrag(event, edge === 'end' ? 'resize' : 'move', phaseName);
+      return;
+    }
+    const phaseBody = target?.closest('[data-scroll-phase-body]') as HTMLElement | null;
+    const bodyPhaseName = phaseBody?.dataset.scrollPhaseBody as ScrollPreviewPhaseName | undefined;
+    if (bodyPhaseName && bodyPhaseName in MULTI_SCROLL_PHASE_LIMITS) {
+      beginMultiScrollTimelineDrag(event, 'move', bodyPhaseName);
+    }
   };
 
   const handleMultiScrollPointerMove = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const drag = multiScrollTimelineDrag;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const deltaPercent = ((event.clientX - drag.startClientX) / drag.trackWidth) * drag.scaleEnd;
-    const value = Math.max(drag.minValue, Math.min(drag.maxValue, drag.startValue + deltaPercent));
-    const nextValue = String(Math.round(value * 100) / 100);
-    const key = drag.edge === 'start' ? 'delayPercent' : MULTI_SCROLL_PHASE_DRAFT_KEYS[drag.phaseName];
-    setMultiScrollObjectDrafts((current) => {
-      if (current[drag.nodeId]?.[key] === nextValue) return current;
-      return {
-        ...current,
-        [drag.nodeId]: { ...current[drag.nodeId], [key]: nextValue },
-      };
-    });
+    const requested = drag.startValue + deltaPercent;
+    const row = {
+      id: drag.nodeId,
+      delayPercent: drag.phaseSchedule[0]?.start ?? 0,
+      phases: drag.phaseSchedule,
+      endPercent: drag.endPercent,
+    } as (typeof multiScrollPreview.rows)[number];
+    if (drag.mode === 'move') {
+      applyPhaseBlockMove(row, drag.phaseName, requested - drag.startValue);
+    } else {
+      applyPhaseDurationResize(row, drag.phaseName, requested);
+    }
   };
 
   const finishMultiScrollPointerDrag = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
@@ -599,6 +684,11 @@ export function MotionTimelineScrollControls({
         ...(draft.holdDurationPercent !== undefined ? { holdDurationPercent: parseOverride(draft.holdDurationPercent) } : {}),
         ...(draft.zoomDurationPercent !== undefined ? { zoomDurationPercent: parseOverride(draft.zoomDurationPercent) } : {}),
         ...(draft.fadeDurationPercent !== undefined ? { fadeDurationPercent: parseOverride(draft.fadeDurationPercent) } : {}),
+        ...(draft.phaseStartPercent ? {
+          phaseStartPercent: Object.fromEntries(
+            Object.entries(draft.phaseStartPercent).map(([phase, raw]) => [phase, parseOverride(raw)]),
+          ) as MultiObjectScrollChoreographyObjectOptions['phaseStartPercent'],
+        } : {}),
         ...(draft.moveEasing ? { moveEasing: draft.moveEasing } : {}),
         ...(draft.zoomEasing ? { zoomEasing: draft.zoomEasing } : {}),
         ...(draft.fadeEasing ? { fadeEasing: draft.fadeEasing } : {}),
@@ -971,7 +1061,7 @@ export function MotionTimelineScrollControls({
             <span>Phase timeline preview</span>
             <span>{multiScrollPreview.valid ? `0–${multiScrollPreview.scaleEnd}%` : 'Waiting for valid phase values'}</span>
           </div>
-          <p class="mt-scroll-preview-hint">Drag the phase edges to edit timing. Focus a handle and use ← / → for 1% steps (Shift for 5%). Numeric fields remain available below.</p>
+          <p class="mt-scroll-preview-hint">Drag a phase block to move it with following phases (ripple); drag its right edge to resize. Arrow keys adjust focused handles by 1% (Shift: 5%). Durations stay intact when moving blocks.</p>
           {multiScrollPreview.valid && multiScrollPreview.rows.length > 0 ? (
             <div class="mt-scroll-preview-scroll">
               <div class="mt-scroll-preview-content" data-testid="scroll-multi-preview-content" style={{ width: `${multiScrollPreview.scaleEnd}%` }}>
@@ -1019,6 +1109,7 @@ export function MotionTimelineScrollControls({
                               class={`mt-scroll-preview-phase is-${phase.name}`}
                               data-preview-phase={phase.name}
                               data-preview-easing={phase.easing}
+                              data-scroll-phase-body={phase.name}
                               title={`${phase.label}: ${phase.start}%–${phase.start + phase.duration}% · ${phase.easing}`}
                               style={{
                                 left: `${phase.start / multiScrollPreview.scaleEnd * 100}%`,

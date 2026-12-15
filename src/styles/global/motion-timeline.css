@@ -817,7 +817,8 @@
 .mt-scroll-preview-phase.is-fade{background:#f1b77d}
 .mt-scroll-preview-hint{margin:0;color:#71819b;font-size:9px;line-height:1.35}
 .mt-scroll-preview-track{touch-action:pan-y}
-.mt-scroll-preview-phase{user-select:none}
+.mt-scroll-preview-phase{user-select:none;cursor:grab;touch-action:none}
+.mt-scroll-preview-phase:active{cursor:grabbing}
 .mt-scroll-phase-handle{position:absolute;z-index:4;top:-1px;bottom:-1px;width:8px;padding:0;border:1px solid rgba(18,24,37,.7);border-radius:2px;background:rgba(18,24,37,.78);opacity:.82;cursor:ew-resize;touch-action:none}
 .mt-scroll-phase-handle.is-start{left:0}
 .mt-scroll-phase-handle.is-end{right:0}

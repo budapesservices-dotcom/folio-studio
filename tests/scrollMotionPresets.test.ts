@@ -247,6 +247,78 @@ describe('Scroll motion presets', () => {
     expect(trackFor('first', 'y')?.keyframes.find((frame) => frame.timeMs === 200)?.easing).toBe('linear');
   });
 
+  it('supports independently placed phase starts while preserving each native phase duration', () => {
+    const { clip } = fixture();
+    const first = { ...createRectNode(), id: 'first', y: 20, opacity: 0.8 };
+    const second = { ...createRectNode(), id: 'second', y: 60, opacity: 1 };
+    const result = buildMultiObjectScrollChoreography(
+      clip,
+      [first, second],
+      ['first', 'second'],
+      trigger,
+      {
+        direction: 'up',
+        distancePx: 120,
+        staggerPercent: 0,
+        moveDurationPercent: 20,
+        holdDurationPercent: 10,
+        zoomDurationPercent: 20,
+        fadeDurationPercent: 15,
+        finalScale: 1.4,
+        finalOpacity: 0,
+        perObject: {
+          first: {
+            phaseStartPercent: { move: 5, hold: 35, zoom: 55, fade: 80 },
+          },
+        },
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.lastEndPercent).toBe(95);
+    const trackFor = (nodeId: string, property: string) =>
+      result.clip.tracks.find((track) => track.targetNodeId === nodeId && track.property === property);
+    expect(trackFor('first', 'y')?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 20], [50, 20], [250, -100], [950, -100], [1000, -100],
+    ]);
+    expect(trackFor('first', 'scale')?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 1], [550, 1], [750, 1.4], [1000, 1.4],
+    ]);
+    expect(trackFor('first', 'opacity')?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 0.8], [800, 0.8], [950, 0], [1000, 0],
+    ]);
+  });
+
+  it('rejects explicit phase starts that overlap the previous phase', () => {
+    const { clip } = fixture();
+    const first = { ...createRectNode(), id: 'first' };
+    const second = { ...createRectNode(), id: 'second' };
+    const result = buildMultiObjectScrollChoreography(
+      clip,
+      [first, second],
+      ['first', 'second'],
+      trigger,
+      {
+        direction: 'right',
+        distancePx: 100,
+        staggerPercent: 0,
+        moveDurationPercent: 20,
+        holdDurationPercent: 10,
+        zoomDurationPercent: 20,
+        fadeDurationPercent: 15,
+        finalScale: 1.2,
+        finalOpacity: 0,
+        perObject: {
+          first: { phaseStartPercent: { hold: 15 } },
+        },
+      },
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toContain('bertumpuk dengan Move');
+    expect(clip.tracks).toHaveLength(0);
+  });
+
   it('rejects an individual object schedule that exceeds the clip range', () => {
     const { clip } = fixture();
     const first = { ...createRectNode(), id: 'first' };
