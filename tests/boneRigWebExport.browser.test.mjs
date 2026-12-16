@@ -302,6 +302,48 @@ function buildComponentSmPreFkHtml() {
   const b2 = bindNodeToBone(b1.rig, childAdded.boneId, compLower);
   rig = b2.rig;
 
+  const compBody = {
+    id: 'comp-body',
+    type: 'path',
+    name: 'Skinned body',
+    parentId: null,
+    x: 0,
+    y: 0,
+    width: 320,
+    height: 240,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    points: [
+      { id: 'body-left-top', x: 110, y: 20, pointType: 'corner' },
+      { id: 'body-right-top', x: 210, y: 20, pointType: 'corner' },
+      { id: 'body-right-bottom', x: 210, y: 80, pointType: 'corner' },
+      { id: 'body-left-bottom', x: 110, y: 80, pointType: 'corner' },
+    ],
+    closed: true,
+    style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 2 },
+  };
+  const pathBinding = bindPathPointsToRig(
+    rig,
+    compBody,
+    compBody.points.map((point) => ({
+      pointId: point.id,
+      influences: point.id === 'body-right-top'
+        ? [
+            { boneId: rigBuilt.rootBoneId, weight: 0.25 },
+            { boneId: childAdded.boneId, weight: 0.75 },
+          ]
+        : point.id === 'body-right-bottom'
+          ? [{ boneId: childAdded.boneId, weight: 1 }]
+          : [{ boneId: rigBuilt.rootBoneId, weight: 1 }],
+    })),
+    { bindingId: 'comp-body-skin', now: '2026-12-16T00:00:00.000Z' },
+  );
+  if (!pathBinding.ok) throw new Error(pathBinding.reason ?? 'Could not bind Component Path Skin.');
+
+  rig = pathBinding.rig;
+
   let clipIdle = createAnimationClip({ pageId: 'comp-doc-bot', name: 'Idle', durationMs: 1000, loop: true });
   clipIdle = recordRigPoseSnapshotInClip(clipIdle, rig, 0, {
     [rig.id]: { [rigBuilt.rootBoneId]: { rotationDeg: 0 }, [childAdded.boneId]: { rotationDeg: 0 } },
@@ -351,7 +393,7 @@ function buildComponentSmPreFkHtml() {
       width: 320,
       height: 240,
       background: '#111827',
-      nodes: [compUpper, compLower],
+      nodes: [compUpper, compLower, compBody],
       rigs: [rig],
     },
     animations: [clipIdle, clipRaise],
@@ -573,6 +615,12 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
           }
           const lowerA = document.querySelector('[data-folio-id="inst-bot-a__comp-lower"]');
           const lowerB = document.querySelector('[data-folio-id="inst-bot-b__comp-lower"]');
+          const bodyA = document.querySelector('[data-folio-id="inst-bot-a__comp-body"]');
+          const bodyB = document.querySelector('[data-folio-id="inst-bot-b__comp-body"]');
+          const bodyPathA = bodyA?.querySelector('[data-folio-path-skin-main]');
+          const bodyPathB = bodyB?.querySelector('[data-folio-path-skin-main]');
+          const bodyBeforeA = bodyPathA?.getAttribute('d') || '';
+          const bodyBeforeB = bodyPathB?.getAttribute('d') || '';
           const matA = lowerA ? getComputedStyle(lowerA).transform : '';
           const matB = lowerB ? getComputedStyle(lowerB).transform : '';
           return {
@@ -582,6 +630,12 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
             inlineB: lowerB?.style.transform || '',
             computedA: matA,
             computedB: matB,
+            bodyBeforeA,
+            bodyBeforeB,
+            bodyAfterA: bodyPathA?.getAttribute('d') || '',
+            bodyAfterB: bodyPathB?.getAttribute('d') || '',
+            hasBodyA: Boolean(bodyPathA),
+            hasBodyB: Boolean(bodyPathB),
           };
         })()`);
 
@@ -594,6 +648,12 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         // Instance B remains strictly isolated at rest
         expect(result.inlineB).not.toContain('rotate(45deg)');
         expect(result.computedB === 'none' || /^matrix\(1,\s*0,\s*0,\s*1,\s*0,\s*0\)$/.test(result.computedB)).toBe(true);
+        expect(result.hasBodyA).toBe(true);
+        expect(result.hasBodyB).toBe(true);
+        expect(result.bodyBeforeA).not.toBe('');
+        expect(result.bodyBeforeB).not.toBe('');
+        expect(result.bodyAfterA).not.toBe(result.bodyBeforeA);
+        expect(result.bodyAfterB).toBe(result.bodyBeforeB);
         expect(browser.consoleErrors ?? []).toEqual([]);
         expect(browser.pageErrors ?? []).toEqual([]);
       } finally {
