@@ -755,6 +755,46 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
       loop: false,
     };
     expect(buildSvgBonePathSmilByNode(scene.document, [rootClip, incompatibleLoopClip])).toEqual(new Map());
+
+    const unrelatedPropertyClip: AnimationClip = addKf(
+      {
+        ...clip,
+        id: 'svg-bone-unrelated-fill-timing',
+        durationMs: clip.durationMs + 350,
+        loop: false,
+        boneTracks: [],
+        tracks: [],
+      },
+      targetPath.id,
+      'fill',
+      0,
+      '#22c55e',
+      'linear',
+    );
+    const withUnrelatedFill = buildSvgBonePathSmilByNode(
+      scene.document,
+      [rootClip, childClip, unrelatedPropertyClip],
+    );
+    expect(withUnrelatedFill.has(targetPath.id)).toBe(true);
+    expect(withUnrelatedFill.get(targetPath.id)?.animateMarkup).toContain('attributeName="d"');
+
+    const incompatiblePathTransformClip: AnimationClip = addKf(
+      {
+        ...clip,
+        id: 'svg-bone-path-transform-incompatible-timing',
+        durationMs: clip.durationMs + 250,
+        boneTracks: [],
+        tracks: [],
+      },
+      targetPath.id,
+      'x',
+      0,
+      targetPath.x,
+      'linear',
+    );
+    expect(
+      buildSvgBonePathSmilByNode(scene.document, [rootClip, incompatiblePathTransformClip]),
+    ).toEqual(new Map());
   });
 
   it('SVG export embeds Component Master Bone Path SMIL independently in every component instance', () => {
