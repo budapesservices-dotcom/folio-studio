@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer as createViteServer } from 'vite';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
 import { createInitialProject } from '../src/core/document/factory.ts';
+import { extractMorphSnapshotFromNode } from '../src/core/document/pathMorph.ts';
 import { getActivePage } from '../src/core/document/project.ts';
 import {
   addBoneToHierarchy,
@@ -200,9 +201,38 @@ function buildStandaloneBoneRigHtml() {
     { easing: 'linear' },
   );
 
+  const morphFrom = extractMorphSnapshotFromNode(path);
+  if (!morphFrom) throw new Error('Could not capture the PathNode Morph bind pose.');
+  const morphSource = JSON.parse(morphFrom);
+  const morphTarget = {
+    ...morphSource,
+    points: morphSource.points.map((point, index) => ({
+      ...point,
+      x: point.x + (index === 1 || index === 2 ? 12 : 0),
+      y: point.y + (index >= 2 ? 8 : 0),
+    })),
+  };
+  const morphClip = createAnimationClip({
+    id: 'skin-path-morph',
+    pageId: page.id,
+    name: 'Path Skin Compatible Morph',
+    durationMs: 1000,
+    autoplay: false,
+    loop: false,
+    tracks: [{
+      id: 'skin-path-morph-track',
+      targetNodeId: path.id,
+      property: 'pathMorph',
+      keyframes: [
+        { id: 'skin-path-morph-start', timeMs: 0, value: morphFrom, easing: 'linear' },
+        { id: 'skin-path-morph-end', timeMs: 1000, value: JSON.stringify(morphTarget), easing: 'linear' },
+      ],
+    }],
+  });
+
   const project = {
     ...baseProject,
-    animations: [clip],
+    animations: [clip, morphClip],
     pages: baseProject.pages.map((p) =>
       p.id === page.id
         ? { ...p, document: { ...p.document, nodes: [upperArm, forearm], rigs: [rig] } }
@@ -686,16 +716,17 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
           const wrapper = document.querySelector('[data-folio-id="skin-body"]');
           const path = wrapper && wrapper.querySelector('[data-folio-path-skin-main]');
           const before = path ? path.getAttribute('d') : '';
-          // A sampled Morph frame is the current geometry source. It must not inherit
-          // stale handles or corner-radius metadata from the original bind-pose anchors.
-          if (path) {
-            path.__folioPathSkinSourceD =
-              'M 50 40 C 50 40 110 40 110 40 C 110 40 110 100 110 100 C 110 100 50 100 50 100 C 50 100 50 40 50 40 Z';
-          }
+          // Drive the real Morph script at a deterministic sample. The Morph runtime
+          // writes its sampled M/C/Z source into the skinning bridge before FK deforms it.
+          document.dispatchEvent(new CustomEvent('folio-scroll-progress', {
+            detail: { clipId: 'skin-path-morph', progress: 0.5, timeMs: 500 },
+          }));
+          const morphSource = path ? path.__folioPathSkinSourceD || '' : '';
           window.__FOLIO_BONE_RIG__.setTime(500);
           const after = path ? path.getAttribute('d') : '';
           return {
             before,
+            morphSource,
             after,
             activeScopeCount: window.__FOLIO_BONE_RIG__.getActiveScopeCount(),
             hasCompiledSkin: Boolean(document.querySelector('[data-folio-path-skin-main]')),
@@ -705,7 +736,9 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         expect(result.activeScopeCount).toBe(1);
         expect(result.hasCompiledSkin).toBe(true);
         expect(result.before).not.toBe('');
-        expect(result.after).not.toBe(result.before);
+        expect(result.morphSource).not.toBe('');
+        expect(result.morphSource).not.toBe(result.before);
+        expect(result.after).not.toBe(result.morphSource);
         expect(result.after).not.toContain('110 100');
         expect(browser.consoleErrors ?? []).toEqual([]);
         expect(browser.pageErrors ?? []).toEqual([]);
