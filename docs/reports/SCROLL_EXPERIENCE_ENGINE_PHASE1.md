@@ -34,3 +34,16 @@ The optional `scrollTrigger.pin` block adds a root-Frame pin target to the same 
 - The implementation does not move the AST hierarchy or rewrite child coordinates. Existing Motion transforms, keyframes and Morph remain on their normal runtime paths.
 
 Nested Frames, transformed ancestors, horizontally pinned scenes and multi-scene orchestration remain intentionally unsupported in this phase. The authoring UI restricts pin targets to root Frames/Sections rather than applying fixed positioning to arbitrary nested nodes.
+
+## Phase 3 — Dynamic Geometry Reliability
+
+The browser scroll driver refreshes cached trigger and scene measurements when relevant layout inputs change.
+
+- A shared `ResizeObserver` watches each scroll trigger, preceding layout siblings and ancestors, pin targets while they remain in normal layout, scene rails, and scene children. Full-page triggers watch page roots and their direct content roots.
+- A page-subtree `MutationObserver` catches inserted/removed content and geometry-relevant class, visibility, width, and height changes. It ignores the runtime's own temporary element-pin portal mutations.
+- Captured resource load/error events, font readiness/loading completion, window resize, orientation changes, and visual viewport resize request fresh measurements.
+- Measurement work is coalesced into one animation frame. Pin states are restored before geometry is sampled and reapplied from the new range.
+- Resize observation avoids page wrappers whose own dimensions are changed by pin release spacing, and avoids parent-chain observation for individually portaled pin targets to prevent observer feedback loops.
+- The scroll animation remains bound to the same native `AnimationClip`; no second timeline or per-frame DOM measurement loop is introduced.
+
+Chromium regression coverage verifies that inserting content before a pinned section changes its trigger range, and that resizing the section while pinned updates progress without losing the pin state. Arbitrary nested scroll containers remain outside this phase: the browser driver still listens to the document page scroller.
