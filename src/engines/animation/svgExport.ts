@@ -767,14 +767,13 @@ export interface SvgBonePathSmilResult {
 }
 
 /**
- * Builds native SVG SMIL geometry tracks for PathNodes deformed by one active
- * Bone Rig clip. Every sample comes from the canonical document evaluator, so
+ * Builds native SVG SMIL geometry tracks for PathNodes deformed by active
+ * Bone Rig clips. Every sample comes from the canonical document evaluator, so
  * SVG does not reimplement FK, inverse-bind matrices, blending, or skinning.
  *
- * This first parity slice intentionally handles one active clip per SVG scope.
- * Multi-clip rig composition and scoped Component Instance rigs remain on the
- * raster/HTML/React export paths until their independent timing can be represented
- * without changing SMIL semantics.
+ * Multiple clips can compose when they share one duration and loop policy, which
+ * gives the resulting geometry a single truthful SMIL timeline. Incompatible
+ * clip timing and scoped Component Instance rigs remain on other export paths.
  */
 export function buildSvgBonePathSmilByNode(
   document: FolioDocument,
@@ -786,18 +785,32 @@ export function buildSvgBonePathSmilByNode(
   const clipList = Array.isArray(clips)
     ? clips.filter((clip): clip is AnimationClip => Boolean(clip))
     : [clips as AnimationClip];
-  if (clipList.length !== 1) return output;
+  if (clipList.length === 0) return output;
 
-  const clip = clipList[0];
-  if (!clip || clip.scrollTrigger?.enabled || !clip.boneTracks?.length) return output;
+  const timelineClip = clipList[0];
+  if (
+    !timelineClip ||
+    !Number.isFinite(timelineClip.durationMs) ||
+    timelineClip.durationMs <= 0 ||
+    clipList.some((clip) =>
+      clip.scrollTrigger?.enabled ||
+      !Number.isFinite(clip.durationMs) ||
+      clip.durationMs !== timelineClip.durationMs ||
+      clip.loop !== timelineClip.loop
+    )
+  ) return output;
+
+  if (!clipList.some((clip) => clip.boneTracks?.length)) return output;
 
   const boundRigIds = new Set<string>();
   const targetNodeIds = new Set<string>();
   for (const rig of document.rigs) {
     const bindings = rig.pathSkinBindings ?? [];
     if (bindings.length === 0) continue;
-    const hasAnimatedBone = clip.boneTracks.some(
-      (track) => track.rigId === rig.id && track.keyframes.length > 0,
+    const hasAnimatedBone = clipList.some((activeClip) =>
+      activeClip.boneTracks?.some(
+        (track) => track.rigId === rig.id && track.keyframes.length > 0,
+      ),
     );
     if (!hasAnimatedBone) continue;
     boundRigIds.add(rig.id);
@@ -811,10 +824,12 @@ export function buildSvgBonePathSmilByNode(
   );
   if (targetPaths.length === 0) return output;
 
-  const relevantTimes = clip.boneTracks
-    .filter((track) => boundRigIds.has(track.rigId))
-    .flatMap((track) => track.keyframes.map((keyframe) => keyframe.timeMs));
-  const durationMs = Math.max(100, clip.durationMs);
+  const relevantTimes = clipList.flatMap((activeClip) =>
+    (activeClip.boneTracks ?? [])
+      .filter((track) => boundRigIds.has(track.rigId))
+      .flatMap((track) => track.keyframes.map((keyframe) => keyframe.timeMs)),
+  );
+  const durationMs = Math.max(100, timelineClip.durationMs);
   const timestamps = buildSampledTimestamps(durationMs, relevantTimes, 30);
   const valuesByNodeId = new Map<string, string[]>(
     targetPaths.map((node) => [node.id, []]),
@@ -823,7 +838,7 @@ export function buildSvgBonePathSmilByNode(
   for (const timeMs of timestamps) {
     const evaluatedDocument = evaluateDocumentWithRigsAtTime(
       document,
-      [clip],
+      clipList,
       timeMs,
       {},
       { exactTime: true },
@@ -856,7 +871,7 @@ export function buildSvgBonePathSmilByNode(
     };
     output.set(node.id, {
       initialD: values[0],
-      animateMarkup: buildSmilAttrTag('animate', 'attributeName="d"', series, clip),
+      animateMarkup: buildSmilAttrTag('animate', 'attributeName="d"', series, timelineClip),
     });
   }
   return output;

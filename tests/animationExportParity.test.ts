@@ -719,7 +719,40 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
     const svgBoneCapability = BONE_ANIMATION_EXPORT_CAPABILITIES.find((entry) => entry.target === 'animated-svg');
     expect(svgBoneCapability?.support).toBe('partial');
     expect(svgBoneCapability?.notes).toContain('Component Instance');
-    expect(buildSvgBonePathSmilByNode(scene.document, [clip, clip])).toEqual(new Map());
+    expect(svgBoneCapability?.notes).toContain('duration and loop timing match');
+    const rootBoneTrack = clip.boneTracks?.find((track) => track.boneId === scene.rootBoneId);
+    const childBoneTrack = clip.boneTracks?.find((track) => track.boneId === scene.childBoneId);
+    if (!rootBoneTrack || !childBoneTrack) throw new Error('Bone Rig SVG fixture did not record both bone tracks.');
+
+    const rootClip: AnimationClip = {
+      ...clip,
+      id: 'svg-bone-root-clip',
+      tracks: [],
+      boneTracks: [rootBoneTrack],
+    };
+    const childClip: AnimationClip = {
+      ...clip,
+      id: 'svg-bone-child-clip',
+      tracks: [],
+      boneTracks: [childBoneTrack],
+    };
+    const multiClipSmil = buildSvgBonePathSmilByNode(scene.document, [rootClip, childClip]);
+    expect(multiClipSmil.has(targetPath.id)).toBe(true);
+    expect(multiClipSmil.get(targetPath.id)?.animateMarkup).toContain('attributeName="d"');
+
+    const incompatibleDurationClip: AnimationClip = {
+      ...childClip,
+      id: 'svg-bone-child-incompatible-duration',
+      durationMs: childClip.durationMs + 250,
+    };
+    expect(buildSvgBonePathSmilByNode(scene.document, [rootClip, incompatibleDurationClip])).toEqual(new Map());
+
+    const incompatibleLoopClip: AnimationClip = {
+      ...childClip,
+      id: 'svg-bone-child-incompatible-loop',
+      loop: false,
+    };
+    expect(buildSvgBonePathSmilByNode(scene.document, [rootClip, incompatibleLoopClip])).toEqual(new Map());
   });
 
   it('SVG export preserves animated solid fill on gradient-filled path nodes', () => {
