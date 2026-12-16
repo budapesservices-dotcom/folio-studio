@@ -159,6 +159,22 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
       });
 
       await delay(100);
+      const initialPinGeometry = await browser.evaluate(`() => {
+        const section = document.querySelector('[data-folio-id="scroll-section"]');
+        const page = section?.closest('main[data-folio-page]');
+        const parent = section?.offsetParent || page;
+        if (!section || !page || !parent) throw new Error('Scroll pin fixture geometry is incomplete.');
+        const sectionRect = section.getBoundingClientRect();
+        const pageRect = page.getBoundingClientRect();
+        const pageScaleY = page.offsetHeight > 0 ? pageRect.height / page.offsetHeight : 1;
+        const parentRect = parent.getBoundingClientRect();
+        const parentScaleY = parent.offsetHeight > 0 ? parentRect.height / parent.offsetHeight : 1;
+        return {
+          baseTop: Number.parseFloat(getComputedStyle(section).top),
+          releaseDistance: sectionRect.height / pageScaleY,
+          parentScaleY,
+        };
+      })()`;
       await browser.evaluate('document.documentElement.style.scrollBehavior = "auto"; document.body.style.scrollBehavior = "auto"; window.scrollTo({ top: 0, behavior: "instant" })');
       await browser.evaluate('window.scrollTo({ top: 1100, behavior: "instant" })');
       await delay(120);
@@ -200,7 +216,10 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
         };
       })()`);
       expect(released.position).toBe('absolute');
-      expect(Number.parseFloat(released.top)).toBeCloseTo(1400, 0);
+      expect(Number.parseFloat(released.top)).toBeCloseTo(
+        initialPinGeometry.baseTop + initialPinGeometry.releaseDistance / initialPinGeometry.parentScaleY,
+        0,
+      );
       expect(released.pinState).toBe('released');
       expect(Number.parseFloat(released.pageMinHeight)).toBeGreaterThan(2000);
 

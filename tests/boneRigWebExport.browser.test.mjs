@@ -730,7 +730,15 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
           if (fadeClone) {
             fadeClone.removeAttribute('data-folio-morph-path');
             fadeClone.setAttribute('data-folio-morph-fade', 'true');
-            fadeClone.__folioPathSkinSourceD = morphSource.replace(/110/g, '104').replace(/100/g, '94');
+            const fadeTokens = morphSource.trim().split(' ');
+            const firstWeightedAnchorX = fadeTokens.indexOf('L') + 1;
+            if (firstWeightedAnchorX <= 0 || !Number.isFinite(Number(fadeTokens[firstWeightedAnchorX]))) {
+              throw new Error('Morph fixture did not expose the first weighted PathNode anchor.');
+            }
+            fadeTokens[firstWeightedAnchorX] = String(Number(fadeTokens[firstWeightedAnchorX]) + 8);
+            const fadeSourceD = fadeTokens.join(' ');
+            if (fadeSourceD === morphSource) throw new Error('Morph cross-fade fixture must use distinct source geometry.');
+            fadeClone.__folioPathSkinSourceD = fadeSourceD;
             path.__folioSmMorphFade = { clone: fadeClone, originalOpacity: '' };
             path.parentNode.insertBefore(fadeClone, path.nextSibling);
           }
@@ -756,6 +764,7 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         expect(result.morphSource).not.toBe(result.before);
         expect(result.after).not.toBe(result.morphSource);
         expect(result.fadeSource).not.toBe('');
+        expect(result.fadeSource).not.toBe(result.morphSource);
         expect(result.fadeAfter).not.toBe(result.fadeSource);
         expect(result.fadeAfter).not.toBe(result.after);
         expect(result.after).not.toContain('110 100');
