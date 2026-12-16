@@ -727,6 +727,10 @@ async function runAppAcceptance(browser) {
     expect(afterViewportResize.right).toBeLessThanOrEqual(1120);
     expect(afterViewportResize.bottom).toBeLessThanOrEqual(740 - 27);
     await browser.setViewport({ width: 1280, height: 800 });
+    const restoredDesktopWidth = await browser.evaluate(
+      'document.querySelector("[data-window-id=component-canvas]").getBoundingClientRect().width',
+    );
+    expect(restoredDesktopWidth).toBeGreaterThanOrEqual(520);
 
     // A browser blur during an active drag must end the pointer session; later
     // mouse movement must not continue moving the window.

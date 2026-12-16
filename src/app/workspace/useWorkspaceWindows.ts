@@ -571,7 +571,11 @@ export function useWorkspaceWindows({
         canvasSize.height !== layout.size.height
       ) setCanvasSize(layout.size);
     } else if (id === 'component-canvas') {
-      const layout = recoverWindowLayout({ position: componentCanvasPosition, size: componentCanvasSize }, viewport);
+      const layout = recoverWindowLayout(
+        { position: componentCanvasPosition, size: componentCanvasSize },
+        viewport,
+        COMPONENT_CANVAS_WINDOW_MIN_WIDTH,
+      );
       if (
         componentCanvasPosition.x !== layout.position.x ||
         componentCanvasPosition.y !== layout.position.y
