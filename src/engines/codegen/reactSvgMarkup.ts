@@ -92,7 +92,7 @@ export function buildInlineJsxSvgLines(
           : []),
       ];
       svgLines.push(`${indent}  <path ${fillAttrs.join(' ')} />`);
-    } else if (options?.isMorphTarget && d) {
+    } else if (d) {
       // Keep the canonical shape geometry addressable when a trimmed path is stroke-only.
       // The visible stroke remains on the separate per-contour paths below.
       const geometryAttrs = [
