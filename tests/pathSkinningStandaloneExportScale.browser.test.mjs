@@ -155,12 +155,21 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
         const before = paths.map((path) => path.getAttribute('d') || '');
         const runtime = window.__FOLIO_BONE_RIG__;
         const timings = [];
+        const page = document.querySelector('main[data-folio-page]');
+        if (!page) throw new Error('Path Skinning export page root was not found.');
+        const originalGetBoundingClientRect = page.getBoundingClientRect.bind(page);
+        let pageRectReadCount = 0;
+        page.getBoundingClientRect = () => {
+          pageRectReadCount += 1;
+          return originalGetBoundingClientRect();
+        };
         const memoryBefore = performance.memory?.usedJSHeapSize ?? null;
 
         for (let i = 0; i < ${WARMUP_SAMPLES}; i++) {
           runtime.setTime(420 + i * 11);
         }
         const warmPath = paths[0]?.getAttribute('d') || '';
+        pageRectReadCount = 0;
 
         for (let i = 0; i < ${MEASURED_SAMPLES}; i++) {
           const started = performance.now();
@@ -188,6 +197,7 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
           memoryBefore,
           memoryAfter,
           memoryDelta: memoryBefore === null || memoryAfter === null ? null : memoryAfter - memoryBefore,
+          pageRectReadCount,
           scopeCount: runtime.getActiveScopeCount(),
         };
       })()`);
@@ -200,7 +210,8 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
         ' p50Ms=' + result.p50Ms.toFixed(3) +
         ' p95Ms=' + result.p95Ms.toFixed(3) +
         ' maxMs=' + result.maxMs.toFixed(3) +
-        ' memoryDelta=' + (result.memoryDelta === null ? 'unavailable' : result.memoryDelta),
+        ' memoryDelta=' + (result.memoryDelta === null ? 'unavailable' : result.memoryDelta) +
+        ' pageRectReads=' + result.pageRectReadCount,
       );
 
       expect(result.pathCount).toBe(PATH_COUNT);
@@ -209,6 +220,7 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
       expect(result.warmupChangedFirstPath).toBe(true);
       expect(result.scopeCount).toBe(1);
       expect(result.sampleCount).toBe(MEASURED_SAMPLES);
+      expect(result.pageRectReadCount).toBe(MEASURED_SAMPLES);
       expect([result.averageMs, result.p50Ms, result.p95Ms, result.maxMs]
         .every((value) => Number.isFinite(value) && value > 0)).toBe(true);
       expect(browser.consoleErrors ?? []).toEqual([]);

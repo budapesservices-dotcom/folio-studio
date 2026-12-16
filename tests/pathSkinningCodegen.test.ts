@@ -69,7 +69,11 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('if (cached) delete skinNodeElementCache[nodeId];');
     expect(js).toContain('skinNodeElementCache[nodeId] = nodes[i];');
     expect(js.match(/wrapper\.querySelectorAll\("\[data-folio-path-skin-main\]"\)/g)).toHaveLength(1);
-    expect(js).toContain('skinGetNodeWorldMatrix(binding, wrapper, skinTargets[0])');
+    expect(js).toContain('function skinGetNodeWorldMatrix(binding, wrapper, mainPath, pageMetricsCache) {');
+    expect(js).toContain('var pageMetrics = pageMetricsCache ? pageMetricsCache.get(page) : null;');
+    expect(js).toContain('if (pageMetricsCache) pageMetricsCache.set(page, pageMetrics);');
+    expect(js).toContain('var pageMetricsCache = new WeakMap();');
+    expect(js).toContain('skinGetNodeWorldMatrix(binding, wrapper, skinTargets[0], pageMetricsCache)');
     expect(js).toContain('var skinRigBoneDeltaScratch = new WeakMap();');
     expect(js).toContain('function skinGetRigBoneDeltaScratch(rig) {');
     expect(js).toContain('scratch.ready.fill(0, 0, boneCount);');
