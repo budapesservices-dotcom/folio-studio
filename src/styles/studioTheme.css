@@ -23,3 +23,58 @@
 @import "./theme/media-fill-and-asset-picker.css";
 @import "./theme/surface-3d-inspector.css";
 
+/* FOLIO interaction chrome: scrolling stays enabled, scrollbar chrome stays invisible. */
+html,
+body,
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* The stage wrapper must not paint a second rectangular shadow around the artboard. */
+.artboard-stack {
+  box-shadow: none;
+}
+
+/* The Component Canvas toolbar reflows instead of clipping the window controls. */
+@media (max-width: 1040px) {
+  .workspace.component-canvas-window .component-canvas-toolbar {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 38px;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: center;
+    row-gap: 5px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .workspace.component-canvas-window .component-canvas-toolbar > .breadcrumb {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 22px;
+  }
+
+  .workspace.component-canvas-window .component-canvas-toolbar > .canvas-window-tools {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    min-width: 0;
+    max-width: 100%;
+    margin-left: 0;
+    row-gap: 5px;
+  }
+
+  .workspace.component-canvas-window .component-canvas-toolbar .workspace-window-controls {
+    margin-left: auto;
+  }
+}
