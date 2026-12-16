@@ -1265,7 +1265,7 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     const byTarget = Object.fromEntries(BONE_ANIMATION_EXPORT_CAPABILITIES.map((c) => [c.target, c.support]));
     expect(byTarget['video-gif-png-sequence']).toBe('full');
     expect(byTarget['motion-json']).toBe('partial');
-    expect(byTarget['animated-svg']).toBe('unsupported');
+    expect(byTarget['animated-svg']).toBe('partial');
     expect(byTarget['live-preview']).toBe('full');
     expect(byTarget['html-css']).toBe('full');
     expect(byTarget['react-tsx']).toBe('full');
@@ -1277,12 +1277,12 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     expect(formatMap.gif).toBe('full');
     expect(formatMap['png-sequence']).toBe('full');
     expect(formatMap.json).toBe('partial');
-    expect(formatMap.svg).toBe('unsupported');
+    expect(formatMap.svg).toBe('partial');
     expect(formatMap.html5).toBe('full');
     expect(formatMap.css).toBe('unsupported');
   });
 
-  it('23. proves Video/GIF/PNG Sequence genuinely reflects Page Rig & Component Instance boneTracks while SVG SMIL/HTML/React/Live Preview are honestly unsupported', () => {
+  it('23. proves Video/GIF/PNG Sequence reflect Page Rig & Component Instance boneTracks while export gaps are explicitly scoped', () => {
     const baseProject = createInitialProject('Bone Export Audit');
     const page = getActivePage(baseProject);
 
@@ -1450,7 +1450,7 @@ describe('Phase 2D.1 — P1 Bone Animation Export Capability Audit & Proof', () 
     const jsonPayload = JSON.parse(buildMotionClipJson(project, activePage, pageBoneClip));
     expect(jsonPayload.clip?.boneTracks?.length).toBe(2);
 
-    // 3. Animated SVG SMIL (unsupported): bone-only clip produces zero SMIL tags for bound node
+    // 3. The legacy node-only bundle does not emit Bone Rig; the document SVG exporter has a dedicated partial Page Path SMIL pass.
     const smilBundle = buildNodeSvgSmilAnimationsForClips(pageArm, [pageBoneClip]);
     expect(smilBundle === null || (!smilBundle.wrapperSmilMarkup && !smilBundle.shapeSmilMarkup && !smilBundle.morphSmil)).toBe(true);
 

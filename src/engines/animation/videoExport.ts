@@ -205,8 +205,8 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsFps: false,
     supportsResolution: false,
     supportsQuality: false,
-    boneAnimationSupport: 'unsupported',
-    boneAnimationNote: 'Bone rig tracks (boneTracks) are not yet supported in Animated SVG SMIL export; use HTML5, React TSX, Video, GIF, or PNG Sequence.',
+    boneAnimationSupport: 'partial',
+    boneAnimationNote: 'A single active Page Bone Rig Path Skinning clip is sampled through the canonical evaluator and emitted as native SMIL d geometry; multi-clip rig blending, non-Path bone targets, and Component Instance rigs are not yet supported in Animated SVG.',
     description: 'Resolution-independent vector SVG with native SMIL animations & shape morphing.',
   },
   {

@@ -683,6 +683,8 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
       loop: true,
       autoplay: true,
     });
+    clip = addKf(clip, targetPath.id, 'fill', 0, '#ef4444', 'linear');
+    clip = addKf(clip, targetPath.id, 'fill', 1000, '#3b82f6', 'linear');
     clip = recordRigPoseSnapshotInClip(clip, rig, 0, {
       [rig.id]: {
         [scene.rootBoneId]: { rotationDeg: 0 },
@@ -713,6 +715,7 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
     expect(svg).toContain('<animate attributeName="d"');
     expect(svg).toContain('repeatCount="indefinite"');
     expect(svg).toContain('keyTimes="');
+    expect(svg).toContain('attributeName="fill"');
     const svgBoneCapability = BONE_ANIMATION_EXPORT_CAPABILITIES.find((entry) => entry.target === 'animated-svg');
     expect(svgBoneCapability?.support).toBe('partial');
     expect(svgBoneCapability?.notes).toContain('Component Instance');
