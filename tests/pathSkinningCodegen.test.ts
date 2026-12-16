@@ -70,12 +70,16 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('skinNodeElementCache[nodeId] = nodes[i];');
     expect(js.match(/wrapper\.querySelectorAll\("\[data-folio-path-skin-main\]"\)/g)).toHaveLength(1);
     expect(js).toContain('skinGetNodeWorldMatrix(binding, wrapper, skinTargets[0])');
+    expect(js).toContain('var skinBoneDeltaScratch = new WeakMap();');
+    expect(js).toContain('function skinPrepareBoneDeltas(binding, rig, frame, poseWeight, allowedBoneIds) {');
+    expect(js).toContain('var deltas = skinBoneDeltaScratch.get(binding);');
+    expect(js).toContain('var boneDeltas = skinPrepareBoneDeltas(binding, rig, frame, poseWeight, allowedBoneIds);');
     expect(js).toContain('function skinParsePathD');
     expect(js).toContain('if (start === end) { out.x = x; out.y = y; return out; }');
     expect(js).toContain('out.x = skinRound(docX - binding.nodeX); out.y = skinRound(docY - binding.nodeY); return out;');
-    expect(js).toContain('skinTransformPoint(source.x, source.y, pi, binding, rig, frame, nodeMatrix, inverseNodeMatrix, poseWeight, allowedBoneIds, point);');
+    expect(js).toContain('skinTransformPoint(source.x, source.y, pi, binding, nodeMatrix, inverseNodeMatrix, boneDeltas, point);');
     expect(js).toContain('var sourcePoints = sourceD ? skinParsePathD(sourceD, binding) : binding.points;');
-    expect(ts).toContain('function skinTransformPoint(x: number, y: number, pointIndex: number, binding: any, rig: any, frame: any, nodeMatrix: any, inverseNodeMatrix: any, poseWeight: number, allowedBoneIds: any, out: any): any');
+    expect(ts).toContain('function skinTransformPoint(x: number, y: number, pointIndex: number, binding: any, nodeMatrix: any, inverseNodeMatrix: any, boneDeltas: any, out: any): any');
     expect(js).toContain('var points = [];');
     expect(js).toContain('var skinTargets = [];');
     expect(js).toContain('var skinOutputs = [], firstContourDs = null, invalidMorphTopology = false;');
