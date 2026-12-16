@@ -49,6 +49,7 @@ import {
   getPreparedRig,
 } from '../rig/preparedRig';
 import { clipHasBoneKeyframes, sortBoneKeyframes } from './boneAnimation';
+import { compilePathSkinBindingsForRig, emitPathSkinningRuntimeLines } from './pathSkinningCodegen';
 import {
   buildScopedComponentClipId,
   getClipCssClassName,
@@ -111,6 +112,7 @@ export interface CompiledBoneRig {
   readonly rootAnchorPinned: boolean;
   readonly bones: readonly CompiledBoneRigBone[];
   readonly bindings: readonly CompiledBoneRigBinding[];
+  readonly pathSkinBindings: ReturnType<typeof compilePathSkinBindingsForRig>;
 }
 
 export interface CompiledBoneTrackKeyframe {
@@ -282,7 +284,8 @@ export function compileDocumentBoneRigs(
       }
     }
 
-    if (bindings.length === 0) continue;
+    const pathSkinBindings = compilePathSkinBindingsForRig(rig, nodesById, rewriteNodeId);
+    if (bindings.length === 0 && pathSkinBindings.length === 0) continue;
 
     const bones: CompiledBoneRigBone[] = [];
     for (let i = 0; i < prepared.evalCount; i += 1) {
@@ -322,6 +325,7 @@ export function compileDocumentBoneRigs(
       rootAnchorPinned: prepared.rootAnchorPinned,
       bones,
       bindings,
+      pathSkinBindings,
     });
   }
 
@@ -771,7 +775,7 @@ export function emitBoneRigFkKernelLines(
     `${indent}    existing.__isRigPose = true;`,
     `${indent}    outPoses[bind.targetNodeId] = existing;`,
     `${indent}  }`,
-    `${indent}  return { headX: worldTx, headY: worldTy, tailX: tailX, tailY: tailY, worldRot: worldRot };`,
+    `${indent}  return { headX: worldTx, headY: worldTy, tailX: tailX, tailY: tailY, worldRot: worldRot, worldA: worldA, worldB: worldB, worldC: worldC, worldD: worldD, worldTx: worldTx, worldTy: worldTy };`,
     `${indent}}`,
     `${indent}function computeRigCssTransform(pose${anyT}, base${anyT})${isTs ? ': string' : ''} {`,
     `${indent}  if (!base) return "";`,
@@ -814,6 +818,7 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
       syncFnName: 'syncRigMaskBaseTransform',
       clearAnimFnName: 'clearRigMaskBaseCssAnimation',
     }),
+    ...emitPathSkinningRuntimeLines(indent, mode),
     `${indent}function findRigFolioEl(nodeId${strT})${anyT} {`,
     `${indent}  if (typeof document === "undefined") return null;`,
     `${indent}  ${v} list = document.querySelectorAll("[data-folio-id]");`,
