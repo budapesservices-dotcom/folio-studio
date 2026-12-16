@@ -2139,7 +2139,7 @@ export function buildLivePreviewScrollScript(
     '      if(scene&&scene.type==="horizontal-rail"&&c.scrollTrigger.axis==="vertical"){',
     '      var railEsc=String(scene.railNodeId).replace(/"/g,"\\\\\\"");',
     '      var railEl=document.querySelector("[data-folio-id=\\""+railEsc+"\\"]");',
-    '        if(railEl&&el.contains(railEl)){var railRect=railEl.getBoundingClientRect(),travel=railRect.width-rect.width;sceneBoundsByClip[c.id]=Number.isFinite(travel)&&travel>0?{travel:travel}:false;}',
+    '        if(railEl&&el.contains(railEl)){var railRect=railEl.getBoundingClientRect(),travel=(railRect.width-rect.width)/axisScale;sceneBoundsByClip[c.id]=Number.isFinite(travel)&&travel>0?{travel:travel}:false;}',
     '        else sceneBoundsByClip[c.id]=false;',
     '      }else{sceneBoundsByClip[c.id]=null;}',
     '      var pin=c.scrollTrigger.pin;',
