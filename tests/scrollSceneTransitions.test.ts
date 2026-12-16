@@ -282,6 +282,34 @@ describe('Scroll Scene Transition builder', () => {
     if (!result.ok) expect(result.reason).toContain('X track');
   });
 
+  it('refuses to rebuild when a custom X track conflicts with the generated journey track', () => {
+    const { clip, nodes } = fixture();
+    const built = buildHorizontalSceneTransitionClip(clip, nodes, 'rail', {
+      travelPercent: 20,
+      perScene: { 'scene-a': { dwellPercent: 20 } },
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const conflicted: AnimationClip = {
+      ...built.clip,
+      tracks: [
+        ...built.clip.tracks,
+        {
+          id: 'custom-rail-x',
+          targetNodeId: 'rail',
+          property: 'x',
+          keyframes: [
+            { id: 'custom-x-0', timeMs: 0, value: 0, easing: 'linear' },
+            { id: 'custom-x-1', timeMs: 1200, value: -200, easing: 'linear' },
+          ],
+        },
+      ],
+    };
+    const result = buildHorizontalSceneTransitionClip(conflicted, nodes, 'rail');
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toContain('Track custom tidak akan ditimpa');
+  });
+
   it('rejects rails that do not overflow the viewport', () => {
     const { clip, nodes } = fixture();
     const narrow = nodes.map((node) =>

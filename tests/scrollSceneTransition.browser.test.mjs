@@ -130,7 +130,20 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
 
         await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.65) + ', behavior: "instant" })');
         await delay(120);
-        const finalScene = await scheduledBrowser.evaluate(`(() => {
+        const secondTransition = await scheduledBrowser.evaluate(`() => {
+          const rail = document.querySelector('[data-folio-id="scene-rail"]');
+          const animation = document.getAnimations().find((entry) =>
+            typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scene-transition-e2e-scene-rail')
+          );
+          return { x: new DOMMatrixReadOnly(getComputedStyle(rail).transform).m41, time: animation?.currentTime };
+        }`);
+        expect(Number(secondTransition.time)).toBeCloseTo(780, 0);
+        expect(secondTransition.x).toBeLessThan(-1000);
+        expect(secondTransition.x).toBeGreaterThan(-1600);
+
+        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.9) + ', behavior: "instant" })');
+        await delay(120);
+        const finalScene = await scheduledBrowser.evaluate(`() => {
           const viewport = document.querySelector('[data-folio-id="scene-viewport"]');
           const rail = document.querySelector('[data-folio-id="scene-rail"]');
           const animation = document.getAnimations().find((entry) =>
@@ -141,7 +154,7 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
             time: animation?.currentTime,
             pinState: viewport.getAttribute('data-folio-pin-state'),
           };
-        })()`);
+        }`);
         expect(Number(finalScene.time)).toBeCloseTo(1080, 0);
         expect(finalScene.x).toBeCloseTo(-1600, 0);
         expect(finalScene.pinState).toBe('pinned');

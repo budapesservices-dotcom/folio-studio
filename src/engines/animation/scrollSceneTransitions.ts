@@ -260,7 +260,7 @@ export function readHorizontalSceneTransitionOptions(
   const railTracks = clip.tracks.filter((track) => track.targetNodeId === rail.id && track.property === 'x');
   if (railTracks.length !== 1) return null;
   const keyframes = [...railTracks[0].keyframes].sort((a, b) => a.timeMs - b.timeMs);
-  if (keyframes.length < scenes.length + 1) return null;
+  if (keyframes.length < scenes.length) return null;
 
   const matchesByScene = scenes.map((scene) =>
     keyframes.filter((frame) => Math.abs(Number(frame.value) - round2(rail.x - scene.x)) <= 0.05),

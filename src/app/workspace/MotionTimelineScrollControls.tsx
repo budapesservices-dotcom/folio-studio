@@ -1500,7 +1500,7 @@ export function MotionTimelineScrollControls({
           </select>
         </label>
         <label class="mt-scroll-field">
-          <span>Travel between scenes (%)</span>
+          <span>Default Enter duration (%)</span>
           <input
             type="text"
             inputMode="decimal"
@@ -1670,7 +1670,7 @@ export function MotionTimelineScrollControls({
           disabled={!sceneRailNodeId || !sceneTransitionSchedule.ok}
           data-testid="scroll-scene-transition-build"
         >
-          {activeClip.scrollTrigger?.sceneTransition?.type === 'horizontal-rail' &&
+          {activeClip?.scrollTrigger?.sceneTransition?.type === 'horizontal-rail' &&
             activeClip.scrollTrigger.sceneTransition.railNodeId === sceneRailNodeId
             ? 'Update multi-scene scroll journey'
             : 'Create multi-scene scroll journey'}
