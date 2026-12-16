@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import type { PathNode } from '../src/core/document/types';
+import { compileDocumentBoneRigs } from '../src/engines/animation/boneRigCodegen';
+import { emitPathSkinningRuntimeLines } from '../src/engines/animation/pathSkinningCodegen';
+import { bindPathPointsToRig, createRigFromDrag } from '../src/engines/rig';
+
+function createSkinnedPathFixture() {
+  const path: PathNode = {
+    id: 'skin-path',
+    type: 'path',
+    name: 'Skin Path',
+    parentId: null,
+    x: 0,
+    y: 0,
+    width: 120,
+    height: 120,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    points: [
+      { id: 'p0', x: 50, y: 40, pointType: 'corner' },
+      { id: 'p1', x: 110, y: 40, pointType: 'corner' },
+      { id: 'p2', x: 110, y: 100, pointType: 'corner' },
+      { id: 'p3', x: 50, y: 100, pointType: 'corner' },
+    ],
+    closed: true,
+    style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 2 },
+  };
+  const built = createRigFromDrag({ x: 50, y: 40 }, { x: 110, y: 40 }, { name: 'Path Skin Rig' });
+  const result = bindPathPointsToRig(
+    built.rig,
+    path,
+    path.points.map((point) => ({
+      pointId: point.id,
+      influences: [{ boneId: built.rootBoneId, weight: 1 }],
+    })),
+    { bindingId: 'skin-path-binding', now: '2026-12-16T00:00:00.000Z' },
+  );
+  if (!result.ok) throw new Error(result.reason);
+  return { path, rig: result.rig, rootBoneId: built.rootBoneId };
+}
+
+describe('Path Skinning browser codegen contract', () => {
+  it('compiles path-only rigs into JSON-safe export payloads using the prepared native influence tables', () => {
+    const { path, rig } = createSkinnedPathFixture();
+    const compiled = compileDocumentBoneRigs([rig], new Map([[path.id, path]]));
+    expect(compiled.rigs).toHaveLength(1);
+    expect(compiled.rigs[0].bindings).toHaveLength(0);
+    expect(compiled.rigs[0].pathSkinBindings).toHaveLength(1);
+
+    const binding = compiled.rigs[0].pathSkinBindings[0];
+    expect(binding.targetNodeId).toBe(path.id);
+    expect(binding.points).toHaveLength(4);
+    expect(binding.contours).toEqual([{ pointCount: 4, closed: true }]);
+    expect(binding.pointInfluenceOffsets).toEqual([0, 1, 2, 3, 4]);
+    expect(binding.influenceBoneIndices).toEqual([0, 0, 0, 0]);
+    expect(binding.influenceWeights).toEqual([1, 1, 1, 1]);
+    expect(binding.inverseBindMatrices).toHaveLength(6);
+    expect(binding.usedBoneIds).toHaveLength(1);
+  });
+
+  it('emits one CSP-safe JS/TS runtime adapter for path anchors, Bezier handles, Morph geometry and SVG export markers', () => {
+    const js = emitPathSkinningRuntimeLines('  ', 'js').join('\n');
+    const ts = emitPathSkinningRuntimeLines('', 'ts').join('\n');
+    expect(js).toContain('function applyCompiledRigPathSkinning');
+    expect(js).toContain('function skinParsePathD');
+    expect(js).toContain('data-folio-path-skin-main');
+    expect(js).toContain('inverseBindMatrices');
+    expect(ts).toContain('function skinParsePathD(d: string, binding: any): any');
+    expect(ts).toContain('function applyCompiledRigPathSkinning(rig: any, frame: any, poseWeight: number, allowedBoneIds: any): void');
+    expect(js).not.toContain('eval(');
+    expect(js).not.toContain('new Function');
+  });
+});
