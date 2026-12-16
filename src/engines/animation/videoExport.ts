@@ -98,7 +98,7 @@ export const BONE_ANIMATION_EXPORT_CAPABILITIES: readonly BoneAnimationExportCap
     target: 'animated-svg',
     support: 'partial',
     evaluatorPath: 'buildSvgBonePathSmilByNode + evaluateDocumentWithRigsAtTime',
-    notes: 'Composes multiple active Page clips through the canonical evaluator when duration and loop timing match, then emits native SMIL d geometry. Incompatible timing, non-Path bone-bound nodes, and Component Instance rig scopes remain unsupported in this SVG path.'
+    notes: 'Composes multiple active Page and Component Instance clips through their canonical document evaluators when duration and loop timing match, emitting native SMIL d geometry per instance. Incompatible timing, scroll-driven bone clips, and non-Path bone-bound nodes remain unsupported in this SVG path.'
   },
 ] as const;
 

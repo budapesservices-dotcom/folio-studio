@@ -30,6 +30,8 @@ import { createDefaultLinearGradientFill, createDefaultVisualEffect } from '../s
 import type {
   AnimatableProperty,
   AnimationClip,
+  ComponentDefinition,
+  ComponentInstanceNode,
   AnimationEasing,
   EllipseNode,
   FolioProject,
@@ -753,6 +755,83 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
       loop: false,
     };
     expect(buildSvgBonePathSmilByNode(scene.document, [rootClip, incompatibleLoopClip])).toEqual(new Map());
+  });
+
+  it('SVG export embeds Component Master Bone Path SMIL independently in every component instance', () => {
+    const scene = createPathSkinningBenchmarkScene(1, 16, 'SVG Component Bone Rig');
+    const rig = scene.document.rigs?.[0];
+    const targetPath = scene.document.nodes.find((node) => node.type === 'path');
+    if (!rig || !targetPath || targetPath.type !== 'path') {
+      throw new Error('Component Bone Rig SVG fixture did not produce its bound PathNode.');
+    }
+
+    let clip = createAnimationClip({
+      id: 'svg-component-bone-path-clip',
+      name: 'Component Bone Path',
+      pageId: 'svg-component-bone-page',
+      durationMs: 1000,
+      loop: true,
+      autoplay: true,
+    });
+    clip = recordRigPoseSnapshotInClip(clip, rig, 0, {
+      [rig.id]: {
+        [scene.rootBoneId]: { rotationDeg: 0 },
+        [scene.childBoneId]: { rotationDeg: 0 },
+      },
+    });
+    clip = recordRigPoseSnapshotInClip(
+      clip,
+      rig,
+      1000,
+      {
+        [rig.id]: {
+          [scene.rootBoneId]: { rotationDeg: 18 },
+          [scene.childBoneId]: { rotationDeg: 70, stretch: 1.08 },
+        },
+      },
+      { easing: 'linear' },
+    );
+
+    const component: ComponentDefinition = {
+      id: 'svg-bone-path-component',
+      name: 'Bone Path Component',
+      document: scene.document,
+      createdAt: '2026-12-17T00:00:00.000Z',
+      updatedAt: '2026-12-17T00:00:00.000Z',
+      animations: [clip],
+    };
+    const makeInstance = (id: string, x: number): ComponentInstanceNode => ({
+      id,
+      type: 'component-instance',
+      name: 'Bone Path Instance',
+      componentId: component.id,
+      x,
+      y: 80,
+      width: scene.document.width,
+      height: scene.document.height,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      parentId: null,
+      onCanvas: true,
+      overrides: {},
+    });
+
+    const project = createInitialProject('SVG Component Bone Path Export');
+    const page = getActivePage(project);
+    page.document.nodes = [
+      makeInstance('svg-bone-instance-a', 40),
+      makeInstance('svg-bone-instance-b', 420),
+    ];
+    project.components = [component];
+
+    const svg = serializeDocumentToSvgString(page.document, [component], {
+      embedAnimations: true,
+    });
+    const bonePathAnimations = svg.match(/<animate attributeName="d"/g) ?? [];
+    expect(bonePathAnimations).toHaveLength(2);
+    expect(svg.match(/repeatCount="indefinite"/g)).toHaveLength(2);
   });
 
   it('SVG export preserves animated solid fill on gradient-filled path nodes', () => {

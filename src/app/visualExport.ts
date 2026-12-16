@@ -863,6 +863,10 @@ function serializeNodesBlock(
             animationTimeMs,
             embedAnimations,
             embedAnimations ? compActiveClips : [],
+            0,
+            0,
+            undefined,
+            { ...component.document, nodes: resolvedChildren },
           );
           const opacityAttr = node.opacity < 1 ? ` opacity="${node.opacity}"` : '';
           const filterAttr = !mask && hasSvgFilterEffects(node)
