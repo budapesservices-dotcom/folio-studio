@@ -238,12 +238,24 @@ function buildStandalonePathSkinHtml() {
     style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 2 },
   };
   const rigBuilt = createRigFromDrag({ x: 50, y: 40 }, { x: 110, y: 40 }, { name: 'Path Skin Rig' });
+  const childBone = addBoneToHierarchy(rigBuilt.rig, rigBuilt.rootBoneId, 'child', {
+    name: 'Path Tip Bone',
+    length: 60,
+    now: '2026-12-16T00:00:00.000Z',
+  });
   const authored = bindPathPointsToRig(
-    rigBuilt.rig,
+    childBone.rig,
     path,
     path.points.map((point) => ({
       pointId: point.id,
-      influences: [{ boneId: rigBuilt.rootBoneId, weight: 1 }],
+      influences: point.id === 'skin-top-right'
+        ? [
+            { boneId: rigBuilt.rootBoneId, weight: 0.25 },
+            { boneId: childBone.boneId, weight: 0.75 },
+          ]
+        : point.id === 'skin-bottom-right'
+          ? [{ boneId: childBone.boneId, weight: 1 }]
+          : [{ boneId: rigBuilt.rootBoneId, weight: 1 }],
     })),
     { bindingId: 'skin-body-binding', now: '2026-12-16T00:00:00.000Z' },
   );
@@ -261,7 +273,7 @@ function buildStandalonePathSkinHtml() {
     clip,
     authored.rig,
     500,
-    { [authored.rig.id]: { [rigBuilt.rootBoneId]: { rotationDeg: 90 } } },
+    { [authored.rig.id]: { [childBone.boneId]: { rotationDeg: 90 } } },
     { easing: 'linear' },
   );
 
