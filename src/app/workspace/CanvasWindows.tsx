@@ -1244,6 +1244,7 @@ export function ComponentCanvasWindow({
             )}
             <div class="canvas-window-tools component-canvas-window-tools">
               {onOpenAnimationWorkspace && (
+                <>
                 <div
                   class="component-surface-switch"
                   role="group"
@@ -1291,6 +1292,7 @@ export function ComponentCanvasWindow({
                   <option value="design">Design</option>
                   <option value="animation">Animation{animationClipCount > 0 ? ` (${animationClipCount})` : ''}</option>
                 </select>
+                </>
               )}
               <div class="workspace-tools component-canvas-create-tools" aria-label="Component actions">
                 <button
