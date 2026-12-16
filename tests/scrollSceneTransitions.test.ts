@@ -5,6 +5,7 @@ import { evaluateScrollDrivenClipAtScroll } from '../src/engines/animation/scrol
 import { isScrollTriggerConfig } from '../src/core/document/validation';
 import {
   buildHorizontalSceneTransitionClip,
+  readHorizontalSceneTransitionOptions,
   resolveHorizontalSceneSchedule,
 } from '../src/engines/animation/scrollSceneTransitions';
 
@@ -121,6 +122,81 @@ describe('Scroll Scene Transition builder', () => {
     ]);
     expect(railTrack?.keyframes.find((keyframe) => keyframe.timeMs === 900)?.easing).toBe('ease-out');
     expect(result.clip.scrollTrigger?.pin).toMatchObject({ enabled: true, scope: 'section', releaseSpacing: true });
+  });
+
+  it('supports different Enter durations for each incoming scene transition', () => {
+    const options = {
+      travelPercent: 20,
+      perScene: {
+        'scene-a': { dwellPercent: 15 },
+        'scene-b': { enterDurationPercent: 10, dwellPercent: 25 },
+        'scene-c': { enterDurationPercent: 30, dwellPercent: 20, enterEasing: 'ease-out' as const },
+      },
+    };
+    const schedule = resolveHorizontalSceneSchedule(['scene-a', 'scene-b', 'scene-c'], options);
+    expect(schedule.ok).toBe(true);
+    if (!schedule.ok) return;
+    expect(schedule.totalTravelPercent).toBe(40);
+    expect(schedule.totalDwellPercent).toBe(60);
+    expect(schedule.scenes.map((scene) => [scene.enterDurationPercent, scene.enterStartPercent, scene.enterEndPercent, scene.dwellEndPercent])).toEqual([
+      [0, 0, 0, 15],
+      [10, 15, 25, 50],
+      [30, 50, 80, 100],
+    ]);
+
+    const { clip, nodes } = fixture();
+    const built = buildHorizontalSceneTransitionClip(clip, nodes, 'rail', options);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const track = built.clip.tracks.find((item) => item.targetNodeId === 'rail' && item.property === 'x');
+    expect(track?.keyframes.map((frame) => [frame.timeMs, frame.value])).toEqual([
+      [0, 0], [180, 0], [300, -800], [600, -800], [960, -1600], [1200, -1600],
+    ]);
+    expect(track?.keyframes.find((frame) => frame.timeMs === 960)?.easing).toBe('ease-out');
+  });
+
+  it('restores editable timing from the generated native rail keyframes', () => {
+    const { clip, nodes } = fixture();
+    const built = buildHorizontalSceneTransitionClip(clip, nodes, 'rail', {
+      travelPercent: 20,
+      perScene: {
+        'scene-a': { dwellPercent: 15 },
+        'scene-b': { enterDurationPercent: 10, dwellPercent: 25 },
+        'scene-c': { enterDurationPercent: 30, dwellPercent: 20, enterEasing: 'ease-out' },
+      },
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(readHorizontalSceneTransitionOptions(built.clip, nodes, 'rail')).toEqual({
+      travelPercent: 10,
+      perScene: {
+        'scene-a': { dwellPercent: 15 },
+        'scene-b': { dwellPercent: 25, enterDurationPercent: 10, enterEasing: 'linear' },
+        'scene-c': { dwellPercent: 20, enterDurationPercent: 30, enterEasing: 'ease-out' },
+      },
+    });
+  });
+
+  it('updates its own rail track in place instead of duplicating it on rebuild', () => {
+    const { clip, nodes } = fixture();
+    const first = buildHorizontalSceneTransitionClip(clip, nodes, 'rail', {
+      travelPercent: 20,
+      perScene: { 'scene-a': { dwellPercent: 15 } },
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const existingTrack = first.clip.tracks.find((track) => track.targetNodeId === 'rail' && track.property === 'x');
+    expect(existingTrack).toBeDefined();
+
+    const updated = buildHorizontalSceneTransitionClip(first.clip, nodes, 'rail', {
+      travelPercent: 15,
+      perScene: { 'scene-a': { dwellPercent: 10 }, 'scene-c': { dwellPercent: 25 } },
+    });
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+    expect(updated.updatedExisting).toBe(true);
+    expect(updated.clip.tracks.filter((track) => track.targetNodeId === 'rail' && track.property === 'x')).toHaveLength(1);
+    expect(updated.clip.tracks.find((track) => track.targetNodeId === 'rail' && track.property === 'x')?.id).toBe(existingTrack?.id);
   });
 
   it('rejects over-allocated schedules and invalid incoming easing without throwing', () => {

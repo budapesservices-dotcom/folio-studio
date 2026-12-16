@@ -78,7 +78,8 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
         travelPercent: 20,
         perScene: {
           'scene-a': { dwellPercent: 15 },
-          'scene-c': { dwellPercent: 25, enterEasing: 'ease-out' },
+          'scene-b': { enterDurationPercent: 10, dwellPercent: 25 },
+          'scene-c': { enterDurationPercent: 30, dwellPercent: 20, enterEasing: 'ease-out' },
         },
       }));
       let scheduledBrowser;
@@ -114,7 +115,7 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
         expect(firstDwell.x).toBeCloseTo(0, 0);
         expect(Number(firstDwell.time)).toBeCloseTo(120, 0);
 
-        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.25) + ', behavior: "instant" })');
+        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.2) + ', behavior: "instant" })');
         await delay(100);
         const betweenScenes = await scheduledBrowser.evaluate(`(() => {
           const rail = document.querySelector('[data-folio-id="scene-rail"]');
@@ -123,11 +124,11 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
           );
           return { x: new DOMMatrixReadOnly(getComputedStyle(rail).transform).m41, time: animation?.currentTime };
         })()`);
-        expect(Number(betweenScenes.time)).toBeCloseTo(300, 0);
+        expect(Number(betweenScenes.time)).toBeCloseTo(240, 0);
         expect(betweenScenes.x).toBeLessThan(-300);
         expect(betweenScenes.x).toBeGreaterThan(-500);
 
-        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.75) + ', behavior: "instant" })');
+        await scheduledBrowser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel * 0.65) + ', behavior: "instant" })');
         await delay(120);
         const finalScene = await scheduledBrowser.evaluate(`(() => {
           const viewport = document.querySelector('[data-folio-id="scene-viewport"]');
@@ -141,7 +142,7 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
             pinState: viewport.getAttribute('data-folio-pin-state'),
           };
         })()`);
-        expect(Number(finalScene.time)).toBeCloseTo(900, 0);
+        expect(Number(finalScene.time)).toBeCloseTo(1080, 0);
         expect(finalScene.x).toBeCloseTo(-1600, 0);
         expect(finalScene.pinState).toBe('pinned');
 

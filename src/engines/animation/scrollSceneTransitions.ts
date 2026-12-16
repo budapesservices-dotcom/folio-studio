@@ -11,6 +11,8 @@ import { createMotionId } from './evaluator/math';
 export interface HorizontalSceneTimingOverride {
   /** Time spent displaying this scene after it becomes the active scene, as clip percent. */
   dwellPercent?: number;
+  /** Time spent entering this scene from the previous scene, as clip percent. */
+  enterDurationPercent?: number;
   /** Easing applied while entering this scene from the previous scene. */
   enterEasing?: AnimationEasing;
 }
@@ -57,6 +59,7 @@ export type HorizontalSceneTransitionResult =
       travelDistancePx: number;
       scheduled: boolean;
       transitionCount: number;
+      updatedExisting: boolean;
     }
   | {
       ok: false;
@@ -103,14 +106,26 @@ export function resolveHorizontalSceneSchedule(
     }
   }
 
-  for (const sceneId of sceneIds) {
-    const enterEasing = options.perScene?.[sceneId]?.enterEasing ?? 'linear';
+  for (const [index, sceneId] of sceneIds.entries()) {
+    const override = options.perScene?.[sceneId];
+    const enterEasing = override?.enterEasing ?? 'linear';
     if (!isAnimationEasing(enterEasing)) {
       return { ok: false, reason: `Easing scene "${sceneId}" tidak valid.` };
     }
+    if (index === 0 && override?.enterDurationPercent !== undefined) {
+      return { ok: false, reason: 'Scene pertama tidak memiliki durasi Enter karena perjalanan dimulai langsung dari scene tersebut.' };
+    }
+    const enterDuration = override?.enterDurationPercent;
+    if (index > 0 && enterDuration !== undefined &&
+      (!Number.isFinite(enterDuration) || enterDuration < 1 || enterDuration > 60)) {
+      return { ok: false, reason: `Durasi Enter scene "${sceneId}" harus berada di antara 1% dan 60%.` };
+    }
   }
 
-  const totalTravelPercent = options.travelPercent * (sceneIds.length - 1);
+  const totalTravelPercent = sceneIds.reduce(
+    (total, sceneId, index) => total + (index === 0 ? 0 : options.perScene?.[sceneId]?.enterDurationPercent ?? options.travelPercent),
+    0,
+  );
   const remainingAfterTravel = 100 - totalTravelPercent;
   if (remainingAfterTravel < -SCHEDULE_EPSILON) {
     return {
@@ -174,7 +189,9 @@ export function resolveHorizontalSceneSchedule(
 
   let cursor = 0;
   const scenes: ResolvedHorizontalSceneTiming[] = sceneIds.map((sceneId, index) => {
-    const enterDurationPercent = index === 0 ? 0 : options.travelPercent;
+    const enterDurationPercent = index === 0
+      ? 0
+      : options.perScene?.[sceneId]?.enterDurationPercent ?? options.travelPercent;
     const enterStartPercent = cursor;
     const enterEndPercent = cursor + enterDurationPercent;
     cursor = enterEndPercent;
@@ -219,6 +236,67 @@ function sortVisibleScenes(nodes: readonly DesignNode[], railId: string): FrameN
       node.visible,
     )
     .sort((a, b) => a.x - b.x || a.id.localeCompare(b.id));
+}
+
+/**
+ * Reads a previously generated native rail track back into authoring options.
+ * Returning null means the track is custom, incomplete, or cannot be represented
+ * safely by the scene schedule editor.
+ */
+export function readHorizontalSceneTransitionOptions(
+  clip: AnimationClip,
+  nodes: readonly DesignNode[],
+  railNodeId: string,
+): HorizontalSceneTransitionOptions | null {
+  const marker = clip.scrollTrigger?.sceneTransition;
+  if (marker?.type !== 'horizontal-rail' || marker.railNodeId !== railNodeId ||
+    !Number.isFinite(clip.durationMs) || clip.durationMs <= 0) {
+    return null;
+  }
+  const rail = nodes.find((node) => node.id === railNodeId);
+  if (!rail || (rail.type !== 'frame' && rail.type !== 'group')) return null;
+  const scenes = sortVisibleScenes(nodes, rail.id);
+  if (scenes.length < 2) return null;
+  const railTracks = clip.tracks.filter((track) => track.targetNodeId === rail.id && track.property === 'x');
+  if (railTracks.length !== 1) return null;
+  const keyframes = [...railTracks[0].keyframes].sort((a, b) => a.timeMs - b.timeMs);
+  if (keyframes.length < scenes.length + 1) return null;
+
+  const matchesByScene = scenes.map((scene) =>
+    keyframes.filter((frame) => Math.abs(frame.value - round2(rail.x - scene.x)) <= 0.05),
+  );
+  if (matchesByScene.some((matches) => matches.length === 0)) return null;
+  if (Math.abs(matchesByScene[0][0].timeMs) > 1) return null;
+  const finalSceneFrames = matchesByScene[matchesByScene.length - 1];
+  if (Math.abs(finalSceneFrames[finalSceneFrames.length - 1].timeMs - clip.durationMs) > 1) return null;
+
+  const perScene: Record<string, HorizontalSceneTimingOverride> = {};
+  let firstTravelPercent = optionsTravelFallback(clip.durationMs, matchesByScene[1][0].timeMs - matchesByScene[0][matchesByScene[0].length - 1].timeMs);
+  for (let index = 0; index < scenes.length; index += 1) {
+    const matches = matchesByScene[index];
+    const arrival = matches[0];
+    const dwellEnd = matches[matches.length - 1];
+    const dwellPercent = round2(((dwellEnd.timeMs - arrival.timeMs) / clip.durationMs) * 100);
+    if (!Number.isFinite(dwellPercent) || dwellPercent < 0 || dwellPercent > 70) return null;
+    const override: HorizontalSceneTimingOverride = { dwellPercent };
+    if (index > 0) {
+      const previousMatches = matchesByScene[index - 1];
+      const previousDwellEnd = previousMatches[previousMatches.length - 1];
+      const enterDurationPercent = round2(((arrival.timeMs - previousDwellEnd.timeMs) / clip.durationMs) * 100);
+      if (!Number.isFinite(enterDurationPercent) || enterDurationPercent < 1 || enterDurationPercent > 60) return null;
+      override.enterDurationPercent = enterDurationPercent;
+      override.enterEasing = arrival.easing;
+      if (index === 1) firstTravelPercent = enterDurationPercent;
+    }
+    perScene[scenes[index].id] = override;
+  }
+
+  return { travelPercent: firstTravelPercent, perScene };
+}
+
+function optionsTravelFallback(durationMs: number, travelMs: number): number {
+  if (!Number.isFinite(travelMs) || travelMs <= 0) return 16;
+  return round2((travelMs / durationMs) * 100);
 }
 
 function toUniqueKeyframes(
@@ -321,9 +399,16 @@ export function buildHorizontalSceneTransitionClip(
     return failed('Lebar Frame rail harus sama dengan ujung kanan scene terakhir agar jarak scroll dan jarak animasi tetap sinkron.');
   }
 
-  if (clip.tracks.some((track) => track.targetNodeId === rail.id && track.property === 'x')) {
-    return failed('Rail sudah memiliki X track. Hapus atau gabungkan track itu sebelum membuat transisi otomatis.');
+  const existingRailXTracks = clip.tracks.filter(
+    (track) => track.targetNodeId === rail.id && track.property === 'x',
+  );
+  const ownsExistingJourney =
+    clip.scrollTrigger?.sceneTransition?.type === 'horizontal-rail' &&
+    clip.scrollTrigger.sceneTransition.railNodeId === rail.id;
+  if (existingRailXTracks.length > 0 && (!ownsExistingJourney || existingRailXTracks.length !== 1)) {
+    return failed('Rail memiliki X track yang bukan satu-satunya track milik journey ini. Track custom tidak akan ditimpa.');
   }
+  const existingJourneyTrack = ownsExistingJourney ? existingRailXTracks[0] : undefined;
 
   let schedule: HorizontalSceneScheduleResult | null = null;
   if (options) {
@@ -371,7 +456,7 @@ export function buildHorizontalSceneTransitionClip(
   }
 
   const track: AnimationTrack = {
-    id: createMotionId('track'),
+    id: existingJourneyTrack?.id ?? createMotionId('track'),
     targetNodeId: rail.id,
     property: 'x',
     keyframes: toUniqueKeyframes(keyframes).map((frame) => ({
@@ -379,6 +464,9 @@ export function buildHorizontalSceneTransitionClip(
       ...frame,
     })),
   };
+  const nextTracks = existingJourneyTrack
+    ? clip.tracks.map((currentTrack) => currentTrack.id === existingJourneyTrack.id ? track : currentTrack)
+    : [...clip.tracks, track];
 
   const currentPin = clip.scrollTrigger?.pin;
   const now = new Date().toISOString();
@@ -386,7 +474,7 @@ export function buildHorizontalSceneTransitionClip(
     ...clip,
     autoplay: false,
     loop: false,
-    tracks: [...clip.tracks, track],
+    tracks: nextTracks,
     scrollTrigger: {
       enabled: true,
       axis: 'vertical',
@@ -415,5 +503,6 @@ export function buildHorizontalSceneTransitionClip(
     travelDistancePx,
     scheduled: Boolean(schedule),
     transitionCount: Math.max(0, scenes.length - 1),
+    updatedExisting: Boolean(existingJourneyTrack),
   };
 }

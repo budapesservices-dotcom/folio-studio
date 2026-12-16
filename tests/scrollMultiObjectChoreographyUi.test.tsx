@@ -193,6 +193,65 @@ describe('Multi-object scroll choreography phase preview', () => {
     expect(railTrack?.keyframes.find((frame) => frame.timeMs === 750)?.easing).toBe('ease-out');
   });
 
+  it('authors independent Enter durations and rebuilds the native journey without duplicating its rail track', () => {
+    const { nodes, ids } = sceneFixture();
+    const onUpdateClip = vi.fn();
+    const initial = renderControls(nodes, [], onUpdateClip);
+    invokeInput(findByTestId(initial.tree, 'scroll-scene-dwell-scene-a'), '15');
+    invokeInput(findByTestId(initial.tree, 'scroll-scene-dwell-scene-c'), '20');
+    invokeInput(findByTestId(initial.tree, 'scroll-scene-enter-scene-b'), '10');
+    invokeInput(findByTestId(initial.tree, 'scroll-scene-enter-scene-c'), '30');
+    invokeChange(findByTestId(initial.tree, 'scroll-scene-easing-scene-c'), 'ease-out');
+    const edited = renderControls(nodes, [], onUpdateClip);
+    invokeClick(findByTestId(edited.tree, 'scroll-scene-transition-build'));
+    expect(onUpdateClip).toHaveBeenCalledTimes(1);
+    const created = onUpdateClip.mock.calls[0][0] as AnimationClip;
+    const firstTrack = created.tracks.find((track) => track.targetNodeId === 'scene-rail' && track.property === 'x');
+    expect(firstTrack?.keyframes.map((frame) => frame.timeMs)).toEqual([0, 150, 250, 500, 800, 1000]);
+
+    hookState.reset();
+    const updateInitial = renderControls(nodes, [], vi.fn());
+    expect(findByTestId(updateInitial.tree, 'scroll-scene-enter-scene-b')?.props?.placeholder).toBe('10.00');
+    const updateCallback = vi.fn();
+    const updateView = renderControls(nodes, [], updateCallback);
+    invokeClick(findByTestId(updateView.tree, 'scroll-scene-transition-build'));
+    expect(updateCallback).toHaveBeenCalledTimes(1);
+    const rebuilt = updateCallback.mock.calls[0][0] as AnimationClip;
+    expect(rebuilt.tracks.filter((track) => track.targetNodeId === 'scene-rail' && track.property === 'x')).toHaveLength(1);
+  });
+
+  it('drags a scene boundary to resize only the two adjacent phases', () => {
+    const { nodes } = sceneFixture();
+    const { tree } = renderControls(nodes, []);
+    const track = findByTestId(tree, 'scroll-scene-schedule-track');
+    const handle = findByTestId(tree, 'scroll-scene-boundary-dwell-enter-scene-a');
+    const capture = vi.fn();
+    const currentTarget = {
+      getBoundingClientRect: () => ({ width: 100, left: 0 }),
+      setPointerCapture: capture,
+    };
+    invokePointer(track, 'onPointerDown', {
+      target: { closest: () => ({ dataset: { sceneBoundaryType: 'dwell-enter', sceneBoundaryIndex: '0' } }) },
+      currentTarget,
+      pointerId: 7,
+      clientX: 22.67,
+      preventDefault: vi.fn(),
+    });
+    invokePointer(track, 'onPointerMove', {
+      currentTarget,
+      pointerId: 7,
+      clientX: 27.67,
+    });
+    const moved = renderControls(nodes, []);
+    expect(findByTestId(moved.tree, 'scroll-scene-dwell-scene-a')?.props?.value).toBe('27.67');
+    expect(findByTestId(moved.tree, 'scroll-scene-enter-scene-b')?.props?.value).toBe('11');
+    expect(capture).toHaveBeenCalledWith(7);
+    invokePointer(findByTestId(moved.tree, 'scroll-scene-schedule-track'), 'onPointerUp', {
+      currentTarget: { hasPointerCapture: () => true, releasePointerCapture: vi.fn() },
+      pointerId: 7,
+    });
+  });
+
   it('blocks building a scene journey when explicit dwell exceeds the available timeline', () => {
     const { nodes, ids } = sceneFixture();
     const initial = renderControls(nodes, []);

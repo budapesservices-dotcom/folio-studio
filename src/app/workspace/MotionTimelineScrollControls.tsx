@@ -12,6 +12,7 @@ import type {
 } from '../../core/document/types';
 import {
   buildHorizontalSceneTransitionClip,
+  readHorizontalSceneTransitionOptions,
   resolveHorizontalSceneSchedule,
   type HorizontalSceneTransitionOptions,
 } from '../../engines/animation/scrollSceneTransitions';
@@ -47,7 +48,22 @@ type MultiScrollObjectDraft = {
 type MultiScrollObjectDraftKey = keyof MultiScrollObjectDraft;
 type HorizontalSceneTimingDraft = {
   dwellPercent?: string;
+  enterDurationPercent?: string;
   enterEasing?: AnimationEasingPreset;
+};
+type HorizontalSceneScheduleDrag = {
+  pointerId: number;
+  boundary: 'dwell-enter' | 'enter-dwell';
+  sceneIndex: number;
+  firstSceneId: string;
+  secondSceneId: string;
+  startClientX: number;
+  trackWidth: number;
+  startBoundaryPercent: number;
+  minBoundaryPercent: number;
+  maxBoundaryPercent: number;
+  firstSegmentStartPercent: number;
+  secondSegmentEndPercent: number;
 };
 type MultiScrollTimelineDrag = {
   pointerId: number;
@@ -482,6 +498,7 @@ export function MotionTimelineScrollControls({
   );
   const [sceneTransitionTravelDraft, setSceneTransitionTravelDraft] = useState('16');
   const [sceneTransitionSceneDrafts, setSceneTransitionSceneDrafts] = useState<Record<string, HorizontalSceneTimingDraft>>({});
+  const [sceneScheduleDrag, setSceneScheduleDrag] = useState<HorizontalSceneScheduleDrag | null>(null);
   const updateSceneTransitionDwell = (sceneId: string, value: string) => {
     setSceneTransitionSceneDrafts((current) => ({
       ...current,
@@ -494,12 +511,19 @@ export function MotionTimelineScrollControls({
       [sceneId]: { ...current[sceneId], enterEasing: value },
     }));
   };
-  const resetSceneTransitionDwell = (sceneId: string) => {
+  const updateSceneTransitionEnterDuration = (sceneId: string, value: string) => {
+    setSceneTransitionSceneDrafts((current) => ({
+      ...current,
+      [sceneId]: { ...current[sceneId], enterDurationPercent: value },
+    }));
+  };
+  const resetSceneTransitionTiming = (sceneId: string) => {
     setSceneTransitionSceneDrafts((current) => {
       const next = { ...current };
       if (next[sceneId]) {
         const draft = { ...next[sceneId] };
         delete draft.dwellPercent;
+        delete draft.enterDurationPercent;
         if (Object.keys(draft).length) next[sceneId] = draft;
         else delete next[sceneId];
       }
@@ -509,7 +533,7 @@ export function MotionTimelineScrollControls({
   const sceneTransitionTimingOptions = useMemo<HorizontalSceneTransitionOptions | null>(() => {
     const travelPercent = parseScrollPreviewNumber(sceneTransitionTravelDraft);
     if (travelPercent === null) return null;
-    const perScene: Record<string, { dwellPercent?: number; enterEasing?: AnimationEasingPreset }> = {};
+    const perScene: Record<string, { dwellPercent?: number; enterDurationPercent?: number; enterEasing?: AnimationEasingPreset }> = {};
     for (const scene of sceneRailScenes) {
       const draft = sceneTransitionSceneDrafts[scene.id];
       if (!draft) continue;
@@ -517,8 +541,13 @@ export function MotionTimelineScrollControls({
       const dwellPercent = dwellRaw !== undefined && dwellRaw.trim()
         ? (parseScrollPreviewNumber(dwellRaw) ?? Number.NaN)
         : undefined;
+      const enterRaw = draft.enterDurationPercent;
+      const enterDurationPercent = enterRaw !== undefined && enterRaw.trim()
+        ? (parseScrollPreviewNumber(enterRaw) ?? Number.NaN)
+        : undefined;
       perScene[scene.id] = {
         ...(dwellPercent !== undefined ? { dwellPercent } : {}),
+        ...(enterDurationPercent !== undefined ? { enterDurationPercent } : {}),
         ...(draft.enterEasing ? { enterEasing: draft.enterEasing } : {}),
       };
     }
@@ -530,6 +559,118 @@ export function MotionTimelineScrollControls({
       : { ok: false as const, reason: 'Isi durasi Travel dengan angka valid.' },
     [sceneRailScenes, sceneTransitionTimingOptions],
   );
+  useEffect(() => {
+    const restored = readHorizontalSceneTransitionOptions(activeClip, nodes, sceneRailNodeId);
+    if (!restored) {
+      setSceneTransitionTravelDraft('16');
+      setSceneTransitionSceneDrafts({});
+      return;
+    }
+    setSceneTransitionTravelDraft(String(restored.travelPercent));
+    const restoredDrafts: Record<string, HorizontalSceneTimingDraft> = {};
+    for (const [index, scene] of sceneRailScenes.entries()) {
+      const timing = restored.perScene?.[scene.id];
+      if (!timing) continue;
+      restoredDrafts[scene.id] = {
+        ...(timing.dwellPercent !== undefined ? { dwellPercent: String(timing.dwellPercent) } : {}),
+        ...(timing.enterDurationPercent !== undefined && timing.enterDurationPercent !== restored.travelPercent
+          ? { enterDurationPercent: String(timing.enterDurationPercent) }
+          : {}),
+        ...(index > 0 && timing.enterEasing && timing.enterEasing !== 'linear'
+          ? { enterEasing: timing.enterEasing as AnimationEasingPreset }
+          : {}),
+      };
+    }
+    setSceneTransitionSceneDrafts(restoredDrafts);
+  }, [activeClip.id, activeClip.durationMs, activeClip.tracks, activeClip.scrollTrigger, nodes, sceneRailNodeId, sceneRailScenes]);
+
+  const beginSceneScheduleDrag = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const handle = target?.closest('[data-scene-boundary-type]') as HTMLElement | null;
+    if (!handle || !sceneTransitionSchedule.ok) return;
+    const boundary = handle.dataset.sceneBoundaryType;
+    const sceneIndex = Number(handle.dataset.sceneBoundaryIndex);
+    if (!Number.isInteger(sceneIndex)) return;
+    const scene = sceneTransitionSchedule.scenes[sceneIndex];
+    if (!scene) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (bounds.width <= 0) return;
+
+    let drag: HorizontalSceneScheduleDrag | null = null;
+    if (boundary === 'dwell-enter') {
+      const nextScene = sceneTransitionSchedule.scenes[sceneIndex + 1];
+      if (!nextScene) return;
+      drag = {
+        pointerId: event.pointerId,
+        boundary: 'dwell-enter',
+        sceneIndex,
+        firstSceneId: scene.sceneId,
+        secondSceneId: nextScene.sceneId,
+        startClientX: event.clientX,
+        trackWidth: bounds.width,
+        startBoundaryPercent: scene.dwellEndPercent,
+        minBoundaryPercent: scene.dwellStartPercent,
+        maxBoundaryPercent: nextScene.enterEndPercent - 1,
+        firstSegmentStartPercent: scene.dwellStartPercent,
+        secondSegmentEndPercent: nextScene.enterEndPercent,
+      };
+    } else if (boundary === 'enter-dwell' && scene.index > 0) {
+      drag = {
+        pointerId: event.pointerId,
+        boundary: 'enter-dwell',
+        sceneIndex,
+        firstSceneId: scene.sceneId,
+        secondSceneId: scene.sceneId,
+        startClientX: event.clientX,
+        trackWidth: bounds.width,
+        startBoundaryPercent: scene.enterEndPercent,
+        minBoundaryPercent: scene.enterStartPercent + 1,
+        maxBoundaryPercent: scene.dwellEndPercent,
+        firstSegmentStartPercent: scene.enterStartPercent,
+        secondSegmentEndPercent: scene.dwellEndPercent,
+      };
+    }
+    if (!drag) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setSceneScheduleDrag(drag);
+  };
+
+  const moveSceneScheduleDrag = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+    const drag = sceneScheduleDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const requested = drag.startBoundaryPercent +
+      ((event.clientX - drag.startClientX) / drag.trackWidth) * 100;
+    const boundary = Math.round(Math.min(drag.maxBoundaryPercent, Math.max(drag.minBoundaryPercent, requested)) * 100) / 100;
+    const firstPercent = Math.round((boundary - drag.firstSegmentStartPercent) * 100) / 100;
+    const secondPercent = Math.round((drag.secondSegmentEndPercent - boundary) * 100) / 100;
+
+    if (drag.boundary === 'dwell-enter') {
+      setSceneTransitionSceneDrafts((current) => ({
+        ...current,
+        [drag.firstSceneId]: { ...current[drag.firstSceneId], dwellPercent: String(firstPercent) },
+        [drag.secondSceneId]: { ...current[drag.secondSceneId], enterDurationPercent: String(secondPercent) },
+      }));
+    } else {
+      setSceneTransitionSceneDrafts((current) => ({
+        ...current,
+        [drag.firstSceneId]: {
+          ...current[drag.firstSceneId],
+          enterDurationPercent: String(firstPercent),
+          dwellPercent: String(secondPercent),
+        },
+      }));
+    }
+  };
+
+  const finishSceneScheduleDrag = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
+    if (!sceneScheduleDrag || sceneScheduleDrag.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    setSceneScheduleDrag(null);
+  };
+
   const pin = config.pin;
   const pinScope = pin?.scope ?? 'section';
   const pinTargets = pinScope === 'element' ? scrollTargets : rootFrames;
@@ -684,9 +825,13 @@ export function MotionTimelineScrollControls({
       setSceneTransitionFeedback(result.reason);
       return;
     }
-    onUpdateClip(result.clip, 'Create multi-scene scroll journey', 'scroll-scene-horizontal');
+    onUpdateClip(
+      result.clip,
+      result.updatedExisting ? 'Update multi-scene scroll journey' : 'Create multi-scene scroll journey',
+      'scroll-scene-horizontal',
+    );
     setSceneTransitionFeedback(
-      `Created ${result.sceneCount} scenes · ${result.transitionCount} transitions · ${sceneTransitionSchedule.totalDwellPercent}% total dwell · ${result.travelDistancePx}px travel.`,
+      `${result.updatedExisting ? 'Updated' : 'Created'} ${result.sceneCount} scenes · ${result.transitionCount} transitions · ${sceneTransitionSchedule.totalDwellPercent}% total dwell · ${result.travelDistancePx}px travel.`,
     );
   };
 
@@ -1367,7 +1512,16 @@ export function MotionTimelineScrollControls({
           </div>
           {sceneTransitionSchedule.ok ? (
             <>
-              <div class="mt-scroll-scene-schedule-track" role="img" aria-label="Scene dwell and transition schedule from 0 to 100 percent">
+              <div
+                class="mt-scroll-scene-schedule-track"
+                role="group"
+                aria-label="Scene dwell and transition schedule from 0 to 100 percent. Drag the boundary handles to resize adjacent phases."
+                onPointerDown={beginSceneScheduleDrag}
+                onPointerMove={moveSceneScheduleDrag}
+                onPointerUp={finishSceneScheduleDrag}
+                onPointerCancel={finishSceneScheduleDrag}
+                data-testid="scroll-scene-schedule-track"
+              >
                 {sceneTransitionSchedule.scenes.flatMap((scene) => [
                   ...(scene.index > 0 ? [(
                     <span
@@ -1395,6 +1549,34 @@ export function MotionTimelineScrollControls({
                       }}
                     />
                   ),
+                ])}
+                {sceneTransitionSchedule.scenes.flatMap((scene) => [
+                  ...(scene.index < sceneTransitionSchedule.scenes.length - 1 ? [(
+                    <button
+                      key={`boundary-dwell-enter-${scene.sceneId}`}
+                      type="button"
+                      class="mt-scroll-scene-schedule-handle"
+                      data-scene-boundary-type="dwell-enter"
+                      data-scene-boundary-index={scene.index}
+                      data-testid={`scroll-scene-boundary-dwell-enter-${scene.sceneId}`}
+                      aria-label={`Resize ${sceneRailScenes[scene.index]?.name ?? scene.sceneId} dwell and next scene enter duration`}
+                      title="Drag to resize dwell and the next scene's enter duration"
+                      style={{ left: `${scene.dwellEndPercent}%` }}
+                    />
+                  )] : []),
+                  ...(scene.index > 0 ? [(
+                    <button
+                      key={`boundary-enter-dwell-${scene.sceneId}`}
+                      type="button"
+                      class="mt-scroll-scene-schedule-handle"
+                      data-scene-boundary-type="enter-dwell"
+                      data-scene-boundary-index={scene.index}
+                      data-testid={`scroll-scene-boundary-enter-dwell-${scene.sceneId}`}
+                      aria-label={`Resize ${sceneRailScenes[scene.index]?.name ?? scene.sceneId} enter duration and dwell`}
+                      title="Drag to resize this scene's enter duration and dwell"
+                      style={{ left: `${scene.enterEndPercent}%` }}
+                    />
+                  )] : []),
                 ])}
                 <span class="mt-scroll-scene-schedule-end" />
               </div>
@@ -1427,6 +1609,22 @@ export function MotionTimelineScrollControls({
                       </label>
                       {scene.index > 0 ? (
                         <label class="mt-scroll-field">
+                          <span>Enter (%) · blank = Default</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={draft.enterDurationPercent ?? ''}
+                            placeholder={scene.enterDurationPercent.toFixed(2)}
+                            aria-label={`${node?.name ?? scene.sceneId} enter duration percent`}
+                            data-testid={`scroll-scene-enter-${scene.sceneId}`}
+                            onInput={(event) => updateSceneTransitionEnterDuration(scene.sceneId, event.currentTarget.value)}
+                          />
+                        </label>
+                      ) : (
+                        <div class="mt-scroll-scene-schedule-start">Initial scene · no entry transition</div>
+                      )}
+                      {scene.index > 0 ? (
+                        <label class="mt-scroll-field">
                           <span>Enter easing</span>
                           <select
                             value={draft.enterEasing ?? 'linear'}
@@ -1440,13 +1638,13 @@ export function MotionTimelineScrollControls({
                           </select>
                         </label>
                       ) : (
-                        <div class="mt-scroll-scene-schedule-start">Initial scene · no entry transition</div>
+                        <div class="mt-scroll-scene-schedule-start">Linear start</div>
                       )}
                       <button
                         type="button"
                         class="mt-scroll-object-reset"
-                        disabled={draft.dwellPercent === undefined}
-                        onClick={() => resetSceneTransitionDwell(scene.sceneId)}
+                        disabled={draft.dwellPercent === undefined && draft.enterDurationPercent === undefined}
+                        onClick={() => resetSceneTransitionTiming(scene.sceneId)}
                         data-testid={`scroll-scene-auto-${scene.sceneId}`}
                       >
                         Auto
@@ -1467,10 +1665,13 @@ export function MotionTimelineScrollControls({
           disabled={!sceneRailNodeId || !sceneTransitionSchedule.ok}
           data-testid="scroll-scene-transition-build"
         >
-          Create multi-scene scroll journey
+          {activeClip.scrollTrigger?.sceneTransition?.type === 'horizontal-rail' &&
+            activeClip.scrollTrigger.sceneTransition.railNodeId === sceneRailNodeId
+            ? 'Update multi-scene scroll journey'
+            : 'Create multi-scene scroll journey'}
         </button>
         <p class="mt-scroll-help">
-          Pins the root Frame viewport while the rail travels horizontally. Travel sets the time between scenes; each Dwell sets how long a scene stays in view. Blank Dwell values share the remaining timeline automatically. Each incoming transition keeps its own easing. The schedule always fills 100% and the pin releases after the final scene.
+          Pins the root Frame viewport while the rail travels horizontally. Default Enter sets the fallback duration; each scene can override Enter, Dwell, and easing. Drag a boundary on the schedule to resize its two adjacent phases. Existing journeys restore their native timing and Update replaces only the journey's own rail track. The schedule always fills 100% and the pin releases after the final scene.
         </p>
         {sceneTransitionFeedback && (
           <p class="mt-scroll-scene-feedback" role="status">{sceneTransitionFeedback}</p>
