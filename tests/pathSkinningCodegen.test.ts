@@ -93,7 +93,7 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('skinTransformPoint(source.x, source.y, pi, binding, nodeMatrix, inverseNodeMatrix, boneDeltas, point);');
     expect(js).toContain('var sourcePoints = sourceD ? skinParsePathD(sourceD, binding) : binding.points;');
     expect(ts).toContain('function skinTransformPoint(x: number, y: number, pointIndex: number, binding: any, nodeMatrix: any, inverseNodeMatrix: any, boneDeltas: any, out: any): any');
-    expect(js).toContain('var points = [];');
+    expect(js).toContain('var points = bindingScratch.points;');
     expect(js).toContain('var skinTargets = [];');
     expect(js).toContain('var skinOutputs = [], firstContourDs = null, invalidMorphTopology = false;');
     expect(js).toContain('if (!sourcePoints || sourcePoints.length !== binding.points.length) { if (sourceD) invalidMorphTopology = true; continue; }');
