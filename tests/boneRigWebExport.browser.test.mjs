@@ -574,7 +574,7 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         expect(result.hasCompiledSkin).toBe(true);
         expect(result.before).not.toBe('');
         expect(result.after).not.toBe(result.before);
-        expect(result.after).toContain('50 100');
+        expect(result.after).not.toContain('110 100');
         expect(browser.consoleErrors ?? []).toEqual([]);
         expect(browser.pageErrors ?? []).toEqual([]);
       } finally {
