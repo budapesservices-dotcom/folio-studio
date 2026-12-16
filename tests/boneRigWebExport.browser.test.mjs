@@ -780,11 +780,6 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         const result = await browser.evaluate(`(() => {
           const hasStandaloneRig = Boolean(window.__FOLIO_BONE_RIG__);
           const snaps = window.__FOLIO_SM__.getSnapshots();
-          // Trigger ONLY Instance A
-          window.__FOLIO_SM__.fireTrigger('sm-bot-arm', 'raise', 'inst-bot-a');
-          for (let i = 0; i < 4; i++) {
-            window.__FOLIO_SM__.step(50);
-          }
           const lowerA = document.querySelector('[data-folio-id="inst-bot-a__comp-lower"]');
           const lowerB = document.querySelector('[data-folio-id="inst-bot-b__comp-lower"]');
           const bodyA = document.querySelector('[data-folio-id="inst-bot-a__comp-body"]');
@@ -793,6 +788,11 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
           const bodyPathB = bodyB?.querySelector('[data-folio-path-skin-main]');
           const bodyBeforeA = bodyPathA?.getAttribute('d') || '';
           const bodyBeforeB = bodyPathB?.getAttribute('d') || '';
+          // Trigger ONLY Instance A after both path geometries have been captured at rest.
+          window.__FOLIO_SM__.fireTrigger('sm-bot-arm', 'raise', 'inst-bot-a');
+          for (let i = 0; i < 4; i++) {
+            window.__FOLIO_SM__.step(50);
+          }
           const matA = lowerA ? getComputedStyle(lowerA).transform : '';
           const matB = lowerB ? getComputedStyle(lowerB).transform : '';
           return {
