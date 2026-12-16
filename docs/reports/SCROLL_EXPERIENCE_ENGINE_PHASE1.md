@@ -47,3 +47,15 @@ The browser scroll driver refreshes cached trigger and scene measurements when r
 - The scroll animation remains bound to the same native `AnimationClip`; no second timeline or per-frame DOM measurement loop is introduced.
 
 Chromium regression coverage verifies that inserting content before a pinned section changes its trigger range, and that resizing the section while pinned updates progress without losing the pin state. Arbitrary nested scroll containers remain outside this phase: the browser driver still listens to the document page scroller.
+ 
+## Phase 4 — Pin Geometry Observer Feedback Closure
+
+Section pinning changes the pinned shell from normal/absolute layout to position: fixed and fixes its viewport dimensions. The shell itself must not be used as its own resize signal: the runtime's pin operation can change its observed border box, and a resulting measurement pass temporarily restores the original shell before pinning it again.
+
+- The shared ResizeObserver ignores active section-pin shell entries.
+- Section-pin shells are excluded from direct resize observation; their direct content children remain observed so intrinsic content changes still request a geometry refresh.
+- A different trigger node remains observed normally.
+- Element-scope pinning retains its existing portal behavior and does not add the pin target itself to the geometry observer.
+- Scroll measurement remains coalesced through the existing animation-frame scheduler and continues to use the same AnimationClip progress driver.
+
+The Chromium scroll regressions cover section pinning, reverse scrolling, dynamic content inserted before a trigger, trigger resizing while pinned, horizontal scene dwell/travel, and independent element pinning. This phase specifically prevents a pin shell's own fixed-position dimensions from recursively requesting another measurement.
