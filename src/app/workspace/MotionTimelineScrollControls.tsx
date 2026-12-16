@@ -560,6 +560,11 @@ export function MotionTimelineScrollControls({
     [sceneRailScenes, sceneTransitionTimingOptions],
   );
   useEffect(() => {
+    if (!activeClip) {
+      setSceneTransitionTravelDraft('16');
+      setSceneTransitionSceneDrafts({});
+      return;
+    }
     const restored = readHorizontalSceneTransitionOptions(activeClip, nodes, sceneRailNodeId);
     if (!restored) {
       setSceneTransitionTravelDraft('16');
@@ -582,7 +587,7 @@ export function MotionTimelineScrollControls({
       };
     }
     setSceneTransitionSceneDrafts(restoredDrafts);
-  }, [activeClip.id, activeClip.durationMs, activeClip.tracks, activeClip.scrollTrigger, nodes, sceneRailNodeId, sceneRailScenes]);
+  }, [activeClip?.id, activeClip?.durationMs, activeClip?.tracks, activeClip?.scrollTrigger, nodes, sceneRailNodeId, sceneRailScenes]);
 
   const beginSceneScheduleDrag = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null;

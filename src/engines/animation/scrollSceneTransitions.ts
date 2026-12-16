@@ -263,7 +263,7 @@ export function readHorizontalSceneTransitionOptions(
   if (keyframes.length < scenes.length + 1) return null;
 
   const matchesByScene = scenes.map((scene) =>
-    keyframes.filter((frame) => Math.abs(frame.value - round2(rail.x - scene.x)) <= 0.05),
+    keyframes.filter((frame) => Math.abs(Number(frame.value) - round2(rail.x - scene.x)) <= 0.05),
   );
   if (matchesByScene.some((matches) => matches.length === 0)) return null;
   if (Math.abs(matchesByScene[0][0].timeMs) > 1) return null;

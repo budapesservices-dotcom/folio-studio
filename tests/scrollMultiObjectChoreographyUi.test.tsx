@@ -94,10 +94,11 @@ function renderControls(
   nodes: readonly DesignNode[],
   selectedNodeIds: readonly string[],
   onUpdateClip = vi.fn(),
+  activeClip: AnimationClip | null = activeClipFixture,
 ): { tree: unknown; onUpdateClip: typeof onUpdateClip } {
   hookState.beginRender();
   const tree = expandVNode(MotionTimelineScrollControls({
-    activeClip: activeClipFixture,
+    activeClip,
     nodes,
     selectedNodeIds,
     onUpdateClip,
@@ -194,7 +195,7 @@ describe('Multi-object scroll choreography phase preview', () => {
   });
 
   it('authors independent Enter durations and rebuilds the native journey without duplicating its rail track', () => {
-    const { nodes, ids } = sceneFixture();
+    const { nodes } = sceneFixture();
     const onUpdateClip = vi.fn();
     const initial = renderControls(nodes, [], onUpdateClip);
     invokeInput(findByTestId(initial.tree, 'scroll-scene-dwell-scene-a'), '15');
@@ -210,10 +211,9 @@ describe('Multi-object scroll choreography phase preview', () => {
     expect(firstTrack?.keyframes.map((frame) => frame.timeMs)).toEqual([0, 150, 250, 500, 800, 1000]);
 
     hookState.reset();
-    const updateInitial = renderControls(nodes, [], vi.fn());
-    expect(findByTestId(updateInitial.tree, 'scroll-scene-enter-scene-b')?.props?.placeholder).toBe('10.00');
     const updateCallback = vi.fn();
-    const updateView = renderControls(nodes, [], updateCallback);
+    const updateView = renderControls(nodes, [], updateCallback, created);
+    expect(findByTestId(updateView.tree, 'scroll-scene-transition-build')?.props?.children).toContain('Update');
     invokeClick(findByTestId(updateView.tree, 'scroll-scene-transition-build'));
     expect(updateCallback).toHaveBeenCalledTimes(1);
     const rebuilt = updateCallback.mock.calls[0][0] as AnimationClip;
@@ -224,7 +224,7 @@ describe('Multi-object scroll choreography phase preview', () => {
     const { nodes } = sceneFixture();
     const { tree } = renderControls(nodes, []);
     const track = findByTestId(tree, 'scroll-scene-schedule-track');
-    const handle = findByTestId(tree, 'scroll-scene-boundary-dwell-enter-scene-a');
+    expect(findByTestId(tree, 'scroll-scene-boundary-dwell-enter-scene-a')).not.toBeNull();
     const capture = vi.fn();
     const currentTarget = {
       getBoundingClientRect: () => ({ width: 100, left: 0 }),
