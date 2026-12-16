@@ -784,8 +784,7 @@ export function MainCanvasWindow({
                 <button class="history-button" title="Redo" disabled={!canRedo} onClick={onRedo}>
                   <StudioIcon name="redo" />
                 </button>
-              </div>
-              <div class="workspace-tools component-canvas-zoom-tools" aria-label="Canvas zoom actions">
+                <span class="workspace-divider" />
                 <button class="zoom-button" title="Zoom out" onClick={() => onZoomChange((value) => stepCanvasZoom(value, 'out'))}>
                   <StudioIcon name="minus" />
                 </button>
@@ -1321,11 +1320,13 @@ export function ComponentCanvasWindow({
                 onDistribute={onDistribute}
               />
               {safeDocument && onChangeBackground && (
-                <CanvasBackgroundControl
-                  background={safeDocument.background}
-                  onChangeBackground={onChangeBackground}
-                  scope="component"
-                />
+                <div class="component-canvas-background-tools">
+                  <CanvasBackgroundControl
+                    background={safeDocument.background}
+                    onChangeBackground={onChangeBackground}
+                    scope="component"
+                  />
+                </div>
               )}
               <div class="workspace-tools component-canvas-history-tools" aria-label="History actions">
                 <button class="history-button" title="Undo" disabled={!canUndo} onClick={onUndo}>
@@ -1334,6 +1335,8 @@ export function ComponentCanvasWindow({
                 <button class="history-button" title="Redo" disabled={!canRedo} onClick={onRedo}>
                   <StudioIcon name="redo" />
                 </button>
+              </div>
+              <div class="workspace-tools component-canvas-zoom-tools" aria-label="Canvas zoom actions">
                 <span class="workspace-divider" />
                 <button class="zoom-button" title="Zoom out" onClick={() => onZoomChange((value) => stepCanvasZoom(value, 'out'))}>
                   <StudioIcon name="minus" />
