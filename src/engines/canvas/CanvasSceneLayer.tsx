@@ -20,6 +20,23 @@ const EMPTY_NODES: DesignNode[] = [];
 const EMPTY_COMPONENTS: ComponentDefinition[] = [];
 const EMPTY_COMPONENT_MAP: ReadonlyMap<string, ComponentDefinition> = new Map();
 
+function reuseStableNodeIdList(
+  previous: readonly string[] | undefined,
+  next: readonly string[],
+): readonly string[] {
+  if (previous && previous.length === next.length) {
+    let unchanged = true;
+    for (let index = 0; index < next.length; index += 1) {
+      if (previous[index] !== next[index]) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) return previous;
+  }
+  return next.length === 0 ? EMPTY_STRING_ARRAY : next;
+}
+
 
 interface CanvasPathGeometryCacheEntry {
   readonly points: PathNode['points'];
@@ -219,6 +236,10 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
   const pathGeometryLayerRef = useRef<SVGGElement | null>(null);
+  const stableClipIdsByNodeId = useRef(new Map<string, {
+    readonly maskIds: readonly string[];
+    readonly frameIds: readonly string[];
+  }>());
 
   useLayoutEffect(() => {
     const layer = pathGeometryLayerRef.current;
@@ -351,14 +372,22 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
               : liveEraserPreview?.mode === 'object' && isEraserTarget
                 ? 'object'
                 : 'none';
-          const resolvedMaskIds = clipMaskMap.get(node.id);
-          const maskIds = resolvedMaskIds && resolvedMaskIds.length > 0
-            ? resolvedMaskIds
-            : EMPTY_STRING_ARRAY;
-          const resolvedFrameIds = frameClipMap.get(node.id);
-          const frameIds = resolvedFrameIds && resolvedFrameIds.length > 0
-            ? resolvedFrameIds
-            : EMPTY_STRING_ARRAY;
+          const previousClipIds = stableClipIdsByNodeId.current.get(node.id);
+          const maskIds = reuseStableNodeIdList(
+            previousClipIds?.maskIds,
+            clipMaskMap.get(node.id) ?? EMPTY_STRING_ARRAY,
+          );
+          const frameIds = reuseStableNodeIdList(
+            previousClipIds?.frameIds,
+            frameClipMap.get(node.id) ?? EMPTY_STRING_ARRAY,
+          );
+          if (
+            !previousClipIds ||
+            previousClipIds.maskIds !== maskIds ||
+            previousClipIds.frameIds !== frameIds
+          ) {
+            stableClipIdsByNodeId.current.set(node.id, { maskIds, frameIds });
+          }
           const ancestorTransforms = node.parentId
             ? getAncestorGroupSvgTransforms(node, nodeById, nodeOverrides, '')
             : EMPTY_STRING_ARRAY;

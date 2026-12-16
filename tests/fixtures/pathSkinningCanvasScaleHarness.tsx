@@ -2,6 +2,7 @@ import { render } from 'preact';
 import type { PathNode } from '../../src/core/document/types';
 import { createDefaultDesignTokens } from '../../src/core/document/tokens';
 import { Canvas } from '../../src/engines/canvas/Canvas';
+import { createFrameNode } from '../../src/core/document/factory';
 import { evaluateDocumentWithRigsAtTime } from '../../src/engines/animation';
 import {
   createPathSkinningBenchmarkPoseInput,
@@ -12,6 +13,7 @@ interface CanvasScaleSnapshot {
   readonly pathCount: number;
   readonly renderedPathCount: number;
   readonly mainGeometryPathCount: number;
+  readonly frameClippedPathCount: number;
   readonly totalAnchors: number;
   readonly changedAnchorCount: number;
   readonly firstPathD: string;
@@ -38,7 +40,22 @@ declare global {
 const PATH_COUNT = 48;
 const ANCHORS_PER_PATH = 512;
 const scene = createPathSkinningBenchmarkScene(PATH_COUNT, ANCHORS_PER_PATH, 'Canvas Scale');
-const sourceGeometry = JSON.stringify(scene.document.nodes);
+const clippingFrame = createFrameNode(
+  0,
+  0,
+  scene.document.width,
+  scene.document.height,
+  { name: 'Path Skinning Clip Frame' },
+);
+const sceneDocument = {
+  ...scene.document,
+  nodes: [
+    clippingFrame,
+    ...scene.document.nodes.map((node) => ({ ...node, parentId: clippingFrame.id })),
+  ],
+};
+const pathNodeCount = sceneDocument.nodes.filter((node) => node.type === 'path').length;
+const sourceGeometry = JSON.stringify(sceneDocument.nodes);
 const rootElement = document.getElementById('canvas-root');
 if (!rootElement) throw new Error('Canvas scale fixture root was not found.');
 const root: HTMLElement = rootElement;
@@ -48,7 +65,7 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
   const started = performance.now();
   const evaluationStarted = performance.now();
   const result = evaluateDocumentWithRigsAtTime(
-    scene.document,
+    sceneDocument,
     undefined,
     frame * (1000 / 60),
     createPathSkinningBenchmarkPoseInput(
@@ -91,12 +108,15 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
   const mainGeometryPaths = root.querySelectorAll<SVGPathElement>(
     '.artboard [data-node-id^="skin-path-"] [data-folio-path-main-geometry="true"]',
   );
+  const frameClippedNodes = root.querySelectorAll<SVGGElement>(
+    '.artboard g[clip-path] [data-node-id^="skin-path-"]',
+  );
   if (!firstPath || !lastPath) {
     throw new Error('Canvas did not render the first and last skinned PathNodes.');
   }
 
   let changedAnchorCount = 0;
-  for (const sourceNode of scene.document.nodes) {
+  for (const sourceNode of sceneDocument.nodes) {
     if (sourceNode.type !== 'path') continue;
     const evaluated = result.document.nodes.find(
       (candidate): candidate is PathNode =>
@@ -117,9 +137,10 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
 
   const bbox = firstPath.getBBox();
   latestSnapshot = {
-    pathCount: scene.document.nodes.length,
+    pathCount: pathNodeCount,
     renderedPathCount: allPaths.length,
     mainGeometryPathCount: mainGeometryPaths.length,
+    frameClippedPathCount: frameClippedNodes.length,
     totalAnchors: scene.totalAnchors,
     changedAnchorCount,
     firstPathD: firstPath.getAttribute('d') ?? '',
@@ -131,7 +152,7 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
     renderEvaluationMs: Number(elapsed.toFixed(3)),
     rigValid: result.rigs.results.some((rig) => rig.rigId === scene.rigId && rig.valid),
     diagnostics: result.pathSkinningDiagnostics ?? [],
-    sourceUnchanged: JSON.stringify(scene.document.nodes) === sourceGeometry,
+    sourceUnchanged: JSON.stringify(sceneDocument.nodes) === sourceGeometry,
   };
   return latestSnapshot;
 }

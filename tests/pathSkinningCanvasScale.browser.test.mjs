@@ -125,6 +125,8 @@ describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => 
       expect(rest.renderedPathCount).toBe(48);
       expect(rest.mainGeometryPathCount).toBe(48);
       expect(posed.mainGeometryPathCount).toBe(48);
+      expect(rest.frameClippedPathCount).toBe(48);
+      expect(posed.frameClippedPathCount).toBe(48);
       expect(rest.totalAnchors).toBe(24_576);
       expect(posed.renderedPathCount).toBe(48);
       expect(posed.changedAnchorCount).toBeGreaterThan(12_000);
