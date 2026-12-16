@@ -42,6 +42,17 @@ body,
   box-shadow: none;
 }
 
+/* Shared background control structure; compact trigger is enabled only by Component Canvas container queries. */
+.canvas-bg-compact-trigger {
+  display: none;
+}
+
+.canvas-bg-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Component Canvas uses its own width, not the browser viewport, for progressive toolbar density. */
 .component-canvas-window {
   container-name: component-canvas-window;
