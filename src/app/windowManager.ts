@@ -37,7 +37,7 @@ export const WINDOW_LAYERING = {
   blockingOverlay: 2000,
 } as const;
 
-export const COMPONENT_CANVAS_WINDOW_MIN_WIDTH = 760;
+export const COMPONENT_CANVAS_WINDOW_MIN_WIDTH = 520;
 
 const WORKSPACE_WINDOW_IDS: readonly WorkspaceWindowId[] = [
   'main-canvas',
