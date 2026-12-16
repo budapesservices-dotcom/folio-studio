@@ -562,16 +562,34 @@ export function useWorkspaceWindows({
     const viewport = getViewport();
     if (id === 'main-canvas') {
       const layout = recoverWindowLayout({ position: canvasPosition, size: canvasSize }, viewport);
-      setCanvasPosition(layout.position);
-      setCanvasSize(layout.size);
+      if (
+        canvasPosition.x !== layout.position.x ||
+        canvasPosition.y !== layout.position.y
+      ) setCanvasPosition(layout.position);
+      if (
+        canvasSize.width !== layout.size.width ||
+        canvasSize.height !== layout.size.height
+      ) setCanvasSize(layout.size);
     } else if (id === 'component-canvas') {
       const layout = recoverWindowLayout({ position: componentCanvasPosition, size: componentCanvasSize }, viewport);
-      setComponentCanvasPosition(layout.position);
-      setComponentCanvasSize(layout.size);
+      if (
+        componentCanvasPosition.x !== layout.position.x ||
+        componentCanvasPosition.y !== layout.position.y
+      ) setComponentCanvasPosition(layout.position);
+      if (
+        componentCanvasSize.width !== layout.size.width ||
+        componentCanvasSize.height !== layout.size.height
+      ) setComponentCanvasSize(layout.size);
     } else {
       const layout = recoverWindowLayout({ position: nodeLogicPosition, size: nodeLogicSize }, viewport);
-      setNodeLogicPosition(layout.position);
-      setNodeLogicSize(layout.size);
+      if (
+        nodeLogicPosition.x !== layout.position.x ||
+        nodeLogicPosition.y !== layout.position.y
+      ) setNodeLogicPosition(layout.position);
+      if (
+        nodeLogicSize.width !== layout.size.width ||
+        nodeLogicSize.height !== layout.size.height
+      ) setNodeLogicSize(layout.size);
     }
   }, [
     getViewport,
