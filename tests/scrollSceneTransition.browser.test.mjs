@@ -97,7 +97,14 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
           const viewport = document.querySelector('[data-folio-id="scene-viewport"]');
           const rail = document.querySelector('[data-folio-id="scene-rail"]');
           const rect = viewport.getBoundingClientRect();
-          return { start: rect.top + window.scrollY, travel: rail.getBoundingClientRect().width - rect.width };
+          const page = viewport.closest('main[data-folio-page]');
+          const pageRect = page?.getBoundingClientRect() ?? null;
+          const axisScale = page && pageRect && page.offsetHeight > 0 ? pageRect.height / page.offsetHeight : 1;
+          const pageTop = pageRect?.top ?? 0;
+          return {
+            start: window.scrollY + pageTop + (rect.top - pageTop) / axisScale,
+            travel: (rail.getBoundingClientRect().width - rect.width) / axisScale,
+          };
         })()`);
         expect(geometry.travel).toBeGreaterThan(1000);
 
@@ -190,11 +197,13 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
         const pageRect = page.getBoundingClientRect();
         const offsetParent = viewport.offsetParent || page;
         const parentRect = offsetParent.getBoundingClientRect();
+        const pageScaleY = page.offsetHeight > 0 ? pageRect.height / page.offsetHeight : 1;
+        const pageTop = pageRect.top;
         return {
-          start: viewportRect.top + window.scrollY,
-          travel: railRect.width - viewportRect.width,
+          start: window.scrollY + pageTop + (viewportRect.top - pageTop) / pageScaleY,
+          travel: (railRect.width - viewportRect.width) / pageScaleY,
           baseTop: Number.parseFloat(getComputedStyle(viewport).top),
-          pageScaleY: page.offsetHeight > 0 ? pageRect.height / page.offsetHeight : 1,
+          pageScaleY,
           parentScaleY: offsetParent.offsetHeight > 0 ? parentRect.height / offsetParent.offsetHeight : 1,
         };
       })()`);
@@ -245,7 +254,7 @@ describe('FOLIO horizontal Scene Transition — Chromium E2E', () => {
       expect(released.position).toBe('absolute');
       expect(released.pinState).toBe('released');
       expect(released.top).toBeCloseTo(geometry.baseTop + geometry.travel / geometry.parentScaleY, 0);
-      expect(released.pageMinHeight).toBeGreaterThan(geometry.travel / geometry.pageScaleY);
+      expect(released.pageMinHeight).toBeGreaterThan(geometry.travel);
 
       await browser.evaluate('window.scrollTo({ top: ' + (geometry.start + geometry.travel / 2) + ', behavior: "instant" })');
       await delay(100);
