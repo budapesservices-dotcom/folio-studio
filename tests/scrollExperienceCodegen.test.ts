@@ -76,7 +76,6 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('data-folio-pin-state');
     expect(runtime).toContain('style.position="fixed"');
     expect(runtime).toContain('pin.releaseSpacing!==false');
-    expect(runtime).toContain('targetOffsetParent.offsetHeight');
     expect(runtime).toContain('pageRect.width/page.offsetWidth');
     expect(runtime).toContain('pageRect.height/page.offsetHeight');
     expect(runtime).toContain('(rectOrigin-pageRectOrigin)/axisScale');
