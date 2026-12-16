@@ -41,6 +41,7 @@ import { compileMorphTrack, type CompiledMorphTrack } from './codegen';
 import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
+import { emitPathSkinningRuntimeLines } from './pathSkinningCodegen';
 
 /**
  * Properties that the State Machine DOM runtime can currently apply to HTML/SVG nodes.
@@ -884,6 +885,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}${v} EPS = 1e-6;`,
     `${indent}${v} MAX_TRANSITIONS_TICK = 4;`,
     ...emitBoneRigFkKernelLines(indent, mode, { includePreFkBlend: true }),
+    ...emitPathSkinningRuntimeLines(indent, mode),
     ...emitStateMachineRigConstraintRuntimeLines(indent, mode),
     `${indent}function solveBezier(b${anyT}, u${numT})${numT} {`,
     `${indent}  if (u <= 0) return 0;`,
@@ -2127,6 +2129,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}}`,
     `${indent}function evaluateInstancePose(inst${anyT})${anyT} {`,
     `${indent}  ${v} m = inst.machine;`,
+    `${indent}  inst.lastRigSkinFrames = [];`,
     `${indent}  if (inst.exited && m.exitBehavior !== "hold-last-pose") {`,
     `${indent}    return Object.create(null);`,
     `${indent}  }`,
@@ -2142,7 +2145,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    for (${l} ri = 0; ri < m.rigs.length; ri++) {`,
     `${indent}      ${v} rig = m.rigs[ri];`,
     `${indent}      ${v} rigOut${anyT} = Object.create(null);`,
-    `${indent}      evaluateCompiledRigFk(rig, bonePoses[rig.id], rigOut);`,
+    `${indent}      ${v} rigFrame = evaluateCompiledRigFk(rig, bonePoses[rig.id], rigOut);`,
+    `${indent}      if (rigFrame && rig.pathSkinBindings && rig.pathSkinBindings.length) inst.lastRigSkinFrames.push({ rig: rig, frame: rigFrame });`,
     `${indent}      ${v} mask = m.layer && m.layer.boneMask ? m.layer.boneMask[rig.id] : null;`,
     `${indent}      if (m.layer && m.layer.boneMask) {`,
     `${indent}        if (!Array.isArray(mask)) continue;`,
@@ -2556,6 +2560,13 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    restoreSmMorphOnElement(elReset);`,
     `${indent}    elReset.style.filter = "";`,
     `${indent}    elReset.style.backdropFilter = "";`,
+    `${indent}  }`,
+    `${indent}  ${v} skinFrames = inst.lastRigSkinFrames || [];`,
+    `${indent}  ${v} skinMask = inst.machine.layer && inst.machine.layer.boneMask;`,
+    `${indent}  for (${l} sfi = 0; sfi < skinFrames.length; sfi++) {`,
+    `${indent}    ${v} skinRigId = skinFrames[sfi].rig.id;`,
+    `${indent}    ${v} skinAllowedBones = skinMask ? skinMask[skinRigId] : undefined;`,
+    `${indent}    applyCompiledRigPathSkinning(skinFrames[sfi].rig, skinFrames[sfi].frame, resolveInstanceLayerWeight(inst), skinAllowedBones);`,
     `${indent}  }`,
     `${indent}}`,
     `${indent}function composeMachineLayerPoses(entries${anyT})${anyT} {`,
