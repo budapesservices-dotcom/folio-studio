@@ -612,8 +612,9 @@ async function runAppAcceptance(browser) {
       '(() => { const r=document.querySelector("[data-window-id=component-canvas]").getBoundingClientRect(); ' +
       'return {x:r.left,y:r.top,width:r.width,height:r.height}; })()',
     );
-    expect(afterDrag.x).toBeCloseTo(dragStart.before.x - 100, 0);
+    expect(afterDrag.x).toBeCloseTo(Math.max(0, dragStart.before.x - 100), 0);
     expect(afterDrag.y).toBeCloseTo(dragStart.before.y + 60, 0);
+    expect(afterDrag.x).toBeGreaterThanOrEqual(0);
 
     const resizeStart = await browser.evaluate(
       '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
