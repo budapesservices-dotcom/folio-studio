@@ -195,3 +195,297 @@ body,
     gap: 4px;
   }
 }
+
+
+/* Main Canvas toolbar: adapt to its own workspace width when sidebars are opened. */
+.main-canvas-window {
+  container-name: main-canvas-window;
+  container-type: inline-size;
+}
+
+.main-canvas-breakpoint-select {
+  display: none;
+  min-width: 134px;
+  max-width: 160px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--control-bg);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.main-canvas-alignment-full,
+.main-canvas-full-actions,
+.main-canvas-view-tools {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.main-canvas-full-actions {
+  gap: 6px;
+}
+
+.main-canvas-compact-menu {
+  position: relative;
+  display: none;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.main-canvas-compact-menu > summary {
+  display: inline-flex;
+  min-height: 27px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--control-bg);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.main-canvas-compact-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.main-canvas-compact-menu > summary::after {
+  content: "▾";
+  color: var(--text-secondary);
+  font-size: 9px;
+}
+
+.main-canvas-compact-menu[open] > summary {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.main-canvas-menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 100;
+  display: flex;
+  min-width: 190px;
+  max-width: min(280px, calc(100cqw - 24px));
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel-elevated);
+  box-shadow: var(--shadow-popover);
+}
+
+.main-canvas-menu-action {
+  display: flex;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: transparent;
+  text-align: left;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.main-canvas-menu-action:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--accent-bright);
+}
+
+.main-canvas-menu-action:disabled {
+  opacity: .42;
+  cursor: default;
+}
+
+.main-canvas-menu-action .icon-svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+
+.main-canvas-alignment-menu .main-canvas-menu-popover {
+  min-width: 160px;
+}
+
+.main-canvas-alignment-menu .alignment-tools {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(28px, 1fr));
+  gap: 4px;
+  border: 0;
+  background: transparent;
+}
+
+.main-canvas-alignment-menu .alignment-tools button {
+  min-width: 28px;
+  height: 29px;
+}
+
+.main-canvas-menu-divider {
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--line);
+}
+
+.main-canvas-menu-zoom-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.main-canvas-menu-zoom-value {
+  min-height: 28px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--accent-bright);
+  background: var(--control-bg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.main-canvas-breakpoint-select:focus-visible,
+.main-canvas-compact-menu > summary:focus-visible,
+.main-canvas-menu-action:focus-visible,
+.main-canvas-menu-zoom-value:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* First reflow into two lanes while retaining the full desktop controls. */
+@container main-canvas-window (max-width: 940px) {
+  .main-canvas-window > .workspace-toolbar {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 0;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 7px 9px;
+  }
+
+  .main-canvas-window > .workspace-toolbar > .breadcrumb {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+  }
+
+  .main-canvas-window > .workspace-toolbar > .canvas-window-tools {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    min-width: 0;
+    margin-left: 0;
+    gap: 5px;
+  }
+
+  .main-canvas-window .workspace-window-controls {
+    margin-left: auto;
+  }
+}
+
+/* Compact menus replace wide control groups when either sidebar reduces the canvas width. */
+@container main-canvas-window (max-width: 760px) {
+  .main-canvas-window .breakpoint-switcher {
+    display: none;
+  }
+
+  .main-canvas-window .main-canvas-breakpoint-select {
+    display: inline-flex;
+  }
+
+  .main-canvas-window .main-canvas-alignment-full,
+  .main-canvas-window .main-canvas-full-actions,
+  .main-canvas-window .main-canvas-view-tools {
+    display: none !important;
+  }
+
+  .main-canvas-window .main-canvas-compact-menu {
+    display: block;
+  }
+
+  .main-canvas-window .canvas-bg-control {
+    position: relative;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .main-canvas-window .canvas-bg-compact-trigger {
+    display: inline-flex;
+  }
+
+  .main-canvas-window .canvas-bg-options {
+    display: none;
+  }
+
+  .main-canvas-window .canvas-bg-control.is-compact-open .canvas-bg-options {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 110;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--panel-elevated);
+    box-shadow: var(--shadow-popover);
+  }
+
+  .main-canvas-window .canvas-window-tools {
+    align-items: center;
+    gap: 5px;
+  }
+
+  .main-canvas-window .workspace-window-controls {
+    padding-left: 5px;
+  }
+}
+
+@container main-canvas-window (max-width: 560px) {
+  .main-canvas-window .breadcrumb > strong {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .main-canvas-window .main-canvas-breakpoint-select {
+    min-width: 112px;
+    max-width: 126px;
+  }
+
+  .main-canvas-window .renderer-mode-compact-btn {
+    min-width: 48px;
+  }
+
+  .main-canvas-window .canvas-window-tools {
+    gap: 4px;
+  }
+
+  .main-canvas-window .workspace-window-controls {
+    gap: 3px;
+    padding-left: 4px;
+  }
+}
