@@ -229,10 +229,10 @@ function buildStandalonePathSkinHtml() {
     visible: true,
     locked: false,
     points: [
-      { id: 'skin-top-left', x: 50, y: 40, pointType: 'corner' },
-      { id: 'skin-top-right', x: 110, y: 40, pointType: 'corner' },
-      { id: 'skin-bottom-right', x: 110, y: 100, pointType: 'corner' },
-      { id: 'skin-bottom-left', x: 50, y: 100, pointType: 'corner' },
+      { id: 'skin-top-left', x: 50, y: 40, pointType: 'corner', cornerRadius: 6 },
+      { id: 'skin-top-right', x: 110, y: 40, pointType: 'corner', cornerRadius: 6 },
+      { id: 'skin-bottom-right', x: 110, y: 100, pointType: 'corner', cornerRadius: 6 },
+      { id: 'skin-bottom-left', x: 50, y: 100, pointType: 'corner', cornerRadius: 6 },
     ],
     closed: true,
     style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 2 },
@@ -502,6 +502,12 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
           const wrapper = document.querySelector('[data-folio-id="skin-body"]');
           const path = wrapper && wrapper.querySelector('[data-folio-path-skin-main]');
           const before = path ? path.getAttribute('d') : '';
+          // A sampled Morph frame uses stable M/C/Z contour topology. Straight cubic
+          // controls equal their anchors and must not suppress authored corner rounding.
+          if (path) {
+            path.__folioPathSkinSourceD =
+              'M 50 40 C 50 40 110 40 110 40 C 110 40 110 100 110 100 C 110 100 50 100 50 100 C 50 100 50 40 50 40 Z';
+          }
           window.__FOLIO_BONE_RIG__.setTime(500);
           const after = path ? path.getAttribute('d') : '';
           return {
