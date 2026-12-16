@@ -616,6 +616,22 @@ async function runAppAcceptance(browser) {
     expect(afterDrag.y).toBeCloseTo(dragStart.before.y + 60, 0);
     expect(afterDrag.x).toBeGreaterThanOrEqual(0);
 
+    // The Tool Rail intentionally overlays floating windows at the viewport's
+    // left edge. Move the test window into the unobstructed workspace before
+    // asserting that every resize handle is pointer-accessible.
+    const clearRailDragStart = await browser.evaluate(
+      '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
+      'const t=w?.querySelector(".workspace-toolbar-draggable"); ' +
+      'if(!w || !t) throw new Error("Floating Component Canvas titlebar is missing"); ' +
+      'const r=t.getBoundingClientRect(); return {x:r.left+Math.min(90,r.width/3),y:r.top+r.height/2}; })()',
+    );
+    await dispatchMouseDrag(clearRailDragStart, 80, 0);
+    const clearRailPosition = await browser.evaluate(
+      'document.querySelector("[data-window-id=component-canvas]").getBoundingClientRect().left',
+    );
+    expect(clearRailPosition).toBeCloseTo(afterDrag.x + 80, 0);
+    expect(clearRailPosition).toBeGreaterThan(58);
+
     const resizeStart = await browser.evaluate(
       '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
       'const h=w?.querySelector("[data-window-resize=se]"); ' +
