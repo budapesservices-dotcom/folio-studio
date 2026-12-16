@@ -1665,7 +1665,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    var path = paths[i]; if (!path || typeof path.setAttribute !== "function" || typeof path.getAttribute !== "function" || typeof path.removeAttribute !== "function") continue;`,
     `${indent}    if (!path.__folioSmMorphOriginal) path.__folioSmMorphOriginal = { d: path.getAttribute("d"), fillRule: path.getAttribute("fill-rule"), styleOpacity: path.style ? path.style.opacity : "" };`,
     `${indent}    removeSmMorphFade(path);`,
-    `${indent}    var original = path.__folioSmMorphOriginal; path.setAttribute("d", d);`,
+    `${indent}    var original = path.__folioSmMorphOriginal; path.__folioPathSkinSourceD = d; path.setAttribute("d", d);`,
     `${indent}    if (evenOdd) path.setAttribute("fill-rule", "evenodd");`,
     `${indent}    else if (original.fillRule == null) path.removeAttribute("fill-rule"); else path.setAttribute("fill-rule", original.fillRule);`,
     `${indent}  }`,
