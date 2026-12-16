@@ -171,3 +171,30 @@ These statuses must not be reused as evidence that future skinning is exported. 
 ## Decision
 
 Proceed with **Phase M0 (data/authoring contract) and M1 (native vector-path deformation kernel)** as a separate staged effort. Do not start by adding a UI control, mutating PathNode base points, overloading rigid bindings or attempting triangle/UV meshes in the same change. This keeps the existing FK and Motion pipeline stable while establishing a verifiable route toward character deformation.
+
+---
+
+## Addendum — implementation status correction (2026-12-16)
+
+The original audit above describes the repository before Path Skin Binding was implemented. It is retained as a historical baseline, but its statement that FOLIO has no canonical path-skin schema or native vector deformation is now **stale**.
+
+### Completed since that baseline
+
+- **M0 — AST/authoring contract:** `RigDefinition.pathSkinBindings` now stores stable PathNode point IDs, topology signatures and normalized per-point bone influences, independently of rigid `BoneBinding`.
+- **M1 — native vector-path kernel:** `preparePathSkinning()` builds validated CSR influence tables, prepared bone indices and inverse-bind matrices. The native evaluator deforms anchors and Bezier handles into transient evaluated geometry without mutating the canonical `.flop` source.
+- **M2 — native Motion integration:** page and Component Instance evaluation apply FK, Morph-compatible path deformation and State Machine bone masks in the native document pipeline. Existing browser Canvas tests cover large vector paths (including 24,576 anchors).
+- **M3 — browser/export adapter, initial implementation:** browser codegen now compiles Path Skin Binding payloads, exposes FK world matrices, emits a CSP-safe path-deformation adapter, and marks main/trim SVG geometry in HTML and React output. Standalone Bone Rig and State Machine codegen are wired to the adapter. Compatible sampled Morph paths are passed through topology validation before deformation.
+
+### M3 is still in verification
+
+The new export path is not production-complete yet. The current `main` implementation is being checked by strict type/lint, full tests, Chromium export E2E and production build. Do not treat the presence of the codegen payload or SVG markers as proof of cross-runtime parity until those gates pass.
+
+Known boundaries that still need explicit acceptance tests:
+- Arrowhead polygons are not yet part of the Path Skin adapter; arrowed PathNodes are skipped rather than partially deformed.
+- Morph cross-fade / multi-layer geometry composition needs dedicated parity coverage. A topology mismatch or active cross-fade must never be overwritten by a bind-pose path.
+- The current browser adapter allocates temporary anchor objects and reads SVG screen CTMs during evaluation. It still needs browser frame-time and memory telemetry before low-spec performance claims.
+- Live Preview, standalone HTML5, React TSX, State Machine and media/raster capture each need real rendered-geometry comparisons against the native evaluator.
+
+### Updated decision
+
+Keep the staged path: finish and verify **M3 vector-path runtime parity** first. Do not conflate this with a general textured triangle mesh. **M4** remains a separate future project for triangle topology, UV coordinates, bitmap deformation and texture rendering. Until M3 acceptance is green, describe this as *initial browser/export integration*, not full Rive-equivalent mesh deformation.
