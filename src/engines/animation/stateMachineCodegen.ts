@@ -2405,7 +2405,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  el.__folioSmTrimActive = anyActive;`,
     `${indent}  return true;`,
     `${indent}}`,
-    `${indent}function applyPoseToDom(inst${anyT}, pose${anyT}, appliedNodeIds${anyT}, baseNodes${anyT}, forceAbsolute${boolT}, skinFramesOverride${anyT})${isTs ? ': void' : ''} {`,
+    `${indent}function applyPoseToDom(inst${anyT}, pose${anyT}, appliedNodeIds${anyT}, baseNodes${anyT}, forceAbsolute${boolT}, skinFramesOverride${isTs ? '?: any' : ''})${isTs ? ': void' : ''} {`,
     `${indent}  if (typeof document === "undefined") return;`,
     `${indent}  ${v} m = inst.machine;`,
     `${indent}  ${v} additive = forceAbsolute ? false : resolveInstanceBlendMode(inst) === "additive";`,
