@@ -240,6 +240,92 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
     30_000,
   );
   it(
+    'remeasures scroll geometry after content insertion and trigger resizing',
+    async () => {
+      let geometryBrowser;
+      try {
+        geometryBrowser = await launchChromiumSession(baseUrl, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-scroll-geometry-remeasure-e2e-',
+          matchUrlPrefix: baseUrl,
+          waitForComplete: true,
+          commandTimeoutMs: 15000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+        await delay(120);
+        await geometryBrowser.evaluate('document.documentElement.style.scrollBehavior = "auto"; document.body.style.scrollBehavior = "auto"; document.documentElement.style.overflowAnchor = "none"; document.body.style.overflowAnchor = "none"; window.scrollTo({ top: 0, behavior: "instant" })');
+        await geometryBrowser.evaluate('window.scrollTo({ top: 1100, behavior: "instant" })');
+        await delay(120);
+
+        const initial = await geometryBrowser.evaluate(`(() => {
+          const animation = document.getAnimations().find((entry) =>
+            typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scroll-e2e-scroll-target')
+          );
+          const section = document.querySelector('[data-folio-id="scroll-section"]');
+          return { time: animation?.currentTime, state: section?.getAttribute('data-folio-pin-state') };
+        })()`);
+        expect(Number(initial.time)).toBeCloseTo(500, 0);
+        expect(initial.state).toBe('pinned');
+
+        await geometryBrowser.evaluate(`(() => {
+          const spacer = document.createElement('div');
+          spacer.id = 'scroll-geometry-dynamic-spacer';
+          spacer.style.cssText = 'height:400px;width:1px;pointer-events:none';
+          document.querySelector('main[data-folio-page]').before(spacer);
+        })()`);
+        await delay(180);
+
+        const shiftedBefore = await geometryBrowser.evaluate(`(() => {
+          const animation = document.getAnimations().find((entry) =>
+            typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scroll-e2e-scroll-target')
+          );
+          const section = document.querySelector('[data-folio-id="scroll-section"]');
+          return { time: animation?.currentTime, state: section?.getAttribute('data-folio-pin-state') };
+        })()`);
+        expect(Number(shiftedBefore.time)).toBeCloseTo(0, 0);
+        expect(shiftedBefore.state).toBe('before');
+
+        await geometryBrowser.evaluate('window.scrollTo({ top: 1400, behavior: "instant" })');
+        await delay(120);
+        const shiftedActive = await geometryBrowser.evaluate(`(() => {
+          const animation = document.getAnimations().find((entry) =>
+            typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scroll-e2e-scroll-target')
+          );
+          return animation?.currentTime;
+        })()`);
+        expect(Number(shiftedActive)).toBeCloseTo(1000 / 3, 0);
+
+        await geometryBrowser.evaluate(`(() => {
+          const style = document.createElement('style');
+          style.textContent = 'main.geometry-expanded [data-folio-id="scroll-section"] { height: 1200px !important; }';
+          document.head.appendChild(style);
+          document.querySelector('main[data-folio-page]').classList.add('geometry-expanded');
+        })()`);
+        await delay(180);
+
+        const resized = await geometryBrowser.evaluate(`(() => {
+          const animation = document.getAnimations().find((entry) =>
+            typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scroll-e2e-scroll-target')
+          );
+          const section = document.querySelector('[data-folio-id="scroll-section"]');
+          return {
+            time: animation?.currentTime,
+            height: section?.getBoundingClientRect().height,
+            state: section?.getAttribute('data-folio-pin-state'),
+          };
+        })()`);
+        expect(resized.height).toBeCloseTo(1200, 0);
+        expect(Number(resized.time)).toBeCloseTo(1000 / 6, 0);
+        expect(resized.state).toBe('pinned');
+        expect(geometryBrowser.consoleErrors ?? []).toEqual([]);
+        expect(geometryBrowser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await geometryBrowser?.close();
+      }
+    },
+    30_000,
+  );
+  it(
     'pins one nested Canvas object independently and releases it without changing page height',
     async () => {
       const generated = createElementPinFixtureHtml();
