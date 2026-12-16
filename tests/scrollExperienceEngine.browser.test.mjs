@@ -262,9 +262,20 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
             typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scroll-e2e-scroll-target')
           );
           const section = document.querySelector('[data-folio-id="scroll-section"]');
-          return { time: animation?.currentTime, state: section?.getAttribute('data-folio-pin-state') };
+          const rect = section?.getBoundingClientRect();
+          const page = document.querySelector('main[data-folio-page]');
+          return {
+            time: animation?.currentTime,
+            state: section?.getAttribute('data-folio-pin-state'),
+            scrollY: window.scrollY,
+            rectTop: rect?.top,
+            rectHeight: rect?.height,
+            pageTop: page?.getBoundingClientRect().top,
+            pageHeight: page?.getBoundingClientRect().height,
+            viewportHeight: window.innerHeight,
+          };
         })()`);
-        expect(Number(initial.time)).toBeCloseTo(500, 0);
+        expect(Number(initial.time), JSON.stringify(initial)).toBeCloseTo(500, 0);
         expect(initial.state).toBe('pinned');
 
         await geometryBrowser.evaluate(`(() => {
