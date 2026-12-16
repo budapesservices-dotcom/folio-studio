@@ -496,7 +496,11 @@ describe("Workspace legacy localStorage migration", () => {
     const loaded = loadWorkspacePreferences({ storage, viewport: VIEWPORT, now: FIXED_DATE });
     expect(loaded.status).toBe("migrated");
     expect(loaded.requiresReconciliation).toBe(true);
-    expect(loaded.warnings).toEqual([]);
+    expect(loaded.warnings).toEqual([
+      "Geometry for component-canvas was clamped to the current viewport",
+    ]);
+    expect(loaded.layout.windows.find((record) => record.workspace === "component-canvas")?.geometry.width)
+      .toBe(520);
     for (const workspace of WORKSPACE_KINDS) {
       expect(storage.getItem(LEGACY_WORKSPACE_STORAGE_KEYS[workspace])).not.toBeNull();
       expect(loaded.layout.windows.find((record) => record.workspace === workspace)?.presentation)
