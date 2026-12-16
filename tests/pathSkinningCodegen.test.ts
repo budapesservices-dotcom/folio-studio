@@ -87,6 +87,11 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('var boneDeltas = skinPrepareBoneDeltas(binding, rig, frame, poseWeight, allowedBoneIds, boneDeltaScratch);');
     expect(js).toContain('if (scratch.ready[boneIndex]) continue;');
     expect(js).toContain('function skinParsePathD');
+    expect(js).toContain('var rounded = false;');
+    expect(js).toContain('var first = points[0], d = "M " + skinRound(first.x) + " " + skinRound(first.y);');
+    expect(js).toContain('d += " C " + skinRound(c1.x)');
+    expect(js).toContain('if (closed) d += " Z";');
+    expect(js).not.toContain('parts.join(" ")');
     expect(js).toContain('if (start === end) { out.x = x; out.y = y; return out; }');
     expect(js).toContain('out.x = skinRound(docX - binding.nodeX); out.y = skinRound(docY - binding.nodeY); return out;');
     expect(js).toContain('var matrixOffset = boneIndex * 6;');
