@@ -91,7 +91,11 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('out.x = skinRound(docX - binding.nodeX); out.y = skinRound(docY - binding.nodeY); return out;');
     expect(js).toContain('var matrixOffset = boneIndex * 6;');
     expect(js).toContain('skinTransformPoint(source.x, source.y, pi, binding, nodeMatrix, inverseNodeMatrix, boneDeltas, point);');
-    expect(js).toContain('var sourcePoints = sourceD ? skinParsePathD(sourceD, binding) : binding.points;');
+    expect(js).toContain('var skinMorphPathParseCache = new WeakMap();');
+    expect(js).toContain('function skinGetMorphPathPoints(targetPath, sourceD, binding) {');
+    expect(js).toContain('if (cached && cached.sourceD === sourceD && cached.binding === binding && cached.sourcePoints === binding.points && cached.sourceContours === binding.contours) return cached.points;');
+    expect(js).toContain('skinMorphPathParseCache.set(targetPath, { sourceD: sourceD, binding: binding, sourcePoints: binding.points, sourceContours: binding.contours, points: points });');
+    expect(js).toContain('var sourcePoints = sourceD ? skinGetMorphPathPoints(targetPath, sourceD, binding) : binding.points;');
     expect(ts).toContain('function skinTransformPoint(x: number, y: number, pointIndex: number, binding: any, nodeMatrix: any, inverseNodeMatrix: any, boneDeltas: any, out: any): any');
     expect(js).toContain('var points = bindingScratch.points;');
     expect(js).toContain('var skinTargets = [];');
