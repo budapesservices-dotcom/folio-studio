@@ -91,6 +91,9 @@ function addRigAndStateMachineNodeReferences(
     for (const binding of rig.bindings ?? []) {
       if (binding.targetNodeId) targetSet.add(binding.targetNodeId);
     }
+    for (const binding of rig.pathSkinBindings ?? []) {
+      if (binding.targetNodeId) targetSet.add(binding.targetNodeId);
+    }
   }
 
   const clipsById = new Map((clips ?? []).map((clip) => [clip.id, clip]));
