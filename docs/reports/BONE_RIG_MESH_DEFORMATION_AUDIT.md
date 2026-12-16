@@ -198,3 +198,24 @@ Known boundaries that still need explicit acceptance tests:
 ### Updated decision
 
 Keep the staged path: finish and verify **M3 vector-path runtime parity** first. Do not conflate this with a general textured triangle mesh. **M4** remains a separate future project for triangle topology, UV coordinates, bitmap deformation and texture rendering. Until M3 acceptance is green, describe this as *initial browser/export integration*, not full Rive-equivalent mesh deformation.
+### Verification update — browser evidence (2026-12-16)
+
+The Chromium export suite has since passed all five tests in one recorded CI run. In addition to the basic standalone FK output, it now exercises:
+- Weighted two-bone PathNode deformation in standalone HTML, including a Morph-compatible `M/C/Z` geometry parser path.
+- Two page State Machine bone layers composed before a single Path Skin pass; the standalone Bone Rig driver is absent when State Machines own the rig.
+- Two independently scoped Component Instance State Machines, where Instance A deforms its own path while Instance B remains at its original geometry.
+- The real Studio export flow for HTML/CSS, React `useFolioBoneRig.ts`, and the Live Preview iframe.
+
+These passes verify those specific fixtures; they do not prove full cross-export or all-shape parity.
+
+### Performance evidence and remaining geometry boundaries
+
+A Chromium Canvas scale run rendered 48 weighted PathNodes / 24,576 anchors. The recorded sample reported an average evaluate-and-render time of about **67.4 ms** and p95 around **143.8 ms** on the CI runner. This is not a 60 fps result and must not be advertised as real-time performance on low-spec hardware. A separate native evaluator benchmark is required to distinguish kernel cost from SVG/DOM rendering cost.
+
+The standalone path-skin browser test has now been strengthened to dispatch a real `folio-scroll-progress` sample into the Shape Morph runtime before asking the Bone Rig runtime to deform the sampled path. That new integration test is awaiting the current CI run.
+
+Still not accepted:
+- Morph cross-fade and layered Morph geometry: the adapter must deform each live geometry independently or deliberately fall back; it must never overwrite both with one bind-pose contour.
+- Arrowhead polygons remain outside the skin-binding payload.
+- Media/raster fills and all HTML/React export combinations need rendered pixel/geometry parity fixtures.
+- Browser frame-time and peak-memory telemetry for 512, 6.1k and 24.5k anchors is still required before low-spec performance claims.
