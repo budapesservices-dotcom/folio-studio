@@ -358,14 +358,26 @@ interface CanvasBackgroundControlProps {
 function CanvasBackgroundControl({ background, onChangeBackground, scope }: CanvasBackgroundControlProps) {
   const isTransparent = isTransparentColor(background);
   const parsed = parseColorWithAlpha(background, '#FFFFFF');
+  const [compactOpen, setCompactOpen] = useState(false);
   return (
     <div
-      class="canvas-bg-control"
+      class={`canvas-bg-control${compactOpen ? ' is-compact-open' : ''}`}
       role="group"
       aria-label={`${scope === 'component' ? 'Component canvas' : 'Canvas'} background`}
       data-testid="canvas-bg-control"
       data-canvas-bg-scope={scope}
     >
+      <button
+        type="button"
+        class="canvas-bg-compact-trigger"
+        aria-haspopup="true"
+        aria-expanded={compactOpen}
+        onClick={() => setCompactOpen((open) => !open)}
+        title="Canvas background options"
+      >
+        BG
+      </button>
+      <div class="canvas-bg-options">
       <button
         type="button"
         class={`canvas-bg-checker-btn${isTransparent ? ' is-active' : ''}`}
@@ -401,6 +413,7 @@ function CanvasBackgroundControl({ background, onChangeBackground, scope }: Canv
             />
           );
         })}
+      </div>
       </div>
     </div>
   );
@@ -771,7 +784,8 @@ export function MainCanvasWindow({
                 <button class="history-button" title="Redo" disabled={!canRedo} onClick={onRedo}>
                   <StudioIcon name="redo" />
                 </button>
-                <span class="workspace-divider" />
+              </div>
+              <div class="workspace-tools component-canvas-zoom-tools" aria-label="Canvas zoom actions">
                 <button class="zoom-button" title="Zoom out" onClick={() => onZoomChange((value) => stepCanvasZoom(value, 'out'))}>
                   <StudioIcon name="minus" />
                 </button>
@@ -1229,7 +1243,7 @@ export function ComponentCanvasWindow({
                 Retry durable Component Canvas cleanup
               </button>
             )}
-            <div class="canvas-window-tools">
+            <div class="canvas-window-tools component-canvas-window-tools">
               {onOpenAnimationWorkspace && (
                 <div
                   class="component-surface-switch"
@@ -1266,6 +1280,18 @@ export function ComponentCanvasWindow({
                     )}
                   </button>
                 </div>
+                <select
+                  class="component-surface-switch-select"
+                  data-testid="component-surface-switch-select"
+                  aria-label="Component workspace"
+                  value="design"
+                  onChange={(event) => {
+                    if (event.currentTarget.value === 'animation') onOpenAnimationWorkspace();
+                  }}
+                >
+                  <option value="design">Design</option>
+                  <option value="animation">Animation{animationClipCount > 0 ? ` (${animationClipCount})` : ''}</option>
+                </select>
               )}
               <div class="workspace-tools component-canvas-create-tools" aria-label="Component actions">
                 <button
@@ -1301,7 +1327,7 @@ export function ComponentCanvasWindow({
                   scope="component"
                 />
               )}
-              <div class="workspace-tools">
+              <div class="workspace-tools component-canvas-history-tools" aria-label="History actions">
                 <button class="history-button" title="Undo" disabled={!canUndo} onClick={onUndo}>
                   <StudioIcon name="undo" />
                 </button>
