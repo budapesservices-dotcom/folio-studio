@@ -11,6 +11,7 @@ import {
 interface CanvasScaleSnapshot {
   readonly pathCount: number;
   readonly renderedPathCount: number;
+  readonly mainGeometryPathCount: number;
   readonly totalAnchors: number;
   readonly changedAnchorCount: number;
   readonly firstPathD: string;
@@ -87,6 +88,9 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
   const allPaths = root.querySelectorAll<SVGPathElement>(
     '.artboard [data-node-id^="skin-path-"] path[fill]',
   );
+  const mainGeometryPaths = root.querySelectorAll<SVGPathElement>(
+    '.artboard [data-node-id^="skin-path-"] [data-folio-path-main-geometry="true"]',
+  );
   if (!firstPath || !lastPath) {
     throw new Error('Canvas did not render the first and last skinned PathNodes.');
   }
@@ -115,6 +119,7 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
   latestSnapshot = {
     pathCount: scene.document.nodes.length,
     renderedPathCount: allPaths.length,
+    mainGeometryPathCount: mainGeometryPaths.length,
     totalAnchors: scene.totalAnchors,
     changedAnchorCount,
     firstPathD: firstPath.getAttribute('d') ?? '',

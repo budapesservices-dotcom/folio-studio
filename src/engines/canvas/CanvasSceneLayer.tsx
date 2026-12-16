@@ -1,10 +1,13 @@
 import { memo } from 'preact/compat';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { isTransparentColor } from '../../core/document/styling';
+import { serializePathPointsToSvgD } from '../../core/document/vector';
 import type {
   AssetReference,
   ComponentDefinition,
   DesignNode,
   DesignTokenCollection,
+  PathNode,
 } from '../../core/document/types';
 import { MaskedNodeArtwork, MemoDocumentMaskDefs, type InstanceRigPoseMap } from './artwork';
 import { buildSmoothSvgTrailPath } from './canvasHelpers';
@@ -16,6 +19,69 @@ const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([]);
 const EMPTY_NODES: DesignNode[] = [];
 const EMPTY_COMPONENTS: ComponentDefinition[] = [];
 const EMPTY_COMPONENT_MAP: ReadonlyMap<string, ComponentDefinition> = new Map();
+
+
+interface CanvasPathGeometryCacheEntry {
+  readonly points: PathNode['points'];
+  readonly subpaths: PathNode['subpaths'];
+  readonly closed: PathNode['closed'];
+}
+
+const canvasPathGeometryCache = new WeakMap<SVGGElement, CanvasPathGeometryCacheEntry>();
+
+/**
+ * Simple Path geometry can change every animation frame while its SVG styling,
+ * transforms and ownership remain stable. Those nodes are safe to update through
+ * their existing SVG path element instead of rebuilding the complete VDOM subtree.
+ * Trim, arrows, media fills and non-centred strokes retain the normal render path.
+ */
+function supportsCanvasPathGeometryOnlyUpdate(node: DesignNode): node is PathNode {
+  if (node.type !== 'path') return false;
+  const style = node.style;
+  if (style.arrowStart || style.arrowEnd) return false;
+  if (style.strokeAlign !== undefined && style.strokeAlign !== 'center') return false;
+  if (
+    Math.abs(style.trimStart ?? 0) > 0.001 ||
+    Math.abs((style.trimEnd ?? 100) - 100) > 0.001 ||
+    Math.abs(style.trimOffset ?? 0) > 0.001
+  ) return false;
+  if ((style.fills?.length ?? 0) > 1) return false;
+  if (style.fills?.some((paint) => paint.type === 'image' || paint.type === 'video')) return false;
+  return true;
+}
+
+function arePathNodesEqualExceptGeometry(previous: DesignNode, next: DesignNode): boolean {
+  if (!supportsCanvasPathGeometryOnlyUpdate(previous) || !supportsCanvasPathGeometryOnlyUpdate(next)) {
+    return false;
+  }
+  const previousRecord = previous as unknown as Record<string, unknown>;
+  const nextRecord = next as unknown as Record<string, unknown>;
+  const previousKeys = Object.keys(previousRecord);
+  const nextKeys = Object.keys(nextRecord);
+  if (previousKeys.length !== nextKeys.length) return false;
+  for (const key of previousKeys) {
+    if (key === 'points' || key === 'subpaths') continue;
+    if (!Object.prototype.hasOwnProperty.call(nextRecord, key) || previousRecord[key] !== nextRecord[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areMemoCanvasLayerItemPropsEqual(
+  previous: MemoCanvasLayerItemProps,
+  next: MemoCanvasLayerItemProps,
+): boolean {
+  const previousKeys = Object.keys(previous) as Array<keyof MemoCanvasLayerItemProps>;
+  const nextKeys = Object.keys(next) as Array<keyof MemoCanvasLayerItemProps>;
+  if (previousKeys.length !== nextKeys.length) return false;
+  for (const key of previousKeys) {
+    if (key === 'node') continue;
+    if (!Object.prototype.hasOwnProperty.call(next, key) || previous[key] !== next[key]) return false;
+  }
+  if (previous.node === next.node) return true;
+  return arePathNodesEqualExceptGeometry(previous.node, next.node);
+}
 
 interface MemoCanvasLayerItemProps {
   readonly node: DesignNode;
@@ -86,7 +152,7 @@ const MemoCanvasLayerItem = memo(function MemoCanvasLayerItem({
     return <g opacity={0.18}>{artwork}</g>;
   }
   return artwork;
-});
+}, areMemoCanvasLayerItemPropsEqual);
 
 export interface LiveEraserPreview {
   readonly points: ReadonlyArray<{ x: number; y: number }>;
@@ -152,6 +218,45 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   nodeOverrides,
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
+  const pathGeometryLayerRef = useRef<SVGGElement | null>(null);
+
+  useLayoutEffect(() => {
+    const layer = pathGeometryLayerRef.current;
+    if (!layer) return;
+
+    const wrappersByNodeId = new Map<string, SVGGElement>();
+    const wrappers = layer.querySelectorAll<SVGGElement>('[data-node-id]');
+    for (let i = 0; i < wrappers.length; i += 1) {
+      const nodeId = wrappers[i].getAttribute('data-node-id');
+      if (nodeId) wrappersByNodeId.set(nodeId, wrappers[i]);
+    }
+
+    for (const node of renderNodes) {
+      if (!supportsCanvasPathGeometryOnlyUpdate(node)) continue;
+      const wrapper = wrappersByNodeId.get(node.id);
+      if (!wrapper) continue;
+      const cached = canvasPathGeometryCache.get(wrapper);
+      if (cached?.points === node.points && cached.subpaths === node.subpaths && cached.closed === node.closed) {
+        continue;
+      }
+
+      const pathD = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+      const mainPaths = wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]');
+      for (let pathIndex = 0; pathIndex < mainPaths.length; pathIndex += 1) {
+        mainPaths[pathIndex].setAttribute('d', pathD);
+      }
+      const hitPaths = wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]');
+      for (let pathIndex = 0; pathIndex < hitPaths.length; pathIndex += 1) {
+        hitPaths[pathIndex].setAttribute('d', pathD);
+      }
+      canvasPathGeometryCache.set(wrapper, {
+        points: node.points,
+        subpaths: node.subpaths,
+        closed: node.closed,
+      });
+    }
+  }, [renderNodes]);
+
   const checkerboardId = `${maskPrefix}--checkerboard`;
   const isTransparentBg = isTransparentColor(background);
   const liveEraserMaskId = `${maskPrefix}--live-eraser-mask`;
@@ -236,7 +341,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         fill={isTransparentBg ? `url(#${checkerboardId})` : background}
         data-artboard-background={isTransparentBg ? 'transparent' : background}
       />
-      <g>
+      <g ref={pathGeometryLayerRef}>
         {renderNodes.map((node) => {
           if (inlineEditNodeId === node.id || hiddenNodeIds?.has(node.id)) return null;
           const isEraserTarget = Boolean(liveEraserPreview?.targetNodeIds.has(node.id));

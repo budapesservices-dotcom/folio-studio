@@ -965,6 +965,7 @@ export function NodeShape({
           <g transform={`translate(${node.x} ${node.y})`}>
             {!mask && !node.closed && (
               <path
+                data-folio-path-hit-geometry="true"
                 d={fullPathD}
                 fill="none"
                 stroke="transparent"
@@ -977,6 +978,7 @@ export function NodeShape({
             {mask || (fills.length <= 1 && !hasMediaFill && !needsSeparateStroke) ? (
               pathD ? (
               <path
+                data-folio-path-main-geometry="true"
                 d={pathD}
                 fill={
                   mask
