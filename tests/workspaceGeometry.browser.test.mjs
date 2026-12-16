@@ -57,7 +57,9 @@ async function launchChromium(path) {
     profilePrefix: 'folio-rack-chromium-profile-',
     matchUrlPrefix: 'file://',
     waitForComplete: true,
-    commandTimeoutMs: 15000,
+    // Keep the CDP transport timeout above waitForApp's 15s predicate deadline
+    // so failures report whether the saved snapshot itself stayed stale.
+    commandTimeoutMs: 30000,
   });
 }
 function readCssWithLocalImports(entryPath, seen = new Set()) {
@@ -862,21 +864,39 @@ async function runAppAcceptance(browser) {
       );
     }
 
-    await waitForApp(
-      browser,
-      '(() => { try { const saved=JSON.parse(localStorage.getItem("folio.workspace-layout.v1")||"null"); ' +
-      'const component=saved?.windows?.find((record)=>record.workspace==="component-canvas"); ' +
-      'const window=document.querySelector("[data-window-id=component-canvas]"); ' +
-      'const shell=document.querySelector(".app-shell"); if(!saved || !component || !window || !shell) return false; ' +
-      'const r=window.getBoundingClientRect(), s=shell.getBoundingClientRect(); ' +
-      'return saved.schemaVersion===1 && component.visibility==="open" && ' +
-      'Math.abs(component.geometry.x-(r.left-s.left))<1 && Math.abs(component.geometry.y-(r.top-s.top))<1 && ' +
-      'Math.abs(component.geometry.width-r.width)<1 && Math.abs(component.geometry.height-r.height)<1 && ' +
-      'saved.panelVisibility["pages-rack"]===false && saved.panelVisibility["component-rack"]===false; ' +
-      '} catch { return false; } })()',
-      'V1 snapshot matches actual window geometry, visibility and panel state',
-      15000,
-    );
+    try {
+      await waitForApp(
+        browser,
+        '(() => { try { const saved=JSON.parse(localStorage.getItem("folio.workspace-layout.v1")||"null"); ' +
+        'const component=saved?.windows?.find((record)=>record.workspace==="component-canvas"); ' +
+        'const window=document.querySelector("[data-window-id=component-canvas]"); ' +
+        'const shell=document.querySelector(".app-shell"); if(!saved || !component || !window || !shell) return false; ' +
+        'const r=window.getBoundingClientRect(), s=shell.getBoundingClientRect(); ' +
+        'return saved.schemaVersion===1 && component.visibility==="open" && ' +
+        'Math.abs(component.geometry.x-(r.left-s.left))<1 && Math.abs(component.geometry.y-(r.top-s.top))<1 && ' +
+        'Math.abs(component.geometry.width-r.width)<1 && Math.abs(component.geometry.height-r.height)<1 && ' +
+        'saved.panelVisibility["pages-rack"]===false && saved.panelVisibility["component-rack"]===false; ' +
+        '} catch { return false; } })()',
+        'V1 snapshot matches actual window geometry, visibility and panel state',
+        15000,
+      );
+    } catch (error) {
+      const snapshotDiagnostic = await browser.evaluate(
+        '(() => { const raw=localStorage.getItem("folio.workspace-layout.v1"); let saved=null; ' +
+        'try { saved=raw ? JSON.parse(raw) : null; } catch {} ' +
+        'const component=saved?.windows?.find((record)=>record.workspace==="component-canvas"); ' +
+        'const window=document.querySelector("[data-window-id=component-canvas]"); ' +
+        'const shell=document.querySelector(".app-shell"); const r=window?.getBoundingClientRect(); ' +
+        'const s=shell?.getBoundingClientRect(); const actual=r&&s?{x:r.left-s.left,y:r.top-s.top,width:r.width,height:r.height}:null; ' +
+        'return {storagePresent:raw!==null,storageLength:raw?.length??0,schemaVersion:saved?.schemaVersion??null,' +
+        'componentVisibility:component?.visibility??null,savedGeometry:component?.geometry??null,actualGeometry:actual,' +
+        'panelVisibility:saved?.panelVisibility??null,updatedAt:saved?.updatedAt??null}; })()',
+      );
+      throw new Error(
+        'Workspace V1 snapshot did not reconcile: ' + String(error) +
+        '; diagnostics=' + JSON.stringify(snapshotDiagnostic),
+      );
+    }
     const savedWorkspaceBeforeReload = await browser.evaluate(
       'JSON.parse(localStorage.getItem("folio.workspace-layout.v1"))',
     );
