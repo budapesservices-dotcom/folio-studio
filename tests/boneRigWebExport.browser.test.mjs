@@ -731,8 +731,10 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
             fadeClone.removeAttribute('data-folio-morph-path');
             fadeClone.setAttribute('data-folio-morph-fade', 'true');
             const fadeTokens = morphSource.trim().split(' ');
-            const firstWeightedAnchorX = fadeTokens.indexOf('L') + 1;
-            if (firstWeightedAnchorX <= 0 || !Number.isFinite(Number(fadeTokens[firstWeightedAnchorX]))) {
+            const firstSegmentCommand = fadeTokens.findIndex((token) => token === 'L' || token === 'C');
+            const firstWeightedAnchorX = firstSegmentCommand
+              + (fadeTokens[firstSegmentCommand] === 'C' ? 5 : 1);
+            if (firstSegmentCommand < 0 || !Number.isFinite(Number(fadeTokens[firstWeightedAnchorX]))) {
               throw new Error('Morph fixture did not expose the first weighted PathNode anchor.');
             }
             fadeTokens[firstWeightedAnchorX] = String(Number(fadeTokens[firstWeightedAnchorX]) + 8);
