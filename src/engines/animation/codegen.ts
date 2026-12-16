@@ -1979,7 +1979,7 @@ export function buildLivePreviewMorphScript(
     '      if(!els.length)continue;',
     '      var d=evalTrack(tr,t);',
     '      var multi=trackHasSubpaths(tr);',
-    '      if(d){for(var k=0;k<els.length;k++){els[k].setAttribute("d",d);if(multi&&!els[k].getAttribute("fill-rule"))els[k].setAttribute("fill-rule","evenodd");}}',
+    '      if(d){for(var k=0;k<els.length;k++){els[k].__folioPathSkinSourceD=d;els[k].setAttribute("d",d);if(multi&&!els[k].getAttribute("fill-rule"))els[k].setAttribute("fill-rule","evenodd");}}',
     '    }',
     '  }',
     '  document.addEventListener("folio-scroll-progress",function(event){',
