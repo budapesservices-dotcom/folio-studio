@@ -107,6 +107,7 @@ export function useComponentMasterLifecycle({
   const [componentRecoveryStatus, setComponentRecoveryStatus] = useState<ComponentRecoveryStatus>('none');
   const [pendingComponentOpenId, setPendingComponentOpenId] = useState<string | null>(null);
   const pendingComponentTargetSurfaceRef = useRef<'design' | 'animation'>('design');
+  const pendingCreateComponentTargetSurfaceRef = useRef<{ targetSurface: 'design' | 'animation'; projectId: string } | null>(null);
   const [pendingComponentDeletion, setPendingComponentDeletion] = useState<ComponentDefinition | null>(null);
   const [componentDeletionDialogOpen, setComponentDeletionDialogOpen] = useState(false);
   const [componentDeletionMode, setComponentDeletionMode] = useState<ComponentDeletionMode>('recovery');
@@ -591,8 +592,7 @@ export function useComponentMasterLifecycle({
     loadMasterComponent(pending, { targetSurface: pendingComponentTargetSurfaceRef.current });
   };
 
-  const createNewMasterComponent = (options?: { targetSurface?: 'design' | 'animation' }) => {
-    if (isHydrating) return;
+  const createNewMasterComponentNow = useCallback((targetSurface: 'design' | 'animation') => {
     const now = new Date().toISOString();
     const name = `Component ${ownedComponents.length + 1}`;
     const component: ComponentDefinition = {
@@ -605,8 +605,38 @@ export function useComponentMasterLifecycle({
     mainCommandClient.createComponent(component, 'Create new master component');
     const committedMaster = canonicalStore.getSnapshot().editorState.project.components
       .find((item) => item.id === component.id) ?? component;
-    openMasterComponent(committedMaster, options);
+    openMasterComponent(committedMaster, { targetSurface });
+  }, [ownedComponents.length, mainCommandClient, canonicalStore, openMasterComponent]);
+
+  const createNewMasterComponent = (options?: { targetSurface?: 'design' | 'animation' }) => {
+    if (pendingComponentDeletionRef.current) {
+      setNotice('Resolve the active component deletion recovery decision before creating another master component.');
+      return;
+    }
+    const targetSurface = options?.targetSurface ?? 'design';
+    if (isHydrating) {
+      pendingCreateComponentTargetSurfaceRef.current = { targetSurface, projectId: state.project.metadata.id };
+      setNotice('Restoring the Component Canvas workspace. Your new Component will open automatically when it is ready.');
+      return;
+    }
+    pendingCreateComponentTargetSurfaceRef.current = null;
+    createNewMasterComponentNow(targetSurface);
   };
+
+  useEffect(() => {
+    const pending = pendingCreateComponentTargetSurfaceRef.current;
+    if (isHydrating || !pending) return;
+    pendingCreateComponentTargetSurfaceRef.current = null;
+    if (pending.projectId !== state.project.metadata.id) {
+      setNotice('The queued Component creation was cancelled because the active project changed during workspace restoration.');
+      return;
+    }
+    if (pendingComponentDeletionRef.current) {
+      setNotice('The queued Component creation was cancelled because a Component recovery decision must be resolved first.');
+      return;
+    }
+    createNewMasterComponentNow(pending.targetSurface);
+  }, [isHydrating, state.project.metadata.id, createNewMasterComponentNow, setNotice]);
 
   const renameComponent = (componentId: string) => {
     const name = componentNameDraft.trim();

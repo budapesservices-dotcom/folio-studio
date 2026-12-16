@@ -113,36 +113,48 @@ describe('Bone Rig Path Skinning — Animated SVG SMIL (Chromium)', () => {
   it('changes bound Path geometry when the exported SVG timeline advances', async () => {
     if (!browser) throw new Error('Chromium fixture was not initialized.');
 
-    await browser.evaluate('document.querySelector("svg").setCurrentTime(0)');
-    await delay(60);
+    await browser.evaluate(`(() => {
+      const root = document.querySelector("svg");
+      root.pauseAnimations();
+      root.setCurrentTime(0);
+    })()`);
+    await delay(80);
     const atStart = await browser.evaluate(`(() => {
       const root = document.querySelector('svg');
       const path = Array.from(root.querySelectorAll('path'))
         .find((candidate) => candidate.querySelector('animate[attributeName="d"]'));
       const animation = path?.querySelector('animate[attributeName="d"]');
+      if (!path) return { geometry: '', keyTimeCount: 0, hasFillAnimation: false };
+      const length = path.getTotalLength();
+      const sampleA = path.getPointAtLength(length * 0.23);
+      const sampleB = path.getPointAtLength(length * 0.71);
       return {
-        d: path?.getAttribute('d') || '',
+        geometry: [length, sampleA.x, sampleA.y, sampleB.x, sampleB.y].map((value) => Number(value.toFixed(4))).join(','),
         keyTimeCount: (animation?.getAttribute('keyTimes') || '').split(';').length,
-        hasFillAnimation: Boolean(path?.querySelector('animate[attributeName="fill"]')),
+        hasFillAnimation: Boolean(path.querySelector('animate[attributeName="fill"]')),
       };
     })()`);
 
     await browser.evaluate('document.querySelector("svg").setCurrentTime(0.75)');
-    await delay(80);
+    await delay(100);
     const atLaterTime = await browser.evaluate(`(() => {
       const root = document.querySelector('svg');
       const path = Array.from(root.querySelectorAll('path'))
         .find((candidate) => candidate.querySelector('animate[attributeName="d"]'));
+      if (!path) return { geometry: '', animationCount: 0 };
+      const length = path.getTotalLength();
+      const sampleA = path.getPointAtLength(length * 0.23);
+      const sampleB = path.getPointAtLength(length * 0.71);
       return {
-        d: path?.getAttribute('d') || '',
-        animationCount: path?.querySelectorAll('animate').length ?? 0,
+        geometry: [length, sampleA.x, sampleA.y, sampleB.x, sampleB.y].map((value) => Number(value.toFixed(4))).join(','),
+        animationCount: path.querySelectorAll('animate').length,
       };
     })()`);
 
-    expect(atStart.d).not.toBe('');
+    expect(atStart.geometry).not.toBe('');
     expect(atStart.keyTimeCount).toBeGreaterThan(2);
-    expect(atLaterTime.d).not.toBe('');
-    expect(atLaterTime.d).not.toBe(atStart.d);
+    expect(atLaterTime.geometry).not.toBe('');
+    expect(atLaterTime.geometry).not.toBe(atStart.geometry);
     expect(atLaterTime.animationCount).toBeGreaterThan(0);
     expect(browser.consoleErrors ?? []).toEqual([]);
     expect(browser.pageErrors ?? []).toEqual([]);
