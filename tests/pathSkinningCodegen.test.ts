@@ -69,11 +69,15 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('if (cached) delete skinNodeElementCache[nodeId];');
     expect(js).toContain('skinNodeElementCache[nodeId] = nodes[i];');
     expect(js.match(/wrapper\.querySelectorAll\("\[data-folio-path-skin-main\]"\)/g)).toHaveLength(1);
-    expect(js).toContain('function skinGetNodeWorldMatrix(binding, wrapper, mainPath, pageMetricsCache) {');
+    expect(js).toContain('function skinGetNodeWorldMatrix(binding, wrapper, mainPath, pageMetricsCache, out) {');
+    expect(js).toContain('function skinInvertMatrix(matrix, out) {');
+    expect(js).toContain('nodeMatrix: new Float64Array(6), inverseNodeMatrix: new Float64Array(6)');
+    expect(js).toContain('skinGetNodeWorldMatrix(binding, wrapper, skinTargets[0], pageMetricsCache, bindingScratch.nodeMatrix)');
+    expect(js).toContain('skinInvertMatrix(nodeMatrix, bindingScratch.inverseNodeMatrix)');
     expect(js).toContain('var pageMetrics = pageMetricsCache ? pageMetricsCache.get(page) : null;');
     expect(js).toContain('if (pageMetricsCache) pageMetricsCache.set(page, pageMetrics);');
     expect(js).toContain('var pageMetricsCache = new WeakMap();');
-    expect(js).toContain('skinGetNodeWorldMatrix(binding, wrapper, skinTargets[0], pageMetricsCache)');
+    expect(js).toContain('var inverseNodeMatrix = skinInvertMatrix(nodeMatrix, bindingScratch.inverseNodeMatrix);');
     expect(js).toContain('var skinRigBoneDeltaScratch = new WeakMap();');
     expect(js).toContain('var skinBindingScratch = new WeakMap();');
     expect(js).toContain('function skinGetPathSkinScratch(binding) {');
