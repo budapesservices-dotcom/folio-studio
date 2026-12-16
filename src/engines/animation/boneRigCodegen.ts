@@ -899,7 +899,7 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      delete st.lastTransforms[prevId];`,
     `${indent}    }`,
     `${indent}  }`,
-    `${indent}  for (${l} si = 0; si < rigFrames.length; si++) applyCompiledRigPathSkinning(rigFrames[si].rig, rigFrames[si].frame, 1);`,
+    `${indent}  for (${l} si = 0; si < rigFrames.length; si++) applyCompiledRigPathSkinning(rigFrames[si].rig, rigFrames[si].frame, 1, undefined);`,
     `${indent}}`,
     `${indent}function stepScopeStates(scopeStates${anyT}, dtMs${numT})${boolT} {`,
     `${indent}  ${v} safeDt = Number.isFinite(dtMs) && dtMs >= 0 ? Math.min(dtMs, 100) : 0;`,
