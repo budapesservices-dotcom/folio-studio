@@ -492,11 +492,21 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
           initialViewport: { width: 1280, height: 800 },
         });
 
-        await waitForApp(
-          browser,
-          `Boolean(window.__FOLIO_BONE_RIG__) && window.__FOLIO_BONE_RIG__.getActiveScopeCount() === 1`,
-          'path skin Bone Rig runtime mounted',
-        );
+        await delay(250);
+        const runtimeStatus = await browser.evaluate(`(() => ({
+          readyState: document.readyState,
+          hasRuntime: Boolean(window.__FOLIO_BONE_RIG__),
+          scopeCount: window.__FOLIO_BONE_RIG__ ? window.__FOLIO_BONE_RIG__.getActiveScopeCount() : null,
+          hasPayloadMarker: Array.from(document.scripts).some((script) => script.textContent.includes('FOLIO_BONE_RIG_META:scopes=1')),
+          hasSkinSvgMarker: Boolean(document.querySelector('[data-folio-path-skin-main]')),
+          pageCount: document.querySelectorAll('main[data-folio-page]').length,
+        }))()`);
+        expect(runtimeStatus.hasRuntime, JSON.stringify({
+          ...runtimeStatus,
+          pageErrors: browser.pageErrors ?? [],
+          consoleErrors: browser.consoleErrors ?? [],
+        })).toBe(true);
+        expect(runtimeStatus.scopeCount).toBe(1);
 
         const result = await browser.evaluate(`(() => {
           const wrapper = document.querySelector('[data-folio-id="skin-body"]');
