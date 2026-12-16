@@ -328,7 +328,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
     indent + '    if (!nodeMatrix) continue;',
     indent + '    var inverseNodeMatrix = skinInvertMatrix(nodeMatrix, bindingScratch.inverseNodeMatrix);',
     indent + '    if (!inverseNodeMatrix) continue;',
-    indent + '    var boneDeltas = skinPrepareBoneDeltas(binding, rig, frame, poseWeight, allowedBoneIds, boneDeltaScratch);'
+    indent + '    var boneDeltas = skinPrepareBoneDeltas(binding, rig, frame, poseWeight, allowedBoneIds, boneDeltaScratch);',
     indent + '    var skinOutputs = bindingScratch.outputs, outputCount = 0, firstContourDs = bindingScratch.firstContourDs, invalidMorphTopology = false;',
     indent + '    for (var targetIndex = 0; targetIndex < skinTargets.length; targetIndex++) {',
     indent + '      var targetPath = skinTargets[targetIndex];',
