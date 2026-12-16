@@ -18,6 +18,7 @@ import {
   recordRigPoseSnapshotInClip,
 } from '../src/engines/animation/index.ts';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler.ts';
+import { compilePageStateMachinesPayload } from '../src/engines/animation/stateMachineCodegen.ts';
 
 const chromium = findChromium();
 const HYDRATED_SHELL_EXPR =
@@ -552,6 +553,16 @@ function buildComponentSmPreFkHtml() {
       p.id === page.id ? { ...p, document: { ...p.document, nodes: [instA, instB] } } : p,
     ),
   };
+
+  const compiledInstances = compilePageStateMachinesPayload(project, getActivePage(project))
+    .filter((payload) => payload.scopeKind === 'component-instance');
+  for (const instanceId of ['inst-bot-a', 'inst-bot-b']) {
+    const payload = compiledInstances.find((entry) => entry.instanceId === instanceId);
+    const pathBindings = payload?.rigs.flatMap((rigEntry) => rigEntry.pathSkinBindings ?? []) ?? [];
+    if (pathBindings.length !== 1 || pathBindings[0].targetNodeId !== instanceId + '__comp-body') {
+      throw new Error('Component Path Skin payload is missing or incorrectly scoped for ' + instanceId);
+    }
+  }
 
   return buildLivePreviewHtml(project, { pageId: page.id });
 }
