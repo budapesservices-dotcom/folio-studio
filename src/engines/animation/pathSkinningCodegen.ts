@@ -201,7 +201,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
     indent + '      var previous = points[points.length - 1];',
     indent + '      if (command === "C") previous.handleOut = c1;',
     indent + '      var expectedContour = binding.contours[contours.length];',
-    indent + '      var closesToFirst = expectedContour && expectedContour.closed && points.length === expectedContour.pointCount - 1 && Math.hypot(endpoint.x - points[0].x, endpoint.y - points[0].y) < 0.02;',
+    indent + '      var closesToFirst = expectedContour && expectedContour.closed && points.length === expectedContour.pointCount && Math.hypot(endpoint.x - points[0].x, endpoint.y - points[0].y) < 0.02;',
     indent + '      if (closesToFirst) { if (command === "C") points[0].handleIn = c2; }',
     indent + '      else { if (pointIndex >= binding.points.length) return null; var nextPoint = Object.assign({}, binding.points[pointIndex++], endpoint); if (command === "C") nextPoint.handleIn = c2; points.push(nextPoint); }',
     indent + '      command = null;',
