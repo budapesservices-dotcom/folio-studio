@@ -77,8 +77,15 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('style.position="fixed"');
     expect(runtime).toContain('pin.releaseSpacing!==false');
     expect(runtime).toContain('targetOffsetParent.offsetHeight');
-    expect(runtime).toContain('releaseDistance/parentScaleY');
-    expect(runtime).toContain('releaseDistance/pageScaleY');
+    expect(runtime).toContain('pageRect.width/page.offsetWidth');
+    expect(runtime).toContain('pageRect.height/page.offsetHeight');
+    expect(runtime).toContain('(rectOrigin-pageRectOrigin)/axisScale');
+    expect(runtime).toContain('(isHorizontal?rect.width:rect.height)/axisScale');
+    expect(runtime).toContain('travel=(railRect.width-rect.width)/axisScale');
+    expect(runtime).toContain('distance:releaseDistance');
+    expect(runtime).toContain('pageStates[pageId].extra+=releaseDistance');
+    expect(runtime).not.toContain('releaseDistance/parentScaleY');
+    expect(runtime).not.toContain('releaseDistance/pageScaleY');
     expect(runtime).toContain('page.scrollHeight||0');
     expect(runtime).toContain('sceneBoundsByClip');
     expect(runtime).toContain('railRect.width-rect.width');
