@@ -65,6 +65,9 @@ describe('Path Skinning browser codegen contract', () => {
     const ts = emitPathSkinningRuntimeLines('', 'ts').join('\n');
     expect(js).toContain('function applyCompiledRigPathSkinning');
     expect(js).toContain('function skinParsePathD');
+    expect(js).toContain('var sourcePoints = sourceD ? skinParsePathD(sourceD, binding) : binding.points;');
+    expect(js).toContain('var points = [];');
+    expect(js).toContain('if (!sourcePoints || sourcePoints.length !== binding.points.length) continue;');
     expect(js).toContain('data-folio-path-skin-main');
     expect(js).toContain('inverseBindMatrices');
     expect(ts).toContain('function skinParsePathD(d: string, binding: any): any');
