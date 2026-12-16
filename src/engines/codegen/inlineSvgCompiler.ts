@@ -139,7 +139,7 @@ export function buildInlineSvgMarkup(
         }
       }
       svgLines.push(
-        `${indent}  <path${morphAttr} data-folio-trim-contour="${cIdx}" d="${escapeAttr(contourD)}" fill="none" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${linecap}${linejoin}${trimDashAttr}${trimOffsetAttr}${trimOpacityAttr} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-contour="${cIdx}" data-folio-trim-contour="${cIdx}" d="${escapeAttr(contourD)}" fill="none" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${linecap}${linejoin}${trimDashAttr}${trimOffsetAttr}${trimOpacityAttr} />`,
       );
     });
   };
@@ -150,13 +150,13 @@ export function buildInlineSvgMarkup(
       : '';
   const morphClipAttr = isMorphTarget ? ' data-folio-morph-clip="true"' : '';
   const containerClipDef = containerClipId
-    ? `<clipPath id="${escapeAttr(containerClipId)}"${morphClipAttr} clipPathUnits="userSpaceOnUse"><path d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
+    ? `<clipPath id="${escapeAttr(containerClipId)}"${morphClipAttr} clipPathUnits="userSpaceOnUse"><path data-folio-path-skin-main="true" d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
     : '';
 
   const hasMediaFill = visibleFills.some((paint) => paint.type === 'image' || paint.type === 'video');
   const mediaClipId = hasMediaFill ? `${paintPrefix}--mediaclip--${node.id.replace(/[^a-zA-Z0-9_-]/g, '-')}` : '';
   const mediaClipDef = hasMediaFill
-    ? `<clipPath id="${escapeAttr(mediaClipId)}"${morphClipAttr} clipPathUnits="userSpaceOnUse"><path d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
+    ? `<clipPath id="${escapeAttr(mediaClipId)}"${morphClipAttr} clipPathUnits="userSpaceOnUse"><path data-folio-path-skin-main="true" d="${escapeAttr(d)}"${clipRuleAttr} /></clipPath>`
     : '';
 
   if (hasGradientOrMultiFill) {
@@ -187,21 +187,21 @@ export function buildInlineSvgMarkup(
           ? ` fill-opacity="${roundCss(paint.opacity ?? 1)}"`
           : '';
       svgLines.push(
-        `${indent}  <path${morphAttr} d="${escapeAttr(d)}" fill="${escapeAttr(paintFill)}"${fillOpacityAttr} stroke="none"${fillRule} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" d="${escapeAttr(d)}" fill="${escapeAttr(paintFill)}"${fillOpacityAttr} stroke="none"${fillRule} />`,
       );
     });
     if (isMorphTarget && d && !visibleFills.some((paint) => paint.type !== 'image' && paint.type !== 'video')) {
       // Media-only fills live in clipped image/video groups. Keep a separate invisible
       // path as the source geometry for State Machine Morph and its clipPath cross-fades.
       svgLines.push(
-        `${indent}  <path${morphAttr} data-folio-morph-geometry="true" d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" data-folio-morph-geometry="true" d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
       );
     }
     if (useTrimContours) {
       emitTrimContourStrokes();
     } else if (d && strokeWidth > 0 && stroke && stroke !== 'none') {
       svgLines.push(
-        `${indent}  <path${morphAttr} d="${escapeAttr(d)}" fill="none" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${linecap}${linejoin}${dash} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" d="${escapeAttr(d)}" fill="none" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${linecap}${linejoin}${dash} />`,
       );
     }
   } else if (useTrimContours) {
@@ -210,13 +210,13 @@ export function buildInlineSvgMarkup(
     }
     if (fill && fill !== 'none') {
       svgLines.push(
-        `${indent}  <path${morphAttr} d="${escapeAttr(d)}" fill="${escapeAttr(fill)}" stroke="none"${fillRule} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" d="${escapeAttr(d)}" fill="${escapeAttr(fill)}" stroke="none"${fillRule} />`,
       );
     } else if (isMorphTarget && d) {
       // Keep an invisible geometry carrier for stroke-only Morph targets. Trim strokes
       // are separate contour overlays and are intentionally excluded by the Morph runtime.
       svgLines.push(
-        `${indent}  <path${morphAttr} data-folio-morph-geometry="true" d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" data-folio-morph-geometry="true" d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
       );
     }
     emitTrimContourStrokes();
@@ -226,7 +226,7 @@ export function buildInlineSvgMarkup(
     }
     if (d) {
       svgLines.push(
-        `${indent}  <path${morphAttr} d="${escapeAttr(d)}" fill="${escapeAttr(fill)}" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${fillRule}${linecap}${linejoin}${dash} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" d="${escapeAttr(d)}" fill="${escapeAttr(fill)}" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${fillRule}${linecap}${linejoin}${dash} />`,
       );
     }
   }
