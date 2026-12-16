@@ -272,7 +272,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
     indent + '    if (!sourceD && mainPath.__folioPathSkinBaseD === undefined) mainPath.__folioPathSkinBaseD = mainPath.getAttribute("d");',
     indent + '    var points = [];',
     indent + '    for (var pi = 0; pi < binding.points.length; pi++) {',
-    indent + '      var source = sourcePoints[pi];'
+    indent + '      var source = sourcePoints[pi];',
     indent + '      var point = Object.assign({}, source);',
     indent + '      var anchor = skinTransformPoint(source.x, source.y, pi, binding, rig, frame, nodeMatrix, inverseNodeMatrix, poseWeight, allowedBoneIds);',
     indent + '      point.x = anchor.x; point.y = anchor.y;',
