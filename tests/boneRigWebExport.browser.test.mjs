@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
 import { createInitialProject } from '../src/core/document/factory.ts';
 import { getActivePage } from '../src/core/document/project.ts';
+import { extractMorphSnapshotFromNode } from '../src/core/document/pathMorph.ts';
 import {
   addBoneToHierarchy,
   bindNodeToBone,
@@ -280,9 +281,38 @@ function buildStandalonePathSkinHtml() {
     { easing: 'linear' },
   );
 
+  const morphFrom = extractMorphSnapshotFromNode(path);
+  if (!morphFrom) throw new Error('Could not capture the PathNode Morph bind pose.');
+  const morphSource = JSON.parse(morphFrom);
+  const morphTarget = {
+    ...morphSource,
+    points: morphSource.points.map((point, index) => ({
+      ...point,
+      x: point.x + (index === 1 || index === 2 ? 12 : 0),
+      y: point.y + (index >= 2 ? 8 : 0),
+    })),
+  };
+  const morphClip = createAnimationClip({
+    id: 'skin-path-morph',
+    pageId: page.id,
+    name: 'Path Skin Compatible Morph',
+    durationMs: 1000,
+    autoplay: false,
+    loop: false,
+    tracks: [{
+      id: 'skin-path-morph-track',
+      targetNodeId: path.id,
+      property: 'pathMorph',
+      keyframes: [
+        { id: 'skin-path-morph-start', timeMs: 0, value: morphFrom, easing: 'linear' },
+        { id: 'skin-path-morph-end', timeMs: 1000, value: JSON.stringify(morphTarget), easing: 'linear' },
+      ],
+    }],
+  });
+
   const project = {
     ...baseProject,
-    animations: [clip],
+    animations: [clip, morphClip],
     pages: baseProject.pages.map((entry) =>
       entry.id === page.id
         ? { ...entry, document: { ...entry.document, nodes: [path], rigs: [authored.rig] } }
