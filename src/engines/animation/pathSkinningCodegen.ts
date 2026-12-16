@@ -97,6 +97,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
   const anyT = isTs ? ': any' : '';
   const numT = isTs ? ': number' : '';
   const boolT = isTs ? ': boolean' : '';
+  const strT = isTs ? ': string' : '';
   const voidT = isTs ? ': void' : '';
   return [
     indent + 'function skinRound(value' + numT + ')' + numT + ' { return Math.round(value * 100) / 100; }',
@@ -174,7 +175,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
     indent + '  var docY = inverseNodeMatrix[1] * outX + inverseNodeMatrix[3] * outY + inverseNodeMatrix[5];',
     indent + '  return { x: skinRound(docX - binding.nodeX), y: skinRound(docY - binding.nodeY) };',
     indent + '}',
-    indent + 'function skinParsePathD(d, binding) {',
+    indent + 'function skinParsePathD(d' + strT + ', binding' + anyT + ')' + anyT + ' {',
     indent + '  if (typeof d !== "string" || !d) return null;',
     indent + '  var tokens = d.match(/[MLCZ]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?/g) || [];',
     indent + '  var contours = [], points = [], pointIndex = 0, command = null, cursor = 0, closed = false;',
@@ -200,7 +201,7 @@ export function emitPathSkinningRuntimeLines(indent: string, mode: 'js' | 'ts'):
     indent + '      var previous = points[points.length - 1];',
     indent + '      if (command === "C") previous.handleOut = c1;',
     indent + '      var expectedContour = binding.contours[contours.length];',
-    indent + '      var closesToFirst = expectedContour && expectedContour.closed && pointIndex === binding.points.length - (binding.points.length - expectedContour.pointCount) && points.length === expectedContour.pointCount - 1 && Math.hypot(endpoint.x - points[0].x, endpoint.y - points[0].y) < 0.02;',
+    indent + '      var closesToFirst = expectedContour && expectedContour.closed && points.length === expectedContour.pointCount - 1 && Math.hypot(endpoint.x - points[0].x, endpoint.y - points[0].y) < 0.02;',
     indent + '      if (closesToFirst) { if (command === "C") points[0].handleIn = c2; }',
     indent + '      else { if (pointIndex >= binding.points.length) return null; var nextPoint = Object.assign({}, binding.points[pointIndex++], endpoint); if (command === "C") nextPoint.handleIn = c2; points.push(nextPoint); }',
     indent + '      command = null;',
