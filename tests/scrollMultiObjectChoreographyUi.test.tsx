@@ -29,6 +29,11 @@ const hookMocks = vi.hoisted(() => ({
   }),
   useEffect: vi.fn(),
   useMemo: vi.fn((factory: () => unknown) => factory()),
+  useRef: vi.fn((initial: unknown) => {
+    const index = hookState.cursor++;
+    if (!(index in hookState.slots)) hookState.slots[index] = { current: initial };
+    return hookState.slots[index] as { current: unknown };
+  }),
 }));
 
 vi.mock('preact/hooks', () => hookMocks);
@@ -237,9 +242,7 @@ describe('Multi-object scroll choreography phase preview', () => {
       clientX: 22.67,
       preventDefault: vi.fn(),
     });
-    // Preact commits pointer-capture state before the next pointermove event.
-    const dragging = renderControls(nodes, []);
-    invokePointer(findByTestId(dragging.tree, 'scroll-scene-schedule-track'), 'onPointerMove', {
+    invokePointer(track, 'onPointerMove', {
       currentTarget,
       pointerId: 7,
       clientX: 27.67,

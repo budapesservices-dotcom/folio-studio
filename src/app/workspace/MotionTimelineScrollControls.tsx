@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   AnimationClip,
   AnimationEasingPreset,
@@ -498,7 +498,7 @@ export function MotionTimelineScrollControls({
   );
   const [sceneTransitionTravelDraft, setSceneTransitionTravelDraft] = useState('16');
   const [sceneTransitionSceneDrafts, setSceneTransitionSceneDrafts] = useState<Record<string, HorizontalSceneTimingDraft>>({});
-  const [sceneScheduleDrag, setSceneScheduleDrag] = useState<HorizontalSceneScheduleDrag | null>(null);
+  const sceneScheduleDragRef = useRef<HorizontalSceneScheduleDrag | null>(null);
   const updateSceneTransitionDwell = (sceneId: string, value: string) => {
     setSceneTransitionSceneDrafts((current) => ({
       ...current,
@@ -638,11 +638,11 @@ export function MotionTimelineScrollControls({
     if (!drag) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    setSceneScheduleDrag(drag);
+    sceneScheduleDragRef.current = drag;
   };
 
   const moveSceneScheduleDrag = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    const drag = sceneScheduleDrag;
+    const drag = sceneScheduleDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const requested = drag.startBoundaryPercent +
       ((event.clientX - drag.startClientX) / drag.trackWidth) * 100;
@@ -669,11 +669,12 @@ export function MotionTimelineScrollControls({
   };
 
   const finishSceneScheduleDrag = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
-    if (!sceneScheduleDrag || sceneScheduleDrag.pointerId !== event.pointerId) return;
+    const drag = sceneScheduleDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    setSceneScheduleDrag(null);
+    sceneScheduleDragRef.current = null;
   };
 
   const pin = config.pin;
