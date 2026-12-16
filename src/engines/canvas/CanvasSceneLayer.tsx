@@ -245,6 +245,18 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
     const layer = pathGeometryLayerRef.current;
     if (!layer) return;
 
+    // Keep the ancestry cache bounded during long editing sessions with heavy
+    // layer creation/deletion or viewport culling. Retained entries are useful
+    // only while their node remains in the current render set.
+    const clipIdCache = stableClipIdsByNodeId.current;
+    if (clipIdCache.size > renderNodes.length + 128) {
+      const activeNodeIds = new Set<string>();
+      for (const node of renderNodes) activeNodeIds.add(node.id);
+      for (const nodeId of clipIdCache.keys()) {
+        if (!activeNodeIds.has(nodeId)) clipIdCache.delete(nodeId);
+      }
+    }
+
     const wrappersByNodeId = new Map<string, SVGGElement>();
     const wrappers = layer.querySelectorAll<SVGGElement>('[data-node-id]');
     for (let i = 0; i < wrappers.length; i += 1) {
