@@ -37,6 +37,8 @@ export const WINDOW_LAYERING = {
   blockingOverlay: 2000,
 } as const;
 
+export const COMPONENT_CANVAS_WINDOW_MIN_WIDTH = 760;
+
 const WORKSPACE_WINDOW_IDS: readonly WorkspaceWindowId[] = [
   'main-canvas',
   'component-canvas',
@@ -255,6 +257,7 @@ export function getDefaultWindowLayouts(
   const safeViewport = normalizeViewport(viewport);
   const vertical = getUsableVerticalBounds(safeViewport);
   const minWidth = normalizeMinimum(280, 280, safeViewport.width);
+  const componentMinWidth = normalizeMinimum(COMPONENT_CANVAS_WINDOW_MIN_WIDTH, 280, safeViewport.width);
   const minHeight = normalizeMinimum(220, 220, vertical.height);
 
   const mainSize = {
@@ -262,7 +265,7 @@ export function getDefaultWindowLayouts(
     height: Math.min(620, Math.max(minHeight, vertical.height * 0.86)),
   };
   const componentSize = {
-    width: Math.min(680, Math.max(minWidth, safeViewport.width * 0.72)),
+    width: Math.min(920, Math.max(componentMinWidth, safeViewport.width * 0.82)),
     height: Math.min(500, Math.max(minHeight, vertical.height * 0.72)),
   };
   const logicSize = {
@@ -286,6 +289,7 @@ export function getDefaultWindowLayouts(
         size: componentSize,
       },
       safeViewport,
+      componentMinWidth,
     ),
     'node-logic': recoverWindowLayout(
       {
