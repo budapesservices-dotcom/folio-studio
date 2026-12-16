@@ -9,6 +9,7 @@ import { getActivePage } from '../src/core/document/project.ts';
 import {
   addBoneToHierarchy,
   bindNodeToBone,
+  bindPathPointsToRig,
   createRigFromDrag,
   updateBoneProperties,
 } from '../src/engines/rig/index.ts';
@@ -211,6 +212,71 @@ function buildStandaloneBoneRigHtml() {
   return buildLivePreviewHtml(project, { pageId: page.id });
 }
 
+function buildStandalonePathSkinHtml() {
+  const baseProject = createInitialProject('Browser Path Skin Export');
+  const page = getActivePage(baseProject);
+  const path = {
+    id: 'skin-body',
+    type: 'path',
+    name: 'Skinned Body',
+    parentId: null,
+    x: 0,
+    y: 0,
+    width: 120,
+    height: 120,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    points: [
+      { id: 'skin-top-left', x: 50, y: 40, pointType: 'corner' },
+      { id: 'skin-top-right', x: 110, y: 40, pointType: 'corner' },
+      { id: 'skin-bottom-right', x: 110, y: 100, pointType: 'corner' },
+      { id: 'skin-bottom-left', x: 50, y: 100, pointType: 'corner' },
+    ],
+    closed: true,
+    style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 2 },
+  };
+  const rigBuilt = createRigFromDrag({ x: 50, y: 40 }, { x: 110, y: 40 }, { name: 'Path Skin Rig' });
+  const authored = bindPathPointsToRig(
+    rigBuilt.rig,
+    path,
+    path.points.map((point) => ({
+      pointId: point.id,
+      influences: [{ boneId: rigBuilt.rootBoneId, weight: 1 }],
+    })),
+    { bindingId: 'skin-body-binding', now: '2026-12-16T00:00:00.000Z' },
+  );
+  if (!authored.ok) throw new Error(authored.reason ?? 'Could not author Path Skin Binding.');
+
+  let clip = createAnimationClip({
+    pageId: page.id,
+    name: 'Path Skin Quarter Turn',
+    durationMs: 1000,
+    autoplay: true,
+    loop: false,
+  });
+  clip = recordRigPoseSnapshotInClip(clip, authored.rig, 0, {});
+  clip = recordRigPoseSnapshotInClip(
+    clip,
+    authored.rig,
+    500,
+    { [authored.rig.id]: { [rigBuilt.rootBoneId]: { rotationDeg: 90 } } },
+    { easing: 'linear' },
+  );
+
+  const project = {
+    ...baseProject,
+    animations: [clip],
+    pages: baseProject.pages.map((entry) =>
+      entry.id === page.id
+        ? { ...entry, document: { ...entry.document, nodes: [path], rigs: [authored.rig] } }
+        : entry,
+    ),
+  };
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
 function buildComponentSmPreFkHtml() {
   const baseProject = createInitialProject('Browser Component SM Pre-FK');
   const page = getActivePage(baseProject);
@@ -329,6 +395,7 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
     }
     fixtureServer = await startHtmlFixtureServer({
       '/standalone-rig.html': buildStandaloneBoneRigHtml(),
+      '/standalone-path-skin.html': buildStandalonePathSkinHtml(),
       '/component-sm-prefk.html': buildComponentSmPreFkHtml(),
     });
     viteServer = await startViteApp();
@@ -389,6 +456,55 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         expect(result.foreInline).toContain('scale(1.25, 0.8)');
         expect(result.upperComputed).toMatch(/^matrix\(/);
         expect(result.foreComputed).toMatch(/^matrix\(/);
+        expect(browser.consoleErrors ?? []).toEqual([]);
+        expect(browser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await browser?.close();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    'deforms vector PathNode anchors in standalone HTML export with the shared Bone Rig FK runtime',
+    async () => {
+      let browser;
+      try {
+        const url = `${fixtureServer.baseUrl}/standalone-path-skin.html`;
+        browser = await launchChromiumSession(url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-path-skin-export-',
+          matchUrlPrefix: fixtureServer.baseUrl,
+          waitForComplete: true,
+          commandTimeoutMs: 20000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+
+        await waitForApp(
+          browser,
+          `Boolean(window.__FOLIO_BONE_RIG__) && window.__FOLIO_BONE_RIG__.getActiveScopeCount() === 1`,
+          'path skin Bone Rig runtime mounted',
+        );
+
+        const result = await browser.evaluate(`(() => {
+          const wrapper = document.querySelector('[data-folio-id="skin-body"]');
+          const path = wrapper && wrapper.querySelector('[data-folio-path-skin-main]');
+          const before = path ? path.getAttribute('d') : '';
+          window.__FOLIO_BONE_RIG__.setTime(500);
+          const after = path ? path.getAttribute('d') : '';
+          return {
+            before,
+            after,
+            activeScopeCount: window.__FOLIO_BONE_RIG__.getActiveScopeCount(),
+            hasCompiledSkin: Boolean(document.querySelector('[data-folio-path-skin-main]')),
+          };
+        })()`);
+
+        expect(result.activeScopeCount).toBe(1);
+        expect(result.hasCompiledSkin).toBe(true);
+        expect(result.before).not.toBe('');
+        expect(result.after).not.toBe(result.before);
+        expect(result.after).toContain('50 100');
         expect(browser.consoleErrors ?? []).toEqual([]);
         expect(browser.pageErrors ?? []).toEqual([]);
       } finally {
