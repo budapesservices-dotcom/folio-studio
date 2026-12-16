@@ -237,7 +237,9 @@ describe('Multi-object scroll choreography phase preview', () => {
       clientX: 22.67,
       preventDefault: vi.fn(),
     });
-    invokePointer(track, 'onPointerMove', {
+    // Preact commits pointer-capture state before the next pointermove event.
+    const dragging = renderControls(nodes, []);
+    invokePointer(findByTestId(dragging.tree, 'scroll-scene-schedule-track'), 'onPointerMove', {
       currentTarget,
       pointerId: 7,
       clientX: 27.67,
