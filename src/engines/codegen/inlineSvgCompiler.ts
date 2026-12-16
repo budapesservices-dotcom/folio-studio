@@ -227,7 +227,7 @@ export function buildInlineSvgMarkup(
     }
     if (d) {
       svgLines.push(
-        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" d="${escapeAttr(d)}" fill="${escapeAttr(fill)}" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${fillRule}${linecap}${linejoin}${dash} />`,
+        `${indent}  <path${morphAttr} d="${escapeAttr(d)}" data-folio-path-skin-main="true" fill="${escapeAttr(fill)}" stroke="${escapeAttr(stroke)}" stroke-width="${strokeWidth}"${fillRule}${linecap}${linejoin}${dash} />`,
       );
     }
   }
