@@ -2131,7 +2131,7 @@ export function buildLivePreviewScrollScript(
     '      if(!Number.isFinite(axisScale)||axisScale<=0)axisScale=1;',
     '      var rectOrigin=isHorizontal?rect.left:rect.top;',
     '      var pageRectOrigin=pageRect?(isHorizontal?pageRect.left:pageRect.top):0;',
-    '      var pageOrigin=pageRect?d.offset+pageRectOrigin/axisScale:d.offset;',
+    '      var pageOrigin=pageRect?d.offset+pageRectOrigin:d.offset;',
     '      var start=pageOrigin+(rectOrigin-pageRectOrigin)/axisScale;',
     '      var size=(isHorizontal?rect.width:rect.height)/axisScale;',
     '      boundsByClip[c.id]=Number.isFinite(start)&&Number.isFinite(size)&&size>0?{start:start,size:size}:false;',
