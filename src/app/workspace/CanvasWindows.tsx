@@ -14,6 +14,7 @@ import type { GpuSceneMetrics, ViewportRendererMode } from '../../engines/canvas
 import type { Alignment, DistributionAxis } from '../../engines/canvas/geometry';
 import type { ValidatedToolOperation } from '../../engines/canvas/geometryEngine';
 import { FloatingWindow } from '../FloatingWindow';
+import { COMPONENT_CANVAS_WINDOW_MIN_WIDTH } from '../windowManager';
 import type { MainCanvasCommandClient } from '../mainCanvasCommandClient';
 import { ToolOptionsBar } from '../ToolOptionsBar';
 import { stepCanvasZoom } from './canvasViewState';
@@ -1178,6 +1179,7 @@ export function ComponentCanvasWindow({
           as="main"
           id="component-canvas"
           className={`workspace component-canvas-window${floating ? ' canvas-floating' : ' component-canvas-docked'}`}
+          minWidth={COMPONENT_CANVAS_WINDOW_MIN_WIDTH}
           floating={floating}
           draggable={floating && !locked}
           locked={locked}
