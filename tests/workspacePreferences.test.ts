@@ -352,7 +352,7 @@ describe("Workspace Preferences V1 validation and recovery", () => {
     const layout = makeLayout();
     layout.windows[0].geometry = { x: -800, y: -100, width: 600, height: 400 };
     const normalized = normalizeWorkspaceLayout(layout, VIEWPORT);
-    expect(normalized?.windows[0].geometry.x).toBe(0);
+    expect(normalized?.windows[0].geometry.x).toBe(58);
     expect(normalized?.windows[0].geometry.y).toBeGreaterThanOrEqual(56);
   });
 });
@@ -450,7 +450,7 @@ describe("Workspace V1 recovery reporting", () => {
     expect(loaded.warnings).toContain(
       "Geometry for main-canvas was clamped to the current viewport",
     );
-    expect(loaded.layout.windows[0].geometry.x).toBe(0);
+    expect(loaded.layout.windows[0].geometry.x).toBe(58);
     expect(loaded.layout.windows[0].geometry.y).toBeGreaterThanOrEqual(56);
   });
 
@@ -497,6 +497,7 @@ describe("Workspace legacy localStorage migration", () => {
     expect(loaded.status).toBe("migrated");
     expect(loaded.requiresReconciliation).toBe(true);
     expect(loaded.warnings).toEqual([
+      "Geometry for main-canvas was clamped to the current viewport",
       "Geometry for component-canvas was clamped to the current viewport",
     ]);
     expect(loaded.layout.windows.find((record) => record.workspace === "component-canvas")?.geometry.width)
@@ -532,7 +533,7 @@ describe("Workspace legacy localStorage migration", () => {
     expect(loaded.warnings).toEqual([
       "Geometry for main-canvas was clamped to the current viewport",
     ]);
-    expect(mainCanvas?.geometry.x).toBe(0);
+    expect(mainCanvas?.geometry.x).toBe(58);
     expect(mainCanvas?.geometry.y).toBeGreaterThanOrEqual(56);
     expect(mainCanvas?.geometry.width).toBe(700);
     expect(mainCanvas?.geometry.height).toBe(500);
