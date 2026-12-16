@@ -140,24 +140,40 @@ describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => 
 
       // Collect enough in-browser samples to reduce noise from a single
       // unusually busy frame on shared CI runners.
-      const samples = [];
+      const evaluationSamples = [];
+      const renderSamples = [];
+      const totalSamples = [];
       for (let frame = 14; frame < 44; frame += 1) {
         const sample = await browser.evaluate(
           'window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.setPose(' + frame + ')',
         );
-        samples.push(sample.renderEvaluationMs);
+        evaluationSamples.push(sample.evaluationMs);
+        renderSamples.push(sample.renderMs);
+        totalSamples.push(sample.renderEvaluationMs);
       }
-      const sorted = [...samples].sort((a, b) => a - b);
-      const average = samples.reduce((sum, value) => sum + value, 0) / samples.length;
-      const median = sorted[Math.floor(sorted.length / 2)];
-      const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+      const summarize = (values) => {
+        const sorted = [...values].sort((a, b) => a - b);
+        return {
+          average: values.reduce((sum, value) => sum + value, 0) / values.length,
+          p50: sorted[Math.floor(sorted.length / 2)],
+          p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
+        };
+      };
+      const evaluation = summarize(evaluationSamples);
+      const render = summarize(renderSamples);
+      const total = summarize(totalSamples);
       console.log(
         '[PathSkinningCanvasScale] paths=48 anchors=24576 samples=' +
-        samples.length + ' avgEvaluateAndRenderMs=' + average.toFixed(3) +
-        ' p50EvaluateAndRenderMs=' + median.toFixed(3) +
-        ' p95EvaluateAndRenderMs=' + p95.toFixed(3),
+        totalSamples.length +
+        ' evaluationAvgMs=' + evaluation.average.toFixed(3) +
+        ' evaluationP95Ms=' + evaluation.p95.toFixed(3) +
+        ' renderAvgMs=' + render.average.toFixed(3) +
+        ' renderP95Ms=' + render.p95.toFixed(3) +
+        ' totalAvgMs=' + total.average.toFixed(3) +
+        ' totalP95Ms=' + total.p95.toFixed(3),
       );
-      expect(samples.every((value) => Number.isFinite(value) && value > 0)).toBe(true);
+      expect([...evaluationSamples, ...renderSamples, ...totalSamples]
+        .every((value) => Number.isFinite(value) && value > 0)).toBe(true);
     },
     45_000,
   );

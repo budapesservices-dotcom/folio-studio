@@ -17,6 +17,8 @@ interface CanvasScaleSnapshot {
   readonly lastPathD: string;
   readonly firstPathFill: string;
   readonly bounds: { readonly width: number; readonly height: number };
+  readonly evaluationMs: number;
+  readonly renderMs: number;
   readonly renderEvaluationMs: number;
   readonly rigValid: boolean;
   readonly diagnostics: readonly unknown[];
@@ -43,6 +45,7 @@ let latestSnapshot: CanvasScaleSnapshot | null = null;
 
 function evaluateAndRender(frame: number): CanvasScaleSnapshot {
   const started = performance.now();
+  const evaluationStarted = performance.now();
   const result = evaluateDocumentWithRigsAtTime(
     scene.document,
     undefined,
@@ -55,6 +58,8 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
     ),
   );
 
+  const evaluationMs = performance.now() - evaluationStarted;
+  const renderStarted = performance.now();
   render(
     <Canvas
       document={result.document}
@@ -71,6 +76,7 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
     root,
   );
 
+  const renderMs = performance.now() - renderStarted;
   const elapsed = performance.now() - started;
   const firstPath = root.querySelector<SVGPathElement>(
     '.artboard [data-node-id="skin-path-0"] path[fill]',
@@ -115,6 +121,8 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
     lastPathD: lastPath.getAttribute('d') ?? '',
     firstPathFill: firstPath.getAttribute('fill') ?? '',
     bounds: { width: bbox.width, height: bbox.height },
+    evaluationMs: Number(evaluationMs.toFixed(3)),
+    renderMs: Number(renderMs.toFixed(3)),
     renderEvaluationMs: Number(elapsed.toFixed(3)),
     rigValid: result.rigs.results.some((rig) => rig.rigId === scene.rigId && rig.valid),
     diagnostics: result.pathSkinningDiagnostics ?? [],
