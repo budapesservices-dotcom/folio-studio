@@ -100,8 +100,7 @@ export function buildInlineJsxSvgLines(
         `d=${escapeTsString(d)}`,
         'fill="none"',
         'stroke="none"',
-        'data-folio-morph-path="true"',
-        'data-folio-morph-geometry="true"',
+        ...(options?.isMorphTarget ? ['data-folio-morph-path="true"', 'data-folio-morph-geometry="true"'] : []),
         ...(options?.forceEvenOdd || node.style.fillRule === 'evenodd' || (node.subpaths && node.subpaths.length > 0)
           ? ['fillRule="evenodd"']
           : []),
