@@ -512,8 +512,8 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
           const wrapper = document.querySelector('[data-folio-id="skin-body"]');
           const path = wrapper && wrapper.querySelector('[data-folio-path-skin-main]');
           const before = path ? path.getAttribute('d') : '';
-          // A sampled Morph frame uses stable M/C/Z contour topology. Straight cubic
-          // controls equal their anchors and must not suppress authored corner rounding.
+          // A sampled Morph frame is the current geometry source. It must not inherit
+          // stale handles or corner-radius metadata from the original bind-pose anchors.
           if (path) {
             path.__folioPathSkinSourceD =
               'M 50 40 C 50 40 110 40 110 40 C 110 40 110 100 110 100 C 110 100 50 100 50 100 C 50 100 50 40 50 40 Z';
