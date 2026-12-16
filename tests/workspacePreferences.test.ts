@@ -279,6 +279,18 @@ describe("Workspace Preferences V1 validation and recovery", () => {
     expect(normalized?.windows[2].maximized).toBe(false);
   });
 
+  it("widens a previously saved narrow Component Canvas and clamps its position", () => {
+    const layout = makeLayout();
+    const component = layout.windows.find((record) => record.workspace === "component-canvas")!;
+    component.geometry = { x: 900, y: 112, width: 620, height: 500 };
+
+    const normalized = normalizeWorkspaceLayout(layout, VIEWPORT);
+    const recovered = normalized?.windows.find((record) => record.workspace === "component-canvas")?.geometry;
+
+    expect(recovered?.width).toBe(760);
+    expect((recovered?.x ?? 0) + (recovered?.width ?? 0)).toBeLessThanOrEqual(VIEWPORT.width);
+  });
+
   it("clamps oversized positive geometry to the current viewport", () => {
     const layout = makeLayout();
     layout.windows[0].geometry = { x: 900, y: 900, width: 5000, height: 5000 };
