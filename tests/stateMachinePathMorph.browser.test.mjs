@@ -401,6 +401,10 @@ ${markup}
         const fadeMedia = root.querySelector("[data-folio-morph-fade-group]");
         const baseClip = root.querySelector("[data-folio-morph-clip] path");
         const fadeClip = root.querySelector("[data-folio-morph-fade-clip] path");
+        const skinPaths = Array.from(root.querySelectorAll("[data-folio-path-skin-main]"))
+          .filter((path) => !path.closest("defs") && !path.closest("clipPath"));
+        const baseSkinPath = skinPaths.find((path) => !path.hasAttribute("data-folio-morph-fade"));
+        const fadeSkinPath = skinPaths.find((path) => path.hasAttribute("data-folio-morph-fade"));
         return {
           baseMediaRef: baseMedia && baseMedia.getAttribute("clip-path"),
           fadeMediaRef: fadeMedia && fadeMedia.getAttribute("clip-path"),
@@ -408,6 +412,10 @@ ${markup}
           fadeMediaOpacity: Number(fadeMedia && fadeMedia.style.opacity || 0),
           baseClipD: baseClip && baseClip.getAttribute("d"),
           fadeClipD: fadeClip && fadeClip.getAttribute("d"),
+          baseSkinD: baseSkinPath && baseSkinPath.getAttribute("d"),
+          fadeSkinD: fadeSkinPath && fadeSkinPath.getAttribute("d"),
+          baseSkinSourceD: baseSkinPath && baseSkinPath.__folioPathSkinSourceD,
+          fadeSkinSourceD: fadeSkinPath && fadeSkinPath.__folioPathSkinSourceD,
           clipCloneCount: root.querySelectorAll("[data-folio-morph-fade-clip]").length,
           runtimeErrors: window.__folioSmErrors,
         };
@@ -419,6 +427,9 @@ ${markup}
       expect(crossFade.fadeMediaOpacity).toBeGreaterThan(0);
       expect(crossFade.fadeMediaOpacity).toBeLessThan(1);
       expect(crossFade.baseClipD).not.toBe(crossFade.fadeClipD);
+      expect(crossFade.baseSkinSourceD).toBe(crossFade.baseSkinD);
+      expect(crossFade.fadeSkinSourceD).toBe(crossFade.fadeSkinD);
+      expect(crossFade.baseSkinSourceD).not.toBe(crossFade.fadeSkinSourceD);
       expect(crossFade.clipCloneCount).toBe(1);
       expect(crossFade.runtimeErrors).toEqual([]);
 
