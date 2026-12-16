@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { EditorTarget } from '../editorContext';
 import {
   bringWindowToFront,
+  COMPONENT_CANVAS_WINDOW_MIN_WIDTH,
   getDefaultWindowLayouts,
   recoverWindowLayout,
   type WindowId,
