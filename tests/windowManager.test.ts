@@ -187,7 +187,7 @@ describe('Default workspace layouts', () => {
 
   it('recovers a legacy narrow Component Canvas to the toolbar-safe minimum without leaving it off-screen', () => {
     const recovered = recoverWindowLayout(
-      { position: { x: 900, y: 112 }, size: { width: 620, height: 500 } },
+      { position: { x: 900, y: 112 }, size: { width: 420, height: 500 } },
       DESKTOP,
       COMPONENT_CANVAS_WINDOW_MIN_WIDTH,
     );
