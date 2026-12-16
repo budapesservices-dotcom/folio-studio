@@ -196,10 +196,22 @@ export function buildRoundedRectSvgPath(
   return parts.join(' ');
 }
 
-function serializeSubpathD(rawPoints: readonly VectorAnchorPoint[], closed: boolean): string {
+export interface PathPointsSvgSerializationScratch {
+  readonly parts: string[];
+}
+
+export function createPathPointsSvgSerializationScratch(): PathPointsSvgSerializationScratch {
+  return { parts: [] };
+}
+
+function appendSubpathD(
+  parts: string[],
+  rawPoints: readonly VectorAnchorPoint[],
+  closed: boolean,
+): void {
   const points = applyCornerRoundingToAnchors(rawPoints, closed);
-  if (points.length === 0) return '';
-  const parts: string[] = [`M ${roundCoord(points[0].x)} ${roundCoord(points[0].y)}`];
+  if (points.length === 0) return;
+  parts.push(`M ${roundCoord(points[0].x)} ${roundCoord(points[0].y)}`);
   const segmentCount = closed ? points.length : points.length - 1;
   for (let i = 0; i < segmentCount; i += 1) {
     const a = points[i];
@@ -217,6 +229,22 @@ function serializeSubpathD(rawPoints: readonly VectorAnchorPoint[], closed: bool
     }
   }
   if (closed) parts.push('Z');
+}
+
+export function serializePathPointsToSvgDWithScratch(
+  points: readonly VectorAnchorPoint[],
+  closed: boolean,
+  subpaths: readonly VectorSubpath[] | undefined,
+  scratch: PathPointsSvgSerializationScratch,
+): string {
+  const parts = scratch.parts;
+  parts.length = 0;
+  appendSubpathD(parts, points, closed);
+  if (subpaths) {
+    for (const subpath of subpaths) {
+      appendSubpathD(parts, subpath.points, subpath.closed);
+    }
+  }
   return parts.join(' ');
 }
 
@@ -225,16 +253,12 @@ export function serializePathPointsToSvgD(
   closed: boolean,
   subpaths?: readonly VectorSubpath[],
 ): string {
-  const segments: string[] = [];
-  const main = serializeSubpathD(points, closed);
-  if (main) segments.push(main);
-  if (subpaths) {
-    for (const subpath of subpaths) {
-      const d = serializeSubpathD(subpath.points, subpath.closed);
-      if (d) segments.push(d);
-    }
-  }
-  return segments.join(' ');
+  return serializePathPointsToSvgDWithScratch(
+    points,
+    closed,
+    subpaths,
+    createPathPointsSvgSerializationScratch(),
+  );
 }
 
 export function evaluateCubicBezier(

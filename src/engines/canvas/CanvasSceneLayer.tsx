@@ -1,7 +1,11 @@
 import { memo } from 'preact/compat';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { isTransparentColor } from '../../core/document/styling';
-import { serializePathPointsToSvgD } from '../../core/document/vector';
+import {
+  createPathPointsSvgSerializationScratch,
+  serializePathPointsToSvgDWithScratch,
+  type PathPointsSvgSerializationScratch,
+} from '../../core/document/vector';
 import type {
   AssetReference,
   ComponentDefinition,
@@ -42,6 +46,7 @@ interface CanvasPathGeometryCacheEntry {
   readonly points: PathNode['points'];
   readonly subpaths: PathNode['subpaths'];
   readonly closed: PathNode['closed'];
+  readonly serializationScratch: PathPointsSvgSerializationScratch;
 }
 
 const canvasPathGeometryCache = new WeakMap<SVGGElement, CanvasPathGeometryCacheEntry>();
@@ -273,7 +278,13 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         continue;
       }
 
-      const pathD = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+      const serializationScratch = cached?.serializationScratch ?? createPathPointsSvgSerializationScratch();
+      const pathD = serializePathPointsToSvgDWithScratch(
+        node.points,
+        node.closed,
+        node.subpaths,
+        serializationScratch,
+      );
       const mainPaths = wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]');
       for (let pathIndex = 0; pathIndex < mainPaths.length; pathIndex += 1) {
         mainPaths[pathIndex].setAttribute('d', pathD);
@@ -286,6 +297,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         points: node.points,
         subpaths: node.subpaths,
         closed: node.closed,
+        serializationScratch,
       });
     }
   }, [renderNodes]);
