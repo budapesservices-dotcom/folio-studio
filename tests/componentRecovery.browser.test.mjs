@@ -57,16 +57,31 @@ async function startViteApp() {
 }
 
 async function waitForApp(browser, expression, description, timeout = 30000) {
-  try {
-    await browser.evaluate(
-      'new Promise((resolve,reject)=>{const deadline=Date.now()+' + timeout + ';' +
-      'const check=()=>{let passed=false;try{passed=Boolean(' + expression + ');}catch(error){reject(error);return;}' +
-      'if(passed)resolve(true);else if(Date.now()>=deadline)reject(new Error("Timed out waiting for " + ' +
-      JSON.stringify(description) + '));else setTimeout(check,40);};check();})',
-    );
-  } catch (error) {
-    throw new Error('Browser wait failed (' + description + '): ' + String(error));
+  const deadline = Date.now() + timeout;
+  let lastNavigationError = null;
+  while (Date.now() < deadline) {
+    try {
+      // Evaluate a short predicate from the test process instead of leaving a
+      // page-side polling Promise alive while the document may be navigating.
+      if (Boolean(await browser.evaluate('Boolean(' + expression + ')'))) return;
+      lastNavigationError = null;
+    } catch (error) {
+      const message = String(error);
+      const isNavigationContextTransition =
+        /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id/i.test(message);
+      if (!isNavigationContextTransition) {
+        throw new Error('Browser wait failed (' + description + '): ' + message);
+      }
+      // CDP can briefly reject Runtime.evaluate while Page.reload swaps the
+      // document execution context. Retry only these expected navigation errors.
+      lastNavigationError = message;
+    }
+    await delay(40);
   }
+  throw new Error(
+    'Timed out waiting for ' + description +
+    (lastNavigationError ? '; last CDP navigation error: ' + lastNavigationError : ''),
+  );
 }
 
 
