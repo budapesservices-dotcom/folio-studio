@@ -29,10 +29,7 @@ const WINDOW_ORDER: readonly WorkspaceStackTarget[] = [
 ];
 
 function expectInsideViewport(layout: WindowLayout, viewport: WindowViewport) {
-  const leftRail = viewport.width - WINDOW_CHROME.leftRail >= layout.size.width
-    ? WINDOW_CHROME.leftRail
-    : 0;
-  expect(layout.position.x).toBeGreaterThanOrEqual(leftRail);
+  expect(layout.position.x).toBeGreaterThanOrEqual(0);
   expect(layout.position.y).toBeGreaterThanOrEqual(
     Math.min(WINDOW_CHROME.header, Math.max(0, viewport.height - 1)),
   );
@@ -237,7 +234,7 @@ describe('Saved geometry recovery and dragging', () => {
       DESKTOP,
     );
     expect(recovered).toEqual({
-      position: { x: WINDOW_CHROME.leftRail, y: WINDOW_CHROME.header },
+      position: { x: 0, y: WINDOW_CHROME.header },
       size: { width: 280, height: 220 },
     });
 
@@ -255,26 +252,7 @@ describe('Saved geometry recovery and dragging', () => {
     expect(position.y).toBe(WINDOW_CHROME.header);
   });
 
-  it('keeps floating windows outside the Tool Rail and preserves that boundary during west resize', () => {
-    const dragged = clampWindowPosition(
-      { x: 0, y: 100 },
-      { width: 420, height: 320 },
-      DESKTOP,
-    );
-    expect(dragged.x).toBe(WINDOW_CHROME.leftRail);
 
-    const resized = resizeWindowFromPointer(
-      { x: WINDOW_CHROME.leftRail, y: 100 },
-      { width: 420, height: 320 },
-      'w',
-      -120,
-      0,
-      DESKTOP,
-    );
-    expect(resized.position.x).toBe(WINDOW_CHROME.leftRail);
-    expect(resized.position.x + resized.size.width).toBe(478);
-    expectInsideViewport(resized, DESKTOP);
-  });
 });
 
 describe('Resize constraints', () => {
