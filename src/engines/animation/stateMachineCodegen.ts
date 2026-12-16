@@ -1620,7 +1620,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    if (!original || typeof path.setAttribute !== "function" || typeof path.removeAttribute !== "function") continue;`,
     `${indent}    if (original.d == null) path.removeAttribute("d"); else path.setAttribute("d", original.d);`,
     `${indent}    if (original.fillRule == null) path.removeAttribute("fill-rule"); else path.setAttribute("fill-rule", original.fillRule);`,
-    `${indent}    if (path.style) path.style.opacity = original.styleOpacity == null ? "" : original.styleOpacity;`,
+    `${indent}    if (path.style) path.style.opacity = original.styleOpacity == null ? "" : original.styleOpacity; delete path.__folioPathSkinSourceD;`,
     `${indent}    delete path.__folioSmMorphOriginal;`,
     `${indent}  }`,
     `${indent}  if (el && typeof el.querySelectorAll === "function") {`,
