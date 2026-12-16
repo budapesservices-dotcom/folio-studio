@@ -42,28 +42,82 @@ body,
   box-shadow: none;
 }
 
-/* The Component Canvas toolbar reflows instead of clipping the window controls. */
-@media (max-width: 1040px) {
-  .workspace.component-canvas-window .component-canvas-toolbar {
+/* Component Canvas uses its own width, not the browser viewport, for progressive toolbar density. */
+.component-canvas-window {
+  container-name: component-canvas-window;
+  container-type: inline-size;
+}
+
+.component-surface-switch-select {
+  display: none;
+  min-width: 104px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--control-bg);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.component-canvas-window .component-canvas-history-tools,
+.component-canvas-window .component-canvas-zoom-tools {
+  flex: 0 0 auto;
+}
+
+.component-canvas-window .canvas-bg-control {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 5px;
+}
+
+.component-canvas-window .canvas-bg-compact-trigger {
+  display: none;
+  min-width: 38px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: var(--control-bg);
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.component-canvas-window .canvas-bg-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@container component-canvas-window (max-width: 800px) {
+  .component-canvas-window .component-canvas-toolbar {
     flex: 0 0 auto;
     height: auto;
     min-height: 38px;
     flex-wrap: wrap;
     align-content: center;
     align-items: center;
-    row-gap: 5px;
+    row-gap: 6px;
     padding-top: 6px;
     padding-bottom: 6px;
   }
 
-  .workspace.component-canvas-window .component-canvas-toolbar > .breadcrumb {
+  .component-canvas-window .component-canvas-toolbar > .breadcrumb {
     flex: 1 1 100%;
     min-width: 0;
     max-width: 100%;
     min-height: 22px;
   }
 
-  .workspace.component-canvas-window .component-canvas-toolbar > .canvas-window-tools {
+  .component-canvas-window .component-canvas-toolbar > .canvas-window-tools {
     display: flex;
     flex: 1 1 100%;
     flex-wrap: wrap;
@@ -74,7 +128,59 @@ body,
     row-gap: 5px;
   }
 
-  .workspace.component-canvas-window .component-canvas-toolbar .workspace-window-controls {
+  .component-canvas-window .component-surface-switch {
+    display: none;
+  }
+
+  .component-canvas-window .component-surface-switch-select {
+    display: inline-flex;
+  }
+
+  .component-canvas-window .component-canvas-history-tools,
+  .component-canvas-window .component-canvas-zoom-tools {
+    display: none !important;
+  }
+
+  .component-canvas-window .canvas-bg-compact-trigger {
+    display: inline-flex;
+  }
+
+  .component-canvas-window .canvas-bg-options {
+    display: none;
+  }
+
+  .component-canvas-window .canvas-bg-control.is-compact-open .canvas-bg-options {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+    display: flex;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--panel-elevated);
+    box-shadow: var(--shadow-popover);
+  }
+
+  .component-canvas-window .workspace-window-controls {
     margin-left: auto;
+  }
+}
+
+@container component-canvas-window (max-width: 640px) {
+  .component-canvas-window .component-canvas-background-tools,
+  .component-canvas-window .component-canvas-toolbar .alignment-tools {
+    display: none !important;
+  }
+
+  .component-canvas-window .component-canvas-toolbar > .breadcrumb strong {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .component-canvas-window .canvas-window-tools {
+    gap: 4px;
   }
 }
