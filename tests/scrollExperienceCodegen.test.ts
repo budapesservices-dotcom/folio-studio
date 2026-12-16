@@ -82,7 +82,7 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('d.offset+pageRectOrigin');
     expect(runtime).not.toContain('d.offset+pageRectOrigin/axisScale');
     expect(runtime).toContain('(isHorizontal?rect.width:rect.height)/axisScale');
-    expect(runtime).toContain('travel=railRect.width-rect.width');
+    expect(runtime).toContain('travel=(railRect.width-rect.width)/axisScale');
     expect(runtime).not.toContain('travel=(railRect.width-rect.width)/railScale');
     expect(runtime).toContain('distance:releaseDistance');
     expect(runtime).toContain('pageStates[pageId].extra+=releaseDistance');
@@ -90,7 +90,7 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).not.toContain('releaseDistance/pageScaleY');
     expect(runtime).toContain('page.scrollHeight||0');
     expect(runtime).toContain('sceneBoundsByClip');
-    expect(runtime).toContain('railRect.width-rect.width');
+    expect(runtime).toContain('(railRect.width-rect.width)/axisScale');
     expect(runtime).toContain('scene.type==="horizontal-rail"');
     expect(runtime).toContain('scroll-section');
   });
