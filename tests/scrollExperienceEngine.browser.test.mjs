@@ -319,13 +319,19 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
             typeof entry.animationName === 'string' && entry.animationName.startsWith('folio-kf-scroll-e2e-scroll-target')
           );
           const section = document.querySelector('[data-folio-id="scroll-section"]');
+          const page = document.querySelector('main[data-folio-page]');
+          const rect = section?.getBoundingClientRect();
+          const pageRect = page?.getBoundingClientRect();
+          const pageScale = page && page.offsetHeight > 0 ? pageRect.height / page.offsetHeight : 1;
           return {
             time: animation?.currentTime,
-            height: section?.getBoundingClientRect().height,
+            height: rect?.height,
+            pageScale,
+            layoutHeight: rect && pageScale > 0 ? rect.height / pageScale : rect?.height,
             state: section?.getAttribute('data-folio-pin-state'),
           };
         })()`);
-        expect(resized.height).toBeCloseTo(1200, 0);
+        expect(resized.layoutHeight).toBeCloseTo(1200, 0);
         expect(Number(resized.time)).toBeCloseTo(1000 / 6, 0);
         expect(resized.state).toBe('pinned');
         expect(geometryBrowser.consoleErrors ?? []).toEqual([]);
