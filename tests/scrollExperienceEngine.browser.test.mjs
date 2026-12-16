@@ -159,7 +159,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
       });
 
       await delay(100);
-      const initialPinGeometry = await browser.evaluate(`() => {
+      const initialPinGeometry = await browser.evaluate(`(() => {
         const section = document.querySelector('[data-folio-id="scroll-section"]');
         const page = section?.closest('main[data-folio-page]');
         const parent = section?.offsetParent || page;
@@ -174,7 +174,7 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
           releaseDistance: sectionRect.height / pageScaleY,
           parentScaleY,
         };
-      })()`;
+      })()`);
       await browser.evaluate('document.documentElement.style.scrollBehavior = "auto"; document.body.style.scrollBehavior = "auto"; window.scrollTo({ top: 0, behavior: "instant" })');
       await browser.evaluate('window.scrollTo({ top: 1100, behavior: "instant" })');
       await delay(120);
