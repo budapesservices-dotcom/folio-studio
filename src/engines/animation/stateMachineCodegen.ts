@@ -2693,7 +2693,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}          if (typeof nextValue !== "number" || !Number.isFinite(nextValue)) continue;`,
     `${indent}          ${v} neutral = prop === "stretch" || prop === "squashStrength" ? 1 : 0;`,
     `${indent}          ${v} previous = typeof targetBone[prop] === "number" ? targetBone[prop] : neutral;`,
-    `${indent}          ${v} value = additive ? (prop === "stretch" ? previous * (1 + (nextValue - 1) * weight) : previous + (nextValue - neutral) * weight) : previous + (nextValue - previous) * weight;`,
+    `${indent}          ${l} value = additive ? (prop === "stretch" ? previous * (1 + (nextValue - 1) * weight) : previous + (nextValue - neutral) * weight) : previous + (nextValue - previous) * weight;`,
     `${indent}          if (prop === "stretch") value = Math.max(0.05, Math.min(20, value));`,
     `${indent}          if (prop === "squashStrength") value = Math.max(0, Math.min(2, value));`,
     `${indent}          targetBone[prop] = Math.round(value * 1000) / 1000;`,
