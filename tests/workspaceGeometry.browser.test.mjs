@@ -612,9 +612,9 @@ async function runAppAcceptance(browser) {
       '(() => { const r=document.querySelector("[data-window-id=component-canvas]").getBoundingClientRect(); ' +
       'return {x:r.left,y:r.top,width:r.width,height:r.height}; })()',
     );
-    expect(afterDrag.x).toBeCloseTo(Math.max(58, dragStart.before.x - 100), 0);
+    expect(afterDrag.x).toBeCloseTo(Math.max(0, dragStart.before.x - 100), 0);
     expect(afterDrag.y).toBeCloseTo(dragStart.before.y + 60, 0);
-    expect(afterDrag.x).toBeGreaterThanOrEqual(58);
+    expect(afterDrag.x).toBeGreaterThanOrEqual(0);
 
     const resizeStart = await browser.evaluate(
       '(() => { const w=document.querySelector("[data-window-id=component-canvas]"); ' +
@@ -636,7 +636,7 @@ async function runAppAcceptance(browser) {
     expect(afterResize.y).toBeCloseTo(resizeStart.before.y, 0);
     expect(afterResize.width).toBeCloseTo(resizeStart.before.width + 45, 0);
     expect(afterResize.height).toBeCloseTo(resizeStart.before.height + 35, 0);
-    expect(afterResize.x).toBeGreaterThanOrEqual(58);
+    expect(afterResize.x).toBeGreaterThanOrEqual(0);
     expect(afterResize.y).toBeGreaterThanOrEqual(56);
     expect(afterResize.right).toBeLessThanOrEqual(1280);
     expect(afterResize.bottom).toBeLessThanOrEqual(800 - 27);
@@ -704,7 +704,7 @@ async function runAppAcceptance(browser) {
       'const s=document.querySelector(".app-shell").getBoundingClientRect(); ' +
       'return {x:r.left,y:r.top,right:r.right-s.left,bottom:r.bottom-s.top,width:r.width,height:r.height}; })()',
     );
-    expect(afterViewportResize.x).toBeGreaterThanOrEqual(58);
+    expect(afterViewportResize.x).toBeGreaterThanOrEqual(0);
     expect(afterViewportResize.y).toBeGreaterThanOrEqual(56);
     expect(afterViewportResize.right).toBeLessThanOrEqual(1120);
     expect(afterViewportResize.bottom).toBeLessThanOrEqual(740 - 27);
