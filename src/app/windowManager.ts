@@ -14,11 +14,10 @@ export interface WindowLayout { position: WindowPosition; size: WindowSize }
 export interface WindowViewport { width: number; height: number }
 
 /**
- * Shared chrome dimensions used by geometry recovery. Floating windows stay
- * below the application toolbar, above the statusbar, and to the right of the
- * persistent 58px Tool Rail whenever their minimum width still fits.
+ * Shared chrome dimensions used by geometry recovery. Workspace windows are
+ * constrained to the area below the application toolbar and above the statusbar.
  */
-export const WINDOW_CHROME = { header: 56, footer: 27, leftRail: 58 } as const;
+export const WINDOW_CHROME = { header: 56, footer: 27 } as const;
 
 /**
  * Explicit stacking contract. Workspace window z-index values occupy a bounded
@@ -85,19 +84,6 @@ function normalizeMinimum(value: number, fallback: number, maximum: number): num
   return Math.min(requested, Math.max(1, maximum));
 }
 
-function getUsableHorizontalBounds(viewport: WindowViewport, minWidth: number) {
-  const requestedMinWidth = normalizeMinimum(minWidth, 280, viewport.width);
-  // Do not reserve the Tool Rail when doing so would make the requested
-  // minimum impossible; compact viewports can still recover a full-width window.
-  const left = viewport.width - WINDOW_CHROME.leftRail >= requestedMinWidth
-    ? WINDOW_CHROME.leftRail
-    : 0;
-  return {
-    left,
-    width: Math.max(1, viewport.width - left),
-  };
-}
-
 function normalizeStackTarget(id: WorkspaceStackTarget): WorkspaceWindowId | WorkspacePanelId {
   return id === 'pages' ? 'pages-rack' : id;
 }
@@ -152,14 +138,10 @@ export function clampWindowPosition(
   size: WindowSize,
   viewport: WindowViewport,
 ): WindowPosition {
-  // Preserve the requested width when deciding whether the Tool Rail can
-  // be excluded from the drag area; otherwise a drag could unexpectedly shrink
-  // a large floating window merely to clear the rail.
-  const requestedWidth = Math.max(1, finiteOr(size?.width, 1));
   return recoverWindowLayout(
     { position, size },
     viewport,
-    requestedWidth,
+    1,
     1,
   ).position;
 }
@@ -179,9 +161,7 @@ export function recoverWindowLayout(
 ): WindowLayout {
   const safeViewport = normalizeViewport(viewport);
   const vertical = getUsableVerticalBounds(safeViewport);
-  const requestedMinWidth = normalizeMinimum(minWidth, 280, safeViewport.width);
-  const horizontal = getUsableHorizontalBounds(safeViewport, requestedMinWidth);
-  const safeMinWidth = normalizeMinimum(minWidth, 280, horizontal.width);
+  const safeMinWidth = normalizeMinimum(minWidth, 280, safeViewport.width);
   const safeMinHeight = normalizeMinimum(minHeight, 220, vertical.height);
 
   const rawSize = layout?.size;
@@ -189,19 +169,19 @@ export function recoverWindowLayout(
   const width = clamp(
     finiteOr(rawSize?.width, safeMinWidth),
     safeMinWidth,
-    horizontal.width,
+    safeViewport.width,
   );
   const height = clamp(
     finiteOr(rawSize?.height, safeMinHeight),
     safeMinHeight,
     vertical.height,
   );
-  const maxX = Math.max(horizontal.left, safeViewport.width - width);
+  const maxX = Math.max(0, safeViewport.width - width);
   const maxY = Math.max(vertical.top, safeViewport.height - vertical.bottom - height);
 
   return {
     position: {
-      x: clamp(finiteOr(rawPosition?.x, horizontal.left), horizontal.left, maxX),
+      x: clamp(finiteOr(rawPosition?.x, 0), 0, maxX),
       y: clamp(finiteOr(rawPosition?.y, vertical.top), Math.min(vertical.top, maxY), maxY),
     },
     size: { width, height },
@@ -224,9 +204,7 @@ export function resizeWindowFromPointer(
 ): WindowLayout {
   const safeViewport = normalizeViewport(viewport);
   const vertical = getUsableVerticalBounds(safeViewport);
-  const requestedMinWidth = normalizeMinimum(minWidth, 280, safeViewport.width);
-  const horizontal = getUsableHorizontalBounds(safeViewport, requestedMinWidth);
-  const safeMinWidth = normalizeMinimum(minWidth, 280, horizontal.width);
+  const safeMinWidth = normalizeMinimum(minWidth, 280, safeViewport.width);
   const safeMinHeight = normalizeMinimum(minHeight, 220, vertical.height);
   const safeDirection = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].includes(direction)
     ? direction
@@ -256,7 +234,7 @@ export function resizeWindowFromPointer(
     bottom = clamp(bottom + deltaY, top + safeMinHeight, maxBottom);
   }
   if (safeDirection.includes('w')) {
-    left = clamp(left + deltaX, horizontal.left, right - safeMinWidth);
+    left = clamp(left + deltaX, 0, right - safeMinWidth);
   }
   if (safeDirection.includes('n')) {
     top = clamp(top + deltaY, vertical.top, bottom - safeMinHeight);
