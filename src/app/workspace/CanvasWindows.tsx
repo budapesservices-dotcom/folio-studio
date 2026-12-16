@@ -694,7 +694,7 @@ export function MainCanvasWindow({
         <FloatingWindow
           as="main"
           id="main-canvas"
-          className={`workspace${floating ? ' canvas-floating' : ''}`}
+          className={`workspace main-canvas-window${floating ? ' canvas-floating' : ''}`}
           floating={floating}
           draggable={floating}
           position={position}
@@ -728,6 +728,17 @@ export function MainCanvasWindow({
                   </button>
                 ))}
               </div>
+              <select
+                class="main-canvas-breakpoint-select"
+                data-testid="main-canvas-breakpoint-select"
+                aria-label="Responsive breakpoint preview"
+                value={activeBreakpoint}
+                onChange={(event) => onChangeBreakpoint((event.currentTarget as HTMLSelectElement).value as BreakpointId)}
+              >
+                <option value="desktop">Desktop · 1440px</option>
+                <option value="tablet">Tablet · 768px</option>
+                <option value="mobile">Mobile · 390px</option>
+              </select>
               <RendererModeMenu
                 rendererMode={rendererMode}
                 gpuMetrics={gpuMetrics}
@@ -735,41 +746,47 @@ export function MainCanvasWindow({
               />
             </div>
             <div class="canvas-window-tools">
-              <AlignmentTools
-                selectedCount={selectedNodeIds.length}
-                onAlign={onAlign}
-                onDistribute={onDistribute}
-              />
-              {onTogglePageRigMode && (
-                <button
-                  type="button"
-                  class={`page-rig-mode-btn${pageRigModeActive ? ' is-active' : ''}`}
-                  data-testid="main-canvas-rig-mode-btn"
-                  aria-pressed={pageRigModeActive}
-                  title={
-                    pageRigModeActive
-                      ? 'Exit Page Rig Mode and return to Design Tools'
-                      : 'Enter Page Rig Mode (Animation & Bone Tools for this Page)'
-                  }
-                  onClick={onTogglePageRigMode}
-                >
-                  <StudioIcon name="bone" />
-                  <span>{pageRigModeActive ? 'Rig Mode' : 'Rig'}</span>
-                </button>
+              {selectedNodeIds.length > 1 && (
+                <div class="main-canvas-alignment-full">
+                  <AlignmentTools
+                    selectedCount={selectedNodeIds.length}
+                    onAlign={onAlign}
+                    onDistribute={onDistribute}
+                  />
+                </div>
               )}
-              {hasAnimatedComponents && onToggleComponentAnimPlaying && (
-                <button
-                  type="button"
-                  class={`canvas-anim-toggle-btn${componentAnimPlaying ? ' is-playing' : ''}`}
-                  data-testid="canvas-component-anim-toggle"
-                  title={componentAnimPlaying ? 'Pause animated components on page' : 'Play animated components on page'}
-                  aria-label={componentAnimPlaying ? 'Pause animated components on page' : 'Play animated components on page'}
-                  aria-pressed={componentAnimPlaying}
-                  onClick={onToggleComponentAnimPlaying}
-                >
-                  <StudioIcon name={componentAnimPlaying ? 'pause' : 'play'} />
-                </button>
-              )}
+              <div class="main-canvas-full-actions">
+                {onTogglePageRigMode && (
+                  <button
+                    type="button"
+                    class={`page-rig-mode-btn${pageRigModeActive ? ' is-active' : ''}`}
+                    data-testid="main-canvas-rig-mode-btn"
+                    aria-pressed={pageRigModeActive}
+                    title={
+                      pageRigModeActive
+                        ? 'Exit Page Rig Mode and return to Design Tools'
+                        : 'Enter Page Rig Mode (Animation & Bone Tools for this Page)'
+                    }
+                    onClick={onTogglePageRigMode}
+                  >
+                    <StudioIcon name="bone" />
+                    <span>{pageRigModeActive ? 'Rig Mode' : 'Rig'}</span>
+                  </button>
+                )}
+                {hasAnimatedComponents && onToggleComponentAnimPlaying && (
+                  <button
+                    type="button"
+                    class={`canvas-anim-toggle-btn${componentAnimPlaying ? ' is-playing' : ''}`}
+                    data-testid="canvas-component-anim-toggle"
+                    title={componentAnimPlaying ? 'Pause animated components on page' : 'Play animated components on page'}
+                    aria-label={componentAnimPlaying ? 'Pause animated components on page' : 'Play animated components on page'}
+                    aria-pressed={componentAnimPlaying}
+                    onClick={onToggleComponentAnimPlaying}
+                  >
+                    <StudioIcon name={componentAnimPlaying ? 'pause' : 'play'} />
+                  </button>
+                )}
+              </div>
               {onChangeBackground && (
                 <CanvasBackgroundControl
                   background={document.background}
@@ -777,7 +794,7 @@ export function MainCanvasWindow({
                   scope="main"
                 />
               )}
-              <div class="workspace-tools">
+              <div class="workspace-tools main-canvas-view-tools">
                 <button class="history-button" title="Undo" disabled={!canUndo} onClick={onUndo}>
                   <StudioIcon name="undo" />
                 </button>
@@ -800,6 +817,93 @@ export function MainCanvasWindow({
                   <StudioIcon name="plus" />
                 </button>
               </div>
+              {selectedNodeIds.length > 1 && (
+                <details class="main-canvas-compact-menu main-canvas-alignment-menu" data-testid="main-canvas-alignment-menu">
+                  <summary>Align</summary>
+                  <div class="main-canvas-menu-popover">
+                    <AlignmentTools
+                      selectedCount={selectedNodeIds.length}
+                      onAlign={onAlign}
+                      onDistribute={onDistribute}
+                    />
+                  </div>
+                </details>
+              )}
+              {(onTogglePageRigMode || (hasAnimatedComponents && onToggleComponentAnimPlaying)) && (
+                <details class="main-canvas-compact-menu main-canvas-extra-menu" data-testid="main-canvas-extra-menu">
+                  <summary>More</summary>
+                  <div class="main-canvas-menu-popover">
+                    {onTogglePageRigMode && (
+                      <button
+                        type="button"
+                        class="main-canvas-menu-action"
+                        aria-pressed={pageRigModeActive}
+                        onClick={(event) => {
+                          event.currentTarget.closest('details')?.removeAttribute('open');
+                          onTogglePageRigMode();
+                        }}
+                      >
+                        <StudioIcon name="bone" />
+                        <span>{pageRigModeActive ? 'Exit Rig Mode' : 'Enter Rig Mode'}</span>
+                      </button>
+                    )}
+                    {hasAnimatedComponents && onToggleComponentAnimPlaying && (
+                      <button
+                        type="button"
+                        class="main-canvas-menu-action"
+                        aria-pressed={componentAnimPlaying}
+                        onClick={(event) => {
+                          event.currentTarget.closest('details')?.removeAttribute('open');
+                          onToggleComponentAnimPlaying();
+                        }}
+                      >
+                        <StudioIcon name={componentAnimPlaying ? 'pause' : 'play'} />
+                        <span>{componentAnimPlaying ? 'Pause page animations' : 'Play page animations'}</span>
+                      </button>
+                    )}
+                  </div>
+                </details>
+              )}
+              <details class="main-canvas-compact-menu main-canvas-view-menu" data-testid="main-canvas-view-menu">
+                <summary>View</summary>
+                <div class="main-canvas-menu-popover">
+                  <button type="button" class="main-canvas-menu-action" disabled={!canUndo} onClick={(event) => {
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                    onUndo();
+                  }}>
+                    <StudioIcon name="undo" />
+                    <span>Undo</span>
+                  </button>
+                  <button type="button" class="main-canvas-menu-action" disabled={!canRedo} onClick={(event) => {
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                    onRedo();
+                  }}>
+                    <StudioIcon name="redo" />
+                    <span>Redo</span>
+                  </button>
+                  <div class="main-canvas-menu-divider" />
+                  <div class="main-canvas-menu-zoom-row">
+                    <button type="button" class="main-canvas-menu-action" onClick={() => onZoomChange((value) => stepCanvasZoom(value, 'out'))}>
+                      <StudioIcon name="minus" />
+                      <span>Zoom out</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="main-canvas-menu-zoom-value"
+                      title="Reset zoom and center canvas"
+                      onClick={() => {
+                        onResetView ? onResetView() : onZoomChange(1);
+                      }}
+                    >
+                      {Math.round(zoom * 100)}%
+                    </button>
+                    <button type="button" class="main-canvas-menu-action" onClick={() => onZoomChange((value) => stepCanvasZoom(value, 'in'))}>
+                      <StudioIcon name="plus" />
+                      <span>Zoom in</span>
+                    </button>
+                  </div>
+                </div>
+              </details>
               <div class="workspace-window-controls" aria-label="Canvas window controls">
                 <button type="button" class="window-control window-control-minimize" title="Minimize canvas" aria-label="Minimize canvas" onClick={onMinimize} />
                 <button
