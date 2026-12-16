@@ -64,6 +64,12 @@ describe('Path Skinning browser codegen contract', () => {
     const js = emitPathSkinningRuntimeLines('  ', 'js').join('\n');
     const ts = emitPathSkinningRuntimeLines('', 'ts').join('\n');
     expect(js).toContain('function applyCompiledRigPathSkinning');
+    expect(js).toContain('var skinNodeElementCache = Object.create(null);');
+    expect(js).toContain('if (cached && cached.isConnected && cached.getAttribute("data-folio-id") === nodeId) return cached;');
+    expect(js).toContain('if (cached) delete skinNodeElementCache[nodeId];');
+    expect(js).toContain('skinNodeElementCache[nodeId] = nodes[i];');
+    expect(js.match(/wrapper\.querySelectorAll\("\[data-folio-path-skin-main\]"\)/g)).toHaveLength(1);
+    expect(js).toContain('skinGetNodeWorldMatrix(binding, wrapper, skinTargets[0])');
     expect(js).toContain('function skinParsePathD');
     expect(js).toContain('var sourcePoints = sourceD ? skinParsePathD(sourceD, binding) : binding.points;');
     expect(js).toContain('var points = [];');
