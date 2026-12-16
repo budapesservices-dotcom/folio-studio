@@ -79,7 +79,8 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('pageRect.width/page.offsetWidth');
     expect(runtime).toContain('pageRect.height/page.offsetHeight');
     expect(runtime).toContain('(rectOrigin-pageRectOrigin)/axisScale');
-    expect(runtime).toContain('d.offset+pageRectOrigin/axisScale');
+    expect(runtime).toContain('d.offset+pageRectOrigin');
+    expect(runtime).not.toContain('d.offset+pageRectOrigin/axisScale');
     expect(runtime).toContain('(isHorizontal?rect.width:rect.height)/axisScale');
     expect(runtime).toContain('travel=(railRect.width-rect.width)/axisScale');
     expect(runtime).toContain('distance:releaseDistance');
