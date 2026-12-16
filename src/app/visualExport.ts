@@ -44,7 +44,7 @@ import {
   evaluateComponentInstanceWithRigsAtTime,
 } from '../engines/animation/evaluator';
 import { resolveComponentClipsPlaybackPolicy } from '../engines/animation/clipResolver';
-import { buildNodeSvgSmilAnimationsForClips } from '../engines/animation/svgExport';
+import { buildNodeSvgSmilAnimationsForClips, buildSvgBonePathSmilByNode, type SvgBonePathSmilResult } from '../engines/animation/svgExport';
 
 type PrimitiveNode = Exclude<DesignNode, ComponentInstanceNode>;
 
@@ -331,6 +331,7 @@ function serializePrimitiveNode(
   embedAnimations = false,
   activeClips: readonly AnimationClip[] = [],
   allNodes?: readonly DesignNode[],
+  bonePathSmil?: SvgBonePathSmilResult | null,
 ): string {
   if (node.type === 'group') return '';
   const transformAttr = formatRotationTransform(node);
@@ -345,7 +346,7 @@ function serializePrimitiveNode(
     : null;
 
   let inner = '';
-  if (smil?.morphSmil && (node.type === 'frame' || node.type === 'rect' || node.type === 'ellipse' || node.type === 'path')) {
+  if (smil?.morphSmil && !bonePathSmil && (node.type === 'frame' || node.type === 'rect' || node.type === 'ellipse' || node.type === 'path')) {
     const fills = smil.overridesStaticFill ? [] : getVisibleFillPaints(node);
     const fillRule = node.type === 'path' ? (node.style.fillRule ?? 'nonzero') : 'nonzero';
     const linecap = node.type === 'path' ? (node.style.strokeLinecap ?? 'round') : 'round';
@@ -484,7 +485,8 @@ function serializePrimitiveNode(
       inner = `${backdrop}${fillEllipses}${strokeEllipse}`;
     }
   } else if (node.type === 'path') {
-    const pathD = serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+    const pathD = bonePathSmil?.initialD ?? serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+    const bonePathAnimation = bonePathSmil?.animateMarkup ?? '';
     const fills = getVisibleFillPaints(node);
     const fillRule = node.style.fillRule ?? 'nonzero';
     const linecap = node.style.strokeLinecap ?? 'round';
@@ -501,13 +503,13 @@ function serializePrimitiveNode(
             ? serializePaintFillAttr(fills[0], node.id, 0, prefix)
             : ' fill="none"';
       const stroke = mask ? (node.style.stroke === 'none' ? 'none' : maskFill) : node.style.stroke;
-      inner = `<g transform="translate(${node.x} ${node.y})"><path d="${escapeXml(pathD)}"${fillAttr} fill-rule="${fillRule}" stroke="${escapeXml(stroke)}" stroke-width="${node.style.strokeWidth}" stroke-linecap="${linecap}" stroke-linejoin="${linejoin}"${dashAttr} />${arrows}</g>`;
+      inner = `<g transform="translate(${node.x} ${node.y})"><path d="${escapeXml(pathD)}"${fillAttr} fill-rule="${fillRule}" stroke="${escapeXml(stroke)}" stroke-width="${node.style.strokeWidth}" stroke-linecap="${linecap}" stroke-linejoin="${linejoin}"${dashAttr}>${bonePathAnimation}</path>${arrows}</g>`;
     } else {
       const fillPaths = fills
-        .map((paint, idx) => `<path d="${escapeXml(pathD)}"${serializePaintFillAttr(paint, node.id, idx, prefix)} fill-rule="${fillRule}" stroke="none" />`)
+        .map((paint, idx) => `<path d="${escapeXml(pathD)}"${serializePaintFillAttr(paint, node.id, idx, prefix)} fill-rule="${fillRule}" stroke="none">${bonePathAnimation}</path>`)
         .join('');
       const strokePath = node.style.strokeWidth > 0 && node.style.stroke !== 'none'
-        ? `<path d="${escapeXml(pathD)}" fill="none" stroke="${escapeXml(node.style.stroke)}" stroke-width="${node.style.strokeWidth}" stroke-linecap="${linecap}" stroke-linejoin="${linejoin}"${dashAttr} />`
+        ? `<path d="${escapeXml(pathD)}" fill="none" stroke="${escapeXml(node.style.stroke)}" stroke-width="${node.style.strokeWidth}" stroke-linecap="${linecap}" stroke-linejoin="${linejoin}"${dashAttr}>${bonePathAnimation}</path>`
         : '';
       inner = `<g transform="translate(${node.x} ${node.y})">${fillPaths}${strokePath}${arrows}</g>`;
     }
@@ -571,7 +573,7 @@ function serializePrimitiveNode(
     }
   }
 
-  if (smil && !smil.morphSmil && smil.shapeSmilMarkup) {
+  if (smil && (!smil.morphSmil || bonePathSmil) && smil.shapeSmilMarkup) {
     inner = injectSvgSmilInsideElement(inner, smil.shapeSmilMarkup);
   }
   const wrappedInner = cssFilterStyleAttr ? `<g${cssFilterStyleAttr}>${inner}</g>` : inner;
@@ -778,7 +780,11 @@ function serializeNodesBlock(
   maskOriginX = 0,
   maskOriginY = 0,
   renderOnlyNodeIds?: ReadonlySet<string>,
+  motionDocument?: FolioDocument,
 ): string {
+  const bonePathSmilByNode = embedAnimations && !mask && !rasterizeSafe && motionDocument && activeClips.length > 0
+    ? buildSvgBonePathSmilByNode(motionDocument, activeClips)
+    : null;
   const nodeById = new Map(canvasNodes.map((node) => [node.id, node]));
   const clipMaskMap = buildLayerClipMaskMap(canvasNodes, nodeById);
   const frameClipMap = buildFrameClipAncestorMap(canvasNodes, nodeById);
@@ -887,6 +893,7 @@ function serializeNodesBlock(
           embedAnimations,
           activeClips,
           canvasNodes,
+          bonePathSmilByNode?.get(node.id),
         );
       }
 
@@ -976,6 +983,7 @@ export function serializeDocumentToSvgString(
     vbX,
     vbY,
     options.renderOnlyNodeIds,
+    { ...doc, nodes: canvasNodes },
   );
 
   return [

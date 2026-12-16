@@ -122,10 +122,12 @@ export {
 export {
   buildNodeSvgSmilAnimations,
   buildNodeSvgSmilAnimationsForClips,
+  buildSvgBonePathSmilByNode,
   buildSvgPathMorphSmil,
   documentHasAnyAnimations,
   getEffectivePageAnimationDurationMs,
   type NodeSvgAnimationBundle,
+  type SvgBonePathSmilResult,
   type SvgMorphTrackSmilResult,
 } from './svgExport';
 

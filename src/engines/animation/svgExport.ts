@@ -19,6 +19,7 @@
  *     and `multi-point` easing curves
  */
 
+import { serializePathPointsToSvgD } from '../../core/document/vector';
 import type {
   AnimatableProperty,
   AnimationClip,
@@ -45,6 +46,7 @@ import { easingToCubicBezier, evaluateEasing, isMultiPointEasing } from './easin
 import {
   applyAnimatedPosesToDocument,
   evaluateClipAtTime,
+  evaluateDocumentWithRigsAtTime,
   evaluateTrackAtTime,
   sortKeyframes,
 } from './evaluator';
@@ -755,6 +757,109 @@ function seriesHasVariation(values: readonly string[]): boolean {
     if (values[i] !== first) return true;
   }
   return false;
+}
+
+export interface SvgBonePathSmilResult {
+  /** Geometry at the first sampled time, used as the static SVG fallback. */
+  readonly initialD: string;
+  /** Native SMIL geometry animation emitted inside the target `<path>`. */
+  readonly animateMarkup: string;
+}
+
+/**
+ * Builds native SVG SMIL geometry tracks for PathNodes deformed by one active
+ * Bone Rig clip. Every sample comes from the canonical document evaluator, so
+ * SVG does not reimplement FK, inverse-bind matrices, blending, or skinning.
+ *
+ * This first parity slice intentionally handles one active clip per SVG scope.
+ * Multi-clip rig composition and scoped Component Instance rigs remain on the
+ * raster/HTML/React export paths until their independent timing can be represented
+ * without changing SMIL semantics.
+ */
+export function buildSvgBonePathSmilByNode(
+  document: FolioDocument,
+  clips: readonly (AnimationClip | null | undefined)[] | AnimationClip | null | undefined,
+): ReadonlyMap<string, SvgBonePathSmilResult> {
+  const output = new Map<string, SvgBonePathSmilResult>();
+  if (!clips || !document.rigs?.length) return output;
+
+  const clipList = Array.isArray(clips)
+    ? clips.filter((clip): clip is AnimationClip => Boolean(clip))
+    : [clips as AnimationClip];
+  if (clipList.length !== 1) return output;
+
+  const clip = clipList[0];
+  if (!clip || clip.scrollTrigger?.enabled || !clip.boneTracks?.length) return output;
+
+  const boundRigIds = new Set<string>();
+  const targetNodeIds = new Set<string>();
+  for (const rig of document.rigs) {
+    const bindings = rig.pathSkinBindings ?? [];
+    if (bindings.length === 0) continue;
+    const hasAnimatedBone = clip.boneTracks.some(
+      (track) => track.rigId === rig.id && track.keyframes.length > 0,
+    );
+    if (!hasAnimatedBone) continue;
+    boundRigIds.add(rig.id);
+    for (const binding of bindings) targetNodeIds.add(binding.targetNodeId);
+  }
+  if (boundRigIds.size === 0 || targetNodeIds.size === 0) return output;
+
+  const targetPaths = document.nodes.filter(
+    (node): node is Extract<DesignNode, { type: 'path' }> =>
+      node.type === 'path' && targetNodeIds.has(node.id),
+  );
+  if (targetPaths.length === 0) return output;
+
+  const relevantTimes = clip.boneTracks
+    .filter((track) => boundRigIds.has(track.rigId))
+    .flatMap((track) => track.keyframes.map((keyframe) => keyframe.timeMs));
+  const durationMs = Math.max(100, clip.durationMs);
+  const timestamps = buildSampledTimestamps(durationMs, relevantTimes, 30);
+  const valuesByNodeId = new Map<string, string[]>(
+    targetPaths.map((node) => [node.id, []]),
+  );
+
+  for (const timeMs of timestamps) {
+    const evaluatedDocument = evaluateDocumentWithRigsAtTime(
+      document,
+      [clip],
+      timeMs,
+      {},
+      { exactTime: true },
+    ).document;
+    const evaluatedById = new Map(evaluatedDocument.nodes.map((node) => [node.id, node]));
+    for (const sourceNode of targetPaths) {
+      const evaluatedNode = evaluatedById.get(sourceNode.id);
+      if (!evaluatedNode || evaluatedNode.type !== 'path') {
+        return new Map();
+      }
+      valuesByNodeId.get(sourceNode.id)!.push(
+        serializePathPointsToSvgD(
+          evaluatedNode.points,
+          evaluatedNode.closed,
+          evaluatedNode.subpaths,
+        ),
+      );
+    }
+  }
+
+  const keyTimes = timestamps.map((timeMs) => fmtKeyTime(timeMs / durationMs)).join(';');
+  for (const node of targetPaths) {
+    const values = valuesByNodeId.get(node.id) ?? [];
+    if (values.length !== timestamps.length || values.some((value) => !value)) continue;
+    if (!seriesHasVariation(values)) continue;
+    const series: SmilSeries = {
+      values: values.join(';'),
+      keyTimes,
+      calcMode: 'linear',
+    };
+    output.set(node.id, {
+      initialD: values[0],
+      animateMarkup: buildSmilAttrTag('animate', 'attributeName="d"', series, clip),
+    });
+  }
+  return output;
 }
 
 export interface NodeSvgAnimationBundle {

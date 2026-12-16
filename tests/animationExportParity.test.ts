@@ -7,13 +7,16 @@ import {
 import { evaluateEasing } from '../src/engines/animation/easing';
 import {
   buildNodeSvgSmilAnimations,
+  buildSvgBonePathSmilByNode,
   buildSvgPathMorphSmil,
 } from '../src/engines/animation/svgExport';
+import { recordRigPoseSnapshotInClip } from '../src/engines/animation';
+import { createPathSkinningBenchmarkScene } from '../scripts/pathSkinningBenchmark';
 import {
   buildLivePreviewMorphScript,
   compilePageAnimationsCss,
 } from '../src/engines/animation/codegen';
-import { exportMotionAnimation } from '../src/engines/animation/videoExport';
+import { BONE_ANIMATION_EXPORT_CAPABILITIES, exportMotionAnimation } from '../src/engines/animation/videoExport';
 import { serializeDocumentToSvgString } from '../src/app/visualExport';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
 import { compileFolioProject } from '../src/engines/codegen';
@@ -662,6 +665,58 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
     const evalNode = evalDoc.nodes.find((n) => n.id === morphNode.id)!;
     expect(evalNode.type).toBe('path');
     expect(evalNode.x).toBeGreaterThan(200);
+  });
+
+  it('SVG export bakes a Page Bone Rig Path Skinning clip into native SMIL geometry', () => {
+    const scene = createPathSkinningBenchmarkScene(1, 16, 'SVG Bone Rig Path Skinning');
+    const rig = scene.document.rigs?.[0];
+    const targetPath = scene.document.nodes.find((node) => node.type === 'path');
+    if (!rig || !targetPath || targetPath.type !== 'path') {
+      throw new Error('Bone Rig SVG fixture did not produce its bound PathNode.');
+    }
+
+    let clip = createAnimationClip({
+      id: 'svg-bone-path-skin-clip',
+      name: 'SVG Bone Path Skin',
+      pageId: 'svg-bone-path-page',
+      durationMs: 1000,
+      loop: true,
+      autoplay: true,
+    });
+    clip = recordRigPoseSnapshotInClip(clip, rig, 0, {
+      [rig.id]: {
+        [scene.rootBoneId]: { rotationDeg: 0 },
+        [scene.childBoneId]: { rotationDeg: 0 },
+      },
+    });
+    clip = recordRigPoseSnapshotInClip(
+      clip,
+      rig,
+      1000,
+      {
+        [rig.id]: {
+          [scene.rootBoneId]: { rotationDeg: 18 },
+          [scene.childBoneId]: { rotationDeg: 70, stretch: 1.08 },
+        },
+      },
+      { easing: 'linear' },
+    );
+
+    const bonePathSmil = buildSvgBonePathSmilByNode(scene.document, [clip]);
+    expect(bonePathSmil.has(targetPath.id)).toBe(true);
+    expect(bonePathSmil.get(targetPath.id)?.animateMarkup).toContain('attributeName="d"');
+
+    const svg = serializeDocumentToSvgString(scene.document, [], {
+      embedAnimations: true,
+      activeClip: clip,
+    });
+    expect(svg).toContain('<animate attributeName="d"');
+    expect(svg).toContain('repeatCount="indefinite"');
+    expect(svg).toContain('keyTimes="');
+    const svgBoneCapability = BONE_ANIMATION_EXPORT_CAPABILITIES.find((entry) => entry.target === 'animated-svg');
+    expect(svgBoneCapability?.support).toBe('partial');
+    expect(svgBoneCapability?.notes).toContain('Component Instance');
+    expect(buildSvgBonePathSmilByNode(scene.document, [clip, clip])).toEqual(new Map());
   });
 
   it('SVG export preserves animated solid fill on gradient-filled path nodes', () => {
