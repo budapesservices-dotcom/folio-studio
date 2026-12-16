@@ -4,6 +4,7 @@ import {
   shouldShowGlobalToolRail,
 } from '../src/app/workspace/workspaceWindowVisibility';
 import {
+  COMPONENT_CANVAS_WINDOW_MIN_WIDTH,
   WINDOW_CHROME,
   WINDOW_LAYERING,
   bringWindowToFront,
@@ -178,9 +179,21 @@ describe('Default workspace layouts', () => {
       'node-logic',
     ]);
     expect(layouts['main-canvas'].size.width).toBe(860);
-    expect(layouts['component-canvas'].size.width).toBe(680);
+    expect(layouts['component-canvas'].size.width).toBe(920);
+    expect(layouts['component-canvas'].size.width).toBeGreaterThanOrEqual(COMPONENT_CANVAS_WINDOW_MIN_WIDTH);
     expect(layouts['node-logic'].size.width).toBe(720);
     for (const layout of Object.values(layouts)) expectInsideViewport(layout, DESKTOP);
+  });
+
+  it('recovers a legacy narrow Component Canvas to the toolbar-safe minimum without leaving it off-screen', () => {
+    const recovered = recoverWindowLayout(
+      { position: { x: 900, y: 112 }, size: { width: 620, height: 500 } },
+      DESKTOP,
+      COMPONENT_CANVAS_WINDOW_MIN_WIDTH,
+    );
+    expect(recovered.size.width).toBe(COMPONENT_CANVAS_WINDOW_MIN_WIDTH);
+    expect(recovered.position.x + recovered.size.width).toBeLessThanOrEqual(DESKTOP.width);
+    expectInsideViewport(recovered, DESKTOP);
   });
 
   it('adapts each default layout to a small viewport without leaving the usable area', () => {
