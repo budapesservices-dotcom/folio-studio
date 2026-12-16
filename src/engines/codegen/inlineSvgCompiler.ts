@@ -88,6 +88,7 @@ export function buildInlineSvgMarkup(
     ? ` stroke-dasharray="${escapeAttr(node.style.strokeDasharray)}"`
     : '';
   const morphAttr = isMorphTarget ? ' data-folio-morph-path="true"' : '';
+  const morphGeometryAttr = isMorphTarget ? ' data-folio-morph-geometry="true"' : '';
   const svgStyle = asBackgroundOverlay
     ? 'position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none'
     : 'display:block;width:100%;height:100%';
@@ -194,7 +195,7 @@ export function buildInlineSvgMarkup(
       // Media-only fills live in clipped image/video groups. Keep a separate invisible
       // path as the source geometry for State Machine Morph and its clipPath cross-fades.
       svgLines.push(
-        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" data-folio-morph-geometry="true" d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-main="true"${morphGeometryAttr} d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
       );
     }
     if (useTrimContours) {
@@ -216,7 +217,7 @@ export function buildInlineSvgMarkup(
       // Keep an invisible geometry carrier for stroke-only Morph targets. Trim strokes
       // are separate contour overlays and are intentionally excluded by the Morph runtime.
       svgLines.push(
-        `${indent}  <path${morphAttr} data-folio-path-skin-main="true" data-folio-morph-geometry="true" d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
+        `${indent}  <path${morphAttr} data-folio-path-skin-main="true"${morphGeometryAttr} d="${escapeAttr(d)}" fill="none" stroke="none"${fillRule} />`,
       );
     }
     emitTrimContourStrokes();
