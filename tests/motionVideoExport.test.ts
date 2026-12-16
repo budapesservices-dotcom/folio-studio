@@ -336,7 +336,7 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
     expect(resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'png-sequence')).toBeNull();
 
     const svgWarning = resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'svg');
-    expect(svgWarning?.support).toBe('unsupported');
+    expect(svgWarning?.support).toBe('partial');
     expect(svgWarning?.scope.pageClipIds).toEqual([boneOnlyClip.id, selectedBoneClip.id]);
 
     const cssWarning = resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'css');
