@@ -178,6 +178,29 @@ describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => 
       );
       expect([...evaluationSamples, ...renderSamples, ...totalSamples]
         .every((value) => Number.isFinite(value) && value > 0)).toBe(true);
+
+      const serializer = await browser.evaluate(
+        'window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.benchmarkSerializer()',
+      );
+      console.log(
+        '[PathSerializationAB] paths=48 anchors=24576 samples=12' +
+        ' transientAvgMs=' + serializer.transientAvgMs.toFixed(3) +
+        ' transientP95Ms=' + serializer.transientP95Ms.toFixed(3) +
+        ' reusableAvgMs=' + serializer.reusableAvgMs.toFixed(3) +
+        ' reusableP95Ms=' + serializer.reusableP95Ms.toFixed(3) +
+        ' checksum=' + serializer.transientChecksum +
+        ' outputLength=' + serializer.transientOutputLength,
+      );
+      expect(serializer.transientChecksum).toBe(serializer.reusableChecksum);
+      expect(serializer.transientOutputLength).toBe(serializer.reusableOutputLength);
+      expect(serializer.firstOutputMatches).toBe(true);
+      expect(serializer.lastOutputMatches).toBe(true);
+      expect([
+        serializer.transientAvgMs,
+        serializer.transientP95Ms,
+        serializer.reusableAvgMs,
+        serializer.reusableP95Ms,
+      ].every((value) => Number.isFinite(value) && value > 0)).toBe(true);
     },
     45_000,
   );

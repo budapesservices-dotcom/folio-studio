@@ -3,6 +3,12 @@ import type { PathNode } from '../../src/core/document/types';
 import { createDefaultDesignTokens } from '../../src/core/document/tokens';
 import { Canvas } from '../../src/engines/canvas/Canvas';
 import { createFrameNode } from '../../src/core/document/factory';
+import {
+  createPathPointsSvgSerializationScratch,
+  serializePathPointsToSvgD,
+  serializePathPointsToSvgDWithScratch,
+  type PathPointsSvgSerializationScratch,
+} from '../../src/core/document/vector';
 import { evaluateDocumentWithRigsAtTime } from '../../src/engines/animation';
 import {
   createPathSkinningBenchmarkPoseInput,
@@ -33,6 +39,16 @@ declare global {
     __FOLIO_PATH_SKINNING_CANVAS_SCALE__?: {
       getSnapshot: () => CanvasScaleSnapshot;
       setPose: (frame: number) => CanvasScaleSnapshot;
+      benchmarkSerializer: () => {
+        readonly transientAvgMs: number;
+        readonly transientP95Ms: number;
+        readonly reusableAvgMs: number;
+        readonly reusableP95Ms: number;
+        readonly transientChecksum: number;
+        readonly reusableChecksum: number;
+        readonly transientOutputLength: number;
+        readonly reusableOutputLength: number;
+      };
     };
   }
 }
@@ -60,6 +76,8 @@ const rootElement = document.getElementById('canvas-root');
 if (!rootElement) throw new Error('Canvas scale fixture root was not found.');
 const root: HTMLElement = rootElement;
 let latestSnapshot: CanvasScaleSnapshot | null = null;
+let latestPathNodes: PathNode[] = [];
+const serializerScratchByNodeId = new Map<string, PathPointsSvgSerializationScratch>();
 
 function evaluateAndRender(frame: number): CanvasScaleSnapshot {
   const started = performance.now();
@@ -136,6 +154,9 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
   }
 
   const bbox = firstPath.getBBox();
+  latestPathNodes = result.document.nodes.filter(
+    (node): node is PathNode => node.type === 'path' && node.id.startsWith('skin-path-'),
+  );
   latestSnapshot = {
     pathCount: pathNodeCount,
     renderedPathCount: allPaths.length,
@@ -159,10 +180,105 @@ function evaluateAndRender(frame: number): CanvasScaleSnapshot {
 
 evaluateAndRender(0);
 
+
+function benchmarkPathSerializer() {
+  if (latestPathNodes.length !== PATH_COUNT) {
+    throw new Error('Path serializer benchmark requires all skinned PathNodes.');
+  }
+
+  for (const node of latestPathNodes) {
+    if (!serializerScratchByNodeId.has(node.id)) {
+      serializerScratchByNodeId.set(node.id, createPathPointsSvgSerializationScratch());
+    }
+  }
+
+  const run = (reuseScratch: boolean) => {
+    const started = performance.now();
+    let checksum = 0;
+    let outputLength = 0;
+    let firstOutput = '';
+    let lastOutput = '';
+    for (let index = 0; index < latestPathNodes.length; index += 1) {
+      const node = latestPathNodes[index];
+      const d = reuseScratch
+        ? serializePathPointsToSvgDWithScratch(
+            node.points,
+            node.closed,
+            node.subpaths,
+            serializerScratchByNodeId.get(node.id)!,
+          )
+        : serializePathPointsToSvgD(node.points, node.closed, node.subpaths);
+      if (index === 0) firstOutput = d;
+      if (index === latestPathNodes.length - 1) lastOutput = d;
+      outputLength += d.length;
+      for (let charIndex = 0; charIndex < d.length; charIndex += 97) {
+        checksum = (Math.imul(checksum, 31) + d.charCodeAt(charIndex)) >>> 0;
+      }
+    }
+    return {
+      elapsedMs: performance.now() - started,
+      checksum,
+      outputLength,
+      firstOutput,
+      lastOutput,
+    };
+  };
+
+  for (let warmup = 0; warmup < 3; warmup += 1) {
+    run(false);
+    run(true);
+  }
+
+  const transientSamples: number[] = [];
+  const reusableSamples: number[] = [];
+  let transientResult = run(false);
+  let reusableResult = run(true);
+  for (let sample = 0; sample < 12; sample += 1) {
+    const reverseOrder = sample % 2 === 1;
+    const first = run(reverseOrder);
+    const second = run(!reverseOrder);
+    if (reverseOrder) {
+      reusableSamples.push(first.elapsedMs);
+      transientSamples.push(second.elapsedMs);
+      reusableResult = first;
+      transientResult = second;
+    } else {
+      transientSamples.push(first.elapsedMs);
+      reusableSamples.push(second.elapsedMs);
+      transientResult = first;
+      reusableResult = second;
+    }
+  }
+
+  const summarize = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return {
+      average: values.reduce((sum, value) => sum + value, 0) / values.length,
+      p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
+    };
+  };
+  const transient = summarize(transientSamples);
+  const reusable = summarize(reusableSamples);
+
+  return {
+    transientAvgMs: Number(transient.average.toFixed(3)),
+    transientP95Ms: Number(transient.p95.toFixed(3)),
+    reusableAvgMs: Number(reusable.average.toFixed(3)),
+    reusableP95Ms: Number(reusable.p95.toFixed(3)),
+    transientChecksum: transientResult.checksum,
+    reusableChecksum: reusableResult.checksum,
+    transientOutputLength: transientResult.outputLength,
+    reusableOutputLength: reusableResult.outputLength,
+    firstOutputMatches: transientResult.firstOutput === reusableResult.firstOutput,
+    lastOutputMatches: transientResult.lastOutput === reusableResult.lastOutput,
+  };
+}
+
 window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__ = {
   getSnapshot: () => {
     if (!latestSnapshot) throw new Error('Canvas scale fixture has not rendered.');
     return latestSnapshot;
   },
   setPose: (frame) => evaluateAndRender(frame),
+  benchmarkSerializer: benchmarkPathSerializer,
 };
