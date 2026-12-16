@@ -138,8 +138,10 @@ describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => 
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
 
+      // Collect enough in-browser samples to reduce noise from a single
+      // unusually busy frame on shared CI runners.
       const samples = [];
-      for (let frame = 14; frame < 22; frame += 1) {
+      for (let frame = 14; frame < 44; frame += 1) {
         const sample = await browser.evaluate(
           'window.__FOLIO_PATH_SKINNING_CANVAS_SCALE__.setPose(' + frame + ')',
         );
@@ -147,10 +149,12 @@ describe('Bone Rig Path Skinning — production Canvas scale (Chromium)', () => 
       }
       const sorted = [...samples].sort((a, b) => a - b);
       const average = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+      const median = sorted[Math.floor(sorted.length / 2)];
       const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
       console.log(
         '[PathSkinningCanvasScale] paths=48 anchors=24576 samples=' +
         samples.length + ' avgEvaluateAndRenderMs=' + average.toFixed(3) +
+        ' p50EvaluateAndRenderMs=' + median.toFixed(3) +
         ' p95EvaluateAndRenderMs=' + p95.toFixed(3),
       );
       expect(samples.every((value) => Number.isFinite(value) && value > 0)).toBe(true);
