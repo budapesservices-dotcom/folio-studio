@@ -722,12 +722,26 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
             detail: { clipId: 'skin-path-morph', progress: 0.5, timeMs: 500 },
           }));
           const morphSource = path ? path.__folioPathSkinSourceD || '' : '';
+          // Model the two live path geometries produced by Morph cross-fade. The
+          // skin runtime must deform each SVG node independently using its own D.
+          const fadeClone = path ? path.cloneNode(false) : null;
+          if (fadeClone) {
+            fadeClone.removeAttribute('data-folio-morph-path');
+            fadeClone.setAttribute('data-folio-morph-fade', 'true');
+            fadeClone.__folioPathSkinSourceD = morphSource.replace(/110/g, '104').replace(/100/g, '94');
+            path.__folioSmMorphFade = { clone: fadeClone, originalOpacity: '' };
+            path.parentNode.insertBefore(fadeClone, path.nextSibling);
+          }
+          const fadeSource = fadeClone ? fadeClone.__folioPathSkinSourceD : '';
           window.__FOLIO_BONE_RIG__.setTime(500);
           const after = path ? path.getAttribute('d') : '';
+          const fadeAfter = fadeClone ? fadeClone.getAttribute('d') : '';
           return {
             before,
             morphSource,
             after,
+            fadeSource,
+            fadeAfter,
             activeScopeCount: window.__FOLIO_BONE_RIG__.getActiveScopeCount(),
             hasCompiledSkin: Boolean(document.querySelector('[data-folio-path-skin-main]')),
           };
@@ -739,6 +753,9 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         expect(result.morphSource).not.toBe('');
         expect(result.morphSource).not.toBe(result.before);
         expect(result.after).not.toBe(result.morphSource);
+        expect(result.fadeSource).not.toBe('');
+        expect(result.fadeAfter).not.toBe(result.fadeSource);
+        expect(result.fadeAfter).not.toBe(result.after);
         expect(result.after).not.toContain('110 100');
         expect(browser.consoleErrors ?? []).toEqual([]);
         expect(browser.pageErrors ?? []).toEqual([]);
