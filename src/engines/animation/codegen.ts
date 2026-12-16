@@ -2310,7 +2310,7 @@ export function buildLivePreviewScrollScript(
     '      if(Object.prototype.hasOwnProperty.call(pinStates,id)&&state&&state.el===node&&state.scope==="section"&&state.el.style.position==="fixed")return true;',
     '    }',
     '    return false;',
-    '  }';
+    '  }',
     '  function refreshGeometryMutationObserver(){',
     '    if(typeof window.MutationObserver!=="function")return;',
     '    if(!geometryMutationObserver)geometryMutationObserver=new window.MutationObserver(function(records){',
