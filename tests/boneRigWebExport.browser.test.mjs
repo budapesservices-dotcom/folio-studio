@@ -289,6 +289,126 @@ function buildStandalonePathSkinHtml() {
   return buildLivePreviewHtml(project, { pageId: page.id });
 }
 
+function buildLayeredPathSkinHtml() {
+  const baseProject = createInitialProject('Browser Layered Path Skin');
+  const page = getActivePage(baseProject);
+  const path = {
+    id: 'layered-skin-body',
+    type: 'path',
+    name: 'Layered Skinned Body',
+    parentId: null,
+    x: 0,
+    y: 0,
+    width: 120,
+    height: 120,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    points: [
+      { id: 'layered-left-top', x: 50, y: 40, pointType: 'corner' },
+      { id: 'layered-right-top', x: 110, y: 40, pointType: 'corner' },
+      { id: 'layered-right-bottom', x: 110, y: 100, pointType: 'corner' },
+      { id: 'layered-left-bottom', x: 50, y: 100, pointType: 'corner' },
+    ],
+    closed: true,
+    style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 2 },
+  };
+  const built = createRigFromDrag({ x: 50, y: 40 }, { x: 110, y: 40 }, { name: 'Layered Skin Rig' });
+  const child = addBoneToHierarchy(built.rig, built.rootBoneId, 'child', {
+    name: 'Layered Tip',
+    length: 60,
+    now: '2026-12-16T00:00:00.000Z',
+  });
+  const authored = bindPathPointsToRig(
+    child.rig,
+    path,
+    path.points.map((point) => ({
+      pointId: point.id,
+      influences: point.id === 'layered-right-top'
+        ? [
+            { boneId: built.rootBoneId, weight: 0.25 },
+            { boneId: child.boneId, weight: 0.75 },
+          ]
+        : point.id === 'layered-right-bottom'
+          ? [{ boneId: child.boneId, weight: 1 }]
+          : [{ boneId: built.rootBoneId, weight: 1 }],
+    })),
+    { bindingId: 'layered-body-binding', now: '2026-12-16T00:00:00.000Z' },
+  );
+  if (!authored.ok) throw new Error(authored.reason ?? 'Could not author layered path skin.');
+
+  let lowClip = createAnimationClip({
+    pageId: page.id,
+    name: 'Low Priority Bone Pose',
+    durationMs: 1000,
+    loop: true,
+    autoplay: false,
+  });
+  lowClip = recordRigPoseSnapshotInClip(lowClip, authored.rig, 0, {});
+  lowClip = recordRigPoseSnapshotInClip(
+    lowClip,
+    authored.rig,
+    500,
+    { [authored.rig.id]: { [built.rootBoneId]: { rotationDeg: 90 } } },
+    { easing: 'linear' },
+  );
+
+  let highClip = createAnimationClip({
+    pageId: page.id,
+    name: 'High Priority Bone Pose',
+    durationMs: 1000,
+    loop: true,
+    autoplay: false,
+  });
+  highClip = recordRigPoseSnapshotInClip(highClip, authored.rig, 0, {});
+  highClip = recordRigPoseSnapshotInClip(
+    highClip,
+    authored.rig,
+    500,
+    { [authored.rig.id]: { [child.boneId]: { rotationDeg: -45 } } },
+    { easing: 'linear' },
+  );
+
+  const now = '2026-12-16T00:00:00.000Z';
+  const makeMachine = (id, name, clipId, priority, blendMode) => ({
+    id,
+    schemaVersion: 1,
+    pageId: page.id,
+    name,
+    enabled: true,
+    defaultStateId: id + '-state',
+    exitBehavior: 'hold-last-pose',
+    layer: { weight: 0.5, priority, blendMode },
+    parameters: [],
+    states: [{
+      id: id + '-state',
+      name,
+      clipId,
+      playbackMode: 'loop',
+      speed: 1,
+    }],
+    transitions: [],
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const project = {
+    ...baseProject,
+    animations: [lowClip, highClip],
+    stateMachines: [
+      makeMachine('sm-layer-low', 'Low Priority', lowClip.id, 0, 'override'),
+      makeMachine('sm-layer-high', 'High Priority', highClip.id, 10, 'additive'),
+    ],
+    pages: baseProject.pages.map((entry) =>
+      entry.id === page.id
+        ? { ...entry, document: { ...entry.document, nodes: [path], rigs: [authored.rig] } }
+        : entry,
+    ),
+  };
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
 function buildComponentSmPreFkHtml() {
   const baseProject = createInitialProject('Browser Component SM Pre-FK');
   const page = getActivePage(baseProject);
@@ -450,6 +570,7 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
     fixtureServer = await startHtmlFixtureServer({
       '/standalone-rig.html': buildStandaloneBoneRigHtml(),
       '/standalone-path-skin.html': buildStandalonePathSkinHtml(),
+      '/layered-path-skin.html': buildLayeredPathSkinHtml(),
       '/component-sm-prefk.html': buildComponentSmPreFkHtml(),
     });
     viteServer = await startViteApp();
@@ -575,6 +696,57 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         expect(result.before).not.toBe('');
         expect(result.after).not.toBe(result.before);
         expect(result.after).not.toContain('110 100');
+        expect(browser.consoleErrors ?? []).toEqual([]);
+        expect(browser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await browser?.close();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    'composes multiple page State Machine bone layers before one Path Skin pass in Chromium',
+    async () => {
+      let browser;
+      try {
+        const url = `${fixtureServer.baseUrl}/layered-path-skin.html`;
+        browser = await launchChromiumSession(url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-layered-path-skin-',
+          matchUrlPrefix: fixtureServer.baseUrl,
+          waitForComplete: true,
+          commandTimeoutMs: 20000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+
+        await waitForApp(
+          browser,
+          `Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2`,
+          'two page State Machine layers mounted',
+        );
+
+        const result = await browser.evaluate(`(() => {
+          const wrapper = document.querySelector('[data-folio-id="layered-skin-body"]');
+          const path = wrapper && wrapper.querySelector('[data-folio-path-skin-main]');
+          const before = path ? path.getAttribute('d') : '';
+          window.__FOLIO_SM__.step(250);
+          const after = path ? path.getAttribute('d') : '';
+          const snapshots = window.__FOLIO_SM__.getSnapshots();
+          return {
+            snapshotCount: snapshots.length,
+            hasStandaloneRig: Boolean(window.__FOLIO_BONE_RIG__),
+            before,
+            after,
+            hasPathMarker: Boolean(path),
+          };
+        })()`);
+
+        expect(result.snapshotCount).toBe(2);
+        expect(result.hasStandaloneRig).toBe(false);
+        expect(result.hasPathMarker).toBe(true);
+        expect(result.before).not.toBe('');
+        expect(result.after).not.toBe(result.before);
         expect(browser.consoleErrors ?? []).toEqual([]);
         expect(browser.pageErrors ?? []).toEqual([]);
       } finally {
