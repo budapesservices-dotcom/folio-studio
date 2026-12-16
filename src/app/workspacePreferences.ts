@@ -1,4 +1,5 @@
 import {
+  COMPONENT_CANVAS_WINDOW_MIN_WIDTH,
   getDefaultWindowLayouts,
   recoverWindowLayout,
   type WindowViewport,
@@ -301,6 +302,7 @@ function normalizeWindowGeometry(
       size: { width: geometry.width, height: geometry.height },
     },
     viewport,
+    workspace === "component-canvas" ? COMPONENT_CANVAS_WINDOW_MIN_WIDTH : 280,
   ));
   if (
     recovered.x !== geometry.x ||
