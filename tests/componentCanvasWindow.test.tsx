@@ -189,6 +189,27 @@ describe('ComponentCanvasWindow null/empty document handling & Inspector Quick-a
     expect(saveMasterBtn?.props.disabled).toBe(true);
   });
 
+  it('exposes a compact Design/Animation selector and keeps action groups independently targetable', () => {
+    const onOpenAnimationWorkspace = vi.fn();
+    const tree = ComponentCanvasWindow(makeComponentCanvasProps({ onOpenAnimationWorkspace }));
+
+    const compactSelector = findVNodes(tree, (v) => v.props.class === 'component-surface-switch-select')[0];
+    expect(compactSelector).toBeTruthy();
+    expect(compactSelector?.props.value).toBe('design');
+
+    (compactSelector?.props.onChange as (event: { currentTarget: { value: string } }) => void)({
+      currentTarget: { value: 'animation' },
+    });
+    expect(onOpenAnimationWorkspace).toHaveBeenCalledTimes(1);
+
+    expect(findVNodes(tree, (v) => v.props.class === 'workspace-tools component-canvas-history-tools'))
+      .toHaveLength(1);
+    expect(findVNodes(tree, (v) => v.props.class === 'workspace-tools component-canvas-zoom-tools'))
+      .toHaveLength(1);
+    expect(findVNodes(tree, (v) => v.props.class === 'canvas-window-tools component-canvas-window-tools'))
+      .toHaveLength(1);
+  });
+
   it('mounts Inspector Quick-add Rectangle when editing an empty Master Component and invokes onQuickAdd("rect")', () => {
     const onQuickAdd = vi.fn();
     const emptyMaster: ComponentDefinition = {
