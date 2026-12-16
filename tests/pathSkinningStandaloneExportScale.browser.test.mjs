@@ -163,13 +163,14 @@ describe('Bone Rig Path Skinning — standalone browser export performance (Chro
           pageRectReadCount += 1;
           return originalGetBoundingClientRect();
         };
-        const memoryBefore = performance.memory?.usedJSHeapSize ?? null;
+
 
         for (let i = 0; i < ${WARMUP_SAMPLES}; i++) {
           runtime.setTime(420 + i * 11);
         }
         const warmPath = paths[0]?.getAttribute('d') || '';
         pageRectReadCount = 0;
+        const memoryBefore = performance.memory?.usedJSHeapSize ?? null;
 
         for (let i = 0; i < ${MEASURED_SAMPLES}; i++) {
           const started = performance.now();

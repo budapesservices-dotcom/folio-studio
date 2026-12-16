@@ -75,6 +75,12 @@ describe('Path Skinning browser codegen contract', () => {
     expect(js).toContain('var pageMetricsCache = new WeakMap();');
     expect(js).toContain('skinGetNodeWorldMatrix(binding, wrapper, skinTargets[0], pageMetricsCache)');
     expect(js).toContain('var skinRigBoneDeltaScratch = new WeakMap();');
+    expect(js).toContain('var skinBindingScratch = new WeakMap();');
+    expect(js).toContain('function skinGetPathSkinScratch(binding) {');
+    expect(js).toContain('Object.assign(point, source);');
+    expect(js).toContain('var points = bindingScratch.points;');
+    expect(js).toContain('var contourPoints = bindingScratch.contourPointBuffers[ci];');
+    expect(js).toContain('skinOutput.path = targetPath; skinOutput.d = contourDs.join(" "); outputCount++;');
     expect(js).toContain('function skinGetRigBoneDeltaScratch(rig) {');
     expect(js).toContain('scratch.ready.fill(0, 0, boneCount);');
     expect(js).toContain('var boneDeltaScratch = skinGetRigBoneDeltaScratch(rig);');
