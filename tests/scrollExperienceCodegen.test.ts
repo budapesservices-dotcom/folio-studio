@@ -122,6 +122,10 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('scroll-section');
     expect(runtime).toContain('folio-kf-scroll-reveal-');
     expect(runtime).toContain('window.addEventListener("scroll"');
+    expect(runtime).toContain('new window.ResizeObserver');
+    expect(runtime).toContain('new window.MutationObserver');
+    expect(runtime).toContain('document.fonts.ready');
+    expect(runtime).toContain('orientationchange');
     expect(runtime).not.toContain('eval(');
   });
 
