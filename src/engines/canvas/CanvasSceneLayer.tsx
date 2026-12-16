@@ -351,8 +351,14 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
               : liveEraserPreview?.mode === 'object' && isEraserTarget
                 ? 'object'
                 : 'none';
-          const maskIds = clipMaskMap.get(node.id) ?? EMPTY_STRING_ARRAY;
-          const frameIds = frameClipMap.get(node.id) ?? EMPTY_STRING_ARRAY;
+          const resolvedMaskIds = clipMaskMap.get(node.id);
+          const maskIds = resolvedMaskIds && resolvedMaskIds.length > 0
+            ? resolvedMaskIds
+            : EMPTY_STRING_ARRAY;
+          const resolvedFrameIds = frameClipMap.get(node.id);
+          const frameIds = resolvedFrameIds && resolvedFrameIds.length > 0
+            ? resolvedFrameIds
+            : EMPTY_STRING_ARRAY;
           const ancestorTransforms = node.parentId
             ? getAncestorGroupSvgTransforms(node, nodeById, nodeOverrides, '')
             : EMPTY_STRING_ARRAY;
