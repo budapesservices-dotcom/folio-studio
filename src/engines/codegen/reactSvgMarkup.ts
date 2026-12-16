@@ -69,7 +69,7 @@ export function buildInlineJsxSvgLines(
       ? `id={${options.containerClipIdExpr}}`
       : `id=${escapeTsString(options.containerClipId ?? '')}`;
     svgLines.push(
-      `${indent}  <defs><clipPath ${clipIdAttr} clipPathUnits="userSpaceOnUse"><path d=${escapeTsString(d)}${clipRuleProp} /></clipPath></defs>`,
+      `${indent}  <defs><clipPath ${clipIdAttr} clipPathUnits="userSpaceOnUse"><path data-folio-path-skin-main="true" d=${escapeTsString(d)}${clipRuleProp} /></clipPath></defs>`,
     );
   }
 
@@ -79,6 +79,7 @@ export function buildInlineJsxSvgLines(
       : `fill=${escapeTsString(baseFill)}`;
     if (baseFill !== 'none' || effectiveDynamicFill) {
       const fillAttrs = [
+        'data-folio-path-skin-main="true"',
         `d=${escapeTsString(d)}`,
         fillAttr,
         'stroke="none"',
@@ -95,6 +96,7 @@ export function buildInlineJsxSvgLines(
       // Keep the canonical shape geometry addressable when a trimmed path is stroke-only.
       // The visible stroke remains on the separate per-contour paths below.
       const geometryAttrs = [
+        'data-folio-path-skin-main="true"',
         `d=${escapeTsString(d)}`,
         'fill="none"',
         'stroke="none"',
@@ -122,6 +124,7 @@ export function buildInlineJsxSvgLines(
         const contourD = serializePathPointsToSvgD(contour.points, contour.closed);
         const sAttrs: string[] = [
           ...(options?.isMorphTarget ? ['data-folio-morph-path="true"'] : []),
+          `data-folio-path-skin-contour="${cIdx}"`,
           `data-folio-trim-contour="${cIdx}"`,
           `d=${escapeTsString(contourD)}`,
           'fill="none"',
@@ -145,7 +148,8 @@ export function buildInlineJsxSvgLines(
     }
   } else {
     const pathAttrs: string[] = [
-      `d=${escapeTsString(d)}`,
+      'data-folio-path-skin-main="true"',
+        `d=${escapeTsString(d)}`,
       effectiveDynamicFill
         ? `fill={${effectiveDynamicFill} ?? ${escapeTsString(baseFill)}}`
         : `fill=${escapeTsString(baseFill)}`,
