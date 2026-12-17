@@ -1693,7 +1693,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (!clip || (!clip.tracks.length && !(clip.motionPaths && clip.motionPaths.length) && !(clip.morphTracks && clip.morphTracks.length))) return out;`,
     `${indent}  ${v} dur = clip.durationMs || 1;`,
     `${indent}  if (clip.scrollDriven) { ${v} scrollTime = scrollDrivenClipTimes[clip.scrollEventId || clip.id]; timeMs = typeof scrollTime === "number" && Number.isFinite(scrollTime) ? scrollTime : 0; loop = false; }`,
-    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));
+    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));`,
     `${indent}  for (${l} i = 0; i < clip.tracks.length; i++) {`,
     `${indent}    ${v} tr = clip.tracks[i];`,
     `${indent}    ${v} val = evalTrack(tr, sampleT);`,
@@ -1737,7 +1737,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  ${v} clip = machine.clips[clipId];`,
     `${indent}  if (!clip || !clip.boneTracks || !clip.boneTracks.length) return out;`,
     `${indent}  ${v} dur = clip.durationMs || 1;`,
-    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));`,
+    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));`,`,
     `${indent}  return sampleBoneTracksIntoMap(clip.boneTracks, sampleT, out);`,
     `${indent}}`,
     `${indent}function stateDuration(state${anyT}, machine${anyT})${numT} {`,
