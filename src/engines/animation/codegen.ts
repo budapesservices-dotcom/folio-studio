@@ -2051,8 +2051,8 @@ export function buildLivePreviewMorphScript(
  */
 export function buildReactScrollHookSource(): string {
   const script = buildLivePreviewScrollRuntime('[]');
-  const opening = '(function(){\\n';
-  const closing = '\\n})();';
+  const opening = '(function(){\n';
+  const closing = '\n})();';
   if (!script.startsWith(opening) || !script.endsWith(closing)) {
     throw new Error('Unexpected Live Preview scroll runtime wrapper.');
   }
@@ -2060,7 +2060,7 @@ export function buildReactScrollHookSource(): string {
   let body = script.slice(opening.length, -closing.length);
   const replacements: Array<[string, string]> = [
     ['  var CLIPS=[];', '  var CLIPS=clips;'],
-    ['  var scheduled=false;', '  var scheduled=false;\\n  var disposed=false;'],
+    ['  var scheduled=false;', '  var scheduled=false;\n  var disposed=false;'],
     [
       '  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(applyScrollProgress);}',
       '  function schedule(){if(disposed||scheduled)return;scheduled=true;requestAnimationFrame(function(){if(disposed){scheduled=false;return;}applyScrollProgress();});}',
@@ -2070,7 +2070,7 @@ export function buildReactScrollHookSource(): string {
       '    if(disposed||measureScheduled)return;',
     ],
     [
-      '      measureScheduled=false;',
+      '      measureScheduled=false;\n      if(disposed)return;',
       '      measureScheduled=false;\\n      if(disposed)return;',
     ],
     [
@@ -2113,12 +2113,12 @@ export function buildReactScrollHookSource(): string {
     '  useEffect(() => {',
     '    if (!Array.isArray(clips) || clips.length === 0) return;',
     '    return (function(){',
-    ...body.split('\\n').map((line) => `      ${line}`),
+    ...body.split('\n').map((line) => `      ${line}`),
     '    })();',
     '  }, [clips]);',
     '}',
     '',
-  ].join('\\n');
+  ].join('\n');
 }
 
 
