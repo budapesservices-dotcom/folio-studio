@@ -193,8 +193,8 @@ export const NODE_RUNTIME_PARITY_MATRIX: readonly NodeRuntimeParityEntry[] = [
   { type: 'action.overlay-toast', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Open/close modal/drawer + safe zero-innerHTML toast notifications' },
   { type: 'action.system-form', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Theme switch, clipboard, focus/blur/reset form, web storage (with sandbox in-memory fallback)' },
   // Flow & Timing (3)
-  { type: 'flow.delay', headless: 'simulated', livePreview: 'full', reactCodegen: 'simulated', notes: 'Timed delay (real setTimeout in Live Preview; deterministic synchronous execution in Headless & React TSX)' },
-  { type: 'flow.loop-timer', headless: 'simulated', livePreview: 'full', reactCodegen: 'simulated', notes: 'For-each list iteration full across all 3; interval timer real in Live Preview and single-tick simulated in Headless & React TSX' },
+  { type: 'flow.delay', headless: 'simulated', livePreview: 'full', reactCodegen: 'full', notes: 'Native setTimeout/resume in Live Preview and React TSX, with pending timeout cleanup on unmount; Headless dispatch remains deterministic and synchronous' },
+  { type: 'flow.loop-timer', headless: 'simulated', livePreview: 'full', reactCodegen: 'full', notes: 'For-each iteration across all runtimes; native interval start/tick/stop and unmount cleanup in Live Preview and React TSX; Headless interval remains deterministic simulation' },
   { type: 'flow.control', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Sequence, parallel, debounce/throttle fan-out' },
   // Network & Backend (3)
   { type: 'network.http', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Live HTTP via /api/logic/http-proxy in Headless async (dispatchNodeEventAsync), Live Preview, and React TSX; deterministic offline simulation when executionMode is simulated (zero embedded secrets)' },

@@ -1410,14 +1410,14 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     expect(reactHarness.getText(fx.statusTextId)).toBe('Doubled=10');
   });
 
-  it('honestly reports flow.delay and flow.loop-timer as simulated in React TSX parity matrix and executes for-each + delay consistently across all 3 runtimes', () => {
+  it('reports React timer codegen as full while preserving deterministic Headless simulation and 3-runtime for-each parity', () => {
     const byType = new Map(NODE_RUNTIME_PARITY_MATRIX.map((entry) => [entry.type, entry]));
     expect(byType.get('flow.delay')?.headless).toBe('simulated');
     expect(byType.get('flow.delay')?.livePreview).toBe('full');
-    expect(byType.get('flow.delay')?.reactCodegen).toBe('simulated');
+    expect(byType.get('flow.delay')?.reactCodegen).toBe('full');
     expect(byType.get('flow.loop-timer')?.headless).toBe('simulated');
     expect(byType.get('flow.loop-timer')?.livePreview).toBe('full');
-    expect(byType.get('flow.loop-timer')?.reactCodegen).toBe('simulated');
+    expect(byType.get('flow.loop-timer')?.reactCodegen).toBe('full');
 
     const fx = createParityFixture();
     const listVar = createLogicVariable({ id: 'v-list', name: 'tags', valueType: 'list', initialValue: ['A', 'B', 'C'] });
@@ -1471,6 +1471,155 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
     const reactHarness = createReactTsxHarness(project, fx.pageId);
     reactHarness.click(fx.triggerBtnId);
     expect(reactHarness.getText(fx.statusTextId)).toBe('Loop=3');
+  });
+
+
+  it('executes non-zero flow.delay asynchronously in React TSX and resumes the downstream action', async () => {
+    const fx = createParityFixture();
+    const onClick = createLogicNode({
+      id: 'ev-react-delay-async',
+      type: 'event.on-click',
+      data: { targetNodeId: fx.triggerBtnId },
+    });
+    const delay = createLogicNode({
+      id: 'fl-react-delay-async',
+      type: 'flow.delay',
+      data: { duration: 50, unit: 'ms' },
+    });
+    const completionText = createLogicNode({
+      id: 'lg-react-delay-complete',
+      type: 'logic.text',
+      data: { mode: 'template', template: 'ASYNC_DELAY_COMPLETE' },
+    });
+    const setStatus = createLogicNode({
+      id: 'act-react-delay-complete',
+      type: 'action.set-layer',
+      data: { targetMode: 'override', targetNodeId: fx.statusTextId, property: 'text' },
+    });
+    const graph = createLogicGraph({
+      id: 'graph-react-delay-async',
+      name: 'React Async Delay',
+      scope: 'page',
+      targetId: fx.pageId,
+      nodes: [onClick, delay, completionText, setStatus],
+      connections: [
+        createLogicConnection({ id: 'react-delay-1', sourceNodeId: onClick.id, sourcePortId: 'exec', targetNodeId: delay.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'react-delay-2', sourceNodeId: delay.id, sourcePortId: 'next', targetNodeId: setStatus.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'react-delay-3', sourceNodeId: completionText.id, sourcePortId: 'text', targetNodeId: setStatus.id, targetPortId: 'value' }),
+      ],
+    });
+    const project: FolioProject = { ...fx.project, logicGraphs: [graph] };
+    const harness = createReactTsxHarness(project, fx.pageId);
+    try {
+      harness.click(fx.triggerBtnId);
+      expect(harness.getText(fx.statusTextId)).not.toContain('ASYNC_DELAY_COMPLETE');
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      harness.rerender();
+      expect(harness.getText(fx.statusTextId)).toBe('ASYNC_DELAY_COMPLETE');
+    } finally {
+      harness.unmount();
+    }
+  });
+
+  it('runs real React flow.loop-timer intervals, stops them by timer ID, and clears active timers on unmount', async () => {
+    const fx = createParityFixture();
+    const countVar = createLogicVariable({
+      id: 'var-react-interval-ticks',
+      name: 'timerTicks',
+      valueType: 'number',
+      initialValue: 0,
+    });
+    const onStart = createLogicNode({
+      id: 'ev-react-interval-start',
+      type: 'event.on-click',
+      data: { targetNodeId: fx.triggerBtnId },
+    });
+    const onStop = createLogicNode({
+      id: 'ev-react-interval-stop',
+      type: 'event.on-click',
+      data: { targetNodeId: fx.cardBId },
+    });
+    const timerStart = createLogicNode({
+      id: 'fl-react-interval-start',
+      type: 'flow.loop-timer',
+      data: { mode: 'interval', timerId: 'react-shared-interval', intervalMs: 50 },
+    });
+    const timerStop = createLogicNode({
+      id: 'fl-react-interval-stop',
+      type: 'flow.loop-timer',
+      data: { mode: 'interval-stop', timerId: 'react-shared-interval' },
+    });
+    const increment = createLogicNode({
+      id: 'st-react-interval-increment',
+      type: 'state.update',
+      data: { variableId: countVar.id, operation: 'increment', step: 1 },
+    });
+    const tickText = createLogicNode({
+      id: 'lg-react-interval-tick-text',
+      type: 'logic.text',
+      data: { mode: 'template', template: 'TimerTicks={{timerTicks}}' },
+    });
+    const setTickText = createLogicNode({
+      id: 'act-react-interval-tick',
+      type: 'action.set-layer',
+      data: { targetMode: 'override', targetNodeId: fx.statusTextId, property: 'text' },
+    });
+    const stoppedText = createLogicNode({
+      id: 'lg-react-interval-stopped-text',
+      type: 'logic.text',
+      data: { mode: 'template', template: 'INTERVAL_STOPPED' },
+    });
+    const setStoppedText = createLogicNode({
+      id: 'act-react-interval-stopped',
+      type: 'action.set-layer',
+      data: { targetMode: 'override', targetNodeId: fx.statusTextId, property: 'text' },
+    });
+    const graph = createLogicGraph({
+      id: 'graph-react-interval-runtime',
+      name: 'React Interval Runtime',
+      scope: 'page',
+      targetId: fx.pageId,
+      variables: [countVar],
+      nodes: [onStart, onStop, timerStart, timerStop, increment, tickText, setTickText, stoppedText, setStoppedText],
+      connections: [
+        createLogicConnection({ id: 'react-interval-1', sourceNodeId: onStart.id, sourcePortId: 'exec', targetNodeId: timerStart.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'react-interval-2', sourceNodeId: timerStart.id, sourcePortId: 'tick', targetNodeId: increment.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'react-interval-3', sourceNodeId: increment.id, sourcePortId: 'next', targetNodeId: setTickText.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'react-interval-4', sourceNodeId: tickText.id, sourcePortId: 'text', targetNodeId: setTickText.id, targetPortId: 'value' }),
+        createLogicConnection({ id: 'react-interval-5', sourceNodeId: onStop.id, sourcePortId: 'exec', targetNodeId: timerStop.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'react-interval-6', sourceNodeId: timerStop.id, sourcePortId: 'done', targetNodeId: setStoppedText.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'react-interval-7', sourceNodeId: stoppedText.id, sourcePortId: 'text', targetNodeId: setStoppedText.id, targetPortId: 'value' }),
+      ],
+    });
+    const project: FolioProject = { ...fx.project, logicGraphs: [graph] };
+    const harness = createReactTsxHarness(project, fx.pageId);
+    try {
+      harness.click(fx.triggerBtnId);
+      expect(harness.getText(fx.statusTextId)).toBe('TimerTicks=1');
+      await new Promise((resolve) => setTimeout(resolve, 130));
+      harness.rerender();
+      const runningCount = Number(/TimerTicks=(\\d+)/.exec(harness.getText(fx.statusTextId))?.[1] ?? 0);
+      expect(runningCount).toBeGreaterThan(1);
+
+      harness.click(fx.cardBId);
+      expect(harness.getText(fx.statusTextId)).toBe('INTERVAL_STOPPED');
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      harness.rerender();
+      expect(harness.getText(fx.statusTextId)).toBe('INTERVAL_STOPPED');
+
+      harness.click(fx.triggerBtnId);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      harness.rerender();
+      const beforeUnmount = harness.getText(fx.statusTextId);
+      expect(beforeUnmount).toMatch(/^TimerTicks=\\d+$/);
+      harness.unmount();
+
+      await new Promise((resolve) => setTimeout(resolve, 130));
+      harness.rerender();
+      expect(harness.getText(fx.statusTextId)).toBe(beforeUnmount);
+    } finally {
+      harness.unmount();
+    }
   });
 
   it('proves 3-runtime behavioral execution parity for Input, Drag, Click-Outside, Key-Press modifiers (no stale closure), Context/External sources, wired increment step, and safe image action', () => {
