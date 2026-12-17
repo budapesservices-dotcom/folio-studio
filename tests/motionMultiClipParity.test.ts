@@ -821,13 +821,24 @@ describe('FOLIO Motion Phase 1 Closeout — Multi-Clip Consistency & Cross-Runti
       'Scrollable Story Component',
       { id: 'component-scrollable-story' },
     )!;
-    const clip = createAnimationClip({
-      id: 'clip-nested-scroll',
-      name: 'Nested scroller animation',
-      pageId: 'component-master',
-      durationMs: 1000,
-      loop: false,
-      autoplay: true,
+    const clip: AnimationClip = {
+      ...createAnimationClip({
+        id: 'clip-nested-scroll',
+        name: 'Nested scroller animation',
+        pageId: 'component-master',
+        durationMs: 1000,
+        loop: false,
+        autoplay: true,
+        tracks: [{
+          id: 'track-nested-scroll',
+          targetNodeId: target.id,
+          property: 'x',
+          keyframes: [
+            { id: 'key-nested-scroll-0', timeMs: 0, value: 120, easing: 'linear' },
+            { id: 'key-nested-scroll-1', timeMs: 1000, value: 0, easing: 'linear' },
+          ],
+        }],
+      }),
       scrollTrigger: {
         enabled: true,
         axis: 'vertical',
@@ -836,16 +847,7 @@ describe('FOLIO Motion Phase 1 Closeout — Multi-Clip Consistency & Cross-Runti
         start: { triggerEdge: 'start', viewportEdge: 'end' },
         end: { triggerEdge: 'end', viewportEdge: 'start' },
       },
-      tracks: [{
-        id: 'track-nested-scroll',
-        targetNodeId: target.id,
-        property: 'x',
-        keyframes: [
-          { id: 'key-nested-scroll-0', timeMs: 0, value: 120, easing: 'linear' },
-          { id: 'key-nested-scroll-1', timeMs: 1000, value: 0, easing: 'linear' },
-        ],
-      }],
-    });
+    };
     const component: ComponentDefinition = { ...built, animations: [clip] };
     const base = createInitialProject('Nested scroller instance isolation');
     const page = base.pages[0];
