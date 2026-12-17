@@ -1,5 +1,6 @@
 import { getProjectDesignTokens } from '../../core/document/tokens';
 import { resolveComponentInstanceNodes } from '../../core/document/components';
+import { buildScopedComponentClipId } from './clipResolver';
 import {
   STATE_MACHINE_ANY_STATE_ID,
   STATE_MACHINE_EXIT_STATE_ID,
@@ -120,6 +121,9 @@ export interface CompiledStateMachineClip {
   readonly id: string;
   readonly durationMs: number;
   readonly loop: boolean;
+  /** Scroll clips are sampled from their owning Motion scroll event, never from RAF time. */
+  readonly scrollDriven?: boolean;
+  readonly scrollEventId?: string;
   readonly tracks: readonly CompiledStateMachineTrack[];
   readonly motionPaths?: readonly CompiledStateMachineMotionPath[];
   readonly morphTracks?: readonly CompiledMorphTrack[];
@@ -385,11 +389,12 @@ function compileSingleMachinePayload(args: {
   instanceId: string | null;
   instanceName: string | null;
   clips: readonly AnimationClip[];
+  scrollEventIdForClip?: (clip: AnimationClip) => string;
   rigs?: readonly RigDefinition[];
   nodesById: ReadonlyMap<string, DesignNode>;
   rewriteNodeId?: (nodeId: string) => string;
 }): CompiledStateMachinePayload | null {
-  const { machine, scopeKey, scopeKind, instanceId, instanceName, clips, rigs, nodesById, rewriteNodeId } = args;
+  const { machine, scopeKey, scopeKind, instanceId, instanceName, clips, scrollEventIdForClip, rigs, nodesById, rewriteNodeId } = args;
   if (machine.enabled === false || machine.states.length === 0) return null;
 
   const validDefaultStateId = machine.states.some((s) => s.id === machine.defaultStateId)
@@ -680,10 +685,17 @@ function compileSingleMachinePayload(args: {
         if (compiledBt) compiledBoneTracks.push(compiledBt);
       }
     }
+    const scrollDriven = Boolean(clip.scrollTrigger?.enabled);
     compiledClips[clip.id] = {
       id: clip.id,
       durationMs: Math.max(1, clip.durationMs),
-      loop: Boolean(clip.loop),
+      loop: scrollDriven ? false : Boolean(clip.loop),
+      ...(scrollDriven
+        ? {
+            scrollDriven: true,
+            scrollEventId: scrollEventIdForClip?.(clip) ?? clip.id,
+          }
+        : {}),
       tracks: compiledTracks,
       ...(compiledMotionPaths.length > 0 ? { motionPaths: compiledMotionPaths } : {}),
       ...(compiledMorphTracks.length > 0 ? { morphTracks: compiledMorphTracks } : {}),
@@ -817,6 +829,7 @@ export function compilePageStateMachinesPayload(
       instanceId: null,
       instanceName: null,
       clips: pageClips,
+      scrollEventIdForClip: (clip) => clip.id,
       rigs: page.document.rigs,
       nodesById: pageNodesById,
     });
@@ -851,6 +864,7 @@ export function compilePageStateMachinesPayload(
           instanceId: scopedInstanceId,
           instanceName: node.name || master.name,
           clips: master.animations ?? [],
+          scrollEventIdForClip: (clip) => buildScopedComponentClipId(scopedInstanceId, clip.id),
           rigs: master.document.rigs,
           nodesById: childNodesById,
           rewriteNodeId: (childId) => `${scopedInstanceId}__${childId}`,
@@ -1678,7 +1692,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  ${v} clip = machine.clips[clipId];`,
     `${indent}  if (!clip || (!clip.tracks.length && !(clip.motionPaths && clip.motionPaths.length) && !(clip.morphTracks && clip.morphTracks.length))) return out;`,
     `${indent}  ${v} dur = clip.durationMs || 1;`,
-    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));`,
+    `${indent}  if (clip.scrollDriven) { ${v} scrollTime = scrollDrivenClipTimes[clip.scrollEventId || clip.id]; timeMs = typeof scrollTime === "number" && Number.isFinite(scrollTime) ? scrollTime : 0; loop = false; }`,
+    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));
     `${indent}  for (${l} i = 0; i < clip.tracks.length; i++) {`,
     `${indent}    ${v} tr = clip.tracks[i];`,
     `${indent}    ${v} val = evalTrack(tr, sampleT);`,
@@ -1738,6 +1753,21 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    if (clip) maxDuration = Math.max(maxDuration, clip.durationMs || 1);`,
     `${indent}  }`,
     `${indent}  return maxDuration;`,
+    `${indent}}`,
+    `${indent}function getStateScrollClockTime(state${anyT}, machine${anyT})${anyT} {`,
+    `${indent}  if (!state) return null;`,
+    `${indent}  ${v} clipIds = [];`,
+    `${indent}  if (state.clipId) clipIds.push(state.clipId);`,
+    `${indent}  ${v} entries = state.blend1D ? state.blend1D.entries : (state.blend2D ? state.blend2D.entries : []);`,
+    `${indent}  for (${l} i = 0; i < entries.length; i++) clipIds.push(entries[i].clipId);`,
+    `${indent}  for (${l} ci = 0; ci < clipIds.length; ci++) {`,
+    `${indent}    ${v} clip = machine.clips[clipIds[ci]];`,
+    `${indent}    if (!clip || !clip.scrollDriven) continue;`,
+    `${indent}    ${v} eventId = clip.scrollEventId || clip.id;`,
+    `${indent}    ${v} rawTime = scrollDrivenClipTimes[eventId];`,
+    `${indent}    return typeof rawTime === "number" && Number.isFinite(rawTime) ? Math.max(0, Math.min(clip.durationMs, rawTime)) : 0;`,
+    `${indent}  }`,
+    `${indent}  return null;`,
     `${indent}}`,
     `${indent}function resolveStateMachineLoop(state${anyT}, machine${anyT})${boolT} {`,
     `${indent}  if (!state) return false;`,
@@ -2201,8 +2231,10 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    ${v} tr = inst.activeTransition;`,
     `${indent}    ${v} fromSt = inst.statesById[tr.fromStateId];`,
     `${indent}    ${v} toSt = inst.statesById[tr.toStateId];`,
-    `${indent}    tr.fromTimeMs += safeDt * (fromSt ? fromSt.speed : 1);`,
-    `${indent}    tr.toTimeMs += safeDt * (toSt ? toSt.speed : 1);`,
+    `${indent}    ${v} fromScrollTime = getStateScrollClockTime(fromSt, m);`,
+    `${indent}    ${v} toScrollTime = getStateScrollClockTime(toSt, m);`,
+    `${indent}    if (fromScrollTime !== null) tr.fromTimeMs = fromScrollTime; else tr.fromTimeMs += safeDt * (fromSt ? fromSt.speed : 1);`,
+    `${indent}    if (toScrollTime !== null) tr.toTimeMs = toScrollTime; else tr.toTimeMs += safeDt * (toSt ? toSt.speed : 1);`,
     `${indent}    tr.elapsedMs += safeDt;`,
     `${indent}    ${l} interruptTr${anyT} = null;`,
     `${indent}    if (tr.interruptionPolicy !== "none") {`,
@@ -2253,7 +2285,9 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    }`,
     `${indent}  } else {`,
     `${indent}    ${v} curSt = inst.statesById[inst.activeStateId];`,
-    `${indent}    inst.activeStateTimeMs += safeDt * (curSt ? curSt.speed : 1);`,
+    `${indent}    ${v} activeScrollTime = getStateScrollClockTime(curSt, m);`,
+    `${indent}    if (activeScrollTime !== null) inst.activeStateTimeMs = activeScrollTime;`,
+    `${indent}    else inst.activeStateTimeMs += safeDt * (curSt ? curSt.speed : 1);`,
     `${indent}    for (${l} hop = 0; hop < MAX_TRANSITIONS_TICK; hop++) {`,
     `${indent}      ${v} matched = pickMatchingTransition(inst, inst.activeStateId, inst.activeStateTimeMs, firedSet, true);`,
     `${indent}      if (!matched) break;`,
@@ -2878,6 +2912,7 @@ export function buildLivePreviewStateMachineScript(
     '(function () {',
     `  var MACHINES = ${safeJson};`,
     `  var DOC_SIG = ${JSON.stringify(docSignature)};`,
+    '  var scrollDrivenClipTimes = Object.create(null);',
     '  if (!Array.isArray(MACHINES) || !MACHINES.length) return;',
     ...emitStateMachineRuntimeCoreLines('  ', 'js'),
     '  var instances = MACHINES.map(createMachineInstance);',
@@ -2941,6 +2976,22 @@ export function buildLivePreviewStateMachineScript(
     '    if (anyChanged || forceNotify) notifyParent(null);',
     '    return anyChanged;',
     '  }',
+    '  function applyScrollDrivenStateMachineProgress(event) {',
+    '    var detail = event && event.detail;',
+    '    if (!detail || typeof detail.clipId !== "string" || !Number.isFinite(detail.timeMs)) return;',
+    '    var matched = false;',
+    '    for (var i = 0; i < instances.length; i++) {',
+    '      var clips = instances[i].machine.clips || Object.create(null);',
+    '      for (var clipId in clips) {',
+    '        var clip = clips[clipId];',
+    '        if (!clip || !clip.scrollDriven || (clip.scrollEventId || clip.id) !== detail.clipId) continue;',
+    '        scrollDrivenClipTimes[detail.clipId] = Math.max(0, Math.min(clip.durationMs, detail.timeMs));',
+    '        matched = true;',
+    '      }',
+    '    }',
+    '    if (matched) tickAll(0, true);',
+    '  }',
+    '  if (typeof document !== "undefined") document.addEventListener("folio-scroll-progress", applyScrollDrivenStateMachineProgress);',
     '  var api = {',
     '    dispatch: function (cmd) {',
     '      var ok = applyDispatchCommand(instances, cmd);',
