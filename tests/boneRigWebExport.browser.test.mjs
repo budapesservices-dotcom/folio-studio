@@ -265,6 +265,77 @@ function buildStandaloneScrollBoneRigHtml() {
   return buildLivePreviewHtml(project, { pageId: page.id });
 }
 
+function buildStandaloneScrollStateMachineBoneRigHtml() {
+  const baseProject = createInitialProject('Browser Scroll State Machine Bone Rig');
+  const page = getActivePage(baseProject);
+  const arm = makeRect('scroll-sm-bone-arm', 'Scroll State Machine Bone Arm', 120, 140, 100, 24);
+  const section = makeRect('scroll-sm-section', 'Scroll State Machine Trigger Section', 0, 900, 900, 600);
+
+  const built = createRigFromDrag({ x: 120, y: 152 }, { x: 220, y: 152 }, { name: 'Scroll State Machine Arm Rig' });
+  const bound = bindNodeToBone(built.rig, built.rootBoneId, arm);
+  const rig = bound.rig;
+
+  let clip = createAnimationClip({
+    pageId: page.id,
+    name: 'Scroll State Machine Arm Rotation',
+    durationMs: 1000,
+    autoplay: false,
+    loop: false,
+  });
+  clip = {
+    ...clip,
+    scrollTrigger: {
+      enabled: true,
+      axis: 'vertical',
+      triggerNodeId: section.id,
+      start: { triggerEdge: 'start', viewportEdge: 'end' },
+      end: { triggerEdge: 'end', viewportEdge: 'start' },
+    },
+  };
+  clip = recordRigPoseSnapshotInClip(clip, rig, 0, {});
+  clip = recordRigPoseSnapshotInClip(
+    clip,
+    rig,
+    1000,
+    { [rig.id]: { [built.rootBoneId]: { rotationDeg: 60 } } },
+    { easing: 'linear' },
+  );
+
+  const now = '2026-12-17T00:00:00.000Z';
+  const machine = {
+    id: 'sm-scroll-bone-rig',
+    schemaVersion: 1,
+    pageId: page.id,
+    name: 'Scroll Bone Rig State Machine',
+    enabled: true,
+    defaultStateId: 'state-scroll-bone-rig',
+    exitBehavior: 'hold-last-pose',
+    parameters: [],
+    states: [{
+      id: 'state-scroll-bone-rig',
+      name: 'Scroll Pose',
+      clipId: clip.id,
+      playbackMode: 'clip-default',
+      speed: 1,
+    }],
+    transitions: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const project = {
+    ...baseProject,
+    animations: [clip],
+    stateMachines: [machine],
+    pages: baseProject.pages.map((entry) =>
+      entry.id === page.id
+        ? { ...entry, document: { ...entry.document, height: 2200, nodes: [arm, section], rigs: [rig] } }
+        : entry,
+    ),
+  };
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
 function buildStandalonePathSkinHtml() {
   const baseProject = createInitialProject('Browser Path Skin Export');
   const page = getActivePage(baseProject);
@@ -662,6 +733,7 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
     fixtureServer = await startHtmlFixtureServer({
       '/standalone-rig.html': buildStandaloneBoneRigHtml(),
       '/scroll-bone-rig.html': buildStandaloneScrollBoneRigHtml(),
+      '/scroll-sm-bone-rig.html': buildStandaloneScrollStateMachineBoneRigHtml(),
       '/standalone-path-skin.html': buildStandalonePathSkinHtml(),
       '/layered-path-skin.html': buildLayeredPathSkinHtml(),
       '/component-sm-prefk.html': buildComponentSmPreFkHtml(),
@@ -679,6 +751,69 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
       viteServer = null;
     }
   });
+
+  it(
+    'scrubs State Machine Bone Rig FK from scroll progress and reverses the pose in Chromium',
+    async () => {
+      let browser;
+      try {
+        const url = `${fixtureServer.baseUrl}/scroll-sm-bone-rig.html`;
+        browser = await launchChromiumSession(url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-scroll-sm-bone-rig-',
+          matchUrlPrefix: fixtureServer.baseUrl,
+          waitForComplete: true,
+          commandTimeoutMs: 20000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+
+        await waitForApp(
+          browser,
+          `Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 1`,
+          'scroll-driven State Machine runtime mounted',
+        );
+        await waitForApp(
+          browser,
+          'document.documentElement.scrollHeight > window.innerHeight + 100',
+          'State Machine scroll fixture exposes a real page scroll range',
+        );
+        await delay(180);
+        const initial = await browser.evaluate(
+          `document.querySelector('[data-folio-id="scroll-sm-bone-arm"]')?.style.transform || ''`,
+        );
+
+        await browser.evaluate('window.scrollTo(0, 800)');
+        await waitForApp(
+          browser,
+          `(document.querySelector('[data-folio-id="scroll-sm-bone-arm"]')?.style.transform || '').includes('rotate(30deg)')`,
+          'State Machine Bone Rig reached the 50% scroll pose',
+        );
+        const midpoint = await browser.evaluate(`(() => ({
+          transform: document.querySelector('[data-folio-id="scroll-sm-bone-arm"]')?.style.transform || '',
+          stateTime: window.__FOLIO_SM__.getSnapshots()[0]?.activeStateTimeMs ?? null,
+        }))()`);
+        expect(midpoint.transform).toContain('rotate(30deg)');
+        expect(midpoint.stateTime).toBe(500);
+
+        await browser.evaluate('window.scrollTo(0, 0)');
+        await waitForApp(
+          browser,
+          `(document.querySelector('[data-folio-id="scroll-sm-bone-arm"]')?.style.transform || '') === ${JSON.stringify(initial)} && window.__FOLIO_SM__.getSnapshots()[0]?.activeStateTimeMs === 0`,
+          'State Machine Bone Rig returned to its initial pose after reverse scrolling',
+        );
+        const reversed = await browser.evaluate(
+          `document.querySelector('[data-folio-id="scroll-sm-bone-arm"]')?.style.transform || ''`,
+        );
+
+        expect(reversed).toBe(initial);
+        expect(browser.consoleErrors ?? []).toEqual([]);
+        expect(browser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await browser?.close();
+      }
+    },
+    30_000,
+  );
 
   it(
     'executes compiled standalone HTML5 Bone Rig FK runtime in Chromium with computed CSS transforms and zero CSP/console errors',
