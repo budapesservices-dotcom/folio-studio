@@ -1737,7 +1737,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  ${v} clip = machine.clips[clipId];`,
     `${indent}  if (!clip || !clip.boneTracks || !clip.boneTracks.length) return out;`,
     `${indent}  ${v} dur = clip.durationMs || 1;`,
-    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));`,`,
+    `${indent}  ${v} sampleT = loop ? ((timeMs % dur) + dur) % dur : Math.max(0, Math.min(dur, timeMs));`,
     `${indent}  return sampleBoneTracksIntoMap(clip.boneTracks, sampleT, out);`,
     `${indent}}`,
     `${indent}function stateDuration(state${anyT}, machine${anyT})${numT} {`,
