@@ -40,6 +40,7 @@ import {
   stepStateMachine,
 } from '../src/engines/animation/stateMachine';
 import { evaluateStateMachineOnDocument } from '../src/engines/animation/stateMachineEvaluator';
+import { buildReactScrollHookSource } from '../src/engines/animation/codegen';
 import {
   buildCompiledProjectBundle,
   buildLivePreviewHtml,
@@ -652,9 +653,11 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
     // A. Strict TypeScript compilation check on BOTH generated hooks
     const boneHookSource = buildReactBoneRigHookSource();
     const smHookSource = buildReactStateMachineHookSource();
+    const scrollHookSource = buildReactScrollHookSource();
 
     const boneDiags = typeCheckGeneratedTsModule('useFolioBoneRig.ts', boneHookSource);
     const smDiags = typeCheckGeneratedTsModule('useFolioStateMachine.ts', smHookSource);
+    const scrollDiags = typeCheckGeneratedTsModule('useFolioScroll.ts', scrollHookSource);
 
     const formatDiags = (diags: readonly ts.Diagnostic[]) =>
       diags.map((d) => `${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
@@ -662,9 +665,16 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
     expect(formatDiags(boneDiags)).toEqual([]);
     if (smDiags.length > 0) throw new Error(`Generated State Machine hook TypeScript diagnostics:\n${formatDiags(smDiags).join('\n')}`);
     expect(formatDiags(smDiags)).toEqual([]);
+    if (scrollDiags.length > 0) throw new Error('Generated Scroll hook TypeScript diagnostics: ' + formatDiags(scrollDiags).join(' | '));
+    expect(formatDiags(scrollDiags)).toEqual([]);
+    expect(scrollHookSource).toContain('folio-scroll-progress');
+    expect(scrollHookSource).toContain('new window.ResizeObserver');
+    expect(scrollHookSource).toContain('new window.MutationObserver');
+    expect(scrollHookSource).toContain('restorePinMeasurements');
+    expect(scrollHookSource).toContain('removeEventListener("scroll",schedule)');
 
     // B. CSP safety & zero-eval / zero-innerHTML verification
-    for (const src of [boneHookSource, smHookSource]) {
+    for (const src of [boneHookSource, smHookSource, scrollHookSource]) {
       expect(src).not.toContain('eval(');
       expect(src).not.toContain('new Function');
       expect(src).not.toContain('innerHTML');
