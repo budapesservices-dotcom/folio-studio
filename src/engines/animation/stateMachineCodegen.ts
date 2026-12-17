@@ -3156,7 +3156,7 @@ export function buildReactStateMachineHookSource(): string {
     '      if (matched) tickAll(0);',
     '    };',
     "    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('folio-scroll-progress', onScrollProgress);",
-    '    const api = {
+    '    const api = {',
     '      dispatch: (cmd: FolioStateMachineDispatchCommand): boolean => {',
     '        const ok = applyDispatchCommand(instances, cmd);',
     '        if (ok) tickAll(0);',
