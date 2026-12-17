@@ -99,7 +99,7 @@ export const BONE_ANIMATION_EXPORT_CAPABILITIES: readonly BoneAnimationExportCap
     target: 'animated-svg',
     support: 'partial',
     evaluatorPath: 'buildSvgBonePathSmilByNode + evaluateDocumentWithRigsAtTime',
-    notes: 'Composes multiple active Page and Component Instance clips through their canonical document evaluators when duration and loop timing match, emitting native SMIL d geometry per instance. Incompatible timing, scroll-driven bone clips, and non-Path bone-bound nodes remain unsupported in this SVG path.'
+    notes: 'Composes Page and Component Instance Path Skinning through canonical evaluators. Multiple non-looping clips can use different durations; looping clips require one shared duration/loop clock. Scroll-driven bone clips and non-Path bone-bound nodes remain unsupported in this SVG path.'
   },
 ] as const;
 
@@ -207,7 +207,7 @@ export const MOTION_EXPORT_FORMATS: readonly MotionExportFormatSpec[] = [
     supportsResolution: false,
     supportsQuality: false,
     boneAnimationSupport: 'partial',
-    boneAnimationNote: 'A single active Page Bone Rig Path Skinning clip is sampled through the canonical evaluator and emitted as native SMIL d geometry; multi-clip rig blending, non-Path bone targets, and Component Instance rigs are not yet supported in Animated SVG.',
+    boneAnimationNote: 'Page and Component Instance Path Skinning are sampled through the canonical evaluator and emitted as native SMIL d geometry. Multiple non-looping clips may use different durations; looping clips require a shared clock. Scroll-driven bone clips and non-Path bone targets remain unsupported in Animated SVG.',
     description: 'Resolution-independent vector SVG with native SMIL animations & shape morphing.',
   },
   {
