@@ -721,7 +721,8 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
     const svgBoneCapability = BONE_ANIMATION_EXPORT_CAPABILITIES.find((entry) => entry.target === 'animated-svg');
     expect(svgBoneCapability?.support).toBe('partial');
     expect(svgBoneCapability?.notes).toContain('Component Instance');
-    expect(svgBoneCapability?.notes).toContain('duration and loop timing match');
+    expect(svgBoneCapability?.notes).toContain('Multiple non-looping clips can use different durations');
+    expect(svgBoneCapability?.notes).toContain('looping clips require one shared duration/loop clock');
     const rootBoneTrack = clip.boneTracks?.find((track) => track.boneId === scene.rootBoneId);
     const childBoneTrack = clip.boneTracks?.find((track) => track.boneId === scene.childBoneId);
     if (!rootBoneTrack || !childBoneTrack) throw new Error('Bone Rig SVG fixture did not record both bone tracks.');
