@@ -64,7 +64,7 @@ The Chromium scroll regressions cover section pinning, reverse scrolling, dynami
 
 The optional `scrollContainerNodeId` binds a scroll-driven clip to a visible Frame rather than the document scroller.
 
-- The selected Frame supplies its native `scrollTop` / `scrollLeft`, client viewport, and scrollable content dimensions.
+- The selected Frame must have Layout Overflow set to `scroll` / `auto` or the matching axis (`scroll-y` / `scroll-x`); its native `scrollTop` / `scrollLeft`, client viewport, and scrollable content dimensions drive the clip.
 - Trigger geometry is converted into the selected container's content coordinate space, including its client border and rendered scale.
 - The runtime subscribes directly to the nested element's passive `scroll` event; document scrolling remains independent.
 - The selected container is included in the shared geometry `ResizeObserver`, and listener registrations are refreshed when page geometry is remeasured.

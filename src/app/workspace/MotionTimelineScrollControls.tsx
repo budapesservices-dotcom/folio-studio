@@ -1115,7 +1115,7 @@ export function MotionTimelineScrollControls({
           </select>
         </label>
         <p class="mt-scroll-hint">
-          Nested mode uses the selected Frame's native overflow scroll. The trigger must be inside that Frame. Pinning and horizontal scene rails currently use the document scroller.
+          Set the Frame's Layout Overflow to Scroll / Scroll Y (or Scroll X for horizontal). The trigger must be inside that Frame. Pinning and horizontal scene rails currently use the document scroller.
         </p>
         <label class="mt-scroll-enabled">
           <input

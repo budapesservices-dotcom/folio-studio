@@ -136,7 +136,11 @@ function createElementPinFixtureHtml() {
 function createNestedScrollContainerFixtureHtml() {
   const project = createInitialProject('Nested Scroll Container E2E');
   const page = getActivePage(project);
-  const container = { ...createFrameNode(0, 0, 640, 400, { name: 'Nested scroll container' }), id: 'nested-scroll-container' };
+  const container = {
+    ...createFrameNode(0, 0, 640, 400, { name: 'Nested scroll container' }),
+    id: 'nested-scroll-container',
+    layout: { mode: 'none', direction: 'column', gap: 0, padding: { top: 0, right: 0, bottom: 0, left: 0 }, overflow: 'scroll-y' },
+  };
   const trigger = { ...createFrameNode(0, 500, 600, 200, { name: 'Nested trigger' }), id: 'nested-scroll-trigger', parentId: container.id };
   const target = { ...createRectNode(), id: 'nested-scroll-target', parentId: trigger.id, x: 24, y: 24, width: 140, height: 80 };
   const tail = { ...createRectNode(), id: 'nested-scroll-tail', parentId: container.id, x: 0, y: 1200, width: 10, height: 24 };
@@ -150,8 +154,7 @@ function createNestedScrollContainerFixtureHtml() {
     ] }],
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   }];
-  const generated = buildLivePreviewHtml(project, { pageId: page.id });
-  return generated.replace('</head>', '<style>[data-folio-id="nested-scroll-container"]{height:400px!important;overflow-y:auto!important;overflow-x:hidden!important;}</style></head>');
+  return buildLivePreviewHtml(project, { pageId: page.id });
 }
 
 describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
