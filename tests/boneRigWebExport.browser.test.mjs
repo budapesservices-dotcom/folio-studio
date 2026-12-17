@@ -753,12 +753,17 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
           `Boolean(window.__FOLIO_BONE_RIG__) && window.__FOLIO_BONE_RIG__.getActiveScopeCount() === 1`,
           'scroll-driven Bone Rig runtime mounted',
         );
+        await waitForApp(
+          browser,
+          'document.documentElement.scrollHeight > window.innerHeight + 100',
+          'scroll fixture exposes a real page scroll range',
+        );
         await delay(180);
 
         const initial = await browser.evaluate(
           `document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || ''`,
         );
-        await browser.evaluate('window.scrollTo({ top: 800, behavior: "instant" })');
+        await browser.evaluate('window.scrollTo(0, 800)');
         await waitForApp(
           browser,
           `(document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || '').includes('rotate(30deg)')`,
@@ -768,7 +773,7 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         const midpoint = await browser.evaluate(
           `document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || ''`,
         );
-        await browser.evaluate('window.scrollTo({ top: 0, behavior: "instant" })');
+        await browser.evaluate('window.scrollTo(0, 0)');
         await waitForApp(
           browser,
           `(document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || '') === ${JSON.stringify(initial)}`,
