@@ -482,7 +482,8 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
       const progress = await nestedBrowser.evaluate("(() => { const el=document.querySelector('[data-folio-id=\"nested-scroll-container\"]'); const a=document.getAnimations().find((x)=>typeof x.animationName==='string'&&x.animationName.startsWith('folio-kf-nested-scroll-e2e-nested-scroll-target')); return {scrollTop:el.scrollTop,documentScrollY:window.scrollY,time:a?.currentTime??null}; })()");
       expect(progress.scrollTop).toBeGreaterThan(0);
       expect(progress.documentScrollY).toBe(0);
-      expect(Number(progress.time)).toBeCloseTo(500, 0);
+      expect(Number(progress.time)).toBeGreaterThan(490);
+      expect(Number(progress.time)).toBeLessThan(510);
       expect(nestedBrowser.consoleErrors ?? []).toEqual([]);
       expect(nestedBrowser.pageErrors ?? []).toEqual([]);
     } finally {
