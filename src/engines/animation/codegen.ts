@@ -2064,7 +2064,7 @@ export function buildLivePreviewScrollScript(
   project: FolioProject,
   page: FolioPage,
 ): string {
-  const index = resolvePageMotionClipIndex(project, page);
+  const index = resolvePageMotionClipIndex(project, page, { includeBoneOnlyClips: true });
   const clips: LivePreviewScrollClipDescriptor[] = index.allResolved
     .filter((entry) => entry.clip.scrollTrigger?.enabled)
     .map((entry) => ({
