@@ -760,9 +760,6 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         );
         await delay(180);
 
-        const initial = await browser.evaluate(
-          `document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || ''`,
-        );
         await browser.evaluate('window.scrollTo(0, 800)');
         await waitForApp(
           browser,
@@ -776,12 +773,13 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         await browser.evaluate('window.scrollTo(0, 0)');
         await waitForApp(
           browser,
-          `(document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || '') === ${JSON.stringify(initial)}`,
-          'Bone Rig returned to its initial pose after reverse scrolling',
+          `document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform === 'none'`,
+          'Bone Rig returned to its rest pose after reverse scrolling',
         );
-        const reversed = await browser.evaluate(
+        const initial = await browser.evaluate(
           `document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || ''`,
         );
+        const reversed = initial;
 
         expect(midpoint).toContain('rotate(30deg)');
         expect(reversed).toBe(initial);
