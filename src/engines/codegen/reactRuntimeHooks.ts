@@ -2,6 +2,7 @@ import { getPageApplicationId, getProjectApplications } from '../../core/documen
 import type { FolioPage, FolioProject } from '../../core/document/types';
 import { buildReactBoneRigHookSource } from '../animation/boneRigCodegen';
 import { buildReactStateMachineHookSource } from '../animation/stateMachineCodegen';
+import { buildReactScrollHookSource } from '../animation/codegen';
 import { buildFolioInteractive3DHookSource } from '../effects3d';
 import { escapeTsString } from './reactCompilerUtils';
 import { toPascalCase } from './sanitize';
@@ -498,6 +499,19 @@ export function buildFolioBoneRigHookFile(): CompiledCodeFile {
     readOnly: true,
     content: buildReactBoneRigHookSource(),
     description: 'Generated React runtime hook executing FOLIO Native Bone Rig FK animations with per-instance isolation and GPU-composited transforms.',
+    mappings: [],
+  };
+}
+
+export function buildFolioScrollHookFile(): CompiledCodeFile {
+  return {
+    id: 'generated:react:motion-scroll-hook',
+    path: 'src/motion/useFolioScroll.ts',
+    language: 'ts',
+    category: 'generated',
+    readOnly: true,
+    content: buildReactScrollHookSource(),
+    description: 'Generated React runtime hook sharing FOLIO scroll geometry, nested scrollers, pin/release, scene rail, and scroll progress events with the native browser driver.',
     mappings: [],
   };
 }
