@@ -14,6 +14,8 @@ import { recordRigPoseSnapshotInClip } from '../src/engines/animation';
 import { createPathSkinningBenchmarkScene } from '../scripts/pathSkinningBenchmark';
 import {
   buildLivePreviewMorphScript,
+  buildLivePreviewScrollScript,
+  compilePageScrollClipDescriptors,
   compilePageAnimationsCss,
 } from '../src/engines/animation/codegen';
 import { BONE_ANIMATION_EXPORT_CAPABILITIES, exportMotionAnimation } from '../src/engines/animation/videoExport';
@@ -256,6 +258,74 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
     expect(reactPageTsx?.content).toContain('react-animation-parity-node');
   });
 
+
+  it('exports one shared Scroll Motion driver into React pages and emits the same progress event as Live Preview', () => {
+    const baseProject = createInitialProject('React Scroll Motion Parity');
+    const page = getActivePage(baseProject);
+    const trigger = makeRect({
+      id: 'react-scroll-trigger',
+      name: 'Scroll Trigger',
+      x: 0,
+      y: 760,
+      width: 900,
+      height: 520,
+    });
+    const target = makeRect({
+      id: 'react-scroll-target',
+      name: 'Scroll Target',
+      x: 120,
+      y: 900,
+      width: 180,
+      height: 100,
+    });
+    page.document.nodes = [trigger, target];
+
+    let clip = createAnimationClip({
+      id: 'react-scroll-parallax',
+      pageId: page.id,
+      name: 'React Scroll Parallax',
+      durationMs: 1200,
+      autoplay: false,
+      loop: false,
+    });
+    clip = {
+      ...clip,
+      scrollTrigger: {
+        enabled: true,
+        axis: 'vertical',
+        triggerNodeId: trigger.id,
+        start: { triggerEdge: 'start', viewportEdge: 'end' },
+        end: { triggerEdge: 'end', viewportEdge: 'start' },
+      },
+    };
+    clip = addKf(clip, target.id, 'y', 0, 900, 'linear');
+    clip = addKf(clip, target.id, 'y', 1200, 520, 'linear');
+
+    const project: FolioProject = { ...baseProject, animations: [clip] };
+    const descriptors = compilePageScrollClipDescriptors(project, page);
+    expect(descriptors).toHaveLength(1);
+    expect(descriptors[0].id).toBe(clip.id);
+    expect(descriptors[0].scrollTrigger.triggerNodeId).toBe(trigger.id);
+
+    const reactOutput = compileFolioProject(project, { target: 'react', pageId: page.id });
+    const hookFile = reactOutput.files.find((file) => file.path === 'src/motion/useFolioScroll.ts');
+    const pageFile = reactOutput.files.find((file) => file.language === 'tsx' && file.pageId === page.id);
+    expect(hookFile).toBeTruthy();
+    expect(hookFile?.content).toContain('document.addEventListener("folio-scroll-progress"');
+    expect(hookFile?.content).toContain('new window.ResizeObserver');
+    expect(hookFile?.content).toContain('new window.MutationObserver');
+    expect(hookFile?.content).toContain('return function cleanup()');
+    expect(pageFile?.content).toContain("import { useFolioScroll, type FolioScrollClip } from '../motion/useFolioScroll'");
+    expect(pageFile?.content).toContain('const FOLIO_SCROLL_CLIPS: readonly FolioScrollClip[]');
+    expect(pageFile?.content).toContain('useFolioScroll(FOLIO_SCROLL_CLIPS)');
+
+    const livePreviewScript = buildLivePreviewScrollScript(project, page);
+    expect(livePreviewScript).toContain('document.dispatchEvent(new CustomEvent("folio-scroll-progress"');
+    expect(livePreviewScript).toContain(clip.id);
+
+    const noScrollOutput = compileFolioProject(baseProject, { target: 'react', pageId: page.id });
+    expect(noScrollOutput.files.some((file) => file.path === 'src/motion/useFolioScroll.ts')).toBe(false);
+  });
 
   it('SVG SMIL morph never collapses straight-segment handles to node top-left (0, 0)', () => {
     const node = makeEllipse({
