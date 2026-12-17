@@ -871,7 +871,7 @@ export function buildSvgBonePathSmilByNode(
     !Number.isFinite(clip.durationMs) ||
     clip.durationMs <= 0
   );
-  const sharesOneLoopClock = Boolean(timelineClip) && relevantClips.every((clip) =>
+  const sharesOneLoopClock = timelineClip !== undefined && relevantClips.every((clip) =>
     clip.durationMs === timelineClip.durationMs && clip.loop === timelineClip.loop
   );
   const usesOnlyFiniteClips = relevantClips.every((clip) => !clip.loop);
