@@ -265,10 +265,22 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
       loopCount: 1,
       transparentBackground: false,
     });
-    const parsedJson = JSON.parse(await jsonRes.blob.text()) as { schema: string; clip: { id: string } };
-    expect(parsedJson.schema).toBe('folio.motion.v1');
+    const parsedJson = JSON.parse(await jsonRes.blob.text()) as {
+      schema: string;
+      formatVersion: number;
+      clip: { id: string };
+      playback: { durationMs: number; loop: boolean };
+      source: { scope: string; document: { id: string; nodes: unknown[]; rigs?: unknown[] }; components: unknown[] };
+    };
+    expect(parsedJson.schema).toBe('folio.motion.v2');
+    expect(parsedJson.formatVersion).toBe(2);
     expect(parsedJson.clip.id).toBe(clip.id);
-    expect(buildMotionClipJson(projectWithClip, page, clip)).toContain('folio.motion.v1');
+    expect(parsedJson.playback.durationMs).toBe(clip.durationMs);
+    expect(parsedJson.playback.loop).toBe(clip.loop);
+    expect(parsedJson.source.scope).toBe('page');
+    expect(parsedJson.source.document.id).toBe(page.document.id);
+    expect(parsedJson.source.components).toEqual([]);
+    expect(buildMotionClipJson(projectWithClip, page, clip)).toContain('folio.motion.v2');
   });
 
   it('keeps bone-only clips in raster export scope and reports unsupported vector/JSON targets accurately', () => {
@@ -345,6 +357,72 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
     const jsonWarning = resolveBoneAnimationExportWarning(projectWithBoneClips, page, selectedBoneClip, 'json');
     expect(jsonWarning?.support).toBe('partial');
     expect(jsonWarning?.scope.pageClipIds).toEqual([selectedBoneClip.id]);
+  });
+
+
+  it('bundles the source document and RigDefinition required to reconstruct Bone Animation Motion JSON', () => {
+    const project = createInitialProject('Self-Contained Motion JSON Rig');
+    const page = getActivePage(project);
+    const arm: RectNode = {
+      id: 'motion-json-arm',
+      type: 'rect',
+      name: 'Motion JSON Arm',
+      parentId: null,
+      x: 120,
+      y: 140,
+      width: 100,
+      height: 24,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      style: { fill: '#38bdf8', stroke: '#ffffff', strokeWidth: 1 },
+    };
+    const builtRig = createRigFromDrag(
+      { x: 120, y: 152 },
+      { x: 220, y: 152 },
+      { name: 'Motion JSON Rig' },
+    );
+    const rig = bindNodeToBone(builtRig.rig, builtRig.rootBoneId, arm).rig;
+    const exportPage = {
+      ...page,
+      document: { ...page.document, nodes: [arm], rigs: [rig] },
+    };
+    const clip = recordRigPoseSnapshotInClip(
+      createAnimationClip({
+        id: 'clip-motion-json-rig',
+        pageId: page.id,
+        name: 'Motion JSON Rig Clip',
+        durationMs: 1000,
+        loop: true,
+        autoplay: false,
+      }),
+      rig,
+      0,
+      { [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 15 } } },
+    );
+    const projectWithRig: FolioProjectV2 = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? exportPage : candidate),
+      animations: [clip],
+    };
+    const payload = JSON.parse(buildMotionClipJson(projectWithRig, exportPage, clip)) as {
+      schema: string;
+      source: {
+        scope: string;
+        document: { nodes: Array<{ id: string }>; rigs?: Array<{ id: string; bones: Array<{ id: string }> }> };
+        rigs: Array<{ id: string; bones: Array<{ id: string }> }>;
+      };
+      clip: { boneTracks?: Array<{ rigId: string; boneId: string }> };
+    };
+
+    expect(payload.schema).toBe('folio.motion.v2');
+    expect(payload.source.scope).toBe('page');
+    expect(payload.source.document.nodes.map((node) => node.id)).toContain(arm.id);
+    expect(payload.source.rigs.map((entry) => entry.id)).toEqual([rig.id]);
+    expect(payload.source.rigs[0].bones.map((bone) => bone.id)).toContain(builtRig.rootBoneId);
+    expect(payload.source.document.rigs?.map((entry) => entry.id)).toEqual([rig.id]);
+    expect(payload.clip.boneTracks?.[0].rigId).toBe(rig.id);
   });
 
   it('rasterizes bone-only rig clips at each requested frame timestamp', async () => {

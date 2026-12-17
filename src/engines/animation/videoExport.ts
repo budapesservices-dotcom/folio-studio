@@ -2,6 +2,7 @@ import type {
   AnimationClip,
   AnimationStateMachine,
   BreakpointId,
+  ComponentDefinition,
   FolioDocument,
   FolioPage,
   FolioProject,
@@ -16,7 +17,7 @@ import {
   type StateMachineRuntimeState,
 } from './stateMachine';
 import { evaluateStateMachineOnDocument } from './stateMachineEvaluator';
-import { collectScopedComponentAnimationsFromNodes } from './clipResolver';
+import { collectScopedComponentAnimationsFromNodes, resolvePageMotionClipIndex } from './clipResolver';
 import { compilePageAnimationsCss } from './codegen';
 import { evaluateDocumentWithRigsAtTime } from './evaluator';
 import { encodeAnimatedGif, type GifFrameInput } from './gifEncoder';
@@ -74,7 +75,7 @@ export const BONE_ANIMATION_EXPORT_CAPABILITIES: readonly BoneAnimationExportCap
     target: 'motion-json',
     support: 'partial',
     evaluatorPath: 'buildMotionClipJson',
-    notes: 'Serializes raw clip.boneTracks keyframes in JSON without baked rig definitions or runtime playback.',
+    notes: 'Exports a versioned Motion bundle with source document AST, referenced rigs, component dependencies, state machines, tokens, and referenced asset records. The bundle does not embed a generic playback runtime or guarantee playback in third-party hosts.',
   },
   {
     target: 'live-preview',
@@ -1135,8 +1136,130 @@ async function encodeFramesWithMediaRecorder(
   return stopped;
 }
 
+type MotionJsonSourceScope = 'page' | 'component' | 'component-instance';
+
+interface MotionJsonSourceResolution {
+  scope: MotionJsonSourceScope;
+  document: FolioDocument;
+  rootComponentIds: string[];
+  componentId?: string;
+  instanceId?: string;
+  sourceClipId?: string;
+}
+
 /**
- * Builds portable Folio Motion JSON export data for a clip and its custom easings.
+ * Identifies the document that owns the selected clip. Component-instance clips
+ * are resolved through the same scope-aware clip index used by the preview/export
+ * runtimes, so their namespaced target IDs can be reconstructed from the included
+ * page document and component dependency graph.
+ */
+function resolveMotionJsonSource(
+  project: FolioProject,
+  page: FolioPage,
+  clip: AnimationClip | null,
+): MotionJsonSourceResolution {
+  if (!clip) {
+    return { scope: 'page', document: page.document, rootComponentIds: [] };
+  }
+
+  const pageClip = (project.animations ?? []).find(
+    (candidate) => candidate === clip || (candidate.id === clip.id && candidate.pageId === page.id),
+  );
+  if (pageClip) {
+    return { scope: 'page', document: page.document, rootComponentIds: [] };
+  }
+
+  const master = project.components.find((component) =>
+    (component.animations ?? []).some((candidate) => candidate === clip || candidate.id === clip.id),
+  );
+  if (master) {
+    return {
+      scope: 'component',
+      document: master.document,
+      rootComponentIds: [master.id],
+      componentId: master.id,
+      sourceClipId: clip.id,
+    };
+  }
+
+  const scoped = resolvePageMotionClipIndex(project, page).byScopedId.get(clip.id);
+  if (scoped?.owner.scope === 'component-instance' && scoped.owner.componentId && scoped.owner.instanceId) {
+    return {
+      scope: 'component-instance',
+      document: page.document,
+      rootComponentIds: [scoped.owner.componentId],
+      componentId: scoped.owner.componentId,
+      instanceId: scoped.owner.instanceId,
+      sourceClipId: scoped.owner.sourceClipId,
+    };
+  }
+
+  return { scope: 'page', document: page.document, rootComponentIds: [] };
+}
+
+/** Collect component definitions reachable from the source document and explicit owner. */
+function collectMotionJsonComponents(
+  project: FolioProject,
+  sourceDocument: FolioDocument,
+  rootComponentIds: readonly string[],
+): ComponentDefinition[] {
+  const byId = new Map(project.components.map((component) => [component.id, component]));
+  const included: ComponentDefinition[] = [];
+  const visited = new Set<string>();
+
+  const visitComponent = (componentId: string): void => {
+    if (visited.has(componentId)) return;
+    visited.add(componentId);
+    const component = byId.get(componentId);
+    if (!component) return;
+    included.push(component);
+    visitDocument(component.document);
+  };
+
+  const visitDocument = (document: FolioDocument): void => {
+    for (const node of document.nodes) {
+      if (node.type === 'component-instance') visitComponent(node.componentId);
+    }
+  };
+
+  for (const componentId of rootComponentIds) visitComponent(componentId);
+  visitDocument(sourceDocument);
+  return included;
+}
+
+/** Extract referenced asset IDs from source AST records without embedding binary assets. */
+function collectMotionJsonAssetIds(
+  value: unknown,
+  output = new Set<string>(),
+  visited = new Set<object>(),
+): Set<string> {
+  if (!value || typeof value !== 'object') return output;
+  const objectValue = value as object;
+  if (visited.has(objectValue)) return output;
+  visited.add(objectValue);
+
+  if (Array.isArray(value)) {
+    for (const entry of value) collectMotionJsonAssetIds(entry, output, visited);
+    return output;
+  }
+
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'assetId' && typeof entry === 'string' && entry.length > 0) {
+      output.add(entry);
+    } else if (entry && typeof entry === 'object') {
+      collectMotionJsonAssetIds(entry, output, visited);
+    }
+  }
+  return output;
+}
+
+/**
+ * Builds a versioned, source-aware Folio Motion bundle. source.document retains
+ * the full owner AST (including document.rigs), while source.components supplies
+ * recursively referenced component definitions. Asset records are included by ID;
+ * binary asset bytes are intentionally not duplicated in the JSON document.
+ *
+ * This is a portable editable data bundle, not an embedded standalone playback engine.
  */
 export function buildMotionClipJson(
   project: FolioProject,
@@ -1146,8 +1269,23 @@ export function buildMotionClipJson(
   const morphTracks = (clip?.tracks ?? []).filter(
     (track) => track.property === 'pathMorph' && track.keyframes.length > 0,
   );
+  const resolution = resolveMotionJsonSource(project, page, clip);
+  const components = collectMotionJsonComponents(project, resolution.document, resolution.rootComponentIds);
+  const sourceDocuments = [resolution.document, ...components.map((component) => component.document)];
+  const referencedAssetIds = collectMotionJsonAssetIds(sourceDocuments);
+  const assets = project.assets.filter((asset) => referencedAssetIds.has(asset.id));
+  const componentStateMachines = components
+    .filter((component) => (component.stateMachines ?? []).length > 0)
+    .map((component) => ({
+      componentId: component.id,
+      stateMachines: component.stateMachines ?? [],
+    }));
+  const pageStateMachines = resolution.scope === 'component'
+    ? []
+    : (project.stateMachines ?? []).filter((machine) => machine.pageId === page.id);
   const payload = {
-    schema: 'folio.motion.v1',
+    schema: 'folio.motion.v2',
+    formatVersion: 2,
     exportedAt: new Date().toISOString(),
     projectName: project.metadata.name,
     page: {
@@ -1158,10 +1296,33 @@ export function buildMotionClipJson(
       height: page.document.height,
       background: page.document.background,
     },
+    source: {
+      scope: resolution.scope,
+      document: resolution.document,
+      rigs: resolution.document.rigs ?? [],
+      components,
+      componentStateMachines,
+      pageStateMachines,
+      assets,
+      designTokens: project.designTokens ?? null,
+      owner: {
+        pageId: page.id,
+        ...(resolution.componentId ? { componentId: resolution.componentId } : {}),
+        ...(resolution.instanceId ? { instanceId: resolution.instanceId } : {}),
+        ...(resolution.sourceClipId ? { sourceClipId: resolution.sourceClipId } : {}),
+      },
+    },
     clip: clip ?? null,
+    playback: clip ? {
+      startMs: 0,
+      endMs: clip.durationMs,
+      durationMs: clip.durationMs,
+      loop: clip.loop,
+      autoplay: clip.autoplay,
+    } : null,
     morphSummary: {
       trackCount: morphTracks.length,
-      targetNodeIds: [...new Set(morphTracks.map((t) => t.targetNodeId))],
+      targetNodeIds: [...new Set(morphTracks.map((track) => track.targetNodeId))],
     },
     customEasings: project.customEasings ?? [],
   };
@@ -1303,7 +1464,7 @@ export async function exportMotionAnimation(
       blob,
       filename,
       format: 'json',
-      codecLabel: 'Folio Motion JSON v1',
+      codecLabel: 'Folio Motion JSON v2',
       width: page.document.width,
       height: page.document.height,
       fps: options.fps,
