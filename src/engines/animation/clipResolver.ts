@@ -289,6 +289,9 @@ export function collectScopedComponentAnimationsFromNodes(
                     ...(clip.scrollTrigger.triggerNodeId && childIdSet.has(clip.scrollTrigger.triggerNodeId)
                       ? { triggerNodeId: `${childPrefix}${clip.scrollTrigger.triggerNodeId}` }
                       : {}),
+                    ...(clip.scrollTrigger.scrollContainerNodeId && childIdSet.has(clip.scrollTrigger.scrollContainerNodeId)
+                      ? { scrollContainerNodeId: `${childPrefix}${clip.scrollTrigger.scrollContainerNodeId}` }
+                      : {}),
                     ...(clip.scrollTrigger.pin
                       ? { pin: {
                           ...clip.scrollTrigger.pin,

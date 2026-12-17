@@ -796,4 +796,81 @@ describe('FOLIO Motion Phase 1 Closeout — Multi-Clip Consistency & Cross-Runti
     expect(morphPose).toBeDefined();
     expect(morphPose!.points.length).toBeGreaterThanOrEqual(4);
   });
+  it('scopes nested scroll container and trigger IDs independently for each Component Instance', () => {
+    const container = {
+      ...createFrameNode(0, 0, 640, 420, { name: 'Nested scroll container' }),
+      id: 'master-scroll-container',
+    };
+    const trigger = {
+      ...createFrameNode(0, 500, 600, 220, { name: 'Nested trigger' }),
+      id: 'master-scroll-trigger',
+      parentId: container.id,
+    };
+    const target = {
+      ...createRectNode(0),
+      id: 'master-scroll-target',
+      parentId: trigger.id,
+      x: 24,
+      y: 24,
+      width: 120,
+      height: 80,
+    };
+    const built = buildComponentDefinitionFromNodes(
+      [container, trigger, target],
+      [container.id],
+      'Scrollable Story Component',
+      { id: 'component-scrollable-story' },
+    )!;
+    const clip = createAnimationClip({
+      id: 'clip-nested-scroll',
+      name: 'Nested scroller animation',
+      pageId: 'component-master',
+      durationMs: 1000,
+      loop: false,
+      autoplay: true,
+      scrollTrigger: {
+        enabled: true,
+        axis: 'vertical',
+        triggerNodeId: trigger.id,
+        scrollContainerNodeId: container.id,
+        start: { triggerEdge: 'start', viewportEdge: 'end' },
+        end: { triggerEdge: 'end', viewportEdge: 'start' },
+      },
+      tracks: [{
+        id: 'track-nested-scroll',
+        targetNodeId: target.id,
+        property: 'x',
+        keyframes: [
+          { id: 'key-nested-scroll-0', timeMs: 0, value: 120, easing: 'linear' },
+          { id: 'key-nested-scroll-1', timeMs: 1000, value: 0, easing: 'linear' },
+        ],
+      }],
+    });
+    const component: ComponentDefinition = { ...built, animations: [clip] };
+    const base = createInitialProject('Nested scroller instance isolation');
+    const page = base.pages[0];
+    const instanceA = createComponentInstance(component, 40, 40, 'instance-scroll-a');
+    const instanceB = createComponentInstance(component, 720, 40, 'instance-scroll-b');
+    const project: FolioProject = {
+      ...base,
+      components: [component],
+      animations: [],
+      pages: [{
+        ...page,
+        document: { ...page.document, nodes: [instanceA, instanceB] },
+      }],
+    };
+
+    const index = resolvePageMotionClipIndex(project, project.pages[0]);
+    const clipA = index.byScopedId.get('instance-scroll-a__clip-nested-scroll')?.clip;
+    const clipB = index.byScopedId.get('instance-scroll-b__clip-nested-scroll')?.clip;
+    expect(clipA?.scrollTrigger?.triggerNodeId).toBe('instance-scroll-a__master-scroll-trigger');
+    expect(clipB?.scrollTrigger?.triggerNodeId).toBe('instance-scroll-b__master-scroll-trigger');
+    expect(clipA?.scrollTrigger?.scrollContainerNodeId).toBe('instance-scroll-a__master-scroll-container');
+    expect(clipB?.scrollTrigger?.scrollContainerNodeId).toBe('instance-scroll-b__master-scroll-container');
+    expect(clipA?.tracks[0].targetNodeId).toBe('instance-scroll-a__master-scroll-target');
+    expect(clipB?.tracks[0].targetNodeId).toBe('instance-scroll-b__master-scroll-target');
+    expect(clipA?.scrollTrigger?.scrollContainerNodeId).not.toBe(clipB?.scrollTrigger?.scrollContainerNodeId);
+  });
+
 });
