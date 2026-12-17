@@ -2070,8 +2070,8 @@ export function buildReactScrollHookSource(): string {
       '    if(disposed||measureScheduled)return;',
     ],
     [
+      '      measureScheduled=false;',
       '      measureScheduled=false;\n      if(disposed)return;',
-      '      measureScheduled=false;\\n      if(disposed)return;',
     ],
     [
       '  if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",start,{once:true});}else{start();}',
