@@ -311,7 +311,7 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
     const hookFile = reactOutput.files.find((file) => file.path === 'src/motion/useFolioScroll.ts');
     const pageFile = reactOutput.files.find((file) => file.language === 'tsx' && file.pageId === page.id);
     expect(hookFile).toBeTruthy();
-    expect(hookFile?.content).toContain('document.addEventListener("folio-scroll-progress"');
+    expect(hookFile?.content).toContain('document.dispatchEvent(new CustomEvent("folio-scroll-progress"');
     expect(hookFile?.content).toContain('new window.ResizeObserver');
     expect(hookFile?.content).toContain('new window.MutationObserver');
     expect(hookFile?.content).toContain('return function cleanup()');
