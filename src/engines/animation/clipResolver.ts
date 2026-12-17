@@ -353,6 +353,7 @@ export interface PageMotionClipIndex {
 }
 
 const pageClipIndexCache = new WeakMap<FolioProject, WeakMap<FolioPage, PageMotionClipIndex>>();
+const pageClipIndexWithBoneOnlyCache = new WeakMap<FolioProject, WeakMap<FolioPage, PageMotionClipIndex>>();
 
 /**
  * Builds (and caches per immutable `(project, page)` object reference pair) the complete
@@ -369,14 +370,17 @@ const pageClipIndexCache = new WeakMap<FolioProject, WeakMap<FolioPage, PageMoti
 export function resolvePageMotionClipIndex(
   project: FolioProject,
   page: FolioPage,
+  options?: { readonly includeBoneOnlyClips?: boolean },
 ): PageMotionClipIndex {
-  let byPage = pageClipIndexCache.get(project);
+  const includeBoneOnlyClips = options?.includeBoneOnlyClips === true;
+  const cache = includeBoneOnlyClips ? pageClipIndexWithBoneOnlyCache : pageClipIndexCache;
+  let byPage = cache.get(project);
   if (byPage) {
     const cached = byPage.get(page);
     if (cached) return cached;
   } else {
     byPage = new WeakMap<FolioPage, PageMotionClipIndex>();
-    pageClipIndexCache.set(project, byPage);
+    cache.set(project, byPage);
   }
 
   const pageClips: ResolvedMotionClip[] = [];
@@ -396,7 +400,9 @@ export function resolvePageMotionClipIndex(
   }
 
   const { resolvedClips: componentInstanceClips, scopedNodesById } =
-    collectScopedComponentAnimationsFromNodes(project, page.document.nodes, page.id);
+    collectScopedComponentAnimationsFromNodes(project, page.document.nodes, page.id, {
+      includeBoneOnlyClips,
+    });
 
   const allResolved: ResolvedMotionClip[] = [...pageClips, ...componentInstanceClips];
   const allClips: AnimationClip[] = allResolved.map((entry) => entry.clip);
