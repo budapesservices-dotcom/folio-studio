@@ -173,6 +173,24 @@ export function MotionTimelineScrollControls({
     () => nodes.filter((node) => node.onCanvas !== false && node.visible),
     [nodes],
   );
+  const scrollContainers = useMemo(
+    () => nodes.filter((node) => node.type === 'frame' && node.onCanvas !== false && node.visible),
+    [nodes],
+  );
+  const scrollTriggerTargets = useMemo(() => {
+    const containerId = config.scrollContainerNodeId;
+    if (!containerId) return scrollTargets;
+    return scrollTargets.filter((node) => {
+      let current: DesignNode | undefined = node;
+      const visited = new Set<string>();
+      while (current && !visited.has(current.id)) {
+        if (current.id === containerId) return true;
+        visited.add(current.id);
+        current = current.parentId ? nodesById.get(current.parentId) : undefined;
+      }
+      return false;
+    });
+  }, [scrollTargets, nodesById, config.scrollContainerNodeId]);
   const preferredScrollTargetId = selectedNodeIds.find((id) =>
     scrollTargets.some((node) => node.id === id),
   );
@@ -816,6 +834,33 @@ export function MotionTimelineScrollControls({
     );
   };
 
+  const changeScrollContainer = (scrollContainerNodeId: string) => {
+    const nextConfig = { ...config };
+    delete nextConfig.scrollContainerNodeId;
+    if (scrollContainerNodeId) {
+      nextConfig.scrollContainerNodeId = scrollContainerNodeId;
+      const triggerId = nextConfig.triggerNodeId;
+      if (triggerId) {
+        let current: DesignNode | undefined = nodesById.get(triggerId);
+        const visited = new Set<string>();
+        let inside = false;
+        while (current && !visited.has(current.id)) {
+          if (current.id === scrollContainerNodeId) {
+            inside = true;
+            break;
+          }
+          visited.add(current.id);
+          current = current.parentId ? nodesById.get(current.parentId) : undefined;
+        }
+        if (!inside) delete nextConfig.triggerNodeId;
+      }
+    }
+    updateConfig(
+      nextConfig,
+      scrollContainerNodeId ? 'Use nested Frame scroll container' : 'Use document scroll container',
+    );
+  };
+
   const buildHorizontalScene = () => {
     if (!sceneTransitionTimingOptions || !sceneTransitionSchedule.ok) {
       setSceneTransitionFeedback('reason' in sceneTransitionSchedule ? sceneTransitionSchedule.reason : 'Jadwal scene belum valid.');
@@ -1037,8 +1082,8 @@ export function MotionTimelineScrollControls({
               'Change scroll axis',
             )}
           >
-            <option value="vertical">Vertical page scroll</option>
-            <option value="horizontal">Horizontal page scroll</option>
+            <option value="vertical">Vertical scroll</option>
+            <option value="horizontal">Horizontal scroll</option>
           </select>
         </label>
         <label class="mt-scroll-field">
@@ -1049,16 +1094,34 @@ export function MotionTimelineScrollControls({
             onChange={(event) => changeTrigger(event.currentTarget.value)}
           >
             <option value="">Entire page</option>
-            {nodes.filter((node) => node.onCanvas !== false).map((node) => (
+            {scrollTriggerTargets.map((node) => (
               <option key={node.id} value={node.id}>{node.name} · {node.type}</option>
             ))}
           </select>
         </label>
+        <label class="mt-scroll-field">
+          <span>Scroll container</span>
+          <select
+            aria-label="Scroll container"
+            value={config.scrollContainerNodeId ?? ''}
+            disabled={Boolean(pin?.enabled || config.sceneTransition)}
+            onChange={(event) => changeScrollContainer(event.currentTarget.value)}
+            data-testid="scroll-container"
+          >
+            <option value="">Document / page</option>
+            {scrollContainers.map((node) => (
+              <option key={node.id} value={node.id}>{node.name} · Frame</option>
+            ))}
+          </select>
+        </label>
+        <p class="mt-scroll-hint">
+          Nested mode uses the selected Frame's native overflow scroll. The trigger must be inside that Frame. Pinning and horizontal scene rails currently use the document scroller.
+        </p>
         <label class="mt-scroll-enabled">
           <input
             type="checkbox"
             checked={Boolean(pin?.enabled)}
-            disabled={(pinScope === 'element' ? scrollTargets.length : rootFrames.length) === 0}
+            disabled={Boolean(config.scrollContainerNodeId) || (pinScope === 'element' ? scrollTargets.length : rootFrames.length) === 0}
             onChange={(event) => togglePin(event.currentTarget.checked)}
             data-testid="scroll-pin-enabled"
           />

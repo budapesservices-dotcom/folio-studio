@@ -211,6 +211,13 @@ describe('FOLIO Scroll Experience Engine', () => {
     expect(isAnimationClip(legacyClip)).toBe(true);
     expect(isAnimationClip(scrollClip)).toBe(true);
     expect(isScrollTriggerConfig(elementTrigger)).toBe(true);
+    expect(isScrollTriggerConfig({ ...elementTrigger, scrollContainerNodeId: 'nested-frame' })).toBe(true);
+    expect(isScrollTriggerConfig({ ...elementTrigger, scrollContainerNodeId: '' })).toBe(false);
+    expect(isScrollTriggerConfig({
+      ...elementTrigger,
+      scrollContainerNodeId: 'nested-frame',
+      pin: { enabled: true, targetNodeId: 'section-1' },
+    })).toBe(false);
     expect(isScrollTriggerConfig({
       ...elementTrigger,
       pin: { enabled: true, targetNodeId: 'section-1' },
@@ -231,6 +238,23 @@ describe('FOLIO Scroll Experience Engine', () => {
     expect(isScrollTriggerConfig(malformed)).toBe(false);
     expect(isAnimationClip({ ...scrollClip, scrollTrigger: malformed })).toBe(false);
   });
+  it('validates nested Frame scrollers and requires trigger descendants', () => {
+    const container = { ...createFrameNode(0, 0, 600, 400), id: 'nested-scroll-frame' };
+    const section = { ...createFrameNode(0, 500, 600, 240), id: 'nested-scroll-section', parentId: container.id };
+    const child = { ...createRectNode(), id: 'nested-scroll-child', parentId: section.id };
+    const nestedClip = makeClip({
+      scrollTrigger: {
+        ...elementTrigger,
+        triggerNodeId: child.id,
+        scrollContainerNodeId: container.id,
+      },
+    });
+    expect(validateScrollPinTargets([nestedClip], [container, section, child], 'on the active page')).toBeNull();
+    expect(validateScrollPinTargets([nestedClip], [container, child], 'on the active page')).toContain('trigger must be inside');
+    expect(validateScrollPinTargets([nestedClip], [{ ...container, visible: false }, section, child], 'on the active page'))
+      .toContain('visible Frame');
+  });
+
   it('validates nested visible Canvas objects as individual pin targets', () => {
     const section = { ...createFrameNode(0, 800, 900, 600), id: 'pin-section' };
     const target = { ...createRectNode(), id: 'pin-object', parentId: section.id };

@@ -58,7 +58,33 @@ export function validateScrollPinTargets(
   ownerLabel: string,
 ): string | null {
   for (const clip of clips) {
-    const pin = clip.scrollTrigger?.pin;
+    const scrollTrigger = clip.scrollTrigger;
+    const containerId = scrollTrigger?.scrollContainerNodeId;
+    if (containerId) {
+      const container = nodes.find((node) => node.id === containerId);
+      if (container?.type !== 'frame' || container.onCanvas === false || !container.visible) {
+        return `Animation clip "${clip.name}" scroll container must be a visible Frame on ${ownerLabel}.`;
+      }
+      const triggerId = scrollTrigger?.triggerNodeId;
+      if (triggerId && triggerId !== containerId) {
+        const byId = new Map(nodes.map((node) => [node.id, node]));
+        let current = byId.get(triggerId);
+        const visited = new Set<string>();
+        let isInside = false;
+        while (current && !visited.has(current.id)) {
+          visited.add(current.id);
+          if (current.parentId === containerId) {
+            isInside = true;
+            break;
+          }
+          current = current.parentId ? byId.get(current.parentId) : undefined;
+        }
+        if (!isInside) {
+          return `Animation clip "${clip.name}" trigger must be inside its selected scroll container on ${ownerLabel}.`;
+        }
+      }
+    }
+    const pin = scrollTrigger?.pin;
     if (!pin?.enabled) continue;
     const target = nodes.find((node) => node.id === pin.targetNodeId);
     const validElementTarget =
@@ -123,13 +149,16 @@ export function isScrollTriggerConfig(value: unknown): value is ScrollTriggerCon
     SCROLL_AXES.has(String(value.axis)) &&
     (value.triggerNodeId === undefined ||
       (isString(value.triggerNodeId) && value.triggerNodeId.trim().length > 0 && value.triggerNodeId.length <= 128)) &&
+    (value.scrollContainerNodeId === undefined ||
+      (isString(value.scrollContainerNodeId) && value.scrollContainerNodeId.trim().length > 0 && value.scrollContainerNodeId.length <= 128)) &&
     isScrollTriggerBoundary(value.start) &&
     isScrollTriggerBoundary(value.end) &&
     (value.pin === undefined || isScrollPinConfig(value.pin)) &&
     (!isRecord(value.pin) ||
       value.pin.enabled !== true ||
-      (value.axis === 'vertical' && isString(value.triggerNodeId) && value.triggerNodeId.length > 0)) &&
+      (value.axis === 'vertical' && isString(value.triggerNodeId) && value.triggerNodeId.length > 0 && value.scrollContainerNodeId === undefined)) &&
     (value.sceneTransition === undefined || isScrollSceneTransitionConfig(value.sceneTransition)) &&
+    (value.sceneTransition === undefined || value.scrollContainerNodeId === undefined) &&
     (!isRecord(value.sceneTransition) ||
       (value.axis === 'vertical' &&
         isString(value.triggerNodeId) &&

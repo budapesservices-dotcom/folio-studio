@@ -43,6 +43,8 @@ export interface ScrollTriggerConfig {
   enabled: boolean;
   axis: ScrollAxis;
   triggerNodeId?: string;
+  /** Optional nested Frame used as the native scroll container instead of the document scroller. */
+  scrollContainerNodeId?: string;
   start: ScrollTriggerBoundary;
   end: ScrollTriggerBoundary;
   pin?: ScrollPinConfig;

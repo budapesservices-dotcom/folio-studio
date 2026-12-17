@@ -133,6 +133,27 @@ function createElementPinFixtureHtml() {
   return generated.replace('</main>', '</main><div id="element-pin-fixture-spacer" style="height:3200px;width:1px;pointer-events:none"></div>');
 }
 
+function createNestedScrollContainerFixtureHtml() {
+  const project = createInitialProject('Nested Scroll Container E2E');
+  const page = getActivePage(project);
+  const container = { ...createFrameNode(0, 0, 640, 400, { name: 'Nested scroll container' }), id: 'nested-scroll-container' };
+  const trigger = { ...createFrameNode(0, 500, 600, 200, { name: 'Nested trigger' }), id: 'nested-scroll-trigger', parentId: container.id };
+  const target = { ...createRectNode(), id: 'nested-scroll-target', parentId: trigger.id, x: 24, y: 24, width: 140, height: 80 };
+  const tail = { ...createRectNode(), id: 'nested-scroll-tail', parentId: container.id, x: 0, y: 1200, width: 10, height: 24 };
+  page.document.nodes = [container, trigger, target, tail];
+  project.animations = [{
+    id: 'nested-scroll-e2e', name: 'Nested scroll E2E', pageId: page.id, durationMs: 1000, loop: false, autoplay: false,
+    scrollTrigger: { enabled: true, axis: 'vertical', triggerNodeId: trigger.id, scrollContainerNodeId: container.id, start: { triggerEdge: 'start', viewportEdge: 'end' }, end: { triggerEdge: 'end', viewportEdge: 'start' } },
+    tracks: [{ id: 'nested-scroll-track', targetNodeId: target.id, property: 'x', keyframes: [
+      { id: 'nested-scroll-kf-0', timeMs: 0, value: 120, easing: 'linear' },
+      { id: 'nested-scroll-kf-1', timeMs: 1000, value: 0, easing: 'linear' },
+    ] }],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  }];
+  const generated = buildLivePreviewHtml(project, { pageId: page.id });
+  return generated.replace('</head>', '<style>[data-folio-id="nested-scroll-container"]{height:400px!important;overflow-y:auto!important;overflow-x:hidden!important;}</style></head>');
+}
+
 describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
   beforeAll(async () => {
     html = createScrollFixtureHtml();
@@ -445,5 +466,29 @@ describe('FOLIO Scroll Experience Engine — Chromium E2E', () => {
     },
     30_000,
   );
+
+  it('scrubs Motion from a nested Frame scroller without moving the document', async () => {
+    const fixture = await startHtmlServer(createNestedScrollContainerFixtureHtml());
+    let nestedBrowser;
+    try {
+      nestedBrowser = await launchChromiumSession(fixture.url, { chromiumBin: chromium, profilePrefix: 'folio-nested-scroll-runtime-e2e-', matchUrlPrefix: fixture.url, waitForComplete: true, commandTimeoutMs: 15000, initialViewport: { width: 1280, height: 800 } });
+      await delay(120);
+      const initial = await nestedBrowser.evaluate("(() => { const el=document.querySelector('[data-folio-id=\"nested-scroll-container\"]'); const a=document.getAnimations().find((x)=>typeof x.animationName==='string'&&x.animationName.startsWith('folio-kf-nested-scroll-e2e-nested-scroll-target')); return {overflow:getComputedStyle(el).overflowY,scrollHeight:el.scrollHeight,clientHeight:el.clientHeight,time:a?.currentTime??null}; })()");
+      expect(initial.overflow).toBe('auto');
+      expect(initial.scrollHeight).toBeGreaterThan(initial.clientHeight);
+      expect(initial.time).not.toBeNull();
+      await nestedBrowser.evaluate("(() => { const el=document.querySelector('[data-folio-id=\"nested-scroll-container\"]'); el.scrollTop=400; el.dispatchEvent(new Event('scroll')); })()");
+      await delay(140);
+      const progress = await nestedBrowser.evaluate("(() => { const el=document.querySelector('[data-folio-id=\"nested-scroll-container\"]'); const a=document.getAnimations().find((x)=>typeof x.animationName==='string'&&x.animationName.startsWith('folio-kf-nested-scroll-e2e-nested-scroll-target')); return {scrollTop:el.scrollTop,documentScrollY:window.scrollY,time:a?.currentTime??null}; })()");
+      expect(progress.scrollTop).toBeGreaterThan(0);
+      expect(progress.documentScrollY).toBe(0);
+      expect(Number(progress.time)).toBeCloseTo(500, 0);
+      expect(nestedBrowser.consoleErrors ?? []).toEqual([]);
+      expect(nestedBrowser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await nestedBrowser?.close();
+      await new Promise((resolve) => fixture.instance.close(resolve));
+    }
+  }, 30_000);
 
 });

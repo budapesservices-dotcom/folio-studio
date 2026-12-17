@@ -124,6 +124,20 @@ describe('Scroll Experience Engine codegen', () => {
     expect(runtime).toContain('if(releaseSpacing){');
   });
 
+  it('binds a clip to a nested Frame scroller and measures trigger geometry in its content space', () => {
+    const { project, page } = fixture();
+    project.animations = [{
+      ...makeScrollClip('scroll-target'),
+      scrollTrigger: { ...trigger, scrollContainerNodeId: 'nested-scroll-container' },
+    }];
+    const runtime = buildLivePreviewScrollScript(project, page);
+    expect(runtime).toContain('customScroller.scrollTop');
+    expect(runtime).toContain('customScroller.scrollLeft');
+    expect(runtime).toContain('d.scroller.contains(el)');
+    expect(runtime).toContain('addEventListener("scroll",schedule,{passive:true})');
+    expect(runtime).toContain('axisData(c.scrollTrigger.axis,c.scrollTrigger.scrollContainerNodeId)');
+  });
+
   it('serializes trigger settings into a CSP-safe scroll driver runtime', () => {
     const { project, page } = fixture();
     const runtime = buildLivePreviewScrollScript(project, page);

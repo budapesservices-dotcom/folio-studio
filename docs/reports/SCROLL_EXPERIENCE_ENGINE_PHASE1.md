@@ -59,3 +59,17 @@ Section pinning changes the pinned shell from normal/absolute layout to position
 - Scroll measurement remains coalesced through the existing animation-frame scheduler and continues to use the same AnimationClip progress driver.
 
 The Chromium scroll regressions cover section pinning, reverse scrolling, dynamic content inserted before a trigger, trigger resizing while pinned, horizontal scene dwell/travel, and independent element pinning. This phase specifically prevents a pin shell's own fixed-position dimensions from recursively requesting another measurement.
+
+## Phase 5 — Nested Frame Scroll Containers
+
+The optional `scrollContainerNodeId` binds a scroll-driven clip to a visible Frame rather than the document scroller.
+
+- The selected Frame supplies its native `scrollTop` / `scrollLeft`, client viewport, and scrollable content dimensions.
+- Trigger geometry is converted into the selected container's content coordinate space, including its client border and rendered scale.
+- The runtime subscribes directly to the nested element's passive `scroll` event; document scrolling remains independent.
+- The selected container is included in the shared geometry `ResizeObserver`, and listener registrations are refreshed when page geometry is remeasured.
+- Validation requires the scroll container to be a visible Frame and any explicit trigger to be a descendant of that Frame.
+- Nested-container pinning and horizontal scene-rail orchestration are deliberately rejected until their release-spacing and viewport-coordinate contracts are implemented for arbitrary scrollers. The authoring UI disables those combinations instead of silently producing incorrect geometry.
+- The nested scroller uses the same `AnimationClip`, keyframes, easing evaluator, and scroll progress event path. It does not create a parallel timeline or intercept native wheel/touch input.
+
+Chromium regression coverage verifies that a nested Frame scrubs its clip while the document remains stationary.
