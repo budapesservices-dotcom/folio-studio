@@ -22,6 +22,7 @@ import {
   collectPageMorphNodeIds,
   collectPageTrimNodeIds,
   compilePageMorphClips,
+  compilePageScrollClipDescriptors,
 } from '../animation/codegen';
 import { compilePageBoneRigsPayload } from '../animation/boneRigCodegen';
 import { compilePageStateMachinesPayload } from '../animation/stateMachineCodegen';
@@ -78,6 +79,7 @@ import {
   buildFolioBoneRigHookFile,
   buildFolioInteractive3DHookFile,
   buildFolioShapeMorphHookFile,
+  buildFolioScrollHookFile,
   buildFolioStateMachineHookFile,
 } from './reactRuntimeHooks';
 import {
@@ -137,6 +139,8 @@ function buildPageReactFile(
   }
 
   const morphClips = compilePageMorphClips(project, page);
+  const scrollClips = compilePageScrollClipDescriptors(project, page);
+  const hasScrollDrivenMotion = scrollClips.length > 0;
   const morphNodeIds = collectPageMorphNodeIds(project, page);
   const trimNodeIds = collectPageTrimNodeIds(project, page);
   const initialMorphSnapshots = collectPageInitialMorphSnapshots(project, page);
@@ -180,6 +184,9 @@ function buildPageReactFile(
   }
   if (hasStateMachines) {
     lines.push("import { useFolioStateMachine, type FolioCompiledStateMachine } from '../motion/useFolioStateMachine';");
+  }
+  if (hasScrollDrivenMotion) {
+    lines.push("import { useFolioScroll, type FolioScrollClip } from '../motion/useFolioScroll';");
   }
   if (pageHasInteractive3D) {
     lines.push("import { useFolioInteractive3D } from '../motion/useFolioInteractive3D';");
@@ -231,6 +238,11 @@ function buildPageReactFile(
     lines.push('');
     lines.push('// FOLIO Native Animation State Machine V1 compiled definitions');
     lines.push(`const FOLIO_STATE_MACHINES: readonly FolioCompiledStateMachine[] = ${JSON.stringify(stateMachinesPayload)};`);
+  }
+  if (hasScrollDrivenMotion) {
+    lines.push('');
+    lines.push('// FOLIO Native Scroll Motion clip descriptors (shared React scroll driver)');
+    lines.push(`const FOLIO_SCROLL_CLIPS: readonly FolioScrollClip[] = ${JSON.stringify(scrollClips)};`);
   }
 
   const solvedPageNodes = applyAutoLayoutToNodes(page.document.nodes, undefined, tokens);
@@ -292,6 +304,9 @@ function buildPageReactFile(
   }
   if (hasStateMachines) {
     lines.push('  useFolioStateMachine(FOLIO_STATE_MACHINES);');
+  }
+  if (hasScrollDrivenMotion) {
+    lines.push('  useFolioScroll(FOLIO_SCROLL_CLIPS);');
   }
   if (pageHasInteractive3D) {
     lines.push('  useFolioInteractive3D();');
@@ -911,6 +926,7 @@ export function compileReactProjectFiles(
   let hasAnyShapeMorph = false;
   let hasAnyBoneRigs = false;
   let hasAnyStateMachines = false;
+  let hasAnyScrollDrivenMotion = false;
   let hasAnyInteractive3D = false;
   const componentsByIdForInteractive3D = new Map(project.components.map((c) => [c.id, c]));
   for (const page of project.pages) {
@@ -927,6 +943,9 @@ export function compileReactProjectFiles(
     }
     if (!hasAnyStateMachines && compilePageStateMachinesPayload(project, page).length > 0) {
       hasAnyStateMachines = true;
+    }
+    if (!hasAnyScrollDrivenMotion && compilePageScrollClipDescriptors(project, page).length > 0) {
+      hasAnyScrollDrivenMotion = true;
     }
     if (!hasAnyInteractive3D && hasAnyInteractive3DNode(page.document.nodes, componentsByIdForInteractive3D)) {
       hasAnyInteractive3D = true;
@@ -977,6 +996,7 @@ export function compileReactProjectFiles(
     buildAppEntryFile(project, activePage, pageNamesById, pagesWithNavigation),
     ...(hasAnyShapeMorph ? [buildFolioShapeMorphHookFile()] : []),
     ...(hasAnyBoneRigs ? [buildFolioBoneRigHookFile()] : []),
+    ...(hasAnyScrollDrivenMotion ? [buildFolioScrollHookFile()] : []),
     ...(hasAnyStateMachines ? [buildFolioStateMachineHookFile()] : []),
     ...(hasAnyInteractive3D ? [buildFolioInteractive3DHookFile()] : []),
     ...pageFiles,
