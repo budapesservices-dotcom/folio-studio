@@ -184,8 +184,9 @@ export function computeCanvasTiltTransformProps(
   readonly cssTransform: string;
   readonly transformOrigin: string;
 } | null {
+  if (!isSurface3DTiltActive(surface3d) || !surface3d?.tilt) return null;
   const tiltFragment = emitSurface3DTransformFragment(surface3d);
-  if (!tiltFragment || !surface3d?.tilt) return null;
+  if (!tiltFragment) return null;
 
   const tilt = surface3d.tilt;
   const perspective = clampNumber(

@@ -360,6 +360,11 @@ describe('3D Inspector Regression Restoration (Chromium E2E)', () => {
         );
         const mainNodeId = savedBeforePreview.mainNodes.find((n) => n.name === 'Rectangle')?.id;
         expect(mainNodeId).toBeTruthy();
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-node-id="${mainNodeId}"] .canvas-node')?.getAttribute('transform')?.includes('matrix('))`,
+          'Main Canvas applies the shared 3D tilt projection to the selected artwork',
+        );
 
         // 6. Verify visible 3D rendering in Live Preview (HTML/CSS + 3D transform + box-shadow + interactive tilt)
         await browser.evaluate(`(() => {
@@ -534,6 +539,24 @@ describe('3D Inspector Regression Restoration (Chromium E2E)', () => {
           'document.querySelector("[data-testid=\\"surface3d-preset-soft-clay\\"]")?.getAttribute("aria-pressed")==="true"',
           'Component Canvas soft-clay preset applied',
         );
+        const componentTiltAlreadyOn = await browser.evaluate(
+          'document.querySelector("[data-testid=\\"surface3d-tilt-toggle\\"]")?.getAttribute("aria-checked")==="true"',
+        );
+        if (!componentTiltAlreadyOn) {
+          await browser.click('[data-testid="surface3d-tilt-toggle"]');
+          await waitForApp(
+            browser,
+            'Boolean(document.querySelector("[data-testid=\\"surface3d-tilt-rotate-x\\"]"))',
+            'Component Canvas 3D Tilt controls visible',
+          );
+        }
+        await setRangeValue(browser, '[data-testid="surface3d-tilt-rotate-x"]', 16);
+        await setRangeValue(browser, '[data-testid="surface3d-tilt-rotate-y"]', -14);
+        await waitForApp(
+          browser,
+          'Boolean(document.querySelector("[data-window-id=\\"component-canvas\\"] .canvas-node[transform]")?.getAttribute("transform")?.includes("matrix("))',
+          'Component Canvas applies the shared 3D tilt projection to the selected artwork',
+        );
         await waitForApp(
           browser,
           'document.querySelector(".component-buffer-save")?.classList.contains("component-save-saved")===true',
@@ -546,7 +569,10 @@ describe('3D Inspector Regression Restoration (Chromium E2E)', () => {
             state.mainNodes.some((n) => n.id === mainNodeId) &&
             state.componentBufferNodes.length === 1 &&
             state.componentBufferNodes[0].surface3d?.enabled === true &&
-            state.componentBufferNodes[0].surface3d?.preset === 'soft-clay',
+            state.componentBufferNodes[0].surface3d?.preset === 'soft-clay' &&
+            state.componentBufferNodes[0].surface3d?.tilt?.enabled === true &&
+            state.componentBufferNodes[0].surface3d?.tilt?.rotateX === 16 &&
+            state.componentBufferNodes[0].surface3d?.tilt?.rotateY === -14,
           'Page and Component 3D scopes persisted independently',
         );
 
@@ -565,7 +591,9 @@ describe('3D Inspector Regression Restoration (Chromium E2E)', () => {
         expect(compNode.id).not.toBe(mainNode.id);
         expect(compNode.surface3d?.enabled).toBe(true);
         expect(compNode.surface3d?.preset).toBe('soft-clay');
-        expect(compNode.surface3d?.tilt?.enabled).not.toBe(true);
+        expect(compNode.surface3d?.tilt?.enabled).toBe(true);
+        expect(compNode.surface3d?.tilt?.rotateX).toBe(16);
+        expect(compNode.surface3d?.tilt?.rotateY).toBe(-14);
         expect(compNode.surface3d?.extrusion?.enabled).not.toBe(true);
 
         // 11. Zero runtime / console errors throughout the entire flow

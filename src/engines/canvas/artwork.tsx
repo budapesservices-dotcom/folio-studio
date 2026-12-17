@@ -18,6 +18,7 @@ import type {
   PathNode,
 } from '../../core/document/types';
 import { resolveComponentInstanceNodes } from '../../core/document/components';
+import { computeCanvasTiltTransformProps } from '../effects3d';
 import {
   buildCssFilterString,
   buildSvgFilterId,
@@ -558,6 +559,18 @@ export function NodeShape({
     overrideIdPrefix,
     nodeById,
   );
+  // Apply static 3D tilt to the artwork itself. Group tilt is already composed
+  // once through getAncestorGroupSvgTransforms for its descendants.
+  const nodeTiltTransform = !mask && node.type !== 'group'
+    ? computeCanvasTiltTransformProps(
+        node.surface3d,
+        node.x + node.width / 2,
+        node.y + node.height / 2,
+      )?.svgTransform
+    : undefined;
+  const combinedTransform = nodeTiltTransform
+    ? (transform ? nodeTiltTransform + ' ' + transform : nodeTiltTransform)
+    : transform;
   const scopedMaskBaseId = mask ? scopedNodeId : undefined;
   const filterAttr = !mask && hasSvgFilterEffects(node)
     ? `url(#${buildSvgFilterId(maskPrefix, node.id)})`
@@ -579,7 +592,7 @@ export function NodeShape({
     <g
       data-mask-base-id={scopedMaskBaseId}
       data-disabled={activeOverride?.disabled ? 'true' : undefined}
-      transform={transform}
+      transform={combinedTransform}
       opacity={node.opacity}
       filter={combinedCssFilter ? undefined : filterAttr}
       style={groupStyle}
@@ -1835,6 +1848,14 @@ export function NodeArtwork({
       overrideIdPrefix,
       nodeById,
     );
+    const instanceTiltTransform = computeCanvasTiltTransformProps(
+      node.surface3d,
+      node.x + node.width / 2,
+      node.y + node.height / 2,
+    )?.svgTransform;
+    const combinedInstanceTransform = instanceTiltTransform
+      ? (transform ? instanceTiltTransform + ' ' + transform : instanceTiltTransform)
+      : transform;
     const scopedInstanceId = overrideIdPrefix ? `${overrideIdPrefix}${node.id}` : node.id;
     const childOverridePrefix = `${scopedInstanceId}__`;
     const filterAttr = hasSvgFilterEffects(node)
@@ -1879,7 +1900,7 @@ export function NodeArtwork({
         data-node-id={emitNodeId ? node.id : undefined}
         data-animated-component={component?.animations?.length ? 'true' : undefined}
         data-disabled={nodeOverrides?.[scopedInstanceId]?.disabled ? 'true' : undefined}
-        transform={transform}
+        transform={combinedInstanceTransform}
         opacity={effectiveInstanceNode.opacity}
         filter={filterAttr}
         style={blendStyle}
