@@ -239,7 +239,12 @@ describe('FOLIO Scroll Experience Engine', () => {
     expect(isAnimationClip({ ...scrollClip, scrollTrigger: malformed })).toBe(false);
   });
   it('validates nested Frame scrollers and requires trigger descendants', () => {
-    const container = { ...createFrameNode(0, 0, 600, 400), id: 'nested-scroll-frame' };
+    const baseContainer = createFrameNode(0, 0, 600, 400);
+    const container = {
+      ...baseContainer,
+      id: 'nested-scroll-frame',
+      layout: { ...baseContainer.layout, overflow: 'scroll-y' as const },
+    };
     const section = { ...createFrameNode(0, 500, 600, 240), id: 'nested-scroll-section', parentId: container.id };
     const child = { ...createRectNode(), id: 'nested-scroll-child', parentId: section.id };
     const nestedClip = makeClip({
@@ -253,6 +258,11 @@ describe('FOLIO Scroll Experience Engine', () => {
     expect(validateScrollPinTargets([nestedClip], [container, child], 'on the active page')).toContain('trigger must be inside');
     expect(validateScrollPinTargets([nestedClip], [{ ...container, visible: false }, section, child], 'on the active page'))
       .toContain('visible Frame');
+    expect(validateScrollPinTargets(
+      [nestedClip],
+      [{ ...container, layout: { ...container.layout, overflow: 'scroll-x' } }, section, child],
+      'on the active page',
+    )).toContain('must enable vertical scrolling');
   });
 
   it('validates nested visible Canvas objects as individual pin targets', () => {

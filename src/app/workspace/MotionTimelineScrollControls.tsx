@@ -1109,9 +1109,18 @@ export function MotionTimelineScrollControls({
             data-testid="scroll-container"
           >
             <option value="">Document / page</option>
-            {scrollContainers.map((node) => (
-              <option key={node.id} value={node.id}>{node.name} · Frame</option>
-            ))}
+            {scrollContainers.map((node) => {
+              const overflow = node.layout?.overflow;
+              const supportsAxis = config.axis === 'vertical'
+                ? overflow === 'scroll' || overflow === 'scroll-y' || overflow === 'auto'
+                : overflow === 'scroll' || overflow === 'scroll-x' || overflow === 'auto';
+              const requiredOverflow = config.axis === 'vertical' ? 'Scroll Y' : 'Scroll X';
+              return (
+                <option key={node.id} value={node.id} disabled={!supportsAxis}>
+                  {node.name} · Frame{supportsAxis ? '' : ` · set ${requiredOverflow}`}
+                </option>
+              );
+            })}
           </select>
         </label>
         <p class="mt-scroll-hint">

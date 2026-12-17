@@ -65,6 +65,16 @@ export function validateScrollPinTargets(
       if (container?.type !== 'frame' || container.onCanvas === false || !container.visible) {
         return `Animation clip "${clip.name}" scroll container must be a visible Frame on ${ownerLabel}.`;
       }
+      const overflow = container.layout?.overflow;
+      const supportsAxis = scrollTrigger?.axis === 'vertical'
+        ? overflow === 'scroll' || overflow === 'scroll-y' || overflow === 'auto'
+        : overflow === 'scroll' || overflow === 'scroll-x' || overflow === 'auto';
+      if (!supportsAxis) {
+        const requiredOverflow = scrollTrigger?.axis === 'vertical'
+          ? 'scroll, scroll-y, or auto'
+          : 'scroll, scroll-x, or auto';
+        return `Animation clip "${clip.name}" scroll container must enable ${scrollTrigger?.axis} scrolling (Layout Overflow: ${requiredOverflow}) on ${ownerLabel}.`;
+      }
       const triggerId = scrollTrigger?.triggerNodeId;
       if (triggerId && triggerId !== containerId) {
         const byId = new Map(nodes.map((node) => [node.id, node]));
