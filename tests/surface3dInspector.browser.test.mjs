@@ -569,7 +569,7 @@ describe('3D Inspector Regression Restoration (Chromium E2E)', () => {
             state.mainNodes.some((n) => n.id === mainNodeId) &&
             state.componentBufferNodes.length === 1 &&
             state.componentBufferNodes[0].surface3d?.enabled === true &&
-            state.componentBufferNodes[0].surface3d?.preset === 'soft-clay' &&
+            state.componentBufferNodes[0].surface3d?.preset === 'custom' &&
             state.componentBufferNodes[0].surface3d?.tilt?.enabled === true &&
             state.componentBufferNodes[0].surface3d?.tilt?.rotateX === 16 &&
             state.componentBufferNodes[0].surface3d?.tilt?.rotateY === -14,
@@ -587,10 +587,10 @@ describe('3D Inspector Regression Restoration (Chromium E2E)', () => {
         expect(mainNode.surface3d?.extrusion?.depth).toBe(16);
         expect(mainNode.surface3d?.bevel?.style).toBe('pillow');
 
-        // Component buffer node has its own distinct soft-clay 3D settings
+        // Component buffer node retains its own preset-derived custom 3D settings after Tilt edits
         expect(compNode.id).not.toBe(mainNode.id);
         expect(compNode.surface3d?.enabled).toBe(true);
-        expect(compNode.surface3d?.preset).toBe('soft-clay');
+        expect(compNode.surface3d?.preset).toBe('custom');
         expect(compNode.surface3d?.tilt?.enabled).toBe(true);
         expect(compNode.surface3d?.tilt?.rotateX).toBe(16);
         expect(compNode.surface3d?.tilt?.rotateY).toBe(-14);
