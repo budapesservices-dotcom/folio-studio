@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createInitialProject } from '../src/core/document/factory';
+import { createFrameNode, createInitialProject, createRectNode } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
+import { buildComponentDefinitionFromNodes, createComponentInstance } from '../src/core/document/components';
 import type { FolioProjectV2, RectNode } from '../src/core/document/types';
 import { serializeDocumentToSvgString } from '../src/app/visualExport';
 import { createAnimationClip, createStarterHeroEntranceClip, recordRigPoseSnapshotInClip } from '../src/engines/animation';
 import { createDefaultStateMachineForScope } from '../src/app/workspace/stateMachineEditorModel';
+import { resolvePageMotionClipIndex } from '../src/engines/animation/clipResolver';
 import { bindNodeToBone, createRigFromDrag } from '../src/engines/rig';
 import { encodeAnimatedGif } from '../src/engines/animation/gifEncoder';
 import { parseZipArchive } from '../src/engines/codegen/zipArchive';
@@ -359,6 +361,115 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
     expect(jsonWarning?.scope.pageClipIds).toEqual([selectedBoneClip.id]);
   });
 
+
+
+  it('includes component master dependencies and the scoped instance identity in Motion JSON v2', () => {
+    const project = createInitialProject('Component Motion JSON Dependencies');
+    const page = getActivePage(project);
+    const container = {
+      ...createFrameNode(0, 0, 640, 420, { name: 'Component scroll container' }),
+      id: 'motion-json-component-container',
+      layout: {
+        mode: 'none' as const,
+        direction: 'column' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        overflow: 'scroll-y' as const,
+      },
+    };
+    const trigger = {
+      ...createFrameNode(0, 500, 600, 220, { name: 'Component scroll trigger' }),
+      id: 'motion-json-component-trigger',
+      parentId: container.id,
+    };
+    const target = {
+      ...createRectNode(0),
+      id: 'motion-json-component-target',
+      parentId: trigger.id,
+      x: 24,
+      y: 24,
+      width: 120,
+      height: 80,
+    };
+    const built = buildComponentDefinitionFromNodes(
+      [container, trigger, target],
+      [container.id],
+      'Motion JSON Scroll Component',
+      { id: 'component-motion-json-scroll' },
+    )!;
+    const clip = {
+      ...createAnimationClip({
+        id: 'clip-component-scroll-motion-json',
+        name: 'Component scroll Motion JSON',
+        pageId: 'component-master',
+        durationMs: 1000,
+        loop: false,
+        autoplay: false,
+        tracks: [{
+          id: 'track-component-scroll-motion-json',
+          targetNodeId: target.id,
+          property: 'x' as const,
+          keyframes: [
+            { id: 'component-scroll-json-0', timeMs: 0, value: 120, easing: 'linear' as const },
+            { id: 'component-scroll-json-1', timeMs: 1000, value: 0, easing: 'linear' as const },
+          ],
+        }],
+      }),
+      scrollTrigger: {
+        enabled: true,
+        axis: 'vertical' as const,
+        triggerNodeId: trigger.id,
+        scrollContainerNodeId: container.id,
+        start: { triggerEdge: 'start' as const, viewportEdge: 'end' as const },
+        end: { triggerEdge: 'end' as const, viewportEdge: 'start' as const },
+      },
+    };
+    const component = { ...built, animations: [clip] };
+    const instance = createComponentInstance(component, 48, 48, 'instance-motion-json-scroll');
+    const pageWithInstance = {
+      ...page,
+      document: { ...page.document, nodes: [instance] },
+    };
+    const projectWithComponent: FolioProjectV2 = {
+      ...project,
+      components: [component],
+      pages: project.pages.map((candidate) => candidate.id === page.id ? pageWithInstance : candidate),
+    };
+    const index = resolvePageMotionClipIndex(projectWithComponent, pageWithInstance);
+    const scopedClip = index.byScopedId.get(
+      'instance-motion-json-scroll__clip-component-scroll-motion-json',
+    )!.clip;
+    const payload = JSON.parse(
+      buildMotionClipJson(projectWithComponent, pageWithInstance, scopedClip),
+    ) as {
+      schema: string;
+      source: {
+        scope: string;
+        components: Array<{ id: string }>;
+        owner: { componentId?: string; instanceId?: string; sourceClipId?: string };
+      };
+      clip: {
+        scrollTrigger?: { triggerNodeId?: string; scrollContainerNodeId?: string };
+        tracks: Array<{ targetNodeId: string }>;
+      };
+    };
+
+    expect(payload.schema).toBe('folio.motion.v2');
+    expect(payload.source.scope).toBe('component-instance');
+    expect(payload.source.components.map((entry) => entry.id)).toContain(component.id);
+    expect(payload.source.owner.componentId).toBe(component.id);
+    expect(payload.source.owner.instanceId).toBe(instance.id);
+    expect(payload.source.owner.sourceClipId).toBe(clip.id);
+    expect(payload.clip.scrollTrigger?.triggerNodeId).toBe(
+      'instance-motion-json-scroll__motion-json-component-trigger',
+    );
+    expect(payload.clip.scrollTrigger?.scrollContainerNodeId).toBe(
+      'instance-motion-json-scroll__motion-json-component-container',
+    );
+    expect(payload.clip.tracks[0].targetNodeId).toBe(
+      'instance-motion-json-scroll__motion-json-component-target',
+    );
+  });
 
   it('bundles the source document and RigDefinition required to reconstruct Bone Animation Motion JSON', () => {
     const project = createInitialProject('Self-Contained Motion JSON Rig');
