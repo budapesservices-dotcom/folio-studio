@@ -133,6 +133,8 @@ export interface CompiledBoneClip {
   readonly durationMs: number;
   readonly loop: boolean;
   readonly autoplay: boolean;
+  /** Scroll-driven clips are sampled only by the shared FOLIO scroll clock. */
+  readonly scrollDriven?: boolean;
   readonly boneTracks: readonly CompiledBoneTrack[];
 }
 
@@ -377,6 +379,7 @@ function compileClipsForRigScope(
     if (boneTracks.length === 0) continue;
 
     const policy = options.playbackPolicyByClipId?.get(clip.id);
+    const scrollDriven = Boolean(clip.scrollTrigger?.enabled);
     const runtimeClipId = options.scopedClipIdPrefix
       ? buildScopedComponentClipId(options.scopedClipIdPrefix, clip.id)
       : clip.id;
@@ -385,8 +388,9 @@ function compileClipsForRigScope(
       id: runtimeClipId,
       className: getClipCssClassName({ id: runtimeClipId, name: clip.name }),
       durationMs: Math.max(1, clip.durationMs),
-      loop: policy ? policy.loop : Boolean(clip.loop),
-      autoplay: policy ? policy.autoplay : Boolean(clip.autoplay),
+      loop: scrollDriven ? false : (policy ? policy.loop : Boolean(clip.loop)),
+      autoplay: scrollDriven ? false : (policy ? policy.autoplay : Boolean(clip.autoplay)),
+      ...(scrollDriven ? { scrollDriven: true } : {}),
       boneTracks,
     });
   }
@@ -840,6 +844,7 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    ${v} st = scopeStates[s];`,
     `${indent}    for (${l} c = 0; c < st.clipStates.length; c++) {`,
     `${indent}      ${v} cs = st.clipStates[c];`,
+    `${indent}      if (cs.clip.scrollDriven) { cs.playing = false; continue; }`,
     `${indent}      ${v} cls = cs.clip.className;`,
     `${indent}      ${v} hasPlay = root.classList.contains(cls);`,
     `${indent}      ${v} hasRev = root.classList.contains(cls + "--reverse");`,
@@ -946,8 +951,8 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      ${v} cs = st.clipStates[c];`,
     `${indent}      cs.elapsedMs = 0;`,
     `${indent}      cs.reverse = false;`,
-    `${indent}      cs.active = Boolean(cs.clip.autoplay);`,
-    `${indent}      cs.playing = Boolean(cs.clip.autoplay) && !reduced;`,
+    `${indent}      cs.active = Boolean(cs.clip.autoplay) && !cs.clip.scrollDriven;`,
+    `${indent}      cs.playing = Boolean(cs.clip.autoplay) && !cs.clip.scrollDriven && !reduced;`,
     `${indent}    }`,
     `${indent}    evaluateAndApplyScope(st);`,
     `${indent}  }`,
@@ -1014,6 +1019,26 @@ export function buildLivePreviewBoneRigScript(
     '  };',
     '  if (typeof window !== "undefined") {',
     '    window.__FOLIO_BONE_RIG__ = api;',
+    '  }',
+    '  function applyScrollDrivenBoneProgress(event) {',
+    '    var detail = event && event.detail;',
+    '    if (!detail || typeof detail.clipId !== "string" || !Number.isFinite(detail.timeMs)) return;',
+    '    for (var s = 0; s < scopeStates.length; s++) {',
+    '      var st = scopeStates[s], matched = false;',
+    '      for (var c = 0; c < st.clipStates.length; c++) {',
+    '        var cs = st.clipStates[c];',
+    '        if (!cs.clip.scrollDriven || cs.clip.id !== detail.clipId) continue;',
+    '        cs.active = true;',
+    '        cs.playing = false;',
+    '        cs.reverse = false;',
+    '        cs.elapsedMs = rigClamp(detail.timeMs, 0, cs.clip.durationMs);',
+    '        matched = true;',
+    '      }',
+    '      if (matched) evaluateAndApplyScope(st);',
+    '    }',
+    '  }',
+    '  if (typeof document !== "undefined") {',
+    '    document.addEventListener("folio-scroll-progress", applyScrollDrivenBoneProgress);',
     '  }',
     '  function start() {',
     '    syncScopeClassStates(scopeStates, reduced);',
