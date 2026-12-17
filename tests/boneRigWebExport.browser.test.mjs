@@ -216,6 +216,55 @@ function buildStandaloneBoneRigHtml() {
   return buildLivePreviewHtml(project, { pageId: page.id });
 }
 
+function buildStandaloneScrollBoneRigHtml() {
+  const baseProject = createInitialProject('Browser Scroll Bone Rig');
+  const page = getActivePage(baseProject);
+  const arm = makeRect('scroll-bone-arm', 'Scroll Bone Arm', 120, 140, 100, 24);
+  const section = makeRect('scroll-section', 'Scroll Trigger Section', 0, 900, 900, 600);
+  const footer = makeRect('scroll-footer', 'Scroll Footer', 0, 1750, 900, 300);
+
+  const built = createRigFromDrag({ x: 120, y: 152 }, { x: 220, y: 152 }, { name: 'Scroll Arm Rig' });
+  const bound = bindNodeToBone(built.rig, built.rootBoneId, arm);
+  const rig = bound.rig;
+
+  let clip = createAnimationClip({
+    pageId: page.id,
+    name: 'Scroll Arm Rotation',
+    durationMs: 1000,
+    autoplay: true,
+    loop: true,
+  });
+  clip = {
+    ...clip,
+    scrollTrigger: {
+      enabled: true,
+      axis: 'vertical',
+      triggerNodeId: section.id,
+      start: { triggerEdge: 'start', viewportEdge: 'end' },
+      end: { triggerEdge: 'end', viewportEdge: 'start' },
+    },
+  };
+  clip = recordRigPoseSnapshotInClip(clip, rig, 0, {});
+  clip = recordRigPoseSnapshotInClip(
+    clip,
+    rig,
+    1000,
+    { [rig.id]: { [built.rootBoneId]: { rotationDeg: 60 } } },
+    { easing: 'linear' },
+  );
+
+  const project = {
+    ...baseProject,
+    animations: [clip],
+    pages: baseProject.pages.map((entry) =>
+      entry.id === page.id
+        ? { ...entry, document: { ...entry.document, nodes: [arm, section, footer], rigs: [rig] } }
+        : entry,
+    ),
+  };
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
 function buildStandalonePathSkinHtml() {
   const baseProject = createInitialProject('Browser Path Skin Export');
   const page = getActivePage(baseProject);
@@ -612,6 +661,7 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
     }
     fixtureServer = await startHtmlFixtureServer({
       '/standalone-rig.html': buildStandaloneBoneRigHtml(),
+      '/scroll-bone-rig.html': buildStandaloneScrollBoneRigHtml(),
       '/standalone-path-skin.html': buildStandalonePathSkinHtml(),
       '/layered-path-skin.html': buildLayeredPathSkinHtml(),
       '/component-sm-prefk.html': buildComponentSmPreFkHtml(),
@@ -674,6 +724,62 @@ describe('Bone Rig FK — Web & React Runtime Export (Chromium E2E)', () => {
         expect(result.foreInline).toContain('scale(1.25, 0.8)');
         expect(result.upperComputed).toMatch(/^matrix\(/);
         expect(result.foreComputed).toMatch(/^matrix\(/);
+        expect(browser.consoleErrors ?? []).toEqual([]);
+        expect(browser.pageErrors ?? []).toEqual([]);
+      } finally {
+        await browser?.close();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    'scrubs native Bone Rig FK from scroll progress and reverses the pose when scrolling back in Chromium',
+    async () => {
+      let browser;
+      try {
+        const url = `${fixtureServer.baseUrl}/scroll-bone-rig.html`;
+        browser = await launchChromiumSession(url, {
+          chromiumBin: chromium,
+          profilePrefix: 'folio-scroll-bone-rig-',
+          matchUrlPrefix: fixtureServer.baseUrl,
+          waitForComplete: true,
+          commandTimeoutMs: 20000,
+          initialViewport: { width: 1280, height: 800 },
+        });
+
+        await waitForApp(
+          browser,
+          `Boolean(window.__FOLIO_BONE_RIG__) && window.__FOLIO_BONE_RIG__.getActiveScopeCount() === 1`,
+          'scroll-driven Bone Rig runtime mounted',
+        );
+        await delay(180);
+
+        const initial = await browser.evaluate(
+          `document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || ''`,
+        );
+        await browser.evaluate('window.scrollTo({ top: 800, behavior: "instant" })');
+        await waitForApp(
+          browser,
+          `(document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || '').includes('rotate(30deg)')`,
+          'Bone Rig reached the 50% scroll pose',
+        );
+
+        const midpoint = await browser.evaluate(
+          `document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || ''`,
+        );
+        await browser.evaluate('window.scrollTo({ top: 0, behavior: "instant" })');
+        await waitForApp(
+          browser,
+          `(document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || '') === ${JSON.stringify(initial)}`,
+          'Bone Rig returned to its initial pose after reverse scrolling',
+        );
+        const reversed = await browser.evaluate(
+          `document.querySelector('[data-folio-id="scroll-bone-arm"]')?.style.transform || ''`,
+        );
+
+        expect(midpoint).toContain('rotate(30deg)');
+        expect(reversed).toBe(initial);
         expect(browser.consoleErrors ?? []).toEqual([]);
         expect(browser.pageErrors ?? []).toEqual([]);
       } finally {
