@@ -239,11 +239,16 @@ describe('FOLIO Scroll Experience Engine', () => {
     expect(isAnimationClip({ ...scrollClip, scrollTrigger: malformed })).toBe(false);
   });
   it('validates nested Frame scrollers and requires trigger descendants', () => {
-    const baseContainer = createFrameNode(0, 0, 600, 400);
     const container = {
-      ...baseContainer,
+      ...createFrameNode(0, 0, 600, 400),
       id: 'nested-scroll-frame',
-      layout: { ...baseContainer.layout, overflow: 'scroll-y' as const },
+      layout: {
+        mode: 'none' as const,
+        direction: 'column' as const,
+        gap: 0,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        overflow: 'scroll-y' as const,
+      },
     };
     const section = { ...createFrameNode(0, 500, 600, 240), id: 'nested-scroll-section', parentId: container.id };
     const child = { ...createRectNode(), id: 'nested-scroll-child', parentId: section.id };
