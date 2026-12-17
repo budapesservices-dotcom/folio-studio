@@ -1598,7 +1598,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
       expect(harness.getText(fx.statusTextId)).toBe('TimerTicks=1');
       await new Promise((resolve) => setTimeout(resolve, 130));
       harness.rerender();
-      const runningCount = Number(/TimerTicks=(\\d+)/.exec(harness.getText(fx.statusTextId))?.[1] ?? 0);
+      const runningCount = Number(/TimerTicks=(\d+)/.exec(harness.getText(fx.statusTextId))?.[1] ?? 0);
       expect(runningCount).toBeGreaterThan(1);
 
       harness.click(fx.cardBId);
@@ -1611,7 +1611,7 @@ describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview �
       await new Promise((resolve) => setTimeout(resolve, 80));
       harness.rerender();
       const beforeUnmount = harness.getText(fx.statusTextId);
-      expect(beforeUnmount).toMatch(/^TimerTicks=\\d+$/);
+      expect(beforeUnmount).toMatch(/^TimerTicks=\d+$/);
       harness.unmount();
 
       await new Promise((resolve) => setTimeout(resolve, 130));
