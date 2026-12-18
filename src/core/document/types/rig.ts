@@ -92,6 +92,22 @@ export interface RigRootAnchorConfig {
   pinned?: boolean;
 }
 
+/** Per-bone secondary-motion spring parameters. Omitted fields use stable runtime defaults. */
+export interface BoneSpringConfig {
+  /** Spring stiffness in normalized runtime units (strictly positive). Default 180. */
+  stiffness?: number;
+  /** Velocity damping in normalized runtime units (zero disables damping). Default 22. */
+  damping?: number;
+  /** Effective mass (strictly positive). Default 1. */
+  mass?: number;
+  /** Smooth angular pose in degrees. Defaults to true. */
+  rotation?: boolean;
+  /** Smooth local X/Y translation in document pixels. Defaults to false. */
+  translation?: boolean;
+  /** Maximum lag from the authored pose, in degrees or pixels. Default 35. */
+  maxOffset?: number;
+}
+
 export interface RigBone {
   /** Permanent stable bone ID independent of display name or array position. */
   id: string;
@@ -102,6 +118,8 @@ export interface RigBone {
   restPose: BoneRestPose;
   joint: BoneJointConfig;
   capabilities: BoneBehaviorCapabilities;
+  /** Optional tuning for `capabilities.elasticSpring`; safe to omit in existing .flop files. */
+  spring?: BoneSpringConfig;
 }
 
 /** Extensible binding kind: Phase 2A implements `'rigid'`; future phases may add `'skinned-mesh'`. */
