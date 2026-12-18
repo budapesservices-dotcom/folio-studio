@@ -240,8 +240,6 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
   const baseProject = createInitialProject('State Machine E2E Studio');
   const page = baseProject.pages[0];
 
-  const NOW_ISO = '2026-12-01T00:00:00.000Z';
-
   const heroBox = {
     ...createRectNode(0),
     id: 'hero-box',
