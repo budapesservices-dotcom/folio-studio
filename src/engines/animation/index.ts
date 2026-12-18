@@ -353,3 +353,16 @@ export {
   type FacialExpression,
   type FacialViseme,
 } from './facialAnimation';
+
+export {
+  createCharacterRuntimeState,
+  createCharacterStateMachineRuntimeState,
+  hasCharacterRigPose,
+  stepCharacterRuntimeOnDocument,
+  type CharacterPhysicsEvent,
+  type CharacterPhysicsParameter,
+  type CharacterRuntimeOptions,
+  type CharacterRuntimeState,
+  type CharacterRuntimeStepInput,
+  type CharacterRuntimeStepResult,
+} from './characterRuntime';
