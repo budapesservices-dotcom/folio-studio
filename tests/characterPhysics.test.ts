@@ -236,7 +236,7 @@ describe('Character Physics Engine', () => {
 
     const progress = state.position.x / terrain.width;
     const profile = terrain.terrainPoints!;
-    let segmentIndex = profile.findIndex((point, index) => index < profile.length - 1 && progress <= profile[index + 1].x);
+    let segmentIndex = profile.findIndex((_, index) => index < profile.length - 1 && progress <= profile[index + 1].x);
     if (segmentIndex < 0) segmentIndex = profile.length - 2;
     const left = profile[segmentIndex];
     const right = profile[segmentIndex + 1];
