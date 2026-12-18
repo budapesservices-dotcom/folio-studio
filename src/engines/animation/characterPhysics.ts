@@ -23,6 +23,7 @@ export interface CharacterPhysicsState {
   readonly velocityX: number;
   readonly velocityY: number;
   readonly grounded: boolean;
+  readonly crouching: boolean;
   readonly facing: -1 | 1;
   readonly coyoteTimerS: number;
   readonly jumpBufferTimerS: number;
@@ -33,6 +34,7 @@ export interface CharacterPhysicsState {
 export interface CharacterPhysicsConfig {
   readonly bodyWidth: number;
   readonly bodyHeight: number;
+  readonly crouchBodyHeight: number;
   readonly gravityY: number;
   readonly maxFallSpeed: number;
   readonly walkSpeed: number;
@@ -74,6 +76,7 @@ export interface CharacterRootMotionDelta {
 export const DEFAULT_CHARACTER_PHYSICS_CONFIG: CharacterPhysicsConfig = Object.freeze({
   bodyWidth: 32,
   bodyHeight: 64,
+  crouchBodyHeight: 40,
   gravityY: 1800,
   maxFallSpeed: 1800,
   walkSpeed: 240,
@@ -102,9 +105,16 @@ function clamp(value: number, min: number, max: number): number {
 function sanitizeConfig(config: Partial<CharacterPhysicsConfig> = {}): CharacterPhysicsConfig {
   const positive = (value: number | undefined, fallback: number, minimum = 0.01) =>
     Math.max(minimum, finite(value, fallback));
+  const bodyHeight = positive(config.bodyHeight, DEFAULT_CHARACTER_PHYSICS_CONFIG.bodyHeight);
+  const crouchBodyHeight = clamp(
+    positive(config.crouchBodyHeight, Math.min(DEFAULT_CHARACTER_PHYSICS_CONFIG.crouchBodyHeight, bodyHeight)),
+    0.01,
+    bodyHeight,
+  );
   return {
     bodyWidth: positive(config.bodyWidth, DEFAULT_CHARACTER_PHYSICS_CONFIG.bodyWidth),
-    bodyHeight: positive(config.bodyHeight, DEFAULT_CHARACTER_PHYSICS_CONFIG.bodyHeight),
+    bodyHeight,
+    crouchBodyHeight,
     gravityY: Math.max(0, finite(config.gravityY, DEFAULT_CHARACTER_PHYSICS_CONFIG.gravityY)),
     maxFallSpeed: positive(config.maxFallSpeed, DEFAULT_CHARACTER_PHYSICS_CONFIG.maxFallSpeed),
     walkSpeed: positive(config.walkSpeed, DEFAULT_CHARACTER_PHYSICS_CONFIG.walkSpeed, 0),
@@ -130,6 +140,7 @@ export function createCharacterPhysicsState(
     velocityX: finite(initial.velocityX, 0),
     velocityY: finite(initial.velocityY, 0),
     grounded: Boolean(initial.grounded),
+    crouching: Boolean(initial.crouching),
     facing: initial.facing === -1 ? -1 : 1,
     coyoteTimerS: Math.max(0, finite(initial.coyoteTimerS, 0)),
     jumpBufferTimerS: Math.max(0, finite(initial.jumpBufferTimerS, 0)),
@@ -160,6 +171,20 @@ function overlapsY(y: number, height: number, collider: CharacterAabbCollider): 
 
 function overlapsX(x: number, width: number, collider: CharacterAabbCollider): boolean {
   return x < collider.maxX - EPSILON && x + width > collider.minX + EPSILON;
+}
+
+function canOccupyAabb(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  colliders: readonly CharacterAabbCollider[],
+): boolean {
+  for (const collider of colliders) {
+    if (!isColliderValid(collider)) continue;
+    if (overlapsX(x, width, collider) && overlapsY(y, height, collider)) return false;
+  }
+  return true;
 }
 
 function moveHorizontal(
@@ -244,6 +269,21 @@ export function stepCharacterPhysics(
   let velocityX = finite(previous.velocityX, 0);
   let velocityY = finite(previous.velocityY, 0);
   let grounded = Boolean(previous.grounded);
+  let crouching = Boolean(previous.crouching);
+  let bodyHeight = crouching ? config.crouchBodyHeight : config.bodyHeight;
+  const wantsCrouch = Boolean(input.crouching);
+  if (wantsCrouch && !crouching) {
+    y += config.bodyHeight - config.crouchBodyHeight;
+    bodyHeight = config.crouchBodyHeight;
+    crouching = true;
+  } else if (!wantsCrouch && crouching) {
+    const standingY = y - (config.bodyHeight - config.crouchBodyHeight);
+    if (canOccupyAabb(x, standingY, config.bodyWidth, config.bodyHeight, colliders)) {
+      y = standingY;
+      bodyHeight = config.bodyHeight;
+      crouching = false;
+    }
+  }
   let facing: -1 | 1 = previous.facing === -1 ? -1 : 1;
   let coyoteTimerS = Math.max(0, finite(previous.coyoteTimerS, 0));
   let jumpBufferTimerS = Math.max(0, finite(previous.jumpBufferTimerS, 0));
@@ -280,7 +320,7 @@ export function stepCharacterPhysics(
     velocityX = approach(velocityX, targetVelocityX, horizontalRate * dt);
     velocityY = Math.min(config.maxFallSpeed, velocityY + config.gravityY * dt);
 
-    const horizontal = moveHorizontal(x, y, config.bodyWidth, config.bodyHeight, velocityX * dt, colliders);
+    const horizontal = moveHorizontal(x, y, config.bodyWidth, bodyHeight, velocityX * dt, colliders);
     x = horizontal.position;
     if (horizontal.blocked) {
       velocityX = 0;
@@ -288,7 +328,7 @@ export function stepCharacterPhysics(
     }
 
     grounded = false;
-    const vertical = moveVertical(x, y, config.bodyWidth, config.bodyHeight, velocityY * dt, colliders);
+    const vertical = moveVertical(x, y, config.bodyWidth, bodyHeight, velocityY * dt, colliders);
     y = vertical.position;
     if (vertical.blocked) {
       velocityY = 0;
@@ -308,13 +348,13 @@ export function stepCharacterPhysics(
   const requestedRootX = finite(rootMotion.x, 0);
   const requestedRootY = finite(rootMotion.y, 0);
   if (substeps > 0 && (requestedRootX !== 0 || requestedRootY !== 0)) {
-    const horizontal = moveHorizontal(x, y, config.bodyWidth, config.bodyHeight, requestedRootX, colliders);
+    const horizontal = moveHorizontal(x, y, config.bodyWidth, bodyHeight, requestedRootX, colliders);
     appliedRootMotionX = horizontal.position - x;
     blockedRootMotionX = requestedRootX - appliedRootMotionX;
     x = horizontal.position;
     hitWall = hitWall || horizontal.blocked;
 
-    const vertical = moveVertical(x, y, config.bodyWidth, config.bodyHeight, requestedRootY, colliders);
+    const vertical = moveVertical(x, y, config.bodyWidth, bodyHeight, requestedRootY, colliders);
     appliedRootMotionY = vertical.position - y;
     blockedRootMotionY = requestedRootY - appliedRootMotionY;
     y = vertical.position;
@@ -335,6 +375,7 @@ export function stepCharacterPhysics(
     velocityX,
     velocityY,
     grounded,
+    crouching,
     facing,
     coyoteTimerS,
     jumpBufferTimerS,
@@ -369,6 +410,6 @@ export function deriveCharacterAnimationParameters(
     grounded: state.grounded,
     verticalSpeed: state.velocityY,
     isRunning: Boolean(input.run),
-    isCrouching: Boolean(input.crouching),
+    isCrouching: state.crouching || Boolean(input.crouching),
   };
 }
