@@ -570,18 +570,18 @@ export function createCharacterControllerPresetBundle(
   connectPort(branchAfterD, 'false', stopAfterD, 'exec');
 
   const shiftDown = addKeyEvent('shift', 'down', 790);
-  const markRunHeld = addStateUpdate(runHeld.id, true, 320, 780);
-  const setRun = addStateAction('set-param', 'isRunning', true, 570, 780);
-  connectExec(shiftDown, markRunHeld);
-  connectNext(markRunHeld, setRun);
-  addSpeedFromHeldDirection(setRun, 2, 820, 780);
+  const setRun = addStateAction('set-param', 'isRunning', true, 320, 780);
+  const markRunHeld = addStateUpdate(runHeld.id, true, 570, 780);
+  connectExec(shiftDown, setRun);
+  connectNext(setRun, markRunHeld);
+  addSpeedFromHeldDirection(markRunHeld, 2, 820, 780);
 
   const shiftUp = addKeyEvent('shift', 'up', 920);
-  const releaseRunHeld = addStateUpdate(runHeld.id, false, 320, 910);
-  const restoreWalk = addStateAction('set-param', 'isRunning', false, 570, 910);
-  connectExec(shiftUp, releaseRunHeld);
-  connectNext(releaseRunHeld, restoreWalk);
-  addSpeedFromHeldDirection(restoreWalk, 1, 820, 910);
+  const restoreWalk = addStateAction('set-param', 'isRunning', false, 320, 910);
+  const releaseRunHeld = addStateUpdate(runHeld.id, false, 570, 910);
+  connectExec(shiftUp, restoreWalk);
+  connectNext(restoreWalk, releaseRunHeld);
+  addSpeedFromHeldDirection(releaseRunHeld, 1, 820, 910);
 
   const spaceDown = addKeyEvent('space', 'down', 1060);
   const fireJump = addStateAction('fire-trigger', 'jump', undefined, 350, 1050);
