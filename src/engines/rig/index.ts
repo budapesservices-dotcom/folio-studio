@@ -210,6 +210,7 @@ export {
 } from './characterInput';
 
 export {
+  composeAdditiveRigPoseMaps,
   createNativeCharacterRuntimeState,
   mergeRigPoseMaps,
   stepNativeCharacterRuntime,
