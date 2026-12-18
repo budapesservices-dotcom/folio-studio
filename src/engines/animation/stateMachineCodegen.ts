@@ -1128,7 +1128,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('      moveX: (movingRight ? 1 : 0) - (movingLeft ? 1 : 0),'));
   lines.push(q('      run: Boolean(held.run),'));
   lines.push(q('      crouch: crouching,'));
-  lines.push(q('      jumpPressed: Boolean(pressed.jump),'));
+  lines.push(q('      jumpPressed: Boolean(pressed.jump) && !crouching,'));
+  lines.push(q('      dropThroughPressed: Boolean(pressed.jump) && crouching,'));
   lines.push(q('      attackPressed: Boolean(pressed.attack),'));
   lines.push(q('      dashPressed: Boolean(pressed.dash),'));
   lines.push(q('      hurtPressed: Boolean(pressed.hurt),'));
