@@ -4,6 +4,7 @@ import { NumericTextInput } from './NumericTextInput';
 import type {
   BoneJointLimits,
   BoneJointType,
+  BoneSpringSettings,
   BonePathPointWeights,
   BonePose,
   ComponentDefinition,
@@ -97,6 +98,31 @@ export function BoneInspectorSection({
     );
   };
 
+  const updateSpringSetting = (key: keyof BoneSpringSettings, value: number) => {
+    const spring = {
+      stiffness: 150,
+      damping: 22,
+      mass: 1,
+      maxRotationDeg: 90,
+      maxTranslationPx: 180,
+      gravityX: 0,
+      gravityY: 0,
+      ...bone.capabilities.spring,
+      [key]: value,
+    };
+    onUpdateBone(
+      {
+        capabilities: {
+          ...bone.capabilities,
+          elasticSpring: true,
+          spring,
+        },
+      },
+      `Update "${bone.name}" spring ${key}`,
+      `bone-spring:${bone.id}:${key}`,
+    );
+  };
+
   const updateSliderAxis = (axis: { x: number; y: number }) => {
     onUpdateBone(
       {
@@ -110,7 +136,7 @@ export function BoneInspectorSection({
   };
 
   const updateCapability = (
-    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch',
+    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch' | 'elasticSpring',
     value: boolean,
   ) => {
     const nextCaps = {
@@ -489,7 +515,7 @@ export function BoneInspectorSection({
         </div>
       </div>
 
-      {/* Active Capabilities (Phase 2A/2B only — NO roadmap physics/segmented options) */}
+      {/* Active bone behavior capabilities and secondary motion settings */}
       <div class="bone-inspector-card">
         <div class="bone-inspector-card-title">Capabilities</div>
         <div class="bone-capability-grid">
@@ -525,7 +551,118 @@ export function BoneInspectorSection({
             />
             <span>Squash & Stretch</span>
           </label>
+          <label class="bone-checkbox-row">
+            <input
+              type="checkbox"
+              checked={Boolean(bone.capabilities.elasticSpring)}
+              onChange={(event) => {
+                const enabled = event.currentTarget.checked;
+                const spring = bone.capabilities.spring ?? {
+                  stiffness: 150,
+                  damping: 22,
+                  mass: 1,
+                  maxRotationDeg: 90,
+                  maxTranslationPx: 180,
+                  gravityX: 0,
+                  gravityY: 0,
+                };
+                onUpdateBone(
+                  {
+                    capabilities: {
+                      ...bone.capabilities,
+                      elasticSpring: enabled,
+                      spring,
+                    },
+                  },
+                  `Update "${bone.name}" elastic spring`,
+                  `bone-spring-toggle:${bone.id}`,
+                );
+              }}
+            />
+            <span>Elastic Spring (secondary motion)</span>
+          </label>
         </div>
+        {bone.capabilities.elasticSpring && (
+          <div class="bone-field-grid" data-testid="bone-spring-settings">
+            <label class="bone-field">
+              <span>Stiffness</span>
+              <NumericTextInput
+                ariaLabel="Spring stiffness"
+                min={0.1}
+                max={2000}
+                step={1}
+                value={bone.capabilities.spring?.stiffness ?? 150}
+                onValueChange={(v) => { if (v !== null) updateSpringSetting('stiffness', v); }}
+              />
+            </label>
+            <label class="bone-field">
+              <span>Damping</span>
+              <NumericTextInput
+                ariaLabel="Spring damping"
+                min={0}
+                max={100}
+                step={0.5}
+                value={bone.capabilities.spring?.damping ?? 22}
+                onValueChange={(v) => { if (v !== null) updateSpringSetting('damping', v); }}
+              />
+            </label>
+            <label class="bone-field">
+              <span>Mass</span>
+              <NumericTextInput
+                ariaLabel="Spring mass"
+                min={0.05}
+                max={100}
+                step={0.05}
+                value={bone.capabilities.spring?.mass ?? 1}
+                onValueChange={(v) => { if (v !== null) updateSpringSetting('mass', v); }}
+              />
+            </label>
+            <label class="bone-field">
+              <span>Max Rotation°</span>
+              <NumericTextInput
+                ariaLabel="Spring maximum rotation"
+                min={0}
+                max={180}
+                step={1}
+                value={bone.capabilities.spring?.maxRotationDeg ?? 90}
+                onValueChange={(v) => { if (v !== null) updateSpringSetting('maxRotationDeg', v); }}
+              />
+            </label>
+            <label class="bone-field">
+              <span>Max Offset px</span>
+              <NumericTextInput
+                ariaLabel="Spring maximum translation"
+                min={0}
+                max={10000}
+                step={1}
+                value={bone.capabilities.spring?.maxTranslationPx ?? 180}
+                onValueChange={(v) => { if (v !== null) updateSpringSetting('maxTranslationPx', v); }}
+              />
+            </label>
+            <label class="bone-field">
+              <span>Gravity X</span>
+              <NumericTextInput
+                ariaLabel="Spring gravity X"
+                min={-2000}
+                max={2000}
+                step={1}
+                value={bone.capabilities.spring?.gravityX ?? 0}
+                onValueChange={(v) => { if (v !== null) updateSpringSetting('gravityX', v); }}
+              />
+            </label>
+            <label class="bone-field">
+              <span>Gravity Y</span>
+              <NumericTextInput
+                ariaLabel="Spring gravity Y"
+                min={-2000}
+                max={2000}
+                step={1}
+                value={bone.capabilities.spring?.gravityY ?? 0}
+                onValueChange={(v) => { if (v !== null) updateSpringSetting('gravityY', v); }}
+              />
+            </label>
+          </div>
+        )}
         {canStretch && (
           <div class="bone-field-grid">
             <label class="bone-field">
