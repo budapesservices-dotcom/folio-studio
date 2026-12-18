@@ -41,7 +41,7 @@ export interface BoneBehaviorCapabilities {
   readonly elasticSpring?: boolean;
   /** Optional per-bone spring tuning; absent settings use deterministic runtime defaults. */
   readonly elasticSpringSettings?: BoneElasticSpringSettings;
-  /** Roadmap (inactive in Phase 2A): subdivided bendable spline chain. */
+  /** Roadmap: subdivided bendable spline chain. */
   readonly segmentedChain?: boolean;
 }
 
