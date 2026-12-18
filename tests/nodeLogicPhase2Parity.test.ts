@@ -341,7 +341,7 @@ function assertStrictTsxTranspiles(project: FolioProject) {
 }
 
 describe('Phase 2 — Node Logic Parity Unification (Headless ↔ Live Preview ↔ React TSX)', () => {
-  it('registers all 31 primary nodes in NODE_RUNTIME_PARITY_MATRIX with full 3-way coverage', () => {
+  it('registers all 32 primary nodes in NODE_RUNTIME_PARITY_MATRIX with full 3-way coverage', () => {
     const primaryCatalog = Object.values(LOGIC_NODE_CATALOG).filter((def) => !def.deprecated);
     const matrixTypes = new Set(NODE_RUNTIME_PARITY_MATRIX.map((e) => e.type));
     expect(NODE_RUNTIME_PARITY_MATRIX.length).toBe(primaryCatalog.length);
