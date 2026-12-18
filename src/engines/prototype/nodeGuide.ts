@@ -38,6 +38,7 @@ const EXAMPLE_FLOWS: Readonly<Record<BuiltInLogicNodeType, string>> = Object.fre
   'event.on-input': 'On Input (Value) -> Condition -> Update State -> Set Layer',
   'event.on-key-press': 'On Key Press (Escape) -> Overlay & Toast (Close Modal)',
   'event.on-drag': 'On Drag (X / Y) -> Math (Clamp) -> Set Layer (Transform)',
+  'event.on-pointer-move': 'On Pointer Move (Centered X / Y) -> Blend Space / Bone Aim',
   'event.on-scroll-view': 'On Scroll / View (Enter View) -> Media & Animation (Play)',
   'event.on-lifecycle': 'On Lifecycle (Page Load) -> HTTP Request -> Update State',
   'event.on-state-change': 'On State Change (Value) -> Text -> Set Layer (Text)',
