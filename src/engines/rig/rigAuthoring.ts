@@ -172,6 +172,7 @@ export function sanitizeActiveBoneCapabilities(
     maxTranslationOffsetPx?: number;
     maxRotationOffsetDeg?: number;
   } = {};
+  const numericSettings = settings as unknown as Record<string, number | boolean>;
   const boundedNumber = (
     key: keyof BoneElasticSpringSettings,
     min: number,
@@ -179,7 +180,7 @@ export function sanitizeActiveBoneCapabilities(
   ) => {
     const value = rawSettings[key];
     if (typeof value === 'number' && Number.isFinite(value)) {
-      settings[key as keyof typeof settings] = Math.min(max, Math.max(min, value));
+      numericSettings[key] = Math.min(max, Math.max(min, value));
     }
   };
   boundedNumber('mass', 0.01, 100);
