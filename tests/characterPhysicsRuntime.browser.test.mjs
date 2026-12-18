@@ -243,8 +243,7 @@ describe('Character Physics runtime — browser integration', () => {
       expect(walking.secondMoveSpeed).toBe(0);
       expect(walking.secondLeft).toBeCloseTo(landed.secondLeft, 1);
 
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
-      const settled = await browser.evaluate(\`(() => {
+      const settled = await browser.evaluate(`(() => {
         for (var i = 0; i < 30; i++) window.__FOLIO_SM__.step(16);
         var snapshots = window.__FOLIO_SM__.getSnapshots();
         var firstParams = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
@@ -255,10 +254,10 @@ describe('Character Physics runtime — browser integration', () => {
           firstLeft: document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect().left,
           secondLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
         };
-      })()\`);
+      })()`);
 
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));');
-      const secondWalking = await browser.evaluate(\`(() => {
+      const secondWalking = await browser.evaluate(`(() => {
         for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
         var snapshots = window.__FOLIO_SM__.getSnapshots();
         var firstParams = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
@@ -269,7 +268,7 @@ describe('Character Physics runtime — browser integration', () => {
           firstLeft: document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect().left,
           secondLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
         };
-      })()\`);
+      })()`);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "l", bubbles: true }));');
 
       expect(settled.firstMoveSpeed).toBe(0);
