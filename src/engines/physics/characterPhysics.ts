@@ -13,6 +13,9 @@ export interface CharacterPhysicsCollider {
   readonly height: number;
   readonly enabled?: boolean;
   readonly oneWay?: boolean;
+  /** World-space platform surface velocity in document units per second. */
+  readonly velocityX?: number;
+  readonly velocityY?: number;
 }
 export interface CharacterPhysicsConfig {
   readonly body: CharacterPhysicsBody;
@@ -48,6 +51,8 @@ export interface CharacterPhysicsState {
   readonly spawnPosition: Point2D;
   readonly velocity: Point2D;
   readonly grounded: boolean;
+  /** Stable ID of the surface carrying the grounded character, when available. */
+  readonly groundedColliderId: string | null;
   readonly dropThroughRemainingMs: number;
   readonly dropThroughColliderId: string | null;
   readonly facing: -1 | 1;
