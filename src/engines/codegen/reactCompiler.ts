@@ -568,7 +568,10 @@ function buildPageReactFile(
       attrs.push(`id=${escapeTsString(node.htmlId.trim())}`);
     }
     attrs.push(`className=${escapeTsString(`${cls}${extraClass}`)}`);
-    if (node.physicsCollider === true) attrs.push('data-folio-physics-solid="true"');
+    if (node.physicsCollider === true) {
+      attrs.push('data-folio-physics-solid="true"');
+      if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
+    }
     if (!requiredAnchorIds || requiredAnchorIds.has(node.id)) {
       attrs.push(`data-folio-id=${escapeTsString(node.id)}`);
     }
