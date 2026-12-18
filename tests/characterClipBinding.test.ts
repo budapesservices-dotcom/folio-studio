@@ -88,6 +88,24 @@ describe('Character clip auto-binding', () => {
     expect(result.report.bindings.map((binding) => binding.clipId)).toEqual(['walk-next']);
   });
 
+  it('recognizes extended character actions without reusing or guessing clips', () => {
+    const machine = makeMachine(['Fall', 'Land', 'Dash', 'Crouch', 'Hurt', 'Die']);
+    const result = autoBindCharacterClips(machine, [
+      makeClip('fall-clip', 'Falling Loop'),
+      makeClip('land-clip', 'Landing'),
+      makeClip('dash-clip', 'Dash'),
+      makeClip('crouch-clip', 'Crouching'),
+      makeClip('hurt-clip', 'Damage Reaction'),
+      makeClip('die-clip', 'Death'),
+    ]);
+
+    expect(result.machine.states.map((state) => state.clipId)).toEqual([
+      'fall-clip', 'land-clip', 'dash-clip', 'crouch-clip', 'hurt-clip', 'die-clip',
+    ]);
+    expect(result.report.ambiguous).toEqual([]);
+    expect(result.report.unboundStateNames).toEqual([]);
+  });
+
   it('returns the original machine reference when no safe bindings exist', () => {
     const machine = makeMachine(['Idle Left', 'Idle Right']);
     const result = autoBindCharacterClips(machine, [makeClip('idle', 'Idle')]);
