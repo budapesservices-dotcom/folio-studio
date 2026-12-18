@@ -43,6 +43,7 @@ import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
 import { emitPathSkinningRuntimeLines } from './pathSkinningCodegen';
+import { emitSecondaryMotionCodegenLines } from './secondaryMotionCodegen';
 
 /**
  * Properties that the State Machine DOM runtime can currently apply to HTML/SVG nodes.
@@ -899,6 +900,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}${v} EPS = 1e-6;`,
     `${indent}${v} MAX_TRANSITIONS_TICK = 4;`,
     ...emitBoneRigFkKernelLines(indent, mode, { includePreFkBlend: true }),
+    ...emitSecondaryMotionCodegenLines(indent, mode),
     ...emitPathSkinningRuntimeLines(indent, mode),
     ...emitStateMachineRigConstraintRuntimeLines(indent, mode),
     `${indent}function solveBezier(b${anyT}, u${numT})${numT} {`,
@@ -2012,6 +2014,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    paramsByName: paramsByName,`,
     `${indent}    statesById: statesById,`,
     `${indent}    sortedTransitions: sortedTransitions,`,
+    `${indent}    springStates: Object.create(null),`,
+    `${indent}    lastFrameDeltaMs: 0,`,
     `${indent}    activeStateId: m.defaultStateId,`,
     `${indent}    activeStateTimeMs: 0,`,
     `${indent}    exited: false,`,
@@ -2177,7 +2181,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    for (${l} ri = 0; ri < m.rigs.length; ri++) {`,
     `${indent}      ${v} rig = m.rigs[ri];`,
     `${indent}      ${v} rigOut${anyT} = Object.create(null);`,
-    `${indent}      ${v} rigFrame = evaluateCompiledRigFk(rig, bonePoses[rig.id], rigOut);`,
+    `${indent}      ${v} springPoses = applyCompiledRigSecondaryMotion(inst, rig, bonePoses[rig.id], inst.lastFrameDeltaMs || 0);`,
+    `${indent}      ${v} rigFrame = evaluateCompiledRigFk(rig, springPoses, rigOut);`,
     `${indent}      if (rigFrame && rig.pathSkinBindings && rig.pathSkinBindings.length) inst.lastRigSkinFrames.push({ rig: rig, frame: rigFrame });`,
     `${indent}      ${v} mask = m.layer && m.layer.boneMask ? m.layer.boneMask[rig.id] : null;`,
     `${indent}      if (m.layer && m.layer.boneMask) {`,
@@ -2764,7 +2769,9 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      if (stepMachineInstance(inst, 0)) changed = true;`,
     `${indent}    }`,
     `${indent}    if (changed) anyChanged = true;`,
+    `${indent}    inst.lastFrameDeltaMs = dtMs;`,
     `${indent}    ${v} pose = evaluateInstancePose(inst);`,
+    `${indent}    inst.lastFrameDeltaMs = 0;`,
     `${indent}    ${v} groupKey = inst.machine.layerGroupKey;`,
     `${indent}    ${v} metaForInstance = groupKey ? groupMeta[groupKey] : null;`,
     `${indent}    if (!groupKey || (!metaForInstance.hasExplicitLayer && metaForInstance.count <= 1)) { applyPoseToDom(inst, pose, null, null, false); continue; }`,
@@ -2847,6 +2854,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      inst.exitHeldPose = null;`,
     `${indent}      inst.exitHeldBonePoses = null;`,
     `${indent}      inst.activeTransition = null;`,
+    `${indent}      inst.springStates = Object.create(null);`,
+    `${indent}      inst.lastFrameDeltaMs = 0;`,
     `${indent}      inst.pendingTriggers = [];`,
     `${indent}      for (${l} pi = 0; pi < inst.machine.parameters.length; pi++) {`,
     `${indent}        ${v} mp = inst.machine.parameters[pi];`,
