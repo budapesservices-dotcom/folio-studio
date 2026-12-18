@@ -536,6 +536,7 @@ export function buildLivePreviewLogicScript(
     '  }',
     '  function cleanupTimers() {',
     '    if (pointerMoveCleanup) { pointerMoveCleanup(); pointerMoveCleanup = null; }',
+    ...(hasEventScheduling ? ['    clearLogicEventScheduler(logicEventSchedulerState);'] : []),
     '    if (typeof clearInterval === "function") {',
     '      Object.keys(activeTimers).forEach(function (k) { clearInterval(activeTimers[k]); delete activeTimers[k]; });',
     '    }',

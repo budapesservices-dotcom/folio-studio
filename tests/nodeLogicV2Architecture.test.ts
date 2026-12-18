@@ -238,6 +238,55 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
     }
   });
 
+  it('applies leading throttle to global pointer events and releases the event after the interval', async () => {
+    vi.useFakeTimers();
+    try {
+      const { project, pageId } = createFixtureProject();
+      const pointerX = createLogicVariable({
+        id: 'v-throttled-pointer-x',
+        name: 'throttledPointerX',
+        valueType: 'number',
+        initialValue: 0,
+        scope: 'local',
+        persist: 'none',
+      });
+      const pointer = createLogicNode({
+        id: 'n-throttled-pointer',
+        type: 'event.on-pointer-move',
+        data: { throttleMs: 100 },
+      });
+      const update = createLogicNode({
+        id: 'n-throttled-pointer-update',
+        type: 'state.update',
+        data: { variableId: pointerX.id, operation: 'set', value: 0 },
+      });
+      const graph = createLogicGraph({
+        id: 'g-throttled-pointer',
+        name: 'Throttled Pointer',
+        scope: 'page',
+        targetId: pageId,
+        variables: [pointerX],
+        nodes: [pointer, update],
+        connections: [
+          createLogicConnection({ id: 'throttled-exec', sourceNodeId: pointer.id, sourcePortId: 'exec', targetNodeId: update.id, targetPortId: 'exec' }),
+          createLogicConnection({ id: 'throttled-value', sourceNodeId: pointer.id, sourcePortId: 'normalizedX', targetNodeId: update.id, targetPortId: 'value' }),
+        ],
+      });
+      const runtime = createPrototypeRuntime({ ...project, logicGraphs: [graph] }, { pageId });
+      runtime.mount();
+      runtime.dispatchGlobalEvent('pointer-move', { normalizedX: 0.25 });
+      expect(runtime.getSnapshot().variables[pointerX.id]).toBe(0.25);
+      await vi.advanceTimersByTimeAsync(40);
+      runtime.dispatchGlobalEvent('pointer-move', { normalizedX: 0.8 });
+      expect(runtime.getSnapshot().variables[pointerX.id]).toBe(0.25);
+      await vi.advanceTimersByTimeAsync(61);
+      runtime.dispatchGlobalEvent('pointer-move', { normalizedX: 0.6 });
+      expect(runtime.getSnapshot().variables[pointerX.id]).toBe(0.6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('validates and runs extended Variables (list, object, scope, persist, computed) and dynamic state.update operations', () => {
     const { project, pageId, buttonId } = createFixtureProject();
     let graph = createLogicGraph({
