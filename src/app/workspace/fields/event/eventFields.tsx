@@ -56,7 +56,8 @@ function renderEventControls(ctx: NodeLogicFieldContext): JSX.Element {
             class="nl-input nl-tabular"
             type="number"
             min={0}
-            step={50}
+            max={60000}
+            step={1}
             aria-label="Debounce milliseconds"
             value={typeof node.data.debounceMs === 'number' ? node.data.debounceMs : 0}
             onInput={(event) => {
@@ -71,7 +72,8 @@ function renderEventControls(ctx: NodeLogicFieldContext): JSX.Element {
             class="nl-input nl-tabular"
             type="number"
             min={0}
-            step={50}
+            max={60000}
+            step={1}
             aria-label="Throttle milliseconds"
             value={typeof node.data.throttleMs === 'number' ? node.data.throttleMs : 0}
             onInput={(event) => {
