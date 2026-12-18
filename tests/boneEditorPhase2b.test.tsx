@@ -958,11 +958,20 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
     });
     expect(findByTestId(springInspector, 'bone-spring-settings')).toBeDefined();
 
-    const springToggle = findByTestId(sliderInspector, 'bone-elastic-spring-toggle')!;
-    (springToggle.props.onChange as (event: { currentTarget: { checked: boolean } }) => void)({
-      currentTarget: { checked: true },
-    });
-    expect(springUpdate).not.toHaveBeenCalled();
+    const stiffnessInput = findByTestId(springInspector, 'bone-spring-stiffness');
+    expect(stiffnessInput).toBeDefined();
+    (stiffnessInput!.props.onValueChange as (value: number) => void)(330);
+    expect(springUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capabilities: expect.objectContaining({
+          elasticSpring: true,
+          spring: expect.objectContaining({ stiffness: 330, damping: 26 }),
+        }),
+      }),
+      expect.stringContaining('spring stiffness'),
+      `bone-spring:${sliderBone.id}:stiffness`,
+    );
+
     const enableSpring = vi.fn();
     const toggleInspector = BoneInspectorSection({
       rig,
