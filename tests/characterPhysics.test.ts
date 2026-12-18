@@ -65,6 +65,79 @@ describe('Character Physics Engine', () => {
     expect(result.animation.grounded).toBe(false);
   });
 
+  it('cuts upward velocity when Jump is released before the variable-height window ends', () => {
+    const initial = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
+    const physicsConfig = config();
+    const launched = stepCharacterPhysics(
+      initial,
+      { jumpPressed: true, jumpHeld: true },
+      [floor],
+      physicsConfig,
+      16.67,
+    );
+    const released = stepCharacterPhysics(
+      launched.state,
+      { jumpHeld: false, jumpReleased: true },
+      [floor],
+      physicsConfig,
+      16.67,
+    );
+
+    expect(launched.state.jumpHoldRemainingMs).toBeLessThan(physicsConfig.jumpHoldDurationMs);
+    expect(released.state.velocity.y).toBeGreaterThan(launched.state.velocity.y);
+    expect(released.state.jumpHoldRemainingMs).toBe(0);
+    expect(released.state.position.y).toBeGreaterThan(launched.state.position.y);
+  });
+
+  it('produces a higher jump when Jump is held and caps the initial hold window', () => {
+    const physicsConfig = config();
+    const simulateJump = (holdFrames: number) => {
+      let state = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
+      let peakY = state.position.y;
+      let result = stepCharacterPhysics(
+        state,
+        { jumpPressed: true, jumpHeld: holdFrames > 0 },
+        [floor],
+        physicsConfig,
+        16.67,
+      );
+      state = result.state;
+      peakY = Math.min(peakY, state.position.y);
+
+      for (let frame = 1; frame < holdFrames; frame += 1) {
+        result = stepCharacterPhysics(state, { jumpHeld: true }, [floor], physicsConfig, 16.67);
+        state = result.state;
+        peakY = Math.min(peakY, state.position.y);
+      }
+      if (holdFrames > 0) {
+        result = stepCharacterPhysics(
+          state,
+          { jumpHeld: false, jumpReleased: true },
+          [floor],
+          physicsConfig,
+          16.67,
+        );
+        state = result.state;
+        peakY = Math.min(peakY, state.position.y);
+      }
+      for (let frame = 0; frame < 90 && !state.grounded; frame += 1) {
+        result = stepCharacterPhysics(state, {}, [floor], physicsConfig, 16.67);
+        state = result.state;
+        peakY = Math.min(peakY, state.position.y);
+      }
+      return { height: 200 - peakY, state };
+    };
+
+    const tapJump = simulateJump(0);
+    const heldJump = simulateJump(12);
+    const overHeldJump = simulateJump(80);
+
+    expect(heldJump.height).toBeGreaterThan(tapJump.height + 30);
+    expect(overHeldJump.height).toBeCloseTo(heldJump.height, 1);
+    expect(heldJump.state.grounded).toBe(true);
+    expect(tapJump.state.grounded).toBe(true);
+  });
+
   it('stops horizontal motion at a wall without tunneling through it', () => {
     const wall: CharacterPhysicsCollider = {
       id: 'wall',
