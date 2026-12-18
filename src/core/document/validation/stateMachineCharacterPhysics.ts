@@ -40,6 +40,9 @@ export function isValidCharacterPhysicsConfig(value: unknown): boolean {
     inRange(value.airAcceleration, 0, 100000) &&
     inRange(value.groundDeceleration, 0, 100000) &&
     inRange(value.jumpSpeed, 0, 5000) &&
+    (value.dashSpeed === undefined || inRange(value.dashSpeed, 0, 5000)) &&
+    (value.dashDurationMs === undefined || inRange(value.dashDurationMs, 0, 1000)) &&
+    (value.dashCooldownMs === undefined || inRange(value.dashCooldownMs, 0, 5000)) &&
     (value.jumpHoldDurationMs === undefined || inRange(value.jumpHoldDurationMs, 0, 1000)) &&
     (value.jumpHoldGravityMultiplier === undefined || inRange(value.jumpHoldGravityMultiplier, 0, 1)) &&
     (value.jumpReleaseVelocityMultiplier === undefined || inRange(value.jumpReleaseVelocityMultiplier, 0, 1)) &&
