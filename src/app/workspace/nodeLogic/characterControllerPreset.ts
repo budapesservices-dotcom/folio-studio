@@ -24,6 +24,10 @@ import type { BuiltInLogicNodeType } from '../../../engines/prototype/catalog';
 import { createLogicId } from './geometry';
 import { autoBindCharacterClips, type CharacterClipBindingReport } from '../../../engines/animation';
 import { evaluateRigFk, inferCharacterRigRoles } from '../../../engines/rig';
+import {
+  DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
+} from '../../../engines/physics/characterPhysics';
 
 export interface CharacterControllerPresetBundle {
   readonly graph: LogicGraph;
@@ -464,6 +468,13 @@ export function createCharacterControllerPresetBundle(
     enabled: !existingMachines.some((machine) => machine.enabled),
     defaultStateId: useLocomotionBlendSpace ? locomotionBlendStateId : idleRight,
     exitBehavior: 'hold-last-pose',
+    characterPhysics: {
+      enabled: true,
+      ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+      body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+      keyBindings: { ...DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS },
+      ...(aimPlan.rig ? { rigId: aimPlan.rig.id } : {}),
+    },
     parameters,
     states,
     transitions,
