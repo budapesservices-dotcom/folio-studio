@@ -356,6 +356,7 @@ function buildFullFeaturedGraphProject() {
     type: 'event.on-click',
     data: { targetNodeId: triggerBtn.id, mode: 'click' },
   });
+  const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move' });
   const regexCond = createLogicNode({
     id: 'n-regex',
     type: 'logic.condition',
@@ -425,6 +426,7 @@ function buildFullFeaturedGraphProject() {
     variables: [itemsVar, profileVar, countVar],
     nodes: [
       onClick,
+      pointerMove,
       regexCond,
       branch,
       pushList,
@@ -606,6 +608,9 @@ describe('Wave 2 React Node Logic Tree-Shaking', () => {
     expect(tsx).toContain('clearInterval(id)');
     expect(tsx).toContain('clearTimeout(id)');
     expect(tsx).toContain('useEffect(() => { logicMountedRef.current = true;');
+    expect(tsx).toContain('window.addEventListener("pointermove", onPointerMove, { passive: true });');
+    expect(tsx).toContain('centeredX: normalizedX * 2 - 1');
+    expect(tsx).toContain('window.cancelAnimationFrame(pendingFrame)');
 
     // Still prunes genuinely unused helpers even on a rich page
     expect(tsx).not.toContain('matchKeyCombo');

@@ -18,6 +18,7 @@ import { resolveLogicHoverPhase, SOURCE_ELEMENT_EVENT_PORT_TO_KIND } from './cat
 import type {
   ExecutionQueueItem,
   IndexedGraph,
+  LogicGlobalEventKind,
   LogicNodeEventKind,
 } from './runtimeTypes';
 
@@ -110,6 +111,43 @@ export function buildMountStarters(env: RuntimeStartersEnv): ExecutionQueueItem[
           context: createPipelineContext(env.nextExecutionId('external'), 'page-load', mountOrigin),
         });
       }
+    }
+  }
+  return starters;
+}
+
+/**
+ * Builds starters for viewport-wide events that have no target AST layer.
+ * Component graph instances retain their own origin so inherited pipeline
+ * targets stay scoped to the correct component instance.
+ */
+export function buildGlobalEventStarters(
+  env: RuntimeStartersEnv,
+  event: LogicGlobalEventKind,
+  payload?: unknown,
+): ExecutionQueueItem[] {
+  const eventPayload = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? payload as Record<string, unknown>
+    : {};
+  const starters: ExecutionQueueItem[] = [];
+  for (const indexed of env.indexedGraphs) {
+    const originRef = indexed.instanceId
+      ? buildPipelineOriginRef(
+          indexed.instanceId,
+          env.astNodesById,
+          env.componentsById,
+          env.activeScopedAnimations,
+          env.tokens,
+        )
+      : null;
+    for (const node of indexed.graph.nodes) {
+      if (event !== 'pointer-move' || node.type !== 'event.on-pointer-move') continue;
+      starters.push({
+        indexed,
+        nodeId: node.id,
+        context: createPipelineContext(env.nextExecutionId(event), event, originRef),
+        initialStepPayload: { ...eventPayload },
+      });
     }
   }
   return starters;

@@ -1,10 +1,10 @@
 /**
- * Folio Node Logic v2 — Efficient 31-Node, 7-Category Typed Catalog.
+ * Folio Node Logic v2 — Efficient 32-Node, 7-Category Typed Catalog.
  *
- * Categories (31 primary nodes):
+ * Categories (32 primary nodes):
  * 1. Sources (3)       — Element / Layer, App / Context, External Data
- * 2. Events (8)        — On Click, On Hover, On Input, On Key Press, On Drag,
- *                        On Scroll / View, On Lifecycle, On State Change
+ * 2. Events (9)        — On Click, On Hover, On Input, On Key Press, On Drag,
+ *                        On Pointer Move, On Scroll / View, On Lifecycle, On State Change
  *                        (all events include Once, Debounce ms, Throttle ms)
  * 3. State (3)         — Get State, Toggle State, Update State (dynamic by type)
  * 4. Logic (5)         — Branch, Condition, Math, Text, List Processor
@@ -100,6 +100,7 @@ export const PRIMARY_LOGIC_NODE_TYPES = [
   'event.on-input',
   'event.on-key-press',
   'event.on-drag',
+  'event.on-pointer-move',
   'event.on-scroll-view',
   'event.on-lifecycle',
   'event.on-state-change',
@@ -279,7 +280,7 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
   }),
 
   // =========================================================================
-  // 2. EVENTS (8) — All share Once, Debounce (ms), Throttle (ms)
+  // 2. EVENTS (9) — All share Once, Debounce (ms), Throttle (ms)
   // =========================================================================
   'event.on-click': defineNode({
     type: 'event.on-click',
@@ -355,6 +356,30 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
     defaultData: {
       targetNodeId: '',
       phase: 'start',
+      ...EVENT_COMMON_DEFAULT_DATA,
+    },
+  }),
+  'event.on-pointer-move': defineNode({
+    type: 'event.on-pointer-move',
+    category: 'event',
+    label: 'On Pointer Move',
+    paletteSubtitle: 'Event · Global cursor tracking',
+    description: 'Tracks mouse, pen, or touch pointer movement across the viewport without requiring a press or drag. Emits viewport pixels, normalized 0–1 coordinates, and center-relative -1–1 coordinates at most once per animation frame.',
+    ports: [
+      { id: 'exec', label: 'Exec', direction: 'out', dataType: 'exec' },
+      { id: 'x', label: 'X (px)', direction: 'out', dataType: 'number' },
+      { id: 'y', label: 'Y (px)', direction: 'out', dataType: 'number' },
+      { id: 'normalizedX', label: 'X (0–1)', direction: 'out', dataType: 'number' },
+      { id: 'normalizedY', label: 'Y (0–1)', direction: 'out', dataType: 'number' },
+      { id: 'centeredX', label: 'Center X (-1–1)', direction: 'out', dataType: 'number' },
+      { id: 'centeredY', label: 'Center Y (-1–1)', direction: 'out', dataType: 'number' },
+      { id: 'viewportWidth', label: 'Viewport Width', direction: 'out', dataType: 'number' },
+      { id: 'viewportHeight', label: 'Viewport Height', direction: 'out', dataType: 'number' },
+      { id: 'pointerType', label: 'Pointer Type', direction: 'out', dataType: 'string' },
+      { id: 'isPrimary', label: 'Primary Pointer', direction: 'out', dataType: 'boolean' },
+      { id: 'buttons', label: 'Buttons', direction: 'out', dataType: 'number' },
+    ],
+    defaultData: {
       ...EVENT_COMMON_DEFAULT_DATA,
     },
   }),

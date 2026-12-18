@@ -138,6 +138,7 @@ const BUILT_IN_FIELD_EXPECTATIONS: Record<BuiltInLogicNodeType, string> = {
   'event.on-input': 'Input event',
   'event.on-key-press': 'Key / Shortcut combo',
   'event.on-drag': 'Drag phase',
+  'event.on-pointer-move': 'Tracks the global mouse',
   'event.on-scroll-view': 'Scroll trigger',
   'event.on-lifecycle': 'Lifecycle trigger',
   'event.on-state-change': 'Event Controls',

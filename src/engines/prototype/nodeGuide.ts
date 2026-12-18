@@ -141,7 +141,7 @@ function summarizeCompatibleTargets(
 
 /**
  * Dynamically computes the IN / OUT connection guide for any Node Logic node type
- * strictly against the 31 primary canonical nodes and `areLogicPortTypesCompatible`.
+ * strictly against the 32 primary canonical nodes and `areLogicPortTypesCompatible`.
  */
 export function getLogicNodeGuide(nodeType: string): LogicNodeConnectionGuide {
   const def = getLogicNodeDefinition(nodeType);

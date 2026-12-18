@@ -10,6 +10,7 @@ import { createInitialProject, createRectNode, createTextNode } from '../src/cor
 import { getActivePage } from '../src/core/document/project';
 import type { FolioProject } from '../src/core/document/types';
 import { validateProject } from '../src/core/document/validation';
+import { buildLivePreviewLogicScript } from '../src/engines/prototype/livePreviewCodegen';
 import {
   LOGIC_NODE_CATALOG,
   PRIMARY_LOGIC_NODE_TYPES,
@@ -48,9 +49,9 @@ function createFixtureProject(): {
 }
 
 describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', () => {
-  it('exposes the exact 31 primary nodes across all 7 categories in LOGIC_CATALOG_LIST', () => {
-    expect(PRIMARY_LOGIC_NODE_TYPES).toHaveLength(31);
-    expect(LOGIC_CATALOG_LIST).toHaveLength(31);
+  it('exposes the exact 32 primary nodes across all 7 categories in LOGIC_CATALOG_LIST', () => {
+    expect(PRIMARY_LOGIC_NODE_TYPES).toHaveLength(32);
+    expect(LOGIC_CATALOG_LIST).toHaveLength(32);
 
     const counts: Record<LogicNodeCategory, number> = {
       source: 0,
@@ -68,7 +69,7 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
 
     expect(counts).toEqual({
       source: 3,
-      event: 8,
+      event: 9,
       state: 3,
       logic: 5,
       action: 6,
@@ -77,9 +78,9 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
     });
   });
 
-  it('gives all 8 Event nodes default Once, Debounce, and Throttle settings and honors Once in runtime', () => {
+  it('gives all 9 Event nodes default Once, Debounce, and Throttle settings and honors Once in runtime', () => {
     const eventDefs = LOGIC_CATALOG_LIST.filter((def) => def.category === 'event');
-    expect(eventDefs).toHaveLength(8);
+    expect(eventDefs).toHaveLength(9);
     for (const def of eventDefs) {
       expect(def.defaultData.once).toBe(false);
       expect(def.defaultData.debounceMs).toBe(0);
@@ -121,6 +122,56 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
     runtime.dispatchNodeEvent(buttonId, 'click');
     runtime.dispatchNodeEvent(buttonId, 'click');
     expect(runtime.getSnapshot().variables[countVar.id]).toBe(1);
+  });
+
+  it('dispatches global Pointer Move with normalized coordinates through Node Logic and Live Preview', () => {
+    const { project, pageId } = createFixtureProject();
+    const pointerX = createLogicVariable({
+      id: 'v-pointer-x',
+      name: 'pointerX',
+      valueType: 'number',
+      initialValue: 0,
+      scope: 'local',
+      persist: 'none',
+    });
+    const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move' });
+    const savePointerX = createLogicNode({
+      id: 'n-save-pointer-x',
+      type: 'state.update',
+      data: { variableId: pointerX.id, operation: 'set', value: 0 },
+    });
+    const graph = createLogicGraph({
+      id: 'g-pointer-move',
+      name: 'Global Pointer Tracking',
+      scope: 'page',
+      targetId: pageId,
+      variables: [pointerX],
+      nodes: [pointerMove, savePointerX],
+      connections: [
+        createLogicConnection({ id: 'pointer-exec', sourceNodeId: pointerMove.id, sourcePortId: 'exec', targetNodeId: savePointerX.id, targetPortId: 'exec' }),
+        createLogicConnection({ id: 'pointer-value', sourceNodeId: pointerMove.id, sourcePortId: 'normalizedX', targetNodeId: savePointerX.id, targetPortId: 'value' }),
+      ],
+    });
+    const fullProject = { ...project, logicGraphs: [graph] };
+    const runtime = createPrototypeRuntime(fullProject, { pageId });
+    runtime.mount();
+    const snapshot = runtime.dispatchGlobalEvent('pointer-move', {
+      x: 960, y: 540, normalizedX: 0.75, normalizedY: 0.5,
+      centeredX: 0.5, centeredY: 0, viewportWidth: 1280, viewportHeight: 1080,
+      pointerType: 'mouse', isPrimary: true, buttons: 0,
+    });
+
+    expect(snapshot.variables[pointerX.id]).toBe(0.75);
+    expect(snapshot.trace.some((entry) =>
+      entry.nodeType === 'event.on-pointer-move' && entry.payload?.normalizedX === 0.75,
+    )).toBe(true);
+
+    const page = fullProject.pages.find((candidate) => candidate.id === pageId);
+    expect(page).toBeDefined();
+    const livePreviewScript = buildLivePreviewLogicScript(fullProject, page!);
+    expect(livePreviewScript).toContain('window.addEventListener("pointermove", onGlobalPointerMove, { passive: true });');
+    expect(livePreviewScript).toContain('centeredX: nx * 2 - 1');
+    expect(livePreviewScript).toContain('window.cancelAnimationFrame(pointerFrame)');
   });
 
   it('validates and runs extended Variables (list, object, scope, persist, computed) and dynamic state.update operations', () => {

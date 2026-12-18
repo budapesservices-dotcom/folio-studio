@@ -28,7 +28,7 @@ function renderAstTargetPicker(
   );
 }
 
-/** Built-in controls shared across all 8 Event nodes (+ legacy On Page Load): Once, Debounce (ms), Throttle (ms). */
+/** Built-in controls shared across all 9 Event nodes (+ legacy On Page Load): Once, Debounce (ms), Throttle (ms). */
 function renderEventControls(ctx: NodeLogicFieldContext): JSX.Element {
   const { node, onUpdateNodeData } = ctx;
   return (
@@ -182,6 +182,25 @@ export function renderEventNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
               <option value="drop">Drop</option>
             </select>
           </label>
+          {renderEventControls(ctx)}
+        </>
+      );
+
+    case 'event.on-pointer-move':
+      return (
+        <>
+          <p class="nl-inspector-hint" data-testid="nl-pointer-move-hint">
+            Tracks the global mouse, pen, or touch pointer without requiring a click or drag. Connect the coordinate outputs to Number parameters, Blend Space axes, or Bone Rig Aim targets.
+          </p>
+          <div class="nl-event-common-box" data-testid="nl-pointer-move-outputs">
+            <div class="nl-section-label">Pointer outputs</div>
+            <div class="nl-inspector-hint">
+              <div><strong>X / Y</strong> — viewport pixels.</div>
+              <div><strong>Normalized X / Y</strong> — values from 0 to 1.</div>
+              <div><strong>Centered X / Y</strong> — values from -1 to 1, with 0 at viewport center.</div>
+              <div><strong>Pointer details</strong> — viewport size, device type, primary pointer, and pressed buttons.</div>
+            </div>
+          </div>
           {renderEventControls(ctx)}
         </>
       );

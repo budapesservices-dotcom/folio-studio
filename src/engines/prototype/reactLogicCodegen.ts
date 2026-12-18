@@ -27,7 +27,7 @@ export const REACT_LOGIC_OVERRIDE_TYPE =
   '{ visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; transformOrigin?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }';
 
 export const REACT_LOGIC_EVENT_KIND_UNION =
-  '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "key-down" | "key-up" | "drag-start" | "drag-move" | "drag-drop" | "enter-view" | "leave-view" | "element-scroll"';
+  '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "key-down" | "key-up" | "drag-start" | "drag-move" | "drag-drop" | "pointer-move" | "enter-view" | "leave-view" | "element-scroll"';
 
 export interface ReactPageLogicPlan {
   readonly hasLogic: boolean;
@@ -148,7 +148,7 @@ export function buildReactPageLogicPlan(
   const nodeMetaType =
     'Record<string, { name: string; type: string; visible: boolean; display: string; text?: string; fill?: string; opacity?: number; transformOrigin?: string; componentId?: string; instanceId?: string; variantSelection?: Record<string, string>; baseText?: string; baseFill?: string; baseStroke?: string; baseVisible?: boolean; lockText?: boolean; lockFill?: boolean; lockStroke?: boolean; lockVisible?: boolean; animationIds?: string[]; children?: Array<{ id: string; name: string; type: string }> }>';
   const triggerKindUnion =
-    '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop" | "enter-view" | "leave-view" | "page-scroll" | "element-scroll" | "resize" | "page-load" | "key-down" | "key-up" | "__resume__"';
+    '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop" | "pointer-move" | "enter-view" | "leave-view" | "page-scroll" | "element-scroll" | "resize" | "page-load" | "key-down" | "key-up" | "__resume__"';
   const usesStorage = graphsUseStorage(graphs);
   const usesComputed = graphsUseComputed(graphs);
   const usesLiveHttp = graphsUseLiveHttp(graphs);
@@ -434,6 +434,7 @@ export function buildReactPageLogicPlan(
     || targets.hasPageScroll
     || targets.clickOutsideNodes.size > 0
     || targets.scrollViewTargets.size > 0
+    || targets.hasPointerMove
     || flags.usesAsyncTimers;
 
   if (flags.usesAsyncTimers) {
@@ -469,6 +470,11 @@ export function buildReactPageLogicPlan(
   if (targets.hasPageScroll) {
     hookLines.push(
       '  useEffect(() => { const onScroll = () => runLogicTrigger("page-scroll", undefined, { scrollY: window.scrollY || 0 }); window.addEventListener("scroll", onScroll); return () => window.removeEventListener("scroll", onScroll); }, []);',
+    );
+  }
+  if (targets.hasPointerMove) {
+    hookLines.push(
+      '  useEffect(() => { let pendingFrame = 0; let latestEvent: PointerEvent | null = null; const flushPointer = () => { pendingFrame = 0; const ev = latestEvent; latestEvent = null; if (!ev) return; const width = Math.max(1, window.innerWidth || 1); const height = Math.max(1, window.innerHeight || 1); const x = Number.isFinite(ev.clientX) ? ev.clientX : 0; const y = Number.isFinite(ev.clientY) ? ev.clientY : 0; const normalizedX = Math.max(0, Math.min(1, x / width)); const normalizedY = Math.max(0, Math.min(1, y / height)); runLogicTrigger("pointer-move", undefined, { x, y, clientX: x, clientY: y, normalizedX, normalizedY, centeredX: normalizedX * 2 - 1, centeredY: normalizedY * 2 - 1, viewportWidth: width, viewportHeight: height, pointerType: ev.pointerType || "mouse", isPrimary: ev.isPrimary !== false, buttons: Number.isFinite(ev.buttons) ? ev.buttons : 0, timeStamp: Number.isFinite(ev.timeStamp) ? ev.timeStamp : 0 }); }; const onPointerMove = (ev: PointerEvent) => { latestEvent = ev; if (pendingFrame === 0) pendingFrame = window.requestAnimationFrame(flushPointer); }; window.addEventListener("pointermove", onPointerMove, { passive: true }); return () => { window.removeEventListener("pointermove", onPointerMove); if (pendingFrame !== 0) window.cancelAnimationFrame(pendingFrame); latestEvent = null; }; }, []);',
     );
   }
   if (targets.scrollViewTargets.size > 0) {

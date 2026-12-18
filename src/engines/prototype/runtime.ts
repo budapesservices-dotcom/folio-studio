@@ -1,7 +1,7 @@
 /**
  * Folio Node Logic v2 — Deterministic Headless Prototype Runtime.
  *
- * Pure TypeScript, zero-DOM, zero-`eval` execution engine supporting all 31
+ * Pure TypeScript, zero-DOM, zero-`eval` execution engine supporting all 32
  * primary Folio Node Logic nodes (Sources, Events, State, Logic, Actions,
  * Flow & Timing, Network) plus 100% backward-compatible legacy v1 nodes.
  */
@@ -56,6 +56,7 @@ import type { HoverRevertSnapshot } from './runtimeSetLayerAction';
 import type { RuntimeDataEvalContext } from './runtimeDataEvaluator';
 import {
   buildMountStarters,
+  buildGlobalEventStarters,
   buildNodeEventStarters,
   collectOutgoingForPort,
   type RuntimeStartersEnv,
@@ -70,6 +71,7 @@ import {
   type IndexedGraph,
   type ListRemoveMode,
   type LogicExecutionTraceEntry,
+  type LogicGlobalEventKind,
   type LogicNodeEventKind,
   type PendingLiveHttpJob,
   type PrototypeAuthContext,
@@ -821,6 +823,22 @@ export function createPrototypeRuntime(
       if (mounted) return getSnapshot();
       mounted = true;
       const starters = buildMountStarters(startersEnv);
+      if (starters.length > 0) {
+        await runExecutionQueueAsync(starters);
+      }
+      return getSnapshot();
+    },
+
+    dispatchGlobalEvent(event: LogicGlobalEventKind, payload?: unknown) {
+      const starters = buildGlobalEventStarters(startersEnv, event, payload);
+      if (starters.length > 0) {
+        runExecutionQueue(starters);
+      }
+      return getSnapshot();
+    },
+
+    async dispatchGlobalEventAsync(event: LogicGlobalEventKind, payload?: unknown) {
+      const starters = buildGlobalEventStarters(startersEnv, event, payload);
       if (starters.length > 0) {
         await runExecutionQueueAsync(starters);
       }

@@ -211,6 +211,7 @@ export function executeLogicStepNode(
     case 'event.on-input':
     case 'event.on-key-press':
     case 'event.on-drag':
+    case 'event.on-pointer-move':
     case 'event.on-scroll-view':
     case 'event.on-lifecycle':
     case 'event.on-page-load':

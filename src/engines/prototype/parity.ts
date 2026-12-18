@@ -158,7 +158,7 @@ export const RUNTIME_FEATURE_PARITY_MATRIX: readonly RuntimeFeatureParityEntry[]
 ] as const;
 
 /**
- * Canonical runtime parity matrix for all 31 primary Node Logic types across
+ * Canonical runtime parity matrix for all 32 primary Node Logic types across
  * Headless Simulator, Live Preview Micro-Runtime, and React TSX Codegen.
  */
 export const NODE_RUNTIME_PARITY_MATRIX: readonly NodeRuntimeParityEntry[] = [
@@ -172,6 +172,7 @@ export const NODE_RUNTIME_PARITY_MATRIX: readonly NodeRuntimeParityEntry[] = [
   { type: 'event.on-input', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Input change/focus/blur/submit + once guard' },
   { type: 'event.on-key-press', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Key combo down/up + once guard' },
   { type: 'event.on-drag', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Drag start/move/drop + once guard' },
+  { type: 'event.on-pointer-move', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Global Pointer Events with viewport pixels, normalized and center-relative coordinates; frame-coalesced in browser runtimes' },
   { type: 'event.on-scroll-view', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Scroll / IntersectionObserver enter-view & leave-view' },
   { type: 'event.on-lifecycle', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Page load, route change, resize, animation end' },
   { type: 'event.on-state-change', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Reactive variable watch listener' },
@@ -703,6 +704,7 @@ export interface DiscoveredReactLogicTargets {
   readonly dragStartNodes: ReadonlySet<string>;
   readonly dragMoveNodes: ReadonlySet<string>;
   readonly dragDropNodes: ReadonlySet<string>;
+  readonly hasPointerMove: boolean;
   readonly keyDownNodes: ReadonlySet<string>;
   readonly keyUpNodes: ReadonlySet<string>;
   readonly elementScrollTargets: ReadonlySet<string>;
@@ -817,6 +819,7 @@ export function discoverDynamicReactTargets(
   let hasKeyPress = false;
   let hasResize = false;
   let hasPageScroll = false;
+  let hasPointerMove = false;
   let hasNavigation = false;
   let hasThemeAction = false;
   let hasAnimationAction = false;
@@ -851,6 +854,8 @@ export function discoverDynamicReactTargets(
         if (phase === 'move') dragMoveNodes.add(targetId);
         else if (phase === 'drop') dragDropNodes.add(targetId);
         else dragStartNodes.add(targetId);
+      } else if (node.type === 'event.on-pointer-move') {
+        hasPointerMove = true;
       } else if (node.type === 'event.on-scroll-view') {
         const trig = String(node.data.mode ?? node.data.trigger ?? 'enter-view');
         if (trig === 'page-scroll') hasPageScroll = true;
@@ -1026,6 +1031,7 @@ export function discoverDynamicReactTargets(
     dragStartNodes,
     dragMoveNodes,
     dragDropNodes,
+    hasPointerMove,
     keyDownNodes,
     keyUpNodes,
     elementScrollTargets,

@@ -273,6 +273,8 @@ export function analyzeReactLogicUsage(
       } else if (n.type === 'event.on-drag') {
         const phase = String(data.phase ?? 'start');
         usedTriggerKinds.add(`drag-${phase}`);
+      } else if (n.type === 'event.on-pointer-move') {
+        usedTriggerKinds.add('pointer-move');
       } else if (n.type === 'event.on-scroll-view') {
         const mode = String(data.mode ?? data.trigger ?? 'enter-view');
         if (mode === 'page-scroll') usedTriggerKinds.add('page-scroll');
@@ -595,6 +597,7 @@ export function analyzeReactLogicUsage(
     usedTriggerKinds.has('resize')
     || usedTriggerKinds.has('page-scroll')
     || usedTriggerKinds.has('element-scroll')
+    || usedTriggerKinds.has('pointer-move')
     || Array.from(usedTriggerKinds).some((kind) =>
       kind.startsWith('input-') || kind.startsWith('drag-') || kind.startsWith('key-'),
     )

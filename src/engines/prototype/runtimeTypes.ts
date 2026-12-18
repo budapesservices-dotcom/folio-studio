@@ -138,6 +138,8 @@ export interface PrototypeRuntimeOptions {
   authContext?: PrototypeAuthContext;
 }
 
+export type LogicGlobalEventKind = 'pointer-move';
+
 export interface PrototypeRuntime {
   mount(): PrototypeRuntimeSnapshot;
   mountAsync(): Promise<PrototypeRuntimeSnapshot>;
@@ -147,6 +149,9 @@ export interface PrototypeRuntime {
     event: LogicNodeEventKind,
     payload?: unknown,
   ): Promise<PrototypeRuntimeSnapshot>;
+  /** Dispatches viewport/global events that are not bound to a specific design layer. */
+  dispatchGlobalEvent(event: LogicGlobalEventKind, payload?: unknown): PrototypeRuntimeSnapshot;
+  dispatchGlobalEventAsync(event: LogicGlobalEventKind, payload?: unknown): Promise<PrototypeRuntimeSnapshot>;
   setVariable(variableId: string, value: LogicVariableValue): PrototypeRuntimeSnapshot;
   reset(): PrototypeRuntimeSnapshot;
   getSnapshot(): PrototypeRuntimeSnapshot;
