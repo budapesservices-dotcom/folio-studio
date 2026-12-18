@@ -41,7 +41,7 @@ import {
 
 const COMMON_NODE_KEYS = [
   'id', 'name', 'type', 'x', 'y', 'width', 'height', 'rotation',
-  'opacity', 'blendMode', 'effects', 'cssFilters', 'visible', 'locked', 'aspectRatioLocked', 'excludeFromAutoHeight', 'transformOrigin', 'scaleX', 'scaleY', 'visualOffset', 'customPivot', 'layerColor', 'parentId', 'onCanvas', 'physicsCollider', 'physicsColliderOneWay', 'physicsColliderMoving', 'physicsColliderSlope', 'clipMaskBaseId',
+  'opacity', 'blendMode', 'effects', 'cssFilters', 'visible', 'locked', 'aspectRatioLocked', 'excludeFromAutoHeight', 'transformOrigin', 'scaleX', 'scaleY', 'visualOffset', 'customPivot', 'layerColor', 'parentId', 'onCanvas', 'physicsCollider', 'physicsColliderOneWay', 'physicsColliderMoving', 'physicsColliderSlope', 'physicsColliderTerrain', 'clipMaskBaseId',
   'clipMaskMode', 'drawMode',
   'semanticTag', 'ariaLabel', 'href', 'linkTarget', 'htmlId', 'className',
   'cursor', 'pointerEvents', 'userSelect', 'transition', 'stateOverrides', 'surface3d',
@@ -88,6 +88,17 @@ function isValidEffectsList(value: unknown): boolean {
   return Array.isArray(value) && value.length <= 16 && value.every(isVisualEffect);
 }
 
+function isValidPhysicsColliderTerrain(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length < 2 || value.length > 16) return false;
+  let previousX = -1;
+  for (const point of value) {
+    if (!isRecord(point) || !isFiniteNumber(point.x) || !isFiniteNumber(point.y)) return false;
+    if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1 || point.x <= previousX) return false;
+    previousX = point.x;
+  }
+  return value[0].x === 0 && value[value.length - 1].x === 1;
+}
+
 export function isDesignNodeData(value: unknown): value is DesignNode {
   if (!isRecord(value)) return false;
   if (
@@ -109,7 +120,7 @@ export function isDesignNodeData(value: unknown): value is DesignNode {
     (value.transformOrigin !== undefined && !isReferenceOrigin(value.transformOrigin)) ||
     !isNodeVisualTransformFieldsValid(value) ||
     (value.layerColor !== undefined && (typeof value.layerColor !== 'string' || value.layerColor.length > 128)) ||
-    (value.onCanvas !== undefined && typeof value.onCanvas !== 'boolean') || (value.physicsCollider !== undefined && typeof value.physicsCollider !== 'boolean') || (value.physicsColliderOneWay !== undefined && typeof value.physicsColliderOneWay !== 'boolean') || (value.physicsColliderMoving !== undefined && typeof value.physicsColliderMoving !== 'boolean') || (value.physicsColliderSlope !== undefined && value.physicsColliderSlope !== 'rising-right' && value.physicsColliderSlope !== 'rising-left') || (value.physicsColliderOneWay === true && value.physicsCollider !== true) || (value.physicsColliderMoving === true && value.physicsCollider !== true) || (value.physicsColliderSlope !== undefined && value.physicsCollider !== true) ||
+    (value.onCanvas !== undefined && typeof value.onCanvas !== 'boolean') || (value.physicsCollider !== undefined && typeof value.physicsCollider !== 'boolean') || (value.physicsColliderOneWay !== undefined && typeof value.physicsColliderOneWay !== 'boolean') || (value.physicsColliderMoving !== undefined && typeof value.physicsColliderMoving !== 'boolean') || (value.physicsColliderSlope !== undefined && value.physicsColliderSlope !== 'rising-right' && value.physicsColliderSlope !== 'rising-left') || (value.physicsColliderOneWay === true && value.physicsCollider !== true) || (value.physicsColliderMoving === true && value.physicsCollider !== true) || (value.physicsColliderSlope !== undefined && value.physicsCollider !== true) || (value.physicsColliderTerrain !== undefined && !isValidPhysicsColliderTerrain(value.physicsColliderTerrain)) || (value.physicsColliderTerrain !== undefined && (value.physicsCollider !== true || value.physicsColliderSlope !== undefined)) ||
     (value.parentId !== undefined && value.parentId !== null && !isNonEmptyString(value.parentId)) ||
     (value.clipMaskBaseId !== undefined && !isNonEmptyString(value.clipMaskBaseId)) ||
     (value.clipMaskMode !== undefined && !CLIP_MASK_MODE_VALUES.has(String(value.clipMaskMode))) ||
