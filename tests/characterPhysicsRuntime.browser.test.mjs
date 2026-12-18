@@ -331,6 +331,11 @@ describe('Character Physics runtime — browser integration', () => {
         "document.querySelector('[data-folio-physics-solid=\"true\"]')",
         'authored physics collider emitted into HTML',
       );
+      await waitFor(
+        browser,
+        "document.querySelector('[data-folio-physics-moving=true]')",
+        'moving platform metadata emitted into HTML',
+      );
 
       // Step the actual browser runtime; its public step API shares the exact RAF driver.
       const landed = await browser.evaluate(`(() => {
