@@ -65,6 +65,8 @@ export interface CharacterPhysicsState {
   readonly groundedColliderId: string | null;
   /** Remaining time in the variable-jump low-gravity window. */
   readonly jumpHoldRemainingMs: number;
+  /** Carries a released Jump edge across frames that have not simulated a fixed step. */
+  readonly jumpReleasePending: boolean;
   readonly dropThroughRemainingMs: number;
   readonly dropThroughColliderId: string | null;
   readonly facing: -1 | 1;
