@@ -160,3 +160,50 @@ export {
   type CharacterBoneRoleMatch,
   type CharacterRigInference,
 } from './characterRigIntelligence';
+
+export {
+  DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  createCharacterPhysicsState,
+  stepCharacterPhysics,
+  type CharacterPhysicsCollider,
+  type CharacterPhysicsConfig,
+  type CharacterPhysicsContacts,
+  type CharacterPhysicsInput,
+  type CharacterPhysicsState,
+  type CharacterPhysicsStepResult,
+  type CharacterPhysicsVector,
+} from './characterPhysics';
+
+export {
+  DEFAULT_SECONDARY_MOTION_CONFIG,
+  stepRigSecondaryMotion,
+  type SecondaryMotionBoneConfig,
+  type SecondaryMotionBoneState,
+  type SecondaryMotionOptions,
+  type SecondaryMotionResult,
+  type SecondaryMotionRuntimeState,
+} from './secondaryMotion';
+
+export {
+  createCharacterFacialPose,
+  type CharacterFacialControls,
+  type CharacterFacialExpression,
+  type CharacterFacialPoseResult,
+  type CharacterFacialTuning,
+  type CharacterViseme,
+} from './facialAnimation';
+
+export {
+  DEFAULT_CHARACTER_INPUT_MAPPING,
+  mergeCharacterInputFrames,
+  readCharacterGamepadInput,
+  readCharacterKeyboardInput,
+  toCharacterControllerInput,
+  type CharacterGamepadBindings,
+  type CharacterInputButtonAction,
+  type CharacterInputFrame,
+  type CharacterInputMapping,
+  type CharacterKeyboardBindings,
+  type GamepadButtonSnapshot,
+  type GamepadSnapshot,
+} from './characterInput';
