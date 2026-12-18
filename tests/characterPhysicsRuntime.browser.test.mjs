@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
 import { createInitialProject, createRectNode } from '../src/core/document/factory.ts';
 import { createCharacterControllerPresetBundle } from '../src/app/workspace/nodeLogic/characterControllerPreset.ts';
+import { buildComponentDefinitionFromNodes } from '../src/core/document/components.ts';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler.ts';
 import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics/characterPhysics.ts';
 
@@ -116,6 +117,134 @@ function buildCharacterPhysicsHtml() {
   const project = {
     ...projectWithoutController,
     stateMachines: [firstMachine, secondMachine],
+  };
+  return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
+
+function buildComponentCharacterPhysicsHtml() {
+  const base = createInitialProject('Component Character Physics Runtime Browser E2E');
+  const page = base.pages[0];
+  const masterHero = {
+    ...createRectNode(0),
+    id: 'component-physics-hero',
+    name: 'Component Physics Hero',
+    x: 0,
+    y: 0,
+    width: 40,
+    height: 64,
+    style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const componentRig = {
+    id: 'component-physics-rig',
+    name: 'Component Physics Rig',
+    schemaVersion: 1,
+    rootBoneId: 'root',
+    rootAnchor: { x: 20, y: 32 },
+    bones: [{
+      id: 'root',
+      name: 'Root',
+      parentBoneId: null,
+      restPose: { x: 0, y: 0, rotationDeg: 0, length: 32 },
+      joint: { type: 'fixed' },
+      capabilities: {},
+    }],
+    bindings: [{
+      id: 'component-physics-binding',
+      kind: 'rigid',
+      boneId: 'root',
+      targetNodeId: masterHero.id,
+      offsetX: 0,
+      offsetY: 0,
+      rotationOffsetDeg: 0,
+      inheritScale: true,
+      bindWidth: masterHero.width,
+      bindHeight: masterHero.height,
+    }],
+  };
+  const pageForPreset = {
+    ...page,
+    document: { ...page.document, nodes: [masterHero], rigs: [componentRig] },
+  };
+  const projectForPreset = {
+    ...base,
+    pages: base.pages.map((candidate) => candidate.id === page.id ? pageForPreset : candidate),
+  };
+  const preset = createCharacterControllerPresetBundle(projectForPreset, pageForPreset);
+  const baseComponent = buildComponentDefinitionFromNodes(
+    [masterHero],
+    [masterHero.id],
+    'Physics Player',
+    { id: 'component-physics-player' },
+  );
+  if (!baseComponent) throw new Error('Could not build the Character Physics component fixture.');
+  const component = {
+    ...baseComponent,
+    document: { ...baseComponent.document, rigs: [componentRig] },
+    stateMachines: [{
+      ...preset.stateMachine,
+      id: 'component-physics-controller',
+      name: 'Character Controller · Component',
+      pageId: 'component-master',
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        rigId: componentRig.id,
+        body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+        keyBindings: {
+          left: 'a',
+          right: 'd',
+          run: 'shift',
+          jump: 'space',
+          crouch: 'c',
+          attack: 'f',
+          dash: 'e',
+          hurt: 'h',
+          die: 'x',
+        },
+      },
+    }],
+  };
+  const firstInstance = {
+    ...createRectNode(0),
+    id: 'component-player-one',
+    name: 'Component Player One',
+    type: 'component-instance',
+    componentId: component.id,
+    overrides: {},
+    x: 140,
+    y: 100,
+    width: 80,
+    height: 128,
+    characterPhysicsKeyBindings: { left: 'a', right: 'd', jump: 'space' },
+  };
+  const secondInstance = {
+    ...firstInstance,
+    id: 'component-player-two',
+    name: 'Component Player Two',
+    x: 560,
+    characterPhysicsKeyBindings: { left: 'j', right: 'l', jump: 'i' },
+  };
+  const platform = {
+    ...createRectNode(1),
+    id: 'component-physics-platform',
+    name: 'Component Physics Platform',
+    x: 0,
+    y: 420,
+    width: page.document.width,
+    height: 40,
+    physicsCollider: true,
+    style: { fill: '#475569', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const pageWithInstances = {
+    ...page,
+    document: { ...page.document, nodes: [firstInstance, secondInstance, platform] },
+  };
+  const project = {
+    ...base,
+    pages: base.pages.map((candidate) => candidate.id === page.id ? pageWithInstances : candidate),
+    components: [component],
+    stateMachines: [],
   };
   return buildLivePreviewHtml(project, { pageId: page.id });
 }
@@ -304,4 +433,88 @@ describe('Character Physics runtime — browser integration', () => {
       await browser?.close();
     }
   }, 30_000);
+
+  it('runs two scaled Component Instances with independent physics state, rig motion, and key maps', async () => {
+    let browser;
+    let componentFixture;
+    try {
+      componentFixture = await startHtmlFixtureServer(buildComponentCharacterPhysicsHtml());
+      browser = await launchChromiumSession(componentFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-component-character-physics-',
+        matchUrlPrefix: componentFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'two component-scoped Character Physics controllers mounted',
+      );
+      await waitFor(
+        browser,
+        'document.querySelector("[data-folio-component-instance-id=component-player-one]") && document.querySelector("[data-folio-component-instance-id=component-player-two]")',
+        'both component instance root markers emitted',
+      );
+
+      const landed = await browser.evaluate(`() => {
+        for (var i = 0; i < 100; i++) window.__FOLIO_SM__.step(16);
+        var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var first = snapshots[0].parameters.find((parameter) => parameter.name === "grounded")?.value;
+        var second = snapshots[1].parameters.find((parameter) => parameter.name === "grounded")?.value;
+        var firstRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
+        var secondRect = document.querySelector('[data-folio-id="component-player-two__component-physics-hero"]').getBoundingClientRect();
+        return { first, second, firstLeft: firstRect.left, secondLeft: secondRect.left, firstTop: firstRect.top, secondTop: secondRect.top };
+      })()`);
+
+      expect(landed.first).toBe(true);
+      expect(landed.second).toBe(true);
+      expect(landed.firstTop).toBeGreaterThan(100);
+      expect(landed.secondTop).toBeGreaterThan(100);
+
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));');
+      const firstWalking = await browser.evaluate(`() => {
+        for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
+        var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var a = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
+        var b = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
+        var firstRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
+        var secondRect = document.querySelector('[data-folio-id="component-player-two__component-physics-hero"]').getBoundingClientRect();
+        return { firstSpeed: a.moveSpeed, secondSpeed: b.moveSpeed, firstLeft: firstRect.left, secondLeft: secondRect.left };
+      })()`);
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
+
+      expect(firstWalking.firstSpeed).toBe(1);
+      expect(firstWalking.secondSpeed).toBe(0);
+      expect(firstWalking.firstLeft).toBeGreaterThan(landed.firstLeft);
+      expect(firstWalking.secondLeft).toBeCloseTo(landed.secondLeft, 1);
+
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));');
+      const secondWalking = await browser.evaluate(`() => {
+        for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
+        var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var a = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
+        var b = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
+        var firstRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
+        var secondRect = document.querySelector('[data-folio-id="component-player-two__component-physics-hero"]').getBoundingClientRect();
+        return { firstSpeed: a.moveSpeed, secondSpeed: b.moveSpeed, firstLeft: firstRect.left, secondLeft: secondRect.left };
+      })()`);
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "l", bubbles: true }));');
+
+      expect(secondWalking.firstSpeed).toBe(0);
+      expect(secondWalking.secondSpeed).toBe(1);
+      expect(secondWalking.firstLeft).toBeCloseTo(firstWalking.firstLeft, 1);
+      expect(secondWalking.secondLeft).toBeGreaterThan(firstWalking.secondLeft);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      if (componentFixture?.server) {
+        await new Promise((resolve) => componentFixture.server.close(resolve));
+      }
+    }
+  }, 30_000);
+
 });
