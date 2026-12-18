@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { AnimationStateMachine, RigBone, RigDefinition } from '../src/core/document/types';
+import {
+  STATE_MACHINE_SCHEMA_VERSION,
+  type AnimationStateMachine,
+  type RigBone,
+  type RigDefinition,
+} from '../src/core/document/types';
+import { createEmptyDocument } from '../src/core/document/factory';
 import { isRigDefinition } from '../src/core/document/validation/rig';
 import {
   applyAnalogDeadzone,
   createCharacterPhysicsState,
+  createCharacterRuntimeState,
+  createCharacterStateMachineRuntimeState,
   createSecondaryMotionRuntimeState,
   evaluateFacialAnimation,
   mapCharacterInputToStateMachine,
@@ -11,6 +19,7 @@ import {
   resolveFacialVisemeFromPhoneme,
   sampleCharacterInput,
   stepCharacterController,
+  stepCharacterRuntimeOnDocument,
   stepSecondaryMotion,
 } from '../src/engines/animation';
 
@@ -182,6 +191,73 @@ describe('FOLIO character runtime maturity', () => {
       }),
     ]);
     expect(isRigDefinition(invalid)).toBe(false);
+  });
+
+
+  it('connects keyboard/gamepad actions and collision events to the State Machine in one character step', () => {
+    const rig = makeRig([
+      makeBone('root', 'Root', null, { elasticSpring: true }),
+    ]);
+    const document = { ...createEmptyDocument('Character Runtime'), rigs: [rig] };
+    const machine: AnimationStateMachine = {
+      id: 'sm-character',
+      name: 'Character',
+      schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+      pageId: 'page-character',
+      enabled: true,
+      defaultStateId: 'idle',
+      parameters: [
+        { id: 'move-x', name: 'Move X', type: 'number', defaultValue: 0, min: -1, max: 1 },
+        { id: 'grounded', name: 'Grounded', type: 'boolean', defaultValue: false },
+        { id: 'jump', name: 'Jump', type: 'trigger' },
+      ],
+      states: [
+        { id: 'idle', name: 'Idle', clipId: null },
+        { id: 'jumping', name: 'Jumping', clipId: null },
+      ],
+      transitions: [{
+        id: 'idle-jump',
+        fromStateId: 'idle',
+        toStateId: 'jumping',
+        priority: 1,
+        hasExitTime: false,
+        durationMs: 0,
+        conditions: [{ id: 'jump-fired', parameterId: 'jump', op: 'fired' }],
+      }],
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const previousCharacterState = createCharacterRuntimeState({
+      x: 20, y: 60, width: 20, height: 40, velocityX: 0, velocityY: 0, grounded: true,
+    }, document);
+    const previousMachineState = createCharacterStateMachineRuntimeState(machine);
+    const result = stepCharacterRuntimeOnDocument(
+      document,
+      [],
+      machine,
+      previousMachineState,
+      previousCharacterState,
+      {
+        dtMs: 1000 / 60,
+        keyboardCodes: new Set(['Space', 'KeyD']),
+        colliders: [{ id: 'floor', x: 0, y: 100, width: 300, height: 40 }],
+      },
+      {
+        inputBindings: {
+          moveX: [{ device: 'keyboard', code: 'KeyD' }],
+          jump: [{ device: 'keyboard', code: 'Space' }],
+        },
+        actionParameterMap: { jump: 'jump' },
+        physicsParameterMap: { moveX: 'move-x', grounded: 'grounded' },
+        physicsEventParameterMap: { jumped: 'jump' },
+      },
+    );
+
+    expect(result.nextState.activeStateId).toBe('jumping');
+    expect(result.nextState.parameters['move-x']).toBeGreaterThan(0);
+    expect(result.nextCharacterState.physics.body.grounded).toBe(false);
+    expect(result.physicsEvents.jumped).toBe(true);
+    expect(result.nextCharacterState.secondaryMotionStatesByRigId['rig-character']).toBeDefined();
   });
 
   it('drives facial expressions, independent blinks, jaw and phoneme-to-viseme poses from inferred rig roles', () => {
