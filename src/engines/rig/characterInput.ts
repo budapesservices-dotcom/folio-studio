@@ -284,6 +284,8 @@ export function mapCharacterInputFrameToStateMachineInputs(
     run: frame.run,
     crouch: frame.crouch,
     interact: frame.interact,
+    hurt: frame.hurt,
+    die: frame.die,
   };
 
   for (const parameter of machine.parameters) {
