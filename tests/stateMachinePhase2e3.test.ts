@@ -240,7 +240,7 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
   const baseProject = createInitialProject('State Machine E2E Studio');
   const page = baseProject.pages[0];
 
-  const NOW_ISO = '2026-12-01T00:00:00.000Z';
+  const '2026-12-18T00:00:00.000Z' = '2026-12-01T00:00:00.000Z';
 
   const heroBox = {
     ...createRectNode(0),
@@ -261,8 +261,8 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
     durationMs: 1000,
     loop: true,
     autoplay: false,
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
     tracks: [
       {
         id: 'tr-idle-x',
@@ -286,8 +286,8 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
     durationMs: 1000,
     loop: false,
     autoplay: false,
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
     tracks: [
       {
         id: 'tr-act-x',
@@ -311,8 +311,8 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
     pageId: page.id,
     enabled: true,
     exitBehavior: 'hold-last-pose',
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
     parameters: [
       { id: 'p-open', name: 'isOpen', type: 'boolean', defaultValue: false },
       { id: 'p-speed', name: 'speed', type: 'number', defaultValue: 0, min: 0, max: 10 },
@@ -368,8 +368,8 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
     durationMs: 500,
     loop: false,
     autoplay: false,
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
     tracks: [
       {
         id: 'tr-boff-op',
@@ -387,8 +387,8 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
     durationMs: 500,
     loop: false,
     autoplay: false,
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
     tracks: [
       {
         id: 'tr-bon-op',
@@ -406,8 +406,8 @@ function buildTestProjectWithPageAndComponentStateMachines(): {
     pageId: 'component',
     enabled: true,
     exitBehavior: 'hold-last-pose',
-    createdAt: NOW_ISO,
-    updatedAt: NOW_ISO,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
     parameters: [{ id: 'cp-lit', name: 'lit', type: 'boolean', defaultValue: false }],
     states: [
       { id: 'cst-off', name: 'Off', clipId: compOffClip.id, playbackMode: 'hold', speed: 1 },
@@ -2225,8 +2225,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
           { id: 'kf-export-spring-1', timeMs: 300, pose: { rotationDeg: 50 }, easing: 'linear' },
         ],
       }],
-      createdAt: NOW_ISO,
-      updatedAt: NOW_ISO,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
     };
     const machine: AnimationStateMachine = {
       id: 'sm-export-spring',
@@ -2245,8 +2245,8 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
         playbackMode: 'loop',
       }],
       transitions: [],
-      createdAt: NOW_ISO,
-      updatedAt: NOW_ISO,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
     };
     const project: FolioProject = {
       ...baseProject,
