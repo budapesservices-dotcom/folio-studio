@@ -1,4 +1,4 @@
-import type { BonePose, RigDefinition, RigPoseMap } from '../../core/document/types';
+import type { BonePose, DocumentRigPoseInput, RigDefinition, RigPoseMap } from '../../core/document/types';
 import {
   inferCharacterRigRoles,
   type CharacterBoneRole,
@@ -23,7 +23,7 @@ export interface FacialRigBindings {
   readonly byRole: Partial<Record<CharacterBoneRole, string>>;
 }
 
-const VISeme_JAW_OPEN: Readonly<Record<FacialViseme, number>> = {
+const VISEME_JAW_OPEN: Readonly<Record<FacialViseme, number>> = {
   silence: 0,
   PP: 0.02,
   FF: 0.04,
@@ -63,7 +63,7 @@ export function evaluateFacialAnimation(
   rig: RigDefinition,
   input: FacialAnimationInput,
   bindings: FacialRigBindings = resolveFacialRigBindings(rig),
-): RigPoseMap {
+): DocumentRigPoseInput {
   const poses: RigPoseMap = {};
   const set = (role: CharacterBoneRole, patch: BonePose) => {
     const boneId = bindings.byRole[role];
