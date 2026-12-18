@@ -11,7 +11,7 @@
  * - Identical Scoped Pipeline metadata (`nodeMeta`, `children`, `animationIds`).
  * - Identical Baked Logic Frame payloads (`compiledPlan`, `childNodeIds`).
  * - Pipeline-aware dynamic target discovery for React TSX (`targetMode: 'pipeline'` + `pipelineChildId`).
- * - Explicit, unit-testable capability parity matrix across all 31 primary nodes.
+ * - Explicit, unit-testable capability parity matrix across all 32 primary nodes.
  */
 
 import {
@@ -166,7 +166,7 @@ export const NODE_RUNTIME_PARITY_MATRIX: readonly NodeRuntimeParityEntry[] = [
   { type: 'source.element', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Element triggers & property reads' },
   { type: 'source.context', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Page route, theme, viewport, URL params, auth context' },
   { type: 'source.external', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Live HTTP via /api/logic/http-proxy in Headless async (mountAsync), Live Preview, and React TSX; deterministic offline simulation when executionMode is simulated (zero embedded secrets)' },
-  // Events (8)
+  // Events (9)
   { type: 'event.on-click', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Click, Double Click, Click Outside + once guard' },
   { type: 'event.on-hover', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Hover enter/leave + once guard' },
   { type: 'event.on-input', headless: 'full', livePreview: 'full', reactCodegen: 'full', notes: 'Input change/focus/blur/submit + once guard' },
