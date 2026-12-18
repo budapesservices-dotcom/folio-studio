@@ -296,3 +296,11 @@ export {
   type CompiledBoneTrack,
   type CompiledBoneTrackKeyframe,
 } from './boneRigCodegen';
+
+export {
+  autoBindCharacterClips,
+  type CharacterClipBinding,
+  type CharacterClipBindingAmbiguity,
+  type CharacterClipBindingReport,
+  type CharacterClipBindingResult,
+} from './characterClipBinding';

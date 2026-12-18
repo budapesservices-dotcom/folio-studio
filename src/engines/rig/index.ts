@@ -150,3 +150,13 @@ export {
   type PreparedPathSkinning,
   type PreparedPathSubpathTopology,
 } from './pathSkinningKernel';
+
+export {
+  CHARACTER_BONE_ROLE_ORDER,
+  inferCharacterRigRoles,
+  resolvePreferredCharacterAimBone,
+  type CharacterBoneRole,
+  type CharacterBoneRoleAmbiguity,
+  type CharacterBoneRoleMatch,
+  type CharacterRigInference,
+} from './characterRigIntelligence';

@@ -20,18 +20,20 @@ import {
 } from '../../../engines/prototype';
 import type { BuiltInLogicNodeType } from '../../../engines/prototype/catalog';
 import { createLogicId } from './geometry';
+import { autoBindCharacterClips, type CharacterClipBindingReport } from '../../../engines/animation';
 
 export interface CharacterControllerPresetBundle {
   readonly graph: LogicGraph;
   readonly stateMachine: AnimationStateMachine;
   readonly trackedLayerId: string | null;
+  readonly clipBindingReport: CharacterClipBindingReport;
 }
 
 /**
  * Creates a 2D character controller as one native preset bundle:
- * an unbound locomotion/action State Machine plus the Node Logic input graph.
- * Animation clips and rig constraints are intentionally left unassigned because
- * a page may not contain the character-specific clips or a compatible Bone Rig.
+ * a locomotion/action State Machine plus the Node Logic input graph. Existing
+ * page clips are bound only when their names provide one unambiguous state match.
+ * Rig-specific constraints remain opt-in because target coordinates are rig-space.
  */
 export function createCharacterControllerPresetBundle(
   project: FolioProject,
@@ -369,9 +371,15 @@ export function createCharacterControllerPresetBundle(
     connections,
   });
 
+  const clipBinding = autoBindCharacterClips(
+    stateMachine,
+    (project.animations ?? []).filter((clip) => clip.pageId === page.id),
+  );
+
   return {
     graph,
-    stateMachine,
+    stateMachine: clipBinding.machine,
     trackedLayerId: trackedLayer?.id ?? null,
+    clipBindingReport: clipBinding.report,
   };
 }
