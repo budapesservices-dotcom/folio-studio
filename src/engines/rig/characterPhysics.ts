@@ -340,14 +340,19 @@ export function stepCharacterPhysics(
     appliedRootY += y - beforeRootY;
     if (rootVertical.blocked) {
       if (rootVertical.direction > 0) {
-        contacts.ground = true;
-        grounded = true;
         velocityY = 0;
       } else {
         contacts.ceiling = true;
+        velocityY = 0;
       }
     }
-    if (!grounded) contacts.ground = contacts.ground && step === simulatedSteps - 1;
+    // Root motion can walk or lift the body off a previously supported surface.
+    grounded = hasGroundSupport(x, y, state.width, state.height, colliders);
+    if (rootVertical.blocked && rootVertical.direction > 0) grounded = true;
+    if (grounded) {
+      contacts.ground = true;
+      if (velocityY > 0) velocityY = 0;
+    }
 
     state = {
       ...state,
