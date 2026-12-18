@@ -93,12 +93,18 @@ export function createCharacterControllerRuntime(
         runtimeRig = applyCharacterRootMotionToRig(runtimeRig, physicsFrame.rootMotion);
       }
 
+      const stateMachineFrame: CharacterInputFrame = {
+        ...frame,
+        jump: jumpedThisFrame,
+        dash: dashedThisFrame,
+      };
+
       return {
         input: frame,
         physics: physicsFrame,
         stateMachine: mapCharacterInputFrameToStateMachineInputs(
           machine,
-          frame,
+          stateMachineFrame,
           {
             grounded: physicsFrame.state.grounded,
             velocityY: physicsFrame.state.velocityY,
