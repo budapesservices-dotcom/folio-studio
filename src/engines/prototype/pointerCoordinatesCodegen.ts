@@ -62,3 +62,31 @@ export function emitPointerLocalCoordinatesHelperLines(indent = '', typed = fals
     '}',
   ].map((line) => `${indent}${line}`);
 }
+
+
+/**
+ * Emits a mapper from viewport CSS pixels into the page's canonical document
+ * coordinate space. The page element's own CSS zoom/transform is inverted by
+ * the shared affine mapper, so fixed-width pages remain in design pixels when
+ * the browser scales them to fit a smaller viewport.
+ */
+export function emitPointerPageCoordinatesHelperLines(indent = '', typed = false): string[] {
+  return [
+    typed
+      ? 'function mapPointerToPageCoordinates(page: Element | null, clientX: number, clientY: number) {'
+      : 'function mapPointerToPageCoordinates(page, clientX, clientY) {',
+    '  var fallback = { pageX: 0, pageY: 0, pageTargetAvailable: false };',
+    '  if (!page) return fallback;',
+    '  var point = mapPointerToLocalCoordinates(page, clientX, clientY);',
+    '  if (!point.localTargetAvailable || !Number.isFinite(point.localX) || !Number.isFinite(point.localY)) return fallback;',
+    '  var documentWidth = Number(page.getAttribute("data-folio-document-width"));',
+    '  var documentHeight = Number(page.getAttribute("data-folio-document-height"));',
+    '  var pageScaleX = Number.isFinite(documentWidth) && documentWidth > 0 && point.localWidth > 0 ? documentWidth / point.localWidth : 1;',
+    '  var pageScaleY = Number.isFinite(documentHeight) && documentHeight > 0 && point.localHeight > 0 ? documentHeight / point.localHeight : 1;',
+    '  var pageX = point.localX * pageScaleX;',
+    '  var pageY = point.localY * pageScaleY;',
+    '  if (!Number.isFinite(pageX) || !Number.isFinite(pageY)) return fallback;',
+    '  return { pageX: pageX, pageY: pageY, pageTargetAvailable: true };',
+    '}',
+  ].map((line) => `${indent}${line}`);
+}

@@ -364,7 +364,7 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
     category: 'event',
     label: 'On Pointer Move',
     paletteSubtitle: 'Event · Global cursor tracking',
-    description: 'Tracks mouse, pen, or touch movement globally and, when a target layer is selected, maps the pointer into that layer\'s local 2D coordinate space while accounting for nested rotation, scale, and transforms. Events are coalesced to at most once per animation frame.',
+    description: 'Tracks mouse, pen, or touch movement globally. Outputs viewport coordinates, selected-layer local coordinates, and canonical page/document coordinates for rig and animation targets. Local/page mapping safely rejects unsupported perspective transforms.',
     ports: [
       { id: 'exec', label: 'Exec', direction: 'out', dataType: 'exec' },
       { id: 'x', label: 'X (px)', direction: 'out', dataType: 'number' },
@@ -383,6 +383,9 @@ export const LOGIC_NODE_CATALOG: Readonly<Record<BuiltInLogicNodeType, LogicNode
       { id: 'localWidth', label: 'Local Width', direction: 'out', dataType: 'number' },
       { id: 'localHeight', label: 'Local Height', direction: 'out', dataType: 'number' },
       { id: 'localTargetAvailable', label: 'Local Target Available', direction: 'out', dataType: 'boolean' },
+      { id: 'pageX', label: 'Page X (document px)', direction: 'out', dataType: 'number' },
+      { id: 'pageY', label: 'Page Y (document px)', direction: 'out', dataType: 'number' },
+      { id: 'pageTargetAvailable', label: 'Page Target Available', direction: 'out', dataType: 'boolean' },
       { id: 'viewportWidth', label: 'Viewport Width', direction: 'out', dataType: 'number' },
       { id: 'viewportHeight', label: 'Viewport Height', direction: 'out', dataType: 'number' },
       { id: 'pointerType', label: 'Pointer Type', direction: 'out', dataType: 'string' },

@@ -96,7 +96,26 @@ export function useNodeLogicRuntime({
     });
     runtimeRef.current = nextRuntime;
     setRuntimeSnapshot(nextRuntime.getSnapshot());
-  }, [project, targetPageIdForRuntime, targetComponentIdForRuntime, cancelRuntimeTransitionPlayback]);
+
+    const unsubscribe = nextRuntime.subscribe((snapshot) => {
+      if (runtimeRef.current === nextRuntime) {
+        commitRuntimeSnapshotWithTransitions(nextRuntime, snapshot);
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      nextRuntime.dispose();
+      if (runtimeRef.current === nextRuntime) runtimeRef.current = null;
+      cancelRuntimeTransitionPlayback();
+    };
+  }, [
+    project,
+    targetPageIdForRuntime,
+    targetComponentIdForRuntime,
+    cancelRuntimeTransitionPlayback,
+    commitRuntimeSnapshotWithTransitions,
+  ]);
 
   useEffect(() => {
     const targetId =

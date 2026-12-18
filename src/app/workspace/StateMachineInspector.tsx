@@ -18,6 +18,7 @@ import {
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
 import type { StateMachineStepEvent } from '../../engines/animation';
+import { resolvePreferredCharacterAimBone } from '../../engines/rig';
 import { NumericTextInput } from './NumericTextInput';
 import {
   addIkConstraintToMachine,
@@ -90,6 +91,8 @@ function resolveRigLeafBone(rig: RigDefinition | undefined): RigDefinition['bone
 
 function resolveRigAimBone(rig: RigDefinition | undefined): RigDefinition['bones'][number] | undefined {
   if (!rig?.bones.length) return undefined;
+  const semanticBone = resolvePreferredCharacterAimBone(rig);
+  if (semanticBone) return semanticBone;
   const leaf = resolveRigLeafBone(rig);
   if (leaf && (leaf.joint.type === 'hinge' || leaf.joint.type === 'free')) return leaf;
   return [...rig.bones].reverse().find((bone) => bone.joint.type === 'hinge' || bone.joint.type === 'free');

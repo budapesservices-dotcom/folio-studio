@@ -141,6 +141,10 @@ export interface PrototypeRuntimeOptions {
 export type LogicGlobalEventKind = 'pointer-move';
 
 export interface PrototypeRuntime {
+  /** Subscribe to snapshots produced by delayed event executions. Returns an unsubscribe function. */
+  subscribe(listener: (snapshot: PrototypeRuntimeSnapshot) => void): () => void;
+  /** Cancel scheduled event work and release snapshot subscribers when the runtime is no longer used. */
+  dispose(): void;
   mount(): PrototypeRuntimeSnapshot;
   mountAsync(): Promise<PrototypeRuntimeSnapshot>;
   dispatchNodeEvent(nodeId: string, event: LogicNodeEventKind, payload?: unknown): PrototypeRuntimeSnapshot;

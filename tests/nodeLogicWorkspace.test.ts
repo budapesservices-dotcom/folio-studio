@@ -276,7 +276,8 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
         ]);
         expect(bundle.stateMachine.states.every((state) => state.clipId === null)).toBe(true);
         expect(bundle.stateMachine.parameters.map((parameter) => parameter.name)).toEqual([
-          'moveSpeed', 'facing', 'isRunning', 'lookX', 'lookY', 'grounded', 'jump', 'attack',
+          'moveSpeed', 'facing', 'isRunning', 'lookX', 'lookY', 'grounded',
+          'isCrouching', 'jump', 'attack', 'dash', 'hurt', 'die',
         ]);
         const runningParameter = bundle.stateMachine.parameters.find((parameter) => parameter.name === 'isRunning');
         const speedParameter = bundle.stateMachine.parameters.find((parameter) => parameter.name === 'moveSpeed');
@@ -307,8 +308,8 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
           && transition.conditions.some((condition) => condition.parameterId === speedParameter!.id && condition.op === 'gt'),
         )).toBe(true);
         expect(bundle.graph.nodes.some((node) => node.type === 'event.on-pointer-move')).toBe(true);
-        expect(bundle.graph.nodes.filter((node) => node.type === 'event.on-key-press')).toHaveLength(9);
-        expect(bundle.graph.variables?.map((variable) => variable.name)).toEqual(['leftHeld', 'rightHeld']);
+        expect(bundle.graph.nodes.filter((node) => node.type === 'event.on-key-press')).toHaveLength(12);
+        expect(bundle.graph.variables?.map((variable) => variable.name)).toEqual(['leftHeld', 'rightHeld', 'runHeld']);
 
         const runtime = createPrototypeRuntime(testProject, { pageId: page.id });
         runtime.mount();

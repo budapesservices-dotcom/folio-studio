@@ -173,6 +173,7 @@ export function createPrototypeRuntime(
   let warnings: string[] = [];
   let firedOnceEvents = new Set<string>();
   const eventScheduler = createLogicEventScheduler();
+  const snapshotListeners = new Set<(snapshot: PrototypeRuntimeSnapshot) => void>();
   let executionCounter = 0;
 
   const nextExecutionId = (prefix: string): string => {
@@ -567,7 +568,16 @@ export function createPrototypeRuntime(
       if (node.type.startsWith('event.') && next.eventScheduled !== true) {
         const scheduleKey = `${next.indexed.graph.id}:${next.indexed.instanceId ?? ''}:${node.id}`;
         const scheduleResult = eventScheduler.schedule(scheduleKey, node.data, () => {
-          void runExecutionQueueAsync([{ ...next, eventScheduled: true }]);
+          void runExecutionQueueAsync([{ ...next, eventScheduled: true }]).then(() => {
+            const snapshot = getSnapshot();
+            for (const listener of snapshotListeners) {
+              try {
+                listener(snapshot);
+              } catch {
+                // A view subscriber must not interrupt the execution of other listeners.
+              }
+            }
+          });
         });
         if (scheduleResult !== 'immediate') continue;
       }
@@ -819,6 +829,18 @@ export function createPrototypeRuntime(
   };
 
   return {
+    subscribe(listener: (snapshot: PrototypeRuntimeSnapshot) => void) {
+      snapshotListeners.add(listener);
+      return () => {
+        snapshotListeners.delete(listener);
+      };
+    },
+
+    dispose() {
+      eventScheduler.cancelAll();
+      snapshotListeners.clear();
+    },
+
     mount() {
       if (mounted) return getSnapshot();
       mounted = true;

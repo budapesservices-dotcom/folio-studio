@@ -1060,7 +1060,7 @@ export function compilePageHtmlCss(
   htmlPreambleLines.push(
     '</head>',
     '<body>',
-    `  <main class="${escapeAttr(pageClass)}" data-folio-page="${escapeAttr(page.id)}">`,
+    `  <main class="${escapeAttr(pageClass)}" data-folio-page="${escapeAttr(page.id)}" data-folio-document-width="${docWidth}" data-folio-document-height="${Math.max(1, roundCss(heightMetrics.effectiveHeight))}">`,
   );
 
   const htmlLineOffset = htmlPreambleLines.length;
@@ -1233,7 +1233,7 @@ export function compilePageHtmlCss(
     htmlFile,
     cssFile,
     ...(boneRigScriptFile ? { boneRigScriptFile } : {}),
-    bodyInnerHtml: `  <main class="${escapeAttr(pageClass)}" data-folio-page="${escapeAttr(page.id)}">\n${htmlBodyLines.join('\n')}\n  </main>`,
+    bodyInnerHtml: `  <main class="${escapeAttr(pageClass)}" data-folio-page="${escapeAttr(page.id)}" data-folio-document-width="${docWidth}" data-folio-document-height="${Math.max(1, roundCss(heightMetrics.effectiveHeight))}">\n${htmlBodyLines.join('\n')}\n  </main>`,
     pageCssContent,
   };
 }
