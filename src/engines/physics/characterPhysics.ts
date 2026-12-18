@@ -199,20 +199,20 @@ function resolveHorizontal(
   const currentRight = position.x + halfWidth;
   const nextLeft = currentLeft + dx;
   const nextRight = currentRight + dx;
-  let resolvedX = position.x;
+  let resolvedX = position.x + dx;
   let hit = false;
 
   for (const collider of colliders) {
     if (!verticalOverlap(position.y, body.height, collider)) continue;
     if (dx > 0 && currentRight <= collider.x + EPSILON && nextRight > collider.x) {
       const candidate = collider.x - halfWidth;
-      if (candidate < resolvedX + dx) resolvedX = Math.min(resolvedX + dx, candidate);
+      resolvedX = Math.min(resolvedX, candidate);
       hit = true;
       addContact(contacts, collider.id, 'wall', { x: -1, y: 0 });
     } else if (dx < 0 && currentLeft >= collider.x + collider.width - EPSILON &&
       nextLeft < collider.x + collider.width) {
       const candidate = collider.x + collider.width + halfWidth;
-      if (candidate > resolvedX + dx) resolvedX = Math.max(resolvedX + dx, candidate);
+      resolvedX = Math.max(resolvedX, candidate);
       hit = true;
       addContact(contacts, collider.id, 'wall', { x: 1, y: 0 });
     }
