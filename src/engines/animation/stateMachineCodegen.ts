@@ -915,8 +915,30 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('var characterPhysicsConfig = ' + JSON.stringify(DEFAULT_CHARACTER_PHYSICS_CONFIG) + ';'));
   lines.push(q('var characterPhysicsKernel = (' + createCharacterPhysicsKernel.toString() + ')();'));
   lines.push(q('var characterPhysicsDefaultKeyBindings = ' + JSON.stringify(DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS) + ';'));
+  lines.push(q('function findCharacterPhysicsComponentElement(instanceId) {'));
+  lines.push(q('  if (typeof document === "undefined" || typeof instanceId !== "string" || !instanceId) return null;'));
+  lines.push(q('  var elements = document.querySelectorAll("[data-folio-component-instance-id]");'));
+  lines.push(q('  for (var i = 0; i < elements.length; i++) if (elements[i].getAttribute("data-folio-component-instance-id") === instanceId) return elements[i];'));
+  lines.push(q('  return null;'));
+  lines.push(q('}'));
+  lines.push(q('function hasUnsupportedCharacterPhysicsTransform(element, stopAt) {'));
+  lines.push(q('  if (typeof document === "undefined" || !document.defaultView || typeof document.defaultView.getComputedStyle !== "function") return false;'));
+  lines.push(q('  var current = element;'));
+  lines.push(q('  while (current && current !== stopAt) {'));
+  lines.push(q('    var transform = document.defaultView.getComputedStyle(current).transform;'));
+  lines.push(q('    if (transform && transform !== "none") {'));
+  lines.push(q('      if (transform.indexOf("matrix3d(") === 0) return true;'));
+  lines.push(q('      var match = transform.match(/^matrix\\(([^)]+)\\)$/);'));
+  lines.push(q('      if (!match) return true;'));
+  lines.push(q('      var values = match[1].split(",").map(Number);'));
+  lines.push(q('      if (values.length !== 6 || !values.every(Number.isFinite) || Math.abs(values[1]) > 0.001 || Math.abs(values[2]) > 0.001) return true;'));
+  lines.push(q('    }'));
+  lines.push(q('    current = current.parentElement;'));
+  lines.push(q('  }'));
+  lines.push(q('  return false;'));
+  lines.push(q('}'));
   lines.push(q('function createCharacterPhysicsRuntime(machine) {'));
-  lines.push(q('  if (!machine || machine.scopeKind !== "page" || !Array.isArray(machine.rigs) || !machine.rigs.length) return null;'));
+  lines.push(q('  if (!machine || (machine.scopeKind !== "page" && machine.scopeKind !== "component-instance") || !Array.isArray(machine.rigs) || !machine.rigs.length) return null;'));
   lines.push(q('  var parameterNames = Object.create(null);'));
   lines.push(q('  for (var pi = 0; pi < (machine.parameters || []).length; pi++) parameterNames[machine.parameters[pi].name] = true;'));
   lines.push(q('  var hasControllerContract = ["moveSpeed", "facing", "grounded", "isCrouching"].every(function (name) { return Boolean(parameterNames[name]); });'));
@@ -927,6 +949,38 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  var config = Object.assign({}, characterPhysicsConfig, physicsSettings || {});'));
   lines.push(q('  config.body = Object.assign({}, characterPhysicsConfig.body, physicsSettings && physicsSettings.body ? physicsSettings.body : {});'));
   lines.push(q('  config.keyBindings = Object.assign({}, characterPhysicsDefaultKeyBindings, physicsSettings && physicsSettings.keyBindings ? physicsSettings.keyBindings : {});'));
+  lines.push(q('  var pageRoot = document.querySelector("[data-folio-page]");'));
+  lines.push(q('  if (!pageRoot || typeof pageRoot.getBoundingClientRect !== "function") return null;'));
+  lines.push(q('  var pageRect = pageRoot.getBoundingClientRect();'));
+  lines.push(q('  var documentWidth = Number(pageRoot.getAttribute("data-folio-document-width")) || pageRoot.scrollWidth || pageRect.width;'));
+  lines.push(q('  var documentHeight = Number(pageRoot.getAttribute("data-folio-document-height")) || pageRoot.scrollHeight || pageRect.height;'));
+  lines.push(q('  if (!(pageRect.width > 0) || !(pageRect.height > 0) || !(documentWidth > 0) || !(documentHeight > 0)) return null;'));
+  lines.push(q('  var pageScaleX = pageRect.width / documentWidth;'));
+  lines.push(q('  var pageScaleY = pageRect.height / documentHeight;'));
+  lines.push(q('  var scopeElement = machine.scopeKind === "component-instance" ? findCharacterPhysicsComponentElement(machine.instanceId) : pageRoot;'));
+  lines.push(q('  if (!scopeElement || typeof scopeElement.getBoundingClientRect !== "function") return null;'));
+  lines.push(q('  var coordinateScaleX = 1, coordinateScaleY = 1, worldOriginX = 0, worldOriginY = 0;'));
+  lines.push(q('  if (machine.scopeKind === "component-instance") {'));
+  lines.push(q('    var instanceSize = machine.instanceDocumentSize;'));
+  lines.push(q('    if (!instanceSize || !(instanceSize.width > 0) || !(instanceSize.height > 0) || hasUnsupportedCharacterPhysicsTransform(scopeElement, pageRoot)) return null;'));
+  lines.push(q('    var instanceRect = scopeElement.getBoundingClientRect();'));
+  lines.push(q('    coordinateScaleX = (instanceRect.width / pageScaleX) / instanceSize.width;'));
+  lines.push(q('    coordinateScaleY = (instanceRect.height / pageScaleY) / instanceSize.height;'));
+  lines.push(q('    worldOriginX = (instanceRect.left - pageRect.left) / pageScaleX;'));
+  lines.push(q('    worldOriginY = (instanceRect.top - pageRect.top) / pageScaleY;'));
+  lines.push(q('    if (![coordinateScaleX, coordinateScaleY, worldOriginX, worldOriginY].every(Number.isFinite) || coordinateScaleX <= 0 || coordinateScaleY <= 0) return null;'));
+  lines.push(q('    config.body.width *= coordinateScaleX;'));
+  lines.push(q('    config.body.height *= coordinateScaleY;'));
+  lines.push(q('    config.walkSpeed *= coordinateScaleX;'));
+  lines.push(q('    config.runSpeed *= coordinateScaleX;'));
+  lines.push(q('    config.groundAcceleration *= coordinateScaleX;'));
+  lines.push(q('    config.groundDeceleration *= coordinateScaleX;'));
+  lines.push(q('    config.airAcceleration *= coordinateScaleX;'));
+  lines.push(q('    config.gravity *= coordinateScaleY;'));
+  lines.push(q('    config.maxFallSpeed *= coordinateScaleY;'));
+  lines.push(q('    config.jumpSpeed *= coordinateScaleY;'));
+  lines.push(q('    config.groundProbeDistance *= coordinateScaleY;'));
+  lines.push(q('  }'));
   lines.push(q('  var selectedRigId = physicsSettings && typeof physicsSettings.rigId === "string" ? physicsSettings.rigId : "";'));
   lines.push(q('  var rig = selectedRigId ? machine.rigs.find(function (entry) { return entry.id === selectedRigId; }) || null : (machine.rigs.length === 1 ? machine.rigs[0] : null);'));
   lines.push(q('  if (!selectedRigId && !rig) {'));
@@ -940,9 +994,13 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    rig: rig,'));
   lines.push(q('    baseRootAnchorX: baseRootAnchorX,'));
   lines.push(q('    baseRootAnchorY: baseRootAnchorY,'));
+  lines.push(q('    scopeKind: machine.scopeKind,'));
+  lines.push(q('    scopeElement: scopeElement,'));
+  lines.push(q('    coordinateScaleX: coordinateScaleX,'));
+  lines.push(q('    coordinateScaleY: coordinateScaleY,'));
   lines.push(q('    config: config,'));
   lines.push(q('    input: { held: Object.create(null), pressed: Object.create(null) },'));
-  lines.push(q('    state: characterPhysicsKernel.createState({ x: baseRootAnchorX, y: baseRootAnchorY + config.body.height / 2 }),'));
+  lines.push(q('    state: characterPhysicsKernel.createState({ x: worldOriginX + baseRootAnchorX * coordinateScaleX, y: worldOriginY + baseRootAnchorY * coordinateScaleY + config.body.height / 2 }),'));
   lines.push(q('    world: null,'));
   lines.push(q('    measuredAt: -Infinity'));
   lines.push(q('  };'));
@@ -969,6 +1027,10 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  for (var i = 0; i < solids.length; i++) {'));
   lines.push(q('    var element = solids[i];'));
   lines.push(q('    if (!element || element.getAttribute("data-folio-physics-solid") !== "true" || typeof element.getBoundingClientRect !== "function") continue;'));
+  lines.push(q('    if (runtime.scopeKind === "component-instance" && element.closest) {'));
+  lines.push(q('      var ownerInstance = element.closest("[data-folio-component-instance-id]");'));
+  lines.push(q('      if (ownerInstance && ownerInstance !== runtime.scopeElement && !runtime.scopeElement.contains(ownerInstance)) continue;'));
+  lines.push(q('    }'));
   lines.push(q('    var rect = element.getBoundingClientRect();'));
   lines.push(q('    if (!(rect.width > 0) || !(rect.height > 0)) continue;'));
   lines.push(q('    var x = (rect.left - pageRect.left) / scaleX;'));
@@ -1065,8 +1127,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    }, collectCharacterPhysicsWorld(runtime), runtime.config, dtMs);'));
   lines.push(q('    runtime.state = result.state;'));
   lines.push(q('    var offset = characterPhysicsKernel.rootOffset(result.state);'));
-  lines.push(q('    runtime.rig.rootAnchorX = runtime.baseRootAnchorX + offset.x;'));
-  lines.push(q('    runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y;'));
+  lines.push(q('    runtime.rig.rootAnchorX = runtime.baseRootAnchorX + offset.x / runtime.coordinateScaleX;'));
+  lines.push(q('    runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y / runtime.coordinateScaleY;'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "moveSpeed", result.animation.moveSpeed);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "facing", result.animation.facing);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "isRunning", result.animation.isRunning);'));
@@ -3306,6 +3368,8 @@ export function buildReactStateMachineHookSource(): string {
     "  readonly scopeKind: 'page' | 'component-instance';",
     '  readonly instanceId: string | null;',
     '  readonly instanceName: string | null;',
+    '  readonly instanceDocumentSize?: { readonly width: number; readonly height: number };',
+    '  readonly characterPhysics?: { readonly enabled: boolean; readonly rigId?: string; readonly body: { readonly width: number; readonly height: number }; readonly keyBindings?: Readonly<Record<string, string>>; readonly [key: string]: unknown };',
     '  readonly layer?: { readonly weight: number; readonly weightParameterId?: string; readonly weightTransitionMs?: number; readonly weightEasingBezier?: readonly [number, number, number, number]; readonly priority: number; readonly blendMode?: "override" | "additive"; readonly boneMask?: Readonly<Record<string, readonly string[]>> };',
     '  readonly layerGroupKey?: string;',
     '  readonly defaultStateId: string;',
