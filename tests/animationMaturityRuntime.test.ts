@@ -550,6 +550,38 @@ describe('Facial expression and speech animation', () => {
     expect(evaluated.rigs.results[0].bonesById['left-eye'].headX).not.toBe(0);
   });
 
+  it('applies facial animation inputs inside an isolated Component Instance evaluator', () => {
+    const blank = createBlankProject('Facial Component Pipeline');
+    const component = {
+      id: 'component-face',
+      name: 'Facial Component',
+      document: {
+        ...blank.pages[0].document,
+        rigs: [makeFacialRig()],
+      },
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const evaluated = evaluateComponentInstanceWithRigsAtTime(
+      component,
+      'instance-face',
+      0,
+      {},
+      {
+        facialAnimationInputsByRigId: {
+          'rig-face': { expressions: { happy: 1 } },
+        },
+      },
+    );
+    const jaw = Object.values(evaluated.rigs.results[0].bonesById)
+      .find((bone) => bone.boneId === 'jaw');
+    expect(jaw?.scopedBoneId).toBe('instance-face__jaw');
+    expect(jaw?.worldRotationDeg).toBeCloseTo(0, 6);
+    const mouth = Object.values(evaluated.rigs.results[0].bonesById)
+      .find((bone) => bone.boneId === 'mouth');
+    expect(mouth?.headX).not.toBe(0);
+  });
+
   it('ignores malformed phoneme spans and safely clamps incoming channels', () => {
     const weights = sampleVisemesFromPhonemes([
       { phoneme: 'AA', startMs: 10, endMs: 10 },
