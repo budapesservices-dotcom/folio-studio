@@ -859,6 +859,14 @@ export function StateMachineInspector({
                     (value) => updateCharacterPhysics({ jumpHoldGravityMultiplier: value }, 'Update Character Physics held jump gravity', `sm-physics-jump-hold-gravity:${machine.id}`))}
                   {renderPhysicsNumberField('Early Release Velocity Multiplier', 'sm-physics-jump-release-velocity', characterPhysicsSettings.jumpReleaseVelocityMultiplier ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpReleaseVelocityMultiplier, 0, 1, 0.05,
                     (value) => updateCharacterPhysics({ jumpReleaseVelocityMultiplier: value }, 'Update Character Physics early jump release velocity', `sm-physics-jump-release-velocity:${machine.id}`))}
+                  <div class="sm-field-hint">Dash Movement</div>
+                  {renderPhysicsNumberField('Dash Speed (px/s)', 'sm-physics-dash-speed', characterPhysicsSettings.dashSpeed ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.dashSpeed, 0, 5000, 10,
+                    (value) => updateCharacterPhysics({ dashSpeed: value }, 'Update Character Physics dash speed', 'sm-physics-dash-speed:' + machine.id))}
+                  {renderPhysicsNumberField('Dash Duration (ms)', 'sm-physics-dash-duration', characterPhysicsSettings.dashDurationMs ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.dashDurationMs, 0, 1000, 5,
+                    (value) => updateCharacterPhysics({ dashDurationMs: value }, 'Update Character Physics dash duration', 'sm-physics-dash-duration:' + machine.id))}
+                  {renderPhysicsNumberField('Dash Cooldown (ms)', 'sm-physics-dash-cooldown', characterPhysicsSettings.dashCooldownMs ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.dashCooldownMs, 0, 5000, 10,
+                    (value) => updateCharacterPhysics({ dashCooldownMs: value }, 'Update Character Physics dash cooldown', 'sm-physics-dash-cooldown:' + machine.id))}
+                  <span class="sm-field-hint">Dash locks to the current movement direction (or facing), uses normal collision checks, and can be retriggered after cooldown.</span>
                   <div class="sm-field-hint">Step Navigation</div>
                   {renderPhysicsNumberField('Maximum Step-Up Height (px)', 'sm-physics-step-up-height', characterPhysicsSettings.maxStepHeight ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.maxStepHeight, 0, 200, 1,
                     (value) => updateCharacterPhysics({ maxStepHeight: value }, 'Update Character Physics maximum step-up height', `sm-physics-step-up:${machine.id}`))}
