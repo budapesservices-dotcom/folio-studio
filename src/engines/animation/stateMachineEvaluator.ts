@@ -975,6 +975,8 @@ export interface StateMachineComponentInstanceEvaluationResult
   readonly events: readonly StateMachineStepEvent[];
   readonly recoveryWarnings: readonly StateMachineRecoveryWarning[];
   readonly blendedBonePoses: Readonly<DocumentRigPoseInput>;
+  /** Updated secondary-motion state keyed by instance-scoped rig ID. */
+  readonly nextSecondaryMotionStatesByRigId?: Readonly<Record<string, SecondaryMotionRuntimeState>>;
 }
 
 /**
@@ -1181,7 +1183,9 @@ export function evaluateStateMachineOnComponentInstance(
       activeClip &&
       machine.layer === undefined &&
       outputBlendMode === 'override' &&
-      !hasActiveStateMachineRigConstraints(machine)
+      !hasActiveStateMachineRigConstraints(machine) &&
+      !options.facialInputsByRigId &&
+      !options.secondaryMotionStatesByRigId
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -1215,14 +1219,34 @@ export function evaluateStateMachineOnComponentInstance(
     }
   }
 
-  // Cross-fade / empty / exited path: single pre-FK pass + instance scoping
+  // Cross-fade / empty / exited path: single pre-FK pass + instance scoping.
+  // Stateful spring buffers are namespaced by instance so siblings never share inertia.
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
+  const instanceSecondaryStates: Record<string, SecondaryMotionRuntimeState> = {};
+  for (const rig of component.document.rigs ?? []) {
+    const scopedRigKey = scopeRigId(instancePath, rig.id);
+    const savedState = options.secondaryMotionStatesByRigId?.[scopedRigKey];
+    if (savedState) instanceSecondaryStates[rig.id] = savedState;
+  }
+  const characterMotion = evaluateCharacterMotionPoseStage(
+    component.document,
+    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    dtMs,
+    instanceSecondaryStates,
+    options.facialInputsByRigId,
+    options.secondaryMotionOptions,
+  );
+  // IK/Follow/Aim remain the last joint-space operations and therefore override spring lag.
   const effectiveRigPoses = applyStateMachineRigConstraints(
     machine,
     component.document.rigs,
-    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    characterMotion.poses,
     nextState.parameters,
   );
+  const scopedSecondaryStates: Record<string, SecondaryMotionRuntimeState> = {};
+  for (const [rigId, state] of Object.entries(characterMotion.secondaryStates)) {
+    scopedSecondaryStates[scopeRigId(instancePath, rigId)] = state;
+  }
 
   const layerWeight = nextState.layerWeight ?? resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
@@ -1280,6 +1304,7 @@ export function evaluateStateMachineOnComponentInstance(
       events: stepResult.events,
       recoveryWarnings: stepResult.recoveryWarnings,
       blendedBonePoses: effectiveRigPoses,
+      nextSecondaryMotionStatesByRigId: scopedSecondaryStates,
       pathSkinningDiagnostics: skinned.diagnostics,
     };
   }
@@ -1306,6 +1331,7 @@ export function evaluateStateMachineOnComponentInstance(
     events: stepResult.events,
     recoveryWarnings: stepResult.recoveryWarnings,
     blendedBonePoses: effectiveRigPoses,
+    nextSecondaryMotionStatesByRigId: scopedSecondaryStates,
     pathSkinningDiagnostics: skinned.diagnostics,
   };
 }
