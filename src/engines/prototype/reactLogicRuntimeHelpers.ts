@@ -295,7 +295,7 @@ export function emitReactLogicRunTriggerHelpersLines(
         branches.push('(triggerKind.startsWith("drag-") && n.type === "event.on-drag" && n.data.targetNodeId === targetNodeId && String(n.data.phase ?? "start") === triggerKind.slice(5)) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, targetNodeId), initPayload: { targetLayerId: targetNodeId, ...(extraPayload ?? {}) } });');
       }
       if (usedNodeTypes.has('event.on-pointer-move') && usedTriggerKinds.has('pointer-move')) {
-        branches.push('(triggerKind === "pointer-move" && n.type === "event.on-pointer-move") queue.push({ ig, nodeId: n.id, ctx: createCtx("pointer-move"), initPayload: { ...(extraPayload ?? {}) } });');
+        branches.push('(triggerKind === "pointer-move" && n.type === "event.on-pointer-move") queue.push({ ig, nodeId: n.id, ctx: createCtx("pointer-move", ig.graph.instanceId), initPayload: { ...(extraPayload ?? {}) } });');
       }
       if (usedNodeTypes.has('event.on-scroll-view') && (usedTriggerKinds.has('enter-view') || usedTriggerKinds.has('leave-view'))) {
         branches.push('((triggerKind === "enter-view" || triggerKind === "leave-view") && n.type === "event.on-scroll-view" && n.data.targetNodeId === targetNodeId && String(n.data.mode ?? n.data.trigger ?? "enter-view") === triggerKind) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, targetNodeId), initPayload: { targetLayerId: targetNodeId } });');
