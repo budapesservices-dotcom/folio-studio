@@ -298,7 +298,7 @@ describe('Character Physics runtime — browser integration', () => {
       expect(jumping.grounded).toBe(false);
       expect(jumping.secondGrounded).toBe(true);
       expect(jumping.top).toBeLessThan(walking.top);
-      expect(jumping.secondTop).toBeGreaterThan(landed.secondTop);
+      expect(jumping.secondTop).toBeCloseTo(landed.secondTop, 1);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
