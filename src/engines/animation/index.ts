@@ -363,3 +363,8 @@ export {
   type BrowserCharacterControllerRuntime,
   type BrowserCharacterControllerSnapshot,
 } from './characterControllerBrowserRuntime';
+
+export {
+  evaluateFacialAnimationForRigs,
+  type FacialAnimationInputsByRigId,
+} from './evaluator/facialAnimationRuntime';
