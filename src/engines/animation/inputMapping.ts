@@ -1,31 +1,13 @@
-import type { AnimationStateMachine } from '../../core/document/types';
+import type {
+  AnimationStateMachine,
+  StateMachineInputAction,
+  StateMachineInputBinding,
+  StateMachineInputBindings,
+} from '../../core/document/types';
 
-export type CharacterInputAction =
-  | 'moveX'
-  | 'moveY'
-  | 'lookX'
-  | 'lookY'
-  | 'jump'
-  | 'run'
-  | 'crouch'
-  | 'dash'
-  | 'attack'
-  | 'interact';
-
-export type CharacterInputBinding =
-  | { readonly device: 'keyboard'; readonly code: string }
-  | { readonly device: 'gamepad-button'; readonly button: number; readonly gamepadIndex?: number }
-  | {
-      readonly device: 'gamepad-axis';
-      readonly axis: number;
-      readonly gamepadIndex?: number;
-      readonly deadzone?: number;
-      readonly invert?: boolean;
-      /** Use a one-sided trigger value instead of the signed axis value. */
-      readonly direction?: -1 | 1;
-    };
-
-export type CharacterInputBindings = Readonly<Partial<Record<CharacterInputAction, readonly CharacterInputBinding[]>>>;
+export type CharacterInputAction = StateMachineInputAction;
+export type CharacterInputBinding = StateMachineInputBinding;
+export type CharacterInputBindings = StateMachineInputBindings;
 
 export interface GamepadButtonSnapshot {
   readonly pressed: boolean;
@@ -80,7 +62,9 @@ function sampleBinding(
   keyboardCodes: ReadonlySet<string>,
   gamepads: readonly GamepadSnapshot[],
 ): number {
-  if (binding.device === 'keyboard') return keyboardCodes.has(binding.code) ? 1 : 0;
+  if (binding.device === 'keyboard') {
+    return keyboardCodes.has(binding.code) ? (binding.value ?? 1) : 0;
+  }
   const candidates = findGamepads(gamepads, binding.gamepadIndex);
   let value = 0;
   for (const gamepad of candidates) {
