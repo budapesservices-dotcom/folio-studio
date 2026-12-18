@@ -2277,7 +2277,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     expect(Number(rotation?.[1])).toBeLessThan(50);
 
     runtime.api.reset(machine.id);
-    expect(element!.style.transform).toContain('rotate(0deg)');
+    expect(element!.style.transform).toBe('none');
   });
 
 });
