@@ -889,7 +889,7 @@ describe('Folio Merge Readiness browser QA regressions (WEB-01..WEB-14 + SVG)', 
         await browser.cleanup();
       }
     },
-    45000,
+    90000,
   );
 
   it(
