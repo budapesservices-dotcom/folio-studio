@@ -116,7 +116,7 @@ export {
 } from './secondaryMotion';
 
 export {
-  addCharacterRootMotionToRig,
+  applyCharacterRootMotionToRig,
   addCharacterRootMotionToRigPoses,
   createCharacterPhysicsRuntime,
   type CharacterRootMotion,
