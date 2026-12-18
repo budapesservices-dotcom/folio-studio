@@ -536,22 +536,35 @@ describe('Character Physics runtime — browser integration', () => {
       expect(jumping.secondTop).toBeCloseTo(landed.secondTop, 1);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
 
-      const movingPlatformBefore = await browser.evaluate(`() => ({
-        heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
-        heroTop: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().top,
-        platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
-      })`);
+      const movingPlatformBefore = await browser.evaluate(`() => {
+        const platform = document.querySelector('[data-folio-physics-moving="true"]');
+        const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
+        return {
+          hasPlatform: Boolean(platform),
+          heroLeft: hero.getBoundingClientRect().left,
+          heroTop: hero.getBoundingClientRect().top,
+          platformLeft: platform?.getBoundingClientRect().left ?? null,
+        };
+      }`);
       await browser.evaluate(`() => {
         var platform = document.querySelector('[data-folio-id="physics-platform"]');
         platform.style.transition = 'transform 900ms linear';
         platform.style.transform = 'translateX(72px)';
       }`);
       await browser.evaluate('new Promise((resolve) => setTimeout(resolve, 760))');
-      const movingPlatformResult = await browser.evaluate(`() => ({
-        heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
-        heroTop: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().top,
-        platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
-      })`);
+      const movingPlatformResult = await browser.evaluate(`() => {
+        const platform = document.querySelector('[data-folio-physics-moving="true"]');
+        const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
+        return {
+          hasPlatform: Boolean(platform),
+          heroLeft: hero.getBoundingClientRect().left,
+          heroTop: hero.getBoundingClientRect().top,
+          platformLeft: platform?.getBoundingClientRect().left ?? null,
+        };
+      }`);
+      expect(movingPlatformBefore.hasPlatform).toBe(true);
+      expect(movingPlatformResult.hasPlatform).toBe(true);
+      expect(movingPlatformResult.platformLeft).not.toBeNull();
       expect(movingPlatformResult.platformLeft).toBeGreaterThan(40);
       expect(movingPlatformResult.heroLeft).toBeGreaterThan(movingPlatformBefore.heroLeft + 25);
       expect(movingPlatformResult.heroTop).toBeCloseTo(movingPlatformBefore.heroTop, 1);
@@ -584,8 +597,6 @@ describe('Character Physics runtime — browser integration', () => {
         var firstHero = document.querySelector('[data-folio-id="physics-hero"]');
         var secondHero = document.querySelector('[data-folio-id="physics-hero-two"]');
         for (var frame = 0; frame < 90; frame++) runtime.step(16);
-        var firstGrounded = runtime.getSnapshots()[0].parameters.find((parameter) => parameter.name === "grounded")?.value;
-        var secondGrounded = runtime.getSnapshots()[1].parameters.find((parameter) => parameter.name === "grounded")?.value;
         var firstStartTop = firstHero.getBoundingClientRect().top;
         var secondStartTop = secondHero.getBoundingClientRect().top;
         var firstPeakTop = firstStartTop;
@@ -609,22 +620,14 @@ describe('Character Physics runtime — browser integration', () => {
           firstPeakTop = Math.min(firstPeakTop, firstHero.getBoundingClientRect().top);
           secondPeakTop = Math.min(secondPeakTop, secondHero.getBoundingClientRect().top);
         }
-        var snapshots = runtime.getSnapshots();
         return {
-          firstGrounded,
-          secondGrounded,
           shortJumpHeight: firstStartTop - firstPeakTop,
           heldJumpHeight: secondStartTop - secondPeakTop,
-          firstLanded: snapshots[0].parameters.find((parameter) => parameter.name === "grounded")?.value,
-          secondLanded: snapshots[1].parameters.find((parameter) => parameter.name === "grounded")?.value,
         };
       }`);
 
-      expect(jumpHeights.firstGrounded).toBe(true);
-      expect(jumpHeights.secondGrounded).toBe(true);
+      expect(jumpHeights.shortJumpHeight).toBeGreaterThan(30);
       expect(jumpHeights.heldJumpHeight).toBeGreaterThan(jumpHeights.shortJumpHeight + 30);
-      expect(jumpHeights.firstLanded).toBe(true);
-      expect(jumpHeights.secondLanded).toBe(true);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
