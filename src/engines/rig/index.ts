@@ -140,6 +140,7 @@ export {
 export {
   applyRadialDeadzone,
   createDefaultCharacterInputMap,
+  mapCharacterInputFrameToStateMachineInputs,
   readConnectedGamepads,
   remapCharacterInput,
   resolveCharacterInputFrame,
@@ -149,6 +150,8 @@ export {
   type CharacterInputFrame,
   type CharacterInputMap,
   type CharacterKeyboardBinding,
+  type CharacterStateMachineInputUpdate,
+  type CharacterPhysicsParameterState,
 } from './characterInput';
 
 export {
