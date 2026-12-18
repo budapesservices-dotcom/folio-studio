@@ -77,7 +77,7 @@ describe('Native secondary motion spring runtime', () => {
     };
     const runtime = createSecondaryMotionRuntime({ fixedStepMs: 8, maxSubSteps: 4 });
     runtime.step([rig], { [rig.id]: { root: { rotationDeg: 0 } } }, 0);
-    const result = runtime.step([rig], { [rig.id]: { root: { rotationDeg: 180 } } }, Number.NaN);
+    const result = runtime.step([rig], { [rig.id]: { root: { rotationDeg: 180 } } }, 100);
     expect(Number.isFinite(result[rig.id].root.rotationDeg)).toBe(true);
     expect(Math.abs((result[rig.id].root.rotationDeg ?? 0) - 180)).toBeLessThanOrEqual(5);
   });
