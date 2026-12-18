@@ -806,7 +806,7 @@ export function InspectorAdvancedSection({
               >
                 {selectedNode.physicsColliderOneWay ? 'Use Full Solid Collision' : 'Make One-way Platform'}
               </button>
-              <span class="folio-field-hint">One-way platforms catch characters landing from above, but allow jumping through from below and passing through the sides.</span>
+              <span class="folio-field-hint">One-way platforms catch characters landing from above, but allow jumping through from below and passing through the sides. Hold Down and press Jump to drop through.</span>
             </>
           )}
         </div>
