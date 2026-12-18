@@ -357,7 +357,7 @@ export {
 export {
   createCharacterRuntimeState,
   createCharacterStateMachineRuntimeState,
-  hasCharacterRigPose,
+  evaluateCharacterRootMotionVelocity,
   stepCharacterRuntimeOnDocument,
   type CharacterPhysicsEvent,
   type CharacterPhysicsParameter,
