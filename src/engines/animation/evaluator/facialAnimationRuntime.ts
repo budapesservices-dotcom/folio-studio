@@ -1,4 +1,5 @@
 import type {
+  BonePose,
   DocumentRigPoseInput,
   RigDefinition,
   RigPoseMap,
@@ -9,6 +10,17 @@ import {
 } from '../facialAnimation';
 
 export type FacialAnimationInputsByRigId = Readonly<Record<string, FacialAnimationInput>>;
+
+function addFacialPoseOffset(base: BonePose | undefined, offset: BonePose): BonePose {
+  const result: Record<string, unknown> = { ...(base ?? {}) };
+  for (const [key, value] of Object.entries(offset)) {
+    const baseValue = result[key];
+    result[key] = typeof value === 'number' && typeof baseValue === 'number'
+      ? baseValue + value
+      : value;
+  }
+  return result as BonePose;
+}
 
 /** Adds rig-local facial pose deltas to the sampled clip bone poses. */
 export function evaluateFacialAnimationForRigs(
@@ -25,10 +37,12 @@ export function evaluateFacialAnimationForRigs(
     const facial = evaluateFacialAnimation(rig, input);
     if (Object.keys(facial.poses).length === 0) continue;
     if (!output) output = { ...sourceRigPoses };
-    output[rig.id] = {
-      ...(sourceRigPoses[rig.id] ?? {}),
-      ...facial.poses,
-    };
+    const clipPoses = sourceRigPoses[rig.id] ?? {};
+    const merged: RigPoseMap = { ...clipPoses };
+    for (const [boneId, facialOffset] of Object.entries(facial.poses)) {
+      merged[boneId] = addFacialPoseOffset(clipPoses[boneId], facialOffset);
+    }
+    output[rig.id] = merged;
   }
   return output ?? sourceRigPoses;
 }
