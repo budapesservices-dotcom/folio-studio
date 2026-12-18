@@ -619,7 +619,15 @@ export function StateMachineInspector({
   }
 
   // Default: Machine settings & recent runtime events
-  const characterPhysicsSettings = machine.characterPhysics ?? DEFAULT_CHARACTER_PHYSICS_SETTINGS;
+  const characterPhysicsSettings: StateMachineCharacterPhysicsConfig = {
+    ...DEFAULT_CHARACTER_PHYSICS_SETTINGS,
+    ...machine.characterPhysics,
+    body: { ...DEFAULT_CHARACTER_PHYSICS_SETTINGS.body, ...machine.characterPhysics?.body },
+    keyBindings: {
+      ...DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
+      ...machine.characterPhysics?.keyBindings,
+    },
+  };
   const characterPhysicsEnabled = machine.characterPhysics?.enabled ?? isCharacterPhysicsController(machine);
   const updateCharacterPhysics = (
     patch: CharacterPhysicsConfigPatch,
@@ -844,6 +852,13 @@ export function StateMachineInspector({
                     (value) => updateCharacterPhysics({ coyoteTimeMs: value }, 'Update Character Physics coyote time', `sm-physics-coyote:${machine.id}`))}
                   {renderPhysicsNumberField('Jump Buffer (ms)', 'sm-physics-jump-buffer', characterPhysicsSettings.jumpBufferMs, 0, 1000, 5,
                     (value) => updateCharacterPhysics({ jumpBufferMs: value }, 'Update Character Physics jump buffer', `sm-physics-buffer:${machine.id}`))}
+                  <div class="sm-field-hint">Variable Jump Height</div>
+                  {renderPhysicsNumberField('Jump Hold Window (ms)', 'sm-physics-jump-hold-duration', characterPhysicsSettings.jumpHoldDurationMs ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpHoldDurationMs, 0, 1000, 5,
+                    (value) => updateCharacterPhysics({ jumpHoldDurationMs: value }, 'Update Character Physics jump hold window', `sm-physics-jump-hold-duration:${machine.id}`))}
+                  {renderPhysicsNumberField('Held Jump Gravity Multiplier', 'sm-physics-jump-hold-gravity', characterPhysicsSettings.jumpHoldGravityMultiplier ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpHoldGravityMultiplier, 0, 1, 0.05,
+                    (value) => updateCharacterPhysics({ jumpHoldGravityMultiplier: value }, 'Update Character Physics held jump gravity', `sm-physics-jump-hold-gravity:${machine.id}`))}
+                  {renderPhysicsNumberField('Early Release Velocity Multiplier', 'sm-physics-jump-release-velocity', characterPhysicsSettings.jumpReleaseVelocityMultiplier ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpReleaseVelocityMultiplier, 0, 1, 0.05,
+                    (value) => updateCharacterPhysics({ jumpReleaseVelocityMultiplier: value }, 'Update Character Physics early jump release velocity', `sm-physics-jump-release-velocity:${machine.id}`))}
                   {renderPhysicsNumberField('Fixed Step (ms)', 'sm-physics-fixed-step', characterPhysicsSettings.fixedStepMs, 2, 50, 0.1,
                     (value) => updateCharacterPhysics({ fixedStepMs: value }, 'Update Character Physics fixed timestep', `sm-physics-fixed-step:${machine.id}`))}
                   {renderPhysicsNumberField('Maximum Substeps', 'sm-physics-max-substeps', characterPhysicsSettings.maxSubSteps, 1, 32, 1,
