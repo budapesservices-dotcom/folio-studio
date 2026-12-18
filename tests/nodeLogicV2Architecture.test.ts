@@ -188,6 +188,8 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
     expect(livePreviewScript).toContain('window.addEventListener("pointermove", onGlobalPointerMove, { passive: true });');
     expect(livePreviewScript).toContain('centeredX: nx * 2 - 1');
     expect(livePreviewScript).toContain('localNormalizedX');
+    expect(livePreviewScript).toContain('localNormalizedX: 0.5');
+    expect(livePreviewScript).toContain('localCenteredX: 0');
     expect(livePreviewScript).toContain('mapPointerToLocalCoordinates');
     expect(livePreviewScript).toContain('key !== "shift" && !ev.shiftKey');
     expect(livePreviewScript).toContain('window.cancelAnimationFrame(pointerFrame)');

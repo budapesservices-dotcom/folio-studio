@@ -631,7 +631,10 @@ export default function NodeLogicWorkspace({
         setActiveGraphId(bundle.graph.id);
         setSelectedNodeId(null);
         setSelectedConnectionId(null);
-        onNotice(`Created Character Controller with ${bundle.stateMachine.states.length} empty states. Assign animation clips to the State Machine; tracked target: ${bundle.trackedLayerId ? 'selected' : 'not set'}.`);
+        const activationNote = bundle.stateMachine.enabled
+          ? 'The controller is enabled.'
+          : 'It was created disabled because another State Machine is already enabled on this page; enable it when ready.';
+        onNotice(`Created Character Controller with ${bundle.stateMachine.states.length} empty states. ${activationNote} Assign animation clips and Rig constraints; tracked target: ${bundle.trackedLayerId ? 'selected' : 'not set'}.`);
       } else {
         onNotice(`Character Controller could not be created: ${result.message}`);
       }

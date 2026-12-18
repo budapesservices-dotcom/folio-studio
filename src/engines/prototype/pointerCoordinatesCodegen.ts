@@ -7,7 +7,7 @@ export function emitPointerLocalCoordinatesHelperLines(indent = '', typed = fals
     typed
       ? 'function mapPointerToLocalCoordinates(el: Element | null, clientX: number, clientY: number) {'
       : 'function mapPointerToLocalCoordinates(el, clientX, clientY) {',
-    '  var fallback = { localX: 0, localY: 0, localNormalizedX: 0, localNormalizedY: 0, localCenteredX: -1, localCenteredY: -1, localAngleDeg: 0, localWidth: 0, localHeight: 0, localTargetAvailable: false };',
+    '  var fallback = { localX: 0, localY: 0, localNormalizedX: 0.5, localNormalizedY: 0.5, localCenteredX: 0, localCenteredY: 0, localAngleDeg: 0, localWidth: 0, localHeight: 0, localTargetAvailable: false };',
     '  if (!el || !Number.isFinite(clientX) || !Number.isFinite(clientY) || typeof el.getBoundingClientRect !== "function") return fallback;',
     '  try {',
     typed
