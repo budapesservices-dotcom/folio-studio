@@ -76,6 +76,33 @@ describe('Character Rig Intelligence', () => {
       .toEqual(['head-a', 'head-b']);
   });
 
+  it('infers facial rig roles for eyelids, brows, jaw, mouth, and nose', () => {
+    const rig = makeRig([
+      makeBone('root', 'Root', null),
+      makeBone('head', 'Head', 'root', 'hinge'),
+      makeBone('lid-l', 'Eyelid_L', 'head', 'hinge'),
+      makeBone('lid-r', 'Right Eyelid', 'head', 'hinge'),
+      makeBone('brow-l', 'Left Eyebrow', 'head', 'hinge'),
+      makeBone('brow-r', 'Brow_R', 'head', 'hinge'),
+      makeBone('jaw', 'Rahang', 'head', 'hinge'),
+      makeBone('mouth', 'Mouth', 'head', 'hinge'),
+      makeBone('nose', 'Hidung', 'head'),
+    ]);
+    const result = inferCharacterRigRoles(rig);
+    const byRole = Object.fromEntries(result.matches.map((match) => [match.role, match.boneId]));
+
+    expect(byRole).toMatchObject({
+      leftEyelid: 'lid-l',
+      rightEyelid: 'lid-r',
+      leftEyebrow: 'brow-l',
+      rightEyebrow: 'brow-r',
+      jaw: 'jaw',
+      mouth: 'mouth',
+      nose: 'nose',
+    });
+    expect(result.ambiguousRoles).toEqual([]);
+  });
+
   it('prefers the semantic head over a later leaf bone when choosing the default Aim bone', () => {
     const rig = makeRig([
       makeBone('root', 'Root', null),
