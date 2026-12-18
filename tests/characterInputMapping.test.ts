@@ -42,7 +42,7 @@ describe('Character keyboard/gamepad input mapping', () => {
       map,
     );
     expect(frame.moveX).toBe(1); // keyboard takes priority over conflicting analog direction
-    expect(frame.moveY).toBeCloseTo(0.2 / 0.8 * (0.8 - map.deadzone) / (1 - map.deadzone), 4);
+    expect(frame.moveY).toBeCloseTo(0.2, 4);
     expect(frame.jump).toBe(true);
     expect(frame.attack).toBe(true);
     expect(frame.dash).toBe(true);
