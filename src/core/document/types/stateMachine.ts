@@ -251,6 +251,9 @@ export interface StateMachineCharacterPhysicsConfig {
   airAcceleration: number;
   groundDeceleration: number;
   jumpSpeed: number;
+  dashSpeed?: number;
+  dashDurationMs?: number;
+  dashCooldownMs?: number;
   /** Variable-height jump: maximum hold window for reduced ascent gravity. */
   jumpHoldDurationMs?: number;
   /** Variable-height jump: gravity multiplier while Jump is held. */
