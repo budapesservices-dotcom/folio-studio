@@ -1010,15 +1010,14 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    state: characterPhysicsKernel.createState({ x: worldOriginX + baseRootAnchorX * coordinateScaleX, y: worldOriginY + baseRootAnchorY * coordinateScaleY + config.body.height / 2 }),'));
   lines.push(q('    world: null,'));
   lines.push(q('    measuredAt: -Infinity,'));
-  lines.push(q('    colliderSamples: Object.create(null)'));
+  lines.push(q('    colliderSamples: Object.create(null),'));
+  lines.push(q('    refreshInterval: 150'));
   lines.push(q('  };'));
   lines.push(q('}'));
   lines.push(q('function collectCharacterPhysicsWorld(runtime) {'));
   lines.push(q('  if (typeof document === "undefined") return [];'));
   lines.push(q('  var now = Date.now();'));
-  lines.push(q('  var movingElements = document.querySelectorAll("[data-folio-physics-moving=true]");'));
-  lines.push(q('  var refreshInterval = movingElements.length > 0 ? 33 : 150;'));
-  lines.push(q('  if (runtime.world && now - runtime.measuredAt < refreshInterval) {'));
+  lines.push(q('  if (runtime.world && now - runtime.measuredAt < runtime.refreshInterval) {'));
   lines.push(q('    var predictionSeconds = Math.max(0, now - runtime.measuredAt) / 1000;'));
   lines.push(q('    return runtime.world.map(function (collider) {'));
   lines.push(q('      var vx = Number.isFinite(collider.velocityX) ? collider.velocityX : 0;'));
@@ -1042,6 +1041,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    { id: "__folio-world-floor", x: -margin, y: documentHeight, width: documentWidth + margin * 2, height: margin, enabled: true }'));
   lines.push(q('  ];'));
   lines.push(q('  var solids = document.querySelectorAll("[data-folio-physics-solid]");'));
+  lines.push(q('  var hasMovingCollider = false;'));
   lines.push(q('  for (var i = 0; i < solids.length; i++) {'));
   lines.push(q('    var element = solids[i];'));
   lines.push(q('    if (!element || element.getAttribute("data-folio-physics-solid") !== "true" || typeof element.getBoundingClientRect !== "function") continue;'));
@@ -1059,6 +1059,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    var colliderId = element.getAttribute("data-folio-id") || "folio-solid-" + i;'));
   lines.push(q('    var sampleKey = "node:" + colliderId;'));
   lines.push(q('    var isMoving = element.getAttribute("data-folio-physics-moving") === "true";'));
+  lines.push(q('    if (isMoving) hasMovingCollider = true;'));
   lines.push(q('    var collider = { id: sampleKey, x: x, y: y, width: width, height: height, enabled: true };'));
   lines.push(q('    if (element.getAttribute("data-folio-physics-one-way") === "true") collider.oneWay = true;'));
   lines.push(q('    if (isMoving) {'));
@@ -1075,6 +1076,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  runtime.world = colliders;'));
   lines.push(q('  runtime.measuredAt = now;'));
   lines.push(q('  runtime.colliderSamples = nextColliderSamples;'));
+  lines.push(q('  runtime.refreshInterval = hasMovingCollider ? 33 : 150;'));
   lines.push(q('  return colliders;'));
   lines.push(q('}'));
   lines.push(q('function isCharacterPhysicsEditableTarget(target) {'));
