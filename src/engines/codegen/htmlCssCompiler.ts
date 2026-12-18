@@ -682,6 +682,7 @@ export function compilePageHtmlCss(
       attrs.push('data-folio-physics-solid="true"');
       if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
       if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
+      if (node.physicsColliderSlope) attrs.push(`data-folio-physics-slope="${escapeAttr(node.physicsColliderSlope)}"`);
     }
     const needsFolioIdAnchor =
       !requiredAnchorIds
