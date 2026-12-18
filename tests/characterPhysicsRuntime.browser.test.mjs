@@ -562,6 +562,76 @@ describe('Character Physics runtime — browser integration', () => {
     }
   }, 30_000);
 
+  it('maps Jump key hold and release to different jump heights in Chromium', async () => {
+    let browser;
+    try {
+      browser = await launchChromiumSession(fixtureUrl, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-variable-jump-height-',
+        matchUrlPrefix: fixtureUrl,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'two Character Controllers mounted for variable-height jump',
+      );
+
+      const jumpHeights = await browser.evaluate(`() => {
+        var runtime = window.__FOLIO_SM__;
+        var firstHero = document.querySelector('[data-folio-id="physics-hero"]');
+        var secondHero = document.querySelector('[data-folio-id="physics-hero-two"]');
+        for (var frame = 0; frame < 90; frame++) runtime.step(16);
+        var firstGrounded = runtime.getSnapshots()[0].parameters.find((parameter) => parameter.name === "grounded")?.value;
+        var secondGrounded = runtime.getSnapshots()[1].parameters.find((parameter) => parameter.name === "grounded")?.value;
+        var firstStartTop = firstHero.getBoundingClientRect().top;
+        var secondStartTop = secondHero.getBoundingClientRect().top;
+        var firstPeakTop = firstStartTop;
+        var secondPeakTop = secondStartTop;
+
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "i", bubbles: true }));
+        runtime.step(16);
+        document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+
+        firstPeakTop = Math.min(firstPeakTop, firstHero.getBoundingClientRect().top);
+        secondPeakTop = Math.min(secondPeakTop, secondHero.getBoundingClientRect().top);
+        for (var holdFrame = 0; holdFrame < 12; holdFrame++) {
+          runtime.step(16);
+          firstPeakTop = Math.min(firstPeakTop, firstHero.getBoundingClientRect().top);
+          secondPeakTop = Math.min(secondPeakTop, secondHero.getBoundingClientRect().top);
+        }
+        document.dispatchEvent(new KeyboardEvent("keyup", { key: "i", bubbles: true }));
+        for (var settleFrame = 0; settleFrame < 90; settleFrame++) {
+          runtime.step(16);
+          firstPeakTop = Math.min(firstPeakTop, firstHero.getBoundingClientRect().top);
+          secondPeakTop = Math.min(secondPeakTop, secondHero.getBoundingClientRect().top);
+        }
+        var snapshots = runtime.getSnapshots();
+        return {
+          firstGrounded,
+          secondGrounded,
+          shortJumpHeight: firstStartTop - firstPeakTop,
+          heldJumpHeight: secondStartTop - secondPeakTop,
+          firstLanded: snapshots[0].parameters.find((parameter) => parameter.name === "grounded")?.value,
+          secondLanded: snapshots[1].parameters.find((parameter) => parameter.name === "grounded")?.value,
+        };
+      }`);
+
+      expect(jumpHeights.firstGrounded).toBe(true);
+      expect(jumpHeights.secondGrounded).toBe(true);
+      expect(jumpHeights.heldJumpHeight).toBeGreaterThan(jumpHeights.shortJumpHeight + 30);
+      expect(jumpHeights.firstLanded).toBe(true);
+      expect(jumpHeights.secondLanded).toBe(true);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+    }
+  }, 30_000);
+
   it('drops through a one-way platform with Down + Jump in the browser runtime', async () => {
     let browser;
     let dropFixture;
