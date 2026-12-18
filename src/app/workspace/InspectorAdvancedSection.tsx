@@ -125,6 +125,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.userSelect && node.userSelect !== 'auto') count += 1;
   if (node.physicsCollider === true) count += 1;
   if (node.physicsColliderOneWay === true) count += 1;
+  if (node.physicsColliderMoving === true) count += 1;
   if (node.type === 'component-instance' && node.characterPhysicsKeyBindings && Object.keys(node.characterPhysicsKeyBindings).length > 0) count += 1;
   if (node.layoutChild?.position && node.layoutChild.position !== 'relative') count += 1;
   if (node.layoutChild?.zIndex && node.layoutChild.zIndex !== 0) count += 1;
@@ -786,6 +787,7 @@ export function InspectorAdvancedSection({
               onUpdateSelected({
                 physicsCollider: selectedNode.physicsCollider ? undefined : true,
                 physicsColliderOneWay: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderOneWay,
+                physicsColliderMoving: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderMoving,
               });
               onCommitEdit();
             }}
@@ -795,6 +797,18 @@ export function InspectorAdvancedSection({
           <span class="folio-field-hint">Uses this object’s visible bounds as a static solid surface in Character Controller previews and exports.</span>
           {selectedNode.physicsCollider === true && (
             <>
+              <button
+                type="button"
+                class={`framer-seg-btn${selectedNode.physicsColliderMoving ? ' is-active' : ''}`}
+                aria-pressed={selectedNode.physicsColliderMoving === true}
+                onClick={() => {
+                  onUpdateSelected({ physicsColliderMoving: selectedNode.physicsColliderMoving ? undefined : true });
+                  onCommitEdit();
+                }}
+              >
+                {selectedNode.physicsColliderMoving ? 'Use Static Platform' : 'Make Moving Platform'}
+              </button>
+              <span class="folio-field-hint">Automatically measures this layer’s movement and carries grounded characters with it. Use animated position or a CSS transform in the exported page.</span>
               <button
                 type="button"
                 class={`framer-seg-btn${selectedNode.physicsColliderOneWay ? ' is-active' : ''}`}
