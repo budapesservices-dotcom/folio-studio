@@ -385,6 +385,82 @@ describe('Remappable keyboard and gamepad input', () => {
   });
 });
 
+describe('Browser Character Controller lifecycle', () => {
+  it('polls devices, simulates world collision, and commits locomotion/triggers to permanent parameter IDs', () => {
+    const listeners = new Map<string, EventListener>();
+    const target = {
+      addEventListener: (type: string, listener: EventListener) => listeners.set(type, listener),
+      removeEventListener: (type: string) => listeners.delete(type),
+    };
+    const machine: AnimationStateMachine = {
+      id: 'browser-character',
+      name: 'Browser Character',
+      schemaVersion: 1,
+      pageId: 'page-browser-character',
+      enabled: true,
+      defaultStateId: 'idle',
+      parameters: [
+        { id: 'speed-id', name: 'moveSpeed', type: 'number', defaultValue: 0 },
+        { id: 'facing-id', name: 'facing', type: 'number', defaultValue: 1 },
+        { id: 'grounded-id', name: 'grounded', type: 'boolean', defaultValue: true },
+        { id: 'vertical-id', name: 'verticalSpeed', type: 'number', defaultValue: 0 },
+        { id: 'running-id', name: 'isRunning', type: 'boolean', defaultValue: false },
+        { id: 'crouching-id', name: 'isCrouching', type: 'boolean', defaultValue: false },
+        { id: 'jump-id', name: 'jump', type: 'trigger' },
+        { id: 'dash-id', name: 'dash', type: 'trigger' },
+        { id: 'attack-id', name: 'attack', type: 'trigger' },
+      ],
+      states: [{ id: 'idle', name: 'Idle', clipId: null }],
+      transitions: [],
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const controller = createBrowserCharacterControllerRuntime({
+      keyboardTarget: target,
+      gamepadSource: {
+        getGamepads: () => [{
+          id: 'connected-pad',
+          axes: [1, 0],
+          buttons: [
+            { pressed: true, value: 1 },
+            { pressed: true, value: 1 },
+            { pressed: false, value: 0 },
+          ],
+        }],
+      },
+      machine,
+      colliders: [{
+        id: 'ground',
+        minX: -100,
+        minY: 100,
+        maxX: 200,
+        maxY: 200,
+      }],
+      physicsConfig: { bodyWidth: 20, bodyHeight: 20, gravityY: 900 },
+      initialPhysicsState: createCharacterPhysicsState({ x: 0, y: 80, grounded: true }),
+    });
+
+    const frame = controller.step(1 / 60);
+    expect(frame.lastInput.gamepads).toHaveLength(1);
+    expect(frame.physicsState.x).toBeGreaterThan(0);
+    expect(frame.physicsState.grounded).toBe(false);
+    expect(frame.stateMachineState.parameters['speed-id']).toBeGreaterThan(0);
+    expect(frame.stateMachineState.parameters['grounded-id']).toBe(false);
+    expect(frame.stateMachineState.pendingTriggers).toEqual(['jump-id', 'dash-id']);
+    expect(frame.lastControllerResult?.physics.events.jumped).toBe(true);
+
+    const reset = controller.reset();
+    expect(reset.physicsState.x).toBe(0);
+    expect(reset.physicsState.y).toBe(80);
+    expect(reset.physicsState.grounded).toBe(true);
+    expect(reset.stateMachineState.pendingTriggers).toEqual([]);
+
+    controller.dispose();
+    expect(controller.step(1 / 60)).toEqual(controller.getSnapshot());
+    expect(listeners.size).toBe(0);
+  });
+});
+
 describe('Elastic secondary motion', () => {
   it('adds inertial spring follow-through only to opted-in bones without mutating source data', () => {
     const rig = makeSpringRig();
