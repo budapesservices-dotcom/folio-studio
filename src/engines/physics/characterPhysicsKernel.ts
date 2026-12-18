@@ -99,6 +99,7 @@ export function createCharacterPhysicsKernel() {
     if (dy > 0) {
       let resolvedY = position.y + dy;
       let grounded = false;
+      let groundColliderId = null;
       for (const collider of colliders) {
         if (collider.oneWay === true && position.y > collider.y + EPSILON) continue;
         if (!horizontalOverlap(position.x, body.width, collider)) continue;
@@ -106,10 +107,11 @@ export function createCharacterPhysicsKernel() {
         if (crossesTop && collider.y < resolvedY + EPSILON) {
           resolvedY = Math.min(resolvedY, collider.y);
           grounded = true;
+          groundColliderId = collider.id;
           addContact(contacts, collider.id, 'ground', { x: 0, y: -1 });
         }
       }
-      return { position: { x: position.x, y: resolvedY }, grounded, hitCeiling: false };
+      return { position: { x: position.x, y: resolvedY }, grounded, groundColliderId, hitCeiling: false };
     }
     if (dy < 0) {
       const previousTop = position.y - body.height;
@@ -127,9 +129,9 @@ export function createCharacterPhysicsKernel() {
           addContact(contacts, collider.id, 'ceiling', { x: 0, y: 1 });
         }
       }
-      return { position: { x: position.x, y: resolvedY }, grounded: false, hitCeiling };
+      return { position: { x: position.x, y: resolvedY }, grounded: false, groundColliderId: null, hitCeiling };
     }
-    return { position, grounded: false, hitCeiling: false };
+    return { position, grounded: false, groundColliderId: null, hitCeiling: false };
   }
   function findGroundSupport(position, body, colliders, probeDistance) {
     for (const collider of colliders) {
@@ -151,6 +153,7 @@ export function createCharacterPhysicsKernel() {
       spawnPosition: { x, y },
       velocity: { x: 0, y: 0 },
       grounded: false,
+      groundedColliderId: null,
       dropThroughRemainingMs: 0,
       dropThroughColliderId: null,
       facing: 1,
@@ -187,6 +190,14 @@ export function createCharacterPhysicsKernel() {
     const incomingDelta = clamp(finite(deltaMs, 0), 0, 60_000);
     const acceptedDelta = Math.min(incomingDelta, maxAcceptedDelta);
     const droppedTimeMs = Math.max(0, incomingDelta - acceptedDelta);
+    const acceptedSeconds = acceptedDelta / 1000;
+    const frameColliders = colliders.map((collider) => {
+      const velocityX = finite(collider.velocityX, 0);
+      const velocityY = finite(collider.velocityY, 0);
+      return velocityX === 0 && velocityY === 0
+        ? collider
+        : { ...collider, x: collider.x + velocityX * acceptedSeconds, y: collider.y + velocityY * acceptedSeconds };
+    });
     let accumulatorMs = Math.max(0, finite(previous.accumulatorMs, 0)) + acceptedDelta;
     const simulatedSteps = Math.min(config.maxSubSteps, Math.floor((accumulatorMs + EPSILON) / fixedStep));
     accumulatorMs = Math.max(0, accumulatorMs - simulatedSteps * fixedStep);
@@ -200,14 +211,25 @@ export function createCharacterPhysicsKernel() {
       y: clamp(finite(previous.velocity && previous.velocity.y, 0), -100_000, 100_000),
     };
     let grounded = previous.grounded === true;
+    let groundedColliderId = typeof previous.groundedColliderId === 'string' ? previous.groundedColliderId : null;
     let facing = previous.facing === -1 ? -1 : 1;
     let coyoteRemaining = clamp(finite(previous.coyoteTimeRemainingMs, 0), 0, 2_000);
     let jumpBufferRemaining = Math.max(0, finite(previous.jumpBufferRemainingMs, 0));
     let dropThroughRemainingMs = clamp(finite(previous.dropThroughRemainingMs, 0), 0, 1_000);
     let dropThroughColliderId = typeof previous.dropThroughColliderId === 'string' ? previous.dropThroughColliderId : null;
-    const dropThroughSupport = grounded
-      ? findGroundSupport(position, config.body, colliders, config.groundProbeDistance)
+    const groundedSupport = grounded
+      ? (groundedColliderId
+        ? colliders.find((collider) => collider.id === groundedColliderId)
+        : findGroundSupport(position, config.body, colliders, config.groundProbeDistance))
       : undefined;
+    if (groundedSupport) {
+      groundedColliderId = groundedSupport.id;
+      position = {
+        x: position.x + finite(groundedSupport.velocityX, 0) * acceptedSeconds,
+        y: position.y + finite(groundedSupport.velocityY, 0) * acceptedSeconds,
+      };
+    }
+    const dropThroughSupport = groundedSupport;
     const shouldDropThrough = Boolean(input && input.dropThroughPressed) &&
       Boolean(dropThroughSupport && dropThroughSupport.oneWay === true);
     if (input && input.jumpPressed && !shouldDropThrough) jumpBufferRemaining = config.jumpBufferMs;
@@ -215,6 +237,7 @@ export function createCharacterPhysicsKernel() {
       dropThroughRemainingMs = DROP_THROUGH_DURATION_MS;
       dropThroughColliderId = dropThroughSupport.id;
       grounded = false;
+      groundedColliderId = null;
       coyoteRemaining = 0;
       jumpBufferRemaining = 0;
       velocity = { ...velocity, y: Math.max(0, velocity.y) };
@@ -224,14 +247,15 @@ export function createCharacterPhysicsKernel() {
       const dt = fixedStep / 1000;
       const wasGrounded = grounded;
       const collidersForStep = dropThroughRemainingMs > EPSILON && dropThroughColliderId
-        ? colliders.filter((collider) => collider.id !== dropThroughColliderId)
-        : colliders;
+        ? frameColliders.filter((collider) => collider.id !== dropThroughColliderId)
+        : frameColliders;
       if (Math.abs(moveX) > EPSILON) facing = moveX < 0 ? -1 : 1;
       if (grounded) coyoteRemaining = config.coyoteTimeMs;
       if (jumpBufferRemaining > 0 && (grounded || coyoteRemaining > 0)) {
         triggers.push('jump');
         velocity = { ...velocity, y: -config.jumpSpeed };
         grounded = false;
+        groundedColliderId = null;
         coyoteRemaining = 0;
         jumpBufferRemaining = 0;
       }
@@ -251,12 +275,15 @@ export function createCharacterPhysicsKernel() {
       position = vertical.position;
       if (vertical.grounded) {
         grounded = true;
+        groundedColliderId = vertical.groundColliderId || null;
         velocity = { ...velocity, y: 0 };
       } else if (vertical.hitCeiling) {
         velocity = { ...velocity, y: 0 };
         grounded = false;
+        groundedColliderId = null;
       } else {
         grounded = false;
+        groundedColliderId = null;
       }
 
       if (!grounded && velocity.y >= 0) {
@@ -264,6 +291,7 @@ export function createCharacterPhysicsKernel() {
         if (support) {
           position = { ...position, y: support.y };
           grounded = true;
+          groundedColliderId = support.id;
           velocity = { ...velocity, y: 0 };
           addContact(contacts, support.id, 'ground', { x: 0, y: -1 });
         }
@@ -285,6 +313,7 @@ export function createCharacterPhysicsKernel() {
       spawnPosition: previous.spawnPosition,
       velocity,
       grounded,
+      groundedColliderId: grounded ? groundedColliderId : null,
       dropThroughRemainingMs,
       dropThroughColliderId: dropThroughRemainingMs > EPSILON ? dropThroughColliderId : null,
       facing,
