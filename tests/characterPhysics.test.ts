@@ -115,7 +115,7 @@ describe('Character Physics Engine', () => {
       const surfaceAtStart = entry.ramp.slopeDirection === 'rising-right'
         ? entry.ramp.y + entry.ramp.height * (1 - (entry.startX - entry.ramp.x) / entry.ramp.width)
         : entry.ramp.y + entry.ramp.height * ((entry.startX - entry.ramp.x) / entry.ramp.width);
-      let state = {
+      let state: ReturnType<typeof createCharacterPhysicsState> = {
         ...createCharacterPhysicsState({ x: entry.startX, y: surfaceAtStart }),
         grounded: true,
         groundedColliderId: entry.ramp.id,
