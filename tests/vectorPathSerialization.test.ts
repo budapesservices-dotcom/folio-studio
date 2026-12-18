@@ -105,3 +105,50 @@ describe('Path SVG serialization scratch buffer', () => {
     expect(scratch.parts).toEqual([]);
   });
 });
+
+describe('Immutable SVG path serialization cache', () => {
+  it('keys cached geometry by contour closure and compound-contour identity', () => {
+    const points: VectorAnchorPoint[] = [
+      { id: 'cache-a', x: 0, y: 0, pointType: 'corner' },
+      { id: 'cache-b', x: 12, y: 0, pointType: 'corner' },
+    ];
+    const firstSubpaths: VectorSubpath[] = [{
+      points: [
+        { id: 'cache-s0', x: 20, y: 20, pointType: 'corner' },
+        { id: 'cache-s1', x: 24, y: 24, pointType: 'corner' },
+      ],
+      closed: false,
+    }];
+    const secondSubpaths: VectorSubpath[] = [{
+      points: [
+        { id: 'cache-t0', x: 30, y: 30, pointType: 'corner' },
+        { id: 'cache-t1', x: 36, y: 36, pointType: 'corner' },
+      ],
+      closed: true,
+    }];
+
+    const closed = serializePathPointsToSvgD(points, true);
+    const open = serializePathPointsToSvgD(points, false);
+    const withFirst = serializePathPointsToSvgD(points, false, firstSubpaths);
+    const withSecond = serializePathPointsToSvgD(points, false, secondSubpaths);
+
+    expect(closed).not.toBe(open);
+    expect(withFirst).not.toBe(withSecond);
+    expect(withFirst).toContain('M 20 20');
+    expect(withSecond).toContain('M 30 30');
+  });
+
+  it('keeps changed immutable point arrays independent from cached prior geometry', () => {
+    const first: VectorAnchorPoint[] = [
+      { id: 'stable-a', x: 1, y: 2, pointType: 'corner' },
+      { id: 'stable-b', x: 3, y: 4, pointType: 'corner' },
+    ];
+    const second: VectorAnchorPoint[] = first.map((point) => ({ ...point, x: point.x + 10 }));
+    const firstD = serializePathPointsToSvgD(first, false);
+    const secondD = serializePathPointsToSvgD(second, false);
+
+    expect(firstD).toBe('M 1 2 L 3 4');
+    expect(secondD).toBe('M 11 2 L 13 4');
+    expect(secondD).not.toBe(firstD);
+  });
+});
