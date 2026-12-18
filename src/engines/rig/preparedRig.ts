@@ -161,7 +161,7 @@ export function decodeCapabilityFlags(flags: number): BoneBehaviorCapabilities {
     ...(flags & CAP_ANCHOR ? { anchor: true } : {}),
     ...(flags & CAP_RIGID ? { rigid: true } : {}),
     ...(flags & CAP_STRETCH ? { stretch: true } : {}),
-    ...(flags & CAP_SQUASH_STRETCH ? { squashStretch: true } : {}),
+    ...(flags & CAP_SQUASH_STRETCH ? { squashStretch: true } : {}),\n    ...(flags & CAP_ROADMAP_SPRING ? { elasticSpring: true } : {}),
   };
 }
 
@@ -622,16 +622,7 @@ export function buildPreparedRig(rig: RigDefinition): PreparedRig {
     if (caps.rigid) flags |= CAP_RIGID;
     if (caps.stretch) flags |= CAP_STRETCH;
     if (caps.squashStretch) flags |= CAP_SQUASH_STRETCH;
-    if (caps.elasticSpring) {
-      flags |= CAP_ROADMAP_SPRING;
-      diagnostics.push({
-        severity: 'info',
-        code: 'ROADMAP_CAPABILITY_INACTIVE',
-        message: `Bone "${bone.id}" sets roadmap capability "elasticSpring", which is not active in Phase 2A FK evaluation.`,
-        rigId,
-        boneId: bone.id,
-      });
-    }
+    if (caps.elasticSpring) flags |= CAP_ROADMAP_SPRING;
     if (caps.segmentedChain) {
       flags |= CAP_ROADMAP_SEGMENTED;
       diagnostics.push({
