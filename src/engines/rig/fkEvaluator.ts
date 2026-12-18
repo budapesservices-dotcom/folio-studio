@@ -18,6 +18,7 @@ import {
 } from '../animation/runtimeContracts';
 import {
   type Affine2DMatrix,
+  type Point2D,
   DEG_TO_RAD,
   applyAffineToPoint,
   cleanZero,
