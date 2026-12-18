@@ -257,6 +257,10 @@ export interface StateMachineCharacterPhysicsConfig {
   jumpHoldGravityMultiplier?: number;
   /** Variable-height jump: upward velocity multiplier on early release. */
   jumpReleaseVelocityMultiplier?: number;
+  /** Maximum vertical rise the grounded controller may step onto without jumping. */
+  maxStepHeight?: number;
+  /** Maximum vertical drop the grounded controller may follow while remaining grounded. */
+  stepDownDistance?: number;
   coyoteTimeMs: number;
   jumpBufferMs: number;
   fixedStepMs: number;
