@@ -80,10 +80,13 @@ export function emitPointerPageCoordinatesHelperLines(indent = '', typed = false
     '  var point = mapPointerToLocalCoordinates(page, clientX, clientY);',
     '  if (!point.localTargetAvailable || !Number.isFinite(point.localX) || !Number.isFinite(point.localY)) return fallback;',
     '  var documentWidth = Number(page.getAttribute("data-folio-document-width"));',
+    '  var documentHeight = Number(page.getAttribute("data-folio-document-height"));',
     '  var pageScaleX = Number.isFinite(documentWidth) && documentWidth > 0 && point.localWidth > 0 ? documentWidth / point.localWidth : 1;',
+    '  var pageScaleY = Number.isFinite(documentHeight) && documentHeight > 0 && point.localHeight > 0 ? documentHeight / point.localHeight : 1;',
     '  var pageX = point.localX * pageScaleX;',
-    '  if (!Number.isFinite(pageX)) return fallback;',
-    '  return { pageX: pageX, pageY: point.localY, pageTargetAvailable: true };',
+    '  var pageY = point.localY * pageScaleY;',
+    '  if (!Number.isFinite(pageX) || !Number.isFinite(pageY)) return fallback;',
+    '  return { pageX: pageX, pageY: pageY, pageTargetAvailable: true };',
     '}',
   ].map((line) => `${indent}${line}`);
 }
