@@ -358,12 +358,21 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
         return Number(pageRoot.getAttribute('data-folio-document-width')) / 2;
       })()`);
       await delay(100);
-      const mappedPageX = await browser.evaluate(`() => {
+      const pageXDiagnostics = await browser.evaluate(`() => {
         const output = Array.from(document.querySelectorAll('[data-folio-id]'))
           .find((element) => element.getAttribute('data-folio-id') === 'pointer-page-x-output');
-        return output ? Number(output.textContent) : NaN;
+        const pageRoot = document.querySelector('[data-folio-page]');
+        return {
+          text: output ? output.textContent : null,
+          tagName: output ? output.tagName : null,
+          documentWidth: pageRoot ? pageRoot.getAttribute('data-folio-document-width') : null,
+          documentHeight: pageRoot ? pageRoot.getAttribute('data-folio-document-height') : null,
+          pageRect: pageRoot ? (() => { const rect = pageRoot.getBoundingClientRect(); return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }; })() : null,
+          consoleErrors: window.__folioRuntimeErrors || [],
+        };
       }`);
-      expect(mappedPageX).toBeCloseTo(pageCenter, 0);
+      const mappedPageX = Number(pageXDiagnostics.text);
+      expect(mappedPageX, `Pointer page-coordinate diagnostics: ${JSON.stringify(pageXDiagnostics)}`).toBeCloseTo(pageCenter, 0);
 
       await browser.evaluate(`(() => {
         const tracker = Array.from(document.querySelectorAll('[data-folio-id]')).find((element) => element.getAttribute('data-folio-id') === 'pointer-tracker');
