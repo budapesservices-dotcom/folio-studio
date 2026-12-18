@@ -80,7 +80,7 @@ export function evaluateFacialAnimation(
   const leftBlink = input.leftBlink === undefined ? blink : weight(input.leftBlink);
   const rightBlink = input.rightBlink === undefined ? blink : weight(input.rightBlink);
   const visemeWeight = input.viseme ? weight(input.visemeWeight ?? 1) : 0;
-  const visemeJaw = input.viseme ? VISeme_JAW_OPEN[input.viseme] : 0;
+  const visemeJaw = input.viseme ? VISEME_JAW_OPEN[input.viseme] : 0;
   const jaw = Math.max(weight(input.jawOpen), visemeJaw * visemeWeight);
 
   set('leftEyelid', { rotationDeg: leftBlink * 28 });
