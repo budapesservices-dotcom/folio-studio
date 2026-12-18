@@ -488,6 +488,12 @@ export function compilePageHtmlCss(
           ? 'clip-path: polygon(0 100%, 100% 0, 100% 100%);'
           : 'clip-path: polygon(0 0, 100% 100%, 0 100%);',
       ]);
+    } else if (node.physicsColliderTerrain) {
+      const polygonPoints = node.physicsColliderTerrain
+        .map((point) => `${roundCss(point.x * 100)}% ${roundCss(point.y * 100)}%`)
+        .concat(['100% 100%', '0% 100%'])
+        .join(', ');
+      pushCssRule(cssLines, selector, [`clip-path: polygon(${polygonPoints});`]);
     }
 
     const surface3dOverlayRule = buildSurface3DSpecularOverlayRule(selector, node.surface3d, node.type);
@@ -690,6 +696,12 @@ export function compilePageHtmlCss(
       if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
       if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
       if (node.physicsColliderSlope) attrs.push(`data-folio-physics-slope="${escapeAttr(node.physicsColliderSlope)}"`);
+      if (node.physicsColliderTerrain) {
+        const terrainProfile = node.physicsColliderTerrain
+          .map((point) => `${roundCss(point.x * 100)},${roundCss(point.y * 100)}`)
+          .join(';');
+        attrs.push(`data-folio-physics-terrain="${escapeAttr(terrainProfile)}"`);
+      }
     }
     const needsFolioIdAnchor =
       !requiredAnchorIds
