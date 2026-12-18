@@ -61,7 +61,7 @@ export function createCharacterControllerRuntime(
   const baseRig = options.rig;
   const machine = options.stateMachine;
   const physics = createCharacterPhysicsRuntime(options.physics);
-  let inputMap = options.inputMap ?? createDefaultCharacterInputMap();
+  let inputMap = options.inputMap ?? machine.inputMapping ?? createDefaultCharacterInputMap();
   let runtimeRig = baseRig;
   let previousInput: CharacterInputFrame | null = null;
 
