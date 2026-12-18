@@ -692,10 +692,16 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
     const rigBuilt = createRigFromDrag({ x: 80, y: 90 }, { x: 170, y: 90 }, { name: 'Rig </script>' });
     const bound = bindNodeToBone(rigBuilt.rig, rigBuilt.rootBoneId, limb);
     expect(bound.ok).toBe(true);
+    const springRig = updateBoneProperties(bound.rig, bound.rig.rootBoneId, {
+      capabilities: {
+        elasticSpring: true,
+        elasticSpringSettings: { mass: 1, stiffness: 170, damping: 24 },
+      },
+    });
     let clip = createAnimationClip({ pageId: emptyPage.id, name: 'Safe Clip', durationMs: 600, autoplay: true });
-    clip = recordRigPoseSnapshotInClip(clip, bound.rig, 0, {});
-    clip = recordRigPoseSnapshotInClip(clip, bound.rig, 300, {
-      [bound.rig.id]: { [bound.rig.rootBoneId]: { rotationDeg: 50 } },
+    clip = recordRigPoseSnapshotInClip(clip, springRig, 0, {});
+    clip = recordRigPoseSnapshotInClip(clip, springRig, 300, {
+      [springRig.id]: { [springRig.rootBoneId]: { rotationDeg: 50 } },
     });
 
     const riggedProject: FolioProject = {
@@ -703,7 +709,7 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
       animations: [clip],
       pages: emptyProj.pages.map((p) =>
         p.id === emptyPage.id
-          ? { ...p, document: { ...p.document, nodes: [limb], rigs: [bound.rig] } }
+          ? { ...p, document: { ...p.document, nodes: [limb], rigs: [springRig] } }
           : p,
       ),
     };
@@ -734,12 +740,36 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
     runScript(boneScript!);
     const rigApi = mockWindow.__FOLIO_BONE_RIG__ as {
       getActiveScopeCount: () => number;
+      step: (dtMs: number) => boolean;
       setTime: (timeMs: number) => void;
     };
     expect(rigApi.getActiveScopeCount()).toBe(1);
-    rigApi.setTime(300);
+    expect(boneScript).toContain('applyCompiledRigSecondaryMotion');
+    const compiledSpringPayload = compilePageBoneRigsPayload(riggedProject, riggedPage);
+    expect(compiledSpringPayload[0]?.rigs[0]?.bones[0]?.elasticSpringSettings).toEqual({
+      mass: 1,
+      stiffness: 170,
+      damping: 24,
+      gravityX: 0,
+      gravityY: 0,
+      rotation: true,
+      translation: true,
+      maxTranslationOffsetPx: 240,
+      maxRotationOffsetDeg: 180,
+    });
+    rigApi.setTime(0);
     const limbEl = elements.get(limb.id)!;
+    const startingTransform = limbEl.style.transform;
+    for (let frame = 0; frame < 9; frame += 1) rigApi.step(1000 / 30);
+    const springTransform = limbEl.style.transform;
+    const rotationMatch = /rotate\\((-?[\\d.]+)deg\\)/.exec(springTransform);
     expect(limbEl.style.transformOrigin).toBe('center');
+    expect(springTransform).not.toBe(startingTransform);
+    expect(rotationMatch).not.toBeNull();
+    expect(Number(rotationMatch?.[1])).toBeGreaterThan(0);
+    expect(Number(rotationMatch?.[1])).toBeLessThan(50);
+
+    rigApi.setTime(300);
     expect(limbEl.style.transform).toContain('rotate(50deg)');
 
     // Also verify compileDocumentBoneRigs skips hidden/off-canvas bound nodes gracefully
