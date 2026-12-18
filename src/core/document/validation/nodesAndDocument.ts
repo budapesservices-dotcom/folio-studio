@@ -26,6 +26,7 @@ import {
   isFiniteNumber,
   isRecord,
   isString,
+  isValidPhysicsColliderTerrain,
   validatedFrozenDocuments,
   validatedFrozenNodes,
 } from './primitives';
@@ -141,17 +142,6 @@ export function isComponentSlotsList(
     }
   }
   return true;
-}
-
-function isValidPhysicsColliderTerrain(value: unknown): boolean {
-  if (!Array.isArray(value) || value.length < 2 || value.length > 16) return false;
-  let previousX = -1;
-  for (const point of value) {
-    if (!isRecord(point) || !isFiniteNumber(point.x) || !isFiniteNumber(point.y)) return false;
-    if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1 || point.x <= previousX) return false;
-    previousX = point.x;
-  }
-  return value[0].x === 0 && value[value.length - 1].x === 1;
 }
 
 function isCommonNode(value: Record<string, unknown>): boolean {
