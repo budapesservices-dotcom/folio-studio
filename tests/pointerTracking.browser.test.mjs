@@ -364,15 +364,16 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
         const pageRoot = document.querySelector('[data-folio-page]');
         return {
           text: output ? output.textContent : null,
+          outerHTML: output ? output.outerHTML : null,
           tagName: output ? output.tagName : null,
           documentWidth: pageRoot ? pageRoot.getAttribute('data-folio-document-width') : null,
           documentHeight: pageRoot ? pageRoot.getAttribute('data-folio-document-height') : null,
           pageRect: pageRoot ? (() => { const rect = pageRoot.getBoundingClientRect(); return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }; })() : null,
-          consoleErrors: window.__folioRuntimeErrors || [],
         };
       }`);
       const mappedPageX = Number(pageXDiagnostics.text);
-      expect(mappedPageX, `Pointer page-coordinate diagnostics: ${JSON.stringify(pageXDiagnostics)}`).toBeCloseTo(pageCenter, 0);
+      const runtimeErrors = [...(browser.consoleErrors ?? []), ...(browser.pageErrors ?? [])];
+      expect(mappedPageX, `Pointer page-coordinate diagnostics: ${JSON.stringify({ ...pageXDiagnostics, runtimeErrors })}`).toBeCloseTo(pageCenter, 0);
 
       await browser.evaluate(`(() => {
         const tracker = Array.from(document.querySelectorAll('[data-folio-id]')).find((element) => element.getAttribute('data-folio-id') === 'pointer-tracker');
