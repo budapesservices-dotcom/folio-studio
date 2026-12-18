@@ -589,6 +589,7 @@ export function BoneInspectorSection({
               <span>Stiffness</span>
               <NumericTextInput
                 ariaLabel="Spring stiffness"
+                testId="bone-spring-stiffness"
                 min={0.1}
                 max={2000}
                 step={1}
