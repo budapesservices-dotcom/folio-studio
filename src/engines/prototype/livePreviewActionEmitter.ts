@@ -16,7 +16,7 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
       '      if (n.type.indexOf("event.") === 0 && item.eventScheduled !== true) {',
       '        var scheduleKey = g.id + ":" + (g.instanceId || "") + ":" + n.id;',
       '        var scheduledItem = Object.assign({}, item, { eventScheduled: true });',
-      '        var scheduleResult = scheduleLogicEvent(logicEventSchedulerState, scheduleKey, n.data || {}, function () { runQueue([scheduledItem]); });',
+      '        var scheduleResult = scheduleLogicEvent(logicEventSchedulerState, scheduleKey, n.data || {}, (function (pendingItem) { return function () { runQueue([pendingItem]); }; })(scheduledItem));',
       '        if (scheduleResult !== "immediate") continue;',
       '      }',
     ] : []),
