@@ -8,7 +8,7 @@ import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics';
 import { isAnimationStateMachine } from '../src/core/document/validation/stateMachine';
 
-function makeSingleRootRig(): RigDefinition {
+function makeSingleRootRig(targetNodeId: string): RigDefinition {
   return {
     id: 'physics-character-rig',
     name: 'Physics Character',
@@ -23,7 +23,18 @@ function makeSingleRootRig(): RigDefinition {
       joint: { type: 'fixed' },
       capabilities: {},
     }],
-    bindings: [],
+    bindings: [{
+      id: `${targetNodeId}-binding`,
+      kind: 'rigid',
+      boneId: 'root',
+      targetNodeId,
+      offsetX: 0,
+      offsetY: 0,
+      rotationOffsetDeg: 0,
+      inheritScale: true,
+      bindWidth: 40,
+      bindHeight: 64,
+    }],
   };
 }
 
@@ -54,7 +65,7 @@ function createPhysicsProject() {
     document: {
       ...page.document,
       nodes: [hero, platform],
-      rigs: [makeSingleRootRig()],
+      rigs: [makeSingleRootRig(hero.id)],
     },
   };
   const projectWithoutController = {
@@ -136,15 +147,28 @@ describe('Character Physics runtime code generation', () => {
     const firstRig = page.document.rigs?.[0];
     expect(firstRig).toBeDefined();
     if (!firstRig) return;
+    const secondHero = {
+      ...createRectNode(2),
+      id: 'physics-hero-two',
+      name: 'Hero Body Two',
+      x: 500,
+      y: 180,
+      width: 40,
+      height: 64,
+    };
     const secondRig = {
-      ...makeSingleRootRig(),
+      ...makeSingleRootRig(secondHero.id),
       id: 'physics-character-rig-two',
       name: 'Physics Character Two',
       rootAnchor: { x: 520, y: 220 },
     };
     const multiPage = {
       ...page,
-      document: { ...page.document, rigs: [firstRig, secondRig] },
+      document: {
+        ...page.document,
+        nodes: [...page.document.nodes, secondHero],
+        rigs: [firstRig, secondRig],
+      },
     };
     const firstMachine = {
       ...original,

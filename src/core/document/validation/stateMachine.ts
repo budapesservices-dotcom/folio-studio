@@ -25,7 +25,7 @@ import {
 import { hasValidStateMachineLayerWeightParameter, isAnimationStateMachineLayer, validateStateMachineLayerRigReferences } from './stateMachineLayer';
 import { isAnimationEasing } from './animation';
 import { isFiniteNumber, isRecord, isString } from './primitives';
-import { isValidCharacterPhysicsConfig } from './stateMachineCharacterPhysics';
+import { isValidCharacterPhysicsConfig, validateCharacterPhysicsRigReference } from './stateMachineCharacterPhysics';
 
 export function isAnimationStateMachine(value: unknown): value is AnimationStateMachine {
   if (!isRecord(value)) return false;
@@ -426,13 +426,7 @@ export function validateStateMachineScopeReferences(
       options.ownerLabel,
     );
     if (layerRigRefError) return layerRigRefError;
-    const ownerRigs = options.scope === 'component'
-      ? options.rigs
-      : options.rigsByPage?.get(machine.pageId);
-    if (machine.characterPhysics?.rigId && !ownerRigs?.some((rig) => rig.id === machine.characterPhysics?.rigId)) {
-      return `Character Physics controller "${machine.name}" in ${options.ownerLabel} references missing rig "${machine.characterPhysics.rigId}".`;
-    }
-
+    const physicsRigError = validateCharacterPhysicsRigReference(machine, options); if (physicsRigError) return physicsRigError;
     const pageCount = (countByPage.get(machine.pageId) ?? 0) + 1;
     if (pageCount > STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER) {
       return `Owner "${machine.pageId}" in ${options.ownerLabel} exceeds maximum of ${STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER} state machines.`;

@@ -995,8 +995,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('}'));
   lines.push(q('function normalizeCharacterPhysicsBinding(value) {'));
   lines.push(q('  var key = typeof value === "string" ? value : "";'));
-  lines.push(q('  if (key === " ") return "space";'));
-  lines.push(q('  return key.trim().toLowerCase();'));
+  lines.push(q('  return key.split(",").map(function (part) { var normalized = part.trim().toLowerCase(); return normalized === " " ? "space" : normalized; }).filter(Boolean);'));
   lines.push(q('}'));
   lines.push(q('function updateCharacterPhysicsInput(instances, key, isDown, isRepeat) {'));
   lines.push(q('  var matched = false;'));
@@ -1006,7 +1005,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    if (!runtime) continue;'));
   lines.push(q('    var bindings = runtime.config.keyBindings || characterPhysicsDefaultKeyBindings;'));
   lines.push(q('    for (var action in bindings) {'));
-  lines.push(q('      if (normalizeCharacterPhysicsBinding(bindings[action]) !== key) continue;'));
+  lines.push(q('      if (normalizeCharacterPhysicsBinding(bindings[action]).indexOf(key) < 0) continue;'));
   lines.push(q('      matched = true;'));
   lines.push(q('      runtime.input.held[action] = isDown;'));
   lines.push(q('      if (action === "jump" || action === "crouch") preventScroll = true;'));
@@ -1077,7 +1076,6 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('      var triggerParameter = instance.paramsByName[result.firedTriggers[ti]];'));
   lines.push(q('      if (triggerParameter && triggerParameter.type === "trigger" && instance.pendingTriggers.indexOf(triggerParameter.id) < 0) instance.pendingTriggers.push(triggerParameter.id);'));
   lines.push(q('    }'));
-  lines.push(q('  }'));
   lines.push(q('    runtime.input.pressed = Object.create(null);'));
   lines.push(q('  }'));
   lines.push(q('}'));

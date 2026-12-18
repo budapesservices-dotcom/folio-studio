@@ -1,3 +1,4 @@
+import type { AnimationStateMachine, RigDefinition } from '../types';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
 const CHARACTER_PHYSICS_KEY_ACTIONS = [
@@ -38,4 +39,20 @@ export function isValidCharacterPhysicsConfig(value: unknown): boolean {
     inRange(value.groundProbeDistance, 0, 100) &&
     inRange(value.crouchSpeedMultiplier, 0, 1)
   );
+}
+
+export function validateCharacterPhysicsRigReference(
+  machine: Pick<AnimationStateMachine, 'name' | 'pageId' | 'characterPhysics'>,
+  options: {
+    scope: 'page' | 'component';
+    ownerLabel: string;
+    rigs?: readonly RigDefinition[];
+    rigsByPage?: ReadonlyMap<string, readonly RigDefinition[]>;
+  },
+): string | null {
+  const rigId = machine.characterPhysics?.rigId;
+  if (!rigId) return null;
+  const ownerRigs = options.scope === 'component' ? options.rigs : options.rigsByPage?.get(machine.pageId);
+  if (ownerRigs?.some((rig) => rig.id === rigId)) return null;
+  return `Character Physics controller "${machine.name}" in ${options.ownerLabel} references missing rig "${rigId}".`;
 }

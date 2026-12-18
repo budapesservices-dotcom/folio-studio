@@ -73,11 +73,11 @@ export interface CharacterPhysicsStepResult {
 }
 
 export const DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS = Object.freeze({
-  left: 'a',
-  right: 'd',
+  left: 'a,arrowleft',
+  right: 'd,arrowright',
   run: 'shift',
-  jump: 'space',
-  crouch: 'c',
+  jump: 'space,w,arrowup',
+  crouch: 'c,s,arrowdown',
   attack: 'f',
   dash: 'e',
   hurt: 'h',
