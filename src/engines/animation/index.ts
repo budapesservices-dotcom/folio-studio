@@ -304,3 +304,9 @@ export {
   type CharacterClipBindingReport,
   type CharacterClipBindingResult,
 } from './characterClipBinding';
+
+export {
+  bakeSecondaryMotionIntoClip,
+  type BakeSecondaryMotionOptions,
+  type BakeSecondaryMotionResult,
+} from './secondaryMotionBaker';
