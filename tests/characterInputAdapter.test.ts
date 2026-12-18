@@ -15,7 +15,10 @@ class FakeEventTarget {
   }
 
   dispatch(type: string, init: Record<string, unknown> = {}): void {
-    const event = Object.assign(new Event(type), init);
+    const event = new Event(type);
+    for (const [key, value] of Object.entries(init)) {
+      Object.defineProperty(event, key, { configurable: true, value });
+    }
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 
