@@ -209,7 +209,7 @@ export function resolveCharacterInputFrame(
   if (keyboardX !== 0) moveX = keyboardX;
   if (keyboardY !== 0) moveY = keyboardY;
 
-  for (const action of ['jump', 'attack', 'dash', 'run', 'crouch', 'interact'] as const) {
+  for (const action of ['jump', 'attack', 'dash', 'run', 'crouch', 'interact', 'hurt', 'die'] as const) {
     if ((map.keyboard[action] ?? []).some((binding) => keys.has(normalizeKey(binding.key)))) {
       buttons[action] = true;
     }
