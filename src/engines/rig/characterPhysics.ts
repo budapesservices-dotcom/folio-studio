@@ -63,6 +63,8 @@ export interface CharacterPhysicsFrame {
   };
 }
 
+export interface CharacterRootMotion { readonly x: number; readonly y: number; }
+
 export interface CharacterPhysicsRuntime {
   step(
     input: CharacterPhysicsInput,
@@ -93,6 +95,30 @@ function validCollider(collider: CharacterPhysicsCollider): boolean {
   return Number.isFinite(collider.x) && Number.isFinite(collider.y) &&
     Number.isFinite(collider.width) && Number.isFinite(collider.height) &&
     collider.width > 0 && collider.height > 0;
+}
+
+/**
+ * Adds one frame of world-space physics displacement to the rig root pose.
+ * Existing root animation deltas are preserved and offset rather than replaced.
+ */
+export function addCharacterRootMotionToRigPoses(
+  rig: import('../../core/document/types').RigDefinition,
+  poses: Readonly<import('../../core/document/types').DocumentRigPoseInput>,
+  motion: CharacterRootMotion,
+): import('../../core/document/types').DocumentRigPoseInput {
+  const currentRig = poses[rig.id] ?? {};
+  const currentRoot = currentRig[rig.rootBoneId] ?? {};
+  return {
+    ...poses,
+    [rig.id]: {
+      ...currentRig,
+      [rig.rootBoneId]: {
+        ...currentRoot,
+        translateX: (currentRoot.translateX ?? 0) + finite(motion.x, 0),
+        translateY: (currentRoot.translateY ?? 0) + finite(motion.y, 0),
+      },
+    },
+  };
 }
 
 /**
@@ -207,6 +233,8 @@ export function createCharacterPhysicsRuntime(
         jumped = true;
       }
       if (input.dashPressed && next.dashCooldownRemainingMs <= 0 && dashDurationMs > 0) {
+        if (moveX < -EPSILON) next.facing = -1;
+        else if (moveX > EPSILON) next.facing = 1;
         next.dashRemainingMs = dashDurationMs;
         next.dashCooldownRemainingMs = dashCooldownMs;
         dashed = true;
