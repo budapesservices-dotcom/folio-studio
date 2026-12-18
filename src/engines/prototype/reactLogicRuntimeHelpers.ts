@@ -305,7 +305,7 @@ export function emitReactLogicRunTriggerHelpersLines(
         branches.push('(triggerKind === "page-scroll" && n.type === "event.on-scroll-view" && String(n.data.mode ?? n.data.trigger ?? "") === "page-scroll") queue.push({ ig, nodeId: n.id, ctx: createCtx("page-scroll", ig.graph.instanceId), initPayload: extraPayload });');
       }
       if (flags.usesKeyCombo) {
-        branches.push('((triggerKind === "key-down" || triggerKind === "key-up") && n.type === "event.on-key-press" && String(n.data.direction ?? "down") === (triggerKind === "key-up" ? "up" : "down") && matchKeyCombo(extraPayload, n.data.keyCombo)) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, ig.graph.instanceId), initPayload: extraPayload });');
+        branches.push('((triggerKind === "key-down" || triggerKind === "key-up") && n.type === "event.on-key-press" && String(n.data.direction ?? n.data.phase ?? "down") === (triggerKind === "key-up" ? "up" : "down") && matchKeyCombo(extraPayload, n.data.keyCombo)) queue.push({ ig, nodeId: n.id, ctx: createCtx(triggerKind, ig.graph.instanceId), initPayload: extraPayload });');
       }
       if (usedNodeTypes.has('source.element')) {
         const sourceElementExtraPayload = flags.usesExtraPayloadParam ? '...(extraPayload ?? {}),' : '';

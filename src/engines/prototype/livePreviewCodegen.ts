@@ -506,7 +506,7 @@ export function buildLivePreviewLogicScript(
     '        document.addEventListener(kdType, function (ev) {',
     '          var ks = [];',
     '          keyListeners.forEach(function (kl) {',
-    '            if ((kl.n.data.direction || "down") === dir && matchKeyCombo(ev, kl.n.data.keyCombo)) {',
+    '            if ((kl.n.data.direction || kl.n.data.phase || "down") === dir && matchKeyCombo(ev, kl.n.data.keyCombo)) {',
     '              ks.push({ g: kl.g, nodeId: kl.n.id, ctx: createCtx("key-" + dir, kl.g.instanceId || null), initPayload: { key: ev && ev.key ? ev.key : "" } });',
     '            }',
     '          });',

@@ -19,6 +19,7 @@ import {
   computeFitViewTransform,
   createInteractiveStarterProject,
   createLogicPresetGraph,
+  createCharacterControllerPresetBundle,
   findSnapLogicPort,
   getLogicNodeHeight,
   getLogicNodeIdsInMarquee,
@@ -258,6 +259,29 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
     const page = project.pages[0];
 
     for (const preset of LOGIC_PRESETS) {
+      if (preset.id === 'character-controller') {
+        const bundle = createCharacterControllerPresetBundle(project, page);
+        const testProject = {
+          ...project,
+          logicGraphs: [bundle.graph],
+          stateMachines: [bundle.stateMachine],
+        };
+        expect(validateProject(testProject).ok).toBe(true);
+        const report = validateLogicGraphSemantics(bundle.graph, testProject);
+        expect(report.ok).toBe(true);
+        expect(report.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+        expect(bundle.stateMachine.states.map((state) => state.name)).toEqual([
+          'Idle Left', 'Idle Right', 'Walk Left', 'Walk Right',
+          'Run Left', 'Run Right', 'Jump', 'Attack',
+        ]);
+        expect(bundle.stateMachine.states.every((state) => state.clipId === null)).toBe(true);
+        expect(bundle.stateMachine.parameters.map((parameter) => parameter.name)).toEqual([
+          'moveSpeed', 'facing', 'lookX', 'lookY', 'grounded', 'jump', 'attack',
+        ]);
+        expect(bundle.graph.nodes.some((node) => node.type === 'event.on-pointer-move')).toBe(true);
+        expect(bundle.graph.nodes.filter((node) => node.type === 'event.on-key-press')).toHaveLength(9);
+        continue;
+      }
       const graph = createLogicPresetGraph(preset.id, project, page);
       const testProject = { ...project, logicGraphs: [graph] };
       expect(validateProject(testProject).ok).toBe(true);
