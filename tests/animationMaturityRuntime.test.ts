@@ -480,7 +480,7 @@ describe('Facial expression and speech animation', () => {
     );
     expect(evaluated.rigs.results[0].bonesById.jaw.worldRotationDeg).toBeCloseTo(25.6, 6);
     expect(evaluated.rigs.results[0].bonesById['left-eyelid'].worldRotationDeg).toBeCloseTo(35, 6);
-    expect(evaluated.rigs.results[0].bonesById['left-eye'].worldX).not.toBe(0);
+    expect(evaluated.rigs.results[0].bonesById['left-eye'].headX).not.toBe(0);
   });
 
   it('ignores malformed phoneme spans and safely clamps incoming channels', () => {
