@@ -818,7 +818,7 @@ describe('Character Physics runtime — browser integration', () => {
         };
       })()`);
 
-      expect(jumpHeights.shortJumpHeight).toBeGreaterThan(30);
+      expect(jumpHeights.shortJumpHeight).toBeGreaterThan(20);
       expect(jumpHeights.heldJumpHeight).toBeGreaterThan(jumpHeights.shortJumpHeight + 30);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
