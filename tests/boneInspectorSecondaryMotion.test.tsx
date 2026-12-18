@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { VNode } from 'preact';
 import type { RigBone, RigDefinition } from '../src/core/document/types';
-import { BoneInspectorSection } from '../src/app/workspace/BoneInspectorSection';
+import { BoneInspectorSection, type BoneInspectorSectionProps } from '../src/app/workspace/BoneInspectorSection';
 
 function collectVNodes(node: unknown, out: VNode<Record<string, unknown>>[] = []): VNode<Record<string, unknown>>[] {
   if (!node || typeof node !== 'object') return out;
@@ -44,7 +44,10 @@ function makeRig(): RigDefinition {
   };
 }
 
-function makeProps(rig: RigDefinition, onUpdateBone: ReturnType<typeof vi.fn>) {
+function makeProps(rig: RigDefinition, onUpdateBoneSpy: ReturnType<typeof vi.fn>): BoneInspectorSectionProps {
+  const onUpdateBone: BoneInspectorSectionProps['onUpdateBone'] = (patch, description, coalesceKey) => {
+    onUpdateBoneSpy(patch, description, coalesceKey);
+  };
   return {
     rig,
     bone: rig.bones[1],
