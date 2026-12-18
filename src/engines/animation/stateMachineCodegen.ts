@@ -43,7 +43,10 @@ import { compileMorphTrack, type CompiledMorphTrack } from './codegen';
 import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { createCharacterPhysicsKernel } from '../physics/characterPhysicsKernel';
-import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../physics/characterPhysics';
+import {
+  DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
+} from '../physics/characterPhysics';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
 import { emitPathSkinningRuntimeLines } from './pathSkinningCodegen';
 
@@ -410,7 +413,13 @@ function compileSingleMachinePayload(args: {
   const baseNodes: Record<string, CompiledStateMachineBaseNode> = {};
   const trackDiagnostics: CompiledStateMachineTrackDiagnostic[] = [];
 
-  const compiledRigsResult = compileDocumentBoneRigs(rigs, nodesById, rewriteNodeId);
+  const physicsRigId = scopeKind === 'page' && machine.characterPhysics?.enabled !== false
+    ? machine.characterPhysics?.rigId
+    : undefined;
+  const rigsForMachine = physicsRigId
+    ? (rigs ?? []).filter((rig) => rig.id === physicsRigId)
+    : rigs;
+  const compiledRigsResult = compileDocumentBoneRigs(rigsForMachine, nodesById, rewriteNodeId);
   const validRigIds = new Set(compiledRigsResult.rigs.map((r) => r.id));
   const compiledRigById = new Map(compiledRigsResult.rigs.map((rig) => [rig.id, rig]));
   const numberParameterIds = new Set(
@@ -737,7 +746,15 @@ function compileSingleMachinePayload(args: {
     defaultStateId: validDefaultStateId,
     exitBehavior: machine.exitBehavior ?? 'hold-last-pose',
     ...(scopeKind === 'page' && machine.characterPhysics
-      ? { characterPhysics: { ...machine.characterPhysics, body: { ...machine.characterPhysics.body } } }
+      ? {
+          characterPhysics: {
+            ...machine.characterPhysics,
+            body: { ...machine.characterPhysics.body },
+            ...(machine.characterPhysics.keyBindings
+              ? { keyBindings: { ...machine.characterPhysics.keyBindings } }
+              : {}),
+          },
+        }
       : {}),
     parameters: machine.parameters.map((p) => ({
       id: p.id,
@@ -897,7 +914,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   const lines: string[] = [];
   lines.push(q('var characterPhysicsConfig = ' + JSON.stringify(DEFAULT_CHARACTER_PHYSICS_CONFIG) + ';'));
   lines.push(q('var characterPhysicsKernel = (' + createCharacterPhysicsKernel.toString() + ')();'));
-  lines.push(q('var characterPhysicsInput = { held: Object.create(null), pressed: Object.create(null) };'));
+  lines.push(q('var characterPhysicsDefaultKeyBindings = ' + JSON.stringify(DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS) + ';'));
   lines.push(q('function createCharacterPhysicsRuntime(machine) {'));
   lines.push(q('  if (!machine || machine.scopeKind !== "page" || !Array.isArray(machine.rigs) || !machine.rigs.length) return null;'));
   lines.push(q('  var parameterNames = Object.create(null);'));
@@ -909,8 +926,10 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  if (!machineName.startsWith("Character Controller") && !hasControllerContract && !(physicsSettings && physicsSettings.enabled === true)) return null;'));
   lines.push(q('  var config = Object.assign({}, characterPhysicsConfig, physicsSettings || {});'));
   lines.push(q('  config.body = Object.assign({}, characterPhysicsConfig.body, physicsSettings && physicsSettings.body ? physicsSettings.body : {});'));
-  lines.push(q('  var rig = machine.rigs.length === 1 ? machine.rigs[0] : null;'));
-  lines.push(q('  if (!rig) {'));
+  lines.push(q('  config.keyBindings = Object.assign({}, characterPhysicsDefaultKeyBindings, physicsSettings && physicsSettings.keyBindings ? physicsSettings.keyBindings : {});'));
+  lines.push(q('  var selectedRigId = physicsSettings && typeof physicsSettings.rigId === "string" ? physicsSettings.rigId : "";'));
+  lines.push(q('  var rig = selectedRigId ? machine.rigs.find(function (entry) { return entry.id === selectedRigId; }) || null : (machine.rigs.length === 1 ? machine.rigs[0] : null);'));
+  lines.push(q('  if (!selectedRigId && !rig) {'));
   lines.push(q('    var constrainedRigIds = Array.from(new Set((machine.aimConstraints || []).map(function (entry) { return entry && entry.rigId; }).filter(Boolean)));'));
   lines.push(q('    if (constrainedRigIds.length === 1) rig = machine.rigs.find(function (entry) { return entry.id === constrainedRigIds[0]; }) || null;'));
   lines.push(q('  }'));
@@ -922,6 +941,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    baseRootAnchorX: baseRootAnchorX,'));
   lines.push(q('    baseRootAnchorY: baseRootAnchorY,'));
   lines.push(q('    config: config,'));
+  lines.push(q('    input: { held: Object.create(null), pressed: Object.create(null) },'));
   lines.push(q('    state: characterPhysicsKernel.createState({ x: baseRootAnchorX, y: baseRootAnchorY + config.body.height / 2 }),'));
   lines.push(q('    world: null,'));
   lines.push(q('    measuredAt: -Infinity'));
@@ -973,37 +993,51 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  if (key === " ") return "space";'));
   lines.push(q('  return key.toLowerCase();'));
   lines.push(q('}'));
+  lines.push(q('function normalizeCharacterPhysicsBinding(value) {'));
+  lines.push(q('  var key = typeof value === "string" ? value : "";'));
+  lines.push(q('  if (key === " ") return "space";'));
+  lines.push(q('  return key.trim().toLowerCase();'));
+  lines.push(q('}'));
+  lines.push(q('function updateCharacterPhysicsInput(instances, key, isDown, isRepeat) {'));
+  lines.push(q('  var matched = false;'));
+  lines.push(q('  var preventScroll = false;'));
+  lines.push(q('  for (var i = 0; i < instances.length; i++) {'));
+  lines.push(q('    var runtime = instances[i] && instances[i].characterPhysics;'));
+  lines.push(q('    if (!runtime) continue;'));
+  lines.push(q('    var bindings = runtime.config.keyBindings || characterPhysicsDefaultKeyBindings;'));
+  lines.push(q('    for (var action in bindings) {'));
+  lines.push(q('      if (normalizeCharacterPhysicsBinding(bindings[action]) !== key) continue;'));
+  lines.push(q('      matched = true;'));
+  lines.push(q('      runtime.input.held[action] = isDown;'));
+  lines.push(q('      if (action === "jump" || action === "crouch") preventScroll = true;'));
+  lines.push(q('      if (isDown && !isRepeat && (action === "jump" || action === "attack" || action === "dash" || action === "hurt" || action === "die")) runtime.input.pressed[action] = true;'));
+  lines.push(q('    }'));
+  lines.push(q('  }'));
+  lines.push(q('  return { matched: matched, preventScroll: preventScroll };'));
+  lines.push(q('}'));
   lines.push(q('function bindCharacterPhysicsInputs(instances) {'));
   lines.push(q('  if (typeof document === "undefined" || !instances.some(function (instance) { return Boolean(instance.characterPhysics); })) return function () {};'));
-  lines.push(q('  var handledKeys = { a: true, d: true, arrowleft: true, arrowright: true, shift: true, space: true, w: true, arrowup: true, s: true, arrowdown: true, c: true, f: true, e: true, h: true, x: true };'));
-  lines.push(q('  var preventScrollKeys = { space: true, arrowup: true, arrowdown: true };'));
   lines.push(q('  function onKeyDown(event) {'));
   lines.push(q('    if (!event || event.ctrlKey || event.metaKey || event.altKey || isCharacterPhysicsEditableTarget(event.target)) return;'));
   lines.push(q('    var key = normalizeCharacterPhysicsKey(event);'));
-  lines.push(q('    if (!handledKeys[key]) return;'));
-  lines.push(q('    if (preventScrollKeys[key] && typeof event.preventDefault === "function") event.preventDefault();'));
-  lines.push(q('    characterPhysicsInput.held[key] = true;'));
-  lines.push(q('    if (event.repeat) return;'));
-  lines.push(q('    if (key === "space" || key === "w" || key === "arrowup") characterPhysicsInput.pressed.jump = true;'));
-  lines.push(q('    else if (key === "f") characterPhysicsInput.pressed.attack = true;'));
-  lines.push(q('    else if (key === "e") characterPhysicsInput.pressed.dash = true;'));
-  lines.push(q('    else if (key === "h") characterPhysicsInput.pressed.hurt = true;'));
-  lines.push(q('    else if (key === "x") characterPhysicsInput.pressed.die = true;'));
+  lines.push(q('    var result = updateCharacterPhysicsInput(instances, key, true, Boolean(event.repeat));'));
+  lines.push(q('    if (result.preventScroll && typeof event.preventDefault === "function") event.preventDefault();'));
   lines.push(q('  }'));
   lines.push(q('  function onKeyUp(event) {'));
   lines.push(q('    if (!event || isCharacterPhysicsEditableTarget(event.target)) return;'));
   lines.push(q('    var key = normalizeCharacterPhysicsKey(event);'));
-  lines.push(q('    if (!handledKeys[key]) return;'));
-  lines.push(q('    if (preventScrollKeys[key] && typeof event.preventDefault === "function") event.preventDefault();'));
-  lines.push(q('    characterPhysicsInput.held[key] = false;'));
+  lines.push(q('    var result = updateCharacterPhysicsInput(instances, key, false, false);'));
+  lines.push(q('    if (result.preventScroll && typeof event.preventDefault === "function") event.preventDefault();'));
   lines.push(q('  }'));
   lines.push(q('  document.addEventListener("keydown", onKeyDown, true);'));
   lines.push(q('  document.addEventListener("keyup", onKeyUp, true);'));
   lines.push(q('  return function () {'));
   lines.push(q('    document.removeEventListener("keydown", onKeyDown, true);'));
   lines.push(q('    document.removeEventListener("keyup", onKeyUp, true);'));
-  lines.push(q('    characterPhysicsInput.held = Object.create(null);'));
-  lines.push(q('    characterPhysicsInput.pressed = Object.create(null);'));
+  lines.push(q('    for (var i = 0; i < instances.length; i++) {'));
+  lines.push(q('      var runtime = instances[i] && instances[i].characterPhysics;'));
+  lines.push(q('      if (runtime) runtime.input = { held: Object.create(null), pressed: Object.create(null) };'));
+  lines.push(q('    }'));
   lines.push(q('  };'));
   lines.push(q('}'));
   lines.push(q('function writeCharacterPhysicsParameter(instance, name, value) {'));
@@ -1011,18 +1045,18 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  if (parameter && parameter.type !== "trigger") instance.params[parameter.id] = value;'));
   lines.push(q('}'));
   lines.push(q('function stepCharacterPhysicsInstances(instances, dtMs) {'));
-  lines.push(q('  var held = characterPhysicsInput.held;'));
-  lines.push(q('  var pressed = characterPhysicsInput.pressed;'));
   lines.push(q('  for (var i = 0; i < instances.length; i++) {'));
   lines.push(q('    var instance = instances[i];'));
   lines.push(q('    var runtime = instance.characterPhysics;'));
   lines.push(q('    if (!runtime) continue;'));
-  lines.push(q('    var movingRight = held.d || held.arrowright;'));
-  lines.push(q('    var movingLeft = held.a || held.arrowleft;'));
-  lines.push(q('    var crouching = Boolean(held.c || held.s || held.arrowdown);'));
+  lines.push(q('    var held = runtime.input.held;'));
+  lines.push(q('    var pressed = runtime.input.pressed;'));
+  lines.push(q('    var movingRight = Boolean(held.right);'));
+  lines.push(q('    var movingLeft = Boolean(held.left);'));
+  lines.push(q('    var crouching = Boolean(held.crouch);'));
   lines.push(q('    var result = characterPhysicsKernel.step(runtime.state, {'));
   lines.push(q('      moveX: (movingRight ? 1 : 0) - (movingLeft ? 1 : 0),'));
-  lines.push(q('      run: Boolean(held.shift),'));
+  lines.push(q('      run: Boolean(held.run),'));
   lines.push(q('      crouch: crouching,'));
   lines.push(q('      jumpPressed: Boolean(pressed.jump),'));
   lines.push(q('      attackPressed: Boolean(pressed.attack),'));
@@ -1044,7 +1078,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('      if (triggerParameter && triggerParameter.type === "trigger" && instance.pendingTriggers.indexOf(triggerParameter.id) < 0) instance.pendingTriggers.push(triggerParameter.id);'));
   lines.push(q('    }'));
   lines.push(q('  }'));
-  lines.push(q('  characterPhysicsInput.pressed = Object.create(null);'));
+  lines.push(q('    runtime.input.pressed = Object.create(null);'));
+  lines.push(q('  }'));
   lines.push(q('}'));
   return lines;
 }

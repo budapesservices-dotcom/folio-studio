@@ -426,6 +426,12 @@ export function validateStateMachineScopeReferences(
       options.ownerLabel,
     );
     if (layerRigRefError) return layerRigRefError;
+    const ownerRigs = options.scope === 'component'
+      ? options.rigs
+      : options.rigsByPage?.get(machine.pageId);
+    if (machine.characterPhysics?.rigId && !ownerRigs?.some((rig) => rig.id === machine.characterPhysics?.rigId)) {
+      return `Character Physics controller "${machine.name}" in ${options.ownerLabel} references missing rig "${machine.characterPhysics.rigId}".`;
+    }
 
     const pageCount = (countByPage.get(machine.pageId) ?? 0) + 1;
     if (pageCount > STATE_MACHINE_LIMITS.MAX_MACHINES_PER_OWNER) {

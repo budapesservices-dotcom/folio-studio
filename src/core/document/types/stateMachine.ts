@@ -224,8 +224,24 @@ export interface StateMachineFollowConstraint {
  * Per-character deterministic physics settings persisted with the owning State Machine.
  * Values are expressed in document pixels and milliseconds.
  */
+export interface StateMachineCharacterPhysicsKeyBindings {
+  left: string;
+  right: string;
+  run: string;
+  jump: string;
+  crouch: string;
+  attack: string;
+  dash: string;
+  hurt: string;
+  die: string;
+}
+
 export interface StateMachineCharacterPhysicsConfig {
   enabled: boolean;
+  /** Exact rig controlled by this Physics controller. Omitted means legacy auto-selection. */
+  rigId?: string;
+  /** Independent keyboard map; different controllers may use different keys. */
+  keyBindings?: StateMachineCharacterPhysicsKeyBindings;
   body: { width: number; height: number };
   gravity: number;
   maxFallSpeed: number;

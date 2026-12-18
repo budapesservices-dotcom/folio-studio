@@ -72,6 +72,18 @@ export interface CharacterPhysicsStepResult {
   readonly droppedTimeMs: number;
 }
 
+export const DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS = Object.freeze({
+  left: 'a',
+  right: 'd',
+  run: 'shift',
+  jump: 'space',
+  crouch: 'c',
+  attack: 'f',
+  dash: 'e',
+  hurt: 'h',
+  die: 'x',
+});
+
 export const DEFAULT_CHARACTER_PHYSICS_CONFIG: CharacterPhysicsConfig = Object.freeze({
   body: Object.freeze({ width: 28, height: 64 }),
   gravity: 1800,

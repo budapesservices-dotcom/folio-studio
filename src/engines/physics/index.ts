@@ -1,5 +1,6 @@
 export {
   DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
   createCharacterPhysicsState,
   getCharacterPhysicsRootAnchorOffset,
   stepCharacterPhysics,

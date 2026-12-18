@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import type { RigDefinition } from '../src/core/document/types';
 import { createCharacterControllerPresetBundle } from '../src/app/workspace/nodeLogic/characterControllerPreset';
-import { buildLivePreviewStateMachineScript } from '../src/engines/animation/stateMachineCodegen';
+import { buildLivePreviewStateMachineScript, compilePageStateMachinesPayload } from '../src/engines/animation/stateMachineCodegen';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics';
@@ -80,6 +80,9 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
     expect(script).toContain('document.addEventListener("keydown", onKeyDown, true)');
     expect(script).toContain('runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y');
+    expect(script).toContain('runtime.config.keyBindings');
+    expect(script).toContain('runtime.input.held[action] = isDown');
+    expect(script).not.toContain('characterPhysicsInput.held');
 
     const html = buildLivePreviewHtml(project, { pageId: page.id });
     expect(html).toContain('data-folio-physics-solid="true"');
@@ -94,6 +97,11 @@ describe('Character Physics runtime code generation', () => {
 
     const characterPhysics = {
       enabled: true,
+      rigId: 'physics-character-rig',
+      keyBindings: {
+        left: 'a', right: 'd', run: 'shift', jump: 'space', crouch: 'c',
+        attack: 'f', dash: 'e', hurt: 'h', die: 'x',
+      },
       ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
       body: { width: 44, height: 72 },
       gravity: 2400,
@@ -112,6 +120,68 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('"width":44');
     expect(script).toContain('runtime.config, dtMs');
     expect(script).toContain('physicsSettings.enabled === false');
+    expect(script).toContain('selectedRigId ? machine.rigs.find');
+    expect(script).toContain('"rigId":"physics-character-rig"');
+    expect(isAnimationStateMachine({
+      ...machine,
+      characterPhysics: { ...characterPhysics, keyBindings: { ...characterPhysics.keyBindings, right: '' } },
+    })).toBe(true);
+  });
+
+  it('compiles two independent character controllers with disjoint rig and keyboard ownership', () => {
+    const { project, page } = createPhysicsProject();
+    const original = project.stateMachines?.[0];
+    expect(original).toBeDefined();
+    if (!original) return;
+    const firstRig = page.document.rigs?.[0];
+    expect(firstRig).toBeDefined();
+    if (!firstRig) return;
+    const secondRig = {
+      ...makeSingleRootRig(),
+      id: 'physics-character-rig-two',
+      name: 'Physics Character Two',
+      rootAnchor: { x: 520, y: 220 },
+    };
+    const multiPage = {
+      ...page,
+      document: { ...page.document, rigs: [firstRig, secondRig] },
+    };
+    const firstMachine = {
+      ...original,
+      layer: { weight: 1, priority: 0 },
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        rigId: firstRig.id,
+        keyBindings: { left: 'a', right: 'd', run: 'shift', jump: 'space', crouch: 'c', attack: 'f', dash: 'e', hurt: 'h', die: 'x' },
+      },
+    };
+    const secondMachine = {
+      ...original,
+      id: 'character-controller-two',
+      name: 'Character Controller Two',
+      layer: { weight: 1, priority: 1 },
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        rigId: secondRig.id,
+        keyBindings: { left: 'j', right: 'l', run: 'shift', jump: 'i', crouch: 'k', attack: 'o', dash: 'p', hurt: 'u', die: 'y' },
+      },
+    };
+    const multiProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? multiPage : candidate),
+      stateMachines: [firstMachine, secondMachine],
+    };
+    const payload = compilePageStateMachinesPayload(multiProject, multiPage);
+    expect(payload).toHaveLength(2);
+    expect(payload[0].rigs?.map((rig) => rig.id)).toEqual([firstRig.id]);
+    expect(payload[1].rigs?.map((rig) => rig.id)).toEqual([secondRig.id]);
+    expect(payload[0].characterPhysics?.keyBindings?.right).toBe('d');
+    expect(payload[1].characterPhysics?.keyBindings?.right).toBe('l');
+    const script = buildLivePreviewStateMachineScript(multiProject, multiPage);
+    expect(script).toContain('"rigId":"physics-character-rig-two"');
+    expect(script).toContain('"right":"l"');
   });
 
   it('emits the same character physics driver and solid collider marker in React TSX export', () => {

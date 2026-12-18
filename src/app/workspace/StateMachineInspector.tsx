@@ -15,13 +15,17 @@ import {
   type StateMachineParameter,
   type StateMachineLayerConfig,
   type StateMachineCharacterPhysicsConfig,
+  type StateMachineCharacterPhysicsKeyBindings,
   type RigDefinition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
 import type { StateMachineStepEvent } from '../../engines/animation';
 import { resolvePreferredCharacterAimBone } from '../../engines/rig';
 import { NumericTextInput } from './NumericTextInput';
-import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../../engines/physics';
+import {
+  DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
+} from '../../engines/physics';
 import {
   addIkConstraintToMachine,
   addAimConstraintToMachine,
@@ -124,11 +128,13 @@ const DEFAULT_CHARACTER_PHYSICS_SETTINGS: StateMachineCharacterPhysicsConfig = {
   enabled: true,
   ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
   body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+  keyBindings: { ...DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS },
 };
 
 type CharacterPhysicsConfigPatch =
-  Partial<Omit<StateMachineCharacterPhysicsConfig, 'enabled' | 'body'>> & {
+  Partial<Omit<StateMachineCharacterPhysicsConfig, 'enabled' | 'body' | 'keyBindings'>> & {
     body?: Partial<StateMachineCharacterPhysicsConfig['body']>;
+    keyBindings?: Partial<StateMachineCharacterPhysicsKeyBindings>;
   };
 
 function isCharacterPhysicsController(machine: AnimationStateMachine): boolean {
@@ -624,6 +630,7 @@ export function StateMachineInspector({
       ...characterPhysicsSettings,
       ...patch,
       body: { ...characterPhysicsSettings.body, ...patch.body },
+      keyBindings: { ...DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS, ...characterPhysicsSettings.keyBindings, ...patch.keyBindings },
       enabled: true,
     };
     onUpdateMachine(
@@ -632,6 +639,26 @@ export function StateMachineInspector({
       coalesceKey,
     );
   };
+  const renderPhysicsKeyField = (
+    action: keyof StateMachineCharacterPhysicsKeyBindings,
+    label: string,
+  ) => (
+    <label class="sm-field">
+      <span class="sm-field-label">{label}</span>
+      <input
+        type="text"
+        class="sm-input"
+        aria-label={`Character Physics ${label} key`}
+        data-testid={`sm-physics-key-${action}`}
+        maxLength={32}
+        placeholder="e.g. a, space, shift, arrowleft"
+        value={characterPhysicsSettings.keyBindings?.[action] ?? DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS[action]}
+        onInput={(e) => updateCharacterPhysics({
+          keyBindings: { [action]: e.currentTarget.value.trim().toLowerCase() },
+        }, `Update Character Physics ${label} key binding`, `sm-physics-key-${action}:${machine.id}`)}
+      />
+    </label>
+  );
   const renderPhysicsNumberField = (
     label: string,
     testId: string,
@@ -760,6 +787,24 @@ export function StateMachineInspector({
             </div>
             {characterPhysicsEnabled && (
               <>
+                <label class="sm-field">
+                  <span class="sm-field-label">Controlled Rig</span>
+                  <select
+                    class="sm-select"
+                    aria-label="Character Physics rig"
+                    data-testid="sm-physics-rig"
+                    value={characterPhysicsSettings.rigId ?? ''}
+                    onChange={(e) => updateCharacterPhysics({
+                      rigId: e.currentTarget.value || undefined,
+                    }, 'Assign Character Physics rig')}
+                  >
+                    <option value="">Auto select compatible rig</option>
+                    {rigs.map((rig) => (
+                      <option key={rig.id} value={rig.id}>{rig.name}</option>
+                    ))}
+                  </select>
+                  <span class="sm-field-hint">Each controller should own one rig. Assign a different rig to each character.</span>
+                </label>
                 <div class="sm-field-label">Character Body (document px)</div>
                 {renderPhysicsNumberField('Body Width', 'sm-physics-body-width', characterPhysicsSettings.body.width, 4, 2000, 1,
                   (value) => updateCharacterPhysics({ body: { width: value } }, 'Update Character Physics body width', `sm-physics-body-width:${machine.id}`))}
@@ -773,6 +818,19 @@ export function StateMachineInspector({
                   (value) => updateCharacterPhysics({ jumpSpeed: value }, 'Update Character Physics jump speed', `sm-physics-jump:${machine.id}`))}
                 {renderPhysicsNumberField('Gravity', 'sm-physics-gravity', characterPhysicsSettings.gravity, 0, 20000, 25,
                   (value) => updateCharacterPhysics({ gravity: value }, 'Update Character Physics gravity', `sm-physics-gravity:${machine.id}`))}
+                <details class="sm-physics-advanced">
+                  <summary class="sm-field-label">Keyboard Bindings</summary>
+                  <span class="sm-field-hint">Bindings are local to this character controller. Use values such as space, shift, arrowleft, or a single letter. Leave a binding empty to disable it.</span>
+                  {renderPhysicsKeyField('left', 'Move Left')}
+                  {renderPhysicsKeyField('right', 'Move Right')}
+                  {renderPhysicsKeyField('run', 'Run')}
+                  {renderPhysicsKeyField('jump', 'Jump')}
+                  {renderPhysicsKeyField('crouch', 'Crouch')}
+                  {renderPhysicsKeyField('attack', 'Attack')}
+                  {renderPhysicsKeyField('dash', 'Dash')}
+                  {renderPhysicsKeyField('hurt', 'Hurt')}
+                  {renderPhysicsKeyField('die', 'Die')}
+                </details>
                 <details class="sm-physics-advanced">
                   <summary class="sm-field-label">Advanced Physics Settings</summary>
                   {renderPhysicsNumberField('Maximum Fall Speed', 'sm-physics-max-fall-speed', characterPhysicsSettings.maxFallSpeed, 0, 10000, 25,

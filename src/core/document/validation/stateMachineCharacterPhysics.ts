@@ -1,7 +1,22 @@
-import { isFiniteNumber, isRecord } from './primitives';
+import { isFiniteNumber, isRecord, isString } from './primitives';
+
+const CHARACTER_PHYSICS_KEY_ACTIONS = [
+  'left', 'right', 'run', 'jump', 'crouch', 'attack', 'dash', 'hurt', 'die',
+] as const;
 
 export function isValidCharacterPhysicsConfig(value: unknown): boolean {
   if (!isRecord(value) || typeof value.enabled !== 'boolean' || !isRecord(value.body)) return false;
+  if (
+    value.rigId !== undefined &&
+    (!isString(value.rigId) || value.rigId.trim().length === 0 || value.rigId.length > 128)
+  ) return false;
+  if (value.keyBindings !== undefined) {
+    if (!isRecord(value.keyBindings)) return false;
+    for (const action of CHARACTER_PHYSICS_KEY_ACTIONS) {
+      const key = value.keyBindings[action];
+      if (!isString(key) || key.length > 32) return false;
+    }
+  }
   const inRange = (candidate: unknown, min: number, max: number): boolean =>
     isFiniteNumber(candidate) && candidate >= min && candidate <= max;
   return (
