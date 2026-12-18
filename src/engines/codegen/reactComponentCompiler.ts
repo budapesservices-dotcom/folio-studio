@@ -736,7 +736,11 @@ export function buildComponentFiles(
       attrs.push(`id=${escapeTsString(node.htmlId.trim())}`);
     }
     attrs.push(`className=${escapeTsString(`${cls}${extraClass}`)}`);
-    if (node.physicsCollider === true) attrs.push('data-folio-physics-solid="true"');
+    if (node.physicsCollider === true) {
+      attrs.push('data-folio-physics-solid="true"');
+      if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
+      if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
+    }
     if (!requiredAnchorIds || requiredAnchorIds.has(node.id)) {
       attrs.push(supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`);
     }
