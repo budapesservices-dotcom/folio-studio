@@ -573,7 +573,7 @@ function buildPageReactFile(
       if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
       if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
     }
-    if (!requiredAnchorIds || requiredAnchorIds.has(node.id)) {
+    if (!requiredAnchorIds || requiredAnchorIds.has(node.id) || node.physicsCollider === true) {
       attrs.push(`data-folio-id=${escapeTsString(node.id)}`);
     }
     const pageHasClick = logicPlan.hasClickInteraction(node.id);
