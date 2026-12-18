@@ -248,15 +248,30 @@ export function createCharacterPhysicsRuntime(
 
       // Resolve a resting contact before consuming edge-triggered jump input.
       // This permits a character spawned exactly on a platform/floor to jump on frame 1.
-      if (!next.grounded) {
-        const restingBottom = next.y + halfHeightFor(next);
-        const onGroundPlane = groundY !== undefined && Math.abs(restingBottom - groundY) <= EPSILON;
-        const onCollider = worldColliders.some((collider) =>
-          next.x + halfWidth > collider.x + EPSILON &&
-          next.x - halfWidth < collider.x + collider.width - EPSILON &&
-          Math.abs(restingBottom - collider.y) <= EPSILON,
-        );
-        next.grounded = onGroundPlane || onCollider;
+      if (!next.grounded && next.velocityY >= 0) {
+        const halfHeight = halfHeightFor(next);
+        const restingBottom = next.y + halfHeight;
+        if (groundY !== undefined && restingBottom >= groundY - EPSILON) {
+          // Depenetrate a spawn/fall that starts below the floor surface.
+          next.y = groundY - halfHeight;
+          next.velocityY = 0;
+          next.grounded = true;
+        } else {
+          const support = worldColliders
+            .filter((collider) =>
+              next.x + halfWidth > collider.x + EPSILON &&
+              next.x - halfWidth < collider.x + collider.width - EPSILON &&
+              restingBottom >= collider.y - EPSILON &&
+              next.y - halfHeight < collider.y + collider.height - EPSILON,
+            )
+            .sort((a, b) => a.y - b.y)[0];
+          if (support) {
+            next.y = support.y - halfHeight;
+            next.velocityY = 0;
+            next.grounded = true;
+            contacts.add(support.id + ':top');
+          }
+        }
       }
 
       if (input.jumpPressed && next.grounded) {
