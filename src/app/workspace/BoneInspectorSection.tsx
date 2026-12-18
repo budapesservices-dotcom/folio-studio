@@ -6,6 +6,7 @@ import type {
   BoneJointType,
   BonePathPointWeights,
   BonePose,
+  BoneSpringConfig,
   ComponentDefinition,
   DesignNode,
   DocumentRigPoseInput,
@@ -89,6 +90,7 @@ export function BoneInspectorSection({
     Math.abs(pose.slide ?? 0) > 1e-4 ||
     Math.abs((pose.stretch ?? 1) - 1) > 1e-4;
   const limits = bone.joint.limits;
+  const spring: BoneSpringConfig = bone.spring ?? {};
 
   const updateJointLimits = (patch: Partial<BoneJointLimits>) => {
     onUpdateBone(
@@ -110,7 +112,7 @@ export function BoneInspectorSection({
   };
 
   const updateCapability = (
-    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch',
+    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch' | 'elasticSpring',
     value: boolean,
   ) => {
     const nextCaps = {
@@ -489,7 +491,7 @@ export function BoneInspectorSection({
         </div>
       </div>
 
-      {/* Active Capabilities (Phase 2A/2B only — NO roadmap physics/segmented options) */}
+      {/* Native rig capabilities; segmentedChain remains intentionally deferred. */}
       <div class="bone-inspector-card">
         <div class="bone-inspector-card-title">Capabilities</div>
         <div class="bone-capability-grid">
@@ -525,7 +527,110 @@ export function BoneInspectorSection({
             />
             <span>Squash & Stretch</span>
           </label>
+          <label class="bone-checkbox-row" data-testid="bone-elastic-spring-toggle">
+            <input
+              type="checkbox"
+              checked={Boolean(bone.capabilities.elasticSpring)}
+              onChange={(event) => updateCapability('elasticSpring', event.currentTarget.checked)}
+            />
+            <span>Elastic Spring (secondary motion)</span>
+          </label>
         </div>
+        {bone.capabilities.elasticSpring && (
+          <div class="bone-spring-settings" data-testid="bone-spring-settings">
+            <div class="bone-field-grid">
+              <label class="bone-field">
+                <span>Stiffness</span>
+                <NumericTextInput
+                  ariaLabel="Spring stiffness"
+                  testId="bone-spring-stiffness"
+                  min={1}
+                  max={4000}
+                  step={1}
+                  value={spring.stiffness ?? 180}
+                  onValueChange={(value) => value !== null && onUpdateBone(
+                    { spring: { stiffness: value } },
+                    'Update bone spring stiffness',
+                    `bone-spring-stiffness:${bone.id}`,
+                  )}
+                />
+              </label>
+              <label class="bone-field">
+                <span>Damping</span>
+                <NumericTextInput
+                  ariaLabel="Spring damping"
+                  testId="bone-spring-damping"
+                  min={0}
+                  max={300}
+                  step={1}
+                  value={spring.damping ?? 22}
+                  onValueChange={(value) => value !== null && onUpdateBone(
+                    { spring: { damping: value } },
+                    'Update bone spring damping',
+                    `bone-spring-damping:${bone.id}`,
+                  )}
+                />
+              </label>
+              <label class="bone-field">
+                <span>Mass</span>
+                <NumericTextInput
+                  ariaLabel="Spring mass"
+                  testId="bone-spring-mass"
+                  min={0.1}
+                  max={20}
+                  step={0.1}
+                  value={spring.mass ?? 1}
+                  onValueChange={(value) => value !== null && onUpdateBone(
+                    { spring: { mass: value } },
+                    'Update bone spring mass',
+                    `bone-spring-mass:${bone.id}`,
+                  )}
+                />
+              </label>
+              <label class="bone-field">
+                <span>Max Offset</span>
+                <NumericTextInput
+                  ariaLabel="Spring maximum offset"
+                  testId="bone-spring-max-offset"
+                  min={0.1}
+                  max={2000}
+                  step={0.5}
+                  value={spring.maxOffset ?? 35}
+                  onValueChange={(value) => value !== null && onUpdateBone(
+                    { spring: { maxOffset: value } },
+                    'Update bone spring maximum offset',
+                    `bone-spring-offset:${bone.id}`,
+                  )}
+                />
+              </label>
+            </div>
+            <div class="bone-capability-grid">
+              <label class="bone-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={spring.rotation !== false}
+                  onChange={(event) => onUpdateBone(
+                    { spring: { rotation: event.currentTarget.checked } },
+                    'Toggle rotational spring',
+                  )}
+                />
+                <span>Rotational inertia</span>
+              </label>
+              <label class="bone-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={spring.translation === true}
+                  onChange={(event) => onUpdateBone(
+                    { spring: { translation: event.currentTarget.checked } },
+                    'Toggle translational inertia',
+                  )}
+                />
+                <span>Translation inertia</span>
+              </label>
+            </div>
+            <div class="bone-field-hint">Fixed-step secondary motion runs after the authored pose and state-machine constraints. Tune damping to control settling and mass to control lag.</div>
+          </div>
+        )}
         {canStretch && (
           <div class="bone-field-grid">
             <label class="bone-field">
