@@ -15,6 +15,8 @@ export interface CharacterPhysicsCollider {
   readonly oneWay?: boolean;
   /** Triangular top surface; rising-right climbs toward +X, rising-left toward -X. */
   readonly slopeDirection?: 'rising-right' | 'rising-left';
+  /** Normalized custom top profile; x strictly increases from 0 to 1. */
+  readonly terrainPoints?: readonly { readonly x: number; readonly y: number }[];
   /** World-space platform surface velocity in document units per second. */
   readonly velocityX?: number;
   readonly velocityY?: number;
@@ -35,6 +37,10 @@ export interface CharacterPhysicsConfig {
   readonly jumpHoldGravityMultiplier: number;
   /** Upward velocity multiplier applied when Jump is released early (0..1). */
   readonly jumpReleaseVelocityMultiplier: number;
+  /** Maximum grounded step-up height in document pixels. */
+  readonly maxStepHeight: number;
+  /** Maximum grounded step-down distance in document pixels. */
+  readonly stepDownDistance: number;
   readonly coyoteTimeMs: number;
   readonly jumpBufferMs: number;
   readonly fixedStepMs: number;
@@ -123,6 +129,8 @@ export const DEFAULT_CHARACTER_PHYSICS_CONFIG: CharacterPhysicsConfig = Object.f
   jumpHoldDurationMs: 180,
   jumpHoldGravityMultiplier: 0.35,
   jumpReleaseVelocityMultiplier: 0.45,
+  maxStepHeight: 18,
+  stepDownDistance: 24,
   coyoteTimeMs: 90,
   jumpBufferMs: 120,
   fixedStepMs: 1000 / 120,
