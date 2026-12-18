@@ -14,6 +14,7 @@ import {
   type FolioProject,
   type LogicGraph,
   type MotionPathBinding,
+  type RigDefinition,
 } from '../src/core/document/types';
 import {
   createEmptyDocument,
@@ -2152,4 +2153,133 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const actionParity = NODE_RUNTIME_PARITY_MATRIX.find((e) => e.type === 'action.media-animation');
     expect(actionParity?.notes).toContain('State Machine');
   });
+
+  it('runs elastic spring before FK in generated State Machine Live Preview and export runtime', () => {
+    const baseProject = createInitialProject('State Machine Secondary Motion');
+    const basePage = baseProject.pages[0];
+    const target = {
+      ...createRectNode(0),
+      id: 'spring-export-target',
+      name: 'Spring Export Target',
+      x: 40,
+      y: 40,
+      width: 50,
+      height: 50,
+    };
+    const rig: RigDefinition = {
+      id: 'rig-export-spring',
+      name: 'Spring Export Rig',
+      schemaVersion: 1,
+      rootBoneId: 'bone-export-spring',
+      rootAnchor: { x: 65, y: 65, pinned: true },
+      bones: [{
+        id: 'bone-export-spring',
+        name: 'Spring Bone',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 60 },
+        joint: { type: 'hinge', limits: { minRotationDeg: -180, maxRotationDeg: 180 } },
+        capabilities: {
+          elasticSpring: true,
+          elasticSpringSettings: {
+            mass: 1,
+            stiffness: 170,
+            damping: 24,
+            rotation: true,
+            translation: false,
+          },
+        },
+      }],
+      bindings: [{
+        id: 'binding-export-spring',
+        kind: 'rigid',
+        boneId: 'bone-export-spring',
+        targetNodeId: target.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: false,
+      }],
+    };
+    const page = {
+      ...basePage,
+      document: {
+        ...basePage.document,
+        nodes: [target],
+        rigs: [rig],
+      },
+    };
+    const clip: AnimationClip = {
+      id: 'clip-export-spring',
+      name: 'Spring Export Clip',
+      pageId: page.id,
+      durationMs: 300,
+      loop: true,
+      autoplay: false,
+      tracks: [],
+      boneTracks: [{
+        id: 'track-export-spring',
+        rigId: rig.id,
+        boneId: rig.rootBoneId,
+        keyframes: [
+          { id: 'kf-export-spring-0', timeMs: 0, pose: { rotationDeg: 0 }, easing: 'linear' },
+          { id: 'kf-export-spring-1', timeMs: 300, pose: { rotationDeg: 50 }, easing: 'linear' },
+        ],
+      }],
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+    };
+    const machine: AnimationStateMachine = {
+      id: 'sm-export-spring',
+      name: 'Spring Export Machine',
+      schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+      pageId: page.id,
+      enabled: true,
+      defaultStateId: 'state-export-spring',
+      exitBehavior: 'hold-last-pose',
+      parameters: [],
+      states: [{
+        id: 'state-export-spring',
+        name: 'Spring',
+        clipId: clip.id,
+        speed: 1,
+        playbackMode: 'loop',
+      }],
+      transitions: [],
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+    };
+    const project: FolioProject = {
+      ...baseProject,
+      pages: baseProject.pages.map((candidate) => candidate.id === page.id ? page : candidate),
+      animations: [clip],
+      stateMachines: [machine],
+    };
+    const payload = compilePageStateMachinesPayload(project, page);
+    expect(payload[0]?.rigs?.[0]?.bones[0]?.elasticSpringSettings).toMatchObject({
+      mass: 1,
+      stiffness: 170,
+      damping: 24,
+      rotation: true,
+      translation: false,
+    });
+
+    const script = buildLivePreviewStateMachineScript(project, page);
+    expect(script).toContain('applyCompiledRigSecondaryMotion');
+    const runtime = runScriptInMockDom(script!, [target.id]);
+    const element = runtime.elements.get(target.id);
+    expect(element).toBeDefined();
+    const restTransform = element!.style.transform;
+    for (let frame = 0; frame < 9; frame += 1) runtime.api.step(1000 / 30);
+    const springTransform = element!.style.transform;
+    expect(springTransform).not.toBe(restTransform);
+    expect(springTransform).toContain('rotate(');
+    const rotation = /rotate\\((-?[\\d.]+)deg\\)/.exec(springTransform);
+    expect(rotation).not.toBeNull();
+    expect(Number(rotation?.[1])).toBeGreaterThan(0);
+    expect(Number(rotation?.[1])).toBeLessThan(50);
+
+    runtime.api.reset(machine.id);
+    expect(element!.style.transform).toContain('rotate(0deg)');
+  });
+
 });
