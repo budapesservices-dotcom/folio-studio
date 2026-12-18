@@ -171,6 +171,7 @@ export function createPrototypeRuntime(
   let trace: LogicExecutionTraceEntry[] = [];
   let warnings: string[] = [];
   let firedOnceEvents = new Set<string>();
+  const eventScheduler = createLogicEventScheduler();
   let executionCounter = 0;
 
   const nextExecutionId = (prefix: string): string => {
@@ -376,6 +377,7 @@ export function createPrototypeRuntime(
     trace = [];
     warnings = [];
     firedOnceEvents = new Set();
+    eventScheduler.cancelAll();
     executionCounter = 0;
     if (targetComponent) {
       loadComponentContext(targetComponent, false);
@@ -561,6 +563,13 @@ export function createPrototypeRuntime(
       const next = queue.shift()!;
       const node = next.indexed.nodesById.get(next.nodeId);
       if (!node || !isBuiltInLogicNodeType(node.type)) continue;
+      if (node.type.startsWith('event.') && next.eventScheduled !== true) {
+        const scheduleKey = `${next.indexed.graph.id}:${next.indexed.instanceId ?? ''}:${node.id}`;
+        const scheduleResult = eventScheduler.schedule(scheduleKey, node.data, () => {
+          void runExecutionQueueAsync([{ ...next, eventScheduled: true }]);
+        });
+        if (scheduleResult !== 'immediate') continue;
+      }
       const ctx = next.context;
 
       // Respect Once flag on event nodes

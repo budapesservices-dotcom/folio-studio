@@ -187,6 +187,8 @@ export interface ExecutionQueueItem {
   readonly outPortId?: string;
   readonly context: PipelineContext;
   readonly initialStepPayload?: PipelineStepOutput;
+  /** Internal marker preventing a deferred event from being scheduled twice. */
+  readonly eventScheduled?: boolean;
 }
 
 export interface PendingLiveHttpJob {
