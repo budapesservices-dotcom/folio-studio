@@ -554,6 +554,7 @@ export function BoneInspectorSection({
           <label class="bone-checkbox-row">
             <input
               type="checkbox"
+              data-testid="bone-elastic-spring-toggle"
               checked={Boolean(bone.capabilities.elasticSpring)}
               onChange={(event) => {
                 const enabled = event.currentTarget.checked;
