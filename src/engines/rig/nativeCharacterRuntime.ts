@@ -106,6 +106,49 @@ export function mergeRigPoseMaps(...maps: readonly Readonly<RigPoseMap>[]): RigP
   return result;
 }
 
+/**
+ * Applies facial animation as an additive layer over authored bone animation.
+ * Translation and rotation add; stretch multiplies; squashStrength is expressed
+ * as a delta from its neutral value of 1.
+ */
+export function composeAdditiveRigPoseMaps(
+  base: Readonly<RigPoseMap>,
+  additive: Readonly<RigPoseMap>,
+): RigPoseMap {
+  const result = mergeRigPoseMaps(base);
+  for (const boneId of Object.keys(additive)) {
+    const from = result[boneId] ?? {};
+    const layer = additive[boneId];
+    result[boneId] = {
+      ...from,
+      ...(layer.rotationDeg !== undefined
+        ? { rotationDeg: (from.rotationDeg ?? 0) + layer.rotationDeg }
+        : {}),
+      ...(layer.translateX !== undefined
+        ? { translateX: (from.translateX ?? 0) + layer.translateX }
+        : {}),
+      ...(layer.translateY !== undefined
+        ? { translateY: (from.translateY ?? 0) + layer.translateY }
+        : {}),
+      ...(layer.slide !== undefined
+        ? { slide: (from.slide ?? 0) + layer.slide }
+        : {}),
+      ...(layer.stretch !== undefined
+        ? { stretch: (from.stretch ?? 1) * layer.stretch }
+        : {}),
+      ...(layer.squashStrength !== undefined
+        ? {
+            squashStrength: Math.min(
+              2,
+              Math.max(0, (from.squashStrength ?? 1) + layer.squashStrength - 1),
+            ),
+          }
+        : {}),
+    };
+  }
+  return result;
+}
+
 export function createNativeCharacterRuntimeState(
   body: Partial<CharacterPhysicsState> & Pick<CharacterPhysicsState, 'width' | 'height'>,
 ): NativeCharacterRuntimeState {
@@ -165,7 +208,7 @@ export function stepNativeCharacterRuntime(
     frame.facialControls ?? {},
     options.facialTuning,
   );
-  const authoredPoses = mergeRigPoseMaps(
+  const authoredPoses = composeAdditiveRigPoseMaps(
     frame.animationPoses ?? {},
     facialPose.poses,
   );
