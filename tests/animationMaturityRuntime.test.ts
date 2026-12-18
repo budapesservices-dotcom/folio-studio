@@ -6,6 +6,7 @@ import {
   applyCharacterControllerOutputToStateMachine,
   applyGamepadDeadzone,
   createBrowserCharacterInputDeviceBridge,
+  createBrowserCharacterControllerRuntime,
   resolveCharacterInput,
   stepCharacterControllerRuntime,
   evaluateDocumentWithRigsAtTime,
