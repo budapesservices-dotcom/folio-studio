@@ -1062,6 +1062,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    if (isMoving) hasMovingCollider = true;'));
   lines.push(q('    var collider = { id: sampleKey, x: x, y: y, width: width, height: height, enabled: true };'));
   lines.push(q('    if (element.getAttribute("data-folio-physics-one-way") === "true") collider.oneWay = true;'));
+  lines.push(q('    var slopeDirection = element.getAttribute("data-folio-physics-slope");'));
+  lines.push(q('    if (slopeDirection === "rising-right" || slopeDirection === "rising-left") collider.slopeDirection = slopeDirection;'));
   lines.push(q('    if (isMoving) {'));
   lines.push(q('      var previousSample = runtime.colliderSamples && runtime.colliderSamples[sampleKey];'));
   lines.push(q('      var sampleDeltaMs = previousSample ? now - previousSample.at : 0;'));
