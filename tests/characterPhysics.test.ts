@@ -587,6 +587,10 @@ describe('Character Physics Engine', () => {
     expect(physics?.jumpHoldDurationMs).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpHoldDurationMs);
     expect(physics?.jumpHoldGravityMultiplier).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpHoldGravityMultiplier);
     expect(physics?.jumpReleaseVelocityMultiplier).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpReleaseVelocityMultiplier);
+    expect(physics?.dashSpeed).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.dashSpeed);
+    expect(physics?.dashDurationMs).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.dashDurationMs);
+    expect(physics?.dashCooldownMs).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.dashCooldownMs);
+    expect(preset.stateMachine.parameters.some((parameter) => parameter.name === 'isDashing' && parameter.type === 'boolean')).toBe(true);
     expect(physics?.keyBindings?.jump).toBe('space,w,arrowup');
   });
 
@@ -618,12 +622,65 @@ describe('Character Physics Engine', () => {
       ...persisted,
       stepDownDistance: -1,
     })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, dashSpeed: 5001 })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, dashDurationMs: 1001 })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, dashCooldownMs: -1 })).toBe(false);
 
     const legacy = { ...persisted };
     delete (legacy as Partial<typeof persisted>).jumpHoldDurationMs;
     delete (legacy as Partial<typeof persisted>).jumpHoldGravityMultiplier;
     delete (legacy as Partial<typeof persisted>).jumpReleaseVelocityMultiplier;
     expect(isValidCharacterPhysicsConfig(legacy)).toBe(true);
+  });
+
+  it('buffers Dash until a fixed step, locks direction, and respects its cooldown', () => {
+    const dashConfig = config({ dashSpeed: 600, dashDurationMs: 100, dashCooldownMs: 300 });
+    const initial = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true, groundedColliderId: floor.id };
+    const queued = stepCharacterPhysics(initial, { dashPressed: true, moveX: -1 }, [floor], dashConfig, 0);
+    expect(queued.firedTriggers).not.toContain('dash');
+    expect(queued.state.dashPressPending).toBe(true);
+    expect(queued.state.position.x).toBe(initial.position.x);
+
+    const started = stepCharacterPhysics(queued.state, { moveX: -1 }, [floor], dashConfig, 16.67);
+    expect(started.firedTriggers).toContain('dash');
+    expect(started.state.dashDirection).toBe(-1);
+    expect(started.state.position.x).toBeLessThan(initial.position.x);
+    expect(started.animation.isDashing).toBe(true);
+    expect(started.animation.moveSpeed).toBe(2);
+
+    let recovered = started.state;
+    for (let frame = 0; frame < 12 && recovered.dashRemainingMs > 0; frame += 1) {
+      recovered = stepCharacterPhysics(recovered, {}, [floor], dashConfig, 16.67).state;
+    }
+    expect(recovered.dashRemainingMs).toBe(0);
+    expect(recovered.dashCooldownRemainingMs).toBeGreaterThan(0);
+    const cooldownPress = stepCharacterPhysics(recovered, { dashPressed: true, moveX: 1 }, [floor], dashConfig, 16.67);
+    expect(cooldownPress.firedTriggers).not.toContain('dash');
+    expect(cooldownPress.state.dashPressPending).toBe(false);
+    expect(cooldownPress.animation.isDashing).toBe(false);
+  });
+
+  it('stops an active dash at a solid wall without tunneling through it', () => {
+    const wall: CharacterPhysicsCollider = { id: 'dash-wall', x: 40, y: 80, width: 30, height: 120 };
+    const dashConfig = config({
+      body: { width: 20, height: 40 },
+      dashSpeed: 1200,
+      dashDurationMs: 200,
+      dashCooldownMs: 400,
+    });
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      grounded: true,
+      groundedColliderId: floor.id,
+    };
+    const result = stepCharacterPhysics(initial, { moveX: 1, dashPressed: true }, [floor, wall], dashConfig, 50);
+    expect(result.firedTriggers).toContain('dash');
+    expect(result.state.position.x).toBeCloseTo(30, 5);
+    expect(result.state.velocity.x).toBe(0);
+    expect(result.state.dashRemainingMs).toBe(0);
+    expect(result.state.dashCooldownRemainingMs).toBeGreaterThan(0);
+    expect(result.contacts.some((contact) => contact.colliderId === wall.id && contact.kind === 'wall')).toBe(true);
+    expect(result.animation.isDashing).toBe(false);
   });
 
   it('maps physics movement into the existing Character Controller blend parameters', () => {
@@ -636,8 +693,9 @@ describe('Character Physics Engine', () => {
       isRunning: true,
       grounded: true,
       isCrouching: false,
+      isDashing: false,
     });
-    expect(stepCharacterPhysics(initial, { moveX: 1, attackPressed: true, dashPressed: true }, [floor], config(), 0).firedTriggers)
+    expect(stepCharacterPhysics(initial, { moveX: 1, attackPressed: true, dashPressed: true }, [floor], config(), 16.67).firedTriggers)
       .toEqual(['attack', 'dash']);
   });
 
