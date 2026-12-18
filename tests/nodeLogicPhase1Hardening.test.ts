@@ -241,9 +241,9 @@ describe('Phase 1.1: Network Credential Security (Anti-Secret-Leakage)', () => {
 });
 
 describe('Phase 1.2: Node Catalog Cleanup, Legacy Migration & Strict 2-Wire Contract', () => {
-  it('exposes exactly 31 primary nodes in LOGIC_CATALOG_LIST and keeps all 13 legacy nodes hidden & tagged', () => {
-    expect(PRIMARY_LOGIC_NODE_TYPES).toHaveLength(31);
-    expect(LOGIC_CATALOG_LIST).toHaveLength(31);
+  it('exposes exactly 32 primary nodes in LOGIC_CATALOG_LIST and keeps all 13 legacy nodes hidden & tagged', () => {
+    expect(PRIMARY_LOGIC_NODE_TYPES).toHaveLength(32);
+    expect(LOGIC_CATALOG_LIST).toHaveLength(32);
     expect(LOGIC_CATALOG_LIST.every((def) => !def.legacy && !def.deprecated)).toBe(true);
 
     const allCatalogDefs = Object.values(LOGIC_NODE_CATALOG);
