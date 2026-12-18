@@ -204,6 +204,73 @@ describe('Character physics runtime', () => {
     expect(clearStand.state.y + config.bodyHeight).toBeCloseTo(100, 5);
   });
 
+  it('lets characters jump through one-way platforms but land on them from above', () => {
+    const platform: CharacterAabbCollider = {
+      id: 'platform-one-way',
+      kind: 'oneWay',
+      minX: -100,
+      minY: 100,
+      maxX: 100,
+      maxY: 110,
+    };
+    const config = { bodyWidth: 20, bodyHeight: 20, gravityY: 0, fixedStepS: 1 / 120 };
+    const ascending = stepCharacterPhysics(
+      createCharacterPhysicsState({ x: 0, y: 120, velocityY: -300 }),
+      {},
+      [platform],
+      1 / 60,
+      config,
+    );
+    expect(ascending.state.y).toBeLessThan(120);
+    expect(ascending.state.grounded).toBe(false);
+
+    const descending = stepCharacterPhysics(
+      createCharacterPhysicsState({ x: 0, y: 60, velocityY: 600 }),
+      {},
+      [platform],
+      1 / 60,
+      config,
+    );
+    expect(descending.state.y).toBeCloseTo(80, 6);
+    expect(descending.state.grounded).toBe(true);
+  });
+
+  it('emits deterministic enter and exit events for environment sensors', () => {
+    const sensor: CharacterAabbCollider = {
+      id: 'checkpoint-zone',
+      kind: 'sensor',
+      minX: 10,
+      minY: 10,
+      maxX: 30,
+      maxY: 30,
+    };
+    const config = { bodyWidth: 20, bodyHeight: 20, gravityY: 0 };
+    const entered = stepCharacterPhysics(
+      createCharacterPhysicsState({ x: 0, y: 0 }),
+      {},
+      [sensor],
+      1 / 60,
+      config,
+    );
+    expect(entered.events.enteredSensorIds).toEqual(['checkpoint-zone']);
+    expect(entered.state.overlappingSensorIds).toEqual(['checkpoint-zone']);
+
+    const stayed = stepCharacterPhysics(entered.state, {}, [sensor], 1 / 60, config);
+    expect(stayed.events.enteredSensorIds).toEqual([]);
+    expect(stayed.events.exitedSensorIds).toEqual([]);
+
+    const exited = stepCharacterPhysics(
+      stayed.state,
+      {},
+      [sensor],
+      1 / 60,
+      config,
+      { x: 40, y: 0 },
+    );
+    expect(exited.events.exitedSensorIds).toEqual(['checkpoint-zone']);
+    expect(exited.state.overlappingSensorIds).toEqual([]);
+  });
+
   it('collision-resolves root motion and reports the blocked displacement', () => {
     const wall: CharacterAabbCollider = {
       id: 'wall',
