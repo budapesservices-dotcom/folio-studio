@@ -28,7 +28,7 @@ function buildCharacterPhysicsHtml(options = {}) {
     ...createRectNode(2),
     id: 'physics-hero-two',
     name: 'Physics Hero Two',
-    x: 580,
+    x: options.surfaceComparison ? 980 : 580,
     y: 168,
     width: 40,
     height: 64,
@@ -54,6 +54,12 @@ function buildCharacterPhysicsHtml(options = {}) {
     } : {}),
     style: { fill: '#475569', stroke: '#0f172a', strokeWidth: 1 },
   };
+  const physicsPlatforms = options.surfaceComparison
+    ? [
+        { ...platform, id: 'physics-platform-ice', name: 'Ice Surface', width: 720, physicsColliderMoving: false, physicsColliderMaterial: 'ice' },
+        { ...platform, id: 'physics-platform-mud', name: 'Mud Surface', x: 720, width: 720, physicsColliderMoving: false, physicsColliderMaterial: 'mud' },
+      ]
+    : [platform];
   const makeRig = (id, name, rootX, targetNode) => ({
     id,
     name,
@@ -82,12 +88,12 @@ function buildCharacterPhysicsHtml(options = {}) {
     }],
   });
   const firstRig = makeRig('physics-browser-rig-one', 'Physics Browser Rig One', 240, hero);
-  const secondRig = makeRig('physics-browser-rig-two', 'Physics Browser Rig Two', 600, secondHero);
+  const secondRig = makeRig('physics-browser-rig-two', 'Physics Browser Rig Two', options.surfaceComparison ? 1000 : 600, secondHero);
   const pageWithPhysics = {
     ...page,
     document: {
       ...page.document,
-      nodes: [hero, secondHero, platform],
+      nodes: [hero, secondHero, ...physicsPlatforms],
       rigs: [firstRig, secondRig],
     },
   };
@@ -453,6 +459,67 @@ describe('Character Physics runtime — browser integration', () => {
       await browser?.close();
       if (terrainFixture?.server) {
         await new Promise((resolve) => terrainFixture.server.close(resolve));
+      }
+    }
+  }, 30_000);
+
+  it('applies distinct ice and mud traction in the exported browser runtime', async () => {
+    let browser;
+    let materialFixture;
+    try {
+      materialFixture = await startHtmlFixtureServer(buildCharacterPhysicsHtml({ surfaceComparison: true }));
+      browser = await launchChromiumSession(materialFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-surface-material-physics-',
+        matchUrlPrefix: materialFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'two Character Physics controllers mounted on different surface materials',
+      );
+      await waitFor(
+        browser,
+        'document.querySelector("[data-folio-physics-material=ice]") && document.querySelector("[data-folio-physics-material=mud]")',
+        'ice and mud collider material metadata emitted',
+      );
+
+      const coast = await browser.evaluate(`(() => {
+        var runtime = window.__FOLIO_SM__;
+        for (var settleFrame = 0; settleFrame < 100; settleFrame++) runtime.step(16);
+        var iceHero = document.querySelector('[data-folio-id="physics-hero"]');
+        var mudHero = document.querySelector('[data-folio-id="physics-hero-two"]');
+        var iceStart = iceHero.getBoundingClientRect().left;
+        var mudStart = mudHero.getBoundingClientRect().left;
+
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));
+        for (var moveFrame = 0; moveFrame < 150; moveFrame++) runtime.step(16);
+        document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent("keyup", { key: "l", bubbles: true }));
+
+        var iceBeforeCoast = iceHero.getBoundingClientRect().left;
+        var mudBeforeCoast = mudHero.getBoundingClientRect().left;
+        for (var coastFrame = 0; coastFrame < 30; coastFrame++) runtime.step(16);
+        return {
+          iceTravel: iceHero.getBoundingClientRect().left - iceStart,
+          mudTravel: mudHero.getBoundingClientRect().left - mudStart,
+          iceCoast: iceHero.getBoundingClientRect().left - iceBeforeCoast,
+          mudCoast: mudHero.getBoundingClientRect().left - mudBeforeCoast,
+        };
+      })()`);
+
+      expect(coast.iceTravel).toBeGreaterThan(coast.mudTravel + 30);
+      expect(coast.iceCoast).toBeGreaterThan(coast.mudCoast + 25);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      if (materialFixture?.server) {
+        await new Promise((resolve) => materialFixture.server.close(resolve));
       }
     }
   }, 30_000);
