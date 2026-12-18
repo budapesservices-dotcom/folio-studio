@@ -131,7 +131,9 @@ export {
 
 export {
   applyRigPathSkinningToDocument,
+  createPathSkinningRuntimeWorkspace,
   type DocumentPathSkinningResult,
+  type PathSkinningRuntimeWorkspace,
 } from './pathSkinningRuntime';
 
 export {
