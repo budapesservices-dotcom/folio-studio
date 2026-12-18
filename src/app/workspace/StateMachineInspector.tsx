@@ -758,8 +758,7 @@ export function StateMachineInspector({
           </select>
         </label>
 
-        {machine.pageId !== 'component-master' && (
-          <section class="sm-ik-constraints" data-testid="sm-character-physics-settings">
+        <section class="sm-ik-constraints" data-testid="sm-character-physics-settings">
             <div class="sm-ik-constraints-heading">
               <div>
                 <span class="sm-field-label">Character Physics</span>
@@ -856,8 +855,7 @@ export function StateMachineInspector({
                 </details>
               </>
             )}
-          </section>
-        )}
+        </section>
 
         <section class="sm-ik-constraints" data-testid="sm-animation-layer-settings">
           <div class="sm-ik-constraints-heading">

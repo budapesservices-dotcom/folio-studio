@@ -30,6 +30,7 @@ import {
   validatedFrozenNodes,
 } from './primitives';
 import { isRigList, validateDocumentPathSkinBindings } from './rig';
+import { isValidCharacterPhysicsKeyBindingsOverride } from './stateMachineCharacterPhysics';
 
 const TEXT_VERTICAL_ALIGN_VALUES = new Set(['top', 'middle', 'bottom']);
 const TEXT_TRANSFORM_VALUES = new Set(['none', 'uppercase', 'lowercase', 'capitalize']);
@@ -377,6 +378,7 @@ export function isDesignNode(value: unknown): value is DesignNode {
       );
       if (!validSelection) return false;
     }
+    if (value.characterPhysicsKeyBindings !== undefined && !isValidCharacterPhysicsKeyBindingsOverride(value.characterPhysicsKeyBindings)) return false;
     if (value.slotAssignments !== undefined) {
       if (!isRecord(value.slotAssignments)) return false;
       const validSlots = Object.entries(value.slotAssignments).every(([slotId, assignment]) =>

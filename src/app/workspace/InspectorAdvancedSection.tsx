@@ -21,6 +21,7 @@ import type {
   DesignNode,
   DesignTokenCollection,
   FolioProject,
+  StateMachineCharacterPhysicsKeyBindings,
   LayoutChildPosition,
   NodeCursorType,
   NodeInsetOffsets,
@@ -123,6 +124,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.pointerEvents && node.pointerEvents !== 'auto') count += 1;
   if (node.userSelect && node.userSelect !== 'auto') count += 1;
   if (node.physicsCollider === true) count += 1;
+  if (node.type === 'component-instance' && node.characterPhysicsKeyBindings && Object.keys(node.characterPhysicsKeyBindings).length > 0) count += 1;
   if (node.layoutChild?.position && node.layoutChild.position !== 'relative') count += 1;
   if (node.layoutChild?.zIndex && node.layoutChild.zIndex !== 0) count += 1;
   if (node.layoutChild && countActiveBounds(node.layoutChild) > 0) count += 1;
@@ -787,6 +789,48 @@ export function InspectorAdvancedSection({
             {selectedNode.physicsCollider ? 'Disable Solid Collider' : 'Enable Solid Collider'}
           </button>
           <span class="folio-field-hint">Uses this object’s visible bounds as a static solid surface in Character Controller previews and exports.</span>
+        </div>
+      )}
+
+      {isInstance && selectedNode.type === 'component-instance' && (
+        <div class="folio-prop-group" data-testid="inspector-component-physics-keybindings">
+          <div class="folio-prop-header-row">
+            <span class="folio-prop-label">Character Physics Controls</span>
+            <span class="folio-field-hint">Per instance</span>
+          </div>
+          <span class="folio-field-hint">Overrides the component controller keys for this instance only. Empty fields inherit the component defaults.</span>
+          {([
+            ['left', 'Move Left'],
+            ['right', 'Move Right'],
+            ['run', 'Run'],
+            ['jump', 'Jump'],
+            ['crouch', 'Crouch'],
+            ['attack', 'Attack'],
+            ['dash', 'Dash'],
+            ['hurt', 'Hurt'],
+            ['die', 'Die'],
+          ] as const satisfies readonly [keyof StateMachineCharacterPhysicsKeyBindings, string][]).map(([action, label]) => (
+            <label class="folio-field-label" key={action}>
+              {label}
+              <input
+                class="folio-web-attr-input"
+                type="text"
+                maxLength={32}
+                aria-label={`Component Character Physics ${label} key`}
+                data-testid={`inspector-component-physics-key-${action}`}
+                placeholder="Inherit"
+                value={selectedNode.characterPhysicsKeyBindings?.[action] ?? ''}
+                onInput={(event) => {
+                  const next: Partial<StateMachineCharacterPhysicsKeyBindings> = { ...(selectedNode.characterPhysicsKeyBindings ?? {}) };
+                  const value = event.currentTarget.value.trim().toLowerCase();
+                  if (value) next[action] = value;
+                  else delete next[action];
+                  onUpdateSelected({ characterPhysicsKeyBindings: Object.keys(next).length > 0 ? next : undefined });
+                }}
+                onBlur={onCommitEdit}
+              />
+            </label>
+          ))}
         </div>
       )}
 

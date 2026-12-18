@@ -6,6 +6,7 @@ import type {
   SemanticHtmlTag,
 } from './layout';
 import type { RigDefinition } from './rig';
+import type { StateMachineCharacterPhysicsKeyBindings } from './stateMachine';
 import type {
   BlendMode,
   ClipMaskMode,
@@ -214,6 +215,8 @@ export interface ComponentInstanceNode extends NodeBase {
   variantSelection?: Record<string, string>;
   /** Optional content/visibility assignment per ComponentSlotDefinition ID. */
   slotAssignments?: Record<string, ComponentSlotAssignment>;
+  /** Optional per-instance input overrides for an enabled Character Physics controller in this component. */
+  characterPhysicsKeyBindings?: Partial<StateMachineCharacterPhysicsKeyBindings>;
 }
 
 export type DesignNode =

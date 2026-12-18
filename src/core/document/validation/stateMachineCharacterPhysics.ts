@@ -5,6 +5,15 @@ const CHARACTER_PHYSICS_KEY_ACTIONS = [
   'left', 'right', 'run', 'jump', 'crouch', 'attack', 'dash', 'hurt', 'die',
 ] as const;
 
+export function isValidCharacterPhysicsKeyBindingsOverride(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return Object.entries(value).every(([action, key]) =>
+    CHARACTER_PHYSICS_KEY_ACTIONS.includes(action as (typeof CHARACTER_PHYSICS_KEY_ACTIONS)[number]) &&
+    isString(key) &&
+    key.length <= 32
+  );
+}
+
 export function isValidCharacterPhysicsConfig(value: unknown): boolean {
   if (!isRecord(value) || typeof value.enabled !== 'boolean' || !isRecord(value.body)) return false;
   if (
