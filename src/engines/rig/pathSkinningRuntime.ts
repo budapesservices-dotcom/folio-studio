@@ -19,6 +19,29 @@ export interface DocumentPathSkinningResult {
 
 const scratchByPreparedSkin = new WeakMap<PreparedPathSkinning, PathSkinningScratchBuffer>();
 
+interface DocumentNodeLookup {
+  readonly byId: Map<string, DesignNode>;
+  readonly indexById: Map<string, number>;
+}
+
+// Documents keep immutable node-array references during a playback frame. Reuse
+// their lookups instead of rebuilding three Maps for every skinning evaluation.
+const nodeLookupCache = new WeakMap<readonly DesignNode[], DocumentNodeLookup>();
+
+function getDocumentNodeLookup(nodes: readonly DesignNode[]): DocumentNodeLookup {
+  const cached = nodeLookupCache.get(nodes);
+  if (cached) return cached;
+  const byId = new Map<string, DesignNode>();
+  const indexById = new Map<string, number>();
+  for (let i = 0; i < nodes.length; i += 1) {
+    byId.set(nodes[i].id, nodes[i]);
+    indexById.set(nodes[i].id, i);
+  }
+  const lookup = { byId, indexById };
+  nodeLookupCache.set(nodes, lookup);
+  return lookup;
+}
+
 function createIssue(
   rig: RigDefinition,
   targetNodeId: string,
@@ -61,17 +84,10 @@ export function applyRigPathSkinningToDocument(
     rigResultsById.set(rigResults[i].rigId, rigResults[i]);
   }
 
-  const sourceNodesById = new Map<string, DesignNode>();
-  const evaluatedNodesById = new Map<string, DesignNode>();
-  const evaluatedIndexById = new Map<string, number>();
-  for (let i = 0; i < sourceDocument.nodes.length; i += 1) {
-    sourceNodesById.set(sourceDocument.nodes[i].id, sourceDocument.nodes[i]);
-  }
-  for (let i = 0; i < evaluatedDocument.nodes.length; i += 1) {
-    const node = evaluatedDocument.nodes[i];
-    evaluatedNodesById.set(node.id, node);
-    evaluatedIndexById.set(node.id, i);
-  }
+  const sourceNodesById = getDocumentNodeLookup(sourceDocument.nodes).byId;
+  const evaluatedLookup = getDocumentNodeLookup(evaluatedDocument.nodes);
+  const evaluatedNodesById = evaluatedLookup.byId;
+  const evaluatedIndexById = evaluatedLookup.indexById;
   let nextNodes: typeof evaluatedDocument.nodes | null = null;
   const diagnostics: PathSkinningIssue[] = [];
 
@@ -135,7 +151,7 @@ export function applyRigPathSkinningToDocument(
       const deformedNode = applyPathSkinningBufferToNode(evaluatedNode as PathNode, prepared, scratch);
       if (!nextNodes) nextNodes = evaluatedDocument.nodes.slice();
       nextNodes[index] = deformedNode;
-      evaluatedNodesById.set(deformedNode.id, deformedNode);
+      // Skinning changes geometry only; node transforms and hierarchy lookup remain valid.
     }
   }
 
