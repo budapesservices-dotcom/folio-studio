@@ -15,6 +15,7 @@ import {
   type RigDefinition,
   type StateExitBehavior,
   type StateMachineParameter,
+  type StateMachineCharacterPhysicsConfig,
   type StatePlaybackMode,
   type StateBlendMode,
   type AnimationBlend2DEntry,
@@ -277,6 +278,7 @@ export interface CompiledStateMachinePayload {
   readonly layerGroupKey: string;
   readonly defaultStateId: string;
   readonly exitBehavior: StateExitBehavior;
+  readonly characterPhysics?: StateMachineCharacterPhysicsConfig;
   readonly parameters: readonly CompiledStateMachineParameter[];
   readonly states: readonly CompiledStateMachineState[];
   readonly transitions: readonly CompiledStateMachineTransition[];
@@ -734,6 +736,9 @@ function compileSingleMachinePayload(args: {
     layerGroupKey: scopeKind === 'page' ? `page:${machine.pageId}` : `instance:${instanceId ?? ''}`,
     defaultStateId: validDefaultStateId,
     exitBehavior: machine.exitBehavior ?? 'hold-last-pose',
+    ...(scopeKind === 'page' && machine.characterPhysics
+      ? { characterPhysics: { ...machine.characterPhysics, body: { ...machine.characterPhysics.body } } }
+      : {}),
     parameters: machine.parameters.map((p) => ({
       id: p.id,
       name: p.name,
@@ -899,7 +904,11 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  for (var pi = 0; pi < (machine.parameters || []).length; pi++) parameterNames[machine.parameters[pi].name] = true;'));
   lines.push(q('  var hasControllerContract = ["moveSpeed", "facing", "grounded", "isCrouching"].every(function (name) { return Boolean(parameterNames[name]); });'));
   lines.push(q('  var machineName = typeof machine.machineName === "string" ? machine.machineName : "";'));
-  lines.push(q('  if (!machineName.startsWith("Character Controller") && !hasControllerContract) return null;'));
+  lines.push(q('  var physicsSettings = machine.characterPhysics && typeof machine.characterPhysics === "object" ? machine.characterPhysics : null;'));
+  lines.push(q('  if (physicsSettings && physicsSettings.enabled === false) return null;'));
+  lines.push(q('  if (!machineName.startsWith("Character Controller") && !hasControllerContract && !(physicsSettings && physicsSettings.enabled === true)) return null;'));
+  lines.push(q('  var config = Object.assign({}, characterPhysicsConfig, physicsSettings || {});'));
+  lines.push(q('  config.body = Object.assign({}, characterPhysicsConfig.body, physicsSettings && physicsSettings.body ? physicsSettings.body : {});'));
   lines.push(q('  var rig = machine.rigs.length === 1 ? machine.rigs[0] : null;'));
   lines.push(q('  if (!rig) {'));
   lines.push(q('    var constrainedRigIds = Array.from(new Set((machine.aimConstraints || []).map(function (entry) { return entry && entry.rigId; }).filter(Boolean)));'));
@@ -912,7 +921,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    rig: rig,'));
   lines.push(q('    baseRootAnchorX: baseRootAnchorX,'));
   lines.push(q('    baseRootAnchorY: baseRootAnchorY,'));
-  lines.push(q('    state: characterPhysicsKernel.createState({ x: baseRootAnchorX, y: baseRootAnchorY + characterPhysicsConfig.body.height / 2 }),'));
+  lines.push(q('    config: config,'));
+  lines.push(q('    state: characterPhysicsKernel.createState({ x: baseRootAnchorX, y: baseRootAnchorY + config.body.height / 2 }),'));
   lines.push(q('    world: null,'));
   lines.push(q('    measuredAt: -Infinity'));
   lines.push(q('  };'));
@@ -1019,7 +1029,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('      dashPressed: Boolean(pressed.dash),'));
   lines.push(q('      hurtPressed: Boolean(pressed.hurt),'));
   lines.push(q('      diePressed: Boolean(pressed.die)'));
-  lines.push(q('    }, collectCharacterPhysicsWorld(runtime), characterPhysicsConfig, dtMs);'));
+  lines.push(q('    }, collectCharacterPhysicsWorld(runtime), runtime.config, dtMs);'));
   lines.push(q('    runtime.state = result.state;'));
   lines.push(q('    var offset = characterPhysicsKernel.rootOffset(result.state);'));
   lines.push(q('    runtime.rig.rootAnchorX = runtime.baseRootAnchorX + offset.x;'));

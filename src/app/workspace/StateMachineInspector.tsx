@@ -14,12 +14,14 @@ import {
   type StateMachineFollowConstraint,
   type StateMachineParameter,
   type StateMachineLayerConfig,
+  type StateMachineCharacterPhysicsConfig,
   type RigDefinition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
 import type { StateMachineStepEvent } from '../../engines/animation';
 import { resolvePreferredCharacterAimBone } from '../../engines/rig';
 import { NumericTextInput } from './NumericTextInput';
+import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../../engines/physics';
 import {
   addIkConstraintToMachine,
   addAimConstraintToMachine,
@@ -117,6 +119,24 @@ const EXIT_BEHAVIOR_OPTIONS: readonly { value: StateExitBehavior; label: string 
   { value: 'reset-to-rest', label: 'Reset to Rest Pose' },
   { value: 'restart-entry', label: 'Restart from Entry' },
 ];
+
+const DEFAULT_CHARACTER_PHYSICS_SETTINGS: StateMachineCharacterPhysicsConfig = {
+  enabled: true,
+  ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+};
+
+type CharacterPhysicsConfigPatch =
+  Partial<Omit<StateMachineCharacterPhysicsConfig, 'enabled' | 'body'>> & {
+    body?: Partial<StateMachineCharacterPhysicsConfig['body']>;
+  };
+
+function isCharacterPhysicsController(machine: AnimationStateMachine): boolean {
+  const parameterNames = new Set(machine.parameters.map((parameter) => parameter.name));
+  const hasControllerContract = ['moveSpeed', 'facing', 'grounded', 'isCrouching']
+    .every((name) => parameterNames.has(name));
+  return machine.name.startsWith('Character Controller') || hasControllerContract;
+}
 
 function formatNodeName(machine: AnimationStateMachine, id: string): string {
   if (id === STATE_MACHINE_ANY_STATE_ID) return 'Any State';
@@ -593,6 +613,50 @@ export function StateMachineInspector({
   }
 
   // Default: Machine settings & recent runtime events
+  const characterPhysicsSettings = machine.characterPhysics ?? DEFAULT_CHARACTER_PHYSICS_SETTINGS;
+  const characterPhysicsEnabled = machine.characterPhysics?.enabled ?? isCharacterPhysicsController(machine);
+  const updateCharacterPhysics = (
+    patch: CharacterPhysicsConfigPatch,
+    description: string,
+    coalesceKey?: string,
+  ) => {
+    const nextConfig: StateMachineCharacterPhysicsConfig = {
+      ...characterPhysicsSettings,
+      ...patch,
+      body: { ...characterPhysicsSettings.body, ...patch.body },
+      enabled: true,
+    };
+    onUpdateMachine(
+      updateMachineMeta(machine, { characterPhysics: nextConfig }),
+      description,
+      coalesceKey,
+    );
+  };
+  const renderPhysicsNumberField = (
+    label: string,
+    testId: string,
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    onValueChange: (nextValue: number) => void,
+  ) => (
+    <label class="sm-field">
+      <span class="sm-field-label">{label}</span>
+      <NumericTextInput
+        class="sm-input"
+        ariaLabel={label}
+        testId={testId}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onValueChange={(nextValue) => {
+          if (nextValue !== null) onValueChange(nextValue);
+        }}
+      />
+    </label>
+  );
   return (
     <aside class="sm-inspector-pane" aria-label="State Machine Settings" data-testid="sm-machine-inspector">
       <div class="sm-pane-header">
@@ -666,6 +730,76 @@ export function StateMachineInspector({
             ))}
           </select>
         </label>
+
+        {machine.pageId !== 'component-master' && (
+          <section class="sm-ik-constraints" data-testid="sm-character-physics-settings">
+            <div class="sm-ik-constraints-heading">
+              <div>
+                <span class="sm-field-label">Character Physics</span>
+                <span class="sm-field-hint">Per-character movement and collision tuning. Settings are saved in the .flop State Machine.</span>
+              </div>
+              <label class="sm-checkbox-label">
+                <input
+                  type="checkbox"
+                  aria-label="Enable Character Physics"
+                  data-testid="sm-character-physics-enabled"
+                  checked={characterPhysicsEnabled}
+                  onChange={(e) => {
+                    const nextConfig = {
+                      ...characterPhysicsSettings,
+                      enabled: e.currentTarget.checked,
+                    };
+                    onUpdateMachine(
+                      updateMachineMeta(machine, { characterPhysics: nextConfig }),
+                      e.currentTarget.checked ? 'Enable Character Physics' : 'Disable Character Physics',
+                    );
+                  }}
+                />
+                <span>Enabled</span>
+              </label>
+            </div>
+            {characterPhysicsEnabled && (
+              <>
+                <div class="sm-field-label">Character Body (document px)</div>
+                {renderPhysicsNumberField('Body Width', 'sm-physics-body-width', characterPhysicsSettings.body.width, 4, 2000, 1,
+                  (value) => updateCharacterPhysics({ body: { width: value } }, 'Update Character Physics body width', `sm-physics-body-width:${machine.id}`))}
+                {renderPhysicsNumberField('Body Height', 'sm-physics-body-height', characterPhysicsSettings.body.height, 4, 2000, 1,
+                  (value) => updateCharacterPhysics({ body: { height: value } }, 'Update Character Physics body height', `sm-physics-body-height:${machine.id}`))}
+                {renderPhysicsNumberField('Walk Speed', 'sm-physics-walk-speed', characterPhysicsSettings.walkSpeed, 0, 2000, 5,
+                  (value) => updateCharacterPhysics({ walkSpeed: value }, 'Update Character Physics walk speed', `sm-physics-walk:${machine.id}`))}
+                {renderPhysicsNumberField('Run Speed', 'sm-physics-run-speed', characterPhysicsSettings.runSpeed, 0, 4000, 5,
+                  (value) => updateCharacterPhysics({ runSpeed: value }, 'Update Character Physics run speed', `sm-physics-run:${machine.id}`))}
+                {renderPhysicsNumberField('Jump Speed', 'sm-physics-jump-speed', characterPhysicsSettings.jumpSpeed, 0, 5000, 5,
+                  (value) => updateCharacterPhysics({ jumpSpeed: value }, 'Update Character Physics jump speed', `sm-physics-jump:${machine.id}`))}
+                {renderPhysicsNumberField('Gravity', 'sm-physics-gravity', characterPhysicsSettings.gravity, 0, 20000, 25,
+                  (value) => updateCharacterPhysics({ gravity: value }, 'Update Character Physics gravity', `sm-physics-gravity:${machine.id}`))}
+                <details class="sm-physics-advanced">
+                  <summary class="sm-field-label">Advanced Physics Settings</summary>
+                  {renderPhysicsNumberField('Maximum Fall Speed', 'sm-physics-max-fall-speed', characterPhysicsSettings.maxFallSpeed, 0, 10000, 25,
+                    (value) => updateCharacterPhysics({ maxFallSpeed: value }, 'Update Character Physics maximum fall speed', `sm-physics-max-fall:${machine.id}`))}
+                  {renderPhysicsNumberField('Ground Acceleration', 'sm-physics-ground-acceleration', characterPhysicsSettings.groundAcceleration, 0, 100000, 25,
+                    (value) => updateCharacterPhysics({ groundAcceleration: value }, 'Update Character Physics ground acceleration', `sm-physics-ground-acceleration:${machine.id}`))}
+                  {renderPhysicsNumberField('Air Acceleration', 'sm-physics-air-acceleration', characterPhysicsSettings.airAcceleration, 0, 100000, 25,
+                    (value) => updateCharacterPhysics({ airAcceleration: value }, 'Update Character Physics air acceleration', `sm-physics-air-acceleration:${machine.id}`))}
+                  {renderPhysicsNumberField('Ground Deceleration', 'sm-physics-ground-deceleration', characterPhysicsSettings.groundDeceleration, 0, 100000, 25,
+                    (value) => updateCharacterPhysics({ groundDeceleration: value }, 'Update Character Physics ground deceleration', `sm-physics-ground-deceleration:${machine.id}`))}
+                  {renderPhysicsNumberField('Coyote Time (ms)', 'sm-physics-coyote-time', characterPhysicsSettings.coyoteTimeMs, 0, 1000, 5,
+                    (value) => updateCharacterPhysics({ coyoteTimeMs: value }, 'Update Character Physics coyote time', `sm-physics-coyote:${machine.id}`))}
+                  {renderPhysicsNumberField('Jump Buffer (ms)', 'sm-physics-jump-buffer', characterPhysicsSettings.jumpBufferMs, 0, 1000, 5,
+                    (value) => updateCharacterPhysics({ jumpBufferMs: value }, 'Update Character Physics jump buffer', `sm-physics-buffer:${machine.id}`))}
+                  {renderPhysicsNumberField('Fixed Step (ms)', 'sm-physics-fixed-step', characterPhysicsSettings.fixedStepMs, 2, 50, 0.1,
+                    (value) => updateCharacterPhysics({ fixedStepMs: value }, 'Update Character Physics fixed timestep', `sm-physics-fixed-step:${machine.id}`))}
+                  {renderPhysicsNumberField('Maximum Substeps', 'sm-physics-max-substeps', characterPhysicsSettings.maxSubSteps, 1, 32, 1,
+                    (value) => updateCharacterPhysics({ maxSubSteps: Math.round(value) }, 'Update Character Physics maximum substeps', `sm-physics-substeps:${machine.id}`))}
+                  {renderPhysicsNumberField('Ground Probe Distance', 'sm-physics-ground-probe', characterPhysicsSettings.groundProbeDistance, 0, 100, 1,
+                    (value) => updateCharacterPhysics({ groundProbeDistance: value }, 'Update Character Physics ground probe distance', `sm-physics-probe:${machine.id}`))}
+                  {renderPhysicsNumberField('Crouch Speed Multiplier', 'sm-physics-crouch-speed', characterPhysicsSettings.crouchSpeedMultiplier, 0, 1, 0.05,
+                    (value) => updateCharacterPhysics({ crouchSpeedMultiplier: value }, 'Update Character Physics crouch speed', `sm-physics-crouch:${machine.id}`))}
+                </details>
+              </>
+            )}
+          </section>
+        )}
 
         <section class="sm-ik-constraints" data-testid="sm-animation-layer-settings">
           <div class="sm-ik-constraints-heading">

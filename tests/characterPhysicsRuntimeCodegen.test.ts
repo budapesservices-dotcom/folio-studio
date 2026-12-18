@@ -5,6 +5,8 @@ import { createCharacterControllerPresetBundle } from '../src/app/workspace/node
 import { buildLivePreviewStateMachineScript } from '../src/engines/animation/stateMachineCodegen';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
+import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics';
+import { isAnimationStateMachine } from '../src/core/document/validation/stateMachine';
 
 function makeSingleRootRig(): RigDefinition {
   return {
@@ -82,6 +84,34 @@ describe('Character Physics runtime code generation', () => {
     const html = buildLivePreviewHtml(project, { pageId: page.id });
     expect(html).toContain('data-folio-physics-solid="true"');
     expect(html).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
+  });
+
+  it('persists validated per-character physics tuning into the shared page runtime payload', () => {
+    const { project, page } = createPhysicsProject();
+    const originalMachine = project.stateMachines?.[0];
+    expect(originalMachine).toBeDefined();
+    if (!originalMachine) return;
+
+    const characterPhysics = {
+      enabled: true,
+      ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+      body: { width: 44, height: 72 },
+      gravity: 2400,
+      jumpSpeed: 710,
+    };
+    const machine = { ...originalMachine, characterPhysics };
+    expect(isAnimationStateMachine(machine)).toBe(true);
+    expect(isAnimationStateMachine({
+      ...machine,
+      characterPhysics: { ...characterPhysics, gravity: -1 },
+    })).toBe(false);
+
+    const configuredProject = { ...project, stateMachines: [machine] };
+    const script = buildLivePreviewStateMachineScript(configuredProject, page);
+    expect(script).toContain('"gravity":2400');
+    expect(script).toContain('"width":44');
+    expect(script).toContain('runtime.config, dtMs');
+    expect(script).toContain('physicsSettings.enabled === false');
   });
 
   it('emits the same character physics driver and solid collider marker in React TSX export', () => {

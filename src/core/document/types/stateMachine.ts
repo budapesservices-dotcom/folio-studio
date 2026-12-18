@@ -220,6 +220,29 @@ export interface StateMachineFollowConstraint {
   weight?: number;
 }
 
+/**
+ * Per-character deterministic physics settings persisted with the owning State Machine.
+ * Values are expressed in document pixels and milliseconds.
+ */
+export interface StateMachineCharacterPhysicsConfig {
+  enabled: boolean;
+  body: { width: number; height: number };
+  gravity: number;
+  maxFallSpeed: number;
+  walkSpeed: number;
+  runSpeed: number;
+  groundAcceleration: number;
+  airAcceleration: number;
+  groundDeceleration: number;
+  jumpSpeed: number;
+  coyoteTimeMs: number;
+  jumpBufferMs: number;
+  fixedStepMs: number;
+  maxSubSteps: number;
+  groundProbeDistance: number;
+  crouchSpeedMultiplier: number;
+}
+
 export interface AnimationStateMachine {
   /** Permanent stable state machine ID. */
   id: string;
@@ -239,6 +262,8 @@ export interface AnimationStateMachine {
   ikConstraints?: StateMachineIkConstraint[];
   aimConstraints?: StateMachineAimConstraint[];
   followConstraints?: StateMachineFollowConstraint[];
+  /** Optional page-scoped Character Physics controller and its per-character tuning. */
+  characterPhysics?: StateMachineCharacterPhysicsConfig;
   parameters: StateMachineParameter[];
   states: AnimationStateNode[];
   transitions: StateTransition[];
