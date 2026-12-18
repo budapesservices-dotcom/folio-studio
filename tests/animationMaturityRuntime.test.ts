@@ -233,6 +233,16 @@ describe('Character physics runtime', () => {
     );
     expect(descending.state.y).toBeCloseTo(80, 6);
     expect(descending.state.grounded).toBe(true);
+
+    const droppedThrough = stepCharacterPhysics(
+      createCharacterPhysicsState({ x: 0, y: 80, grounded: true }),
+      { dropThrough: true },
+      [platform],
+      1 / 60,
+      { ...config, gravityY: 900 },
+    );
+    expect(droppedThrough.state.y).toBeGreaterThan(80);
+    expect(droppedThrough.state.grounded).toBe(false);
   });
 
   it('emits deterministic enter and exit events for environment sensors', () => {
