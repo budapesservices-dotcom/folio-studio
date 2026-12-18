@@ -361,6 +361,44 @@ describe('Character Physics runtime code generation', () => {
     expect(reactFiles.some((file) => file.content.includes('clipPath: "polygon(0 100%, 100% 0, 100% 100%)"'))).toBe(true);
   });
 
+  it('emits custom polyline terrain metadata and identical polygon geometry across exports', () => {
+    const { project, page } = createPhysicsProject();
+    const terrainPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: page.document.nodes.map((node) =>
+          node.id === 'physics-platform'
+            ? {
+                ...node,
+                physicsColliderTerrain: [
+                  { x: 0, y: 1 },
+                  { x: 0.35, y: 0.6 },
+                  { x: 0.7, y: 0.72 },
+                  { x: 1, y: 1 },
+                ],
+              }
+            : node,
+        ),
+      },
+    };
+    const terrainProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? terrainPage : candidate),
+    };
+
+    const html = buildLivePreviewHtml(terrainProject, { pageId: page.id });
+    const script = buildLivePreviewStateMachineScript(terrainProject, terrainPage);
+    const reactFiles = compileReactProjectFiles(terrainProject, page.id);
+
+    expect(html).toContain('data-folio-physics-terrain="0,100;35,60;70,72;100,100"');
+    expect(html).toContain('clip-path: polygon(0% 100%, 35% 60%, 70% 72%, 100% 100%, 100% 100%, 0% 100%)');
+    expect(script).toContain('data-folio-physics-terrain');
+    expect(script).toContain('collider.terrainPoints = terrainPoints');
+    expect(reactFiles.some((file) => file.content.includes('data-folio-physics-terrain="0,100;35,60;70,72;100,100"'))).toBe(true);
+    expect(reactFiles.some((file) => file.content.includes('clipPath: "polygon(0% 100%, 35% 60%, 70% 72%, 100% 100%, 100% 100%, 0% 100%)"'))).toBe(true);
+  });
+
   it('emits the same character physics driver and solid collider marker in React TSX export', () => {
     const { project, page } = createPhysicsProject();
     const files = compileReactProjectFiles(project, page.id);
