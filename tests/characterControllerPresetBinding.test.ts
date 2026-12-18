@@ -78,6 +78,92 @@ describe('Character Controller preset clip integration', () => {
     expect(bundle.clipBindingReport.unboundStateNames).toContain('Jump');
   });
 
+  it('builds one 2D locomotion Blend Space from a complete, unambiguous directional clip set', () => {
+    const base = createInitialProject('Character Locomotion Blend Space');
+    const page = base.pages[0];
+    const locomotionClips = [
+      makeClip('idle-left', 'Idle Left', page.id),
+      makeClip('idle-right', 'Idle Right', page.id),
+      makeClip('walk-left', 'Walk Left', page.id),
+      makeClip('walk-right', 'Walk Right', page.id),
+      makeClip('run-left', 'Run Left', page.id),
+      makeClip('run-right', 'Run Right', page.id),
+    ];
+    const bundle = createCharacterControllerPresetBundle({
+      ...base,
+      animations: locomotionClips,
+    }, page);
+    const locomotion = bundle.stateMachine.states.find((state) => state.name === 'Locomotion · 2D Blend');
+
+    expect(bundle.stateMachine.states.map((state) => state.name)).toEqual([
+      'Locomotion · 2D Blend',
+      'Jump',
+      'Attack',
+    ]);
+    expect(locomotion?.clipId).toBeNull();
+    expect(locomotion?.blend2D?.parameterXId).toBe(
+      bundle.stateMachine.parameters.find((parameter) => parameter.name === 'moveSpeed')?.id,
+    );
+    expect(locomotion?.blend2D?.parameterYId).toBe(
+      bundle.stateMachine.parameters.find((parameter) => parameter.name === 'facing')?.id,
+    );
+    expect(locomotion?.blend2D?.entries.map((entry) => ({
+      clipId: entry.clipId,
+      x: entry.x,
+      y: entry.y,
+    }))).toEqual([
+      { clipId: 'idle-left', x: 0, y: -1 },
+      { clipId: 'idle-right', x: 0, y: 1 },
+      { clipId: 'walk-left', x: 1, y: -1 },
+      { clipId: 'walk-right', x: 1, y: 1 },
+      { clipId: 'run-left', x: 2, y: -1 },
+      { clipId: 'run-right', x: 2, y: 1 },
+    ]);
+    expect(bundle.clipBindingReport.bindings.filter((binding) => binding.stateName.startsWith('Locomotion · ')))
+      .toHaveLength(6);
+    expect(bundle.stateMachine.defaultStateId).toBe(locomotion?.id);
+    expect(validateProject({
+      ...base,
+      animations: locomotionClips,
+      logicGraphs: [bundle.graph],
+      stateMachines: [bundle.stateMachine],
+    }).ok).toBe(true);
+  });
+
+  it('updates the locomotion blend axes for direction, running, and key release', () => {
+    const base = createInitialProject('Character Controller Blend Input');
+    const page = base.pages[0];
+    const bundle = createCharacterControllerPresetBundle(base, page);
+    const runtime = createPrototypeRuntime({
+      ...base,
+      logicGraphs: [bundle.graph],
+      stateMachines: [bundle.stateMachine],
+    }, { pageId: page.id });
+    runtime.mount();
+    const parameter = (name: string) => bundle.stateMachine.parameters.find((item) => item.name === name)!;
+    const lastCommand = (name: string) => {
+      const id = parameter(name).id;
+      return runtime.getSnapshot().stateMachineCommands
+        ?.filter((command) => command.parameterId === id)
+        .at(-1)?.value;
+    };
+
+    runtime.dispatchGlobalEvent('key-down', { key: 'a' });
+    expect(lastCommand('facing')).toBe(-1);
+    expect(lastCommand('moveSpeed')).toBe(1);
+
+    runtime.dispatchGlobalEvent('key-down', { key: 'shift' });
+    expect(lastCommand('isRunning')).toBe(true);
+    expect(lastCommand('moveSpeed')).toBe(2);
+
+    runtime.dispatchGlobalEvent('key-up', { key: 'shift' });
+    expect(lastCommand('isRunning')).toBe(false);
+    expect(lastCommand('moveSpeed')).toBe(1);
+
+    runtime.dispatchGlobalEvent('key-up', { key: 'a' });
+    expect(lastCommand('moveSpeed')).toBe(0);
+  });
+
   it('builds Head and Eye Aim constraints from one uniquely inferred rig and validates the native preset', () => {
     const base = createInitialProject('Character Aim Binding');
     const page = base.pages[0];
