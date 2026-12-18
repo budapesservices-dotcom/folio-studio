@@ -24,6 +24,7 @@ import { applyRigPathSkinningToDocument } from '../../rig/pathSkinningRuntime';
 import type { PathSkinningIssue } from '../../rig/pathSkinningKernel';
 import type { SecondaryMotionSettings, SecondaryMotionState } from '../../rig/secondaryMotion';
 import { evaluateSecondaryMotionForRigs } from './secondaryMotionRuntime';
+import { evaluateFacialAnimationForRigs, type FacialAnimationInputsByRigId } from './facialAnimationRuntime';
 import {
   evaluateDocumentRigsFk,
   type DocumentRigsEvaluationResult,
@@ -184,6 +185,8 @@ export interface EvaluateDocumentWithRigsOptions extends EvaluateClipsOptions {
   readonly secondaryMotionStates?: Readonly<Record<string, SecondaryMotionState>>;
   /** Global and per-rig spring tuning, overridden by each bone's persisted settings. */
   readonly secondaryMotionSettings?: SecondaryMotionSettings;
+  /** Optional expression/blink/gaze/viseme input per rig, evaluated before spring and FK. */
+  readonly facialAnimationInputsByRigId?: FacialAnimationInputsByRigId;
 }
 
 export interface UnifiedMotionRigEvaluationResult {
@@ -241,9 +244,14 @@ export function evaluateDocumentWithRigsAtTime(
         })
       : {};
   const effectiveRigPoses = mergeDocumentRigPoses(clipBonePoses, rigPosesByRigId);
-  const secondaryMotion = evaluateSecondaryMotionForRigs(
+  const facialRigPoses = evaluateFacialAnimationForRigs(
     document.rigs,
     effectiveRigPoses,
+    options.facialAnimationInputsByRigId,
+  );
+  const secondaryMotion = evaluateSecondaryMotionForRigs(
+    document.rigs,
+    facialRigPoses,
     options.secondaryMotionStates,
     options.secondaryMotionDeltaSeconds,
     options.secondaryMotionSettings,
