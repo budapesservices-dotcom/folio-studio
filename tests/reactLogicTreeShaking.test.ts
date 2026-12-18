@@ -356,7 +356,7 @@ function buildFullFeaturedGraphProject() {
     type: 'event.on-click',
     data: { targetNodeId: triggerBtn.id, mode: 'click' },
   });
-  const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move' });
+  const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move', data: { throttleMs: 16 } });
   const regexCond = createLogicNode({
     id: 'n-regex',
     type: 'logic.condition',
@@ -609,6 +609,9 @@ describe('Wave 2 React Node Logic Tree-Shaking', () => {
     expect(tsx).toContain('clearTimeout(id)');
     expect(tsx).toContain('useEffect(() => { logicMountedRef.current = true;');
     expect(tsx).toContain('window.addEventListener("pointermove", onPointerMove, { passive: true });');
+    expect(tsx).toContain('scheduleLogicEvent');
+    expect(tsx).toContain('logicEventSchedulerRef');
+    expect(tsx).toContain('clearLogicEventScheduler');
     expect(tsx).toContain('centeredX: normalizedX * 2 - 1');
     expect(tsx).toContain('mapPointerToLocalCoordinates');
     expect(tsx).toContain('localNormalizedX');
