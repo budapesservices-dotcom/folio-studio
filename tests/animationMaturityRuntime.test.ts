@@ -11,6 +11,7 @@ import {
   stepCharacterControllerRuntime,
   evaluateDocumentWithRigsAtTime,
   evaluateComponentInstanceWithRigsAtTime,
+  evaluateFacialAnimationForRigs,
   createStateMachineRuntimeState,
   type CharacterInputMapping,
 } from '../src/engines/animation';
@@ -610,6 +611,23 @@ describe('Facial expression and speech animation', () => {
     const facial = evaluateFacialAnimation(makeFacialRig(), { visemes: { AA: 1 } });
     expect(facial.channels.jawOpen).toBe(1);
     expect(facial.poses.jaw.rotationDeg).toBe(32);
+  });
+
+  it('adds facial transform channels on top of authored clip poses instead of replacing them', () => {
+    const rig = makeFacialRig();
+    const composed = evaluateFacialAnimationForRigs(
+      [rig],
+      { 'rig-face': { jaw: { rotationDeg: 10, translateX: 2 }, 'left-eye': { translateX: 4 } } },
+      {
+        'rig-face': {
+          expressions: { surprised: 1 },
+          channels: { eyeLookX: 0.5 },
+        },
+      },
+    );
+    expect(composed['rig-face'].jaw.rotationDeg).toBeCloseTo(35.6, 6);
+    expect(composed['rig-face'].jaw.translateX).toBe(2);
+    expect(composed['rig-face']['left-eye'].translateX).toBeCloseTo(5.5, 6);
   });
 
   it('applies facial animation inputs in the Unified Motion Runtime before FK evaluation', () => {
