@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AnimationStateMachine, RigBone, RigDefinition } from '../src/core/document/types';
+import { createBlankProject } from '../src/core/document/factory';
+import type { AnimationStateMachine, FolioDocument, RigBone, RigDefinition } from '../src/core/document/types';
 import {
   DEFAULT_CHARACTER_INPUT_MAPPING,
   applyCharacterControllerOutputToStateMachine,
@@ -7,6 +8,8 @@ import {
   createBrowserCharacterInputDeviceBridge,
   resolveCharacterInput,
   stepCharacterControllerRuntime,
+  evaluateDocumentWithRigsAtTime,
+  evaluateComponentInstanceWithRigsAtTime,
   createStateMachineRuntimeState,
   type CharacterInputMapping,
 } from '../src/engines/animation';
@@ -291,6 +294,68 @@ describe('Elastic secondary motion', () => {
     resultA = stepSecondaryMotion(rig, target, stateA, 0);
     expect(resultA.state.bones.hair.rotation.value).toBeCloseTo(stateB.bones.hair.rotation.value, 8);
     expect(resultA.state.bones.hair.rotation.velocity).toBeCloseTo(stateB.bones.hair.rotation.velocity, 8);
+  });
+
+  it('runs spring state through the Unified Motion Runtime before FK and Path Skinning', () => {
+    const blank = createBlankProject('Secondary Motion Pipeline');
+    const document: FolioDocument = {
+      ...blank.pages[0].document,
+      rigs: [makeSpringRig()],
+    };
+
+    const seeded = evaluateDocumentWithRigsAtTime(
+      document,
+      undefined,
+      0,
+      { 'rig-spring': { hair: { rotationDeg: 0 } } },
+      { secondaryMotionDeltaSeconds: 0 },
+    );
+    expect(seeded.secondaryMotionStates?.['rig-spring'].bones.hair.rotation.initialized).toBe(true);
+
+    const advanced = evaluateDocumentWithRigsAtTime(
+      document,
+      undefined,
+      16.67,
+      { 'rig-spring': { hair: { rotationDeg: 60 } } },
+      {
+        secondaryMotionDeltaSeconds: 1 / 30,
+        secondaryMotionStates: seeded.secondaryMotionStates,
+      },
+    );
+    const hair = advanced.rigs.results[0].bonesById.hair;
+    expect(hair.worldRotationDeg).toBeGreaterThan(0);
+    expect(hair.worldRotationDeg).toBeLessThan(60);
+    expect(advanced.secondaryMotionStates?.['rig-spring'].tick).toBe(4);
+    expect(document.rigs?.[0].bones[1].restPose.rotationDeg).toBe(0);
+  });
+
+  it('keeps spring snapshots isolated for separate Component Instance paths', () => {
+    const blank = createBlankProject('Secondary Motion Component');
+    const component = {
+      id: 'component-spring',
+      name: 'Spring Component',
+      document: { ...blank.pages[0].document, rigs: [makeSpringRig()] },
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+
+    const first = evaluateComponentInstanceWithRigsAtTime(
+      component,
+      'instance-a',
+      0,
+      {},
+      { secondaryMotionDeltaSeconds: 0 },
+    );
+    const second = evaluateComponentInstanceWithRigsAtTime(
+      component,
+      'instance-b',
+      0,
+      {},
+      { secondaryMotionDeltaSeconds: 0 },
+    );
+    expect(Object.keys(first.secondaryMotionStates ?? {})).toContain('instance-a__rig-spring');
+    expect(Object.keys(second.secondaryMotionStates ?? {})).toContain('instance-b__rig-spring');
+    expect(first.secondaryMotionStates).not.toBe(second.secondaryMotionStates);
   });
 
   it('returns a reusable empty state before the first active rig is sampled', () => {
