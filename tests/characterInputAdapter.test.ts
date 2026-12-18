@@ -19,6 +19,10 @@ class FakeEventTarget {
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 
+  dispatchEvent(event: Event): void {
+    for (const listener of this.listeners.get(event.type) ?? []) listener(event);
+  }
+
   listenerCount(type: string): number {
     return this.listeners.get(type)?.size ?? 0;
   }
@@ -33,7 +37,7 @@ function keyboardEvent(type: string, code: string, target?: object): Event {
 describe('browser character input adapter', () => {
   it('captures keyboard codes and connected multi-gamepad snapshots and cleans up listeners', () => {
     const windowTarget = new FakeEventTarget();
-    const documentTarget = Object.assign(new FakeEventTarget(), { visibilityState: 'visible' });
+    const documentTarget = Object.assign(new FakeEventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
     const gamepad = {
       index: 2,
       connected: true,
@@ -83,7 +87,7 @@ describe('browser character input adapter', () => {
       eventTarget: windowTarget,
       getGamepads: () => [],
     });
-    windowTarget.dispatch('keydown', keyboardEvent('keydown', 'KeyA', { tagName: 'INPUT' }) as unknown as Record<string, unknown>);
+    windowTarget.dispatchEvent(keyboardEvent('keydown', 'KeyA', { tagName: 'INPUT' }));
     expect(adapter.readFrame().keyboardCodes.size).toBe(0);
     adapter.dispose();
   });
