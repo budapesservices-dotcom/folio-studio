@@ -1,5 +1,5 @@
 export type CharacterInputAction =
-  | 'moveX' | 'moveY' | 'jump' | 'attack' | 'dash' | 'crouch' | 'interact';
+  | 'moveX' | 'moveY' | 'jump' | 'attack' | 'dash' | 'run' | 'crouch' | 'interact';
 
 export interface CharacterKeyboardBinding {
   readonly key: string;
@@ -31,13 +31,14 @@ export interface CharacterInputFrame {
   readonly jump: boolean;
   readonly attack: boolean;
   readonly dash: boolean;
+  readonly run: boolean;
   readonly crouch: boolean;
   readonly interact: boolean;
   readonly connectedGamepadCount: number;
 }
 
 const ACTIONS: readonly CharacterInputAction[] = [
-  'moveX', 'moveY', 'jump', 'attack', 'dash', 'crouch', 'interact',
+  'moveX', 'moveY', 'jump', 'attack', 'dash', 'run', 'crouch', 'interact',
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -89,7 +90,8 @@ export function createDefaultCharacterInputMap(): CharacterInputMap {
       moveY: [{ key: 'w', value: -1 }, { key: 'arrowup', value: -1 }, { key: 's', value: 1 }, { key: 'arrowdown', value: 1 }],
       jump: [{ key: ' ' }],
       attack: [{ key: 'f' }, { key: 'j' }],
-      dash: [{ key: 'e' }, { key: 'shift' }],
+      dash: [{ key: 'e' }],
+      run: [{ key: 'shift' }],
       crouch: [{ key: 'c' }, { key: 's' }, { key: 'arrowdown' }],
       interact: [{ key: 'enter' }],
     },
@@ -99,6 +101,7 @@ export function createDefaultCharacterInputMap(): CharacterInputMap {
       jump: [{ kind: 'button', index: 0 }],
       attack: [{ kind: 'button', index: 2 }],
       dash: [{ kind: 'button', index: 1 }],
+      run: [{ kind: 'button', index: 6 }],
       crouch: [{ kind: 'button', index: 3 }],
       interact: [{ kind: 'button', index: 4 }],
     },
@@ -168,7 +171,7 @@ export function resolveCharacterInputFrame(
   let moveX = 0;
   let moveY = 0;
   const buttons: Record<Exclude<CharacterInputAction, 'moveX' | 'moveY'>, boolean> = {
-    jump: false, attack: false, dash: false, crouch: false, interact: false,
+    jump: false, attack: false, dash: false, run: false, crouch: false, interact: false,
   };
 
   for (const gamepad of connected) {
@@ -182,7 +185,7 @@ export function resolveCharacterInputFrame(
       const value = readAxis(gamepad, binding);
       if (Math.abs(value) > Math.abs(moveY)) moveY = value;
     }
-    for (const action of ['jump', 'attack', 'dash', 'crouch', 'interact'] as const) {
+    for (const action of ['jump', 'attack', 'dash', 'run', 'crouch', 'interact'] as const) {
       for (const binding of map.gamepad[action] ?? []) {
         if (binding.kind === 'button' && readButton(gamepad, binding)) buttons[action] = true;
       }
@@ -201,7 +204,7 @@ export function resolveCharacterInputFrame(
   if (keyboardX !== 0) moveX = keyboardX;
   if (keyboardY !== 0) moveY = keyboardY;
 
-  for (const action of ['jump', 'attack', 'dash', 'crouch', 'interact'] as const) {
+  for (const action of ['jump', 'attack', 'dash', 'run', 'crouch', 'interact'] as const) {
     if ((map.keyboard[action] ?? []).some((binding) => keys.has(normalizeKey(binding.key)))) {
       buttons[action] = true;
     }
@@ -243,4 +246,64 @@ export function readConnectedGamepads(
     });
   }
   return result;
+}
+
+export interface CharacterStateMachineInputUpdate {
+  readonly parameters: Readonly<Record<string, boolean | number>>;
+  readonly triggers: readonly string[];
+}
+
+export interface CharacterPhysicsParameterState {
+  readonly grounded?: boolean;
+  readonly velocityY?: number;
+}
+
+/**
+ * Bridges the normalized multi-device input frame into a FOLIO State Machine.
+ * Parameter mapping is semantic by authored parameter name; unknown parameters
+ * are left untouched, and trigger IDs are emitted only for matching action names.
+ */
+export function mapCharacterInputFrameToStateMachineInputs(
+  machine: AnimationStateMachine,
+  frame: CharacterInputFrame,
+  physics: CharacterPhysicsParameterState = {},
+): CharacterStateMachineInputUpdate {
+  const parameters: Record<string, boolean | number> = {};
+  const triggers: string[] = [];
+  const magnitude = Math.min(1, Math.hypot(frame.moveX, frame.moveY));
+  const speed = magnitude * (frame.run ? 2 : 1);
+  const actionByName: Readonly<Record<string, boolean>> = {
+    jump: frame.jump,
+    attack: frame.attack,
+    dash: frame.dash,
+    run: frame.run,
+    crouch: frame.crouch,
+    interact: frame.interact,
+  };
+
+  for (const parameter of machine.parameters) {
+    const name = parameter.name.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (parameter.type === 'trigger') {
+      if (actionByName[name] === true) triggers.push(parameter.id);
+      continue;
+    }
+
+    if (parameter.type === 'number') {
+      if (name === 'movespeed' || name === 'speed' || name === 'velocity') parameters[parameter.id] = speed;
+      else if (name === 'facing' && Math.abs(frame.moveX) > 1e-6) parameters[parameter.id] = frame.moveX < 0 ? -1 : 1;
+      else if (name === 'movex' || name === 'horizontal' || name === 'directionx') parameters[parameter.id] = frame.moveX;
+      else if (name === 'movey' || name === 'vertical' || name === 'directiony') parameters[parameter.id] = frame.moveY;
+      else if (name === 'velocityy' && physics.velocityY !== undefined) parameters[parameter.id] = finite(physics.velocityY);
+      continue;
+    }
+
+    if (name === 'ismoving' || name === 'moving') parameters[parameter.id] = magnitude > 1e-3;
+    else if (name === 'isrunning' || name === 'running') parameters[parameter.id] = frame.run && magnitude > 1e-3;
+    else if (name === 'iscrouching' || name === 'crouching') parameters[parameter.id] = frame.crouch;
+    else if (name === 'isgrounded' || name === 'grounded') {
+      if (physics.grounded !== undefined) parameters[parameter.id] = physics.grounded;
+    } else if (name in actionByName) parameters[parameter.id] = actionByName[name];
+  }
+
+  return { parameters, triggers };
 }
