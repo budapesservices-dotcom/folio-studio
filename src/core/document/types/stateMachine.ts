@@ -5,6 +5,39 @@ export const STATE_MACHINE_ANY_STATE_ID = '__any__' as const;
 export const STATE_MACHINE_EXIT_STATE_ID = '__exit__' as const;
 export const STATE_MACHINE_SCHEMA_VERSION = 1 as const;
 
+export type StateMachineInputAction =
+  | 'moveX'
+  | 'moveY'
+  | 'lookX'
+  | 'lookY'
+  | 'jump'
+  | 'run'
+  | 'crouch'
+  | 'dash'
+  | 'attack'
+  | 'interact';
+
+export type StateMachineInputBinding =
+  | { readonly device: 'keyboard'; readonly code: string; readonly value?: -1 | 1 }
+  | { readonly device: 'gamepad-button'; readonly button: number; readonly gamepadIndex?: number }
+  | {
+      readonly device: 'gamepad-axis';
+      readonly axis: number;
+      readonly gamepadIndex?: number;
+      readonly deadzone?: number;
+      readonly invert?: boolean;
+      readonly direction?: -1 | 1;
+    };
+
+export interface StateMachineInputConfig {
+  /** Enables browser keyboard/gamepad polling during live State Machine playback. */
+  readonly enabled: boolean;
+  /** Multiple bindings may feed one action; the strongest absolute input wins. */
+  readonly bindings: Partial<Record<StateMachineInputAction, readonly StateMachineInputBinding[]>>;
+  /** Maps normalized actions to stable Boolean/Number/Trigger parameter IDs. */
+  readonly parameterMap: Partial<Record<StateMachineInputAction, string>>;
+}
+
 export type StateMachineParameterType = 'boolean' | 'number' | 'trigger';
 
 export interface StateMachineBooleanParameter {
@@ -235,6 +268,8 @@ export interface AnimationStateMachine {
   exitBehavior?: StateExitBehavior;
   /** Optional independently composable Animation Layer settings. */
   layer?: StateMachineLayerConfig;
+  /** Optional persisted keyboard/gamepad bindings for interactive playback. */
+  input?: StateMachineInputConfig;
   /** Procedural constraints run after pose blending in deterministic IK → Follow → Aim order. */
   ikConstraints?: StateMachineIkConstraint[];
   aimConstraints?: StateMachineAimConstraint[];
