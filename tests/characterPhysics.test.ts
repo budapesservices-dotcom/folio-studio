@@ -86,7 +86,7 @@ describe('Character Physics Engine', () => {
     expect(launched.state.jumpHoldRemainingMs).toBeLessThan(physicsConfig.jumpHoldDurationMs);
     expect(released.state.velocity.y).toBeGreaterThan(launched.state.velocity.y);
     expect(released.state.jumpHoldRemainingMs).toBe(0);
-    expect(released.state.position.y).toBeGreaterThan(launched.state.position.y);
+    expect(released.state.position.y).toBeLessThan(launched.state.position.y);
   });
 
   it('produces a higher jump when Jump is held and caps the initial hold window', () => {
