@@ -482,6 +482,13 @@ export function compilePageHtmlCss(
         : { nodeId: node.id, nodeName: node.name, pageId: page.id, category: 'mapped' },
       cssMappings,
     );
+    if (node.physicsColliderSlope) {
+      pushCssRule(cssLines, selector, [
+        node.physicsColliderSlope === 'rising-right'
+          ? 'clip-path: polygon(0 100%, 100% 0, 100% 100%);'
+          : 'clip-path: polygon(0 0, 100% 100%, 0 100%);',
+      ]);
+    }
 
     const surface3dOverlayRule = buildSurface3DSpecularOverlayRule(selector, node.surface3d, node.type);
     if (surface3dOverlayRule) {
