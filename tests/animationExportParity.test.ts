@@ -10,7 +10,7 @@ import {
   buildSvgBonePathSmilByNode,
   buildSvgPathMorphSmil,
 } from '../src/engines/animation/svgExport';
-import { recordRigPoseSnapshotInClip } from '../src/engines/animation';
+import { bakeSecondaryMotionIntoClip, recordRigPoseSnapshotInClip } from '../src/engines/animation';
 import { createPathSkinningBenchmarkScene } from '../scripts/pathSkinningBenchmark';
 import {
   buildLivePreviewMorphScript,
@@ -42,6 +42,7 @@ import type {
   GroupNode,
   PathNode,
   RectNode,
+  RigDefinition,
 } from '../src/core/document/types';
 
 function makeRect(overrides: Partial<RectNode> & { id: string; x: number; y: number; width: number; height: number }): RectNode {
@@ -906,6 +907,64 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
     const evalNode = evalDoc.nodes.find((n) => n.id === morphNode.id)!;
     expect(evalNode.type).toBe('path');
     expect(evalNode.x).toBeGreaterThan(200);
+  });
+
+
+  it('automatically bakes spring-enabled bone tracks before SVG export and matches explicit bake output', () => {
+    const scene = createPathSkinningBenchmarkScene(1, 16, 'SVG Secondary Motion Bake');
+    const baseRig = scene.document.rigs?.[0];
+    const targetPath = scene.document.nodes.find((node) => node.type === 'path');
+    if (!baseRig || !targetPath || targetPath.type !== 'path') {
+      throw new Error('Secondary motion SVG fixture did not produce its bound PathNode.');
+    }
+
+    const springRig: RigDefinition = {
+      ...baseRig,
+      bones: baseRig.bones.map((bone) => bone.id === scene.childBoneId
+        ? {
+            ...bone,
+            capabilities: { ...bone.capabilities, elasticSpring: true },
+            spring: { stiffness: 160, damping: 20, mass: 1, maxOffset: 45 },
+          }
+        : bone),
+    };
+    const springDocument = { ...scene.document, rigs: [springRig] };
+
+    let clip = createAnimationClip({
+      id: 'svg-secondary-motion-clip',
+      name: 'SVG Secondary Motion',
+      pageId: 'svg-secondary-motion-page',
+      durationMs: 1000,
+      loop: true,
+      autoplay: true,
+    });
+    clip = recordRigPoseSnapshotInClip(clip, springRig, 0, {
+      [springRig.id]: {
+        [scene.rootBoneId]: { rotationDeg: 0 },
+        [scene.childBoneId]: { rotationDeg: 0 },
+      },
+    });
+    clip = recordRigPoseSnapshotInClip(clip, springRig, 1000, {
+      [springRig.id]: {
+        [scene.rootBoneId]: { rotationDeg: 18 },
+        [scene.childBoneId]: { rotationDeg: 70, stretch: 1.08 },
+      },
+    }, { easing: 'linear' });
+
+    const automaticSvg = serializeDocumentToSvgString(springDocument, [], {
+      embedAnimations: true,
+      activeClip: clip,
+    });
+    const explicitlyBaked = bakeSecondaryMotionIntoClip(clip, [springRig]).clip;
+    const expectedSvg = serializeDocumentToSvgString(springDocument, [], {
+      embedAnimations: true,
+      activeClip: explicitlyBaked,
+    });
+
+    expect(automaticSvg).toContain('<animate attributeName="d"');
+    expect(automaticSvg).toContain('repeatCount="indefinite"');
+    expect(automaticSvg).toBe(expectedSvg);
+    expect(clip.boneTracks?.find((track) => track.boneId === scene.childBoneId)?.keyframes).toHaveLength(2);
   });
 
   it('SVG export bakes a Page Bone Rig Path Skinning clip into native SMIL geometry', () => {
