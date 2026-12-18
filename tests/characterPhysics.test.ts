@@ -361,6 +361,35 @@ describe('Character Physics Engine', () => {
     expect(state.groundedColliderId).toBe(lowerFloor.id);
   });
 
+  it('lets low-traction ice slide downhill while a default surface holds position', () => {
+    const ramp: CharacterPhysicsCollider = {
+      id: 'material-test-ramp',
+      x: 0,
+      y: 100,
+      width: 200,
+      height: 100,
+      slopeDirection: 'rising-right',
+    };
+    const iceRamp = { ...ramp, id: 'ice-ramp', surfaceMaterial: 'ice' as const };
+    const start = {
+      ...createCharacterPhysicsState({ x: 100, y: 150 }),
+      grounded: true,
+      groundedColliderId: ramp.id,
+    };
+    let defaultState: CharacterPhysicsState = start;
+    let iceState: CharacterPhysicsState = { ...start, groundedColliderId: iceRamp.id };
+    for (let frame = 0; frame < 30; frame += 1) {
+      defaultState = stepCharacterPhysics(defaultState, {}, [ramp], config(), 16.67).state;
+      iceState = stepCharacterPhysics(iceState, {}, [iceRamp], config(), 16.67).state;
+    }
+
+    expect(defaultState.position.x).toBeCloseTo(100, 2);
+    expect(iceState.position.x).toBeLessThan(defaultState.position.x - 8);
+    expect(iceState.grounded).toBe(true);
+    expect(iceState.groundedColliderId).toBe(iceRamp.id);
+    expect(iceState.position.y).toBeGreaterThan(defaultState.position.y);
+  });
+
   it('uses low traction on ice and reduces the target speed on mud', () => {
     const brakingConfig = config({ groundDeceleration: 1200 });
     const iceFloor: CharacterPhysicsCollider = { ...floor, id: 'ice-floor', surfaceMaterial: 'ice' };
