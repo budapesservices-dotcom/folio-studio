@@ -18,6 +18,19 @@ export interface DocumentPathSkinningResult {
 }
 
 const scratchByPreparedSkin = new WeakMap<PreparedPathSkinning, PathSkinningScratchBuffer>();
+const sourceNodeIndexCache = new WeakMap<readonly DesignNode[], ReadonlyMap<string, DesignNode>>();
+
+function getSourceNodeIndex(nodes: readonly DesignNode[]): ReadonlyMap<string, DesignNode> {
+  const cached = sourceNodeIndexCache.get(nodes);
+  if (cached) return cached;
+
+  const index = new Map<string, DesignNode>();
+  for (let i = 0; i < nodes.length; i += 1) {
+    index.set(nodes[i].id, nodes[i]);
+  }
+  sourceNodeIndexCache.set(nodes, index);
+  return index;
+}
 
 function createIssue(
   rig: RigDefinition,
@@ -61,12 +74,12 @@ export function applyRigPathSkinningToDocument(
     rigResultsById.set(rigResults[i].rigId, rigResults[i]);
   }
 
-  const sourceNodesById = new Map<string, DesignNode>();
+  // The canonical source node array is immutable throughout animation playback.
+  // Reuse its ID index across frames instead of paying for a full Map allocation
+  // on every transient evaluated-document pass.
+  const sourceNodesById = getSourceNodeIndex(sourceDocument.nodes);
   const evaluatedNodesById = new Map<string, DesignNode>();
   const evaluatedIndexById = new Map<string, number>();
-  for (let i = 0; i < sourceDocument.nodes.length; i += 1) {
-    sourceNodesById.set(sourceDocument.nodes[i].id, sourceDocument.nodes[i]);
-  }
   for (let i = 0; i < evaluatedDocument.nodes.length; i += 1) {
     const node = evaluatedDocument.nodes[i];
     evaluatedNodesById.set(node.id, node);
