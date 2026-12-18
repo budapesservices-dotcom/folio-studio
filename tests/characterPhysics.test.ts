@@ -10,6 +10,7 @@ import { evaluateDocumentRigsFk } from '../src/engines/rig';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import { isDesignNode } from '../src/core/document/validation/nodesAndDocument';
 import { isValidCharacterPhysicsConfig } from '../src/core/document/validation/stateMachineCharacterPhysics';
+import { createCharacterControllerPresetBundle } from '../src/app/workspace/nodeLogic/characterControllerPreset';
 import { isDesignNodeData } from '../src/core/commands/validation/nodeSchema';
 import type { RigDefinition } from '../src/core/document/types';
 
@@ -178,6 +179,19 @@ describe('Character Physics Engine', () => {
     const jumped = stepCharacterPhysics(walkedOff.state, { jumpPressed: true }, [platform], fast, 16.67);
     expect(jumped.state.velocity.y).toBeLessThan(0);
     expect(jumped.state.grounded).toBe(false);
+  });
+
+  it('persists default Character Physics and variable-jump tuning in new controller presets', () => {
+    const project = createInitialProject('Variable Jump Controller Preset');
+    const page = project.pages[0];
+    const preset = createCharacterControllerPresetBundle(project, page);
+    const physics = preset.stateMachine.characterPhysics;
+
+    expect(physics?.enabled).toBe(true);
+    expect(physics?.jumpHoldDurationMs).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpHoldDurationMs);
+    expect(physics?.jumpHoldGravityMultiplier).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpHoldGravityMultiplier);
+    expect(physics?.jumpReleaseVelocityMultiplier).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpReleaseVelocityMultiplier);
+    expect(physics?.keyBindings?.jump).toBe('space,w,arrowup');
   });
 
   it('validates persisted variable-jump tuning values and backward-compatible omissions', () => {
