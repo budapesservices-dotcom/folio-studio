@@ -302,6 +302,41 @@ export function createCharacterPhysicsKernel() {
     }
     return bestSupport;
   }
+  function findStepUpSupport(position, dx, body, colliders, maxStepHeight) {
+    if (Math.abs(dx) <= EPSILON || maxStepHeight <= EPSILON) return undefined;
+    const halfWidth = body.width / 2;
+    const currentLeft = position.x - halfWidth;
+    const currentRight = position.x + halfWidth;
+    const nextX = position.x + dx;
+    const nextLeft = nextX - halfWidth;
+    const nextRight = nextX + halfWidth;
+    let bestSupport;
+    let bestRise = Infinity;
+    for (const collider of colliders) {
+      if (!collider || collider.oneWay === true || isTerrainSurfaceCollider(collider)) continue;
+      const crossesSide = dx > 0
+        ? currentRight <= collider.x + EPSILON && nextRight > collider.x + EPSILON
+        : currentLeft >= collider.x + collider.width - EPSILON && nextLeft < collider.x + collider.width - EPSILON;
+      if (!crossesSide || !horizontalOverlap(nextX, body.width, collider)) continue;
+      const rise = position.y - collider.y;
+      if (rise <= EPSILON || rise > maxStepHeight + EPSILON) continue;
+      const blocked = colliders.some((other) =>
+        other && other.id !== collider.id && other.oneWay !== true &&
+        horizontalOverlap(nextX, body.width, other) &&
+        verticalOverlap(collider.y, body.height, other),
+      );
+      if (blocked) continue;
+      if (rise < bestRise) {
+        bestRise = rise;
+        bestSupport = {
+          ...collider,
+          surfaceY: collider.y,
+          normal: { x: 0, y: -1 },
+        };
+      }
+    }
+    return bestSupport;
+  }
 
   /**
    * @param {{x:number,y:number}} spawn
@@ -470,10 +505,22 @@ export function createCharacterPhysicsKernel() {
 
       const horizontalDelta = velocity.x * dt;
       const horizontal = resolveHorizontal(position, horizontalDelta, config.body, collidersForStep, contacts);
-      position = horizontal.position;
-      if (horizontal.hit) velocity = { ...velocity, x: 0 };
+      const steppedUp = horizontal.hit && wasGrounded && !jumpedThisStep
+        ? findStepUpSupport(position, horizontalDelta, config.body, collidersForStep, config.maxStepHeight)
+        : undefined;
+      if (steppedUp) {
+        position = { x: position.x + horizontalDelta, y: steppedUp.surfaceY };
+        grounded = true;
+        groundedColliderId = steppedUp.id;
+        velocity = { ...velocity, y: 0 };
+        contacts.delete(steppedUp.id + ':wall');
+        addContact(contacts, steppedUp.id, 'ground', steppedUp.normal);
+      } else {
+        position = horizontal.position;
+        if (horizontal.hit) velocity = { ...velocity, x: 0 };
+      }
 
-      const followedTerrain = wasGrounded && !jumpedThisStep
+      const followedTerrain = !steppedUp && wasGrounded && !jumpedThisStep
         ? findTerrainGroundSupport(position, config.body, collidersForStep, Math.abs(horizontalDelta) * 2.5 + 3)
         : undefined;
       if (followedTerrain) {
@@ -484,7 +531,18 @@ export function createCharacterPhysicsKernel() {
         addContact(contacts, followedTerrain.id, 'ground', followedTerrain.normal);
       }
 
-      if (!followedTerrain) {
+      const followedStepDown = !steppedUp && !followedTerrain && wasGrounded && !jumpedThisStep
+        ? findGroundSupport(position, config.body, collidersForStep, config.stepDownDistance)
+        : undefined;
+      if (followedStepDown && followedStepDown.surfaceY >= position.y - EPSILON) {
+        position = { ...position, y: followedStepDown.surfaceY };
+        grounded = true;
+        groundedColliderId = followedStepDown.id;
+        velocity = { ...velocity, y: 0 };
+        addContact(contacts, followedStepDown.id, 'ground', followedStepDown.normal);
+      }
+
+      if (!steppedUp && !followedTerrain && !(followedStepDown && followedStepDown.surfaceY >= position.y - EPSILON)) {
         const vertical = resolveVertical(position, velocity.y * dt, config.body, collidersForStep, contacts);
         position = vertical.position;
         if (vertical.grounded) {
