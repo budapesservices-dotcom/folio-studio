@@ -36,6 +36,8 @@ export function createCharacterPhysicsKernel() {
       jumpHoldDurationMs: clamp(finite(config && config.jumpHoldDurationMs, 180), 0, 1_000),
       jumpHoldGravityMultiplier: clamp(finite(config && config.jumpHoldGravityMultiplier, 0.35), 0, 1),
       jumpReleaseVelocityMultiplier: clamp(finite(config && config.jumpReleaseVelocityMultiplier, 0.45), 0, 1),
+      maxStepHeight: clamp(finite(config && config.maxStepHeight, 18), 0, 200),
+      stepDownDistance: clamp(finite(config && config.stepDownDistance, 24), 0, 200),
       coyoteTimeMs: clamp(finite(config && config.coyoteTimeMs, 90), 0, 2_000),
       jumpBufferMs: clamp(finite(config && config.jumpBufferMs, 120), 0, 2_000),
       fixedStepMs: clamp(finite(config && config.fixedStepMs, 1000 / 120), 1, 50),
@@ -56,6 +58,25 @@ export function createCharacterPhysicsKernel() {
         Math.abs(collider.y) <= MAX_COORDINATE &&
         collider.width <= MAX_COORDINATE && collider.height <= MAX_COORDINATE,
       )
+      .map((collider) => {
+        const points = Array.isArray(collider.terrainPoints) ? collider.terrainPoints : null;
+        if (!points || points.length < 2 || points.length > 16) return collider;
+        let previousX = -1;
+        const valid = points.every((point) => {
+          if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y) ||
+            point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1 || point.x <= previousX) return false;
+          previousX = point.x;
+          return true;
+        });
+        if (!valid || points[0].x !== 0 || points[points.length - 1].x !== 1) {
+          const { terrainPoints, ...flatCollider } = collider;
+          return flatCollider;
+        }
+        return {
+          ...collider,
+          terrainPoints: points.map((point) => ({ x: point.x, y: point.y })),
+        };
+      })
       .slice()
       .sort((a, b) => a.id.localeCompare(b.id));
   }
@@ -76,23 +97,56 @@ export function createCharacterPhysicsKernel() {
   function isSlopeCollider(collider) {
     return collider && (collider.slopeDirection === 'rising-right' || collider.slopeDirection === 'rising-left');
   }
-  function getSlopeSurfaceY(collider, centerX) {
-    const progress = clamp((centerX - collider.x) / collider.width, 0, 1);
-    const rise = collider.slopeDirection === 'rising-right' ? 1 - progress : progress;
-    return collider.y + collider.height * rise;
+  function isTerrainSurfaceCollider(collider) {
+    return isSlopeCollider(collider) || (collider && Array.isArray(collider.terrainPoints) && collider.terrainPoints.length >= 2);
   }
-  function getSlopeNormal(collider) {
-    const gradient = (collider.height / collider.width) * (collider.slopeDirection === 'rising-right' ? -1 : 1);
+  function getTerrainSegment(collider, centerX) {
+    const progress = clamp((centerX - collider.x) / collider.width, 0, 1);
+    const points = Array.isArray(collider.terrainPoints) && collider.terrainPoints.length >= 2
+      ? collider.terrainPoints
+      : collider.slopeDirection === 'rising-right'
+        ? [{ x: 0, y: 1 }, { x: 1, y: 0 }]
+        : collider.slopeDirection === 'rising-left'
+          ? [{ x: 0, y: 0 }, { x: 1, y: 1 }]
+          : null;
+    if (!points) return null;
+    for (let index = 0; index < points.length - 1; index += 1) {
+      if (progress <= points[index + 1].x + EPSILON) {
+        return { left: points[index], right: points[index + 1] };
+      }
+    }
+    return { left: points[points.length - 2], right: points[points.length - 1] };
+  }
+  function getTerrainSurfaceY(collider, centerX) {
+    const segment = getTerrainSegment(collider, centerX);
+    if (!segment) return collider.y;
+    const span = Math.max(EPSILON, segment.right.x - segment.left.x);
+    const alpha = clamp((centerX - collider.x) / collider.width - segment.left.x, 0, span) / span;
+    const normalizedY = segment.left.y + (segment.right.y - segment.left.y) * alpha;
+    return collider.y + collider.height * normalizedY;
+  }
+  function getTerrainNormal(collider, centerX) {
+    const segment = getTerrainSegment(collider, centerX);
+    if (!segment) return { x: 0, y: -1 };
+    const deltaX = Math.max(EPSILON, segment.right.x - segment.left.x) * collider.width;
+    const deltaY = (segment.right.y - segment.left.y) * collider.height;
+    const gradient = deltaY / deltaX;
     const length = Math.hypot(gradient, 1);
     return { x: gradient / length, y: -1 / length };
   }
+  function getColliderSurfaceY(collider, centerX) {
+    return isTerrainSurfaceCollider(collider) ? getTerrainSurfaceY(collider, centerX) : collider.y;
+  }
+  function getColliderSurfaceNormal(collider, centerX) {
+    return isTerrainSurfaceCollider(collider) ? getTerrainNormal(collider, centerX) : { x: 0, y: -1 };
+  }
   function buildGroundSupport(collider, position, body) {
     if (!collider || !horizontalOverlap(position.x, body.width, collider)) return undefined;
-    if (isSlopeCollider(collider) && (position.x < collider.x - EPSILON || position.x > collider.x + collider.width + EPSILON)) return undefined;
+    if (isTerrainSurfaceCollider(collider) && (position.x < collider.x - EPSILON || position.x > collider.x + collider.width + EPSILON)) return undefined;
     return {
       ...collider,
-      surfaceY: isSlopeCollider(collider) ? getSlopeSurfaceY(collider, position.x) : collider.y,
-      normal: isSlopeCollider(collider) ? getSlopeNormal(collider) : { x: 0, y: -1 },
+      surfaceY: getColliderSurfaceY(collider, position.x),
+      normal: getColliderSurfaceNormal(collider, position.x),
     };
   }
   function resolveHorizontal(position, dx, body, colliders, contacts) {
