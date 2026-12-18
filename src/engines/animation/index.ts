@@ -356,3 +356,10 @@ export {
   createBrowserCharacterInputDeviceBridge,
   type CharacterInputDeviceBridge,
 } from './characterInputBrowser';
+
+export {
+  createBrowserCharacterControllerRuntime,
+  type BrowserCharacterControllerOptions,
+  type BrowserCharacterControllerRuntime,
+  type BrowserCharacterControllerSnapshot,
+} from './characterControllerBrowserRuntime';
