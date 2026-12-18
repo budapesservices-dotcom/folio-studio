@@ -63,7 +63,7 @@ export interface NodeBase {
   parentId?: string | null;
   /** Whether this source layer is currently placed on the Canvas. Missing means true for older projects. */
   onCanvas?: boolean;
-  /** Participates as a static axis-aligned solid collider in Character Physics runtime/export. */
+  /** Participates as an axis-aligned solid collider in Character Physics runtime/export. */
   physicsCollider?: boolean;
   /** Allows landing from above while letting characters pass through from below and sides. */
   physicsColliderOneWay?: boolean;
