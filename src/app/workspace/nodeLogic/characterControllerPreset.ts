@@ -37,7 +37,7 @@ export interface CharacterControllerAimBindingReport {
   readonly status: 'bound' | 'no-compatible-rig' | 'ambiguous-rig';
   readonly rigId: string | null;
   readonly bindings: readonly {
-    readonly role: 'head' | 'leftEye' | 'rightEye' | 'neck';
+    readonly role: 'spine' | 'neck' | 'head' | 'leftEye' | 'rightEye';
     readonly boneId: string;
     readonly boneName: string;
     readonly weight: number;
@@ -55,7 +55,7 @@ function buildCharacterControllerAimPlan(rigs: readonly RigDefinition[]): Charac
   const candidates = rigs.map((rig) => {
     const inference = inferCharacterRigRoles(rig);
     const matches = new Map(inference.matches.map((match) => [match.role, match]));
-    const aimable = (role: 'head' | 'leftEye' | 'rightEye' | 'neck') => {
+    const aimable = (role: 'spine' | 'neck' | 'head' | 'leftEye' | 'rightEye') => {
       const match = matches.get(role);
       const bone = match ? rig.bones.find((entry) => entry.id === match.boneId) : undefined;
       return bone && (bone.joint.type === 'hinge' || bone.joint.type === 'free')
@@ -63,19 +63,21 @@ function buildCharacterControllerAimPlan(rigs: readonly RigDefinition[]): Charac
         : null;
     };
 
+    const spine = aimable('spine');
+    const neck = aimable('neck');
     const head = aimable('head');
     const eyes = [aimable('leftEye'), aimable('rightEye')].filter(
       (entry): entry is NonNullable<typeof entry> => entry !== null,
     );
     const targets: Array<CharacterControllerAimBindingReport['bindings'][number]> = [];
+    // Low-weight torso and neck response keeps the rig's gaze from feeling detached
+    // from its body, while preserving stronger independent head and eye tracking.
+    if (spine) targets.push({ ...spine, weight: 0.08 });
+    if (neck) targets.push({ ...neck, weight: 0.18 });
     if (head) targets.push({ ...head, weight: 0.35 });
     for (const eye of eyes) targets.push({ ...eye, weight: 0.9 });
-    if (targets.length === 0) {
-      const neck = aimable('neck');
-      if (neck) targets.push({ ...neck, weight: 0.25 });
-    }
 
-    const score = (head ? 100 : 0) + eyes.length * 20 + (targets.some((entry) => entry.role === 'neck') ? 40 : 0);
+    const score = (head ? 100 : 0) + eyes.length * 20 + (neck ? 40 : 0) + (spine ? 10 : 0);
     return { rig, targets, score };
   }).filter((candidate) => candidate.targets.length > 0)
     .sort((a, b) => b.score - a.score || a.rig.id.localeCompare(b.rig.id));
@@ -347,7 +349,7 @@ export function createCharacterControllerPresetBundle(
   const aimConstraints: StateMachineAimConstraint[] = aimPlan.rig && aimPlan.targets.length > 0
     ? aimPlan.targets.map((target) => ({
         id: createLogicId('aim'),
-        name: `Character ${target.role === 'leftEye' ? 'Left Eye' : target.role === 'rightEye' ? 'Right Eye' : target.role === 'head' ? 'Head' : 'Neck'} Aim`,
+        name: `Character ${target.role === 'leftEye' ? 'Left Eye' : target.role === 'rightEye' ? 'Right Eye' : target.role === 'head' ? 'Head' : target.role === 'neck' ? 'Neck' : 'Spine'} Aim`,
         rigId: aimPlan.rig!.id,
         boneId: target.boneId,
         targetXParameterId: parameterId('aimTargetX'),
