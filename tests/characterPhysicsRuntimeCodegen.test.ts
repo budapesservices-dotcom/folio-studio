@@ -356,7 +356,7 @@ describe('Character Physics runtime code generation', () => {
     expect(html).toContain('clip-path: polygon(0 100%, 100% 0, 100% 100%)');
     expect(script).toContain('data-folio-physics-slope');
     expect(script).toContain('collider.slopeDirection = slopeDirection');
-    expect(script).toContain('function getSlopeSurfaceY(collider, centerX)');
+    expect(script).toContain('function getTerrainSurfaceY(collider, centerX)');
     expect(reactFiles.some((file) => file.content.includes('data-folio-physics-slope="rising-right"'))).toBe(true);
     expect(reactFiles.some((file) => file.content.includes('clipPath: "polygon(0 100%, 100% 0, 100% 100%)"'))).toBe(true);
   });
