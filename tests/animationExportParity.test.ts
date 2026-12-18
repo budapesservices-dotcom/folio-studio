@@ -956,10 +956,21 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
       activeClip: clip,
     });
     const explicitlyBaked = bakeSecondaryMotionIntoClip(clip, [springRig]).clip;
-    const expectedSvg = serializeDocumentToSvgString(springDocument, [], {
-      embedAnimations: true,
-      activeClip: explicitlyBaked,
-    });
+    const bakedOnlyRig: RigDefinition = {
+      ...springRig,
+      bones: springRig.bones.map((bone) => ({
+        ...bone,
+        capabilities: { ...bone.capabilities, elasticSpring: false },
+      })),
+    };
+    const expectedSvg = serializeDocumentToSvgString(
+      { ...springDocument, rigs: [bakedOnlyRig] },
+      [],
+      {
+        embedAnimations: true,
+        activeClip: explicitlyBaked,
+      },
+    );
 
     expect(automaticSvg).toContain('<animate attributeName="d"');
     expect(automaticSvg).toContain('repeatCount="indefinite"');
