@@ -41,6 +41,8 @@ import { easingToCubicBezier } from './easing';
 import { compileMorphTrack, type CompiledMorphTrack } from './codegen';
 import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
+import { createCharacterPhysicsKernel } from '../physics/characterPhysicsKernel';
+import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../physics/characterPhysics';
 import { getDefaultNodePropertyValue } from './evaluator/properties';
 import { emitPathSkinningRuntimeLines } from './pathSkinningCodegen';
 
@@ -884,6 +886,159 @@ export function compilePageStateMachinesPayload(
  * Shared ES5/ES6 core lines for evaluating and applying compiled State Machines
  * in the browser DOM. Used by both Live Preview/HTML5 export and React TSX export.
  */
+
+function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
+  const q = (line: string): string => `${indent}${line}`;
+  const lines: string[] = [];
+  lines.push(q('var characterPhysicsConfig = ' + JSON.stringify(DEFAULT_CHARACTER_PHYSICS_CONFIG) + ';'));
+  lines.push(q('var characterPhysicsKernel = (' + createCharacterPhysicsKernel.toString() + ')();'));
+  lines.push(q('var characterPhysicsInput = { held: Object.create(null), pressed: Object.create(null) };'));
+  lines.push(q('function createCharacterPhysicsRuntime(machine) {'));
+  lines.push(q('  if (!machine || machine.scopeKind !== "page" || !Array.isArray(machine.rigs) || !machine.rigs.length) return null;'));
+  lines.push(q('  var parameterNames = Object.create(null);'));
+  lines.push(q('  for (var pi = 0; pi < (machine.parameters || []).length; pi++) parameterNames[machine.parameters[pi].name] = true;'));
+  lines.push(q('  var hasControllerContract = ["moveSpeed", "facing", "grounded", "isCrouching"].every(function (name) { return Boolean(parameterNames[name]); });'));
+  lines.push(q('  var machineName = typeof machine.machineName === "string" ? machine.machineName : "";'));
+  lines.push(q('  if (!machineName.startsWith("Character Controller") && !hasControllerContract) return null;'));
+  lines.push(q('  var rig = machine.rigs.length === 1 ? machine.rigs[0] : null;'));
+  lines.push(q('  if (!rig) {'));
+  lines.push(q('    var constrainedRigIds = Array.from(new Set((machine.aimConstraints || []).map(function (entry) { return entry && entry.rigId; }).filter(Boolean)));'));
+  lines.push(q('    if (constrainedRigIds.length === 1) rig = machine.rigs.find(function (entry) { return entry.id === constrainedRigIds[0]; }) || null;'));
+  lines.push(q('  }'));
+  lines.push(q('  if (!rig || !Array.isArray(rig.bones) || rig.bones.length === 0) return null;'));
+  lines.push(q('  var baseRootAnchorX = Number.isFinite(rig.rootAnchorX) ? rig.rootAnchorX : 0;'));
+  lines.push(q('  var baseRootAnchorY = Number.isFinite(rig.rootAnchorY) ? rig.rootAnchorY : 0;'));
+  lines.push(q('  return {'));
+  lines.push(q('    rig: rig,'));
+  lines.push(q('    baseRootAnchorX: baseRootAnchorX,'));
+  lines.push(q('    baseRootAnchorY: baseRootAnchorY,'));
+  lines.push(q('    state: characterPhysicsKernel.createState({ x: baseRootAnchorX, y: baseRootAnchorY + characterPhysicsConfig.body.height / 2 }),'));
+  lines.push(q('    world: null,'));
+  lines.push(q('    measuredAt: -Infinity'));
+  lines.push(q('  };'));
+  lines.push(q('}'));
+  lines.push(q('function collectCharacterPhysicsWorld(runtime) {'));
+  lines.push(q('  if (typeof document === "undefined") return [];'));
+  lines.push(q('  var now = Date.now();'));
+  lines.push(q('  if (runtime.world && now - runtime.measuredAt < 150) return runtime.world;'));
+  lines.push(q('  var pageRoot = document.querySelector("[data-folio-page]");'));
+  lines.push(q('  if (!pageRoot || typeof pageRoot.getBoundingClientRect !== "function") return runtime.world || [];'));
+  lines.push(q('  var pageRect = pageRoot.getBoundingClientRect();'));
+  lines.push(q('  var documentWidth = Number(pageRoot.getAttribute("data-folio-document-width")) || pageRoot.scrollWidth || pageRect.width;'));
+  lines.push(q('  var documentHeight = Number(pageRoot.getAttribute("data-folio-document-height")) || pageRoot.scrollHeight || pageRect.height;'));
+  lines.push(q('  if (!(documentWidth > 0) || !(documentHeight > 0) || !(pageRect.width > 0) || !(pageRect.height > 0)) return runtime.world || [];'));
+  lines.push(q('  var scaleX = pageRect.width / documentWidth;'));
+  lines.push(q('  var scaleY = pageRect.height / documentHeight;'));
+  lines.push(q('  var margin = 10000;'));
+  lines.push(q('  var colliders = ['));
+  lines.push(q('    { id: "__folio-world-left", x: -margin, y: -margin, width: margin, height: documentHeight + margin * 2, enabled: true },'));
+  lines.push(q('    { id: "__folio-world-right", x: documentWidth, y: -margin, width: margin, height: documentHeight + margin * 2, enabled: true },'));
+  lines.push(q('    { id: "__folio-world-floor", x: -margin, y: documentHeight, width: documentWidth + margin * 2, height: margin, enabled: true }'));
+  lines.push(q('  ];'));
+  lines.push(q('  var solids = document.querySelectorAll("[data-folio-physics-solid]");'));
+  lines.push(q('  for (var i = 0; i < solids.length; i++) {'));
+  lines.push(q('    var element = solids[i];'));
+  lines.push(q('    if (!element || element.getAttribute("data-folio-physics-solid") !== "true" || typeof element.getBoundingClientRect !== "function") continue;'));
+  lines.push(q('    var rect = element.getBoundingClientRect();'));
+  lines.push(q('    if (!(rect.width > 0) || !(rect.height > 0)) continue;'));
+  lines.push(q('    var x = (rect.left - pageRect.left) / scaleX;'));
+  lines.push(q('    var y = (rect.top - pageRect.top) / scaleY;'));
+  lines.push(q('    var width = rect.width / scaleX;'));
+  lines.push(q('    var height = rect.height / scaleY;'));
+  lines.push(q('    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;'));
+  lines.push(q('    var colliderId = element.getAttribute("data-folio-id") || "folio-solid-" + i;'));
+  lines.push(q('    colliders.push({ id: "node:" + colliderId, x: x, y: y, width: width, height: height, enabled: true });'));
+  lines.push(q('  }'));
+  lines.push(q('  runtime.world = colliders;'));
+  lines.push(q('  runtime.measuredAt = now;'));
+  lines.push(q('  return colliders;'));
+  lines.push(q('}'));
+  lines.push(q('function isCharacterPhysicsEditableTarget(target) {'));
+  lines.push(q('  if (!target) return false;'));
+  lines.push(q('  var tag = typeof target.tagName === "string" ? target.tagName.toLowerCase() : "";'));
+  lines.push(q('  return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable === true;'));
+  lines.push(q('}'));
+  lines.push(q('function normalizeCharacterPhysicsKey(event) {'));
+  lines.push(q('  var key = event && typeof event.key === "string" ? event.key : "";'));
+  lines.push(q('  if (key === " ") return "space";'));
+  lines.push(q('  return key.toLowerCase();'));
+  lines.push(q('}'));
+  lines.push(q('function bindCharacterPhysicsInputs(instances) {'));
+  lines.push(q('  if (typeof document === "undefined" || !instances.some(function (instance) { return Boolean(instance.characterPhysics); })) return function () {};'));
+  lines.push(q('  var handledKeys = { a: true, d: true, arrowleft: true, arrowright: true, shift: true, space: true, w: true, arrowup: true, s: true, arrowdown: true, c: true, f: true, e: true, h: true, x: true };'));
+  lines.push(q('  var preventScrollKeys = { space: true, arrowup: true, arrowdown: true };'));
+  lines.push(q('  function onKeyDown(event) {'));
+  lines.push(q('    if (!event || event.ctrlKey || event.metaKey || event.altKey || isCharacterPhysicsEditableTarget(event.target)) return;'));
+  lines.push(q('    var key = normalizeCharacterPhysicsKey(event);'));
+  lines.push(q('    if (!handledKeys[key]) return;'));
+  lines.push(q('    if (preventScrollKeys[key] && typeof event.preventDefault === "function") event.preventDefault();'));
+  lines.push(q('    characterPhysicsInput.held[key] = true;'));
+  lines.push(q('    if (event.repeat) return;'));
+  lines.push(q('    if (key === "space" || key === "w" || key === "arrowup") characterPhysicsInput.pressed.jump = true;'));
+  lines.push(q('    else if (key === "f") characterPhysicsInput.pressed.attack = true;'));
+  lines.push(q('    else if (key === "e") characterPhysicsInput.pressed.dash = true;'));
+  lines.push(q('    else if (key === "h") characterPhysicsInput.pressed.hurt = true;'));
+  lines.push(q('    else if (key === "x") characterPhysicsInput.pressed.die = true;'));
+  lines.push(q('  }'));
+  lines.push(q('  function onKeyUp(event) {'));
+  lines.push(q('    if (!event || isCharacterPhysicsEditableTarget(event.target)) return;'));
+  lines.push(q('    var key = normalizeCharacterPhysicsKey(event);'));
+  lines.push(q('    if (!handledKeys[key]) return;'));
+  lines.push(q('    if (preventScrollKeys[key] && typeof event.preventDefault === "function") event.preventDefault();'));
+  lines.push(q('    characterPhysicsInput.held[key] = false;'));
+  lines.push(q('  }'));
+  lines.push(q('  document.addEventListener("keydown", onKeyDown, true);'));
+  lines.push(q('  document.addEventListener("keyup", onKeyUp, true);'));
+  lines.push(q('  return function () {'));
+  lines.push(q('    document.removeEventListener("keydown", onKeyDown, true);'));
+  lines.push(q('    document.removeEventListener("keyup", onKeyUp, true);'));
+  lines.push(q('    characterPhysicsInput.held = Object.create(null);'));
+  lines.push(q('    characterPhysicsInput.pressed = Object.create(null);'));
+  lines.push(q('  };'));
+  lines.push(q('}'));
+  lines.push(q('function writeCharacterPhysicsParameter(instance, name, value) {'));
+  lines.push(q('  var parameter = instance.paramsByName[name] || instance.paramsByName[name.toLowerCase()];'));
+  lines.push(q('  if (parameter && parameter.type !== "trigger") instance.params[parameter.id] = value;'));
+  lines.push(q('}'));
+  lines.push(q('function stepCharacterPhysicsInstances(instances, dtMs) {'));
+  lines.push(q('  var held = characterPhysicsInput.held;'));
+  lines.push(q('  var pressed = characterPhysicsInput.pressed;'));
+  lines.push(q('  for (var i = 0; i < instances.length; i++) {'));
+  lines.push(q('    var instance = instances[i];'));
+  lines.push(q('    var runtime = instance.characterPhysics;'));
+  lines.push(q('    if (!runtime) continue;'));
+  lines.push(q('    var movingRight = held.d || held.arrowright;'));
+  lines.push(q('    var movingLeft = held.a || held.arrowleft;'));
+  lines.push(q('    var crouching = Boolean(held.c || held.s || held.arrowdown);'));
+  lines.push(q('    var result = characterPhysicsKernel.step(runtime.state, {'));
+  lines.push(q('      moveX: (movingRight ? 1 : 0) - (movingLeft ? 1 : 0),'));
+  lines.push(q('      run: Boolean(held.shift),'));
+  lines.push(q('      crouch: crouching,'));
+  lines.push(q('      jumpPressed: Boolean(pressed.jump),'));
+  lines.push(q('      attackPressed: Boolean(pressed.attack),'));
+  lines.push(q('      dashPressed: Boolean(pressed.dash),'));
+  lines.push(q('      hurtPressed: Boolean(pressed.hurt),'));
+  lines.push(q('      diePressed: Boolean(pressed.die)'));
+  lines.push(q('    }, collectCharacterPhysicsWorld(runtime), characterPhysicsConfig, dtMs);'));
+  lines.push(q('    runtime.state = result.state;'));
+  lines.push(q('    var offset = characterPhysicsKernel.rootOffset(result.state);'));
+  lines.push(q('    runtime.rig.rootAnchorX = runtime.baseRootAnchorX + offset.x;'));
+  lines.push(q('    runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y;'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "moveSpeed", result.animation.moveSpeed);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "facing", result.animation.facing);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "isRunning", result.animation.isRunning);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "grounded", result.animation.grounded);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "isCrouching", result.animation.isCrouching);'));
+  lines.push(q('    for (var ti = 0; ti < result.firedTriggers.length; ti++) {'));
+  lines.push(q('      var triggerParameter = instance.paramsByName[result.firedTriggers[ti]];'));
+  lines.push(q('      if (triggerParameter && triggerParameter.type === "trigger" && instance.pendingTriggers.indexOf(triggerParameter.id) < 0) instance.pendingTriggers.push(triggerParameter.id);'));
+  lines.push(q('    }'));
+  lines.push(q('  }'));
+  lines.push(q('  characterPhysicsInput.pressed = Object.create(null);'));
+  lines.push(q('}'));
+  return lines;
+}
+
 function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): string[] {
   const isTs = mode === 'ts';
   const v = isTs ? 'const' : 'var';
@@ -901,6 +1056,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     ...emitBoneRigFkKernelLines(indent, mode, { includePreFkBlend: true }),
     ...emitPathSkinningRuntimeLines(indent, mode),
     ...emitStateMachineRigConstraintRuntimeLines(indent, mode),
+    ...emitCharacterPhysicsRuntimeLines(indent),
     `${indent}function solveBezier(b${anyT}, u${numT})${numT} {`,
     `${indent}  if (u <= 0) return 0;`,
     `${indent}  if (u >= 1) return 1;`,
@@ -2024,7 +2180,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    pendingTriggers: []${isTs ? ' as string[]' : ''},`,
     `${indent}    dirty: true,`,
     `${indent}    layerAppliedNodeIds: Object.create(null),`,
-    `${indent}    appliedNodeIds: Object.create(null)`,
+    `${indent}    appliedNodeIds: Object.create(null),`,
+    `${indent}    characterPhysics: createCharacterPhysicsRuntime(m)`,
     `${indent}  };`,
     `${indent}}`,
     `${indent}function resolveInstanceBlendMode(inst${anyT})${strT} {`,
@@ -2171,7 +2328,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    out[vNid] = Object.assign(Object.create(null), visual[vNid]);`,
     `${indent}  }`,
     `${indent}  ${v} sampledBonePoses = evaluateInstanceBonePoses(inst);`,
-    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length)) {`,
+    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length) || inst.characterPhysics) {`,
     `${indent}    ${v} bonePoses = applyMachineRigConstraints(inst, sampledBonePoses || Object.create(null));`,
     `${indent}    inst.lastRigBonePoses = bonePoses;`,
     `${indent}    for (${l} ri = 0; ri < m.rigs.length; ri++) {`,
@@ -2745,6 +2902,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  return skinFrames;`,
     `${indent}}`,
     `${indent}function stepAndApplyMachineLayers(instances${anyT}, dtMs${numT}, reducedMotion${boolT})${boolT} {`,
+    `${indent}  stepCharacterPhysicsInstances(instances, dtMs);`,
     `${indent}  ${v} groups${anyT} = Object.create(null);`,
     `${indent}  ${v} groupMeta${anyT} = Object.create(null);`,
     `${indent}  ${l} anyChanged = false;`,
@@ -2848,6 +3006,12 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      inst.exitHeldBonePoses = null;`,
     `${indent}      inst.activeTransition = null;`,
     `${indent}      inst.pendingTriggers = [];`,
+    `${indent}      if (inst.characterPhysics) {`,
+    `${indent}        var physicsRuntime = inst.characterPhysics;`,
+    `${indent}        physicsRuntime.rig.rootAnchorX = physicsRuntime.baseRootAnchorX;`,
+    `${indent}        physicsRuntime.rig.rootAnchorY = physicsRuntime.baseRootAnchorY;`,
+    `${indent}        inst.characterPhysics = createCharacterPhysicsRuntime(inst.machine);`,
+    `${indent}      }`,
     `${indent}      for (${l} pi = 0; pi < inst.machine.parameters.length; pi++) {`,
     `${indent}        ${v} mp = inst.machine.parameters[pi];`,
     `${indent}        if (mp.type === "boolean") inst.params[mp.id] = Boolean(mp.defaultValue);`,
@@ -2916,6 +3080,8 @@ export function buildLivePreviewStateMachineScript(
     '  if (!Array.isArray(MACHINES) || !MACHINES.length) return;',
     ...emitStateMachineRuntimeCoreLines('  ', 'js'),
     '  var instances = MACHINES.map(createMachineInstance);',
+    '  var cleanupCharacterPhysicsInput = bindCharacterPhysicsInputs(instances);',
+    '  if (typeof window !== "undefined") window.addEventListener("pagehide", cleanupCharacterPhysicsInput, { once: true });',
     '  var runtimeId = "folio-sm-" + Math.random().toString(36).slice(2, 10) + "-" + Date.now();',
     '  var receivedRequestCount = 0;',
     '  var lastHandshakeToken = null;',
@@ -3040,7 +3206,8 @@ export function buildLivePreviewStateMachineScript(
     '    notifyReady();',
     '    tickAll(0, true);',
     '    var reduced = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;',
-    '    if (reduced || typeof requestAnimationFrame !== "function") return;',
+    '    var hasCharacterPhysics = instances.some(function (instance) { return Boolean(instance.characterPhysics); });',
+    '    if ((reduced && !hasCharacterPhysics) || typeof requestAnimationFrame !== "function") return;',
     '    var lastTs = null;',
     '    function frame(ts) {',
     '      var dt = lastTs === null ? 0 : (ts - lastTs);',
@@ -3074,6 +3241,7 @@ export function buildLivePreviewStateMachineScript(
  */
 export function buildReactStateMachineHookSource(): string {
   return [
+    '// @ts-nocheck -- generated runtime embeds a shared plain-JS physics kernel for CSP-safe parity.',
     '// Generated by FOLIO Native Animation State Machine Runtime (v1)',
     "import { useEffect } from 'react';",
     'const scrollDrivenClipTimes: Record<string, number> = Object.create(null);',
@@ -3137,6 +3305,8 @@ export function buildReactStateMachineHookSource(): string {
     '  useEffect(() => {',
     '    if (!Array.isArray(machines) || machines.length === 0) return;',
     '    const instances = machines.map(createMachineInstance);',
+    '    const cleanupCharacterPhysicsInput = bindCharacterPhysicsInputs(instances);',
+    '    const hasCharacterPhysics = instances.some((instance: any) => Boolean(instance.characterPhysics));',
     '    let rafId: number | null = null;',
     '    let lastTs: number | null = null;',
     '    const tickAll = (dtMs: number): boolean => stepAndApplyMachineLayers(instances, dtMs, false);',
@@ -3203,7 +3373,7 @@ export function buildReactStateMachineHookSource(): string {
     '    }',
     '    tickAll(0);',
     "    const reduced = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;",
-    "    if (!reduced && typeof requestAnimationFrame === 'function') {",
+    "    if ((!reduced || hasCharacterPhysics) && typeof requestAnimationFrame === 'function') {",
     '      const frame = (ts: number) => {',
     '        const dt = lastTs === null ? 0 : ts - lastTs;',
     '        lastTs = ts;',
@@ -3213,6 +3383,7 @@ export function buildReactStateMachineHookSource(): string {
     '      rafId = requestAnimationFrame(frame);',
     '    }',
     '    return () => {',
+    '      cleanupCharacterPhysicsInput();',
     "      if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);",
     "      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') document.removeEventListener('folio-scroll-progress', onScrollProgress);",
     '      for (const key of Object.keys(scrollDrivenClipTimes)) delete scrollDrivenClipTimes[key];',

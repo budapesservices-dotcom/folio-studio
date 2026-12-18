@@ -62,6 +62,8 @@ export interface NodeBase {
   parentId?: string | null;
   /** Whether this source layer is currently placed on the Canvas. Missing means true for older projects. */
   onCanvas?: boolean;
+  /** Participates as a static axis-aligned solid collider in Character Physics runtime/export. */
+  physicsCollider?: boolean;
   /** Base layer ID whose alpha bounds this layer as a Photoshop-style clipping layer. */
   clipMaskBaseId?: string;
   /** Vector clipping polarity when `clipMaskBaseId` is set ('inside' default, 'outside' inverted SVG mask). */

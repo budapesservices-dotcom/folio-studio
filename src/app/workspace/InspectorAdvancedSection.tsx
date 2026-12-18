@@ -122,6 +122,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.cursor && node.cursor !== 'default') count += 1;
   if (node.pointerEvents && node.pointerEvents !== 'auto') count += 1;
   if (node.userSelect && node.userSelect !== 'auto') count += 1;
+  if (node.physicsCollider === true) count += 1;
   if (node.layoutChild?.position && node.layoutChild.position !== 'relative') count += 1;
   if (node.layoutChild?.zIndex && node.layoutChild.zIndex !== 0) count += 1;
   if (node.layoutChild && countActiveBounds(node.layoutChild) > 0) count += 1;
@@ -161,6 +162,7 @@ export function InspectorAdvancedSection({
   const isSection = selectedNode.type === 'frame' && selectedNode.isSection === true;
   const isGroup = selectedNode.type === 'group';
   const isInstance = selectedNode.type === 'component-instance';
+  const supportsCharacterPhysicsCollider = selectedNode.type === 'frame' || selectedNode.type === 'rect' || selectedNode.type === 'ellipse' || selectedNode.type === 'path';
   const isContainer =
     selectedNode.type === 'frame' || isGroup || isShapeContainerNode(selectedNode);
   const parentLayout = parentNode?.layout;
@@ -765,6 +767,28 @@ export function InspectorAdvancedSection({
           </div>
         </div>
       </div>
+
+
+      {supportsCharacterPhysicsCollider && (
+        <div class="folio-prop-group" data-testid="inspector-character-physics-collider">
+          <div class="folio-prop-header-row">
+            <span class="folio-prop-label">Character Physics</span>
+            <span class="folio-field-hint">{selectedNode.physicsCollider ? 'Solid collider enabled' : 'No physics collision'}</span>
+          </div>
+          <button
+            type="button"
+            class={`framer-seg-btn${selectedNode.physicsCollider ? ' is-active' : ''}`}
+            aria-pressed={selectedNode.physicsCollider === true}
+            onClick={() => {
+              onUpdateSelected({ physicsCollider: selectedNode.physicsCollider ? undefined : true });
+              onCommitEdit();
+            }}
+          >
+            {selectedNode.physicsCollider ? 'Disable Solid Collider' : 'Enable Solid Collider'}
+          </button>
+          <span class="folio-field-hint">Uses this object’s visible bounds as a static solid surface in Character Controller previews and exports.</span>
+        </div>
+      )}
 
       {/* 5. POSITIONING, CONSTRAINTS, MIN/MAX BOUNDS & Z-INDEX */}
       <div class="folio-prop-group">

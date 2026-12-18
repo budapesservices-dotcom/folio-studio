@@ -1,3 +1,4 @@
+// @ts-nocheck -- this plain-JS kernel is serialized verbatim into CSP-safe browser runtimes.
 /**
  * Serializable, dependency-free Character Physics kernel.
  * This function is intentionally written in plain JavaScript syntax so the
