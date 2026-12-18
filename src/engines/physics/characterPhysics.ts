@@ -306,7 +306,7 @@ export function stepCharacterPhysics(
   previous: CharacterPhysicsState,
   input: CharacterPhysicsInput,
   world: readonly CharacterPhysicsCollider[],
-  rawConfig: CharacterPhysicsConfig = DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  rawConfig: CharacterPhysicsConfig,
   deltaMs: number,
 ): CharacterPhysicsStepResult {
   const config = sanitizeConfig(rawConfig);
@@ -317,7 +317,6 @@ export function stepCharacterPhysics(
   const running = input.run === true && Math.abs(moveX) > EPSILON && !crouching;
   const targetSpeed = moveX * (running ? config.runSpeed : config.walkSpeed * (crouching ? config.crouchSpeedMultiplier : 1));
   const triggers: Array<'jump' | 'attack' | 'dash' | 'hurt' | 'die'> = [];
-  if (input.jumpPressed) triggers.push('jump');
   if (input.attackPressed) triggers.push('attack');
   if (input.dashPressed) triggers.push('dash');
   if (input.hurtPressed) triggers.push('hurt');
@@ -353,6 +352,7 @@ export function stepCharacterPhysics(
 
     if (grounded) coyoteRemaining = config.coyoteTimeMs;
     if (jumpBufferRemaining > 0 && (grounded || coyoteRemaining > 0)) {
+      triggers.push('jump');
       velocity = { ...velocity, y: -config.jumpSpeed };
       grounded = false;
       coyoteRemaining = 0;
