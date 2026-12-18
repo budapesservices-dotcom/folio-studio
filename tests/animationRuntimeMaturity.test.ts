@@ -13,6 +13,7 @@ import {
   createCharacterRuntimeState,
   createCharacterStateMachineRuntimeState,
   createSecondaryMotionRuntimeState,
+  evaluateCharacterRootMotionVelocity,
   evaluateFacialAnimation,
   mapCharacterInputToStateMachine,
   remapCharacterInputBinding,
@@ -193,6 +194,58 @@ describe('FOLIO character runtime maturity', () => {
     expect(isRigDefinition(invalid)).toBe(false);
   });
 
+
+
+  it('derives rotated root-motion velocity from the active clip root track', () => {
+    const rig = {
+      ...makeRig([makeBone('root', 'Root', null)]),
+      rootAnchor: { x: 0, y: 0, rotationDeg: 90 },
+    };
+    const document = { ...createEmptyDocument('Root Motion'), rigs: [rig] };
+    const clip = {
+      id: 'clip-root-motion',
+      name: 'Root Motion',
+      pageId: 'page-character',
+      durationMs: 1000,
+      loop: true,
+      autoplay: false,
+      tracks: [],
+      boneTracks: [{
+        id: 'root-motion-track',
+        rigId: rig.id,
+        boneId: rig.rootBoneId,
+        keyframes: [
+          { id: 'root-start', timeMs: 0, pose: { translateX: 0, translateY: 0 }, easing: 'linear' as const },
+          { id: 'root-end', timeMs: 1000, pose: { translateX: 100, translateY: 0 }, easing: 'linear' as const },
+        ],
+      }],
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const machine: AnimationStateMachine = {
+      id: 'sm-root-motion',
+      name: 'Root Motion',
+      schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+      pageId: 'page-character',
+      enabled: true,
+      defaultStateId: 'walk',
+      parameters: [],
+      states: [{ id: 'walk', name: 'Walk', clipId: clip.id, playbackMode: 'loop' }],
+      transitions: [],
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const velocity = evaluateCharacterRootMotionVelocity(
+      document,
+      [clip],
+      machine,
+      createCharacterStateMachineRuntimeState(machine),
+      rig.id,
+      100,
+    );
+    expect(velocity.x).toBeCloseTo(0, 5);
+    expect(velocity.y).toBeCloseTo(100, 3);
+  });
 
   it('connects keyboard/gamepad actions and collision events to the State Machine in one character step', () => {
     const rig = makeRig([
