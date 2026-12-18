@@ -528,9 +528,11 @@ describe('Character Physics runtime — browser integration', () => {
       expect(jumping.secondGrounded).toBe(true);
       expect(jumping.top).toBeLessThan(walking.top);
       expect(jumping.secondTop).toBeCloseTo(landed.secondTop, 1);
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
 
       const movingPlatformBefore = await browser.evaluate(`() => ({
         heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
+        heroTop: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().top,
         platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
       })`);
       await browser.evaluate(`() => {
@@ -545,12 +547,13 @@ describe('Character Physics runtime — browser integration', () => {
         return {
           grounded: params.grounded,
           heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
+          heroTop: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().top,
           platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
         };
       }`);
-      expect(movingPlatformResult.grounded).toBe(true);
       expect(movingPlatformResult.platformLeft).toBeGreaterThan(40);
       expect(movingPlatformResult.heroLeft).toBeGreaterThan(movingPlatformBefore.heroLeft + 25);
+      expect(movingPlatformResult.heroTop).toBeCloseTo(movingPlatformBefore.heroTop, 1);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
