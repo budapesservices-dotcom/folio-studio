@@ -22,6 +22,7 @@ export interface CharacterBodyState {
 
 export interface CharacterPhysicsState {
   readonly body: CharacterBodyState;
+  readonly standingHeight: number;
   readonly accumulatorMs: number;
   readonly tick: number;
   readonly pendingJump: boolean;
@@ -54,6 +55,8 @@ export interface CharacterControllerInput {
   /** Root-motion velocity from the sampled animation, in document px/s. */
   readonly rootMotionVelocityX?: number;
   readonly rootMotionVelocityY?: number;
+  /** Elapsed wall-clock time since the previous simulation tick. */
+  readonly dtMs?: number;
 }
 
 export interface CharacterControllerEvents {
@@ -107,15 +110,17 @@ export function createCharacterPhysicsState(
   body: Omit<CharacterBodyState, 'grounded' | 'facing' | 'crouched'> &
     Partial<Pick<CharacterBodyState, 'grounded' | 'facing' | 'crouched'>>,
 ): CharacterPhysicsState {
+  const normalizedBody: CharacterBodyState = {
+    ...body,
+    velocityX: finiteOr(body.velocityX, 0),
+    velocityY: finiteOr(body.velocityY, 0),
+    grounded: body.grounded ?? false,
+    facing: body.facing ?? 1,
+    crouched: body.crouched ?? false,
+  };
   return {
-    body: {
-      ...body,
-      velocityX: finiteOr(body.velocityX, 0),
-      velocityY: finiteOr(body.velocityY, 0),
-      grounded: body.grounded ?? false,
-      facing: body.facing ?? 1,
-      crouched: body.crouched ?? false,
-    },
+    body: normalizedBody,
+    standingHeight: Math.max(1, normalizedBody.height),
     accumulatorMs: 0,
     tick: 0,
     pendingJump: false,
@@ -140,9 +145,7 @@ export function stepCharacterController(
   const fixedStepMs = clamp(finiteOr(config.fixedStepMs, 1000 / 120), 1, 50);
   const maxSubSteps = Math.max(1, Math.min(64, Math.floor(finiteOr(config.maxSubSteps, 16))));
   const maxFrameDeltaMs = clamp(finiteOr(config.maxFrameDeltaMs, 100), fixedStepMs, 1000);
-  const incomingDelta = Number.isFinite(overrides.maxFrameDeltaMs) ? Math.max(0, finiteOr(0, 0)) : 0;
-  void incomingDelta;
-  const frameDelta = Math.max(0, finiteOr((input as CharacterControllerInput & { dtMs?: number }).dtMs, 0));
+  const frameDelta = Math.max(0, finiteOr(input.dtMs, 0));
   const acceptedDelta = Math.min(frameDelta, maxFrameDeltaMs);
   const maxAccumulator = fixedStepMs * maxSubSteps;
   const rawAccumulator = previous.accumulatorMs + acceptedDelta;
@@ -174,10 +177,8 @@ export function stepCharacterController(
     if (crouch && height > config.crouchHeight) {
       y += height - config.crouchHeight;
       height = config.crouchHeight;
-    } else if (!crouch && body.crouched && height < config.crouchHeight) {
-      // Standing height is authored in the initial body state and stored in this private
-      // field on the state object by create/previous step, not inferred from crouch height.
-      height = Math.max(height, config.crouchHeight);
+    } else if (!crouch && body.crouched && height < previous.standingHeight) {
+      height = previous.standingHeight;
       y -= height - body.height;
     }
 
@@ -308,6 +309,7 @@ export function stepCharacterController(
     state: {
       body,
       accumulatorMs: Math.max(0, accumulatorMs),
+      standingHeight: previous.standingHeight,
       tick: previous.tick + simulatedSteps,
       pendingJump,
     },
