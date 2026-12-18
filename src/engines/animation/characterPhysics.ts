@@ -189,7 +189,7 @@ function canOccupyAabb(
   colliders: readonly CharacterAabbCollider[],
 ): boolean {
   for (const collider of colliders) {
-    if (!isColliderValid(collider)) continue;
+    if (!isColliderValid(collider) || collider.kind === 'sensor' || collider.kind === 'oneWay') continue;
     if (overlapsX(x, width, collider) && overlapsY(y, height, collider)) return false;
   }
   return true;
