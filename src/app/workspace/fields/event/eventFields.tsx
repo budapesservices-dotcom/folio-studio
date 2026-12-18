@@ -34,6 +34,9 @@ function renderEventControls(ctx: NodeLogicFieldContext): JSX.Element {
   return (
     <div class="nl-event-common-box" data-testid="nl-event-common-controls">
       <div class="nl-section-label">Event Controls</div>
+      <p class="nl-inspector-hint">
+        Debounce runs after input settles for the selected delay. Throttle runs the first event immediately and ignores repeats until its interval ends. When both are set, Debounce takes precedence.
+      </p>
       <label class="nl-checkbox-row">
         <input
           type="checkbox"
@@ -155,8 +158,11 @@ export function renderEventNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
             <span>Key phase</span>
             <select
               class="select-field"
-              value={node.data.phase === 'up' ? 'up' : 'down'}
-              onChange={(event) => onUpdateNodeData(node.id, { phase: event.currentTarget.value })}
+              value={node.data.phase === 'up' || node.data.direction === 'up' ? 'up' : 'down'}
+              onChange={(event) => onUpdateNodeData(node.id, {
+                phase: event.currentTarget.value,
+                direction: event.currentTarget.value,
+              })}
             >
               <option value="down">Key Down</option>
               <option value="up">Key Up</option>
