@@ -794,7 +794,7 @@ export function InspectorAdvancedSection({
           >
             {selectedNode.physicsCollider ? 'Disable Solid Collider' : 'Enable Solid Collider'}
           </button>
-          <span class="folio-field-hint">Uses this object’s visible bounds as a static solid surface in Character Controller previews and exports.</span>
+          <span class="folio-field-hint">Uses this object’s visible bounds as a solid surface in Character Controller previews and exports.</span>
           {selectedNode.physicsCollider === true && (
             <>
               <button
