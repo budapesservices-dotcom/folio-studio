@@ -30,6 +30,7 @@ import {
   isRigList,
 } from '../../document/validation';
 import { STATE_MACHINE_LIMITS } from '../../document/stateMachineModel';
+import { isValidPhysicsColliderTerrain } from '../../document/validation/primitives';
 import { isNodeVisualTransformFieldsValid, isReferenceOrigin } from '../../transform';
 import {
   hasOnlyKeys,
@@ -86,17 +87,6 @@ function isValidFillsList(value: unknown): boolean {
 
 function isValidEffectsList(value: unknown): boolean {
   return Array.isArray(value) && value.length <= 16 && value.every(isVisualEffect);
-}
-
-function isValidPhysicsColliderTerrain(value: unknown): boolean {
-  if (!Array.isArray(value) || value.length < 2 || value.length > 16) return false;
-  let previousX = -1;
-  for (const point of value) {
-    if (!isRecord(point) || !isFiniteNumber(point.x) || !isFiniteNumber(point.y)) return false;
-    if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1 || point.x <= previousX) return false;
-    previousX = point.x;
-  }
-  return value[0].x === 0 && value[value.length - 1].x === 1;
 }
 
 export function isDesignNodeData(value: unknown): value is DesignNode {
