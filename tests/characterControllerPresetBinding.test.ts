@@ -148,19 +148,19 @@ describe('Character Controller preset clip integration', () => {
         .at(-1)?.value;
     };
 
-    runtime.dispatchGlobalEvent('key-down', { key: 'a' });
+    runtime.dispatchNodeEvent('', 'key-down', { key: 'a' });
     expect(lastCommand('facing')).toBe(-1);
     expect(lastCommand('moveSpeed')).toBe(1);
 
-    runtime.dispatchGlobalEvent('key-down', { key: 'shift' });
+    runtime.dispatchNodeEvent('', 'key-down', { key: 'shift' });
     expect(lastCommand('isRunning')).toBe(true);
     expect(lastCommand('moveSpeed')).toBe(2);
 
-    runtime.dispatchGlobalEvent('key-up', { key: 'shift' });
+    runtime.dispatchNodeEvent('', 'key-up', { key: 'shift' });
     expect(lastCommand('isRunning')).toBe(false);
     expect(lastCommand('moveSpeed')).toBe(1);
 
-    runtime.dispatchGlobalEvent('key-up', { key: 'a' });
+    runtime.dispatchNodeEvent('', 'key-up', { key: 'a' });
     expect(lastCommand('moveSpeed')).toBe(0);
   });
 
