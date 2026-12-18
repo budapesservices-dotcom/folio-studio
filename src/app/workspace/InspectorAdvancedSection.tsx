@@ -789,6 +789,7 @@ export function InspectorAdvancedSection({
                 physicsCollider: selectedNode.physicsCollider ? undefined : true,
                 physicsColliderOneWay: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderOneWay,
                 physicsColliderMoving: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderMoving,
+                physicsColliderSlope: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderSlope,
               });
               onCommitEdit();
             }}
