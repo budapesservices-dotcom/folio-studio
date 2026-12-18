@@ -83,14 +83,18 @@ export {
 export {
   evaluateClipsAtTime,
   evaluateComponentDocumentAtTime,
-  evaluateComponentInstanceWithRigsAtTime,
   evaluateComponentPosesAtTime,
   evaluateDocumentClipsAtTime,
   evaluateDocumentWithRigsAtTime,
-  type ComponentInstanceRigEvaluationResult,
   type EvaluateClipsOptions,
   type EvaluateComponentInstanceWithRigsOptions,
   type EvaluateComponentMotionOptions,
   type EvaluateDocumentWithRigsOptions,
   type UnifiedMotionRigEvaluationResult,
 } from './evaluator/runtimeEvaluation';
+
+export {
+  evaluateComponentInstanceWithRigsAtTime,
+  type ComponentInstanceRigEvaluationResult,
+  type EvaluateComponentInstanceWithRigsOptions,
+} from './evaluator/componentInstanceRuntimeEvaluation';
