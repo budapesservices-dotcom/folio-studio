@@ -174,12 +174,22 @@ export function stepCharacterController(
     const wasGrounded = body.grounded;
     let y = body.y;
     let height = body.height;
-    if (crouch && height > config.crouchHeight) {
-      y += height - config.crouchHeight;
-      height = config.crouchHeight;
+    const safeCrouchHeight = clamp(config.crouchHeight, 1, previous.standingHeight);
+    if (crouch && height > safeCrouchHeight) {
+      y += height - safeCrouchHeight;
+      height = safeCrouchHeight;
     } else if (!crouch && body.crouched && height < previous.standingHeight) {
-      height = previous.standingHeight;
-      y -= height - body.height;
+      const standingHeight = previous.standingHeight;
+      const standingY = y - (standingHeight - height);
+      const blockedAbove = orderedColliders.some((collider) =>
+        collider.oneWay !== true &&
+        overlapsX(body.x, body.width, collider, config.collisionSkin) &&
+        overlapsY(standingY, standingHeight, collider, config.collisionSkin),
+      );
+      if (!blockedAbove) {
+        height = standingHeight;
+        y = standingY;
+      }
     }
 
     let velocityX = body.velocityX;
