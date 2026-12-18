@@ -1,5 +1,4 @@
 import http from 'node:http';
-import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
 import { createInitialProject, createRectNode } from '../src/core/document/factory.ts';
@@ -147,7 +146,7 @@ describe('Character Physics runtime — browser integration', () => {
       );
       await waitFor(
         browser,
-        'document.querySelector("[data-folio-physics-solid=\\"true\\"]")',
+        "document.querySelector('[data-folio-physics-solid=\"true\"]')",
         'authored physics collider emitted into HTML',
       );
 
@@ -171,7 +170,7 @@ describe('Character Physics runtime — browser integration', () => {
         var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
         var params = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));
         var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
-        return { moveSpeed: params.moveSpeed, facing: params.facing, left: rect.left, grounded: params.grounded };
+        return { moveSpeed: params.moveSpeed, facing: params.facing, left: rect.left, top: rect.top, grounded: params.grounded };
       })()`);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
 
@@ -190,7 +189,7 @@ describe('Character Physics runtime — browser integration', () => {
       })()`);
 
       expect(jumping.grounded).toBe(false);
-      expect(jumping.top).toBeLessThan(walking.left === null ? landed.top : landed.top + 1);
+      expect(jumping.top).toBeLessThan(walking.top);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
