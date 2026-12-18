@@ -143,6 +143,7 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
       persist: 'none',
     });
     const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move', data: { targetNodeId: labelId } });
+    const shiftKeyUp = createLogicNode({ id: 'n-shift-key-up', type: 'event.on-key-press', data: { keyCombo: 'shift', phase: 'up', direction: 'up' } });
     const savePointerX = createLogicNode({
       id: 'n-save-pointer-x',
       type: 'state.update',
@@ -154,7 +155,7 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
       scope: 'page',
       targetId: pageId,
       variables: [pointerX, pointerLocalX],
-      nodes: [pointerMove, savePointerX, createLogicNode({ id: 'n-save-local-x', type: 'state.update', data: { variableId: pointerLocalX.id, operation: 'set', value: 0 } })],
+      nodes: [pointerMove, shiftKeyUp, savePointerX, createLogicNode({ id: 'n-save-local-x', type: 'state.update', data: { variableId: pointerLocalX.id, operation: 'set', value: 0 } })],
       connections: [
         createLogicConnection({ id: 'pointer-exec', sourceNodeId: pointerMove.id, sourcePortId: 'exec', targetNodeId: savePointerX.id, targetPortId: 'exec' }),
         createLogicConnection({ id: 'pointer-value', sourceNodeId: pointerMove.id, sourcePortId: 'normalizedX', targetNodeId: savePointerX.id, targetPortId: 'value' }),
@@ -188,6 +189,7 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
     expect(livePreviewScript).toContain('centeredX: nx * 2 - 1');
     expect(livePreviewScript).toContain('localNormalizedX');
     expect(livePreviewScript).toContain('mapPointerToLocalCoordinates');
+    expect(livePreviewScript).toContain('key !== "shift" && !ev.shiftKey');
     expect(livePreviewScript).toContain('window.cancelAnimationFrame(pointerFrame)');
   });
 

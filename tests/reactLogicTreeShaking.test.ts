@@ -357,6 +357,7 @@ function buildFullFeaturedGraphProject() {
     data: { targetNodeId: triggerBtn.id, mode: 'click' },
   });
   const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move', data: { throttleMs: 16 } });
+  const shiftKeyUp = createLogicNode({ id: 'n-shift-key-up', type: 'event.on-key-press', data: { keyCombo: 'shift', phase: 'up', direction: 'up' } });
   const regexCond = createLogicNode({
     id: 'n-regex',
     type: 'logic.condition',
@@ -427,6 +428,7 @@ function buildFullFeaturedGraphProject() {
     nodes: [
       onClick,
       pointerMove,
+      shiftKeyUp,
       regexCond,
       branch,
       pushList,
@@ -561,7 +563,8 @@ describe('Wave 2 React Node Logic Tree-Shaking', () => {
     expect(tsx).not.toContain('parseObjVal');
     expect(tsx).not.toContain('getNestedVal');
     expect(tsx).not.toContain('setNestedVal');
-    expect(tsx).not.toContain('matchKeyCombo');
+    expect(tsx).toContain('matchKeyCombo');
+    expect(tsx).toContain('key !== "shift" && !payload?.shiftKey');
     expect(tsx).not.toContain('validateTrExpr');
     expect(tsx).not.toContain('composePassTr');
     expect(tsx).not.toContain('parseSetLayerMulti');
