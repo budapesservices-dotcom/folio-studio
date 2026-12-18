@@ -199,13 +199,17 @@ export function stepSecondaryMotion(
       );
       const targetX = finiteOr(target.translateX, 0);
       const targetY = finiteOr(target.translateY, 0);
+      const offsetX = translateX - targetX;
+      const offsetY = translateY - targetY;
+      const boundedOffsetX = clamp(offsetX, -settings.maxTranslationPx, settings.maxTranslationPx);
+      const boundedOffsetY = clamp(offsetY, -settings.maxTranslationPx, settings.maxTranslationPx);
       nextBones[bone.id] = {
         rotationDeg,
         rotationVelocity,
-        translateX: targetX + clamp(translateX - targetX, -settings.maxTranslationPx, settings.maxTranslationPx),
-        translateY: targetY + clamp(translateY - targetY, -settings.maxTranslationPx, settings.maxTranslationPx),
-        velocityX,
-        velocityY,
+        translateX: targetX + boundedOffsetX,
+        translateY: targetY + boundedOffsetY,
+        velocityX: boundedOffsetX !== offsetX ? 0 : velocityX,
+        velocityY: boundedOffsetY !== offsetY ? 0 : velocityY,
       };
     }
     accumulatorMs -= fixedStepMs;
