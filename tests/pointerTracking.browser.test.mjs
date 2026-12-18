@@ -270,13 +270,13 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
 
       expect(opacity).toBeCloseTo(0.75, 2);
 
-      const available2d = await browser.evaluate(`() => {
+      const available2d = await browser.evaluate(`(() => {
         const indicator = Array.from(document.querySelectorAll('[data-folio-id]')).find((element) => element.getAttribute('data-folio-id') === 'pointer-indicator');
         return Boolean(indicator && indicator.disabled);
-      }`);
+      })()`);
       expect(available2d).toBe(true);
 
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         const tracker = Array.from(document.querySelectorAll('[data-folio-id]')).find((element) => element.getAttribute('data-folio-id') === 'pointer-tracker');
         const rect = tracker.getBoundingClientRect();
         tracker.style.transform = 'perspective(450px) rotateY(20deg)';
@@ -288,12 +288,12 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
           isPrimary: true,
           buttons: 0,
         }));
-      }`);
+      })()`);
       await delay(100);
-      const available3d = await browser.evaluate(`() => {
+      const available3d = await browser.evaluate(`(() => {
         const indicator = Array.from(document.querySelectorAll('[data-folio-id]')).find((element) => element.getAttribute('data-folio-id') === 'pointer-indicator');
         return Boolean(indicator && indicator.disabled);
-      }`);
+      })()`);
       expect(available3d).toBe(false);
     },
     30_000,
