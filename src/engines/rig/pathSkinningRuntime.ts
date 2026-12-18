@@ -19,6 +19,43 @@ export interface DocumentPathSkinningResult {
 
 const scratchByPreparedSkin = new WeakMap<PreparedPathSkinning, PathSkinningScratchBuffer>();
 
+/**
+ * Mutable lookup workspace retained between playback frames. It is deliberately
+ * separate from .flop data and can be owned per canvas/preview/export renderer.
+ */
+export interface PathSkinningRuntimeWorkspace {
+  sourceNodesRef: readonly DesignNode[] | null;
+  sourceNodesById: Map<string, DesignNode>;
+  evaluatedNodesById: Map<string, DesignNode>;
+  evaluatedIndexById: Map<string, number>;
+  rigResultsById: Map<string, RigEvaluationResult>;
+}
+
+export function createPathSkinningRuntimeWorkspace(): PathSkinningRuntimeWorkspace {
+  return {
+    sourceNodesRef: null,
+    sourceNodesById: new Map(),
+    evaluatedNodesById: new Map(),
+    evaluatedIndexById: new Map(),
+    rigResultsById: new Map(),
+  };
+}
+
+const defaultWorkspaceByDocument = new WeakMap<FolioDocument, PathSkinningRuntimeWorkspace>();
+
+function resolveRuntimeWorkspace(
+  sourceDocument: FolioDocument,
+  supplied?: PathSkinningRuntimeWorkspace,
+): PathSkinningRuntimeWorkspace {
+  if (supplied) return supplied;
+  let workspace = defaultWorkspaceByDocument.get(sourceDocument);
+  if (!workspace) {
+    workspace = createPathSkinningRuntimeWorkspace();
+    defaultWorkspaceByDocument.set(sourceDocument, workspace);
+  }
+  return workspace;
+}
+
 function createIssue(
   rig: RigDefinition,
   targetNodeId: string,
@@ -44,29 +81,42 @@ function createIssue(
  *
  * The canonical project AST is never mutated. Prepared weights/inverse-bind data
  * are cached by the canonical rig + PathNode references; typed-array scratch
- * buffers are retained per prepared binding for reuse across playback frames.
+ * buffers and per-renderer lookup Maps are retained for reuse across playback frames.
  */
 export function applyRigPathSkinningToDocument(
   sourceDocument: FolioDocument,
   evaluatedDocument: FolioDocument,
   rigResults: readonly RigEvaluationResult[],
+  suppliedWorkspace?: PathSkinningRuntimeWorkspace,
 ): DocumentPathSkinningResult {
   const rigs = sourceDocument.rigs;
   if (!rigs?.some((rig) => (rig.pathSkinBindings?.length ?? 0) > 0) || rigResults.length === 0) {
     return { document: evaluatedDocument, diagnostics: [] };
   }
 
-  const rigResultsById = new Map<string, RigEvaluationResult>();
+  const workspace = resolveRuntimeWorkspace(sourceDocument, suppliedWorkspace);
+  const {
+    sourceNodesById,
+    evaluatedNodesById,
+    evaluatedIndexById,
+    rigResultsById,
+  } = workspace;
+
+  if (workspace.sourceNodesRef !== sourceDocument.nodes) {
+    sourceNodesById.clear();
+    for (let i = 0; i < sourceDocument.nodes.length; i += 1) {
+      sourceNodesById.set(sourceDocument.nodes[i].id, sourceDocument.nodes[i]);
+    }
+    workspace.sourceNodesRef = sourceDocument.nodes;
+  }
+
+  // Reuse renderer-local Maps; clear before repopulating to avoid stale removed IDs.
+  rigResultsById.clear();
   for (let i = 0; i < rigResults.length; i += 1) {
     rigResultsById.set(rigResults[i].rigId, rigResults[i]);
   }
-
-  const sourceNodesById = new Map<string, DesignNode>();
-  const evaluatedNodesById = new Map<string, DesignNode>();
-  const evaluatedIndexById = new Map<string, number>();
-  for (let i = 0; i < sourceDocument.nodes.length; i += 1) {
-    sourceNodesById.set(sourceDocument.nodes[i].id, sourceDocument.nodes[i]);
-  }
+  evaluatedNodesById.clear();
+  evaluatedIndexById.clear();
   for (let i = 0; i < evaluatedDocument.nodes.length; i += 1) {
     const node = evaluatedDocument.nodes[i];
     evaluatedNodesById.set(node.id, node);
