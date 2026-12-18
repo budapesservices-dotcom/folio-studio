@@ -1006,7 +1006,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    coordinateScaleX: coordinateScaleX,'));
   lines.push(q('    coordinateScaleY: coordinateScaleY,'));
   lines.push(q('    config: config,'));
-  lines.push(q('    input: { held: Object.create(null), pressed: Object.create(null) },'));
+  lines.push(q('    input: { held: Object.create(null), pressed: Object.create(null), released: Object.create(null) },'));
   lines.push(q('    state: characterPhysicsKernel.createState({ x: worldOriginX + baseRootAnchorX * coordinateScaleX, y: worldOriginY + baseRootAnchorY * coordinateScaleY + config.body.height / 2 }),'));
   lines.push(q('    world: null,'));
   lines.push(q('    measuredAt: -Infinity,'));
@@ -1103,7 +1103,9 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    for (var action in bindings) {'));
   lines.push(q('      if (normalizeCharacterPhysicsBinding(bindings[action]).indexOf(key) < 0) continue;'));
   lines.push(q('      matched = true;'));
+  lines.push(q('      var wasHeld = Boolean(runtime.input.held[action]);'));
   lines.push(q('      runtime.input.held[action] = isDown;'));
+  lines.push(q('      if (!isDown && wasHeld && action === "jump") runtime.input.released.jump = true;'));
   lines.push(q('      if (action === "jump" || action === "crouch") preventScroll = true;'));
   lines.push(q('      if (isDown && !isRepeat && (action === "jump" || action === "attack" || action === "dash" || action === "hurt" || action === "die")) runtime.input.pressed[action] = true;'));
   lines.push(q('    }'));
@@ -1131,7 +1133,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    document.removeEventListener("keyup", onKeyUp, true);'));
   lines.push(q('    for (var i = 0; i < instances.length; i++) {'));
   lines.push(q('      var runtime = instances[i] && instances[i].characterPhysics;'));
-  lines.push(q('      if (runtime) runtime.input = { held: Object.create(null), pressed: Object.create(null) };'));
+  lines.push(q('      if (runtime) runtime.input = { held: Object.create(null), pressed: Object.create(null), released: Object.create(null) };'));
   lines.push(q('    }'));
   lines.push(q('  };'));
   lines.push(q('}'));
@@ -1146,6 +1148,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    if (!runtime) continue;'));
   lines.push(q('    var held = runtime.input.held;'));
   lines.push(q('    var pressed = runtime.input.pressed;'));
+  lines.push(q('    var released = runtime.input.released;'));
   lines.push(q('    var movingRight = Boolean(held.right);'));
   lines.push(q('    var movingLeft = Boolean(held.left);'));
   lines.push(q('    var crouching = Boolean(held.crouch);'));
@@ -1154,6 +1157,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('      run: Boolean(held.run),'));
   lines.push(q('      crouch: crouching,'));
   lines.push(q('      jumpPressed: Boolean(pressed.jump) && !crouching,'));
+  lines.push(q('      jumpHeld: Boolean(held.jump) && !crouching,'));
+  lines.push(q('      jumpReleased: Boolean(released.jump),'));
   lines.push(q('      dropThroughPressed: Boolean(pressed.jump) && crouching,'));
   lines.push(q('      attackPressed: Boolean(pressed.attack),'));
   lines.push(q('      dashPressed: Boolean(pressed.dash),'));
@@ -1173,7 +1178,10 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('      var triggerParameter = instance.paramsByName[result.firedTriggers[ti]];'));
   lines.push(q('      if (triggerParameter && triggerParameter.type === "trigger" && instance.pendingTriggers.indexOf(triggerParameter.id) < 0) instance.pendingTriggers.push(triggerParameter.id);'));
   lines.push(q('    }'));
-  lines.push(q('    runtime.input.pressed = Object.create(null);'));
+  lines.push(q('    if (result.simulatedSteps > 0) {'));
+  lines.push(q('      runtime.input.pressed = Object.create(null);'));
+  lines.push(q('      runtime.input.released = Object.create(null);'));
+  lines.push(q('    }'));
   lines.push(q('  }'));
   lines.push(q('}'));
   return lines;
