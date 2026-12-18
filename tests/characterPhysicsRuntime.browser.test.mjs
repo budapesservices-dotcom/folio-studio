@@ -38,9 +38,9 @@ function buildCharacterPhysicsHtml() {
     ...createRectNode(3),
     id: 'physics-one-way-platform',
     name: 'Physics One-way Platform',
-    x: 0,
+    x: 100,
     y: 300,
-    width: page.document.width,
+    width: 420,
     height: 12,
     physicsCollider: true,
     physicsColliderOneWay: true,
@@ -440,20 +440,30 @@ describe('Character Physics runtime — browser integration', () => {
       expect(jumping.top).toBeLessThan(walking.top);
       expect(jumping.secondTop).toBeCloseTo(landed.secondTop, 1);
 
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true }));');
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "i", bubbles: true }));');
-      const droppedThrough = await browser.evaluate(`(() => {
-        for (var i = 0; i < 45; i++) window.__FOLIO_SM__.step(16);
-        var second = window.__FOLIO_SM__.getSnapshots()[1];
-        var params = Object.fromEntries(second.parameters.map((parameter) => [parameter.name, parameter.value]));
-        var rect = document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect();
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
+      const firstLandedAgain = await browser.evaluate(`(() => {
+        for (var i = 0; i < 60; i++) window.__FOLIO_SM__.step(16);
+        var first = window.__FOLIO_SM__.getSnapshots()[0];
+        var params = Object.fromEntries(first.parameters.map((parameter) => [parameter.name, parameter.value]));
+        var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
         return { grounded: params.grounded, top: rect.top };
       })()`);
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "i", bubbles: true }));');
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "k", bubbles: true }));');
+      expect(firstLandedAgain.grounded).toBe(true);
+
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));');
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));');
+      const droppedThrough = await browser.evaluate(`(() => {
+        for (var i = 0; i < 45; i++) window.__FOLIO_SM__.step(16);
+        var first = window.__FOLIO_SM__.getSnapshots()[0];
+        var params = Object.fromEntries(first.parameters.map((parameter) => [parameter.name, parameter.value]));
+        var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
+        return { grounded: params.grounded, top: rect.top };
+      })()`);
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "c", bubbles: true }));');
 
       expect(droppedThrough.grounded).toBe(true);
-      expect(droppedThrough.top).toBeGreaterThan(jumping.secondTop);
+      expect(droppedThrough.top).toBeGreaterThan(firstLandedAgain.top);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
