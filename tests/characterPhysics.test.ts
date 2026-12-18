@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createCharacterPhysicsRuntime } from '../src/engines/rig/characterPhysics';
+import { addCharacterRootMotionToRigPoses, createCharacterPhysicsRuntime } from '../src/engines/rig/characterPhysics';
+import type { RigDefinition } from '../src/core/document/types';
 
 describe('Native character physics controller', () => {
   it('detects the ground automatically and reports jump/landing transitions', () => {
@@ -102,5 +103,31 @@ describe('Native character physics controller', () => {
       x: 3, y: 4, velocityX: 0, velocityY: 0, grounded: false,
       dashRemainingMs: 0, dashCooldownRemainingMs: 0,
     });
+  });
+});
+
+describe('Character physics root-motion bridge', () => {
+  it('adds displacement to the rig root without overwriting animation pose', () => {
+    const rig: RigDefinition = {
+      id: 'rig-root-motion',
+      name: 'Root Motion Rig',
+      schemaVersion: 1,
+      rootBoneId: 'root',
+      rootAnchor: { x: 0, y: 0 },
+      bones: [{
+        id: 'root',
+        name: 'Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 20 },
+        joint: { type: 'free' },
+        capabilities: {},
+      }],
+      bindings: [],
+    };
+    const original = { [rig.id]: { root: { translateX: 12, translateY: -4, rotationDeg: 30 } } };
+    const result = addCharacterRootMotionToRigPoses(rig, original, { x: 8, y: 3 });
+
+    expect(result[rig.id].root).toEqual({ translateX: 20, translateY: -1, rotationDeg: 30 });
+    expect(original[rig.id].root).toEqual({ translateX: 12, translateY: -4, rotationDeg: 30 });
   });
 });
