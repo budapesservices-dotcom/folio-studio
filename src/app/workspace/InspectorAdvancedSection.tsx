@@ -158,6 +158,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.physicsColliderMoving === true) count += 1;
   if (node.physicsColliderSlope) count += 1;
   if (node.physicsColliderTerrain) count += 1;
+  if (node.physicsColliderMaterial && node.physicsColliderMaterial !== 'default') count += 1;
   if (node.type === 'component-instance' && node.characterPhysicsKeyBindings && Object.keys(node.characterPhysicsKeyBindings).length > 0) count += 1;
   if (node.layoutChild?.position && node.layoutChild.position !== 'relative') count += 1;
   if (node.layoutChild?.zIndex && node.layoutChild.zIndex !== 0) count += 1;
@@ -935,6 +936,26 @@ export function InspectorAdvancedSection({
                   <span class="folio-field-hint">Use 2–16 points. X must increase from 0 to 100; Y runs from top (0) to bottom (100). Example: 0,100; 35,65; 70,75; 100,100.</span>
                 </label>
               )}
+              <label class="folio-field-label">
+                Surface Material
+                <select
+                  class="folio-web-attr-input"
+                  aria-label="Physics surface material"
+                  data-testid="inspector-physics-surface-material"
+                  value={selectedNode.physicsColliderMaterial ?? 'default'}
+                  onChange={(event) => {
+                    const material = event.currentTarget.value as NonNullable<DesignNode['physicsColliderMaterial']>;
+                    onUpdateSelected({ physicsColliderMaterial: material === 'default' ? undefined : material });
+                    onCommitEdit();
+                  }}
+                >
+                  <option value="default">Default — normal traction</option>
+                  <option value="ice">Ice — low traction, keeps momentum</option>
+                  <option value="mud">Mud — slower movement, strong grip</option>
+                  <option value="rubber">Rubber — higher grip, slightly slower</option>
+                </select>
+                <span class="folio-field-hint">Changes grounded acceleration and braking. Material settings are preserved in preview and exports.</span>
+              </label>
               <button
                 type="button"
                 class={`framer-seg-btn${selectedNode.physicsColliderOneWay ? ' is-active' : ''}`}
