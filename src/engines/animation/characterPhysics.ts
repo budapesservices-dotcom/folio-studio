@@ -31,6 +31,7 @@ export interface CharacterPhysicsState {
   readonly facing: -1 | 1;
   readonly coyoteTimerS: number;
   readonly jumpBufferTimerS: number;
+  readonly jumpPending: boolean;
   readonly accumulatorS: number;
   readonly tick: number;
   readonly overlappingSensorIds: readonly string[];
@@ -151,6 +152,7 @@ export function createCharacterPhysicsState(
     facing: initial.facing === -1 ? -1 : 1,
     coyoteTimerS: Math.max(0, finite(initial.coyoteTimerS, 0)),
     jumpBufferTimerS: Math.max(0, finite(initial.jumpBufferTimerS, 0)),
+    jumpPending: Boolean(initial.jumpPending),
     accumulatorS: Math.max(0, finite(initial.accumulatorS, 0)),
     tick: Math.max(0, Math.floor(finite(initial.tick, 0))),
     overlappingSensorIds: [...new Set(initial.overlappingSensorIds ?? [])].sort(),
@@ -296,6 +298,7 @@ export function stepCharacterPhysics(
   let facing: -1 | 1 = previous.facing === -1 ? -1 : 1;
   let coyoteTimerS = Math.max(0, finite(previous.coyoteTimerS, 0));
   let jumpBufferTimerS = Math.max(0, finite(previous.jumpBufferTimerS, 0));
+  let jumpPending = Boolean(previous.jumpPending || input.jumpPressed);
   let hitWall = false;
   let hitCeiling = false;
   let jumped = false;
@@ -317,11 +320,12 @@ export function stepCharacterPhysics(
     const dt = config.fixedStepS;
     if (grounded) coyoteTimerS = config.coyoteTimeS;
 
-    if (jumpBufferTimerS > 0 && (grounded || coyoteTimerS > 0)) {
+    if (jumpPending && (grounded || coyoteTimerS > 0)) {
       velocityY = -config.jumpSpeed;
       grounded = false;
       coyoteTimerS = 0;
       jumpBufferTimerS = 0;
+      jumpPending = false;
       jumped = true;
     }
 
@@ -345,6 +349,7 @@ export function stepCharacterPhysics(
     }
 
     if (jumpBufferTimerS > 0) jumpBufferTimerS = Math.max(0, jumpBufferTimerS - dt);
+    if (jumpPending && jumpBufferTimerS <= 0 && !grounded && coyoteTimerS <= 0) jumpPending = false;
     if (grounded) coyoteTimerS = config.coyoteTimeS;
     else coyoteTimerS = Math.max(0, coyoteTimerS - dt);
   }
@@ -401,6 +406,7 @@ export function stepCharacterPhysics(
     facing,
     coyoteTimerS,
     jumpBufferTimerS,
+    jumpPending,
     accumulatorS: remainingS,
     tick: Math.max(0, Math.floor(previous.tick)) + substeps,
     overlappingSensorIds: nextSensorIds,
