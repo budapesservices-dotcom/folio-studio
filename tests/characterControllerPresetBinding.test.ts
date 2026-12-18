@@ -130,6 +130,44 @@ describe('Character Controller preset clip integration', () => {
     }).ok).toBe(true);
   });
 
+  it('adds Fall/Land/Dash/Crouch/Hurt/Die only when matching page clips exist', () => {
+    const base = createInitialProject('Extended Character Actions');
+    const page = base.pages[0];
+    const actions = [
+      makeClip('fall', 'Fall', page.id),
+      makeClip('land', 'Landing', page.id),
+      makeClip('dash', 'Dash', page.id),
+      makeClip('crouch', 'Crouching', page.id),
+      makeClip('hurt', 'Hurt', page.id),
+      makeClip('die', 'Death', page.id),
+    ];
+    const bundle = createCharacterControllerPresetBundle({
+      ...base,
+      animations: actions,
+    }, page);
+    const names = bundle.stateMachine.states.map((state) => state.name);
+
+    expect(names).toEqual(expect.arrayContaining(['Fall', 'Land', 'Dash', 'Crouch', 'Hurt', 'Die']));
+    expect(bundle.stateMachine.transitions.some((item) => item.toStateId === bundle.stateMachine.states.find((state) => state.name === 'Die')?.id)).toBe(true);
+    expect(bundle.graph.nodes.some((node) => node.type === 'event.on-key-press' && node.data.keyCombo === 'e')).toBe(true);
+    expect(bundle.graph.nodes.some((node) => node.type === 'event.on-key-press' && node.data.keyCombo === 'c')).toBe(true);
+    expect(validateProject({
+      ...base,
+      animations: actions,
+      logicGraphs: [bundle.graph],
+      stateMachines: [bundle.stateMachine],
+    }).ok).toBe(true);
+  });
+
+  it('does not add optional action states when their clips are absent', () => {
+    const base = createInitialProject('Base Character Actions');
+    const page = base.pages[0];
+    const bundle = createCharacterControllerPresetBundle(base, page);
+    expect(bundle.stateMachine.states.map((state) => state.name)).toEqual([
+      'Idle Left', 'Idle Right', 'Walk Left', 'Walk Right', 'Run Left', 'Run Right', 'Jump', 'Attack',
+    ]);
+  });
+
   it('updates the locomotion blend axes for direction, running, and key release', () => {
     const base = createInitialProject('Character Controller Blend Input');
     const page = base.pages[0];
