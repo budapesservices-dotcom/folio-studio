@@ -135,6 +135,15 @@ describe('Character physics runtime', () => {
     );
     expect(result.events.jumped).toBe(true);
     expect(result.state.velocityY).toBeLessThan(0);
+
+    const decayed = stepCharacterPhysics(
+      createCharacterPhysicsState({ coyoteTimerS: 0.05 }),
+      {},
+      [],
+      1 / 120,
+      { gravityY: 0, fixedStepS: 1 / 120 },
+    );
+    expect(decayed.state.coyoteTimerS).toBeCloseTo(0.05 - 1 / 120, 8);
   });
 
   it('keeps feet fixed while crouching and refuses to stand beneath a low ceiling', () => {
