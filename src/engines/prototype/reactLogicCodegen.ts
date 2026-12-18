@@ -22,7 +22,7 @@ import {
 import { emitReactLogicDrainQueueLines } from './reactLogicQueueEmitter';
 import { emitReactLogicRunTriggerHelpersLines } from './reactLogicRuntimeHelpers';
 import { parseSetLayerActionsConfig } from './setLayerActions';
-import { emitPointerLocalCoordinatesHelperLines } from './pointerCoordinatesCodegen';
+import { emitPointerLocalCoordinatesHelperLines, emitPointerPageCoordinatesHelperLines } from './pointerCoordinatesCodegen';
 import { emitLogicEventSchedulerHelperLines } from './eventSchedulerCodegen';
 
 export const REACT_LOGIC_OVERRIDE_TYPE =
@@ -379,7 +379,10 @@ export function buildReactPageLogicPlan(
         ]
       : []),
     ...(hasEventScheduling ? emitLogicEventSchedulerHelperLines('  ', true) : []),
-    ...(targets.hasPointerMove ? emitPointerLocalCoordinatesHelperLines('  ', true) : []),
+    ...(targets.hasPointerMove ? [
+      ...emitPointerLocalCoordinatesHelperLines('  ', true),
+      ...emitPointerPageCoordinatesHelperLines('  ', true),
+    ] : []),
     ...(flags.usesSetLayerTimingFns
       ? emitLogicLayerTimingFnsLines(setLayerTimingFnByNodeId, '  ')
       : []),

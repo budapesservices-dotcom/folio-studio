@@ -315,7 +315,7 @@ function buildPageReactFile(
     lines.push(...logicPlan.hookLines);
   }
   lines.push('  return (');
-  lines.push(`    <main className=${escapeTsString(`folio-page-${slug}`)} data-folio-page=${escapeTsString(page.id)}>`);
+  lines.push(`    <main className=${escapeTsString(`folio-page-${slug}`)} data-folio-page=${escapeTsString(page.id)} data-folio-document-width={${Math.max(1, page.document.width)}} data-folio-document-height={${Math.max(1, page.document.height)}}>`);
   if (pageMaskDefs.length > 0) {
     lines.push(...pageMaskDefs);
   }

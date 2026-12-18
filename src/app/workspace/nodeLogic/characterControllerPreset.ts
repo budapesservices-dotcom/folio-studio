@@ -4,9 +4,11 @@ import type {
   FolioPage,
   FolioProject,
   LogicGraph,
+  StateMachineAimConstraint,
   StateMachineParameter,
   StateTransition,
   StateTransitionCondition,
+  RigDefinition,
 } from '../../../core/document/types';
 import {
   STATE_MACHINE_ANY_STATE_ID,
@@ -21,19 +23,105 @@ import {
 import type { BuiltInLogicNodeType } from '../../../engines/prototype/catalog';
 import { createLogicId } from './geometry';
 import { autoBindCharacterClips, type CharacterClipBindingReport } from '../../../engines/animation';
+import { evaluateRigFk, inferCharacterRigRoles } from '../../../engines/rig';
 
 export interface CharacterControllerPresetBundle {
   readonly graph: LogicGraph;
   readonly stateMachine: AnimationStateMachine;
   readonly trackedLayerId: string | null;
   readonly clipBindingReport: CharacterClipBindingReport;
+  readonly aimBindingReport: CharacterControllerAimBindingReport;
+}
+
+export interface CharacterControllerAimBindingReport {
+  readonly status: 'bound' | 'no-compatible-rig' | 'ambiguous-rig';
+  readonly rigId: string | null;
+  readonly bindings: readonly {
+    readonly role: 'head' | 'leftEye' | 'rightEye' | 'neck';
+    readonly boneId: string;
+    readonly boneName: string;
+    readonly weight: number;
+  }[];
+  readonly ambiguousRigIds: readonly string[];
+}
+
+interface CharacterControllerAimPlan {
+  readonly rig: RigDefinition | null;
+  readonly targets: CharacterControllerAimBindingReport['bindings'];
+  readonly report: CharacterControllerAimBindingReport;
+}
+
+function buildCharacterControllerAimPlan(rigs: readonly RigDefinition[]): CharacterControllerAimPlan {
+  const candidates = rigs.map((rig) => {
+    const inference = inferCharacterRigRoles(rig);
+    const matches = new Map(inference.matches.map((match) => [match.role, match]));
+    const aimable = (role: 'head' | 'leftEye' | 'rightEye' | 'neck') => {
+      const match = matches.get(role);
+      const bone = match ? rig.bones.find((entry) => entry.id === match.boneId) : undefined;
+      return bone && (bone.joint.type === 'hinge' || bone.joint.type === 'free')
+        ? { role, boneId: bone.id, boneName: bone.name }
+        : null;
+    };
+
+    const head = aimable('head');
+    const eyes = [aimable('leftEye'), aimable('rightEye')].filter(
+      (entry): entry is NonNullable<typeof entry> => entry !== null,
+    );
+    const targets: Array<CharacterControllerAimBindingReport['bindings'][number]> = [];
+    if (head) targets.push({ ...head, weight: 0.35 });
+    for (const eye of eyes) targets.push({ ...eye, weight: 0.9 });
+    if (targets.length === 0) {
+      const neck = aimable('neck');
+      if (neck) targets.push({ ...neck, weight: 0.25 });
+    }
+
+    const score = (head ? 100 : 0) + eyes.length * 20 + (targets.some((entry) => entry.role === 'neck') ? 40 : 0);
+    return { rig, targets, score };
+  }).filter((candidate) => candidate.targets.length > 0)
+    .sort((a, b) => b.score - a.score || a.rig.id.localeCompare(b.rig.id));
+
+  if (candidates.length === 0) {
+    return {
+      rig: null,
+      targets: [],
+      report: { status: 'no-compatible-rig', rigId: null, bindings: [], ambiguousRigIds: [] },
+    };
+  }
+
+  const bestScore = candidates[0].score;
+  const best = candidates.filter((candidate) => candidate.score === bestScore);
+  if (best.length > 1) {
+    return {
+      rig: null,
+      targets: [],
+      report: {
+        status: 'ambiguous-rig',
+        rigId: null,
+        bindings: [],
+        ambiguousRigIds: best.map((candidate) => candidate.rig.id),
+      },
+    };
+  }
+
+  return {
+    rig: best[0].rig,
+    targets: best[0].targets,
+    report: {
+      status: 'bound',
+      rigId: best[0].rig.id,
+      bindings: best[0].targets,
+      ambiguousRigIds: [],
+    },
+  };
 }
 
 /**
  * Creates a 2D character controller as one native preset bundle:
  * a locomotion/action State Machine plus the Node Logic input graph. Existing
  * page clips are bound only when their names provide one unambiguous state match.
- * Rig-specific constraints remain opt-in because target coordinates are rig-space.
+ * A single confident character rig can also receive native Head/Eye Aim constraints;
+ * pointer page coordinates are gated so unavailable or perspective-mapped targets
+ * never overwrite the last valid world-space aim target.
  */
 export function createCharacterControllerPresetBundle(
   project: FolioProject,
@@ -45,12 +133,26 @@ export function createCharacterControllerPresetBundle(
   const machineName = namedCount === 0 ? 'Character Controller · 2D' : `Character Controller · 2D (${namedCount + 1})`;
   const machineId = createLogicId('sm');
 
+  const aimPlan = buildCharacterControllerAimPlan(page.document.rigs ?? []);
+  const primaryAimBoneId =
+    aimPlan.targets.find((target) => target.role === 'head')?.boneId
+    ?? aimPlan.targets[0]?.boneId;
+  const primaryAimState = aimPlan.rig && primaryAimBoneId
+    ? evaluateRigFk(aimPlan.rig).bonesById[primaryAimBoneId]
+    : undefined;
+  const aimDefaultX = primaryAimState?.tailX ?? aimPlan.rig?.rootAnchor.x ?? 0;
+  const aimDefaultY = primaryAimState?.tailY ?? aimPlan.rig?.rootAnchor.y ?? 0;
+
   const parameters: StateMachineParameter[] = [
     { id: createLogicId('param'), name: 'moveSpeed', type: 'number', defaultValue: 0, min: 0, max: 3 },
     { id: createLogicId('param'), name: 'facing', type: 'number', defaultValue: 1, min: -1, max: 1 },
     { id: createLogicId('param'), name: 'isRunning', type: 'boolean', defaultValue: false },
     { id: createLogicId('param'), name: 'lookX', type: 'number', defaultValue: 0, min: -1, max: 1 },
     { id: createLogicId('param'), name: 'lookY', type: 'number', defaultValue: 0, min: -1, max: 1 },
+    ...(aimPlan.targets.length > 0 ? [
+      { id: createLogicId('param'), name: 'aimTargetX', type: 'number' as const, defaultValue: aimDefaultX },
+      { id: createLogicId('param'), name: 'aimTargetY', type: 'number' as const, defaultValue: aimDefaultY },
+    ] : []),
     { id: createLogicId('param'), name: 'grounded', type: 'boolean', defaultValue: true },
     { id: createLogicId('param'), name: 'jump', type: 'trigger' },
     { id: createLogicId('param'), name: 'attack', type: 'trigger' },
@@ -169,6 +271,19 @@ export function createCharacterControllerPresetBundle(
     transition(attack, idleLeft, [speedIdle(), facingLeft()], 4, true),
   ];
 
+  const aimConstraints: StateMachineAimConstraint[] = aimPlan.rig && aimPlan.targets.length > 0
+    ? aimPlan.targets.map((target) => ({
+        id: createLogicId('aim'),
+        name: `Character ${target.role === 'leftEye' ? 'Left Eye' : target.role === 'rightEye' ? 'Right Eye' : target.role === 'head' ? 'Head' : 'Neck'} Aim`,
+        rigId: aimPlan.rig!.id,
+        boneId: target.boneId,
+        targetXParameterId: parameterId('aimTargetX'),
+        targetYParameterId: parameterId('aimTargetY'),
+        enabled: true,
+        weight: target.weight,
+      }))
+    : [];
+
   const stateMachine: AnimationStateMachine = {
     id: machineId,
     name: machineName,
@@ -180,6 +295,7 @@ export function createCharacterControllerPresetBundle(
     parameters,
     states,
     transitions,
+    ...(aimConstraints.length > 0 ? { aimConstraints } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -295,6 +411,18 @@ export function createCharacterControllerPresetBundle(
   connectValue(pointer, 'localCenteredX', setLookX);
   connectValue(pointer, 'localCenteredY', setLookY);
 
+  if (aimPlan.targets.length > 0) {
+    const pageTargetAvailable = addBranch(900, 54);
+    const setAimTargetX = addStateAction('set-param', 'aimTargetX', aimDefaultX, 1160, 14);
+    const setAimTargetY = addStateAction('set-param', 'aimTargetY', aimDefaultY, 1420, 14);
+    connectNext(setLookY, pageTargetAvailable);
+    connectPort(pointer, 'pageTargetAvailable', pageTargetAvailable, 'condition');
+    connectPort(pageTargetAvailable, 'true', setAimTargetX, 'exec');
+    connectNext(setAimTargetX, setAimTargetY);
+    connectValue(pointer, 'pageX', setAimTargetX);
+    connectValue(pointer, 'pageY', setAimTargetY);
+  }
+
   const keyA = addKeyEvent('a', 'down', 220);
   const markLeftHeld = addStateUpdate(leftHeld.id, true, 320, 210);
   const setFacingLeft = addStateAction('set-param', 'facing', -1, 570, 210);
@@ -381,5 +509,6 @@ export function createCharacterControllerPresetBundle(
     stateMachine: clipBinding.machine,
     trackedLayerId: trackedLayer?.id ?? null,
     clipBindingReport: clipBinding.report,
+    aimBindingReport: aimPlan.report,
   };
 }

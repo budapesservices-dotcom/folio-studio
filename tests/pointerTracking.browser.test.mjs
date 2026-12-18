@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createInitialProject, createFrameNode, createRectNode } from '../src/core/document/factory.ts';
+import { createInitialProject, createFrameNode, createRectNode, createTextNode } from '../src/core/document/factory.ts';
 import { getActivePage } from '../src/core/document/project.ts';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler.ts';
 import {
@@ -83,6 +83,16 @@ function createPointerTrackingFixtureHtml() {
     width: 100,
     height: 100,
   };
+  const pageXOutput = {
+    ...createTextNode(6),
+    id: 'pointer-page-x-output',
+    name: 'Page X Output',
+    x: 1030,
+    y: 300,
+    width: 180,
+    height: 36,
+    text: 'waiting',
+  };
   const pointer = createLogicNode({
     id: 'pointer-global',
     type: 'event.on-pointer-move',
@@ -111,6 +121,15 @@ function createPointerTrackingFixtureHtml() {
       opacity: 0.1,
     },
   });
+  const setPageXText = createLogicNode({
+    id: 'pointer-set-page-x-text',
+    type: 'action.set-layer',
+    data: {
+      targetNodeId: pageXOutput.id,
+      property: 'text',
+      text: 'waiting',
+    },
+  });
   const graph = createLogicGraph({
     id: 'pointer-e2e-graph',
     name: 'Pointer Tracking Browser E2E',
@@ -121,6 +140,7 @@ function createPointerTrackingFixtureHtml() {
       throttledPointer,
       setOpacity,
       setThrottleOpacity,
+      setPageXText,
       createLogicNode({
         id: 'pointer-set-local-availability',
         type: 'action.set-layer',
@@ -157,6 +177,20 @@ function createPointerTrackingFixtureHtml() {
         targetPortId: 'value',
       }),
       createLogicConnection({
+        id: 'pointer-e2e-page-x-exec',
+        sourceNodeId: pointer.id,
+        sourcePortId: 'exec',
+        targetNodeId: setPageXText.id,
+        targetPortId: 'exec',
+      }),
+      createLogicConnection({
+        id: 'pointer-e2e-page-x-value',
+        sourceNodeId: pointer.id,
+        sourcePortId: 'pageX',
+        targetNodeId: setPageXText.id,
+        targetPortId: 'value',
+      }),
+      createLogicConnection({
         id: 'pointer-e2e-chain-exec',
         sourceNodeId: setOpacity.id,
         sourcePortId: 'next',
@@ -175,7 +209,7 @@ function createPointerTrackingFixtureHtml() {
   const project = {
     ...base,
     pages: base.pages.map((candidate) => candidate.id === page.id
-      ? { ...candidate, document: { ...candidate.document, nodes: [grandparent, parent, tracker, indicator, throttleIndicator] } }
+      ? { ...candidate, document: { ...candidate.document, nodes: [grandparent, parent, tracker, indicator, throttleIndicator, pageXOutput] } }
       : candidate),
     logicGraphs: [...(base.logicGraphs ?? []), graph],
   };
@@ -308,6 +342,28 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
         return Boolean(indicator && indicator.disabled);
       })()`);
       expect(available2d).toBe(true);
+
+      const pageCenter = await browser.evaluate(`(() => {
+        const pageRoot = document.querySelector('[data-folio-page]');
+        if (!pageRoot) throw new Error('FOLIO page root was not emitted.');
+        const rect = pageRoot.getBoundingClientRect();
+        window.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+          pointerType: 'mouse',
+          isPrimary: true,
+          buttons: 0,
+        }));
+        return Number(pageRoot.getAttribute('data-folio-document-width')) / 2;
+      })()`);
+      await delay(100);
+      const mappedPageX = await browser.evaluate(`() => {
+        const output = Array.from(document.querySelectorAll('[data-folio-id]'))
+          .find((element) => element.getAttribute('data-folio-id') === 'pointer-page-x-output');
+        return output ? Number(output.textContent) : NaN;
+      }`);
+      expect(mappedPageX).toBeCloseTo(pageCenter, 0);
 
       await browser.evaluate(`(() => {
         const tracker = Array.from(document.querySelectorAll('[data-folio-id]')).find((element) => element.getAttribute('data-folio-id') === 'pointer-tracker');
