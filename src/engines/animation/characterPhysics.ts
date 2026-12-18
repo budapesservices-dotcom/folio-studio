@@ -159,7 +159,7 @@ export function stepCharacterController(
   const orderedColliders = colliders.filter((item) =>
     Number.isFinite(item.x) && Number.isFinite(item.y) &&
     Number.isFinite(item.width) && Number.isFinite(item.height) &&
-    item.width > 0 && item.height > 0 && item.oneWay !== true,
+    item.width > 0 && item.height > 0,
   );
 
   let body: CharacterBodyState = { ...previous.body };
@@ -205,6 +205,7 @@ export function stepCharacterController(
     if (Math.abs(dx) > 0) {
       let allowedDx = dx;
       for (const collider of orderedColliders) {
+        if (collider.oneWay === true) continue;
         if (!overlapsY(y, height, collider, config.collisionSkin)) continue;
         if (dx > 0) {
           const oldEdge = body.x + body.width;
@@ -247,6 +248,7 @@ export function stepCharacterController(
       }
     } else {
       for (const collider of orderedColliders) {
+        if (collider.oneWay === true) continue;
         if (!overlapsX(x, body.width, collider, config.collisionSkin)) continue;
         const colliderBottom = collider.y + collider.height;
         if (oldTop >= colliderBottom - config.collisionSkin && nextTop <= colliderBottom) {
