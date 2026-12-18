@@ -7,6 +7,7 @@
 export function createCharacterPhysicsKernel() {
   const EPSILON = 1e-7;
   const MAX_COORDINATE = 1_000_000_000;
+  const DROP_THROUGH_DURATION_MS = 260;
 
   function finite(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -150,6 +151,8 @@ export function createCharacterPhysicsKernel() {
       spawnPosition: { x, y },
       velocity: { x: 0, y: 0 },
       grounded: false,
+      dropThroughRemainingMs: 0,
+      dropThroughColliderId: null,
       facing: 1,
       coyoteTimeRemainingMs: 0,
       jumpBufferRemainingMs: 0,
@@ -200,11 +203,29 @@ export function createCharacterPhysicsKernel() {
     let facing = previous.facing === -1 ? -1 : 1;
     let coyoteRemaining = clamp(finite(previous.coyoteTimeRemainingMs, 0), 0, 2_000);
     let jumpBufferRemaining = Math.max(0, finite(previous.jumpBufferRemainingMs, 0));
-    if (input && input.jumpPressed) jumpBufferRemaining = config.jumpBufferMs;
+    let dropThroughRemainingMs = clamp(finite(previous.dropThroughRemainingMs, 0), 0, 1_000);
+    let dropThroughColliderId = typeof previous.dropThroughColliderId === 'string' ? previous.dropThroughColliderId : null;
+    const dropThroughSupport = grounded
+      ? findGroundSupport(position, config.body, colliders, config.groundProbeDistance)
+      : undefined;
+    const shouldDropThrough = Boolean(input && input.dropThroughPressed) &&
+      Boolean(dropThroughSupport && dropThroughSupport.oneWay === true);
+    if (input && input.jumpPressed && !shouldDropThrough) jumpBufferRemaining = config.jumpBufferMs;
+    if (shouldDropThrough && dropThroughSupport) {
+      dropThroughRemainingMs = DROP_THROUGH_DURATION_MS;
+      dropThroughColliderId = dropThroughSupport.id;
+      grounded = false;
+      coyoteRemaining = 0;
+      jumpBufferRemaining = 0;
+      velocity = { ...velocity, y: Math.max(0, velocity.y) };
+    }
 
     for (let currentStep = 0; currentStep < simulatedSteps; currentStep += 1) {
       const dt = fixedStep / 1000;
       const wasGrounded = grounded;
+      const collidersForStep = dropThroughRemainingMs > EPSILON && dropThroughColliderId
+        ? colliders.filter((collider) => collider.id !== dropThroughColliderId)
+        : colliders;
       if (Math.abs(moveX) > EPSILON) facing = moveX < 0 ? -1 : 1;
       if (grounded) coyoteRemaining = config.coyoteTimeMs;
       if (jumpBufferRemaining > 0 && (grounded || coyoteRemaining > 0)) {
@@ -222,11 +243,11 @@ export function createCharacterPhysicsKernel() {
         y: grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * dt),
       };
 
-      const horizontal = resolveHorizontal(position, velocity.x * dt, config.body, colliders, contacts);
+      const horizontal = resolveHorizontal(position, velocity.x * dt, config.body, collidersForStep, contacts);
       position = horizontal.position;
       if (horizontal.hit) velocity = { ...velocity, x: 0 };
 
-      const vertical = resolveVertical(position, velocity.y * dt, config.body, colliders, contacts);
+      const vertical = resolveVertical(position, velocity.y * dt, config.body, collidersForStep, contacts);
       position = vertical.position;
       if (vertical.grounded) {
         grounded = true;
@@ -239,7 +260,7 @@ export function createCharacterPhysicsKernel() {
       }
 
       if (!grounded && velocity.y >= 0) {
-        const support = findGroundSupport(position, config.body, colliders, config.groundProbeDistance);
+        const support = findGroundSupport(position, config.body, collidersForStep, config.groundProbeDistance);
         if (support) {
           position = { ...position, y: support.y };
           grounded = true;
@@ -253,6 +274,10 @@ export function createCharacterPhysicsKernel() {
       else if (wasGrounded) coyoteRemaining = Math.max(0, config.coyoteTimeMs - fixedStep);
       else coyoteRemaining = Math.max(0, coyoteRemaining - fixedStep);
       if (jumpBufferRemaining > 0) jumpBufferRemaining = Math.max(0, jumpBufferRemaining - fixedStep);
+      if (dropThroughRemainingMs > 0) {
+        dropThroughRemainingMs = Math.max(0, dropThroughRemainingMs - fixedStep);
+        if (dropThroughRemainingMs <= EPSILON) dropThroughColliderId = null;
+      }
     }
 
     const state = {
@@ -260,6 +285,8 @@ export function createCharacterPhysicsKernel() {
       spawnPosition: previous.spawnPosition,
       velocity,
       grounded,
+      dropThroughRemainingMs,
+      dropThroughColliderId: dropThroughRemainingMs > EPSILON ? dropThroughColliderId : null,
       facing,
       coyoteTimeRemainingMs: coyoteRemaining,
       jumpBufferRemainingMs: jumpBufferRemaining,
