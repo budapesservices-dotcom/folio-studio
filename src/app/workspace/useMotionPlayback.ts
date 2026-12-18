@@ -341,7 +341,7 @@ export function useMotionPlayback({
 
   const springPreviousPlayhead = secondaryMotionPlayheadRef.current;
   const rawSpringDeltaMs = springPreviousPlayhead === null ? 0 : playheadMs - springPreviousPlayhead;
-  const springDeltaMs = rawSpringDeltaMs < 0 && activeClip?.loop
+  const springDeltaMs = springPreviousPlayhead !== null && rawSpringDeltaMs < 0 && activeClip?.loop
     ? activeClip.durationMs - springPreviousPlayhead + playheadMs
     : Math.max(0, rawSpringDeltaMs);
   const secondaryMotionDeltaSeconds = isPlaying ? Math.min(0.1, springDeltaMs / 1000) : 0;
