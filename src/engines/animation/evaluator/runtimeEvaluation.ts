@@ -3,6 +3,8 @@ import type {
   ComponentDefinition,
   DocumentRigPoseInput,
   FolioDocument,
+  RigDefinition,
+  RigPoseMap,
 } from '../../../core/document/types';
 import {
   MOTION_SOURCE_DEFAULT_PRIORITY,
@@ -24,6 +26,12 @@ import {
 import { getPreparedTransformHierarchy } from '../transformHierarchy';
 import { applyRigPathSkinningToDocument } from '../../rig/pathSkinningRuntime';
 import type { PathSkinningIssue } from '../../rig/pathSkinningKernel';
+import {
+  createSecondaryMotionState,
+  stepSecondaryMotion,
+  type SecondaryMotionSettings,
+  type SecondaryMotionState,
+} from '../../rig/secondaryMotion';
 import {
   evaluateDocumentRigsFk,
   scopeBoneId,
@@ -175,6 +183,53 @@ export function evaluateDocumentClipsAtTime(
   return applyAnimatedPosesToDocument(document, poses);
 }
 
+type SecondaryMotionRigPassResult = {
+  readonly rigPoses: Readonly<DocumentRigPoseInput>;
+  readonly states?: Readonly<Record<string, SecondaryMotionState>>;
+};
+
+/**
+ * Adds stateful secondary motion between clip sampling and native FK.
+ * State keys are supplied by the caller so component instances can remain isolated.
+ */
+function evaluateSecondaryMotionForRigs(
+  rigs: readonly RigDefinition[] | undefined,
+  sourceRigPoses: Readonly<DocumentRigPoseInput>,
+  previousStates: Readonly<Record<string, SecondaryMotionState>> | undefined,
+  deltaSeconds: number | undefined,
+  settings: SecondaryMotionSettings | undefined,
+  stateKeyForRig: (rigId: string) => string,
+): SecondaryMotionRigPassResult {
+  if (typeof deltaSeconds !== 'number' || !Number.isFinite(deltaSeconds) || !rigs?.length) {
+    return { rigPoses: sourceRigPoses };
+  }
+
+  let rigPoses: Record<string, RigPoseMap> | undefined;
+  let states: Record<string, SecondaryMotionState> | undefined;
+  for (let i = 0; i < rigs.length; i += 1) {
+    const rig = rigs[i];
+    if (!rig.bones.some((bone) => bone.capabilities.elasticSpring)) continue;
+    const stateKey = stateKeyForRig(rig.id);
+    const previous = previousStates?.[stateKey] ?? createSecondaryMotionState();
+    const result = stepSecondaryMotion(
+      rig,
+      sourceRigPoses[rig.id] ?? {},
+      previous,
+      deltaSeconds,
+      settings,
+    );
+    if (result.simulatedBones === 0) continue;
+    if (!rigPoses) rigPoses = { ...sourceRigPoses };
+    if (!states) states = { ...previousStates };
+    rigPoses[rig.id] = result.poses;
+    states[stateKey] = result.state;
+  }
+  return {
+    rigPoses: rigPoses ?? sourceRigPoses,
+    ...(states ? { states } : {}),
+  };
+}
+
 export interface EvaluateDocumentWithRigsOptions extends EvaluateClipsOptions {
   /** Blend mode for `rig-fk` pose layers (default `'override'`). */
   readonly rigBlendMode?: MotionBlendMode;
@@ -184,6 +239,12 @@ export interface EvaluateDocumentWithRigsOptions extends EvaluateClipsOptions {
   readonly rigPriority?: number;
   /** Explicit priority for `keyframe-clip` layers (default `MOTION_SOURCE_DEFAULT_PRIORITY['keyframe-clip']` = 100). */
   readonly clipPriority?: number;
+  /** Seconds since the previous simulation tick; omit to leave spring simulation inactive. */
+  readonly secondaryMotionDeltaSeconds?: number;
+  /** Stateful spring snapshots keyed by rig ID (or instance-scoped rig ID for components). */
+  readonly secondaryMotionStates?: Readonly<Record<string, SecondaryMotionState>>;
+  /** Global and per-rig spring tuning, overridden by each bone's persisted settings. */
+  readonly secondaryMotionSettings?: SecondaryMotionSettings;
 }
 
 export interface UnifiedMotionRigEvaluationResult {
@@ -194,6 +255,8 @@ export interface UnifiedMotionRigEvaluationResult {
   readonly rigs: DocumentRigsEvaluationResult;
   /** Non-fatal vector path skinning diagnostics for the transient geometry stage. */
   readonly pathSkinningDiagnostics?: readonly PathSkinningIssue[];
+  /** Updated fixed-step spring snapshots; pass these back to the next evaluation frame. */
+  readonly secondaryMotionStates?: Readonly<Record<string, SecondaryMotionState>>;
 }
 
 /**
@@ -239,8 +302,16 @@ export function evaluateDocumentWithRigsAtTime(
         })
       : {};
   const effectiveRigPoses = mergeDocumentRigPoses(clipBonePoses, rigPosesByRigId);
+  const secondaryMotion = evaluateSecondaryMotionForRigs(
+    document.rigs,
+    effectiveRigPoses,
+    options.secondaryMotionStates,
+    options.secondaryMotionDeltaSeconds,
+    options.secondaryMotionSettings,
+    (rigId) => rigId,
+  );
 
-  const rigs = evaluateDocumentRigsFk(document, effectiveRigPoses, {
+  const rigs = evaluateDocumentRigsFk(document, secondaryMotion.rigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
     weight: options.rigWeight ?? 1,
     priority: rigPriority,
@@ -259,6 +330,7 @@ export function evaluateDocumentWithRigsAtTime(
       layers: [],
       rigs,
       pathSkinningDiagnostics: skinned.diagnostics,
+      ...(secondaryMotion.states ? { secondaryMotionStates: secondaryMotion.states } : {}),
     };
   }
 
@@ -276,6 +348,7 @@ export function evaluateDocumentWithRigsAtTime(
     layers,
     rigs,
     pathSkinningDiagnostics: skinned.diagnostics,
+    ...(secondaryMotion.states ? { secondaryMotionStates: secondaryMotion.states } : {}),
   };
 }
 
@@ -416,8 +489,16 @@ export function evaluateComponentInstanceWithRigsAtTime(
     }
   }
   const effectiveComponentRigPoses = mergeDocumentRigPoses(componentClipBonePoses, rigPosesByRigId);
+  const secondaryMotion = evaluateSecondaryMotionForRigs(
+    component.document.rigs,
+    effectiveComponentRigPoses,
+    options.secondaryMotionStates,
+    options.secondaryMotionDeltaSeconds,
+    options.secondaryMotionSettings,
+    (rigId) => scopeRigId(instancePath, rigId),
+  );
 
-  const canonicalRigs = evaluateDocumentRigsFk(component.document, effectiveComponentRigPoses, {
+  const canonicalRigs = evaluateDocumentRigsFk(component.document, secondaryMotion.rigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
     weight: options.rigWeight ?? 1,
     priority: rigPriority,
@@ -440,6 +521,7 @@ export function evaluateComponentInstanceWithRigsAtTime(
       instancePath,
       scopedPoses: {},
       pathSkinningDiagnostics: skinned.diagnostics,
+      ...(secondaryMotion.states ? { secondaryMotionStates: secondaryMotion.states } : {}),
     };
   }
 
@@ -464,5 +546,6 @@ export function evaluateComponentInstanceWithRigsAtTime(
     instancePath,
     scopedPoses,
     pathSkinningDiagnostics: skinned.diagnostics,
+    ...(secondaryMotion.states ? { secondaryMotionStates: secondaryMotion.states } : {}),
   };
 }
