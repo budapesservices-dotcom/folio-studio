@@ -1062,6 +1062,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    if (isMoving) hasMovingCollider = true;'));
   lines.push(q('    var collider = { id: sampleKey, x: x, y: y, width: width, height: height, enabled: true };'));
   lines.push(q('    if (element.getAttribute("data-folio-physics-one-way") === "true") collider.oneWay = true;'));
+  lines.push(q('    var surfaceMaterial = element.getAttribute("data-folio-physics-material");'));
+  lines.push(q('    if (surfaceMaterial === "ice" || surfaceMaterial === "mud" || surfaceMaterial === "rubber") collider.surfaceMaterial = surfaceMaterial;'));
   lines.push(q('    var slopeDirection = element.getAttribute("data-folio-physics-slope");'));
   lines.push(q('    if (slopeDirection === "rising-right" || slopeDirection === "rising-left") collider.slopeDirection = slopeDirection;'));
   lines.push(q('    var terrainAttribute = element.getAttribute("data-folio-physics-terrain");'));
