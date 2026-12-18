@@ -349,3 +349,8 @@ export {
   type PhonemeToken,
   type VisemeId,
 } from './facialAnimation';
+
+export {
+  createBrowserCharacterInputDeviceBridge,
+  type CharacterInputDeviceBridge,
+} from './characterInputBrowser';
