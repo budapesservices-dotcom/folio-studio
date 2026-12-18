@@ -123,6 +123,23 @@ export function createCharacterPhysicsKernel() {
             addContact(contacts, collider.id, 'wall', { x: -1, y: 0 });
           }
         }
+        const lowEdgeX = collider.slopeDirection === 'rising-right'
+          ? collider.x
+          : collider.x + collider.width;
+        const lowSurfaceY = collider.y + collider.height;
+        const crossesLowEdge = collider.slopeDirection === 'rising-right'
+          ? dx > 0 && currentRight <= lowEdgeX + EPSILON && nextRight > lowEdgeX
+          : dx < 0 && currentLeft >= lowEdgeX - EPSILON && nextLeft < lowEdgeX;
+        if (crossesLowEdge && position.y > lowSurfaceY + EPSILON && verticalOverlap(position.y, body.height, collider)) {
+          if (collider.slopeDirection === 'rising-right') {
+            resolvedX = Math.min(resolvedX, lowEdgeX - halfWidth);
+            addContact(contacts, collider.id, 'wall', { x: -1, y: 0 });
+          } else {
+            resolvedX = Math.max(resolvedX, lowEdgeX + halfWidth);
+            addContact(contacts, collider.id, 'wall', { x: 1, y: 0 });
+          }
+          hit = true;
+        }
         continue;
       }
       if (!verticalOverlap(position.y, body.height, collider)) continue;
@@ -145,19 +162,19 @@ export function createCharacterPhysicsKernel() {
       let grounded = false;
       let groundColliderId = null;
       let groundNormal = { x: 0, y: -1 };
+      let groundSurfaceY = Infinity;
       for (const collider of colliders) {
         if (!horizontalOverlap(position.x, body.width, collider)) continue;
         if (isSlopeCollider(collider) && (position.x < collider.x - EPSILON || position.x > collider.x + collider.width + EPSILON)) continue;
         const surfaceY = isSlopeCollider(collider) ? getSlopeSurfaceY(collider, position.x) : collider.y;
         if (collider.oneWay === true && position.y > surfaceY + EPSILON) continue;
         const crossesTop = position.y <= surfaceY + EPSILON && resolvedY >= surfaceY - EPSILON;
-        if (crossesTop && surfaceY < resolvedY + EPSILON && surfaceY <= resolvedY) {
-          if (!grounded || surfaceY < resolvedY + EPSILON) {
-            resolvedY = Math.min(resolvedY, surfaceY);
-            grounded = true;
-            groundColliderId = collider.id;
-            groundNormal = isSlopeCollider(collider) ? getSlopeNormal(collider) : { x: 0, y: -1 };
-          }
+        if (crossesTop && surfaceY < groundSurfaceY) {
+          groundSurfaceY = surfaceY;
+          resolvedY = surfaceY;
+          grounded = true;
+          groundColliderId = collider.id;
+          groundNormal = isSlopeCollider(collider) ? getSlopeNormal(collider) : { x: 0, y: -1 };
         }
       }
       if (grounded && groundColliderId) addContact(contacts, groundColliderId, 'ground', groundNormal);
@@ -321,7 +338,7 @@ export function createCharacterPhysicsKernel() {
       grounded = false;
       groundedColliderId = null;
     }
-    const dropThroughSupport = groundedSupport;
+    const dropThroughSupport = grounded ? groundedSupport : undefined;
     const shouldDropThrough = Boolean(input && input.dropThroughPressed) &&
       Boolean(dropThroughSupport && dropThroughSupport.oneWay === true);
     if (input && input.jumpPressed && !shouldDropThrough) jumpBufferRemaining = config.jumpBufferMs;
