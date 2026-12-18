@@ -56,6 +56,115 @@ describe('Character Physics Engine', () => {
     expect(state.velocity.y).toBe(0);
   });
 
+  it('lands on both ramp orientations and reports an upward-facing surface normal', () => {
+    const physicsConfig = config({
+      body: { width: 20, height: 20 },
+      gravity: 1800,
+      groundProbeDistance: 2,
+    });
+    const ramps: CharacterPhysicsCollider[] = [
+      { id: 'ramp-right', x: 0, y: 100, width: 100, height: 100, slopeDirection: 'rising-right' },
+      { id: 'ramp-left', x: 200, y: 100, width: 100, height: 100, slopeDirection: 'rising-left' },
+    ];
+
+    for (const ramp of ramps) {
+      const centerX = ramp.x + 50;
+      let state = createCharacterPhysicsState({ x: centerX, y: 50 });
+      let result = stepCharacterPhysics(state, {}, [ramp], physicsConfig, 16.67);
+      state = result.state;
+      for (let frame = 0; frame < 90 && !state.grounded; frame += 1) {
+        result = stepCharacterPhysics(state, {}, [ramp], physicsConfig, 16.67);
+        state = result.state;
+      }
+
+      expect(state.grounded).toBe(true);
+      expect(state.position.y).toBeCloseTo(150, 4);
+      const groundContact = result.contacts.find((contact) => contact.colliderId === ramp.id && contact.kind === 'ground');
+      expect(groundContact).toBeDefined();
+      expect(groundContact?.normal.y).toBeLessThan(0);
+      if (ramp.slopeDirection === 'rising-right') {
+        expect(groundContact?.normal.x).toBeLessThan(0);
+      } else {
+        expect(groundContact?.normal.x).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('keeps a grounded character aligned while walking uphill on either ramp orientation', () => {
+    const physicsConfig = config({
+      body: { width: 12, height: 24 },
+      walkSpeed: 120,
+      groundAcceleration: 100_000,
+      airAcceleration: 100_000,
+      groundDeceleration: 100_000,
+    });
+    const cases = [
+      {
+        ramp: { id: 'walk-ramp-right', x: 0, y: 100, width: 100, height: 100, slopeDirection: 'rising-right' as const },
+        startX: 10,
+        direction: 1,
+      },
+      {
+        ramp: { id: 'walk-ramp-left', x: 200, y: 100, width: 100, height: 100, slopeDirection: 'rising-left' as const },
+        startX: 290,
+        direction: -1,
+      },
+    ];
+
+    for (const entry of cases) {
+      const surfaceAtStart = entry.ramp.slopeDirection === 'rising-right'
+        ? entry.ramp.y + entry.ramp.height * (1 - (entry.startX - entry.ramp.x) / entry.ramp.width)
+        : entry.ramp.y + entry.ramp.height * ((entry.startX - entry.ramp.x) / entry.ramp.width);
+      let state = {
+        ...createCharacterPhysicsState({ x: entry.startX, y: surfaceAtStart }),
+        grounded: true,
+        groundedColliderId: entry.ramp.id,
+      };
+      for (let frame = 0; frame < 24; frame += 1) {
+        state = stepCharacterPhysics(state, { moveX: entry.direction }, [entry.ramp], physicsConfig, 16.67).state;
+      }
+
+      const progress = (state.position.x - entry.ramp.x) / entry.ramp.width;
+      const expectedSurface = entry.ramp.y + entry.ramp.height * (
+        entry.ramp.slopeDirection === 'rising-right' ? 1 - progress : progress
+      );
+      expect(state.grounded).toBe(true);
+      expect(state.position.x).not.toBeCloseTo(entry.startX, 1);
+      expect(state.position.y).toBeCloseTo(expectedSurface, 3);
+    }
+  });
+
+  it('blocks entry through a ramp high edge while leaving its low edge climbable', () => {
+    const ramp: CharacterPhysicsCollider = {
+      id: 'high-edge-ramp',
+      x: 0,
+      y: 100,
+      width: 100,
+      height: 100,
+      slopeDirection: 'rising-right',
+    };
+    const physicsConfig = config({
+      body: { width: 20, height: 20 },
+      gravity: 0,
+      fixedStepMs: 10,
+      walkSpeed: 100,
+      airAcceleration: 100_000,
+    });
+    let state = {
+      ...createCharacterPhysicsState({ x: 120, y: 180 }),
+      velocity: { x: -100, y: 0 },
+    };
+    let result = stepCharacterPhysics(state, { moveX: -1 }, [ramp], physicsConfig, 10);
+    state = result.state;
+    for (let frame = 0; frame < 20; frame += 1) {
+      result = stepCharacterPhysics(state, { moveX: -1 }, [ramp], physicsConfig, 10);
+      state = result.state;
+    }
+
+    expect(state.position.x).toBeGreaterThanOrEqual(110 - 1e-6);
+    expect(result.contacts.some((contact) => contact.colliderId === ramp.id && contact.kind === 'wall')).toBe(true);
+  });
+
   it('buffers jump input and applies upward velocity while preserving the grounded contract', () => {
     const initial = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
     const result = stepCharacterPhysics(initial, { jumpPressed: true }, [floor], config(), 16.67);
@@ -437,6 +546,13 @@ describe('Character Physics Engine', () => {
     expect(isDesignNodeData(movingNode)).toBe(true);
     expect(isDesignNode({ ...movingNode, physicsCollider: false })).toBe(false);
     expect(isDesignNodeData({ ...node, physicsColliderMoving: 'true' })).toBe(false);
+
+    const rampNode = { ...node, physicsColliderSlope: 'rising-right' };
+    expect(isDesignNode(rampNode)).toBe(true);
+    expect(isDesignNodeData(rampNode)).toBe(true);
+    expect(isDesignNode({ ...rampNode, physicsCollider: false })).toBe(false);
+    expect(isDesignNodeData({ ...node, physicsColliderSlope: 'diagonal' })).toBe(false);
+    expect(isDesignNodeData({ ...node, physicsColliderSlope: 45 })).toBe(false);
   });
 
   it('drops excessive frame time deterministically instead of running an unbounded catch-up loop', () => {
