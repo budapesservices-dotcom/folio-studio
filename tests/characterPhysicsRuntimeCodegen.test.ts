@@ -371,6 +371,7 @@ describe('Character Physics runtime code generation', () => {
           node.id === 'physics-platform'
             ? {
                 ...node,
+                physicsColliderMaterial: 'ice',
                 physicsColliderTerrain: [
                   { x: 0, y: 1 },
                   { x: 0.35, y: 0.6 },
@@ -391,10 +392,13 @@ describe('Character Physics runtime code generation', () => {
     const script = buildLivePreviewStateMachineScript(terrainProject, terrainPage);
     const reactFiles = compileReactProjectFiles(terrainProject, page.id);
 
+    expect(html).toContain('data-folio-physics-material="ice"');
     expect(html).toContain('data-folio-physics-terrain="0,100;35,60;70,72;100,100"');
     expect(html).toContain('clip-path: polygon(0% 100%, 35% 60%, 70% 72%, 100% 100%, 100% 100%, 0% 100%)');
     expect(script).toContain('data-folio-physics-terrain');
     expect(script).toContain('collider.terrainPoints = terrainPoints');
+    expect(script).toContain('collider.surfaceMaterial = surfaceMaterial');
+    expect(reactFiles.some((file) => file.content.includes('data-folio-physics-material="ice"'))).toBe(true);
     expect(reactFiles.some((file) => file.content.includes('data-folio-physics-terrain="0,100;35,60;70,72;100,100"'))).toBe(true);
     expect(reactFiles.some((file) => file.content.includes('clipPath: "polygon(0% 100%, 35% 60%, 70% 72%, 100% 100%, 100% 100%, 0% 100%)"'))).toBe(true);
   });

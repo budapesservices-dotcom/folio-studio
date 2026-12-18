@@ -361,6 +361,40 @@ describe('Character Physics Engine', () => {
     expect(state.groundedColliderId).toBe(lowerFloor.id);
   });
 
+  it('uses low traction on ice and reduces the target speed on mud', () => {
+    const brakingConfig = config({ groundDeceleration: 1200 });
+    const iceFloor: CharacterPhysicsCollider = { ...floor, id: 'ice-floor', surfaceMaterial: 'ice' };
+    const initialIce = {
+      ...createCharacterPhysicsState({ x: 0, y: floor.y }),
+      velocity: { x: 120, y: 0 },
+      grounded: true,
+      groundedColliderId: iceFloor.id,
+    };
+    let iceState = initialIce;
+    let defaultState = { ...initialIce, groundedColliderId: floor.id };
+    for (let frame = 0; frame < 24; frame += 1) {
+      iceState = stepCharacterPhysics(iceState, {}, [iceFloor], brakingConfig, 16.67).state;
+      defaultState = stepCharacterPhysics(defaultState, {}, [floor], brakingConfig, 16.67).state;
+    }
+    expect(iceState.velocity.x).toBeGreaterThan(defaultState.velocity.x + 70);
+
+    const mudFloor: CharacterPhysicsCollider = { ...floor, id: 'mud-floor', surfaceMaterial: 'mud' };
+    const mudConfig = config({
+      walkSpeed: 200,
+      groundAcceleration: 100_000,
+      airAcceleration: 100_000,
+    });
+    let mudState = {
+      ...createCharacterPhysicsState({ x: 0, y: floor.y }),
+      grounded: true,
+      groundedColliderId: mudFloor.id,
+    };
+    for (let frame = 0; frame < 24; frame += 1) {
+      mudState = stepCharacterPhysics(mudState, { moveX: 1 }, [mudFloor], mudConfig, 16.67).state;
+    }
+    expect(mudState.velocity.x).toBeCloseTo(110, 2);
+  });
+
   it('buffers jump input and applies upward velocity while preserving the grounded contract', () => {
     const initial = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
     const result = stepCharacterPhysics(initial, { jumpPressed: true }, [floor], config(), 16.67);
@@ -773,6 +807,12 @@ describe('Character Physics Engine', () => {
     expect(isDesignNodeData({ ...terrainNode, physicsColliderTerrain: [{ x: 0.1, y: 1 }, { x: 1, y: 1 }] })).toBe(false);
     expect(isDesignNodeData({ ...terrainNode, physicsColliderTerrain: [{ x: 0, y: 1 }, { x: 0, y: 0.5 }, { x: 1, y: 1 }] })).toBe(false);
     expect(isDesignNodeData({ ...terrainNode, physicsColliderSlope: 'rising-left' })).toBe(false);
+
+    const iceTerrainNode = { ...terrainNode, physicsColliderMaterial: 'ice' };
+    expect(isDesignNode(iceTerrainNode)).toBe(true);
+    expect(isDesignNodeData(iceTerrainNode)).toBe(true);
+    expect(isDesignNodeData({ ...iceTerrainNode, physicsCollider: false })).toBe(false);
+    expect(isDesignNodeData({ ...terrainNode, physicsColliderMaterial: 'lava' })).toBe(false);
   });
 
   it('drops excessive frame time deterministically instead of running an unbounded catch-up loop', () => {
