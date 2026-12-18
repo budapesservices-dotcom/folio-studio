@@ -126,6 +126,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.physicsCollider === true) count += 1;
   if (node.physicsColliderOneWay === true) count += 1;
   if (node.physicsColliderMoving === true) count += 1;
+  if (node.physicsColliderSlope) count += 1;
   if (node.type === 'component-instance' && node.characterPhysicsKeyBindings && Object.keys(node.characterPhysicsKeyBindings).length > 0) count += 1;
   if (node.layoutChild?.position && node.layoutChild.position !== 'relative') count += 1;
   if (node.layoutChild?.zIndex && node.layoutChild.zIndex !== 0) count += 1;
@@ -809,6 +810,37 @@ export function InspectorAdvancedSection({
                 {selectedNode.physicsColliderMoving ? 'Use Static Platform' : 'Make Moving Platform'}
               </button>
               <span class="folio-field-hint">Automatically measures this layer’s movement and carries grounded characters with it. Use animated position or a CSS transform in the exported page.</span>
+              <div class="folio-prop-header-row">
+                <span class="folio-prop-label">Terrain Surface</span>
+                <span class="folio-field-hint">{selectedNode.physicsColliderSlope ? 'Ramp collision active' : 'Flat platform'}</span>
+              </div>
+              <div class="folio-segmented-control">
+                <button
+                  type="button"
+                  data-testid="inspector-physics-slope-rising-right"
+                  class={`framer-seg-btn${selectedNode.physicsColliderSlope === 'rising-right' ? ' is-active' : ''}`}
+                  aria-pressed={selectedNode.physicsColliderSlope === 'rising-right'}
+                  onClick={() => {
+                    onUpdateSelected({ physicsColliderSlope: selectedNode.physicsColliderSlope === 'rising-right' ? undefined : 'rising-right' });
+                    onCommitEdit();
+                  }}
+                >
+                  Ramp ↗
+                </button>
+                <button
+                  type="button"
+                  data-testid="inspector-physics-slope-rising-left"
+                  class={`framer-seg-btn${selectedNode.physicsColliderSlope === 'rising-left' ? ' is-active' : ''}`}
+                  aria-pressed={selectedNode.physicsColliderSlope === 'rising-left'}
+                  onClick={() => {
+                    onUpdateSelected({ physicsColliderSlope: selectedNode.physicsColliderSlope === 'rising-left' ? undefined : 'rising-left' });
+                    onCommitEdit();
+                  }}
+                >
+                  Ramp ↖
+                </button>
+              </div>
+              <span class="folio-field-hint">Turns this layer’s bounds into a triangular walkable ramp. Choose the uphill direction; collider bounds define the ramp shape.</span>
               <button
                 type="button"
                 class={`framer-seg-btn${selectedNode.physicsColliderOneWay ? ' is-active' : ''}`}
