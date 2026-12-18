@@ -144,7 +144,7 @@ export function createCharacterControllerPresetBundle(
   const aimDefaultY = primaryAimState?.tailY ?? aimPlan.rig?.rootAnchor.y ?? 0;
 
   const parameters: StateMachineParameter[] = [
-    { id: createLogicId('param'), name: 'moveSpeed', type: 'number', defaultValue: 0, min: 0, max: 3 },
+    { id: createLogicId('param'), name: 'moveSpeed', type: 'number', defaultValue: 0, min: 0, max: 2 },
     { id: createLogicId('param'), name: 'facing', type: 'number', defaultValue: 1, min: -1, max: 1 },
     { id: createLogicId('param'), name: 'isRunning', type: 'boolean', defaultValue: false },
     { id: createLogicId('param'), name: 'lookX', type: 'number', defaultValue: 0, min: -1, max: 1 },
@@ -173,7 +173,7 @@ export function createCharacterControllerPresetBundle(
     ['Jump', 'once', 2, 0],
     ['Attack', 'once', 2, 1],
   ] as const;
-  const states: AnimationStateNode[] = stateNames.map(([name, playbackMode, col, row]) => ({
+  const provisionalStates: AnimationStateNode[] = stateNames.map(([name, playbackMode, col, row]) => ({
     id: createLogicId('st'),
     name,
     clipId: null,
@@ -181,11 +181,77 @@ export function createCharacterControllerPresetBundle(
     playbackMode,
     editorPosition: { x: 112 + col * 220, y: 80 + row * 112 },
   }));
+  const provisionalMachine: AnimationStateMachine = {
+    id: machineId,
+    name: machineName,
+    schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
+    pageId: page.id,
+    enabled: !existingMachines.some((machine) => machine.enabled),
+    defaultStateId: provisionalStates.find((state) => state.name === 'Idle Right')!.id,
+    exitBehavior: 'hold-last-pose',
+    parameters,
+    states: provisionalStates,
+    transitions: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  const clipBinding = autoBindCharacterClips(
+    provisionalMachine,
+    (project.animations ?? []).filter((clip) => clip.pageId === page.id),
+  );
+  const boundStatesByName = new Map(clipBinding.machine.states.map((state) => [state.name, state]));
+  const locomotionSlots = [
+    { stateName: 'Idle Left', x: 0, y: -1 },
+    { stateName: 'Idle Right', x: 0, y: 1 },
+    { stateName: 'Walk Left', x: 1, y: -1 },
+    { stateName: 'Walk Right', x: 1, y: 1 },
+    { stateName: 'Run Left', x: 2, y: -1 },
+    { stateName: 'Run Right', x: 2, y: 1 },
+  ] as const;
+  const useLocomotionBlendSpace = locomotionSlots.every((slot) =>
+    Boolean(boundStatesByName.get(slot.stateName)?.clipId),
+  );
+  const locomotionBlendStateId = createLogicId('st');
+  const locomotionBlendState: AnimationStateNode = {
+    id: locomotionBlendStateId,
+    name: 'Locomotion · 2D Blend',
+    clipId: null,
+    blend2D: {
+      parameterXId: parameterId('moveSpeed'),
+      parameterYId: parameterId('facing'),
+      entries: locomotionSlots.map((slot) => ({
+        id: createLogicId('blend'),
+        clipId: boundStatesByName.get(slot.stateName)!.clipId!,
+        x: slot.x,
+        y: slot.y,
+      })),
+    },
+    speed: 1,
+    playbackMode: 'loop',
+    editorPosition: { x: 112, y: 80 },
+  };
+  const states: AnimationStateNode[] = useLocomotionBlendSpace
+    ? [
+        locomotionBlendState,
+        boundStatesByName.get('Jump')!,
+        boundStatesByName.get('Attack')!,
+      ]
+    : clipBinding.machine.states;
+  const locomotionStateNames = new Set(locomotionSlots.map((slot) => slot.stateName));
   const stateId = (name: string): string => {
+    if (useLocomotionBlendSpace && locomotionStateNames.has(name)) return locomotionBlendStateId;
     const state = states.find((item) => item.name === name);
     if (!state) throw new Error(`Character Controller state "${name}" was not created.`);
     return state.id;
   };
+  const clipBindingReport: CharacterClipBindingReport = useLocomotionBlendSpace
+    ? {
+        ...clipBinding.report,
+        bindings: clipBinding.report.bindings.map((binding) => locomotionStateNames.has(binding.stateName)
+          ? { ...binding, stateId: locomotionBlendStateId, stateName: `Locomotion · ${binding.stateName}` }
+          : binding),
+      }
+    : clipBinding.report;
 
   const condition = (
     name: string,
@@ -232,44 +298,51 @@ export function createCharacterControllerPresetBundle(
   const runDisabled = () => condition('isRunning', 'isFalse');
 
   const grounded = () => condition('grounded', 'isTrue');
-  const transitions: StateTransition[] = [
-    transition(idleRight, idleLeft, [facingLeft()]),
-    transition(idleLeft, idleRight, [facingRight()]),
-    transition(idleRight, walkRight, [speedMoving(), runDisabled(), facingRight()], 2),
-    transition(idleLeft, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 2),
-    transition(idleRight, runRight, [speedMoving(), runEnabled(), facingRight()], 3),
-    transition(idleLeft, runLeft, [speedMoving(), runEnabled(), facingLeft()], 3),
-    transition(walkRight, idleRight, [speedIdle()], 4),
-    transition(walkLeft, idleLeft, [speedIdle()], 4),
-    transition(walkRight, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 6),
-    transition(walkLeft, walkRight, [speedMoving(), runDisabled(), facingRight()], 6),
-    transition(walkRight, runRight, [speedMoving(), runEnabled(), facingRight()], 5),
-    transition(walkLeft, runLeft, [speedMoving(), runEnabled(), facingLeft()], 5),
-    transition(walkRight, runLeft, [speedMoving(), runEnabled(), facingLeft()], 7),
-    transition(walkLeft, runRight, [speedMoving(), runEnabled(), facingRight()], 7),
-    transition(runRight, idleRight, [speedIdle()], 5),
-    transition(runLeft, idleLeft, [speedIdle()], 5),
-    transition(runRight, runLeft, [speedMoving(), runEnabled(), facingLeft()], 8),
-    transition(runLeft, runRight, [speedMoving(), runEnabled(), facingRight()], 8),
-    transition(runRight, walkRight, [speedMoving(), runDisabled(), facingRight()], 3),
-    transition(runLeft, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 3),
-    transition(runRight, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 7),
-    transition(runLeft, walkRight, [speedMoving(), runDisabled(), facingRight()], 7),
-    transition(STATE_MACHINE_ANY_STATE_ID, jump, [condition('jump', 'fired')], 80),
-    transition(STATE_MACHINE_ANY_STATE_ID, attack, [condition('attack', 'fired')], 100),
-    transition(jump, runRight, [grounded(), speedMoving(), runEnabled(), facingRight()], 8),
-    transition(jump, runLeft, [grounded(), speedMoving(), runEnabled(), facingLeft()], 8),
-    transition(jump, walkRight, [grounded(), speedMoving(), runDisabled(), facingRight()], 7),
-    transition(jump, walkLeft, [grounded(), speedMoving(), runDisabled(), facingLeft()], 7),
-    transition(jump, idleRight, [grounded(), speedIdle(), facingRight()], 4),
-    transition(jump, idleLeft, [grounded(), speedIdle(), facingLeft()], 4),
-    transition(attack, runRight, [speedMoving(), runEnabled(), facingRight()], 8, true),
-    transition(attack, runLeft, [speedMoving(), runEnabled(), facingLeft()], 8, true),
-    transition(attack, walkRight, [speedMoving(), runDisabled(), facingRight()], 7, true),
-    transition(attack, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 7, true),
-    transition(attack, idleRight, [speedIdle(), facingRight()], 4, true),
-    transition(attack, idleLeft, [speedIdle(), facingLeft()], 4, true),
-  ];
+  const transitions: StateTransition[] = useLocomotionBlendSpace
+    ? [
+        transition(STATE_MACHINE_ANY_STATE_ID, jump, [condition('jump', 'fired')], 80),
+        transition(STATE_MACHINE_ANY_STATE_ID, attack, [condition('attack', 'fired')], 100),
+        transition(jump, locomotionBlendStateId, [grounded()], 8),
+        transition(attack, locomotionBlendStateId, [], 4, true),
+      ]
+    : [
+        transition(idleRight, idleLeft, [facingLeft()]),
+        transition(idleLeft, idleRight, [facingRight()]),
+        transition(idleRight, walkRight, [speedMoving(), runDisabled(), facingRight()], 2),
+        transition(idleLeft, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 2),
+        transition(idleRight, runRight, [speedMoving(), runEnabled(), facingRight()], 3),
+        transition(idleLeft, runLeft, [speedMoving(), runEnabled(), facingLeft()], 3),
+        transition(walkRight, idleRight, [speedIdle()], 4),
+        transition(walkLeft, idleLeft, [speedIdle()], 4),
+        transition(walkRight, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 6),
+        transition(walkLeft, walkRight, [speedMoving(), runDisabled(), facingRight()], 6),
+        transition(walkRight, runRight, [speedMoving(), runEnabled(), facingRight()], 5),
+        transition(walkLeft, runLeft, [speedMoving(), runEnabled(), facingLeft()], 5),
+        transition(walkRight, runLeft, [speedMoving(), runEnabled(), facingLeft()], 7),
+        transition(walkLeft, runRight, [speedMoving(), runEnabled(), facingRight()], 7),
+        transition(runRight, idleRight, [speedIdle()], 5),
+        transition(runLeft, idleLeft, [speedIdle()], 5),
+        transition(runRight, runLeft, [speedMoving(), runEnabled(), facingLeft()], 8),
+        transition(runLeft, runRight, [speedMoving(), runEnabled(), facingRight()], 8),
+        transition(runRight, walkRight, [speedMoving(), runDisabled(), facingRight()], 3),
+        transition(runLeft, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 3),
+        transition(runRight, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 7),
+        transition(runLeft, walkRight, [speedMoving(), runDisabled(), facingRight()], 7),
+        transition(STATE_MACHINE_ANY_STATE_ID, jump, [condition('jump', 'fired')], 80),
+        transition(STATE_MACHINE_ANY_STATE_ID, attack, [condition('attack', 'fired')], 100),
+        transition(jump, runRight, [grounded(), speedMoving(), runEnabled(), facingRight()], 8),
+        transition(jump, runLeft, [grounded(), speedMoving(), runEnabled(), facingLeft()], 8),
+        transition(jump, walkRight, [grounded(), speedMoving(), runDisabled(), facingRight()], 7),
+        transition(jump, walkLeft, [grounded(), speedMoving(), runDisabled(), facingLeft()], 7),
+        transition(jump, idleRight, [grounded(), speedIdle(), facingRight()], 4),
+        transition(jump, idleLeft, [grounded(), speedIdle(), facingLeft()], 4),
+        transition(attack, runRight, [speedMoving(), runEnabled(), facingRight()], 8, true),
+        transition(attack, runLeft, [speedMoving(), runEnabled(), facingLeft()], 8, true),
+        transition(attack, walkRight, [speedMoving(), runDisabled(), facingRight()], 7, true),
+        transition(attack, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 7, true),
+        transition(attack, idleRight, [speedIdle(), facingRight()], 4, true),
+        transition(attack, idleLeft, [speedIdle(), facingLeft()], 4, true),
+      ];
 
   const aimConstraints: StateMachineAimConstraint[] = aimPlan.rig && aimPlan.targets.length > 0
     ? aimPlan.targets.map((target) => ({
@@ -290,7 +363,7 @@ export function createCharacterControllerPresetBundle(
     schemaVersion: STATE_MACHINE_SCHEMA_VERSION,
     pageId: page.id,
     enabled: !existingMachines.some((machine) => machine.enabled),
-    defaultStateId: idleRight,
+    defaultStateId: useLocomotionBlendSpace ? locomotionBlendStateId : idleRight,
     exitBehavior: 'hold-last-pose',
     parameters,
     states,
@@ -315,6 +388,14 @@ export function createCharacterControllerPresetBundle(
   const rightHeld = createLogicVariable({
     id: createLogicId('lvar'),
     name: 'rightHeld',
+    valueType: 'boolean',
+    initialValue: false,
+    scope: 'local',
+    persist: 'none',
+  });
+  const runHeld = createLogicVariable({
+    id: createLogicId('lvar'),
+    name: 'runHeld',
     valueType: 'boolean',
     initialValue: false,
     scope: 'local',
@@ -397,6 +478,31 @@ export function createCharacterControllerPresetBundle(
   const connectValue = (from: { id: string }, port: string, to: { id: string }) => connectPort(from, port, to, 'value');
   const addKeyEvent = (combo: string, phase: 'down' | 'up', y: number) =>
     addEvent('event.on-key-press', { keyCombo: combo, phase, direction: phase }, 40, y);
+  const addSpeedFromRunHeld = (from: { id: string }, x: number, y: number) => {
+    const readRun = addStateRead(runHeld.id, x, y);
+    const branch = addBranch(x + 220, y);
+    const setRunSpeed = addStateAction('set-param', 'moveSpeed', 2, x + 470, y - 44);
+    const setWalkSpeed = addStateAction('set-param', 'moveSpeed', 1, x + 470, y + 54);
+    connectNext(from, branch);
+    connectPort(readRun, 'value', branch, 'condition');
+    connectPort(branch, 'true', setRunSpeed, 'exec');
+    connectPort(branch, 'false', setWalkSpeed, 'exec');
+  };
+  const addSpeedFromHeldDirection = (from: { id: string }, speed: number, x: number, y: number) => {
+    const readLeft = addStateRead(leftHeld.id, x, y);
+    const checkLeft = addBranch(x + 220, y);
+    const readRight = addStateRead(rightHeld.id, x + 220, y + 130);
+    const checkRight = addBranch(x + 470, y + 130);
+    const setSpeed = addStateAction('set-param', 'moveSpeed', speed, x + 720, y + 24);
+    const stop = addStateAction('set-param', 'moveSpeed', 0, x + 720, y + 190);
+    connectNext(from, checkLeft);
+    connectPort(readLeft, 'value', checkLeft, 'condition');
+    connectPort(checkLeft, 'true', setSpeed, 'exec');
+    connectPort(checkLeft, 'false', checkRight, 'exec');
+    connectPort(readRight, 'value', checkRight, 'condition');
+    connectPort(checkRight, 'true', setSpeed, 'exec');
+    connectPort(checkRight, 'false', stop, 'exec');
+  };
 
   const pointer = addEvent(
     'event.on-pointer-move',
@@ -426,31 +532,28 @@ export function createCharacterControllerPresetBundle(
   const keyA = addKeyEvent('a', 'down', 220);
   const markLeftHeld = addStateUpdate(leftHeld.id, true, 320, 210);
   const setFacingLeft = addStateAction('set-param', 'facing', -1, 570, 210);
-  const startWalkLeft = addStateAction('set-param', 'moveSpeed', 1, 820, 210);
   connectExec(keyA, markLeftHeld);
   connectNext(markLeftHeld, setFacingLeft);
-  connectNext(setFacingLeft, startWalkLeft);
+  addSpeedFromRunHeld(setFacingLeft, 820, 210);
 
   const keyD = addKeyEvent('d', 'down', 370);
   const markRightHeld = addStateUpdate(rightHeld.id, true, 320, 360);
   const setFacingRight = addStateAction('set-param', 'facing', 1, 570, 360);
-  const startWalkRight = addStateAction('set-param', 'moveSpeed', 1, 820, 360);
   connectExec(keyD, markRightHeld);
   connectNext(markRightHeld, setFacingRight);
-  connectNext(setFacingRight, startWalkRight);
+  addSpeedFromRunHeld(setFacingRight, 820, 360);
 
   const keyAUp = addKeyEvent('a', 'up', 520);
   const releaseLeft = addStateUpdate(leftHeld.id, false, 320, 510);
   const readRightHeld = addStateRead(rightHeld.id, 570, 500);
   const branchAfterA = addBranch(820, 510);
   const resumeRightAfterA = addStateAction('set-param', 'facing', 1, 1080, 470);
-  const resumeRightSpeedAfterA = addStateAction('set-param', 'moveSpeed', 1, 1330, 470);
   const stopAfterA = addStateAction('set-param', 'moveSpeed', 0, 1080, 610);
   connectExec(keyAUp, releaseLeft);
   connectNext(releaseLeft, branchAfterA);
   connectPort(readRightHeld, 'value', branchAfterA, 'condition');
   connectPort(branchAfterA, 'true', resumeRightAfterA, 'exec');
-  connectNext(resumeRightAfterA, resumeRightSpeedAfterA);
+  addSpeedFromRunHeld(resumeRightAfterA, 1330, 470);
   connectPort(branchAfterA, 'false', stopAfterA, 'exec');
 
   const keyDUp = addKeyEvent('d', 'up', 650);
@@ -458,22 +561,27 @@ export function createCharacterControllerPresetBundle(
   const readLeftHeld = addStateRead(leftHeld.id, 570, 630);
   const branchAfterD = addBranch(820, 640);
   const resumeLeftAfterD = addStateAction('set-param', 'facing', -1, 1080, 600);
-  const resumeLeftSpeedAfterD = addStateAction('set-param', 'moveSpeed', 1, 1330, 600);
   const stopAfterD = addStateAction('set-param', 'moveSpeed', 0, 1080, 740);
   connectExec(keyDUp, releaseRight);
   connectNext(releaseRight, branchAfterD);
   connectPort(readLeftHeld, 'value', branchAfterD, 'condition');
   connectPort(branchAfterD, 'true', resumeLeftAfterD, 'exec');
-  connectNext(resumeLeftAfterD, resumeLeftSpeedAfterD);
+  addSpeedFromRunHeld(resumeLeftAfterD, 1330, 600);
   connectPort(branchAfterD, 'false', stopAfterD, 'exec');
 
   const shiftDown = addKeyEvent('shift', 'down', 790);
-  const setRun = addStateAction('set-param', 'isRunning', true, 350, 780);
-  connectExec(shiftDown, setRun);
+  const markRunHeld = addStateUpdate(runHeld.id, true, 320, 780);
+  const setRun = addStateAction('set-param', 'isRunning', true, 570, 780);
+  connectExec(shiftDown, markRunHeld);
+  connectNext(markRunHeld, setRun);
+  addSpeedFromHeldDirection(setRun, 2, 820, 780);
 
   const shiftUp = addKeyEvent('shift', 'up', 920);
-  const restoreWalk = addStateAction('set-param', 'isRunning', false, 350, 910);
-  connectExec(shiftUp, restoreWalk);
+  const releaseRunHeld = addStateUpdate(runHeld.id, false, 320, 910);
+  const restoreWalk = addStateAction('set-param', 'isRunning', false, 570, 910);
+  connectExec(shiftUp, releaseRunHeld);
+  connectNext(releaseRunHeld, restoreWalk);
+  addSpeedFromHeldDirection(restoreWalk, 1, 820, 910);
 
   const spaceDown = addKeyEvent('space', 'down', 1060);
   const fireJump = addStateAction('fire-trigger', 'jump', undefined, 350, 1050);
@@ -494,21 +602,16 @@ export function createCharacterControllerPresetBundle(
     name: 'Character Controller · 2D',
     scope: 'page',
     targetId: page.id,
-    variables: [leftHeld, rightHeld],
+    variables: [leftHeld, rightHeld, runHeld],
     nodes,
     connections,
   });
 
-  const clipBinding = autoBindCharacterClips(
-    stateMachine,
-    (project.animations ?? []).filter((clip) => clip.pageId === page.id),
-  );
-
   return {
     graph,
-    stateMachine: clipBinding.machine,
+    stateMachine,
     trackedLayerId: trackedLayer?.id ?? null,
-    clipBindingReport: clipBinding.report,
+    clipBindingReport,
     aimBindingReport: aimPlan.report,
   };
 }
