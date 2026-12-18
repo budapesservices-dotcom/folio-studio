@@ -156,7 +156,7 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     typeof value.visible === 'boolean' &&
     typeof value.locked === 'boolean' &&
     (value.layerColor === undefined || isString(value.layerColor)) &&
-    (value.onCanvas === undefined || typeof value.onCanvas === 'boolean') &&
+    (value.onCanvas === undefined || typeof value.onCanvas === 'boolean') && (value.physicsCollider === undefined || typeof value.physicsCollider === 'boolean') && (value.physicsColliderOneWay === undefined || typeof value.physicsColliderOneWay === 'boolean') && (value.physicsColliderOneWay !== true || value.physicsCollider === true) &&
     (value.parentId === undefined || value.parentId === null || (isString(value.parentId) && value.parentId.length > 0)) &&
     (value.clipMaskBaseId === undefined || (isString(value.clipMaskBaseId) && value.clipMaskBaseId.length > 0)) &&
     (value.clipMaskMode === undefined || CLIP_MASK_MODE_VALUES.has(String(value.clipMaskMode))) &&

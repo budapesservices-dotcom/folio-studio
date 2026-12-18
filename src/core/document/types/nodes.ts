@@ -65,6 +65,8 @@ export interface NodeBase {
   onCanvas?: boolean;
   /** Participates as a static axis-aligned solid collider in Character Physics runtime/export. */
   physicsCollider?: boolean;
+  /** Allows landing from above while letting characters pass through from below and sides. */
+  physicsColliderOneWay?: boolean;
   /** Base layer ID whose alpha bounds this layer as a Photoshop-style clipping layer. */
   clipMaskBaseId?: string;
   /** Vector clipping polarity when `clipMaskBaseId` is set ('inside' default, 'outside' inverted SVG mask). */
