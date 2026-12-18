@@ -695,6 +695,9 @@ export function compilePageHtmlCss(
       attrs.push('data-folio-physics-solid="true"');
       if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
       if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
+      if (node.physicsColliderMaterial && node.physicsColliderMaterial !== 'default') {
+        attrs.push(`data-folio-physics-material="${escapeAttr(node.physicsColliderMaterial)}"`);
+      }
       if (node.physicsColliderSlope) attrs.push(`data-folio-physics-slope="${escapeAttr(node.physicsColliderSlope)}"`);
       if (node.physicsColliderTerrain) {
         const terrainProfile = node.physicsColliderTerrain
