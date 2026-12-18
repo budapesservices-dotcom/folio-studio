@@ -251,6 +251,12 @@ export interface StateMachineCharacterPhysicsConfig {
   airAcceleration: number;
   groundDeceleration: number;
   jumpSpeed: number;
+  /** Variable-height jump: maximum hold window for reduced ascent gravity. */
+  jumpHoldDurationMs?: number;
+  /** Variable-height jump: gravity multiplier while Jump is held. */
+  jumpHoldGravityMultiplier?: number;
+  /** Variable-height jump: upward velocity multiplier on early release. */
+  jumpReleaseVelocityMultiplier?: number;
   coyoteTimeMs: number;
   jumpBufferMs: number;
   fixedStepMs: number;
