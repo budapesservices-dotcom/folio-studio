@@ -37,6 +37,7 @@ import {
 } from './runtimeContracts';
 import { getPreparedTransformHierarchy } from './transformHierarchy';
 import { solveRigIk } from '../rig/ikSolver';
+import type { SecondaryMotionRuntime } from '../rig/secondaryMotion';
 import { applyRigPathSkinningToDocument } from '../rig/pathSkinningRuntime';
 import { resolveBlend2DWeights } from './blendSpace2D';
 import {
@@ -907,6 +908,8 @@ function scopeDocumentRigsResult(
 export interface EvaluateStateMachineDocumentOptions extends EvaluateDocumentWithRigsOptions {
   /** Optional interactive transient rig pose overrides (e.g. Pose Tool drags). */
   readonly interactiveRigPoses?: Readonly<DocumentRigPoseInput>;
+  /** Stateful fixed-step spring runtime. Omit for a purely stateless evaluation. */
+  readonly secondaryMotionRuntime?: SecondaryMotionRuntime;
 }
 
 export interface StateMachineDocumentEvaluationResult extends UnifiedMotionRigEvaluationResult {
@@ -960,7 +963,8 @@ export function evaluateStateMachineOnDocument(
       activeClip &&
       machine.layer === undefined &&
       outputBlendMode === 'override' &&
-      !hasActiveStateMachineRigConstraints(machine)
+      !hasActiveStateMachineRigConstraints(machine) &&
+      !options.secondaryMotionRuntime
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -992,12 +996,15 @@ export function evaluateStateMachineOnDocument(
 
   // Blended cross-fade / empty / exited path: blend BonePose in joint space BEFORE calling FK once
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
-  const effectiveRigPoses = applyStateMachineRigConstraints(
+  const constrainedRigPoses = applyStateMachineRigConstraints(
     machine,
     document.rigs,
     mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
     nextState.parameters,
   );
+  const effectiveRigPoses = options.secondaryMotionRuntime
+    ? options.secondaryMotionRuntime.step(document.rigs ?? [], constrainedRigPoses, dtMs)
+    : constrainedRigPoses;
 
   const layerWeight = nextState.layerWeight ?? resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
@@ -1150,12 +1157,15 @@ export function evaluateStateMachineOnComponentInstance(
 
   // Cross-fade / empty / exited path: single pre-FK pass + instance scoping
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
-  const effectiveRigPoses = applyStateMachineRigConstraints(
+  const constrainedRigPoses = applyStateMachineRigConstraints(
     machine,
     component.document.rigs,
     mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
     nextState.parameters,
   );
+  const effectiveRigPoses = options.secondaryMotionRuntime
+    ? options.secondaryMotionRuntime.step(component.document.rigs ?? [], constrainedRigPoses, dtMs)
+    : constrainedRigPoses;
 
   const layerWeight = nextState.layerWeight ?? resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
