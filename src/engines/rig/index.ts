@@ -116,6 +116,40 @@ export {
 } from './secondaryMotion';
 
 export {
+  createCharacterPhysicsRuntime,
+  type CharacterPhysicsCollider,
+  type CharacterPhysicsConfig,
+  type CharacterPhysicsFrame,
+  type CharacterPhysicsInput,
+  type CharacterPhysicsRuntime,
+  type CharacterPhysicsState,
+} from './characterPhysics';
+
+export {
+  evaluateFacialAnimation,
+  resolveFacialRigBindings,
+  resolveFacialViseme,
+  type FacialAnimationInput,
+  type FacialExpression,
+  type FacialRigBindings,
+  type FacialViseme,
+} from './facialAnimation';
+
+export {
+  applyRadialDeadzone,
+  createDefaultCharacterInputMap,
+  readConnectedGamepads,
+  remapCharacterInput,
+  resolveCharacterInputFrame,
+  type CharacterGamepadBinding,
+  type CharacterGamepadSnapshot,
+  type CharacterInputAction,
+  type CharacterInputFrame,
+  type CharacterInputMap,
+  type CharacterKeyboardBinding,
+} from './characterInput';
+
+export {
   bindPathPointsToRig,
   normalizePathSkinInfluences,
   unbindPathFromRig,
