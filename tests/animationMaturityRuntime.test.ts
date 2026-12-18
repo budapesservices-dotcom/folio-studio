@@ -319,6 +319,19 @@ describe('Character physics runtime', () => {
     expect(Number.isFinite(result.state.y)).toBe(true);
   });
 
+  it('preserves a jump edge across a partial frame when jump buffering is set to zero', () => {
+    const config = { fixedStepS: 1 / 120, jumpBufferTimeS: 0, gravityY: 0 };
+    const initial = createCharacterPhysicsState({ grounded: true });
+    const partial = stepCharacterPhysics(initial, { jumpPressed: true }, [], 1 / 240, config);
+    expect(partial.substeps).toBe(0);
+    expect(partial.state.jumpPending).toBe(true);
+
+    const completed = stepCharacterPhysics(partial.state, {}, [], 1 / 120, config);
+    expect(completed.events.jumped).toBe(true);
+    expect(completed.state.jumpPending).toBe(false);
+    expect(completed.state.velocityY).toBeLessThan(0);
+  });
+
   it('exposes physics-derived locomotion parameters for state machines', () => {
     const state = createCharacterPhysicsState({
       velocityX: -120,
