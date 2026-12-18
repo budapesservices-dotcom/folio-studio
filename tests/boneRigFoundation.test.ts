@@ -26,6 +26,7 @@ import {
   evaluateRigFk,
   getPreparedRig,
   scopeBoneId,
+  sanitizeActiveBoneCapabilities,
   scopeNodeId,
   scopeRigId,
   validateRigHierarchy,
@@ -409,6 +410,37 @@ describe('FOLIO Phase 2A — Native Bone & Rig Engine Foundation', () => {
     it('exports explicit active vs roadmap capability constants', () => {
       expect(PHASE2A_ACTIVE_BONE_CAPABILITIES).toEqual(['anchor', 'rigid', 'stretch', 'squashStretch']);
       expect(PHASE2A_ROADMAP_BONE_CAPABILITIES).toEqual(['segmentedChain']);
+    });
+
+    it('preserves and bounds elastic spring settings through partial authoring updates', () => {
+      const existing = {
+        rigid: true,
+        elasticSpring: true,
+        elasticSpringSettings: {
+          mass: 2,
+          stiffness: 240,
+          damping: 18,
+          gravityY: 120,
+          rotation: true,
+          translation: false,
+        },
+      };
+      const updated = sanitizeActiveBoneCapabilities(
+        { elasticSpringSettings: { stiffness: 9000, gravityY: -3000 } },
+        existing,
+      );
+
+      expect(updated.elasticSpring).toBe(true);
+      expect(updated.elasticSpringSettings).toEqual({
+        mass: 2,
+        stiffness: 5000,
+        damping: 18,
+        gravityY: -2000,
+        rotation: true,
+        translation: false,
+      });
+      expect(updated.rigid).toBe(true);
+      expect(updated.segmentedChain).toBeUndefined();
     });
 
     it('rigid locks bone stretch to 1 even if stretch flag is also set', () => {
