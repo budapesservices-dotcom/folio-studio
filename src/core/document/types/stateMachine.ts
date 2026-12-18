@@ -29,13 +29,18 @@ export type StateMachineInputBinding =
       readonly direction?: -1 | 1;
     };
 
+export type StateMachineInputBindings =
+  Partial<Record<StateMachineInputAction, readonly StateMachineInputBinding[]>>;
+export type StateMachineInputParameterMap =
+  Partial<Record<StateMachineInputAction, string>>;
+
 export interface StateMachineInputConfig {
   /** Enables browser keyboard/gamepad polling during live State Machine playback. */
   readonly enabled: boolean;
   /** Multiple bindings may feed one action; the strongest absolute input wins. */
-  readonly bindings: Partial<Record<StateMachineInputAction, readonly StateMachineInputBinding[]>>;
+  readonly bindings: StateMachineInputBindings;
   /** Maps normalized actions to stable Boolean/Number/Trigger parameter IDs. */
-  readonly parameterMap: Partial<Record<StateMachineInputAction, string>>;
+  readonly parameterMap: StateMachineInputParameterMap;
 }
 
 export type StateMachineParameterType = 'boolean' | 'number' | 'trigger';
