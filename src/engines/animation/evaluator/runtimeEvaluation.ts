@@ -16,7 +16,6 @@ import {
   type ComponentClipPlaybackPolicyOptions,
 } from '../clipResolver';
 import {
-  evaluateClipBonePosesAtTime,
   evaluateClipsBonePosesAtTime,
   mergeDocumentRigPoses,
 } from '../boneAnimation';
