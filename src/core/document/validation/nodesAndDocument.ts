@@ -142,6 +142,15 @@ export function isComponentSlotsList(
   return true;
 }
 
+function isNodePhysicsBody(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    (value.kind === 'solid' || value.kind === 'one-way-platform') &&
+    (value.enabled === undefined || typeof value.enabled === 'boolean') &&
+    Object.keys(value).every((key) => key === 'kind' || key === 'enabled')
+  );
+}
+
 function isCommonNode(value: Record<string, unknown>): boolean {
   return (
     isString(value.id) && value.id.length > 0 &&
@@ -166,6 +175,7 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     (value.linkTarget === undefined || LINK_TARGET_VALUES.has(String(value.linkTarget))) &&
     (value.htmlId === undefined || (isString(value.htmlId) && isSafeHtmlId(value.htmlId))) &&
     (value.className === undefined || (isString(value.className) && isSafeHtmlClassName(value.className))) &&
+    (value.physicsBody === undefined || isNodePhysicsBody(value.physicsBody)) &&
     (value.layout === undefined || isNodeLayoutConfig(value.layout)) &&
     (value.layoutChild === undefined || isNodeLayoutChildConfig(value.layoutChild)) &&
     (value.responsive === undefined || isResponsiveOverrides(value.responsive)) &&

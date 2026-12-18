@@ -642,3 +642,83 @@
 
 
 
+
+
+/* Character Controller / facial authoring panel */
+.animation-character-runtime-panel {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  margin: 8px 10px;
+  border: 1px solid var(--studio-amber-border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text-primary);
+  font-size: 11px;
+  min-width: 0;
+}
+
+.animation-character-runtime-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 30px;
+  padding: 0 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.animation-character-runtime-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.animation-character-runtime-status {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.animation-character-runtime-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 8px 10px;
+  padding: 10px;
+  border-top: 1px solid var(--line-subtle);
+}
+
+.animation-character-runtime-grid .field-label {
+  min-width: 0;
+}
+
+.animation-character-runtime-grid input[type="range"] {
+  width: 100%;
+  accent-color: var(--studio-amber);
+}
+
+.animation-character-runtime-grid input[type="number"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.animation-character-runtime-panel .folio-field-hint {
+  display: block;
+  margin: 0 10px 10px;
+  line-height: 1.45;
+}
+
+@media (max-width: 760px) {
+  .animation-character-runtime-panel {
+    margin: 6px;
+  }
+
+  .animation-character-runtime-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

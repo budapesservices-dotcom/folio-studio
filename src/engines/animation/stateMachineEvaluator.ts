@@ -37,6 +37,8 @@ import {
 } from './runtimeContracts';
 import { getPreparedTransformHierarchy } from './transformHierarchy';
 import { solveRigIk } from '../rig/ikSolver';
+import { stepSecondaryMotion, type SecondaryMotionConfig, type SecondaryMotionKinematics, type SecondaryMotionState } from '../character/secondaryMotion';
+import { evaluateFacialAnimation, type FacialAnimationInput, type FacialAnimationResult } from '../character/facialAnimation';
 import { applyRigPathSkinningToDocument } from '../rig/pathSkinningRuntime';
 import { resolveBlend2DWeights } from './blendSpace2D';
 import {
@@ -61,6 +63,87 @@ import {
   type StateMachineStepInputs,
   type StateMachineRecoveryWarning,
 } from './stateMachine';
+
+ 
+function applyRuntimeRigRootAnchors(
+  document: FolioDocument,
+  anchors: Readonly<Record<string, { readonly x: number; readonly y: number; readonly rotationDeg?: number }>> | undefined,
+): FolioDocument {
+  if (!anchors || !document.rigs?.length) return document;
+  let changed = false;
+  const rigs = document.rigs.map((rig) => {
+    const anchor = anchors[rig.id];
+    if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return rig;
+    const nextAnchor = {
+      ...rig.rootAnchor,
+      x: anchor.x,
+      y: anchor.y,
+      ...(Number.isFinite(anchor.rotationDeg) ? { rotationDeg: anchor.rotationDeg } : {}),
+    };
+    if (
+      nextAnchor.x === rig.rootAnchor.x &&
+      nextAnchor.y === rig.rootAnchor.y &&
+      nextAnchor.rotationDeg === rig.rootAnchor.rotationDeg
+    ) return rig;
+    changed = true;
+    return { ...rig, rootAnchor: nextAnchor };
+  });
+  return changed ? { ...document, rigs } : document;
+}
+
+function applySecondaryAndFacialPoseLayers(
+  rigs: readonly RigDefinition[] | undefined,
+  sourcePoses: Readonly<DocumentRigPoseInput>,
+  dtMs: number,
+  options: Pick<EvaluateStateMachineDocumentOptions, 'secondaryMotionStates' | 'secondaryMotionConfig' | 'secondaryMotionKinematics' | 'facialByRigId'>,
+): {
+  readonly poses: DocumentRigPoseInput;
+  readonly secondaryMotionStates: Readonly<Record<string, SecondaryMotionState>>;
+  readonly facialResults: Readonly<Record<string, FacialAnimationResult>>;
+} {
+  const poses: DocumentRigPoseInput = {};
+  for (const [rigId, rigPoses] of Object.entries(sourcePoses)) poses[rigId] = { ...rigPoses };
+  const secondaryMotionStates: Record<string, SecondaryMotionState> = {
+    ...(options.secondaryMotionStates ?? {}),
+  };
+  const facialResults: Record<string, FacialAnimationResult> = {};
+  if (!rigs?.length) return { poses, secondaryMotionStates, facialResults };
+
+  for (const rig of rigs) {
+    let rigPoses = poses[rig.id] ?? {};
+    if (rig.bones.some((bone) => bone.capabilities?.elasticSpring === true)) {
+      const spring = stepSecondaryMotion(
+        rig,
+        rigPoses,
+        secondaryMotionStates[rig.id],
+        dtMs,
+        options.secondaryMotionConfig,
+        options.secondaryMotionKinematics?.[rig.id],
+      );
+      secondaryMotionStates[rig.id] = spring.state;
+      rigPoses = { ...rigPoses, ...spring.poses };
+    }
+    const facialInput = options.facialByRigId?.[rig.id];
+    if (facialInput) {
+      const facial = evaluateFacialAnimation(rig, facialInput, rigPoses);
+      facialResults[rig.id] = facial;
+      rigPoses = { ...rigPoses, ...facial.poses };
+    }
+    if (Object.keys(rigPoses).length > 0) poses[rig.id] = rigPoses;
+  }
+
+  return { poses, secondaryMotionStates, facialResults };
+}
+
+function hasSecondaryOrFacialRigMotion(
+  rigs: readonly RigDefinition[] | undefined,
+  facialByRigId: Readonly<Record<string, FacialAnimationInput>> | undefined,
+): boolean {
+  return Boolean(
+    rigs?.some((rig) => rig.bones.some((bone) => bone.capabilities?.elasticSpring === true)) ||
+    (facialByRigId && Object.keys(facialByRigId).length > 0),
+  );
+}
 
 const EMPTY_BONE_POSE: Readonly<BonePose> = Object.freeze({});
 
@@ -907,6 +990,15 @@ function scopeDocumentRigsResult(
 export interface EvaluateStateMachineDocumentOptions extends EvaluateDocumentWithRigsOptions {
   /** Optional interactive transient rig pose overrides (e.g. Pose Tool drags). */
   readonly interactiveRigPoses?: Readonly<DocumentRigPoseInput>;
+  /** Runtime-only root-anchor overrides, usually supplied by Character Controller physics. */
+  readonly runtimeRigRootAnchors?: Readonly<Record<string, { readonly x: number; readonly y: number; readonly rotationDeg?: number }>>;
+  /** Per-rig spring integration state. Kept outside the canonical .flop document. */
+  readonly secondaryMotionStates?: Readonly<Record<string, SecondaryMotionState>>;
+  readonly secondaryMotionConfig?: Partial<SecondaryMotionConfig>;
+  /** Per-rig transient root velocity/acceleration supplied by Character Controller physics. */
+  readonly secondaryMotionKinematics?: Readonly<Record<string, SecondaryMotionKinematics>>;
+  /** Optional transient face-expression / viseme controls keyed by RigDefinition.id. */
+  readonly facialByRigId?: Readonly<Record<string, FacialAnimationInput>>;
 }
 
 export interface StateMachineDocumentEvaluationResult extends UnifiedMotionRigEvaluationResult {
@@ -914,6 +1006,8 @@ export interface StateMachineDocumentEvaluationResult extends UnifiedMotionRigEv
   readonly events: readonly StateMachineStepEvent[];
   readonly recoveryWarnings: readonly StateMachineRecoveryWarning[];
   readonly blendedBonePoses: Readonly<DocumentRigPoseInput>;
+  readonly secondaryMotionStates: Readonly<Record<string, SecondaryMotionState>>;
+  readonly facialResults: Readonly<Record<string, FacialAnimationResult>>;
 }
 
 export interface StateMachineComponentInstanceEvaluationResult
@@ -922,6 +1016,8 @@ export interface StateMachineComponentInstanceEvaluationResult
   readonly events: readonly StateMachineStepEvent[];
   readonly recoveryWarnings: readonly StateMachineRecoveryWarning[];
   readonly blendedBonePoses: Readonly<DocumentRigPoseInput>;
+  readonly secondaryMotionStates: Readonly<Record<string, SecondaryMotionState>>;
+  readonly facialResults: Readonly<Record<string, FacialAnimationResult>>;
 }
 
 /**
@@ -939,13 +1035,14 @@ export function evaluateStateMachineOnDocument(
   inputs?: Omit<StateMachineStepInputs, 'captureCurrentPose'>,
   options: EvaluateStateMachineDocumentOptions = {},
 ): StateMachineDocumentEvaluationResult {
+  const runtimeDocument = applyRuntimeRigRootAnchors(document, options.runtimeRigRootAnchors);
   const clipsById = buildClipLookup(clips);
-  const hierarchy = getPreparedTransformHierarchy(document.nodes);
+  const hierarchy = getPreparedTransformHierarchy(runtimeDocument.nodes);
 
   const stepResult = stepStateMachine(machine, runtimeState, clips, dtMs, {
     ...inputs,
     captureCurrentPose: () =>
-      resolveCurrentRuntimePoses(machine, runtimeState, clipsById, hierarchy.nodeById, document.rigs),
+      resolveCurrentRuntimePoses(machine, runtimeState, clipsById, hierarchy.nodeById, runtimeDocument.rigs),
   });
 
   const nextState = stepResult.nextState;
@@ -960,7 +1057,9 @@ export function evaluateStateMachineOnDocument(
       activeClip &&
       machine.layer === undefined &&
       outputBlendMode === 'override' &&
-      !hasActiveStateMachineRigConstraints(machine)
+      !hasActiveStateMachineRigConstraints(machine) &&
+      !options.runtimeRigRootAnchors &&
+      !hasSecondaryOrFacialRigMotion(runtimeDocument.rigs, options.facialByRigId)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -970,7 +1069,7 @@ export function evaluateStateMachineOnDocument(
       );
       const clipBonePoses = evaluateClipBonePosesAtTime(activeClip, sampleTimeMs, { exactTime: true });
       const unified = evaluateDocumentWithRigsAtTime(
-        document,
+        runtimeDocument,
         [activeClip],
         sampleTimeMs,
         options.interactiveRigPoses ?? {},
@@ -986,16 +1085,24 @@ export function evaluateStateMachineOnDocument(
         events: stepResult.events,
         recoveryWarnings: stepResult.recoveryWarnings,
         blendedBonePoses: mergeDocumentRigPoses(clipBonePoses, options.interactiveRigPoses),
+        secondaryMotionStates: options.secondaryMotionStates ?? {},
+        facialResults: {},
       };
     }
   }
 
   // Blended cross-fade / empty / exited path: blend BonePose in joint space BEFORE calling FK once
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
+  const characterPoses = applySecondaryAndFacialPoseLayers(
+    runtimeDocument.rigs,
+    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    dtMs,
+    options,
+  );
   const effectiveRigPoses = applyStateMachineRigConstraints(
     machine,
-    document.rigs,
-    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    runtimeDocument.rigs,
+    characterPoses.poses,
     nextState.parameters,
   );
 
@@ -1020,7 +1127,7 @@ export function evaluateStateMachineOnDocument(
     });
   }
 
-  const canonicalRigs = evaluateDocumentRigsFk(document, effectiveRigPoses, {
+  const canonicalRigs = evaluateDocumentRigsFk(runtimeDocument, effectiveRigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
     weight: (options.rigWeight ?? 1) * layerWeight,
     priority: rigPriority,
@@ -1031,7 +1138,7 @@ export function evaluateStateMachineOnDocument(
 
   const composedRigPoseLayers = filterRigPoseLayersByBoneMask(
     rigs.poseLayers,
-    document.rigs,
+    runtimeDocument.rigs,
     machine.layer?.boneMask,
   );
   for (let i = 0; i < composedRigPoseLayers.length; i += 1) {
@@ -1039,7 +1146,7 @@ export function evaluateStateMachineOnDocument(
   }
 
   if (layers.length === 0) {
-    const skinned = applyRigPathSkinningToDocument(document, document, canonicalRigs.results);
+    const skinned = applyRigPathSkinningToDocument(runtimeDocument, runtimeDocument, canonicalRigs.results);
     return {
       timeMs: nextState.activeStateTimeMs,
       document: skinned.document,
@@ -1050,6 +1157,8 @@ export function evaluateStateMachineOnDocument(
       events: stepResult.events,
       recoveryWarnings: stepResult.recoveryWarnings,
       blendedBonePoses: effectiveRigPoses,
+      secondaryMotionStates: characterPoses.secondaryMotionStates,
+      facialResults: characterPoses.facialResults,
       pathSkinningDiagnostics: skinned.diagnostics,
     };
   }
@@ -1057,8 +1166,8 @@ export function evaluateStateMachineOnDocument(
   const poses = composeMotionPoseLayers(layers, {
     baseNodesById: hierarchy.nodeById,
   });
-  const posedDocument = applyAnimatedPosesToDocument(document, poses);
-  const skinned = applyRigPathSkinningToDocument(document, posedDocument, canonicalRigs.results);
+  const posedDocument = applyAnimatedPosesToDocument(runtimeDocument, poses);
+  const skinned = applyRigPathSkinningToDocument(runtimeDocument, posedDocument, canonicalRigs.results);
 
   return {
     timeMs: nextState.activeStateTimeMs,
@@ -1070,6 +1179,8 @@ export function evaluateStateMachineOnDocument(
     events: stepResult.events,
     recoveryWarnings: stepResult.recoveryWarnings,
     blendedBonePoses: effectiveRigPoses,
+    secondaryMotionStates: characterPoses.secondaryMotionStates,
+    facialResults: characterPoses.facialResults,
     pathSkinningDiagnostics: skinned.diagnostics,
   };
 }
@@ -1093,13 +1204,17 @@ export function evaluateStateMachineOnComponentInstance(
   }
 
   const clips = component.animations;
+  const runtimeDocument = applyRuntimeRigRootAnchors(component.document, options.runtimeRigRootAnchors);
+  const runtimeComponent = runtimeDocument === component.document
+    ? component
+    : { ...component, document: runtimeDocument };
   const clipsById = buildClipLookup(clips);
-  const hierarchy = getPreparedTransformHierarchy(component.document.nodes);
+  const hierarchy = getPreparedTransformHierarchy(runtimeDocument.nodes);
 
   const stepResult = stepStateMachine(machine, runtimeState, clips, dtMs, {
     ...inputs,
     captureCurrentPose: () =>
-      resolveCurrentRuntimePoses(machine, runtimeState, clipsById, hierarchy.nodeById, component.document.rigs),
+      resolveCurrentRuntimePoses(machine, runtimeState, clipsById, hierarchy.nodeById, runtimeDocument.rigs),
   });
 
   const nextState = stepResult.nextState;
@@ -1114,7 +1229,9 @@ export function evaluateStateMachineOnComponentInstance(
       activeClip &&
       machine.layer === undefined &&
       outputBlendMode === 'override' &&
-      !hasActiveStateMachineRigConstraints(machine)
+      !hasActiveStateMachineRigConstraints(machine) &&
+      !options.runtimeRigRootAnchors &&
+      !hasSecondaryOrFacialRigMotion(runtimeDocument.rigs, options.facialByRigId)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -1144,16 +1261,24 @@ export function evaluateStateMachineOnComponentInstance(
         events: stepResult.events,
         recoveryWarnings: stepResult.recoveryWarnings,
         blendedBonePoses: mergeDocumentRigPoses(clipBonePoses, options.interactiveRigPoses),
+        secondaryMotionStates: options.secondaryMotionStates ?? {},
+        facialResults: {},
       };
     }
   }
 
   // Cross-fade / empty / exited path: single pre-FK pass + instance scoping
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
+  const characterPoses = applySecondaryAndFacialPoseLayers(
+    runtimeDocument.rigs,
+    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    dtMs,
+    options,
+  );
   const effectiveRigPoses = applyStateMachineRigConstraints(
     machine,
-    component.document.rigs,
-    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    runtimeDocument.rigs,
+    characterPoses.poses,
     nextState.parameters,
   );
 
@@ -1178,7 +1303,7 @@ export function evaluateStateMachineOnComponentInstance(
     });
   }
 
-  const canonicalRigs = evaluateDocumentRigsFk(component.document, effectiveRigPoses, {
+  const canonicalRigs = evaluateDocumentRigsFk(runtimeDocument, effectiveRigPoses, {
     blendMode: options.rigBlendMode ?? 'override',
     weight: (options.rigWeight ?? 1) * layerWeight,
     priority: rigPriority,
@@ -1189,7 +1314,7 @@ export function evaluateStateMachineOnComponentInstance(
     : canonicalRigs;
   const composedRigPoseLayers = filterRigPoseLayersByBoneMask(
     finalCanonicalRigs.poseLayers,
-    component.document.rigs,
+    runtimeDocument.rigs,
     machine.layer?.boneMask,
   );
   for (let i = 0; i < composedRigPoseLayers.length; i += 1) {
@@ -1200,7 +1325,7 @@ export function evaluateStateMachineOnComponentInstance(
   const scopedRigs = scopeDocumentRigsResult(finalCanonicalRigs, instancePath);
 
   if (layers.length === 0) {
-    const skinned = applyRigPathSkinningToDocument(component.document, component.document, canonicalRigs.results);
+    const skinned = applyRigPathSkinningToDocument(runtimeDocument, runtimeDocument, canonicalRigs.results);
     return {
       timeMs: nextState.activeStateTimeMs,
       document: skinned.document,
@@ -1213,6 +1338,8 @@ export function evaluateStateMachineOnComponentInstance(
       events: stepResult.events,
       recoveryWarnings: stepResult.recoveryWarnings,
       blendedBonePoses: effectiveRigPoses,
+      secondaryMotionStates: characterPoses.secondaryMotionStates,
+      facialResults: characterPoses.facialResults,
       pathSkinningDiagnostics: skinned.diagnostics,
     };
   }
@@ -1220,8 +1347,8 @@ export function evaluateStateMachineOnComponentInstance(
   const poses = composeMotionPoseLayers(layers, {
     baseNodesById: hierarchy.nodeById,
   });
-  const posedDocument = applyAnimatedPosesToDocument(component.document, poses);
-  const skinned = applyRigPathSkinningToDocument(component.document, posedDocument, canonicalRigs.results);
+  const posedDocument = applyAnimatedPosesToDocument(runtimeDocument, poses);
+  const skinned = applyRigPathSkinningToDocument(runtimeDocument, posedDocument, canonicalRigs.results);
   const scopedPoses: MotionPoseMap = {};
   for (const nodeId in poses) {
     scopedPoses[scopeNodeId(instancePath, nodeId)] = { ...poses[nodeId] };
@@ -1239,6 +1366,8 @@ export function evaluateStateMachineOnComponentInstance(
     events: stepResult.events,
     recoveryWarnings: stepResult.recoveryWarnings,
     blendedBonePoses: effectiveRigPoses,
+    secondaryMotionStates: characterPoses.secondaryMotionStates,
+    facialResults: characterPoses.facialResults,
     pathSkinningDiagnostics: skinned.diagnostics,
   };
 }

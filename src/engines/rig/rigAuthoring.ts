@@ -111,9 +111,8 @@ export function buildDefaultJointConfig(type: BoneJointType, previous?: BoneJoin
 }
 
 /**
- * Sanitizes capabilities so only Phase 2A/2B active capabilities (`anchor`,
- * `rigid`, `stretch`, `squashStretch`) can be mutated by authoring UI, while
- * never silently activating roadmap flags (`elasticSpring`, `segmentedChain`).
+ * Sanitizes currently active capabilities while preserving opt-in spring motion
+ * and the Character Controller root marker. Segmented Chain remains roadmap-only.
  */
 export function sanitizeActiveBoneCapabilities(
   input: Partial<BoneBehaviorCapabilities>,
@@ -124,6 +123,8 @@ export function sanitizeActiveBoneCapabilities(
     rigid?: boolean;
     stretch?: boolean;
     squashStretch?: boolean;
+    elasticSpring?: boolean;
+    characterRoot?: boolean;
   } = {};
 
   const anchor = input.anchor !== undefined ? Boolean(input.anchor) : Boolean(previous?.anchor);
@@ -149,6 +150,14 @@ export function sanitizeActiveBoneCapabilities(
   if (rigid) next.rigid = true;
   if (stretch) next.stretch = true;
   if (squashStretch) next.squashStretch = true;
+  const elasticSpring = input.elasticSpring !== undefined
+    ? Boolean(input.elasticSpring)
+    : Boolean(previous?.elasticSpring);
+  if (elasticSpring) next.elasticSpring = true;
+  const characterRoot = input.characterRoot !== undefined
+    ? Boolean(input.characterRoot)
+    : Boolean(previous?.characterRoot);
+  if (characterRoot) next.characterRoot = true;
 
   return next;
 }

@@ -36,6 +36,12 @@ import type {
 
 import type { ReferenceOrigin } from '../../transform/types';
 
+export interface NodePhysicsBody {
+  /** Solid colliders block movement on both axes; one-way platforms catch falling bodies only. */
+  kind: 'solid' | 'one-way-platform';
+  enabled?: boolean;
+}
+
 export interface NodeBase {
   id: string;
   name: string;
@@ -80,6 +86,8 @@ export interface NodeBase {
   htmlId?: string;
   /** Optional extra CSS className(s) for semantic web export. */
   className?: string;
+  /** Optional explicit 2D collider used by native Character Controllers. */
+  physicsBody?: NodePhysicsBody;
   /** Optional container Auto-Layout (Flex / Grid) configuration. */
   layout?: NodeLayoutConfig;
   /** Optional child sizing & constraint rules inside an Auto-Layout or responsive parent. */

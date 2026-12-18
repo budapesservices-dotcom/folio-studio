@@ -110,7 +110,7 @@ export function BoneInspectorSection({
   };
 
   const updateCapability = (
-    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch',
+    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch' | 'elasticSpring' | 'characterRoot',
     value: boolean,
   ) => {
     const nextCaps = {
@@ -489,7 +489,7 @@ export function BoneInspectorSection({
         </div>
       </div>
 
-      {/* Active Capabilities (Phase 2A/2B only — NO roadmap physics/segmented options) */}
+      {/* Active native capabilities. Segmented Chain remains disabled until its spline solver is implemented. */}
       <div class="bone-inspector-card">
         <div class="bone-inspector-card-title">Capabilities</div>
         <div class="bone-capability-grid">
@@ -525,6 +525,26 @@ export function BoneInspectorSection({
             />
             <span>Squash & Stretch</span>
           </label>
+          <label class="bone-checkbox-row">
+            <input
+              type="checkbox"
+              data-testid="bone-capability-spring"
+              checked={Boolean(bone.capabilities.elasticSpring)}
+              onChange={(event) => updateCapability('elasticSpring', event.currentTarget.checked)}
+            />
+            <span>Elastic Spring (secondary motion)</span>
+          </label>
+          {isRootBone && (
+            <label class="bone-checkbox-row">
+              <input
+                type="checkbox"
+                data-testid="bone-capability-character-root"
+                checked={Boolean(bone.capabilities.characterRoot)}
+                onChange={(event) => updateCapability('characterRoot', event.currentTarget.checked)}
+              />
+              <span>Character Controller Root (physics)</span>
+            </label>
+          )}
         </div>
         {canStretch && (
           <div class="bone-field-grid">

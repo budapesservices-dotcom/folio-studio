@@ -37,6 +37,7 @@ import { StudioIcon } from './StudioIcon';
 import type { ComponentRecoveryStatus } from './useComponentMasterLifecycle';
 import type { MotionPlaybackController } from './useMotionPlayback';
 import type { StateMachinePlaybackController } from './useStateMachinePlayback';
+import { CharacterRuntimePanel } from './CharacterRuntimePanel';
 
 const LazyMotionTimelinePanel = lazy(async () => {
   const mod = await import('./MotionTimelinePanel');
@@ -201,6 +202,7 @@ export function AnimationWorkspaceWindow({
   const [timelineRatio, setTimelineRatio] = useState<number>(DEFAULT_ANIMATION_TIMELINE_RATIO);
   const [isResizingSplit, setIsResizingSplit] = useState<boolean>(false);
   const splitContainerRef = useRef<HTMLDivElement>(null);
+  const characterRigId = stateMachine?.characterRigId ?? null;
 
   // Always reset to the unified 90:10 Stage:Timeline default whenever Animation Workspace opens.
   useEffect(() => {
@@ -655,6 +657,10 @@ export function AnimationWorkspaceWindow({
                       </span>
                     </div>
                   </div>
+
+                  {characterRigId && stateMachine && (
+                    <CharacterRuntimePanel controller={stateMachine} rigId={characterRigId} />
+                  )}
 
                   {viewModel.stateKind === 'active-no-animations' && (
                     <div

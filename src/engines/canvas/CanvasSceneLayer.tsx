@@ -47,6 +47,8 @@ interface CanvasPathGeometryCacheEntry {
   readonly subpaths: PathNode['subpaths'];
   readonly closed: PathNode['closed'];
   readonly serializationScratch: PathPointsSvgSerializationScratch;
+  readonly mainPaths: readonly SVGPathElement[];
+  readonly hitPaths: readonly SVGPathElement[];
 }
 
 const canvasPathGeometryCache = new WeakMap<SVGGElement, CanvasPathGeometryCacheEntry>();
@@ -241,6 +243,7 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
   instanceRigPosesByPath,
 }: CanvasSceneLayerProps) {
   const pathGeometryLayerRef = useRef<SVGGElement | null>(null);
+  const pathWrappersByNodeIdRef = useRef(new Map<string, SVGGElement>());
   const stableClipIdsByNodeId = useRef(new Map<string, {
     readonly maskIds: readonly string[];
     readonly frameIds: readonly string[];
@@ -262,11 +265,37 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
       }
     }
 
-    const wrappersByNodeId = new Map<string, SVGGElement>();
-    const wrappers = layer.querySelectorAll<SVGGElement>('[data-node-id]');
-    for (let i = 0; i < wrappers.length; i += 1) {
-      const nodeId = wrappers[i].getAttribute('data-node-id');
-      if (nodeId) wrappersByNodeId.set(nodeId, wrappers[i]);
+    // Keep stable wrapper references between geometry-only animation frames.
+    // The expensive SVG subtree scan runs only when a path wrapper is first
+    // mounted, replaced, or reintroduced after viewport culling.
+    const wrappersByNodeId = pathWrappersByNodeIdRef.current;
+    if (wrappersByNodeId.size > renderNodes.length + 128) {
+      const activePathIds = new Set<string>();
+      for (const node of renderNodes) {
+        if (supportsCanvasPathGeometryOnlyUpdate(node)) activePathIds.add(node.id);
+      }
+      for (const nodeId of wrappersByNodeId.keys()) {
+        if (!activePathIds.has(nodeId)) wrappersByNodeId.delete(nodeId);
+      }
+    }
+    let refreshWrappers = wrappersByNodeId.size === 0;
+    if (!refreshWrappers) {
+      for (const node of renderNodes) {
+        if (!supportsCanvasPathGeometryOnlyUpdate(node)) continue;
+        const wrapper = wrappersByNodeId.get(node.id);
+        if (!wrapper || !layer.contains(wrapper)) {
+          refreshWrappers = true;
+          break;
+        }
+      }
+    }
+    if (refreshWrappers) {
+      wrappersByNodeId.clear();
+      const wrappers = layer.querySelectorAll<SVGGElement>('[data-node-id]');
+      for (let i = 0; i < wrappers.length; i += 1) {
+        const nodeId = wrappers[i].getAttribute('data-node-id');
+        if (nodeId) wrappersByNodeId.set(nodeId, wrappers[i]);
+      }
     }
 
     for (const node of renderNodes) {
@@ -279,17 +308,23 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
       }
 
       const serializationScratch = cached?.serializationScratch ?? createPathPointsSvgSerializationScratch();
+      const cachedMainPaths = cached?.mainPaths;
+      const cachedHitPaths = cached?.hitPaths;
+      const mainPaths = cachedMainPaths?.length && cachedMainPaths.every((path) => wrapper.contains(path))
+        ? cachedMainPaths
+        : Array.from(wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]'));
+      const hitPaths = cachedHitPaths?.length && cachedHitPaths.every((path) => wrapper.contains(path))
+        ? cachedHitPaths
+        : Array.from(wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]'));
       const pathD = serializePathPointsToSvgDWithScratch(
         node.points,
         node.closed,
         node.subpaths,
         serializationScratch,
       );
-      const mainPaths = wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-main-geometry="true"]');
       for (let pathIndex = 0; pathIndex < mainPaths.length; pathIndex += 1) {
         mainPaths[pathIndex].setAttribute('d', pathD);
       }
-      const hitPaths = wrapper.querySelectorAll<SVGPathElement>('[data-folio-path-hit-geometry="true"]');
       for (let pathIndex = 0; pathIndex < hitPaths.length; pathIndex += 1) {
         hitPaths[pathIndex].setAttribute('d', pathD);
       }
@@ -298,6 +333,8 @@ export const CanvasSceneLayer = memo(function CanvasSceneLayer({
         subpaths: node.subpaths,
         closed: node.closed,
         serializationScratch,
+        mainPaths,
+        hitPaths,
       });
     }
   }, [renderNodes]);

@@ -14,10 +14,7 @@ import {
   multiplyAffine,
 } from './affine2d';
 
-/**
- * Capability flags actively implemented in Phase 2A FK runtime.
- * `elasticSpring` and `segmentedChain` are explicitly roadmap-only.
- */
+/** Historical Phase 2A set retained for compatibility with existing tooling. */
 export const PHASE2A_ACTIVE_BONE_CAPABILITIES = Object.freeze([
   'anchor',
   'rigid',
@@ -25,8 +22,22 @@ export const PHASE2A_ACTIVE_BONE_CAPABILITIES = Object.freeze([
   'squashStretch',
 ] as const);
 
+/** Capabilities currently active in FOLIO's native rig / character runtime. */
+export const ACTIVE_BONE_CAPABILITIES = Object.freeze([
+  'anchor',
+  'rigid',
+  'stretch',
+  'squashStretch',
+  'elasticSpring',
+  'characterRoot',
+] as const);
+
 export const PHASE2A_ROADMAP_BONE_CAPABILITIES = Object.freeze([
   'elasticSpring',
+  'segmentedChain',
+] as const);
+
+export const CURRENT_ROADMAP_BONE_CAPABILITIES = Object.freeze([
   'segmentedChain',
 ] as const);
 
@@ -65,8 +76,11 @@ export const CAP_ANCHOR = 1 << 0;
 export const CAP_RIGID = 1 << 1;
 export const CAP_STRETCH = 1 << 2;
 export const CAP_SQUASH_STRETCH = 1 << 3;
-export const CAP_ROADMAP_SPRING = 1 << 4;
+export const CAP_ELASTIC_SPRING = 1 << 4;
+/** @deprecated Use CAP_ELASTIC_SPRING. */
+export const CAP_ROADMAP_SPRING = CAP_ELASTIC_SPRING;
 export const CAP_ROADMAP_SEGMENTED = 1 << 5;
+export const CAP_CHARACTER_ROOT = 1 << 6;
 
 export const JOINT_FIXED = 0;
 export const JOINT_HINGE = 1;
@@ -162,6 +176,8 @@ export function decodeCapabilityFlags(flags: number): BoneBehaviorCapabilities {
     ...(flags & CAP_RIGID ? { rigid: true } : {}),
     ...(flags & CAP_STRETCH ? { stretch: true } : {}),
     ...(flags & CAP_SQUASH_STRETCH ? { squashStretch: true } : {}),
+    ...(flags & CAP_ELASTIC_SPRING ? { elasticSpring: true } : {}),
+    ...(flags & CAP_CHARACTER_ROOT ? { characterRoot: true } : {}),
   };
 }
 
@@ -622,16 +638,8 @@ export function buildPreparedRig(rig: RigDefinition): PreparedRig {
     if (caps.rigid) flags |= CAP_RIGID;
     if (caps.stretch) flags |= CAP_STRETCH;
     if (caps.squashStretch) flags |= CAP_SQUASH_STRETCH;
-    if (caps.elasticSpring) {
-      flags |= CAP_ROADMAP_SPRING;
-      diagnostics.push({
-        severity: 'info',
-        code: 'ROADMAP_CAPABILITY_INACTIVE',
-        message: `Bone "${bone.id}" sets roadmap capability "elasticSpring", which is not active in Phase 2A FK evaluation.`,
-        rigId,
-        boneId: bone.id,
-      });
-    }
+    if (caps.elasticSpring) flags |= CAP_ELASTIC_SPRING;
+    if (caps.characterRoot) flags |= CAP_CHARACTER_ROOT;
     if (caps.segmentedChain) {
       flags |= CAP_ROADMAP_SEGMENTED;
       diagnostics.push({

@@ -8,9 +8,9 @@ export type BoneJointType = 'fixed' | 'hinge' | 'slider' | 'free';
 /**
  * Composable Bone behavior capabilities (NOT mutually exclusive bone types).
  *
- * Phase 2A active capabilities: `anchor`, `rigid`, `stretch`, `squashStretch`.
- * Roadmap (stored safely in AST, NOT active in Phase 2A FK evaluator):
- * `elasticSpring`, `segmentedChain`.
+ * Active capabilities: `anchor`, `rigid`, `stretch`, `squashStretch`,
+ * and `elasticSpring` (integrated through the deterministic secondary-motion runtime).
+ * `segmentedChain` remains roadmap-only. `characterRoot` is a controller opt-in marker.
  */
 export interface BoneBehaviorCapabilities {
   /** Pins local bone translation delta to zero while preserving parent inheritance and allowed rotation. */
@@ -21,9 +21,11 @@ export interface BoneBehaviorCapabilities {
   readonly stretch?: boolean;
   /** Enables area-preserving squash & stretch coupling perpendicular +Y scale to stretch. */
   readonly squashStretch?: boolean;
-  /** Roadmap (inactive in Phase 2A): secondary spring/damping physics driven by parent velocity. */
+  /** Enables deterministic damped spring follow for secondary motion. */
   readonly elasticSpring?: boolean;
-  /** Roadmap (inactive in Phase 2A): subdivided bendable spline chain. */
+  /** Marks this bone as the physics-driven root anchor for a Character Controller. */
+  readonly characterRoot?: boolean;
+  /** Roadmap: subdivided bendable spline chain. */
   readonly segmentedChain?: boolean;
 }
 

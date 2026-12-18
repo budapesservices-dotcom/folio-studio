@@ -16,6 +16,8 @@ import type {
 import {
   PHASE2A_ACTIVE_BONE_CAPABILITIES,
   PHASE2A_ROADMAP_BONE_CAPABILITIES,
+  ACTIVE_BONE_CAPABILITIES,
+  CURRENT_ROADMAP_BONE_CAPABILITIES,
   RIG_COORDINATE_CONVENTION,
   buildPreparedRig,
   createRigFkScratchBuffer,
@@ -29,6 +31,7 @@ import {
   scopeNodeId,
   scopeRigId,
   validateRigHierarchy,
+  sanitizeActiveBoneCapabilities,
 } from '../src/engines/rig';
 import {
   MOTION_SOURCE_DEFAULT_PRIORITY,
@@ -406,9 +409,21 @@ describe('FOLIO Phase 2A — Native Bone & Rig Engine Foundation', () => {
   });
 
   describe('C. Composable bone capabilities (active Phase 2A vs roadmap-only)', () => {
-    it('exports explicit active vs roadmap capability constants', () => {
+    it('exports historical phase snapshots and the current active / roadmap capability sets', () => {
       expect(PHASE2A_ACTIVE_BONE_CAPABILITIES).toEqual(['anchor', 'rigid', 'stretch', 'squashStretch']);
       expect(PHASE2A_ROADMAP_BONE_CAPABILITIES).toEqual(['elasticSpring', 'segmentedChain']);
+      expect(ACTIVE_BONE_CAPABILITIES).toEqual(['anchor', 'rigid', 'stretch', 'squashStretch', 'elasticSpring', 'characterRoot']);
+      expect(CURRENT_ROADMAP_BONE_CAPABILITIES).toEqual(['segmentedChain']);
+    });
+
+    it('preserves elastic spring and Character Controller root flags in authoring patches', () => {
+      expect(sanitizeActiveBoneCapabilities({
+        elasticSpring: true,
+        characterRoot: true,
+      })).toEqual({
+        elasticSpring: true,
+        characterRoot: true,
+      });
     });
 
     it('rigid locks bone stretch to 1 even if stretch flag is also set', () => {
@@ -509,7 +524,7 @@ describe('FOLIO Phase 2A — Native Bone & Rig Engine Foundation', () => {
       expect(b2.tailY).toBeCloseTo(90, 4);
     });
 
-    it('reports inactive roadmap capabilities (elasticSpring, segmentedChain) via info diagnostics without breaking evaluation', () => {
+    it('activates elasticSpring while keeping segmentedChain roadmap-only', () => {
       const rig = makeRig({
         id: 'rig-roadmap',
         name: 'Roadmap Capability Test',
@@ -519,16 +534,17 @@ describe('FOLIO Phase 2A — Native Bone & Rig Engine Foundation', () => {
             id: 'b1',
             parentBoneId: null,
             length: 80,
-            capabilities: { rigid: true, elasticSpring: true, segmentedChain: true },
+            capabilities: { rigid: true, elasticSpring: true, segmentedChain: true, characterRoot: true },
           }),
         ],
       });
       const res = evaluateRigFk(rig, {});
       expect(res.valid).toBe(true);
       const roadmapCodes = res.diagnostics.filter((d) => d.code === 'ROADMAP_CAPABILITY_INACTIVE');
-      expect(roadmapCodes.length).toBe(2);
+      expect(roadmapCodes.length).toBe(1);
       expect(roadmapCodes.every((d) => d.severity === 'info')).toBe(true);
-      expect(res.bonesById.b1.activeCapabilities.elasticSpring).toBeUndefined();
+      expect(res.bonesById.b1.activeCapabilities.elasticSpring).toBe(true);
+      expect(res.bonesById.b1.activeCapabilities.characterRoot).toBe(true);
       expect(res.bonesById.b1.activeCapabilities.segmentedChain).toBeUndefined();
     });
   });

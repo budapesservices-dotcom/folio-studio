@@ -126,6 +126,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.layoutChild?.zIndex && node.layoutChild.zIndex !== 0) count += 1;
   if (node.layoutChild && countActiveBounds(node.layoutChild) > 0) count += 1;
   if (node.tokenBindings && Object.keys(node.tokenBindings).length > 0) count += 1;
+  if (node.physicsBody && node.physicsBody.enabled !== false) count += 1;
   return count;
 }
 
@@ -161,6 +162,7 @@ export function InspectorAdvancedSection({
   const isSection = selectedNode.type === 'frame' && selectedNode.isSection === true;
   const isGroup = selectedNode.type === 'group';
   const isInstance = selectedNode.type === 'component-instance';
+  const supportsPhysicsBody = selectedNode.type === 'frame' || selectedNode.type === 'rect' || selectedNode.type === 'ellipse' || selectedNode.type === 'path';
   const isContainer =
     selectedNode.type === 'frame' || isGroup || isShapeContainerNode(selectedNode);
   const parentLayout = parentNode?.layout;
@@ -765,6 +767,40 @@ export function InspectorAdvancedSection({
           </div>
         </div>
       </div>
+
+      {/* Native Character Controller collision surface. Default design layers are never colliders. */}
+      {supportsPhysicsBody && (
+        <div class="folio-prop-group" data-testid="inspector-physics-body">
+          <div class="folio-prop-header-row">
+            <span class="folio-prop-label">Character Physics</span>
+          </div>
+          <label class="field-label">
+            Collider
+            <select
+              class="select-field"
+              aria-label="Physics collider"
+              data-testid="physics-body-kind"
+              value={selectedNode.physicsBody?.enabled === false ? 'none' : (selectedNode.physicsBody?.kind ?? 'none')}
+              onChange={(event) => {
+                const kind = event.currentTarget.value;
+                onUpdateSelected({
+                  physicsBody: kind === 'none'
+                    ? undefined
+                    : { kind: kind as 'solid' | 'one-way-platform', enabled: true },
+                });
+                onCommitEdit();
+              }}
+            >
+              <option value="none">None (design only)</option>
+              <option value="solid">Solid · wall / floor</option>
+              <option value="one-way-platform">One-way platform</option>
+            </select>
+          </label>
+          <span class="folio-field-hint">
+            Physics uses this layer's transformed bounds. Curved shapes and paths currently collide as an axis-aligned box.
+          </span>
+        </div>
+      )}
 
       {/* 5. POSITIONING, CONSTRAINTS, MIN/MAX BOUNDS & Z-INDEX */}
       <div class="folio-prop-group">

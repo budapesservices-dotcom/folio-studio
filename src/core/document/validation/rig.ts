@@ -22,6 +22,7 @@ function isBoneBehaviorCapabilities(value: unknown): boolean {
     'squashStretch',
     'elasticSpring',
     'segmentedChain',
+    'characterRoot',
   ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) return false;

@@ -19,10 +19,58 @@ import {
   type StateMachineStepEvent,
 } from '../../engines/animation';
 import type { DocumentRigsEvaluationResult } from '../../engines/rig';
+import {
+  DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  buildCharacterPhysicsWorld,
+  createCharacterInputRuntimeState,
+  createCharacterPhysicsState,
+  mapCharacterInput,
+  stepCharacterPhysics,
+  type CharacterInputRuntimeState,
+  type CharacterKeyboardMapping,
+  type GamepadInputMapping,
+  type GamepadSnapshot,
+  type CharacterPhysicsState,
+  type CharacterPhysicsWorld,
+} from '../../engines/character';
+import type { FacialAnimationInput } from '../../engines/character/facialAnimation';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 import { createDefaultStateMachineForScope } from './stateMachineEditorModel';
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
+
+function readConnectedGamepadSnapshots(): GamepadSnapshot[] {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
+  try {
+    return Array.from(navigator.getGamepads())
+      .filter((pad): pad is Gamepad => Boolean(pad && pad.connected))
+      .map((pad) => ({
+        id: pad.id,
+        index: pad.index,
+        connected: pad.connected,
+        axes: Array.from(pad.axes),
+        buttons: Array.from(pad.buttons, (button) => ({
+          pressed: button.pressed,
+          value: button.value,
+        })),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null;
+  if (!element) return false;
+  const tag = element.tagName?.toLowerCase();
+  return Boolean(
+    element.isContentEditable ||
+    tag === 'input' ||
+    tag === 'textarea' ||
+    tag === 'select' ||
+    element.closest?.('[contenteditable="true"]')
+  );
+}
 
 export interface UseStateMachinePlaybackOptions {
   workspaceScope: 'main' | 'component';
@@ -38,6 +86,14 @@ export interface UseStateMachinePlaybackOptions {
 
 export interface StateMachinePlaybackController {
   readonly scopeMachines: readonly AnimationStateMachine[];
+  readonly characterRigId: string | null;
+  readonly connectedGamepadCount: number;
+  readonly facialInputs: Readonly<Record<string, FacialAnimationInput>>;
+  readonly setFacialInput: (rigId: string, input: FacialAnimationInput) => void;
+  readonly setCharacterKeyboardMapping: (mapping: Partial<CharacterKeyboardMapping>) => void;
+  readonly characterKeyboardMapping: Partial<CharacterKeyboardMapping>;
+  readonly setCharacterGamepadMapping: (mapping: Partial<GamepadInputMapping>) => void;
+  readonly characterGamepadMapping: Partial<GamepadInputMapping>;
   readonly activeMachine: AnimationStateMachine | null;
   readonly isLivePlaying: boolean;
   readonly runtimeState: StateMachineRuntimeState | null;
@@ -83,6 +139,16 @@ export function useStateMachinePlayback({
   const [recoveryWarnings, setRecoveryWarnings] = useState<readonly StateMachineRecoveryWarning[]>([]);
   const [evaluatedDocument, setEvaluatedDocument] = useState<FolioDocument | null>(null);
   const [evaluatedRigs, setEvaluatedRigs] = useState<DocumentRigsEvaluationResult | null>(null);
+  const [facialInputs, setFacialInputs] = useState<Readonly<Record<string, FacialAnimationInput>>>({});
+  const [characterKeyboardMapping, setCharacterKeyboardMappingState] = useState<Partial<CharacterKeyboardMapping>>({});
+  const [characterGamepadMapping, setCharacterGamepadMappingState] = useState<Partial<GamepadInputMapping>>({});
+  const [connectedGamepadCount, setConnectedGamepadCount] = useState(0);
+
+  const characterRig = useMemo(
+    () => activePage.document.rigs?.find((rig) => rig.bones.some((bone) => bone.capabilities?.characterRoot === true)) ?? null,
+    [activePage.document.rigs],
+  );
+  const characterRigId = characterRig?.id ?? null;
 
   const activeMachine = useMemo(() => {
     if (scopeMachines.length === 0) return null;
@@ -108,6 +174,21 @@ export function useStateMachinePlayback({
 
   const pendingParamUpdatesRef = useRef<Record<string, boolean | number>>({});
   const pendingTriggersRef = useRef<string[]>([]);
+  const pressedCharacterKeysRef = useRef(new Set<string>());
+  const characterInputStateRef = useRef<CharacterInputRuntimeState>(createCharacterInputRuntimeState());
+  const characterPhysicsStateRef = useRef<CharacterPhysicsState | null>(null);
+  const characterPhysicsRigIdRef = useRef<string | null>(null);
+  const characterPhysicsWorldCacheRef = useRef<{ readonly document: FolioDocument; readonly world: CharacterPhysicsWorld } | null>(null);
+  const secondaryMotionStatesRef = useRef<Record<string, import('../../engines/character/secondaryMotion').SecondaryMotionState>>({});
+  const latestFacialInputsRef = useRef(facialInputs);
+  latestFacialInputsRef.current = facialInputs;
+  const latestKeyboardMappingRef = useRef(characterKeyboardMapping);
+  latestKeyboardMappingRef.current = characterKeyboardMapping;
+  const latestGamepadMappingRef = useRef(characterGamepadMapping);
+  latestGamepadMappingRef.current = characterGamepadMapping;
+  const latestCharacterRigIdRef = useRef<string | null>(characterRigId);
+  latestCharacterRigIdRef.current = characterRigId;
+  const lastConnectedGamepadCountRef = useRef(0);
 
   const disposeClock = useCallback(() => {
     if (clockRef.current) {
@@ -132,6 +213,12 @@ export function useStateMachinePlayback({
       setEvaluatedRigs(null);
       pendingParamUpdatesRef.current = {};
       pendingTriggersRef.current = [];
+      pressedCharacterKeysRef.current.clear();
+      characterInputStateRef.current = createCharacterInputRuntimeState();
+      characterPhysicsStateRef.current = null;
+      characterPhysicsRigIdRef.current = null;
+      characterPhysicsWorldCacheRef.current = null;
+      secondaryMotionStatesRef.current = {};
     }
   }, [scopeKey, disposeClock]);
 
@@ -157,6 +244,8 @@ export function useStateMachinePlayback({
     }
     if (activeMachineId !== activeMachine.id) {
       setActiveMachineId(activeMachine.id);
+      secondaryMotionStatesRef.current = {};
+      characterInputStateRef.current = createCharacterInputRuntimeState();
     }
     if (!runtimeStateRef.current || runtimeStateRef.current.machineId !== activeMachine.id) {
       const fresh = createStateMachineRuntimeState(activeMachine);
@@ -179,6 +268,39 @@ export function useStateMachinePlayback({
         ? runtimeStateRef.current
         : createStateMachineRuntimeState(activeMachine);
     runtimeStateRef.current = baseState;
+    pressedCharacterKeysRef.current.clear();
+    characterInputStateRef.current = createCharacterInputRuntimeState();
+    if (characterRig) {
+      const offsetX = DEFAULT_CHARACTER_PHYSICS_CONFIG.rootAnchorOffsetX;
+      const offsetY = DEFAULT_CHARACTER_PHYSICS_CONFIG.rootAnchorOffsetY;
+      characterPhysicsStateRef.current = createCharacterPhysicsState(
+        characterRig.rootAnchor.x - offsetX,
+        characterRig.rootAnchor.y - offsetY,
+      );
+      characterPhysicsRigIdRef.current = characterRig.id;
+      characterPhysicsWorldCacheRef.current = {
+        document: latestDocRef.current,
+        world: buildCharacterPhysicsWorld(latestDocRef.current),
+      };
+    } else {
+      characterPhysicsStateRef.current = null;
+      characterPhysicsRigIdRef.current = null;
+      characterPhysicsWorldCacheRef.current = null;
+    }
+
+    const handleCharacterKeyDown = (event: KeyboardEvent) => {
+      if (isEditableKeyboardTarget(event.target)) return;
+      pressedCharacterKeysRef.current.add(event.key.toLowerCase());
+    };
+    const handleCharacterKeyUp = (event: KeyboardEvent) => {
+      pressedCharacterKeysRef.current.delete(event.key.toLowerCase());
+    };
+    const handleCharacterWindowBlur = () => pressedCharacterKeysRef.current.clear();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', handleCharacterKeyDown);
+      window.addEventListener('keyup', handleCharacterKeyUp);
+      window.addEventListener('blur', handleCharacterWindowBlur);
+    }
 
     // Immediate t=0 evaluation so the Stage reflects the entry pose right away
     const initialEval = evaluateStateMachineOnDocument(
@@ -188,8 +310,13 @@ export function useStateMachinePlayback({
       baseState,
       0,
       undefined,
-      { interactiveRigPoses: latestRigPosesRef.current },
+      {
+        interactiveRigPoses: latestRigPosesRef.current,
+        secondaryMotionStates: secondaryMotionStatesRef.current,
+        facialByRigId: latestFacialInputsRef.current,
+      },
     );
+    secondaryMotionStatesRef.current = { ...initialEval.secondaryMotionStates };
     runtimeStateRef.current = initialEval.nextState;
     setRuntimeState(initialEval.nextState);
     setEvaluatedDocument(initialEval.document);
@@ -210,24 +337,131 @@ export function useStateMachinePlayback({
         pendingParamUpdatesRef.current = {};
         pendingTriggersRef.current = [];
 
+        const stepParameters: Record<string, boolean | number> = { ...queuedParams };
+        const stepTriggers = [...queuedTriggers];
+        const parameterIdByName = new Map(machine.parameters.map((parameter) => [parameter.name, parameter.id]));
+        const triggerIdByName = new Map(
+          machine.parameters
+            .filter((parameter) => parameter.type === 'trigger')
+            .map((parameter) => [parameter.name, parameter.id]),
+        );
+        const setCharacterParameter = (name: string, value: boolean | number) => {
+          const parameterId = parameterIdByName.get(name);
+          if (parameterId) stepParameters[parameterId] = value;
+        };
+        const fireCharacterTrigger = (name: string) => {
+          const parameterId = triggerIdByName.get(name);
+          if (parameterId) stepTriggers.push(parameterId);
+        };
+        let runtimeRigRootAnchors: Record<string, { x: number; y: number }> | undefined;
+        let runtimeSecondaryMotionKinematics: Record<string, {
+          rootVelocityX: number;
+          rootVelocityY: number;
+          rootAccelerationX: number;
+          rootAccelerationY: number;
+        }> | undefined;
+
+        const document = latestDocRef.current;
+        const controllerRig = document.rigs?.find((rig) =>
+          rig.id === latestCharacterRigIdRef.current &&
+          rig.bones.some((bone) => bone.capabilities?.characterRoot === true)
+        );
+        if (controllerRig) {
+          if (characterPhysicsRigIdRef.current !== controllerRig.id || !characterPhysicsStateRef.current) {
+            characterPhysicsStateRef.current = createCharacterPhysicsState(
+              controllerRig.rootAnchor.x - DEFAULT_CHARACTER_PHYSICS_CONFIG.rootAnchorOffsetX,
+              controllerRig.rootAnchor.y - DEFAULT_CHARACTER_PHYSICS_CONFIG.rootAnchorOffsetY,
+            );
+            characterPhysicsRigIdRef.current = controllerRig.id;
+            characterInputStateRef.current = createCharacterInputRuntimeState();
+          }
+          if (characterPhysicsWorldCacheRef.current?.document !== document) {
+            characterPhysicsWorldCacheRef.current = {
+              document,
+              world: buildCharacterPhysicsWorld(document),
+            };
+          }
+
+          const mapped = mapCharacterInput({
+            keyboard: pressedCharacterKeysRef.current,
+            keyboardMapping: latestKeyboardMappingRef.current,
+            gamepads: readConnectedGamepadSnapshots(),
+            defaultGamepadMapping: latestGamepadMappingRef.current,
+          }, characterInputStateRef.current);
+          characterInputStateRef.current = mapped.nextState;
+          if (mapped.frame.connectedGamepadCount !== lastConnectedGamepadCountRef.current) {
+            lastConnectedGamepadCountRef.current = mapped.frame.connectedGamepadCount;
+            setConnectedGamepadCount(mapped.frame.connectedGamepadCount);
+          }
+
+          const previousPhysicsState = characterPhysicsStateRef.current;
+          const physics = stepCharacterPhysics(
+            previousPhysicsState,
+            {
+              moveX: mapped.frame.moveX,
+              moveY: mapped.frame.moveY,
+              jumpPressed: mapped.frame.jumpPressed,
+              jumpHeld: mapped.frame.jumpHeld,
+              runHeld: mapped.frame.runHeld,
+            },
+            characterPhysicsWorldCacheRef.current.world,
+            deltaMs,
+          );
+          characterPhysicsStateRef.current = physics.state;
+          runtimeRigRootAnchors = { [controllerRig.id]: physics.rootAnchor };
+          const safeDeltaSeconds = Math.max(0.001, deltaMs / 1000);
+          runtimeSecondaryMotionKinematics = {
+            [controllerRig.id]: {
+              rootVelocityX: physics.state.velocityX,
+              rootVelocityY: physics.state.velocityY,
+              rootAccelerationX: (physics.state.velocityX - previousPhysicsState.velocityX) / safeDeltaSeconds,
+              rootAccelerationY: (physics.state.velocityY - previousPhysicsState.velocityY) / safeDeltaSeconds,
+            },
+          };
+          setCharacterParameter('grounded', physics.contacts.grounded);
+          setCharacterParameter(
+            'moveSpeed',
+            mapped.frame.runHeld && Math.abs(mapped.frame.moveX) > 0.05
+              ? 2
+              : Math.min(1, physics.normalizedMoveSpeed),
+          );
+          if (Math.abs(mapped.frame.moveX) > 0.05) setCharacterParameter('facing', physics.facing);
+          setCharacterParameter('isRunning', mapped.frame.runHeld);
+          setCharacterParameter('isCrouching', mapped.frame.crouchHeld);
+          if (mapped.frame.jumpPressed) fireCharacterTrigger('jump');
+          if (mapped.frame.attackPressed) fireCharacterTrigger('attack');
+          if (mapped.frame.dashPressed) fireCharacterTrigger('dash');
+          if (mapped.frame.hurtPressed) fireCharacterTrigger('hurt');
+          if (mapped.frame.diePressed) fireCharacterTrigger('die');
+        }
+
+        const hasStepParameters = Object.keys(stepParameters).length > 0;
+        const hasStepTriggers = stepTriggers.length > 0;
         const stepInputs =
-          hasParams || hasTriggers
+          hasStepParameters || hasStepTriggers
             ? {
-                ...(hasParams ? { parameters: queuedParams } : {}),
-                ...(hasTriggers ? { triggers: queuedTriggers } : {}),
+                ...(hasStepParameters ? { parameters: stepParameters } : {}),
+                ...(hasStepTriggers ? { triggers: [...new Set(stepTriggers)] } : {}),
               }
             : undefined;
 
         const evaluated = evaluateStateMachineOnDocument(
-          latestDocRef.current,
+          document,
           latestClipsRef.current,
           machine,
           current,
           deltaMs,
           stepInputs,
-          { interactiveRigPoses: latestRigPosesRef.current },
+          {
+            interactiveRigPoses: latestRigPosesRef.current,
+            runtimeRigRootAnchors,
+            secondaryMotionKinematics: runtimeSecondaryMotionKinematics,
+            secondaryMotionStates: secondaryMotionStatesRef.current,
+            facialByRigId: latestFacialInputsRef.current,
+          },
         );
 
+        secondaryMotionStatesRef.current = { ...evaluated.secondaryMotionStates };
         runtimeStateRef.current = evaluated.nextState;
         setRuntimeState(evaluated.nextState);
         setEvaluatedDocument(evaluated.document);
@@ -246,11 +480,17 @@ export function useStateMachinePlayback({
     clock.start();
     return () => {
       clock.dispose();
+      pressedCharacterKeysRef.current.clear();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('keydown', handleCharacterKeyDown);
+        window.removeEventListener('keyup', handleCharacterKeyUp);
+        window.removeEventListener('blur', handleCharacterWindowBlur);
+      }
       if (clockRef.current === clock) {
         clockRef.current = null;
       }
     };
-  }, [surfaceActive, isLivePlaying, activeMachine?.id, disposeClock]);
+  }, [surfaceActive, isLivePlaying, activeMachine?.id, characterRigId, disposeClock]);
 
   const selectMachine = useCallback(
     (machineId: string) => {
@@ -284,6 +524,10 @@ export function useStateMachinePlayback({
     }
     setActiveMachineId(created.id);
     const fresh = createStateMachineRuntimeState(created);
+    secondaryMotionStatesRef.current = {};
+    characterPhysicsStateRef.current = null;
+    characterPhysicsRigIdRef.current = null;
+    characterInputStateRef.current = createCharacterInputRuntimeState();
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
     setRecentEvents([]);
@@ -350,6 +594,10 @@ export function useStateMachinePlayback({
     pendingParamUpdatesRef.current = {};
     pendingTriggersRef.current = [];
     const fresh = resetStateMachineRuntime(activeMachine);
+    secondaryMotionStatesRef.current = {};
+    characterPhysicsStateRef.current = null;
+    characterPhysicsRigIdRef.current = null;
+    characterInputStateRef.current = createCharacterInputRuntimeState();
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
     setRecentEvents([]);
@@ -362,8 +610,13 @@ export function useStateMachinePlayback({
         fresh,
         0,
         undefined,
-        { interactiveRigPoses: latestRigPosesRef.current },
+        {
+          interactiveRigPoses: latestRigPosesRef.current,
+          secondaryMotionStates: secondaryMotionStatesRef.current,
+          facialByRigId: latestFacialInputsRef.current,
+        },
       );
+      secondaryMotionStatesRef.current = { ...evalReset.secondaryMotionStates };
       runtimeStateRef.current = evalReset.nextState;
       setRuntimeState(evalReset.nextState);
       setEvaluatedDocument(evalReset.document);
@@ -406,8 +659,13 @@ export function useStateMachinePlayback({
           triggered,
           16,
           undefined,
-          { interactiveRigPoses: latestRigPosesRef.current },
+          {
+            interactiveRigPoses: latestRigPosesRef.current,
+            secondaryMotionStates: secondaryMotionStatesRef.current,
+            facialByRigId: latestFacialInputsRef.current,
+          },
         );
+        secondaryMotionStatesRef.current = { ...evaluated.secondaryMotionStates };
         runtimeStateRef.current = evaluated.nextState;
         setRuntimeState(evaluated.nextState);
         setEvaluatedDocument(evaluated.document);
@@ -420,8 +678,28 @@ export function useStateMachinePlayback({
     [activeMachine, isLivePlaying],
   );
 
+  const setFacialInput = useCallback((rigId: string, input: FacialAnimationInput) => {
+    setFacialInputs((previous) => ({ ...previous, [rigId]: { ...input } }));
+  }, []);
+
+  const setCharacterKeyboardMapping = useCallback((mapping: Partial<CharacterKeyboardMapping>) => {
+    setCharacterKeyboardMappingState((previous) => ({ ...previous, ...mapping }));
+  }, []);
+
+  const setCharacterGamepadMapping = useCallback((mapping: Partial<GamepadInputMapping>) => {
+    setCharacterGamepadMappingState((previous) => ({ ...previous, ...mapping }));
+  }, []);
+
   return {
     scopeMachines,
+    characterRigId,
+    connectedGamepadCount,
+    facialInputs,
+    setFacialInput,
+    characterKeyboardMapping,
+    setCharacterKeyboardMapping,
+    characterGamepadMapping,
+    setCharacterGamepadMapping,
     activeMachine,
     isLivePlaying,
     runtimeState,
