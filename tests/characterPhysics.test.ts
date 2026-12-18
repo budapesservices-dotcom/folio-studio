@@ -266,11 +266,17 @@ describe('Character Physics Engine', () => {
     const oneWay: CharacterPhysicsCollider = { id: 'one-way', x: -120, y: 200, width: 240, height: 12, oneWay: true };
     const physicsConfig = config({ jumpSpeed: 700 });
     let state = { ...createCharacterPhysicsState({ x: 0, y: 300 }), grounded: true };
-    let result = stepCharacterPhysics(state, { jumpPressed: true }, [lowerFloor, oneWay], physicsConfig, 16.67);
+    let result = stepCharacterPhysics(
+      state,
+      { jumpPressed: true, jumpHeld: true },
+      [lowerFloor, oneWay],
+      physicsConfig,
+      16.67,
+    );
     state = result.state;
 
     for (let frame = 0; frame < 20; frame += 1) {
-      result = stepCharacterPhysics(state, {}, [lowerFloor, oneWay], physicsConfig, 16.67);
+      result = stepCharacterPhysics(state, { jumpHeld: true }, [lowerFloor, oneWay], physicsConfig, 16.67);
       state = result.state;
     }
     expect(state.position.y).toBeLessThan(oneWay.y);
