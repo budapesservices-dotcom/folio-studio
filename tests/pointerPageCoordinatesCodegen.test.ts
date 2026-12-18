@@ -36,6 +36,8 @@ describe('Pointer page/document coordinate codegen', () => {
     const reactSource = reactFiles.map((file) => file.content).join('\n');
     expect(reactSource).toContain('function mapPointerToPageCoordinates');
     expect(reactSource).toContain('pageTargetAvailable: false');
+    expect(reactSource).toContain('var pageScaleX');
+    expect(reactSource).toContain('var pageScaleY');
     expect(reactSource).toContain('document.querySelector("[data-folio-page]")');
   });
 });
