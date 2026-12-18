@@ -635,6 +635,11 @@ function buildPageReactFile(
     if (node.transformOrigin) {
       logicStyleParts.push(`transformOrigin: ${escapeTsString(toCssTransformOrigin(node.transformOrigin))}`);
     }
+    if (node.physicsColliderSlope === 'rising-right') {
+      logicStyleParts.push('clipPath: "polygon(0 100%, 100% 0, 100% 100%)"');
+    } else if (node.physicsColliderSlope === 'rising-left') {
+      logicStyleParts.push('clipPath: "polygon(0 0, 100% 100%, 0 100%)"');
+    }
     if (logicPlan.hasDynamicVisible(node.id)) {
       const shownDisplay = isAutoLayoutContainerNode(node)
         ? node.layout.mode === 'flex'
