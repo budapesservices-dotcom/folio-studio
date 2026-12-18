@@ -45,6 +45,7 @@ export function createCharacterControllerPresetBundle(
   const parameters: StateMachineParameter[] = [
     { id: createLogicId('param'), name: 'moveSpeed', type: 'number', defaultValue: 0, min: 0, max: 3 },
     { id: createLogicId('param'), name: 'facing', type: 'number', defaultValue: 1, min: -1, max: 1 },
+    { id: createLogicId('param'), name: 'isRunning', type: 'boolean', defaultValue: false },
     { id: createLogicId('param'), name: 'lookX', type: 'number', defaultValue: 0, min: -1, max: 1 },
     { id: createLogicId('param'), name: 'lookY', type: 'number', defaultValue: 0, min: -1, max: 1 },
     { id: createLogicId('param'), name: 'grounded', type: 'boolean', defaultValue: true },
@@ -122,8 +123,8 @@ export function createCharacterControllerPresetBundle(
   const facingRight = () => condition('facing', 'gte', 0);
   const speedMoving = () => condition('moveSpeed', 'gt', 0.1);
   const speedIdle = () => condition('moveSpeed', 'lte', 0.1);
-  const speedRunning = () => condition('moveSpeed', 'gt', 1.5);
-  const speedWalking = () => condition('moveSpeed', 'lte', 1.5);
+  const runEnabled = () => condition('isRunning', 'isTrue');
+  const runDisabled = () => condition('isRunning', 'isFalse');
 
   const transitions: StateTransition[] = [
     transition(idleRight, idleLeft, [facingLeft()]),
@@ -132,12 +133,12 @@ export function createCharacterControllerPresetBundle(
     transition(idleLeft, walkLeft, [speedMoving(), facingLeft()], 2),
     transition(walkRight, idleRight, [speedIdle()], 4),
     transition(walkLeft, idleLeft, [speedIdle()], 4),
-    transition(walkRight, runRight, [speedRunning(), facingRight()], 3),
-    transition(walkLeft, runLeft, [speedRunning(), facingLeft()], 3),
+    transition(walkRight, runRight, [speedMoving(), runEnabled(), facingRight()], 3),
+    transition(walkLeft, runLeft, [speedMoving(), runEnabled(), facingLeft()], 3),
     transition(runRight, idleRight, [speedIdle()], 5),
     transition(runLeft, idleLeft, [speedIdle()], 5),
-    transition(runRight, walkRight, [speedWalking(), facingRight()], 2),
-    transition(runLeft, walkLeft, [speedWalking(), facingLeft()], 2),
+    transition(runRight, walkRight, [speedMoving(), runDisabled(), facingRight()], 2),
+    transition(runLeft, walkLeft, [speedMoving(), runDisabled(), facingLeft()], 2),
     transition(STATE_MACHINE_ANY_STATE_ID, jump, [condition('jump', 'fired')], 80),
     transition(jump, idleRight, [condition('grounded', 'isTrue'), facingRight()], 4),
     transition(jump, idleLeft, [condition('grounded', 'isTrue'), facingLeft()], 4),
@@ -258,11 +259,11 @@ export function createCharacterControllerPresetBundle(
   connectExec(keyDUp, stopAfterD);
 
   const shiftDown = addKeyEvent('shift', 'down', 790);
-  const setRun = addStateAction('set-param', 'moveSpeed', 2, 350, 780);
+  const setRun = addStateAction('set-param', 'isRunning', true, 350, 780);
   connectExec(shiftDown, setRun);
 
   const shiftUp = addKeyEvent('shift', 'up', 920);
-  const restoreWalk = addStateAction('set-param', 'moveSpeed', 1, 350, 910);
+  const restoreWalk = addStateAction('set-param', 'isRunning', false, 350, 910);
   connectExec(shiftUp, restoreWalk);
 
   const spaceDown = addKeyEvent('space', 'down', 1060);

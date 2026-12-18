@@ -276,7 +276,7 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
         ]);
         expect(bundle.stateMachine.states.every((state) => state.clipId === null)).toBe(true);
         expect(bundle.stateMachine.parameters.map((parameter) => parameter.name)).toEqual([
-          'moveSpeed', 'facing', 'lookX', 'lookY', 'grounded', 'jump', 'attack',
+          'moveSpeed', 'facing', 'isRunning', 'lookX', 'lookY', 'grounded', 'jump', 'attack',
         ]);
         expect(bundle.graph.nodes.some((node) => node.type === 'event.on-pointer-move')).toBe(true);
         expect(bundle.graph.nodes.filter((node) => node.type === 'event.on-key-press')).toHaveLength(9);
