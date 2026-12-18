@@ -137,6 +137,64 @@ describe('Character physics runtime', () => {
     expect(result.state.velocityY).toBeLessThan(0);
   });
 
+  it('keeps feet fixed while crouching and refuses to stand beneath a low ceiling', () => {
+    const config = {
+      bodyWidth: 20,
+      bodyHeight: 60,
+      crouchBodyHeight: 30,
+      gravityY: 1000,
+      fixedStepS: 1 / 120,
+    };
+    const floorCollider: CharacterAabbCollider = {
+      id: 'floor',
+      minX: 0,
+      minY: 100,
+      maxX: 200,
+      maxY: 200,
+    };
+    const lowCeiling: CharacterAabbCollider = {
+      id: 'ceiling',
+      minX: 0,
+      minY: 40,
+      maxX: 100,
+      maxY: 55,
+    };
+
+    const standing = createCharacterPhysicsState({ x: 10, y: 40, grounded: true });
+    const crouched = stepCharacterPhysics(
+      standing,
+      { crouching: true },
+      [floorCollider],
+      1 / 60,
+      config,
+    );
+    expect(crouched.state.crouching).toBe(true);
+    expect(crouched.state.y).toBeCloseTo(70, 5);
+    expect(crouched.state.y + config.crouchBodyHeight).toBeCloseTo(100, 5);
+    expect(deriveCharacterAnimationParameters(crouched.state).isCrouching).toBe(true);
+
+    const blockedStand = stepCharacterPhysics(
+      crouched.state,
+      {},
+      [floorCollider, lowCeiling],
+      1 / 60,
+      config,
+    );
+    expect(blockedStand.state.crouching).toBe(true);
+    expect(blockedStand.state.y).toBeCloseTo(70, 5);
+
+    const clearStand = stepCharacterPhysics(
+      blockedStand.state,
+      {},
+      [floorCollider],
+      1 / 60,
+      config,
+    );
+    expect(clearStand.state.crouching).toBe(false);
+    expect(clearStand.state.y).toBeCloseTo(40, 5);
+    expect(clearStand.state.y + config.bodyHeight).toBeCloseTo(100, 5);
+  });
+
   it('collision-resolves root motion and reports the blocked displacement', () => {
     const wall: CharacterAabbCollider = {
       id: 'wall',
