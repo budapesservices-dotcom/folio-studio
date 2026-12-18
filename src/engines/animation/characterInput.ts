@@ -80,8 +80,8 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function normalizeKey(key: string): string {
-  const normalized = key.trim().toLowerCase();
-  return normalized === ' ' ? 'space' : normalized;
+  if (key === ' ') return 'space';
+  return key.trim().toLowerCase();
 }
 
 function sanitizeAxis(value: number | undefined): number {
