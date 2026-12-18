@@ -330,6 +330,35 @@ describe('Character Physics runtime code generation', () => {
     expect(reactFiles.some((file) => file.content.includes('data-folio-physics-one-way="true"'))).toBe(true);
   });
 
+  it('emits directional ramp collider metadata through Live Preview, HTML5, runtime, and React exports', () => {
+    const { project, page } = createPhysicsProject();
+    const rampPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: page.document.nodes.map((node) =>
+          node.id === 'physics-platform'
+            ? { ...node, physicsColliderSlope: 'rising-right' as const }
+            : node,
+        ),
+      },
+    };
+    const rampProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? rampPage : candidate),
+    };
+
+    const html = buildLivePreviewHtml(rampProject, { pageId: page.id });
+    const script = buildLivePreviewStateMachineScript(rampProject, rampPage);
+    const reactFiles = compileReactProjectFiles(rampProject, page.id);
+
+    expect(html).toContain('data-folio-physics-slope="rising-right"');
+    expect(script).toContain('data-folio-physics-slope');
+    expect(script).toContain('collider.slopeDirection = slopeDirection');
+    expect(script).toContain('function getSlopeSurfaceY(collider, centerX)');
+    expect(reactFiles.some((file) => file.content.includes('data-folio-physics-slope="rising-right"'))).toBe(true);
+  });
+
   it('emits the same character physics driver and solid collider marker in React TSX export', () => {
     const { project, page } = createPhysicsProject();
     const files = compileReactProjectFiles(project, page.id);
