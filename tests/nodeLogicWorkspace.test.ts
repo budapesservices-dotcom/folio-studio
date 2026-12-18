@@ -278,6 +278,34 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
         expect(bundle.stateMachine.parameters.map((parameter) => parameter.name)).toEqual([
           'moveSpeed', 'facing', 'isRunning', 'lookX', 'lookY', 'grounded', 'jump', 'attack',
         ]);
+        const runningParameter = bundle.stateMachine.parameters.find((parameter) => parameter.name === 'isRunning');
+        const speedParameter = bundle.stateMachine.parameters.find((parameter) => parameter.name === 'moveSpeed');
+        expect(runningParameter).toBeDefined();
+        expect(speedParameter).toBeDefined();
+        const shiftEvents = bundle.graph.nodes.filter((node) =>
+          node.type === 'event.on-key-press' && node.data.keyCombo === 'shift',
+        );
+        expect(shiftEvents).toHaveLength(2);
+        const shiftActions = shiftEvents.flatMap((eventNode) =>
+          bundle.graph.connections
+            .filter((connection) => connection.sourceNodeId === eventNode.id && connection.sourcePortId === 'exec')
+            .map((connection) => bundle.graph.nodes.find((node) => node.id === connection.targetNodeId))
+            .filter((node): node is NonNullable<typeof node> => Boolean(node)),
+        );
+        expect(shiftActions.map((node) => node.data.stateMachineParameterId)).toEqual([
+          runningParameter!.id,
+          runningParameter!.id,
+        ]);
+        expect(shiftActions.map((node) => node.data.stateMachineValue)).toEqual([true, false]);
+        const runTransitions = bundle.stateMachine.transitions.filter((transition) =>
+          transition.toStateId === bundle.stateMachine.states.find((state) => state.name === 'Run Left')?.id
+          || transition.toStateId === bundle.stateMachine.states.find((state) => state.name === 'Run Right')?.id,
+        );
+        expect(runTransitions).toHaveLength(2);
+        expect(runTransitions.every((transition) =>
+          transition.conditions.some((condition) => condition.parameterId === runningParameter!.id && condition.op === 'isTrue')
+          && transition.conditions.some((condition) => condition.parameterId === speedParameter!.id && condition.op === 'gt'),
+        )).toBe(true);
         expect(bundle.graph.nodes.some((node) => node.type === 'event.on-pointer-move')).toBe(true);
         expect(bundle.graph.nodes.filter((node) => node.type === 'event.on-key-press')).toHaveLength(9);
         continue;
