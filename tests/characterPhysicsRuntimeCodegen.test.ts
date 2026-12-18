@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import type { RigDefinition } from '../src/core/document/types';
+import { buildComponentDefinitionFromNodes } from '../src/core/document/components';
 import { createCharacterControllerPresetBundle } from '../src/app/workspace/nodeLogic/characterControllerPreset';
 import { buildLivePreviewStateMachineScript, compilePageStateMachinesPayload } from '../src/engines/animation/stateMachineCodegen';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
@@ -206,6 +207,100 @@ describe('Character Physics runtime code generation', () => {
     const script = buildLivePreviewStateMachineScript(multiProject, multiPage);
     expect(script).toContain('"rigId":"physics-character-rig-two"');
     expect(script).toContain('"right":"l"');
+  });
+
+  it('compiles two Component Instances with separate physics keyboard maps and local scope dimensions', () => {
+    const { project, page } = createPhysicsProject();
+    const componentHero = {
+      ...createRectNode(0),
+      id: 'component-physics-hero',
+      name: 'Component Physics Hero',
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 64,
+    };
+    const baseComponent = buildComponentDefinitionFromNodes(
+      [componentHero],
+      [componentHero.id],
+      'Physics Player',
+      { id: 'component-physics-player' },
+    );
+    expect(baseComponent).toBeDefined();
+    if (!baseComponent) return;
+
+    const rig = {
+      ...makeSingleRootRig(componentHero.id),
+      id: 'component-physics-rig',
+      rootAnchor: { x: 20, y: 32 },
+    };
+    const masterMachine = {
+      ...project.stateMachines![0],
+      id: 'component-physics-controller',
+      name: 'Character Controller · Component',
+      pageId: 'component-master',
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        rigId: rig.id,
+        keyBindings: {
+          left: 'a', right: 'd', run: 'shift', jump: 'space', crouch: 'c',
+          attack: 'f', dash: 'e', hurt: 'h', die: 'x',
+        },
+      },
+    };
+    const component = {
+      ...baseComponent,
+      document: { ...baseComponent.document, rigs: [rig] },
+      stateMachines: [masterMachine],
+    };
+    const firstInstance = {
+      ...createRectNode(0),
+      id: 'component-player-one',
+      name: 'Player One',
+      type: 'component-instance' as const,
+      componentId: component.id,
+      overrides: {},
+      x: 120, y: 100, width: 80, height: 128,
+      characterPhysicsKeyBindings: { left: 'a', right: 'd', jump: 'space' },
+    };
+    const secondInstance = {
+      ...firstInstance,
+      id: 'component-player-two',
+      name: 'Player Two',
+      x: 520,
+      characterPhysicsKeyBindings: { left: 'j', right: 'l', jump: 'i' },
+    };
+    const pageWithInstances = {
+      ...page,
+      document: { ...page.document, nodes: [firstInstance, secondInstance] },
+    };
+    const instanceProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? pageWithInstances : candidate),
+      components: [component],
+      stateMachines: [],
+    };
+
+    const payload = compilePageStateMachinesPayload(instanceProject, pageWithInstances);
+    expect(payload).toHaveLength(2);
+    expect(payload.map((machine) => machine.scopeKind)).toEqual(['component-instance', 'component-instance']);
+    expect(payload[0].instanceId).toBe(firstInstance.id);
+    expect(payload[1].instanceId).toBe(secondInstance.id);
+    expect(payload[0].instanceDocumentSize).toEqual({ width: 40, height: 64 });
+    expect(payload[0].characterPhysics?.keyBindings?.right).toBe('d');
+    expect(payload[1].characterPhysics?.keyBindings?.right).toBe('l');
+    expect(payload[0].rigs?.[0].bindings[0].targetNodeId).toBe('component-player-one__component-physics-hero');
+    expect(payload[1].rigs?.[0].bindings[0].targetNodeId).toBe('component-player-two__component-physics-hero');
+
+    const script = buildLivePreviewStateMachineScript(instanceProject, pageWithInstances);
+    expect(script).toContain('findCharacterPhysicsComponentElement(machine.instanceId)');
+    expect(script).toContain('coordinateScaleX');
+    expect(script).toContain('"instanceDocumentSize":');
+    expect(script).toContain('"right":"l"');
+    const html = buildLivePreviewHtml(instanceProject, { pageId: page.id });
+    expect(html).toContain('data-folio-component-instance-id="component-player-one"');
+    expect(html).toContain('data-folio-component-instance-id="component-player-two"');
   });
 
   it('emits the same character physics driver and solid collider marker in React TSX export', () => {
