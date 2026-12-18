@@ -215,6 +215,44 @@ describe('Character Controller preset clip integration', () => {
     expect(lastCommand('moveSpeed')).toBe(0);
   });
 
+  it('routes optional character actions and held crouch input into the state machine', () => {
+    const base = createInitialProject('Character Optional Action Input');
+    const page = base.pages[0];
+    const actions = [
+      makeClip('fall', 'Fall', page.id),
+      makeClip('land', 'Landing', page.id),
+      makeClip('dash', 'Dash', page.id),
+      makeClip('crouch', 'Crouching', page.id),
+      makeClip('hurt', 'Hurt', page.id),
+      makeClip('die', 'Death', page.id),
+    ];
+    const bundle = createCharacterControllerPresetBundle({ ...base, animations: actions }, page);
+    const runtime = createPrototypeRuntime({
+      ...base,
+      animations: actions,
+      logicGraphs: [bundle.graph],
+      stateMachines: [bundle.stateMachine],
+    }, { pageId: page.id });
+    runtime.mount();
+
+    const parameter = (name: string) => bundle.stateMachine.parameters.find((item) => item.name === name)!;
+    const latestCommand = (name: string) => runtime.getSnapshot().stateMachineCommands
+      ?.filter((item) => item.parameterId === parameter(name).id)
+      .at(-1);
+
+    runtime.dispatchNodeEvent('', 'key-down', { key: 'c' });
+    expect(latestCommand('isCrouching')?.value).toBe(true);
+    runtime.dispatchNodeEvent('', 'key-up', { key: 'c' });
+    expect(latestCommand('isCrouching')?.value).toBe(false);
+
+    runtime.dispatchNodeEvent('', 'key-down', { key: 'e' });
+    expect(latestCommand('dash')?.action).toBe('fire-trigger');
+    runtime.dispatchNodeEvent('', 'key-down', { key: 'h' });
+    expect(latestCommand('hurt')?.action).toBe('fire-trigger');
+    runtime.dispatchNodeEvent('', 'key-down', { key: 'x' });
+    expect(latestCommand('die')?.action).toBe('fire-trigger');
+  });
+
   it('builds Head and Eye Aim constraints from one uniquely inferred rig and validates the native preset', () => {
     const base = createInitialProject('Character Aim Binding');
     const page = base.pages[0];
