@@ -201,6 +201,53 @@ describe('Character Physics Engine', () => {
     expect(passedUpward.contacts.some((contact) => contact.colliderId === oneWay.id && contact.kind === 'ceiling')).toBe(false);
   });
 
+  it('carries grounded characters with a horizontally moving platform', () => {
+    const movingPlatform: CharacterPhysicsCollider = {
+      id: 'moving-platform-x',
+      x: -100,
+      y: 200,
+      width: 240,
+      height: 12,
+      oneWay: true,
+      velocityX: 120,
+    };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      grounded: true,
+      groundedColliderId: movingPlatform.id,
+    };
+
+    const result = stepCharacterPhysics(initial, {}, [movingPlatform], config(), 16.67);
+
+    expect(result.state.position.x).toBeCloseTo(2, 1);
+    expect(result.state.position.y).toBeCloseTo(200, 1);
+    expect(result.state.grounded).toBe(true);
+    expect(result.state.groundedColliderId).toBe(movingPlatform.id);
+  });
+
+  it('carries grounded characters vertically with a moving platform without losing ground contact', () => {
+    const movingPlatform: CharacterPhysicsCollider = {
+      id: 'moving-platform-y',
+      x: -100,
+      y: 200,
+      width: 240,
+      height: 12,
+      oneWay: true,
+      velocityY: -120,
+    };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      grounded: true,
+      groundedColliderId: movingPlatform.id,
+    };
+
+    const result = stepCharacterPhysics(initial, {}, [movingPlatform], config(), 16.67);
+
+    expect(result.state.position.y).toBeCloseTo(198, 1);
+    expect(result.state.grounded).toBe(true);
+    expect(result.state.groundedColliderId).toBe(movingPlatform.id);
+  });
+
   it('drops through the supporting one-way platform with down+jump and lands on the lower floor', () => {
     const oneWay: CharacterPhysicsCollider = {
       id: 'upper-one-way',
