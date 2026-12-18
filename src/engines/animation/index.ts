@@ -333,8 +333,10 @@ export {
 } from './characterPhysics';
 
 export {
+  applyCharacterControllerOutputToStateMachine,
   stepCharacterControllerRuntime,
   type CharacterControllerRuntimeResult,
+  type CharacterStateMachineBridgeResult,
 } from './characterControllerRuntime';
 
 export {
