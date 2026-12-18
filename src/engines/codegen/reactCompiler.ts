@@ -573,6 +573,12 @@ function buildPageReactFile(
       if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
       if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
       if (node.physicsColliderSlope) attrs.push(`data-folio-physics-slope=${escapeTsString(node.physicsColliderSlope)}`);
+      if (node.physicsColliderTerrain) {
+        const terrainProfile = node.physicsColliderTerrain
+          .map((point) => `${roundCss(point.x * 100)},${roundCss(point.y * 100)}`)
+          .join(';');
+        attrs.push(`data-folio-physics-terrain=${escapeTsString(terrainProfile)}`);
+      }
     }
     if (!requiredAnchorIds || requiredAnchorIds.has(node.id) || node.physicsCollider === true) {
       attrs.push(`data-folio-id=${escapeTsString(node.id)}`);
@@ -639,6 +645,12 @@ function buildPageReactFile(
       logicStyleParts.push('clipPath: "polygon(0 100%, 100% 0, 100% 100%)"');
     } else if (node.physicsColliderSlope === 'rising-left') {
       logicStyleParts.push('clipPath: "polygon(0 0, 100% 100%, 0 100%)"');
+    } else if (node.physicsColliderTerrain) {
+      const polygonPoints = node.physicsColliderTerrain
+        .map((point) => `${roundCss(point.x * 100)}% ${roundCss(point.y * 100)}%`)
+        .concat(['100% 100%', '0% 100%'])
+        .join(', ');
+      logicStyleParts.push(`clipPath: ${escapeTsString(`polygon(${polygonPoints})`)}`);
     }
     if (logicPlan.hasDynamicVisible(node.id)) {
       const shownDisplay = isAutoLayoutContainerNode(node)
