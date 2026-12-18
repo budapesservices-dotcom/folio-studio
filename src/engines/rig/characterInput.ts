@@ -231,7 +231,7 @@ export function mergeCharacterInputFrames(
 }
 
 /** Maps a normalized input frame to the native Character Controller parameter names. */
-export function toCharacterControllerInput(frame: CharacterInputFrame, grounded?: boolean): {
+export function toCharacterControllerInput(frame: CharacterInputFrame, grounded?: boolean, previousFacing: -1 | 1 = 1): {
   readonly parameters: Readonly<Record<string, boolean | number>>;
   readonly triggers: readonly string[];
 } {
@@ -246,7 +246,7 @@ export function toCharacterControllerInput(frame: CharacterInputFrame, grounded?
   return {
     parameters: {
       moveSpeed: baseSpeed * (frame.run ? 2 : 1),
-      facing: Math.abs(horizontal) > 0.05 ? Math.sign(horizontal) : 1,
+      facing: Math.abs(horizontal) > 0.05 ? Math.sign(horizontal) : previousFacing,
       isRunning: frame.run && baseSpeed > 0.05,
       isCrouching: frame.crouch,
       lookX: clamp(frame.lookX, -1, 1),
