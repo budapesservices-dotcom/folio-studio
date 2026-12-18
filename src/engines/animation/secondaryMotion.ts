@@ -169,17 +169,14 @@ export function stepSecondaryMotion(
       const current = nextBones[bone.id];
       const targetRotation = finiteOr(target.rotationDeg, 0);
       const angularError = shortestAngleDelta(current.rotationDeg, targetRotation);
-      const [rotationOffset, rotationVelocity] = integrateChannel(
-        0,
-        current.rotationVelocity,
-        angularError,
-        settings.stiffness,
-        settings.damping,
-        settings.mass,
-        0,
-        dtSeconds,
-      );
-      const rotationDeg = targetRotation + clamp(rotationOffset, -settings.maxRotationDeg, settings.maxRotationDeg);
+      const angularAcceleration =
+        (angularError * settings.stiffness - current.rotationVelocity * settings.damping) / settings.mass;
+      const rawRotationVelocity = current.rotationVelocity + angularAcceleration * dtSeconds;
+      const rawRotation = current.rotationDeg + rawRotationVelocity * dtSeconds;
+      const rawRotationOffset = shortestAngleDelta(targetRotation, rawRotation);
+      const rotationOffset = clamp(rawRotationOffset, -settings.maxRotationDeg, settings.maxRotationDeg);
+      const rotationDeg = targetRotation + rotationOffset;
+      const rotationVelocity = rotationOffset !== rawRotationOffset ? 0 : rawRotationVelocity;
       const [translateX, velocityX] = integrateChannel(
         current.translateX,
         current.velocityX,
