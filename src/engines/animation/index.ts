@@ -304,3 +304,48 @@ export {
   type CharacterClipBindingReport,
   type CharacterClipBindingResult,
 } from './characterClipBinding';
+
+export {
+  CHARACTER_INPUT_ACTIONS,
+  DEFAULT_CHARACTER_INPUT_MAPPING,
+  applyGamepadDeadzone,
+  resolveCharacterInput,
+  type CharacterGamepadMapping,
+  type CharacterGamepadSnapshot,
+  type CharacterInputAction,
+  type CharacterInputMapping,
+  type CharacterInputSnapshot,
+  type CharacterResolvedInput,
+} from './characterInput';
+
+export {
+  DEFAULT_CHARACTER_PHYSICS_CONFIG,
+  createCharacterPhysicsState,
+  deriveCharacterAnimationParameters,
+  stepCharacterPhysics,
+  type CharacterAabbCollider,
+  type CharacterPhysicsConfig,
+  type CharacterPhysicsEvents,
+  type CharacterPhysicsInput,
+  type CharacterPhysicsResult,
+  type CharacterPhysicsState,
+  type CharacterRootMotionDelta,
+} from './characterPhysics';
+
+export {
+  stepCharacterControllerRuntime,
+  type CharacterControllerRuntimeResult,
+} from './characterControllerRuntime';
+
+export {
+  FACIAL_EXPRESSION_NAMES,
+  VISEME_IDS,
+  evaluateFacialAnimation,
+  sampleVisemesFromPhonemes,
+  type FacialAnimationInput,
+  type FacialAnimationResult,
+  type FacialChannels,
+  type FacialExpressionName,
+  type PhonemeToken,
+  type VisemeId,
+} from './facialAnimation';
