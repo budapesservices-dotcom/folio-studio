@@ -1557,39 +1557,51 @@ describe('Phase 2E.1 — Unified Motion & Pre-FK Bone Rig Blending + Multi-Insta
 describe('State Machine secondary motion integration', () => {
   it('routes blended character rig targets through the stateful spring runtime', () => {
     const { doc, rig } = createTwoBoneChainDoc();
+    const springRig: RigDefinition = {
+      ...rig,
+      bones: rig.bones.map((bone) => bone.id === 'bone-upper'
+        ? {
+            ...bone,
+            capabilities: { ...bone.capabilities, elasticSpring: true },
+            spring: { stiffness: 120, damping: 14, mass: 1 },
+          }
+        : bone),
+    };
+    const springDoc: FolioDocument = { ...doc, rigs: [springRig] };
     const machine = makeSimpleMachine('sm-secondary-motion', 'page-1', null, null);
     const springRuntime = createSecondaryMotionRuntime({ fixedStepMs: 10, maxSubSteps: 8 });
     const initialState = createStateMachineRuntimeState(machine);
 
     const initial = evaluateStateMachineOnDocument(
-      doc,
+      springDoc,
       [],
       machine,
       initialState,
       0,
       undefined,
       {
-        interactiveRigPoses: { [rig.id]: { 'bone-upper': { rotationDeg: 0 } } },
+        interactiveRigPoses: { [springRig.id]: { 'bone-upper': { rotationDeg: 0 } } },
         secondaryMotionRuntime: springRuntime,
       },
     );
     const moved = evaluateStateMachineOnDocument(
-      doc,
+      springDoc,
       [],
       machine,
       initial.nextState,
       20,
       undefined,
       {
-        interactiveRigPoses: { [rig.id]: { 'bone-upper': { rotationDeg: 60 } } },
+        interactiveRigPoses: { [springRig.id]: { 'bone-upper': { rotationDeg: 60 } } },
         secondaryMotionRuntime: springRuntime,
       },
     );
 
-    const springAngle = moved.blendedBonePoses[rig.id]?.['bone-upper']?.rotationDeg ?? 0;
+    const springAngle = moved.blendedBonePoses[springRig.id]?.['bone-upper']?.rotationDeg ?? 0;
     expect(springAngle).toBeGreaterThan(0);
     expect(springAngle).toBeLessThan(60);
-    expect(moved.rigs.resultsByRigId[rig.id]?.bonesById['bone-upper'].worldRotationDeg).toBeCloseTo(springAngle, 5);
-    expect(doc.rigs?.[0].bones[0].restPose.rotationDeg).toBe(0);
+    expect(moved.rigs.resultsByRigId[springRig.id]?.bonesById['bone-upper'].worldRotationDeg).toBeCloseTo(springAngle, 5);
+    expect(springDoc.rigs?.[0].bones[0].restPose.rotationDeg).toBe(0);
+    expect(rig.bones[0].capabilities.elasticSpring).toBeUndefined();
   });
 });
