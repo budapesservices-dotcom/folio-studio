@@ -1,22 +1,14 @@
-import type { AnimationStateMachine } from '../../core/document/types';
-export type CharacterInputAction =
-  | 'moveX' | 'moveY' | 'jump' | 'attack' | 'dash' | 'run' | 'crouch' | 'interact' | 'hurt' | 'die';
-
-export interface CharacterKeyboardBinding {
-  readonly key: string;
-  /** Signed value for analog actions; button actions ignore this field. */
-  readonly value?: number;
-}
-
-export type CharacterGamepadBinding =
-  | { readonly kind: 'button'; readonly index: number; readonly threshold?: number }
-  | { readonly kind: 'axis'; readonly index: number; readonly scale?: number };
-
-export interface CharacterInputMap {
-  readonly deadzone: number;
-  readonly keyboard: Partial<Record<CharacterInputAction, readonly CharacterKeyboardBinding[]>>;
-  readonly gamepad: Partial<Record<CharacterInputAction, readonly CharacterGamepadBinding[]>>;
-}
+import type {
+  AnimationStateMachine,
+  StateMachineGamepadBinding,
+  StateMachineInputAction,
+  StateMachineInputMapping,
+  StateMachineKeyboardBinding,
+} from '../../core/document/types';
+export type CharacterInputAction = StateMachineInputAction;
+export type CharacterKeyboardBinding = StateMachineKeyboardBinding;
+export type CharacterGamepadBinding = StateMachineGamepadBinding;
+export type CharacterInputMap = StateMachineInputMapping;
 
 export interface CharacterGamepadSnapshot {
   readonly index: number;
