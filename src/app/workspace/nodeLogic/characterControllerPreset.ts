@@ -403,7 +403,7 @@ export function createCharacterControllerPresetBundle(
     }
   }
   if (landState) {
-    if (!fallState) transitions.push(transition(jump, landState, [grounded()], 80));
+    transitions.push(transition(jump, landState, [grounded()], 80));
     addReturnToLocomotion(landState, 8, true);
   } else if (!fallState && useLocomotionBlendSpace) {
     // Without optional Fall/Land clips, a grounded character returns directly to locomotion.
