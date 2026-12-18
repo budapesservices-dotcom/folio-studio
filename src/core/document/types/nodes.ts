@@ -39,6 +39,12 @@ import type { ReferenceOrigin } from '../../transform/types';
 
 export type PhysicsColliderSlopeDirection = 'rising-right' | 'rising-left';
 
+/** Normalized point on an editable collider top profile (0..1 within node bounds). */
+export interface PhysicsColliderTerrainPoint {
+  x: number;
+  y: number;
+}
+
 export interface NodeBase {
   id: string;
   name: string;
@@ -73,6 +79,8 @@ export interface NodeBase {
   physicsColliderMoving?: boolean;
   /** Uses the collider bounds as a triangular ramp with the named uphill direction. */
   physicsColliderSlope?: PhysicsColliderSlopeDirection;
+  /** Optional polyline terrain surface, ordered left-to-right and bounded to the node rectangle. */
+  physicsColliderTerrain?: PhysicsColliderTerrainPoint[];
   /** Base layer ID whose alpha bounds this layer as a Photoshop-style clipping layer. */
   clipMaskBaseId?: string;
   /** Vector clipping polarity when `clipMaskBaseId` is set ('inside' default, 'outside' inverted SVG mask). */
