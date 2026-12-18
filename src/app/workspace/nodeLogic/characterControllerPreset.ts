@@ -153,6 +153,7 @@ export function createCharacterControllerPresetBundle(
     { id: createLogicId('param'), name: 'moveSpeed', type: 'number', defaultValue: 0, min: 0, max: 2 },
     { id: createLogicId('param'), name: 'facing', type: 'number', defaultValue: 1, min: -1, max: 1 },
     { id: createLogicId('param'), name: 'isRunning', type: 'boolean', defaultValue: false },
+    { id: createLogicId('param'), name: 'isDashing', type: 'boolean', defaultValue: false },
     { id: createLogicId('param'), name: 'lookX', type: 'number', defaultValue: 0, min: -1, max: 1 },
     { id: createLogicId('param'), name: 'lookY', type: 'number', defaultValue: 0, min: -1, max: 1 },
     ...(aimPlan.targets.length > 0 ? [
