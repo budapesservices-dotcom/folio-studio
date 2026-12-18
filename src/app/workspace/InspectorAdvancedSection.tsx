@@ -158,6 +158,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.physicsColliderMoving === true) count += 1;
   if (node.physicsColliderSlope) count += 1;
   if (node.physicsColliderTerrain) count += 1;
+  if (node.physicsColliderTerrainMode === 'smooth') count += 1;
   if (node.physicsColliderMaterial && node.physicsColliderMaterial !== 'default') count += 1;
   if (node.type === 'component-instance' && node.characterPhysicsKeyBindings && Object.keys(node.characterPhysicsKeyBindings).length > 0) count += 1;
   if (node.layoutChild?.position && node.layoutChild.position !== 'relative') count += 1;
@@ -828,6 +829,7 @@ export function InspectorAdvancedSection({
                 physicsColliderMoving: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderMoving,
                 physicsColliderSlope: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderSlope,
                 physicsColliderTerrain: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderTerrain,
+                physicsColliderTerrainMode: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderTerrainMode,
                 physicsColliderMaterial: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderMaterial,
               });
               onCommitEdit();
@@ -864,6 +866,7 @@ export function InspectorAdvancedSection({
                     onUpdateSelected({
                       physicsColliderSlope: selectedNode.physicsColliderSlope === 'rising-right' ? undefined : 'rising-right',
                       physicsColliderTerrain: undefined,
+                      physicsColliderTerrainMode: undefined,
                     });
                     onCommitEdit();
                   }}
@@ -879,6 +882,7 @@ export function InspectorAdvancedSection({
                     onUpdateSelected({
                       physicsColliderSlope: selectedNode.physicsColliderSlope === 'rising-left' ? undefined : 'rising-left',
                       physicsColliderTerrain: undefined,
+                      physicsColliderTerrainMode: undefined,
                     });
                     onCommitEdit();
                   }}
@@ -902,6 +906,7 @@ export function InspectorAdvancedSection({
                     : DEFAULT_PHYSICS_TERRAIN_PROFILE.map((point) => ({ ...point }));
                   onUpdateSelected({
                     physicsColliderTerrain: nextProfile,
+                    physicsColliderTerrainMode: undefined,
                     physicsColliderSlope: undefined,
                   });
                   setTerrainProfileDraft(formatPhysicsTerrainProfile(nextProfile));
@@ -935,6 +940,26 @@ export function InspectorAdvancedSection({
                     }}
                   />
                   <span class="folio-field-hint">Use 2–16 points. X must increase from 0 to 100; Y runs from top (0) to bottom (100). Example: 0,100; 35,65; 70,75; 100,100.</span>
+                </label>
+              )}
+              {selectedNode.physicsColliderTerrain && (
+                <label class="folio-field-label">
+                  Terrain Interpolation
+                  <select
+                    class="folio-web-attr-input"
+                    aria-label="Terrain interpolation"
+                    data-testid="inspector-physics-terrain-mode"
+                    value={selectedNode.physicsColliderTerrainMode ?? 'linear'}
+                    onChange={(event) => {
+                      const mode = event.currentTarget.value as NonNullable<DesignNode['physicsColliderTerrainMode']>;
+                      onUpdateSelected({ physicsColliderTerrainMode: mode === 'linear' ? undefined : mode });
+                      onCommitEdit();
+                    }}
+                  >
+                    <option value="linear">Linear — straight segments</option>
+                    <option value="smooth">Smooth — cubic spline</option>
+                  </select>
+                  <span class="folio-field-hint">Smooth mode rounds joins between authored points. Collision, normals, and exported shape use the same curve.</span>
                 </label>
               )}
               <label class="folio-field-label">

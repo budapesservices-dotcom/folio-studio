@@ -29,6 +29,7 @@ import {
   extractMorphSnapshotFromNode,
 } from '../../core/document/pathMorph';
 import { hasActiveTrimPath } from '../../core/document/pathStudio';
+import { samplePhysicsTerrainProfile } from '../../core/document/physicsTerrain';
 import { getAssetBundlePath, resolveAssetDisplayUrl, resolvePortableAssetUrl } from '../../core/persistence/assetStore';
 import {
   escapeAttr,
@@ -489,7 +490,8 @@ export function compilePageHtmlCss(
           : 'clip-path: polygon(0 0, 100% 100%, 0 100%);',
       ]);
     } else if (node.physicsColliderTerrain) {
-      const polygonPoints = node.physicsColliderTerrain
+      const sampledTerrain = samplePhysicsTerrainProfile(node.physicsColliderTerrain, node.physicsColliderTerrainMode ?? 'linear');
+      const polygonPoints = sampledTerrain
         .map((point) => `${roundCss(point.x * 100)}% ${roundCss(point.y * 100)}%`)
         .concat(['100% 100%', '0% 100%'])
         .join(', ');
@@ -704,6 +706,7 @@ export function compilePageHtmlCss(
           .map((point) => `${roundCss(point.x * 100)},${roundCss(point.y * 100)}`)
           .join(';');
         attrs.push(`data-folio-physics-terrain="${escapeAttr(terrainProfile)}"`);
+        if (node.physicsColliderTerrainMode === 'smooth') attrs.push('data-folio-physics-terrain-mode="smooth"');
       }
     }
     const needsFolioIdAnchor =

@@ -12,6 +12,7 @@ import { isDesignNode } from '../src/core/document/validation/nodesAndDocument';
 import { isValidCharacterPhysicsConfig } from '../src/core/document/validation/stateMachineCharacterPhysics';
 import { createCharacterControllerPresetBundle } from '../src/app/workspace/nodeLogic/characterControllerPreset';
 import { isDesignNodeData } from '../src/core/commands/validation/nodeSchema';
+import { samplePhysicsTerrainProfile } from '../src/core/document/physicsTerrain';
 import type { RigDefinition } from '../src/core/document/types';
 
 const floor: CharacterPhysicsCollider = {
@@ -200,6 +201,33 @@ describe('Character Physics Engine', () => {
     const contact = result.contacts.find((entry) => entry.colliderId === terrain.id && entry.kind === 'ground');
     expect(contact).toBeDefined();
     expect(contact?.normal.y).toBeLessThan(0);
+  });
+
+  it('lands on a smooth cubic terrain profile using the same interpolated height as the editor sampler', () => {
+    const terrain: CharacterPhysicsCollider = {
+      id: 'smooth-custom-terrain', x: 0, y: 100, width: 100, height: 100,
+      terrainMode: 'smooth',
+      terrainPoints: [{ x: 0, y: 1 }, { x: 0.5, y: 0.2 }, { x: 1, y: 1 }],
+    };
+    const expectedNormalizedY = samplePhysicsTerrainProfile(terrain.terrainPoints!, 'smooth', 8)
+      .find((point) => Math.abs(point.x - 0.25) < 1e-8)!.y;
+    expect(expectedNormalizedY).toBeCloseTo(0.5, 5);
+    let state = createCharacterPhysicsState({ x: 25, y: 80 });
+    let result = stepCharacterPhysics(state, {}, [terrain], config(), 16.67);
+    state = result.state;
+    for (let frame = 0; frame < 90 && !state.grounded; frame += 1) {
+      result = stepCharacterPhysics(state, {}, [terrain], config(), 16.67);
+      state = result.state;
+    }
+    expect(state.grounded).toBe(true);
+    expect(state.position.y).toBeCloseTo(100 + expectedNormalizedY * 100, 3);
+    expect(result.contacts.some((contact) => contact.colliderId === terrain.id && contact.kind === 'ground')).toBe(true);
+  });
+
+  it('keeps legacy custom terrain profiles linear unless smooth mode is explicitly enabled', () => {
+    const points = [{ x: 0, y: 1 }, { x: 0.5, y: 0.2 }, { x: 1, y: 1 }];
+    expect(samplePhysicsTerrainProfile(points)).toEqual(points);
+    expect(samplePhysicsTerrainProfile(points, 'linear')).toEqual(points);
   });
 
   it('follows a custom terrain profile continuously while walking across multiple segments', () => {
@@ -842,6 +870,9 @@ describe('Character Physics Engine', () => {
     expect(isDesignNodeData(iceTerrainNode)).toBe(true);
     expect(isDesignNodeData({ ...iceTerrainNode, physicsCollider: false })).toBe(false);
     expect(isDesignNodeData({ ...terrainNode, physicsColliderMaterial: 'lava' })).toBe(false);
+    expect(isDesignNodeData({ ...terrainNode, physicsColliderTerrainMode: 'smooth' })).toBe(true);
+    expect(isDesignNodeData({ ...terrainNode, physicsColliderTerrainMode: 'bezier' })).toBe(false);
+    expect(isDesignNodeData({ ...node, physicsColliderTerrainMode: 'smooth' })).toBe(false);
   });
 
   it('drops excessive frame time deterministically instead of running an unbounded catch-up loop', () => {

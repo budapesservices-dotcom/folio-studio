@@ -1067,6 +1067,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    var slopeDirection = element.getAttribute("data-folio-physics-slope");'));
   lines.push(q('    if (slopeDirection === "rising-right" || slopeDirection === "rising-left") collider.slopeDirection = slopeDirection;'));
   lines.push(q('    var terrainAttribute = element.getAttribute("data-folio-physics-terrain");'));
+  lines.push(q('    var terrainMode = element.getAttribute("data-folio-physics-terrain-mode");'));
+  lines.push(q('    if (terrainMode === "linear" || terrainMode === "smooth") collider.terrainMode = terrainMode;'));
   lines.push(q('    if (terrainAttribute) {'));
   lines.push(q('      var terrainPoints = terrainAttribute.split(";").map(function (pair) {'));
   lines.push(q('        var coordinates = pair.split(",").map(Number);'));

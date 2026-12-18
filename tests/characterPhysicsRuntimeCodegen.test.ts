@@ -403,6 +403,40 @@ describe('Character Physics runtime code generation', () => {
     expect(reactFiles.some((file) => file.content.includes('clipPath: "polygon(0% 100%, 35% 60%, 70% 72%, 100% 100%, 100% 100%, 0% 100%)"'))).toBe(true);
   });
 
+  it('exports smooth terrain mode and a sampled spline polygon to HTML and React', () => {
+    const { project, page } = createPhysicsProject();
+    const smoothPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: page.document.nodes.map((node) =>
+          node.id === 'physics-platform'
+            ? {
+                ...node,
+                physicsColliderTerrain: [{ x: 0, y: 1 }, { x: 0.5, y: 0.2 }, { x: 1, y: 1 }],
+                physicsColliderTerrainMode: 'smooth' as const,
+              }
+            : node,
+        ),
+      },
+    };
+    const smoothProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? smoothPage : candidate),
+    };
+    const html = buildLivePreviewHtml(smoothProject, { pageId: page.id });
+    const script = buildLivePreviewStateMachineScript(smoothProject, smoothPage);
+    const reactFiles = compileReactProjectFiles(smoothProject, page.id);
+    const polygon = html.match(/clip-path: polygon\\(([^)]+)\\)/);
+
+    expect(html).toContain('data-folio-physics-terrain-mode="smooth"');
+    expect(polygon?.[1].split(',').length).toBeGreaterThan(12);
+    expect(script).toContain('data-folio-physics-terrain-mode');
+    expect(script).toContain('collider.terrainMode = terrainMode');
+    expect(reactFiles.some((file) => file.content.includes('data-folio-physics-terrain-mode="smooth"'))).toBe(true);
+    expect(reactFiles.some((file) => file.content.includes('clipPath: "polygon('))).toBe(true);
+  });
+
   it('emits the same character physics driver and solid collider marker in React TSX export', () => {
     const { project, page } = createPhysicsProject();
     const files = compileReactProjectFiles(project, page.id);

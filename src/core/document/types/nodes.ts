@@ -41,6 +41,8 @@ export type PhysicsColliderSlopeDirection = 'rising-right' | 'rising-left';
 
 export type PhysicsColliderMaterial = 'default' | 'ice' | 'mud' | 'rubber';
 
+export type PhysicsColliderTerrainMode = 'linear' | 'smooth';
+
 /** Normalized point on an editable collider top profile (0..1 within node bounds). */
 export interface PhysicsColliderTerrainPoint {
   x: number;
@@ -85,6 +87,8 @@ export interface NodeBase {
   physicsColliderMaterial?: PhysicsColliderMaterial;
   /** Optional polyline terrain surface, ordered left-to-right and bounded to the node rectangle. */
   physicsColliderTerrain?: PhysicsColliderTerrainPoint[];
+  /** Interpolation for custom terrain points; omitted defaults to linear for legacy files. */
+  physicsColliderTerrainMode?: PhysicsColliderTerrainMode;
   /** Base layer ID whose alpha bounds this layer as a Photoshop-style clipping layer. */
   clipMaskBaseId?: string;
   /** Vector clipping polarity when `clipMaskBaseId` is set ('inside' default, 'outside' inverted SVG mask). */

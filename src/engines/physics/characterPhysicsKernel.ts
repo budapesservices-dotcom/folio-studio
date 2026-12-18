@@ -73,6 +73,7 @@ export function createCharacterPhysicsKernel() {
         if (!['default', 'ice', 'mud', 'rubber'].includes(normalizedCollider.surfaceMaterial)) {
           delete normalizedCollider.surfaceMaterial;
         }
+        if (normalizedCollider.terrainMode !== 'linear' && normalizedCollider.terrainMode !== 'smooth') delete normalizedCollider.terrainMode;
         const points = Array.isArray(normalizedCollider.terrainPoints) ? normalizedCollider.terrainPoints : null;
         if (!points || points.length < 2 || points.length > 16) return normalizedCollider;
         let previousX = -1;
@@ -83,13 +84,10 @@ export function createCharacterPhysicsKernel() {
           return true;
         });
         if (!valid || points[0].x !== 0 || points[points.length - 1].x !== 1) {
-          const { terrainPoints, ...flatCollider } = normalizedCollider;
+          const { terrainPoints, terrainMode, ...flatCollider } = normalizedCollider;
           return flatCollider;
         }
-        return {
-          ...normalizedCollider,
-          terrainPoints: points.map((point) => ({ x: point.x, y: point.y })),
-        };
+        return { ...normalizedCollider, terrainPoints: points.map((point) => ({ x: point.x, y: point.y })) };
       })
       .slice()
       .sort((a, b) => a.id.localeCompare(b.id));
@@ -114,37 +112,50 @@ export function createCharacterPhysicsKernel() {
   function isTerrainSurfaceCollider(collider) {
     return isSlopeCollider(collider) || (collider && Array.isArray(collider.terrainPoints) && collider.terrainPoints.length >= 2);
   }
+  function getTerrainPoints(collider) {
+    return Array.isArray(collider.terrainPoints) && collider.terrainPoints.length >= 2 ? collider.terrainPoints
+      : collider.slopeDirection === 'rising-right' ? [{ x: 0, y: 1 }, { x: 1, y: 0 }]
+      : collider.slopeDirection === 'rising-left' ? [{ x: 0, y: 0 }, { x: 1, y: 1 }] : null;
+  }
   function getTerrainSegment(collider, centerX) {
     const progress = clamp((centerX - collider.x) / collider.width, 0, 1);
-    const points = Array.isArray(collider.terrainPoints) && collider.terrainPoints.length >= 2
-      ? collider.terrainPoints
-      : collider.slopeDirection === 'rising-right'
-        ? [{ x: 0, y: 1 }, { x: 1, y: 0 }]
-        : collider.slopeDirection === 'rising-left'
-          ? [{ x: 0, y: 0 }, { x: 1, y: 1 }]
-          : null;
+    const points = getTerrainPoints(collider);
     if (!points) return null;
     for (let index = 0; index < points.length - 1; index += 1) {
-      if (progress <= points[index + 1].x + EPSILON) {
-        return { left: points[index], right: points[index + 1] };
-      }
+      if (progress <= points[index + 1].x + EPSILON) return { left: points[index], right: points[index + 1], points, index, progress };
     }
-    return { left: points[points.length - 2], right: points[points.length - 1] };
+    const index = points.length - 2;
+    return { left: points[index], right: points[index + 1], points, index, progress };
+  }
+  function getTerrainSurfaceSample(collider, centerX) {
+    const segment = getTerrainSegment(collider, centerX);
+    if (!segment) return { normalizedY: 0, normalizedGradient: 0 };
+    const span = Math.max(EPSILON, segment.right.x - segment.left.x);
+    const t = clamp((segment.progress - segment.left.x) / span, 0, 1);
+    if (collider.terrainMode !== 'smooth' || !Array.isArray(collider.terrainPoints)) {
+      return { normalizedY: segment.left.y + (segment.right.y - segment.left.y) * t, normalizedGradient: (segment.right.y - segment.left.y) / span };
+    }
+    const points = segment.points;
+    const tangentAt = (index) => {
+      if (index <= 0) return (points[1].y - points[0].y) / Math.max(EPSILON, points[1].x - points[0].x);
+      if (index >= points.length - 1) return (points[index].y - points[index - 1].y) / Math.max(EPSILON, points[index].x - points[index - 1].x);
+      return (points[index + 1].y - points[index - 1].y) / Math.max(EPSILON, points[index + 1].x - points[index - 1].x);
+    };
+    const t2 = t * t, t3 = t2 * t;
+    const h00 = 2*t3 - 3*t2 + 1, h10 = t3 - 2*t2 + t, h01 = -2*t3 + 3*t2, h11 = t3 - t2;
+    const m0 = tangentAt(segment.index), m1 = tangentAt(segment.index + 1);
+    const rawY = h00*segment.left.y + h10*span*m0 + h01*segment.right.y + h11*span*m1;
+    const derivative = ((6*t2-6*t)*segment.left.y + (3*t2-4*t+1)*span*m0 +
+      (-6*t2+6*t)*segment.right.y + (3*t2-2*t)*span*m1) / span;
+    const normalizedY = clamp(rawY, 0, 1);
+    return { normalizedY, normalizedGradient: Math.abs(normalizedY - rawY) > EPSILON ? 0 : derivative };
   }
   function getTerrainSurfaceY(collider, centerX) {
-    const segment = getTerrainSegment(collider, centerX);
-    if (!segment) return collider.y;
-    const span = Math.max(EPSILON, segment.right.x - segment.left.x);
-    const alpha = clamp((centerX - collider.x) / collider.width - segment.left.x, 0, span) / span;
-    const normalizedY = segment.left.y + (segment.right.y - segment.left.y) * alpha;
-    return collider.y + collider.height * normalizedY;
+    return collider.y + collider.height * getTerrainSurfaceSample(collider, centerX).normalizedY;
   }
   function getTerrainNormal(collider, centerX) {
-    const segment = getTerrainSegment(collider, centerX);
-    if (!segment) return { x: 0, y: -1 };
-    const deltaX = Math.max(EPSILON, segment.right.x - segment.left.x) * collider.width;
-    const deltaY = (segment.right.y - segment.left.y) * collider.height;
-    const gradient = deltaY / deltaX;
+    const sample = getTerrainSurfaceSample(collider, centerX);
+    const gradient = sample.normalizedGradient * collider.height / Math.max(EPSILON, collider.width);
     const length = Math.hypot(gradient, 1);
     return { x: gradient / length, y: -1 / length };
   }
@@ -156,11 +167,8 @@ export function createCharacterPhysicsKernel() {
   }
   function getColliderSlopeGravityX(collider, centerX, gravity) {
     if (!isTerrainSurfaceCollider(collider)) return 0;
-    const segment = getTerrainSegment(collider, centerX);
-    if (!segment) return 0;
-    const deltaX = Math.max(EPSILON, segment.right.x - segment.left.x) * collider.width;
-    const deltaY = (segment.right.y - segment.left.y) * collider.height;
-    const gradient = deltaY / deltaX;
+    const sample = getTerrainSurfaceSample(collider, centerX);
+    const gradient = sample.normalizedGradient * collider.height / Math.max(EPSILON, collider.width);
     return gravity * gradient / (1 + gradient * gradient);
   }
   function buildGroundSupport(collider, position, body) {
