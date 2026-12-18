@@ -165,6 +165,202 @@ describe('Character Physics Engine', () => {
     expect(result.contacts.some((contact) => contact.colliderId === ramp.id && contact.kind === 'wall')).toBe(true);
   });
 
+  it('lands on and follows a custom multi-point terrain profile', () => {
+    const terrain: CharacterPhysicsCollider = {
+      id: 'custom-terrain',
+      x: 0,
+      y: 100,
+      width: 100,
+      height: 100,
+      terrainPoints: [
+        { x: 0, y: 1 },
+        { x: 0.3, y: 0.65 },
+        { x: 0.7, y: 0.75 },
+        { x: 1, y: 1 },
+      ],
+    };
+    const physicsConfig = config({
+      body: { width: 12, height: 24 },
+      groundProbeDistance: 3,
+      gravity: 1800,
+    });
+    const startX = 50;
+    const expectedY = 100 + 100 * (0.65 + ((0.5 - 0.3) / 0.4) * 0.1);
+    let state = createCharacterPhysicsState({ x: startX, y: 80 });
+    let result = stepCharacterPhysics(state, {}, [terrain], physicsConfig, 16.67);
+    state = result.state;
+    for (let frame = 0; frame < 90 && !state.grounded; frame += 1) {
+      result = stepCharacterPhysics(state, {}, [terrain], physicsConfig, 16.67);
+      state = result.state;
+    }
+
+    expect(state.grounded).toBe(true);
+    expect(state.groundedColliderId).toBe(terrain.id);
+    expect(state.position.y).toBeCloseTo(expectedY, 3);
+    const contact = result.contacts.find((entry) => entry.colliderId === terrain.id && entry.kind === 'ground');
+    expect(contact).toBeDefined();
+    expect(contact?.normal.y).toBeLessThan(0);
+  });
+
+  it('follows a custom terrain profile continuously while walking across multiple segments', () => {
+    const terrain: CharacterPhysicsCollider = {
+      id: 'multi-segment-terrain',
+      x: 0,
+      y: 100,
+      width: 120,
+      height: 80,
+      terrainPoints: [
+        { x: 0, y: 1 },
+        { x: 0.25, y: 0.25 },
+        { x: 0.6, y: 0.7 },
+        { x: 1, y: 0.1 },
+      ],
+    };
+    const physicsConfig = config({
+      body: { width: 10, height: 20 },
+      walkSpeed: 120,
+      groundAcceleration: 100_000,
+      airAcceleration: 100_000,
+      groundDeceleration: 100_000,
+    });
+    const startX = 12;
+    const startY = 100 + 80 * (1 - ((startX / 120) / 0.25) * 0.75);
+    let state: ReturnType<typeof createCharacterPhysicsState> = {
+      ...createCharacterPhysicsState({ x: startX, y: startY }),
+      grounded: true,
+      groundedColliderId: terrain.id,
+    };
+    for (let frame = 0; frame < 36; frame += 1) {
+      state = stepCharacterPhysics(state, { moveX: 1 }, [terrain], physicsConfig, 16.67).state;
+    }
+
+    const progress = state.position.x / terrain.width;
+    const profile = terrain.terrainPoints!;
+    let segmentIndex = profile.findIndex((point, index) => index < profile.length - 1 && progress <= profile[index + 1].x);
+    if (segmentIndex < 0) segmentIndex = profile.length - 2;
+    const left = profile[segmentIndex];
+    const right = profile[segmentIndex + 1];
+    const alpha = (progress - left.x) / (right.x - left.x);
+    const expectedY = terrain.y + terrain.height * (left.y + (right.y - left.y) * alpha);
+
+    expect(state.grounded).toBe(true);
+    expect(state.position.x).toBeGreaterThan(startX);
+    expect(state.position.y).toBeCloseTo(expectedY, 3);
+  });
+
+  it('steps up onto a low solid platform when the height is within the configured limit', () => {
+    const baseFloor: CharacterPhysicsCollider = {
+      id: 'step-base-floor',
+      x: -100,
+      y: 200,
+      width: 220,
+      height: 30,
+    };
+    const step: CharacterPhysicsCollider = {
+      id: 'step-up-platform',
+      x: 20,
+      y: 184,
+      width: 100,
+      height: 24,
+    };
+    const physicsConfig = config({
+      body: { width: 20, height: 40 },
+      walkSpeed: 240,
+      groundAcceleration: 100_000,
+      airAcceleration: 100_000,
+      maxStepHeight: 18,
+      stepDownDistance: 24,
+    });
+    let state: ReturnType<typeof createCharacterPhysicsState> = {
+      ...createCharacterPhysicsState({ x: 0, y: baseFloor.y }),
+      grounded: true,
+      groundedColliderId: baseFloor.id,
+    };
+    for (let frame = 0; frame < 24; frame += 1) {
+      state = stepCharacterPhysics(state, { moveX: 1 }, [baseFloor, step], physicsConfig, 16.67).state;
+    }
+
+    expect(state.position.x).toBeGreaterThan(step.x);
+    expect(state.position.y).toBe(step.y);
+    expect(state.grounded).toBe(true);
+    expect(state.groundedColliderId).toBe(step.id);
+  });
+
+  it('does not step onto a platform higher than the configured step-up limit', () => {
+    const baseFloor: CharacterPhysicsCollider = {
+      id: 'tall-step-base',
+      x: -100,
+      y: 200,
+      width: 220,
+      height: 30,
+    };
+    const tallStep: CharacterPhysicsCollider = {
+      id: 'tall-step-platform',
+      x: 20,
+      y: 160,
+      width: 100,
+      height: 40,
+    };
+    const physicsConfig = config({
+      body: { width: 20, height: 40 },
+      walkSpeed: 240,
+      groundAcceleration: 100_000,
+      airAcceleration: 100_000,
+      maxStepHeight: 18,
+    });
+    let state: ReturnType<typeof createCharacterPhysicsState> = {
+      ...createCharacterPhysicsState({ x: 0, y: baseFloor.y }),
+      grounded: true,
+      groundedColliderId: baseFloor.id,
+    };
+    for (let frame = 0; frame < 24; frame += 1) {
+      state = stepCharacterPhysics(state, { moveX: 1 }, [baseFloor, tallStep], physicsConfig, 16.67).state;
+    }
+
+    expect(state.position.x).toBeCloseTo(tallStep.x - physicsConfig.body.width / 2, 2);
+    expect(state.position.y).toBe(baseFloor.y);
+    expect(state.grounded).toBe(true);
+    expect(state.groundedColliderId).toBe(baseFloor.id);
+  });
+
+  it('steps down onto a lower platform while the drop is within the configured distance', () => {
+    const upperFloor: CharacterPhysicsCollider = {
+      id: 'upper-step-floor',
+      x: -100,
+      y: 180,
+      width: 112,
+      height: 30,
+    };
+    const lowerFloor: CharacterPhysicsCollider = {
+      id: 'lower-step-floor',
+      x: 12,
+      y: 195,
+      width: 120,
+      height: 30,
+    };
+    const physicsConfig = config({
+      body: { width: 20, height: 30 },
+      walkSpeed: 240,
+      groundAcceleration: 100_000,
+      airAcceleration: 100_000,
+      maxStepHeight: 10,
+      stepDownDistance: 20,
+    });
+    let state: ReturnType<typeof createCharacterPhysicsState> = {
+      ...createCharacterPhysicsState({ x: 0, y: upperFloor.y }),
+      grounded: true,
+      groundedColliderId: upperFloor.id,
+    };
+    for (let frame = 0; frame < 24; frame += 1) {
+      state = stepCharacterPhysics(state, { moveX: 1 }, [upperFloor, lowerFloor], physicsConfig, 16.67).state;
+    }
+
+    expect(state.position.x).toBeGreaterThan(upperFloor.x + upperFloor.width);
+    expect(state.position.y).toBe(lowerFloor.y);
+    expect(state.grounded).toBe(true);
+    expect(state.groundedColliderId).toBe(lowerFloor.id);
+  });
+
   it('buffers jump input and applies upward velocity while preserving the grounded contract', () => {
     const initial = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
     const result = stepCharacterPhysics(initial, { jumpPressed: true }, [floor], config(), 16.67);
@@ -322,6 +518,14 @@ describe('Character Physics Engine', () => {
     expect(isValidCharacterPhysicsConfig({
       ...persisted,
       jumpReleaseVelocityMultiplier: -0.1,
+    })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({
+      ...persisted,
+      maxStepHeight: 201,
+    })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({
+      ...persisted,
+      stepDownDistance: -1,
     })).toBe(false);
 
     const legacy = { ...persisted };
@@ -553,6 +757,22 @@ describe('Character Physics Engine', () => {
     expect(isDesignNode({ ...rampNode, physicsCollider: false })).toBe(false);
     expect(isDesignNodeData({ ...node, physicsColliderSlope: 'diagonal' })).toBe(false);
     expect(isDesignNodeData({ ...node, physicsColliderSlope: 45 })).toBe(false);
+
+    const terrainNode = {
+      ...node,
+      physicsColliderTerrain: [
+        { x: 0, y: 1 },
+        { x: 0.4, y: 0.65 },
+        { x: 1, y: 1 },
+      ],
+    };
+    expect(isDesignNode(terrainNode)).toBe(true);
+    expect(isDesignNodeData(terrainNode)).toBe(true);
+    expect(isDesignNode({ ...terrainNode, physicsCollider: false })).toBe(false);
+    expect(isDesignNodeData({ ...terrainNode, physicsColliderTerrain: [{ x: 0, y: 1 }, { x: 1, y: 2 }] })).toBe(false);
+    expect(isDesignNodeData({ ...terrainNode, physicsColliderTerrain: [{ x: 0.1, y: 1 }, { x: 1, y: 1 }] })).toBe(false);
+    expect(isDesignNodeData({ ...terrainNode, physicsColliderTerrain: [{ x: 0, y: 1 }, { x: 0, y: 0.5 }, { x: 1, y: 1 }] })).toBe(false);
+    expect(isDesignNodeData({ ...terrainNode, physicsColliderSlope: 'rising-left' })).toBe(false);
   });
 
   it('drops excessive frame time deterministically instead of running an unbounded catch-up loop', () => {
