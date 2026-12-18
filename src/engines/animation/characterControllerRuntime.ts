@@ -1,7 +1,5 @@
-import type {
-  AnimationStateMachine,
-  StateMachineRuntimeState,
-} from '../../core/document/types';
+import type { AnimationStateMachine } from '../../core/document/types';
+import type { StateMachineRuntimeState } from './stateMachine';
 import type { CharacterAabbCollider, CharacterPhysicsConfig, CharacterPhysicsState, CharacterRootMotionDelta } from './characterPhysics';
 import {
   fireStateMachineTrigger,
