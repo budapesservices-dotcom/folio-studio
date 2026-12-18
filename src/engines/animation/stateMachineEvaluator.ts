@@ -1047,21 +1047,22 @@ export function evaluateStateMachineOnDocument(
 
   // Blended cross-fade / empty / exited path: blend BonePose in joint space BEFORE calling FK once
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
-  const constrainedRigPoses = applyStateMachineRigConstraints(
-    machine,
-    document.rigs,
-    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
-    nextState.parameters,
-  );
+  const baseRigPoses = mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses);
   const characterMotion = evaluateCharacterMotionPoseStage(
     document,
-    constrainedRigPoses,
+    baseRigPoses,
     dtMs,
     options.secondaryMotionStatesByRigId,
     options.facialInputsByRigId,
     options.secondaryMotionOptions,
   );
-  const effectiveRigPoses = characterMotion.poses;
+  // Constraints remain the final joint-space stage: IK/Follow/Aim must win over spring lag.
+  const effectiveRigPoses = applyStateMachineRigConstraints(
+    machine,
+    document.rigs,
+    characterMotion.poses,
+    nextState.parameters,
+  );
 
   const layerWeight = nextState.layerWeight ?? resolveStateMachineLayerWeight(machine, nextState.parameters);
   const layerPriority = machine.layer?.priority;
