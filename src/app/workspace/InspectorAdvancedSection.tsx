@@ -919,14 +919,17 @@ export function InspectorAdvancedSection({
                     value={terrainProfileDraft}
                     placeholder="0,100; 35,65; 70,75; 100,100"
                     onInput={(event) => {
-                      const value = event.currentTarget.value;
-                      setTerrainProfileDraft(value);
-                      const parsed = parsePhysicsTerrainProfile(value);
-                      if (parsed) onUpdateSelected({ physicsColliderTerrain: parsed, physicsColliderSlope: undefined });
+                      setTerrainProfileDraft(event.currentTarget.value);
                     }}
                     onBlur={() => {
-                      setTerrainProfileDraft(formatPhysicsTerrainProfile(selectedNode.physicsColliderTerrain));
-                      onCommitEdit();
+                      const parsed = parsePhysicsTerrainProfile(terrainProfileDraft);
+                      if (parsed) {
+                        onUpdateSelected({ physicsColliderTerrain: parsed, physicsColliderSlope: undefined });
+                        setTerrainProfileDraft(formatPhysicsTerrainProfile(parsed));
+                        onCommitEdit();
+                      } else {
+                        setTerrainProfileDraft(formatPhysicsTerrainProfile(selectedNode.physicsColliderTerrain));
+                      }
                     }}
                   />
                   <span class="folio-field-hint">Use 2–16 points. X must increase from 0 to 100; Y runs from top (0) to bottom (100). Example: 0,100; 35,65; 70,75; 100,100.</span>
