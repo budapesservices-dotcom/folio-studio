@@ -154,6 +154,15 @@ export function createCharacterPhysicsKernel() {
   function getColliderSurfaceNormal(collider, centerX) {
     return isTerrainSurfaceCollider(collider) ? getTerrainNormal(collider, centerX) : { x: 0, y: -1 };
   }
+  function getColliderSlopeGravityX(collider, centerX, gravity) {
+    if (!isTerrainSurfaceCollider(collider)) return 0;
+    const segment = getTerrainSegment(collider, centerX);
+    if (!segment) return 0;
+    const deltaX = Math.max(EPSILON, segment.right.x - segment.left.x) * collider.width;
+    const deltaY = (segment.right.y - segment.left.y) * collider.height;
+    const gradient = deltaY / deltaX;
+    return gravity * gradient / (1 + gradient * gradient);
+  }
   function buildGroundSupport(collider, position, body) {
     if (!collider || !horizontalOverlap(position.x, body.width, collider)) return undefined;
     if (isTerrainSurfaceCollider(collider) && (position.x < collider.x - EPSILON || position.x > collider.x + collider.width + EPSILON)) return undefined;
@@ -515,6 +524,10 @@ export function createCharacterPhysicsKernel() {
         : undefined;
       const surfaceTuning = getSurfaceTuning(activeGroundCollider && activeGroundCollider.surfaceMaterial);
       const horizontalTargetSpeed = targetSpeed * (grounded ? surfaceTuning.speedMultiplier : 1);
+      const slopeGravityX = grounded
+        ? getColliderSlopeGravityX(activeGroundCollider, position.x, config.gravity)
+        : 0;
+      const velocityAfterSlopeGravity = velocity.x + slopeGravityX * dt;
       const acceleration = grounded
         ? config.groundAcceleration * surfaceTuning.traction
         : config.airAcceleration;
@@ -522,7 +535,7 @@ export function createCharacterPhysicsKernel() {
         ? acceleration
         : config.groundDeceleration * (grounded ? surfaceTuning.traction : 1);
       velocity = {
-        x: approach(velocity.x, horizontalTargetSpeed, horizontalRate * dt),
+        x: approach(velocityAfterSlopeGravity, horizontalTargetSpeed, horizontalRate * dt),
         y: grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * gravityMultiplier * dt),
       };
 
