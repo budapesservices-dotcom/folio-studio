@@ -1,3 +1,8 @@
+import {
+  evaluateRigFk,
+  type RigEvaluationOptions,
+  type RigEvaluationResult,
+} from './fkEvaluator';
 import type {
   BoneElasticSpringSettings,
   BonePose,
@@ -268,4 +273,23 @@ export function stepSecondaryMotion(
     substeps,
     droppedTimeS,
   };
+}
+
+
+export interface SecondaryMotionRigEvaluationResult extends SecondaryMotionResult {
+  readonly evaluation: RigEvaluationResult;
+}
+
+/** Runs the secondary spring layer immediately before the canonical native FK evaluator. */
+export function evaluateRigWithSecondaryMotion(
+  rig: RigDefinition,
+  targetPoses: Readonly<RigPoseMap>,
+  previous: SecondaryMotionState,
+  deltaSeconds: number,
+  evaluationOptions: RigEvaluationOptions = {},
+  settings: SecondaryMotionSettings = {},
+): SecondaryMotionRigEvaluationResult {
+  const secondary = stepSecondaryMotion(rig, targetPoses, previous, deltaSeconds, settings);
+  const evaluation = evaluateRigFk(rig, secondary.poses, evaluationOptions);
+  return { ...secondary, evaluation };
 }
