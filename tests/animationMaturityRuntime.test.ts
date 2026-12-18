@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { RigBone, RigDefinition } from '../src/core/document/types';
+import type { AnimationStateMachine, RigBone, RigDefinition } from '../src/core/document/types';
 import {
   DEFAULT_CHARACTER_INPUT_MAPPING,
+  applyCharacterControllerOutputToStateMachine,
   applyGamepadDeadzone,
+  createBrowserCharacterInputDeviceBridge,
   resolveCharacterInput,
   stepCharacterControllerRuntime,
+  createStateMachineRuntimeState,
   type CharacterInputMapping,
 } from '../src/engines/animation';
 import {
@@ -334,5 +337,95 @@ describe('Facial expression and speech animation', () => {
     });
     expect(facial.channels.jawOpen).toBe(1);
     expect(facial.channels.eyeLookX).toBe(-1);
+  });
+});
+
+
+describe('Character controller browser and State Machine adapters', () => {
+  it('reads keyboard events and live multi-gamepad snapshots from injected browser hosts', () => {
+    const listeners = new Map<string, EventListener>();
+    const removed: string[] = [];
+    const target = {
+      addEventListener: (type: string, listener: EventListener) => listeners.set(type, listener),
+      removeEventListener: (type: string) => { removed.push(type); listeners.delete(type); },
+    };
+    const gamepadSource = {
+      getGamepads: () => [{
+        id: 'Browser Gamepad',
+        axes: [0.75, -0.25],
+        buttons: [
+          { pressed: true, value: 1 },
+          { pressed: false, value: 0.4 },
+        ],
+      }],
+    };
+    const bridge = createBrowserCharacterInputDeviceBridge(target, gamepadSource);
+
+    listeners.get('keydown')?.({ key: ' ' } as unknown as Event);
+    const snapshot = bridge.readSnapshot();
+    expect(snapshot.keysDown).toContain(' ');
+    expect(snapshot.gamepads).toEqual([{
+      id: 'Browser Gamepad',
+      axes: [0.75, -0.25],
+      buttons: [1, 0.4],
+    }]);
+
+    listeners.get('keyup')?.({ key: ' ' } as unknown as Event);
+    expect(bridge.readSnapshot().keysDown).toEqual([]);
+    listeners.get('keydown')?.({ key: 'a' } as unknown as Event);
+    listeners.get('blur')?.({} as Event);
+    expect(bridge.readSnapshot().keysDown).toEqual([]);
+
+    bridge.dispose();
+    expect(removed).toEqual(['keydown', 'keyup', 'blur']);
+    expect(bridge.readSnapshot()).toEqual({ keysDown: [], gamepads: [] });
+  });
+
+  it('writes controller locomotion to permanent State Machine parameter IDs and fires edge triggers', () => {
+    const machine: AnimationStateMachine = {
+      id: 'machine-character',
+      name: 'Character',
+      schemaVersion: 1,
+      pageId: 'page-character',
+      enabled: true,
+      defaultStateId: 'idle',
+      parameters: [
+        { id: 'param-speed', name: 'moveSpeed', type: 'number', defaultValue: 0, min: 0, max: 1000 },
+        { id: 'param-facing', name: 'facing', type: 'number', defaultValue: 1, min: -1, max: 1 },
+        { id: 'param-grounded', name: 'grounded', type: 'boolean', defaultValue: true },
+        { id: 'param-vertical', name: 'verticalSpeed', type: 'number', defaultValue: 0 },
+        { id: 'param-run', name: 'isRunning', type: 'boolean', defaultValue: false },
+        { id: 'param-crouch', name: 'isCrouching', type: 'boolean', defaultValue: false },
+        { id: 'param-jump', name: 'jump', type: 'trigger' },
+        { id: 'param-dash', name: 'dash', type: 'trigger' },
+        { id: 'param-attack', name: 'attack', type: 'trigger' },
+      ],
+      states: [{ id: 'idle', name: 'Idle', clipId: null }],
+      transitions: [],
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const runtime = stepCharacterControllerRuntime(
+      createCharacterPhysicsState({ x: 0, y: 80, grounded: true }),
+      undefined,
+      { keysDown: ['space', 'e'] },
+      [{
+        id: 'floor',
+        minX: -100,
+        minY: 100,
+        maxX: 100,
+        maxY: 200,
+      }],
+      1 / 60,
+      DEFAULT_CHARACTER_INPUT_MAPPING,
+      { bodyWidth: 20, bodyHeight: 20, gravityY: 1000 },
+    );
+    const initialState = createStateMachineRuntimeState(machine);
+    const output = applyCharacterControllerOutputToStateMachine(machine, initialState, runtime);
+
+    expect(output.state.parameters['param-speed']).toBe(0);
+    expect(output.state.parameters['param-grounded']).toBe(false);
+    expect(output.firedTriggerIds).toEqual(['param-jump', 'param-dash']);
+    expect(output.state.pendingTriggers).toEqual(['param-jump', 'param-dash']);
   });
 });
