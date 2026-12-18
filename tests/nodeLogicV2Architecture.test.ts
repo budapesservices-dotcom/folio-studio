@@ -125,7 +125,7 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
   });
 
   it('dispatches global Pointer Move with normalized coordinates through Node Logic and Live Preview', () => {
-    const { project, pageId } = createFixtureProject();
+    const { project, pageId, labelId } = createFixtureProject();
     const pointerX = createLogicVariable({
       id: 'v-pointer-x',
       name: 'pointerX',
@@ -142,7 +142,7 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
       scope: 'local',
       persist: 'none',
     });
-    const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move', data: { targetNodeId: buttonId } });
+    const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move', data: { targetNodeId: labelId } });
     const savePointerX = createLogicNode({
       id: 'n-save-pointer-x',
       type: 'state.update',
