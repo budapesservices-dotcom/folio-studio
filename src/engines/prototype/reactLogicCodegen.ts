@@ -23,6 +23,7 @@ import { emitReactLogicDrainQueueLines } from './reactLogicQueueEmitter';
 import { emitReactLogicRunTriggerHelpersLines } from './reactLogicRuntimeHelpers';
 import { parseSetLayerActionsConfig } from './setLayerActions';
 import { emitPointerLocalCoordinatesHelperLines } from './pointerCoordinatesCodegen';
+import { emitLogicEventSchedulerHelperLines } from './eventSchedulerCodegen';
 
 export const REACT_LOGIC_OVERRIDE_TYPE =
   '{ visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; transformOrigin?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }';
@@ -150,6 +151,7 @@ export function buildReactPageLogicPlan(
     'Record<string, { name: string; type: string; visible: boolean; display: string; text?: string; fill?: string; opacity?: number; transformOrigin?: string; componentId?: string; instanceId?: string; variantSelection?: Record<string, string>; baseText?: string; baseFill?: string; baseStroke?: string; baseVisible?: boolean; lockText?: boolean; lockFill?: boolean; lockStroke?: boolean; lockVisible?: boolean; animationIds?: string[]; children?: Array<{ id: string; name: string; type: string }> }>';
   const triggerKindUnion =
     '"click" | "double-click" | "click-outside" | "hover-enter" | "hover-leave" | "input-change" | "input-focus" | "input-blur" | "input-submit" | "drag-start" | "drag-move" | "drag-drop" | "pointer-move" | "enter-view" | "leave-view" | "page-scroll" | "element-scroll" | "resize" | "page-load" | "key-down" | "key-up" | "__resume__"';
+  const hasEventScheduling = config.graphs.some((graph) => graph.nodes.some((node) => node.type.startsWith('event.') && ((typeof node.data.debounceMs === 'number' && node.data.debounceMs > 0) || (typeof node.data.throttleMs === 'number' && node.data.throttleMs > 0))));
   const usesStorage = graphsUseStorage(graphs);
   const usesComputed = graphsUseComputed(graphs);
   const usesLiveHttp = graphsUseLiveHttp(graphs);
@@ -203,8 +205,8 @@ export function buildReactPageLogicPlan(
   const extraPayloadParam = flags.usesExtraPayloadParam
     ? 'extraPayload?: Record<string, unknown>'
     : '_extraPayload?: Record<string, unknown>';
-  const resumeStepParam = flags.usesResumeTrigger
-    ? `, resumeStep?: { graphId: string; nodeId: string; outPortId: string; ctx: ${pipelineCtxType} }`
+  const resumeStepParam = flags.usesResumeTrigger || hasEventScheduling
+    ? `, resumeStep?: { graphId: string; nodeId: string; outPortId: string; ctx: ${pipelineCtxType}; eventScheduled?: boolean; initPayload?: Record<string, unknown> }`
     : '';
 
   const hookLines: string[] = [
@@ -319,6 +321,7 @@ export function buildReactPageLogicPlan(
     ...(flags.usesOnceEvents
       ? ['  const logicFiredOnceRef = React.useRef<Record<string, boolean>>({});']
       : []),
+    ...(hasEventScheduling ? ['  const logicEventSchedulerRef = React.useRef(createLogicEventSchedulerState());'] : []),
     ...(flags.usesCreateCtx
       ? ['  const logicExecCounterRef = React.useRef<number>(0);']
       : []),
@@ -334,7 +337,7 @@ export function buildReactPageLogicPlan(
     ...(flags.usesExternalData
       ? ['  const logicExternalDataRef = React.useRef<Record<string, { data: unknown[]; count: number; status: number; ok: boolean; simulated?: boolean; mode?: "live" | "simulated"; diagnostic?: string; error?: string }>>({});']
       : []),
-    ...(flags.usesAsyncTimers
+    ...(flags.usesAsyncTimers || hasEventScheduling
       ? ['  const logicMountedRef = React.useRef<boolean>(true);']
       : []),
     `  const logicGraphs: ${graphArrayType} = ${JSON.stringify(config.graphs)};`,
@@ -375,6 +378,7 @@ export function buildReactPageLogicPlan(
           '  };',
         ]
       : []),
+    ...(hasEventScheduling ? emitLogicEventSchedulerHelperLines('  ', true) : []),
     ...(targets.hasPointerMove ? emitPointerLocalCoordinatesHelperLines('  ', true) : []),
     ...(flags.usesSetLayerTimingFns
       ? emitLogicLayerTimingFnsLines(setLayerTimingFnByNodeId, '  ')
@@ -398,7 +402,7 @@ export function buildReactPageLogicPlan(
       ? ['    const emittedToasts: Array<{ id: string; message: string; tone: string }> = [];']
       : []),
     `    const maxSteps = ${config.maxSteps};`,
-    ...emitReactLogicRunTriggerHelpersLines({ varValType, usesStorage, hasScopedComputedNames, flags }),
+    ...emitReactLogicRunTriggerHelpersLines({ varValType, usesStorage, hasScopedComputedNames, hasEventScheduling, flags }),
     ...emitReactLogicDrainQueueLines({
       varValType,
       usesStorage,
@@ -406,6 +410,7 @@ export function buildReactPageLogicPlan(
       needsDomTargetLookup,
       needsFindFolioEl,
       hasToastAction: targets.hasToastAction,
+      hasEventScheduling,
       flags,
     }),
     '    drainQueue(queue);',
@@ -439,10 +444,12 @@ export function buildReactPageLogicPlan(
     || targets.clickOutsideNodes.size > 0
     || targets.scrollViewTargets.size > 0
     || targets.hasPointerMove
-    || flags.usesAsyncTimers;
+    || flags.usesAsyncTimers
+    || hasEventScheduling;
 
-  if (flags.usesAsyncTimers) {
+  if (flags.usesAsyncTimers || hasEventScheduling) {
     const cleanupParts: string[] = ['logicMountedRef.current = false;'];
+    if (hasEventScheduling) cleanupParts.push('clearLogicEventScheduler(logicEventSchedulerRef.current);');
     if (flags.usesLoopTimer) {
       cleanupParts.push('Object.values(logicTimersRef.current).forEach((id) => clearInterval(id)); logicTimersRef.current = {};');
     }

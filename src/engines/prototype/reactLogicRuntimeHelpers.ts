@@ -6,13 +6,14 @@ export interface ReactLogicRunTriggerHelpersOptions {
   readonly varValType: string;
   readonly usesStorage: boolean;
   readonly hasScopedComputedNames?: boolean;
+  readonly hasEventScheduling?: boolean;
   readonly flags: LogicRuntimeFeatureFlags;
 }
 
 export function emitReactLogicRunTriggerHelpersLines(
   options: ReactLogicRunTriggerHelpersOptions,
 ): string[] {
-  const { varValType, usesStorage, hasScopedComputedNames = false, flags } = options;
+  const { varValType, usesStorage, hasScopedComputedNames = false, hasEventScheduling = false, flags } = options;
   const { usedNodeTypes, usedTriggerKinds } = flags;
 
   return [
@@ -258,7 +259,7 @@ export function emitReactLogicRunTriggerHelpersLines(
         ]
       : []),
     ...(flags.usesRegex ? emitSafeRegexTestLines('ts', '    ') : []),
-    '    const queue: Array<{ ig: (typeof indexedGraphs)[number]; nodeId: string; outPortId?: string; ctx: PipelineCtx; initPayload?: Record<string, unknown> }> = [];',
+    '    const queue: Array<{ ig: (typeof indexedGraphs)[number]; nodeId: string; outPortId?: string; ctx: PipelineCtx; initPayload?: Record<string, unknown>; eventScheduled?: boolean }> = [];',
     ...(() => {
       const branches: string[] = [];
       if (usedTriggerKinds.has('page-load') && (usedNodeTypes.has('event.on-page-load') || usedNodeTypes.has('event.on-lifecycle'))) {
@@ -742,12 +743,13 @@ export function emitReactLogicRunTriggerHelpersLines(
           '    };',
         ]
       : []),
-    ...(flags.usesResumeTrigger
+    ...(flags.usesResumeTrigger || hasEventScheduling
       ? [
           '    if (triggerKind === "__resume__" && resumeStep) {',
           '      const resumeIg = indexedGraphs.find((item) => item.graph.id === resumeStep.graphId);',
           '      if (resumeIg) {',
-          '        for (const nextItem of collectOut(resumeIg, resumeStep.nodeId, resumeStep.outPortId, resumeStep.ctx)) queue.push(nextItem);',
+          '        if (resumeStep.eventScheduled) queue.push({ ig: resumeIg, nodeId: resumeStep.nodeId, outPortId: resumeStep.outPortId, ctx: resumeStep.ctx, initPayload: resumeStep.initPayload, eventScheduled: true });',
+          '        else for (const nextItem of collectOut(resumeIg, resumeStep.nodeId, resumeStep.outPortId, resumeStep.ctx)) queue.push(nextItem);',
           '      }',
           '    }',
         ]

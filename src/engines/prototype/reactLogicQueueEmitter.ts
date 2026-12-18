@@ -7,6 +7,7 @@ export interface ReactLogicDrainQueueOptions {
   readonly needsDomTargetLookup: boolean;
   readonly needsFindFolioEl: boolean;
   readonly hasToastAction: boolean;
+  readonly hasEventScheduling?: boolean;
   readonly flags: LogicRuntimeFeatureFlags;
 }
 
@@ -20,6 +21,7 @@ export function emitReactLogicDrainQueueLines(
     needsDomTargetLookup,
     needsFindFolioEl,
     hasToastAction,
+    hasEventScheduling = false,
     flags,
   } = options;
   const { usedNodeTypes } = flags;
@@ -992,6 +994,16 @@ export function emitReactLogicDrainQueueLines(
     '        const n = step.ig.graph.nodes.find((item) => item.id === step.nodeId);',
     '        if (!n) continue;',
     '        const ctx = step.ctx;',
+    ...(hasEventScheduling ? [
+      '        if (n.type.startsWith("event.") && step.eventScheduled !== true) {',
+      '          const scheduleKey = `${step.ig.graph.id}:${step.ig.graph.instanceId ?? ""}:${n.id}`;',
+      '          const scheduleResult = scheduleLogicEvent(logicEventSchedulerRef.current, scheduleKey, n.data, () => {',
+      '            if (!logicMountedRef.current) return;',
+      '            runLogicTrigger("__resume__", undefined, undefined, { graphId: step.ig.graph.id, nodeId: n.id, outPortId: "exec", ctx, eventScheduled: true, initPayload: step.initPayload });',
+      '          });',
+      '          if (scheduleResult !== "immediate") continue;',
+      '        }',
+    ] : []),
     ...(flags.usesOnceEvents
       ? [
           '        const isHoverRestore = n.type === "event.on-hover" && ctx.eventKind === "hover-leave" && (n.data.phase === "both" || (n.data.phase !== "enter" && n.data.phase !== "leave"));',
