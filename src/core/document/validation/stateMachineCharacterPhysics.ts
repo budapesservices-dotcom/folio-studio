@@ -43,6 +43,8 @@ export function isValidCharacterPhysicsConfig(value: unknown): boolean {
     (value.jumpHoldDurationMs === undefined || inRange(value.jumpHoldDurationMs, 0, 1000)) &&
     (value.jumpHoldGravityMultiplier === undefined || inRange(value.jumpHoldGravityMultiplier, 0, 1)) &&
     (value.jumpReleaseVelocityMultiplier === undefined || inRange(value.jumpReleaseVelocityMultiplier, 0, 1)) &&
+    (value.maxStepHeight === undefined || inRange(value.maxStepHeight, 0, 200)) &&
+    (value.stepDownDistance === undefined || inRange(value.stepDownDistance, 0, 200)) &&
     inRange(value.coyoteTimeMs, 0, 1000) &&
     inRange(value.jumpBufferMs, 0, 1000) &&
     inRange(value.fixedStepMs, 2, 50) &&
