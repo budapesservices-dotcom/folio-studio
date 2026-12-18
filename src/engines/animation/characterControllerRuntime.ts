@@ -1,4 +1,12 @@
+import type {
+  AnimationStateMachine,
+  StateMachineRuntimeState,
+} from '../../core/document/types';
 import type { CharacterAabbCollider, CharacterPhysicsConfig, CharacterPhysicsState, CharacterRootMotionDelta } from './characterPhysics';
+import {
+  fireStateMachineTrigger,
+  setStateMachineParameter,
+} from './stateMachine';
 import {
   deriveCharacterAnimationParameters,
   stepCharacterPhysics,
@@ -56,4 +64,49 @@ export function stepCharacterControllerRuntime(
     attack: input.attackPressed,
   };
   return { physics, input, animationParameters };
+}
+
+
+export interface CharacterStateMachineBridgeResult {
+  readonly state: StateMachineRuntimeState;
+  readonly updatedParameterIds: readonly string[];
+  readonly firedTriggerIds: readonly string[];
+}
+
+/**
+ * Applies controller output to a native State Machine using stable parameter IDs.
+ * Locomotion values are written as parameters; jump/dash/attack are edge-triggered events.
+ */
+export function applyCharacterControllerOutputToStateMachine(
+  machine: AnimationStateMachine,
+  previous: StateMachineRuntimeState,
+  controller: CharacterControllerRuntimeResult,
+): CharacterStateMachineBridgeResult {
+  let state = previous;
+  const updatedParameterIds: string[] = [];
+  const firedTriggerIds: string[] = [];
+  const triggerNames = new Set(['jump', 'dash', 'attack']);
+
+  for (const [name, value] of Object.entries(controller.animationParameters)) {
+    if (triggerNames.has(name)) {
+      if (value === true) {
+        const parameter = machine.parameters.find((item) => item.name === name && item.type === 'trigger');
+        if (!parameter) continue;
+        state = fireStateMachineTrigger(machine, state, parameter.id);
+        if (state.pendingTriggers.includes(parameter.id)) firedTriggerIds.push(parameter.id);
+      }
+      continue;
+    }
+    const parameter = machine.parameters.find((item) => item.name === name);
+    if (!parameter || parameter.type === 'trigger') continue;
+    const previousValue = state.parameters[parameter.id];
+    state = setStateMachineParameter(machine, state, parameter.id, value);
+    if (state.parameters[parameter.id] !== previousValue) updatedParameterIds.push(parameter.id);
+  }
+
+  return {
+    state,
+    updatedParameterIds: [...new Set(updatedParameterIds)],
+    firedTriggerIds: [...new Set(firedTriggerIds)],
+  };
 }
