@@ -12,6 +12,22 @@ export type BoneJointType = 'fixed' | 'hinge' | 'slider' | 'free';
  * Roadmap (stored safely in AST, NOT active in Phase 2A FK evaluator):
  * `elasticSpring`, `segmentedChain`.
  */
+export interface BoneElasticSpringSettings {
+  /** Effective mass in [0.01, 100]. */
+  readonly mass?: number;
+  /** Spring stiffness in [0, 5000]. */
+  readonly stiffness?: number;
+  /** Viscous damping coefficient in [0, 500]. */
+  readonly damping?: number;
+  /** Optional world/local secondary acceleration in px/s². */
+  readonly gravityX?: number;
+  readonly gravityY?: number;
+  readonly rotation?: boolean;
+  readonly translation?: boolean;
+  readonly maxTranslationOffsetPx?: number;
+  readonly maxRotationOffsetDeg?: number;
+}
+
 export interface BoneBehaviorCapabilities {
   /** Pins local bone translation delta to zero while preserving parent inheritance and allowed rotation. */
   readonly anchor?: boolean;
@@ -21,8 +37,10 @@ export interface BoneBehaviorCapabilities {
   readonly stretch?: boolean;
   /** Enables area-preserving squash & stretch coupling perpendicular +Y scale to stretch. */
   readonly squashStretch?: boolean;
-  /** Roadmap (inactive in Phase 2A): secondary spring/damping physics driven by parent velocity. */
+  /** Enables runtime fixed-step spring/damping secondary motion on this bone. */
   readonly elasticSpring?: boolean;
+  /** Optional per-bone spring tuning; absent settings use deterministic runtime defaults. */
+  readonly elasticSpringSettings?: BoneElasticSpringSettings;
   /** Roadmap (inactive in Phase 2A): subdivided bendable spline chain. */
   readonly segmentedChain?: boolean;
 }
