@@ -43,6 +43,9 @@ export function createCharacterPhysicsKernel() {
       airAcceleration: clamp(finite(config && config.airAcceleration, 900), 0, 1_000_000),
       groundDeceleration: clamp(finite(config && config.groundDeceleration, 2200), 0, 1_000_000),
       jumpSpeed: clamp(finite(config && config.jumpSpeed, 620), 0, 100_000),
+      dashSpeed: clamp(finite(config && config.dashSpeed, 640), 0, 5_000),
+      dashDurationMs: clamp(finite(config && config.dashDurationMs, 140), 0, 1_000),
+      dashCooldownMs: clamp(finite(config && config.dashCooldownMs, 450), 0, 5_000),
       jumpHoldDurationMs: clamp(finite(config && config.jumpHoldDurationMs, 180), 0, 1_000),
       jumpHoldGravityMultiplier: clamp(finite(config && config.jumpHoldGravityMultiplier, 0.35), 0, 1),
       jumpReleaseVelocityMultiplier: clamp(finite(config && config.jumpReleaseVelocityMultiplier, 0.45), 0, 1),
@@ -383,6 +386,10 @@ export function createCharacterPhysicsKernel() {
       groundedColliderId: null,
       jumpHoldRemainingMs: 0,
       jumpReleasePending: false,
+      dashRemainingMs: 0,
+      dashCooldownRemainingMs: 0,
+      dashDirection: 1,
+      dashPressPending: false,
       dropThroughRemainingMs: 0,
       dropThroughColliderId: null,
       facing: 1,
@@ -410,7 +417,6 @@ export function createCharacterPhysicsKernel() {
     const targetSpeed = moveX * (running ? config.runSpeed : config.walkSpeed * (crouching ? config.crouchSpeedMultiplier : 1));
     const triggers = [];
     if (input && input.attackPressed) triggers.push('attack');
-    if (input && input.dashPressed) triggers.push('dash');
     if (input && input.hurtPressed) triggers.push('hurt');
     if (input && input.diePressed) triggers.push('die');
 
@@ -443,6 +449,10 @@ export function createCharacterPhysicsKernel() {
     let groundedColliderId = typeof previous.groundedColliderId === 'string' ? previous.groundedColliderId : null;
     let jumpHoldRemainingMs = clamp(finite(previous.jumpHoldRemainingMs, 0), 0, 1_000);
     let jumpReleasePending = previous.jumpReleasePending === true || Boolean(input && input.jumpReleased);
+    let dashRemainingMs = clamp(finite(previous.dashRemainingMs, 0), 0, 1_000);
+    let dashCooldownRemainingMs = clamp(finite(previous.dashCooldownRemainingMs, 0), 0, 5_000);
+    let dashDirection = previous.dashDirection === -1 ? -1 : 1;
+    let dashPressPending = previous.dashPressPending === true || Boolean(input && input.dashPressed);
     let facing = previous.facing === -1 ? -1 : 1;
     let coyoteRemaining = clamp(finite(previous.coyoteTimeRemainingMs, 0), 0, 2_000);
     let jumpBufferRemaining = Math.max(0, finite(previous.jumpBufferRemainingMs, 0));
@@ -484,6 +494,8 @@ export function createCharacterPhysicsKernel() {
       groundedColliderId = null;
       coyoteRemaining = 0;
       jumpBufferRemaining = 0;
+      dashRemainingMs = 0;
+      dashPressPending = false;
       velocity = { ...velocity, y: Math.max(0, velocity.y) };
     }
 
@@ -505,7 +517,21 @@ export function createCharacterPhysicsKernel() {
         jumpHoldRemainingMs = config.jumpHoldDurationMs;
         coyoteRemaining = 0;
         jumpBufferRemaining = 0;
+        dashRemainingMs = 0;
       }
+
+      if (dashPressPending) {
+        dashPressPending = false;
+        if (!jumpedThisStep && !crouching && dashRemainingMs <= EPSILON &&
+          dashCooldownRemainingMs <= EPSILON && config.dashSpeed > EPSILON && config.dashDurationMs > EPSILON) {
+          dashDirection = Math.abs(moveX) > EPSILON ? (moveX < 0 ? -1 : 1) : facing;
+          dashRemainingMs = config.dashDurationMs;
+          dashCooldownRemainingMs = config.dashCooldownMs;
+          triggers.push('dash');
+        }
+      }
+      const dashingThisStep = dashRemainingMs > EPSILON;
+      const dashStepMs = dashingThisStep ? Math.min(fixedStep, dashRemainingMs) : 0;
 
       const jumpHeld = Boolean(input && input.jumpHeld);
       if (jumpHoldRemainingMs > EPSILON && velocity.y < -EPSILON &&
@@ -543,11 +569,13 @@ export function createCharacterPhysicsKernel() {
         ? acceleration
         : config.groundDeceleration * (grounded ? surfaceTuning.traction : 1);
       velocity = {
-        x: approach(velocityAfterSlopeGravity, horizontalTargetSpeed, horizontalRate * dt),
-        y: grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * gravityMultiplier * dt),
+        x: dashingThisStep ? dashDirection * config.dashSpeed : approach(velocityAfterSlopeGravity, horizontalTargetSpeed, horizontalRate * dt),
+        y: dashingThisStep || grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * gravityMultiplier * dt),
       };
 
-      const horizontalDelta = velocity.x * dt;
+      const horizontalDelta = dashingThisStep
+        ? dashDirection * config.dashSpeed * dashStepMs / 1000
+        : velocity.x * dt;
       const horizontal = resolveHorizontal(position, horizontalDelta, config.body, collidersForStep, contacts);
       const steppedUp = horizontal.hit && wasGrounded && !jumpedThisStep
         ? findStepUpSupport(position, horizontalDelta, config.body, collidersForStep, config.maxStepHeight)
@@ -561,7 +589,10 @@ export function createCharacterPhysicsKernel() {
         addContact(contacts, steppedUp.id, 'ground', steppedUp.normal);
       } else {
         position = horizontal.position;
-        if (horizontal.hit) velocity = { ...velocity, x: 0 };
+        if (horizontal.hit) {
+          velocity = { ...velocity, x: 0 };
+          if (dashingThisStep) dashRemainingMs = 0;
+        }
       }
 
       const followedTerrain = !steppedUp && wasGrounded && !jumpedThisStep
@@ -586,7 +617,21 @@ export function createCharacterPhysicsKernel() {
         addContact(contacts, followedStepDown.id, 'ground', followedStepDown.normal);
       }
 
-      if (!steppedUp && !followedTerrain && !(followedStepDown && followedStepDown.surfaceY >= position.y - EPSILON)) {
+      if (dashingThisStep && wasGrounded && !steppedUp && !followedTerrain &&
+        !(followedStepDown && followedStepDown.surfaceY >= position.y - EPSILON)) {
+        const dashGroundSupport = findGroundSupport(position, config.body, collidersForStep, config.groundProbeDistance);
+        if (dashGroundSupport) {
+          position = { ...position, y: dashGroundSupport.surfaceY };
+          grounded = true;
+          groundedColliderId = dashGroundSupport.id;
+          addContact(contacts, dashGroundSupport.id, 'ground', dashGroundSupport.normal);
+        } else {
+          grounded = false;
+          groundedColliderId = null;
+        }
+      }
+
+      if (!dashingThisStep && !steppedUp && !followedTerrain && !(followedStepDown && followedStepDown.surfaceY >= position.y - EPSILON)) {
         const vertical = resolveVertical(position, velocity.y * dt, config.body, collidersForStep, contacts);
         position = vertical.position;
         if (vertical.grounded) {
@@ -607,7 +652,7 @@ export function createCharacterPhysicsKernel() {
         }
       }
 
-      if (!grounded && velocity.y >= 0) {
+      if (!dashingThisStep && !grounded && velocity.y >= 0) {
         const support = findGroundSupport(position, config.body, collidersForStep, config.groundProbeDistance);
         if (support) {
           position = { ...position, y: support.surfaceY };
@@ -623,6 +668,8 @@ export function createCharacterPhysicsKernel() {
       else if (wasGrounded) coyoteRemaining = Math.max(0, config.coyoteTimeMs - fixedStep);
       else coyoteRemaining = Math.max(0, coyoteRemaining - fixedStep);
       if (jumpBufferRemaining > 0) jumpBufferRemaining = Math.max(0, jumpBufferRemaining - fixedStep);
+      if (dashingThisStep && dashRemainingMs > EPSILON) dashRemainingMs = Math.max(0, dashRemainingMs - dashStepMs);
+      if (dashCooldownRemainingMs > EPSILON) dashCooldownRemainingMs = Math.max(0, dashCooldownRemainingMs - fixedStep);
       if (dropThroughRemainingMs > 0) {
         dropThroughRemainingMs = Math.max(0, dropThroughRemainingMs - fixedStep);
         if (dropThroughRemainingMs <= EPSILON) dropThroughColliderId = null;
@@ -637,6 +684,10 @@ export function createCharacterPhysicsKernel() {
       groundedColliderId: grounded ? groundedColliderId : null,
       jumpHoldRemainingMs,
       jumpReleasePending,
+      dashRemainingMs,
+      dashCooldownRemainingMs,
+      dashDirection,
+      dashPressPending,
       dropThroughRemainingMs,
       dropThroughColliderId: dropThroughRemainingMs > EPSILON ? dropThroughColliderId : null,
       facing,
@@ -645,12 +696,14 @@ export function createCharacterPhysicsKernel() {
       accumulatorMs,
       tick: previous.tick + simulatedSteps,
     };
+    const isDashing = dashRemainingMs > EPSILON;
     const animation = {
-      moveSpeed: Math.abs(moveX) <= EPSILON ? 0 : running ? 2 : 1,
+      moveSpeed: isDashing ? 2 : Math.abs(moveX) <= EPSILON ? 0 : running ? 2 : 1,
       facing,
-      isRunning: running,
+      isRunning: running && !isDashing,
       grounded,
       isCrouching: crouching,
+      isDashing,
     };
     return {
       state,
