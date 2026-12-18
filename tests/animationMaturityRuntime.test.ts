@@ -229,7 +229,7 @@ describe('Character physics runtime', () => {
       createCharacterPhysicsState({ x: 0, y: 60, velocityY: 600 }),
       {},
       [platform],
-      1 / 60,
+      1 / 30,
       config,
     );
     expect(descending.state.y).toBeCloseTo(80, 6);
