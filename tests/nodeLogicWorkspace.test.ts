@@ -308,7 +308,7 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
         )).toBe(true);
         expect(bundle.graph.nodes.some((node) => node.type === 'event.on-pointer-move')).toBe(true);
         expect(bundle.graph.nodes.filter((node) => node.type === 'event.on-key-press')).toHaveLength(9);
-        expect(bundle.graph.variables?.map((variable) => variable.name)).toEqual(['leftHeld', 'rightHeld']);
+        expect(bundle.graph.variables?.map((variable) => variable.name)).toEqual(['leftHeld', 'rightHeld', 'runHeld']);
 
         const runtime = createPrototypeRuntime(testProject, { pageId: page.id });
         runtime.mount();
