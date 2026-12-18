@@ -17,6 +17,8 @@ export interface CharacterPhysicsCollider {
   readonly slopeDirection?: 'rising-right' | 'rising-left';
   /** Normalized custom top profile; x strictly increases from 0 to 1. */
   readonly terrainPoints?: readonly { readonly x: number; readonly y: number }[];
+  /** Surface traction/speed preset sampled while the character is grounded here. */
+  readonly surfaceMaterial?: 'default' | 'ice' | 'mud' | 'rubber';
   /** World-space platform surface velocity in document units per second. */
   readonly velocityX?: number;
   readonly velocityY?: number;

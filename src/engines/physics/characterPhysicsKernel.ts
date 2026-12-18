@@ -9,6 +9,16 @@ export function createCharacterPhysicsKernel() {
   const MAX_COORDINATE = 1_000_000_000;
   const DROP_THROUGH_DURATION_MS = 260;
 
+  const SURFACE_TUNING = {
+    default: { traction: 1, speedMultiplier: 1 },
+    ice: { traction: 0.08, speedMultiplier: 1 },
+    mud: { traction: 1.8, speedMultiplier: 0.55 },
+    rubber: { traction: 1.35, speedMultiplier: 0.9 },
+  };
+  function getSurfaceTuning(material) {
+    return SURFACE_TUNING[material] || SURFACE_TUNING.default;
+  }
+
   function finite(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
@@ -59,8 +69,12 @@ export function createCharacterPhysicsKernel() {
         collider.width <= MAX_COORDINATE && collider.height <= MAX_COORDINATE,
       )
       .map((collider) => {
-        const points = Array.isArray(collider.terrainPoints) ? collider.terrainPoints : null;
-        if (!points || points.length < 2 || points.length > 16) return collider;
+        const normalizedCollider = { ...collider };
+        if (!['default', 'ice', 'mud', 'rubber'].includes(normalizedCollider.surfaceMaterial)) {
+          delete normalizedCollider.surfaceMaterial;
+        }
+        const points = Array.isArray(normalizedCollider.terrainPoints) ? normalizedCollider.terrainPoints : null;
+        if (!points || points.length < 2 || points.length > 16) return normalizedCollider;
         let previousX = -1;
         const valid = points.every((point) => {
           if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y) ||
@@ -69,11 +83,11 @@ export function createCharacterPhysicsKernel() {
           return true;
         });
         if (!valid || points[0].x !== 0 || points[points.length - 1].x !== 1) {
-          const { terrainPoints, ...flatCollider } = collider;
+          const { terrainPoints, ...flatCollider } = normalizedCollider;
           return flatCollider;
         }
         return {
-          ...collider,
+          ...normalizedCollider,
           terrainPoints: points.map((point) => ({ x: point.x, y: point.y })),
         };
       })
@@ -496,10 +510,19 @@ export function createCharacterPhysicsKernel() {
           ? Math.max(0, jumpHoldRemainingMs - fixedStep)
           : 0;
       }
-      const acceleration = grounded ? config.groundAcceleration : config.airAcceleration;
-      const horizontalRate = Math.abs(targetSpeed) > EPSILON ? acceleration : config.groundDeceleration;
+      const activeGroundCollider = grounded && groundedColliderId
+        ? collidersForStep.find((collider) => collider.id === groundedColliderId)
+        : undefined;
+      const surfaceTuning = getSurfaceTuning(activeGroundCollider && activeGroundCollider.surfaceMaterial);
+      const horizontalTargetSpeed = targetSpeed * (grounded ? surfaceTuning.speedMultiplier : 1);
+      const acceleration = grounded
+        ? config.groundAcceleration * surfaceTuning.traction
+        : config.airAcceleration;
+      const horizontalRate = Math.abs(horizontalTargetSpeed) > EPSILON
+        ? acceleration
+        : config.groundDeceleration * (grounded ? surfaceTuning.traction : 1);
       velocity = {
-        x: approach(velocity.x, targetSpeed, horizontalRate * dt),
+        x: approach(velocity.x, horizontalTargetSpeed, horizontalRate * dt),
         y: grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * gravityMultiplier * dt),
       };
 
