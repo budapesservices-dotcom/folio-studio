@@ -97,3 +97,8 @@ export {
   type ComponentInstanceRigEvaluationResult,
   type EvaluateComponentInstanceWithRigsOptions,
 } from './evaluator/componentInstanceRuntimeEvaluation';
+
+export {
+  evaluateFacialAnimationForRigs,
+  type FacialAnimationInputsByRigId,
+} from './evaluator/facialAnimationRuntime';
