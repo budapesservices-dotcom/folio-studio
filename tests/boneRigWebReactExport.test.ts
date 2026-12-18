@@ -762,7 +762,7 @@ describe('Bone Rig FK — Web & React Runtime Export (v1)', () => {
     const startingTransform = limbEl.style.transform;
     for (let frame = 0; frame < 9; frame += 1) rigApi.step(1000 / 30);
     const springTransform = limbEl.style.transform;
-    const rotationMatch = /rotate\\((-?[\\d.]+)deg\\)/.exec(springTransform);
+    const rotationMatch = /rotate\((-?[\d.]+)deg\)/.exec(springTransform);
     expect(limbEl.style.transformOrigin).toBe('center');
     expect(springTransform).not.toBe(startingTransform);
     expect(rotationMatch).not.toBeNull();
