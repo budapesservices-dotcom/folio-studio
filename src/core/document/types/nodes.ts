@@ -37,6 +37,8 @@ import type {
 
 import type { ReferenceOrigin } from '../../transform/types';
 
+export type PhysicsColliderSlopeDirection = 'rising-right' | 'rising-left';
+
 export interface NodeBase {
   id: string;
   name: string;
@@ -69,6 +71,8 @@ export interface NodeBase {
   physicsColliderOneWay?: boolean;
   /** Measures this collider's DOM movement and carries grounded Character Controllers. */
   physicsColliderMoving?: boolean;
+  /** Uses the collider bounds as a triangular ramp with the named uphill direction. */
+  physicsColliderSlope?: PhysicsColliderSlopeDirection;
   /** Base layer ID whose alpha bounds this layer as a Photoshop-style clipping layer. */
   clipMaskBaseId?: string;
   /** Vector clipping polarity when `clipMaskBaseId` is set ('inside' default, 'outside' inverted SVG mask). */
