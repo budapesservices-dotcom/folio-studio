@@ -83,13 +83,22 @@ function springStep(
   config: SecondaryMotionBoneConfig,
   dt: number,
 ): { value: number; velocity: number } {
-  const acceleration = (config.stiffness * (target - current) - config.damping * velocity) / config.mass;
-  const nextVelocity = velocity + acceleration * dt;
-  const nextValue = current + nextVelocity * dt;
-  return {
-    value: Number.isFinite(nextValue) ? nextValue : target,
-    velocity: Number.isFinite(nextVelocity) ? nextVelocity : 0,
-  };
+  // Substep according to natural frequency so high-stiffness, low-mass presets
+  // remain stable even when the host frame rate is low.
+  const naturalFrequency = Math.sqrt(config.stiffness / config.mass);
+  const integrationSteps = Math.min(64, Math.max(1, Math.ceil((dt * naturalFrequency) / 0.35)));
+  const stepDt = dt / integrationSteps;
+  let value = current;
+  let nextVelocity = velocity;
+  for (let step = 0; step < integrationSteps; step += 1) {
+    const acceleration = (config.stiffness * (target - value) - config.damping * nextVelocity) / config.mass;
+    nextVelocity += acceleration * stepDt;
+    value += nextVelocity * stepDt;
+    if (!Number.isFinite(value) || !Number.isFinite(nextVelocity)) {
+      return { value: target, velocity: 0 };
+    }
+  }
+  return { value, velocity: nextVelocity };
 }
 
 function targetFor(pose: BonePose | undefined, key: keyof BonePose): number {
@@ -108,7 +117,7 @@ export function stepRigSecondaryMotion(
   deltaMs: number,
   options: SecondaryMotionOptions = {},
 ): SecondaryMotionResult {
-  const fixedStepMs = clamp(finite(options.fixedStepMs, DEFAULT_FIXED_STEP_MS), 1, 50);
+  const fixedStepMs = clamp(finite(options.fixedStepMs, DEFAULT_FIXED_STEP_MS), 1, 16);
   const maxSubSteps = Math.round(clamp(finite(options.maxSubSteps, DEFAULT_MAX_SUB_STEPS), 1, 64));
   const incoming = clamp(finite(deltaMs, 0), 0, 1000);
   const accumulated = (previous?.rigId === rig.id ? previous.accumulatorMs : 0) + incoming;
