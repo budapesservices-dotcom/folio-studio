@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RigBone, RigDefinition } from '../src/core/document/types';
 import {
+  composeAdditiveRigPoseMaps,
   createNativeCharacterRuntimeState,
   stepNativeCharacterRuntime,
 } from '../src/engines/rig/nativeCharacterRuntime';
@@ -39,6 +40,21 @@ function makeRig(): RigDefinition {
 }
 
 describe('Unified native character runtime', () => {
+  it('composes facial pose as additive rather than destructive bone overrides', () => {
+    const combined = composeAdditiveRigPoseMaps(
+      {
+        jaw: { rotationDeg: 20, translateY: 2, stretch: 1.2, squashStrength: 1 },
+      },
+      {
+        jaw: { rotationDeg: 14, translateY: -3, stretch: 1.1, squashStrength: 1.4 },
+      },
+    );
+    expect(combined.jaw.rotationDeg).toBe(34);
+    expect(combined.jaw.translateY).toBe(-1);
+    expect(combined.jaw.stretch).toBeCloseTo(1.32, 6);
+    expect(combined.jaw.squashStrength).toBeCloseTo(1.4, 6);
+  });
+
   it('composes keyboard input, buffered physics, state-machine triggers, facial controls, and FK', () => {
     const rig = makeRig();
     const initial = createNativeCharacterRuntimeState({
