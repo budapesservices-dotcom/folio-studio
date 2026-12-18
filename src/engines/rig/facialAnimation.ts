@@ -5,7 +5,7 @@
  * be driven by Node Logic, state-machine parameters, audio viseme analysis, or
  * live input. Ambiguous/missing bone roles are skipped rather than guessed.
  */
-import type { RigPoseMap, RigDefinition } from '../../core/document/types';
+import type { BonePose, RigPoseMap, RigDefinition } from '../../core/document/types';
 import {
   inferCharacterRigRoles,
   type CharacterBoneRole,
@@ -158,7 +158,7 @@ export function createCharacterFacialPose(
   const mouthStretch = Math.max(0, tuning.mouthStretch ?? 0.22);
 
   const poses: RigPoseMap = {};
-  const setPose = (role: CharacterBoneRole, pose: NonNullable<RigPoseMap[string][string]>) => {
+  const setPose = (role: CharacterBoneRole, pose: BonePose) => {
     const boneId = byRole.get(role);
     if (!boneId) return;
     poses[boneId] = { ...(poses[boneId] ?? {}), ...pose };
@@ -171,7 +171,7 @@ export function createCharacterFacialPose(
   setPose('rightEyebrow', { rotationDeg: -browRotation });
   setPose('jaw', { rotationDeg: resolvedJaw * jawAngle });
   setPose('mouth', {
-    translateY: (smile - frown) * mouthOffset,
+    translateY: (frown - smile) * mouthOffset,
     stretch: 1 + resolvedWide * mouthStretch,
     squashStrength: 1 + resolvedRound * 0.35 + resolvedPress * 0.25,
   });
