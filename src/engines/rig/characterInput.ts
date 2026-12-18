@@ -1,6 +1,6 @@
 import type { AnimationStateMachine } from '../../core/document/types';
 export type CharacterInputAction =
-  | 'moveX' | 'moveY' | 'jump' | 'attack' | 'dash' | 'run' | 'crouch' | 'interact';
+  | 'moveX' | 'moveY' | 'jump' | 'attack' | 'dash' | 'run' | 'crouch' | 'interact' | 'hurt' | 'die';
 
 export interface CharacterKeyboardBinding {
   readonly key: string;
@@ -32,6 +32,8 @@ export interface CharacterInputFrame {
   readonly jump: boolean;
   readonly attack: boolean;
   readonly dash: boolean;
+  readonly hurt: boolean;
+  readonly die: boolean;
   readonly run: boolean;
   readonly crouch: boolean;
   readonly interact: boolean;
@@ -39,7 +41,7 @@ export interface CharacterInputFrame {
 }
 
 const ACTIONS: readonly CharacterInputAction[] = [
-  'moveX', 'moveY', 'jump', 'attack', 'dash', 'run', 'crouch', 'interact',
+  'moveX', 'moveY', 'jump', 'attack', 'dash', 'run', 'crouch', 'interact', 'hurt', 'die',
 ];
 
 function clamp(value: number, min: number, max: number): number {
@@ -95,6 +97,8 @@ export function createDefaultCharacterInputMap(): CharacterInputMap {
       run: [{ key: 'shift' }],
       crouch: [{ key: 'c' }, { key: 's' }, { key: 'arrowdown' }],
       interact: [{ key: 'enter' }],
+      hurt: [{ key: 'h' }],
+      die: [{ key: 'x' }],
     },
     gamepad: {
       moveX: [{ kind: 'axis', index: 0 }],
@@ -172,7 +176,7 @@ export function resolveCharacterInputFrame(
   let moveX = 0;
   let moveY = 0;
   const buttons: Record<Exclude<CharacterInputAction, 'moveX' | 'moveY'>, boolean> = {
-    jump: false, attack: false, dash: false, run: false, crouch: false, interact: false,
+    jump: false, attack: false, dash: false, run: false, crouch: false, interact: false, hurt: false, die: false,
   };
 
   for (const gamepad of connected) {
@@ -186,7 +190,7 @@ export function resolveCharacterInputFrame(
       const value = readAxis(gamepad, binding);
       if (Math.abs(value) > Math.abs(moveY)) moveY = value;
     }
-    for (const action of ['jump', 'attack', 'dash', 'run', 'crouch', 'interact'] as const) {
+    for (const action of ['jump', 'attack', 'dash', 'run', 'crouch', 'interact', 'hurt', 'die'] as const) {
       for (const binding of map.gamepad[action] ?? []) {
         if (binding.kind === 'button' && readButton(gamepad, binding)) buttons[action] = true;
       }
