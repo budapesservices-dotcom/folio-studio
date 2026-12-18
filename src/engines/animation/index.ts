@@ -223,6 +223,12 @@ export {
 } from './boneAnimation';
 
 export {
+  bakeNativeCharacterFramesIntoClip,
+  type BakeNativeCharacterFramesOptions,
+  type CharacterRuntimeBakeFrame,
+} from './characterBaking';
+
+export {
   BONE_ANIMATION_EXPORT_CAPABILITIES,
   exportScopeContainsBoneAnimation,
   resolveBoneAnimationExportWarning,
