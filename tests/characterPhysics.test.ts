@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCharacterRootMotionToRigPoses, createCharacterPhysicsRuntime } from '../src/engines/rig/characterPhysics';
+import { addCharacterRootMotionToRig, addCharacterRootMotionToRigPoses, createCharacterPhysicsRuntime } from '../src/engines/rig/characterPhysics';
 import type { RigDefinition } from '../src/core/document/types';
 
 describe('Native character physics controller', () => {
@@ -129,5 +129,31 @@ describe('Character physics root-motion bridge', () => {
 
     expect(result[rig.id].root).toEqual({ translateX: 20, translateY: -1, rotationDeg: 30 });
     expect(original[rig.id].root).toEqual({ translateX: 12, translateY: -4, rotationDeg: 30 });
+  });
+});
+
+describe('Character physics world root-motion bridge', () => {
+  it('moves the transient rig root anchor even when the root joint is fixed', () => {
+    const rig: RigDefinition = {
+      id: 'rig-world-root-motion',
+      name: 'World Root Motion Rig',
+      schemaVersion: 1,
+      rootBoneId: 'root',
+      rootAnchor: { x: 100, y: 200, rotationDeg: 30, pinned: true },
+      bones: [{
+        id: 'root',
+        name: 'Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 20 },
+        joint: { type: 'fixed' },
+        capabilities: {},
+      }],
+      bindings: [],
+    };
+    const moved = applyCharacterRootMotionToRig(rig, { x: 12, y: -5 });
+
+    expect(moved.rootAnchor).toEqual({ x: 112, y: 195, rotationDeg: 30, pinned: true });
+    expect(rig.rootAnchor).toEqual({ x: 100, y: 200, rotationDeg: 30, pinned: true });
+    expect(moved.bones).toBe(rig.bones);
   });
 });
