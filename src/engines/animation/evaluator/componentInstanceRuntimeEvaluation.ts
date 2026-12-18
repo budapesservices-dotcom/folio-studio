@@ -28,6 +28,7 @@ import {
   type RigEvaluationResult,
 } from '../../rig/fkEvaluator';
 import { evaluateSecondaryMotionForRigs } from './secondaryMotionRuntime';
+import { evaluateFacialAnimationForRigs } from './facialAnimationRuntime';
 import { clamp } from './math';
 import { evaluateComponentPosesAtTime } from './runtimeEvaluation';
 import { applyAnimatedPosesToDocument } from './poseApplication';
@@ -174,9 +175,14 @@ export function evaluateComponentInstanceWithRigsAtTime(
     }
   }
   const effectiveComponentRigPoses = mergeDocumentRigPoses(componentClipBonePoses, rigPosesByRigId);
-  const secondaryMotion = evaluateSecondaryMotionForRigs(
+  const facialComponentRigPoses = evaluateFacialAnimationForRigs(
     component.document.rigs,
     effectiveComponentRigPoses,
+    options.facialAnimationInputsByRigId,
+  );
+  const secondaryMotion = evaluateSecondaryMotionForRigs(
+    component.document.rigs,
+    facialComponentRigPoses,
     options.secondaryMotionStates,
     options.secondaryMotionDeltaSeconds,
     options.secondaryMotionSettings,
