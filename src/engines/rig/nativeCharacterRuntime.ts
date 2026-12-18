@@ -49,6 +49,7 @@ export interface NativeCharacterRuntimeState {
   readonly secondaryMotion: SecondaryMotionRuntimeState | null;
   /** Previous full input sample, retained to create rising-edge action triggers. */
   readonly inputFrame: CharacterInputFrame;
+  readonly facing: -1 | 1;
 }
 
 export interface NativeCharacterFrameInput {
@@ -112,6 +113,7 @@ export function createNativeCharacterRuntimeState(
     physics: createCharacterPhysicsState(body),
     secondaryMotion: null,
     inputFrame: EMPTY_INPUT_FRAME,
+    facing: 1,
   };
 }
 
@@ -156,7 +158,7 @@ export function stepNativeCharacterRuntime(
     jumpPressed: jumpEdge,
     attackPressed: attackEdge,
     dashPressed: dashEdge,
-  }, physics.state.grounded);
+  }, physics.state.grounded, previous.facing);
 
   const facialPose = createCharacterFacialPose(
     rig,
@@ -182,6 +184,7 @@ export function stepNativeCharacterRuntime(
       physics: physics.state,
       secondaryMotion: spring.state,
       inputFrame: input,
+      facing: Math.abs(input.moveX) > 0.05 ? (input.moveX < 0 ? -1 : 1) : previous.facing,
     },
     input,
     stateMachineInput,
