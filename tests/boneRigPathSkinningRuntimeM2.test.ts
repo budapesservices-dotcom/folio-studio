@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, FolioDocument, PathNode, RigBone, RigDefinition } from '../src/core/document/types';
 import { createBlankProject } from '../src/core/document/factory';
 import { applyAnimatedPosesToDocument, evaluateComponentInstanceWithRigsAtTime, evaluateDocumentWithRigsAtTime } from '../src/engines/animation';
-import { applyRigPathSkinningToDocument, bindPathPointsToRig, evaluateDocumentRigsFk } from '../src/engines/rig';
+import { applyRigPathSkinningToDocument, bindPathPointsToRig, createPathSkinningRuntimeWorkspace, evaluateDocumentRigsFk } from '../src/engines/rig';
 
 function makePathNode(): PathNode {
   return {
@@ -169,6 +169,32 @@ describe('Unified Motion Pipeline — Path Skinning M2', () => {
     expect(result.pathSkinningDiagnostics).toEqual([]);
   });
 
+
+  it('reuses renderer lookup Maps across consecutive path-skinning frames', () => {
+    const { document } = makeDocument();
+    const rigs = evaluateDocumentRigsFk(document, {
+      'rig-character': { 'bone-root': { rotationDeg: 45 } },
+    });
+    const workspace = createPathSkinningRuntimeWorkspace();
+    const mapRefs = {
+      source: workspace.sourceNodesById,
+      evaluated: workspace.evaluatedNodesById,
+      indices: workspace.evaluatedIndexById,
+      rigs: workspace.rigResultsById,
+    };
+
+    const first = applyRigPathSkinningToDocument(document, document, rigs.results, workspace);
+    const second = applyRigPathSkinningToDocument(document, document, rigs.results, workspace);
+
+    expect(first.diagnostics).toEqual([]);
+    expect(second.diagnostics).toEqual([]);
+    expect(workspace.sourceNodesById).toBe(mapRefs.source);
+    expect(workspace.evaluatedNodesById).toBe(mapRefs.evaluated);
+    expect(workspace.evaluatedIndexById).toBe(mapRefs.indices);
+    expect(workspace.rigResultsById).toBe(mapRefs.rigs);
+    expect(point(first.document.nodes[0] as PathNode, 'body-top-right'))
+      .toEqual(point(second.document.nodes[0] as PathNode, 'body-top-right'));
+  });
   it('fails safely when sampled geometry changes its stable topology IDs', () => {
     const { document, node } = makeDocument();
     const rigs = evaluateDocumentRigsFk(document, {
