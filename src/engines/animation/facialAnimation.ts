@@ -248,7 +248,7 @@ export function evaluateFacialAnimation(
   writeRotation('rightEyebrow', channels.browRaise * 14 - channels.browFurrow * 18);
   writeTranslation('leftEye', channels.eyeLookX * 3, channels.eyeLookY * 3);
   writeTranslation('rightEye', channels.eyeLookX * 3, channels.eyeLookY * 3);
-  writeTranslation('mouth', channels.smile * 2, channels.jawOpen * 2 + channels.mouthPucker * -1);
+  writeTranslation('mouth', channels.smile * 2 + channels.mouthWide * 2 - channels.mouthPucker, channels.jawOpen * 2 - channels.mouthPucker);
   writeRotation('mouth', channels.smile * 8);
 
   return {
