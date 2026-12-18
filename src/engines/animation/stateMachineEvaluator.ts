@@ -1121,7 +1121,8 @@ export function evaluateStateMachineOnComponentInstance(
       activeClip &&
       machine.layer === undefined &&
       outputBlendMode === 'override' &&
-      !hasActiveStateMachineRigConstraints(machine)
+      !hasActiveStateMachineRigConstraints(machine) &&
+      !options.secondaryMotionRuntime
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
