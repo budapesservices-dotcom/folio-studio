@@ -736,7 +736,7 @@ export function StateMachineInspector({
             <div class="sm-ik-constraints-heading">
               <div>
                 <span class="sm-field-label">Character Physics</span>
-                <span class="sm-field-hint">Per-character movement and collision tuning. Settings are saved in the .flop State Machine.</span>
+                <span class="sm-field-hint">Per-controller movement and collision tuning. Values are saved in the owning .flop State Machine.</span>
               </div>
               <label class="sm-checkbox-label">
                 <input
