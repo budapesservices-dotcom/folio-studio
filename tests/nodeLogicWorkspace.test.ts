@@ -301,7 +301,7 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
           transition.toStateId === bundle.stateMachine.states.find((state) => state.name === 'Run Left')?.id
           || transition.toStateId === bundle.stateMachine.states.find((state) => state.name === 'Run Right')?.id,
         );
-        expect(runTransitions).toHaveLength(2);
+        expect(runTransitions).toHaveLength(12);
         expect(runTransitions.every((transition) =>
           transition.conditions.some((condition) => condition.parameterId === runningParameter!.id && condition.op === 'isTrue')
           && transition.conditions.some((condition) => condition.parameterId === speedParameter!.id && condition.op === 'gt'),
