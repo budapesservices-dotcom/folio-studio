@@ -34,18 +34,6 @@ function buildCharacterPhysicsHtml() {
     height: 64,
     style: { fill: '#a78bfa', stroke: '#0f172a', strokeWidth: 1 },
   };
-  const oneWayPlatform = {
-    ...createRectNode(3),
-    id: 'physics-one-way-platform',
-    name: 'Physics One-way Platform',
-    x: 0,
-    y: 300,
-    width: 550,
-    height: 12,
-    physicsCollider: true,
-    physicsColliderOneWay: true,
-    style: { fill: '#0ea5e9', stroke: '#0f172a', strokeWidth: 1 },
-  };
   const platform = {
     ...createRectNode(1),
     id: 'physics-platform',
@@ -91,7 +79,7 @@ function buildCharacterPhysicsHtml() {
     ...page,
     document: {
       ...page.document,
-      nodes: [hero, secondHero, oneWayPlatform, platform],
+      nodes: [hero, secondHero, platform],
       rigs: [firstRig, secondRig],
     },
   };
@@ -260,6 +248,101 @@ function buildComponentCharacterPhysicsHtml() {
     stateMachines: [],
   };
   return buildLivePreviewHtml(project, { pageId: page.id });
+}
+
+function buildOneWayDropThroughHtml() {
+  const base = createInitialProject('One-way Platform Drop-through Browser E2E');
+  const page = base.pages[0];
+  const hero = {
+    ...createRectNode(0),
+    id: 'drop-through-hero',
+    name: 'Drop-through Hero',
+    x: 220,
+    y: 168,
+    width: 40,
+    height: 64,
+    style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const oneWay = {
+    ...createRectNode(1),
+    id: 'drop-through-platform',
+    name: 'Drop-through Platform',
+    x: 100,
+    y: 300,
+    width: 420,
+    height: 12,
+    physicsCollider: true,
+    physicsColliderOneWay: true,
+    style: { fill: '#0ea5e9', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const lowerFloor = {
+    ...createRectNode(2),
+    id: 'drop-through-lower-floor',
+    name: 'Lower Floor',
+    x: 0,
+    y: 400,
+    width: page.document.width,
+    height: 40,
+    physicsCollider: true,
+    style: { fill: '#475569', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const rig = {
+    id: 'drop-through-rig',
+    name: 'Drop-through Rig',
+    schemaVersion: 1,
+    rootBoneId: 'root',
+    rootAnchor: { x: 240, y: 200 },
+    bones: [{
+      id: 'root',
+      name: 'Root',
+      parentBoneId: null,
+      restPose: { x: 0, y: 0, rotationDeg: 0, length: 32 },
+      joint: { type: 'fixed' },
+      capabilities: {},
+    }],
+    bindings: [{
+      id: 'drop-through-binding',
+      kind: 'rigid',
+      boneId: 'root',
+      targetNodeId: hero.id,
+      offsetX: 0,
+      offsetY: 0,
+      rotationOffsetDeg: 0,
+      inheritScale: true,
+      bindWidth: hero.width,
+      bindHeight: hero.height,
+    }],
+  };
+  const pageWithPhysics = {
+    ...page,
+    document: { ...page.document, nodes: [hero, oneWay, lowerFloor], rigs: [rig] },
+  };
+  const projectWithoutController = {
+    ...base,
+    pages: base.pages.map((candidate) => candidate.id === page.id ? pageWithPhysics : candidate),
+  };
+  const preset = createCharacterControllerPresetBundle(projectWithoutController, pageWithPhysics);
+  const machine = {
+    ...preset.stateMachine,
+    id: 'drop-through-controller',
+    name: 'Character Controller · Drop-through',
+    characterPhysics: {
+      enabled: true,
+      ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+      rigId: rig.id,
+      body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+      keyBindings: {
+        left: 'a',
+        right: 'd',
+        jump: 'space',
+        crouch: 'c',
+      },
+    },
+  };
+  return buildLivePreviewHtml({
+    ...projectWithoutController,
+    stateMachines: [machine],
+  }, { pageId: page.id });
 }
 
 async function startHtmlFixtureServer(html) {
@@ -446,31 +529,6 @@ describe('Character Physics runtime — browser integration', () => {
       expect(jumping.top).toBeLessThan(walking.top);
       expect(jumping.secondTop).toBeCloseTo(landed.secondTop, 1);
 
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
-      const firstLandedAgain = await browser.evaluate(`(() => {
-        for (var i = 0; i < 60; i++) window.__FOLIO_SM__.step(16);
-        var first = window.__FOLIO_SM__.getSnapshots()[0];
-        var params = Object.fromEntries(first.parameters.map((parameter) => [parameter.name, parameter.value]));
-        var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
-        return { grounded: params.grounded, top: rect.top };
-      })()`);
-      expect(firstLandedAgain.grounded).toBe(true);
-
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));');
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));');
-      const droppedThrough = await browser.evaluate(`(() => {
-        for (var i = 0; i < 45; i++) window.__FOLIO_SM__.step(16);
-        var first = window.__FOLIO_SM__.getSnapshots()[0];
-        var params = Object.fromEntries(first.parameters.map((parameter) => [parameter.name, parameter.value]));
-        var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
-        return { grounded: params.grounded, top: rect.top };
-      })()`);
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "c", bubbles: true }));');
-
-      expect(droppedThrough.grounded).toBe(true);
-      expect(droppedThrough.top).toBeGreaterThan(firstLandedAgain.top);
-
       const movingPlatformBefore = await browser.evaluate(`() => ({
         heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
         platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
@@ -497,6 +555,61 @@ describe('Character Physics runtime — browser integration', () => {
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
       await browser?.close();
+    }
+  }, 30_000);
+
+  it('drops through a one-way platform with Down + Jump in the browser runtime', async () => {
+    let browser;
+    let dropFixture;
+    try {
+      dropFixture = await startHtmlFixtureServer(buildOneWayDropThroughHtml());
+      browser = await launchChromiumSession(dropFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-one-way-drop-through-',
+        matchUrlPrefix: dropFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 1',
+        'one-way Character Controller mounted',
+      );
+      const landed = await browser.evaluate(`(() => {
+        for (var i = 0; i < 90; i++) window.__FOLIO_SM__.step(16);
+        var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
+        var params = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));
+        return {
+          grounded: params.grounded,
+          top: document.querySelector('[data-folio-id="drop-through-hero"]').getBoundingClientRect().top,
+        };
+      })()`);
+      expect(landed.grounded).toBe(true);
+
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));');
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));');
+      const dropped = await browser.evaluate(`(() => {
+        for (var i = 0; i < 45; i++) window.__FOLIO_SM__.step(16);
+        var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
+        var params = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));
+        return {
+          grounded: params.grounded,
+          top: document.querySelector('[data-folio-id="drop-through-hero"]').getBoundingClientRect().top,
+        };
+      })()`);
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "c", bubbles: true }));');
+
+      expect(dropped.grounded).toBe(true);
+      expect(dropped.top).toBeGreaterThan(landed.top);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      if (dropFixture?.server) {
+        await new Promise((resolve) => dropFixture.server.close(resolve));
+      }
     }
   }, 30_000);
 
