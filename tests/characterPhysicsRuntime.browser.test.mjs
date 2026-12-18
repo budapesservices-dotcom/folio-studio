@@ -508,6 +508,12 @@ describe('Character Physics runtime — browser integration', () => {
       expect(secondWalking.firstLeft).toBeCloseTo(settled.firstLeft, 1);
       expect(secondWalking.secondLeft).toBeGreaterThan(settled.secondLeft);
 
+      // Let Player Two finish its configured ground-deceleration drift before
+      // measuring passive carry from the moving platform.
+      await browser.evaluate(`() => {
+        for (var i = 0; i < 36; i++) window.__FOLIO_SM__.step(16);
+      }`);
+
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));');
       const jumping = await browser.evaluate(`(() => {
         for (var i = 0; i < 3; i++) window.__FOLIO_SM__.step(16);
@@ -541,16 +547,11 @@ describe('Character Physics runtime — browser integration', () => {
         platform.style.transform = 'translateX(72px)';
       }`);
       await browser.evaluate('new Promise((resolve) => setTimeout(resolve, 760))');
-      const movingPlatformResult = await browser.evaluate(`() => {
-        var second = window.__FOLIO_SM__.getSnapshots()[1];
-        var params = Object.fromEntries(second.parameters.map((parameter) => [parameter.name, parameter.value]));
-        return {
-          grounded: params.grounded,
-          heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
-          heroTop: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().top,
-          platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
-        };
-      }`);
+      const movingPlatformResult = await browser.evaluate(`() => ({
+        heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
+        heroTop: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().top,
+        platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
+      })`);
       expect(movingPlatformResult.platformLeft).toBeGreaterThan(40);
       expect(movingPlatformResult.heroLeft).toBeGreaterThan(movingPlatformBefore.heroLeft + 25);
       expect(movingPlatformResult.heroTop).toBeCloseTo(movingPlatformBefore.heroTop, 1);
