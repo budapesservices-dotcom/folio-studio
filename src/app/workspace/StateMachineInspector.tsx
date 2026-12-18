@@ -859,6 +859,11 @@ export function StateMachineInspector({
                     (value) => updateCharacterPhysics({ jumpHoldGravityMultiplier: value }, 'Update Character Physics held jump gravity', `sm-physics-jump-hold-gravity:${machine.id}`))}
                   {renderPhysicsNumberField('Early Release Velocity Multiplier', 'sm-physics-jump-release-velocity', characterPhysicsSettings.jumpReleaseVelocityMultiplier ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.jumpReleaseVelocityMultiplier, 0, 1, 0.05,
                     (value) => updateCharacterPhysics({ jumpReleaseVelocityMultiplier: value }, 'Update Character Physics early jump release velocity', `sm-physics-jump-release-velocity:${machine.id}`))}
+                  <div class="sm-field-hint">Step Navigation</div>
+                  {renderPhysicsNumberField('Maximum Step-Up Height (px)', 'sm-physics-step-up-height', characterPhysicsSettings.maxStepHeight ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.maxStepHeight, 0, 200, 1,
+                    (value) => updateCharacterPhysics({ maxStepHeight: value }, 'Update Character Physics maximum step-up height', `sm-physics-step-up:${machine.id}`))}
+                  {renderPhysicsNumberField('Maximum Step-Down Distance (px)', 'sm-physics-step-down-distance', characterPhysicsSettings.stepDownDistance ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.stepDownDistance, 0, 200, 1,
+                    (value) => updateCharacterPhysics({ stepDownDistance: value }, 'Update Character Physics maximum step-down distance', `sm-physics-step-down:${machine.id}`))}
                   {renderPhysicsNumberField('Fixed Step (ms)', 'sm-physics-fixed-step', characterPhysicsSettings.fixedStepMs, 2, 50, 0.1,
                     (value) => updateCharacterPhysics({ fixedStepMs: value }, 'Update Character Physics fixed timestep', `sm-physics-fixed-step:${machine.id}`))}
                   {renderPhysicsNumberField('Maximum Substeps', 'sm-physics-max-substeps', characterPhysicsSettings.maxSubSteps, 1, 32, 1,
