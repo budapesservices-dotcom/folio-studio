@@ -98,6 +98,25 @@ function validCollider(collider: CharacterPhysicsCollider): boolean {
 }
 
 /**
+ * Returns a transient rig definition with world-space root motion applied to its
+ * root anchor. Unlike a root-bone pose delta, this also works when the root joint
+ * is fixed; the caller should keep the returned rig out of the canonical project AST.
+ */
+export function applyCharacterRootMotionToRig(
+  rig: import('../../core/document/types').RigDefinition,
+  motion: CharacterRootMotion,
+): import('../../core/document/types').RigDefinition {
+  return {
+    ...rig,
+    rootAnchor: {
+      ...rig.rootAnchor,
+      x: rig.rootAnchor.x + finite(motion.x, 0),
+      y: rig.rootAnchor.y + finite(motion.y, 0),
+    },
+  };
+}
+
+/**
  * Adds one frame of world-space physics displacement to the rig root pose.
  * Existing root animation deltas are preserved and offset rather than replaced.
  */
