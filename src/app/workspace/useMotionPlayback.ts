@@ -417,6 +417,7 @@ export function useMotionPlayback({
     setPreviewActive(true);
     if (playheadRef.current >= activeClip.durationMs) {
       playheadRef.current = 0;
+      resetSecondaryMotionPlayback(0);
       setPlayheadMs(0);
     }
     isPlayingRef.current = true;
@@ -459,6 +460,7 @@ export function useMotionPlayback({
     disposePlaybackClock();
     setIsPlaying(false);
     setPreviewActive(false);
+    resetSecondaryMotionPlayback(playheadRef.current);
     onClearTransientRigPoses?.();
   }, [onClearTransientRigPoses, disposePlaybackClock, resetSecondaryMotionPlayback]);
 
@@ -489,11 +491,12 @@ export function useMotionPlayback({
     if (result.status === 'applied') {
       setActiveClipId(clip.id);
       setPlayheadMs(0);
+      resetSecondaryMotionPlayback(0);
       setIsPlaying(false);
       setPreviewActive(false);
       onNotice(`Created animation clip "${name}".`);
     }
-  }, [activePage.id, pageClips.length, workspaceScope, commandClient, onNotice]);
+  }, [activePage.id, pageClips.length, workspaceScope, commandClient, onNotice, resetSecondaryMotionPlayback]);
 
   const applyPreset = useCallback((presetId: MotionPresetDefinition['id']) => {
     const presetClip = { ...buildPresetClipForPage(activePage, presetId, selectedNodeIds), autoplay: true };
@@ -506,11 +509,12 @@ export function useMotionPlayback({
     if (result.status === 'applied') {
       setActiveClipId(namedClip.id);
       setPlayheadMs(0);
+      resetSecondaryMotionPlayback(0);
       setPreviewActive(true);
       setIsPlaying(true);
       onNotice(`Applied "${namedClip.name}" motion preset.`);
     }
-  }, [activePage, selectedNodeIds, pageClips, commandClient, onNotice]);
+  }, [activePage, selectedNodeIds, pageClips, commandClient, onNotice, resetSecondaryMotionPlayback]);
 
   const deleteActiveClip = useCallback(() => {
     if (!activeClip) return;
