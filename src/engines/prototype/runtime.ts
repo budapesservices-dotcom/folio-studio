@@ -23,6 +23,7 @@ import {
   resolvePageMotionClipIndex,
 } from '../animation/clipResolver';
 import { isBuiltInLogicNodeType, resolveLogicHoverPhase } from './catalog';
+import { createLogicEventScheduler } from './eventScheduler';
 import { COMPONENT_INSTANCE_NODE_SEP, COMPONENT_INSTANCE_VAR_SEP } from './componentScope';
 import {
   evaluateComputedExpression,

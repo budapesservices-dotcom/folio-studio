@@ -1,9 +1,10 @@
 export interface LivePreviewQueueLoopOptions {
   readonly usesLiveHttp: boolean;
+  readonly hasEventScheduling?: boolean;
 }
 
 export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptions): string[] {
-  const { usesLiveHttp } = options;
+  const { usesLiveHttp, hasEventScheduling = false } = options;
 
   return [
     '    while (queue.length > 0 && dispatch.steps < CONFIG.maxSteps) {',
@@ -11,6 +12,14 @@ export function emitLivePreviewQueueLoopLines(options: LivePreviewQueueLoopOptio
     '      var item = queue.shift();',
     '      var g = item.g; var n = g.byId[item.nodeId]; if (!n) continue;',
     '      var ctx = item.ctx || createCtx("exec", null);',
+    ...(hasEventScheduling ? [
+      '      if (n.type.indexOf("event.") === 0 && item.eventScheduled !== true) {',
+      '        var scheduleKey = g.id + ":" + (g.instanceId || "") + ":" + n.id;',
+      '        var scheduledItem = Object.assign({}, item, { eventScheduled: true });',
+      '        var scheduleResult = scheduleLogicEvent(logicEventSchedulerState, scheduleKey, n.data || {}, function () { runQueue([scheduledItem]); });',
+      '        if (scheduleResult !== "immediate") continue;',
+      '      }',
+    ] : []),
     '      var isHoverRestore = n.type === "event.on-hover" && ctx.eventKind === "hover-leave" && (n.data.phase === "both" || (n.data.phase !== "enter" && n.data.phase !== "leave"));',
     '      if (n.type.indexOf("event.") === 0 && n.data && n.data.once === true && !isHoverRestore) {',
     '        var onceKey = g.id + ":" + n.id;',
