@@ -416,8 +416,8 @@ describe('Character Physics runtime — browser integration', () => {
       );
       await waitFor(
         browser,
-        "document.querySelector('[data-folio-physics-moving=true]')",
-        'moving platform metadata emitted into HTML',
+        "document.querySelector('[data-folio-id=\\\"physics-platform\\\"][data-folio-physics-moving=true]')",
+        'moving collider metadata and stable node ID emitted into HTML',
       );
 
       // Step the actual browser runtime; its public step API shares the exact RAF driver.
