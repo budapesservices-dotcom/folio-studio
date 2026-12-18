@@ -27,7 +27,6 @@ import {
   type EvaluatedBoneState,
   type RigEvaluationResult,
 } from '../../rig/fkEvaluator';
-import type { SecondaryMotionSettings, SecondaryMotionState } from '../../rig/secondaryMotion';
 import { evaluateSecondaryMotionForRigs } from './secondaryMotionRuntime';
 import { clamp } from './math';
 import { evaluateComponentPosesAtTime } from './runtimeEvaluation';
