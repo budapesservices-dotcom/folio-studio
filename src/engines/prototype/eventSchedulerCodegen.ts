@@ -30,6 +30,8 @@ export function emitLogicEventSchedulerHelperLines(indent = '', typed = false): 
     '  }',
     '  return "immediate";',
     '}',
-    'function clearLogicEventScheduler(state) { Object.keys(state.debounceTimers).forEach(function (key) { clearTimeout(state.debounceTimers[key]); }); state.debounceTimers = Object.create(null); state.throttleTimes = Object.create(null); }',
+    typed
+      ? 'function clearLogicEventScheduler(state: LogicEventSchedulerState): void { Object.keys(state.debounceTimers).forEach(function (key) { clearTimeout(state.debounceTimers[key]); }); state.debounceTimers = Object.create(null); state.throttleTimes = Object.create(null); }'
+      : 'function clearLogicEventScheduler(state) { Object.keys(state.debounceTimers).forEach(function (key) { clearTimeout(state.debounceTimers[key]); }); state.debounceTimers = Object.create(null); state.throttleTimes = Object.create(null); }',
   ].map((line) => `${indent}${line}`);
 }

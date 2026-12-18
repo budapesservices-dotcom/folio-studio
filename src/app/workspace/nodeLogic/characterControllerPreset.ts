@@ -17,6 +17,7 @@ import {
   createLogicGraph,
   createLogicNode,
 } from '../../../engines/prototype';
+import type { BuiltInLogicNodeType } from '../../../engines/prototype/catalog';
 import { createLogicId } from './geometry';
 
 export interface CharacterControllerPresetBundle {
@@ -166,7 +167,7 @@ export function createCharacterControllerPresetBundle(
 
   const nodes = [] as ReturnType<typeof createLogicNode>[];
   const connections = [] as ReturnType<typeof createLogicConnection>[];
-  const addEvent = (type: string, data: Record<string, string | number | boolean | null>, x: number, y: number) => {
+  const addEvent = (type: BuiltInLogicNodeType, data: Record<string, string | number | boolean | null>, x: number, y: number) => {
     const node = createLogicNode({ id: createLogicId('lnode'), type, x, y, data });
     nodes.push(node);
     return node;

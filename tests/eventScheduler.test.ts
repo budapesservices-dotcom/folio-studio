@@ -27,15 +27,20 @@ describe('Node Logic event scheduler', () => {
     const scheduler = createLogicEventScheduler();
     const first = vi.fn();
     const second = vi.fn();
+    const dispatch = (key: string, run: () => void) => {
+      const outcome = scheduler.schedule(key, { throttleMs: 100 }, run);
+      if (outcome === 'immediate') run();
+      return outcome;
+    };
 
-    expect(scheduler.schedule('graph:one', { throttleMs: 100 }, first)).toBe('immediate');
-    expect(scheduler.schedule('graph:one', { throttleMs: 100 }, first)).toBe('throttled');
-    expect(scheduler.schedule('graph:two', { throttleMs: 100 }, second)).toBe('immediate');
+    expect(dispatch('graph:one', first)).toBe('immediate');
+    expect(dispatch('graph:one', first)).toBe('throttled');
+    expect(dispatch('graph:two', second)).toBe('immediate');
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).toHaveBeenCalledTimes(1);
 
     vi.advanceTimersByTime(100);
-    expect(scheduler.schedule('graph:one', { throttleMs: 100 }, first)).toBe('immediate');
+    expect(dispatch('graph:one', first)).toBe('immediate');
     expect(first).toHaveBeenCalledTimes(2);
   });
 
