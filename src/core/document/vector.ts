@@ -248,17 +248,41 @@ export function serializePathPointsToSvgDWithScratch(
   return parts.join(' ');
 }
 
+// Immutable AST arrays are stable cache keys during editor/preview rerenders.
+// Weak ownership prevents stale PathNode geometry from accumulating after edits.
+const serializedPathCache = new WeakMap<
+  readonly VectorAnchorPoint[],
+  Map<boolean, Map<readonly VectorSubpath[] | undefined, string>>
+>();
+
 export function serializePathPointsToSvgD(
   points: readonly VectorAnchorPoint[],
   closed: boolean,
   subpaths?: readonly VectorSubpath[],
 ): string {
-  return serializePathPointsToSvgDWithScratch(
+  let byClosed = serializedPathCache.get(points);
+  if (!byClosed) {
+    byClosed = new Map();
+    serializedPathCache.set(points, byClosed);
+  }
+
+  let bySubpaths = byClosed.get(closed);
+  if (!bySubpaths) {
+    bySubpaths = new Map();
+    byClosed.set(closed, bySubpaths);
+  }
+
+  const cached = bySubpaths.get(subpaths);
+  if (cached !== undefined) return cached;
+
+  const result = serializePathPointsToSvgDWithScratch(
     points,
     closed,
     subpaths,
     createPathPointsSvgSerializationScratch(),
   );
+  bySubpaths.set(subpaths, result);
+  return result;
 }
 
 export function evaluateCubicBezier(

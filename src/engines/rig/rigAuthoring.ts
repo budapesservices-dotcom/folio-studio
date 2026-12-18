@@ -6,6 +6,7 @@ import type {
   BoneJointType,
   BonePose,
   BoneRestPose,
+  BoneSpringConfig,
   DesignNode,
   DocumentRigPoseInput,
   RigBone,
@@ -111,9 +112,8 @@ export function buildDefaultJointConfig(type: BoneJointType, previous?: BoneJoin
 }
 
 /**
- * Sanitizes capabilities so only Phase 2A/2B active capabilities (`anchor`,
- * `rigid`, `stretch`, `squashStretch`) can be mutated by authoring UI, while
- * never silently activating roadmap flags (`elasticSpring`, `segmentedChain`).
+ * Sanitizes active capabilities exposed by the native rig authoring UI.
+ * `elasticSpring` is implemented; segmentedChain remains intentionally deferred.
  */
 export function sanitizeActiveBoneCapabilities(
   input: Partial<BoneBehaviorCapabilities>,
@@ -124,12 +124,14 @@ export function sanitizeActiveBoneCapabilities(
     rigid?: boolean;
     stretch?: boolean;
     squashStretch?: boolean;
+    elasticSpring?: boolean;
   } = {};
 
   const anchor = input.anchor !== undefined ? Boolean(input.anchor) : Boolean(previous?.anchor);
   let rigid = input.rigid !== undefined ? Boolean(input.rigid) : Boolean(previous?.rigid);
   let stretch = input.stretch !== undefined ? Boolean(input.stretch) : Boolean(previous?.stretch);
   let squashStretch = input.squashStretch !== undefined ? Boolean(input.squashStretch) : Boolean(previous?.squashStretch);
+  const elasticSpring = input.elasticSpring !== undefined ? Boolean(input.elasticSpring) : Boolean(previous?.elasticSpring);
 
   // If user explicitly activates stretch or squashStretch, disable rigid lock so it takes effect immediately.
   if (input.squashStretch === true) {
@@ -149,6 +151,7 @@ export function sanitizeActiveBoneCapabilities(
   if (rigid) next.rigid = true;
   if (stretch) next.stretch = true;
   if (squashStretch) next.squashStretch = true;
+  if (elasticSpring) next.elasticSpring = true;
 
   return next;
 }
@@ -823,6 +826,7 @@ export interface BonePropertiesPatch {
   readonly joint?: Partial<BoneJointConfig>;
   readonly limits?: Partial<BoneJointLimits>;
   readonly capabilities?: Partial<BoneBehaviorCapabilities>;
+  readonly spring?: Partial<BoneSpringConfig>;
 }
 
 export function updateBoneProperties(
@@ -924,6 +928,26 @@ export function updateBoneProperties(
   const nextCapabilities = patch.capabilities
     ? sanitizeActiveBoneCapabilities(patch.capabilities, target.capabilities)
     : target.capabilities;
+  const springPatch = patch.spring;
+  const nextSpring: BoneSpringConfig | undefined = springPatch
+    ? {
+        ...(target.spring ?? {}),
+        ...(springPatch.stiffness !== undefined
+          ? { stiffness: roundRigNum(Math.min(4000, Math.max(1, sanitizeFinite(springPatch.stiffness, target.spring?.stiffness ?? 180)))) }
+          : {}),
+        ...(springPatch.damping !== undefined
+          ? { damping: roundRigNum(Math.min(300, Math.max(0, sanitizeFinite(springPatch.damping, target.spring?.damping ?? 22)))) }
+          : {}),
+        ...(springPatch.mass !== undefined
+          ? { mass: roundRigNum(Math.min(20, Math.max(0.1, sanitizeFinite(springPatch.mass, target.spring?.mass ?? 1)))) }
+          : {}),
+        ...(springPatch.maxOffset !== undefined
+          ? { maxOffset: roundRigNum(Math.min(2000, Math.max(0.1, sanitizeFinite(springPatch.maxOffset, target.spring?.maxOffset ?? 35)))) }
+          : {}),
+        ...(springPatch.rotation !== undefined ? { rotation: Boolean(springPatch.rotation) } : {}),
+        ...(springPatch.translation !== undefined ? { translation: Boolean(springPatch.translation) } : {}),
+      }
+    : target.spring;
 
   return {
     ...rig,
@@ -936,6 +960,7 @@ export function updateBoneProperties(
             restPose: nextRestPose,
             joint: nextJoint,
             capabilities: nextCapabilities,
+            ...(nextSpring ? { spring: nextSpring } : {}),
           }
         : bone,
     ),

@@ -220,6 +220,35 @@ export interface StateMachineFollowConstraint {
   weight?: number;
 }
 
+export type StateMachineInputAction =
+  | 'moveX'
+  | 'moveY'
+  | 'jump'
+  | 'attack'
+  | 'dash'
+  | 'run'
+  | 'crouch'
+  | 'interact'
+  | 'hurt'
+  | 'die';
+
+export interface StateMachineKeyboardBinding {
+  readonly key: string;
+  /** Signed axis direction for moveX/moveY. Ignored for digital actions. */
+  readonly value?: number;
+}
+
+export type StateMachineGamepadBinding =
+  | { readonly kind: 'button'; readonly index: number; readonly threshold?: number }
+  | { readonly kind: 'axis'; readonly index: number; readonly scale?: number };
+
+export interface StateMachineInputMapping {
+  /** Radial deadzone in [0, 0.95]. */
+  readonly deadzone: number;
+  readonly keyboard: Partial<Record<StateMachineInputAction, readonly StateMachineKeyboardBinding[]>>;
+  readonly gamepad: Partial<Record<StateMachineInputAction, readonly StateMachineGamepadBinding[]>>;
+}
+
 export interface AnimationStateMachine {
   /** Permanent stable state machine ID. */
   id: string;
@@ -235,6 +264,8 @@ export interface AnimationStateMachine {
   exitBehavior?: StateExitBehavior;
   /** Optional independently composable Animation Layer settings. */
   layer?: StateMachineLayerConfig;
+  /** Optional persisted keyboard/gamepad bindings for the native Character Controller. */
+  inputMapping?: StateMachineInputMapping;
   /** Procedural constraints run after pose blending in deterministic IK → Follow → Aim order. */
   ikConstraints?: StateMachineIkConstraint[];
   aimConstraints?: StateMachineAimConstraint[];

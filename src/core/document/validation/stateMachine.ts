@@ -26,6 +26,47 @@ import { hasValidStateMachineLayerWeightParameter, isAnimationStateMachineLayer,
 import { isAnimationEasing } from './animation';
 import { isFiniteNumber, isRecord, isString } from './primitives';
 
+const STATE_MACHINE_INPUT_ACTIONS = new Set([
+  'moveX', 'moveY', 'jump', 'attack', 'dash', 'run', 'crouch', 'interact', 'hurt', 'die',
+]);
+
+function isStateMachineInputMapping(value: unknown): boolean {
+  if (!isRecord(value) || !isFiniteNumber(value.deadzone) || value.deadzone < 0 || value.deadzone > 0.95) {
+    return false;
+  }
+  if (!isRecord(value.keyboard) || !isRecord(value.gamepad)) return false;
+
+  for (const [action, bindings] of Object.entries(value.keyboard)) {
+    if (!STATE_MACHINE_INPUT_ACTIONS.has(action) || !Array.isArray(bindings) || bindings.length > 32) return false;
+    for (const binding of bindings) {
+      if (!isRecord(binding) || !isString(binding.key) || binding.key.trim().length === 0 || binding.key.length > 64) {
+        return false;
+      }
+      if (binding.value !== undefined &&
+        (!isFiniteNumber(binding.value) || binding.value < -1 || binding.value > 1)) return false;
+    }
+  }
+
+  for (const [action, bindings] of Object.entries(value.gamepad)) {
+    if (!STATE_MACHINE_INPUT_ACTIONS.has(action) || !Array.isArray(bindings) || bindings.length > 32) return false;
+    for (const binding of bindings) {
+      if (!isRecord(binding) || !Number.isInteger(binding.index) || binding.index < 0 || binding.index > 63) {
+        return false;
+      }
+      if (binding.kind === 'button') {
+        if (binding.threshold !== undefined &&
+          (!isFiniteNumber(binding.threshold) || binding.threshold < 0 || binding.threshold > 1)) return false;
+      } else if (binding.kind === 'axis') {
+        if (binding.scale !== undefined &&
+          (!isFiniteNumber(binding.scale) || binding.scale < -4 || binding.scale > 4)) return false;
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function isAnimationStateMachine(value: unknown): value is AnimationStateMachine {
   if (!isRecord(value)) return false;
   if (
@@ -47,6 +88,10 @@ export function isAnimationStateMachine(value: unknown): value is AnimationState
     value.exitBehavior !== undefined &&
     (!isString(value.exitBehavior) || !STATE_EXIT_BEHAVIORS.has(value.exitBehavior as StateExitBehavior))
   ) {
+    return false;
+  }
+
+  if (value.inputMapping !== undefined && !isStateMachineInputMapping(value.inputMapping)) {
     return false;
   }
 

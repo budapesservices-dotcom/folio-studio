@@ -18,7 +18,7 @@ import {
   type StateMachineRuntimeState,
   type StateMachineStepEvent,
 } from '../../engines/animation';
-import type { DocumentRigsEvaluationResult } from '../../engines/rig';
+import { createSecondaryMotionRuntime, type DocumentRigsEvaluationResult } from '../../engines/rig';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 import { createDefaultStateMachineForScope } from './stateMachineEditorModel';
 
@@ -94,6 +94,7 @@ export function useStateMachinePlayback({
   }, [scopeMachines, activeMachineId]);
 
   const clockRef = useRef<ReturnType<typeof createMotionRuntimeClock> | null>(null);
+  const secondaryMotionRuntimeRef = useRef(createSecondaryMotionRuntime());
   const runtimeStateRef = useRef<StateMachineRuntimeState | null>(null);
   runtimeStateRef.current = runtimeState;
 
@@ -123,6 +124,7 @@ export function useStateMachinePlayback({
     if (prevScopeKeyRef.current !== scopeKey) {
       prevScopeKeyRef.current = scopeKey;
       disposeClock();
+      secondaryMotionRuntimeRef.current.reset();
       setIsLivePlaying(false);
       setActiveMachineId(null);
       setRuntimeState(null);
@@ -180,6 +182,9 @@ export function useStateMachinePlayback({
         : createStateMachineRuntimeState(activeMachine);
     runtimeStateRef.current = baseState;
 
+    // Reset spring velocities for a clean deterministic playback session.
+    secondaryMotionRuntimeRef.current.reset();
+
     // Immediate t=0 evaluation so the Stage reflects the entry pose right away
     const initialEval = evaluateStateMachineOnDocument(
       latestDocRef.current,
@@ -188,7 +193,7 @@ export function useStateMachinePlayback({
       baseState,
       0,
       undefined,
-      { interactiveRigPoses: latestRigPosesRef.current },
+      { interactiveRigPoses: latestRigPosesRef.current, secondaryMotionRuntime: secondaryMotionRuntimeRef.current },
     );
     runtimeStateRef.current = initialEval.nextState;
     setRuntimeState(initialEval.nextState);
@@ -225,7 +230,7 @@ export function useStateMachinePlayback({
           current,
           deltaMs,
           stepInputs,
-          { interactiveRigPoses: latestRigPosesRef.current },
+          { interactiveRigPoses: latestRigPosesRef.current, secondaryMotionRuntime: secondaryMotionRuntimeRef.current },
         );
 
         runtimeStateRef.current = evaluated.nextState;
@@ -255,6 +260,7 @@ export function useStateMachinePlayback({
   const selectMachine = useCallback(
     (machineId: string) => {
       disposeClock();
+      secondaryMotionRuntimeRef.current.reset();
       setIsLivePlaying(false);
       setEvaluatedDocument(null);
       setEvaluatedRigs(null);
@@ -283,6 +289,7 @@ export function useStateMachinePlayback({
       return null;
     }
     setActiveMachineId(created.id);
+    secondaryMotionRuntimeRef.current.reset();
     const fresh = createStateMachineRuntimeState(created);
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
@@ -349,6 +356,7 @@ export function useStateMachinePlayback({
     if (!activeMachine) return;
     pendingParamUpdatesRef.current = {};
     pendingTriggersRef.current = [];
+    secondaryMotionRuntimeRef.current.reset();
     const fresh = resetStateMachineRuntime(activeMachine);
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
@@ -362,7 +370,7 @@ export function useStateMachinePlayback({
         fresh,
         0,
         undefined,
-        { interactiveRigPoses: latestRigPosesRef.current },
+        { interactiveRigPoses: latestRigPosesRef.current, secondaryMotionRuntime: secondaryMotionRuntimeRef.current },
       );
       runtimeStateRef.current = evalReset.nextState;
       setRuntimeState(evalReset.nextState);
@@ -406,7 +414,7 @@ export function useStateMachinePlayback({
           triggered,
           16,
           undefined,
-          { interactiveRigPoses: latestRigPosesRef.current },
+          { interactiveRigPoses: latestRigPosesRef.current, secondaryMotionRuntime: secondaryMotionRuntimeRef.current },
         );
         runtimeStateRef.current = evaluated.nextState;
         setRuntimeState(evaluated.nextState);

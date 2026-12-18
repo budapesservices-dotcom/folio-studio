@@ -79,6 +79,18 @@ function isRigBone(value: unknown): boolean {
     }
   }
   if (!isBoneBehaviorCapabilities(value.capabilities)) return false;
+  if (value.spring !== undefined) {
+    if (!isRecord(value.spring)) return false;
+    const spring = value.spring;
+    const allowedSpringKeys = new Set(['stiffness', 'damping', 'mass', 'rotation', 'translation', 'maxOffset']);
+    if (Object.keys(spring).some((key) => !allowedSpringKeys.has(key))) return false;
+    if (spring.stiffness !== undefined && (!isFiniteNumber(spring.stiffness) || spring.stiffness <= 0)) return false;
+    if (spring.damping !== undefined && (!isFiniteNumber(spring.damping) || spring.damping < 0)) return false;
+    if (spring.mass !== undefined && (!isFiniteNumber(spring.mass) || spring.mass <= 0)) return false;
+    if (spring.maxOffset !== undefined && (!isFiniteNumber(spring.maxOffset) || spring.maxOffset <= 0)) return false;
+    if (spring.rotation !== undefined && typeof spring.rotation !== 'boolean') return false;
+    if (spring.translation !== undefined && typeof spring.translation !== 'boolean') return false;
+  }
   return true;
 }
 
