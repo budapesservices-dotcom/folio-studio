@@ -35,9 +35,18 @@ async function startHtmlServer(content) {
 function createPointerTrackingFixtureHtml() {
   const base = createInitialProject('Pointer Tracking Browser E2E');
   const page = getActivePage(base);
+  const grandparent = {
+    ...createFrameNode(35, 30, 700, 560, { name: 'Character Stage' }),
+    id: 'pointer-grandparent',
+    rotation: -17,
+    scaleX: 0.96,
+    scaleY: 1.04,
+    clipContent: false,
+  };
   const parent = {
     ...createFrameNode(100, 80, 460, 360, { name: 'Character Container' }),
     id: 'pointer-parent',
+    parentId: grandparent.id,
     rotation: 27,
     scaleX: 1.15,
     scaleY: 0.88,
@@ -59,8 +68,17 @@ function createPointerTrackingFixtureHtml() {
   const indicator = {
     ...createRectNode(1),
     id: 'pointer-indicator',
-    name: 'Pointer Output',
+    name: 'Debounced Pointer Output',
     x: 720,
+    y: 150,
+    width: 100,
+    height: 100,
+  };
+  const throttleIndicator = {
+    ...createRectNode(2),
+    id: 'pointer-throttle-indicator',
+    name: 'Throttled Pointer Output',
+    x: 900,
     y: 150,
     width: 100,
     height: 100,
@@ -69,6 +87,20 @@ function createPointerTrackingFixtureHtml() {
     id: 'pointer-global',
     type: 'event.on-pointer-move',
     data: { targetNodeId: tracker.id, debounceMs: 60 },
+  });
+  const throttledPointer = createLogicNode({
+    id: 'pointer-throttled',
+    type: 'event.on-pointer-move',
+    data: { targetNodeId: tracker.id, throttleMs: 100 },
+  });
+  const setThrottleOpacity = createLogicNode({
+    id: 'pointer-set-throttle-opacity',
+    type: 'action.set-layer',
+    data: {
+      targetNodeId: throttleIndicator.id,
+      property: 'opacity',
+      opacity: 0.1,
+    },
   });
   const setOpacity = createLogicNode({
     id: 'pointer-set-opacity',
@@ -86,7 +118,9 @@ function createPointerTrackingFixtureHtml() {
     targetId: page.id,
     nodes: [
       pointer,
+      throttledPointer,
       setOpacity,
+      setThrottleOpacity,
       createLogicNode({
         id: 'pointer-set-local-availability',
         type: 'action.set-layer',
@@ -109,6 +143,20 @@ function createPointerTrackingFixtureHtml() {
         targetPortId: 'value',
       }),
       createLogicConnection({
+        id: 'pointer-e2e-throttle-exec',
+        sourceNodeId: throttledPointer.id,
+        sourcePortId: 'exec',
+        targetNodeId: setThrottleOpacity.id,
+        targetPortId: 'exec',
+      }),
+      createLogicConnection({
+        id: 'pointer-e2e-throttle-value',
+        sourceNodeId: throttledPointer.id,
+        sourcePortId: 'localNormalizedX',
+        targetNodeId: setThrottleOpacity.id,
+        targetPortId: 'value',
+      }),
+      createLogicConnection({
         id: 'pointer-e2e-chain-exec',
         sourceNodeId: setOpacity.id,
         sourcePortId: 'next',
@@ -127,7 +175,7 @@ function createPointerTrackingFixtureHtml() {
   const project = {
     ...base,
     pages: base.pages.map((candidate) => candidate.id === page.id
-      ? { ...candidate, document: { ...candidate.document, nodes: [parent, tracker, indicator] } }
+      ? { ...candidate, document: { ...candidate.document, nodes: [grandparent, parent, tracker, indicator, throttleIndicator] } }
       : candidate),
     logicGraphs: [...(base.logicGraphs ?? []), graph],
   };
@@ -204,71 +252,56 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
             height: rect.height,
           };
         };
-        const first = localToViewport(0.25, 0.25);
-        const latest = localToViewport(0.75, 0.25);
-        window.dispatchEvent(new PointerEvent('pointermove', {
-          bubbles: true, clientX: first.x, clientY: first.y,
-          pointerType: 'mouse', isPrimary: true, buttons: 0,
-        }));
-        return {
-          first: { x: first.x, y: first.y },
-          latest: { x: latest.x, y: latest.y },
-          targetWidth: first.width,
-          targetHeight: first.height,
-          dispatchLatest() {
-            window.dispatchEvent(new PointerEvent('pointermove', {
-              bubbles: true, clientX: latest.x, clientY: latest.y,
-              pointerType: 'mouse', isPrimary: true, buttons: 0,
-            }));
-          },
+        window.__folioDispatchPointerAt = (fx, fy) => {
+          const point = localToViewport(fx, fy);
+          window.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true, clientX: point.x, clientY: point.y,
+            pointerType: 'mouse', isPrimary: true, buttons: 0,
+          }));
+          return point;
         };
+        const first = window.__folioDispatchPointerAt(0.25, 0.25);
+        const latest = localToViewport(0.75, 0.25);
+        return { targetWidth: first.width, targetHeight: first.height, latest: { x: latest.x, y: latest.y } };
       })()`);
 
       expect(dispatched.targetWidth).toBeGreaterThan(0);
       expect(dispatched.targetHeight).toBeGreaterThan(0);
       await delay(25);
-      await browser.evaluate(`(() => {
-        const tracker = Array.from(document.querySelectorAll('[data-folio-id]'))
-          .find((element) => element.getAttribute('data-folio-id') === 'pointer-tracker');
-        const indicator = Array.from(document.querySelectorAll('[data-folio-id]'))
-          .find((element) => element.getAttribute('data-folio-id') === 'pointer-indicator');
-        const matrixChain = [];
-        for (let current = tracker; current && current instanceof Element; current = current.parentElement) matrixChain.push(current);
-        let a = 1, b = 0, c = 0, d = 1;
-        for (const current of matrixChain) {
-          const transform = getComputedStyle(current).transform || 'none';
-          let ta = 1, tb = 0, tc = 0, td = 1;
-          if (transform !== 'none') {
-            const matrix = new DOMMatrix(transform);
-            if (!matrix.is2D) throw new Error('2D tracker unexpectedly became 3D before fallback test.');
-            ta = matrix.a; tb = matrix.b; tc = matrix.c; td = matrix.d;
-          }
-          const zoom = Number.parseFloat(getComputedStyle(current).zoom);
-          if (Number.isFinite(zoom) && zoom > 0 && zoom !== 1) {
-            ta *= zoom; tb *= zoom; tc *= zoom; td *= zoom;
-          }
-          const na = ta * a + tc * b, nb = tb * a + td * b;
-          const nc = ta * c + tc * d, nd = tb * c + td * d;
-          a = na; b = nb; c = nc; d = nd;
-        }
-        const width = tracker.offsetWidth, height = tracker.offsetHeight;
-        const rect = tracker.getBoundingClientRect();
-        const minX = Math.min(0, a * width, c * height, a * width + c * height);
-        const minY = Math.min(0, b * width, d * height, b * width + d * height);
-        const originX = rect.left - minX, originY = rect.top - minY;
-        const x = originX + a * width * 0.75 + c * height * 0.25;
-        const y = originY + b * width * 0.75 + d * height * 0.25;
-        window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, pointerType: 'mouse', isPrimary: true, buttons: 0 }));
-      })()`);
-      await delay(100);
+      await browser.evaluate('window.__folioDispatchPointerAt(0.75, 0.25)');
+      await delay(30);
 
-      const opacity = await browser.evaluate(`(() => {
-        const indicator = Array.from(document.querySelectorAll('[data-folio-id]'))
-          .find((element) => element.getAttribute('data-folio-id') === 'pointer-indicator');
-        return indicator ? Number(getComputedStyle(indicator).opacity) : NaN;
+      const beforeDebounce = await browser.evaluate(`(() => {
+        const byId = (id) => Array.from(document.querySelectorAll('[data-folio-id]'))
+          .find((element) => element.getAttribute('data-folio-id') === id);
+        return {
+          debouncedOpacity: Number(getComputedStyle(byId('pointer-indicator')).opacity),
+          throttledOpacity: Number(getComputedStyle(byId('pointer-throttle-indicator')).opacity),
+        };
       })()`);
+      expect(beforeDebounce.debouncedOpacity).toBeCloseTo(1, 2);
+      expect(beforeDebounce.throttledOpacity).toBeCloseTo(0.25, 2);
 
-      expect(opacity).toBeCloseTo(0.75, 2);
+      await delay(70);
+      const afterDebounce = await browser.evaluate(`(() => {
+        const byId = (id) => Array.from(document.querySelectorAll('[data-folio-id]'))
+          .find((element) => element.getAttribute('data-folio-id') === id);
+        return {
+          debouncedOpacity: Number(getComputedStyle(byId('pointer-indicator')).opacity),
+          throttledOpacity: Number(getComputedStyle(byId('pointer-throttle-indicator')).opacity),
+        };
+      })()`);
+      expect(afterDebounce.debouncedOpacity).toBeCloseTo(0.75, 2);
+      expect(afterDebounce.throttledOpacity).toBeCloseTo(0.25, 2);
+
+      await browser.evaluate('window.__folioDispatchPointerAt(0.55, 0.25)');
+      await delay(35);
+      const afterThrottleInterval = await browser.evaluate(`(() => {
+        const throttled = Array.from(document.querySelectorAll('[data-folio-id]'))
+          .find((element) => element.getAttribute('data-folio-id') === 'pointer-throttle-indicator');
+        return throttled ? Number(getComputedStyle(throttled).opacity) : NaN;
+      })()`);
+      expect(afterThrottleInterval).toBeCloseTo(0.55, 2);
 
       const available2d = await browser.evaluate(`(() => {
         const indicator = Array.from(document.querySelectorAll('[data-folio-id]')).find((element) => element.getAttribute('data-folio-id') === 'pointer-indicator');
@@ -295,6 +328,31 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
         return Boolean(indicator && indicator.disabled);
       })()`);
       expect(available3d).toBe(false);
+
+      await browser.evaluate(`(() => {
+        const grandparent = Array.from(document.querySelectorAll('[data-folio-id]'))
+          .find((element) => element.getAttribute('data-folio-id') === 'pointer-grandparent');
+        const tracker = Array.from(document.querySelectorAll('[data-folio-id]'))
+          .find((element) => element.getAttribute('data-folio-id') === 'pointer-tracker');
+        tracker.style.transform = 'none';
+        grandparent.style.perspective = '450px';
+        const rect = tracker.getBoundingClientRect();
+        window.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+          pointerType: 'mouse',
+          isPrimary: true,
+          buttons: 0,
+        }));
+      })()`);
+      await delay(100);
+      const availableWithAncestorPerspective = await browser.evaluate(`(() => {
+        const indicator = Array.from(document.querySelectorAll('[data-folio-id]'))
+          .find((element) => element.getAttribute('data-folio-id') === 'pointer-indicator');
+        return Boolean(indicator && indicator.disabled);
+      })()`);
+      expect(availableWithAncestorPerspective).toBe(false);
     },
     30_000,
   );

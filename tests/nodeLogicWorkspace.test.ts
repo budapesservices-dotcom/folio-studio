@@ -308,6 +308,43 @@ describe('Node Logic Workspace Helpers & Starter Experience', () => {
         )).toBe(true);
         expect(bundle.graph.nodes.some((node) => node.type === 'event.on-pointer-move')).toBe(true);
         expect(bundle.graph.nodes.filter((node) => node.type === 'event.on-key-press')).toHaveLength(9);
+        expect(bundle.graph.variables?.map((variable) => variable.name)).toEqual(['leftHeld', 'rightHeld']);
+
+        const runtime = createPrototypeRuntime(testProject, { pageId: page.id });
+        runtime.mount();
+        const dispatchKey = (key: string, phase: 'key-down' | 'key-up') =>
+          runtime.dispatchNodeEvent('character-controller-input', phase, { key });
+        const parameterValue = (snapshot: ReturnType<typeof runtime.getSnapshot>, name: string) => {
+          const id = bundle.stateMachine.parameters.find((parameter) => parameter.name === name)?.id;
+          return snapshot.stateMachineCommands?.filter((command) => command.parameterId === id).at(-1)?.value;
+        };
+
+        let movement = dispatchKey('a', 'key-down');
+        expect(movement.variables[bundle.graph.variables!.find((variable) => variable.name === 'leftHeld')!.id]).toBe(true);
+        expect(parameterValue(movement, 'facing')).toBe(-1);
+        expect(parameterValue(movement, 'moveSpeed')).toBe(1);
+
+        movement = dispatchKey('d', 'key-down');
+        expect(movement.variables[bundle.graph.variables!.find((variable) => variable.name === 'rightHeld')!.id]).toBe(true);
+        expect(parameterValue(movement, 'facing')).toBe(1);
+        expect(parameterValue(movement, 'moveSpeed')).toBe(1);
+
+        movement = dispatchKey('a', 'key-up');
+        expect(movement.variables[bundle.graph.variables!.find((variable) => variable.name === 'leftHeld')!.id]).toBe(false);
+        expect(movement.variables[bundle.graph.variables!.find((variable) => variable.name === 'rightHeld')!.id]).toBe(true);
+        expect(parameterValue(movement, 'facing')).toBe(1);
+        expect(parameterValue(movement, 'moveSpeed')).toBe(1);
+
+        movement = dispatchKey('d', 'key-up');
+        expect(movement.variables[bundle.graph.variables!.find((variable) => variable.name === 'rightHeld')!.id]).toBe(false);
+        expect(parameterValue(movement, 'moveSpeed')).toBe(0);
+
+        movement = dispatchKey('d', 'key-down');
+        movement = dispatchKey('a', 'key-down');
+        movement = dispatchKey('d', 'key-up');
+        expect(movement.variables[bundle.graph.variables!.find((variable) => variable.name === 'leftHeld')!.id]).toBe(true);
+        expect(parameterValue(movement, 'facing')).toBe(-1);
+        expect(parameterValue(movement, 'moveSpeed')).toBe(1);
         continue;
       }
       const graph = createLogicPresetGraph(preset.id, project, page);

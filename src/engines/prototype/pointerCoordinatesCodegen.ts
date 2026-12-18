@@ -24,6 +24,8 @@ export function emitPointerLocalCoordinatesHelperLines(indent = '', typed = fals
       ? '    for (var current: Element | null = el; current && current.nodeType === 1; current = current.parentElement) {'
       : '    for (var current = el; current && current.nodeType === 1; current = current.parentElement) {',
     '      var style = window.getComputedStyle(current);',
+    '      var perspective = style.perspective || "none";',
+    '      if (perspective !== "none" && perspective !== "0px") return fallback;',
     '      var transform = style.transform || "none";',
     '      var ta = 1, tb = 0, tc = 0, td = 1;',
     '      if (transform !== "none") {',
