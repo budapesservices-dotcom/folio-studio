@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCharacterRootMotionToRig, addCharacterRootMotionToRigPoses, createCharacterPhysicsRuntime } from '../src/engines/rig/characterPhysics';
+import { applyCharacterRootMotionToRig, addCharacterRootMotionToRigPoses, createCharacterPhysicsRuntime } from '../src/engines/rig/characterPhysics';
 import type { RigDefinition } from '../src/core/document/types';
 
 describe('Native character physics controller', () => {
