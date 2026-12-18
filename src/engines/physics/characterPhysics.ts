@@ -12,6 +12,7 @@ export interface CharacterPhysicsCollider {
   readonly width: number;
   readonly height: number;
   readonly enabled?: boolean;
+  readonly oneWay?: boolean;
 }
 export interface CharacterPhysicsConfig {
   readonly body: CharacterPhysicsBody;

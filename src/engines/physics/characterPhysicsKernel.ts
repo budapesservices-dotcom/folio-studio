@@ -79,6 +79,7 @@ export function createCharacterPhysicsKernel() {
     let resolvedX = position.x + dx;
     let hit = false;
     for (const collider of colliders) {
+      if (collider.oneWay === true) continue;
       if (!verticalOverlap(position.y, body.height, collider)) continue;
       if (dx > 0 && currentRight <= collider.x + EPSILON && nextRight > collider.x) {
         resolvedX = Math.min(resolvedX, collider.x - halfWidth);
@@ -98,6 +99,7 @@ export function createCharacterPhysicsKernel() {
       let resolvedY = position.y + dy;
       let grounded = false;
       for (const collider of colliders) {
+        if (collider.oneWay === true && position.y > collider.y + EPSILON) continue;
         if (!horizontalOverlap(position.x, body.width, collider)) continue;
         const crossesTop = position.y <= collider.y + EPSILON && resolvedY >= collider.y - EPSILON;
         if (crossesTop && collider.y < resolvedY + EPSILON) {
@@ -113,6 +115,7 @@ export function createCharacterPhysicsKernel() {
       let resolvedY = position.y + dy;
       let hitCeiling = false;
       for (const collider of colliders) {
+        if (collider.oneWay === true) continue;
         if (!horizontalOverlap(position.x, body.width, collider)) continue;
         const colliderBottom = collider.y + collider.height;
         const nextTop = resolvedY - body.height;

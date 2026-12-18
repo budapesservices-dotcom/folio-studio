@@ -1046,7 +1046,9 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    var height = rect.height / scaleY;'));
   lines.push(q('    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;'));
   lines.push(q('    var colliderId = element.getAttribute("data-folio-id") || "folio-solid-" + i;'));
-  lines.push(q('    colliders.push({ id: "node:" + colliderId, x: x, y: y, width: width, height: height, enabled: true });'));
+  lines.push(q('    var collider = { id: "node:" + colliderId, x: x, y: y, width: width, height: height, enabled: true };'));
+  lines.push(q('    if (element.getAttribute("data-folio-physics-one-way") === "true") collider.oneWay = true;'));
+  lines.push(q('    colliders.push(collider);'));
   lines.push(q('  }'));
   lines.push(q('  runtime.world = colliders;'));
   lines.push(q('  runtime.measuredAt = now;'));
