@@ -2273,7 +2273,7 @@ describe('Phase 2E.3: End-to-End State Machine Runtime, Codegen & Node Logic Bri
     const springTransform = element!.style.transform;
     expect(springTransform).not.toBe(restTransform);
     expect(springTransform).toContain('rotate(');
-    const rotation = /rotate\\((-?[\\d.]+)deg\\)/.exec(springTransform);
+    const rotation = /rotate\((-?[\d.]+)deg\)/.exec(springTransform);
     expect(rotation).not.toBeNull();
     expect(Number(rotation?.[1])).toBeGreaterThan(0);
     expect(Number(rotation?.[1])).toBeLessThan(50);
