@@ -160,6 +160,23 @@ export function createCharacterPhysicsKernel() {
     let hit = false;
     for (const collider of colliders) {
       if (collider.oneWay === true) continue;
+      if (isTerrainSurfaceCollider(collider) && !isSlopeCollider(collider)) {
+        if (!verticalOverlap(position.y, body.height, collider)) continue;
+        const leftSurfaceY = getColliderSurfaceY(collider, collider.x);
+        const rightSurfaceY = getColliderSurfaceY(collider, collider.x + collider.width);
+        if (dx > 0 && currentRight <= collider.x + EPSILON && nextRight > collider.x &&
+          position.y > leftSurfaceY + EPSILON) {
+          resolvedX = Math.min(resolvedX, collider.x - halfWidth);
+          hit = true;
+          addContact(contacts, collider.id, 'wall', { x: -1, y: 0 });
+        } else if (dx < 0 && currentLeft >= collider.x + collider.width - EPSILON &&
+          nextLeft < collider.x + collider.width && position.y > rightSurfaceY + EPSILON) {
+          resolvedX = Math.max(resolvedX, collider.x + collider.width + halfWidth);
+          hit = true;
+          addContact(contacts, collider.id, 'wall', { x: 1, y: 0 });
+        }
+        continue;
+      }
       if (isSlopeCollider(collider)) {
         if (!verticalOverlap(position.y, body.height, collider)) continue;
         if (collider.slopeDirection === 'rising-right' && dx < 0) {
@@ -219,8 +236,8 @@ export function createCharacterPhysicsKernel() {
       let groundSurfaceY = Infinity;
       for (const collider of colliders) {
         if (!horizontalOverlap(position.x, body.width, collider)) continue;
-        if (isSlopeCollider(collider) && (position.x < collider.x - EPSILON || position.x > collider.x + collider.width + EPSILON)) continue;
-        const surfaceY = isSlopeCollider(collider) ? getSlopeSurfaceY(collider, position.x) : collider.y;
+        if (isTerrainSurfaceCollider(collider) && (position.x < collider.x - EPSILON || position.x > collider.x + collider.width + EPSILON)) continue;
+        const surfaceY = getColliderSurfaceY(collider, position.x);
         if (collider.oneWay === true && position.y > surfaceY + EPSILON) continue;
         const crossesTop = position.y <= surfaceY + EPSILON && resolvedY >= surfaceY - EPSILON;
         if (crossesTop && surfaceY < groundSurfaceY) {
@@ -228,7 +245,7 @@ export function createCharacterPhysicsKernel() {
           resolvedY = surfaceY;
           grounded = true;
           groundColliderId = collider.id;
-          groundNormal = isSlopeCollider(collider) ? getSlopeNormal(collider) : { x: 0, y: -1 };
+          groundNormal = getColliderSurfaceNormal(collider, position.x);
         }
       }
       if (grounded && groundColliderId) addContact(contacts, groundColliderId, 'ground', groundNormal);
@@ -269,17 +286,15 @@ export function createCharacterPhysicsKernel() {
     }
     return bestSupport;
   }
-  function findSlopeGroundSupport(position, body, colliders, maxStepDistance) {
+  function findTerrainGroundSupport(position, body, colliders, maxStepDistance) {
     let bestSupport;
     let bestDistance = Infinity;
     for (const collider of colliders) {
-      if (!isSlopeCollider(collider)) continue;
+      if (!isTerrainSurfaceCollider(collider)) continue;
       const support = buildGroundSupport(collider, position, body);
       if (!support) continue;
       const distance = Math.abs(support.surfaceY - position.y);
-      const slopeRatio = collider.height / collider.width;
-      const allowedDistance = Math.max(maxStepDistance, 2);
-      if (slopeRatio > 2.5 || distance > allowedDistance + EPSILON) continue;
+      if (distance > Math.max(maxStepDistance, 2) + EPSILON) continue;
       if (distance < bestDistance) {
         bestSupport = support;
         bestDistance = distance;
@@ -380,8 +395,8 @@ export function createCharacterPhysicsKernel() {
         x: position.x + finite(groundedSupport.velocityX, 0) * acceptedSeconds,
         y: position.y + finite(groundedSupport.velocityY, 0) * acceptedSeconds,
       };
-      if (isSlopeCollider(groundedSupport)) {
-        const movedSurfaceY = getSlopeSurfaceY(groundedSupport, position.x);
+      if (isTerrainSurfaceCollider(groundedSupport)) {
+        const movedSurfaceY = getColliderSurfaceY(groundedSupport, position.x);
         if (Math.abs(movedSurfaceY - position.y) <= 12) position = { ...position, y: movedSurfaceY };
         else {
           grounded = false;
@@ -458,18 +473,18 @@ export function createCharacterPhysicsKernel() {
       position = horizontal.position;
       if (horizontal.hit) velocity = { ...velocity, x: 0 };
 
-      const followedSlope = wasGrounded && !jumpedThisStep
-        ? findSlopeGroundSupport(position, config.body, collidersForStep, Math.abs(horizontalDelta) * 2.5 + 3)
+      const followedTerrain = wasGrounded && !jumpedThisStep
+        ? findTerrainGroundSupport(position, config.body, collidersForStep, Math.abs(horizontalDelta) * 2.5 + 3)
         : undefined;
-      if (followedSlope) {
-        position = { ...position, y: followedSlope.surfaceY };
+      if (followedTerrain) {
+        position = { ...position, y: followedTerrain.surfaceY };
         grounded = true;
-        groundedColliderId = followedSlope.id;
+        groundedColliderId = followedTerrain.id;
         velocity = { ...velocity, y: 0 };
-        addContact(contacts, followedSlope.id, 'ground', followedSlope.normal);
+        addContact(contacts, followedTerrain.id, 'ground', followedTerrain.normal);
       }
 
-      if (!followedSlope) {
+      if (!followedTerrain) {
         const vertical = resolveVertical(position, velocity.y * dt, config.body, collidersForStep, contacts);
         position = vertical.position;
         if (vertical.grounded) {
@@ -493,11 +508,11 @@ export function createCharacterPhysicsKernel() {
       if (!grounded && velocity.y >= 0) {
         const support = findGroundSupport(position, config.body, collidersForStep, config.groundProbeDistance);
         if (support) {
-          position = { ...position, y: support.y };
+          position = { ...position, y: support.surfaceY };
           grounded = true;
           groundedColliderId = support.id;
           velocity = { ...velocity, y: 0 };
-          addContact(contacts, support.id, 'ground', { x: 0, y: -1 });
+          addContact(contacts, support.id, 'ground', support.normal);
         }
       }
 
