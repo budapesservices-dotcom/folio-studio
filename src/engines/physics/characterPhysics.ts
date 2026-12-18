@@ -13,6 +13,8 @@ export interface CharacterPhysicsCollider {
   readonly height: number;
   readonly enabled?: boolean;
   readonly oneWay?: boolean;
+  /** Triangular top surface; rising-right climbs toward +X, rising-left toward -X. */
+  readonly slopeDirection?: 'rising-right' | 'rising-left';
   /** World-space platform surface velocity in document units per second. */
   readonly velocityX?: number;
   readonly velocityY?: number;
