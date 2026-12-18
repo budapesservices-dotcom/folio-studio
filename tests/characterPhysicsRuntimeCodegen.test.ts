@@ -303,6 +303,33 @@ describe('Character Physics runtime code generation', () => {
     expect(html).toContain('data-folio-component-instance-id="component-player-two"');
   });
 
+  it('emits one-way collider metadata for Live Preview, HTML5, and React exports', () => {
+    const { project, page } = createPhysicsProject();
+    const oneWayPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: page.document.nodes.map((node) =>
+          node.id === 'physics-platform' ? { ...node, physicsColliderOneWay: true } : node,
+        ),
+      },
+    };
+    const oneWayProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? oneWayPage : candidate),
+    };
+
+    const html = buildLivePreviewHtml(oneWayProject, { pageId: page.id });
+    const script = buildLivePreviewStateMachineScript(oneWayProject, oneWayPage);
+    const reactFiles = compileReactProjectFiles(oneWayProject, page.id);
+
+    expect(html).toContain('data-folio-physics-solid="true"');
+    expect(html).toContain('data-folio-physics-one-way="true"');
+    expect(script).toContain('data-folio-physics-one-way');
+    expect(script).toContain('collider.oneWay = true');
+    expect(reactFiles.some((file) => file.content.includes('data-folio-physics-one-way="true"'))).toBe(true);
+  });
+
   it('emits the same character physics driver and solid collider marker in React TSX export', () => {
     const { project, page } = createPhysicsProject();
     const files = compileReactProjectFiles(project, page.id);
