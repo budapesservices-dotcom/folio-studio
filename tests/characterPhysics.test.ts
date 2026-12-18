@@ -7,7 +7,9 @@ import {
 } from '../src/engines/physics';
 import type { CharacterPhysicsConfig, CharacterPhysicsCollider } from '../src/engines/physics';
 import { evaluateDocumentRigsFk } from '../src/engines/rig';
-import { createInitialProject } from '../src/core/document/factory';
+import { createInitialProject, createRectNode } from '../src/core/document/factory';
+import { isDesignNode } from '../src/core/document/validation/nodesAndDocument';
+import { isDesignNodeData } from '../src/core/commands/validation/nodeSchema';
 import type { RigDefinition } from '../src/core/document/types';
 
 const floor: CharacterPhysicsCollider = {
@@ -154,6 +156,57 @@ describe('Character Physics Engine', () => {
     expect(evaluated.resultsByRigId[rig.id].bonesById.root.headX).toBe(136);
     expect(evaluated.resultsByRigId[rig.id].bonesById.root.headY).toBe(68);
     expect(base.pages[0].document.rigs).toBeUndefined();
+  });
+
+
+  it('lets a character jump through a one-way platform from below and land on its top', () => {
+    const lowerFloor: CharacterPhysicsCollider = { id: 'lower-floor', x: -200, y: 300, width: 400, height: 40 };
+    const oneWay: CharacterPhysicsCollider = { id: 'one-way', x: -120, y: 200, width: 240, height: 12, oneWay: true };
+    const physicsConfig = config({ jumpSpeed: 700 });
+    let state = { ...createCharacterPhysicsState({ x: 0, y: 300 }), grounded: true };
+    let result = stepCharacterPhysics(state, { jumpPressed: true }, [lowerFloor, oneWay], physicsConfig, 16.67);
+    state = result.state;
+
+    for (let frame = 0; frame < 20; frame += 1) {
+      result = stepCharacterPhysics(state, {}, [lowerFloor, oneWay], physicsConfig, 16.67);
+      state = result.state;
+    }
+    expect(state.position.y).toBeLessThan(oneWay.y);
+
+    for (let frame = 0; frame < 100 && !state.grounded; frame += 1) {
+      result = stepCharacterPhysics(state, {}, [lowerFloor, oneWay], physicsConfig, 16.67);
+      state = result.state;
+    }
+    expect(state.grounded).toBe(true);
+    expect(state.position.y).toBe(oneWay.y);
+    expect(result.contacts.some((contact) => contact.colliderId === oneWay.id && contact.kind === 'ground')).toBe(true);
+  });
+
+  it('does not block horizontal movement or upward motion against one-way platform sides and undersides', () => {
+    const oneWay: CharacterPhysicsCollider = { id: 'one-way-wall', x: 20, y: 80, width: 30, height: 120, oneWay: true };
+    const fast = config({
+      body: { width: 20, height: 40 },
+      walkSpeed: 600,
+      groundAcceleration: 100_000,
+      airAcceleration: 100_000,
+    });
+    const initial = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
+    const result = stepCharacterPhysics(initial, { moveX: 1 }, [oneWay], fast, 50);
+    expect(result.state.position.x).toBeGreaterThan(0);
+    expect(result.contacts.some((contact) => contact.colliderId === oneWay.id && contact.kind === 'wall')).toBe(false);
+
+    const rising = { ...createCharacterPhysicsState({ x: 0, y: 210 }), velocity: { x: 0, y: -500 } };
+    const passedUpward = stepCharacterPhysics(rising, {}, [oneWay], fast, 16.67);
+    expect(passedUpward.state.position.y).toBeLessThan(rising.position.y);
+    expect(passedUpward.contacts.some((contact) => contact.colliderId === oneWay.id && contact.kind === 'ceiling')).toBe(false);
+  });
+
+  it('persists and validates the one-way collider mode only when a solid collider is enabled', () => {
+    const node = { ...createRectNode(0), physicsCollider: true, physicsColliderOneWay: true };
+    expect(isDesignNode(node)).toBe(true);
+    expect(isDesignNodeData(node)).toBe(true);
+    expect(isDesignNode({ ...node, physicsCollider: false })).toBe(false);
+    expect(isDesignNodeData({ ...node, physicsColliderOneWay: 'true' })).toBe(false);
   });
 
   it('drops excessive frame time deterministically instead of running an unbounded catch-up loop', () => {

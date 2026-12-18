@@ -678,7 +678,10 @@ export function compilePageHtmlCss(
       attrs.push(`id="${escapeAttr(node.htmlId.trim())}"`);
     }
     attrs.push(`class="${escapeAttr(`${className}${extraClass}`)}"`);
-    if (node.physicsCollider === true) attrs.push('data-folio-physics-solid="true"');
+    if (node.physicsCollider === true) {
+      attrs.push('data-folio-physics-solid="true"');
+      if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
+    }
     const needsFolioIdAnchor =
       !requiredAnchorIds
       || requiredAnchorIds.has(emittedId)

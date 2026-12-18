@@ -124,6 +124,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.pointerEvents && node.pointerEvents !== 'auto') count += 1;
   if (node.userSelect && node.userSelect !== 'auto') count += 1;
   if (node.physicsCollider === true) count += 1;
+  if (node.physicsColliderOneWay === true) count += 1;
   if (node.type === 'component-instance' && node.characterPhysicsKeyBindings && Object.keys(node.characterPhysicsKeyBindings).length > 0) count += 1;
   if (node.layoutChild?.position && node.layoutChild.position !== 'relative') count += 1;
   if (node.layoutChild?.zIndex && node.layoutChild.zIndex !== 0) count += 1;
@@ -782,13 +783,32 @@ export function InspectorAdvancedSection({
             class={`framer-seg-btn${selectedNode.physicsCollider ? ' is-active' : ''}`}
             aria-pressed={selectedNode.physicsCollider === true}
             onClick={() => {
-              onUpdateSelected({ physicsCollider: selectedNode.physicsCollider ? undefined : true });
+              onUpdateSelected({
+                physicsCollider: selectedNode.physicsCollider ? undefined : true,
+                physicsColliderOneWay: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderOneWay,
+              });
               onCommitEdit();
             }}
           >
             {selectedNode.physicsCollider ? 'Disable Solid Collider' : 'Enable Solid Collider'}
           </button>
           <span class="folio-field-hint">Uses this object’s visible bounds as a static solid surface in Character Controller previews and exports.</span>
+          {selectedNode.physicsCollider === true && (
+            <>
+              <button
+                type="button"
+                class={`framer-seg-btn${selectedNode.physicsColliderOneWay ? ' is-active' : ''}`}
+                aria-pressed={selectedNode.physicsColliderOneWay === true}
+                onClick={() => {
+                  onUpdateSelected({ physicsColliderOneWay: selectedNode.physicsColliderOneWay ? undefined : true });
+                  onCommitEdit();
+                }}
+              >
+                {selectedNode.physicsColliderOneWay ? 'Use Full Solid Collision' : 'Make One-way Platform'}
+              </button>
+              <span class="folio-field-hint">One-way platforms catch characters landing from above, but allow jumping through from below and passing through the sides.</span>
+            </>
+          )}
         </div>
       )}
 
