@@ -340,7 +340,7 @@ export function stepCharacterPhysics(
     }
 
     grounded = false;
-    const vertical = moveVertical(x, y, config.bodyWidth, bodyHeight, velocityY * dt, colliders);
+    const vertical = moveVertical(x, y, config.bodyWidth, bodyHeight, velocityY * dt, colliders, Boolean(input.dropThrough));
     y = vertical.position;
     if (vertical.blocked) {
       velocityY = 0;
@@ -367,7 +367,7 @@ export function stepCharacterPhysics(
     x = horizontal.position;
     hitWall = hitWall || horizontal.blocked;
 
-    const vertical = moveVertical(x, y, config.bodyWidth, bodyHeight, requestedRootY, colliders);
+    const vertical = moveVertical(x, y, config.bodyWidth, bodyHeight, requestedRootY, colliders, Boolean(input.dropThrough));
     appliedRootMotionY = vertical.position - y;
     blockedRootMotionY = requestedRootY - appliedRootMotionY;
     y = vertical.position;
