@@ -692,6 +692,7 @@ export function buildComponentFiles(
   const rootAttrs: string[] = [
     `className={[${escapeTsString(rootClass)}, className].filter(Boolean).join(' ')}`,
     ...(supportsScopedLogic ? ['data-folio-id={omitRootDataAttrs ? undefined : instanceId}'] : []),
+    ...(supportsScopedLogic ? ['data-folio-component-instance-id={omitRootDataAttrs ? undefined : instanceId}'] : []),
     `data-folio-component={omitRootDataAttrs ? undefined : ${escapeTsString(component.id)}}`,
   ];
   for (const axisMeta of variantAxes) {
@@ -927,6 +928,9 @@ export function buildComponentFiles(
               ? [supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`]
               : []),
             `data-folio-component=${escapeTsString(node.componentId)}`,
+            supportsScopedLogic
+              ? `data-folio-component-instance-id={${scopedIdExpr}}`
+              : `data-folio-component-instance-id={${nodeIdLit}}`,
           ];
           if (supportsScopedLogic) {
             if (isKeyboardClickable) {

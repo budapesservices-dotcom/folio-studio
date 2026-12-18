@@ -16,6 +16,7 @@ import {
   type StateExitBehavior,
   type StateMachineParameter,
   type StateMachineCharacterPhysicsConfig,
+  type StateMachineCharacterPhysicsKeyBindings,
   type StatePlaybackMode,
   type StateBlendMode,
   type AnimationBlend2DEntry,
@@ -269,6 +270,7 @@ export interface CompiledStateMachinePayload {
   readonly scopeKind: 'page' | 'component-instance';
   readonly instanceId: string | null;
   readonly instanceName: string | null;
+  readonly instanceDocumentSize?: { readonly width: number; readonly height: number };
   readonly layer?: {
     readonly weight: number;
     readonly weightParameterId?: string;
@@ -395,13 +397,15 @@ function compileSingleMachinePayload(args: {
   scopeKind: 'page' | 'component-instance';
   instanceId: string | null;
   instanceName: string | null;
+  instanceDocumentSize?: { width: number; height: number };
+  characterPhysicsKeyBindingsOverride?: Partial<StateMachineCharacterPhysicsKeyBindings>;
   clips: readonly AnimationClip[];
   scrollEventIdForClip?: (clip: AnimationClip) => string;
   rigs?: readonly RigDefinition[];
   nodesById: ReadonlyMap<string, DesignNode>;
   rewriteNodeId?: (nodeId: string) => string;
 }): CompiledStateMachinePayload | null {
-  const { machine, scopeKey, scopeKind, instanceId, instanceName, clips, scrollEventIdForClip, rigs, nodesById, rewriteNodeId } = args;
+  const { machine, scopeKey, scopeKind, instanceId, instanceName, instanceDocumentSize, characterPhysicsKeyBindingsOverride, clips, scrollEventIdForClip, rigs, nodesById, rewriteNodeId } = args;
   if (machine.enabled === false || machine.states.length === 0) return null;
 
   const validDefaultStateId = machine.states.some((s) => s.id === machine.defaultStateId)
@@ -413,9 +417,7 @@ function compileSingleMachinePayload(args: {
   const baseNodes: Record<string, CompiledStateMachineBaseNode> = {};
   const trackDiagnostics: CompiledStateMachineTrackDiagnostic[] = [];
 
-  const physicsRigId = scopeKind === 'page' && machine.characterPhysics?.enabled !== false
-    ? machine.characterPhysics?.rigId
-    : undefined;
+  const physicsRigId = machine.characterPhysics?.enabled !== false ? machine.characterPhysics?.rigId : undefined;
   const rigsForMachine = physicsRigId
     ? (rigs ?? []).filter((rig) => rig.id === physicsRigId)
     : rigs;
@@ -745,14 +747,17 @@ function compileSingleMachinePayload(args: {
     layerGroupKey: scopeKind === 'page' ? `page:${machine.pageId}` : `instance:${instanceId ?? ''}`,
     defaultStateId: validDefaultStateId,
     exitBehavior: machine.exitBehavior ?? 'hold-last-pose',
-    ...(scopeKind === 'page' && machine.characterPhysics
+    ...(instanceDocumentSize ? { instanceDocumentSize: { ...instanceDocumentSize } } : {}),
+    ...(machine.characterPhysics
       ? {
           characterPhysics: {
             ...machine.characterPhysics,
             body: { ...machine.characterPhysics.body },
-            ...(machine.characterPhysics.keyBindings
-              ? { keyBindings: { ...machine.characterPhysics.keyBindings } }
-              : {}),
+            keyBindings: {
+              ...DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
+              ...(machine.characterPhysics.keyBindings ?? {}),
+              ...(characterPhysicsKeyBindingsOverride ?? {}),
+            },
           },
         }
       : {}),
@@ -892,6 +897,8 @@ export function compilePageStateMachinesPayload(
           rigs: master.document.rigs,
           nodesById: childNodesById,
           rewriteNodeId: (childId) => `${scopedInstanceId}__${childId}`,
+          instanceDocumentSize: { width: master.document.width, height: master.document.height },
+          characterPhysicsKeyBindingsOverride: node.characterPhysicsKeyBindings,
         });
         if (compiled) payloads.push(compiled);
       }
