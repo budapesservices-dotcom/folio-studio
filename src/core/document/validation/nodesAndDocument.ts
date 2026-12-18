@@ -143,6 +143,17 @@ export function isComponentSlotsList(
   return true;
 }
 
+function isValidPhysicsColliderTerrain(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length < 2 || value.length > 16) return false;
+  let previousX = -1;
+  for (const point of value) {
+    if (!isRecord(point) || !isFiniteNumber(point.x) || !isFiniteNumber(point.y)) return false;
+    if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1 || point.x <= previousX) return false;
+    previousX = point.x;
+  }
+  return value[0].x === 0 && value[value.length - 1].x === 1;
+}
+
 function isCommonNode(value: Record<string, unknown>): boolean {
   return (
     isString(value.id) && value.id.length > 0 &&
@@ -156,7 +167,7 @@ function isCommonNode(value: Record<string, unknown>): boolean {
     typeof value.visible === 'boolean' &&
     typeof value.locked === 'boolean' &&
     (value.layerColor === undefined || isString(value.layerColor)) &&
-    (value.onCanvas === undefined || typeof value.onCanvas === 'boolean') && (value.physicsCollider === undefined || typeof value.physicsCollider === 'boolean') && (value.physicsColliderOneWay === undefined || typeof value.physicsColliderOneWay === 'boolean') && (value.physicsColliderMoving === undefined || typeof value.physicsColliderMoving === 'boolean') && (value.physicsColliderSlope === undefined || value.physicsColliderSlope === 'rising-right' || value.physicsColliderSlope === 'rising-left') && (value.physicsColliderOneWay !== true || value.physicsCollider === true) && (value.physicsColliderMoving !== true || value.physicsCollider === true) && (value.physicsColliderSlope === undefined || value.physicsCollider === true) &&
+    (value.onCanvas === undefined || typeof value.onCanvas === 'boolean') && (value.physicsCollider === undefined || typeof value.physicsCollider === 'boolean') && (value.physicsColliderOneWay === undefined || typeof value.physicsColliderOneWay === 'boolean') && (value.physicsColliderMoving === undefined || typeof value.physicsColliderMoving === 'boolean') && (value.physicsColliderSlope === undefined || value.physicsColliderSlope === 'rising-right' || value.physicsColliderSlope === 'rising-left') && (value.physicsColliderOneWay !== true || value.physicsCollider === true) && (value.physicsColliderMoving !== true || value.physicsCollider === true) && (value.physicsColliderSlope === undefined || value.physicsCollider === true) && (value.physicsColliderTerrain === undefined || isValidPhysicsColliderTerrain(value.physicsColliderTerrain)) && (value.physicsColliderTerrain === undefined || (value.physicsCollider === true && value.physicsColliderSlope === undefined)) &&
     (value.parentId === undefined || value.parentId === null || (isString(value.parentId) && value.parentId.length > 0)) &&
     (value.clipMaskBaseId === undefined || (isString(value.clipMaskBaseId) && value.clipMaskBaseId.length > 0)) &&
     (value.clipMaskMode === undefined || CLIP_MASK_MODE_VALUES.has(String(value.clipMaskMode))) &&
