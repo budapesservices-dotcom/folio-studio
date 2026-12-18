@@ -27,6 +27,12 @@ export interface CharacterPhysicsConfig {
   readonly airAcceleration: number;
   readonly groundDeceleration: number;
   readonly jumpSpeed: number;
+  /** Maximum initial ascent window in which holding Jump reduces gravity. */
+  readonly jumpHoldDurationMs: number;
+  /** Gravity multiplier while Jump remains held during initial ascent (0..1). */
+  readonly jumpHoldGravityMultiplier: number;
+  /** Upward velocity multiplier applied when Jump is released early (0..1). */
+  readonly jumpReleaseVelocityMultiplier: number;
   readonly coyoteTimeMs: number;
   readonly jumpBufferMs: number;
   readonly fixedStepMs: number;
@@ -39,6 +45,10 @@ export interface CharacterPhysicsInput {
   readonly run?: boolean;
   readonly crouch?: boolean;
   readonly jumpPressed?: boolean;
+  /** True while the configured Jump key is held. */
+  readonly jumpHeld?: boolean;
+  /** One-frame edge emitted when the configured Jump key is released. */
+  readonly jumpReleased?: boolean;
   /** Drops through the one-way surface currently supporting the character. */
   readonly dropThroughPressed?: boolean;
   readonly attackPressed?: boolean;
@@ -53,6 +63,8 @@ export interface CharacterPhysicsState {
   readonly grounded: boolean;
   /** Stable ID of the surface carrying the grounded character, when available. */
   readonly groundedColliderId: string | null;
+  /** Remaining time in the variable-jump low-gravity window. */
+  readonly jumpHoldRemainingMs: number;
   readonly dropThroughRemainingMs: number;
   readonly dropThroughColliderId: string | null;
   readonly facing: -1 | 1;
@@ -104,6 +116,9 @@ export const DEFAULT_CHARACTER_PHYSICS_CONFIG: CharacterPhysicsConfig = Object.f
   airAcceleration: 900,
   groundDeceleration: 2200,
   jumpSpeed: 620,
+  jumpHoldDurationMs: 180,
+  jumpHoldGravityMultiplier: 0.35,
+  jumpReleaseVelocityMultiplier: 0.45,
   coyoteTimeMs: 90,
   jumpBufferMs: 120,
   fixedStepMs: 1000 / 120,
