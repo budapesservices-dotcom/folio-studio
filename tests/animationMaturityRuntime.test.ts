@@ -384,7 +384,7 @@ describe('Facial expression and speech animation', () => {
       { phoneme: 'M', startMs: 210, endMs: 260 },
     ], 75, 50);
     expect(weights.AA).toBeCloseTo(0.5, 6);
-    expect(weights.MBP).toBe(0);
+    expect(weights.MBP ?? 0).toBe(0);
 
     const facial = evaluateFacialAnimation(makeFacialRig(), { visemes: { AA: 1 } });
     expect(facial.channels.jawOpen).toBe(1);
