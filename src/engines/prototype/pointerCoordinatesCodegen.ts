@@ -2,20 +2,27 @@
  * Emits the browser-side affine pointer mapper shared by Live Preview and React export.
  * It maps viewport CSS pixels into the selected element's local border-box coordinates.
  */
-export function emitPointerLocalCoordinatesHelperLines(indent = ''): string[] {
+export function emitPointerLocalCoordinatesHelperLines(indent = '', typed = false): string[] {
   return [
-    'function mapPointerToLocalCoordinates(el, clientX, clientY) {',
+    typed
+      ? 'function mapPointerToLocalCoordinates(el: Element | null, clientX: number, clientY: number) {'
+      : 'function mapPointerToLocalCoordinates(el, clientX, clientY) {',
     '  var fallback = { localX: 0, localY: 0, localNormalizedX: 0, localNormalizedY: 0, localCenteredX: -1, localCenteredY: -1, localAngleDeg: 0, localWidth: 0, localHeight: 0, localTargetAvailable: false };',
     '  if (!el || !Number.isFinite(clientX) || !Number.isFinite(clientY) || typeof el.getBoundingClientRect !== "function") return fallback;',
     '  try {',
+    typed
+      ? '    var box = el as Element & { offsetWidth?: number; clientWidth?: number; offsetHeight?: number; clientHeight?: number };'
+      : '    var box = el;',
     '    var rect = el.getBoundingClientRect();',
-    '    var width = Number(el.offsetWidth) || Number(el.clientWidth) || 0;',
-    '    var height = Number(el.offsetHeight) || Number(el.clientHeight) || 0;',
+    '    var width = Number(box.offsetWidth) || Number(box.clientWidth) || 0;',
+    '    var height = Number(box.offsetHeight) || Number(box.clientHeight) || 0;',
     '    if (!(width > 0)) width = Number(rect.width) || 0;',
     '    if (!(height > 0)) height = Number(rect.height) || 0;',
     '    if (!(width > 0) || !(height > 0)) return fallback;',
     '    var a = 1, b = 0, c = 0, d = 1;',
-    '    for (var current = el; current && current.nodeType === 1; current = current.parentElement) {',
+    typed
+      ? '    for (var current: Element | null = el; current && current.nodeType === 1; current = current.parentElement) {'
+      : '    for (var current = el; current && current.nodeType === 1; current = current.parentElement) {',
     '      var style = window.getComputedStyle(current);',
     '      var transform = style.transform || "none";',
     '      var ta = 1, tb = 0, tc = 0, td = 1;',

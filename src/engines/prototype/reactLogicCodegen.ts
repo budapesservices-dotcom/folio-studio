@@ -375,7 +375,7 @@ export function buildReactPageLogicPlan(
           '  };',
         ]
       : []),
-    ...(targets.hasPointerMove ? emitPointerLocalCoordinatesHelperLines('  ') : []),
+    ...(targets.hasPointerMove ? emitPointerLocalCoordinatesHelperLines('  ', true) : []),
     ...(flags.usesSetLayerTimingFns
       ? emitLogicLayerTimingFnsLines(setLayerTimingFnByNodeId, '  ')
       : []),
