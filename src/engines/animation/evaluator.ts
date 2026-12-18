@@ -87,7 +87,6 @@ export {
   evaluateDocumentClipsAtTime,
   evaluateDocumentWithRigsAtTime,
   type EvaluateClipsOptions,
-  type EvaluateComponentInstanceWithRigsOptions,
   type EvaluateComponentMotionOptions,
   type EvaluateDocumentWithRigsOptions,
   type UnifiedMotionRigEvaluationResult,
