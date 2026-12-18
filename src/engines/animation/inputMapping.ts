@@ -168,6 +168,7 @@ export function mapCharacterInputToStateMachine(
   machine: AnimationStateMachine,
   snapshot: CharacterInputSnapshot,
   parameterMap: CharacterInputParameterMap,
+  previousSnapshot?: Partial<CharacterInputSnapshot>,
 ): MappedStateMachineInput {
   const parameters: Record<string, boolean | number> = {};
   const triggers: string[] = [];
@@ -179,7 +180,10 @@ export function mapCharacterInputToStateMachine(
     if (!parameter) continue;
     const value = snapshot[action];
     if (parameter.type === 'trigger') {
-      if (value === true || (typeof value === 'number' && value >= 0.5)) triggers.push(parameter.id);
+      const isPressed = value === true || (typeof value === 'number' && value >= 0.5);
+      const wasPressed = previousSnapshot?.[action] === true ||
+        (typeof previousSnapshot?.[action] === 'number' && (previousSnapshot[action] as number) >= 0.5);
+      if (isPressed && !wasPressed) triggers.push(parameter.id);
     } else if (parameter.type === 'boolean') {
       parameters[parameter.id] = typeof value === 'boolean' ? value : value >= 0.5;
     } else if (parameter.type === 'number') {
