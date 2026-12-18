@@ -66,7 +66,7 @@ export interface EvaluatedBoneState {
   readonly effectiveScaleX: number;
   readonly effectiveScaleY: number;
   readonly clampedLocalPose: ClampedBoneLocalPose;
-  /** Only Phase 2A active capabilities (`anchor`, `rigid`, `stretch`, `squashStretch`). */
+  /** Resolved rig capabilities; elastic spring is solved in the preceding secondary-motion stage. */
   readonly activeCapabilities: BoneBehaviorCapabilities;
 }
 
