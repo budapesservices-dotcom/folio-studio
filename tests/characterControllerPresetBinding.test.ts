@@ -257,6 +257,57 @@ describe('Character Controller preset clip integration', () => {
     expect(moved.stateMachineCommands?.some((command) => aimParameterIds.has(command.parameterId ?? ''))).toBe(false);
   });
 
+  it('layers low-weight Spine and Neck response under stronger Head and Eye tracking', () => {
+    const base = createInitialProject('Layered Character Aim');
+    const page = base.pages[0];
+    const layeredRig: RigDefinition = {
+      id: 'rig-layered-hero',
+      name: 'Layered Hero',
+      schemaVersion: 1,
+      rootBoneId: 'root',
+      rootAnchor: { x: 240, y: 260 },
+      bones: [
+        makeBone('root', 'Root', null, 'fixed', 0, 0),
+        makeBone('spine', 'Spine', 'root', 'hinge', 0, -42),
+        makeBone('neck', 'Neck', 'spine', 'hinge', 0, -38),
+        makeBone('head', 'Head', 'neck', 'hinge', 0, -22),
+        makeBone('eye-left', 'Left Eye', 'head', 'hinge', -9, -8),
+        makeBone('eye-right', 'Right Eye', 'head', 'hinge', 9, -8),
+      ],
+      bindings: [],
+    };
+    const pageWithRig = {
+      ...page,
+      document: { ...page.document, rigs: [layeredRig] },
+    };
+    const project = {
+      ...base,
+      pages: base.pages.map((entry) => entry.id === page.id ? pageWithRig : entry),
+    };
+
+    const bundle = createCharacterControllerPresetBundle(project, pageWithRig);
+    expect(bundle.aimBindingReport.status).toBe('bound');
+    expect(bundle.aimBindingReport.bindings.map(({ role, weight }) => ({ role, weight }))).toEqual([
+      { role: 'spine', weight: 0.08 },
+      { role: 'neck', weight: 0.18 },
+      { role: 'head', weight: 0.35 },
+      { role: 'leftEye', weight: 0.9 },
+      { role: 'rightEye', weight: 0.9 },
+    ]);
+    expect(bundle.stateMachine.aimConstraints?.map((constraint) => constraint.name)).toEqual([
+      'Character Spine Aim',
+      'Character Neck Aim',
+      'Character Head Aim',
+      'Character Left Eye Aim',
+      'Character Right Eye Aim',
+    ]);
+    expect(validateProject({
+      ...project,
+      logicGraphs: [bundle.graph],
+      stateMachines: [bundle.stateMachine],
+    }).ok).toBe(true);
+  });
+
   it('does not guess which rig should receive Aim when equally compatible rigs exist', () => {
     const base = createInitialProject('Ambiguous Character Rigs');
     const page = base.pages[0];
