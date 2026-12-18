@@ -1069,7 +1069,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('      var terrainPoints = terrainAttribute.split(";").map(function (pair) {'));
   lines.push(q('        var coordinates = pair.split(",").map(Number);'));
   lines.push(q('        return coordinates.length === 2 ? { x: coordinates[0] / 100, y: coordinates[1] / 100 } : null;'));
-  lines.push(q('      }).filter(function (point) { return point && Number.isFinite(point.x) && Number.isFinite(point.y); }));'));
+  lines.push(q('      }).filter(function (point) { return point && Number.isFinite(point.x) && Number.isFinite(point.y); });'));
   lines.push(q('      if (terrainPoints.length >= 2 && terrainPoints.length <= 16 && terrainPoints[0].x === 0 && terrainPoints[terrainPoints.length - 1].x === 1) collider.terrainPoints = terrainPoints;'));
   lines.push(q('    }'));
   lines.push(q('    if (isMoving) {'));
