@@ -686,6 +686,7 @@ export function compilePageHtmlCss(
     const needsFolioIdAnchor =
       !requiredAnchorIds
       || requiredAnchorIds.has(emittedId)
+      || node.physicsCollider === true
       || (Boolean(idPrefix) && idPrefix.endsWith('__') && requiredAnchorIds.has(`${idPrefix.slice(0, -2)}::${node.id}`));
     if (needsFolioIdAnchor) {
       attrs.push(`data-folio-id="${escapeAttr(emittedId)}"`);
