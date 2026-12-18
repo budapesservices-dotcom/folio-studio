@@ -8,9 +8,8 @@ export type BoneJointType = 'fixed' | 'hinge' | 'slider' | 'free';
 /**
  * Composable Bone behavior capabilities (NOT mutually exclusive bone types).
  *
- * Phase 2A active capabilities: `anchor`, `rigid`, `stretch`, `squashStretch`.
- * Roadmap (stored safely in AST, NOT active in Phase 2A FK evaluator):
- * `elasticSpring`, `segmentedChain`.
+ * FK capabilities are evaluated statelessly. `elasticSpring` is evaluated by
+ * the separate stateful Secondary Motion stage; `segmentedChain` remains reserved.
  */
 export interface BoneSpringSettings {
   /** Spring stiffness in [0.1, 2000]. Higher values follow targets more tightly. */
