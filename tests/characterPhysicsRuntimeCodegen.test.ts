@@ -92,6 +92,7 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
     expect(script).toContain('document.addEventListener("keydown", onKeyDown, true)');
     expect(script).toContain('runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y');
+    expect(script).toContain('writeCharacterPhysicsParameter(instance, "isDashing", result.animation.isDashing)');
     expect(script).toContain('runtime.config.keyBindings');
     expect(script).toContain('runtime.input.held[action] = isDown');
     expect(script).not.toContain('characterPhysicsInput.held');
