@@ -26,6 +26,7 @@ import {
   evaluateRigFk,
   getPreparedRig,
   scopeBoneId,
+  sanitizeActiveBoneCapabilities,
   scopeNodeId,
   scopeRigId,
   validateRigHierarchy,
@@ -408,7 +409,38 @@ describe('FOLIO Phase 2A — Native Bone & Rig Engine Foundation', () => {
   describe('C. Composable bone capabilities (active Phase 2A vs roadmap-only)', () => {
     it('exports explicit active vs roadmap capability constants', () => {
       expect(PHASE2A_ACTIVE_BONE_CAPABILITIES).toEqual(['anchor', 'rigid', 'stretch', 'squashStretch']);
-      expect(PHASE2A_ROADMAP_BONE_CAPABILITIES).toEqual(['elasticSpring', 'segmentedChain']);
+      expect(PHASE2A_ROADMAP_BONE_CAPABILITIES).toEqual(['segmentedChain']);
+    });
+
+    it('preserves and bounds elastic spring settings through partial authoring updates', () => {
+      const existing = {
+        rigid: true,
+        elasticSpring: true,
+        elasticSpringSettings: {
+          mass: 2,
+          stiffness: 240,
+          damping: 18,
+          gravityY: 120,
+          rotation: true,
+          translation: false,
+        },
+      };
+      const updated = sanitizeActiveBoneCapabilities(
+        { elasticSpringSettings: { stiffness: 9000, gravityY: -3000 } },
+        existing,
+      );
+
+      expect(updated.elasticSpring).toBe(true);
+      expect(updated.elasticSpringSettings).toEqual({
+        mass: 2,
+        stiffness: 5000,
+        damping: 18,
+        gravityY: -2000,
+        rotation: true,
+        translation: false,
+      });
+      expect(updated.rigid).toBe(true);
+      expect(updated.segmentedChain).toBeUndefined();
     });
 
     it('rigid locks bone stretch to 1 even if stretch flag is also set', () => {
@@ -509,7 +541,7 @@ describe('FOLIO Phase 2A — Native Bone & Rig Engine Foundation', () => {
       expect(b2.tailY).toBeCloseTo(90, 4);
     });
 
-    it('reports inactive roadmap capabilities (elasticSpring, segmentedChain) via info diagnostics without breaking evaluation', () => {
+    it('keeps only segmentedChain roadmap-only while elasticSpring is available to the secondary runtime', () => {
       const rig = makeRig({
         id: 'rig-roadmap',
         name: 'Roadmap Capability Test',
@@ -526,10 +558,11 @@ describe('FOLIO Phase 2A — Native Bone & Rig Engine Foundation', () => {
       const res = evaluateRigFk(rig, {});
       expect(res.valid).toBe(true);
       const roadmapCodes = res.diagnostics.filter((d) => d.code === 'ROADMAP_CAPABILITY_INACTIVE');
-      expect(roadmapCodes.length).toBe(2);
+      expect(roadmapCodes.length).toBe(1);
       expect(roadmapCodes.every((d) => d.severity === 'info')).toBe(true);
       expect(res.bonesById.b1.activeCapabilities.elasticSpring).toBeUndefined();
       expect(res.bonesById.b1.activeCapabilities.segmentedChain).toBeUndefined();
+      expect(roadmapCodes[0].message).toContain('segmentedChain');
     });
   });
 

@@ -25,6 +25,7 @@ import type {
   AnimationEasing,
   BoneAnimationTrack,
   BonePose,
+  BoneElasticSpringSettings,
   ComponentDefinition,
   DesignNode,
   FolioPage,
@@ -32,6 +33,7 @@ import type {
   RigDefinition,
 } from '../../core/document/types';
 import { sanitizeJsText } from '../codegen/sanitize';
+import { emitSecondaryMotionCodegenLines } from './secondaryMotionCodegen';
 import { applyAutoLayoutToNodes } from '../layout/autoLayout';
 import {
   emitCssTransformToInverseSvgHelperLines,
@@ -90,6 +92,7 @@ export interface CompiledBoneRigBone {
   readonly minStretch: number;
   readonly maxStretch: number;
   readonly capabilityFlags: number;
+  readonly elasticSpringSettings?: BoneElasticSpringSettings;
 }
 
 export interface CompiledBoneRigBinding {
@@ -289,6 +292,7 @@ export function compileDocumentBoneRigs(
     const pathSkinBindings = compilePathSkinBindingsForRig(rig, nodesById, rewriteNodeId);
     if (bindings.length === 0 && pathSkinBindings.length === 0) continue;
 
+    const sourceBoneById = new Map(rig.bones.map((bone) => [bone.id, bone]));
     const bones: CompiledBoneRigBone[] = [];
     for (let i = 0; i < prepared.evalCount; i += 1) {
       bones.push({
@@ -315,6 +319,21 @@ export function compileDocumentBoneRigs(
         minStretch: roundCompileNum(prepared.minStretch[i], 4),
         maxStretch: roundCompileNum(prepared.maxStretch[i], 4),
         capabilityFlags: prepared.capabilityFlags[i],
+        ...(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpring
+          ? {
+              elasticSpringSettings: {
+                mass: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.mass ?? 1, 4),
+                stiffness: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.stiffness ?? 170, 4),
+                damping: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.damping ?? 24, 4),
+                gravityX: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.gravityX ?? 0, 4),
+                gravityY: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.gravityY ?? 0, 4),
+                rotation: sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.rotation !== false,
+                translation: sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.translation !== false,
+                maxTranslationOffsetPx: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.maxTranslationOffsetPx ?? 240, 4),
+                maxRotationOffsetDeg: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.maxRotationOffsetDeg ?? 180, 4),
+              },
+            }
+          : {}),
       });
     }
 
@@ -831,11 +850,12 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  }`,
     `${indent}  return null;`,
     `${indent}}`,
+    ...emitSecondaryMotionCodegenLines(indent, mode),
     `${indent}function createScopeState(scope${anyT}, reduced${boolT})${anyT} {`,
     `${indent}  ${v} clipStates = scope.clips.map(function (clip${anyT}) {`,
     `${indent}    return { clip: clip, playing: Boolean(clip.autoplay) && !reduced, elapsedMs: 0, reverse: false, active: Boolean(clip.autoplay) };`,
     `${indent}  });`,
-    `${indent}  return { scope: scope, clipStates: clipStates, lastTransforms: Object.create(null), lastPoses: Object.create(null) };`,
+    `${indent}  return { scope: scope, clipStates: clipStates, springStates: Object.create(null), lastTransforms: Object.create(null), lastPoses: Object.create(null) };`,
     `${indent}}`,
     `${indent}function syncScopeClassStates(scopeStates${anyT}, reduced${boolT})${voidT} {`,
     `${indent}  if (typeof document === "undefined" || !document.documentElement) return;`,
@@ -851,7 +871,7 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      ${v} hasPause = root.classList.contains(cls + "--paused");`,
     `${indent}      ${v} hasStop = root.classList.contains(cls + "--stopped");`,
     `${indent}      cs.reverse = hasRev;`,
-    `${indent}      if (hasStop) { cs.playing = false; cs.active = false; cs.elapsedMs = 0; continue; }`,
+    `${indent}      if (hasStop) { cs.playing = false; cs.active = false; cs.elapsedMs = 0; st.springStates = Object.create(null); continue; }`,
     `${indent}      if (hasPause) { cs.playing = false; cs.active = true; continue; }`,
     `${indent}      if (hasPlay || cs.clip.autoplay) {`,
     `${indent}        cs.active = true;`,
@@ -860,7 +880,7 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    }`,
     `${indent}  }`,
     `${indent}}`,
-    `${indent}function evaluateAndApplyScope(st${anyT})${voidT} {`,
+    `${indent}function evaluateAndApplyScope(st${anyT}, dtMs${numT})${voidT} {`,
     `${indent}  ${v} rigPoses${anyT} = Object.create(null);`,
     `${indent}  ${l} anyClipActive = false;`,
     `${indent}  for (${l} c = 0; c < st.clipStates.length; c++) {`,
@@ -877,7 +897,8 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  if (anyClipActive) {`,
     `${indent}    for (${l} r = 0; r < st.scope.rigs.length; r++) {`,
     `${indent}      ${v} rig = st.scope.rigs[r];`,
-    `${indent}      ${v} rigFrame = evaluateCompiledRigFk(rig, rigPoses[rig.id], outPoses);`,
+    `${indent}      ${v} springPoses = applyCompiledRigSecondaryMotion(st, rig, rigPoses[rig.id], dtMs || 0);`,
+    `${indent}      ${v} rigFrame = evaluateCompiledRigFk(rig, springPoses, outPoses);`,
     `${indent}      if (rigFrame && rig.pathSkinBindings && rig.pathSkinBindings.length) rigFrames.push({ rig: rig, frame: rigFrame });`,
     `${indent}    }`,
     `${indent}  }`,
@@ -927,7 +948,7 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        anyPlaying = true;`,
     `${indent}      }`,
     `${indent}    }`,
-    `${indent}    evaluateAndApplyScope(st);`,
+    `${indent}    evaluateAndApplyScope(st, safeDt);`,
     `${indent}  }`,
     `${indent}  return anyPlaying;`,
     `${indent}}`,
@@ -941,7 +962,8 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      cs.active = true;`,
     `${indent}      cs.elapsedMs = cs.clip.loop && dur > 0 ? (safeT % dur) : rigClamp(safeT, 0, dur);`,
     `${indent}    }`,
-    `${indent}    evaluateAndApplyScope(st);`,
+    `${indent}    st.springStates = Object.create(null);`,
+    `${indent}    evaluateAndApplyScope(st, 0);`,
     `${indent}  }`,
     `${indent}}`,
     `${indent}function resetScopeStates(scopeStates${anyT}, reduced${boolT})${voidT} {`,
@@ -954,7 +976,8 @@ function emitStandaloneBoneRigDriverLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      cs.active = Boolean(cs.clip.autoplay) && !cs.clip.scrollDriven;`,
     `${indent}      cs.playing = Boolean(cs.clip.autoplay) && !cs.clip.scrollDriven && !reduced;`,
     `${indent}    }`,
-    `${indent}    evaluateAndApplyScope(st);`,
+    `${indent}    st.springStates = Object.create(null);`,
+    `${indent}    evaluateAndApplyScope(st, 0);`,
     `${indent}  }`,
     `${indent}}`,
     `${indent}function collectScopeLastPoses(scopeStates${anyT})${anyT} {`,

@@ -926,8 +926,8 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
     expect(findByTestId(sliderInspector, 'bone-pose-slider-distance')).toBeDefined();
     expect(findByTestId(sliderInspector, 'bone-pose-rotation-slider')).toBeUndefined();
     const inspectorText = collectText(sliderInspector).toLowerCase();
-    expect(inspectorText).not.toContain('elastic');
-    expect(inspectorText).not.toContain('segmented');
+    expect(inspectorText).toContain('elastic spring');
+    expect(inspectorText).not.toContain('segmented chain');
 
     // Fixed bone inspector hides free rotation/translation sliders and shows locked notice
     const fixedInspector = BoneInspectorSection({

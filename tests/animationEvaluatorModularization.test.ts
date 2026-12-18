@@ -74,6 +74,8 @@ const EXPECTED_SUBMODULES = [
   'trimPathAuthoring.ts',
   'presets.ts',
   'runtimeEvaluation.ts',
+  'componentInstanceRuntimeEvaluation.ts',
+  'secondaryMotionRuntime.ts',
 ] as const;
 
 describe('engines/animation/evaluator modularization', () => {

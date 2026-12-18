@@ -4,6 +4,7 @@ import { NumericTextInput } from './NumericTextInput';
 import type {
   BoneJointLimits,
   BoneJointType,
+  BoneElasticSpringSettings,
   BonePathPointWeights,
   BonePose,
   ComponentDefinition,
@@ -110,7 +111,7 @@ export function BoneInspectorSection({
   };
 
   const updateCapability = (
-    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch',
+    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch' | 'elasticSpring',
     value: boolean,
   ) => {
     const nextCaps = {
@@ -126,6 +127,24 @@ export function BoneInspectorSection({
     onUpdateBone(
       { capabilities: nextCaps },
       `Update "${bone.name}" capability ${key}`,
+    );
+  };
+
+  const springSettings = bone.capabilities.elasticSpringSettings ?? {};
+  const updateSpringSettings = (patch: Partial<BoneElasticSpringSettings>) => {
+    onUpdateBone(
+      {
+        capabilities: {
+          ...bone.capabilities,
+          elasticSpring: true,
+          elasticSpringSettings: {
+            ...springSettings,
+            ...patch,
+          },
+        },
+      },
+      `Update "${bone.name}" elastic spring settings`,
+      `bone-spring:${bone.id}`,
     );
   };
 
@@ -489,7 +508,7 @@ export function BoneInspectorSection({
         </div>
       </div>
 
-      {/* Active Capabilities (Phase 2A/2B only — NO roadmap physics/segmented options) */}
+      {/* Native bone capabilities, including active fixed-step secondary motion. */}
       <div class="bone-inspector-card">
         <div class="bone-inspector-card-title">Capabilities</div>
         <div class="bone-capability-grid">
@@ -526,6 +545,94 @@ export function BoneInspectorSection({
             <span>Squash & Stretch</span>
           </label>
         </div>
+        <label class="bone-checkbox-row">
+          <input
+            type="checkbox"
+            checked={Boolean(bone.capabilities.elasticSpring)}
+            onChange={(event) => updateCapability('elasticSpring', event.currentTarget.checked)}
+            data-testid="bone-elastic-spring-toggle"
+          />
+          <span>Elastic Spring (Secondary Motion)</span>
+        </label>
+        {bone.capabilities.elasticSpring && (
+          <div class="bone-spring-settings" data-testid="bone-elastic-spring-settings">
+            <div class="bone-field-grid">
+              <label class="bone-field">
+                <span>Mass</span>
+                <NumericTextInput
+                  ariaLabel="Spring mass"
+                  min={0.01}
+                  max={100}
+                  step={0.1}
+                  value={springSettings.mass ?? 1}
+                  onValueChange={(value) => {
+                    if (value !== null) updateSpringSettings({ mass: value });
+                  }}
+                />
+              </label>
+              <label class="bone-field">
+                <span>Stiffness</span>
+                <NumericTextInput
+                  ariaLabel="Spring stiffness"
+                  min={0}
+                  max={5000}
+                  step={5}
+                  value={springSettings.stiffness ?? 170}
+                  onValueChange={(value) => {
+                    if (value !== null) updateSpringSettings({ stiffness: value });
+                  }}
+                />
+              </label>
+              <label class="bone-field">
+                <span>Damping</span>
+                <NumericTextInput
+                  ariaLabel="Spring damping"
+                  min={0}
+                  max={500}
+                  step={1}
+                  value={springSettings.damping ?? 24}
+                  onValueChange={(value) => {
+                    if (value !== null) updateSpringSettings({ damping: value });
+                  }}
+                />
+              </label>
+              <label class="bone-field">
+                <span>Gravity Y</span>
+                <NumericTextInput
+                  ariaLabel="Spring gravity Y"
+                  min={-2000}
+                  max={2000}
+                  step={5}
+                  value={springSettings.gravityY ?? 0}
+                  onValueChange={(value) => {
+                    if (value !== null) updateSpringSettings({ gravityY: value });
+                  }}
+                />
+              </label>
+            </div>
+            <div class="bone-field-grid">
+              <label class="bone-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={springSettings.rotation !== false}
+                  onChange={(event) => updateSpringSettings({ rotation: event.currentTarget.checked })}
+                />
+                <span>Spring Rotation</span>
+              </label>
+              <label class="bone-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={springSettings.translation !== false}
+                  onChange={(event) => updateSpringSettings({ translation: event.currentTarget.checked })}
+                />
+                <span>Spring Translation</span>
+              </label>
+            </div>
+            <div class="bone-field-hint">
+              Fixed-step spring state runs in the shared Animation Runtime. Tune mass, stiffness, and damping for follow-through.
+            </div>
+          </div>
+        )}
         {canStretch && (
           <div class="bone-field-grid">
             <label class="bone-field">

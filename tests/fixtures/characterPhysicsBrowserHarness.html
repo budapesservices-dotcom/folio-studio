@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FOLIO Character Physics Browser Harness</title>
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; background: #20232a; }
+      svg { display: block; width: 100%; height: 100%; }
+      [data-character] { fill: #e85d3c; stroke: #fff; stroke-width: 1; }
+    </style>
+  </head>
+  <body>
+    <svg id="stage" viewBox="0 0 320 180" role="img" aria-label="Character physics test stage">
+      <rect id="floor" x="0" y="100" width="320" height="80" fill="#52606d" />
+      <rect data-character id="character" x="0" y="0" width="20" height="20" rx="3" />
+    </svg>
+    <script type="module">
+      import {
+        createBrowserCharacterInputDeviceBridge,
+        createCharacterPhysicsState,
+        DEFAULT_CHARACTER_INPUT_MAPPING,
+        resolveCharacterInput,
+        stepCharacterPhysics,
+      } from '/src/engines/animation/index.ts';
+
+      const character = document.querySelector('[data-character]');
+      const floor = {
+        id: 'floor',
+        minX: 0,
+        minY: 100,
+        maxX: 320,
+        maxY: 180,
+      };
+      let physicsState = createCharacterPhysicsState({ x: 20, y: 60 });
+      let previousInputDown;
+      let snapshot = null;
+      let physics = null;
+      const gamepadSource = {
+        getGamepads: () => window.__FOLIO_TEST_GAMEPADS__ ?? [],
+      };
+      const deviceBridge = createBrowserCharacterInputDeviceBridge(window, gamepadSource);
+
+      const render = () => {
+        character.setAttribute('transform', 'translate(' + physicsState.x + ' ' + physicsState.y + ')');
+        character.setAttribute('data-grounded', String(physicsState.grounded));
+        character.setAttribute('data-velocity-x', String(physicsState.velocityX));
+        character.setAttribute('data-velocity-y', String(physicsState.velocityY));
+      };
+
+      window.__FOLIO_CHARACTER_PHYSICS_BROWSER__ = {
+        setGamepads(gamepads) {
+          window.__FOLIO_TEST_GAMEPADS__ = gamepads;
+        },
+        step() {
+          snapshot = deviceBridge.readSnapshot();
+          const input = resolveCharacterInput(snapshot, DEFAULT_CHARACTER_INPUT_MAPPING, previousInputDown);
+          previousInputDown = input.down;
+          physics = stepCharacterPhysics(
+            physicsState,
+            {
+              moveX: input.moveX,
+              run: input.run,
+              jumpPressed: input.jumpPressed,
+            },
+            [floor],
+            1 / 60,
+            {
+              bodyWidth: 20,
+              bodyHeight: 20,
+              gravityY: 1800,
+              walkSpeed: 180,
+              runSpeed: 280,
+              jumpSpeed: 520,
+            },
+          );
+          physicsState = physics.state;
+          render();
+          return this.getSnapshot();
+        },
+        getSnapshot() {
+          const box = character.getBoundingClientRect();
+          return {
+            x: physicsState.x,
+            y: physicsState.y,
+            grounded: physicsState.grounded,
+            velocityX: physicsState.velocityX,
+            velocityY: physicsState.velocityY,
+            jumped: physics?.events.jumped ?? false,
+            landed: physics?.events.landed ?? false,
+            transform: character.getAttribute('transform'),
+            fill: getComputedStyle(character).fill,
+            visibleWidth: box.width,
+            visibleHeight: box.height,
+            keySnapshot: snapshot?.keysDown ?? [],
+            gamepadCount: snapshot?.gamepads?.length ?? 0,
+          };
+        },
+        dispose() {
+          deviceBridge.dispose();
+        },
+      };
+      render();
+    </script>
+  </body>
+</html>

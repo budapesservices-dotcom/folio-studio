@@ -25,10 +25,7 @@ export const PHASE2A_ACTIVE_BONE_CAPABILITIES = Object.freeze([
   'squashStretch',
 ] as const);
 
-export const PHASE2A_ROADMAP_BONE_CAPABILITIES = Object.freeze([
-  'elasticSpring',
-  'segmentedChain',
-] as const);
+export const PHASE2A_ROADMAP_BONE_CAPABILITIES = Object.freeze(['segmentedChain'] as const);
 
 export type RigDiagnosticSeverity = 'error' | 'warning' | 'info';
 
@@ -623,14 +620,8 @@ export function buildPreparedRig(rig: RigDefinition): PreparedRig {
     if (caps.stretch) flags |= CAP_STRETCH;
     if (caps.squashStretch) flags |= CAP_SQUASH_STRETCH;
     if (caps.elasticSpring) {
+      // Spring channels are evaluated by secondaryMotion.ts before FK, not by this FK kernel.
       flags |= CAP_ROADMAP_SPRING;
-      diagnostics.push({
-        severity: 'info',
-        code: 'ROADMAP_CAPABILITY_INACTIVE',
-        message: `Bone "${bone.id}" sets roadmap capability "elasticSpring", which is not active in Phase 2A FK evaluation.`,
-        rigId,
-        boneId: bone.id,
-      });
     }
     if (caps.segmentedChain) {
       flags |= CAP_ROADMAP_SEGMENTED;

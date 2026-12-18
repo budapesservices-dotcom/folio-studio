@@ -131,7 +131,9 @@ export {
 
 export {
   applyRigPathSkinningToDocument,
+  createPathSkinningRuntimeWorkspace,
   type DocumentPathSkinningResult,
+  type PathSkinningRuntimeWorkspace,
 } from './pathSkinningRuntime';
 
 export {
@@ -160,3 +162,16 @@ export {
   type CharacterBoneRoleMatch,
   type CharacterRigInference,
 } from './characterRigIntelligence';
+
+export {
+  createSecondaryMotionState,
+  evaluateRigWithSecondaryMotion,
+  resetSecondaryMotionState,
+  stepSecondaryMotion,
+  type BoneSecondaryMotionState,
+  type SecondaryMotionResult,
+  type SecondaryMotionRigEvaluationResult,
+  type SecondaryMotionSettings,
+  type SecondaryMotionState,
+  type SpringChannelState,
+} from './secondaryMotion';

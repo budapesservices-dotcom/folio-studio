@@ -1,5 +1,6 @@
 import type {
   BoneBehaviorCapabilities,
+  BoneElasticSpringSettings,
   BoneBinding,
   BoneJointConfig,
   BoneJointLimits,
@@ -111,9 +112,10 @@ export function buildDefaultJointConfig(type: BoneJointType, previous?: BoneJoin
 }
 
 /**
- * Sanitizes capabilities so only Phase 2A/2B active capabilities (`anchor`,
- * `rigid`, `stretch`, `squashStretch`) can be mutated by authoring UI, while
- * never silently activating roadmap flags (`elasticSpring`, `segmentedChain`).
+ * Sanitizes editable capabilities. Spring is active in the secondary-motion
+ * runtime; segmentedChain remains intentionally non-authorable until its solver exists.
+ * Partial spring settings merge with prior values so a single-field inspector edit
+ * cannot erase the remaining per-bone tuning.
  */
 export function sanitizeActiveBoneCapabilities(
   input: Partial<BoneBehaviorCapabilities>,
@@ -124,14 +126,18 @@ export function sanitizeActiveBoneCapabilities(
     rigid?: boolean;
     stretch?: boolean;
     squashStretch?: boolean;
+    elasticSpring?: boolean;
+    elasticSpringSettings?: BoneElasticSpringSettings;
   } = {};
 
   const anchor = input.anchor !== undefined ? Boolean(input.anchor) : Boolean(previous?.anchor);
   let rigid = input.rigid !== undefined ? Boolean(input.rigid) : Boolean(previous?.rigid);
   let stretch = input.stretch !== undefined ? Boolean(input.stretch) : Boolean(previous?.stretch);
   let squashStretch = input.squashStretch !== undefined ? Boolean(input.squashStretch) : Boolean(previous?.squashStretch);
+  const elasticSpring = input.elasticSpring !== undefined
+    ? Boolean(input.elasticSpring)
+    : Boolean(previous?.elasticSpring);
 
-  // If user explicitly activates stretch or squashStretch, disable rigid lock so it takes effect immediately.
   if (input.squashStretch === true) {
     squashStretch = true;
     stretch = true;
@@ -149,6 +155,44 @@ export function sanitizeActiveBoneCapabilities(
   if (rigid) next.rigid = true;
   if (stretch) next.stretch = true;
   if (squashStretch) next.squashStretch = true;
+  if (elasticSpring) next.elasticSpring = true;
+
+  const rawSettings = {
+    ...previous?.elasticSpringSettings,
+    ...input.elasticSpringSettings,
+  };
+  const settings: {
+    mass?: number;
+    stiffness?: number;
+    damping?: number;
+    gravityX?: number;
+    gravityY?: number;
+    rotation?: boolean;
+    translation?: boolean;
+    maxTranslationOffsetPx?: number;
+    maxRotationOffsetDeg?: number;
+  } = {};
+  const numericSettings = settings as unknown as Record<string, number | boolean>;
+  const boundedNumber = (
+    key: keyof BoneElasticSpringSettings,
+    min: number,
+    max: number,
+  ) => {
+    const value = rawSettings[key];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      numericSettings[key] = Math.min(max, Math.max(min, value));
+    }
+  };
+  boundedNumber('mass', 0.01, 100);
+  boundedNumber('stiffness', 0, 5000);
+  boundedNumber('damping', 0, 500);
+  boundedNumber('gravityX', -2000, 2000);
+  boundedNumber('gravityY', -2000, 2000);
+  boundedNumber('maxTranslationOffsetPx', 0.1, 10000);
+  boundedNumber('maxRotationOffsetDeg', 0.1, 1440);
+  if (typeof rawSettings.rotation === 'boolean') settings.rotation = rawSettings.rotation;
+  if (typeof rawSettings.translation === 'boolean') settings.translation = rawSettings.translation;
+  if (Object.keys(settings).length > 0) next.elasticSpringSettings = settings;
 
   return next;
 }
