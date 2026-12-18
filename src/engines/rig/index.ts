@@ -110,6 +110,12 @@ export {
 
 
 export {
+  createSecondaryMotionRuntime,
+  type SecondaryMotionRuntime,
+  type SecondaryMotionRuntimeOptions,
+} from './secondaryMotion';
+
+export {
   bindPathPointsToRig,
   normalizePathSkinInfluences,
   unbindPathFromRig,
