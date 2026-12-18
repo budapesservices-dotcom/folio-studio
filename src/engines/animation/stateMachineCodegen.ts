@@ -1016,7 +1016,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('function collectCharacterPhysicsWorld(runtime) {'));
   lines.push(q('  if (typeof document === "undefined") return [];'));
   lines.push(q('  var now = Date.now();'));
-  lines.push(q('  var movingElements = document.querySelectorAll("[data-folio-physics-moving=\\"true\\"]"));'));
+  lines.push(q('  var movingElements = document.querySelectorAll("[data-folio-physics-moving=true]");'));
   lines.push(q('  var refreshInterval = movingElements.length > 0 ? 33 : 150;'));
   lines.push(q('  if (runtime.world && now - runtime.measuredAt < refreshInterval) {'));
   lines.push(q('    var predictionSeconds = Math.max(0, now - runtime.measuredAt) / 1000;'));
