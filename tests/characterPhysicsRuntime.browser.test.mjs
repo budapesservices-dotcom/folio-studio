@@ -459,7 +459,7 @@ describe('Character Physics runtime — browser integration', () => {
         'both component instance root markers emitted',
       );
 
-      const landed = await browser.evaluate(`() => {
+      const landed = await browser.evaluate(`(() => {
         for (var i = 0; i < 100; i++) window.__FOLIO_SM__.step(16);
         var snapshots = window.__FOLIO_SM__.getSnapshots();
         var first = snapshots[0].parameters.find((parameter) => parameter.name === "grounded")?.value;
@@ -475,7 +475,7 @@ describe('Character Physics runtime — browser integration', () => {
       expect(landed.secondTop).toBeGreaterThan(100);
 
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));');
-      const firstWalking = await browser.evaluate(`() => {
+      const firstWalking = await browser.evaluate(`(() => {
         for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
         var snapshots = window.__FOLIO_SM__.getSnapshots();
         var a = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
@@ -492,7 +492,7 @@ describe('Character Physics runtime — browser integration', () => {
       expect(firstWalking.secondLeft).toBeCloseTo(landed.secondLeft, 1);
 
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));');
-      const secondWalking = await browser.evaluate(`() => {
+      const secondWalking = await browser.evaluate(`(() => {
         for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
         var snapshots = window.__FOLIO_SM__.getSnapshots();
         var a = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
