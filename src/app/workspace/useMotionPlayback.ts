@@ -30,7 +30,7 @@ import {
   upsertKeyframeInClip,
   type MotionPresetDefinition,
 } from '../../engines/animation';
-import type { DocumentRigsEvaluationResult } from '../../engines/rig';
+import type { DocumentRigsEvaluationResult, SecondaryMotionState } from '../../engines/rig';
 import {
   checkNodeMorphSupport,
   createMorphPresetSnapshot,
@@ -70,11 +70,14 @@ export interface EvaluateWorkspacePlaybackDocumentParams {
   readonly isPlaying: boolean;
   readonly previewActive: boolean;
   readonly rigPosesByRigId?: Readonly<DocumentRigPoseInput>;
+  readonly secondaryMotionDeltaSeconds?: number;
+  readonly secondaryMotionStates?: Readonly<Record<string, SecondaryMotionState>>;
 }
 
 export interface EvaluatedWorkspacePlaybackResult {
   readonly document: FolioDocument;
   readonly rigs: DocumentRigsEvaluationResult | null;
+  readonly secondaryMotionStates?: Readonly<Record<string, SecondaryMotionState>>;
 }
 
 /**
@@ -90,6 +93,8 @@ export function evaluateWorkspacePlaybackDocumentWithRigs({
   isPlaying,
   previewActive,
   rigPosesByRigId = EMPTY_RIG_POSES,
+  secondaryMotionDeltaSeconds = 0,
+  secondaryMotionStates,
 }: EvaluateWorkspacePlaybackDocumentParams): EvaluatedWorkspacePlaybackResult {
   const shouldEvaluateClips = Boolean(
     isMotionSurfaceActive && activeClip && (isPlaying || previewActive),
@@ -106,10 +111,13 @@ export function evaluateWorkspacePlaybackDocumentWithRigs({
   const clips = shouldEvaluateClips && activeClip ? [activeClip] : undefined;
   const evaluated = evaluateDocumentWithRigsAtTime(baseDoc, clips, playheadMs, rigPosesByRigId, {
     exactTime: true,
+    secondaryMotionDeltaSeconds,
+    secondaryMotionStates,
   });
   return {
     document: evaluated.document,
     rigs: evaluated.rigs,
+    ...(evaluated.secondaryMotionStates ? { secondaryMotionStates: evaluated.secondaryMotionStates } : {}),
   };
 }
 
@@ -205,6 +213,12 @@ export function useMotionPlayback({
   const isPlayingRef = useRef(false);
   isPlayingRef.current = isPlaying;
   const playbackClockRef = useRef<ReturnType<typeof createMotionRuntimeClock> | null>(null);
+  const secondaryMotionStatesRef = useRef<Readonly<Record<string, SecondaryMotionState>>>({});
+  const secondaryMotionPlayheadRef = useRef<number | null>(null);
+  const resetSecondaryMotionPlayback = useCallback((timeMs = 0) => {
+    secondaryMotionStatesRef.current = {};
+    secondaryMotionPlayheadRef.current = timeMs;
+  }, []);
 
   const disposePlaybackClock = useCallback(() => {
     isPlayingRef.current = false;
@@ -240,9 +254,10 @@ export function useMotionPlayback({
       setPreviewActive(false);
       setPlayheadMs(0);
       playheadRef.current = 0;
+      resetSecondaryMotionPlayback(0);
       onClearTransientRigPoses?.();
     }
-  }, [workspaceScope, scopeContextId, activePage.id, activePage.document.id, onClearTransientRigPoses]);
+  }, [workspaceScope, scopeContextId, activePage.id, activePage.document.id, onClearTransientRigPoses, resetSecondaryMotionPlayback]);
 
   useEffect(() => {
     if (!activeClip) {
@@ -324,27 +339,37 @@ export function useMotionPlayback({
     };
   }, [isMotionSurfaceActive, isPlaying, activeClip?.id, activeClip?.durationMs, activeClip?.loop]);
 
-  const playbackEvaluation = useMemo(
-    () =>
-      evaluateWorkspacePlaybackDocumentWithRigs({
-        document: activePage.document,
-        activeClip,
-        playheadMs,
-        isMotionSurfaceActive,
-        isPlaying,
-        previewActive,
-        rigPosesByRigId,
-      }),
-    [
-      activePage.document,
+  const springPreviousPlayhead = secondaryMotionPlayheadRef.current;
+  const rawSpringDeltaMs = springPreviousPlayhead === null ? 0 : playheadMs - springPreviousPlayhead;
+  const springDeltaMs = rawSpringDeltaMs < 0 && activeClip?.loop
+    ? activeClip.durationMs - springPreviousPlayhead + playheadMs
+    : Math.max(0, rawSpringDeltaMs);
+  const secondaryMotionDeltaSeconds = isPlaying ? Math.min(0.1, springDeltaMs / 1000) : 0;
+  const playbackEvaluation = useMemo(() => {
+    const evaluated = evaluateWorkspacePlaybackDocumentWithRigs({
+      document: activePage.document,
       activeClip,
       playheadMs,
       isMotionSurfaceActive,
       isPlaying,
       previewActive,
       rigPosesByRigId,
-    ],
-  );
+      secondaryMotionDeltaSeconds,
+      secondaryMotionStates: secondaryMotionStatesRef.current,
+    });
+    secondaryMotionStatesRef.current = evaluated.secondaryMotionStates ?? secondaryMotionStatesRef.current;
+    secondaryMotionPlayheadRef.current = playheadMs;
+    return evaluated;
+  }, [
+    activePage.document,
+    activeClip,
+    playheadMs,
+    isMotionSurfaceActive,
+    isPlaying,
+    previewActive,
+    rigPosesByRigId,
+    secondaryMotionDeltaSeconds,
+  ]);
   const animatedMainDocument = playbackEvaluation.document;
   const evaluatedRigs = playbackEvaluation.rigs;
 
@@ -354,11 +379,12 @@ export function useMotionPlayback({
         disposePlaybackClock();
         setIsPlaying(false);
         setPreviewActive(false);
+        resetSecondaryMotionPlayback(playheadRef.current);
         return false;
       }
       return true;
     });
-  }, [disposePlaybackClock]);
+  }, [disposePlaybackClock, resetSecondaryMotionPlayback]);
 
   const toggleAutoKey = useCallback(() => {
     setAutoKeyEnabled((enabled) => !enabled);
@@ -369,21 +395,25 @@ export function useMotionPlayback({
     setIsPlaying(false);
     setPreviewActive(false);
     setMotionOpen(false);
-  }, [disposePlaybackClock]);
+    resetSecondaryMotionPlayback(playheadRef.current);
+  }, [disposePlaybackClock, resetSecondaryMotionPlayback]);
 
   const selectClip = useCallback((clipId: string) => {
     disposePlaybackClock();
     setActiveClipId(clipId);
     setIsPlaying(false);
     playheadRef.current = 0;
+    resetSecondaryMotionPlayback(0);
     setPlayheadMs(0);
     setPreviewActive(false);
+    resetSecondaryMotionPlayback(0);
     onClearTransientRigPoses?.();
-  }, [onClearTransientRigPoses, disposePlaybackClock]);
+  }, [onClearTransientRigPoses, disposePlaybackClock, resetSecondaryMotionPlayback]);
 
   const play = useCallback(() => {
     if (!activeClip) return;
     onClearTransientRigPoses?.();
+    if (secondaryMotionPlayheadRef.current === null) resetSecondaryMotionPlayback(playheadRef.current);
     setPreviewActive(true);
     if (playheadRef.current >= activeClip.durationMs) {
       playheadRef.current = 0;
@@ -391,7 +421,7 @@ export function useMotionPlayback({
     }
     isPlayingRef.current = true;
     setIsPlaying(true);
-  }, [activeClip, onClearTransientRigPoses]);
+  }, [activeClip, onClearTransientRigPoses, resetSecondaryMotionPlayback]);
 
   const pause = useCallback(() => {
     disposePlaybackClock();
@@ -409,26 +439,28 @@ export function useMotionPlayback({
     playheadRef.current = 0;
     setPlayheadMs(0);
     setPreviewActive(false);
+    resetSecondaryMotionPlayback(playheadRef.current);
     onClearTransientRigPoses?.();
-  }, [onClearTransientRigPoses, disposePlaybackClock]);
+  }, [onClearTransientRigPoses, disposePlaybackClock, resetSecondaryMotionPlayback]);
 
   const goToStart = useCallback(() => {
     disposePlaybackClock();
     setIsPlaying(false);
     playheadRef.current = 0;
     setPlayheadMs(0);
+    resetSecondaryMotionPlayback(0);
     if (activeClip) {
       setPreviewActive(true);
     }
     onClearTransientRigPoses?.();
-  }, [activeClip, onClearTransientRigPoses, disposePlaybackClock]);
+  }, [activeClip, onClearTransientRigPoses, disposePlaybackClock, resetSecondaryMotionPlayback]);
 
   const exitPreview = useCallback(() => {
     disposePlaybackClock();
     setIsPlaying(false);
     setPreviewActive(false);
     onClearTransientRigPoses?.();
-  }, [onClearTransientRigPoses, disposePlaybackClock]);
+  }, [onClearTransientRigPoses, disposePlaybackClock, resetSecondaryMotionPlayback]);
 
   const seek = useCallback((ms: number) => {
     disposePlaybackClock();
@@ -436,12 +468,13 @@ export function useMotionPlayback({
     const clamped = Math.max(0, Math.min(duration, Math.round(ms)));
     setIsPlaying(false);
     playheadRef.current = clamped;
+    resetSecondaryMotionPlayback(clamped);
     setPlayheadMs(clamped);
     setPreviewActive(true);
     if (activeClip && clipHasBoneKeyframes(activeClip)) {
       onClearTransientRigPoses?.();
     }
-  }, [activeClip, onClearTransientRigPoses, disposePlaybackClock]);
+  }, [activeClip, onClearTransientRigPoses, disposePlaybackClock, resetSecondaryMotionPlayback]);
 
   const createNewClip = useCallback(() => {
     const name = `Clip ${pageClips.length + 1}`;
