@@ -63,6 +63,6 @@ describe('.flop spring capability validation and compatibility', () => {
   it('rejects invalid damping, non-finite tuning and unknown fields', () => {
     expect(validateProject(withRig(makeSpringRig({ damping: -1 }))).ok).toBe(false);
     expect(validateProject(withRig(makeSpringRig({ stiffness: Number.POSITIVE_INFINITY }))).ok).toBe(false);
-    expect(validateProject(withRig(makeSpringRig({ experimental: true } as RigDefinition['bones'][number]['spring']))).ok).toBe(false);
+    expect(validateProject(withRig(makeSpringRig({ experimental: true } as unknown as NonNullable<RigDefinition['bones'][number]['spring']>))).ok).toBe(false);
   });
 });
