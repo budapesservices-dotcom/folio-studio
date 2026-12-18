@@ -16,6 +16,8 @@ export interface CharacterPhysicsInput {
   readonly run?: boolean;
   readonly jumpPressed?: boolean;
   readonly crouching?: boolean;
+  /** Allows passing downward through one-way platforms for this simulation frame. */
+  readonly dropThrough?: boolean;
 }
 
 export interface CharacterPhysicsState {
@@ -224,6 +226,7 @@ function moveVertical(
   height: number,
   deltaY: number,
   colliders: readonly CharacterAabbCollider[],
+  dropThrough = false,
 ): { position: number; blocked: boolean; grounded: boolean; hitCeiling: boolean } {
   if (Math.abs(deltaY) <= EPSILON) {
     return { position: y, blocked: false, grounded: false, hitCeiling: false };
@@ -233,7 +236,7 @@ function moveVertical(
   let grounded = false;
   let hitCeiling = false;
   for (const collider of colliders) {
-    if (!isColliderValid(collider) || collider.kind === 'sensor' || !overlapsX(x, width, collider)) continue;
+    if (!isColliderValid(collider) || collider.kind === 'sensor' || (dropThrough && collider.kind === 'oneWay') || !overlapsX(x, width, collider)) continue;
     if (deltaY > 0 && y + height <= collider.minY + EPSILON && next + height >= collider.minY) {
       next = Math.min(next, collider.minY - height);
       blocked = true;
