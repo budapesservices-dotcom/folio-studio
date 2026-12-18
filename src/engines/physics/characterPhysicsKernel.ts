@@ -1,0 +1,293 @@
+/**
+ * Serializable, dependency-free Character Physics kernel.
+ * This function is intentionally written in plain JavaScript syntax so the
+ * identical implementation can be embedded into CSP-safe HTML/React runtimes.
+ */
+export function createCharacterPhysicsKernel() {
+  const EPSILON = 1e-7;
+  const MAX_COORDINATE = 1_000_000_000;
+
+  function finite(value, fallback) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  }
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+  function approach(current, target, amount) {
+    if (current < target) return Math.min(target, current + amount);
+    if (current > target) return Math.max(target, current - amount);
+    return target;
+  }
+  function sanitizeConfig(config) {
+    const bodyWidth = clamp(finite(config && config.body && config.body.width, 28), 1, 100_000);
+    const bodyHeight = clamp(finite(config && config.body && config.body.height, 64), 1, 100_000);
+    return {
+      body: { width: bodyWidth, height: bodyHeight },
+      gravity: clamp(finite(config && config.gravity, 1800), 0, 100_000),
+      maxFallSpeed: clamp(finite(config && config.maxFallSpeed, 1200), 0, 100_000),
+      walkSpeed: clamp(finite(config && config.walkSpeed, 220), 0, 100_000),
+      runSpeed: clamp(finite(config && config.runSpeed, 360), 0, 100_000),
+      groundAcceleration: clamp(finite(config && config.groundAcceleration, 1800), 0, 1_000_000),
+      airAcceleration: clamp(finite(config && config.airAcceleration, 900), 0, 1_000_000),
+      groundDeceleration: clamp(finite(config && config.groundDeceleration, 2200), 0, 1_000_000),
+      jumpSpeed: clamp(finite(config && config.jumpSpeed, 620), 0, 100_000),
+      coyoteTimeMs: clamp(finite(config && config.coyoteTimeMs, 90), 0, 2_000),
+      jumpBufferMs: clamp(finite(config && config.jumpBufferMs, 120), 0, 2_000),
+      fixedStepMs: clamp(finite(config && config.fixedStepMs, 1000 / 120), 1, 50),
+      maxSubSteps: Math.round(clamp(finite(config && config.maxSubSteps, 16), 1, 64)),
+      groundProbeDistance: clamp(finite(config && config.groundProbeDistance, 2), 0, 100),
+      crouchSpeedMultiplier: clamp(finite(config && config.crouchSpeedMultiplier, 0.45), 0, 1),
+    };
+  }
+  function sanitizeColliders(colliders) {
+    return (Array.isArray(colliders) ? colliders : [])
+      .filter((collider) =>
+        collider && collider.enabled !== false &&
+        typeof collider.id === 'string' && collider.id.length > 0 &&
+        Number.isFinite(collider.x) && Number.isFinite(collider.y) &&
+        Number.isFinite(collider.width) && Number.isFinite(collider.height) &&
+        collider.width > 0 && collider.height > 0 &&
+        Math.abs(collider.x) <= MAX_COORDINATE &&
+        Math.abs(collider.y) <= MAX_COORDINATE &&
+        collider.width <= MAX_COORDINATE && collider.height <= MAX_COORDINATE,
+      )
+      .slice()
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+  function horizontalOverlap(centerX, width, collider) {
+    const half = width / 2;
+    return centerX + half > collider.x + EPSILON &&
+      centerX - half < collider.x + collider.width - EPSILON;
+  }
+  function verticalOverlap(feetY, bodyHeight, collider) {
+    const top = feetY - bodyHeight;
+    const bottom = feetY;
+    return top < collider.y + collider.height - EPSILON &&
+      bottom > collider.y + EPSILON;
+  }
+  function addContact(contacts, colliderId, kind, normal) {
+    contacts.set(colliderId + ':' + kind, { colliderId, kind, normal });
+  }
+  function resolveHorizontal(position, dx, body, colliders, contacts) {
+    if (Math.abs(dx) <= EPSILON) return { position, hit: false };
+    const halfWidth = body.width / 2;
+    const currentLeft = position.x - halfWidth;
+    const currentRight = position.x + halfWidth;
+    const nextLeft = currentLeft + dx;
+    const nextRight = currentRight + dx;
+    let resolvedX = position.x + dx;
+    let hit = false;
+    for (const collider of colliders) {
+      if (!verticalOverlap(position.y, body.height, collider)) continue;
+      if (dx > 0 && currentRight <= collider.x + EPSILON && nextRight > collider.x) {
+        resolvedX = Math.min(resolvedX, collider.x - halfWidth);
+        hit = true;
+        addContact(contacts, collider.id, 'wall', { x: -1, y: 0 });
+      } else if (dx < 0 && currentLeft >= collider.x + collider.width - EPSILON &&
+        nextLeft < collider.x + collider.width) {
+        resolvedX = Math.max(resolvedX, collider.x + collider.width + halfWidth);
+        hit = true;
+        addContact(contacts, collider.id, 'wall', { x: 1, y: 0 });
+      }
+    }
+    return { position: { x: resolvedX, y: position.y }, hit };
+  }
+  function resolveVertical(position, dy, body, colliders, contacts) {
+    if (dy > 0) {
+      let resolvedY = position.y + dy;
+      let grounded = false;
+      for (const collider of colliders) {
+        if (!horizontalOverlap(position.x, body.width, collider)) continue;
+        const crossesTop = position.y <= collider.y + EPSILON && resolvedY >= collider.y - EPSILON;
+        if (crossesTop && collider.y < resolvedY + EPSILON) {
+          resolvedY = Math.min(resolvedY, collider.y);
+          grounded = true;
+          addContact(contacts, collider.id, 'ground', { x: 0, y: -1 });
+        }
+      }
+      return { position: { x: position.x, y: resolvedY }, grounded, hitCeiling: false };
+    }
+    if (dy < 0) {
+      const previousTop = position.y - body.height;
+      let resolvedY = position.y + dy;
+      let hitCeiling = false;
+      for (const collider of colliders) {
+        if (!horizontalOverlap(position.x, body.width, collider)) continue;
+        const colliderBottom = collider.y + collider.height;
+        const nextTop = resolvedY - body.height;
+        const crossesBottom = previousTop >= colliderBottom - EPSILON && nextTop <= colliderBottom + EPSILON;
+        if (crossesBottom) {
+          resolvedY = Math.max(resolvedY, colliderBottom + body.height);
+          hitCeiling = true;
+          addContact(contacts, collider.id, 'ceiling', { x: 0, y: 1 });
+        }
+      }
+      return { position: { x: position.x, y: resolvedY }, grounded: false, hitCeiling };
+    }
+    return { position, grounded: false, hitCeiling: false };
+  }
+  function findGroundSupport(position, body, colliders, probeDistance) {
+    for (const collider of colliders) {
+      const gap = collider.y - position.y;
+      if (gap >= -EPSILON && gap <= probeDistance + EPSILON &&
+        horizontalOverlap(position.x, body.width, collider)) return collider;
+    }
+    return undefined;
+  }
+
+  /**
+   * @param {{x:number,y:number}} spawn
+   */
+  function createState(spawn) {
+    const x = clamp(finite(spawn && spawn.x, 0), -MAX_COORDINATE, MAX_COORDINATE);
+    const y = clamp(finite(spawn && spawn.y, 0), -MAX_COORDINATE, MAX_COORDINATE);
+    return {
+      position: { x, y },
+      spawnPosition: { x, y },
+      velocity: { x: 0, y: 0 },
+      grounded: false,
+      facing: 1,
+      coyoteTimeRemainingMs: 0,
+      jumpBufferRemainingMs: 0,
+      accumulatorMs: 0,
+      tick: 0,
+    };
+  }
+
+  /**
+   * @param {any} previous
+   * @param {any} input
+   * @param {any} world
+   * @param {any} rawConfig
+   * @param {number} deltaMs
+   */
+  function step(previous, input, world, rawConfig, deltaMs) {
+    const config = sanitizeConfig(rawConfig || {});
+    const colliders = sanitizeColliders(world);
+    const contacts = new Map();
+    const moveX = clamp(finite(input && input.moveX, 0), -1, 1);
+    const crouching = Boolean(input && input.crouch);
+    const running = Boolean(input && input.run) && Math.abs(moveX) > EPSILON && !crouching;
+    const targetSpeed = moveX * (running ? config.runSpeed : config.walkSpeed * (crouching ? config.crouchSpeedMultiplier : 1));
+    const triggers = [];
+    if (input && input.attackPressed) triggers.push('attack');
+    if (input && input.dashPressed) triggers.push('dash');
+    if (input && input.hurtPressed) triggers.push('hurt');
+    if (input && input.diePressed) triggers.push('die');
+
+    const fixedStep = config.fixedStepMs;
+    const maxAcceptedDelta = fixedStep * config.maxSubSteps;
+    const incomingDelta = clamp(finite(deltaMs, 0), 0, 60_000);
+    const acceptedDelta = Math.min(incomingDelta, maxAcceptedDelta);
+    const droppedTimeMs = Math.max(0, incomingDelta - acceptedDelta);
+    let accumulatorMs = Math.max(0, finite(previous.accumulatorMs, 0)) + acceptedDelta;
+    const simulatedSteps = Math.min(config.maxSubSteps, Math.floor((accumulatorMs + EPSILON) / fixedStep));
+    accumulatorMs = Math.max(0, accumulatorMs - simulatedSteps * fixedStep);
+
+    let position = {
+      x: clamp(finite(previous.position && previous.position.x, 0), -MAX_COORDINATE, MAX_COORDINATE),
+      y: clamp(finite(previous.position && previous.position.y, 0), -MAX_COORDINATE, MAX_COORDINATE),
+    };
+    let velocity = {
+      x: clamp(finite(previous.velocity && previous.velocity.x, 0), -100_000, 100_000),
+      y: clamp(finite(previous.velocity && previous.velocity.y, 0), -100_000, 100_000),
+    };
+    let grounded = previous.grounded === true;
+    let facing = previous.facing === -1 ? -1 : 1;
+    let coyoteRemaining = clamp(finite(previous.coyoteTimeRemainingMs, 0), 0, 2_000);
+    let jumpBufferRemaining = Math.max(0, finite(previous.jumpBufferRemainingMs, 0));
+    if (input && input.jumpPressed) jumpBufferRemaining = config.jumpBufferMs;
+
+    for (let currentStep = 0; currentStep < simulatedSteps; currentStep += 1) {
+      const dt = fixedStep / 1000;
+      const wasGrounded = grounded;
+      if (Math.abs(moveX) > EPSILON) facing = moveX < 0 ? -1 : 1;
+      if (grounded) coyoteRemaining = config.coyoteTimeMs;
+      if (jumpBufferRemaining > 0 && (grounded || coyoteRemaining > 0)) {
+        triggers.push('jump');
+        velocity = { ...velocity, y: -config.jumpSpeed };
+        grounded = false;
+        coyoteRemaining = 0;
+        jumpBufferRemaining = 0;
+      }
+
+      const acceleration = grounded ? config.groundAcceleration : config.airAcceleration;
+      const horizontalRate = Math.abs(targetSpeed) > EPSILON ? acceleration : config.groundDeceleration;
+      velocity = {
+        x: approach(velocity.x, targetSpeed, horizontalRate * dt),
+        y: grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * dt),
+      };
+
+      const horizontal = resolveHorizontal(position, velocity.x * dt, config.body, colliders, contacts);
+      position = horizontal.position;
+      if (horizontal.hit) velocity = { ...velocity, x: 0 };
+
+      const vertical = resolveVertical(position, velocity.y * dt, config.body, colliders, contacts);
+      position = vertical.position;
+      if (vertical.grounded) {
+        grounded = true;
+        velocity = { ...velocity, y: 0 };
+      } else if (vertical.hitCeiling) {
+        velocity = { ...velocity, y: 0 };
+        grounded = false;
+      } else {
+        grounded = false;
+      }
+
+      if (!grounded && velocity.y >= 0) {
+        const support = findGroundSupport(position, config.body, colliders, config.groundProbeDistance);
+        if (support) {
+          position = { ...position, y: support.y };
+          grounded = true;
+          velocity = { ...velocity, y: 0 };
+          addContact(contacts, support.id, 'ground', { x: 0, y: -1 });
+        }
+      }
+
+      if (grounded && !wasGrounded && triggers.indexOf('land') < 0) triggers.push('land');
+      if (grounded) coyoteRemaining = config.coyoteTimeMs;
+      else if (wasGrounded) coyoteRemaining = Math.max(0, config.coyoteTimeMs - fixedStep);
+      else coyoteRemaining = Math.max(0, coyoteRemaining - fixedStep);
+      if (jumpBufferRemaining > 0) jumpBufferRemaining = Math.max(0, jumpBufferRemaining - fixedStep);
+    }
+
+    const state = {
+      position,
+      spawnPosition: previous.spawnPosition,
+      velocity,
+      grounded,
+      facing,
+      coyoteTimeRemainingMs: coyoteRemaining,
+      jumpBufferRemainingMs: jumpBufferRemaining,
+      accumulatorMs,
+      tick: previous.tick + simulatedSteps,
+    };
+    const animation = {
+      moveSpeed: Math.abs(moveX) <= EPSILON ? 0 : running ? 2 : 1,
+      facing,
+      isRunning: running,
+      grounded,
+      isCrouching: crouching,
+    };
+    return {
+      state,
+      contacts: Array.from(contacts.values()),
+      animation,
+      firedTriggers: triggers,
+      simulatedSteps,
+      droppedTimeMs,
+    };
+  }
+
+  /**
+   * @param {any} state
+   */
+  function rootOffset(state) {
+    return {
+      x: state.position.x - state.spawnPosition.x,
+      y: state.position.y - state.spawnPosition.y,
+    };
+  }
+
+  return { createState, step, rootOffset };
+}
