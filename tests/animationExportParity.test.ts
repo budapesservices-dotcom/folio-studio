@@ -22,6 +22,7 @@ import { BONE_ANIMATION_EXPORT_CAPABILITIES, exportMotionAnimation } from '../sr
 import { serializeDocumentToSvgString } from '../src/app/visualExport';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler';
 import { compileFolioProject } from '../src/engines/codegen';
+import { compilePageStateMachinesPayload } from '../src/engines/animation/stateMachineCodegen';
 import { getActivePage } from '../src/core/document/project';
 import { createInitialProject } from '../src/core/document/factory';
 import {
@@ -325,6 +326,174 @@ describe('Animation Parity across Canvas, Video, Live Preview, HTML5, and Animat
 
     const noScrollOutput = compileFolioProject(baseProject, { target: 'react', pageId: page.id });
     expect(noScrollOutput.files.some((file) => file.path === 'src/motion/useFolioScroll.ts')).toBe(false);
+  });
+
+  it('keeps nested Component Scroll Motion and State Machine event IDs isolated per React instance', () => {
+    const baseProject = createInitialProject('Nested Component Scroll Isolation');
+    const page = getActivePage(baseProject);
+    const trigger = makeRect({
+      id: 'component-scroll-trigger',
+      name: 'Component Scroll Trigger',
+      x: 0,
+      y: 760,
+      width: 900,
+      height: 520,
+    });
+    const target = makeRect({
+      id: 'component-scroll-target',
+      name: 'Component Scroll Target',
+      x: 120,
+      y: 900,
+      width: 180,
+      height: 100,
+    });
+
+    let clip = createAnimationClip({
+      id: 'component-scroll-clip',
+      pageId: 'component-master',
+      name: 'Component Scroll Clip',
+      durationMs: 1200,
+      autoplay: false,
+      loop: false,
+    });
+    clip = {
+      ...clip,
+      scrollTrigger: {
+        enabled: true,
+        axis: 'vertical',
+        triggerNodeId: trigger.id,
+        start: { triggerEdge: 'start', viewportEdge: 'end' },
+        end: { triggerEdge: 'end', viewportEdge: 'start' },
+      },
+    };
+    clip = addKf(clip, target.id, 'y', 0, 900, 'linear');
+    clip = addKf(clip, target.id, 'y', 1200, 520, 'linear');
+
+    const childMachine = {
+      id: 'component-scroll-machine',
+      name: 'Component Scroll Machine',
+      schemaVersion: 1 as const,
+      pageId: 'component-master',
+      enabled: true,
+      defaultStateId: 'component-scroll-state',
+      parameters: [],
+      states: [{
+        id: 'component-scroll-state',
+        name: 'Scroll',
+        clipId: clip.id,
+      }],
+      transitions: [],
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+
+    const childComponent: ComponentDefinition = {
+      id: 'component-scroll-child',
+      name: 'Scroll Child',
+      document: {
+        id: 'component-scroll-child-document',
+        name: 'Scroll Child',
+        width: 900,
+        height: 1400,
+        background: '#ffffff',
+        nodes: [trigger, target],
+      },
+      animations: [clip],
+      stateMachines: [childMachine],
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+
+    const nestedInstance: ComponentInstanceNode = {
+      id: 'nested-scroll-child',
+      name: 'Nested Scroll Child',
+      type: 'component-instance',
+      componentId: childComponent.id,
+      x: 0,
+      y: 0,
+      width: 900,
+      height: 1400,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      onCanvas: true,
+      overrides: {},
+    };
+    const parentComponent: ComponentDefinition = {
+      id: 'component-scroll-parent',
+      name: 'Scroll Parent',
+      document: {
+        id: 'component-scroll-parent-document',
+        name: 'Scroll Parent',
+        width: 900,
+        height: 1400,
+        background: '#ffffff',
+        nodes: [nestedInstance],
+      },
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+
+    const makeParentInstance = (id: string): ComponentInstanceNode => ({
+      id,
+      name: id,
+      type: 'component-instance',
+      componentId: parentComponent.id,
+      x: id === 'scroll-parent-a' ? 0 : 920,
+      y: 0,
+      width: 900,
+      height: 1400,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      onCanvas: true,
+      overrides: {},
+    });
+    page.document.nodes = [
+      makeParentInstance('scroll-parent-a'),
+      makeParentInstance('scroll-parent-b'),
+    ];
+
+    const project: FolioProject = {
+      ...baseProject,
+      components: [childComponent, parentComponent],
+    };
+    const expectedInstanceIds = [
+      'scroll-parent-a__nested-scroll-child',
+      'scroll-parent-b__nested-scroll-child',
+    ];
+    const descriptors = compilePageScrollClipDescriptors(project, page);
+    expect(descriptors.map((descriptor) => descriptor.id)).toEqual(
+      expectedInstanceIds.map((instanceId) => `${instanceId}__${clip.id}`),
+    );
+    expect(descriptors.map((descriptor) => descriptor.scrollTrigger.triggerNodeId)).toEqual(
+      expectedInstanceIds.map((instanceId) => `${instanceId}__${trigger.id}`),
+    );
+
+    const machines = compilePageStateMachinesPayload(project, page);
+    expect(machines).toHaveLength(2);
+    for (const instanceId of expectedInstanceIds) {
+      const machine = machines.find((entry) => entry.instanceId === instanceId);
+      expect(machine, `State Machine payload for ${instanceId}`).toBeTruthy();
+      const compiledClip = machine!.clips[clip.id];
+      expect(compiledClip.scrollDriven).toBe(true);
+      expect(compiledClip.scrollEventId).toBe(`${instanceId}__${clip.id}`);
+      expect(descriptors.some((descriptor) => descriptor.id === compiledClip.scrollEventId)).toBe(true);
+    }
+
+    const reactOutput = compileFolioProject(project, { target: 'react', pageId: page.id });
+    const pageFile = reactOutput.files.find((file) => file.language === 'tsx' && file.pageId === page.id);
+    const hookFile = reactOutput.files.find((file) => file.path === 'src/motion/useFolioScroll.ts');
+    expect(pageFile).toBeTruthy();
+    expect(hookFile).toBeTruthy();
+    for (const instanceId of expectedInstanceIds) {
+      expect(pageFile?.content).toContain(`${instanceId}__${clip.id}`);
+      expect(pageFile?.content).toContain(`${instanceId}__${trigger.id}`);
+    }
+    expect(pageFile!.content.indexOf('useFolioStateMachine(FOLIO_STATE_MACHINES)'))
+      .toBeLessThan(pageFile!.content.indexOf('useFolioScroll(FOLIO_SCROLL_CLIPS)'));
   });
 
   it('SVG SMIL morph never collapses straight-segment handles to node top-left (0, 0)', () => {
