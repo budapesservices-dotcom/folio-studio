@@ -15,8 +15,8 @@ import {
 } from './affine2d';
 
 /**
- * Capability flags actively implemented in Phase 2A FK runtime.
- * `elasticSpring` and `segmentedChain` are explicitly roadmap-only.
+ * Phase 2A capabilities are evaluated by FK. elasticSpring is consumed by the
+ * dedicated Phase 2B secondary-motion solver; segmentedChain remains roadmap-only.
  */
 export const PHASE2A_ACTIVE_BONE_CAPABILITIES = Object.freeze([
   'anchor',
@@ -28,6 +28,10 @@ export const PHASE2A_ACTIVE_BONE_CAPABILITIES = Object.freeze([
 export const PHASE2A_ROADMAP_BONE_CAPABILITIES = Object.freeze([
   'elasticSpring',
   'segmentedChain',
+] as const);
+
+export const PHASE2B_ACTIVE_SECONDARY_MOTION_CAPABILITIES = Object.freeze([
+  'elasticSpring',
 ] as const);
 
 export type RigDiagnosticSeverity = 'error' | 'warning' | 'info';
@@ -161,7 +165,8 @@ export function decodeCapabilityFlags(flags: number): BoneBehaviorCapabilities {
     ...(flags & CAP_ANCHOR ? { anchor: true } : {}),
     ...(flags & CAP_RIGID ? { rigid: true } : {}),
     ...(flags & CAP_STRETCH ? { stretch: true } : {}),
-    ...(flags & CAP_SQUASH_STRETCH ? { squashStretch: true } : {}),\n    ...(flags & CAP_ROADMAP_SPRING ? { elasticSpring: true } : {}),
+    ...(flags & CAP_SQUASH_STRETCH ? { squashStretch: true } : {}),
+    ...(flags & CAP_ROADMAP_SPRING ? { elasticSpring: true } : {}),
   };
 }
 
