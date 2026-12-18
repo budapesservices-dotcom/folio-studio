@@ -201,6 +201,61 @@ describe('Character Physics Engine', () => {
     expect(passedUpward.contacts.some((contact) => contact.colliderId === oneWay.id && contact.kind === 'ceiling')).toBe(false);
   });
 
+  it('drops through the supporting one-way platform with down+jump and lands on the lower floor', () => {
+    const oneWay: CharacterPhysicsCollider = {
+      id: 'upper-one-way',
+      x: -120,
+      y: 200,
+      width: 240,
+      height: 12,
+      oneWay: true,
+    };
+    const lowerFloor: CharacterPhysicsCollider = {
+      id: 'lower-floor',
+      x: -200,
+      y: 320,
+      width: 400,
+      height: 24,
+    };
+    let state = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
+    let result = stepCharacterPhysics(
+      state,
+      { jumpPressed: true, dropThroughPressed: true },
+      [oneWay, lowerFloor],
+      config(),
+      16.67,
+    );
+
+    expect(result.firedTriggers).not.toContain('jump');
+    expect(result.state.grounded).toBe(false);
+    expect(result.state.dropThroughColliderId).toBe(oneWay.id);
+    state = result.state;
+
+    for (let frame = 0; frame < 120 && !state.grounded; frame += 1) {
+      result = stepCharacterPhysics(state, {}, [oneWay, lowerFloor], config(), 16.67);
+      state = result.state;
+    }
+
+    expect(state.grounded).toBe(true);
+    expect(state.position.y).toBe(lowerFloor.y);
+    expect(result.contacts.some((contact) => contact.colliderId === lowerFloor.id && contact.kind === 'ground')).toBe(true);
+  });
+
+  it('does not start a drop-through when the character is standing on a regular solid floor', () => {
+    const initial = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
+    const result = stepCharacterPhysics(
+      initial,
+      { jumpPressed: true, dropThroughPressed: true },
+      [floor],
+      config(),
+      16.67,
+    );
+
+    expect(result.firedTriggers).toContain('jump');
+    expect(result.state.grounded).toBe(false);
+    expect(result.state.dropThroughColliderId).toBe(null);
+  });
+
   it('persists and validates the one-way collider mode only when a solid collider is enabled', () => {
     const node = { ...createRectNode(0), physicsCollider: true, physicsColliderOneWay: true };
     expect(isDesignNode(node)).toBe(true);
