@@ -35,6 +35,9 @@ export interface CharacterPhysicsConfig {
   readonly airAcceleration: number;
   readonly groundDeceleration: number;
   readonly jumpSpeed: number;
+  readonly dashSpeed: number;
+  readonly dashDurationMs: number;
+  readonly dashCooldownMs: number;
   /** Maximum initial ascent window in which holding Jump reduces gravity. */
   readonly jumpHoldDurationMs: number;
   /** Gravity multiplier while Jump remains held during initial ascent (0..1). */
@@ -79,6 +82,10 @@ export interface CharacterPhysicsState {
   readonly jumpHoldRemainingMs: number;
   /** Carries a released Jump edge across frames that have not simulated a fixed step. */
   readonly jumpReleasePending: boolean;
+  readonly dashRemainingMs: number;
+  readonly dashCooldownRemainingMs: number;
+  readonly dashDirection: -1 | 1;
+  readonly dashPressPending: boolean;
   readonly dropThroughRemainingMs: number;
   readonly dropThroughColliderId: string | null;
   readonly facing: -1 | 1;
@@ -98,6 +105,7 @@ export interface CharacterPhysicsAnimationSignals {
   readonly isRunning: boolean;
   readonly grounded: boolean;
   readonly isCrouching: boolean;
+  readonly isDashing: boolean;
 }
 export interface CharacterPhysicsStepResult {
   readonly state: CharacterPhysicsState;
@@ -130,6 +138,9 @@ export const DEFAULT_CHARACTER_PHYSICS_CONFIG: CharacterPhysicsConfig = Object.f
   airAcceleration: 900,
   groundDeceleration: 2200,
   jumpSpeed: 620,
+  dashSpeed: 640,
+  dashDurationMs: 140,
+  dashCooldownMs: 450,
   jumpHoldDurationMs: 180,
   jumpHoldGravityMultiplier: 0.35,
   jumpReleaseVelocityMultiplier: 0.45,
