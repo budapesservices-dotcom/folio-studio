@@ -531,6 +531,7 @@ export function createCharacterPhysicsKernel() {
         }
       }
       const dashingThisStep = dashRemainingMs > EPSILON;
+      if (dashingThisStep) facing = dashDirection;
       const dashStepMs = dashingThisStep ? Math.min(fixedStep, dashRemainingMs) : 0;
 
       const jumpHeld = Boolean(input && input.jumpHeld);
