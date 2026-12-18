@@ -26,7 +26,7 @@ export interface CharacterClipBindingResult {
   readonly report: CharacterClipBindingReport;
 }
 
-type CharacterAction = 'idle' | 'walk' | 'run' | 'jump' | 'attack';
+type CharacterAction = 'idle' | 'walk' | 'run' | 'jump' | 'attack' | 'fall' | 'land' | 'dash' | 'crouch' | 'hurt' | 'die';
 type CharacterSide = 'left' | 'right';
 interface CharacterMotionName {
   readonly action: CharacterAction;
@@ -39,6 +39,12 @@ const ACTION_WORDS: Readonly<Record<CharacterAction, readonly string[]>> = {
   run: ['run', 'running', 'sprint', 'sprinting'],
   jump: ['jump', 'jumping', 'leap'],
   attack: ['attack', 'attacking', 'strike', 'striking'],
+  fall: ['fall', 'falling', 'drop'],
+  land: ['land', 'landing', 'touchdown'],
+  dash: ['dash', 'dashing', 'burst'],
+  crouch: ['crouch', 'crouching', 'duck'],
+  hurt: ['hurt', 'hit', 'damage', 'damaged'],
+  die: ['die', 'death', 'dying', 'dead'],
 };
 
 function normalizeName(value: string): string {
