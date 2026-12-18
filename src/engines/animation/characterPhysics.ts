@@ -307,7 +307,6 @@ export function stepCharacterPhysics(
   for (let step = 0; step < substeps; step += 1) {
     const dt = config.fixedStepS;
     if (grounded) coyoteTimerS = config.coyoteTimeS;
-    else coyoteTimerS = Math.max(0, coyoteTimerS - dt);
 
     if (jumpBufferTimerS > 0 && (grounded || coyoteTimerS > 0)) {
       velocityY = -config.jumpSpeed;
