@@ -156,8 +156,12 @@ export function createCharacterControllerPresetBundle(
       { id: createLogicId('param'), name: 'aimTargetY', type: 'number' as const, defaultValue: aimDefaultY },
     ] : []),
     { id: createLogicId('param'), name: 'grounded', type: 'boolean', defaultValue: true },
+    { id: createLogicId('param'), name: 'isCrouching', type: 'boolean', defaultValue: false },
     { id: createLogicId('param'), name: 'jump', type: 'trigger' },
     { id: createLogicId('param'), name: 'attack', type: 'trigger' },
+    { id: createLogicId('param'), name: 'dash', type: 'trigger' },
+    { id: createLogicId('param'), name: 'hurt', type: 'trigger' },
+    { id: createLogicId('param'), name: 'die', type: 'trigger' },
   ];
   const parameterId = (name: string): string => {
     const parameter = parameters.find((item) => item.name === name);
@@ -174,6 +178,12 @@ export function createCharacterControllerPresetBundle(
     ['Run Right', 'loop', 1, 2],
     ['Jump', 'once', 2, 0],
     ['Attack', 'once', 2, 1],
+    ['Fall', 'loop', 3, 0],
+    ['Land', 'once', 3, 1],
+    ['Dash', 'once', 3, 2],
+    ['Crouch', 'loop', 4, 0],
+    ['Hurt', 'once', 4, 1],
+    ['Die', 'once', 4, 2],
   ] as const;
   const provisionalStates: AnimationStateNode[] = stateNames.map(([name, playbackMode, col, row]) => ({
     id: createLogicId('st'),
@@ -232,13 +242,22 @@ export function createCharacterControllerPresetBundle(
     playbackMode: 'loop',
     editorPosition: { x: 112, y: 80 },
   };
+  const optionalActionStateNames = new Set(['Fall', 'Land', 'Dash', 'Crouch', 'Hurt', 'Die']);
+  const optionalActionStates = clipBinding.machine.states.filter((state) =>
+    optionalActionStateNames.has(state.name) && Boolean(state.clipId),
+  );
   const states: AnimationStateNode[] = useLocomotionBlendSpace
     ? [
         locomotionBlendState,
         boundStatesByName.get('Jump')!,
         boundStatesByName.get('Attack')!,
+        ...optionalActionStates,
       ]
-    : clipBinding.machine.states;
+    : clipBinding.machine.states.filter((state) =>
+        !optionalActionStateNames.has(state.name) || Boolean(state.clipId),
+      );
+  const optionalStateId = (name: string): string | null =>
+    states.find((state) => state.name === name)?.id ?? null;
   const locomotionStateNames = new Set<string>(locomotionSlots.map((slot) => slot.stateName));
   const stateId = (name: string): string => {
     if (useLocomotionBlendSpace && locomotionStateNames.has(name)) return locomotionBlendStateId;
@@ -298,13 +317,15 @@ export function createCharacterControllerPresetBundle(
   const speedIdle = () => condition('moveSpeed', 'lte', 0.1);
   const runEnabled = () => condition('isRunning', 'isTrue');
   const runDisabled = () => condition('isRunning', 'isFalse');
+  const crouching = () => condition('isCrouching', 'isTrue');
+  const standing = () => condition('isCrouching', 'isFalse');
 
   const grounded = () => condition('grounded', 'isTrue');
+  const airborne = () => condition('grounded', 'isFalse');
   const transitions: StateTransition[] = useLocomotionBlendSpace
     ? [
         transition(STATE_MACHINE_ANY_STATE_ID, jump, [condition('jump', 'fired')], 80),
         transition(STATE_MACHINE_ANY_STATE_ID, attack, [condition('attack', 'fired')], 100),
-        transition(jump, locomotionBlendStateId, [grounded()], 8),
         transition(attack, locomotionBlendStateId, [], 4, true),
       ]
     : [
@@ -345,6 +366,82 @@ export function createCharacterControllerPresetBundle(
         transition(attack, idleRight, [speedIdle(), facingRight()], 4, true),
         transition(attack, idleLeft, [speedIdle(), facingLeft()], 4, true),
       ];
+
+  const addReturnToLocomotion = (
+    fromStateId: string,
+    priority = 4,
+    exitTime = true,
+    extraConditions: StateTransitionCondition[] = [],
+  ) => {
+    if (useLocomotionBlendSpace) {
+      transitions.push(transition(fromStateId, locomotionBlendStateId, extraConditions, priority, exitTime));
+      return;
+    }
+    transitions.push(
+      transition(fromStateId, runRight, [...extraConditions, speedMoving(), runEnabled(), facingRight()], priority + 4, exitTime),
+      transition(fromStateId, runLeft, [...extraConditions, speedMoving(), runEnabled(), facingLeft()], priority + 4, exitTime),
+      transition(fromStateId, walkRight, [...extraConditions, speedMoving(), runDisabled(), facingRight()], priority + 3, exitTime),
+      transition(fromStateId, walkLeft, [...extraConditions, speedMoving(), runDisabled(), facingLeft()], priority + 3, exitTime),
+      transition(fromStateId, idleRight, [...extraConditions, speedIdle(), facingRight()], priority, exitTime),
+      transition(fromStateId, idleLeft, [...extraConditions, speedIdle(), facingLeft()], priority, exitTime),
+    );
+  };
+
+  const fallState = optionalStateId('Fall');
+  const landState = optionalStateId('Land');
+  const dashState = optionalStateId('Dash');
+  const crouchState = optionalStateId('Crouch');
+  const hurtState = optionalStateId('Hurt');
+  const dieState = optionalStateId('Die');
+
+  if (fallState) {
+    transitions.push(transition(jump, fallState, [airborne()], 70, true));
+    if (landState) {
+      transitions.push(transition(fallState, landState, [grounded()], 80));
+    } else {
+      addReturnToLocomotion(fallState, 60, false, [grounded()]);
+    }
+  }
+  if (landState) {
+    if (!fallState) transitions.push(transition(jump, landState, [grounded()], 80));
+    addReturnToLocomotion(landState, 8, true);
+  } else if (!fallState && useLocomotionBlendSpace) {
+    // Without optional Fall/Land clips, a grounded character returns directly to locomotion.
+    transitions.push(transition(jump, locomotionBlendStateId, [grounded()], 8));
+  }
+
+  if (dashState) {
+    transitions.push(transition(STATE_MACHINE_ANY_STATE_ID, dashState, [condition('dash', 'fired')], 105));
+    addReturnToLocomotion(dashState, 10, true);
+  }
+  if (hurtState) {
+    transitions.push(transition(STATE_MACHINE_ANY_STATE_ID, hurtState, [condition('hurt', 'fired')], 115));
+    addReturnToLocomotion(hurtState, 12, true);
+  }
+  if (dieState) {
+    transitions.push(transition(STATE_MACHINE_ANY_STATE_ID, dieState, [condition('die', 'fired')], 125));
+  }
+
+  if (crouchState) {
+    if (useLocomotionBlendSpace) {
+      transitions.push(
+        transition(locomotionBlendStateId, crouchState, [crouching()], 30),
+        transition(crouchState, locomotionBlendStateId, [standing()], 30),
+      );
+    } else {
+      for (const locomotionId of [idleLeft, idleRight, walkLeft, walkRight, runLeft, runRight]) {
+        transitions.push(transition(locomotionId, crouchState, [crouching()], 30));
+      }
+      transitions.push(
+        transition(crouchState, runRight, [standing(), speedMoving(), runEnabled(), facingRight()], 38),
+        transition(crouchState, runLeft, [standing(), speedMoving(), runEnabled(), facingLeft()], 38),
+        transition(crouchState, walkRight, [standing(), speedMoving(), runDisabled(), facingRight()], 37),
+        transition(crouchState, walkLeft, [standing(), speedMoving(), runDisabled(), facingLeft()], 37),
+        transition(crouchState, idleRight, [standing(), speedIdle(), facingRight()], 34),
+        transition(crouchState, idleLeft, [standing(), speedIdle(), facingLeft()], 34),
+      );
+    }
+  }
 
   const aimConstraints: StateMachineAimConstraint[] = aimPlan.rig && aimPlan.targets.length > 0
     ? aimPlan.targets.map((target) => ({
@@ -598,6 +695,27 @@ export function createCharacterControllerPresetBundle(
   const attackKey = addKeyEvent('f', 'down', 1340);
   const fireAttack = addStateAction('fire-trigger', 'attack', undefined, 350, 1330);
   connectExec(attackKey, fireAttack);
+
+  const dashKey = addKeyEvent('e', 'down', 1480);
+  const fireDash = addStateAction('fire-trigger', 'dash', undefined, 350, 1470);
+  connectExec(dashKey, fireDash);
+
+  const hurtKey = addKeyEvent('h', 'down', 1620);
+  const fireHurt = addStateAction('fire-trigger', 'hurt', undefined, 350, 1610);
+  connectExec(hurtKey, fireHurt);
+
+  const dieKey = addKeyEvent('x', 'down', 1760);
+  const fireDie = addStateAction('fire-trigger', 'die', undefined, 350, 1750);
+  connectExec(dieKey, fireDie);
+
+  if (crouchState) {
+    const crouchDown = addKeyEvent('c', 'down', 1900);
+    const crouchUp = addKeyEvent('c', 'up', 2040);
+    const setCrouching = addStateAction('set-param', 'isCrouching', true, 350, 1890);
+    const releaseCrouch = addStateAction('set-param', 'isCrouching', false, 350, 2030);
+    connectExec(crouchDown, setCrouching);
+    connectExec(crouchUp, releaseCrouch);
+  }
 
   const graph = createLogicGraph({
     id: createLogicId('lgraph'),
