@@ -91,6 +91,10 @@ export interface RigEvaluationOptions {
    * so one corrupted rig never poisons document evaluation. Default `true`.
    */
   readonly failSafeOnError?: boolean;
+  /** Transient root-anchor translation in document pixels (does not mutate the source rig). */
+  readonly rootAnchorOffset?: Point2D;
+  /** Optional per-rig root translations used by the document-level evaluator. */
+  readonly rootAnchorOffsetsByRigId?: Readonly<Record<string, Point2D>>;
 }
 
 export interface RigEvaluationResult {
@@ -247,13 +251,14 @@ export function evaluatePreparedRigFkIntoBuffer(
   prepared: PreparedRig,
   poses: Readonly<RigPoseMap> | undefined,
   scratch: RigFkScratchBuffer,
+  rootAnchorOffset?: Point2D,
 ): number {
   const count = prepared.evalCount;
   if (count === 0) return 0;
   ensureScratchCapacity(scratch, count);
 
-  const rootAnchorX = prepared.rootAnchorX;
-  const rootAnchorY = prepared.rootAnchorY;
+  const rootAnchorX = prepared.rootAnchorX + sanitizeFinite(rootAnchorOffset?.x, 0);
+  const rootAnchorY = prepared.rootAnchorY + sanitizeFinite(rootAnchorOffset?.y, 0);
   const rootAnchorRot = prepared.rootAnchorRotDeg;
   const rootRad = rootAnchorRot * DEG_TO_RAD;
   const rootCos = Math.cos(rootRad);
@@ -507,7 +512,7 @@ export function evaluateRigFk(
 
   const count = prepared.evalCount;
   const scratch = createRigFkScratchBuffer(Math.max(1, count));
-  evaluatePreparedRigFkIntoBuffer(prepared, poses, scratch);
+  evaluatePreparedRigFkIntoBuffer(prepared, poses, scratch, options.rootAnchorOffset);
 
   const bonesById: Record<string, EvaluatedBoneState> = {};
   for (let i = 0; i < count; i += 1) {
@@ -748,12 +753,14 @@ export function evaluateDocumentRigsFk(
   const resultsByRigId: Record<string, RigEvaluationResult> = {};
   const poseLayers: MotionPoseLayer[] = [];
   const diagnostics: RigDiagnostic[] = [];
+  const { rootAnchorOffsetsByRigId, ...sharedOptions } = options;
 
   for (let i = 0; i < rigs.length; i += 1) {
     const rig = rigs[i];
     const rigPose = rigPosesByRigId[rig.id] ?? {};
     const evalResult = evaluateRigFk(rig, rigPose, {
-      ...options,
+      ...sharedOptions,
+      rootAnchorOffset: rootAnchorOffsetsByRigId?.[rig.id] ?? options.rootAnchorOffset,
       nodeById,
     });
     results.push(evalResult);
