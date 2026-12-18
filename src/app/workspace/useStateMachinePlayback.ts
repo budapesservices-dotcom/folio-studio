@@ -260,6 +260,7 @@ export function useStateMachinePlayback({
   const selectMachine = useCallback(
     (machineId: string) => {
       disposeClock();
+      secondaryMotionRuntimeRef.current.reset();
       setIsLivePlaying(false);
       setEvaluatedDocument(null);
       setEvaluatedRigs(null);
@@ -288,6 +289,7 @@ export function useStateMachinePlayback({
       return null;
     }
     setActiveMachineId(created.id);
+    secondaryMotionRuntimeRef.current.reset();
     const fresh = createStateMachineRuntimeState(created);
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
@@ -368,7 +370,7 @@ export function useStateMachinePlayback({
         fresh,
         0,
         undefined,
-        { interactiveRigPoses: latestRigPosesRef.current },
+        { interactiveRigPoses: latestRigPosesRef.current, secondaryMotionRuntime: secondaryMotionRuntimeRef.current },
       );
       runtimeStateRef.current = evalReset.nextState;
       setRuntimeState(evalReset.nextState);
@@ -412,7 +414,7 @@ export function useStateMachinePlayback({
           triggered,
           16,
           undefined,
-          { interactiveRigPoses: latestRigPosesRef.current },
+          { interactiveRigPoses: latestRigPosesRef.current, secondaryMotionRuntime: secondaryMotionRuntimeRef.current },
         );
         runtimeStateRef.current = evaluated.nextState;
         setRuntimeState(evaluated.nextState);
