@@ -708,6 +708,7 @@ export function compilePageHtmlCss(
     }
     if (node.type === 'component-instance') {
       attrs.push(`data-folio-component="${escapeAttr(node.componentId)}"`);
+      attrs.push(`data-folio-component-instance-id="${escapeAttr(emittedId)}"`);
     }
     const surface3dAttrs = buildSurface3DInteractiveMarkupAttrs(node.surface3d);
     if (surface3dAttrs.length > 0) {
