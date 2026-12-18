@@ -424,24 +424,24 @@ describe('Character Physics runtime — browser integration', () => {
         'custom terrain profile metadata emitted',
       );
 
-      const landed = await browser.evaluate(`() => {
+      const landed = await browser.evaluate(`(() => {
         for (var frame = 0; frame < 100; frame++) window.__FOLIO_SM__.step(16);
         var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
         var grounded = snapshot.parameters.find((parameter) => parameter.name === "grounded")?.value;
         var hero = document.querySelector('[data-folio-id="physics-hero"]');
         var rect = hero.getBoundingClientRect();
         return { grounded, left: rect.left, top: rect.top };
-      }`);
+      })()`);
       expect(landed.grounded).toBe(true);
 
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));');
-      const walking = await browser.evaluate(`() => {
+      const walking = await browser.evaluate(`(() => {
         for (var frame = 0; frame < 24; frame++) window.__FOLIO_SM__.step(16);
         var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
         var grounded = snapshot.parameters.find((parameter) => parameter.name === "grounded")?.value;
         var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
         return { grounded, left: rect.left, top: rect.top };
-      }`);
+      })()`);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
 
       expect(walking.grounded).toBe(true);
@@ -575,9 +575,9 @@ describe('Character Physics runtime — browser integration', () => {
 
       // Let Player Two finish its configured ground-deceleration drift before
       // measuring passive carry from the moving platform.
-      await browser.evaluate(`() => {
+      await browser.evaluate(`(() => {
         for (var i = 0; i < 36; i++) window.__FOLIO_SM__.step(16);
-      }`);
+      })()`);
 
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));');
       const jumping = await browser.evaluate(`(() => {
@@ -601,7 +601,7 @@ describe('Character Physics runtime — browser integration', () => {
       expect(jumping.secondTop).toBeCloseTo(landed.secondTop, 1);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
 
-      const movingPlatformBefore = await browser.evaluate(`() => {
+      const movingPlatformBefore = await browser.evaluate(`(() => {
         const platform = document.querySelector('[data-folio-physics-moving="true"]');
         const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
         return {
@@ -610,14 +610,14 @@ describe('Character Physics runtime — browser integration', () => {
           heroTop: hero.getBoundingClientRect().top,
           platformLeft: platform?.getBoundingClientRect().left ?? null,
         };
-      }`);
-      await browser.evaluate(`() => {
+      })()`);
+      await browser.evaluate(`(() => {
         var platform = document.querySelector('[data-folio-id="physics-platform"]');
         platform.style.transition = 'transform 900ms linear';
         platform.style.transform = 'translateX(72px)';
-      }`);
+      })()`);
       await browser.evaluate('new Promise((resolve) => setTimeout(resolve, 760))');
-      const movingPlatformResult = await browser.evaluate(`() => {
+      const movingPlatformResult = await browser.evaluate(`(() => {
         const platform = document.querySelector('[data-folio-physics-moving="true"]');
         const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
         return {
@@ -626,7 +626,7 @@ describe('Character Physics runtime — browser integration', () => {
           heroTop: hero.getBoundingClientRect().top,
           platformLeft: platform?.getBoundingClientRect().left ?? null,
         };
-      }`);
+      })()`);
       expect(movingPlatformBefore.hasPlatform).toBe(true);
       expect(movingPlatformResult.hasPlatform).toBe(true);
       expect(movingPlatformResult.platformLeft).not.toBeNull();
@@ -657,7 +657,7 @@ describe('Character Physics runtime — browser integration', () => {
         'two Character Controllers mounted for variable-height jump',
       );
 
-      const jumpHeights = await browser.evaluate(`() => {
+      const jumpHeights = await browser.evaluate(`(() => {
         var runtime = window.__FOLIO_SM__;
         var firstHero = document.querySelector('[data-folio-id="physics-hero"]');
         var secondHero = document.querySelector('[data-folio-id="physics-hero-two"]');
@@ -689,7 +689,7 @@ describe('Character Physics runtime — browser integration', () => {
           shortJumpHeight: firstStartTop - firstPeakTop,
           heldJumpHeight: secondStartTop - secondPeakTop,
         };
-      }`);
+      })()`);
 
       expect(jumpHeights.shortJumpHeight).toBeGreaterThan(30);
       expect(jumpHeights.heldJumpHeight).toBeGreaterThan(jumpHeights.shortJumpHeight + 30);
