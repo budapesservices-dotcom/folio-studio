@@ -2,7 +2,7 @@ import type {
   AnimationClip,
   AnimationStateMachine,
   FolioDocument,
-  type AnimationStateNode,
+  AnimationStateNode,
 } from '../../core/document/types';
 import {
   sampleCharacterInput,
@@ -498,12 +498,4 @@ export function createCharacterStateMachineRuntimeState(
   machine: AnimationStateMachine,
 ): StateMachineRuntimeState {
   return createStateMachineRuntimeState(machine);
-}
-
-/** Convenience type guard for mappings keyed by stable rig ID. */
-export function hasCharacterRigPose(
-  poses: Readonly<DocumentRigPoseInput>,
-  rigId: string,
-): boolean {
-  return poses[rigId] !== undefined;
 }
