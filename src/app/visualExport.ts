@@ -12,6 +12,7 @@ import type {
   ImageFitMode,
   ImageNode,
   PathNode,
+  RigDefinition,
 } from '../core/document/types';
 import { resolveComponentInstanceNodes } from '../core/document/components';
 import {
@@ -45,10 +46,44 @@ import {
 } from '../engines/animation/evaluator';
 import { resolveComponentClipsPlaybackPolicy } from '../engines/animation/clipResolver';
 import { buildNodeSvgSmilAnimationsForClips, buildSvgBonePathSmilByNode, type SvgBonePathSmilResult } from '../engines/animation/svgExport';
+import { bakeSecondaryMotionIntoClip } from '../engines/animation/secondaryMotionBaker';
 
 type PrimitiveNode = Exclude<DesignNode, ComponentInstanceNode>;
 
 const MAX_COMPONENT_RECURSION_DEPTH = 16;
+
+// SVG/video export may serialize many frames from the same immutable clip.
+// Bake spring tracks once per clip/rig-array pair and reuse that stable snapshot.
+const bakedExportClipCache = new WeakMap<
+  AnimationClip,
+  WeakMap<readonly RigDefinition[], AnimationClip>
+>();
+
+function bakeExportAnimationClips(
+  clips: readonly AnimationClip[],
+  rigs: readonly RigDefinition[],
+): AnimationClip[] {
+  if (rigs.length === 0) return [...clips];
+  return clips.map((clip) => {
+    const containsSpringTrack = (clip.boneTracks ?? []).some((track) => {
+      const rig = rigs.find((entry) => entry.id === track.rigId);
+      return rig?.bones.some((bone) => bone.id === track.boneId && bone.capabilities?.elasticSpring);
+    });
+    if (!containsSpringTrack) return clip;
+
+    let byRigArray = bakedExportClipCache.get(clip);
+    if (!byRigArray) {
+      byRigArray = new WeakMap();
+      bakedExportClipCache.set(clip, byRigArray);
+    }
+    const cached = byRigArray.get(rigs);
+    if (cached) return cached;
+
+    const baked = bakeSecondaryMotionIntoClip(clip, rigs).clip;
+    byRigArray.set(rigs, baked);
+    return baked;
+  });
+}
 
 export interface VisualExportOptions {
   title?: string;
@@ -288,13 +323,14 @@ function getComponentActiveAutoplayClipsForSmil(component: ComponentDefinition):
   const resolved = resolveComponentClipsPlaybackPolicy(component.animations, {
     hasLogicControl: Boolean(component.nodeLogicEnabled),
   });
-  return resolved
+  const autoplayClips = resolved
     .filter((entry) => entry.effectiveAutoplay)
     .map((entry) =>
       entry.clip.loop === entry.effectiveLoop && entry.clip.autoplay === entry.effectiveAutoplay
         ? entry.clip
         : { ...entry.clip, autoplay: entry.effectiveAutoplay, loop: entry.effectiveLoop },
     );
+  return bakeExportAnimationClips(autoplayClips, component.document.rigs ?? []);
 }
 
 function evaluateComponentNodesAtTime(
@@ -304,9 +340,11 @@ function evaluateComponentNodesAtTime(
 ): DesignNode[] {
   if (!component.animations || component.animations.length === 0) return [...nodes];
   const hasRigs = Boolean(component.document.rigs && component.document.rigs.length > 0);
+  const exportAnimations = bakeExportAnimationClips(component.animations, component.document.rigs ?? []);
+  const exportComponent = { ...component, animations: exportAnimations };
   if (hasRigs) {
     return evaluateComponentInstanceWithRigsAtTime(
-      { ...component, document: { ...component.document, nodes: [...nodes] } },
+      { ...exportComponent, document: { ...component.document, nodes: [...nodes] } },
       `export:${component.id}`,
       timeMs,
       {},
@@ -315,7 +353,7 @@ function evaluateComponentNodesAtTime(
   }
   return evaluateComponentDocumentAtTime(
     { ...component.document, nodes: [...nodes] },
-    component.animations,
+    exportAnimations,
     timeMs,
     { hasLogicControl: Boolean(component.nodeLogicEnabled) },
   ).nodes;
@@ -967,6 +1005,13 @@ export function serializeDocumentToSvgString(
     ? `<rect x="${vbX}" y="${vbY}" width="${vbWidth}" height="${vbHeight}" fill="${escapeXml(doc.background)}" />`
     : '';
 
+  const requestedActiveClips = options.activeClips && options.activeClips.length > 0
+    ? options.activeClips
+    : options.activeClip
+      ? [options.activeClip]
+      : [];
+  const exportActiveClips = bakeExportAnimationClips(requestedActiveClips, doc.rigs ?? []);
+
   const content = serializeNodesBlock(
     canvasNodes,
     vbWidth,
@@ -982,11 +1027,7 @@ export function serializeDocumentToSvgString(
     '#fff',
     options.animationTimeMs,
     Boolean(options.embedAnimations),
-    options.activeClips && options.activeClips.length > 0
-      ? options.activeClips
-      : options.activeClip
-        ? [options.activeClip]
-        : [],
+    exportActiveClips,
     vbX,
     vbY,
     options.renderOnlyNodeIds,
