@@ -115,3 +115,17 @@ describe('Unified Character Controller runtime', () => {
     expect(rig.rootAnchor.x).toBe(10);
   });
 });
+
+describe('Character Controller action edge handling', () => {
+  it('does not repeat attack, hurt, die or interact triggers while keys remain held', () => {
+    const runtime = createCharacterControllerRuntime({
+      rig: makeRig(),
+      stateMachine: makeMachine(),
+      physics: { spawnY: 90, groundY: 100, bodyHeight: 20, gravityY: 0, fixedStepMs: 10 },
+    });
+    const first = runtime.step({ pressedKeys: new Set(['h', 'x']), dtMs: 10 });
+    const held = runtime.step({ pressedKeys: new Set(['h', 'x']), dtMs: 10 });
+    expect(first.stateMachine.triggers).toEqual(['hurt', 'die']);
+    expect(held.stateMachine.triggers).toEqual([]);
+  });
+});
