@@ -90,7 +90,7 @@ export function createBrowserCharacterInputAdapter(
   let disposed = false;
 
   const handleKeyDown: EventListener = (event) => {
-    if (disposed || !(event instanceof Object)) return;
+    if (disposed) return;
     if (ignoreEditableTargets && isEditableTarget((event as KeyboardEvent).target)) return;
     const code = (event as KeyboardEvent).code;
     if (typeof code === 'string' && code.length > 0) pressedCodes.add(code);
