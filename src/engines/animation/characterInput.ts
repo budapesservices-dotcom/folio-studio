@@ -119,7 +119,6 @@ function chooseStrongestAxis(
 
 function gamepadActionDown(
   gamepads: readonly CharacterGamepadSnapshot[],
-  action: CharacterInputAction,
   buttonIndex: number | undefined,
 ): boolean {
   if (buttonIndex === undefined || !Number.isInteger(buttonIndex) || buttonIndex < 0) return false;
@@ -160,7 +159,7 @@ export function resolveCharacterInput(
   for (const action of CHARACTER_INPUT_ACTIONS) {
     const configuredKeys = mapping.keyboard[action] ?? [];
     const keyboardDown = configuredKeys.some((key) => keys.has(normalizeKey(key)));
-    const buttonDown = gamepadActionDown(gamepads, action, axes.buttons[action]);
+    const buttonDown = gamepadActionDown(gamepads, axes.buttons[action]);
     down[action] = keyboardDown || buttonDown;
     justPressed[action] = down[action] && previousDown?.[action] !== true;
   }
