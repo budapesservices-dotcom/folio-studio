@@ -9,6 +9,7 @@ import type { CharacterPhysicsConfig, CharacterPhysicsCollider } from '../src/en
 import { evaluateDocumentRigsFk } from '../src/engines/rig';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import { isDesignNode } from '../src/core/document/validation/nodesAndDocument';
+import { isValidCharacterPhysicsConfig } from '../src/core/document/validation/stateMachineCharacterPhysics';
 import { isDesignNodeData } from '../src/core/commands/validation/nodeSchema';
 import type { RigDefinition } from '../src/core/document/types';
 
@@ -177,6 +178,34 @@ describe('Character Physics Engine', () => {
     const jumped = stepCharacterPhysics(walkedOff.state, { jumpPressed: true }, [platform], fast, 16.67);
     expect(jumped.state.velocity.y).toBeLessThan(0);
     expect(jumped.state.grounded).toBe(false);
+  });
+
+  it('validates persisted variable-jump tuning values and backward-compatible omissions', () => {
+    const persisted = {
+      enabled: true,
+      ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+      body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+    };
+
+    expect(isValidCharacterPhysicsConfig(persisted)).toBe(true);
+    expect(isValidCharacterPhysicsConfig({
+      ...persisted,
+      jumpHoldDurationMs: 1001,
+    })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({
+      ...persisted,
+      jumpHoldGravityMultiplier: 1.1,
+    })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({
+      ...persisted,
+      jumpReleaseVelocityMultiplier: -0.1,
+    })).toBe(false);
+
+    const legacy = { ...persisted };
+    delete (legacy as Partial<typeof persisted>).jumpHoldDurationMs;
+    delete (legacy as Partial<typeof persisted>).jumpHoldGravityMultiplier;
+    delete (legacy as Partial<typeof persisted>).jumpReleaseVelocityMultiplier;
+    expect(isValidCharacterPhysicsConfig(legacy)).toBe(true);
   });
 
   it('maps physics movement into the existing Character Controller blend parameters', () => {
