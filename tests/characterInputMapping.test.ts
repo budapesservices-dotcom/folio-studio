@@ -132,3 +132,27 @@ describe('Character input to State Machine bridge', () => {
     expect(update.triggers).toEqual(['jump']);
   });
 });
+
+describe('Character input action coverage', () => {
+  it('maps hurt and die keyboard actions to one-shot semantic triggers', () => {
+    const machine: AnimationStateMachine = {
+      id: 'sm-action-bridge',
+      name: 'Action Bridge',
+      schemaVersion: 1,
+      pageId: 'page-1',
+      enabled: true,
+      defaultStateId: 'idle',
+      parameters: [
+        { id: 'hurt', name: 'hurt', type: 'trigger' },
+        { id: 'die', name: 'die', type: 'trigger' },
+      ],
+      states: [{ id: 'idle', name: 'Idle', clipId: null }],
+      transitions: [],
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const frame = resolveCharacterInputFrame(new Set(['h', 'x']), [], createDefaultCharacterInputMap());
+    const update = mapCharacterInputFrameToStateMachineInputs(machine, frame);
+    expect(update.triggers).toEqual(['hurt', 'die']);
+  });
+});
