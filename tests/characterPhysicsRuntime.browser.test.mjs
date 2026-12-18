@@ -11,7 +11,7 @@ const chromium = findChromium();
 let fixtureServer = null;
 let fixtureUrl = null;
 
-function buildCharacterPhysicsHtml() {
+function buildCharacterPhysicsHtml(options = {}) {
   const base = createInitialProject('Character Physics Runtime Browser E2E');
   const page = base.pages[0];
   const hero = {
@@ -43,7 +43,15 @@ function buildCharacterPhysicsHtml() {
     width: page.document.width,
     height: 40,
     physicsCollider: true,
-    physicsColliderMoving: true,
+    physicsColliderMoving: !options.customTerrain,
+    ...(options.customTerrain ? {
+      physicsColliderTerrain: [
+        { x: 0, y: 0.9 },
+        { x: 0.25, y: 0.1 },
+        { x: 0.55, y: 0.85 },
+        { x: 1, y: 0.55 },
+      ],
+    } : {}),
     style: { fill: '#475569', stroke: '#0f172a', strokeWidth: 1 },
   };
   const makeRig = (id, name, rootX, targetNode) => ({
@@ -391,6 +399,63 @@ describe('Character Physics runtime — browser integration', () => {
       fixtureUrl = null;
     }
   });
+
+  it('lands on and walks along a custom terrain profile in Chromium', async () => {
+    let browser;
+    let terrainFixture;
+    try {
+      terrainFixture = await startHtmlFixtureServer(buildCharacterPhysicsHtml({ customTerrain: true }));
+      browser = await launchChromiumSession(terrainFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-custom-terrain-profile-',
+        matchUrlPrefix: terrainFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'two Character Physics controllers mounted over a custom terrain',
+      );
+      await waitFor(
+        browser,
+        'document.querySelector("[data-folio-physics-terrain]")',
+        'custom terrain profile metadata emitted',
+      );
+
+      const landed = await browser.evaluate(`() => {
+        for (var frame = 0; frame < 100; frame++) window.__FOLIO_SM__.step(16);
+        var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
+        var grounded = snapshot.parameters.find((parameter) => parameter.name === "grounded")?.value;
+        var hero = document.querySelector('[data-folio-id="physics-hero"]');
+        var rect = hero.getBoundingClientRect();
+        return { grounded, left: rect.left, top: rect.top };
+      }`);
+      expect(landed.grounded).toBe(true);
+
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));');
+      const walking = await browser.evaluate(`() => {
+        for (var frame = 0; frame < 24; frame++) window.__FOLIO_SM__.step(16);
+        var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
+        var grounded = snapshot.parameters.find((parameter) => parameter.name === "grounded")?.value;
+        var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
+        return { grounded, left: rect.left, top: rect.top };
+      }`);
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
+
+      expect(walking.grounded).toBe(true);
+      expect(walking.left).toBeGreaterThan(landed.left + 12);
+      expect(walking.top).toBeLessThan(landed.top - 1);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      if (terrainFixture?.server) {
+        await new Promise((resolve) => terrainFixture.server.close(resolve));
+      }
+    }
+  }, 30_000);
 
   it('lands on authored colliders, updates locomotion parameters, and applies jump root motion', async () => {
     let browser;
