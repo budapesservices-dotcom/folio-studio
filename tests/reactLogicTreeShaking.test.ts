@@ -610,6 +610,8 @@ describe('Wave 2 React Node Logic Tree-Shaking', () => {
     expect(tsx).toContain('useEffect(() => { logicMountedRef.current = true;');
     expect(tsx).toContain('window.addEventListener("pointermove", onPointerMove, { passive: true });');
     expect(tsx).toContain('centeredX: normalizedX * 2 - 1');
+    expect(tsx).toContain('mapPointerToLocalCoordinates');
+    expect(tsx).toContain('localNormalizedX');
     expect(tsx).toContain('window.cancelAnimationFrame(pendingFrame)');
 
     // Still prunes genuinely unused helpers even on a rich page

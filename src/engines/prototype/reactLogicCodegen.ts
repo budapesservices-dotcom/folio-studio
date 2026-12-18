@@ -22,6 +22,7 @@ import {
 import { emitReactLogicDrainQueueLines } from './reactLogicQueueEmitter';
 import { emitReactLogicRunTriggerHelpersLines } from './reactLogicRuntimeHelpers';
 import { parseSetLayerActionsConfig } from './setLayerActions';
+import { emitPointerLocalCoordinatesHelperLines } from './pointerCoordinatesCodegen';
 
 export const REACT_LOGIC_OVERRIDE_TYPE =
   '{ visible?: boolean; text?: string; fill?: string; opacity?: number; transform?: string; transformOrigin?: string; imageUrl?: string; disabled?: boolean; transitionMs?: number; transitionCss?: string; propTransitions?: Record<string, string>; clearAnimation?: boolean; variants?: Record<string, string> }';
@@ -165,6 +166,7 @@ export function buildReactPageLogicPlan(
   const needsFindFolioEl =
     targets.clickOutsideNodes.size > 0
     || targets.scrollViewTargets.size > 0
+    || targets.hasPointerMove
     || needsDomTargetLookup;
 
   const hasScopedComputedNames = Object.keys(config.variableScopedNameToId).length > 0;
@@ -364,14 +366,16 @@ export function buildReactPageLogicPlan(
       : []),
     ...(needsFindFolioEl
       ? [
-          '  const findFolioEl = (id: string): Element | null => {',
+          '  const findFolioEl = (id: string, instanceId?: string | null): Element | null => {',
           '    if (!id || typeof document === "undefined") return null;',
           '    const list = document.querySelectorAll("[data-folio-id]");',
+          '    if (instanceId) { for (let i = 0; i < list.length; i += 1) { if (list[i].getAttribute("data-folio-id") !== instanceId) continue; if (instanceId === id) return list[i]; const nested = list[i].querySelectorAll("[data-folio-id]"); for (let j = 0; j < nested.length; j += 1) { const nestedId = nested[j].getAttribute("data-folio-id") || ""; if (nestedId === id || nestedId.endsWith("__" + id) || nestedId.endsWith("::" + id)) return nested[j]; } } }',
           '    for (let i = 0; i < list.length; i += 1) { if (list[i].getAttribute("data-folio-id") === id) return list[i]; }',
           '    return null;',
           '  };',
         ]
       : []),
+    ...(targets.hasPointerMove ? emitPointerLocalCoordinatesHelperLines('  ') : []),
     ...(flags.usesSetLayerTimingFns
       ? emitLogicLayerTimingFnsLines(setLayerTimingFnByNodeId, '  ')
       : []),

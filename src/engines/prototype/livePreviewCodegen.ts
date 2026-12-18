@@ -11,6 +11,7 @@ import { emitLivePreviewQueueLoopLines } from './livePreviewActionEmitter';
 import { emitLivePreviewPreambleLines } from './livePreviewRuntimePreamble';
 import { compilePageLogicRuntimeConfig } from './parity';
 import { SOURCE_ELEMENT_EVENT_PORT_TO_KIND } from './catalog';
+import { emitPointerLocalCoordinatesHelperLines } from './pointerCoordinatesCodegen';
 
 /**
  * Compiles active logic graphs for a page into a self-contained, zero-`eval`,
@@ -470,6 +471,8 @@ export function buildLivePreviewLogicScript(
     '      });',
     '    });',
     '    if (hasPointerMoveListener && typeof window.requestAnimationFrame === "function") {',
+    ...emitPointerLocalCoordinatesHelperLines('      '),
+    '      var findPointerTargetEl = function (id, instanceId) { if (!id) return null; if (instanceId) { var root = findEl(instanceId); if (root) { if (root.getAttribute("data-folio-id") === id) return root; var nested = root.querySelectorAll("[data-folio-id]"); for (var ni = 0; ni < nested.length; ni++) { var nid = nested[ni].getAttribute("data-folio-id") || ""; if (nid === id || nid.slice(-(id.length + 2)) === "__" + id || nid.slice(-(id.length + 2)) === "::" + id) return nested[ni]; } } } return findEl(id); };',
     '      var pointerFrame = 0;',
     '      var latestPointer = null;',
     '      var onGlobalPointerMove = function (ev) {',
@@ -487,7 +490,7 @@ export function buildLivePreviewLogicScript(
     '          var ny = Math.max(0, Math.min(1, py / vh));',
     '          var pointerPayload = { x: px, y: py, clientX: px, clientY: py, normalizedX: nx, normalizedY: ny, centeredX: nx * 2 - 1, centeredY: ny * 2 - 1, viewportWidth: vw, viewportHeight: vh, pointerType: pe.pointerType || "mouse", isPrimary: pe.isPrimary !== false, buttons: Number.isFinite(pe.buttons) ? pe.buttons : 0, timeStamp: Number.isFinite(pe.timeStamp) ? pe.timeStamp : 0 };',
     '          var pointerStarters = [];',
-    '          indexed.forEach(function (pg) { pg.nodes.forEach(function (pn) { if (pn.type === "event.on-pointer-move") pointerStarters.push({ g: pg, nodeId: pn.id, ctx: createCtx("pointer-move", pg.instanceId || null), initPayload: pointerPayload }); }); });',
+    '          indexed.forEach(function (pg) { pg.nodes.forEach(function (pn) { if (pn.type === "event.on-pointer-move") { var trackedId = pn.data && typeof pn.data.targetNodeId === "string" ? pn.data.targetNodeId.trim() : ""; var trackedEl = trackedId ? findPointerTargetEl(trackedId, pg.instanceId || null) : null; var localPayload = mapPointerToLocalCoordinates(trackedEl, px, py); pointerStarters.push({ g: pg, nodeId: pn.id, ctx: createCtx("pointer-move", pg.instanceId || null), initPayload: Object.assign({}, pointerPayload, localPayload) }); } }); });',
     '          if (pointerStarters.length) runQueue(pointerStarters);',
     '        });',
     '      };',

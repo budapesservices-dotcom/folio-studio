@@ -190,14 +190,18 @@ export function renderEventNodeFields(ctx: NodeLogicFieldContext): JSX.Element |
       return (
         <>
           <p class="nl-inspector-hint" data-testid="nl-pointer-move-hint">
-            Tracks the global mouse, pen, or touch pointer without requiring a click or drag. Connect the coordinate outputs to Number parameters, Blend Space axes, or Bone Rig Aim targets.
+            Tracks the global mouse, pen, or touch pointer. Choose a character root or layer to also receive local coordinates that account for nested 2D rotation, scale, and transforms.
           </p>
+          {renderAstTargetPicker(ctx, 'Tracked character / root layer (optional)', scopedAstNodes)}
           <div class="nl-event-common-box" data-testid="nl-pointer-move-outputs">
             <div class="nl-section-label">Pointer outputs</div>
             <div class="nl-inspector-hint">
-              <div><strong>X / Y</strong> — viewport pixels.</div>
-              <div><strong>Normalized X / Y</strong> — values from 0 to 1.</div>
-              <div><strong>Centered X / Y</strong> — values from -1 to 1, with 0 at viewport center.</div>
+              <div><strong>X / Y</strong> — viewport CSS pixels.</div>
+              <div><strong>Normalized / Centered X / Y</strong> — viewport values (0–1 / -1–1).</div>
+              <div><strong>Local X / Y</strong> — pixels from the tracked layer's top-left, in its own transformed coordinate space.</div>
+              <div><strong>Local Normalized / Centered X / Y</strong> — position relative to the tracked layer (not clamped, so values can go outside 0–1).</div>
+              <div><strong>Local Angle</strong> — degrees from the layer center; positive values rotate clockwise.</div>
+              <div><strong>Local Target Available</strong> — false when no layer is selected or its transform cannot be mapped safely.</div>
               <div><strong>Pointer details</strong> — viewport size, device type, primary pointer, and pressed buttons.</div>
             </div>
           </div>

@@ -134,7 +134,15 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
       scope: 'local',
       persist: 'none',
     });
-    const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move' });
+    const pointerLocalX = createLogicVariable({
+      id: 'v-pointer-local-x',
+      name: 'pointerLocalX',
+      valueType: 'number',
+      initialValue: 0,
+      scope: 'local',
+      persist: 'none',
+    });
+    const pointerMove = createLogicNode({ id: 'n-pointer-move', type: 'event.on-pointer-move', data: { targetNodeId: buttonId } });
     const savePointerX = createLogicNode({
       id: 'n-save-pointer-x',
       type: 'state.update',
@@ -145,11 +153,13 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
       name: 'Global Pointer Tracking',
       scope: 'page',
       targetId: pageId,
-      variables: [pointerX],
-      nodes: [pointerMove, savePointerX],
+      variables: [pointerX, pointerLocalX],
+      nodes: [pointerMove, savePointerX, createLogicNode({ id: 'n-save-local-x', type: 'state.update', data: { variableId: pointerLocalX.id, operation: 'set', value: 0 } })],
       connections: [
         createLogicConnection({ id: 'pointer-exec', sourceNodeId: pointerMove.id, sourcePortId: 'exec', targetNodeId: savePointerX.id, targetPortId: 'exec' }),
         createLogicConnection({ id: 'pointer-value', sourceNodeId: pointerMove.id, sourcePortId: 'normalizedX', targetNodeId: savePointerX.id, targetPortId: 'value' }),
+        createLogicConnection({ id: 'pointer-local-exec', sourceNodeId: pointerMove.id, sourcePortId: 'exec', targetNodeId: 'n-save-local-x', targetPortId: 'exec' }),
+        createLogicConnection({ id: 'pointer-local-value', sourceNodeId: pointerMove.id, sourcePortId: 'localNormalizedX', targetNodeId: 'n-save-local-x', targetPortId: 'value' }),
       ],
     });
     const fullProject = { ...project, logicGraphs: [graph] };
@@ -159,10 +169,14 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
     const snapshot = runtime.dispatchGlobalEvent('pointer-move', {
       x: 960, y: 540, normalizedX: 0.75, normalizedY: 0.5,
       centeredX: 0.5, centeredY: 0, viewportWidth: 1280, viewportHeight: 1080,
+      localX: 120, localY: 24, localNormalizedX: 0.6, localNormalizedY: 0.2,
+      localCenteredX: 0.2, localCenteredY: -0.6, localAngleDeg: -33.69,
+      localWidth: 200, localHeight: 120, localTargetAvailable: true,
       pointerType: 'mouse', isPrimary: true, buttons: 0,
     });
 
     expect(snapshot.variables[pointerX.id]).toBe(0.75);
+    expect(snapshot.variables[pointerLocalX.id]).toBe(0.6);
     expect(snapshot.trace.some((entry) =>
       entry.nodeType === 'event.on-pointer-move' && entry.payload?.normalizedX === 0.75,
     )).toBe(true);
@@ -172,6 +186,8 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
     const livePreviewScript = buildLivePreviewLogicScript(fullProject, page!);
     expect(livePreviewScript).toContain('window.addEventListener("pointermove", onGlobalPointerMove, { passive: true });');
     expect(livePreviewScript).toContain('centeredX: nx * 2 - 1');
+    expect(livePreviewScript).toContain('localNormalizedX');
+    expect(livePreviewScript).toContain('mapPointerToLocalCoordinates');
     expect(livePreviewScript).toContain('window.cancelAnimationFrame(pointerFrame)');
   });
 
