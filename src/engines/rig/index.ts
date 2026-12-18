@@ -208,3 +208,13 @@ export {
   type GamepadButtonSnapshot,
   type GamepadSnapshot,
 } from './characterInput';
+
+export {
+  createNativeCharacterRuntimeState,
+  mergeRigPoseMaps,
+  stepNativeCharacterRuntime,
+  type NativeCharacterFrameInput,
+  type NativeCharacterRuntimeOptions,
+  type NativeCharacterRuntimeResult,
+  type NativeCharacterRuntimeState,
+} from './nativeCharacterRuntime';
