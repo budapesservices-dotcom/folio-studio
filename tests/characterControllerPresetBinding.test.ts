@@ -133,9 +133,22 @@ describe('Character Controller preset clip integration', () => {
   it('updates the locomotion blend axes for direction, running, and key release', () => {
     const base = createInitialProject('Character Controller Blend Input');
     const page = base.pages[0];
-    const bundle = createCharacterControllerPresetBundle(base, page);
-    const runtime = createPrototypeRuntime({
+    const project = {
       ...base,
+      animations: [
+        makeClip('idle-left', 'Idle Left', page.id),
+        makeClip('idle-right', 'Idle Right', page.id),
+        makeClip('walk-left', 'Walk Left', page.id),
+        makeClip('walk-right', 'Walk Right', page.id),
+        makeClip('run-left', 'Run Left', page.id),
+        makeClip('run-right', 'Run Right', page.id),
+      ],
+    };
+    const bundle = createCharacterControllerPresetBundle(project, page);
+    expect(bundle.stateMachine.states.find((state) => state.name === 'Locomotion · 2D Blend')?.blend2D?.entries)
+      .toHaveLength(6);
+    const runtime = createPrototypeRuntime({
+      ...project,
       logicGraphs: [bundle.graph],
       stateMachines: [bundle.stateMachine],
     }, { pageId: page.id });
