@@ -1,13 +1,19 @@
 export type CharacterInputAction =
   | 'moveX' | 'moveY' | 'jump' | 'attack' | 'dash' | 'crouch' | 'interact';
 
+export interface CharacterKeyboardBinding {
+  readonly key: string;
+  /** Signed value for analog actions; button actions ignore this field. */
+  readonly value?: number;
+}
+
 export type CharacterGamepadBinding =
   | { readonly kind: 'button'; readonly index: number; readonly threshold?: number }
   | { readonly kind: 'axis'; readonly index: number; readonly scale?: number };
 
 export interface CharacterInputMap {
   readonly deadzone: number;
-  readonly keyboard: Partial<Record<CharacterInputAction, readonly string[]>>;
+  readonly keyboard: Partial<Record<CharacterInputAction, readonly CharacterKeyboardBinding[]>>;
   readonly gamepad: Partial<Record<CharacterInputAction, readonly CharacterGamepadBinding[]>>;
 }
 
@@ -46,6 +52,20 @@ function normalizeKey(key: string): string {
   return key.trim().toLowerCase();
 }
 
+function defaultAxisValue(action: CharacterInputAction, key: string, index: number): number | undefined {
+  if (action === 'moveX') {
+    if (['a', 'arrowleft', 'left'].includes(key)) return -1;
+    if (['d', 'arrowright', 'right'].includes(key)) return 1;
+    return index === 0 ? -1 : 1;
+  }
+  if (action === 'moveY') {
+    if (['w', 'arrowup', 'up'].includes(key)) return -1;
+    if (['s', 'arrowdown', 'down'].includes(key)) return 1;
+    return index === 0 ? -1 : 1;
+  }
+  return undefined;
+}
+
 export function applyRadialDeadzone(
   x: number,
   y: number,
@@ -65,13 +85,13 @@ export function createDefaultCharacterInputMap(): CharacterInputMap {
   return {
     deadzone: 0.18,
     keyboard: {
-      moveX: ['a', 'arrowleft', 'd', 'arrowright'],
-      moveY: ['w', 'arrowup', 's', 'arrowdown'],
-      jump: [' ', 'w', 'arrowup'],
-      attack: ['f', 'j'],
-      dash: ['e', 'shift'],
-      crouch: ['c', 's', 'arrowdown'],
-      interact: ['enter'],
+      moveX: [{ key: 'a', value: -1 }, { key: 'arrowleft', value: -1 }, { key: 'd', value: 1 }, { key: 'arrowright', value: 1 }],
+      moveY: [{ key: 'w', value: -1 }, { key: 'arrowup', value: -1 }, { key: 's', value: 1 }, { key: 'arrowdown', value: 1 }],
+      jump: [{ key: ' ' }],
+      attack: [{ key: 'f' }, { key: 'j' }],
+      dash: [{ key: 'e' }, { key: 'shift' }],
+      crouch: [{ key: 'c' }, { key: 's' }, { key: 'arrowdown' }],
+      interact: [{ key: 'enter' }],
     },
     gamepad: {
       moveX: [{ kind: 'axis', index: 0 }],
@@ -85,23 +105,34 @@ export function createDefaultCharacterInputMap(): CharacterInputMap {
   };
 }
 
-/** Pure remapping helper; callers can persist the returned map in their project settings. */
+/** Pure remapping helper; string bindings infer axis direction or accept explicit signed objects. */
 export function remapCharacterInput(
   map: CharacterInputMap,
   action: CharacterInputAction,
   device: 'keyboard' | 'gamepad',
-  bindings: readonly (string | CharacterGamepadBinding)[],
+  bindings: readonly (string | CharacterKeyboardBinding | CharacterGamepadBinding)[],
 ): CharacterInputMap {
   if (!ACTIONS.includes(action)) return map;
   if (device === 'keyboard') {
-    const keys = bindings
-      .filter((value): value is string => typeof value === 'string')
-      .map(normalizeKey)
-      .filter(Boolean);
-    return { ...map, keyboard: { ...map.keyboard, [action]: [...new Set(keys)] } };
+    const keys: CharacterKeyboardBinding[] = [];
+    for (let index = 0; index < bindings.length; index += 1) {
+      const binding = bindings[index];
+      if (typeof binding === 'string') {
+        const key = normalizeKey(binding);
+        if (key) keys.push({ key, ...(defaultAxisValue(action, key, index) !== undefined
+          ? { value: defaultAxisValue(action, key, index) } : {}) });
+      } else if ('key' in binding && typeof binding.key === 'string') {
+        const key = normalizeKey(binding.key);
+        if (key) keys.push({
+          key,
+          ...(Number.isFinite(binding.value) ? { value: clamp(binding.value as number, -1, 1) } : {}),
+        });
+      }
+    }
+    return { ...map, keyboard: { ...map.keyboard, [action]: keys } };
   }
   const gamepad = bindings.filter((value): value is CharacterGamepadBinding =>
-    typeof value === 'object' && value !== null &&
+    typeof value === 'object' && value !== null && 'kind' in value &&
     ((value.kind === 'button' && Number.isInteger(value.index) && value.index >= 0) ||
       (value.kind === 'axis' && Number.isInteger(value.index) && value.index >= 0)),
   );
@@ -158,19 +189,22 @@ export function resolveCharacterInputFrame(
     }
   }
 
-  const left = (map.keyboard.moveX ?? []).some((key) => keys.has(normalizeKey(key)) &&
-    ['a', 'arrowleft'].includes(normalizeKey(key)));
-  const right = (map.keyboard.moveX ?? []).some((key) => keys.has(normalizeKey(key)) &&
-    ['d', 'arrowright'].includes(normalizeKey(key)));
-  const up = (map.keyboard.moveY ?? []).some((key) => keys.has(normalizeKey(key)) &&
-    ['w', 'arrowup'].includes(normalizeKey(key)));
-  const down = (map.keyboard.moveY ?? []).some((key) => keys.has(normalizeKey(key)) &&
-    ['s', 'arrowdown'].includes(normalizeKey(key)));
-  if (left !== right) moveX = left ? -1 : 1;
-  if (up !== down) moveY = up ? -1 : 1;
+  const keyboardAxis = (action: 'moveX' | 'moveY'): number => {
+    let value = 0;
+    for (const binding of map.keyboard[action] ?? []) {
+      if (keys.has(normalizeKey(binding.key))) value += clamp(finite(binding.value, 0), -1, 1);
+    }
+    return clamp(value, -1, 1);
+  };
+  const keyboardX = keyboardAxis('moveX');
+  const keyboardY = keyboardAxis('moveY');
+  if (keyboardX !== 0) moveX = keyboardX;
+  if (keyboardY !== 0) moveY = keyboardY;
 
   for (const action of ['jump', 'attack', 'dash', 'crouch', 'interact'] as const) {
-    if ((map.keyboard[action] ?? []).some((key) => keys.has(normalizeKey(key)))) buttons[action] = true;
+    if ((map.keyboard[action] ?? []).some((binding) => keys.has(normalizeKey(binding.key)))) {
+      buttons[action] = true;
+    }
   }
 
   const movement = applyRadialDeadzone(moveX, moveY, map.deadzone);
