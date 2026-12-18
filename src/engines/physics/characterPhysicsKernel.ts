@@ -33,6 +33,9 @@ export function createCharacterPhysicsKernel() {
       airAcceleration: clamp(finite(config && config.airAcceleration, 900), 0, 1_000_000),
       groundDeceleration: clamp(finite(config && config.groundDeceleration, 2200), 0, 1_000_000),
       jumpSpeed: clamp(finite(config && config.jumpSpeed, 620), 0, 100_000),
+      jumpHoldDurationMs: clamp(finite(config && config.jumpHoldDurationMs, 180), 0, 1_000),
+      jumpHoldGravityMultiplier: clamp(finite(config && config.jumpHoldGravityMultiplier, 0.35), 0, 1),
+      jumpReleaseVelocityMultiplier: clamp(finite(config && config.jumpReleaseVelocityMultiplier, 0.45), 0, 1),
       coyoteTimeMs: clamp(finite(config && config.coyoteTimeMs, 90), 0, 2_000),
       jumpBufferMs: clamp(finite(config && config.jumpBufferMs, 120), 0, 2_000),
       fixedStepMs: clamp(finite(config && config.fixedStepMs, 1000 / 120), 1, 50),
@@ -154,6 +157,8 @@ export function createCharacterPhysicsKernel() {
       velocity: { x: 0, y: 0 },
       grounded: false,
       groundedColliderId: null,
+      jumpHoldRemainingMs: 0,
+      jumpReleasePending: false,
       dropThroughRemainingMs: 0,
       dropThroughColliderId: null,
       facing: 1,
@@ -212,6 +217,8 @@ export function createCharacterPhysicsKernel() {
     };
     let grounded = previous.grounded === true;
     let groundedColliderId = typeof previous.groundedColliderId === 'string' ? previous.groundedColliderId : null;
+    let jumpHoldRemainingMs = clamp(finite(previous.jumpHoldRemainingMs, 0), 0, 1_000);
+    let jumpReleasePending = previous.jumpReleasePending === true || Boolean(input && input.jumpReleased);
     let facing = previous.facing === -1 ? -1 : 1;
     let coyoteRemaining = clamp(finite(previous.coyoteTimeRemainingMs, 0), 0, 2_000);
     let jumpBufferRemaining = Math.max(0, finite(previous.jumpBufferRemainingMs, 0));
@@ -256,15 +263,36 @@ export function createCharacterPhysicsKernel() {
         velocity = { ...velocity, y: -config.jumpSpeed };
         grounded = false;
         groundedColliderId = null;
+        jumpHoldRemainingMs = config.jumpHoldDurationMs;
         coyoteRemaining = 0;
         jumpBufferRemaining = 0;
       }
 
+      const jumpHeld = Boolean(input && input.jumpHeld);
+      if (jumpHoldRemainingMs > EPSILON && velocity.y < -EPSILON &&
+        (jumpReleasePending || !jumpHeld)) {
+        velocity = {
+          ...velocity,
+          y: Math.max(velocity.y, -config.jumpSpeed * config.jumpReleaseVelocityMultiplier),
+        };
+        jumpHoldRemainingMs = 0;
+        jumpReleasePending = false;
+      } else if (jumpReleasePending && (grounded || velocity.y >= -EPSILON)) {
+        jumpReleasePending = false;
+      }
+
+      const sustainingJump = jumpHeld && jumpHoldRemainingMs > EPSILON && velocity.y < -EPSILON;
+      const gravityMultiplier = sustainingJump ? config.jumpHoldGravityMultiplier : 1;
+      if (jumpHoldRemainingMs > EPSILON) {
+        jumpHoldRemainingMs = sustainingJump
+          ? Math.max(0, jumpHoldRemainingMs - fixedStep)
+          : 0;
+      }
       const acceleration = grounded ? config.groundAcceleration : config.airAcceleration;
       const horizontalRate = Math.abs(targetSpeed) > EPSILON ? acceleration : config.groundDeceleration;
       velocity = {
         x: approach(velocity.x, targetSpeed, horizontalRate * dt),
-        y: grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * dt),
+        y: grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * gravityMultiplier * dt),
       };
 
       const horizontal = resolveHorizontal(position, velocity.x * dt, config.body, collidersForStep, contacts);
@@ -276,11 +304,15 @@ export function createCharacterPhysicsKernel() {
       if (vertical.grounded) {
         grounded = true;
         groundedColliderId = vertical.groundColliderId || null;
+        jumpHoldRemainingMs = 0;
+        jumpReleasePending = false;
         velocity = { ...velocity, y: 0 };
       } else if (vertical.hitCeiling) {
         velocity = { ...velocity, y: 0 };
         grounded = false;
         groundedColliderId = null;
+        jumpHoldRemainingMs = 0;
+        jumpReleasePending = false;
       } else {
         grounded = false;
         groundedColliderId = null;
@@ -314,6 +346,8 @@ export function createCharacterPhysicsKernel() {
       velocity,
       grounded,
       groundedColliderId: grounded ? groundedColliderId : null,
+      jumpHoldRemainingMs,
+      jumpReleasePending,
       dropThroughRemainingMs,
       dropThroughColliderId: dropThroughRemainingMs > EPSILON ? dropThroughColliderId : null,
       facing,
