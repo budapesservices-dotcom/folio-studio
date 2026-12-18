@@ -2,6 +2,8 @@ import type { Point2D } from '../rig/affine2d';
 
 export interface CharacterAabbCollider {
   readonly id: string;
+  /** Solid blocks all directions; oneWay blocks downward landings only; sensor emits overlap events. */
+  readonly kind?: 'solid' | 'oneWay' | 'sensor';
   readonly minX: number;
   readonly minY: number;
   readonly maxX: number;
@@ -29,6 +31,7 @@ export interface CharacterPhysicsState {
   readonly jumpBufferTimerS: number;
   readonly accumulatorS: number;
   readonly tick: number;
+  readonly overlappingSensorIds: readonly string[];
 }
 
 export interface CharacterPhysicsConfig {
@@ -56,6 +59,8 @@ export interface CharacterPhysicsEvents {
   readonly leftGround: boolean;
   readonly hitWall: boolean;
   readonly hitCeiling: boolean;
+  readonly enteredSensorIds: readonly string[];
+  readonly exitedSensorIds: readonly string[];
 }
 
 export interface CharacterPhysicsResult {
@@ -146,6 +151,7 @@ export function createCharacterPhysicsState(
     jumpBufferTimerS: Math.max(0, finite(initial.jumpBufferTimerS, 0)),
     accumulatorS: Math.max(0, finite(initial.accumulatorS, 0)),
     tick: Math.max(0, Math.floor(finite(initial.tick, 0))),
+    overlappingSensorIds: [...new Set(initial.overlappingSensorIds ?? [])].sort(),
   };
 }
 
@@ -199,7 +205,7 @@ function moveHorizontal(
   let next = x + deltaX;
   let blocked = false;
   for (const collider of colliders) {
-    if (!isColliderValid(collider) || !overlapsY(y, height, collider)) continue;
+    if (!isColliderValid(collider) || collider.kind === 'sensor' || collider.kind === 'oneWay' || !overlapsY(y, height, collider)) continue;
     if (deltaX > 0 && x + width <= collider.minX + EPSILON && next + width > collider.minX) {
       next = Math.min(next, collider.minX - width);
       blocked = true;
@@ -227,12 +233,12 @@ function moveVertical(
   let grounded = false;
   let hitCeiling = false;
   for (const collider of colliders) {
-    if (!isColliderValid(collider) || !overlapsX(x, width, collider)) continue;
+    if (!isColliderValid(collider) || collider.kind === 'sensor' || !overlapsX(x, width, collider)) continue;
     if (deltaY > 0 && y + height <= collider.minY + EPSILON && next + height >= collider.minY) {
       next = Math.min(next, collider.minY - height);
       blocked = true;
       grounded = true;
-    } else if (deltaY < 0 && y >= collider.maxY - EPSILON && next < collider.maxY) {
+    } else if (deltaY < 0 && collider.kind !== 'oneWay' && y >= collider.maxY - EPSILON && next < collider.maxY) {
       next = Math.max(next, collider.maxY);
       blocked = true;
       hitCeiling = true;
@@ -368,6 +374,20 @@ export function stepCharacterPhysics(
     jumpBufferTimerS = Math.max(jumpBufferTimerS, input.jumpPressed ? config.jumpBufferTimeS : 0);
   }
 
+  const nextSensorIds = colliders
+    .filter((collider) =>
+      collider.kind === 'sensor' &&
+      isColliderValid(collider) &&
+      overlapsX(x, config.bodyWidth, collider) &&
+      overlapsY(y, bodyHeight, collider),
+    )
+    .map((collider) => collider.id)
+    .sort();
+  const previousSensorIds = new Set(previous.overlappingSensorIds ?? []);
+  const nextSensorIdSet = new Set(nextSensorIds);
+  const enteredSensorIds = nextSensorIds.filter((id) => !previousSensorIds.has(id));
+  const exitedSensorIds = [...previousSensorIds].filter((id) => !nextSensorIdSet.has(id)).sort();
+
   const state: CharacterPhysicsState = {
     x,
     y,
@@ -380,6 +400,7 @@ export function stepCharacterPhysics(
     jumpBufferTimerS,
     accumulatorS: remainingS,
     tick: Math.max(0, Math.floor(previous.tick)) + substeps,
+    overlappingSensorIds: nextSensorIds,
   };
 
   return {
@@ -390,6 +411,8 @@ export function stepCharacterPhysics(
       leftGround: wasGrounded && !grounded,
       hitWall,
       hitCeiling,
+      enteredSensorIds,
+      exitedSensorIds,
     },
     substeps,
     droppedTimeS,
