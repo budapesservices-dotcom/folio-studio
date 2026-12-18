@@ -4,6 +4,7 @@ import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.m
 import { createInitialProject, createRectNode } from '../src/core/document/factory.ts';
 import { createCharacterControllerPresetBundle } from '../src/app/workspace/nodeLogic/characterControllerPreset.ts';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler.ts';
+import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics/characterPhysics.ts';
 
 const chromium = findChromium();
 let fixtureServer = null;
@@ -15,12 +16,22 @@ function buildCharacterPhysicsHtml() {
   const hero = {
     ...createRectNode(0),
     id: 'physics-hero',
-    name: 'Physics Hero',
+    name: 'Physics Hero One',
     x: 220,
     y: 168,
     width: 40,
     height: 64,
     style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const secondHero = {
+    ...createRectNode(2),
+    id: 'physics-hero-two',
+    name: 'Physics Hero Two',
+    x: 580,
+    y: 168,
+    width: 40,
+    height: 64,
+    style: { fill: '#a78bfa', stroke: '#0f172a', strokeWidth: 1 },
   };
   const platform = {
     ...createRectNode(1),
@@ -33,12 +44,12 @@ function buildCharacterPhysicsHtml() {
     physicsCollider: true,
     style: { fill: '#475569', stroke: '#0f172a', strokeWidth: 1 },
   };
-  const rig = {
-    id: 'physics-browser-rig',
-    name: 'Physics Browser Rig',
+  const makeRig = (id, name, rootX, targetNode) => ({
+    id,
+    name,
     schemaVersion: 1,
     rootBoneId: 'root',
-    rootAnchor: { x: 240, y: 200 },
+    rootAnchor: { x: rootX, y: 200 },
     bones: [{
       id: 'root',
       name: 'Root',
@@ -48,24 +59,26 @@ function buildCharacterPhysicsHtml() {
       capabilities: {},
     }],
     bindings: [{
-      id: 'physics-hero-binding',
+      id: id + '-binding',
       kind: 'rigid',
       boneId: 'root',
-      targetNodeId: hero.id,
+      targetNodeId: targetNode.id,
       offsetX: 0,
       offsetY: 0,
       rotationOffsetDeg: 0,
       inheritScale: true,
-      bindWidth: hero.width,
-      bindHeight: hero.height,
+      bindWidth: targetNode.width,
+      bindHeight: targetNode.height,
     }],
-  };
+  });
+  const firstRig = makeRig('physics-browser-rig-one', 'Physics Browser Rig One', 240, hero);
+  const secondRig = makeRig('physics-browser-rig-two', 'Physics Browser Rig Two', 600, secondHero);
   const pageWithPhysics = {
     ...page,
     document: {
       ...page.document,
-      nodes: [hero, platform],
-      rigs: [rig],
+      nodes: [hero, secondHero, platform],
+      rigs: [firstRig, secondRig],
     },
   };
   const projectWithoutController = {
@@ -73,9 +86,36 @@ function buildCharacterPhysicsHtml() {
     pages: base.pages.map((candidate) => candidate.id === page.id ? pageWithPhysics : candidate),
   };
   const controller = createCharacterControllerPresetBundle(projectWithoutController, pageWithPhysics);
+  const makeMachine = (id, name, rigId, priority, keyBindings) => ({
+    ...controller.stateMachine,
+    id,
+    name,
+    layer: { weight: 1, priority },
+    characterPhysics: {
+      enabled: true,
+      rigId,
+      keyBindings,
+      ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+      body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+    },
+  });
+  const firstMachine = makeMachine(
+    'physics-controller-one',
+    'Character Controller Player One',
+    firstRig.id,
+    0,
+    { left: 'a', right: 'd', run: 'shift', jump: 'space', crouch: 'c', attack: 'f', dash: 'e', hurt: 'h', die: 'x' },
+  );
+  const secondMachine = makeMachine(
+    'physics-controller-two',
+    'Character Controller Player Two',
+    secondRig.id,
+    1,
+    { left: 'j', right: 'l', run: 'g', jump: 'i', crouch: 'k', attack: 'o', dash: 'p', hurt: 'u', die: 'y' },
+  );
   const project = {
     ...projectWithoutController,
-    stateMachines: [controller.stateMachine],
+    stateMachines: [firstMachine, secondMachine],
   };
   return buildLivePreviewHtml(project, { pageId: page.id });
 }
@@ -141,8 +181,8 @@ describe('Character Physics runtime — browser integration', () => {
 
       await waitFor(
         browser,
-        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 1',
-        'Character Controller State Machine runtime mounted',
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
+        'two independent Character Controller State Machines mounted',
       );
       await waitFor(
         browser,
@@ -153,24 +193,46 @@ describe('Character Physics runtime — browser integration', () => {
       // Step the actual browser runtime; its public step API shares the exact RAF driver.
       const landed = await browser.evaluate(`(() => {
         for (var i = 0; i < 90; i++) window.__FOLIO_SM__.step(16);
-        var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
-        var grounded = snapshot.parameters.find((parameter) => parameter.name === "grounded")?.value;
-        var hero = document.querySelector('[data-folio-id="physics-hero"]');
-        var rect = hero ? hero.getBoundingClientRect() : null;
-        return { grounded, top: rect ? rect.top : null, left: rect ? rect.left : null };
+        var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var first = snapshots[0];
+        var second = snapshots[1];
+        var grounded = first.parameters.find((parameter) => parameter.name === "grounded")?.value;
+        var secondGrounded = second.parameters.find((parameter) => parameter.name === "grounded")?.value;
+        var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
+        var secondRect = document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect();
+        return {
+          grounded,
+          secondGrounded,
+          top: rect.top,
+          left: rect.left,
+          secondTop: secondRect.top,
+          secondLeft: secondRect.left,
+        };
       })()`);
 
       expect(landed.grounded).toBe(true);
+      expect(landed.secondGrounded).toBe(true);
       expect(typeof landed.top).toBe('number');
       expect(landed.top).toBeGreaterThan(100);
+      expect(landed.secondTop).toBeGreaterThan(100);
 
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));');
       const walking = await browser.evaluate(`(() => {
         for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
-        var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
-        var params = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));
+        var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var params = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
+        var secondParams = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
         var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
-        return { moveSpeed: params.moveSpeed, facing: params.facing, left: rect.left, top: rect.top, grounded: params.grounded };
+        var secondRect = document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect();
+        return {
+          moveSpeed: params.moveSpeed,
+          facing: params.facing,
+          left: rect.left,
+          top: rect.top,
+          grounded: params.grounded,
+          secondMoveSpeed: secondParams.moveSpeed,
+          secondLeft: secondRect.left,
+        };
       })()`);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
 
@@ -178,18 +240,65 @@ describe('Character Physics runtime — browser integration', () => {
       expect(walking.facing).toBe(1);
       expect(walking.grounded).toBe(true);
       expect(walking.left).toBeGreaterThan(landed.left);
+      expect(walking.secondMoveSpeed).toBe(0);
+      expect(walking.secondLeft).toBeCloseTo(landed.secondLeft, 1);
+
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
+      const settled = await browser.evaluate(\`(() => {
+        for (var i = 0; i < 30; i++) window.__FOLIO_SM__.step(16);
+        var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var firstParams = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
+        var secondParams = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
+        return {
+          firstMoveSpeed: firstParams.moveSpeed,
+          secondMoveSpeed: secondParams.moveSpeed,
+          firstLeft: document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect().left,
+          secondLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
+        };
+      })()\`);
+
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));');
+      const secondWalking = await browser.evaluate(\`(() => {
+        for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
+        var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var firstParams = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
+        var secondParams = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
+        return {
+          firstMoveSpeed: firstParams.moveSpeed,
+          secondMoveSpeed: secondParams.moveSpeed,
+          firstLeft: document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect().left,
+          secondLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
+        };
+      })()\`);
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "l", bubbles: true }));');
+
+      expect(settled.firstMoveSpeed).toBe(0);
+      expect(settled.secondMoveSpeed).toBe(0);
+      expect(secondWalking.firstMoveSpeed).toBe(0);
+      expect(secondWalking.secondMoveSpeed).toBe(1);
+      expect(secondWalking.firstLeft).toBeCloseTo(settled.firstLeft, 1);
+      expect(secondWalking.secondLeft).toBeGreaterThan(settled.secondLeft);
 
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));');
       const jumping = await browser.evaluate(`(() => {
         for (var i = 0; i < 3; i++) window.__FOLIO_SM__.step(16);
-        var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
-        var params = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));
+        var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var params = Object.fromEntries(snapshots[0].parameters.map((parameter) => [parameter.name, parameter.value]));
+        var secondParams = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
         var rect = document.querySelector('[data-folio-id="physics-hero"]').getBoundingClientRect();
-        return { grounded: params.grounded, top: rect.top };
+        var secondRect = document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect();
+        return {
+          grounded: params.grounded,
+          top: rect.top,
+          secondGrounded: secondParams.grounded,
+          secondTop: secondRect.top,
+        };
       })()`);
 
       expect(jumping.grounded).toBe(false);
+      expect(jumping.secondGrounded).toBe(true);
       expect(jumping.top).toBeLessThan(walking.top);
+      expect(jumping.secondTop).toBeGreaterThan(landed.secondTop);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
