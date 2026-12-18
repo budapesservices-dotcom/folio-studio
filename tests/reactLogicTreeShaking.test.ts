@@ -563,8 +563,7 @@ describe('Wave 2 React Node Logic Tree-Shaking', () => {
     expect(tsx).not.toContain('parseObjVal');
     expect(tsx).not.toContain('getNestedVal');
     expect(tsx).not.toContain('setNestedVal');
-    expect(tsx).toContain('matchKeyCombo');
-    expect(tsx).toContain('key !== "shift" && !payload?.shiftKey');
+    expect(tsx).not.toContain('matchKeyCombo');
     expect(tsx).not.toContain('validateTrExpr');
     expect(tsx).not.toContain('composePassTr');
     expect(tsx).not.toContain('parseSetLayerMulti');
@@ -620,8 +619,9 @@ describe('Wave 2 React Node Logic Tree-Shaking', () => {
     expect(tsx).toContain('localNormalizedX');
     expect(tsx).toContain('window.cancelAnimationFrame(pendingFrame)');
 
-    // Still prunes genuinely unused helpers even on a rich page
-    expect(tsx).not.toContain('matchKeyCombo');
+    // Retains the key matcher required by the Shift Key Up controller event.
+    expect(tsx).toContain('matchKeyCombo');
+    expect(tsx).toContain('key !== "shift" && !payload?.shiftKey');
     expect(tsx).not.toContain('network.socket');
     expect(tsx).not.toContain('logicExternalDataRef');
     expect(tsx).not.toContain('Intl.NumberFormat');
