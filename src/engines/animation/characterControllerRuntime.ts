@@ -45,6 +45,7 @@ export function stepCharacterControllerRuntime(
       moveX: input.moveX,
       run: input.run,
       crouching: input.crouching,
+      dropThrough: input.moveY > 0.55,
       jumpPressed: input.jumpPressed,
     },
     colliders,
