@@ -44,9 +44,10 @@ function makeRig(): RigDefinition {
   };
 }
 
-function makeProps(rig: RigDefinition, onUpdateBoneSpy: ReturnType<typeof vi.fn>): BoneInspectorSectionProps {
+type BoneUpdateCall = Parameters<BoneInspectorSectionProps['onUpdateBone']>;
+function makeProps(rig: RigDefinition, updateCalls: BoneUpdateCall[]): BoneInspectorSectionProps {
   const onUpdateBone: BoneInspectorSectionProps['onUpdateBone'] = (patch, description, coalesceKey) => {
-    onUpdateBoneSpy(patch, description, coalesceKey);
+    updateCalls.push([patch, description, coalesceKey]);
   };
   return {
     rig,
@@ -70,8 +71,8 @@ function makeProps(rig: RigDefinition, onUpdateBoneSpy: ReturnType<typeof vi.fn>
 describe('Bone Inspector — elastic spring controls', () => {
   it('can enable per-bone springs and edits persist sanitized tuning in capability patches', () => {
     const initialRig = makeRig();
-    const onUpdateBone = vi.fn();
-    const initialTree = BoneInspectorSection(makeProps(initialRig, onUpdateBone));
+    const updateCalls: BoneUpdateCall[] = [];
+    const initialTree = BoneInspectorSection(makeProps(initialRig, updateCalls));
     const springToggle = collectVNodes(initialTree).find(
       (vnode) => vnode.props['data-testid'] === 'bone-elastic-spring-toggle',
     );
@@ -81,8 +82,8 @@ describe('Bone Inspector — elastic spring controls', () => {
       currentTarget: { checked: true },
     });
 
-    expect(onUpdateBone).toHaveBeenCalledTimes(1);
-    const enablePatch = onUpdateBone.mock.calls[0][0] as {
+    expect(updateCalls).toHaveLength(1);
+    const enablePatch = updateCalls[0][0] as {
       capabilities: RigBone['capabilities'];
     };
     expect(enablePatch.capabilities.elasticSpring).toBe(true);
@@ -93,15 +94,15 @@ describe('Bone Inspector — elastic spring controls', () => {
         ? { ...bone, capabilities: enablePatch.capabilities }
         : bone),
     };
-    const onTuningUpdate = vi.fn();
-    const enabledTree = BoneInspectorSection(makeProps(enabledRig, onTuningUpdate));
+    const tuningCalls: BoneUpdateCall[] = [];
+    const enabledTree = BoneInspectorSection(makeProps(enabledRig, tuningCalls));
     const controls = collectVNodes(enabledTree);
     const stiffnessInput = controls.find((vnode) => vnode.props['ariaLabel'] === 'Spring stiffness');
     expect(stiffnessInput).toBeDefined();
     expect(stiffnessInput!.props.value).toBe(170);
     (stiffnessInput!.props.onValueChange as (value: number | null) => void)(320);
 
-    const tuningPatch = onTuningUpdate.mock.calls[0][0] as {
+    const tuningPatch = tuningCalls[0][0] as {
       capabilities: RigBone['capabilities'];
     };
     expect(tuningPatch.capabilities.elasticSpring).toBe(true);
