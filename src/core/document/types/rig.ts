@@ -12,6 +12,27 @@ export type BoneJointType = 'fixed' | 'hinge' | 'slider' | 'free';
  * Roadmap (stored safely in AST, NOT active in Phase 2A FK evaluator):
  * `elasticSpring`, `segmentedChain`.
  */
+export interface BoneSpringSettings {
+  /** Spring stiffness in [0.1, 2000]. Higher values follow targets more tightly. */
+  readonly stiffness?: number;
+  /** Velocity damping in [0, 100]. Higher values reduce oscillation faster. */
+  readonly damping?: number;
+  /** Effective spring mass in [0.05, 100]. */
+  readonly mass?: number;
+  /** Maximum rotational overshoot from the target, in degrees. */
+  readonly maxRotationDeg?: number;
+  /** Maximum translational overshoot from the target, in document pixels. */
+  readonly maxTranslationPx?: number;
+  /** Optional constant acceleration in document pixels per second squared. */
+  readonly gravityX?: number;
+  /** Optional constant acceleration in document pixels per second squared. */
+  readonly gravityY?: number;
+}
+
+/**
+ * Composable Bone behavior capabilities (NOT mutually exclusive bone types).
+ * elasticSpring is evaluated by the stateful secondary-motion stage, never by stateless FK.
+ */
 export interface BoneBehaviorCapabilities {
   /** Pins local bone translation delta to zero while preserving parent inheritance and allowed rotation. */
   readonly anchor?: boolean;
@@ -21,8 +42,10 @@ export interface BoneBehaviorCapabilities {
   readonly stretch?: boolean;
   /** Enables area-preserving squash & stretch coupling perpendicular +Y scale to stretch. */
   readonly squashStretch?: boolean;
-  /** Roadmap (inactive in Phase 2A): secondary spring/damping physics driven by parent velocity. */
+  /** Enables the stateful secondary-motion spring stage for this bone. */
   readonly elasticSpring?: boolean;
+  /** Optional per-bone spring tuning. Used only when elasticSpring is true. */
+  readonly spring?: BoneSpringSettings;
   /** Roadmap (inactive in Phase 2A): subdivided bendable spline chain. */
   readonly segmentedChain?: boolean;
 }
