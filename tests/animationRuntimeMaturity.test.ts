@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnimationStateMachine, RigBone, RigDefinition } from '../src/core/document/types';
+import { isRigDefinition } from '../src/core/document/validation/rig';
 import {
   applyAnalogDeadzone,
   createCharacterPhysicsState,
@@ -156,6 +157,31 @@ describe('FOLIO character runtime maturity', () => {
     });
     expect(mapped.parameters['param-horizontal']).toBeCloseTo(-0.5, 5);
     expect(mapped.triggers).toEqual(['param-jump']);
+    const held = mapCharacterInputToStateMachine(machine, snapshot, {
+      moveX: 'param-horizontal',
+      jump: 'param-jump',
+    }, snapshot);
+    expect(held.triggers).toEqual([]);
+  });
+
+  
+  it('round-trips validated per-bone spring tuning without changing the rig schema version', () => {
+    const valid = makeRig([
+      makeBone('root', 'Root', null, {
+        elasticSpring: true,
+        spring: { stiffness: 250, damping: 24, mass: 1.2, maxRotationDeg: 45, gravityY: 180 },
+      }),
+    ]);
+    expect(valid.schemaVersion).toBe(1);
+    expect(isRigDefinition(valid)).toBe(true);
+
+    const invalid = makeRig([
+      makeBone('root', 'Root', null, {
+        elasticSpring: true,
+        spring: { stiffness: 2501 },
+      }),
+    ]);
+    expect(isRigDefinition(invalid)).toBe(false);
   });
 
   it('drives facial expressions, independent blinks, jaw and phoneme-to-viseme poses from inferred rig roles', () => {
