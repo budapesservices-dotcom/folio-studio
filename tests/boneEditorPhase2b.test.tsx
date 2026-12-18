@@ -870,7 +870,7 @@ describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flo
 });
 
 describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', () => {
-  it('renders BoneHierarchyPanel rows, binding badges, Rest/Live Pose status, and zero roadmap controls in BoneInspectorSection', () => {
+  it('renders bone capabilities and exposes authored Elastic Spring settings in BoneInspectorSection', () => {
     let { rig } = createRigFromDrag({ x: 80, y: 80 }, { x: 160, y: 80 }, { rigId: 'ui-rig', rootBoneId: 'ui-root' });
     rig = addBoneToHierarchy(rig, 'ui-root', 'child', { name: 'Piston', jointType: 'slider' }).rig;
     const sliderBone = rig.bones[1];
@@ -926,8 +926,75 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
     expect(findByTestId(sliderInspector, 'bone-pose-slider-distance')).toBeDefined();
     expect(findByTestId(sliderInspector, 'bone-pose-rotation-slider')).toBeUndefined();
     const inspectorText = collectText(sliderInspector).toLowerCase();
-    expect(inspectorText).not.toContain('elastic');
+    expect(inspectorText).toContain('elastic spring');
     expect(inspectorText).not.toContain('segmented');
+    expect(findByTestId(sliderInspector, 'bone-elastic-spring-toggle')).toBeDefined();
+    expect(findByTestId(sliderInspector, 'bone-spring-settings')).toBeUndefined();
+
+    const springUpdate = vi.fn();
+    const springInspector = BoneInspectorSection({
+      rig,
+      bone: {
+        ...sliderBone,
+        capabilities: {
+          ...sliderBone.capabilities,
+          elasticSpring: true,
+          spring: { stiffness: 210, damping: 26, mass: 1.4, maxRotationDeg: 55, maxTranslationPx: 120 },
+        },
+      },
+      canvasNodes: [rect],
+      selectedNodeIds: [rect.id],
+      activePose: undefined,
+      rigHasLivePose: false,
+      onUpdateBone: springUpdate,
+      onReparentBone: vi.fn(),
+      onUpdateRootAnchor: vi.fn(),
+      onUpdateLivePose: vi.fn(),
+      onResetBonePose: vi.fn(),
+      onResetRigPose: vi.fn(),
+      onBindNode: vi.fn(),
+      onRebindNode: vi.fn(),
+      onUnbindNode: vi.fn(),
+    });
+    expect(findByTestId(springInspector, 'bone-spring-settings')).toBeDefined();
+
+    const springToggle = findByTestId(sliderInspector, 'bone-elastic-spring-toggle')!;
+    (springToggle.props.onChange as (event: { currentTarget: { checked: boolean } }) => void)({
+      currentTarget: { checked: true },
+    });
+    expect(springUpdate).not.toHaveBeenCalled();
+    const enableSpring = vi.fn();
+    const toggleInspector = BoneInspectorSection({
+      rig,
+      bone: sliderBone,
+      canvasNodes: [rect],
+      selectedNodeIds: [rect.id],
+      activePose: undefined,
+      rigHasLivePose: false,
+      onUpdateBone: enableSpring,
+      onReparentBone: vi.fn(),
+      onUpdateRootAnchor: vi.fn(),
+      onUpdateLivePose: vi.fn(),
+      onResetBonePose: vi.fn(),
+      onResetRigPose: vi.fn(),
+      onBindNode: vi.fn(),
+      onRebindNode: vi.fn(),
+      onUnbindNode: vi.fn(),
+    });
+    const enableToggle = findByTestId(toggleInspector, 'bone-elastic-spring-toggle')!;
+    (enableToggle.props.onChange as (event: { currentTarget: { checked: boolean } }) => void)({
+      currentTarget: { checked: true },
+    });
+    expect(enableSpring).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capabilities: expect.objectContaining({
+          elasticSpring: true,
+          spring: expect.objectContaining({ stiffness: 150, damping: 22 }),
+        }),
+      }),
+      expect.stringContaining('elastic spring'),
+      `bone-spring-toggle:${sliderBone.id}`,
+    );
 
     // Fixed bone inspector hides free rotation/translation sliders and shows locked notice
     const fixedInspector = BoneInspectorSection({
