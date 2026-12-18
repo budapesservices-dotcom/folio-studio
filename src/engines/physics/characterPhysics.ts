@@ -36,6 +36,8 @@ export interface CharacterPhysicsInput {
   readonly run?: boolean;
   readonly crouch?: boolean;
   readonly jumpPressed?: boolean;
+  /** Drops through the one-way surface currently supporting the character. */
+  readonly dropThroughPressed?: boolean;
   readonly attackPressed?: boolean;
   readonly dashPressed?: boolean;
   readonly hurtPressed?: boolean;
@@ -46,6 +48,8 @@ export interface CharacterPhysicsState {
   readonly spawnPosition: Point2D;
   readonly velocity: Point2D;
   readonly grounded: boolean;
+  readonly dropThroughRemainingMs: number;
+  readonly dropThroughColliderId: string | null;
   readonly facing: -1 | 1;
   readonly coyoteTimeRemainingMs: number;
   readonly jumpBufferRemainingMs: number;
