@@ -21,10 +21,32 @@ function isBoneBehaviorCapabilities(value: unknown): boolean {
     'stretch',
     'squashStretch',
     'elasticSpring',
+    'spring',
     'segmentedChain',
   ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) return false;
+    if (key === 'spring') {
+      const spring = value.spring;
+      if (!isRecord(spring)) return false;
+      const ranges: Readonly<Record<string, readonly [number, number]>> = {
+        stiffness: [0.1, 2000],
+        damping: [0, 100],
+        mass: [0.05, 100],
+        maxRotationDeg: [0, 180],
+        maxTranslationPx: [0, 10000],
+        gravityX: [-2000, 2000],
+        gravityY: [-2000, 2000],
+      };
+      for (const setting of Object.keys(spring)) {
+        const range = ranges[setting];
+        const candidate = spring[setting];
+        if (!range || !isFiniteNumber(candidate) || candidate < range[0] || candidate > range[1]) {
+          return false;
+        }
+      }
+      continue;
+    }
     if (value[key] !== undefined && typeof value[key] !== 'boolean') return false;
   }
   return true;

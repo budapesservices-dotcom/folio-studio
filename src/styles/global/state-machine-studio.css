@@ -1026,3 +1026,28 @@
 [data-studio-theme="light"] .sm-blend-entries-header {
   color: #64748b;
 }
+
+.sm-input-action-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.sm-input-action-row > strong {
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sm-input-action-bindings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.sm-input-action-bindings .sm-field {
+  min-width: 0;
+}

@@ -304,3 +304,65 @@ export {
   type CharacterClipBindingReport,
   type CharacterClipBindingResult,
 } from './characterClipBinding';
+
+export {
+  DEFAULT_SECONDARY_MOTION_SETTINGS,
+  createSecondaryMotionRuntimeState,
+  resetSecondaryMotionRuntimeState,
+  stepSecondaryMotion,
+  type SecondaryMotionBoneState,
+  type SecondaryMotionRuntimeState,
+  type SecondaryMotionSpringSettings,
+  type SecondaryMotionStepOptions,
+  type SecondaryMotionStepResult,
+} from './secondaryMotion';
+
+export {
+  DEFAULT_CHARACTER_CONTROLLER_CONFIG,
+  createCharacterPhysicsState,
+  stepCharacterController,
+  type CharacterBodyState,
+  type CharacterCollider,
+  type CharacterControllerConfig,
+  type CharacterControllerEvents,
+  type CharacterControllerInput,
+  type CharacterControllerStepResult,
+  type CharacterPhysicsState,
+} from './characterPhysics';
+
+export {
+  DEFAULT_GAMEPAD_DEADZONE,
+  applyAnalogDeadzone,
+  mapCharacterInputToStateMachine,
+  remapCharacterInputBinding,
+  sampleCharacterInput,
+  type CharacterInputAction,
+  type CharacterInputBinding,
+  type CharacterInputBindings,
+  type CharacterInputParameterMap,
+  type CharacterInputSnapshot,
+  type GamepadButtonSnapshot,
+  type GamepadSnapshot,
+  type MappedStateMachineInput,
+} from './inputMapping';
+
+export {
+  evaluateFacialAnimation,
+  resolveFacialVisemeFromPhoneme,
+  type FacialAnimationInput,
+  type FacialExpression,
+  type FacialViseme,
+} from './facialAnimation';
+
+export {
+  createCharacterRuntimeState,
+  createCharacterStateMachineRuntimeState,
+  evaluateCharacterRootMotionVelocity,
+  stepCharacterRuntimeOnDocument,
+  type CharacterPhysicsEvent,
+  type CharacterPhysicsParameter,
+  type CharacterRuntimeOptions,
+  type CharacterRuntimeState,
+  type CharacterRuntimeStepInput,
+  type CharacterRuntimeStepResult,
+} from './characterRuntime';

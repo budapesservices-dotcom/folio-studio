@@ -12,6 +12,9 @@ import {
   createStateMachineRuntimeState,
   evaluateStateMachineOnDocument,
   fireStateMachineTrigger,
+  mapCharacterInputToStateMachine,
+  sampleCharacterInput,
+  type CharacterInputSnapshot,
   resetStateMachineRuntime,
   setStateMachineParameter,
   type StateMachineRecoveryWarning,
@@ -19,10 +22,15 @@ import {
   type StateMachineStepEvent,
 } from '../../engines/animation';
 import type { DocumentRigsEvaluationResult } from '../../engines/rig';
+import { createBrowserCharacterInputAdapter, type BrowserCharacterInputAdapter } from './characterInputAdapter';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 import { createDefaultStateMachineForScope } from './stateMachineEditorModel';
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
+const EMPTY_CHARACTER_INPUT: CharacterInputSnapshot = Object.freeze({
+  moveX: 0, moveY: 0, lookX: 0, lookY: 0,
+  jump: false, run: false, crouch: false, dash: false, attack: false, interact: false,
+});
 
 export interface UseStateMachinePlaybackOptions {
   workspaceScope: 'main' | 'component';
@@ -94,6 +102,8 @@ export function useStateMachinePlayback({
   }, [scopeMachines, activeMachineId]);
 
   const clockRef = useRef<ReturnType<typeof createMotionRuntimeClock> | null>(null);
+  const inputAdapterRef = useRef<BrowserCharacterInputAdapter | null>(null);
+  const previousCharacterInputRef = useRef<CharacterInputSnapshot>(EMPTY_CHARACTER_INPUT);
   const runtimeStateRef = useRef<StateMachineRuntimeState | null>(null);
   runtimeStateRef.current = runtimeState;
 
@@ -114,6 +124,9 @@ export function useStateMachinePlayback({
       clockRef.current.dispose();
       clockRef.current = null;
     }
+    inputAdapterRef.current?.dispose();
+    inputAdapterRef.current = null;
+    previousCharacterInputRef.current = EMPTY_CHARACTER_INPUT;
   }, []);
 
   // Reset live runtime cleanly on scope / page / component switch
@@ -180,6 +193,17 @@ export function useStateMachinePlayback({
         : createStateMachineRuntimeState(activeMachine);
     runtimeStateRef.current = baseState;
 
+    // Browser polling stays in the app adapter; the deterministic engine receives plain snapshots.
+    const inputConfig = activeMachine.input;
+    if (inputConfig?.enabled && typeof window !== 'undefined') {
+      inputAdapterRef.current?.dispose();
+      inputAdapterRef.current = createBrowserCharacterInputAdapter();
+    } else {
+      inputAdapterRef.current?.dispose();
+      inputAdapterRef.current = null;
+    }
+    previousCharacterInputRef.current = EMPTY_CHARACTER_INPUT;
+
     // Immediate t=0 evaluation so the Stage reflects the entry pose right away
     const initialEval = evaluateStateMachineOnDocument(
       latestDocRef.current,
@@ -210,11 +234,35 @@ export function useStateMachinePlayback({
         pendingParamUpdatesRef.current = {};
         pendingTriggersRef.current = [];
 
+        const frame = inputAdapterRef.current?.readFrame();
+        const liveInputSnapshot = inputConfig?.enabled && frame
+          ? sampleCharacterInput(inputConfig.bindings, frame.keyboardCodes, frame.gamepads)
+          : null;
+        const mappedInput = liveInputSnapshot && inputConfig
+          ? mapCharacterInputToStateMachine(
+              machine,
+              liveInputSnapshot,
+              inputConfig.parameterMap,
+              previousCharacterInputRef.current,
+            )
+          : null;
+        if (liveInputSnapshot) previousCharacterInputRef.current = liveInputSnapshot;
+
+        const mergedParameters = {
+          ...(mappedInput?.parameters ?? {}),
+          ...queuedParams,
+        };
+        const mergedTriggers = [
+          ...(mappedInput?.triggers ?? []),
+          ...queuedTriggers,
+        ];
+        const hasMappedInputs = Object.keys(mergedParameters).length > 0;
+        const hasMappedTriggers = mergedTriggers.length > 0;
         const stepInputs =
-          hasParams || hasTriggers
+          hasParams || hasTriggers || hasMappedInputs || hasMappedTriggers
             ? {
-                ...(hasParams ? { parameters: queuedParams } : {}),
-                ...(hasTriggers ? { triggers: queuedTriggers } : {}),
+                ...(hasMappedInputs ? { parameters: mergedParameters } : {}),
+                ...(hasMappedTriggers ? { triggers: [...new Set(mergedTriggers)] } : {}),
               }
             : undefined;
 
@@ -246,11 +294,14 @@ export function useStateMachinePlayback({
     clock.start();
     return () => {
       clock.dispose();
+      inputAdapterRef.current?.dispose();
+      inputAdapterRef.current = null;
+      previousCharacterInputRef.current = EMPTY_CHARACTER_INPUT;
       if (clockRef.current === clock) {
         clockRef.current = null;
       }
     };
-  }, [surfaceActive, isLivePlaying, activeMachine?.id, disposeClock]);
+  }, [surfaceActive, isLivePlaying, activeMachine?.id, activeMachine?.input, disposeClock]);
 
   const selectMachine = useCallback(
     (machineId: string) => {

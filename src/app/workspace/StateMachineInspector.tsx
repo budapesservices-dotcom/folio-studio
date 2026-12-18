@@ -14,6 +14,9 @@ import {
   type StateMachineFollowConstraint,
   type StateMachineParameter,
   type StateMachineLayerConfig,
+  type StateMachineInputAction,
+  type StateMachineInputBinding,
+  type StateMachineInputConfig,
   type RigDefinition,
   type StateTransitionInterruptionPolicy,
 } from '../../core/document/types';
@@ -103,6 +106,66 @@ function resolveRigFollowBone(rig: RigDefinition | undefined): RigDefinition['bo
   const leaf = resolveRigLeafBone(rig);
   if (leaf && leaf.joint.type !== 'fixed') return leaf;
   return [...rig.bones].reverse().find((bone) => bone.joint.type !== 'fixed');
+}
+
+const CHARACTER_INPUT_ACTIONS: readonly {
+  readonly id: StateMachineInputAction;
+  readonly label: string;
+  readonly isAxis: boolean;
+  readonly defaultKeys: readonly string[];
+}[] = [
+  { id: 'moveX', label: 'Move Horizontal', isAxis: true, defaultKeys: ['KeyA', 'KeyD'] },
+  { id: 'moveY', label: 'Move Vertical', isAxis: true, defaultKeys: ['KeyW', 'KeyS'] },
+  { id: 'lookX', label: 'Look Horizontal', isAxis: true, defaultKeys: [] },
+  { id: 'lookY', label: 'Look Vertical', isAxis: true, defaultKeys: [] },
+  { id: 'jump', label: 'Jump', isAxis: false, defaultKeys: ['Space'] },
+  { id: 'run', label: 'Run', isAxis: false, defaultKeys: ['ShiftLeft'] },
+  { id: 'crouch', label: 'Crouch', isAxis: false, defaultKeys: ['KeyC'] },
+  { id: 'dash', label: 'Dash', isAxis: false, defaultKeys: ['KeyE'] },
+  { id: 'attack', label: 'Attack', isAxis: false, defaultKeys: ['KeyF'] },
+  { id: 'interact', label: 'Interact', isAxis: false, defaultKeys: ['KeyG'] },
+];
+
+function createDefaultCharacterInputConfig(enabled = true): StateMachineInputConfig {
+  const bindings: StateMachineInputConfig['bindings'] = {
+    moveX: [
+      { device: 'keyboard', code: 'KeyA', value: -1 },
+      { device: 'keyboard', code: 'KeyD', value: 1 },
+      { device: 'gamepad-axis', axis: 0, deadzone: 0.16 },
+    ],
+    moveY: [
+      { device: 'keyboard', code: 'KeyW', value: -1 },
+      { device: 'keyboard', code: 'KeyS', value: 1 },
+      { device: 'gamepad-axis', axis: 1, deadzone: 0.16 },
+    ],
+    lookX: [{ device: 'gamepad-axis', axis: 2, deadzone: 0.16 }],
+    lookY: [{ device: 'gamepad-axis', axis: 3, deadzone: 0.16 }],
+    jump: [
+      { device: 'keyboard', code: 'Space' },
+      { device: 'gamepad-button', button: 0 },
+    ],
+    run: [
+      { device: 'keyboard', code: 'ShiftLeft' },
+      { device: 'gamepad-button', button: 4 },
+    ],
+    crouch: [
+      { device: 'keyboard', code: 'KeyC' },
+      { device: 'gamepad-button', button: 1 },
+    ],
+    dash: [
+      { device: 'keyboard', code: 'KeyE' },
+      { device: 'gamepad-button', button: 2 },
+    ],
+    attack: [
+      { device: 'keyboard', code: 'KeyF' },
+      { device: 'gamepad-button', button: 7 },
+    ],
+    interact: [
+      { device: 'keyboard', code: 'KeyG' },
+      { device: 'gamepad-button', button: 3 },
+    ],
+  };
+  return { enabled, bindings, parameterMap: {} };
 }
 
 const INTERRUPTION_OPTIONS: readonly { value: StateTransitionInterruptionPolicy; label: string }[] = [
@@ -592,6 +655,57 @@ export function StateMachineInspector({
     );
   }
 
+  const inputConfig = machine.input ?? null;
+  const updateInputConfig = (nextInput: StateMachineInputConfig, description: string) => {
+    const next = updateMachineMeta(machine, { input: nextInput });
+    onUpdateMachine(next, description, `sm-input:${machine.id}`);
+  };
+  const updateKeyboardBinding = (
+    action: StateMachineInputAction,
+    slot: number,
+    code: string,
+  ) => {
+    const current = inputConfig ?? createDefaultCharacterInputConfig(true);
+    const actionDefinition = CHARACTER_INPUT_ACTIONS.find((entry) => entry.id === action);
+    if (!actionDefinition) return;
+    const existing = current.bindings[action] ?? [];
+    const existingKeyboard = existing.filter(
+      (binding): binding is Extract<StateMachineInputBinding, { device: 'keyboard' }> =>
+        binding.device === 'keyboard',
+    );
+    const gamepadBindings = existing.filter((binding) => binding.device !== 'keyboard');
+    const normalizedCode = code.trim();
+    const keyboardBindings: StateMachineInputBinding[] = actionDefinition.isAxis
+      ? actionDefinition.defaultKeys.map((defaultCode, index) => ({
+          device: 'keyboard',
+          code: index === slot ? normalizedCode : (existingKeyboard[index]?.code ?? defaultCode),
+          value: index === 0 ? -1 : 1,
+        })).filter((binding) => binding.code.length > 0)
+      : (normalizedCode ? [{ device: 'keyboard', code: normalizedCode }] : []);
+    updateInputConfig({
+      ...current,
+      bindings: { ...current.bindings, [action]: [...keyboardBindings, ...gamepadBindings] },
+    }, `Remap ${actionDefinition.label} key`);
+  };
+  const updateInputDeadzone = (action: StateMachineInputAction, value: number) => {
+    const current = inputConfig ?? createDefaultCharacterInputConfig(true);
+    const axisIndex = action === 'moveX' ? 0 : action === 'moveY' ? 1 : action === 'lookX' ? 2 : 3;
+    const existing = current.bindings[action] ?? [];
+    const gamepadBindings = existing.filter((binding) => binding.device !== 'gamepad-axis');
+    const previousAxis = existing.find(
+      (binding): binding is Extract<StateMachineInputBinding, { device: 'gamepad-axis' }> =>
+        binding.device === 'gamepad-axis',
+    );
+    const axisBinding: StateMachineInputBinding = {
+      ...(previousAxis ?? { device: 'gamepad-axis' as const, axis: axisIndex }),
+      deadzone: Math.max(0, Math.min(0.95, value)),
+    };
+    updateInputConfig({
+      ...current,
+      bindings: { ...current.bindings, [action]: [...gamepadBindings, axisBinding] },
+    }, `Update ${action} gamepad deadzone`);
+  };
+
   // Default: Machine settings & recent runtime events
   return (
     <aside class="sm-inspector-pane" aria-label="State Machine Settings" data-testid="sm-machine-inspector">
@@ -862,6 +976,110 @@ export function StateMachineInspector({
                   ))}
                 </div>
               )}
+            </>
+          )}
+        </section>
+
+        <section class="sm-ik-constraints" data-testid="sm-input-mapping">
+          <div class="sm-ik-constraints-heading">
+            <div>
+              <span class="sm-field-label">Keyboard &amp; Gamepad</span>
+              <span class="sm-field-hint">Use keyboard and connected controllers during live State Machine playback.</span>
+            </div>
+            <label class="sm-checkbox-label">
+              <input
+                type="checkbox"
+                aria-label="Enable character input"
+                data-testid="sm-input-enabled"
+                checked={Boolean(inputConfig?.enabled)}
+                onChange={(event) => {
+                  const enabled = event.currentTarget.checked;
+                  const next = inputConfig
+                    ? { ...inputConfig, enabled }
+                    : createDefaultCharacterInputConfig(enabled);
+                  updateInputConfig(next, enabled ? 'Enable character input' : 'Disable character input');
+                }}
+              />
+              <span>Input</span>
+            </label>
+          </div>
+          {inputConfig?.enabled && (
+            <>
+              <div class="sm-field-hint">Default keys: A/D, W/S, Space, Shift, C, E, F, G. Gamepad uses standard axes and buttons. Click a key field and enter its KeyboardEvent.code.</div>
+              {CHARACTER_INPUT_ACTIONS.map((action) => {
+                const actionBindings = inputConfig.bindings[action.id] ?? [];
+                const keyboardBindings = actionBindings.filter(
+                  (binding): binding is Extract<StateMachineInputBinding, { device: 'keyboard' }> =>
+                    binding.device === 'keyboard',
+                );
+                const selectedParameterId = inputConfig.parameterMap[action.id] ?? '';
+                const allowedParameters = machine.parameters.filter((parameter) =>
+                  action.isAxis ? parameter.type === 'number' :
+                    parameter.type === 'boolean' || parameter.type === 'trigger',
+                );
+                const codeForSlot = (slot: number) =>
+                  keyboardBindings[slot]?.code ?? action.defaultKeys[slot] ?? '';
+                const updateParameter = (parameterId: string) => {
+                  const parameterMap = { ...inputConfig.parameterMap };
+                  if (parameterId) parameterMap[action.id] = parameterId;
+                  else delete parameterMap[action.id];
+                  updateInputConfig({ ...inputConfig, parameterMap }, `Map ${action.label} input`);
+                };
+                return (
+                  <div class="sm-input-action-row" key={action.id} data-testid={`sm-input-action-${action.id}`}>
+                    <strong>{action.label}</strong>
+                    <div class="sm-input-action-bindings">
+                      {action.defaultKeys.map((defaultCode, slot) => (
+                        <label class="sm-field" key={`${action.id}-key-${slot}`}>
+                          <span class="sm-field-label">{action.isAxis ? (slot === 0 ? 'Negative Key' : 'Positive Key') : 'Keyboard Key'}</span>
+                          <input
+                            type="text"
+                            class="sm-input"
+                            aria-label={`${action.label} keyboard key ${slot + 1}`}
+                            data-testid={`sm-input-key-${action.id}-${slot}`}
+                            maxLength={64}
+                            value={codeForSlot(slot)}
+                            onChange={(event) => updateKeyboardBinding(action.id, slot, event.currentTarget.value)}
+                          />
+                        </label>
+                      ))}
+                      <label class="sm-field">
+                        <span class="sm-field-label">State Machine Parameter</span>
+                        <select
+                          class="sm-select"
+                          aria-label={`${action.label} parameter`}
+                          data-testid={`sm-input-param-${action.id}`}
+                          value={selectedParameterId}
+                          onChange={(event) => updateParameter(event.currentTarget.value)}
+                        >
+                          <option value="">Not mapped</option>
+                          {allowedParameters.map((parameter) => (
+                            <option key={parameter.id} value={parameter.id}>
+                              {parameter.name} ({parameter.type})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {action.isAxis ? (
+                      <div class="sm-input-action-bindings">
+                        <label class="sm-field">
+                          <span class="sm-field-label">Gamepad Axis {action.id === 'moveX' ? 0 : action.id === 'moveY' ? 1 : action.id === 'lookX' ? 2 : 3} Deadzone</span>
+                          <NumericTextInput
+                            ariaLabel={`${action.label} gamepad deadzone`}
+                            testId={`sm-input-deadzone-${action.id}`}
+                            min={0}
+                            max={0.95}
+                            step={0.01}
+                            value={actionBindings.find((binding) => binding.device === 'gamepad-axis')?.deadzone ?? 0.16}
+                            onValueChange={(value) => { if (value !== null) updateInputDeadzone(action.id, value); }}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </>
           )}
         </section>

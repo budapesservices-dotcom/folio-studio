@@ -18,6 +18,18 @@ export interface DocumentPathSkinningResult {
 }
 
 const scratchByPreparedSkin = new WeakMap<PreparedPathSkinning, PathSkinningScratchBuffer>();
+const sourceNodeMapByDocument = new WeakMap<FolioDocument, ReadonlyMap<string, DesignNode>>();
+
+function getSourceNodeMap(document: FolioDocument): ReadonlyMap<string, DesignNode> {
+  const cached = sourceNodeMapByDocument.get(document);
+  if (cached) return cached;
+  const nodeById = new Map<string, DesignNode>();
+  for (let index = 0; index < document.nodes.length; index += 1) {
+    nodeById.set(document.nodes[index].id, document.nodes[index]);
+  }
+  sourceNodeMapByDocument.set(document, nodeById);
+  return nodeById;
+}
 
 function createIssue(
   rig: RigDefinition,
@@ -61,12 +73,11 @@ export function applyRigPathSkinningToDocument(
     rigResultsById.set(rigResults[i].rigId, rigResults[i]);
   }
 
-  const sourceNodesById = new Map<string, DesignNode>();
+  // Source AST documents are immutable across playback frames. Cache their ID lookup
+  // once so large projects do not rebuild the same Map on every Path Skinning pass.
+  const sourceNodesById = getSourceNodeMap(sourceDocument);
   const evaluatedNodesById = new Map<string, DesignNode>();
   const evaluatedIndexById = new Map<string, number>();
-  for (let i = 0; i < sourceDocument.nodes.length; i += 1) {
-    sourceNodesById.set(sourceDocument.nodes[i].id, sourceDocument.nodes[i]);
-  }
   for (let i = 0; i < evaluatedDocument.nodes.length; i += 1) {
     const node = evaluatedDocument.nodes[i];
     evaluatedNodesById.set(node.id, node);
