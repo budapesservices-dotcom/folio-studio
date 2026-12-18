@@ -81,6 +81,10 @@ export function createCharacterControllerRuntime(
 
       const jumpedThisFrame = frame.jump && !previousInput?.jump;
       const dashedThisFrame = frame.dash && !previousInput?.dash;
+      const attackedThisFrame = frame.attack && !previousInput?.attack;
+      const hurtThisFrame = frame.hurt && !previousInput?.hurt;
+      const diedThisFrame = frame.die && !previousInput?.die;
+      const interactedThisFrame = frame.interact && !previousInput?.interact;
       const physicsFrame = physics.step({
         moveX: frame.moveX,
         jumpPressed: jumpedThisFrame,
@@ -97,6 +101,10 @@ export function createCharacterControllerRuntime(
         ...frame,
         jump: jumpedThisFrame,
         dash: dashedThisFrame,
+        attack: attackedThisFrame,
+        hurt: hurtThisFrame,
+        die: diedThisFrame,
+        interact: interactedThisFrame,
       };
 
       return {
