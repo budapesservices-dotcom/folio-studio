@@ -294,6 +294,9 @@ export function useStateMachinePlayback({
     clock.start();
     return () => {
       clock.dispose();
+      inputAdapterRef.current?.dispose();
+      inputAdapterRef.current = null;
+      previousCharacterInputRef.current = EMPTY_CHARACTER_INPUT;
       if (clockRef.current === clock) {
         clockRef.current = null;
       }
