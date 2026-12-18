@@ -710,9 +710,11 @@ export function validateLogicGraphSemantics(
       case 'event.on-hover':
       case 'event.on-input':
       case 'event.on-drag':
-      case 'event.on-scroll-view': {
+      case 'event.on-scroll-view':
+      case 'event.on-pointer-move': {
         const isPageScroll = node.type === 'event.on-scroll-view' && node.data.mode === 'page-scroll';
-        if (!isPageScroll && (!targetNodeId || !astNodesById.has(targetNodeId))) {
+        const isGlobalPointerMove = node.type === 'event.on-pointer-move';
+        if (!isPageScroll && !isGlobalPointerMove && (!targetNodeId || !astNodesById.has(targetNodeId))) {
           push(
             'error',
             'MISSING_TARGET_NODE',

@@ -153,6 +153,7 @@ describe('Folio Node Logic v2 — 31-Node, 7-Category Efficient Architecture', (
       ],
     });
     const fullProject = { ...project, logicGraphs: [graph] };
+    expect(validateLogicGraphSemantics(graph, fullProject).errors).toHaveLength(0);
     const runtime = createPrototypeRuntime(fullProject, { pageId });
     runtime.mount();
     const snapshot = runtime.dispatchGlobalEvent('pointer-move', {
