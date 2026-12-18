@@ -458,6 +458,31 @@ describe('Facial expression and speech animation', () => {
     expect(facial.poses.jaw.rotationDeg).toBe(32);
   });
 
+  it('applies facial animation inputs in the Unified Motion Runtime before FK evaluation', () => {
+    const blank = createBlankProject('Facial Motion Pipeline');
+    const document: FolioDocument = {
+      ...blank.pages[0].document,
+      rigs: [makeFacialRig()],
+    };
+    const evaluated = evaluateDocumentWithRigsAtTime(
+      document,
+      undefined,
+      0,
+      {},
+      {
+        facialAnimationInputsByRigId: {
+          'rig-face': {
+            expressions: { surprised: 1 },
+            channels: { blinkLeft: 1, eyeLookX: 0.5 },
+          },
+        },
+      },
+    );
+    expect(evaluated.rigs.results[0].bonesById.jaw.worldRotationDeg).toBeCloseTo(25.6, 6);
+    expect(evaluated.rigs.results[0].bonesById['left-eyelid'].worldRotationDeg).toBeCloseTo(35, 6);
+    expect(evaluated.rigs.results[0].bonesById['left-eye'].worldX).not.toBe(0);
+  });
+
   it('ignores malformed phoneme spans and safely clamps incoming channels', () => {
     const weights = sampleVisemesFromPhonemes([
       { phoneme: 'AA', startMs: 10, endMs: 10 },
