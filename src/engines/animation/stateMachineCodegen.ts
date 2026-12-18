@@ -1064,6 +1064,14 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    if (element.getAttribute("data-folio-physics-one-way") === "true") collider.oneWay = true;'));
   lines.push(q('    var slopeDirection = element.getAttribute("data-folio-physics-slope");'));
   lines.push(q('    if (slopeDirection === "rising-right" || slopeDirection === "rising-left") collider.slopeDirection = slopeDirection;'));
+  lines.push(q('    var terrainAttribute = element.getAttribute("data-folio-physics-terrain");'));
+  lines.push(q('    if (terrainAttribute) {'));
+  lines.push(q('      var terrainPoints = terrainAttribute.split(";").map(function (pair) {'));
+  lines.push(q('        var coordinates = pair.split(",").map(Number);'));
+  lines.push(q('        return coordinates.length === 2 ? { x: coordinates[0] / 100, y: coordinates[1] / 100 } : null;'));
+  lines.push(q('      }).filter(function (point) { return point && Number.isFinite(point.x) && Number.isFinite(point.y); }));'));
+  lines.push(q('      if (terrainPoints.length >= 2 && terrainPoints.length <= 16 && terrainPoints[0].x === 0 && terrainPoints[terrainPoints.length - 1].x === 1) collider.terrainPoints = terrainPoints;'));
+  lines.push(q('    }'));
   lines.push(q('    if (isMoving) {'));
   lines.push(q('      var previousSample = runtime.colliderSamples && runtime.colliderSamples[sampleKey];'));
   lines.push(q('      var sampleDeltaMs = previousSample ? now - previousSample.at : 0;'));
