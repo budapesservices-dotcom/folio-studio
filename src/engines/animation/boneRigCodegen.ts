@@ -25,6 +25,7 @@ import type {
   AnimationEasing,
   BoneAnimationTrack,
   BonePose,
+  BoneElasticSpringSettings,
   ComponentDefinition,
   DesignNode,
   FolioPage,
@@ -90,6 +91,7 @@ export interface CompiledBoneRigBone {
   readonly minStretch: number;
   readonly maxStretch: number;
   readonly capabilityFlags: number;
+  readonly elasticSpringSettings?: BoneElasticSpringSettings;
 }
 
 export interface CompiledBoneRigBinding {
@@ -289,6 +291,7 @@ export function compileDocumentBoneRigs(
     const pathSkinBindings = compilePathSkinBindingsForRig(rig, nodesById, rewriteNodeId);
     if (bindings.length === 0 && pathSkinBindings.length === 0) continue;
 
+    const sourceBoneById = new Map(rig.bones.map((bone) => [bone.id, bone]));
     const bones: CompiledBoneRigBone[] = [];
     for (let i = 0; i < prepared.evalCount; i += 1) {
       bones.push({
@@ -315,6 +318,21 @@ export function compileDocumentBoneRigs(
         minStretch: roundCompileNum(prepared.minStretch[i], 4),
         maxStretch: roundCompileNum(prepared.maxStretch[i], 4),
         capabilityFlags: prepared.capabilityFlags[i],
+        ...(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpring
+          ? {
+              elasticSpringSettings: {
+                mass: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.mass ?? 1, 4),
+                stiffness: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.stiffness ?? 170, 4),
+                damping: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.damping ?? 24, 4),
+                gravityX: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.gravityX ?? 0, 4),
+                gravityY: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.gravityY ?? 0, 4),
+                rotation: sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.rotation !== false,
+                translation: sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.translation !== false,
+                maxTranslationOffsetPx: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.maxTranslationOffsetPx ?? 240, 4),
+                maxRotationOffsetDeg: roundCompileNum(sourceBoneById.get(prepared.orderedBoneIds[i])?.capabilities.elasticSpringSettings?.maxRotationOffsetDeg ?? 180, 4),
+              },
+            }
+          : {}),
       });
     }
 
