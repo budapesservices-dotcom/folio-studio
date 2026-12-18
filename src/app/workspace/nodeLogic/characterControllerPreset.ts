@@ -237,7 +237,7 @@ export function createCharacterControllerPresetBundle(
         boundStatesByName.get('Attack')!,
       ]
     : clipBinding.machine.states;
-  const locomotionStateNames = new Set(locomotionSlots.map((slot) => slot.stateName));
+  const locomotionStateNames = new Set<string>(locomotionSlots.map((slot) => slot.stateName));
   const stateId = (name: string): string => {
     if (useLocomotionBlendSpace && locomotionStateNames.has(name)) return locomotionBlendStateId;
     const state = states.find((item) => item.name === name);
