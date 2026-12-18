@@ -93,6 +93,16 @@ function createPointerTrackingFixtureHtml() {
     height: 36,
     text: 'waiting',
   };
+  const pageYOutput = {
+    ...createTextNode(7),
+    id: 'pointer-page-y-output',
+    name: 'Page Y Output',
+    x: 1030,
+    y: 350,
+    width: 180,
+    height: 36,
+    text: 'waiting',
+  };
   const pointer = createLogicNode({
     id: 'pointer-global',
     type: 'event.on-pointer-move',
@@ -130,6 +140,15 @@ function createPointerTrackingFixtureHtml() {
       text: 'waiting',
     },
   });
+  const setPageYText = createLogicNode({
+    id: 'pointer-set-page-y-text',
+    type: 'action.set-layer',
+    data: {
+      targetNodeId: pageYOutput.id,
+      property: 'text',
+      text: 'waiting',
+    },
+  });
   const graph = createLogicGraph({
     id: 'pointer-e2e-graph',
     name: 'Pointer Tracking Browser E2E',
@@ -141,6 +160,7 @@ function createPointerTrackingFixtureHtml() {
       setOpacity,
       setThrottleOpacity,
       setPageXText,
+      setPageYText,
       createLogicNode({
         id: 'pointer-set-local-availability',
         type: 'action.set-layer',
@@ -191,6 +211,20 @@ function createPointerTrackingFixtureHtml() {
         targetPortId: 'value',
       }),
       createLogicConnection({
+        id: 'pointer-e2e-page-y-exec',
+        sourceNodeId: pointer.id,
+        sourcePortId: 'exec',
+        targetNodeId: setPageYText.id,
+        targetPortId: 'exec',
+      }),
+      createLogicConnection({
+        id: 'pointer-e2e-page-y-value',
+        sourceNodeId: pointer.id,
+        sourcePortId: 'pageY',
+        targetNodeId: setPageYText.id,
+        targetPortId: 'value',
+      }),
+      createLogicConnection({
         id: 'pointer-e2e-chain-exec',
         sourceNodeId: setOpacity.id,
         sourcePortId: 'next',
@@ -209,7 +243,7 @@ function createPointerTrackingFixtureHtml() {
   const project = {
     ...base,
     pages: base.pages.map((candidate) => candidate.id === page.id
-      ? { ...candidate, document: { ...candidate.document, nodes: [grandparent, parent, tracker, indicator, throttleIndicator, pageXOutput] } }
+      ? { ...candidate, document: { ...candidate.document, nodes: [grandparent, parent, tracker, indicator, throttleIndicator, pageXOutput, pageYOutput] } }
       : candidate),
     logicGraphs: [...(base.logicGraphs ?? []), graph],
   };
@@ -355,25 +389,34 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
           isPrimary: true,
           buttons: 0,
         }));
-        return Number(pageRoot.getAttribute('data-folio-document-width')) / 2;
+        return {
+          x: Number(pageRoot.getAttribute('data-folio-document-width')) / 2,
+          y: Number(pageRoot.getAttribute('data-folio-document-height')) / 2,
+        };
       })()`);
       await delay(100);
-      const pageXDiagnostics = await browser.evaluate(`() => {
-        const output = Array.from(document.querySelectorAll('[data-folio-id]'))
-          .find((element) => element.getAttribute('data-folio-id') === 'pointer-page-x-output');
+      const pageCoordinatesDiagnostics = await browser.evaluate(`(() => {
+        const find = (id) => Array.from(document.querySelectorAll('[data-folio-id]'))
+          .find((element) => element.getAttribute('data-folio-id') === id);
+        const pageXElement = find('pointer-page-x-output');
+        const pageYElement = find('pointer-page-y-output');
         const pageRoot = document.querySelector('[data-folio-page]');
+        const rect = pageRoot ? pageRoot.getBoundingClientRect() : null;
         return {
-          text: output ? output.textContent : null,
-          outerHTML: output ? output.outerHTML : null,
-          tagName: output ? output.tagName : null,
+          pageXText: pageXElement ? pageXElement.textContent : null,
+          pageXOuterHTML: pageXElement ? pageXElement.outerHTML : null,
+          pageYText: pageYElement ? pageYElement.textContent : null,
+          pageYOuterHTML: pageYElement ? pageYElement.outerHTML : null,
           documentWidth: pageRoot ? pageRoot.getAttribute('data-folio-document-width') : null,
           documentHeight: pageRoot ? pageRoot.getAttribute('data-folio-document-height') : null,
-          pageRect: pageRoot ? (() => { const rect = pageRoot.getBoundingClientRect(); return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }; })() : null,
+          pageRect: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
         };
-      }`);
-      const mappedPageX = Number(pageXDiagnostics.text);
+      })()`);
       const runtimeErrors = [...(browser.consoleErrors ?? []), ...(browser.pageErrors ?? [])];
-      expect(mappedPageX, `Pointer page-coordinate diagnostics: ${JSON.stringify({ ...pageXDiagnostics, runtimeErrors })}`).toBeCloseTo(pageCenter, 0);
+      const mappedPageX = Number(pageCoordinatesDiagnostics.pageXText);
+      const mappedPageY = Number(pageCoordinatesDiagnostics.pageYText);
+      expect(mappedPageX, `Pointer page-X diagnostics: ${JSON.stringify({ ...pageCoordinatesDiagnostics, runtimeErrors })}`).toBeCloseTo(pageCenter.x, 0);
+      expect(mappedPageY, `Pointer page-Y diagnostics: ${JSON.stringify({ ...pageCoordinatesDiagnostics, runtimeErrors })}`).toBeCloseTo(pageCenter.y, 0);
 
       await browser.evaluate(`(() => {
         const tracker = Array.from(document.querySelectorAll('[data-folio-id]')).find((element) => element.getAttribute('data-folio-id') === 'pointer-tracker');
