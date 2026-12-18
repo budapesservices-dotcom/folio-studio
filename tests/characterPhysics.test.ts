@@ -5,7 +5,7 @@ import {
   getCharacterPhysicsRootAnchorOffset,
   stepCharacterPhysics,
 } from '../src/engines/physics';
-import type { CharacterPhysicsConfig, CharacterPhysicsCollider } from '../src/engines/physics';
+import type { CharacterPhysicsConfig, CharacterPhysicsCollider, CharacterPhysicsState } from '../src/engines/physics';
 import { evaluateDocumentRigsFk } from '../src/engines/rig';
 import { createInitialProject, createRectNode } from '../src/core/document/factory';
 import { isDesignNode } from '../src/core/document/validation/nodesAndDocument';
@@ -370,8 +370,8 @@ describe('Character Physics Engine', () => {
       grounded: true,
       groundedColliderId: iceFloor.id,
     };
-    let iceState = initialIce;
-    let defaultState = { ...initialIce, groundedColliderId: floor.id };
+    let iceState: CharacterPhysicsState = initialIce;
+    let defaultState: CharacterPhysicsState = { ...initialIce, groundedColliderId: floor.id };
     for (let frame = 0; frame < 24; frame += 1) {
       iceState = stepCharacterPhysics(iceState, {}, [iceFloor], brakingConfig, 16.67).state;
       defaultState = stepCharacterPhysics(defaultState, {}, [floor], brakingConfig, 16.67).state;
@@ -384,7 +384,7 @@ describe('Character Physics Engine', () => {
       groundAcceleration: 100_000,
       airAcceleration: 100_000,
     });
-    let mudState = {
+    let mudState: CharacterPhysicsState = {
       ...createCharacterPhysicsState({ x: 0, y: floor.y }),
       grounded: true,
       groundedColliderId: mudFloor.id,

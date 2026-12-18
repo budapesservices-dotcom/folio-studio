@@ -371,7 +371,7 @@ describe('Character Physics runtime code generation', () => {
           node.id === 'physics-platform'
             ? {
                 ...node,
-                physicsColliderMaterial: 'ice',
+                physicsColliderMaterial: 'ice' as const,
                 physicsColliderTerrain: [
                   { x: 0, y: 1 },
                   { x: 0.35, y: 0.6 },
