@@ -1,3 +1,4 @@
+import type { AnimationStateMachine } from '../../core/document/types';
 export type CharacterInputAction =
   | 'moveX' | 'moveY' | 'jump' | 'attack' | 'dash' | 'run' | 'crouch' | 'interact';
 
@@ -195,7 +196,7 @@ export function resolveCharacterInputFrame(
   const keyboardAxis = (action: 'moveX' | 'moveY'): number => {
     let value = 0;
     for (const binding of map.keyboard[action] ?? []) {
-      if (keys.has(normalizeKey(binding.key))) value += clamp(finite(binding.value, 0), -1, 1);
+      if (keys.has(normalizeKey(binding.key))) value += clamp(finite(binding.value ?? 0), -1, 1);
     }
     return clamp(value, -1, 1);
   };
