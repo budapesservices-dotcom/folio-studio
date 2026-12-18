@@ -143,7 +143,6 @@ export function isComponentSlotsList(
   }
   return true;
 }
-
 function isCommonNode(value: Record<string, unknown>): boolean {
   return (
     isString(value.id) && value.id.length > 0 &&
