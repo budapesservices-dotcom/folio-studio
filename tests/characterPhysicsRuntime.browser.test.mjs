@@ -55,6 +55,7 @@ function buildCharacterPhysicsHtml() {
     width: page.document.width,
     height: 40,
     physicsCollider: true,
+    physicsColliderMoving: true,
     style: { fill: '#475569', stroke: '#0f172a', strokeWidth: 1 },
   };
   const makeRig = (id, name, rootX, targetNode) => ({
@@ -464,6 +465,29 @@ describe('Character Physics runtime — browser integration', () => {
 
       expect(droppedThrough.grounded).toBe(true);
       expect(droppedThrough.top).toBeGreaterThan(firstLandedAgain.top);
+
+      const movingPlatformBefore = await browser.evaluate(`() => ({
+        heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
+        platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
+      })`);
+      await browser.evaluate(`() => {
+        var platform = document.querySelector('[data-folio-id="physics-platform"]');
+        platform.style.transition = 'transform 900ms linear';
+        platform.style.transform = 'translateX(72px)';
+      }`);
+      await browser.evaluate('new Promise((resolve) => setTimeout(resolve, 760))');
+      const movingPlatformResult = await browser.evaluate(`() => {
+        var second = window.__FOLIO_SM__.getSnapshots()[1];
+        var params = Object.fromEntries(second.parameters.map((parameter) => [parameter.name, parameter.value]));
+        return {
+          grounded: params.grounded,
+          heroLeft: document.querySelector('[data-folio-id="physics-hero-two"]').getBoundingClientRect().left,
+          platformLeft: document.querySelector('[data-folio-id="physics-platform"]').getBoundingClientRect().left,
+        };
+      }`);
+      expect(movingPlatformResult.grounded).toBe(true);
+      expect(movingPlatformResult.platformLeft).toBeGreaterThan(40);
+      expect(movingPlatformResult.heroLeft).toBeGreaterThan(movingPlatformBefore.heroLeft + 25);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
