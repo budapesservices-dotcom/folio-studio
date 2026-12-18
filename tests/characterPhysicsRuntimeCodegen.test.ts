@@ -427,7 +427,7 @@ describe('Character Physics runtime code generation', () => {
     const html = buildLivePreviewHtml(smoothProject, { pageId: page.id });
     const script = buildLivePreviewStateMachineScript(smoothProject, smoothPage);
     const reactFiles = compileReactProjectFiles(smoothProject, page.id);
-    const polygon = html.match(/clip-path: polygon\\(([^)]+)\\)/);
+    const polygon = html.match(/clip-path: polygon\(([^)]+)\)/);
 
     expect(html).toContain('data-folio-physics-terrain-mode="smooth"');
     expect(polygon?.[1].split(',').length).toBeGreaterThan(12);
