@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLogicEventScheduler } from '../src/engines/prototype/eventScheduler';
+import { createInitialProject } from '../src/core/document/factory';
+import {
+  createLogicGraph,
+  createLogicNode,
+  createPrototypeRuntime,
+} from '../src/engines/prototype';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -64,5 +70,44 @@ describe('Node Logic event scheduler', () => {
     scheduler.cancelAll();
     vi.advanceTimersByTime(100);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('publishes a runtime snapshot after a debounced global event executes', async () => {
+    vi.useFakeTimers();
+    const base = createInitialProject('Debounced Runtime Snapshot');
+    const page = base.pages[0];
+    const pointerEvent = createLogicNode({
+      id: 'pointer-event',
+      type: 'event.on-pointer-move',
+      data: { debounceMs: 25 },
+    });
+    const graph = createLogicGraph({
+      id: 'debounced-pointer-graph',
+      name: 'Debounced Pointer',
+      scope: 'page',
+      targetId: page.id,
+      nodes: [pointerEvent],
+    });
+    const runtime = createPrototypeRuntime({
+      ...base,
+      logicGraphs: [graph],
+    }, { pageId: page.id });
+    runtime.mount();
+    const emittedSnapshots: ReturnType<typeof runtime.getSnapshot>[] = [];
+    const unsubscribe = runtime.subscribe((snapshot) => emittedSnapshots.push(snapshot));
+
+    runtime.dispatchGlobalEvent('pointer-move', { pageX: 120, pageY: 80 });
+    expect(runtime.getSnapshot().stepCount).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(24);
+    expect(emittedSnapshots).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(emittedSnapshots).toHaveLength(1);
+    expect(emittedSnapshots[0].stepCount).toBe(1);
+    expect(emittedSnapshots[0].trace.some((entry) => entry.nodeId === 'pointer-event')).toBe(true);
+
+    unsubscribe();
+    runtime.dispose();
   });
 });
