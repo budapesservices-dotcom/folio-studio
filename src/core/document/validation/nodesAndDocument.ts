@@ -358,7 +358,6 @@ export function isDesignNode(value: unknown): value is DesignNode {
       (style.borderSides === undefined || isBorderSidesConfig(style.borderSides))
     );
   }
-
   if (value.type === 'component-instance') {
     if (!isString(value.componentId) || !value.componentId || !isRecord(value.overrides) ||
         !isFiniteNumber(value.width) || value.width <= 0 ||
@@ -395,7 +394,6 @@ export function isDesignNode(value: unknown): value is DesignNode {
 
   return false;
 }
-
 export function isValidatedDesignNode(value: unknown): value is DesignNode {
   if (value !== null && typeof value === 'object' && deeplyFrozenObjects.has(value as object) && validatedFrozenNodes.has(value as object)) {
     return true;
