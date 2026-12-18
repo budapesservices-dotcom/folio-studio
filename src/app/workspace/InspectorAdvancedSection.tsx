@@ -40,6 +40,36 @@ import {
 } from './InspectorSizePositionSection';
 import { NumericUnitInput, type NumericUnitPreset } from './NumericUnitInput';
 
+const DEFAULT_PHYSICS_TERRAIN_PROFILE = [
+  { x: 0, y: 1 },
+  { x: 0.5, y: 0.45 },
+  { x: 1, y: 1 },
+] as const;
+
+function formatPhysicsTerrainProfile(
+  points: readonly { x: number; y: number }[] | undefined,
+): string {
+  return points
+    ? points.map((point) => `${Math.round(point.x * 1000) / 10},${Math.round(point.y * 1000) / 10}`).join('; ')
+    : '';
+}
+
+function parsePhysicsTerrainProfile(value: string): { x: number; y: number }[] | null {
+  const entries = value.split(';').map((part) => part.trim()).filter(Boolean);
+  if (entries.length < 2 || entries.length > 16) return null;
+  const points: { x: number; y: number }[] = [];
+  let previousX = -1;
+  for (const entry of entries) {
+    const coordinates = entry.split(',').map((part) => Number(part.trim()));
+    if (coordinates.length !== 2 || !coordinates.every(Number.isFinite)) return null;
+    const [xPercent, yPercent] = coordinates;
+    if (xPercent < 0 || xPercent > 100 || yPercent < 0 || yPercent > 100 || xPercent <= previousX) return null;
+    previousX = xPercent;
+    points.push({ x: xPercent / 100, y: yPercent / 100 });
+  }
+  return points[0].x === 0 && points[points.length - 1].x === 1 ? points : null;
+}
+
 export interface InspectorAdvancedSectionProps {
   selectedNode: DesignNode;
   parentNode: DesignNode | null;
@@ -151,6 +181,7 @@ export function InspectorAdvancedSection({
   const [classDraft, setClassDraft] = useState<string | null>(null);
   const [hrefDraft, setHrefDraft] = useState<string | null>(null);
   const [ariaDraft, setAriaDraft] = useState<string | null>(null);
+  const [terrainProfileDraft, setTerrainProfileDraft] = useState('');
   const [showMinMax, setShowMinMax] = useState(false);
   const [pageOverviewOpen, setPageOverviewOpen] = useState(false);
 
@@ -160,6 +191,10 @@ export function InspectorAdvancedSection({
     setHrefDraft(null);
     setAriaDraft(null);
   }, [selectedNode.id]);
+
+  useEffect(() => {
+    setTerrainProfileDraft(formatPhysicsTerrainProfile(selectedNode.physicsColliderTerrain));
+  }, [selectedNode.id, selectedNode.physicsColliderTerrain]);
 
   const effectiveTag = selectedNode.semanticTag ?? resolveSemanticTag(selectedNode);
   const isImage = selectedNode.type === 'image';
@@ -790,6 +825,7 @@ export function InspectorAdvancedSection({
                 physicsColliderOneWay: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderOneWay,
                 physicsColliderMoving: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderMoving,
                 physicsColliderSlope: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderSlope,
+                physicsColliderTerrain: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderTerrain,
               });
               onCommitEdit();
             }}
@@ -822,7 +858,10 @@ export function InspectorAdvancedSection({
                   class={`framer-seg-btn${selectedNode.physicsColliderSlope === 'rising-right' ? ' is-active' : ''}`}
                   aria-pressed={selectedNode.physicsColliderSlope === 'rising-right'}
                   onClick={() => {
-                    onUpdateSelected({ physicsColliderSlope: selectedNode.physicsColliderSlope === 'rising-right' ? undefined : 'rising-right' });
+                    onUpdateSelected({
+                      physicsColliderSlope: selectedNode.physicsColliderSlope === 'rising-right' ? undefined : 'rising-right',
+                      physicsColliderTerrain: undefined,
+                    });
                     onCommitEdit();
                   }}
                 >
@@ -834,7 +873,10 @@ export function InspectorAdvancedSection({
                   class={`framer-seg-btn${selectedNode.physicsColliderSlope === 'rising-left' ? ' is-active' : ''}`}
                   aria-pressed={selectedNode.physicsColliderSlope === 'rising-left'}
                   onClick={() => {
-                    onUpdateSelected({ physicsColliderSlope: selectedNode.physicsColliderSlope === 'rising-left' ? undefined : 'rising-left' });
+                    onUpdateSelected({
+                      physicsColliderSlope: selectedNode.physicsColliderSlope === 'rising-left' ? undefined : 'rising-left',
+                      physicsColliderTerrain: undefined,
+                    });
                     onCommitEdit();
                   }}
                 >
@@ -842,6 +884,53 @@ export function InspectorAdvancedSection({
                 </button>
               </div>
               <span class="folio-field-hint">Turns this layer’s bounds into a triangular walkable ramp. Choose the uphill direction; collider bounds define the ramp shape.</span>
+              <div class="folio-prop-header-row">
+                <span class="folio-prop-label">Custom Terrain Profile</span>
+                <span class="folio-field-hint">{selectedNode.physicsColliderTerrain ? 'Polyline active' : 'Optional'}</span>
+              </div>
+              <button
+                type="button"
+                data-testid="inspector-physics-terrain-toggle"
+                class={`framer-seg-btn${selectedNode.physicsColliderTerrain ? ' is-active' : ''}`}
+                aria-pressed={Boolean(selectedNode.physicsColliderTerrain)}
+                onClick={() => {
+                  const nextProfile = selectedNode.physicsColliderTerrain
+                    ? undefined
+                    : DEFAULT_PHYSICS_TERRAIN_PROFILE.map((point) => ({ ...point }));
+                  onUpdateSelected({
+                    physicsColliderTerrain: nextProfile,
+                    physicsColliderSlope: undefined,
+                  });
+                  setTerrainProfileDraft(formatPhysicsTerrainProfile(nextProfile));
+                  onCommitEdit();
+                }}
+              >
+                {selectedNode.physicsColliderTerrain ? 'Use Flat / Ramp Surface' : 'Edit Custom Terrain'}
+              </button>
+              {selectedNode.physicsColliderTerrain && (
+                <label class="folio-field-label">
+                  Surface points (% x, % y)
+                  <input
+                    class="folio-web-attr-input"
+                    type="text"
+                    aria-label="Custom terrain surface points"
+                    data-testid="inspector-physics-terrain-profile"
+                    value={terrainProfileDraft}
+                    placeholder="0,100; 35,65; 70,75; 100,100"
+                    onInput={(event) => {
+                      const value = event.currentTarget.value;
+                      setTerrainProfileDraft(value);
+                      const parsed = parsePhysicsTerrainProfile(value);
+                      if (parsed) onUpdateSelected({ physicsColliderTerrain: parsed, physicsColliderSlope: undefined });
+                    }}
+                    onBlur={() => {
+                      setTerrainProfileDraft(formatPhysicsTerrainProfile(selectedNode.physicsColliderTerrain));
+                      onCommitEdit();
+                    }}
+                  />
+                  <span class="folio-field-hint">Use 2–16 points. X must increase from 0 to 100; Y runs from top (0) to bottom (100). Example: 0,100; 35,65; 70,75; 100,100.</span>
+                </label>
+              )}
               <button
                 type="button"
                 class={`framer-seg-btn${selectedNode.physicsColliderOneWay ? ' is-active' : ''}`}
