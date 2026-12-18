@@ -491,6 +491,17 @@ describe('Character Physics runtime — browser integration', () => {
       expect(firstWalking.firstLeft).toBeGreaterThan(landed.firstLeft);
       expect(firstWalking.secondLeft).toBeCloseTo(landed.secondLeft, 1);
 
+      // Let Player One complete its configured ground-deceleration drift before
+      // asserting that Player Two's input cannot move Player One.
+      const firstStopped = await browser.evaluate(`(() => {
+        for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
+        var brakingRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
+        for (var j = 0; j < 18; j++) window.__FOLIO_SM__.step(16);
+        var stoppedRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
+        return { brakingLeft: brakingRect.left, stoppedLeft: stoppedRect.left };
+      })()`);
+      expect(firstStopped.stoppedLeft).toBeCloseTo(firstStopped.brakingLeft, 1);
+
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));');
       const secondWalking = await browser.evaluate(`(() => {
         for (var i = 0; i < 18; i++) window.__FOLIO_SM__.step(16);
@@ -505,7 +516,7 @@ describe('Character Physics runtime — browser integration', () => {
 
       expect(secondWalking.firstSpeed).toBe(0);
       expect(secondWalking.secondSpeed).toBe(1);
-      expect(secondWalking.firstLeft).toBeCloseTo(firstWalking.firstLeft, 1);
+      expect(secondWalking.firstLeft).toBeCloseTo(firstStopped.stoppedLeft, 1);
       expect(secondWalking.secondLeft).toBeGreaterThan(firstWalking.secondLeft);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
