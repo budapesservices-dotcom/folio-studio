@@ -246,6 +246,19 @@ export function createCharacterPhysicsRuntime(
         }
       }
 
+      // Resolve a resting contact before consuming edge-triggered jump input.
+      // This permits a character spawned exactly on a platform/floor to jump on frame 1.
+      if (!next.grounded) {
+        const restingBottom = next.y + halfHeightFor(next);
+        const onGroundPlane = groundY !== undefined && Math.abs(restingBottom - groundY) <= EPSILON;
+        const onCollider = worldColliders.some((collider) =>
+          next.x + halfWidth > collider.x + EPSILON &&
+          next.x - halfWidth < collider.x + collider.width - EPSILON &&
+          Math.abs(restingBottom - collider.y) <= EPSILON,
+        );
+        next.grounded = onGroundPlane || onCollider;
+      }
+
       if (input.jumpPressed && next.grounded) {
         next.velocityY = -jumpVelocity;
         next.grounded = false;
