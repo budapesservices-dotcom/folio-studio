@@ -85,6 +85,11 @@ export {
   createLogicPresetGraph,
 } from './nodeLogic/presets';
 
+export {
+  type CharacterControllerPresetBundle,
+  createCharacterControllerPresetBundle,
+} from './nodeLogic/characterControllerPreset';
+
 export { autoArrangeLogicGraph } from './nodeLogic/autoArrange';
 
 export {

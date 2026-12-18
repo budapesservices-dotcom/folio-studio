@@ -42,6 +42,7 @@ import {
   createComponentVariantToggleStarterGraph,
   createLogicId,
   createLogicPresetGraph,
+  createCharacterControllerPresetBundle,
   createOwnerScopedEmptyLogicGraph,
   createStarterMainPageLogicGraph,
   deriveOwnerContextFromLogicGraph,
@@ -599,6 +600,43 @@ export default function NodeLogicWorkspace({
   };
 
   const handleInsertPreset = (presetId: LogicPresetId) => {
+    if (presetId === 'character-controller') {
+      setPresetsOpen(false);
+      if (effectiveOwnerContext.scope !== 'page') {
+        onNotice('Character Controller creates a Page State Machine. Switch to a Page graph before inserting this preset.');
+        return;
+      }
+      const targetPage = project.pages.find((page) => page.id === effectiveOwnerContext.pageId) ?? activePage;
+      const bundle = createCharacterControllerPresetBundle(project, targetPage);
+      const transactionId = createLogicId('tx');
+      const projectTarget = { kind: 'project' as const, projectId: project.metadata.id };
+      const result = mainCommandClient.executeTransaction([
+        mainCommandClient.createEnvelope(
+          'state-machine.create',
+          projectTarget,
+          { stateMachine: bundle.stateMachine },
+          'Create Character Controller State Machine',
+          transactionId,
+        ),
+        mainCommandClient.createEnvelope(
+          'logic.create-graph',
+          projectTarget,
+          { graph: bundle.graph },
+          'Create Character Controller Node Logic',
+          transactionId,
+        ),
+      ]);
+      if (result.status === 'applied') {
+        fittedGraphIdRef.current = null;
+        setActiveGraphId(bundle.graph.id);
+        setSelectedNodeId(null);
+        setSelectedConnectionId(null);
+        onNotice(`Created Character Controller with ${bundle.stateMachine.states.length} empty states. Assign animation clips to the State Machine; tracked target: ${bundle.trackedLayerId ? 'selected' : 'not set'}.`);
+      } else {
+        onNotice(`Character Controller could not be created: ${result.message}`);
+      }
+      return;
+    }
     let graph = createLogicPresetGraph(presetId, project, activePage);
     if (effectiveOwnerContext.scope === 'component') {
       const compName = ownerComponent?.name ?? 'Component';

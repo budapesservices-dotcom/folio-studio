@@ -12,7 +12,7 @@ import {
 } from '../../../engines/prototype';
 import { createLogicId } from './geometry';
 
-export type LogicPresetId = 'click-counter' | 'toggle-visibility' | 'theme-switcher' | 'api-fetch-list';
+export type LogicPresetId = 'click-counter' | 'toggle-visibility' | 'theme-switcher' | 'api-fetch-list' | 'character-controller';
 
 export interface LogicPresetMeta {
   readonly id: LogicPresetId;
@@ -41,6 +41,11 @@ export const LOGIC_PRESETS: readonly LogicPresetMeta[] = Object.freeze([
     name: 'API Fetch & List Flow',
     description: 'Uses On Lifecycle, HTTP Request, JSON Tool, List Processor, and Overlay & Toast.',
   },
+  {
+    id: 'character-controller',
+    name: 'Character Controller · 2D',
+    description: 'Creates Idle / Walk / Run left-right, Jump and Attack states, plus A/D, Shift, Space, F, G and local pointer tracking. Assign your own animation clips and rig constraints after insertion.',
+  },
 ]);
 
 /**
@@ -52,6 +57,9 @@ export function createLogicPresetGraph(
   project: FolioProject,
   page: FolioPage,
 ): LogicGraph {
+  if (presetId === 'character-controller') {
+    throw new Error('Character Controller is a State Machine + Node Logic bundle; use createCharacterControllerPresetBundle.');
+  }
   const firstInteractive =
     page.document.nodes.find((n) => n.type === 'rect' || n.type === 'frame' || n.type === 'ellipse')
     ?? page.document.nodes[0];
