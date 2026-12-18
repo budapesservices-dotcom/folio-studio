@@ -243,6 +243,10 @@ describe('FOLIO Global Pointer Tracking — Chromium E2E', () => {
             if (!matrix.is2D) throw new Error('2D tracker unexpectedly became 3D before fallback test.');
             ta = matrix.a; tb = matrix.b; tc = matrix.c; td = matrix.d;
           }
+          const zoom = Number.parseFloat(getComputedStyle(current).zoom);
+          if (Number.isFinite(zoom) && zoom > 0 && zoom !== 1) {
+            ta *= zoom; tb *= zoom; tc *= zoom; td *= zoom;
+          }
           const na = ta * a + tc * b, nb = tb * a + td * b;
           const nc = ta * c + tc * d, nd = tb * c + td * d;
           a = na; b = nb; c = nc; d = nd;
