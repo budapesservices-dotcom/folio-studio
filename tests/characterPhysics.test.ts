@@ -309,6 +309,12 @@ describe('Character Physics Engine', () => {
     expect(isDesignNodeData(node)).toBe(true);
     expect(isDesignNode({ ...node, physicsCollider: false })).toBe(false);
     expect(isDesignNodeData({ ...node, physicsColliderOneWay: 'true' })).toBe(false);
+
+    const movingNode = { ...node, physicsColliderMoving: true };
+    expect(isDesignNode(movingNode)).toBe(true);
+    expect(isDesignNodeData(movingNode)).toBe(true);
+    expect(isDesignNode({ ...movingNode, physicsCollider: false })).toBe(false);
+    expect(isDesignNodeData({ ...node, physicsColliderMoving: 'true' })).toBe(false);
   });
 
   it('drops excessive frame time deterministically instead of running an unbounded catch-up loop', () => {
