@@ -669,21 +669,41 @@ export function StateMachineInspector({
     const actionDefinition = CHARACTER_INPUT_ACTIONS.find((entry) => entry.id === action);
     if (!actionDefinition) return;
     const existing = current.bindings[action] ?? [];
+    const existingKeyboard = existing.filter(
+      (binding): binding is Extract<StateMachineInputBinding, { device: 'keyboard' }> =>
+        binding.device === 'keyboard',
+    );
     const gamepadBindings = existing.filter((binding) => binding.device !== 'keyboard');
+    const normalizedCode = code.trim();
     const keyboardBindings: StateMachineInputBinding[] = actionDefinition.isAxis
       ? actionDefinition.defaultKeys.map((defaultCode, index) => ({
           device: 'keyboard',
-          code: index === slot ? code : (
-            existing.filter((binding) => binding.device === 'keyboard')[index] &&
-            (existing.filter((binding) => binding.device === 'keyboard')[index] as Extract<StateMachineInputBinding, { device: 'keyboard' }>).code
-          ) || defaultCode,
+          code: index === slot ? normalizedCode : (existingKeyboard[index]?.code ?? defaultCode),
           value: index === 0 ? -1 : 1,
         })).filter((binding) => binding.code.length > 0)
-      : (code.trim() ? [{ device: 'keyboard', code: code.trim() }] : []);
+      : (normalizedCode ? [{ device: 'keyboard', code: normalizedCode }] : []);
     updateInputConfig({
       ...current,
       bindings: { ...current.bindings, [action]: [...keyboardBindings, ...gamepadBindings] },
     }, `Remap ${actionDefinition.label} key`);
+  };
+  const updateInputDeadzone = (action: StateMachineInputAction, value: number) => {
+    const current = inputConfig ?? createDefaultCharacterInputConfig(true);
+    const axisIndex = action === 'moveX' ? 0 : action === 'moveY' ? 1 : action === 'lookX' ? 2 : 3;
+    const existing = current.bindings[action] ?? [];
+    const gamepadBindings = existing.filter((binding) => binding.device !== 'gamepad-axis');
+    const previousAxis = existing.find(
+      (binding): binding is Extract<StateMachineInputBinding, { device: 'gamepad-axis' }> =>
+        binding.device === 'gamepad-axis',
+    );
+    const axisBinding: StateMachineInputBinding = {
+      ...(previousAxis ?? { device: 'gamepad-axis' as const, axis: axisIndex }),
+      deadzone: Math.max(0, Math.min(0.95, value)),
+    };
+    updateInputConfig({
+      ...current,
+      bindings: { ...current.bindings, [action]: [...gamepadBindings, axisBinding] },
+    }, `Update ${action} gamepad deadzone`);
   };
 
   // Default: Machine settings & recent runtime events
@@ -1041,8 +1061,21 @@ export function StateMachineInspector({
                         </select>
                       </label>
                     </div>
-                    {action.id === 'moveX' || action.id === 'moveY' || action.id === 'lookX' || action.id === 'lookY' ? (
-                      <span class="sm-field-hint">Gamepad axis {action.id === 'moveX' ? 0 : action.id === 'moveY' ? 1 : action.id === 'lookX' ? 2 : 3} · Deadzone 0.16</span>
+                    {action.isAxis ? (
+                      <div class="sm-input-action-bindings">
+                        <label class="sm-field">
+                          <span class="sm-field-label">Gamepad Axis {action.id === 'moveX' ? 0 : action.id === 'moveY' ? 1 : action.id === 'lookX' ? 2 : 3} Deadzone</span>
+                          <NumericTextInput
+                            ariaLabel={`${action.label} gamepad deadzone`}
+                            testId={`sm-input-deadzone-${action.id}`}
+                            min={0}
+                            max={0.95}
+                            step={0.01}
+                            value={actionBindings.find((binding) => binding.device === 'gamepad-axis')?.deadzone ?? 0.16}
+                            onValueChange={(value) => { if (value !== null) updateInputDeadzone(action.id, value); }}
+                          />
+                        </label>
+                      </div>
                     ) : null}
                   </div>
                 );
