@@ -10,9 +10,10 @@ import type {
 } from '../src/core/document/types';
 import {
   createStateMachineRuntimeState,
+  stepCharacterRuntimePlayback,
+  type CharacterRuntimePlaybackState,
 } from '../src/engines/animation';
 import { createCharacterPhysicsState, DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics';
-import { stepCharacterRuntimePlayback } from '../src/app/workspace/characterRuntimePlayback';
 
 const NOW = '2026-12-01T00:00:00.000Z';
 
@@ -97,6 +98,65 @@ function makeMachine(
 }
 
 describe('Character Runtime live playback bridge', () => {
+  it('isolates transient character physics state by stable component instance path', () => {
+    const rig = makeRig();
+    const document = {
+      ...createEmptyDocument('Character'),
+      id: 'document-character',
+      width: 1200,
+      height: 800,
+      rigs: [rig],
+      nodes: [],
+    };
+    const machine = makeMachine();
+    const spawn = {
+      x: rig.rootAnchor.x,
+      y: rig.rootAnchor.y + DEFAULT_CHARACTER_PHYSICS_CONFIG.body.height / 2,
+    };
+    const emptyInput = {
+      moveX: 0, moveY: 0, lookX: 0, lookY: 0,
+      jump: false, run: false, crouch: false, dash: false, attack: false, interact: false,
+    };
+    const priorInstanceState: CharacterRuntimePlaybackState = {
+      machineId: machine.id,
+      instancePath: 'component:player-one',
+      rigId: rig.id,
+      baseRootAnchor: { ...rig.rootAnchor },
+      physicsState: {
+        ...createCharacterPhysicsState(spawn),
+        position: { x: 900, y: spawn.y },
+      },
+      previousInput: emptyInput,
+      previousColliderPositionsById: {},
+    };
+
+    const sameInstance = stepCharacterRuntimePlayback({
+      document,
+      clips: [],
+      machine,
+      runtimeState: createStateMachineRuntimeState(machine),
+      deltaMs: 0,
+      inputFrame: { keyboardCodes: new Set(), gamepads: [] },
+      instancePath: 'component:player-one',
+      previousState: priorInstanceState,
+    });
+    const siblingInstance = stepCharacterRuntimePlayback({
+      document,
+      clips: [],
+      machine,
+      runtimeState: createStateMachineRuntimeState(machine),
+      deltaMs: 0,
+      inputFrame: { keyboardCodes: new Set(), gamepads: [] },
+      instancePath: 'component:player-two',
+      previousState: priorInstanceState,
+    });
+
+    expect(sameInstance.nextState?.instancePath).toBe('component:player-one');
+    expect(sameInstance.document.rigs?.[0].rootAnchor.x).toBeCloseTo(900, 5);
+    expect(siblingInstance.nextState?.instancePath).toBe('component:player-two');
+    expect(siblingInstance.document.rigs?.[0].rootAnchor.x).toBeCloseTo(rig.rootAnchor.x, 5);
+  });
+
   it('applies sampled root displacement through canonical physics and returns the consumed rig ID', () => {
     const rig = makeRig();
     const document = {
