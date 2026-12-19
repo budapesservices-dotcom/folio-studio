@@ -473,7 +473,7 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
     rig = updateBoneProperties(rig, 'hinge-b', {
       limits: { minRotationDeg: -30, maxRotationDeg: 45, minStretch: 0.5, maxStretch: 1.8 },
       capabilities: { squashStretch: true, elasticSpring: true },
-      secondaryMotion: { stiffness: 160, damping: 12, inertiaSeconds: 0.18, maxAngleDeg: 32 },
+      secondaryMotion: { stiffness: 160, damping: 12, inertiaSeconds: 0.18, linearInertiaSeconds: 0.07, maxAngleDeg: 32 },
     });
     rig = updateBoneProperties(rig, 'slider-b', {
       joint: { type: 'slider', sliderAxis: { x: 0, y: 1 } },
@@ -488,10 +488,11 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
     expect(hingeBone.capabilities.squashStretch).toBe(true);
     expect(hingeBone.capabilities.rigid).toBeUndefined();
     expect(hingeBone.capabilities.elasticSpring).toBe(true);
-    expect(hingeBone.secondaryMotion).toEqual({ stiffness: 160, damping: 12, inertiaSeconds: 0.18, maxAngleDeg: 32 });
+    expect(hingeBone.secondaryMotion).toEqual({ stiffness: 160, damping: 12, inertiaSeconds: 0.18, linearInertiaSeconds: 0.07, maxAngleDeg: 32 });
     expect(isRigDefinition(rig)).toBe(true);
     expect(isRigDefinition({ ...rig, bones: rig.bones.map((bone) => bone.id === 'hinge-b' ? { ...bone, secondaryMotion: { stiffness: 0 } } : bone) })).toBe(false);
     expect(isRigDefinition({ ...rig, bones: rig.bones.map((bone) => bone.id === 'hinge-b' ? { ...bone, secondaryMotion: { stiffness: 160, unknownSpringOption: true } } : bone) })).toBe(false);
+    expect(isRigDefinition({ ...rig, bones: rig.bones.map((bone) => bone.id === 'hinge-b' ? { ...bone, secondaryMotion: { linearInertiaSeconds: 1.2 } } : bone) })).toBe(false);
     expect(hingeBone.capabilities.segmentedChain).toBeUndefined();
 
     const restEval = evaluateRigFk(rig);
@@ -962,7 +963,7 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
     const springRigResult = addBoneToHierarchy(rig, 'ui-root', 'child', { name: 'Spring Hair', jointType: 'hinge' });
     const springRig = updateBoneProperties(springRigResult.rig, springRigResult.boneId, {
       capabilities: { elasticSpring: true },
-      secondaryMotion: { stiffness: 160, damping: 12, inertiaSeconds: 0.18, maxAngleDeg: 32 },
+      secondaryMotion: { stiffness: 160, damping: 12, inertiaSeconds: 0.18, linearInertiaSeconds: 0.07, maxAngleDeg: 32 },
     });
     const springBone = springRig.bones.find((entry) => entry.id === springRigResult.boneId)!;
     const springInspector = BoneInspectorSection({
@@ -987,6 +988,7 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
     expect(findByTestId(springInspector, 'bone-secondary-stiffness')).toBeDefined();
     expect(findByTestId(springInspector, 'bone-secondary-damping')).toBeDefined();
     expect(findByTestId(springInspector, 'bone-secondary-inertia')).toBeDefined();
+    expect(findByTestId(springInspector, 'bone-secondary-linear-inertia')).toBeDefined();
     expect(findByTestId(springInspector, 'bone-secondary-max-angle')).toBeDefined();
 
     // InstanceRigPreviewSection renders isolated sliders for rigged component instance
