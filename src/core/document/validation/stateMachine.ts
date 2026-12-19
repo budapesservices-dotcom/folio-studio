@@ -6,6 +6,7 @@ import {
   type AnimationStateMachine,
   type StateConditionOperator,
   type StateExitBehavior,
+  type StateMachineParameter,
   type StatePlaybackMode,
   type StateTransitionInterruptionPolicy,
   type RigDefinition,
