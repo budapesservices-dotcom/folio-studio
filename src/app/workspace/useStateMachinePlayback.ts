@@ -14,6 +14,8 @@ import {
   fireStateMachineTrigger,
   resetStateMachineRuntime,
   setStateMachineParameter,
+  stepCharacterRuntimePlayback,
+  type CharacterRuntimePlaybackState,
   type StateMachineRecoveryWarning,
   type StateMachineRuntimeState,
   type StateMachineStepEvent,
@@ -21,10 +23,6 @@ import {
 import type { DocumentRigsEvaluationResult, RigSecondaryMotionState } from '../../engines/rig';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 import { createBrowserCharacterInputAdapter } from './characterInputAdapter';
-import {
-  stepCharacterRuntimePlayback,
-  type CharacterRuntimePlaybackState,
-} from './characterRuntimePlayback';
 import { createDefaultStateMachineForScope } from './stateMachineEditorModel';
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
@@ -248,6 +246,7 @@ export function useStateMachinePlayback({
           machine,
           runtimeState: current,
           deltaMs,
+          instancePath: scopeKey,
           inputFrame: inputAdapter?.readFrame(),
           previousState: characterRuntimeRef.current,
           queuedParameters: queuedParams,
