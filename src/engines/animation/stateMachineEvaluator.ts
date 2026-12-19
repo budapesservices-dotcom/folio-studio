@@ -907,6 +907,29 @@ function scopeDocumentRigsResult(
 export interface EvaluateStateMachineDocumentOptions extends EvaluateDocumentWithRigsOptions {
   /** Optional interactive transient rig pose overrides (e.g. Pose Tool drags). */
   readonly interactiveRigPoses?: Readonly<DocumentRigPoseInput>;
+  /** Root rig whose root-bone translation has been consumed by Character Physics this tick. */
+  readonly consumedRootMotionRigId?: string;
+}
+
+
+function removeConsumedRootMotionTranslation(
+  source: Readonly<DocumentRigPoseInput>,
+  consumedRigId: string | undefined,
+  rigs: readonly RigDefinition[] | undefined,
+): DocumentRigPoseInput {
+  if (!consumedRigId) return source as DocumentRigPoseInput;
+  const rig = rigs?.find((entry) => entry.id === consumedRigId);
+  const sourceRigPoses = source[consumedRigId];
+  if (!rig || !sourceRigPoses) return source as DocumentRigPoseInput;
+  const rootPose = sourceRigPoses[rig.rootBoneId];
+  if (!rootPose) return source as DocumentRigPoseInput;
+  return {
+    ...source,
+    [consumedRigId]: {
+      ...sourceRigPoses,
+      [rig.rootBoneId]: { ...rootPose, translateX: 0, translateY: 0 },
+    },
+  };
 }
 
 export interface StateMachineDocumentEvaluationResult extends UnifiedMotionRigEvaluationResult {
@@ -960,6 +983,7 @@ export function evaluateStateMachineOnDocument(
       activeClip &&
       machine.layer === undefined &&
       outputBlendMode === 'override' &&
+      !options.consumedRootMotionRigId &&
       !hasActiveStateMachineRigConstraints(machine)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
@@ -992,10 +1016,15 @@ export function evaluateStateMachineOnDocument(
 
   // Blended cross-fade / empty / exited path: blend BonePose in joint space BEFORE calling FK once
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
+  const sampledRigPoses = removeConsumedRootMotionTranslation(
+    sampled.bonePoses,
+    options.consumedRootMotionRigId,
+    document.rigs,
+  );
   const effectiveRigPoses = applyStateMachineRigConstraints(
     machine,
     document.rigs,
-    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    mergeDocumentRigPoses(sampledRigPoses, options.interactiveRigPoses),
     nextState.parameters,
   );
 
@@ -1114,6 +1143,7 @@ export function evaluateStateMachineOnComponentInstance(
       activeClip &&
       machine.layer === undefined &&
       outputBlendMode === 'override' &&
+      !options.consumedRootMotionRigId &&
       !hasActiveStateMachineRigConstraints(machine)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
@@ -1150,10 +1180,15 @@ export function evaluateStateMachineOnComponentInstance(
 
   // Cross-fade / empty / exited path: single pre-FK pass + instance scoping
   const sampled = sampleCurrentRuntimePoses(machine, nextState, clipsById, hierarchy.nodeById);
+  const sampledRigPoses = removeConsumedRootMotionTranslation(
+    sampled.bonePoses,
+    options.consumedRootMotionRigId,
+    component.document.rigs,
+  );
   const effectiveRigPoses = applyStateMachineRigConstraints(
     machine,
     component.document.rigs,
-    mergeDocumentRigPoses(sampled.bonePoses, options.interactiveRigPoses),
+    mergeDocumentRigPoses(sampledRigPoses, options.interactiveRigPoses),
     nextState.parameters,
   );
 

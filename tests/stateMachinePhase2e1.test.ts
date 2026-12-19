@@ -1615,3 +1615,106 @@ describe('Phase 2E.1 — Unified Motion & Pre-FK Bone Rig Blending + Multi-Insta
     expect(entry?.reactCodegen).toBe('full');
   });
 });
+
+
+describe('State Machine root motion consumption', () => {
+  it('removes sampled root translation after physics consumes it, preserving other bone channels', () => {
+    const rootRig: RigDefinition = {
+      id: 'rig-root-motion',
+      name: 'Root Motion Rig',
+      schemaVersion: 1,
+      rootBoneId: 'bone-root',
+      rootAnchor: { x: 24, y: 32, rotationDeg: 15 },
+      bones: [{
+        id: 'bone-root',
+        name: 'Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 100 },
+        joint: { type: 'free' },
+        capabilities: {},
+      }],
+      bindings: [],
+    };
+    const clip = makeClip('clip-root-motion', 'page-1', {
+      boneTracks: [{
+        id: 'track-root-motion',
+        rigId: rootRig.id,
+        boneId: rootRig.rootBoneId,
+        keyframes: [{
+          id: 'root-motion-keyframe',
+          timeMs: 0,
+          pose: { translateX: 18, translateY: -7, rotationDeg: 26 },
+          easing: 'linear',
+        }],
+      }],
+    });
+    const machine = makeSimpleMachine('machine-root-motion', 'page-1', clip.id, null);
+    const initial = createStateMachineRuntimeState(machine);
+    const document = { ...createEmptyDocument('Root Motion'), rigs: [rootRig] };
+
+    const normal = evaluateStateMachineOnDocument(document, [clip], machine, initial, 0);
+    const consumed = evaluateStateMachineOnDocument(
+      document, [clip], machine, initial, 0, undefined,
+      { consumedRootMotionRigId: rootRig.id },
+    );
+
+    expect(normal.blendedBonePoses[rootRig.id]?.[rootRig.rootBoneId]).toMatchObject({
+      translateX: 18, translateY: -7, rotationDeg: 26,
+    });
+    expect(consumed.blendedBonePoses[rootRig.id]?.[rootRig.rootBoneId]).toMatchObject({
+      translateX: 0, translateY: 0, rotationDeg: 26,
+    });
+  });
+
+  it('does not remove manual interactive root translation overrides', () => {
+    const rootRig: RigDefinition = {
+      id: 'rig-root-motion-manual',
+      name: 'Root Motion Rig',
+      schemaVersion: 1,
+      rootBoneId: 'bone-root',
+      rootAnchor: { x: 0, y: 0 },
+      bones: [{
+        id: 'bone-root',
+        name: 'Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 100 },
+        joint: { type: 'free' },
+        capabilities: {},
+      }],
+      bindings: [],
+    };
+    const clip = makeClip('clip-root-motion-manual', 'page-1', {
+      boneTracks: [{
+        id: 'track-root-motion-manual',
+        rigId: rootRig.id,
+        boneId: rootRig.rootBoneId,
+        keyframes: [{
+          id: 'root-motion-manual-keyframe',
+          timeMs: 0,
+          pose: { translateX: 18, translateY: 0 },
+          easing: 'linear',
+        }],
+      }],
+    });
+    const machine = makeSimpleMachine('machine-root-motion-manual', 'page-1', clip.id, null);
+    const result = evaluateStateMachineOnDocument(
+      { ...createEmptyDocument('Root Motion Manual'), rigs: [rootRig] },
+      [clip],
+      machine,
+      createStateMachineRuntimeState(machine),
+      0,
+      undefined,
+      {
+        consumedRootMotionRigId: rootRig.id,
+        interactiveRigPoses: {
+          [rootRig.id]: { [rootRig.rootBoneId]: { translateX: 4, translateY: 2 } },
+        },
+      },
+    );
+
+    expect(result.blendedBonePoses[rootRig.id]?.[rootRig.rootBoneId]).toMatchObject({
+      translateX: 4, translateY: 2,
+    });
+  });
+});
+
