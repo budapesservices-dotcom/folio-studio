@@ -952,6 +952,37 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
     expect(findByTestId(fixedInspector, 'bone-capability-elastic-spring')).toBeDefined();
     expect(findByTestId(fixedInspector, 'bone-pose-rotation-slider')).toBeUndefined();
 
+    // Hinge/Free spring settings are editable and show saved per-bone tuning.
+    const springRigResult = addBoneToHierarchy(rig, 'ui-root', 'child', { name: 'Spring Hair', jointType: 'hinge' });
+    const springRig = updateBoneProperties(springRigResult.rig, springRigResult.bone.id, {
+      capabilities: { elasticSpring: true },
+      secondaryMotion: { stiffness: 160, damping: 12, inertiaSeconds: 0.18, maxAngleDeg: 32 },
+    });
+    const springBone = springRig.bones.find((entry) => entry.id === springRigResult.bone.id)!;
+    const springInspector = BoneInspectorSection({
+      rig: springRig,
+      bone: springBone,
+      canvasNodes: [rect],
+      selectedNodeIds: [],
+      activePose: undefined,
+      rigHasLivePose: false,
+      onUpdateBone: vi.fn(),
+      onReparentBone: vi.fn(),
+      onUpdateRootAnchor: vi.fn(),
+      onUpdateLivePose: vi.fn(),
+      onResetBonePose: vi.fn(),
+      onResetRigPose: vi.fn(),
+      onBindNode: vi.fn(),
+      onRebindNode: vi.fn(),
+      onUnbindNode: vi.fn(),
+    });
+    expect(findByTestId(springInspector, 'bone-capability-elastic-spring')).toBeDefined();
+    expect(findByTestId(springInspector, 'bone-secondary-motion-settings')).toBeDefined();
+    expect(findByTestId(springInspector, 'bone-secondary-stiffness')).toBeDefined();
+    expect(findByTestId(springInspector, 'bone-secondary-damping')).toBeDefined();
+    expect(findByTestId(springInspector, 'bone-secondary-inertia')).toBeDefined();
+    expect(findByTestId(springInspector, 'bone-secondary-max-angle')).toBeDefined();
+
     // InstanceRigPreviewSection renders isolated sliders for rigged component instance
     const compDef: ComponentDefinition = {
       id: 'comp-ui',
