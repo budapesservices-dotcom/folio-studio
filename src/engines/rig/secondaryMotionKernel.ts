@@ -14,6 +14,12 @@ export interface RigSecondaryMotionBone {
   readonly restRotDeg: number;
   readonly jointCode: number;
   readonly capabilityFlags: number;
+  readonly secondaryMotion?: {
+    readonly stiffness?: number;
+    readonly damping?: number;
+    readonly inertiaSeconds?: number;
+    readonly maxAngleDeg?: number;
+  };
 }
 
 export interface RigSecondaryMotionRig {
@@ -144,12 +150,16 @@ export function createRigSecondaryMotionKernel() {
           if (springState.initialized && sampleSeconds > EPSILON) {
             driverVelocity = shortestAngleDelta(parentAngle, finite(springState.parentAngleDeg, parentAngle)) / sampleSeconds;
           }
-          const targetAngle = clamp(
-            -driverVelocity * DEFAULT_INERTIA_SECONDS,
-            -DEFAULT_MAX_ANGLE_DEG,
-            DEFAULT_MAX_ANGLE_DEG,
-          );
-          springTargets[key] = targetAngle;
+          const springConfig = bone.secondaryMotion || Object.create(null);
+          const inertiaSeconds = clamp(finite(springConfig.inertiaSeconds, DEFAULT_INERTIA_SECONDS), 0, 1);
+          const maxAngleDeg = clamp(finite(springConfig.maxAngleDeg, DEFAULT_MAX_ANGLE_DEG), 0, 90);
+          const targetAngle = clamp(-driverVelocity * inertiaSeconds, -maxAngleDeg, maxAngleDeg);
+          springTargets[key] = {
+            angle: targetAngle,
+            stiffness: clamp(finite(springConfig.stiffness, DEFAULT_STIFFNESS), 0.1, 500),
+            damping: clamp(finite(springConfig.damping, DEFAULT_DAMPING), 0, 100),
+            maxAngleDeg,
+          };
           springKeys.push(key);
           stateBones[key] = {
             initialized: true,
@@ -173,9 +183,9 @@ export function createRigSecondaryMotionKernel() {
           const target = springTargets[key];
           const angle = finite(springState.angleDeg, 0);
           let velocity = finite(springState.angularVelocityDegPerSecond, 0);
-          const acceleration = (target - angle) * DEFAULT_STIFFNESS - velocity * DEFAULT_DAMPING;
+          const acceleration = (target.angle - angle) * target.stiffness - velocity * target.damping;
           velocity = clamp(velocity + acceleration * dt, -2400, 2400);
-          const nextAngle = clamp(angle + velocity * dt, -DEFAULT_MAX_ANGLE_DEG, DEFAULT_MAX_ANGLE_DEG);
+          const nextAngle = clamp(angle + velocity * dt, -target.maxAngleDeg, target.maxAngleDeg);
           if (nextAngle !== angle + velocity * dt) velocity = 0;
           stateBones[key] = {
             initialized: true,
