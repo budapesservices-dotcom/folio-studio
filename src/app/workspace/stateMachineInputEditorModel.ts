@@ -194,20 +194,29 @@ export function updateStateMachineGamepadIndex(
 export function updateStateMachineGamepadAxisSettings(
   config: StateMachineInputConfig,
   action: StateMachineInputAction,
-  patch: { readonly deadzone?: number; readonly invert?: boolean },
+  patch: {
+    readonly deadzone?: number;
+    readonly invert?: boolean;
+    readonly direction?: -1 | 1 | null;
+  },
 ): StateMachineInputConfig {
   const current = config.bindings[action] ?? [];
   let changed = false;
   const next = current.map((binding): StateMachineInputBinding => {
     if (binding.device !== 'gamepad-axis') return binding;
     changed = true;
-    return {
+    const next = {
       ...binding,
       ...(patch.deadzone !== undefined
         ? { deadzone: Math.max(0, Math.min(0.95, patch.deadzone)) }
         : {}),
       ...(patch.invert !== undefined ? { invert: patch.invert } : {}),
     };
+    if (patch.direction === null) {
+      const { direction: _direction, ...withoutDirection } = next;
+      return withoutDirection;
+    }
+    return patch.direction !== undefined ? { ...next, direction: patch.direction } : next;
   });
   return changed ? withActionBindings(config, action, next) : config;
 }
