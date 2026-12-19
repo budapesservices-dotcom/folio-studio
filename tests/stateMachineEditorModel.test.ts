@@ -82,6 +82,25 @@ describe('Phase 2E.2: State Machine Editor Model & Schema Invariants', () => {
     expect(validation.ok).toBe(true);
   });
 
+  it('persists optional input mappings through the State Machine editor model and clears them safely', () => {
+    const { project, page, clips } = makeStarterProjectWithClips();
+    const machine = createDefaultStateMachineForScope(page.id, clips, []);
+    const input = {
+      enabled: true,
+      bindings: {
+        moveX: [{ device: 'keyboard' as const, code: 'KeyD', value: 1 as const }],
+      },
+      parameterMap: { moveX: 'param-speed' },
+    };
+    const updated = updateMachineMeta(machine, { input });
+    expect(updated.input).toEqual(input);
+    expect(validateProject({ ...project, stateMachines: [updated] }).ok).toBe(true);
+
+    const cleared = updateMachineMeta(updated, { input: undefined });
+    expect(cleared.input).toBeUndefined();
+    expect(validateProject({ ...project, stateMachines: [cleared] }).ok).toBe(true);
+  });
+
   it('maintains project schema validity across add/update/remove state, parameter, and transition edits', () => {
     const { project, page, clips } = makeStarterProjectWithClips();
     let sm = createDefaultStateMachineForScope(page.id, clips, []);
