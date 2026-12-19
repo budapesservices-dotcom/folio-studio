@@ -57,6 +57,7 @@ const EXPECTED_SUBMODULES = [
   'nodesAndDocument.ts',
   'animation.ts',
   'stateMachine.ts',
+  'stateMachineInput.ts',
   'crossChecks.ts',
 ] as const;
 
