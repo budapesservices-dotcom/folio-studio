@@ -677,6 +677,9 @@ export function createCharacterPhysicsKernel() {
       }
     }
 
+    if (dashRemainingMs <= EPSILON) dashRemainingMs = 0;
+    if (dashCooldownRemainingMs <= EPSILON) dashCooldownRemainingMs = 0;
+
     const state = {
       position,
       spawnPosition: previous.spawnPosition,
