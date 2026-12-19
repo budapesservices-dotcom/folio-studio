@@ -558,8 +558,8 @@ export function createCharacterPhysicsKernel() {
           wallJumpedThisStep = true;
         } else {
           velocity = {
-            x: velocity.x + finite(jumpSupport && jumpSupport.velocityX, 0),
-            y: -config.jumpSpeed + finite(jumpSupport && jumpSupport.velocityY, 0),
+            x: velocity.x + finite(stepGroundedSupport && stepGroundedSupport.velocityX, 0),
+            y: -config.jumpSpeed + finite(stepGroundedSupport && stepGroundedSupport.velocityY, 0),
           };
         }
         grounded = false;
