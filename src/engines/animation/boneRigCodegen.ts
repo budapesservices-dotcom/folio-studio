@@ -24,6 +24,7 @@ import type {
   AnimationClip,
   AnimationEasing,
   BoneAnimationTrack,
+  BoneSecondaryMotionConfig,
   BonePose,
   ComponentDefinition,
   DesignNode,
@@ -90,6 +91,7 @@ export interface CompiledBoneRigBone {
   readonly minStretch: number;
   readonly maxStretch: number;
   readonly capabilityFlags: number;
+  readonly secondaryMotion?: BoneSecondaryMotionConfig;
 }
 
 export interface CompiledBoneRigBinding {
@@ -315,6 +317,14 @@ export function compileDocumentBoneRigs(
         minStretch: roundCompileNum(prepared.minStretch[i], 4),
         maxStretch: roundCompileNum(prepared.maxStretch[i], 4),
         capabilityFlags: prepared.capabilityFlags[i],
+        ...(prepared.orderedBones[i].secondaryMotion ? {
+          secondaryMotion: {
+            ...(prepared.orderedBones[i].secondaryMotion?.stiffness !== undefined ? { stiffness: Math.min(500, Math.max(0.1, roundCompileNum(prepared.orderedBones[i].secondaryMotion.stiffness, 3))) } : {}),
+            ...(prepared.orderedBones[i].secondaryMotion?.damping !== undefined ? { damping: Math.min(100, Math.max(0, roundCompileNum(prepared.orderedBones[i].secondaryMotion.damping, 3))) } : {}),
+            ...(prepared.orderedBones[i].secondaryMotion?.inertiaSeconds !== undefined ? { inertiaSeconds: Math.min(1, Math.max(0, roundCompileNum(prepared.orderedBones[i].secondaryMotion.inertiaSeconds, 4))) } : {}),
+            ...(prepared.orderedBones[i].secondaryMotion?.maxAngleDeg !== undefined ? { maxAngleDeg: Math.min(90, Math.max(0, roundCompileNum(prepared.orderedBones[i].secondaryMotion.maxAngleDeg, 3))) } : {}),
+          },
+        } : {}),
       });
     }
 
