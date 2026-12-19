@@ -590,6 +590,7 @@ describe('Character Physics Engine', () => {
     expect(physics?.dashSpeed).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.dashSpeed);
     expect(physics?.dashDurationMs).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.dashDurationMs);
     expect(physics?.dashCooldownMs).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.dashCooldownMs);
+    expect(physics?.crouchHeight).toBe(DEFAULT_CHARACTER_PHYSICS_CONFIG.crouchHeight);
     expect(preset.stateMachine.parameters.some((parameter) => parameter.name === 'isDashing' && parameter.type === 'boolean')).toBe(true);
     expect(physics?.keyBindings?.jump).toBe('space,w,arrowup');
   });
@@ -602,6 +603,8 @@ describe('Character Physics Engine', () => {
     };
 
     expect(isValidCharacterPhysicsConfig(persisted)).toBe(true);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, crouchHeight: 2 })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, crouchHeight: persisted.body.height + 1 })).toBe(false);
     expect(isValidCharacterPhysicsConfig({
       ...persisted,
       jumpHoldDurationMs: 1001,
@@ -632,6 +635,7 @@ describe('Character Physics Engine', () => {
     expect(isValidCharacterPhysicsConfig({ ...persisted, wallJumpControlLockMs: 1001 })).toBe(false);
 
     const legacy = { ...persisted };
+    delete (legacy as Partial<typeof persisted>).crouchHeight;
     delete (legacy as Partial<typeof persisted>).jumpHoldDurationMs;
     delete (legacy as Partial<typeof persisted>).jumpHoldGravityMultiplier;
     delete (legacy as Partial<typeof persisted>).jumpReleaseVelocityMultiplier;
@@ -1175,6 +1179,69 @@ describe('Character Physics Engine', () => {
     expect(result.simulatedSteps).toBe(4);
     expect(result.droppedTimeMs).toBe(460);
     expect(result.state.tick).toBe(4);
+  });
+
+  it('shrinks the crouch hitbox around the feet and blocks standing under a solid ceiling', () => {
+    const ceiling: CharacterPhysicsCollider = {
+      id: 'low-solid-ceiling',
+      x: -80,
+      y: 135,
+      width: 160,
+      height: 15,
+    };
+    const physicsConfig = config({
+      body: { width: 28, height: 64 },
+      crouchHeight: 40,
+      gravity: 0,
+    });
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      grounded: true,
+      groundedColliderId: floor.id,
+    };
+
+    const crouched = stepCharacterPhysics(initial, { crouch: true }, [floor, ceiling], physicsConfig, 16.67);
+    expect(crouched.state.crouching).toBe(true);
+    expect(crouched.animation.isCrouching).toBe(true);
+    expect(crouched.state.position.y).toBeCloseTo(initial.position.y, 6);
+    expect(crouched.state.grounded).toBe(true);
+
+    const stillBlocked = stepCharacterPhysics(crouched.state, {}, [floor, ceiling], physicsConfig, 16.67);
+    expect(stillBlocked.state.crouching).toBe(true);
+    expect(stillBlocked.animation.isCrouching).toBe(true);
+    expect(stillBlocked.state.position.y).toBeCloseTo(initial.position.y, 6);
+
+    const standing = stepCharacterPhysics(stillBlocked.state, {}, [floor], physicsConfig, 16.67);
+    expect(standing.state.crouching).toBe(false);
+    expect(standing.animation.isCrouching).toBe(false);
+    expect(standing.state.position.y).toBeCloseTo(initial.position.y, 6);
+  });
+
+  it('does not treat a one-way platform underside as a crouch stand-up obstruction', () => {
+    const overheadPlatform: CharacterPhysicsCollider = {
+      id: 'one-way-overhead',
+      x: -80,
+      y: 135,
+      width: 160,
+      height: 15,
+      oneWay: true,
+    };
+    const physicsConfig = config({
+      body: { width: 28, height: 64 },
+      crouchHeight: 40,
+      gravity: 0,
+    });
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      grounded: true,
+      groundedColliderId: floor.id,
+    };
+
+    const crouched = stepCharacterPhysics(initial, { crouch: true }, [floor, overheadPlatform], physicsConfig, 16.67);
+    expect(crouched.state.crouching).toBe(true);
+    const standing = stepCharacterPhysics(crouched.state, {}, [floor, overheadPlatform], physicsConfig, 16.67);
+    expect(standing.state.crouching).toBe(false);
+    expect(standing.state.position.y).toBeCloseTo(initial.position.y, 6);
   });
 
   it('tracks sensor enter/stay/exit without treating the sensor volume as a solid collider', () => {

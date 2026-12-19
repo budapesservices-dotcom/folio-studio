@@ -243,6 +243,8 @@ export interface StateMachineCharacterPhysicsConfig {
   /** Independent keyboard map; different controllers may use different keys. */
   keyBindings?: StateMachineCharacterPhysicsKeyBindings;
   body: { width: number; height: number };
+  /** Optional crouch hitbox height; absent on older .flop documents. */
+  crouchHeight?: number;
   gravity: number;
   maxFallSpeed: number;
   walkSpeed: number;

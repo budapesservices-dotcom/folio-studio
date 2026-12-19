@@ -619,10 +619,16 @@ export function StateMachineInspector({
   }
 
   // Default: Machine settings & recent runtime events
+  const characterPhysicsBody = { ...DEFAULT_CHARACTER_PHYSICS_SETTINGS.body, ...machine.characterPhysics?.body };
+  const legacyCrouchHeight = Math.max(4, Math.min(
+    DEFAULT_CHARACTER_PHYSICS_CONFIG.crouchHeight ?? 40,
+    characterPhysicsBody.height * 0.625,
+  ));
   const characterPhysicsSettings: StateMachineCharacterPhysicsConfig = {
     ...DEFAULT_CHARACTER_PHYSICS_SETTINGS,
     ...machine.characterPhysics,
-    body: { ...DEFAULT_CHARACTER_PHYSICS_SETTINGS.body, ...machine.characterPhysics?.body },
+    body: characterPhysicsBody,
+    crouchHeight: Math.min(machine.characterPhysics?.crouchHeight ?? legacyCrouchHeight, characterPhysicsBody.height),
     keyBindings: {
       ...DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
       ...machine.characterPhysics?.keyBindings,
@@ -634,10 +640,13 @@ export function StateMachineInspector({
     description: string,
     coalesceKey?: string,
   ) => {
+    const nextBody = { ...characterPhysicsSettings.body, ...patch.body };
+    const requestedCrouchHeight = patch.crouchHeight ?? characterPhysicsSettings.crouchHeight ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.crouchHeight ?? 40;
     const nextConfig: StateMachineCharacterPhysicsConfig = {
       ...characterPhysicsSettings,
       ...patch,
-      body: { ...characterPhysicsSettings.body, ...patch.body },
+      body: nextBody,
+      crouchHeight: Math.max(4, Math.min(requestedCrouchHeight, nextBody.height)),
       keyBindings: { ...DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS, ...characterPhysicsSettings.keyBindings, ...patch.keyBindings },
       enabled: true,
     };
@@ -817,6 +826,8 @@ export function StateMachineInspector({
                   (value) => updateCharacterPhysics({ body: { width: value } }, 'Update Character Physics body width', `sm-physics-body-width:${machine.id}`))}
                 {renderPhysicsNumberField('Body Height', 'sm-physics-body-height', characterPhysicsSettings.body.height, 4, 2000, 1,
                   (value) => updateCharacterPhysics({ body: { height: value } }, 'Update Character Physics body height', `sm-physics-body-height:${machine.id}`))}
+                {renderPhysicsNumberField('Crouch Height', 'sm-physics-crouch-height', characterPhysicsSettings.crouchHeight ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.crouchHeight ?? 40, 4, characterPhysicsSettings.body.height, 1,
+                  (value) => updateCharacterPhysics({ crouchHeight: value }, 'Update Character Physics crouch hitbox height', `sm-physics-crouch-height:${machine.id}`))}
                 {renderPhysicsNumberField('Walk Speed', 'sm-physics-walk-speed', characterPhysicsSettings.walkSpeed, 0, 2000, 5,
                   (value) => updateCharacterPhysics({ walkSpeed: value }, 'Update Character Physics walk speed', `sm-physics-walk:${machine.id}`))}
                 {renderPhysicsNumberField('Run Speed', 'sm-physics-run-speed', characterPhysicsSettings.runSpeed, 0, 4000, 5,

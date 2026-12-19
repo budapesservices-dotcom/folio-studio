@@ -33,8 +33,11 @@ export function createCharacterPhysicsKernel() {
   function sanitizeConfig(config) {
     const bodyWidth = clamp(finite(config && config.body && config.body.width, 28), 1, 100_000);
     const bodyHeight = clamp(finite(config && config.body && config.body.height, 64), 1, 100_000);
+    const defaultCrouchHeight = Math.max(4, Math.min(40, bodyHeight * 0.625));
+    const crouchHeight = clamp(finite(config && config.crouchHeight, defaultCrouchHeight), 4, bodyHeight);
     return {
       body: { width: bodyWidth, height: bodyHeight },
+      crouchHeight,
       gravity: clamp(finite(config && config.gravity, 1800), 0, 100_000),
       maxFallSpeed: clamp(finite(config && config.maxFallSpeed, 1200), 0, 100_000),
       walkSpeed: clamp(finite(config && config.walkSpeed, 220), 0, 100_000),
@@ -427,6 +430,7 @@ export function createCharacterPhysicsKernel() {
       accumulatorMs: 0,
       tick: 0,
       overlappingSensorIds: [],
+      crouching: false,
     };
   }
 
@@ -444,9 +448,7 @@ export function createCharacterPhysicsKernel() {
     const colliders = allColliders.filter((collider) => collider.sensor !== true);
     const contacts = new Map();
     const moveX = clamp(finite(input && input.moveX, 0), -1, 1);
-    const crouching = Boolean(input && input.crouch);
-    const running = Boolean(input && input.run) && Math.abs(moveX) > EPSILON && !crouching;
-    const targetSpeed = moveX * (running ? config.runSpeed : config.walkSpeed * (crouching ? config.crouchSpeedMultiplier : 1));
+    const wantsCrouch = Boolean(input && input.crouch);
     const triggers = [];
     if (input && input.attackPressed) triggers.push('attack');
     if (input && input.hurtPressed) triggers.push('hurt');
@@ -477,6 +479,11 @@ export function createCharacterPhysicsKernel() {
       x: clamp(finite(previous.position && previous.position.x, 0), -MAX_COORDINATE, MAX_COORDINATE),
       y: clamp(finite(previous.position && previous.position.y, 0), -MAX_COORDINATE, MAX_COORDINATE),
     };
+    let crouching = previous.crouching === true || wantsCrouch;
+    let body = {
+      width: config.body.width,
+      height: crouching ? config.crouchHeight : config.body.height,
+    };
     let velocity = {
       x: clamp(finite(previous.velocity && previous.velocity.x, 0), -100_000, 100_000),
       y: clamp(finite(previous.velocity && previous.velocity.y, 0), -100_000, 100_000),
@@ -501,8 +508,8 @@ export function createCharacterPhysicsKernel() {
       ? colliders.find((collider) => collider.id === groundedColliderId)
       : undefined;
     const groundedSupport = grounded
-      ? (buildGroundSupport(groundedCollider, position, config.body) ||
-        findGroundSupport(position, config.body, colliders, config.groundProbeDistance))
+      ? (buildGroundSupport(groundedCollider, position, body) ||
+        findGroundSupport(position, body, colliders, config.groundProbeDistance))
       : undefined;
     if (groundedSupport) {
       groundedColliderId = groundedSupport.id;
@@ -531,6 +538,24 @@ export function createCharacterPhysicsKernel() {
       grounded = false;
       groundedColliderId = null;
     }
+
+    // Expand the hitbox upward while keeping the feet at position.y. A solid
+    // ceiling delays standing; one-way platforms do not block from underneath.
+    if (!wantsCrouch && crouching) {
+      const standingBlocked = frameColliders.some((collider) =>
+        collider.id !== groundedColliderId &&
+        collider.oneWay !== true &&
+        horizontalOverlap(position.x, body.width, collider) &&
+        verticalOverlap(position.y, config.body.height, collider),
+      );
+      if (!standingBlocked) {
+        crouching = false;
+        body = { width: config.body.width, height: config.body.height };
+      }
+    }
+    const running = Boolean(input && input.run) && Math.abs(moveX) > EPSILON && !crouching;
+    const targetSpeed = moveX * (running ? config.runSpeed : config.walkSpeed * (crouching ? config.crouchSpeedMultiplier : 1));
+
     const dropThroughSupport = grounded ? groundedSupport : undefined;
     const shouldDropThrough = Boolean(input && input.dropThroughPressed) &&
       Boolean(dropThroughSupport && dropThroughSupport.oneWay === true);
@@ -560,7 +585,7 @@ export function createCharacterPhysicsKernel() {
       const stepGroundedSupport = grounded && groundedColliderId
         ? collidersForStep.find((collider) => collider.id === groundedColliderId)
         : undefined;
-      wallContactDirection = findWallContactDirection(position, config.body, collidersForStep, 2);
+      wallContactDirection = findWallContactDirection(position, body, collidersForStep, 2);
       if (Math.abs(moveX) > EPSILON && wallJumpControlRemainingMs <= EPSILON) facing = moveX < 0 ? -1 : 1;
       if (grounded) coyoteRemaining = config.coyoteTimeMs;
       let wallJumpedThisStep = false;
@@ -650,9 +675,9 @@ export function createCharacterPhysicsKernel() {
       const horizontalDelta = dashingThisStep
         ? dashDirection * config.dashSpeed * dashStepMs / 1000
         : velocity.x * dt;
-      const horizontal = resolveHorizontal(position, horizontalDelta, config.body, collidersForStep, contacts);
+      const horizontal = resolveHorizontal(position, horizontalDelta, body, collidersForStep, contacts);
       const steppedUp = horizontal.hit && wasGrounded && !jumpedThisStep
-        ? findStepUpSupport(position, horizontalDelta, config.body, collidersForStep, config.maxStepHeight)
+        ? findStepUpSupport(position, horizontalDelta, body, collidersForStep, config.maxStepHeight)
         : undefined;
       if (steppedUp) {
         position = { x: position.x + horizontalDelta, y: steppedUp.surfaceY };
@@ -669,7 +694,7 @@ export function createCharacterPhysicsKernel() {
         }
       }
 
-      wallContactDirection = findWallContactDirection(position, config.body, collidersForStep, 2);
+      wallContactDirection = findWallContactDirection(position, body, collidersForStep, 2);
       const wallSlideRequested = config.wallSlideEnabled && !grounded &&
         wallContactDirection !== 0 && velocity.y > EPSILON &&
         (Math.abs(moveX) <= EPSILON || moveX * wallContactDirection > 0) && !dashingThisStep;
@@ -677,7 +702,7 @@ export function createCharacterPhysicsKernel() {
       if (wallSliding && velocity.y > config.wallSlideSpeed) velocity = { ...velocity, y: config.wallSlideSpeed };
 
       const followedTerrain = !steppedUp && wasGrounded && !jumpedThisStep
-        ? findTerrainGroundSupport(position, config.body, collidersForStep, Math.abs(horizontalDelta) * 2.5 + 3)
+        ? findTerrainGroundSupport(position, body, collidersForStep, Math.abs(horizontalDelta) * 2.5 + 3)
         : undefined;
       if (followedTerrain) {
         position = { ...position, y: followedTerrain.surfaceY };
@@ -688,7 +713,7 @@ export function createCharacterPhysicsKernel() {
       }
 
       const followedStepDown = !steppedUp && !followedTerrain && wasGrounded && !jumpedThisStep
-        ? findGroundSupport(position, config.body, collidersForStep, config.stepDownDistance)
+        ? findGroundSupport(position, body, collidersForStep, config.stepDownDistance)
         : undefined;
       if (followedStepDown && followedStepDown.surfaceY >= position.y - EPSILON) {
         position = { ...position, y: followedStepDown.surfaceY };
@@ -700,7 +725,7 @@ export function createCharacterPhysicsKernel() {
 
       if (dashingThisStep && wasGrounded && !steppedUp && !followedTerrain &&
         !(followedStepDown && followedStepDown.surfaceY >= position.y - EPSILON)) {
-        const dashGroundSupport = findGroundSupport(position, config.body, collidersForStep, config.groundProbeDistance);
+        const dashGroundSupport = findGroundSupport(position, body, collidersForStep, config.groundProbeDistance);
         if (dashGroundSupport) {
           position = { ...position, y: dashGroundSupport.surfaceY };
           grounded = true;
@@ -713,7 +738,7 @@ export function createCharacterPhysicsKernel() {
       }
 
       if (!dashingThisStep && !steppedUp && !followedTerrain && !(followedStepDown && followedStepDown.surfaceY >= position.y - EPSILON)) {
-        const vertical = resolveVertical(position, velocity.y * dt, config.body, collidersForStep, contacts);
+        const vertical = resolveVertical(position, velocity.y * dt, body, collidersForStep, contacts);
         position = vertical.position;
         if (vertical.grounded) {
           grounded = true;
@@ -734,7 +759,7 @@ export function createCharacterPhysicsKernel() {
       }
 
       if (!dashingThisStep && !grounded && velocity.y >= 0) {
-        const support = findGroundSupport(position, config.body, collidersForStep, config.groundProbeDistance);
+        const support = findGroundSupport(position, body, collidersForStep, config.groundProbeDistance);
         if (support) {
           position = { ...position, y: support.surfaceY };
           grounded = true;
@@ -751,7 +776,7 @@ export function createCharacterPhysicsKernel() {
         };
       }
 
-      wallContactDirection = findWallContactDirection(position, config.body, collidersForStep, 2);
+      wallContactDirection = findWallContactDirection(position, body, collidersForStep, 2);
       if (grounded || wallContactDirection === 0 || velocity.y <= EPSILON) wallSliding = false;
       if (grounded && !wasGrounded && triggers.indexOf('land') < 0) triggers.push('land');
       if (grounded) coyoteRemaining = config.coyoteTimeMs;
@@ -772,8 +797,8 @@ export function createCharacterPhysicsKernel() {
 
     const overlappingSensorIds = Array.from(new Set(sensorColliders
       .filter((collider) =>
-        horizontalOverlap(position.x, config.body.width, collider) &&
-        verticalOverlap(position.y, config.body.height, collider),
+        horizontalOverlap(position.x, body.width, collider) &&
+        verticalOverlap(position.y, body.height, collider),
       )
       .map((collider) => collider.id))).sort();
     const previousSensorIds = new Set(
@@ -792,6 +817,7 @@ export function createCharacterPhysicsKernel() {
       spawnPosition: previous.spawnPosition,
       velocity,
       grounded,
+      crouching,
       groundedColliderId: grounded ? groundedColliderId : null,
       jumpHoldRemainingMs,
       jumpReleasePending,

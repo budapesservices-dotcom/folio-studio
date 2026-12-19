@@ -32,6 +32,8 @@ export interface CharacterPhysicsCollider {
 }
 export interface CharacterPhysicsConfig {
   readonly body: CharacterPhysicsBody;
+  /** Optional crouch hitbox height; omitted legacy configs use a safe fraction of body height. */
+  readonly crouchHeight?: number;
   readonly gravity: number;
   readonly maxFallSpeed: number;
   readonly walkSpeed: number;
@@ -87,6 +89,8 @@ export interface CharacterPhysicsState {
   readonly spawnPosition: Point2D;
   readonly velocity: Point2D;
   readonly grounded: boolean;
+  /** Actual crouch state, retained while a solid ceiling blocks standing. */
+  readonly crouching: boolean;
   /** Stable ID of the surface carrying the grounded character, when available. */
   readonly groundedColliderId: string | null;
   /** Remaining time in the variable-jump low-gravity window. */
@@ -158,6 +162,7 @@ export const DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS = Object.freeze({
 
 export const DEFAULT_CHARACTER_PHYSICS_CONFIG: CharacterPhysicsConfig = Object.freeze({
   body: Object.freeze({ width: 28, height: 64 }),
+  crouchHeight: 40,
   gravity: 1800,
   maxFallSpeed: 1200,
   walkSpeed: 220,

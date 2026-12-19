@@ -32,6 +32,7 @@ export function isValidCharacterPhysicsConfig(value: unknown): boolean {
   return (
     inRange(value.body.width, 4, 2000) &&
     inRange(value.body.height, 4, 2000) &&
+    (value.crouchHeight === undefined || inRange(value.crouchHeight, 4, value.body.height)) &&
     inRange(value.gravity, 0, 20000) &&
     inRange(value.maxFallSpeed, 0, 10000) &&
     inRange(value.walkSpeed, 0, 2000) &&
