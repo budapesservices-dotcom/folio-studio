@@ -954,7 +954,7 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
 
     // Hinge/Free spring settings are editable and show saved per-bone tuning.
     const springRigResult = addBoneToHierarchy(rig, 'ui-root', 'child', { name: 'Spring Hair', jointType: 'hinge' });
-    const springRig = updateBoneProperties(springRigResult.rig, springRigResult.bone.id, {
+    const springRig = updateBoneProperties(springRigResult.rig, springRigResult.boneId, {
       capabilities: { elasticSpring: true },
       secondaryMotion: { stiffness: 160, damping: 12, inertiaSeconds: 0.18, maxAngleDeg: 32 },
     });
