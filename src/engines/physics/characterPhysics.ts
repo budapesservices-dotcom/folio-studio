@@ -117,6 +117,11 @@ export interface CharacterPhysicsAnimationSignals {
   readonly isCrouching: boolean;
   readonly isDashing: boolean;
   readonly isWallSliding: boolean;
+  /** World-space horizontal and vertical velocity in document units per second. */
+  readonly velocityX: number;
+  readonly velocityY: number;
+  readonly isJumping: boolean;
+  readonly isFalling: boolean;
 }
 export interface CharacterPhysicsStepResult {
   readonly state: CharacterPhysicsState;
