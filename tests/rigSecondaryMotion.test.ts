@@ -80,6 +80,90 @@ describe('Native Rig Secondary Motion', () => {
     expect(chainState.bones[chainRig.id + '::tip'].angularVelocityDegPerSecond).not.toBe(0);
   });
 
+  it('adds linear translation follow-through when the body moves without rotating', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    const linearRig = {
+      id: 'secondary-motion-linear',
+      rootAnchorX: 0,
+      rootAnchorY: 0,
+      rootAnchorRotDeg: 0,
+      bones: [
+        { id: 'body', parentIndex: -1, restX: 0, restY: 0, restRotDeg: 0, restLength: 80, restScaleX: 1, jointCode: 1, capabilityFlags: 0 },
+        {
+          id: 'hair',
+          parentIndex: 0,
+          attachRatio: 1,
+          restX: 0,
+          restY: 0,
+          restRotDeg: 90,
+          restLength: 50,
+          restScaleX: 1,
+          jointCode: 1,
+          capabilityFlags: SPRING_FLAG,
+          secondaryMotion: { inertiaSeconds: 0, linearInertiaSeconds: 0.06 },
+        },
+      ],
+    };
+    const stepMs = 1000 / 60;
+    let state = kernel.step(
+      kernel.createState(),
+      [linearRig],
+      { [linearRig.id]: {} },
+      stepMs,
+    ).state;
+
+    const movedRig = { ...linearRig, rootAnchorX: 12 };
+    const moved = kernel.step(state, [movedRig], { [linearRig.id]: {} }, stepMs);
+    state = moved.state;
+
+    expect(state.bones[linearRig.id + '::hair'].angularVelocityDegPerSecond).toBeGreaterThan(0);
+    expect(state.bones[linearRig.id + '::hair'].angleDeg).toBeGreaterThan(0);
+    expect(moved.posesByRigId[linearRig.id].hair.rotationDeg).toBeGreaterThan(0);
+  });
+
+  it('can disable translational follow-through independently from angular inertia', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    const linearRig = {
+      id: 'secondary-motion-no-linear',
+      rootAnchorX: 0,
+      rootAnchorY: 0,
+      rootAnchorRotDeg: 0,
+      bones: [
+        { id: 'body', parentIndex: -1, restX: 0, restY: 0, restRotDeg: 0, restLength: 80, restScaleX: 1, jointCode: 1, capabilityFlags: 0 },
+        {
+          id: 'hair',
+          parentIndex: 0,
+          attachRatio: 1,
+          restX: 0,
+          restY: 0,
+          restRotDeg: 90,
+          restLength: 50,
+          restScaleX: 1,
+          jointCode: 1,
+          capabilityFlags: SPRING_FLAG,
+          secondaryMotion: { inertiaSeconds: 0, linearInertiaSeconds: 0 },
+        },
+      ],
+    };
+    const stepMs = 1000 / 60;
+    let state = kernel.step(
+      kernel.createState(),
+      [linearRig],
+      { [linearRig.id]: {} },
+      stepMs,
+    ).state;
+    const moved = kernel.step(
+      state,
+      [{ ...linearRig, rootAnchorX: 12 }],
+      { [linearRig.id]: {} },
+      stepMs,
+    );
+
+    expect(moved.state.bones[linearRig.id + '::hair'].angleDeg).toBe(0);
+    expect(moved.state.bones[linearRig.id + '::hair'].angularVelocityDegPerSecond).toBe(0);
+    expect(moved.posesByRigId[linearRig.id].hair.rotationDeg).toBe(0);
+  });
+
   it('interpolates spring output between fixed steps without mutating simulation state', () => {
     const kernel = createRigSecondaryMotionKernel();
     const fixedStepMs = 1000 / 120;
