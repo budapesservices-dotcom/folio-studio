@@ -934,6 +934,7 @@ export function updateBoneProperties(
         ...(patch.secondaryMotion.stiffness !== undefined ? { stiffness: roundRigNum(Math.min(500, Math.max(0.1, sanitizeFinite(patch.secondaryMotion.stiffness, 90)))) } : {}),
         ...(patch.secondaryMotion.damping !== undefined ? { damping: roundRigNum(Math.min(100, Math.max(0, sanitizeFinite(patch.secondaryMotion.damping, 16)))) } : {}),
         ...(patch.secondaryMotion.inertiaSeconds !== undefined ? { inertiaSeconds: roundRigNum(Math.min(1, Math.max(0, sanitizeFinite(patch.secondaryMotion.inertiaSeconds, 0.12)))) } : {}),
+        ...(patch.secondaryMotion.linearInertiaSeconds !== undefined ? { linearInertiaSeconds: roundRigNum(Math.min(1, Math.max(0, sanitizeFinite(patch.secondaryMotion.linearInertiaSeconds, 0.06)))) } : {}),
         ...(patch.secondaryMotion.maxAngleDeg !== undefined ? { maxAngleDeg: roundRigNum(Math.min(90, Math.max(0, sanitizeFinite(patch.secondaryMotion.maxAngleDeg, 40)))) } : {}),
       }
     : target.secondaryMotion;
