@@ -1176,4 +1176,68 @@ describe('Character Physics Engine', () => {
     expect(result.droppedTimeMs).toBe(460);
     expect(result.state.tick).toBe(4);
   });
+
+  it('tracks sensor enter/stay/exit without treating the sensor volume as a solid collider', () => {
+    const sensor: CharacterPhysicsCollider = {
+      id: 'checkpoint-zone',
+      x: 0,
+      y: 0,
+      width: 20,
+      height: 200,
+      sensor: true,
+    };
+    const physicsConfig = config({
+      gravity: 0,
+      walkSpeed: 2_000,
+      groundAcceleration: 0,
+      airAcceleration: 0,
+      groundDeceleration: 0,
+      fixedStepMs: 10,
+      maxSubSteps: 1,
+    });
+    const initial = {
+      ...createCharacterPhysicsState({ x: -30, y: 100 }),
+      velocity: { x: 2_000, y: 0 },
+    };
+
+    const entered = stepCharacterPhysics(initial, { moveX: 1 }, [sensor], physicsConfig, 10);
+    expect(entered.state.position.x).toBeCloseTo(-10, 6);
+    expect(entered.state.overlappingSensorIds).toEqual(['checkpoint-zone']);
+    expect(entered.sensorEvents.enteredSensorIds).toEqual(['checkpoint-zone']);
+    expect(entered.sensorEvents.exitedSensorIds).toEqual([]);
+    expect(entered.contacts).toEqual([]);
+
+    const stayed = stepCharacterPhysics(
+      { ...entered.state, velocity: { x: 0, y: 0 } },
+      {},
+      [sensor],
+      physicsConfig,
+      10,
+    );
+    expect(stayed.state.overlappingSensorIds).toEqual(['checkpoint-zone']);
+    expect(stayed.sensorEvents.enteredSensorIds).toEqual([]);
+    expect(stayed.sensorEvents.exitedSensorIds).toEqual([]);
+
+    const exited = stepCharacterPhysics(
+      { ...stayed.state, velocity: { x: 5_000, y: 0 } },
+      { moveX: 1 },
+      [sensor],
+      physicsConfig,
+      10,
+    );
+    expect(exited.state.position.x).toBeGreaterThan(20 + physicsConfig.body.width / 2);
+    expect(exited.state.overlappingSensorIds).toEqual([]);
+    expect(exited.sensorEvents.enteredSensorIds).toEqual([]);
+    expect(exited.sensorEvents.exitedSensorIds).toEqual(['checkpoint-zone']);
+  });
+
+  it('emits exit events when a sensor is removed or disabled between frames', () => {
+    const state = {
+      ...createCharacterPhysicsState({ x: 0, y: 100 }),
+      overlappingSensorIds: ['removed-sensor'],
+    };
+    const result = stepCharacterPhysics(state, {}, [], config({ gravity: 0 }), 16.67);
+    expect(result.state.overlappingSensorIds).toEqual([]);
+    expect(result.sensorEvents.exitedSensorIds).toEqual(['removed-sensor']);
+  });
 });

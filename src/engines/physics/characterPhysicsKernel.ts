@@ -426,6 +426,7 @@ export function createCharacterPhysicsKernel() {
       jumpBufferRemainingMs: 0,
       accumulatorMs: 0,
       tick: 0,
+      overlappingSensorIds: [],
     };
   }
 
@@ -438,7 +439,9 @@ export function createCharacterPhysicsKernel() {
    */
   function step(previous, input, world, rawConfig, deltaMs) {
     const config = sanitizeConfig(rawConfig || {});
-    const colliders = sanitizeColliders(world);
+    const allColliders = sanitizeColliders(world);
+    const sensorColliders = allColliders.filter((collider) => collider.sensor === true);
+    const colliders = allColliders.filter((collider) => collider.sensor !== true);
     const contacts = new Map();
     const moveX = clamp(finite(input && input.moveX, 0), -1, 1);
     const crouching = Boolean(input && input.crouch);
@@ -767,6 +770,23 @@ export function createCharacterPhysicsKernel() {
     if (dashRemainingMs <= EPSILON) dashRemainingMs = 0;
     if (dashCooldownRemainingMs <= EPSILON) dashCooldownRemainingMs = 0;
 
+    const overlappingSensorIds = Array.from(new Set(sensorColliders
+      .filter((collider) =>
+        horizontalOverlap(position.x, config.body.width, collider) &&
+        verticalOverlap(position.y, config.body.height, collider),
+      )
+      .map((collider) => collider.id))).sort();
+    const previousSensorIds = new Set(
+      Array.isArray(previous.overlappingSensorIds)
+        ? previous.overlappingSensorIds.filter((id) => typeof id === 'string' && id.length > 0)
+        : [],
+    );
+    const currentSensorIds = new Set(overlappingSensorIds);
+    const enteredSensorIds = overlappingSensorIds.filter((id) => !previousSensorIds.has(id));
+    const exitedSensorIds = Array.from(previousSensorIds)
+      .filter((id) => !currentSensorIds.has(id))
+      .sort();
+
     const state = {
       position,
       spawnPosition: previous.spawnPosition,
@@ -789,6 +809,7 @@ export function createCharacterPhysicsKernel() {
       jumpBufferRemainingMs: jumpBufferRemaining,
       accumulatorMs,
       tick: previous.tick + simulatedSteps,
+      overlappingSensorIds,
     };
     const isDashing = dashRemainingMs > EPSILON;
     const animation = {
@@ -809,6 +830,7 @@ export function createCharacterPhysicsKernel() {
       contacts: Array.from(contacts.values()),
       animation,
       firedTriggers: triggers,
+      sensorEvents: { enteredSensorIds, exitedSensorIds },
       simulatedSteps,
       droppedTimeMs,
     };

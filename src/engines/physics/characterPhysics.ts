@@ -12,6 +12,8 @@ export interface CharacterPhysicsCollider {
   readonly width: number;
   readonly height: number;
   readonly enabled?: boolean;
+  /** Non-blocking AABB that emits overlap enter/exit events. */
+  readonly sensor?: boolean;
   readonly oneWay?: boolean;
   /** Triangular top surface; rising-right climbs toward +X, rising-left toward -X. */
   readonly slopeDirection?: 'rising-right' | 'rising-left';
@@ -106,6 +108,8 @@ export interface CharacterPhysicsState {
   readonly jumpBufferRemainingMs: number;
   readonly accumulatorMs: number;
   readonly tick: number;
+  /** Stable, sorted sensor IDs overlapped at the end of the previous frame. */
+  readonly overlappingSensorIds: readonly string[];
 }
 export interface CharacterPhysicsContact {
   readonly colliderId: string;
@@ -126,11 +130,16 @@ export interface CharacterPhysicsAnimationSignals {
   readonly isJumping: boolean;
   readonly isFalling: boolean;
 }
+export interface CharacterPhysicsSensorEvents {
+  readonly enteredSensorIds: readonly string[];
+  readonly exitedSensorIds: readonly string[];
+}
 export interface CharacterPhysicsStepResult {
   readonly state: CharacterPhysicsState;
   readonly contacts: readonly CharacterPhysicsContact[];
   readonly animation: CharacterPhysicsAnimationSignals;
   readonly firedTriggers: readonly ('jump' | 'land' | 'attack' | 'dash' | 'hurt' | 'die')[];
+  readonly sensorEvents: CharacterPhysicsSensorEvents;
   readonly simulatedSteps: number;
   readonly droppedTimeMs: number;
 }
