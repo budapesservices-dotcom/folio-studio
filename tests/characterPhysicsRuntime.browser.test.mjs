@@ -732,10 +732,12 @@ describe('Character Physics runtime — browser integration', () => {
         const platform = document.querySelector('[data-folio-physics-moving="true"]');
         const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
         const snapshots = window.__FOLIO_SM__.getSnapshots();
+        const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots()[1];
         const parameters = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
         return {
           hasPlatform: Boolean(platform),
           grounded: Boolean(parameters.grounded),
+          physics,
           heroLeft: hero.getBoundingClientRect().left,
           heroTop: hero.getBoundingClientRect().top,
           platformLeft: platform?.getBoundingClientRect().left ?? null,
@@ -752,10 +754,12 @@ describe('Character Physics runtime — browser integration', () => {
         const platform = document.querySelector('[data-folio-physics-moving="true"]');
         const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
         const snapshots = window.__FOLIO_SM__.getSnapshots();
+        const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots()[1];
         const parameters = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
         return {
           hasPlatform: Boolean(platform),
           grounded: Boolean(parameters.grounded),
+          physics,
           heroLeft: hero.getBoundingClientRect().left,
           heroTop: hero.getBoundingClientRect().top,
           platformLeft: platform?.getBoundingClientRect().left ?? null,
@@ -765,6 +769,8 @@ describe('Character Physics runtime — browser integration', () => {
       expect(movingPlatformResult.hasPlatform).toBe(true);
       expect(movingPlatformBefore.grounded).toBe(true);
       expect(movingPlatformResult.grounded).toBe(true);
+      expect(movingPlatformBefore.physics.state.groundedColliderId).toBe('node:physics-platform');
+      expect(movingPlatformResult.physics.state.groundedColliderId).toBe('node:physics-platform');
       expect(movingPlatformBefore.platformLeft).not.toBeNull();
       expect(movingPlatformResult.platformLeft).not.toBeNull();
       expect(movingPlatformResult.platformLeft).toBeGreaterThan(movingPlatformBefore.platformLeft + 25);
