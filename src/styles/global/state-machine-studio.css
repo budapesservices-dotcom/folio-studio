@@ -1026,3 +1026,38 @@
 [data-studio-theme="light"] .sm-blend-entries-header {
   color: #64748b;
 }
+
+
+/* State Machine keyboard/gamepad input authoring */
+.sm-input-action {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  margin-top: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.42);
+  min-width: 0;
+}
+
+.sm-input-action-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.sm-input-action-fields > * {
+  min-width: 0;
+}
+
+.sm-input-action-fields .sm-checkbox-label,
+.sm-input-action-fields .sm-field-hint {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 420px) {
+  .sm-input-action-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
