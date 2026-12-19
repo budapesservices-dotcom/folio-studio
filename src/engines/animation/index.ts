@@ -349,3 +349,11 @@ export {
   type BakeSecondaryMotionOptions,
   type BakeSecondaryMotionResult,
 } from './secondaryMotionBaker';
+
+export {
+  stepCharacterRuntimePlayback,
+  type CharacterRuntimeInputFrame,
+  type CharacterRuntimePlaybackState,
+  type CharacterRuntimePlaybackStepOptions,
+  type CharacterRuntimePlaybackStepResult,
+} from './characterRuntime';
