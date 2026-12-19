@@ -51,6 +51,7 @@ import {
   sortKeyframes,
 } from './evaluator';
 import { resolveComponentClipsPlaybackPolicy } from './clipResolver';
+import { bakeSecondaryMotionIntoClip } from './secondaryMotionBaker';
 
 const MORPH_STRIDE = 7;
 const FLAG_HI = 1;
@@ -861,20 +862,27 @@ export function buildSvgBonePathSmilByNode(
   });
   if (relevantClips.length === 0) return output;
 
-  const timelineClip = relevantClips.find((clip) =>
+  // Baking one clip is deterministic: its sampled pose stream has one clock and
+  // one canonical spring state. Do not independently bake multiple active clips,
+  // because their parent-bone contributions must first be composed together.
+  const evaluationClips = evaluationClips.length === 1
+    ? [bakeSecondaryMotionIntoClip(evaluationClips[0], document.rigs ?? []).clip]
+    : evaluationClips;
+
+  const timelineClip = evaluationClips.find((clip) =>
     (clip.boneTracks ?? []).some(
       (track) => animatedRigIds.has(track.rigId) && track.keyframes.length > 0,
     ),
   );
-  const hasInvalidClipClock = relevantClips.some((clip) =>
+  const hasInvalidClipClock = evaluationClips.some((clip) =>
     clip.scrollTrigger?.enabled ||
     !Number.isFinite(clip.durationMs) ||
     clip.durationMs <= 0
   );
-  const sharesOneLoopClock = timelineClip !== undefined && relevantClips.every((clip) =>
+  const sharesOneLoopClock = timelineClip !== undefined && evaluationClips.every((clip) =>
     clip.durationMs === timelineClip.durationMs && clip.loop === timelineClip.loop
   );
-  const usesOnlyFiniteClips = relevantClips.every((clip) => !clip.loop);
+  const usesOnlyFiniteClips = evaluationClips.every((clip) => !clip.loop);
   if (
     !timelineClip ||
     !Number.isFinite(timelineClip.durationMs) ||
@@ -889,7 +897,7 @@ export function buildSvgBonePathSmilByNode(
   );
   if (targetPaths.length === 0) return output;
 
-  const relevantTimes = relevantClips.flatMap((clip) => [
+  const relevantTimes = evaluationClips.flatMap((clip) => [
     ...(clip.boneTracks ?? [])
       .filter((track) => animatedRigIds.has(track.rigId))
       .flatMap((track) => track.keyframes.map((keyframe) => keyframe.timeMs)),
@@ -903,7 +911,7 @@ export function buildSvgBonePathSmilByNode(
   const durationMs = Math.max(
     100,
     usesOnlyFiniteClips
-      ? Math.max(...relevantClips.map((clip) => clip.durationMs))
+      ? Math.max(...evaluationClips.map((clip) => clip.durationMs))
       : timelineClip.durationMs,
   );
   const smilTimelineClip = durationMs === timelineClip.durationMs
@@ -917,7 +925,7 @@ export function buildSvgBonePathSmilByNode(
   for (const timeMs of timestamps) {
     const evaluatedDocument = evaluateDocumentWithRigsAtTime(
       document,
-      relevantClips,
+      evaluationClips,
       timeMs,
       {},
       { exactTime: true },

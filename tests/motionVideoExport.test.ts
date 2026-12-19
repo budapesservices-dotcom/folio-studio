@@ -7,7 +7,7 @@ import { serializeDocumentToSvgString } from '../src/app/visualExport';
 import { createAnimationClip, createStarterHeroEntranceClip, recordRigPoseSnapshotInClip } from '../src/engines/animation';
 import { createDefaultStateMachineForScope } from '../src/app/workspace/stateMachineEditorModel';
 import { resolvePageMotionClipIndex } from '../src/engines/animation/clipResolver';
-import { bindNodeToBone, createRigFromDrag } from '../src/engines/rig';
+import { addBoneToRigFromDrag, bindNodeToBone, createRigFromDrag } from '../src/engines/rig';
 import { encodeAnimatedGif } from '../src/engines/animation/gifEncoder';
 import { parseZipArchive } from '../src/engines/codegen/zipArchive';
 import { muxIsoBmffVideo, muxWebmVideo } from '../src/engines/animation/videoMuxer';
@@ -25,6 +25,7 @@ import {
   renderAnimatedFrameToCanvas,
   createStateMachineRasterExportSession,
   renderStateMachineFrameToCanvas,
+  evaluateStateMachineRasterExportFrame,
 } from '../src/engines/animation/videoExport';
 
 function readAscii(bytes: Uint8Array, offset: number, length: number): string {
@@ -657,6 +658,117 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     }
+  });
+
+
+  it('retains Character Secondary Motion across raster export frames and resets it on loop rollover', () => {
+    const project = createInitialProject('State Machine Spring Raster Frames');
+    const page = getActivePage(project);
+    const arm: RectNode = {
+      id: 'state-machine-spring-raster-arm',
+      type: 'rect',
+      name: 'State Machine Spring Raster Arm',
+      parentId: null,
+      x: 120,
+      y: 140,
+      width: 100,
+      height: 24,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      style: { fill: '#38bdf8', stroke: '#ffffff', strokeWidth: 1 },
+    };
+    const builtRig = createRigFromDrag(
+      { x: 120, y: 152 },
+      { x: 220, y: 152 },
+      { name: 'State Machine Spring Raster Rig' },
+    );
+    const child = addBoneToRigFromDrag(
+      builtRig.rig,
+      { x: 220, y: 152 },
+      { x: 280, y: 152 },
+      {
+        parentBoneId: builtRig.rootBoneId,
+        boneId: 'state-machine-raster-spring-bone',
+        name: 'Spring Bone',
+      },
+    );
+    const springRig = {
+      ...child.rig,
+      bones: child.rig.bones.map((bone) => bone.id === child.boneId
+        ? {
+            ...bone,
+            capabilities: { ...bone.capabilities, elasticSpring: true },
+            secondaryMotion: {
+              stiffness: 120,
+              damping: 12,
+              inertiaSeconds: 0.2,
+              linearInertiaSeconds: 0.06,
+              maxAngleDeg: 45,
+            },
+          }
+        : bone),
+    };
+    const rig = bindNodeToBone(springRig, child.boneId, arm).rig;
+    const document = { ...page.document, nodes: [arm], rigs: [rig] };
+    const exportPage = { ...page, document };
+
+    let clip = createAnimationClip({
+      id: 'clip-sm-raster-spring',
+      pageId: page.id,
+      name: 'Driven Parent',
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+    });
+    clip = recordRigPoseSnapshotInClip(clip, rig, 0, {
+      [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 0 } },
+    });
+    clip = recordRigPoseSnapshotInClip(clip, rig, 1000, {
+      [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 90 } },
+    }, { easing: 'linear' });
+
+    const machine = {
+      ...createDefaultStateMachineForScope(page.id, [clip], []),
+      parameters: [],
+      states: [{ id: 'spring-state', name: 'Spring', clipId: clip.id, playbackMode: 'once' as const }],
+      defaultStateId: 'spring-state',
+      transitions: [],
+    };
+    const session = createStateMachineRasterExportSession(machine);
+
+    const atStart = evaluateStateMachineRasterExportFrame(
+      session,
+      document,
+      [clip],
+      0,
+    );
+    expect(session.secondaryMotionState?.bones[rig.id + '::' + child.boneId]).toBeDefined();
+
+    const atMid = evaluateStateMachineRasterExportFrame(
+      session,
+      document,
+      [clip],
+      250,
+    );
+    const springKey = rig.id + '::' + child.boneId;
+    expect(atMid.secondaryMotionState?.bones[springKey]).toBeDefined();
+    expect(session.secondaryMotionState?.bones[springKey]?.angularVelocityDegPerSecond).not.toBe(0);
+    expect(atMid.secondaryMotionState).toBe(session.secondaryMotionState);
+
+    evaluateStateMachineRasterExportFrame(session, document, [clip], 500);
+    const beforeRestartVelocity = session.secondaryMotionState?.bones[springKey]?.angularVelocityDegPerSecond ?? 0;
+    expect(beforeRestartVelocity).not.toBe(0);
+
+    const restarted = evaluateStateMachineRasterExportFrame(
+      session,
+      document,
+      [clip],
+      0,
+    );
+    expect(restarted.secondaryMotionState?.bones[springKey]?.angularVelocityDegPerSecond).toBe(0);
+    expect(session.lastTimeMs).toBe(0);
   });
 
   it('rasterizes Page State Machine transitions through the native evaluator and resets on loop rollover', async () => {

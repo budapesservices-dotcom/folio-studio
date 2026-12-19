@@ -40,8 +40,25 @@ async function startSvgFixtureServer(svg) {
 
 function buildBonePathSmilSvg() {
   const scene = createPathSkinningBenchmarkScene(1, 16, 'Chromium Bone Path SMIL');
-  const rig = scene.document.rigs?.[0];
-  if (!rig) throw new Error('Bone Path SMIL fixture did not produce a rig.');
+  const sourceRig = scene.document.rigs?.[0];
+  if (!sourceRig) throw new Error('Bone Path SMIL fixture did not produce a rig.');
+  const rig = {
+    ...sourceRig,
+    bones: sourceRig.bones.map((bone) => bone.id === scene.childBoneId
+      ? {
+          ...bone,
+          capabilities: { ...bone.capabilities, elasticSpring: true },
+          secondaryMotion: {
+            stiffness: 120,
+            damping: 12,
+            inertiaSeconds: 0.2,
+            linearInertiaSeconds: 0.06,
+            maxAngleDeg: 45,
+          },
+        }
+      : bone),
+  };
+  const document = { ...scene.document, rigs: [rig] };
 
   let clip = createAnimationClip({
     id: 'chromium-bone-path-smil-clip',
@@ -70,7 +87,7 @@ function buildBonePathSmilSvg() {
     { easing: 'linear' },
   );
 
-  return serializeDocumentToSvgString(scene.document, [], {
+  return serializeDocumentToSvgString(document, [], {
     embedAnimations: true,
     activeClip: clip,
   });

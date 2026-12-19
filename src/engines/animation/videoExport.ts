@@ -17,6 +17,7 @@ import {
   type StateMachineRuntimeState,
 } from './stateMachine';
 import { evaluateStateMachineOnDocument } from './stateMachineEvaluator';
+import type { RigSecondaryMotionState } from './secondaryMotion';
 import { collectScopedComponentAnimationsFromNodes, resolvePageMotionClipIndex } from './clipResolver';
 import { compilePageAnimationsCss } from './codegen';
 import { evaluateDocumentWithRigsAtTime } from './evaluator';
@@ -744,6 +745,8 @@ export interface StateMachineRasterExportSession {
   readonly machine: AnimationStateMachine;
   readonly initialParameters: Readonly<Record<string, boolean | number>> | undefined;
   runtimeState: StateMachineRuntimeState;
+  /** Persistent spring simulation state for sequential raster frames. */
+  secondaryMotionState?: RigSecondaryMotionState;
   lastTimeMs: number | null;
 }
 
@@ -757,6 +760,39 @@ export function createStateMachineRasterExportSession(
     runtimeState: createStateMachineRuntimeState(machine, initialParameters),
     lastTimeMs: null,
   };
+}
+
+/**
+ * Advances one raster-export frame while retaining transient spring state between
+ * frames. A timestamp rollback starts a fresh State Machine and spring simulation.
+ */
+export function evaluateStateMachineRasterExportFrame(
+  session: StateMachineRasterExportSession,
+  document: FolioDocument,
+  clips: readonly AnimationClip[],
+  timeMs: number,
+): ReturnType<typeof evaluateStateMachineOnDocument> {
+  const safeTimeMs = Math.max(0, Number.isFinite(timeMs) ? timeMs : 0);
+  let previousTimeMs = session.lastTimeMs ?? 0;
+  if (session.lastTimeMs !== null && safeTimeMs + 1e-6 < session.lastTimeMs) {
+    session.runtimeState = createStateMachineRuntimeState(session.machine, session.initialParameters);
+    session.secondaryMotionState = undefined;
+    previousTimeMs = 0;
+  }
+
+  const evaluation = evaluateStateMachineOnDocument(
+    document,
+    clips,
+    session.machine,
+    session.runtimeState,
+    Math.max(0, safeTimeMs - previousTimeMs),
+    undefined,
+    { secondaryMotionState: session.secondaryMotionState },
+  );
+  session.runtimeState = evaluation.nextState;
+  session.secondaryMotionState = evaluation.secondaryMotionState;
+  session.lastTimeMs = safeTimeMs;
+  return evaluation;
 }
 
 /** Estimates a useful default export range from the clips referenced by the machine states. */
@@ -910,22 +946,13 @@ export async function renderStateMachineFrameToCanvas(
   },
 ): Promise<void> {
   const safeTimeMs = Math.max(0, Number.isFinite(timeMs) ? timeMs : 0);
-  let previousTimeMs = session.lastTimeMs ?? 0;
-  if (session.lastTimeMs !== null && safeTimeMs + 1e-6 < session.lastTimeMs) {
-    session.runtimeState = createStateMachineRuntimeState(session.machine, session.initialParameters);
-    previousTimeMs = 0;
-  }
-
   const pageClips = (project.animations ?? []).filter((clip) => clip.pageId === page.id);
-  const evaluation = evaluateStateMachineOnDocument(
+  const evaluation = evaluateStateMachineRasterExportFrame(
+    session,
     page.document,
     pageClips,
-    session.machine,
-    session.runtimeState,
-    Math.max(0, safeTimeMs - previousTimeMs),
+    safeTimeMs,
   );
-  session.runtimeState = evaluation.nextState;
-  session.lastTimeMs = safeTimeMs;
 
   await rasterizeEvaluatedDocumentToCanvas(
     project,
