@@ -1,46 +1,17 @@
 import type { AnimationEasing } from './animation';
+import type { StateMachineInputConfig } from './stateMachineInput';
+export type {
+  StateMachineInputAction,
+  StateMachineInputBinding,
+  StateMachineInputBindings,
+  StateMachineInputConfig,
+  StateMachineInputParameterMap,
+} from './stateMachineInput';
 
 /** Reserved pseudo-state IDs for Native Animation State Machine v1. */
 export const STATE_MACHINE_ANY_STATE_ID = '__any__' as const;
 export const STATE_MACHINE_EXIT_STATE_ID = '__exit__' as const;
 export const STATE_MACHINE_SCHEMA_VERSION = 1 as const;
-
-export type StateMachineInputAction =
-  | 'moveX'
-  | 'moveY'
-  | 'lookX'
-  | 'lookY'
-  | 'jump'
-  | 'run'
-  | 'crouch'
-  | 'dash'
-  | 'attack'
-  | 'interact';
-
-export type StateMachineInputBinding =
-  | { readonly device: 'keyboard'; readonly code: string; readonly value?: -1 | 1 }
-  | { readonly device: 'gamepad-button'; readonly button: number; readonly gamepadIndex?: number }
-  | {
-      readonly device: 'gamepad-axis';
-      readonly axis: number;
-      readonly gamepadIndex?: number;
-      readonly deadzone?: number;
-      readonly invert?: boolean;
-      readonly direction?: -1 | 1;
-    };
-
-export type StateMachineInputBindings =
-  Partial<Record<StateMachineInputAction, readonly StateMachineInputBinding[]>>;
-export type StateMachineInputParameterMap =
-  Partial<Record<StateMachineInputAction, string>>;
-
-/** Optional, explicitly enabled device bindings for interactive State Machine playback. */
-export interface StateMachineInputConfig {
-  readonly enabled: boolean;
-  readonly bindings: StateMachineInputBindings;
-  /** Maps normalized actions to stable Boolean/Number/Trigger parameter IDs. */
-  readonly parameterMap: StateMachineInputParameterMap;
-}
 
 export type StateMachineParameterType = 'boolean' | 'number' | 'trigger';
 
