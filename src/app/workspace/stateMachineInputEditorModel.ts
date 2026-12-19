@@ -109,7 +109,7 @@ export function updateStateMachineKeyboardBinding(
 
   if (slot !== 0 && slot !== 1) return config;
   const sign: -1 | 1 = slot === 0 ? -1 : 1;
-  const otherKeyboard = keyboard.filter((binding) => binding.value !== sign);
+  const otherKeyboard = keyboard.filter((binding) => (binding.value ?? 1) !== sign);
   const nextKeyboard = code
     ? [...otherKeyboard, { device: 'keyboard' as const, code, value: sign }]
     : otherKeyboard;
