@@ -866,7 +866,9 @@ export function buildSvgBonePathSmilByNode(
   // one canonical spring state. Do not independently bake multiple active clips,
   // because their parent-bone contributions must first be composed together.
   const evaluationClips = relevantClips.length === 1
-    ? [bakeSecondaryMotionIntoClip(relevantClips[0], document.rigs ?? []).clip]
+    ? [bakeSecondaryMotionIntoClip(relevantClips[0], document.rigs ?? [], {
+        frameStepMs: 1000 / 30,
+      }).clip]
     : relevantClips;
 
   const timelineClip = evaluationClips.find((clip) =>

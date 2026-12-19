@@ -771,6 +771,153 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
     expect(session.lastTimeMs).toBe(0);
   });
 
+  it('pre-bakes secondary motion once for single-clip raster exports', async () => {
+    const project = createInitialProject('Single Clip Spring Export');
+    const page = getActivePage(project);
+    const arm: RectNode = {
+      id: 'single-clip-spring-arm',
+      type: 'rect',
+      name: 'Single Clip Spring Arm',
+      parentId: null,
+      x: 120,
+      y: 140,
+      width: 100,
+      height: 24,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      style: { fill: '#38bdf8', stroke: '#ffffff', strokeWidth: 1 },
+    };
+    const builtRig = createRigFromDrag(
+      { x: 120, y: 152 },
+      { x: 220, y: 152 },
+      { name: 'Single Clip Spring Rig' },
+    );
+    const child = addBoneToRigFromDrag(
+      builtRig.rig,
+      { x: 220, y: 152 },
+      { x: 280, y: 152 },
+      {
+        parentBoneId: builtRig.rootBoneId,
+        boneId: 'single-clip-spring-bone',
+        name: 'Spring Bone',
+      },
+    );
+    const springRig = {
+      ...child.rig,
+      bones: child.rig.bones.map((bone) => bone.id === child.boneId
+        ? {
+            ...bone,
+            capabilities: { ...bone.capabilities, elasticSpring: true },
+            secondaryMotion: {
+              stiffness: 120,
+              damping: 12,
+              inertiaSeconds: 0.2,
+              linearInertiaSeconds: 0.06,
+              maxAngleDeg: 45,
+            },
+          }
+        : bone),
+    };
+    const rig = bindNodeToBone(springRig, child.boneId, arm).rig;
+    const doc = { ...page.document, nodes: [arm], rigs: [rig] };
+    const exportPage = { ...page, document: doc };
+
+    let clip = createAnimationClip({
+      id: 'single-clip-spring-animation',
+      pageId: page.id,
+      name: 'Spring Walk',
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+    });
+    clip = recordRigPoseSnapshotInClip(clip, rig, 0, {
+      [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 0 } },
+    });
+    clip = recordRigPoseSnapshotInClip(clip, rig, 1000, {
+      [rig.id]: { [builtRig.rootBoneId]: { rotationDeg: 90 } },
+    }, { easing: 'linear' });
+
+    const projectWithClip: FolioProjectV2 = {
+      ...project,
+      animations: [clip],
+      pages: project.pages.map((candidate) =>
+        candidate.id === page.id ? { ...candidate, document: doc } : candidate,
+      ),
+    };
+    const renderedBlobs: Blob[] = [];
+    const objectUrls = new Map<string, Blob>();
+    let nextUrl = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      const url = 'blob:folio-single-clip-spring-' + (++nextUrl);
+      objectUrls.set(url, blob as Blob);
+      return url;
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+
+    class MockImage {
+      naturalWidth = doc.width;
+      naturalHeight = doc.height;
+      decoding = '';
+      onload: (() => void) | null = null;
+      onerror: ((error: unknown) => void) | null = null;
+      set src(url: string) {
+        const blob = objectUrls.get(url);
+        if (!blob) {
+          queueMicrotask(() => this.onerror?.(new Error('Raster spring SVG URL was not registered.')));
+          return;
+        }
+        renderedBlobs.push(blob);
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+    const context = {
+      fillStyle: '',
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: 'low' as ImageSmoothingQuality,
+      clearRect() {},
+      fillRect() {},
+      drawImage() {},
+    };
+    const canvas = {
+      width: doc.width,
+      height: doc.height,
+      getContext: () => context,
+      toBlob: (callback: BlobCallback, type?: string) => callback(
+        new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], {
+          type: type ?? 'image/png',
+        }),
+      ),
+      toDataURL: () => 'data:image/png;base64,Zm9saW8=',
+    };
+    try {
+      vi.stubGlobal('document', { createElement: () => canvas });
+      const exported = await exportMotionAnimation(projectWithClip, exportPage, clip, {
+        format: 'png-sequence',
+        resolution: 'canvas',
+        fps: 5,
+        quality: 'high',
+        startMs: 0,
+        endMs: 400,
+        loopCount: 1,
+        transparentBackground: false,
+      });
+      expect(exported.format).toBe('png-sequence');
+      expect(renderedBlobs.length).toBeGreaterThan(1);
+      const [firstSvg, secondSvg] = await Promise.all([
+        renderedBlobs[0].text(),
+        renderedBlobs[1].text(),
+      ]);
+      expect(firstSvg).not.toBe(secondSvg);
+      expect(resolveActiveExportPageClips(projectWithClip, exportPage, clip)).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('rasterizes Page State Machine transitions through the native evaluator and resets on loop rollover', async () => {
     const project = createInitialProject('State Machine Raster Frames');
     const page = getActivePage(project);

@@ -17,6 +17,7 @@ import {
   type StateMachineRuntimeState,
 } from './stateMachine';
 import { evaluateStateMachineOnDocument } from './stateMachineEvaluator';
+import { bakeSecondaryMotionIntoClip } from './secondaryMotionBaker';
 import type { RigSecondaryMotionState } from './secondaryMotion';
 import { collectScopedComponentAnimationsFromNodes, resolvePageMotionClipIndex } from './clipResolver';
 import { compilePageAnimationsCss } from './codegen';
@@ -1502,6 +1503,28 @@ export async function exportMotionAnimation(
   }
 
   // --- Frame-Rendered Formats (MP4, MOV, WebM, GIF, PNG Sequence ZIP) ---
+  // Pre-bake only a single active page clip. Multiple clips must be composed
+  // before spring simulation, so independent per-clip baking would be incorrect.
+  let rasterProject = project;
+  let rasterClip = clip;
+  if (!stateMachineSession) {
+    const activePageClips = resolveActiveExportPageClips(project, page, clip);
+    if (activePageClips.length === 1) {
+      const sourceClip = activePageClips[0];
+      const baked = bakeSecondaryMotionIntoClip(sourceClip, page.document.rigs ?? []);
+      if (baked.changed) {
+        rasterProject = {
+          ...project,
+          animations: (project.animations ?? []).map((candidate) =>
+            candidate.id === sourceClip.id && candidate.pageId === sourceClip.pageId
+              ? baked.clip
+              : candidate,
+          ),
+        };
+        if (clip?.id === sourceClip.id) rasterClip = baked.clip;
+      }
+    }
+  }
   checkAborted(options.signal);
   const { width, height } = computeExportDimensions(
     page.document.width,
@@ -1533,7 +1556,7 @@ export async function exportMotionAnimation(
     const padLen = Math.max(4, String(schedule.length).length);
     for (let i = 0; i < schedule.length; i += 1) {
       checkAborted(options.signal);
-      await renderAnimatedFrameToCanvas(project, page, clip, schedule[i], canvas, {
+      await renderAnimatedFrameToCanvas(rasterProject, page, rasterClip, schedule[i], canvas, {
         transparentBackground: options.transparentBackground,
         breakpoint: options.breakpoint,
         fitMode: options.fitMode,
@@ -1611,7 +1634,7 @@ export async function exportMotionAnimation(
     const gifFrames: GifFrameInput[] = [];
     for (let i = 0; i < schedule.length; i += 1) {
       checkAborted(options.signal);
-      await renderAnimatedFrameToCanvas(project, page, clip, schedule[i], canvas, {
+      await renderAnimatedFrameToCanvas(rasterProject, page, rasterClip, schedule[i], canvas, {
         transparentBackground: options.transparentBackground,
         breakpoint: options.breakpoint,
         fitMode: options.fitMode,
@@ -1672,7 +1695,7 @@ export async function exportMotionAnimation(
       const samples: MuxedVideoSample[] = [];
       for (let i = 0; i < schedule.length; i += 1) {
         checkAborted(options.signal);
-        await renderAnimatedFrameToCanvas(project, page, clip, schedule[i], canvas, {
+        await renderAnimatedFrameToCanvas(rasterProject, page, rasterClip, schedule[i], canvas, {
           transparentBackground: options.transparentBackground,
           breakpoint: options.breakpoint,
           fitMode: options.fitMode,
@@ -1721,7 +1744,7 @@ export async function exportMotionAnimation(
     }
 
     // Opaque H.264 QuickTime `.mov` via WebCodecs
-    const encoded = await encodeFramesWithWebCodecs(project, page, clip, schedule, canvas, {
+    const encoded = await encodeFramesWithWebCodecs(rasterProject, page, rasterClip, schedule, canvas, {
       codec: capabilities.avcCodecString!,
       isAvc: true,
       fps,
@@ -1761,7 +1784,7 @@ export async function exportMotionAnimation(
   // --- MP4 (ISO BMFF): WebCodecs H.264 -> MediaRecorder MP4 -> ISO BMFF MJPEG Fallback ---
   if (options.format === 'mp4') {
     if (capabilities.webCodecsAvc && capabilities.avcCodecString) {
-      const encoded = await encodeFramesWithWebCodecs(project, page, clip, schedule, canvas, {
+      const encoded = await encodeFramesWithWebCodecs(rasterProject, page, rasterClip, schedule, canvas, {
         codec: capabilities.avcCodecString,
         isAvc: true,
         fps,
@@ -1802,7 +1825,7 @@ export async function exportMotionAnimation(
       const mimeType = MediaRecorder.isTypeSupported('video/mp4;codecs=avc1.42E01E')
         ? 'video/mp4;codecs=avc1.42E01E'
         : 'video/mp4';
-      const blob = await encodeFramesWithMediaRecorder(project, page, clip, schedule, canvas, {
+      const blob = await encodeFramesWithMediaRecorder(rasterProject, page, rasterClip, schedule, canvas, {
         mimeType,
         fps,
         bitrate,
@@ -1833,7 +1856,7 @@ export async function exportMotionAnimation(
     const samples: MuxedVideoSample[] = [];
     for (let i = 0; i < schedule.length; i += 1) {
       checkAborted(options.signal);
-      await renderAnimatedFrameToCanvas(project, page, clip, schedule[i], canvas, {
+      await renderAnimatedFrameToCanvas(rasterProject, page, rasterClip, schedule[i], canvas, {
         transparentBackground: false,
         breakpoint: options.breakpoint,
         fitMode: options.fitMode,
@@ -1884,7 +1907,7 @@ export async function exportMotionAnimation(
 
   // --- WebM (VP9 / VP8): WebCodecs + Native EBML Muxer -> MediaRecorder WebM Fallback ---
   if (capabilities.webmCodecString) {
-    const encoded = await encodeFramesWithWebCodecs(project, page, clip, schedule, canvas, {
+    const encoded = await encodeFramesWithWebCodecs(rasterProject, page, rasterClip, schedule, canvas, {
       codec: capabilities.webmCodecString,
       isAvc: false,
       fps,
@@ -1926,7 +1949,7 @@ export async function exportMotionAnimation(
       : MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
         ? 'video/webm;codecs=vp8'
         : 'video/webm';
-    const blob = await encodeFramesWithMediaRecorder(project, page, clip, schedule, canvas, {
+    const blob = await encodeFramesWithMediaRecorder(rasterProject, page, rasterClip, schedule, canvas, {
       mimeType,
       fps,
       bitrate,
