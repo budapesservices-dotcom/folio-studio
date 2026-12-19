@@ -44,6 +44,8 @@ import { compileMorphTrack, type CompiledMorphTrack } from './codegen';
 import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { createCharacterPhysicsKernel } from '../physics/characterPhysicsKernel';
+import { createRigSecondaryMotionKernel } from '../rig/secondaryMotionKernel';
+import { CAP_ELASTIC_SPRING } from '../rig/preparedRig';
 import {
   DEFAULT_CHARACTER_PHYSICS_CONFIG,
   DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
@@ -916,6 +918,11 @@ export function compilePageStateMachinesPayload(
  * in the browser DOM. Used by both Live Preview/HTML5 export and React TSX export.
  */
 
+function emitRigSecondaryMotionRuntimeLines(indent: string): string[] {
+  const q = (line: string): string => indent + line;
+  return [q('var rigSecondaryMotionKernel = (' + createRigSecondaryMotionKernel.toString() + ')();')];
+}
+
 function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   const q = (line: string): string => `${indent}${line}`;
   const lines: string[] = [];
@@ -1222,6 +1229,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}${v} EPS = 1e-6;`,
     `${indent}${v} MAX_TRANSITIONS_TICK = 4;`,
     ...emitBoneRigFkKernelLines(indent, mode, { includePreFkBlend: true }),
+    ...emitRigSecondaryMotionRuntimeLines(indent),
     ...emitPathSkinningRuntimeLines(indent, mode),
     ...emitStateMachineRigConstraintRuntimeLines(indent, mode),
     ...emitCharacterPhysicsRuntimeLines(indent),
@@ -2349,7 +2357,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    dirty: true,`,
     `${indent}    layerAppliedNodeIds: Object.create(null),`,
     `${indent}    appliedNodeIds: Object.create(null),`,
-    `${indent}    characterPhysics: createCharacterPhysicsRuntime(m)`,
+    `${indent}    characterPhysics: createCharacterPhysicsRuntime(m),`,
+    `${indent}    secondaryMotionState: rigSecondaryMotionKernel.createState()`,
     `${indent}  };`,
     `${indent}}`,
     `${indent}function resolveInstanceBlendMode(inst${anyT})${strT} {`,
@@ -2482,7 +2491,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}  ${v} st = inst.statesById[inst.activeStateId];`,
     `${indent}  return sampleStateBonePoses(m, st, inst.activeStateTimeMs, resolveStateMachineLoop(st, m), inst.params);`,
     `${indent}}`,
-    `${indent}function evaluateInstancePose(inst${anyT})${anyT} {`,
+    `${indent}function evaluateInstancePose(inst${anyT}, deltaMs${numT})${anyT} {`,
     `${indent}  ${v} m = inst.machine;`,
     `${indent}  inst.lastRigSkinFrames = [];`,
     `${indent}  inst.lastRigBonePoses = null;`,
@@ -2496,8 +2505,12 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    out[vNid] = Object.assign(Object.create(null), visual[vNid]);`,
     `${indent}  }`,
     `${indent}  ${v} sampledBonePoses = evaluateInstanceBonePoses(inst);`,
-    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length) || inst.characterPhysics) {`,
-    `${indent}    ${v} bonePoses = applyMachineRigConstraints(inst, sampledBonePoses || Object.create(null));`,
+    `${indent}  ${v} hasSecondaryMotion = (m.rigs || []).some(function (rig) { return (rig.bones || []).some(function (bone) { return (bone.capabilityFlags & ${CAP_ELASTIC_SPRING}) !== 0; }); });`,
+    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length) || inst.characterPhysics || hasSecondaryMotion) {`,
+    `${indent}    ${v} constrainedBonePoses = applyMachineRigConstraints(inst, sampledBonePoses || Object.create(null));`,
+    `${indent}    ${v} secondaryResult = rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs);`,
+    `${indent}    inst.secondaryMotionState = secondaryResult.state;`,
+    `${indent}    ${v} bonePoses = secondaryResult.posesByRigId;`,
     `${indent}    inst.lastRigBonePoses = bonePoses;`,
     `${indent}    for (${l} ri = 0; ri < m.rigs.length; ri++) {`,
     `${indent}      ${v} rig = m.rigs[ri];`,
@@ -3090,7 +3103,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}      if (stepMachineInstance(inst, 0)) changed = true;`,
     `${indent}    }`,
     `${indent}    if (changed) anyChanged = true;`,
-    `${indent}    ${v} pose = evaluateInstancePose(inst);`,
+    `${indent}    ${v} pose = evaluateInstancePose(inst, reducedMotion ? 0 : dtMs);`,
     `${indent}    ${v} groupKey = inst.machine.layerGroupKey;`,
     `${indent}    ${v} metaForInstance = groupKey ? groupMeta[groupKey] : null;`,
     `${indent}    if (!groupKey || (!metaForInstance.hasExplicitLayer && metaForInstance.count <= 1)) { applyPoseToDom(inst, pose, null, null, false); continue; }`,
@@ -3180,6 +3193,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        physicsRuntime.rig.rootAnchorY = physicsRuntime.baseRootAnchorY;`,
     `${indent}        inst.characterPhysics = createCharacterPhysicsRuntime(inst.machine);`,
     `${indent}      }`,
+    `${indent}      inst.secondaryMotionState = rigSecondaryMotionKernel.createState();`
     `${indent}      for (${l} pi = 0; pi < inst.machine.parameters.length; pi++) {`,
     `${indent}        ${v} mp = inst.machine.parameters[pi];`,
     `${indent}        if (mp.type === "boolean") inst.params[mp.id] = Boolean(mp.defaultValue);`,
