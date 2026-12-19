@@ -191,6 +191,11 @@ export function collectCharacterPhysicsWorld(
     const clippedBounds = clipToVisibleAncestors(node, originalBounds, nodeById);
     if (!clippedBounds) continue;
 
+    const movingPosition = node.physicsColliderMoving === true
+      ? previous[node.id]
+      : undefined;
+    const motionDeltaX = movingPosition ? clippedBounds.x - movingPosition.x : 0;
+    const motionDeltaY = movingPosition ? clippedBounds.y - movingPosition.y : 0;
     const collider: CharacterPhysicsCollider = {
       id: node.id,
       x: clippedBounds.x,
@@ -202,6 +207,14 @@ export function collectCharacterPhysicsWorld(
       ...(node.physicsColliderSlope ? { slopeDirection: node.physicsColliderSlope } : {}),
       ...(node.physicsColliderMaterial ? { surfaceMaterial: node.physicsColliderMaterial } : {}),
       ...(node.physicsColliderTerrainMode ? { terrainMode: node.physicsColliderTerrainMode } : {}),
+      ...(node.physicsColliderMoving === true
+        ? {
+            motionDeltaX,
+            motionDeltaY,
+            velocityX: deltaMs > 0 ? Math.max(-MAX_PLATFORM_SPEED, Math.min(MAX_PLATFORM_SPEED, motionDeltaX * 1000 / deltaMs)) : 0,
+            velocityY: deltaMs > 0 ? Math.max(-MAX_PLATFORM_SPEED, Math.min(MAX_PLATFORM_SPEED, motionDeltaY * 1000 / deltaMs)) : 0,
+          }
+        : {}),
     };
 
     const terrainPoints = resolveClippedTerrain(node, originalBounds, clippedBounds);
@@ -210,15 +223,6 @@ export function collectCharacterPhysicsWorld(
     }
 
     if (node.physicsColliderMoving === true) {
-      const previousPosition = previous[node.id];
-      const motionDeltaX = previousPosition ? clippedBounds.x - previousPosition.x : 0;
-      const motionDeltaY = previousPosition ? clippedBounds.y - previousPosition.y : 0;
-      const velocityX = deltaMs > 0 ? motionDeltaX * 1000 / deltaMs : 0;
-      const velocityY = deltaMs > 0 ? motionDeltaY * 1000 / deltaMs : 0;
-      collider.motionDeltaX = motionDeltaX;
-      collider.motionDeltaY = motionDeltaY;
-      collider.velocityX = Math.max(-MAX_PLATFORM_SPEED, Math.min(MAX_PLATFORM_SPEED, velocityX));
-      collider.velocityY = Math.max(-MAX_PLATFORM_SPEED, Math.min(MAX_PLATFORM_SPEED, velocityY));
       nextPositionsById[node.id] = { x: clippedBounds.x, y: clippedBounds.y };
     }
 
