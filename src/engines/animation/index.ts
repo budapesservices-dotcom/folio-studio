@@ -322,6 +322,24 @@ export {
 } from './inputMapping';
 
 export {
+  FACIAL_EXPRESSION_NAMES,
+  VISEME_IDS,
+  evaluateFacialAnimation,
+  sampleVisemesFromPhonemes,
+  type FacialAnimationInput,
+  type FacialAnimationResult,
+  type FacialChannels,
+  type FacialExpressionName,
+  type PhonemeToken,
+  type VisemeId,
+} from './facialAnimation';
+
+export {
+  evaluateFacialAnimationForRigs,
+  type FacialAnimationInputsByRigId,
+} from './evaluator/facialAnimationRuntime';
+
+export {
   sampleCharacterRootMotionDelta,
   type CharacterRootMotionDelta,
 } from './rootMotionSampling';

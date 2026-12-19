@@ -39,6 +39,10 @@ import { getPreparedTransformHierarchy } from './transformHierarchy';
 import { solveRigIk } from '../rig/ikSolver';
 import { applyRigPathSkinningToDocument } from '../rig/pathSkinningRuntime';
 import { hasActiveRigSecondaryMotion, stepRigSecondaryMotion, type RigSecondaryMotionState } from './secondaryMotion';
+import {
+  evaluateFacialAnimationForRigs,
+  type FacialAnimationInputsByRigId,
+} from './evaluator/facialAnimationRuntime';
 import { resolveBlend2DWeights } from './blendSpace2D';
 import {
   evaluateDocumentRigsFk,
@@ -912,6 +916,8 @@ export interface EvaluateStateMachineDocumentOptions extends EvaluateDocumentWit
   readonly consumedRootMotionRigId?: string;
   /** Stateful secondary-motion simulation data owned by the playback/instance caller. */
   readonly secondaryMotionState?: RigSecondaryMotionState;
+  /** Transient facial pose inputs keyed by canonical rig ID; not persisted in .flop. */
+  readonly facialAnimationInputsByRigId?: FacialAnimationInputsByRigId;
 }
 
 
@@ -933,6 +939,12 @@ function removeConsumedRootMotionTranslation(
       [rig.rootBoneId]: { ...rootPose, translateX: 0, translateY: 0 },
     },
   };
+}
+
+function hasFacialAnimationInputs(
+  inputs: FacialAnimationInputsByRigId | undefined,
+): boolean {
+  return Boolean(inputs && Object.keys(inputs).length > 0);
 }
 
 export interface StateMachineDocumentEvaluationResult extends UnifiedMotionRigEvaluationResult {
@@ -990,7 +1002,8 @@ export function evaluateStateMachineOnDocument(
       outputBlendMode === 'override' &&
       !options.consumedRootMotionRigId &&
       !hasActiveStateMachineRigConstraints(machine) &&
-      !hasActiveRigSecondaryMotion(document.rigs)
+      !hasActiveRigSecondaryMotion(document.rigs) &&
+      !hasFacialAnimationInputs(options.facialAnimationInputsByRigId)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -1027,9 +1040,14 @@ export function evaluateStateMachineOnDocument(
     options.consumedRootMotionRigId,
     document.rigs,
   );
+  const facialRigPoses = evaluateFacialAnimationForRigs(
+    document.rigs,
+    mergeDocumentRigPoses(sampledRigPoses, options.interactiveRigPoses),
+    options.facialAnimationInputsByRigId,
+  );
   const secondaryMotion = stepRigSecondaryMotion(
     document.rigs ?? [],
-    mergeDocumentRigPoses(sampledRigPoses, options.interactiveRigPoses),
+    facialRigPoses,
     options.secondaryMotionState,
     dtMs,
   );
@@ -1159,7 +1177,8 @@ export function evaluateStateMachineOnComponentInstance(
       outputBlendMode === 'override' &&
       !options.consumedRootMotionRigId &&
       !hasActiveStateMachineRigConstraints(machine) &&
-      !hasActiveRigSecondaryMotion(component.document.rigs)
+      !hasActiveRigSecondaryMotion(component.document.rigs) &&
+      !hasFacialAnimationInputs(options.facialAnimationInputsByRigId)
     ) {
       const effectiveLoop = resolveStateEffectiveLoop(activeState, activeClip);
       const sampleTimeMs = resolveClipSampleTimeMs(
@@ -1200,9 +1219,14 @@ export function evaluateStateMachineOnComponentInstance(
     options.consumedRootMotionRigId,
     component.document.rigs,
   );
+  const facialRigPoses = evaluateFacialAnimationForRigs(
+    component.document.rigs,
+    mergeDocumentRigPoses(sampledRigPoses, options.interactiveRigPoses),
+    options.facialAnimationInputsByRigId,
+  );
   const secondaryMotion = stepRigSecondaryMotion(
     component.document.rigs ?? [],
-    mergeDocumentRigPoses(sampledRigPoses, options.interactiveRigPoses),
+    facialRigPoses,
     options.secondaryMotionState,
     dtMs,
   );
