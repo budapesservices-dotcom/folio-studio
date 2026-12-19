@@ -2,6 +2,7 @@ import type {
   AnimationStateMachine,
   StateMachineInputAction,
   StateMachineInputBinding,
+  StateMachineInputConfig,
 } from '../../core/document/types';
 import { NumericTextInput } from './NumericTextInput';
 import { updateMachineMeta } from './stateMachineEditorModel';
@@ -37,8 +38,14 @@ function getGamepadBinding(
 ) {
   const definition = STATE_MACHINE_INPUT_ACTIONS.find((entry) => entry.id === action);
   return definition?.isAxis
-    ? bindings.find((binding) => binding.device === 'gamepad-axis')
-    : bindings.find((binding) => binding.device === 'gamepad-button');
+    ? bindings.find(
+        (binding): binding is Extract<StateMachineInputBinding, { device: 'gamepad-axis' }> =>
+          binding.device === 'gamepad-axis',
+      )
+    : bindings.find(
+        (binding): binding is Extract<StateMachineInputBinding, { device: 'gamepad-button' }> =>
+          binding.device === 'gamepad-button',
+      );
 }
 
 export function StateMachineInputInspector({
@@ -49,7 +56,7 @@ export function StateMachineInputInspector({
   const inputEnabled = inputConfig?.enabled === true;
 
   const saveInputConfig = (
-    nextConfig: NonNullable<typeof machine.input>,
+    nextConfig: StateMachineInputConfig,
     description: string,
     coalesceKey = `sm-input:${machine.id}`,
   ) => {
@@ -58,7 +65,7 @@ export function StateMachineInputInspector({
 
   const updateAction = (
     action: StateMachineInputAction,
-    update: (config: NonNullable<typeof machine.input>) => NonNullable<typeof machine.input>,
+    update: (config: StateMachineInputConfig) => StateMachineInputConfig,
     description: string,
   ) => {
     const current = inputConfig ?? createDefaultStateMachineInputConfig();
@@ -92,7 +99,7 @@ export function StateMachineInputInspector({
       {inputEnabled && inputConfig && (
         <details class="sm-physics-advanced">
           <summary class="sm-field-label">Action Bindings &amp; Parameter Routing</summary>
-          <span class="sm-field-hint">Keyboard fields use KeyboardEvent.code values such as KeyA, Space, or ShiftLeft. Clear a field to remove that binding. Gamepad indices are optional; blank means any connected controller.</span>
+          <span class="sm-field-hint">Keyboard fields use KeyboardEvent.code values such as KeyA, Space, or ShiftLeft. Button actions accept comma-separated alternatives. Explicit input bindings take precedence over legacy Physics keys for the same action.</span>
           {STATE_MACHINE_INPUT_ACTIONS.map((action) => {
             const bindings = inputConfig.bindings[action.id] ?? [];
             const keyboardBindings = bindings.filter(
@@ -100,8 +107,8 @@ export function StateMachineInputInspector({
                 binding.device === 'keyboard',
             );
             const negativeCode = keyboardBindings.find((binding) => binding.value === -1)?.code ?? '';
-            const positiveCode = keyboardBindings.find((binding) => binding.value === 1)?.code ?? '';
-            const singleCode = keyboardBindings[0]?.code ?? '';
+            const positiveCode = keyboardBindings.find((binding) => (binding.value ?? 1) === 1)?.code ?? '';
+            const singleCode = keyboardBindings.map((binding) => binding.code).join(', ');
             const gamepadBinding = getGamepadBinding(bindings, action.id);
             const allowedParameters = machine.parameters.filter((parameter) =>
               action.isAxis
