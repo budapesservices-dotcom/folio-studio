@@ -1139,6 +1139,34 @@ describe('Character Physics Engine', () => {
     expect(isDesignNodeData({ ...node, physicsColliderTerrainMode: 'smooth' })).toBe(false);
   });
 
+  it('produces equivalent fixed-step motion across common frame-rate partitions', () => {
+    const rates = [10, 20, 30, 60, 120, 240];
+    const simulate = (framesPerSecond: number): CharacterPhysicsState => {
+      let state: CharacterPhysicsState = {
+        ...createCharacterPhysicsState({ x: 0, y: floor.y }),
+        grounded: true,
+        groundedColliderId: floor.id,
+      };
+      const deltaMs = 1_000 / framesPerSecond;
+      for (let frame = 0; frame < framesPerSecond; frame += 1) {
+        state = stepCharacterPhysics(state, { moveX: 1 }, [floor], config(), deltaMs).state;
+      }
+      return state;
+    };
+
+    const reference = simulate(120);
+    for (const rate of rates) {
+      const actual = simulate(rate);
+      expect(actual.tick, `fixed-step tick count at ${rate} FPS`).toBe(reference.tick);
+      expect(actual.position.x, `horizontal position at ${rate} FPS`).toBeCloseTo(reference.position.x, 5);
+      expect(actual.position.y, `vertical position at ${rate} FPS`).toBeCloseTo(reference.position.y, 5);
+      expect(actual.velocity.x, `horizontal velocity at ${rate} FPS`).toBeCloseTo(reference.velocity.x, 5);
+      expect(actual.velocity.y, `vertical velocity at ${rate} FPS`).toBeCloseTo(reference.velocity.y, 5);
+      expect(actual.accumulatorMs, `remainder at ${rate} FPS`).toBeCloseTo(reference.accumulatorMs, 5);
+      expect(actual.grounded).toBe(true);
+    }
+  });
+
   it('drops excessive frame time deterministically instead of running an unbounded catch-up loop', () => {
     const initial = createCharacterPhysicsState({ x: 0, y: 0 });
     const limited = config({ fixedStepMs: 10, maxSubSteps: 4 });

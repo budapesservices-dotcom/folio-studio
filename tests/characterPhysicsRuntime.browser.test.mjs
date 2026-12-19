@@ -965,20 +965,31 @@ describe('Character Physics runtime — browser integration', () => {
       })()`);
       expect(landed.grounded).toBe(true);
 
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));');
-      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));');
       const dropped = await browser.evaluate(`(() => {
-        for (var i = 0; i < 45; i++) window.__FOLIO_SM__.step(16);
-        var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
+        const runtime = window.__FOLIO_SM__;
+        // Dispatch the chord and step the first simulation frames in one task.
+        // Separate browser round-trips can legitimately deliver blur/visibility
+        // events between the two keys and turn this into an ordinary jump.
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        for (var frame = 0; frame < 6; frame++) runtime.step(16);
+        var earlyPhysics = runtime.getCharacterPhysicsSnapshots()[0];
+        var earlyTop = document.querySelector('[data-folio-id="drop-through-hero"]').getBoundingClientRect().top;
+        for (var settleFrame = 6; settleFrame < 45; settleFrame++) runtime.step(16);
+        var snapshot = runtime.getSnapshots()[0];
         var params = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));
         return {
           grounded: params.grounded,
           top: document.querySelector('[data-folio-id="drop-through-hero"]').getBoundingClientRect().top,
+          dropStarted: earlyPhysics.state.grounded === false,
+          dropStartedTop: earlyTop,
         };
       })()`);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "c", bubbles: true }));');
 
+      expect(dropped.dropStarted).toBe(true);
+      expect(dropped.dropStartedTop).toBeGreaterThan(landed.top);
       expect(dropped.grounded).toBe(true);
       expect(dropped.top).toBeGreaterThan(landed.top);
       expect(browser.consoleErrors ?? []).toEqual([]);
