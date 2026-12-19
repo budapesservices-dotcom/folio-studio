@@ -757,8 +757,9 @@ describe('Character Physics runtime — browser integration', () => {
       })()`);
       expect(movingPlatformBefore.hasPlatform).toBe(true);
       expect(movingPlatformResult.hasPlatform).toBe(true);
+      expect(movingPlatformBefore.platformLeft).not.toBeNull();
       expect(movingPlatformResult.platformLeft).not.toBeNull();
-      expect(movingPlatformResult.platformLeft).toBeGreaterThan(40);
+      expect(movingPlatformResult.platformLeft).toBeGreaterThan(movingPlatformBefore.platformLeft + 25);
       expect(movingPlatformResult.heroLeft).toBeGreaterThan(movingPlatformBefore.heroLeft + 25);
       expect(movingPlatformResult.heroTop).toBeCloseTo(movingPlatformBefore.heroTop, 1);
       expect(browser.consoleErrors ?? []).toEqual([]);
