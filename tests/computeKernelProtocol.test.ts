@@ -176,6 +176,85 @@ describe('FOLIO Compute Kernel Protocol v1', () => {
     });
   });
 
+  it('restores the last accepted spatial snapshot before querying after an aborted Worker sync', async () => {
+    const workers: MockComputeWorker[] = [];
+
+    class MockComputeWorker {
+      onmessage: ((event: MessageEvent<any>) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      onmessageerror: ((event: MessageEvent<any>) => void) | null = null;
+      readonly posted: ComputeWorkerRequest[] = [];
+
+      constructor(_url: string | URL, _options?: WorkerOptions) {
+        workers.push(this);
+      }
+
+      postMessage(value: unknown): void {
+        const request = value as ComputeWorkerRequest;
+        this.posted.push(request);
+        queueMicrotask(() => {
+          const response = handleComputeWorkerMessage(request);
+          this.onmessage?.({ data: response } as MessageEvent<any>);
+        });
+      }
+
+      terminate(): void {}
+    }
+
+    vi.stubGlobal('Worker', MockComputeWorker);
+    vi.stubGlobal('window', {});
+
+    const client = new ComputeWorkerClient();
+    const accepted = {
+      id: 'accepted-before-abort',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 0,
+    };
+    const aborted = {
+      id: 'aborted-update',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 1,
+    };
+
+    await client.syncSpatialIndexAsync([accepted]);
+
+    const controller = new AbortController();
+    const abortedSync = client.syncSpatialIndexAsync([aborted], undefined, {
+      signal: controller.signal,
+    });
+    const abortedAssertion = expect(abortedSync).rejects.toMatchObject({
+      code: 'CANCELLED',
+    });
+    controller.abort();
+
+    const query = client.querySpatialRectAsync({
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+    });
+    await abortedAssertion;
+    await expect(query).resolves.toEqual(['accepted-before-abort']);
+
+    expect(workers[0]?.posted.map((request) => request.type)).toEqual([
+      'spatial.sync',
+      'spatial.sync',
+      'spatial.sync',
+      'spatial.queryRect',
+    ]);
+    expect(workers[0]?.posted[2]).toMatchObject({
+      type: 'spatial.sync',
+      entries: [accepted],
+    });
+    expect(client.getStats().cancelledJobs).toBe(1);
+  });
+
   it('drops results whose source revision is no longer current', async () => {
     const client = new ComputeWorkerClient();
 

@@ -107,6 +107,7 @@ export class ComputeWorkerClient {
   private workerSpatialIndexNeedsResync = false;
   private pendingWorkerSpatialSyncs = 0;
   private spatialSyncWaiters = new Set<() => void>();
+  private spatialRepairPromise: Promise<void> | null = null;
 
   private ensureWorker(): Worker | null {
     if (this.worker) return this.worker;
@@ -177,8 +178,9 @@ export class ComputeWorkerClient {
     ) {
       return null;
     }
+    if (this.spatialRepairPromise) return this.spatialRepairPromise;
 
-    return (async () => {
+    const repairPromise = (async () => {
       while (this.pendingWorkerSpatialSyncs > 0) {
         await this.waitForPendingWorkerSpatialSyncs();
       }
@@ -203,6 +205,17 @@ export class ComputeWorkerClient {
         this.recoverWorker();
       }
     })();
+
+    this.spatialRepairPromise = repairPromise;
+    void repairPromise.then(
+      () => {
+        if (this.spatialRepairPromise === repairPromise) this.spatialRepairPromise = null;
+      },
+      () => {
+        if (this.spatialRepairPromise === repairPromise) this.spatialRepairPromise = null;
+      },
+    );
+    return repairPromise;
   }
 
   private cleanupJob(job: PendingJob): void {
