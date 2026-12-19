@@ -147,4 +147,9 @@ export interface ComputeKernelRuntimeStatus {
   readonly workerSupported: boolean;
   readonly workerActive: boolean;
   readonly workerCompletedJobs: number;
+  readonly workerFallbackJobs: number;
+  readonly workerFailedJobs: number;
+  readonly workerCancelledJobs: number;
+  readonly workerStaleResultsDropped: number;
+  readonly workerProtocolErrors: number;
 }

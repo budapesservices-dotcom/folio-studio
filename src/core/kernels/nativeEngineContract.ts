@@ -1,0 +1,406 @@
+/**
+ * FOLIO Native Engine Contract v1.
+ *
+ * This module defines negotiation and validation primitives only. It does not
+ * register or activate a Rust/WASM/WebGPU engine, and it never replaces .flop
+ * as the canonical project source of truth.
+ */
+export const NATIVE_ENGINE_CONTRACT_VERSION = 1 as const;
+export const NATIVE_ENGINE_IR_SCHEMA_VERSION = 1 as const;
+
+export type NativeEngineCapability =
+  | 'compute.spatial-index'
+  | 'compute.vector-geometry'
+  | 'compute.auto-layout'
+  | 'compute.accessibility-audit'
+  | 'motion.forward-kinematics'
+  | 'motion.inverse-kinematics'
+  | 'motion.path-skinning'
+  | 'motion.secondary-physics'
+  | 'physics.character-controller'
+  | 'render.webgpu-batch';
+
+export type NativeEngineTransport =
+  | 'direct'
+  | 'worker-message'
+  | 'wasm-linear-memory'
+  | 'webgpu-buffer';
+
+export type NativeEngineMessageOwnership =
+  | 'structured-clone'
+  | 'transferred-buffer'
+  | 'shared-memory'
+  | 'wasm-linear-memory';
+
+export interface NativeEngineMemoryLimits {
+  /** Maximum structured-clone or serialized request size in bytes. */
+  readonly maxRequestBytes: number;
+  /** Maximum structured-clone or serialized response size in bytes. */
+  readonly maxResponseBytes: number;
+  /** Maximum single buffer allocation or view length in bytes. */
+  readonly maxBufferBytes: number;
+  /** Maximum concurrent requests accepted by this engine instance. */
+  readonly maxInFlightRequests: number;
+}
+
+export interface NativeEngineDescriptor {
+  readonly id: string;
+  readonly version: string;
+  readonly supportedContractVersions: readonly number[];
+  readonly supportedIrSchemaVersions: readonly number[];
+  readonly capabilities: readonly NativeEngineCapability[];
+  readonly transports: readonly NativeEngineTransport[];
+  readonly ownershipModes: readonly NativeEngineMessageOwnership[];
+  readonly memory: NativeEngineMemoryLimits;
+}
+
+export interface NativeEngineRequirements {
+  readonly contractVersion: number;
+  readonly irSchemaVersion: number;
+  readonly requiredCapabilities: readonly NativeEngineCapability[];
+  readonly requiredTransport?: NativeEngineTransport;
+  readonly preferredTransports?: readonly NativeEngineTransport[];
+  readonly requiredOwnershipMode?: NativeEngineMessageOwnership;
+  readonly preferredOwnershipModes?: readonly NativeEngineMessageOwnership[];
+  readonly estimatedRequestBytes?: number;
+  readonly estimatedResponseBytes?: number;
+  readonly requiredBufferBytes?: number;
+  readonly concurrentRequests?: number;
+}
+
+export type NativeEngineNegotiationIssueCode =
+  | 'INVALID_DESCRIPTOR'
+  | 'INVALID_REQUIREMENT'
+  | 'CONTRACT_VERSION_UNSUPPORTED'
+  | 'IR_SCHEMA_UNSUPPORTED'
+  | 'CAPABILITY_UNAVAILABLE'
+  | 'TRANSPORT_UNAVAILABLE'
+  | 'OWNERSHIP_UNAVAILABLE'
+  | 'REQUEST_LIMIT_EXCEEDED'
+  | 'RESPONSE_LIMIT_EXCEEDED'
+  | 'BUFFER_LIMIT_EXCEEDED'
+  | 'CONCURRENCY_LIMIT_EXCEEDED';
+
+export interface NativeEngineNegotiationIssue {
+  readonly code: NativeEngineNegotiationIssueCode;
+  readonly detail: string;
+}
+
+export type NativeEngineNegotiationResult =
+  | {
+      readonly compatible: true;
+      readonly engineId: string;
+      readonly engineVersion: string;
+      readonly contractVersion: number;
+      readonly irSchemaVersion: number;
+      readonly selectedTransport: NativeEngineTransport;
+      readonly selectedOwnershipMode: NativeEngineMessageOwnership;
+      readonly grantedCapabilities: readonly NativeEngineCapability[];
+      readonly memory: NativeEngineMemoryLimits;
+    }
+  | {
+      readonly compatible: false;
+      readonly engineId: string;
+      readonly issues: readonly NativeEngineNegotiationIssue[];
+    };
+
+export type NativeEngineBufferElementType = 'u8' | 'i32' | 'u32' | 'f32' | 'f64';
+export type NativeEngineBufferOwnership = 'caller-owned' | 'engine-owned' | 'shared';
+export type NativeEngineBufferLifetime = 'request' | 'engine-session';
+
+export interface NativeEngineBufferDescriptor {
+  readonly byteOffset: number;
+  readonly byteLength: number;
+  /** Required alignment in bytes; must be a positive power of two. */
+  readonly alignmentBytes: number;
+  readonly elementType: NativeEngineBufferElementType;
+  readonly ownership: NativeEngineBufferOwnership;
+  readonly lifetime: NativeEngineBufferLifetime;
+}
+
+export type NativeEngineBufferIssue =
+  | 'INVALID_BACKING_LENGTH'
+  | 'INVALID_BYTE_OFFSET'
+  | 'INVALID_BYTE_LENGTH'
+  | 'INVALID_ALIGNMENT'
+  | 'ELEMENT_ALIGNMENT_MISMATCH'
+  | 'ELEMENT_LENGTH_MISMATCH'
+  | 'BUFFER_LIMIT_EXCEEDED'
+  | 'BUFFER_OUT_OF_BOUNDS';
+
+export interface NativeEngineBufferValidationResult {
+  readonly valid: boolean;
+  readonly issues: readonly NativeEngineBufferIssue[];
+}
+
+export interface NativeEngineIrCoordinateMetadata {
+  /** Stable coordinate-space identifier, e.g. document, component-local, or world. */
+  readonly spaceId: string;
+  readonly lengthUnit: 'css-px' | 'meter' | 'unitless';
+  readonly angleUnit: 'radian' | 'degree';
+  readonly timeUnit: 'millisecond' | 'second';
+}
+
+/**
+ * Derived runtime data envelope. Its payload is rebuilt from the canonical
+ * .flop v2 project and must never be persisted as a competing source of truth.
+ */
+export interface NativeEngineIrEnvelope<TPayload> {
+  readonly contractVersion: typeof NATIVE_ENGINE_CONTRACT_VERSION;
+  readonly irSchemaVersion: typeof NATIVE_ENGINE_IR_SCHEMA_VERSION;
+  readonly source: {
+    readonly format: 'flop-json-v2';
+    readonly projectRevision: number;
+  };
+  readonly coordinates: NativeEngineIrCoordinateMetadata;
+  readonly payload: TPayload;
+}
+
+function isNonNegativeSafeInteger(value: number | undefined): value is number {
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isPositiveSafeInteger(value: number): boolean {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+function hasUniqueNonEmptyString(values: readonly string[]): boolean {
+  return values.length > 0 && values.every((value) => value.trim().length > 0);
+}
+
+function isValidMemoryLimits(memory: NativeEngineMemoryLimits): boolean {
+  return isNonNegativeSafeInteger(memory.maxRequestBytes)
+    && isNonNegativeSafeInteger(memory.maxResponseBytes)
+    && isNonNegativeSafeInteger(memory.maxBufferBytes)
+    && isPositiveSafeInteger(memory.maxInFlightRequests);
+}
+
+const DEFAULT_OWNERSHIP_PREFERENCE: readonly NativeEngineMessageOwnership[] = [
+  'structured-clone',
+  'wasm-linear-memory',
+  'transferred-buffer',
+  'shared-memory',
+];
+
+/**
+ * Selects a compatible engine without loading or executing it.
+ * Preferred transports and ownership modes may fall back to another
+ * advertised option; required values never silently fall back.
+ */
+export function negotiateNativeEngine(
+  descriptor: NativeEngineDescriptor,
+  requirements: NativeEngineRequirements,
+): NativeEngineNegotiationResult {
+  const issues: NativeEngineNegotiationIssue[] = [];
+  const addIssue = (code: NativeEngineNegotiationIssueCode, detail: string): void => {
+    issues.push({ code, detail });
+  };
+
+  const descriptorIsValid =
+    descriptor.id.trim().length > 0
+    && descriptor.version.trim().length > 0
+    && descriptor.supportedContractVersions.length > 0
+    && descriptor.supportedIrSchemaVersions.length > 0
+    && hasUniqueNonEmptyString(descriptor.capabilities)
+    && hasUniqueNonEmptyString(descriptor.transports)
+    && hasUniqueNonEmptyString(descriptor.ownershipModes)
+    && isValidMemoryLimits(descriptor.memory);
+
+  if (!descriptorIsValid) {
+    addIssue('INVALID_DESCRIPTOR', 'Engine descriptor contains empty identity, capability, transport, ownership, or invalid memory-limit fields.');
+  }
+
+  const requirementNumbers = [
+    requirements.contractVersion,
+    requirements.irSchemaVersion,
+    requirements.estimatedRequestBytes,
+    requirements.estimatedResponseBytes,
+    requirements.requiredBufferBytes,
+    requirements.concurrentRequests,
+  ].filter((value): value is number => value !== undefined);
+
+  if (
+    !requirementNumbers.every((value) => isNonNegativeSafeInteger(value))
+    || !isPositiveSafeInteger(requirements.contractVersion)
+    || !isPositiveSafeInteger(requirements.irSchemaVersion)
+    || (requirements.concurrentRequests !== undefined && !isPositiveSafeInteger(requirements.concurrentRequests))
+  ) {
+    addIssue('INVALID_REQUIREMENT', 'Contract, IR schema, byte estimates, buffer size, or concurrency requirement is invalid.');
+  }
+
+  if (!descriptor.supportedContractVersions.includes(requirements.contractVersion)) {
+    addIssue(
+      'CONTRACT_VERSION_UNSUPPORTED',
+      'Engine "' + descriptor.id + '" does not support contract version ' + requirements.contractVersion + '.',
+    );
+  }
+
+  if (!descriptor.supportedIrSchemaVersions.includes(requirements.irSchemaVersion)) {
+    addIssue(
+      'IR_SCHEMA_UNSUPPORTED',
+      'Engine "' + descriptor.id + '" does not support IR schema version ' + requirements.irSchemaVersion + '.',
+    );
+  }
+
+  const missingCapabilities = requirements.requiredCapabilities.filter(
+    (capability) => !descriptor.capabilities.includes(capability),
+  );
+  if (missingCapabilities.length > 0) {
+    addIssue(
+      'CAPABILITY_UNAVAILABLE',
+      'Missing required capabilities: ' + missingCapabilities.join(', ') + '.',
+    );
+  }
+
+  const selectedTransport = requirements.requiredTransport
+    ? descriptor.transports.includes(requirements.requiredTransport)
+      ? requirements.requiredTransport
+      : undefined
+    : (requirements.preferredTransports ?? []).find(
+      (transport) => descriptor.transports.includes(transport),
+    ) ?? descriptor.transports[0];
+
+  if (!selectedTransport) {
+    addIssue(
+      'TRANSPORT_UNAVAILABLE',
+      requirements.requiredTransport
+        ? 'Required transport "' + requirements.requiredTransport + '" is unavailable.'
+        : 'Engine does not advertise a usable transport.',
+    );
+  }
+
+  const ownershipPreferences = requirements.requiredOwnershipMode
+    ? [requirements.requiredOwnershipMode]
+    : requirements.preferredOwnershipModes ?? DEFAULT_OWNERSHIP_PREFERENCE;
+  const selectedOwnershipMode = ownershipPreferences.find(
+    (mode) => descriptor.ownershipModes.includes(mode),
+  );
+
+  if (!selectedOwnershipMode) {
+    addIssue(
+      'OWNERSHIP_UNAVAILABLE',
+      requirements.requiredOwnershipMode
+        ? 'Required ownership mode "' + requirements.requiredOwnershipMode + '" is unavailable.'
+        : 'Engine does not advertise a compatible memory ownership mode.',
+    );
+  }
+
+  if (
+    requirements.estimatedRequestBytes !== undefined
+    && requirements.estimatedRequestBytes > descriptor.memory.maxRequestBytes
+  ) {
+    addIssue(
+      'REQUEST_LIMIT_EXCEEDED',
+      'Estimated request size ' + requirements.estimatedRequestBytes + ' exceeds ' + descriptor.memory.maxRequestBytes + ' bytes.',
+    );
+  }
+
+  if (
+    requirements.estimatedResponseBytes !== undefined
+    && requirements.estimatedResponseBytes > descriptor.memory.maxResponseBytes
+  ) {
+    addIssue(
+      'RESPONSE_LIMIT_EXCEEDED',
+      'Estimated response size ' + requirements.estimatedResponseBytes + ' exceeds ' + descriptor.memory.maxResponseBytes + ' bytes.',
+    );
+  }
+
+  if (
+    requirements.requiredBufferBytes !== undefined
+    && requirements.requiredBufferBytes > descriptor.memory.maxBufferBytes
+  ) {
+    addIssue(
+      'BUFFER_LIMIT_EXCEEDED',
+      'Required buffer size ' + requirements.requiredBufferBytes + ' exceeds ' + descriptor.memory.maxBufferBytes + ' bytes.',
+    );
+  }
+
+  const concurrentRequests = requirements.concurrentRequests ?? 1;
+  if (concurrentRequests > descriptor.memory.maxInFlightRequests) {
+    addIssue(
+      'CONCURRENCY_LIMIT_EXCEEDED',
+      'Requested concurrency ' + concurrentRequests + ' exceeds ' + descriptor.memory.maxInFlightRequests + '.',
+    );
+  }
+
+  if (issues.length > 0 || !selectedTransport || !selectedOwnershipMode) {
+    return { compatible: false, engineId: descriptor.id, issues };
+  }
+
+  return {
+    compatible: true,
+    engineId: descriptor.id,
+    engineVersion: descriptor.version,
+    contractVersion: requirements.contractVersion,
+    irSchemaVersion: requirements.irSchemaVersion,
+    selectedTransport,
+    selectedOwnershipMode,
+    grantedCapabilities: requirements.requiredCapabilities,
+    memory: descriptor.memory,
+  };
+}
+
+const ELEMENT_BYTE_LENGTH: Readonly<Record<NativeEngineBufferElementType, number>> = {
+  u8: 1,
+  i32: 4,
+  u32: 4,
+  f32: 4,
+  f64: 8,
+};
+
+/**
+ * Validates a buffer view before an engine reads or writes it. This is a pure
+ * range/alignment check; ownership and lifetime must also be enforced by the
+ * adapter that created and retains the backing memory.
+ */
+export function validateNativeEngineBufferDescriptor(
+  backingBufferByteLength: number,
+  descriptor: NativeEngineBufferDescriptor,
+  maxBufferBytes: number,
+): NativeEngineBufferValidationResult {
+  const issues: NativeEngineBufferIssue[] = [];
+  const elementByteLength = ELEMENT_BYTE_LENGTH[descriptor.elementType];
+
+  if (!isNonNegativeSafeInteger(backingBufferByteLength)) {
+    issues.push('INVALID_BACKING_LENGTH');
+  }
+  if (!isNonNegativeSafeInteger(descriptor.byteOffset)) {
+    issues.push('INVALID_BYTE_OFFSET');
+  }
+  if (!isNonNegativeSafeInteger(descriptor.byteLength)) {
+    issues.push('INVALID_BYTE_LENGTH');
+  }
+  if (
+    !isPositiveSafeInteger(descriptor.alignmentBytes)
+    || Math.log2(descriptor.alignmentBytes) % 1 !== 0
+  ) {
+    issues.push('INVALID_ALIGNMENT');
+  } else if (
+    descriptor.alignmentBytes < elementByteLength
+    || descriptor.byteOffset % descriptor.alignmentBytes !== 0
+  ) {
+    issues.push('ELEMENT_ALIGNMENT_MISMATCH');
+  }
+  if (
+    isNonNegativeSafeInteger(descriptor.byteLength)
+    && descriptor.byteLength % elementByteLength !== 0
+  ) {
+    issues.push('ELEMENT_LENGTH_MISMATCH');
+  }
+  if (!isNonNegativeSafeInteger(maxBufferBytes) || descriptor.byteLength > maxBufferBytes) {
+    issues.push('BUFFER_LIMIT_EXCEEDED');
+  }
+  if (
+    isNonNegativeSafeInteger(backingBufferByteLength)
+    && isNonNegativeSafeInteger(descriptor.byteOffset)
+    && isNonNegativeSafeInteger(descriptor.byteLength)
+    && (
+      !Number.isSafeInteger(descriptor.byteOffset + descriptor.byteLength)
+      || descriptor.byteOffset + descriptor.byteLength > backingBufferByteLength
+    )
+  ) {
+    issues.push('BUFFER_OUT_OF_BOUNDS');
+  }
+
+  return { valid: issues.length === 0, issues };
+}

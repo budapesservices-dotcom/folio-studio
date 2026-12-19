@@ -256,6 +256,18 @@ Rules:
 9. All optional engines can be disabled independently; basic editing and file opening must still work.
 10. External engine results pass validation and the existing mutation/command boundary before becoming canonical project state.
 
+### 7.1 Native Engine Contract v1 — implemented contract primitives
+
+The repository defines a versioned negotiation surface in src/core/kernels/nativeEngineContract.ts:
+
+- Engine descriptors advertise supported contract and derived-IR schema versions, named capabilities, transports, memory ownership modes, and explicit request/response/buffer/concurrency limits.
+- Capability negotiation selects a mutually supported transport and ownership mode, or returns typed incompatibility reasons. Required capabilities and required transport/ownership modes never silently fall back.
+- NativeEngineIrEnvelope identifies its source as .flop JSON v2, carries a project revision, and makes coordinate space, length, angle, and time units explicit. It is derived runtime data, not a second persisted project format.
+- Buffer descriptors record byte offset/length, alignment, element type, ownership, and lifetime. The validator checks safe integer ranges, power-of-two alignment, element alignment/length, allocation limits, and backing-buffer bounds before an adapter accesses memory.
+- Compute Worker v1 remains a structured-clone message protocol. It does not transfer or detach caller buffers. Future transferable/shared/WASM-linear-memory ownership modes must be negotiated explicitly rather than assumed.
+- Worker fallback, cancellation, stale-result rejection, and protocol-error counters are exposed through compute runtime status.
+
+These are implemented contract and validation primitives, not a claim that Rust, WebGPU, a complete universal IR, or every advertised capability is already active. The existing TypeScript kernels remain the correctness fallback. Native engine activation requires separate adapter implementation, parity tests, memory/latency benchmarks, and low-spec device acceptance.
 ## 8. Determinism, numerical correctness, and fallback
 
 - Keep a trusted TypeScript/reference path for newly ported kernels until parity and maintenance costs justify retirement.

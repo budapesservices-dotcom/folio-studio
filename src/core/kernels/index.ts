@@ -112,6 +112,11 @@ export function getComputeKernelRuntimeStatus(): ComputeKernelRuntimeStatus {
     workerSupported: workerStats.workerSupported,
     workerActive: workerStats.workerActive,
     workerCompletedJobs: workerStats.completedJobs,
+    workerFallbackJobs: workerStats.fallbackJobs,
+    workerFailedJobs: workerStats.failedJobs,
+    workerCancelledJobs: workerStats.cancelledJobs,
+    workerStaleResultsDropped: workerStats.staleResultsDropped,
+    workerProtocolErrors: workerStats.protocolErrors,
   };
 }
 
@@ -131,6 +136,31 @@ export {
   type WasmSweepResult,
 } from './wasmGeometryKernel';
 export { ComputeWorkerClient, getComputeWorkerClient, type ComputeWorkerStats } from './workerBridge';
+export {
+  NATIVE_ENGINE_CONTRACT_VERSION,
+  NATIVE_ENGINE_IR_SCHEMA_VERSION,
+  negotiateNativeEngine,
+  validateNativeEngineBufferDescriptor,
+} from './nativeEngineContract';
+export type {
+  NativeEngineBufferDescriptor,
+  NativeEngineBufferElementType,
+  NativeEngineBufferIssue,
+  NativeEngineBufferLifetime,
+  NativeEngineBufferOwnership,
+  NativeEngineBufferValidationResult,
+  NativeEngineCapability,
+  NativeEngineDescriptor,
+  NativeEngineIrCoordinateMetadata,
+  NativeEngineIrEnvelope,
+  NativeEngineMemoryLimits,
+  NativeEngineMessageOwnership,
+  NativeEngineNegotiationIssue,
+  NativeEngineNegotiationIssueCode,
+  NativeEngineNegotiationResult,
+  NativeEngineRequirements,
+  NativeEngineTransport,
+} from './nativeEngineContract';
 export {
   COMPUTE_KERNEL_MESSAGE_OWNERSHIP,
   COMPUTE_KERNEL_PROTOCOL_VERSION,

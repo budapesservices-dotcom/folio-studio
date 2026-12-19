@@ -319,6 +319,8 @@ Milestones must be implemented and verified incrementally. Do not begin a later 
 
 ## 13. Current implementation reality
 
+Native compute boundary update (2026-12-19): the repository now contains Compute Worker Protocol v1 and Native Engine Contract v1 negotiation and buffer-validation primitives in src/core/kernels. These provide version checks, capability/transport/ownership negotiation, typed derived-IR metadata sourced from .flop v2, explicit memory limits, and worker recovery diagnostics. They do not mean a Rust/WASM engine, WebGPU backend, or complete unified runtime IR is active; those remain benchmark- and parity-gated.
+
 The repository contains an evolving implementation on a TypeScript, Vite, Preact, DOM/SVG (+ optional Hybrid GPU) stack with a versioned UTF-8 JSON `.flop` v2 persistence model documented in [Architecture](ARCHITECTURE.md). That document, current source code, and [Acceptance Tests](ACCEPTANCE_TESTS.md) describe the actual implementation.
 
 As of the current repository revision (2026-11-24):
