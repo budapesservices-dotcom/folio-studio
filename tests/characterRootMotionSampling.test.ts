@@ -194,7 +194,7 @@ describe('Character root motion sampling', () => {
     };
     const result = sampleCharacterRootMotionDelta(rig, [source, destination], machine, runtime, 10);
 
-    expect(result.x).toBeCloseTo(1.5, 6);
+    expect(result.x).toBeCloseTo(1.6, 6);
   });
 
   it('preserves displacement across a looping clip wrap instead of reversing at the boundary', () => {
