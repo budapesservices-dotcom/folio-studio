@@ -251,24 +251,14 @@ export function useStateMachinePlayback({
           previousState: characterRuntimeRef.current,
           queuedParameters: queuedParams,
           queuedTriggers,
+          evaluationOptions: {
+            interactiveRigPoses: latestRigPosesRef.current,
+            ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
+          },
         });
         characterRuntimeRef.current = characterStep.nextState;
 
-        const evaluated = evaluateStateMachineOnDocument(
-          characterStep.document,
-          latestClipsRef.current,
-          machine,
-          current,
-          deltaMs,
-          characterStep.stepInputs,
-          {
-            interactiveRigPoses: latestRigPosesRef.current,
-            ...(characterStep.consumedRootMotionRigId
-              ? { consumedRootMotionRigId: characterStep.consumedRootMotionRigId }
-              : {}),
-            ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
-          },
-        );
+        const evaluated = characterStep.evaluation;
 
         secondaryMotionStateRef.current = evaluated.secondaryMotionState ?? null;
         runtimeStateRef.current = evaluated.nextState;
