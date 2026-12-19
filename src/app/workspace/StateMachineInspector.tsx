@@ -46,6 +46,7 @@ import {
   updateTransitionInMachine,
 } from './stateMachineEditorModel';
 import { StateMachineBlendInspector } from './StateMachineBlendInspector';
+import { StateMachineInputInspector } from './StateMachineInputInspector';
 import type { StateMachineSelection } from './StateMachineGraphCanvas';
 
 export interface StateMachineInspectorProps {
@@ -774,6 +775,8 @@ export function StateMachineInspector({
             ))}
           </select>
         </label>
+
+        <StateMachineInputInspector machine={machine} onUpdateMachine={onUpdateMachine} />
 
         <section class="sm-ik-constraints" data-testid="sm-character-physics-settings">
             <div class="sm-ik-constraints-heading">
