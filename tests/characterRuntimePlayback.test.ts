@@ -11,7 +11,7 @@ import type {
 import {
   createStateMachineRuntimeState,
 } from '../src/engines/animation';
-import { DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics';
+import { createCharacterPhysicsState, DEFAULT_CHARACTER_PHYSICS_CONFIG } from '../src/engines/physics';
 import { stepCharacterRuntimePlayback } from '../src/app/workspace/characterRuntimePlayback';
 
 const NOW = '2026-12-01T00:00:00.000Z';
@@ -136,12 +136,37 @@ describe('Character Runtime live playback bridge', () => {
       nodes: [],
     };
     const machine = makeMachine();
+    const floor = {
+      ...createRectNode(0),
+      id: 'jump-floor',
+      x: -200,
+      y: 62,
+      width: 600,
+      height: 40,
+      physicsCollider: true,
+    };
+    const groundedPhysicsState = {
+      ...createCharacterPhysicsState({ x: 40, y: 30 }),
+      grounded: true,
+      groundedColliderId: 'jump-floor',
+    };
     const runtime = createStateMachineRuntimeState(machine);
     const result = stepCharacterRuntimePlayback({
-      document,
+      document: { ...document, nodes: [floor] },
       clips: [],
       machine,
       runtimeState: runtime,
+      previousState: {
+        machineId: machine.id,
+        rigId: rig.id,
+        baseRootAnchor: { x: rig.rootAnchor.x, y: rig.rootAnchor.y },
+        physicsState: groundedPhysicsState,
+        previousInput: {
+          moveX: 0, moveY: 0, lookX: 0, lookY: 0,
+          jump: false, run: false, crouch: false, dash: false, attack: false, interact: false,
+        },
+        previousColliderPositionsById: {},
+      },
       deltaMs: 16,
       inputFrame: { keyboardCodes: new Set(['Space', 'KeyD']), gamepads: [] },
     });
@@ -193,7 +218,7 @@ describe('Character Runtime live playback bridge', () => {
 
     expect(first.stepInputs?.parameters).toMatchObject({ 'p-speed': 1 });
     expect(first.stepInputs?.triggers).toContain('p-jump');
-    expect(second.stepInputs?.triggers).not.toContain('p-jump');
+    expect(second.stepInputs?.triggers ?? []).not.toContain('p-jump');
   });
 
   it('does not activate device input or physics for a legacy machine with no opt-in fields', () => {
@@ -229,7 +254,7 @@ describe('Character Runtime live playback bridge', () => {
     const wall = {
       ...createRectNode(0),
       id: 'wall',
-      x: 52,
+      x: 60,
       y: 0,
       width: 40,
       height: 800,
@@ -254,6 +279,6 @@ describe('Character Runtime live playback bridge', () => {
     });
 
     expect(result.physicsResult?.rootMotion.blocked.x).toBeGreaterThan(0);
-    expect(result.document.rigs?.[0].rootAnchor.x).toBeLessThan(52);
+    expect(result.document.rigs?.[0].rootAnchor.x).toBeLessThan(60);
   });
 });
