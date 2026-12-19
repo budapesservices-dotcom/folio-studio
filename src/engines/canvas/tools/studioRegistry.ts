@@ -116,9 +116,212 @@ const TOOL_MODULES: readonly StudioToolModuleDefinition[] = [
   },
 ];
 
+export interface StudioToolMetadata {
+  readonly id: CanvasToolId;
+  readonly label: string;
+  readonly description: string;
+  readonly icon: string;
+  readonly shortcut?: string;
+}
+
+/**
+ * UI-facing metadata for lazy tool handlers. Keeping these small descriptors in the
+ * registry allows Tool Rack rendering and toolbar hints to stay synchronous without
+ * pulling behavior modules into the initial Canvas bundle.
+ */
+const LAZY_TOOL_METADATA: readonly StudioToolMetadata[] = [
+  {
+    id: 'lasso-selection',
+    label: 'Lasso Selection',
+    description: 'Draw a freehand loop to select every visible object touched or enclosed by the path.',
+    icon: 'lasso',
+  },
+  {
+    id: 'magic-wand',
+    label: 'Magic Wand',
+    description: 'Select visible objects with the same fill (or stroke) color. Shift adds to selection; Ctrl/Cmd subtracts.',
+    icon: 'magicWand',
+    shortcut: 'W',
+  },
+  {
+    id: 'frame',
+    label: 'Frame',
+    description: 'Draw a Frame container; a Frame drawn fully inside another Frame is nested automatically. Hold Shift for square, Alt for center.',
+    icon: 'frame',
+    shortcut: 'F',
+  },
+  {
+    id: 'section',
+    label: 'Section',
+    description: 'Draw a labeled canvas Section to organize flows and groups of frames.',
+    icon: 'section',
+    shortcut: 'Shift+S',
+  },
+  {
+    id: 'draw-rect',
+    label: 'Rectangle',
+    description: 'Click or drag to draw a Rectangle. Hold Shift for square, Alt from center.',
+    icon: 'rect',
+    shortcut: 'R',
+  },
+  {
+    id: 'draw-ellipse',
+    label: 'Ellipse',
+    description: 'Click or drag to draw an Ellipse. Hold Shift for a perfect circle.',
+    icon: 'ellipse',
+    shortcut: 'O',
+  },
+  {
+    id: 'draw-triangle',
+    label: 'Triangle',
+    description: 'Click or drag to draw a Triangle. Hold Shift for equilateral proportions.',
+    icon: 'triangle',
+    shortcut: 'Shift+T',
+  },
+  {
+    id: 'draw-line',
+    label: 'Line',
+    description: 'Drag to draw a crisp vector line. Hold Shift to snap to 15° angles.',
+    icon: 'line',
+    shortcut: 'L',
+  },
+  {
+    id: 'draw-arrow',
+    label: 'Arrow',
+    description: 'Drag to draw a directional vector arrow. Hold Shift to snap to 15° angles.',
+    icon: 'arrow',
+    shortcut: 'Shift+L',
+  },
+  {
+    id: 'draw-polygon',
+    label: 'Polygon',
+    description: 'Drag to draw a regular Polygon. Press Up/Down arrows while dragging to adjust sides.',
+    icon: 'polygon',
+    shortcut: 'G',
+  },
+  {
+    id: 'draw-star',
+    label: 'Star',
+    description: 'Drag to draw a multi-point Star. Press Up/Down arrows while dragging to adjust points.',
+    icon: 'star',
+    shortcut: 'Shift+G',
+  },
+  {
+    id: 'draw-text',
+    label: 'Text',
+    description: 'Click anywhere on the artboard to place text, or drag to define a text frame.',
+    icon: 'text',
+    shortcut: 'T',
+  },
+  {
+    id: 'anchor-point',
+    label: 'Anchor Point',
+    description: 'Illustrator Anchor Point tool: click anchor to toggle corner/smooth, drag to pull handles, click segment to add anchor.',
+    icon: 'anchorPoint',
+    shortcut: 'Shift+C',
+  },
+  {
+    id: 'curvature',
+    label: 'Curvature',
+    description: 'Illustrator Curvature tool: click for smooth curves, Alt+click for sharp corners, Enter commits, Esc discards.',
+    icon: 'curvature',
+    shortcut: 'U',
+  },
+  {
+    id: 'pencil',
+    label: 'Pencil',
+    description: 'Draw smooth freehand vector strokes. Automatically simplifies into editable Bezier paths.',
+    icon: 'pencil',
+    shortcut: 'N',
+  },
+  {
+    id: 'pen',
+    label: 'Pen',
+    description: 'Click for corners, drag for curves. Shift snaps 45°, Alt breaks cusp handle, Enter commits, Esc discards.',
+    icon: 'pen',
+    shortcut: 'P',
+  },
+  {
+    id: 'scissors',
+    label: 'Scissors',
+    description: 'Illustrator Scissors tool: click any vector path segment to open or split the path in two.',
+    icon: 'scissors',
+    shortcut: 'C',
+  },
+  {
+    id: 'smooth',
+    label: 'Smooth',
+    description: 'Illustrator Smooth tool: drag across a selected vector path to relax and smooth jagged curves.',
+    icon: 'smooth',
+    shortcut: 'Shift+N',
+  },
+  {
+    id: 'shape-builder',
+    label: 'Shape Builder',
+    description: 'Drag across overlapping selected shapes to merge regions; hold Alt to punch out regions.',
+    icon: 'shapeBuilder',
+    shortcut: 'Shift+M',
+  },
+  {
+    id: 'brush',
+    label: 'Vector Brush',
+    description: 'Paint smooth 100% vector brush strokes (Round, Calligraphy, Tapered, Marker) with stabilizer and zero-typing controls.',
+    icon: 'brush',
+    shortcut: 'B',
+  },
+  {
+    id: 'eraser',
+    label: 'Vector Eraser',
+    description: 'Erase vector artwork cleanly: Slice/Cut partial geometry or Object Erase whole layers with full atomic Undo.',
+    icon: 'eraser',
+    shortcut: 'E',
+  },
+  {
+    id: 'paint-bucket',
+    label: 'Paint Bucket',
+    description: 'Fill existing shapes/strokes, clear with Transparent, or click empty enclosed areas to generate live vector fills.',
+    icon: 'paintBucket',
+    shortcut: 'J',
+  },
+  {
+    id: 'eyedropper',
+    label: 'Eyedropper',
+    description: 'Hover for live color loupe. Click to apply Fill; Shift+Click to apply Stroke.',
+    icon: 'eyedropper',
+    shortcut: 'I',
+  },
+  {
+    id: 'measure',
+    label: 'Measure',
+    description: 'Drag to measure ΔX, ΔY, distance & angle with magnetic edge snapping (Shift snaps 45°).',
+    icon: 'measure',
+    shortcut: 'M',
+  },
+  {
+    id: 'rotate',
+    label: 'Rotate',
+    description: 'Drag to orbit around pivot (Shift snaps 15°). Drag pivot crosshair anywhere; double-click to recenter.',
+    icon: 'rotate',
+    shortcut: 'Shift+R',
+  },
+];
+
+const toolMetadataById = new Map<CanvasToolId, StudioToolMetadata>();
+for (const metadata of LAZY_TOOL_METADATA) {
+  if (toolMetadataById.has(metadata.id)) {
+    throw new Error('Duplicate Canvas tool metadata: ' + metadata.id);
+  }
+  toolMetadataById.set(metadata.id, metadata);
+}
+
 const moduleByToolId = new Map<CanvasToolId, StudioToolModuleDefinition>();
 for (const definition of TOOL_MODULES) {
-  for (const toolId of definition.toolIds) moduleByToolId.set(toolId, definition);
+  for (const toolId of definition.toolIds) {
+    moduleByToolId.set(toolId, definition);
+    if (!toolMetadataById.has(toolId)) {
+      throw new Error('Missing static metadata for lazy Canvas tool: ' + toolId);
+    }
+  }
 }
 
 const pendingModuleLoads = new Map<string, Promise<void>>();
@@ -129,6 +332,16 @@ export function getLoadedStudioTool(id: CanvasToolId): CanvasToolHandler | null 
 
 export function isStudioToolLoaded(id: CanvasToolId): boolean {
   return loadedStudioTools.has(id);
+}
+
+export function getStudioToolMetadata(id: CanvasToolId): StudioToolMetadata {
+  const metadata = toolMetadataById.get(id);
+  if (metadata) return metadata;
+
+  const loadedTool = getLoadedStudioTool(id);
+  if (loadedTool) return loadedTool;
+
+  throw new Error('Canvas tool has no metadata: ' + id);
 }
 
 export function getStudioTool(id: CanvasToolId): CanvasToolHandler {

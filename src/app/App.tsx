@@ -3,7 +3,7 @@ import type { JSX } from 'preact';
 import { getActiveApplication, getProjectApplications } from '../core/document/applications';
 import { getComponentOverrideTargets } from '../core/document/components';
 import { getActiveDocument, getActivePage } from '../core/document/project';
-import { getStudioTool } from '../engines/canvas/tools/studioRegistry';
+import { getStudioToolMetadata } from '../engines/canvas/tools/studioRegistry';
 import type { StudioClipboardPayload } from './nodeClipboard';
 import { getActiveEditorContext, type EditorTarget } from './editorContext';
 import { getWindowZIndex } from './windowManager';
@@ -794,7 +794,7 @@ export function App() {
         workspaceMode={workspaceToolMode}
         activeCanvasToolId={toolShell.activeCanvasToolId}
         toolGroups={toolShell.activeToolGroups}
-        resolveTool={getStudioTool}
+        resolveTool={getStudioToolMetadata}
         toolRackOpen={toolShell.toolRackOpen}
         canUndo={focusedEditor.state.past.length > 0}
         canRedo={focusedEditor.state.future.length > 0}

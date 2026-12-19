@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  getStudioTool,
+  getStudioToolMetadata,
   getStudioToolGroupsForWorkspace,
   isToolAvailableInWorkspace,
 } from '../../engines/canvas/tools/studioRegistry';
@@ -139,7 +139,7 @@ export function useWorkspaceToolState({
       const resolvedToolId = isToolAvailableInWorkspace(toolId, target, resolvedMode)
         ? toolId
         : fallbackTool;
-      const tool = getStudioTool(resolvedToolId);
+      const tool = getStudioToolMetadata(resolvedToolId);
       setWorkspaceToolId(target, resolvedToolId, resolvedMode);
       setToolRackOpen(null);
       updateToolbarHint(

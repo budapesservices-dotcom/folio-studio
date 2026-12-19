@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { STUDIO_KEYBOARD_SHORTCUTS } from '../src/app/keyboardShortcuts';
 import {
   getLoadedStudioTool,
+  getStudioToolGroupsForWorkspace,
+  getStudioToolMetadata,
   isStudioToolLoaded,
   loadStudioTool,
 } from '../src/engines/canvas/tools/studioRegistry';
@@ -17,6 +19,29 @@ describe('on-demand Studio Canvas tool modules', () => {
     expect(isStudioToolLoaded('lasso-selection')).toBe(false);
     expect(isStudioToolLoaded('draw-rect')).toBe(false);
     expect(getLoadedStudioTool('pen')).toBeNull();
+  });
+
+  it('resolves all Tool Rack metadata without loading behavior modules', () => {
+    const groups = [
+      ...getStudioToolGroupsForWorkspace('main', 'design'),
+      ...getStudioToolGroupsForWorkspace('component', 'design'),
+      ...getStudioToolGroupsForWorkspace('main', 'animation'),
+    ];
+
+    for (const group of groups) {
+      for (const toolId of group.tools) {
+        const metadata = getStudioToolMetadata(toolId);
+        expect(metadata.id).toBe(toolId);
+        expect(metadata.label.length).toBeGreaterThan(0);
+        expect(metadata.description.length).toBeGreaterThan(0);
+        expect(metadata.icon.length).toBeGreaterThan(0);
+      }
+    }
+
+    expect(getStudioToolMetadata('frame').label).toBe('Frame');
+    expect(getStudioToolMetadata('pen').shortcut).toBe('P');
+    expect(isStudioToolLoaded('frame')).toBe(false);
+    expect(isStudioToolLoaded('pen')).toBe(false);
   });
 
   it('deduplicates parallel loads for tools in the same vector module', async () => {
@@ -37,6 +62,9 @@ describe('on-demand Studio Canvas tool modules', () => {
     expect(rect.id).toBe('draw-rect');
     expect(text.id).toBe('draw-text');
     expect(eyedropper.id).toBe('eyedropper');
+    expect(getStudioToolMetadata('draw-rect').label).toBe(rect.label);
+    expect(getStudioToolMetadata('draw-text').label).toBe(text.label);
+    expect(getStudioToolMetadata('eyedropper').label).toBe(eyedropper.label);
     expect(isStudioToolLoaded('draw-star')).toBe(true);
     expect(isStudioToolLoaded('rotate')).toBe(true);
   });
