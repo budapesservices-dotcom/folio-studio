@@ -682,6 +682,112 @@ describe('Character Physics runtime — browser integration', () => {
     }
   }, 30_000);
 
+
+  it('carries a grounded character on the first BFCache resume frame without catch-up simulation', async () => {
+    let browser;
+    try {
+      browser = await launchChromiumSession(fixtureUrl, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-character-physics-bfcache-resume-',
+        matchUrlPrefix: fixtureUrl,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2',
+        'Character Controllers mounted for BFCache lifecycle verification',
+      );
+
+      await browser.evaluate(`(() => {
+        const runtime = window.__FOLIO_SM__;
+        for (let frame = 0; frame < 110; frame += 1) runtime.step(16);
+        window.__folioPendingResumeFrame = null;
+        window.requestAnimationFrame = (callback) => {
+          window.__folioPendingResumeFrame = callback;
+          return 1;
+        };
+      })()`);
+      await waitFor(
+        browser,
+        'typeof window.__folioPendingResumeFrame === "function"',
+        'RAF driver paused with one resumable frame captured',
+      );
+
+      const before = await browser.evaluate(`(() => {
+        const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots()[1];
+        const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
+        const platform = document.querySelector('[data-folio-id="physics-platform"]');
+        return {
+          physics,
+          heroLeft: hero.getBoundingClientRect().left,
+          heroTop: hero.getBoundingClientRect().top,
+          platformLeft: platform.getBoundingClientRect().left,
+        };
+      })()`);
+      expect(before.physics.state.grounded).toBe(true);
+      expect(before.physics.state.groundedColliderId).toBe('node:physics-platform');
+
+      await browser.evaluate(`(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        window.dispatchEvent(new Event('pagehide'));
+        const platform = document.querySelector('[data-folio-id="physics-platform"]');
+        platform.style.transition = 'translate 180ms linear';
+        platform.style.translate = '72px 0px';
+      })()`);
+      await browser.evaluate('new Promise((resolve) => setTimeout(resolve, 260))');
+
+      const suspended = await browser.evaluate(`(() => {
+        const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots()[1];
+        const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
+        const platform = document.querySelector('[data-folio-id="physics-platform"]');
+        return {
+          physics,
+          heroLeft: hero.getBoundingClientRect().left,
+          platformLeft: platform.getBoundingClientRect().left,
+        };
+      })()`);
+      expect(suspended.platformLeft).toBeGreaterThan(before.platformLeft + 40);
+      expect(suspended.heroLeft).toBeCloseTo(before.heroLeft, 1);
+      expect(suspended.physics.state.tick).toBe(before.physics.state.tick);
+
+      const resumed = await browser.evaluate(`(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        window.dispatchEvent(new Event('pageshow'));
+        const resumeFrame = window.__folioPendingResumeFrame;
+        if (typeof resumeFrame !== 'function') throw new Error('The suspended RAF callback was not captured');
+        window.__folioPendingResumeFrame = null;
+        // A deliberately stale timestamp makes a missing lifecycle reset visible
+        // as an unwanted multi-step catch-up on the first resumed frame.
+        resumeFrame(performance.now() + 10000);
+        const physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots()[1];
+        const hero = document.querySelector('[data-folio-id="physics-hero-two"]');
+        const platform = document.querySelector('[data-folio-id="physics-platform"]');
+        return {
+          physics,
+          heroLeft: hero.getBoundingClientRect().left,
+          heroTop: hero.getBoundingClientRect().top,
+          platformLeft: platform.getBoundingClientRect().left,
+        };
+      })()`);
+
+      expect(resumed.physics.state.grounded).toBe(true);
+      expect(resumed.physics.state.tick).toBe(suspended.physics.state.tick);
+      expect(resumed.physics.state.position.x).toBeGreaterThan(before.physics.state.position.x + 40);
+      expect(resumed.heroLeft).toBeGreaterThan(before.heroLeft + 40);
+      expect(resumed.heroLeft - before.heroLeft).toBeCloseTo(
+        resumed.platformLeft - before.platformLeft,
+        1,
+      );
+      expect(resumed.heroTop).toBeCloseTo(before.heroTop, 1);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+    }
+  }, 30_000);
+
   it('clears held controller input when the browser window loses focus', async () => {
     let browser;
     try {
@@ -709,12 +815,23 @@ describe('Character Physics runtime — browser integration', () => {
         for (let frame = 0; frame < 45; frame += 1) runtime.step(16);
         const releasedVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
         const moveSpeed = runtime.getSnapshots()[0].parameters.find((parameter) => parameter.name === 'moveSpeed')?.value;
-        return { movingVelocity, releasedVelocity, moveSpeed };
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
+        for (let frame = 0; frame < 18; frame += 1) runtime.step(16);
+        const pagehideMovingVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+        window.dispatchEvent(new Event('pagehide'));
+        for (let frame = 0; frame < 45; frame += 1) runtime.step(16);
+        const pagehideReleasedVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+        const pagehideMoveSpeed = runtime.getSnapshots()[0].parameters.find((parameter) => parameter.name === 'moveSpeed')?.value;
+        return { movingVelocity, releasedVelocity, moveSpeed, pagehideMovingVelocity, pagehideReleasedVelocity, pagehideMoveSpeed };
       })()`);
 
       expect(blurResult.movingVelocity).toBeGreaterThan(0);
       expect(Math.abs(blurResult.releasedVelocity)).toBeLessThan(0.01);
       expect(blurResult.moveSpeed).toBe(0);
+      expect(blurResult.pagehideMovingVelocity).toBeGreaterThan(0);
+      expect(Math.abs(blurResult.pagehideReleasedVelocity)).toBeLessThan(0.01);
+      expect(blurResult.pagehideMoveSpeed).toBe(0);
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {

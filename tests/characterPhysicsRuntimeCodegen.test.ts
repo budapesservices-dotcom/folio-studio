@@ -98,10 +98,14 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('document.addEventListener("keydown", onKeyDown, true)');
     expect(script).toContain('document.addEventListener("visibilitychange", onVisibilityChange)');
     expect(script).toContain('window.addEventListener("blur", onWindowBlur)');
+    expect(script).toContain('window.addEventListener("pagehide", onWindowBlur)');
+    expect(script).toContain('window.removeEventListener("pagehide", onWindowBlur)');
     expect(script).toContain('releaseCharacterPhysicsInputs(instances)');
     expect(script).toContain('function resetAnimationClock() { lastTs = null; }');
     expect(script).toContain('document.addEventListener("visibilitychange", resetAnimationClock)');
     expect(script).toContain('window.addEventListener("blur", resetAnimationClock)');
+    expect(script).toContain('window.addEventListener("pagehide", resetAnimationClock)');
+    expect(script).toContain('window.addEventListener("pageshow", resetAnimationClock)');
     expect(script).toContain('runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y');
     expect(script).toContain('writeCharacterPhysicsParameter(instance, "isDashing", result.animation.isDashing)');
     expect(script).toContain('writeCharacterPhysicsParameter(instance, "isWallSliding", result.animation.isWallSliding)');
@@ -547,6 +551,10 @@ describe('Character Physics runtime code generation', () => {
     expect(hook?.content).toContain("document.removeEventListener('visibilitychange', resetAnimationClock)");
     expect(hook?.content).toContain("window.addEventListener('blur', resetAnimationClock)");
     expect(hook?.content).toContain("window.removeEventListener('blur', resetAnimationClock)");
+    expect(hook?.content).toContain("window.addEventListener('pagehide', resetAnimationClock)");
+    expect(hook?.content).toContain("window.removeEventListener('pagehide', resetAnimationClock)");
+    expect(hook?.content).toContain("window.addEventListener('pageshow', resetAnimationClock)");
+    expect(hook?.content).toContain("window.removeEventListener('pageshow', resetAnimationClock)");
     expect(files.some((file) => file.content.includes('data-folio-physics-solid="true"'))).toBe(true);
   });
 });

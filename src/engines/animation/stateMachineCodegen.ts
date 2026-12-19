@@ -1184,12 +1184,14 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  document.addEventListener("keyup", onKeyUp, true);'));
   lines.push(q('  document.addEventListener("visibilitychange", onVisibilityChange);'));
   lines.push(q('  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("blur", onWindowBlur);'));
+  lines.push(q('  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("pagehide", onWindowBlur);'));
   lines.push(q('  return function () {'));
   lines.push(q('    releaseCharacterPhysicsInputs(instances);'));
   lines.push(q('    document.removeEventListener("keydown", onKeyDown, true);'));
   lines.push(q('    document.removeEventListener("keyup", onKeyUp, true);'));
   lines.push(q('    document.removeEventListener("visibilitychange", onVisibilityChange);'));
   lines.push(q('    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("blur", onWindowBlur);'));
+  lines.push(q('    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("pagehide", onWindowBlur);'));
   lines.push(q('    for (var i = 0; i < instances.length; i++) {'));
   lines.push(q('      var runtime = instances[i] && instances[i].characterPhysics;'));
   lines.push(q('      if (runtime) runtime.input = { held: Object.create(null), pressed: Object.create(null), released: Object.create(null) };'));
@@ -3469,6 +3471,8 @@ export function buildLivePreviewStateMachineScript(
     '    function resetAnimationClock() { lastTs = null; }',
     '    if (typeof document !== "undefined" && typeof document.addEventListener === "function") document.addEventListener("visibilitychange", resetAnimationClock);',
     '    if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("blur", resetAnimationClock);',
+    '    if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("pagehide", resetAnimationClock);',
+    '    if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("pageshow", resetAnimationClock);',
     '    function frame(ts) {',
     '      var dt = lastTs === null ? 0 : (ts - lastTs);',
     '      lastTs = ts;',
@@ -3575,6 +3579,8 @@ export function buildReactStateMachineHookSource(): string {
     '    const resetAnimationClock = (): void => { lastTs = null; };',
     "    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', resetAnimationClock);",
     "    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('blur', resetAnimationClock);",
+    "    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pagehide', resetAnimationClock);",
+    "    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pageshow', resetAnimationClock);",
     '    const tickAll = (dtMs: number): boolean => stepAndApplyMachineLayers(instances, dtMs, false);',
     '    const onScrollProgress = (event: Event): void => {',
     '      const detail = (event as CustomEvent<{ clipId?: string; timeMs?: number }>).detail;',
@@ -3657,6 +3663,8 @@ export function buildReactStateMachineHookSource(): string {
     "        document.removeEventListener('folio-scroll-progress', onScrollProgress);",
     '      }',
     "      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('blur', resetAnimationClock);",
+    "      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('pagehide', resetAnimationClock);",
+    "      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('pageshow', resetAnimationClock);",
     '      for (const key of Object.keys(scrollDrivenClipTimes)) delete scrollDrivenClipTimes[key];',
     "      if (typeof window !== 'undefined' && window.__FOLIO_SM__ === api) {",
     '        delete window.__FOLIO_SM__;',
