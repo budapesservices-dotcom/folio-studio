@@ -13,6 +13,7 @@ import {
 import { createEmptyDocument, createInitialProject, createRectNode } from '../src/core/document/factory';
 import { getActivePage } from '../src/core/document/project';
 import { validateProject, validateProjectIncremental } from '../src/core/document/validation';
+import { isAnimationStateMachine } from '../src/core/document/validation/stateMachine';
 import {
   clearProjectRecoveryReport,
   getStateMachineRecoveryReport,
@@ -131,6 +132,67 @@ function makeSimpleMachine(
     ...overrides,
   };
 }
+
+
+describe('State Machine input schema compatibility', () => {
+  const baseMachine = makeSimpleMachine('machine-input-schema', 'page-input-schema', null, null);
+  const input = {
+    enabled: true,
+    bindings: {
+      moveX: [
+        { device: 'keyboard' as const, code: 'KeyA', value: -1 as const },
+        { device: 'keyboard' as const, code: 'KeyD', value: 1 as const },
+        { device: 'gamepad-axis' as const, axis: 0, deadzone: 0.18, direction: 1 as const },
+      ],
+      jump: [
+        { device: 'keyboard' as const, code: 'Space' },
+        { device: 'gamepad-button' as const, button: 0, gamepadIndex: 0 },
+      ],
+      run: [{ device: 'gamepad-button' as const, button: 4 }],
+    },
+    parameterMap: {
+      moveX: 'p-speed',
+      jump: 'p-jump',
+      run: 'p-moving',
+    },
+  };
+
+  it('keeps legacy machines valid and device input disabled when the optional field is absent', () => {
+    expect('input' in baseMachine).toBe(false);
+    expect(isAnimationStateMachine(baseMachine)).toBe(true);
+  });
+
+  it('accepts valid keyboard/gamepad bindings and preserves them through JSON round-trip', () => {
+    const machine = { ...baseMachine, input };
+    expect(isAnimationStateMachine(machine)).toBe(true);
+
+    const restored: unknown = JSON.parse(JSON.stringify(machine));
+    expect(isAnimationStateMachine(restored)).toBe(true);
+    if (isAnimationStateMachine(restored)) expect(restored.input).toEqual(input);
+  });
+
+  it('accepts a persisted but disabled input map without enabling device polling', () => {
+    const machine = { ...baseMachine, input: { ...input, enabled: false } };
+    expect(isAnimationStateMachine(machine)).toBe(true);
+    expect(machine.input.enabled).toBe(false);
+  });
+
+  it('rejects invalid devices, axes, buttons, deadzones, action names, and parameter types', () => {
+    const invalidCases: unknown[] = [
+      { ...input, bindings: { moveX: [{ device: 'mouse', button: 0 }] } },
+      { ...input, bindings: { moveX: [{ device: 'gamepad-axis', axis: 32 }] } },
+      { ...input, bindings: { jump: [{ device: 'gamepad-button', button: 64 }] } },
+      { ...input, bindings: { moveX: [{ device: 'gamepad-axis', axis: 0, deadzone: 1 }] } },
+      { ...input, bindings: { moveZ: [{ device: 'keyboard', code: 'KeyW' }] } },
+      { ...input, parameterMap: { moveX: 'p-moving' } },
+      { ...input, enabled: true, extra: 'not-allowed' },
+    ];
+
+    for (const invalidInput of invalidCases) {
+      expect(isAnimationStateMachine({ ...baseMachine, input: invalidInput })).toBe(false);
+    }
+  });
+});
 
 function createTwoBoneChainDoc(): {
   doc: FolioDocument;
