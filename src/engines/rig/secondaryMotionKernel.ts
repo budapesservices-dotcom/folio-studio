@@ -17,6 +17,8 @@ export interface RigSecondaryMotionBone {
   readonly restRotDeg: number;
   readonly restLength?: number;
   readonly restScaleX?: number;
+  readonly sliderAxisX?: number;
+  readonly sliderAxisY?: number;
   readonly jointCode: number;
   readonly capabilityFlags: number;
   readonly secondaryMotion?: {
@@ -156,11 +158,14 @@ export function createRigSecondaryMotionKernel() {
             finite(bones[parentIndex].restScaleX, 1) * clamp(finite(bone.attachRatio, 1), 0, 1)
           : finite(rig.rootAnchorY, 0);
         const pose = rigPoses[bone.id];
-        const jointCanTranslate = bone.jointCode === JOINT_FREE || bone.jointCode === 2;
-        const localTranslateX = jointCanTranslate ? finite(pose && pose.translateX, 0) : 0;
-        const localTranslateY = jointCanTranslate
+        const isFreeJoint = bone.jointCode === JOINT_FREE;
+        const isSliderJoint = bone.jointCode === 2;
+        const localTranslateX = isFreeJoint
+          ? finite(pose && pose.translateX, 0)
+          : (isSliderJoint ? finite(pose && pose.slide, 0) * finite(bone.sliderAxisX, 1) : 0);
+        const localTranslateY = isFreeJoint
           ? finite(pose && pose.translateY, 0)
-          : (bone.jointCode === 2 ? finite(pose && pose.slide, 0) : 0);
+          : (isSliderJoint ? finite(pose && pose.slide, 0) * finite(bone.sliderAxisY, 0) : 0);
         const localX = finite(bone.restX, 0) + localTranslateX;
         const localY = finite(bone.restY, 0) + localTranslateY;
         const headX = parentFrameX + parentCos * localX - parentSin * localY;
