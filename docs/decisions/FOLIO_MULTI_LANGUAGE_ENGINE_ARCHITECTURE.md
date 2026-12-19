@@ -396,6 +396,19 @@ A candidate engine is accepted only when all relevant gates pass:
 For an initial performance pilot, use a predeclared target improvement (for example, at least 15% p95 end-to-end gain on the workload being optimized) or a comparably meaningful memory/startup improvement. Adjust the threshold only before measuring, not after seeing results.
 
 
+### 11.4 Production dependency and bundle leakage guard
+
+This is a required Phase 2 release safeguard, not a claim that the guard is already implemented.
+
+CI/release verification must:
+- Assert that Preact is the only direct production npm dependency.
+- Inspect the production dependency graph and emitted bundle to ensure Z3/SMT, Lean, K Framework, Prolog/CLP, BQN/APL, Futhark, Mercury, Julia, and comparable Tier 2/3 runtimes are absent.
+- Prevent Tier 2/3 imports from production source and prevent their executables, WASM artifacts, proof runtimes, research fixtures, or hosted-solver clients from being included in release output.
+- Maintain an explicit allowlist for any subsequently approved first-party Tier 1 Rust/WASM or WGSL artifacts, including lazy-load and size-budget checks.
+- Publish a small release audit summary covering direct production dependencies, emitted assets, optional compute artifacts, and bundle-size changes.
+
+A failed or inconclusive leakage check blocks release. Tier 2/3 tooling may remain installed in developer/CI environments, but it must not be part of the user-facing artifact.
+
 ## 12. Official roadmap: strict three-tier separation
 
 ### Phase 0 — Restore a trustworthy baseline
