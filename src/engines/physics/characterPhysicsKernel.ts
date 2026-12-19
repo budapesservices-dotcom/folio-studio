@@ -538,15 +538,15 @@ export function createCharacterPhysicsKernel() {
       const collidersForStep = dropThroughRemainingMs > EPSILON && dropThroughColliderId
         ? frameColliders.filter((collider) => collider.id !== dropThroughColliderId)
         : frameColliders;
+      const stepGroundedSupport = grounded && groundedColliderId
+        ? collidersForStep.find((collider) => collider.id === groundedColliderId)
+        : undefined;
       wallContactDirection = findWallContactDirection(position, config.body, collidersForStep, 2);
       if (Math.abs(moveX) > EPSILON && wallJumpControlRemainingMs <= EPSILON) facing = moveX < 0 ? -1 : 1;
       if (grounded) coyoteRemaining = config.coyoteTimeMs;
       let wallJumpedThisStep = false;
       const canWallJump = !grounded && coyoteRemaining <= EPSILON &&
         config.wallJumpEnabled && wallContactDirection !== 0;
-      const jumpSupport = grounded && groundedColliderId
-        ? collidersForStep.find((collider) => collider.id === groundedColliderId)
-        : undefined;
       if (jumpBufferRemaining > 0 && (grounded || coyoteRemaining > 0 || canWallJump)) {
         triggers.push('jump');
         if (canWallJump) {
@@ -723,6 +723,13 @@ export function createCharacterPhysicsKernel() {
           velocity = { ...velocity, y: 0 };
           addContact(contacts, support.id, 'ground', support.normal);
         }
+      }
+
+      if (wasGrounded && !grounded && !jumpedThisStep && !dashingThisStep) {
+        velocity = {
+          x: velocity.x + finite(stepGroundedSupport && stepGroundedSupport.velocityX, 0),
+          y: velocity.y + finite(stepGroundedSupport && stepGroundedSupport.velocityY, 0),
+        };
       }
 
       wallContactDirection = findWallContactDirection(position, config.body, collidersForStep, 2);
