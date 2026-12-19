@@ -2,6 +2,7 @@ import type {
   AnimationClip,
   AnimationStateMachine,
   FolioDocument,
+  DocumentRigPoseInput,
   StateMachineCharacterPhysicsConfig,
 } from '../../core/document/types';
 import {
@@ -24,6 +25,11 @@ import {
   type CharacterPhysicsStepResult,
   type CharacterPhysicsWorldPosition,
 } from '../physics';
+import {
+  evaluateStateMachineOnDocument,
+  type EvaluateStateMachineDocumentOptions,
+  type StateMachineDocumentEvaluationResult,
+} from './stateMachineEvaluator';
 import type { StateMachineRuntimeState } from './stateMachine';
 
 export interface CharacterRuntimeInputFrame {
@@ -54,10 +60,15 @@ export interface CharacterRuntimePlaybackStepOptions {
   readonly instancePath?: string;
   readonly queuedParameters?: Readonly<Record<string, boolean | number>>;
   readonly queuedTriggers?: readonly string[];
+  /** Pure pose/secondary-motion inputs consumed by the single State Machine evaluation below. */
+  readonly evaluationOptions?: Omit<EvaluateStateMachineDocumentOptions, 'consumedRootMotionRigId'>;
 }
 
 export interface CharacterRuntimePlaybackStepResult {
+  /** Physics-updated document passed into the authoritative State Machine evaluation. */
   readonly document: FolioDocument;
+  /** Exactly one State Machine + rig evaluation for this character frame. */
+  readonly evaluation: StateMachineDocumentEvaluationResult;
   readonly nextState: CharacterRuntimePlaybackState | null;
   readonly stepInputs?: {
     readonly parameters?: Readonly<Record<string, boolean | number>>;
@@ -246,12 +257,23 @@ export function stepCharacterRuntimePlayback(
   const inputEnabled = machine.input?.enabled === true;
   const runtimeEnabled = Boolean(physicsSettings || inputEnabled);
   if (!runtimeEnabled) {
+    const stepInputs = Object.keys(queuedParameters).length > 0 || queuedTriggers.length > 0
+      ? { parameters: queuedParameters, triggers: [...new Set(queuedTriggers)] }
+      : undefined;
+    const evaluation = evaluateStateMachineOnDocument(
+      document,
+      clips,
+      machine,
+      runtimeState,
+      deltaMs,
+      stepInputs,
+      options.evaluationOptions,
+    );
     return {
       document,
+      evaluation,
       nextState: null,
-      ...(Object.keys(queuedParameters).length > 0 || queuedTriggers.length > 0
-        ? { stepInputs: { parameters: queuedParameters, triggers: [...new Set(queuedTriggers)] } }
-        : {}),
+      ...(stepInputs ? { stepInputs } : {}),
     };
   }
 
@@ -370,13 +392,27 @@ export function stepCharacterRuntimePlayback(
     ...queuedTriggers,
   ];
   const uniqueTriggers = [...new Set(triggers)];
+  const stepInputs = {
+    ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
+    ...(uniqueTriggers.length > 0 ? { triggers: uniqueTriggers } : {}),
+  };
+  const evaluation = evaluateStateMachineOnDocument(
+    nextDocument,
+    clips,
+    machine,
+    runtimeState,
+    deltaMs,
+    stepInputs,
+    {
+      ...options.evaluationOptions,
+      ...(consumedRootMotionRigId ? { consumedRootMotionRigId } : {}),
+    },
+  );
   return {
     document: nextDocument,
+    evaluation,
     nextState: nextRuntime,
-    stepInputs: {
-      ...(Object.keys(parameters).length > 0 ? { parameters } : {}),
-      ...(uniqueTriggers.length > 0 ? { triggers: uniqueTriggers } : {}),
-    },
+    stepInputs,
     ...(consumedRootMotionRigId ? { consumedRootMotionRigId } : {}),
     ...(physicsResult ? { physicsResult } : {}),
     inputSnapshot,
