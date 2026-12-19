@@ -395,6 +395,11 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         })()`);
         await waitForApp(
           browser,
+          `document.querySelector('[data-testid="sm-node-state-${selectedStateId}"] .sm-node-state-select-btn')?.getAttribute('aria-pressed') === 'true'`,
+          'Reloaded State Machine node selection applied',
+        );
+        await waitForApp(
+          browser,
           `(() => {
             const panel = document.querySelector('[data-testid="state-machine-panel"][data-scope="main"]');
             const selectedNode = panel?.querySelector('.sm-node-state.is-selected');
