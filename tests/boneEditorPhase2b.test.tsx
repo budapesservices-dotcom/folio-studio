@@ -964,7 +964,7 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
       capabilities: { elasticSpring: true },
       secondaryMotion: { stiffness: 160, damping: 12, inertiaSeconds: 0.18, maxAngleDeg: 32 },
     });
-    const springBone = springRig.bones.find((entry) => entry.id === springRigResult.bone.id)!;
+    const springBone = springRig.bones.find((entry) => entry.id === springRigResult.boneId)!;
     const springInspector = BoneInspectorSection({
       rig: springRig,
       bone: springBone,
