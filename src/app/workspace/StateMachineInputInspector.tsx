@@ -266,6 +266,30 @@ export function StateMachineInputInspector({
                         />
                         <span>Invert axis</span>
                       </label>
+                      <label class="sm-field">
+                        <span class="sm-field-label">Axis Direction</span>
+                        <select
+                          class="sm-select"
+                          aria-label={`${action.label} gamepad axis direction`}
+                          data-testid={`sm-input-direction-${action.id}`}
+                          value={gamepadBinding.direction === -1 ? 'negative' : gamepadBinding.direction === 1 ? 'positive' : 'both'}
+                          onChange={(event) => updateAction(
+                            action.id,
+                            (config) => updateStateMachineGamepadAxisSettings(config, action.id, {
+                              direction: event.currentTarget.value === 'negative'
+                                ? -1
+                                : event.currentTarget.value === 'positive'
+                                  ? 1
+                                  : null,
+                            }),
+                            `Update ${action.label} gamepad axis direction`,
+                          )}
+                        >
+                          <option value="both">Both directions</option>
+                          <option value="negative">Negative only</option>
+                          <option value="positive">Positive only</option>
+                        </select>
+                      </label>
                     </>
                   )}
                   <label class="sm-field">
