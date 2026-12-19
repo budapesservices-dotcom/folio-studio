@@ -111,7 +111,7 @@ export function BoneInspectorSection({
   };
 
   const updateSecondaryMotion = (
-    key: 'stiffness' | 'damping' | 'inertiaSeconds' | 'maxAngleDeg',
+    key: 'stiffness' | 'damping' | 'inertiaSeconds' | 'linearInertiaSeconds' | 'maxAngleDeg',
     value: number,
   ) => {
     const patch = { [key]: value } as NonNullable<BonePropertiesPatch['secondaryMotion']>;
@@ -551,7 +551,7 @@ export function BoneInspectorSection({
         </div>
         {bone.capabilities.elasticSpring && supportsElasticSpring && (
           <>
-            <div class="bone-field-hint">Adds damped angular follow-through from parent motion. Spring-enabled child bones inherit the response, so several segments form hair, tail, or accessory chains. Runs in the State Machine runtime.</div>
+            <div class="bone-field-hint">Adds angular and translational follow-through. Spring-enabled child bones inherit parent motion, so chains can trail during turns and body movement. Runs in the State Machine runtime.</div>
             <div class="bone-field-grid" data-testid="bone-secondary-motion-settings">
               <label class="bone-field">
                 <span>Stiffness</span>
@@ -566,10 +566,16 @@ export function BoneInspectorSection({
                   onInput={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateSecondaryMotion('damping', value); }} />
               </label>
               <label class="bone-field">
-                <span>Inertia (s)</span>
+                <span>Angular Inertia (s)</span>
                 <input type="number" min={0} max={1} step={0.01} data-testid="bone-secondary-inertia"
                   value={bone.secondaryMotion?.inertiaSeconds ?? 0.12}
                   onInput={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateSecondaryMotion('inertiaSeconds', value); }} />
+              </label>
+              <label class="bone-field">
+                <span>Linear Inertia (s)</span>
+                <input type="number" min={0} max={1} step={0.01} data-testid="bone-secondary-linear-inertia"
+                  value={bone.secondaryMotion?.linearInertiaSeconds ?? 0.06}
+                  onInput={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value)) updateSecondaryMotion('linearInertiaSeconds', value); }} />
               </label>
               <label class="bone-field">
                 <span>Max Angle (°)</span>
