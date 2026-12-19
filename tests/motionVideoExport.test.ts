@@ -744,7 +744,7 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
       [clip],
       0,
     );
-    expect(session.secondaryMotionState?.bones[rig.id + '::' + child.boneId]).toBeDefined();
+    expect(atStart.secondaryMotionState?.bones[rig.id + '::' + child.boneId]).toBeDefined();
 
     const atMid = evaluateStateMachineRasterExportFrame(
       session,

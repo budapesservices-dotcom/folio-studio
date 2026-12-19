@@ -865,9 +865,9 @@ export function buildSvgBonePathSmilByNode(
   // Baking one clip is deterministic: its sampled pose stream has one clock and
   // one canonical spring state. Do not independently bake multiple active clips,
   // because their parent-bone contributions must first be composed together.
-  const evaluationClips = evaluationClips.length === 1
-    ? [bakeSecondaryMotionIntoClip(evaluationClips[0], document.rigs ?? []).clip]
-    : evaluationClips;
+  const evaluationClips = relevantClips.length === 1
+    ? [bakeSecondaryMotionIntoClip(relevantClips[0], document.rigs ?? []).clip]
+    : relevantClips;
 
   const timelineClip = evaluationClips.find((clip) =>
     (clip.boneTracks ?? []).some(
