@@ -1,16 +1,16 @@
 # FOLIO Character Runtime Architecture Decision
 
 **Decision ID:** FOLIO-ADR-CHAR-001  
-**Version:** 1.0  
+**Version:** 1.1  
 **Date:** 2026-12-19  
-**Status:** Accepted — canonical target; implementation is staged  
+**Status:** Accepted — amended after audit of the existing main physics engine; integration is staged  
 **Scope:** Character Controller, physics, input mapping, root motion, facial animation, secondary motion, State Machine integration, component instances, preview, and export
 
 > This ADR reconciles draft PRs #25, #26, and #27. It establishes one architecture and a staged porting plan. It does not claim that every capability described here has already been integrated or is production-complete.
 
 ## 1. Decision
 
-FOLIO will use **PR #27 as the Character Runtime orchestration spine**, **PR #25 as the source for the more complete deterministic physics and facial/spring algorithms**, and **PR #26 as the source for dash behavior and deterministic secondary-motion baking for export**.
+FOLIO will use **PR #27 as the Character Runtime orchestration spine**, **PR #25 as a source of missing physics, facial, and spring capabilities to port selectively**, and **PR #26 as a source for deterministic secondary-motion baking for export**. PR #26's dash logic is reference-only because the current `main` physics engine already implements dash, cooldown, wall-jump, slopes, moving-platform support, and related controller behavior.
 
 None of the three draft branches is to be merged wholesale. They have diverged from each other and from the current `main`, and they modify overlapping document schemas, evaluators, inspectors, and runtime modules. Their useful changes will be ported by capability into the canonical architecture below, with validation after every stage.
 
@@ -23,12 +23,13 @@ The guiding rule is:
 | Responsibility | Canonical owner | Boundary |
 |---|---|---|
 | Persisted document contracts and validation | `src/core/document/types/` and `src/core/document/validation/` | Typed optional configuration only; no browser APIs or transient simulation state |
-| Character collision and movement | `src/engines/animation/characterPhysics.ts` | Pure deterministic fixed-step kernel; receives colliders and normalized intent, returns state, contacts, events, and applied/blocked root motion |
+| Character collision and movement | `src/engines/physics/characterPhysics.ts` + `src/engines/physics/characterPhysicsKernel.ts` | Existing canonical fixed-step engine and serializable CSP-safe kernel; normalized intent/colliders in, physics state/contacts/signals out. Extend this engine rather than create a second character-physics subsystem |
 | Input mapping | `src/engines/animation/inputMapping.ts` | Keyboard/gamepad-independent snapshots, bindings, deadzones, remapping, and State Machine parameter mapping |
 | Character orchestration | `src/engines/animation/characterRuntime.ts` | Owns the order of input, root-motion extraction, physics, parameter/trigger mapping, and one State Machine evaluation |
 | Facial pose layer | `src/engines/animation/facialAnimation.ts` | Semantic rig-role mapping and weighted expression/blink/jaw/viseme poses |
 | Secondary-motion runtime wrapper | `src/engines/animation/secondaryMotion.ts` | Per-rig/per-instance state management and bounded stepping |
-| Serializable low-level spring kernel | `src/engines/rig/secondaryMotionKernel.ts` | One deterministic kernel shared by live and CSP-safe generated runtimes |
+| Serializable low-level physics kernel | `src/engines/physics/characterPhysicsKernel.ts` | One dependency-free physics implementation shared by live and CSP-safe generated runtimes |
+| Serializable low-level spring kernel | `src/engines/rig/secondaryMotionKernel.ts` | One deterministic spring kernel shared by live and CSP-safe generated runtimes |
 | Rig FK, IK, constraints, path skinning | `src/engines/rig/` | Owns bone-space solving and final rig evaluation; does not own character input or world collision |
 | Browser device polling | `src/app/workspace/characterInputAdapter.ts` (or a later platform adapter) | Window, document, keyboard, visibility, and Gamepad API boundary; emits plain snapshots only |
 | Spring export baking | `src/engines/animation/secondaryMotionBaker.ts` | Converts stateful spring output into ordinary animation keyframes for existing export paths |
@@ -37,19 +38,28 @@ The guiding rule is:
 
 ## 3. Reconciled implementation choices
 
-### 3.1 Physics kernel — PR #25 baseline, PR #26 dash contribution
+### 3.1 Physics — preserve the existing main engine; port only verified gaps
 
-Adopt the PR #25 deterministic swept-AABB kernel as the base because it already models more of the required controller contract:
+A repository audit found that `main` already has a substantial canonical Character Physics engine:
 
-- Fixed-step simulation with a bounded accumulator and substep cap.
-- Solid, one-way, and sensor colliders.
-- Horizontal and vertical swept collision, wall/ceiling contact, and grounded detection.
-- Coyote time, jump buffering, crouch clearance, walk/run acceleration, facing, and sensor enter/exit events.
-- Root-motion displacement resolved against collision, with both applied and blocked displacement reported.
+- Public typed facade: `src/engines/physics/characterPhysics.ts`.
+- Plain-JavaScript, dependency-free serializable kernel: `src/engines/physics/characterPhysicsKernel.ts`.
+- Public engine exports: `src/engines/physics/index.ts`.
+- CSP-safe browser/export paths can serialize the same kernel rather than maintaining a second implementation.
 
-Port dash/cooldown behavior from PR #26 as a separate tested increment. Do not replace the richer kernel with PR #27's smaller controller as-is: its one-way collider is marked as reserved and it does not provide the same coyote-time, jump-buffer, and sensor contract.
+The current engine already implements bounded fixed-step simulation, solid and one-way platforms, coyote time, jump buffering, dash/cooldown, wall slide and wall jump, variable-height jumps, drop-through, slopes and custom terrain, step-up/down, ice/mud/rubber surface response, moving-platform carry, stable contacts, and locomotion signals. Its unit suite already exercises these contracts.
 
-Physics remains a pure engine operation. Collider authoring UI, platform slopes, moving/rotating rigid bodies, and soft-body simulation are not implied to be complete by this decision.
+Therefore **do not create or port a second `src/engines/animation/characterPhysics.ts` engine** and do not replace the current 829-line kernel wholesale with PR #25's smaller swept-AABB implementation. PR #25's physics code is a source of algorithms and tests for missing capabilities only.
+
+The first selective extensions to evaluate and integrate into the existing engine are:
+
+- Sensor volumes with deterministic enter/stay/exit overlap state and events.
+- Crouch body-height changes that preserve the foot anchor and refuse to stand when a ceiling blocks the expanded body.
+- An explicit external root-motion displacement input, collision-resolved separately from velocity, with applied and blocked displacement reported. This must preserve the current physical velocity and prevent the same root displacement from being applied to the skeletal pose twice.
+
+Each extension must update the typed facade and the serializable kernel together, retaining identical live and CSP-safe behavior. Add focused tests before wiring these capabilities into Character Runtime. Reuse existing one-way, coyote, jump-buffer, dash, wall, slope, moving-platform, and fixed-step behavior; do not port duplicate versions from the drafts.
+
+Physics remains a pure engine operation. Collider authoring UI, rotating rigid bodies, and advanced soft-body simulation remain separate product gaps.
 
 ### 3.2 Input — PR #27 model
 
@@ -66,7 +76,7 @@ The optional State Machine input configuration is disabled when absent. Existing
 
 Use PR #27's `characterRuntime.ts` as the orchestration reference because it samples root motion from active clip tracks, 1D/2D blend states, and active transitions, then maps controller output to State Machine parameters and triggers.
 
-Adapt that orchestrator to the richer PR #25 physics contract. The runtime must support both page characters and component instances. Component simulation state must be isolated by stable instance path; sibling instances may never share physics or spring buffers.
+Adapt that orchestrator to the existing `src/engines/physics/characterPhysics.ts` facade and its CSP-safe kernel, extended only with the missing capabilities accepted above. The runtime must support both page characters and component instances. Component simulation state must be isolated by stable instance path; sibling instances may never share physics or spring buffers.
 
 Root motion must be consumed exactly once. Physics reports the collision-resolved displacement, and the final skeletal pose must not apply the same root translation a second time. Tests must cover root-motion clipping, transition blending, and deterministic replay.
 
@@ -146,7 +156,7 @@ No bulk merge of PR #25, #26, or #27 is permitted. Port and validate in this ord
 |---|---|---|
 | A | Freeze the three draft branch SHAs and retain them as research references | Diff inventory; no merge or rebase that rewrites user history |
 | B | Reconcile rig schema and State Machine input schema | Existing `.flop` fixtures, validation tests, round-trip preservation, safe defaults |
-| C | Port PR #25 physics kernel, then PR #26 dash | Fixed-step determinism, collision edge cases, one-way/sensor behavior, jump buffering, coyote time, root-motion blocking, replay equality |
+| C | Extend the existing `src/engines/physics` facade and CSP-safe kernel with the missing PR #25 capabilities (sensors, crouch hitbox/clearance, explicit root-motion displacement); retain current dash and controller behavior | Fixed-step determinism, sensor enter/exit, crouch foot-anchor and ceiling cases, root-motion blocking, browser/codegen parity, replay equality; existing one-way/coyote/jump-buffer/dash/slope/moving-platform tests remain green |
 | D | Port PR #27 input mapping and browser adapter | Keyboard/gamepad remapping, focus/visibility cleanup, device disconnect, edge triggers, no device access from engine/core |
 | E | Port PR #27 Character Runtime orchestration | Root extraction from clip/1D/2D/cross-fade, parameter/trigger mapping, single State Machine step, page/component isolation |
 | F | Integrate facial and secondary-motion layers | One spring kernel, bounded state, constraints-after-springs ordering, one final FK pass, deterministic replay |
@@ -157,7 +167,7 @@ A stage is not complete because it type-checks. It must pass focused unit tests,
 
 ## 8. Draft PR disposition
 
-- **PR #25:** reference implementation for the richer fixed-step physics kernel, bounded spring dynamics, weighted facial channels, and phoneme/viseme sampling.
+- **PR #25:** reference implementation for selective physics extensions missing from current `main` (sensor overlaps, crouch hitbox clearance, explicit collision-resolved root-motion deltas), bounded spring dynamics, weighted facial channels, and phoneme/viseme sampling. Its duplicate full physics kernel is not to be adopted.
 - **PR #26:** reference for dash/cooldown behavior, supplementary schema validation, and deterministic secondary-motion baking for export.
 - **PR #27:** reference for configurable input bindings, browser input adapter, Character Runtime orchestration, root-motion sampling from blended states/transitions, and State Machine pose-stage integration.
 
@@ -165,6 +175,6 @@ All three remain drafts until their useful changes have been ported and verified
 
 ## 9. Explicit non-goals and maturity honesty
 
-This ADR does not declare Character Runtime 10/10. Remaining work includes authoring UI, collider/world authoring, slopes and moving bodies, component-instance runtime E2E, full input-to-State-Machine wiring, facial timeline authoring, advanced mesh/cloth/chain simulation, export parity for interactive worlds, and real low-spec device acceptance.
+This ADR does not declare Character Runtime 10/10. Remaining work includes collider/world authoring UI, advanced rotating/moving rigid-body interactions beyond existing moving-platform carry, selective physics extensions described above, component-instance runtime E2E, full input-to-State-Machine wiring, facial timeline authoring, advanced mesh/cloth/chain simulation, export parity for interactive worlds, and real low-spec device acceptance.
 
 No Rust/WASM or GPU migration is authorized by Character Runtime integration. TypeScript remains the production reference and fallback. Any future native/GPU work stays behind the separate measured-adoption gates in `FOLIO_MULTI_LANGUAGE_ENGINE_ARCHITECTURE.md`.
