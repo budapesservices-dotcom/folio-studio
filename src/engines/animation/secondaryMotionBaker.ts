@@ -35,6 +35,7 @@ const DEFAULT_FRAME_STEP_MS = 1000 / 60;
 const DEFAULT_WARMUP_LOOP_COUNT = 2;
 const DEFAULT_MAX_FRAMES = 12000;
 const MAX_WARMUP_LOOP_COUNT = 8;
+const MAX_ABSOLUTE_BAKE_FRAMES = 120000;
 // The canonical spring kernel accepts at most eight 120 Hz substeps per call.
 const MAX_FRAME_STEP_MS = (1000 / 120) * 8;
 const MAX_TIME_EPSILON_MS = 1e-7;
@@ -135,6 +136,11 @@ export function bakeSecondaryMotionIntoClip(
   if (maxFrames < 2) {
     throw new RangeError('Secondary motion bake maxFrames must be at least 2.');
   }
+  if (maxFrames > MAX_ABSOLUTE_BAKE_FRAMES) {
+    throw new RangeError(
+      'Secondary motion bake maxFrames cannot exceed ' + MAX_ABSOLUTE_BAKE_FRAMES + '.',
+    );
+  }
 
   const targets = collectBakeTargets(clip, rigs);
   if (targets.length === 0) {
@@ -147,8 +153,23 @@ export function bakeSecondaryMotionIntoClip(
     };
   }
 
-  const sampleTimes = buildSampleTimes(clip.durationMs, frameStepMs);
   const totalPasses = warmupLoopCount + 1;
+  const estimatedInteriorSamples = Math.max(
+    0,
+    Math.ceil(Math.max(0, clip.durationMs - MAX_TIME_EPSILON_MS) / frameStepMs) - 1,
+  );
+  const estimatedFrameCount = estimatedInteriorSamples + 2;
+  if (
+    !Number.isFinite(estimatedFrameCount) ||
+    estimatedFrameCount * totalPasses > maxFrames
+  ) {
+    throw new RangeError(
+      'Secondary motion bake exceeds maxFrames (' + maxFrames +
+      '). Increase frameStepMs or maxFrames.',
+    );
+  }
+
+  const sampleTimes = buildSampleTimes(clip.durationMs, frameStepMs);
   if (sampleTimes.length * totalPasses > maxFrames) {
     throw new RangeError(
       'Secondary motion bake exceeds maxFrames (' + maxFrames +
