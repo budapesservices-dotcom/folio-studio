@@ -425,6 +425,7 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
         'two Character Physics controllers mounted over a custom terrain',
       );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
       await waitFor(
         browser,
         'document.querySelector("[data-folio-physics-terrain]")',
@@ -482,6 +483,7 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
         'two Character Physics controllers mounted on different surface materials',
       );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
       await waitFor(
         browser,
         'document.querySelector("[data-folio-physics-material=ice]") && document.querySelector("[data-folio-physics-material=mud]")',
@@ -546,6 +548,7 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
         'Character Physics runtime mounted for smooth terrain',
       );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
       await waitFor(
         browser,
         'document.querySelector("[data-folio-physics-terrain-mode=smooth]")',
@@ -856,6 +859,7 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
         'two independent Character Controller State Machines mounted',
       );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
       await waitFor(
         browser,
         "document.querySelector('[data-folio-physics-solid=\"true\"]')",
@@ -1054,6 +1058,7 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
         'two Character Controllers mounted for variable-height jump',
       );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
 
       const jumpHeights = await browser.evaluate(`(() => {
         var runtime = window.__FOLIO_SM__;
@@ -1116,6 +1121,7 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 1',
         'one-way Character Controller mounted',
       );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
       const landed = await browser.evaluate(`(() => {
         for (var i = 0; i < 90; i++) window.__FOLIO_SM__.step(16);
         var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
@@ -1183,6 +1189,7 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
         'two component-scoped Character Physics controllers mounted',
       );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
       await waitFor(
         browser,
         'document.querySelector("[data-folio-component-instance-id=component-player-one]") && document.querySelector("[data-folio-component-instance-id=component-player-two]")',
