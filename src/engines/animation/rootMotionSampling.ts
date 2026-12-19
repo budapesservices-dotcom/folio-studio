@@ -2,7 +2,6 @@ import type {
   AnimationClip,
   AnimationStateMachine,
   AnimationStateNode,
-  BonePose,
   RigDefinition,
 } from '../../core/document/types';
 import { evaluateBoneTrackAtTime } from './boneAnimation';
@@ -105,7 +104,6 @@ function resolveStateRootClips(
 function stateLoops(
   state: AnimationStateNode,
   clips: readonly WeightedRootClip[],
-  machine: AnimationStateMachine,
 ): boolean {
   if (state.playbackMode === 'loop') return true;
   if (state.playbackMode === 'once' || state.playbackMode === 'hold') return false;
@@ -128,7 +126,7 @@ function sampleWeightedStatePoint(
   if (weightedClips.length === 0) return ZERO_POINT;
   const durationMs = Math.max(1, ...weightedClips.map(({ clip }) => clip.durationMs));
   const safeTime = Number.isFinite(stateTimeMs) ? stateTimeMs : 0;
-  const shouldLoop = loopOverride ?? stateLoops(state, weightedClips, machine);
+  const shouldLoop = loopOverride ?? stateLoops(state, weightedClips);
   const cycle = shouldLoop ? Math.floor(safeTime / durationMs) : 0;
   const normalizedTime = shouldLoop
     ? ((safeTime % durationMs) + durationMs) % durationMs
@@ -342,11 +340,6 @@ function sampleRuntimeRootPoint(
     clipsById,
     rig,
     runtimeState.parameters,
-    resolveStateEffectiveLoop(state, clipsById.get(state.clipId ?? '') ?? {
-      id: '__root-motion-empty__',
-      durationMs: Math.max(1, ...Array.from(clipsById.values(), (clip) => clip.durationMs)),
-      loop: false,
-    } as AnimationClip),
   );
 }
 
