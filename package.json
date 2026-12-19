@@ -26,7 +26,8 @@
     "benchmark:state-machine": "node scripts/run-state-machine-benchmark.mjs",
     "benchmark:physics": "node scripts/run-character-physics-benchmark.mjs",
     "benchmark:character-rig": "node scripts/run-character-rig-benchmark.mjs",
-    "benchmark:snapping": "vitest run --fileParallelism=false tests/resizeSnappingPerformance.perf.test.ts tests/translationSnappingPerformance.perf.test.ts"
+    "benchmark:snapping": "vitest run --fileParallelism=false tests/resizeSnappingPerformance.perf.test.ts tests/translationSnappingPerformance.perf.test.ts",
+    "verify:production-bundle": "node scripts/verify-production-bundle.mjs"
   },
   "dependencies": {
     "preact": "10.29.8"

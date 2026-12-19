@@ -53,6 +53,8 @@ jobs:
 
       - name: Build FOLIO Studio
         run: npm run build
+      - name: Verify production dependency graph and bundle leakage
+        run: npm run verify:production-bundle
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

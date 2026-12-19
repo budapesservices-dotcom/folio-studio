@@ -37,3 +37,5 @@ jobs:
         run: npm run benchmark:character-rig -- --scale=all --samples=100
       - name: Build production bundle
         run: npm run build
+      - name: Verify production dependency graph and bundle leakage
+        run: npm run verify:production-bundle
