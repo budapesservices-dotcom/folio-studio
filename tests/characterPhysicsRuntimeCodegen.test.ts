@@ -110,6 +110,76 @@ describe('Character Physics runtime code generation', () => {
     expect(html).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
   });
 
+  it('compiles elasticSpring capabilities and includes the secondary-motion runtime bridge', () => {
+    const { project, page } = createPhysicsProject();
+    const machine = project.stateMachines?.[0];
+    const sourceRig = page.document.rigs?.[0];
+    expect(machine).toBeDefined();
+    expect(sourceRig).toBeDefined();
+    if (!machine || !sourceRig) return;
+
+    const hair = {
+      ...createRectNode(2),
+      id: 'physics-hair',
+      name: 'Physics Hair',
+      x: 250,
+      y: 130,
+      width: 12,
+      height: 48,
+    };
+    const springRig: RigDefinition = {
+      ...sourceRig,
+      bones: [
+        { ...sourceRig.bones[0], joint: { type: 'hinge' }, capabilities: {} },
+        {
+          id: 'hair',
+          name: 'Hair',
+          parentBoneId: 'root',
+          restPose: { x: 0, y: -12, rotationDeg: 0, length: 24 },
+          joint: { type: 'hinge' },
+          capabilities: { elasticSpring: true },
+        },
+      ],
+      bindings: [
+        ...sourceRig.bindings,
+        {
+          id: 'physics-hair-binding',
+          kind: 'rigid',
+          boneId: 'hair',
+          targetNodeId: hair.id,
+          offsetX: 0,
+          offsetY: 0,
+          rotationOffsetDeg: 0,
+          inheritScale: true,
+          bindWidth: hair.width,
+          bindHeight: hair.height,
+        },
+      ],
+    };
+    const springPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: [...page.document.nodes, hair],
+        rigs: [springRig],
+      },
+    };
+    const springMachine = {
+      ...machine,
+      characterPhysics: { ...machine.characterPhysics, enabled: true, rigId: springRig.id },
+    };
+    const springProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? springPage : candidate),
+      stateMachines: [springMachine],
+    };
+    const payload = compilePageStateMachinesPayload(springProject, springPage);
+    expect(payload[0].rigs?.[0].bones[1].capabilityFlags & (1 << 4)).toBe(1 << 4);
+    const script = buildLivePreviewStateMachineScript(springProject, springPage);
+    expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs)');
+    expect(script).toContain('inst.secondaryMotionState = rigSecondaryMotionKernel.createState()');
+  });
+
   it('persists validated per-character physics tuning into the shared page runtime payload', () => {
     const { project, page } = createPhysicsProject();
     const originalMachine = project.stateMachines?.[0];
