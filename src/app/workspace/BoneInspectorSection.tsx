@@ -551,7 +551,7 @@ export function BoneInspectorSection({
         </div>
         {bone.capabilities.elasticSpring && supportsElasticSpring && (
           <>
-            <div class="bone-field-hint">Adds damped angular follow-through from parent motion. It runs in the State Machine runtime and resets with the controller.</div>
+            <div class="bone-field-hint">Adds damped angular follow-through from parent motion. Spring-enabled child bones inherit the response, so several segments form hair, tail, or accessory chains. Runs in the State Machine runtime.</div>
             <div class="bone-field-grid" data-testid="bone-secondary-motion-settings">
               <label class="bone-field">
                 <span>Stiffness</span>
