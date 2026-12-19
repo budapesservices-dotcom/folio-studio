@@ -13,4 +13,5 @@ export {
   type CharacterPhysicsState,
   type CharacterPhysicsStepResult,
   type CharacterPhysicsSensorEvents,
+  type CharacterPhysicsRootMotionResult,
 } from './characterPhysics';

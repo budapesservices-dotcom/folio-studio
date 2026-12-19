@@ -79,6 +79,11 @@ export interface CharacterPhysicsInput {
   readonly jumpReleased?: boolean;
   /** Drops through the one-way surface currently supporting the character. */
   readonly dropThroughPressed?: boolean;
+  /**
+   * External world-space displacement sampled from the active animation root for
+   * this frame. It is collision-resolved once and never added to physics velocity.
+   */
+  readonly rootMotionDelta?: Point2D;
   readonly attackPressed?: boolean;
   readonly dashPressed?: boolean;
   readonly hurtPressed?: boolean;
@@ -138,8 +143,19 @@ export interface CharacterPhysicsSensorEvents {
   readonly enteredSensorIds: readonly string[];
   readonly exitedSensorIds: readonly string[];
 }
+export interface CharacterPhysicsRootMotionResult {
+  /** Requested world-space displacement for this frame. */
+  readonly requested: Point2D;
+  /** Portion of the requested displacement accepted by collision resolution. */
+  readonly applied: Point2D;
+  /** Portion rejected by walls, floors, or ceilings (requested minus applied). */
+  readonly blocked: Point2D;
+  /** Terrain/step support correction caused by horizontal root movement, not root motion itself. */
+  readonly supportAdjustment: Point2D;
+}
 export interface CharacterPhysicsStepResult {
   readonly state: CharacterPhysicsState;
+  readonly rootMotion: CharacterPhysicsRootMotionResult;
   readonly contacts: readonly CharacterPhysicsContact[];
   readonly animation: CharacterPhysicsAnimationSignals;
   readonly firedTriggers: readonly ('jump' | 'land' | 'attack' | 'dash' | 'hurt' | 'die')[];

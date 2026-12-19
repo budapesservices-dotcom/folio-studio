@@ -792,6 +792,131 @@ export function createCharacterPhysicsKernel() {
       }
     }
 
+    const requestedRootMotion = {
+      x: clamp(finite(input && input.rootMotionDelta && input.rootMotionDelta.x, 0), -MAX_COORDINATE, MAX_COORDINATE),
+      y: clamp(finite(input && input.rootMotionDelta && input.rootMotionDelta.y, 0), -MAX_COORDINATE, MAX_COORDINATE),
+    };
+    const rootMotionStartPosition = { x: position.x, y: position.y };
+    const appliedRootMotion = { x: 0, y: 0 };
+    const rootMotionSupportAdjustment = { x: 0, y: 0 };
+
+    if (Math.abs(requestedRootMotion.x) > EPSILON || Math.abs(requestedRootMotion.y) > EPSILON) {
+      const rootMotionWasGrounded = grounded;
+      const rootMotionColliders = dropThroughRemainingMs > EPSILON && dropThroughColliderId
+        ? frameColliders.filter((collider) => collider.id !== dropThroughColliderId)
+        : frameColliders;
+
+      if (Math.abs(requestedRootMotion.x) > EPSILON) {
+        const horizontal = resolveHorizontal(
+          position,
+          requestedRootMotion.x,
+          body,
+          rootMotionColliders,
+          contacts,
+        );
+        const steppedUp = horizontal.hit && rootMotionWasGrounded
+          ? findStepUpSupport(position, requestedRootMotion.x, body, rootMotionColliders, config.maxStepHeight)
+          : undefined;
+
+        if (steppedUp) {
+          const previousY = position.y;
+          position = { x: position.x + requestedRootMotion.x, y: steppedUp.surfaceY };
+          rootMotionSupportAdjustment.y += position.y - previousY;
+          grounded = true;
+          groundedColliderId = steppedUp.id;
+          contacts.delete(steppedUp.id + ':wall');
+          addContact(contacts, steppedUp.id, 'ground', steppedUp.normal);
+        } else {
+          position = horizontal.position;
+          appliedRootMotion.x = position.x - rootMotionStartPosition.x;
+
+          if (rootMotionWasGrounded) {
+            const terrainSupport = findTerrainGroundSupport(
+              position,
+              body,
+              rootMotionColliders,
+              Math.abs(requestedRootMotion.x) * 2.5 + 3,
+            );
+            if (terrainSupport) {
+              const previousY = position.y;
+              position = { ...position, y: terrainSupport.surfaceY };
+              rootMotionSupportAdjustment.y += position.y - previousY;
+              grounded = true;
+              groundedColliderId = terrainSupport.id;
+              addContact(contacts, terrainSupport.id, 'ground', terrainSupport.normal);
+            } else {
+              const stepDownSupport = findGroundSupport(
+                position,
+                body,
+                rootMotionColliders,
+                config.stepDownDistance,
+              );
+              if (stepDownSupport && stepDownSupport.surfaceY >= position.y - EPSILON) {
+                const previousY = position.y;
+                position = { ...position, y: stepDownSupport.surfaceY };
+                rootMotionSupportAdjustment.y += position.y - previousY;
+                grounded = true;
+                groundedColliderId = stepDownSupport.id;
+                addContact(contacts, stepDownSupport.id, 'ground', stepDownSupport.normal);
+              } else {
+                grounded = false;
+                groundedColliderId = null;
+              }
+            }
+          } else {
+            const nearbySupport = findGroundSupport(
+              position,
+              body,
+              rootMotionColliders,
+              config.groundProbeDistance,
+            );
+            if (nearbySupport) {
+              const previousY = position.y;
+              position = { ...position, y: nearbySupport.surfaceY };
+              rootMotionSupportAdjustment.y += position.y - previousY;
+              grounded = true;
+              groundedColliderId = nearbySupport.id;
+              addContact(contacts, nearbySupport.id, 'ground', nearbySupport.normal);
+            }
+          }
+        }
+      }
+
+      if (Math.abs(requestedRootMotion.y) > EPSILON) {
+        const verticalStartY = position.y;
+        const vertical = resolveVertical(
+          position,
+          requestedRootMotion.y,
+          body,
+          rootMotionColliders,
+          contacts,
+        );
+        position = vertical.position;
+        appliedRootMotion.y = position.y - verticalStartY;
+        if (vertical.grounded && velocity.y >= -EPSILON) {
+          grounded = true;
+          groundedColliderId = vertical.groundColliderId;
+        } else {
+          grounded = false;
+          groundedColliderId = null;
+        }
+      }
+
+      if (grounded && !rootMotionWasGrounded && triggers.indexOf('land') < 0) triggers.push('land');
+      wallContactDirection = findWallContactDirection(position, body, rootMotionColliders, 2);
+      if (grounded || wallContactDirection === 0 || velocity.y <= EPSILON) wallSliding = false;
+    }
+
+    const rootMotion = {
+      requested: requestedRootMotion,
+      applied: appliedRootMotion,
+      blocked: {
+        x: requestedRootMotion.x - appliedRootMotion.x,
+        y: requestedRootMotion.y - appliedRootMotion.y,
+      },
+      supportAdjustment: rootMotionSupportAdjustment,
+    };
+
     if (dashRemainingMs <= EPSILON) dashRemainingMs = 0;
     if (dashCooldownRemainingMs <= EPSILON) dashCooldownRemainingMs = 0;
 
@@ -853,6 +978,7 @@ export function createCharacterPhysicsKernel() {
     };
     return {
       state,
+      rootMotion,
       contacts: Array.from(contacts.values()),
       animation,
       firedTriggers: triggers,

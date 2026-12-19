@@ -14,6 +14,7 @@ import { createCharacterControllerPresetBundle } from '../src/app/workspace/node
 import { isDesignNodeData } from '../src/core/commands/validation/nodeSchema';
 import { samplePhysicsTerrainProfile } from '../src/core/document/physicsTerrain';
 import type { RigDefinition } from '../src/core/document/types';
+import { createCharacterPhysicsKernel } from '../src/engines/physics/characterPhysicsKernel';
 
 const floor: CharacterPhysicsCollider = {
   id: 'floor',
@@ -1296,6 +1297,131 @@ describe('Character Physics Engine', () => {
     expect(exited.state.overlappingSensorIds).toEqual([]);
     expect(exited.sensorEvents.enteredSensorIds).toEqual([]);
     expect(exited.sensorEvents.exitedSensorIds).toEqual(['checkpoint-zone']);
+  });
+
+
+  it('consumes external root motion once without changing controller velocity', () => {
+    const velocity = { x: 37, y: -19 };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 10, y: 100 }),
+      velocity,
+    };
+    const requested = { x: 26, y: -12 };
+    const result = stepCharacterPhysics(
+      initial,
+      { rootMotionDelta: requested },
+      [],
+      config({ gravity: 0 }),
+      0,
+    );
+
+    expect(result.simulatedSteps).toBe(0);
+    expect(result.state.position).toEqual({ x: 36, y: 88 });
+    expect(result.state.velocity).toEqual(velocity);
+    expect(result.rootMotion).toEqual({
+      requested,
+      applied: requested,
+      blocked: { x: 0, y: 0 },
+      supportAdjustment: { x: 0, y: 0 },
+    });
+  });
+
+  it('reports wall-blocked root motion separately from physical velocity', () => {
+    const wall: CharacterPhysicsCollider = {
+      id: 'root-motion-wall',
+      x: 20,
+      y: 0,
+      width: 20,
+      height: 200,
+    };
+    const velocity = { x: 125, y: -8 };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 100 }),
+      velocity,
+    };
+    const result = stepCharacterPhysics(
+      initial,
+      { rootMotionDelta: { x: 30, y: 0 } },
+      [wall],
+      config({ gravity: 0 }),
+      0,
+    );
+
+    expect(result.state.position.x).toBe(6);
+    expect(result.state.velocity).toEqual(velocity);
+    expect(result.rootMotion.requested).toEqual({ x: 30, y: 0 });
+    expect(result.rootMotion.applied).toEqual({ x: 6, y: 0 });
+    expect(result.rootMotion.blocked).toEqual({ x: 24, y: 0 });
+  });
+
+  it('reports ceiling-blocked vertical root motion without changing jump velocity', () => {
+    const ceiling: CharacterPhysicsCollider = {
+      id: 'root-motion-ceiling',
+      x: -100,
+      y: 80,
+      width: 200,
+      height: 40,
+    };
+    const velocity = { x: 0, y: -75 };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      velocity,
+    };
+    const result = stepCharacterPhysics(
+      initial,
+      { rootMotionDelta: { x: 0, y: -40 } },
+      [ceiling],
+      config({ gravity: 0 }),
+      0,
+    );
+
+    expect(result.state.position.y).toBe(184);
+    expect(result.state.velocity).toEqual(velocity);
+    expect(result.rootMotion.applied).toEqual({ x: 0, y: -16 });
+    expect(result.rootMotion.blocked).toEqual({ x: 0, y: -24 });
+  });
+
+  it('reports terrain-follow correction separately from requested root displacement', () => {
+    const ramp: CharacterPhysicsCollider = {
+      id: 'root-motion-ramp',
+      x: 0,
+      y: 100,
+      width: 100,
+      height: 100,
+      slopeDirection: 'rising-right',
+    };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 20, y: 180 }),
+      grounded: true,
+      groundedColliderId: ramp.id,
+    };
+    const result = stepCharacterPhysics(
+      initial,
+      { rootMotionDelta: { x: 10, y: 0 } },
+      [ramp],
+      config({ gravity: 0 }),
+      0,
+    );
+
+    expect(result.state.position).toEqual({ x: 30, y: 170 });
+    expect(result.rootMotion.applied).toEqual({ x: 10, y: 0 });
+    expect(result.rootMotion.blocked).toEqual({ x: 0, y: 0 });
+    expect(result.rootMotion.supportAdjustment).toEqual({ x: 0, y: -10 });
+    expect(result.state.grounded).toBe(true);
+  });
+
+  it('keeps the live facade and serializable physics kernel behavior identical for root motion', () => {
+    const input = { rootMotionDelta: { x: 18, y: -7 } };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 5, y: 80 }),
+      velocity: { x: 12, y: 4 },
+    };
+    const physicsConfig = config({ gravity: 0 });
+    const live = stepCharacterPhysics(initial, input, [], physicsConfig, 0);
+    const serializedKernel = createCharacterPhysicsKernel();
+    const generated = serializedKernel.step(initial, input, [], physicsConfig, 0);
+
+    expect(generated).toEqual(live);
   });
 
   it('emits exit events when a sensor is removed or disabled between frames', () => {

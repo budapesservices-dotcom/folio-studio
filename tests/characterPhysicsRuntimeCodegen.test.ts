@@ -92,6 +92,8 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('enteredSensorIds');
     expect(script).toContain('exitedSensorIds');
     expect(script).toContain('overlappingSensorIds');
+    expect(script).toContain('rootMotionDelta');
+    expect(script).toContain('supportAdjustment');
     expect(script).toContain('crouchHeight');
     expect(script).toContain('crouching');
     expect(script).toContain('function createRigSecondaryMotionKernel()');
