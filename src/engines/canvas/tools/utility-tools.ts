@@ -40,9 +40,6 @@ function remapRotatedClones(nodes: readonly DesignNode[], idMap: Record<string, 
   });
 }
 
-ourceName: node.name };
-}
-
 /**
  * Adobe Illustrator Rotate Tool (Shift+R) with Draggable Custom Pivot:
  * - Drag anywhere around selected artwork to orbit around its center or custom pivot.
