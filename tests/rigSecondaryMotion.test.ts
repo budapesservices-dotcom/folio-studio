@@ -62,10 +62,6 @@ describe('Native Rig Secondary Motion', () => {
     };
     let chainState = kernel.createState();
     let plainState = kernel.createState();
-    const sample = (rootRotationDeg: number) => ({
-      [chainRig.id]: { body: { rotationDeg: rootRotationDeg } },
-      [noMiddleSpringRig.id]: { body: { rotationDeg: rootRotationDeg } },
-    });
 
     chainState = kernel.step(chainState, [chainRig], { [chainRig.id]: { body: { rotationDeg: 0 } } }, 16.67).state;
     plainState = kernel.step(plainState, [noMiddleSpringRig], { [noMiddleSpringRig.id]: { body: { rotationDeg: 0 } } }, 16.67).state;
