@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   buildProductionAuditSummary,
@@ -9,6 +10,14 @@ import {
 } from '../scripts/verify-production-bundle.mjs';
 
 describe('production dependency and bundle leakage policy', () => {
+  it('keeps Canvas color sampling outside lazy utility-tool handlers', () => {
+    const source = readFileSync(
+      new URL('../src/engines/canvas/useCanvasOverlayDerivatives.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain("from './tools/colorSampling'");
+    expect(source).not.toContain("from './tools/utility-tools'");
+  });
   it('keeps Preact as the only direct production dependency and matches the lockfile', () => {
     const result = validateDirectProductionDependencies(
       { dependencies: { preact: '10.29.8' } },
