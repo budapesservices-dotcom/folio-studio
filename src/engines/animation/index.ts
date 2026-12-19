@@ -304,3 +304,19 @@ export {
   type CharacterClipBindingReport,
   type CharacterClipBindingResult,
 } from './characterClipBinding';
+
+export {
+  DEFAULT_GAMEPAD_DEADZONE,
+  applyAnalogDeadzone,
+  mapCharacterInputToStateMachine,
+  remapCharacterInputBinding,
+  sampleCharacterInput,
+  type CharacterInputAction,
+  type CharacterInputBinding,
+  type CharacterInputBindings,
+  type CharacterInputParameterMap,
+  type CharacterInputSnapshot,
+  type GamepadButtonSnapshot,
+  type GamepadSnapshot,
+  type MappedStateMachineInput,
+} from './inputMapping';
