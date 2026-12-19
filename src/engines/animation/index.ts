@@ -320,3 +320,8 @@ export {
   type GamepadSnapshot,
   type MappedStateMachineInput,
 } from './inputMapping';
+
+export {
+  sampleCharacterRootMotionDelta,
+  type CharacterRootMotionDelta,
+} from './rootMotionSampling';
