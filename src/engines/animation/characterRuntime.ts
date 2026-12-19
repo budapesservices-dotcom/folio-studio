@@ -2,7 +2,6 @@ import type {
   AnimationClip,
   AnimationStateMachine,
   FolioDocument,
-  DocumentRigPoseInput,
   StateMachineCharacterPhysicsConfig,
 } from '../../core/document/types';
 import {
