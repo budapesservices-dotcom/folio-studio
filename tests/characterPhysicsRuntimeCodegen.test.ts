@@ -99,6 +99,9 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('document.addEventListener("visibilitychange", onVisibilityChange)');
     expect(script).toContain('window.addEventListener("blur", onWindowBlur)');
     expect(script).toContain('releaseCharacterPhysicsInputs(instances)');
+    expect(script).toContain('function resetAnimationClock() { lastTs = null; }');
+    expect(script).toContain('document.addEventListener("visibilitychange", resetAnimationClock)');
+    expect(script).toContain('window.addEventListener("blur", resetAnimationClock)');
     expect(script).toContain('runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y');
     expect(script).toContain('writeCharacterPhysicsParameter(instance, "isDashing", result.animation.isDashing)');
     expect(script).toContain('writeCharacterPhysicsParameter(instance, "isWallSliding", result.animation.isWallSliding)');
@@ -539,6 +542,11 @@ describe('Character Physics runtime code generation', () => {
 
     expect(hook).toBeDefined();
     expect(hook?.content).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
+    expect(hook?.content).toContain('const resetAnimationClock = (): void => { lastTs = null; };');
+    expect(hook?.content).toContain("document.addEventListener('visibilitychange', resetAnimationClock)");
+    expect(hook?.content).toContain("document.removeEventListener('visibilitychange', resetAnimationClock)");
+    expect(hook?.content).toContain("window.addEventListener('blur', resetAnimationClock)");
+    expect(hook?.content).toContain("window.removeEventListener('blur', resetAnimationClock)");
     expect(files.some((file) => file.content.includes('data-folio-physics-solid="true"'))).toBe(true);
   });
 });

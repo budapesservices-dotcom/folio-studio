@@ -637,6 +637,51 @@ describe('Character Physics runtime — browser integration', () => {
     }
   }, 30_000);
 
+  it('releases held controller input when the document becomes hidden', async () => {
+    let browser;
+    try {
+      browser = await launchChromiumSession(fixtureUrl, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-character-physics-visibility-release-',
+        matchUrlPrefix: fixtureUrl,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2',
+        'Character Controller runtimes mounted for visibility lifecycle verification',
+      );
+
+      const visibilityResult = await browser.evaluate(`(() => {
+        const runtime = window.__FOLIO_SM__;
+        for (let frame = 0; frame < 90; frame += 1) runtime.step(16);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
+        for (let frame = 0; frame < 18; frame += 1) runtime.step(16);
+        const movingVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        for (let frame = 0; frame < 45; frame += 1) runtime.step(16);
+        const hiddenVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+        const moveSpeed = runtime.getSnapshots()[0].parameters.find((parameter) => parameter.name === 'moveSpeed')?.value;
+
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        return { movingVelocity, hiddenVelocity, moveSpeed };
+      })()`);
+
+      expect(visibilityResult.movingVelocity).toBeGreaterThan(0);
+      expect(Math.abs(visibilityResult.hiddenVelocity)).toBeLessThan(0.01);
+      expect(visibilityResult.moveSpeed).toBe(0);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+    }
+  }, 30_000);
+
   it('clears held controller input when the browser window loses focus', async () => {
     let browser;
     try {
