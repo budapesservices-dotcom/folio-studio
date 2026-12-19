@@ -746,6 +746,25 @@ describe('Character Physics Engine', () => {
     expect(result.animation.isDashing).toBe(false);
   });
 
+  it('publishes signed vertical speed and rising/falling locomotion signals', () => {
+    const risingState = {
+      ...createCharacterPhysicsState({ x: 0, y: 100 }),
+      grounded: false,
+      velocity: { x: -48, y: -180 },
+    };
+    const rising = stepCharacterPhysics(risingState, {}, [], config(), 0);
+    expect(rising.animation.velocityX).toBe(-48);
+    expect(rising.animation.velocityY).toBe(-180);
+    expect(rising.animation.isJumping).toBe(true);
+    expect(rising.animation.isFalling).toBe(false);
+
+    const fallingState = { ...risingState, velocity: { x: 0, y: 220 } };
+    const falling = stepCharacterPhysics(fallingState, {}, [], config(), 0);
+    expect(falling.animation.velocityY).toBe(220);
+    expect(falling.animation.isJumping).toBe(false);
+    expect(falling.animation.isFalling).toBe(true);
+  });
+
   it('maps physics movement into the existing Character Controller blend parameters', () => {
     const initial = { ...createCharacterPhysicsState({ x: 0, y: 200 }), grounded: true };
     const result = stepCharacterPhysics(initial, { moveX: -1, run: true, crouch: false }, [floor], config(), 16.67);
@@ -758,6 +777,10 @@ describe('Character Physics Engine', () => {
       isCrouching: false,
       isDashing: false,
       isWallSliding: false,
+      velocityX: result.state.velocity.x,
+      velocityY: result.state.velocity.y,
+      isJumping: false,
+      isFalling: false,
     });
     expect(stepCharacterPhysics(initial, { moveX: 1, attackPressed: true, dashPressed: true }, [floor], config(), 16.67).firedTriggers)
       .toEqual(['attack', 'dash']);
