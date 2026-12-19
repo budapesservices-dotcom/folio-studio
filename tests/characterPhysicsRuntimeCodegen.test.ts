@@ -88,6 +88,9 @@ describe('Character Physics runtime code generation', () => {
 
     expect(script).not.toBeNull();
     expect(script).toContain('function createCharacterPhysicsKernel()');
+    expect(script).toContain('function createRigSecondaryMotionKernel()');
+    expect(script).toContain('secondaryMotionState: rigSecondaryMotionKernel.createState()');
+    expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs)');
     expect(script).toContain('function collectCharacterPhysicsWorld(runtime)');
     expect(script).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
     expect(script).toContain('document.addEventListener("keydown", onKeyDown, true)');
