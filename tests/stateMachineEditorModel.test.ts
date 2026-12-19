@@ -85,6 +85,13 @@ describe('Phase 2E.2: State Machine Editor Model & Schema Invariants', () => {
   it('persists optional input mappings through the State Machine editor model and clears them safely', () => {
     const { project, page, clips } = makeStarterProjectWithClips();
     const machine = createDefaultStateMachineForScope(page.id, clips, []);
+    const machineWithNumberParameter = {
+      ...machine,
+      parameters: [
+        ...machine.parameters,
+        { id: 'param-speed', name: 'speed', type: 'number' as const, defaultValue: 0 },
+      ],
+    };
     const input = {
       enabled: true,
       bindings: {
@@ -92,7 +99,7 @@ describe('Phase 2E.2: State Machine Editor Model & Schema Invariants', () => {
       },
       parameterMap: { moveX: 'param-speed' },
     };
-    const updated = updateMachineMeta(machine, { input });
+    const updated = updateMachineMeta(machineWithNumberParameter, { input });
     expect(updated.input).toEqual(input);
     expect(validateProject({ ...project, stateMachines: [updated] }).ok).toBe(true);
 
