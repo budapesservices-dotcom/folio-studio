@@ -108,6 +108,40 @@ describe('Phase 2E.2: State Machine Editor Model & Schema Invariants', () => {
     expect(validateProject({ ...project, stateMachines: [cleared] }).ok).toBe(true);
   });
 
+  it('clears input parameter routing when a mapped State Machine parameter is deleted', () => {
+    const { project, page, clips } = makeStarterProjectWithClips();
+    const machine = createDefaultStateMachineForScope(page.id, clips, []);
+    const machineWithSpeedParameter = {
+      ...machine,
+      parameters: [
+        ...machine.parameters,
+        { id: 'param-speed', name: 'speed', type: 'number' as const, defaultValue: 0, min: -1, max: 1 },
+      ],
+    };
+    const withInput = updateMachineMeta(machineWithSpeedParameter, {
+      input: {
+        enabled: true,
+        bindings: {
+          moveX: [{ device: 'keyboard', code: 'KeyD', value: 1 }],
+          jump: [{ device: 'keyboard', code: 'Space' }],
+        },
+        parameterMap: {
+          moveX: 'param-speed',
+          jump: 'param-active',
+        },
+      },
+    });
+    expect(validateProject({ ...project, stateMachines: [withInput] }).ok).toBe(true);
+
+    const withoutSpeed = removeParameterFromMachine(withInput, 'param-speed');
+    expect(withoutSpeed.input?.parameterMap).toEqual({ jump: 'param-active' });
+    expect(validateProject({ ...project, stateMachines: [withoutSpeed] }).ok).toBe(true);
+
+    const withoutBoolean = removeParameterFromMachine(withoutSpeed, 'param-active');
+    expect(withoutBoolean.input?.parameterMap).toEqual({});
+    expect(validateProject({ ...project, stateMachines: [withoutBoolean] }).ok).toBe(true);
+  });
+
   it('maintains project schema validity across add/update/remove state, parameter, and transition edits', () => {
     const { project, page, clips } = makeStarterProjectWithClips();
     let sm = createDefaultStateMachineForScope(page.id, clips, []);
