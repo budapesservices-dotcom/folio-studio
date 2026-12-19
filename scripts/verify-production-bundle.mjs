@@ -15,16 +15,16 @@ const FORBIDDEN_PACKAGE_RULES = [
   { id: 'z3-smt', test: (name) => name === 'z3' || name.startsWith('z3-solver') || name.startsWith('@z3prover/') || name === 'smtlib' },
   { id: 'lean', test: (name) => name === 'lean' || name === 'lean4' || name.startsWith('@leanprover/') || name.startsWith('lean4-') },
   { id: 'k-framework', test: (name) => name === 'kframework' || name === 'k-framework' || name.startsWith('@kframework/') },
-  { id: 'prolog-clp', test: (name) => ['swipl', 'tau-prolog', 'scryer-prolog', 'trealla-prolog', 'prolog-interpreter', 'prolog-runtime'].includes(name) },
-  { id: 'array-research-runtime', test: (name) => ['bqn', 'ngn-apl', 'futhark', 'mercury-lang', 'julia-wasm'].includes(name) },
+  { id: 'prolog-clp', test: (name) => ['swipl', 'swi-prolog', 'swi-prolog-wasm', 'gnu-prolog', 'gprolog', 'tau-prolog', 'scryer-prolog', 'trealla-prolog', 'prolog', 'prolog-interpreter', 'prolog-runtime'].includes(name) },
+  { id: 'array-research-runtime', test: (name) => ['apl', 'bqn', 'ngn-apl', 'futhark', 'mercury', 'mercury-lang', 'julia', 'julia-wasm'].includes(name) },
 ];
 
 const FORBIDDEN_BUNDLE_SIGNATURES = [
   { id: 'z3-smt', pattern: /\bz3-solver\b|\b@z3prover\//i },
   { id: 'lean', pattern: /\blean4\b|\b@leanprover\//i },
   { id: 'k-framework', pattern: /\bkframework\b|\bk-framework\b|\b@kframework\//i },
-  { id: 'prolog-clp', pattern: /\bswipl\b|\btau-prolog\b|\bscryer-prolog\b|\btrealla-prolog\b|\bprolog-interpreter\b|\bprolog-runtime\b/i },
-  { id: 'array-research-runtime', pattern: /\bngn-apl\b|\bfuthark\b|\bmercury-lang\b|\bjulia-wasm\b|\bbqn\b/i },
+  { id: 'prolog-clp', pattern: /\bswipl\b|\bswi-prolog\b|\bswi-prolog-wasm\b|\bgnu-prolog\b|\bgprolog\b|\btau-prolog\b|\bscryer-prolog\b|\btrealla-prolog\b|\bprolog-interpreter\b|\bprolog-runtime\b/i },
+  { id: 'array-research-runtime', pattern: /\bngn-apl\b|\bapl-runtime\b|\bfuthark\b|\bmercury-lang\b|\bjulia-wasm\b|\bbqn\b/i },
   { id: 'smt-runtime', pattern: /\bsmtlib\b|\bz3\.wasm\b/i },
 ];
 
@@ -82,11 +82,23 @@ export function validateDirectProductionDependencies(packageJson, packageLock) {
   const names = Object.keys(dependencies).sort();
   const lockNames = Object.keys(lockDependencies).sort();
 
+  for (const requiredName of ALLOWED_DIRECT_PRODUCTION_DEPENDENCIES) {
+    if (!Object.hasOwn(dependencies, requiredName)) {
+      violations.push('Required direct production dependency missing from package.json: ' + requiredName + '.');
+    }
+    if (!Object.hasOwn(lockDependencies, requiredName)) {
+      violations.push('Required direct production dependency missing from package-lock.json: ' + requiredName + '.');
+    }
+  }
   for (const name of names) {
-    if (name !== 'preact') violations.push('Unapproved direct production dependency: ' + name);
+    if (!ALLOWED_DIRECT_PRODUCTION_DEPENDENCIES.has(name)) {
+      violations.push('Unapproved direct production dependency: ' + name);
+    }
   }
   for (const name of lockNames) {
-    if (name !== 'preact') violations.push('Unapproved direct production dependency in lockfile: ' + name);
+    if (!ALLOWED_DIRECT_PRODUCTION_DEPENDENCIES.has(name)) {
+      violations.push('Unapproved direct production dependency in lockfile: ' + name);
+    }
   }
   if (JSON.stringify(names) !== JSON.stringify(lockNames)) {
     violations.push('package.json and package-lock.json production dependency names do not match.');

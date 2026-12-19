@@ -398,7 +398,7 @@ For an initial performance pilot, use a predeclared target improvement (for exam
 
 ### 11.4 Production dependency and bundle leakage guard
 
-This is a required Phase 2 release safeguard, not a claim that the guard is already implemented.
+This Phase 2 release safeguard is implemented in `scripts/verify-production-bundle.mjs` and runs in both verification and deployment workflows after the production build, before release upload.
 
 CI/release verification must:
 - Assert that Preact is the only direct production npm dependency.
@@ -408,6 +408,8 @@ CI/release verification must:
 - Publish a small release audit summary covering direct production dependencies, emitted assets, optional compute artifacts, and bundle-size changes.
 
 A failed or inconclusive leakage check blocks release. Tier 2/3 tooling may remain installed in developer/CI environments, but it must not be part of the user-facing artifact.
+
+The `6611003` CI/deploy checkpoint reports one direct production dependency (`preact`), two resolved production package nodes, zero source-import violations, zero dependency-policy violations, 30 emitted assets (4.66 MiB), and no WebAssembly assets. The audit is published in the GitHub Actions step summary. Its source-import and bundle-signature checks cover known literal package imports and signatures; they are a release guard, not a proof against every possible obfuscated or remotely supplied runtime.
 
 ## 12. Official roadmap: strict three-tier separation
 

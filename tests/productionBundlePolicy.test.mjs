@@ -18,6 +18,15 @@ describe('production dependency and bundle leakage policy', () => {
     expect(result.names).toEqual(['preact']);
   });
 
+  it('requires Preact to remain present in both production manifests', () => {
+    const result = validateDirectProductionDependencies(
+      { dependencies: {} },
+      { packages: { '': { dependencies: {} } } },
+    );
+    expect(result.violations).toContain('Required direct production dependency missing from package.json: preact.');
+    expect(result.violations).toContain('Required direct production dependency missing from package-lock.json: preact.');
+  });
+
   it('rejects unapproved dependencies and lockfile version drift', () => {
     const result = validateDirectProductionDependencies(
       { dependencies: { preact: '10.29.8', 'z3-solver': '4.13.0' } },
@@ -32,6 +41,11 @@ describe('production dependency and bundle leakage policy', () => {
     expect(forbiddenPackageRule('@leanprover/lean4')).toBe('lean');
     expect(forbiddenPackageRule('@kframework/runtime')).toBe('k-framework');
     expect(forbiddenPackageRule('tau-prolog')).toBe('prolog-clp');
+    expect(forbiddenPackageRule('swi-prolog')).toBe('prolog-clp');
+    expect(forbiddenPackageRule('gnu-prolog')).toBe('prolog-clp');
+    expect(forbiddenPackageRule('julia')).toBe('array-research-runtime');
+    expect(forbiddenPackageRule('apl')).toBe('array-research-runtime');
+    expect(forbiddenPackageRule('mercury')).toBe('array-research-runtime');
     expect(forbiddenPackageRule('futhark')).toBe('array-research-runtime');
     expect(forbiddenPackageRule('preact')).toBeNull();
     expect(forbiddenPackageRule('@preact/preset-vite')).toBeNull();
