@@ -323,6 +323,7 @@ export function compileDocumentBoneRigs(
             ...(boneSecondaryMotion?.stiffness !== undefined ? { stiffness: Math.min(500, Math.max(0.1, roundCompileNum(boneSecondaryMotion.stiffness, 3))) } : {}),
             ...(boneSecondaryMotion?.damping !== undefined ? { damping: Math.min(100, Math.max(0, roundCompileNum(boneSecondaryMotion.damping, 3))) } : {}),
             ...(boneSecondaryMotion?.inertiaSeconds !== undefined ? { inertiaSeconds: Math.min(1, Math.max(0, roundCompileNum(boneSecondaryMotion.inertiaSeconds, 4))) } : {}),
+            ...(boneSecondaryMotion?.linearInertiaSeconds !== undefined ? { linearInertiaSeconds: Math.min(1, Math.max(0, roundCompileNum(boneSecondaryMotion.linearInertiaSeconds, 4))) } : {}),
             ...(boneSecondaryMotion?.maxAngleDeg !== undefined ? { maxAngleDeg: Math.min(90, Math.max(0, roundCompileNum(boneSecondaryMotion.maxAngleDeg, 3))) } : {}),
           },
         } : {}),
