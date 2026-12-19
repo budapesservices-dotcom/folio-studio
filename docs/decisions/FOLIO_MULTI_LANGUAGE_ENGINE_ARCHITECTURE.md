@@ -1,29 +1,78 @@
 # FOLIO Multi-Language Engine Architecture Decision
 
 **Decision ID:** FOLIO-ADR-ML-001  
-**Version:** 1.0  
+**Version:** 1.1  
 **Date:** 2026-12-19  
-**Status:** Agreed architectural direction; implementation is benchmark-gated  
+**Status:** Final product-owner decision; mandatory three-tier policy  
 **Scope:** FOLIO editor, native project model, layout, geometry, motion, character physics, rendering, persistence, and future collaboration
 
-> This document records the product-owner decision and target architecture. It does not claim that proposed languages, solvers, or engines are already implemented. The current implementation record remains [Architecture](../ARCHITECTURE.md); the target system blueprint remains [FOLIO Architecture Blueprint](../FOLIO_ARCHITECTURE_BLUEPRINT.md).
+> This decision supersedes earlier language/deployment suggestions in this document. It establishes FOLIO's official **Polyglot in Thought, Minimal in Runtime** policy. It records architectural policy, not a claim that every approved technology or proposed algorithm is already implemented. The current implementation record remains [Architecture](../ARCHITECTURE.md); the target system blueprint remains [FOLIO Architecture Blueprint](../FOLIO_ARCHITECTURE_BLUEPRINT.md).
 
-## 1. Decision summary
 
-FOLIO will use **one canonical project model, one versioned engine-data contract, and multiple specialized compute/reasoning engines**. It will not become a collection of languages competing to own the same work.
+## 1. Executive decision
 
-The governing decisions are:
+FOLIO will learn from specialized programming languages and formal methods without shipping their interpreters, solver runtimes, proof systems, or research dependencies to users.
 
-1. TypeScript remains the browser application, UI, DOM/CSS, renderer orchestration, project coordination, and fallback layer.
-2. The versioned .flop JSON AST remains the canonical and portable source of project truth. A typed runtime IR is derived from it; it never becomes a competing project file format.
-3. Rust compiled to WebAssembly is the preferred candidate for measured CPU-intensive numerical kernels. It is not a mandate to rewrite the current TypeScript engines.
-4. WGSL/WebGPU is an optional accelerator for sufficiently large data-parallel workloads. It must never be required for correctness or basic editing.
-5. Layout and structural reasoning use specialized approaches: a linear constraint solver where appropriate, Prolog/CLP-style inference for candidate structures, and Z3/SMT for bounded symbolic/discrete decisions where it demonstrates value. These systems must not be duplicated without evidence.
-6. Character physics, IK, rendering, and spatial queries retain domain-specific algorithms; they are not forced into one universal optimizer.
-7. Lean 4 and K Framework are development-time specification/verification tools, not editor runtime dependencies.
-8. Python and selected numeric languages are research and test tools. SQLite is an optional persistence/indexing technology, not a replacement for .flop or the current IndexedDB adapter.
-9. Every migration is benchmark-first, parity-tested, feature-gated, reversible, and evaluated on target low-spec hardware.
-10. The engineering moat is the integrated system, its behavior corpus, deterministic contracts, export fidelity, and accumulated edge-case handling—not an allegedly uncopyable equation.
+The binding decisions are:
+
+1. **Single Production Dependency:** Preact remains the only direct production npm dependency of the main application. Any exception requires a separate explicit architecture decision.
+2. **TypeScript is the production control plane:** it owns application/UI, DOM/CSS, project coordination, events, rendering/codegen orchestration, Native Command integration, reference behavior, and mandatory fallback.
+3. **Rust/WASM is conditional Tier 1:** a first-party, lazy-loaded optional compute module only for a measured CPU-bound bottleneck that passes every adoption gate.
+4. **WGSL/WebGPU is conditional Tier 1:** an optional accelerator only for sufficiently large, isolated data-parallel workloads. It is never required for correctness, basic editing, or opening a project.
+5. **Z3/SMT, Lean 4, and K Framework are Tier 2 only:** developer-machine and CI/offline verification. They contribute proofs, checks, fixtures, and evidence, but **zero bytes** to the user production bundle.
+6. **Prolog/CLP, BQN/APL, Futhark, Mercury, and Julia are Tier 3 only:** isolated algorithmic research. Their runtimes, interpreters, solvers, and dependencies are forbidden in production.
+7. **Adopt knowledge, not research runtimes:** useful Tier 3 paradigms are translated into small native TypeScript or Rust implementations, or into WGSL only after its separate Tier 1 gate.
+8. **.flop remains the only canonical project truth.** Runtime IR, typed buffers, solver results, proofs, caches, indexes, and simulation state are derived artifacts, not competing project stores.
+9. **Phase 2 maturity blocks all production language migration.** No Rust/WASM or WGSL production pilot begins until real end-to-end browser projects are stable and the maturity gate is formally closed.
+10. **Protect v1.0 scope.** Focus on core web design, structured layout, components, prototype/interaction, DOM animation, Node Logic, preview, and export. Do not expand secondary product categories before real-user validation.
+
+The objective is not to maximize language count. It is to make FOLIO powerful internally while keeping the downloaded application lean, dependable, and maintainable.
+
+## 2. Why multi-runtime production is rejected: Boundary Tax
+
+Shipping many language runtimes would damage FOLIO's own advantages.
+
+- **Download and memory tax:** interpreters, solver runtimes, support libraries, and initialization data increase download size, startup, cache use, and memory pressure on low-spec devices.
+- **Serialization and boundary tax:** moving thousands of object-shaped coordinates or state records between JavaScript, WASM, workers, and GPU every frame can cost more than the calculation. A 60 FPS frame has about 16.67 ms total budget; repeated cross-runtime marshaling can consume a meaningful part of it.
+- **Maintenance/debugging tax:** extra runtime boundaries add ABI, ownership, cancellation, scheduling, diagnostics, build, source-map, and platform-specific failure modes.
+
+Evaluate the **whole path**, not just isolated kernel speed:
+
+    TotalCost =
+      Download + Initialization + Serialization + Dispatch
+      + Compute + Transfer + Synchronization
+      + MemoryPressure + Rendering
+
+A faster kernel is not an improvement if end-to-end interaction becomes slower, heavier, or less reliable.
+
+Runtime policy:
+- Keep Preact as the only direct production npm dependency.
+- Never dynamically download, instantiate, or invoke Tier 2/3 tools from the shipped application.
+- Rust/WASM and WGSL may only be first-party optional Tier 1 artifacts, lazy-loaded, capability-detected, independently disableable, size-budgeted, and protected by TypeScript fallback.
+- Basic editing and project opening must continue if WASM or WebGPU is unavailable or an optional module fails.
+
+## 2.1 Canonical project truth
+
+- Versioned .flop JSON AST remains the sole canonical project source of truth; .flop v2 remains supported.
+- Any future project-format change requires a separate versioned migration decision.
+- Runtime IR is derived from .flop, never a second persisted project store.
+- Rust memory, GPU buffers, worker snapshots, caches, spatial indexes, simulation state, and verification artifacts are derived data.
+- IndexedDB remains the current local persistence adapter. No database migration is part of this polyglot decision.
+- Stable project/page/node/component/instance/rig/clip/asset identities survive engine boundaries and exports.
+
+## 2.2 Command and domain boundaries
+
+- src/core remains framework-independent.
+- Studio tools emit validated operations through the documented tool boundary.
+- All durable user-visible mutations pass through Native Command Engine, validation, revision checks, and history semantics.
+- A solver or optional compute module cannot mutate UI or canonical project state directly.
+- Accept external compute results only when project revision and dependency versions are current and the typed result validates.
+- Unknown project fields and supported custom code must not be silently discarded.
+- Keep one authoritative TypeScript implementation per domain. Rust/WGSL can replace only bounded compute operations behind explicit adapters.
+
+## 2.3 One graph, specialist algorithms
+
+The Unified Constraint Graph is the coordination and dependency model, not one universal solver. It records relationships and invalidation across structure, layout, geometry, temporal motion, physics, assets, interaction, and export. Native domain algorithms consume bounded views and return validated results.
 
 ## 2. Non-negotiable foundations
 
@@ -49,34 +98,79 @@ The Unified Constraint Graph is the coordination and dependency model. It is **n
 
 It records relationships and invalidation across structure, layout, geometry, temporal motion, physics, assets, interaction, and export. Specialist solvers consume bounded views of this graph and return validated results.
 
-## 3. Language and technology decisions
 
-| Technology | Decision | Concrete FOLIO responsibility | Deployment class |
+## 3. Official three-tier technology policy
+
+This is the authoritative allowlist. Any conflicting roadmap, diagram, or earlier statement is superseded.
+
+| Tier | Technology | Production user bundle | Official role |
 |---|---|---|---|
-| TypeScript | Required foundation | UI, DOM/CSS, event orchestration, project APIs, command coordination, renderer adapters, fallback/reference implementations | Production runtime |
-| Rust + WebAssembly | Preferred native compute candidate | Measured geometry, path/mesh deformation, spatial kernels, IK, physics, and other CPU-bound numeric work | Optional, lazy-loaded runtime module after benchmarks |
-| WGSL + WebGPU | Approved optional accelerator | Large image/video filters, particles, mesh/vertex batches, and other data-parallel kernels | Optional runtime capability |
-| Cassowary/Kiwi-class linear solver | Approved specialist candidate | Incremental linear equalities/inequalities and UI layout constraints | Runtime only if existing TS layout baseline is insufficient |
-| Prolog / CLP | Approved reasoning prototype | Infer candidate groupings, layout patterns, hierarchy, and symbolic relationships from freeform arrangements | Isolated Worker/prototype first |
-| Z3 / SMT-LIB / Optimize | Approved bounded solver candidate | Discrete structure choices, satisfiability, finite/symbolic constraints, and lexicographic objective selection | Lazy Worker or offline service; never on every pointer/frame tick |
-| Lean 4 | Approved verification tool | Prove selected mathematical invariants and properties of critical pure kernels | Development/CI only |
-| K Framework | Approved semantics tool | Specify and test command, AST, and state-machine transition semantics | Development/CI only |
-| Python | Approved research tool | Benchmark analysis, corpus generation, differential tests, fuzzing, image comparisons, ML experiments | Development/CI only |
-| Julia | Optional research tool | Numeric prototyping and independent algorithm comparison | Research only |
-| Futhark | Optional narrow research tool | Explore array-parallel kernels before deciding whether Rust or WGSL is better | Research only |
-| BQN/APL | Optional algorithm notebook | Explore array transformations and compact reference formulations | Research only |
-| SQLite/SQL | Conditional support technology | Search/index/history/asset metadata only when a measured workload justifies it | Optional persistence adapter; not canonical project truth |
-| Erlang/Elixir | Future conditional technology | Dedicated collaboration/synchronization or resilient job services if product scale requires it | Separate backend/service |
-| Mercury | Not selected for runtime | May be compared against Prolog in an isolated reasoning prototype if static modes/determinism solve a measured problem | Research only |
-| Racket | Not selected for runtime | Possible DSL/macro experiment only if a concrete authoring-language requirement appears | Research only |
-| Ada/SPARK | Not selected initially | Reconsider only if a safety-critical subsystem needs proof support not adequately served by Lean and tests | Research only |
-| OCaml/Haskell | Not selected | No distinct current FOLIO workload justifies another production language | Do not add |
-| Zig | Not selected | Overlaps with Rust low-level responsibilities without a demonstrated advantage | Do not add |
-| Chapel | Not selected | HPC-scale parallel workloads do not currently justify it | Do not add |
-| Lua | Not selected | TypeScript/Node Logic already cover current extension and behavior needs | Do not add unless a concrete embedded scripting/plugin requirement emerges |
-| COBOL | Rejected for current product | No relevant browser creative-engine workload | Do not add |
+| **Tier 1 — Production Runtime** | **TypeScript** | Included | Main application, UI, DOM/CSS, orchestration, canonical behavior, reference implementation, required fallback. |
+| **Tier 1 — Production Runtime** | **Rust compiled to WebAssembly** | Optional, lazy-loaded first-party module | Only measured CPU-heavy kernels that pass low-spec, parity, memory, startup, and end-to-end gates. |
+| **Tier 1 — Production Runtime** | **WGSL / WebGPU** | Optional shader/compute capability | Isolated large data-parallel graphics, mesh, particle, or media kernels with measured end-to-end benefit. |
+| **Tier 2 — Offline & CI Verification** | **Z3 / SMT** | **0 KB — forbidden** | Bounded symbolic checks, satisfiability, conflict detection, and offline test-fixture generation. |
+| **Tier 2 — Offline & CI Verification** | **Lean 4** | **0 KB — forbidden** | Proofs of selected invariants and properties of critical pure algorithms/contracts. |
+| **Tier 2 — Offline & CI Verification** | **K Framework** | **0 KB — forbidden** | Specifications and conformance checks for AST, Native Commands, and state-transition semantics. |
+| **Tier 3 — Algorithmic Research Lab** | **Prolog / CLP** | **0 KB — forbidden** | Research relational matching, rules, and candidate inference; translate useful ideas into native TS/Rust. |
+| **Tier 3 — Algorithmic Research Lab** | **BQN / APL** | **0 KB — forbidden** | Research array-oriented algorithms; translate useful ideas into typed-array/SoA implementations. |
+| **Tier 3 — Algorithmic Research Lab** | **Futhark** | **0 KB — forbidden** | Research data-parallel algorithms and double-buffering; translate into TS/Rust or approved WGSL. |
+| **Tier 3 — Algorithmic Research Lab** | **Mercury** | **0 KB — forbidden** | Research deterministic, typed relational techniques; no production runtime role. |
+| **Tier 3 — Algorithmic Research Lab** | **Julia** | **0 KB — forbidden** | Offline numerical experiments and independent algorithm comparison; no production runtime role. |
 
-**Important:** “Approved” means approved to prototype or evaluate in the stated role, not approved for immediate inclusion in the shipped bundle. Prolog and Z3 must prove distinct value; do not ship both merely because both are available. Start with a TypeScript heuristic baseline, compare a Prolog/CLP inference prototype for candidate generation, and compare Z3 for bounded consistency/selection. Keep whichever passes correctness, latency, bundle, memory, and maintainability gates.
+### 3.1 Tier 1 — production rules
+
+**TypeScript owns behavior and authority.**
+
+- TypeScript owns project state, DOM/CSS, browser events, editor interactions, renderer/compiler orchestration, preview, and export.
+- Every migrated compute kernel retains a trusted TypeScript reference and fallback.
+- Rust/WASM may own bounded numerical work, never project truth, UI state, or command history.
+- WGSL may own bounded parallel compute, never DOM layout or application orchestration.
+- GPU output must be validated against declared CPU/reference semantics and tolerances. Do not promise bit-for-bit parity across devices.
+- Rust/WGSL do not justify rewriting the editor or moving ordinary UI orchestration away from TypeScript.
+
+Rust admission requires a measured CPU bottleneck and an end-to-end gain on the target low-spec device. WGSL admission requires a sufficiently large data-parallel workload and accounting for shader compilation, dispatch, transfers, synchronization, GPU memory, device loss, and fallback. Small serial tasks and ordinary DOM operations stay on the TypeScript/CPU path.
+
+### 3.2 Tier 2 — offline and CI rules
+
+Tier 2 executes only on developer machines or CI.
+
+- Z3/SMT checks bounded conflicts, satisfiability, and discrete test fixtures. It is verification evidence or a test oracle, not a production decision service.
+- Lean proves selected pure invariants or numeric contracts when proof effort is justified.
+- K Framework specifies command, AST, and state-transition semantics and supports conformance tests.
+- Results may be committed as versioned specifications, proof records, or ordinary regression fixtures.
+- The app must not call a Tier 2 executable, server, worker, WASM artifact, or hosted solver.
+- CI/release checks must prevent Tier 2 tools and artifacts from leaking into production dependencies or output.
+
+Tier 2 improves the product's trustworthiness without making users download verification machinery.
+
+### 3.3 Tier 3 — research-only rules
+
+Tier 3 is an isolated laboratory, not a production architecture layer.
+
+- Research code stays outside production src/, production dependency manifests, and production build entry points.
+- A prototype is not automatically an approved feature or runtime.
+- Deliverables are algorithm notes, benchmark reports, reference fixtures, pseudocode, and correctness/complexity evidence.
+- Useful findings must be independently implemented in maintainable TypeScript or Rust before adoption. WGSL requires its own Tier 1 gate.
+- No Tier 3 interpreter, compiler, solver, or runtime may be required by the browser app.
+- Do not research a language without a concrete, measurable v1.0 problem.
+
+### 3.4 Translate paradigms, not runtimes
+
+**Prolog / CLP → native rule and relational matching**
+
+Adopt explicit facts, relations, predicates, constraints, candidate generation, deterministic ranking, explainable evidence, confidence/ambiguity, and an explicit "no safe inference" outcome. Implement these patterns as a lightweight, bounded native rule/matching engine in TypeScript first. Consider Rust only if a measured compute bottleneck justifies it. Candidate v1.0 use is limited to existing core needs such as Freeform-to-Structured Layout assistance, component/structure validation, and Rig Intelligence. Do not build a Prolog interpreter or a new autonomous-layout product.
+
+**BQN / APL → array-oriented native compute**
+
+Adopt Structure of Arrays where the access pattern benefits from it, typed buffers such as Float32Array/Float64Array, predictable contiguous memory, batched transforms/interpolation/blending/morph/spatial operations, and reduced object churn. This extends the existing flat typed-array spatial-index direction. It does not justify converting every domain object into arrays or sacrificing readable domain boundaries.
+
+**Futhark → data-parallel and double-buffered algorithms**
+
+Adopt separated input/output buffers where they prevent read/write hazards, deterministic stage ordering, batches of independent particles/vertices/anchors, predictable memory access, minimal synchronization, and a CPU reference path. Implement in TypeScript or Rust first. Translate to WGSL only for a large workload that passes the Tier 1 gate. Never ship Futhark or its runtime.
+
+**Tier 2 methods → stronger tests and contracts**
+
+Z3-generated bounded cases become regression fixtures; Lean proofs support selected pure invariants; K specifications clarify command and state-transition semantics. All production outcomes still pass through TypeScript contracts, validation, and Native Command boundaries.
 
 ## 4. Unified Constraint Graph and state model
 
@@ -106,24 +200,27 @@ A runtime entity may be modeled as:
 
 The graph must distinguish persisted project facts from ephemeral simulation/cache state. Dirty propagation follows declared dependency edges and solver-specific dependencies; it must not blindly recompute every node in a connected project graph.
 
+
 ## 5. ACFE — Adaptive Constraint-Fidelity Engine
 
-**ACFE** is the name for the proposed FOLIO orchestration strategy. It is a composition of established methods and FOLIO-specific integration policies, not a claim that the formulas below are a novel proven solver.
+ACFE remains the name for FOLIO's proposed orchestration strategy. It is not a claim of a novel mathematical solver and is not permission to embed reasoning runtimes.
 
-### 5.1 Discrete reasoning before continuous solving
+Production ACFE is implemented in TypeScript, with optional Rust/WGSL compute only after the corresponding gates.
 
-Let z represent discrete choices such as layout kind, grouping, parent selection, grid membership, or solver mode.
+### 5.1 Discrete candidates before continuous refinement
+
+Let z represent discrete choices such as layout kind, grouping, parent assignment, grid membership, or solver mode.
 
     z* ∈ argmin_z F_discrete(z; G)
          subject to H_k(z) = true for required structural rules
 
-Use Prolog/CLP to infer and rank plausible candidate structures where relational search is valuable. Use Z3/SMT when symbolic constraints, satisfiability, or bounded discrete optimization are required. The result must include provenance, confidence/ambiguity, and an explicit “no safe inference” outcome.
+Production v1.0 uses bounded, explainable TypeScript rules and candidate ranking. Prolog/CLP may inspire relational formulations in Tier 3; Z3 may verify bounded fixtures in Tier 2. Neither runtime is called by the shipped application.
 
-Do not ask Z3 to be a universal nonlinear geometry or real-time physics engine. Handle timeout, unknown, and unsat as explicit outcomes; retain the user's freeform structure when inference is ambiguous.
+Automated suggestions must expose provenance/confidence or a clear ambiguity result. If confidence is insufficient, preserve the user's freeform structure.
 
 ### 5.2 Continuous layout and geometry
 
-For a selected structure z, solve a bounded local problem:
+A bounded local refinement may be modeled as:
 
     minimize over Δx:
       1/2 || W^(1/2) (J Δx + r) ||^2
@@ -133,166 +230,124 @@ For a selected structure z, solve a bounded local problem:
       A Δx = -c(x)
       G Δx ≤ -h(x)
 
-Where:
+This is a model for selecting native algorithms, not a mandate to add a third-party solver runtime. Use the simplest maintainable TypeScript implementation meeting product needs. Rust is considered only for a measured numerical bottleneck after Phase 2.
 
-- x contains positions, sizes, transforms, and other continuous values.
-- r is the current residual vector.
-- J is the Jacobian of residuals.
-- W weights soft preferences.
-- D regularizes/damps unstable or underdetermined updates.
-- λ is the damping parameter.
-- A and c encode active equality constraints.
-- G and h encode active inequality constraints.
+FOLIO is a creative editor: overlap, clipping, off-frame placement, and freeform arrangements can be intentional. Do not globally impose no-overlap, containment, alignment, spacing, or aspect-ratio constraints when the user's context does not require them.
 
-Use linear incremental solvers (Cassowary/Kiwi-class) for linear layout relationships. Use sparse damped Gauss–Newton/Levenberg–Marquardt or SQP only for nonlinear geometry problems where profiling and problem structure justify them. Use suitable sparse linear algebra in Rust if/when a Rust kernel is proven beneficial.
+Hard constraints are true invariants and explicit user requirements: valid/stable IDs and references, finite typed values, consistent required hierarchy, respected locks, and explicit pins/user-authored constraints. Use explicit priority tiers for non-negotiable requirements instead of fragile huge scalar weights.
 
-Do not treat all visual preferences as hard constraints. FOLIO is a creative editor: overlap, clipping, off-frame placement, and freeform arrangements may be intentional.
+### 5.3 Dirty-island incremental work
 
-Hard constraints are limited to true invariants and explicit user-authored requirements, for example:
-- IDs and references are valid and stable.
-- Required values are finite and valid for their declared types.
-- Required parent/component relationships are consistent.
-- Locked values are not changed by an automatic solver.
-- Explicitly pinned or user-authored constraints are respected.
-
-Containment, no-overlap, alignment, spacing, aspect ratio, and clipping are conditional rules or soft preferences according to object semantics and user intent. For example, rectangle non-overlap is a disjunction:
-
-    x_i + w_i ≤ x_j
-    OR x_j + w_j ≤ x_i
-    OR y_i + h_i ≤ y_j
-    OR y_j + h_j ≤ y_i
-
-It is only enforced when the selected layout policy actually requires non-overlap; it must not be imposed globally on a freeform canvas.
-
-Use lexicographic priorities or explicit constraint tiers for non-negotiable priorities rather than fragile, arbitrarily huge scalar weights.
-
-### 5.3 Dirty-island incremental solving
-
-For a mutation set M_t, derive the bounded work region using declared dependencies:
+For mutation set M_t, derive bounded work from declared dependencies:
 
     I_t = DependencyClosure(M_t, E_d, E_s, E_t, E_p, E_a, E_x)
 
-The closure must be domain-aware and stop at valid dependency boundaries. Cache keys include relevant input versions, solver version/configuration, and dependency fingerprints. A result is invalidated when any dependency that affects it changes.
+A local edit must not trigger a full-project solve. Cache keys include relevant input revisions, algorithm/configuration versions, and dependency fingerprints. Stale cache results are never committed.
 
-A small local edit should not trigger a full-project solve. The system must also avoid stale-cache reuse and cycles of mutual invalidation.
+### 5.4 Adaptive fidelity and scheduling
 
-### 5.4 Adaptive fidelity and compute scheduling
-
-For each candidate task j, estimate marginal perceptual benefit per resource cost:
+Estimate perceptual value per resource cost:
 
     B_j =
-      (ExpectedPerceptualErrorReduction_j
-       × InteractionUrgency_j
-       × Sensitivity_j
-       × Confidence_j)
+      (ExpectedErrorReduction_j × InteractionUrgency_j
+       × Sensitivity_j × Confidence_j)
       /
-      (PredictedCPUCost_j
-       + PredictedGPUCost_j
-       + TransferCost_j
-       + MemoryPressureCost_j
-       + ε)
+      (CPUCost_j + GPUCost_j + TransferCost_j
+       + MemoryPressureCost_j + ε)
 
-Select tasks under the current frame/device budget:
+Schedule within the available device/frame budget using calibrated measurements, not invented constants. Fidelity may be reduced for non-critical previews or background refinement, never by losing committed input, violating invariants, corrupting project data, or allowing unsafe state/collision transitions.
 
-    maximize Σ B_j
-    subject to Σ ResourceCost_j ≤ AvailableBudget
+### 5.5 Domain-specific temporal/physics engines
 
-Inputs are normalized/calibrated from observed behavior; they are not arbitrary magic constants. The scheduler accounts for visibility, screen-space importance, active pointer/keyboard interaction, residual error, sensitivity, confidence, predicted compute/transfer cost, memory pressure, and device capability.
+- IK uses the smallest deterministic chain solver meeting rig requirements.
+- Character and secondary physics use fixed-step simulation and bounded substeps.
+- Collision broad phase uses the existing spatial-index abstraction and measured data structures.
+- Moving colliders/support contacts have explicit identity and time semantics.
+- Rendering interpolation is separate from authoritative simulation state.
+- Research experiments do not expand v1.0 scope by themselves.
 
-**Safety rule:** fidelity may be reduced for non-critical visual refinement, background simulations, and previews. It may not be reduced by violating hard invariants, losing committed user input, corrupting project state, or allowing unsafe collision/state transitions. A lower-quality preview must be clearly separated from committed/final output where relevant.
 
-### 5.5 Separate temporal and physical solvers
+## 6. Native algorithm selection — no universal solver
 
-Do not fold all simulation into the static geometry optimizer.
+Choose and implement the smallest suitable domain algorithm in TypeScript first. No third-party solver runtime is implied by these algorithm categories.
 
-- IK: evaluate CCD and FABRIK for interactive chains; use the smallest solver meeting rig requirements.
-- Character and secondary physics: use fixed-step simulation with bounded substeps. Evaluate XPBD for distance, spring, cloth, hair, and related constraints.
-- Collision: broad-phase through an appropriate spatial hash, BVH, or R-tree; choose based on update/query profile.
-- Moving colliders and support contacts must have explicit identity, velocity sampling, and time semantics.
-- Rendering interpolation is distinct from authoritative simulation state.
-
-Use deterministic step ordering and explicit handling for large delta times, pause/resume, tab throttling, and dropped frames.
-
-## 6. Solver selection — no universal solver
-
-| Problem shape | Preferred candidate | Do not use it for |
+| Problem | Native approach to evaluate | Boundary |
 |---|---|---|
-| Linear incremental UI constraints | Cassowary/Kiwi-class | General nonlinear physics |
-| Discrete structure or symbolic consistency | Prolog/CLP, Z3/SMT after comparison | Every pointer move or continuous geometry |
-| Nonlinear continuous geometry | Damped Gauss–Newton/LM or SQP on sparse active islands | Discrete grouping and state-machine branching |
-| Boolean/integer layout choices | SMT/CP-SAT/MIP when bounded and justified | Ordinary freeform drag updates |
-| IK chains | CCD/FABRIK initially; compare higher-order methods if needed | Cloth/particle simulation |
-| Character/secondary motion | XPBD/PBD-style constraints plus suitable integration | Static layout |
-| Collision queries | Spatial hash/BVH/R-tree selected by measured workload | Solving layout objectives |
-| Data-parallel media/particles/mesh | WGSL/WebGPU if transfer+dispatch cost pays off | Small serial dependency chains or DOM updates |
+| Linear/incremental layout relationships | Existing deterministic layout engine; bounded incremental constraints | Keep user-authored freeform intent; no global no-overlap rule. |
+| Discrete structure candidates | Explainable TypeScript rule/relational matching | Prolog ideas may inform design; no Prolog runtime. Z3 may verify offline fixtures only. |
+| Nonlinear geometry refinement | Bounded native numerical method on dirty islands | Rust only after measured Tier 1 gate. |
+| IK chains | CCD/FABRIK or the smallest tested chain solver | No general-purpose solver runtime. |
+| Character/secondary motion | Fixed-step PBD/XPBD-style methods where justified | Keep authoritative TS reference; Rust/WGSL separately gated. |
+| Collision queries | Spatial hash, BVH, or R-tree chosen by workload | Use existing spatial-index abstraction and benchmark. |
+| Large parallel data | Batched arrays and double-buffering | WGSL only after end-to-end Tier 1 approval. |
 
-A hybrid problem may pass data between solvers, but each hand-off must define which engine owns the authoritative result and how conflicts are reconciled.
+Hybrid computations must define data ownership, units, revision semantics, validation, and which result is authoritative. Do not put a reasoning solver or research-language interpreter on the pointer-move or frame hot path.
 
-## 7. Runtime pipeline and ABI rules
+
+## 7. Production runtime pipeline and ABI rules
+
+The only permitted production flow is:
 
     .flop v2 JSON AST
-        ↓ validate / migrate / resolve stable IDs
-    Typed Unified Runtime IR
-        ↓ dependency graph + dirty island + task plan
-    Reasoning Worker (optional) ── discrete candidate/constraints
-    Linear Layout Solver ───────── linear constraints
-    Rust/WASM Worker ───────────── numerical geometry/IK/physics
-    WGSL/WebGPU ────────────────── selected parallel kernels
-        ↓ typed result + diagnostics + version checks
+        ↓ validate / migrate / resolve stable IDs in TypeScript
+    Typed derived Runtime IR + dependency versions
+        ↓
+    TypeScript orchestration and domain engines
+        ├── TypeScript compute/reference path
+        ├── optional Rust/WASM bounded kernel
+        └── optional WGSL/WebGPU bounded parallel kernel
+        ↓ typed result + revision check + diagnostics + validation
     Native Command / commit boundary
         ↓
-    TypeScript renderer, preview, export and UI
+    TypeScript renderer, DOM/CSS, preview, and export
 
-Rules:
+**Tier 2 and Tier 3 do not appear in this runtime graph.** Their separate flow is:
 
-1. The typed IR is derived from .flop and has an explicit schema/version. It is not another canonical project store.
-2. Use stable IDs, typed flat buffers, explicit units, coordinate-space identifiers, and ownership metadata.
-3. Avoid per-node JSON serialization or thousands of JS↔WASM/GPU calls per frame. Batch work and keep long-lived numeric buffers in the owning engine where possible.
-4. Use explicit handles and memory ownership. Define buffer lifetime, growth, alignment, bounds, and cancellation behavior.
-5. Workers own expensive/off-main-thread work. The main thread remains responsive and applies only results whose project revision and dependency versions are still current.
-6. GPU buffers should remain resident across related operations when that improves performance; do not round-trip large buffers without need.
-7. Engine errors must identify engine/version, task, input revision, affected entity/constraint, and whether fallback was used.
-8. Feature detection and capability selection happen at runtime. No GPU or solver availability may be assumed.
-9. All optional engines can be disabled independently; basic editing and file opening must still work.
-10. External engine results pass validation and the existing mutation/command boundary before becoming canonical project state.
+    Developer source + fixtures
+        ├── Tier 2: Z3 / Lean / K → CI verification evidence
+        └── Tier 3: Prolog / CLP / BQN / APL / Futhark / Mercury / Julia
+                         → research notes and candidate algorithms
+                                      ↓
+                          native TS/Rust implementation after review
 
-### 7.1 Native Engine Contract v1 — implemented contract primitives
+The existing versioned Native Engine Contract in src/core/kernels/nativeEngineContract.ts remains the required boundary for optional Tier 1 adapters.
 
-The repository defines a versioned negotiation surface in src/core/kernels/nativeEngineContract.ts:
+Every optional adapter must define:
+- Contract/ABI and derived-IR schema versions.
+- Capabilities and explicit unavailable/unsupported results.
+- Stable IDs, coordinate spaces, units, numeric types, and project revision.
+- Buffer ownership, lifetime, alignment, bounds, and allocation limits.
+- Bounded request sizes, workers, iterations, and cancellation behavior.
+- Typed diagnostics and observable fallback status.
+- Stale-result rejection and rollback behavior.
+- TypeScript reference/fallback parity tests.
 
-- Engine descriptors advertise supported contract and derived-IR schema versions, named capabilities, transports, memory ownership modes, and explicit request/response/buffer/concurrency limits.
-- Capability negotiation selects a mutually supported transport and ownership mode, or returns typed incompatibility reasons. Required capabilities and required transport/ownership modes never silently fall back.
-- NativeEngineIrEnvelope identifies its source as .flop JSON v2, carries a project revision, and makes coordinate space, length, angle, and time units explicit. It is derived runtime data, not a second persisted project format.
-- Buffer descriptors record byte offset/length, alignment, element type, ownership, and lifetime. The validator checks safe integer ranges, power-of-two alignment, allowlisted element types, ownership/lifetime tags, element alignment/length, allocation limits, and backing-buffer bounds before an adapter accesses memory.
-- Engine descriptors and requirements are treated as untrusted runtime data even though the application API is typed. Duplicate/unknown enum values, malformed version lists, invalid limits, and malformed nested shapes return typed `INVALID_DESCRIPTOR` / `INVALID_REQUIREMENT` issues instead of throwing while inspecting a manifest.
-- Compute Worker v1 remains a structured-clone message protocol. It does not transfer or detach caller buffers. Future transferable/shared/WASM-linear-memory ownership modes must be negotiated explicitly rather than assumed.
-- Spatial-index sync is stateful inside both the Worker and the TypeScript fallback. If a sync is aborted or becomes stale, dependent queries wait for outstanding Worker work where applicable and restore the last accepted snapshot (or an empty index when none exists) before querying. Concurrent Worker repair requests share one repair operation; `tests/computeKernelProtocol.test.ts` asserts that simultaneous dependent queries produce one repair snapshot. If Worker recovery occurs after an unaccepted sync may have mutated its index, the TypeScript fallback is marked dirty and rebuilt from the last accepted snapshot before dependent queries. Abort cancels result delivery, not synchronous work already executing.
-- Worker fallback, cancellation, stale-result rejection, and protocol-error counters are exposed through compute runtime status.
+**Frame-path rule:** never make thousands of small cross-language calls per frame. Batch homogeneous data, keep reusable buffers resident when safe, and avoid per-frame JSON serialization. If a kernel cannot obey this rule, keep it in TypeScript unless measured evidence proves otherwise.
 
-These are implemented contract and validation primitives, not a claim that Rust, WebGPU, a complete universal IR, or every advertised capability is already active. The existing TypeScript kernels remain the correctness fallback. Native engine activation requires separate adapter implementation, parity tests, memory/latency benchmarks, and low-spec device acceptance.
-## 8. Determinism, numerical correctness, and fallback
 
-- Keep a trusted TypeScript/reference path for newly ported kernels until parity and maintenance costs justify retirement.
-- Use canonical iteration order, explicit floating-point policy, fixed simulation steps where applicable, seeded randomness for procedural behavior, and versioned solver settings.
-- Test numerical invariants and error bounds, not only screenshot similarity.
-- CPU results are the reference for authoritative deterministic calculations unless a later per-domain decision explicitly establishes another authority.
-- GPU results may be accepted within a documented tolerance for preview/accelerated workloads. Do not promise bit-for-bit parity across different GPUs/drivers.
-- Compare exports and browser runtime against the same semantic project inputs.
-- If Rust/WASM is unavailable, fall back to the TypeScript implementation.
-- If WebGPU is unavailable or not beneficial, fall back to Rust CPU or TypeScript.
-- If a reasoning engine is unavailable, times out, returns unknown, or is ambiguous, preserve the user's current structure and use conservative TypeScript heuristics.
-- If a solver result is stale, malformed, infeasible, or fails validation, reject it rather than partially committing it.
+## 8. Determinism, fallback, and correctness
 
-## 9. Low-spec device policy
+- TypeScript remains the trusted reference and mandatory fallback for every migrated kernel.
+- Use canonical iteration order, explicit numeric policies, fixed simulation steps where appropriate, deterministic fixtures, and versioned algorithm settings.
+- Test invariants and bounded numeric error, not screenshot similarity alone.
+- Rust/WASM load failure, timeout, cancellation, unsupported capability, or parity failure safely returns to TypeScript.
+- WebGPU unavailability, shader failure, device loss, timeout, or lack of benefit safely returns to TypeScript or an accepted Rust CPU path.
+- GPU preview may use documented tolerances; never promise cross-device bit-for-bit parity.
+- Ambiguous/failed inference preserves the user's structure; stale, malformed, infeasible, or unvalidated results are rejected.
+- No Tier 2/3 tool is called by production code, directly or through a hosted service.
+
+
+## 9. Low-spec and bundle policy
 
 FOLIO must remain usable on low-spec Windows laptops, integrated GPUs, and mobile browsers.
 
-- Start with capability detection and short, representative benchmarks; do not infer that GPU is faster from its presence.
-- Keep the common edit path lean. Load optional solvers lazily and only when a feature needs them.
-- Bound worker count, memory growth, substeps, solver iterations, and background task concurrency.
-- Adapt preview resolution, simulation rate, and background fidelity without changing canonical project semantics.
-- Avoid shipping research runtimes such as Pyodide, Julia, Lean, K, or multiple logic engines in the default editor bundle.
-- Measure cold-start cost, module size, peak memory, and interaction latency in addition to kernel throughput.
+- Keep Preact as the only direct production npm dependency.
+- Keep the common edit path lean; optional Tier 1 Rust/WASM or WGSL assets load only when explicitly needed and approved.
+- Never ship Tier 2/3 runtimes, interpreters, solvers, or research dependencies.
+- Bound worker count, memory growth, substeps, iterations, and background concurrency.
+- Measure cold start, downloaded bytes, memory, interaction latency, and sustained behavior—not kernel throughput alone.
+- Basic editing and opening .flop projects never require Rust/WASM or WebGPU.
+- Adapt preview quality or background work only where doing so preserves committed project semantics and user input.
 
 ## 10. Moat and defensibility
 
@@ -365,124 +420,143 @@ A candidate engine is accepted only when all relevant gates pass:
 
 For an initial performance pilot, use a predeclared target improvement (for example, at least 15% p95 end-to-end gain on the workload being optimized) or a comparably meaningful memory/startup improvement. Adjust the threshold only before measuring, not after seeing results.
 
-## 12. Implementation roadmap
+
+## 12. Official roadmap: strict three-tier separation
 
 ### Phase 0 — Restore a trustworthy baseline
 
-**Completed on 2026-12-19** at main commit `2943d56dfc893f992b1e2861e7a2093afe6ebffe`.
+Recorded as completed at the latest green checkpoint in Section 11. Keep it reproducible; a later regression reopens the relevant work.
 
-- CI verification run `50451192268` and deploy run `50451192257` both completed successfully.
-- Type-check, lint, 2,096 unit tests, 78 Chromium browser tests, both benchmark jobs, and production build passed.
-- The Character Physics browser regression is covered again, including moving-platform carry of a grounded character.
-- The spatial Worker recovery tests verify cancellation/stale-result repair and concurrent repair deduplication.
-- Keep the TypeScript implementation as the correctness fallback. This green CI checkpoint does not establish Celeron-class device performance; target-hardware measurements remain required before any engine migration.
+### Phase 1 — Benchmark and contract foundation
 
-### Phase 1 — Benchmark and contracts
+Continue reproducible target-device measurement and complete versioned compute contracts.
 
-- Create repeatable target-device benchmarks for path skinning, SVG rendering, layout, snapping/spatial queries, IK, character physics, secondary motion, and representative combined scenes.
-- Record cold/warm latency, p95/p99, memory, and device metadata.
-- Define the typed runtime IR, engine ABI versioning, buffer ownership, diagnostics, cancellation, and fallback contracts.
-- Preserve current TypeScript engines as reference implementations.
+- Benchmark path skinning, SVG rendering, layout, snapping/spatial queries, IK, character physics, secondary motion, and representative combined scenes.
+- Record cold/warm latency, p50/p95/p99, memory, device metadata, and end-to-end cost.
+- Finalize typed Runtime IR, ABI versioning, units, coordinate spaces, buffer ownership, diagnostics, cancellation, and TypeScript fallback contracts.
+- Preserve one authoritative TypeScript implementation per domain.
+- Do not activate a new production language in this phase.
 
-#### Character Physics kernel telemetry
+### Phase 2 — Mature and validate the existing TypeScript product
 
-The `benchmark:physics` script measures the TypeScript kernel as a whole-scene frame workload at 1, 4, 16, and 32 characters, paired with 8, 32, 96, and 192 colliders. It records cold-frame latency, average and p50/p95/p99/max frame latency, simulated steps, grounded ratio, dropped simulation time, heap delta, CPU/OS/RAM metadata, finite-state checks, and deterministic replay.
+**This is the active blocking phase.** Finish and validate the product before production compute migration.
 
-GitHub Actions measurements are comparative CI telemetry, not evidence of acceptance on Celeron-class hardware. Run the same commands on the target Windows device and retain their JSON output before low-spec or migration decisions. The Character Physics kernel benchmark isolates collision/simulation cost. The integrated Character Physics + Rig + Secondary Motion benchmark composes the same TypeScript kernels in runtime order: physics state produces a root-anchor offset, the rig's spring kernel evaluates secondary motion from that moved root, and prepared FK evaluates the resulting bone poses. This second benchmark is still an in-process kernel pipeline; it excludes DOM collider sampling, real browser input dispatch, generated State Machine orchestration, layout, path-skinning/rendering, and export.
+- Stabilize .flop, persistence, Native Command/History, Canvas, structured layout, Components, Prototype, Node Logic, Animation/State Machines, in-scope rigs/IK, scrolling, rendering, Live Preview, and exports.
+- Verify integrated browser projects, not only isolated engine tests.
+- Close P0/P1 correctness, data-loss, compatibility, and security defects; document remaining limitations honestly.
+- Require type-check, lint, unit tests, Chromium/browser tests, benchmarks, production build, and deployment to pass at the reviewed checkpoint.
+- Complete compatibility fixtures for existing .flop files, migrations, Undo/Redo, component instances, nested scopes, and generated-output parity.
+- Retain real interaction, startup, memory, and sustained-runtime acceptance evidence on the target low-spec Windows/Celeron/8 GB class.
+- Keep TypeScript as the reference path. Do not expand into deferred product categories in Section 8.
 
-### Phase 2 — Mature the existing TypeScript engines (blocking migration gate)
+**Phase 2 exit gate:** representative real projects work reliably end-to-end in supported browsers; P0/P1 issues are closed; compatibility and export semantics are verified; required CI/deployment is green; and target low-spec acceptance evidence exists. A green CI run alone is insufficient.
 
-**This phase is now an explicit prerequisite for every production language migration.** The editor must first reach a stable, mature state using its current TypeScript implementation. A green build alone is not sufficient.
+### Phase 3 — Tier 1 production compute pilots
 
-- Mature and stabilize the existing product domains: native project-file compatibility and persistence, Native Command/History, Canvas and structured layout, Node Logic, components, animation and State Machines, rigs/IK, character and secondary physics, scrolling, rendering, Live Preview, and all export paths.
-- Keep one authoritative TypeScript implementation for each domain, with deterministic contracts and regression coverage across editor, preview, browser runtime, and export.
-- Close all known P0/P1 correctness and data-loss defects. Record remaining P2/P3 limitations honestly rather than hiding them behind feature-complete claims.
-- Require the full verification and deployment workflows to pass: type-check, lint, unit tests, Chromium/browser tests, benchmarks, production build, and deployment. Do not call a checkpoint mature while a required job is skipped or failing.
-- Complete compatibility fixtures for existing project files, Undo/Redo, component instances, nested scopes, and generated-output parity.
-- Measure and accept real interaction, startup, memory, and sustained-runtime behavior on the target low-spec Windows/Celeron/8 GB class, not only on shared CI hardware.
-- Preserve the TypeScript engines as trusted reference/fallback implementations and keep optional compute engines independently disableable.
-- No Rust, Prolog/CLP, Z3/SMT, or WGSL/WebGPU production migration begins until this gate is explicitly reviewed and closed.
+Begins only after formal Phase 2 exit review.
 
-**Exit gate:** the existing product and TypeScript engines are stable across the supported workflows, their known limitations are documented, full CI/deployment is green, and low-spec acceptance evidence exists. Feature maturity means dependable behavior and compatibility, not an arbitrary 100% feature checklist.
+**3A. Rust/WASM**
+- Select one measured CPU-bound kernel; path skinning is a candidate, not a predetermined winner.
+- Implement one first-party optional module behind a feature flag and lazy-load boundary.
+- Use batched typed buffers; do not serialize object graphs per frame.
+- Compare correctness, end-to-end p95/p99, cold start, download bytes, memory, and target-device behavior.
+- Keep TypeScript fallback mandatory. Roll back if any gate fails.
 
-#### Verified CI checkpoint — 2026-12-19
+**3B. WGSL/WebGPU**
+- Select one sufficiently large independent data-parallel workload only after measuring CPU and Rust alternatives.
+- Include shader compilation, dispatch, transfer, synchronization, GPU memory, and device-loss costs.
+- Keep optional with tested TypeScript/Rust CPU fallback.
+- Never move DOM/layout orchestration or small serial tasks to GPU.
 
-At main commit [`ee9b545`](https://github.com/budapesservices-dotcom/folio-studio/commit/ee9b545508d1f8d48a7a0b68ecb58f940a1fea7d), both required GitHub Actions workflows completed successfully:
+Rust and WGSL are separate pilots; passing one does not approve the other.
 
-- [Verification run 50462701776](https://github.com/budapesservices-dotcom/folio-studio/actions/runs/50462701776): type-check, lint, 215 unit-test files, 26 Chromium browser-test files, both benchmark jobs, and production build passed.
-- [Build/deploy run 50462701866](https://github.com/budapesservices-dotcom/folio-studio/actions/runs/50462701866): type-check, the full test suite, both benchmark jobs, production bundle, artifact upload, and GitHub Pages deployment passed.
-- Character Physics browser regressions verified the sampled one-way collider and actual grounded support identity, the drop-through timer/collider, and two scaled Component Instances independently grounding on their expected collider.
+### Phase 4 — Tier 2 offline and CI verification
 
-This checkpoint proves that the checked-in regression suite and deployment path are green; it does **not** close the Phase 2 maturity gate. It is not evidence of low-spec Celeron acceptance, full subsystem completeness, or zero remaining physics edge cases. Keep expanding deterministic lifecycle, compatibility, and cross-runtime coverage, and record target-device measurements separately.
+Use Z3/SMT, Lean, and K Framework only on developer/CI infrastructure.
 
-### Phase 3 — One measured Rust pilot
+- Z3/SMT: bounded conflict checks, structural satisfiability, and difficult fixture generation.
+- Lean: selected proofs for critical pure invariants and numeric contracts.
+- K Framework: specifications and conformance tests for Native Command/AST/state-transition semantics.
+- Store useful outputs as versioned specifications, proof records, or ordinary test fixtures.
+- Add CI/release checks preventing Tier 2 tools/artifacts from entering production dependencies or bundles.
 
-- Select one proven hot kernel; path skinning is a candidate, not a predetermined winner.
-- Implement behind a feature flag with a TypeScript fallback.
-- Avoid per-frame object serialization; batch typed buffers.
-- Compare correctness, end-to-end p95, cold start, memory, and low-end behavior.
-- Roll back if adoption gates fail.
+Tier 2 adds no service, worker, WASM module, or solver dependency to the user application.
 
-### Phase 4 — Structural reasoning prototype
+### Phase 5 — Tier 3 algorithmic research lab
 
-- Build a representative freeform-to-structured layout corpus, including ambiguous cases and intentional overlap/freeform examples.
-- Establish the current TypeScript heuristic baseline.
-- Compare Prolog/CLP candidate inference and Z3 bounded selection as separate prototypes.
-- Adopt at most the engine(s) that deliver distinct, tested value. Keep inference off the pointer-move/frame hot path.
-- Never rewrite the user's layout when confidence is insufficient.
+Run isolated experiments only when a Phase 2 core problem has a concrete, measurable research question.
 
-### Phase 5 — GPU pilot
+- Prolog/CLP: rule/relational matching and safe candidate inference.
+- BQN/APL: array-oriented formulations and data-layout experiments.
+- Futhark: data-parallel algorithms, buffer strategies, and double-buffering.
+- Mercury: deterministic typed relational techniques with a distinct research benefit.
+- Julia: numerical prototyping and independent comparison.
 
-- Choose one large, data-parallel workload such as image filtering, particle updates, or mesh deformation.
-- Compare CPU and GPU end-to-end costs, including upload/download, dispatch, compilation, and synchronization.
-- Keep WGSL optional with tested CPU fallback and documented numerical tolerances.
-- Do not move DOM/layout orchestration to GPU.
+No Tier 3 runtime enters production dependencies. Each experiment produces a short decision record: problem, baseline, hypothesis, correctness evidence, complexity, benchmark, memory/transfer costs, and recommendation. Stop experiments that do not improve a real v1.0 workload.
 
-### Phase 6 — Specialized engine maturity
+### Phase 6 — Native algorithm adoption and cross-tier parity
 
-- Evaluate XPBD and fixed-step stability for character/secondary motion.
-- Evaluate spatial index choices with dynamic update/query benchmarks.
-- Build CPU/GPU parity and deterministic replay suites.
-- Optimize rendering independently; do not assume numerical-kernel ports solve SVG/DOM bottlenecks.
+Translate only accepted research findings into maintainable native implementations:
 
-### Phase 7 — Formal verification and future services
+- TypeScript first when it meets performance and maintainability needs.
+- Rust only for an approved, measured Tier 1 numerical kernel.
+- WGSL only for an approved, measured Tier 1 parallel workload.
+- Use Tier 2 evidence to strengthen regression and conformance suites.
+- Maintain deterministic TypeScript reference behavior and verify cross-implementation parity.
+- Never retain a Tier 3 interpreter/compiler merely because a prototype used it.
 
-- Use Lean for selected invariants and K for state/command semantics where proof/test value exceeds maintenance cost.
-- Consider SQLite only after query/index/history measurements justify it over IndexedDB.
-- Consider Erlang/Elixir only when a concrete collaboration/backend workload exists.
+The outcome is native FOLIO capability, not a multi-language runtime collection.
 
-## 13. Rollback and change control
+### Phase 7 — v1.0 release hardening and policy review
 
-- Every optional engine is feature-gated and independently disableable.
-- Keep a known-good reference implementation until adoption is proven.
-- Version every ABI and solver configuration that affects serialized or reproducible behavior.
-- Reject stale worker results by project revision and dependency versions.
-- Preserve .flop compatibility and provide migration only through explicit versioned steps.
-- A performance regression, parity failure, unacceptable startup/memory cost, or low-spec usability regression blocks rollout.
-- A new language is not admitted to production without one named problem, a benchmark, an owner, a fallback, and a maintenance plan.
+- Validate complete real projects across supported browsers and target low-spec devices.
+- Re-run compatibility, project integrity, Undo/Redo, interaction, accessibility, browser runtime, export, fallback, and bundle-budget suites.
+- Confirm only approved Tier 1 artifacts ship and Tier 2/3 remain absent from the user bundle.
+- Review diagnostics, performance telemetry, known limitations, incidents, and rollback readiness.
+- Do not add 3D, full video editing, broad VFX, full facial/lip-sync, or unrelated services as a condition of v1.0.
+- Any new product category or technology tier requires a separate product-owner decision and architecture review.
 
-## 14. Explicitly deferred or rejected work
 
-- No wholesale rewrite of the editor in Rust or any other language.
-- No replacement of .flop with SQLite or another database.
-- No always-on Z3/Prolog solve during interactive frames.
-- No mandatory WebGPU requirement.
-- No default-bundle Python, Pyodide, Julia, Lean, K, BQN, or Futhark runtimes.
-- No simultaneous adoption of overlapping languages merely to maximize language count.
-- No claim of mathematically uncopyable algorithms or guaranteed orders-of-magnitude GPU speedups.
-- No Rust/WASM migration before the baseline regression and benchmark gates are closed.
+## 13. Rollback, security, and change control
+
+- Every optional Tier 1 engine is feature-gated, independently disableable, and has a TypeScript fallback.
+- No untrusted engine descriptor, buffer, shader input, research result, or solver output may bypass validation.
+- Reject stale results by project revision and dependency versions.
+- Preserve .flop compatibility through explicit versioned migrations only.
+- Parity failure, malformed output, unacceptable startup/memory cost, bundle regression, or low-spec usability regression blocks rollout.
+- New production dependencies require a separate decision with a named problem, bundle/memory budget, threat review, benchmark, owner, and rollback plan.
+- Tier 2/3 outputs are never promoted as runtimes. Useful ideas must first be translated into an approved Tier 1 implementation and pass ordinary production gates.
+- Revisit the policy only when evidence or product scope changes materially, not merely to accommodate an experimental tool.
+
+
+## 14. Non-goals and rejected interpretations
+
+This decision rejects:
+
+- Rewriting the whole editor in Rust.
+- Shipping Prolog/CLP, Z3, Lean, K, BQN/APL, Futhark, Mercury, or Julia runtimes.
+- Calling research/verification solvers from the shipped app, directly or through a hosted service.
+- Adding a general-purpose multi-language or plugin runtime to increase language count.
+- Replacing .flop with a database or other canonical project store.
+- Requiring WebGPU or Rust/WASM for basic editing/project opening.
+- Calling kernel-only speedup a win when end-to-end interaction is slower.
+- Expanding v1.0 into full 3D, video editing, broad VFX, or full facial/lip-sync before the core is validated.
+- Claiming public languages, equations, solvers, or algorithms are inherently impossible to copy.
+
+The defensible advantage is FOLIO's accumulated integration: unified project semantics, native engine boundaries, real-world edge-case corpus, deterministic behavior, browser/export parity, strong fallbacks, and a creative workflow that preserves user intent.
+
 
 ## 15. Decision review triggers
 
-Revisit this decision only when evidence changes materially, such as:
+Review this policy only when material evidence or product scope changes, for example:
 
-- A new bottleneck cannot be handled efficiently by the selected engines.
-- Target browsers or WebGPU/WASM capabilities change materially.
-- A new workload (for example, full video compositing, 3D scenes, or multiplayer collaboration) justifies a new specialist engine.
-- A selected engine fails its performance, correctness, compatibility, or maintenance gates.
-- The canonical .flop model or typed runtime IR changes through an explicitly reviewed versioned architecture decision.
+- A measured v1.0 bottleneck cannot be addressed adequately by the approved Tier 1 engines.
+- Target browser capabilities change materially.
+- A real-user workload shows that the current architecture has a concrete limitation.
+- An optional Tier 1 engine fails correctness, performance, compatibility, low-spec, or maintenance gates.
+- The canonical .flop model or typed Runtime IR changes through a separately reviewed, versioned architecture decision.
 
----
+A new language or research tool does not change its tier by itself. Any change to the three-tier allowlist requires explicit product-owner approval and a versioned ADR.
 
 ## Reference links
 
