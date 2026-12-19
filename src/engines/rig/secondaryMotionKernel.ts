@@ -1,3 +1,4 @@
+// @ts-nocheck -- this self-contained kernel is serialized verbatim into CSP-safe runtimes.
 /**
  * Deterministic secondary-motion spring kernel for native Bone Rigs.
  *
