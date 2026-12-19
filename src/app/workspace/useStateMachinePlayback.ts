@@ -20,6 +20,11 @@ import {
 } from '../../engines/animation';
 import type { DocumentRigsEvaluationResult } from '../../engines/rig';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
+import { createBrowserCharacterInputAdapter } from './characterInputAdapter';
+import {
+  stepCharacterRuntimePlayback,
+  type CharacterRuntimePlaybackState,
+} from './characterRuntimePlayback';
 import { createDefaultStateMachineForScope } from './stateMachineEditorModel';
 
 const EMPTY_RIG_POSES: Readonly<DocumentRigPoseInput> = Object.freeze({});
@@ -108,6 +113,9 @@ export function useStateMachinePlayback({
 
   const pendingParamUpdatesRef = useRef<Record<string, boolean | number>>({});
   const pendingTriggersRef = useRef<string[]>([]);
+  const characterRuntimeRef = useRef<CharacterRuntimePlaybackState | null>(null);
+  const latestNoticeRef = useRef(onNotice);
+  latestNoticeRef.current = onNotice;
 
   const disposeClock = useCallback(() => {
     if (clockRef.current) {
@@ -132,6 +140,7 @@ export function useStateMachinePlayback({
       setEvaluatedRigs(null);
       pendingParamUpdatesRef.current = {};
       pendingTriggersRef.current = [];
+      characterRuntimeRef.current = null;
     }
   }, [scopeKey, disposeClock]);
 
@@ -142,6 +151,7 @@ export function useStateMachinePlayback({
       setIsLivePlaying(false);
       setEvaluatedDocument(null);
       setEvaluatedRigs(null);
+      characterRuntimeRef.current = null;
     }
   }, [surfaceActive, disposeClock]);
 
@@ -161,6 +171,7 @@ export function useStateMachinePlayback({
     if (!runtimeStateRef.current || runtimeStateRef.current.machineId !== activeMachine.id) {
       const fresh = createStateMachineRuntimeState(activeMachine);
       runtimeStateRef.current = fresh;
+      characterRuntimeRef.current = null;
       setRuntimeState(fresh);
       setRecentEvents([]);
       setRecoveryWarnings(fresh.recoveryWarnings);
@@ -179,6 +190,20 @@ export function useStateMachinePlayback({
         ? runtimeStateRef.current
         : createStateMachineRuntimeState(activeMachine);
     runtimeStateRef.current = baseState;
+    characterRuntimeRef.current = null;
+
+    const needsDeviceInput =
+      activeMachine.input?.enabled === true ||
+      activeMachine.characterPhysics?.enabled === true;
+    let inputAdapter: ReturnType<typeof createBrowserCharacterInputAdapter> | null = null;
+    if (needsDeviceInput) {
+      try {
+        inputAdapter = createBrowserCharacterInputAdapter();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Device input is unavailable.';
+        latestNoticeRef.current(`Character input could not start. ${message}`);
+      }
+    }
 
     // Immediate t=0 evaluation so the Stage reflects the entry pose right away
     const initialEval = evaluateStateMachineOnDocument(
@@ -205,27 +230,35 @@ export function useStateMachinePlayback({
 
         const queuedParams = pendingParamUpdatesRef.current;
         const queuedTriggers = pendingTriggersRef.current;
-        const hasParams = Object.keys(queuedParams).length > 0;
-        const hasTriggers = queuedTriggers.length > 0;
         pendingParamUpdatesRef.current = {};
         pendingTriggersRef.current = [];
 
-        const stepInputs =
-          hasParams || hasTriggers
-            ? {
-                ...(hasParams ? { parameters: queuedParams } : {}),
-                ...(hasTriggers ? { triggers: queuedTriggers } : {}),
-              }
-            : undefined;
+        const characterStep = stepCharacterRuntimePlayback({
+          document: latestDocRef.current,
+          clips: latestClipsRef.current,
+          machine,
+          runtimeState: current,
+          deltaMs,
+          inputFrame: inputAdapter?.readFrame(),
+          previousState: characterRuntimeRef.current,
+          queuedParameters: queuedParams,
+          queuedTriggers,
+        });
+        characterRuntimeRef.current = characterStep.nextState;
 
         const evaluated = evaluateStateMachineOnDocument(
-          latestDocRef.current,
+          characterStep.document,
           latestClipsRef.current,
           machine,
           current,
           deltaMs,
-          stepInputs,
-          { interactiveRigPoses: latestRigPosesRef.current },
+          characterStep.stepInputs,
+          {
+            interactiveRigPoses: latestRigPosesRef.current,
+            ...(characterStep.consumedRootMotionRigId
+              ? { consumedRootMotionRigId: characterStep.consumedRootMotionRigId }
+              : {}),
+          },
         );
 
         runtimeStateRef.current = evaluated.nextState;
@@ -246,11 +279,20 @@ export function useStateMachinePlayback({
     clock.start();
     return () => {
       clock.dispose();
+      inputAdapter?.dispose();
+      characterRuntimeRef.current = null;
       if (clockRef.current === clock) {
         clockRef.current = null;
       }
     };
-  }, [surfaceActive, isLivePlaying, activeMachine?.id, disposeClock]);
+  }, [
+    surfaceActive,
+    isLivePlaying,
+    activeMachine?.id,
+    activeMachine?.input?.enabled,
+    activeMachine?.characterPhysics?.enabled,
+    disposeClock,
+  ]);
 
   const selectMachine = useCallback(
     (machineId: string) => {
@@ -349,6 +391,7 @@ export function useStateMachinePlayback({
     if (!activeMachine) return;
     pendingParamUpdatesRef.current = {};
     pendingTriggersRef.current = [];
+    characterRuntimeRef.current = null;
     const fresh = resetStateMachineRuntime(activeMachine);
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
