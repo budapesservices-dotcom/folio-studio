@@ -528,7 +528,10 @@ export function createCharacterPhysicsKernel() {
       jumpBufferRemaining = 0;
       dashRemainingMs = 0;
       dashPressPending = false;
-      velocity = { ...velocity, y: Math.max(0, velocity.y) };
+      velocity = {
+        x: velocity.x + finite(dropThroughSupport.velocityX, 0),
+        y: Math.max(0, velocity.y) + Math.max(0, finite(dropThroughSupport.velocityY, 0)),
+      };
     }
 
     for (let currentStep = 0; currentStep < simulatedSteps; currentStep += 1) {
