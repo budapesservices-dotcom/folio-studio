@@ -124,6 +124,7 @@ export function App() {
     setActiveEditorId,
     setPagesRackOpen: windows.setPagesRackOpen,
     setComponentRackOpen: windows.setComponentRackOpen,
+    onToolLoadError: setNotice,
   });
 
   const activeDocument = getActiveDocument(state.project);

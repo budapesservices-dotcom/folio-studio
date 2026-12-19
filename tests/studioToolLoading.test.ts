@@ -44,6 +44,18 @@ describe('on-demand Studio Canvas tool modules', () => {
     expect(isStudioToolLoaded('pen')).toBe(false);
   });
 
+  it('does not register a lazy tool synchronously before its module has resolved', async () => {
+    expect(isStudioToolLoaded('frame')).toBe(false);
+
+    const pending = loadStudioTool('frame');
+    // Native ESM dynamic imports settle asynchronously; UI selection must await this promise.
+    expect(isStudioToolLoaded('frame')).toBe(false);
+
+    const frame = await pending;
+    expect(frame.id).toBe('frame');
+    expect(isStudioToolLoaded('frame')).toBe(true);
+  });
+
   it('deduplicates parallel loads for tools in the same vector module', async () => {
     const [pen, pencil] = await Promise.all([loadStudioTool('pen'), loadStudioTool('pencil')]);
     expect(pen.id).toBe('pen');
