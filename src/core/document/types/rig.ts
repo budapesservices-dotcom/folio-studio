@@ -99,6 +99,8 @@ export interface BoneSecondaryMotionConfig {
   readonly damping?: number;
   /** Parent angular velocity look-ahead in seconds (0..1). */
   readonly inertiaSeconds?: number;
+  /** Parent lateral translation look-ahead converted to angular lag (0..1). */
+  readonly linearInertiaSeconds?: number;
   /** Maximum absolute spring rotation offset in degrees (0..90). */
   readonly maxAngleDeg?: number;
 }
