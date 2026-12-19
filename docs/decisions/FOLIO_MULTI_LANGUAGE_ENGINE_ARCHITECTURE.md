@@ -74,31 +74,6 @@ Runtime policy:
 
 The Unified Constraint Graph is the coordination and dependency model, not one universal solver. It records relationships and invalidation across structure, layout, geometry, temporal motion, physics, assets, interaction, and export. Native domain algorithms consume bounded views and return validated results.
 
-## 2. Non-negotiable foundations
-
-### 2.1 Canonical project truth
-
-- .flop remains the versioned project source of truth.
-- The current .flop v2 JSON format remains supported. Any future format/container change requires a separate versioned migration decision.
-- Runtime IR, solver state, GPU buffers, caches, spatial indexes, and physics state are derived state. They must be rebuildable from project data plus explicitly serialized runtime/session state where required.
-- IndexedDB remains the current browser persistence adapter. SQLite may be evaluated for a demonstrated query/indexing workload, but it must not silently replace the existing adapter or move project truth away from .flop.
-- Stable project/node/component/asset identities must survive all engine boundaries.
-
-### 2.2 Native boundaries
-
-- Keep src/core framework-independent.
-- User-visible mutations return through typed FOLIO contracts and the Native Command Engine. A solver or native module must not directly mutate UI state or bypass command validation/history.
-- Every external engine has a versioned input/output contract, typed diagnostics, explicit ownership, cancellation behavior, and a fallback policy.
-- No engine may silently discard unknown project fields or custom code.
-- Proposed engines remain absent from production until their acceptance gates pass.
-
-### 2.3 One graph, many specialist solvers
-
-The Unified Constraint Graph is the coordination and dependency model. It is **not** one solver and does not require every constraint to be solved in one mathematical system.
-
-It records relationships and invalidation across structure, layout, geometry, temporal motion, physics, assets, interaction, and export. Specialist solvers consume bounded views of this graph and return validated results.
-
-
 ## 3. Official three-tier technology policy
 
 This is the authoritative allowlist. Any conflicting roadmap, diagram, or earlier statement is superseded.
