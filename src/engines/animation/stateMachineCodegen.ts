@@ -1185,6 +1185,10 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y / runtime.coordinateScaleY;'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "moveSpeed", result.animation.moveSpeed);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "facing", result.animation.facing);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "velocityX", result.animation.velocityX);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "velocityY", result.animation.velocityY);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "isJumping", result.animation.isJumping);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "isFalling", result.animation.isFalling);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "isRunning", result.animation.isRunning);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "grounded", result.animation.grounded);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "isCrouching", result.animation.isCrouching);'));
