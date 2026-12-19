@@ -176,6 +176,90 @@ describe('FOLIO Compute Kernel Protocol v1', () => {
     });
   });
 
+  it('deduplicates concurrent spatial repairs before dependent queries', async () => {
+    const workers: MockComputeWorker[] = [];
+
+    class MockComputeWorker {
+      onmessage: ((event: MessageEvent<any>) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      onmessageerror: ((event: MessageEvent<any>) => void) | null = null;
+      readonly posted: ComputeWorkerRequest[] = [];
+
+      constructor(_url: string | URL, _options?: WorkerOptions) {
+        workers.push(this);
+      }
+
+      postMessage(value: unknown): void {
+        const request = value as ComputeWorkerRequest;
+        this.posted.push(request);
+        queueMicrotask(() => {
+          const response = handleComputeWorkerMessage(request);
+          this.onmessage?.({ data: response } as MessageEvent<any>);
+        });
+      }
+
+      terminate(): void {}
+    }
+
+    vi.stubGlobal('Worker', MockComputeWorker);
+    vi.stubGlobal('window', {});
+
+    const client = new ComputeKernelClient();
+    const accepted = {
+      id: 'accepted-for-concurrent-repair',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 0,
+    };
+    const stale = {
+      id: 'stale-before-concurrent-repair',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 1,
+    };
+
+    await client.syncSpatialIndexAsync([accepted]);
+    await expect(
+      client.syncSpatialIndexAsync([stale], undefined, { isCurrent: () => false }),
+    ).rejects.toMatchObject({ code: 'STALE_RESULT' });
+
+    const firstQuery = client.querySpatialRectAsync({
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+    });
+    const secondQuery = client.querySpatialRectAsync({
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+    });
+
+    await expect(Promise.all([firstQuery, secondQuery])).resolves.toEqual([
+      ['accepted-for-concurrent-repair'],
+      ['accepted-for-concurrent-repair'],
+    ]);
+
+    const posted = workers[0]?.posted ?? [];
+    expect(posted.map((request) => request.type)).toEqual([
+      'spatial.sync',
+      'spatial.sync',
+      'spatial.sync',
+      'spatial.queryRect',
+      'spatial.queryRect',
+    ]);
+    expect(posted[2]).toMatchObject({
+      type: 'spatial.sync',
+      entries: [accepted],
+    });
+    expect(posted.filter((request) => request.type === 'spatial.sync')).toHaveLength(3);
+  });
+
   it('clears stale Worker state when falling back without a previously accepted snapshot', async () => {
     const workers: MockComputeWorker[] = [];
 
