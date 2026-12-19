@@ -544,6 +544,9 @@ export function createCharacterPhysicsKernel() {
       let wallJumpedThisStep = false;
       const canWallJump = !grounded && coyoteRemaining <= EPSILON &&
         config.wallJumpEnabled && wallContactDirection !== 0;
+      const jumpSupport = grounded && groundedColliderId
+        ? collidersForStep.find((collider) => collider.id === groundedColliderId)
+        : undefined;
       if (jumpBufferRemaining > 0 && (grounded || coyoteRemaining > 0 || canWallJump)) {
         triggers.push('jump');
         if (canWallJump) {
@@ -554,7 +557,10 @@ export function createCharacterPhysicsKernel() {
           wallSliding = false;
           wallJumpedThisStep = true;
         } else {
-          velocity = { ...velocity, y: -config.jumpSpeed };
+          velocity = {
+            x: velocity.x + finite(jumpSupport && jumpSupport.velocityX, 0),
+            y: -config.jumpSpeed + finite(jumpSupport && jumpSupport.velocityY, 0),
+          };
         }
         grounded = false;
         groundedColliderId = null;
