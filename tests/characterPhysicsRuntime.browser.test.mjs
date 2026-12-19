@@ -1124,6 +1124,11 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 1',
         'one-way Character Controller mounted',
       );
+      await waitFor(
+        browser,
+        'window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 1 && window.__FOLIO_SM__.getCharacterPhysicsSnapshots()[0].state.groundedColliderId === "node:drop-through-platform"',
+        'one-way character grounded on the sampled platform',
+      );
       await browser.evaluate('window.__FOLIO_SM__.pause();');
       const landed = await browser.evaluate(`(() => {
         for (var i = 0; i < 90; i++) window.__FOLIO_SM__.step(16);
@@ -1209,12 +1214,17 @@ describe('Character Physics runtime — browser integration', () => {
         'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 2',
         'two component-scoped Character Physics controllers mounted',
       );
-      await browser.evaluate('window.__FOLIO_SM__.pause();');
       await waitFor(
         browser,
         'document.querySelector("[data-folio-component-instance-id=component-player-one]") && document.querySelector("[data-folio-component-instance-id=component-player-two]")',
         'both component instance root markers emitted',
       );
+      await waitFor(
+        browser,
+        'window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2 && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().every((physics) => physics.state.groundedColliderId === "node:component-physics-platform")',
+        'both component characters grounded on the sampled platform',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
 
       const landed = await browser.evaluate(`(() => {
         for (var i = 0; i < 100; i++) window.__FOLIO_SM__.step(16);
@@ -1257,8 +1267,8 @@ describe('Character Physics runtime — browser integration', () => {
 
       expect(firstWalking.firstSpeed).toBe(1);
       expect(firstWalking.secondSpeed).toBe(0);
-      expect(firstWalking.firstInput.held.right).toBe(true);
-      expect(firstWalking.secondInput.held.right).toBe(false);
+      expect(Boolean(firstWalking.firstInput?.held?.right)).toBe(true);
+      expect(Boolean(firstWalking.secondInput?.held?.right)).toBe(false);
       expect(firstWalking.firstLeft).toBeGreaterThan(landed.firstLeft);
       expect(firstWalking.secondLeft).toBeCloseTo(landed.secondLeft, 1);
 
@@ -1307,8 +1317,8 @@ describe('Character Physics runtime — browser integration', () => {
 
       expect(secondWalking.firstSpeed).toBe(0);
       expect(secondWalking.secondSpeed).toBe(1);
-      expect(secondWalking.firstInput.held.right).toBe(false);
-      expect(secondWalking.secondInput.held.right).toBe(true);
+      expect(Boolean(secondWalking.firstInput?.held?.right)).toBe(false);
+      expect(Boolean(secondWalking.secondInput?.held?.right)).toBe(true);
       expect(secondReleasedInputs).toEqual([false, false]);
       expect(secondWalking.firstLeft).toBeCloseTo(firstStopped.stoppedLeft, 1);
       expect(secondWalking.secondLeft).toBeGreaterThan(firstWalking.secondLeft);
