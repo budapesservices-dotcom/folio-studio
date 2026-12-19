@@ -3193,7 +3193,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        physicsRuntime.rig.rootAnchorY = physicsRuntime.baseRootAnchorY;`,
     `${indent}        inst.characterPhysics = createCharacterPhysicsRuntime(inst.machine);`,
     `${indent}      }`,
-    `${indent}      inst.secondaryMotionState = rigSecondaryMotionKernel.createState();`
+    `${indent}      inst.secondaryMotionState = rigSecondaryMotionKernel.createState();`,
     `${indent}      for (${l} pi = 0; pi < inst.machine.parameters.length; pi++) {`,
     `${indent}        ${v} mp = inst.machine.parameters[pi];`,
     `${indent}        if (mp.type === "boolean") inst.params[mp.id] = Boolean(mp.defaultValue);`,
