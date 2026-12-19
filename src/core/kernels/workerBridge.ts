@@ -383,8 +383,11 @@ export class ComputeWorkerClient {
   private recoverWorker(): void {
     if (!this.worker) return;
     const pendingJobs = Array.from(this.pending.values());
+    const workerSpatialStateMayBeDirty = this.workerSpatialIndexNeedsResync
+      || pendingJobs.some((job) => job.request.type === 'spatial.sync');
     this.pending.clear();
     this.workerSpatialIndexNeedsResync = false;
+    if (workerSpatialStateMayBeDirty) this.localSpatialIndexNeedsResync = true;
     for (const job of pendingJobs) this.finishWorkerSpatialSync(job);
 
     const failedWorker = this.worker;
@@ -594,8 +597,11 @@ export class ComputeWorkerClient {
     worker?.terminate();
 
     const pendingJobs = Array.from(this.pending.values());
+    const workerSpatialStateMayBeDirty = this.workerSpatialIndexNeedsResync
+      || pendingJobs.some((job) => job.request.type === 'spatial.sync');
     this.pending.clear();
     this.workerSpatialIndexNeedsResync = false;
+    if (workerSpatialStateMayBeDirty) this.localSpatialIndexNeedsResync = true;
     for (const job of pendingJobs) {
       this.finishWorkerSpatialSync(job);
       this.rejectJob(

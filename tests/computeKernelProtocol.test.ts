@@ -176,6 +176,64 @@ describe('FOLIO Compute Kernel Protocol v1', () => {
     });
   });
 
+  it('clears stale Worker state when falling back without a previously accepted snapshot', async () => {
+    const workers: MockComputeWorker[] = [];
+
+    class MockComputeWorker {
+      onmessage: ((event: MessageEvent<any>) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      onmessageerror: ((event: MessageEvent<any>) => void) | null = null;
+
+      constructor(_url: string | URL, _options?: WorkerOptions) {
+        workers.push(this);
+      }
+
+      postMessage(value: unknown): void {
+        const request = value as ComputeWorkerRequest;
+        queueMicrotask(() => {
+          const response = handleComputeWorkerMessage(request);
+          this.onmessage?.({ data: response } as MessageEvent<any>);
+        });
+      }
+
+      terminate(): void {}
+
+      fail(): void {
+        this.onerror?.({} as ErrorEvent);
+      }
+    }
+
+    vi.stubGlobal('Worker', MockComputeWorker);
+    vi.stubGlobal('window', {});
+
+    const client = new ComputeWorkerClient();
+    const stale = {
+      id: 'stale-before-first-commit',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 0,
+    };
+
+    await expect(
+      client.syncSpatialIndexAsync([stale], undefined, { isCurrent: () => false }),
+    ).rejects.toMatchObject({ code: 'STALE_RESULT' });
+
+    const worker = workers[0];
+    if (!worker) throw new Error('Expected the compute Worker mock to be constructed.');
+    worker.fail();
+
+    await expect(
+      client.querySpatialRectAsync({ minX: 0, minY: 0, maxX: 20, maxY: 20 }),
+    ).resolves.toEqual([]);
+    expect(client.getStats()).toMatchObject({
+      workerActive: false,
+      fallbackJobs: 1,
+      staleResultsDropped: 1,
+    });
+  });
+
   it('restores the last accepted spatial snapshot before querying after an aborted Worker sync', async () => {
     const workers: MockComputeWorker[] = [];
 
