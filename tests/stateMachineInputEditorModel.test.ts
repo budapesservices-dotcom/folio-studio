@@ -59,5 +59,9 @@ describe('State Machine input authoring model', () => {
     expect(mapped.parameterMap.jump).toBe('trigger-jump');
     expect(clearedMap.parameterMap.jump).toBeUndefined();
     expect(clearedButton.bindings.jump).toEqual([{ device: 'keyboard', code: 'Space' }]);
+
+    const alternateKeys = updateStateMachineKeyboardBinding(config, 'jump', 0, 'Space, KeyJ');
+    expect(alternateKeys.bindings.jump).toContainEqual({ device: 'keyboard', code: 'Space' });
+    expect(alternateKeys.bindings.jump).toContainEqual({ device: 'keyboard', code: 'KeyJ' });
   });
 });
