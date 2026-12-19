@@ -29,11 +29,8 @@ import { eyedropperTool, measureTool, rotateTool } from '../../src/engines/canva
 import { ALL_ANIMATION_TOOLS } from '../../src/engines/canvas/tools/animation-tools';
 import { ToolRegistry } from '../../src/engines/canvas/tools/registry';
 import type {
-  CanvasToolGroupId,
   CanvasToolHandler,
   CanvasToolId,
-  ToolWorkspaceScope,
-  WorkspaceToolMode,
 } from '../../src/engines/canvas/tools/types';
 
 const ALL_STUDIO_TOOLS: CanvasToolHandler[] = [
