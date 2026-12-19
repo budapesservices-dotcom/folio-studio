@@ -926,15 +926,17 @@ describe('Character Physics runtime — browser integration', () => {
       const landed = await browser.evaluate(`(() => {
         for (var i = 0; i < 100; i++) window.__FOLIO_SM__.step(16);
         var snapshots = window.__FOLIO_SM__.getSnapshots();
+        var physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();
         var first = snapshots[0].parameters.find((parameter) => parameter.name === "grounded")?.value;
         var second = snapshots[1].parameters.find((parameter) => parameter.name === "grounded")?.value;
         var firstRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
         var secondRect = document.querySelector('[data-folio-id="component-player-two__component-physics-hero"]').getBoundingClientRect();
-        return { first, second, firstLeft: firstRect.left, secondLeft: secondRect.left, firstTop: firstRect.top, secondTop: secondRect.top };
+        var platformRect = document.querySelector('[data-folio-id="component-physics-platform"]').getBoundingClientRect();
+        return { first, second, physics, platform: { left: platformRect.left, top: platformRect.top, width: platformRect.width, height: platformRect.height }, firstLeft: firstRect.left, secondLeft: secondRect.left, firstTop: firstRect.top, secondTop: secondRect.top };
       })()`);
 
-      expect(landed.first).toBe(true);
-      expect(landed.second).toBe(true);
+      expect(landed.first, JSON.stringify(landed.physics?.[0] ?? null)).toBe(true);
+      expect(landed.second, JSON.stringify({ physics: landed.physics?.[1] ?? null, platform: landed.platform })).toBe(true);
       expect(landed.firstTop).toBeGreaterThan(100);
       expect(landed.secondTop).toBeGreaterThan(100);
 
