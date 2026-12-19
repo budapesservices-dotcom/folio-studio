@@ -38,7 +38,7 @@ export interface CharacterRuntimeInputFrame {
 
 export interface CharacterRuntimePlaybackState {
   readonly machineId: string;
-  /** Stable page/component scope identity; prevents transient state leaking across instances. */
+  /** Stable page/component editor scope identity; callers can pass a distinct path per runtime instance. */
   readonly instancePath?: string;
   readonly rigId?: string;
   readonly baseRootAnchor?: { readonly x: number; readonly y: number };
