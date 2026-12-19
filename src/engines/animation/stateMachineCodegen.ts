@@ -45,7 +45,7 @@ import { sortKeyframes } from './evaluator';
 import { emitStateMachineRigConstraintRuntimeLines } from './stateMachineIkCodegen';
 import { createCharacterPhysicsKernel } from '../physics/characterPhysicsKernel';
 import { createRigSecondaryMotionKernel } from '../rig/secondaryMotionKernel';
-import { CAP_ELASTIC_SPRING } from '../rig/preparedRig';
+import { CAP_ELASTIC_SPRING, JOINT_FREE, JOINT_HINGE } from '../rig/preparedRig';
 import {
   DEFAULT_CHARACTER_PHYSICS_CONFIG,
   DEFAULT_CHARACTER_PHYSICS_KEY_BINDINGS,
@@ -2337,6 +2337,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    if (b.tr.priority !== a.tr.priority) return b.tr.priority - a.tr.priority;`,
     `${indent}    return a.idx - b.idx;`,
     `${indent}  });`,
+    `${indent}  ${v} hasSecondaryMotion = (m.rigs || []).some(function (rig) { return (rig.bones || []).some(function (bone) { return (bone.capabilityFlags & ${CAP_ELASTIC_SPRING}) !== 0 && (bone.jointCode === ${JOINT_HINGE} || bone.jointCode === ${JOINT_FREE}); }); });`,
     `${indent}  return {`,
     `${indent}    machine: m,`,
     `${indent}    params: params,`,
@@ -2358,7 +2359,8 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    layerAppliedNodeIds: Object.create(null),`,
     `${indent}    appliedNodeIds: Object.create(null),`,
     `${indent}    characterPhysics: createCharacterPhysicsRuntime(m),`,
-    `${indent}    secondaryMotionState: rigSecondaryMotionKernel.createState()`,
+    `${indent}    hasSecondaryMotion: hasSecondaryMotion,`,
+    `${indent}    secondaryMotionState: hasSecondaryMotion ? rigSecondaryMotionKernel.createState() : null`,
     `${indent}  };`,
     `${indent}}`,
     `${indent}function resolveInstanceBlendMode(inst${anyT})${strT} {`,
@@ -2505,12 +2507,14 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}    out[vNid] = Object.assign(Object.create(null), visual[vNid]);`,
     `${indent}  }`,
     `${indent}  ${v} sampledBonePoses = evaluateInstanceBonePoses(inst);`,
-    `${indent}  ${v} hasSecondaryMotion = (m.rigs || []).some(function (rig) { return (rig.bones || []).some(function (bone) { return (bone.capabilityFlags & ${CAP_ELASTIC_SPRING}) !== 0; }); });`,
-    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length) || inst.characterPhysics || hasSecondaryMotion) {`,
+    `${indent}  if (sampledBonePoses || (m.ikConstraints && m.ikConstraints.length) || inst.characterPhysics || inst.hasSecondaryMotion) {`,
     `${indent}    ${v} constrainedBonePoses = applyMachineRigConstraints(inst, sampledBonePoses || Object.create(null));`,
-    `${indent}    ${v} secondaryResult = rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs);`,
-    `${indent}    inst.secondaryMotionState = secondaryResult.state;`,
-    `${indent}    ${v} bonePoses = secondaryResult.posesByRigId;`,
+    `${indent}    ${v} bonePoses = constrainedBonePoses;`,
+    `${indent}    if (inst.hasSecondaryMotion) {`,
+    `${indent}      ${v} secondaryResult = rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs);`,
+    `${indent}      inst.secondaryMotionState = secondaryResult.state;`,
+    `${indent}      bonePoses = secondaryResult.posesByRigId;`,
+    `${indent}    }`,
     `${indent}    inst.lastRigBonePoses = bonePoses;`,
     `${indent}    for (${l} ri = 0; ri < m.rigs.length; ri++) {`,
     `${indent}      ${v} rig = m.rigs[ri];`,
@@ -3193,7 +3197,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        physicsRuntime.rig.rootAnchorY = physicsRuntime.baseRootAnchorY;`,
     `${indent}        inst.characterPhysics = createCharacterPhysicsRuntime(inst.machine);`,
     `${indent}      }`,
-    `${indent}      inst.secondaryMotionState = rigSecondaryMotionKernel.createState();`,
+    `${indent}      inst.secondaryMotionState = inst.hasSecondaryMotion ? rigSecondaryMotionKernel.createState() : null;`,
     `${indent}      for (${l} pi = 0; pi < inst.machine.parameters.length; pi++) {`,
     `${indent}        ${v} mp = inst.machine.parameters[pi];`,
     `${indent}        if (mp.type === "boolean") inst.params[mp.id] = Boolean(mp.defaultValue);`,
