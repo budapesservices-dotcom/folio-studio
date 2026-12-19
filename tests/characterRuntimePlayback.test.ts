@@ -278,7 +278,9 @@ describe('Character Runtime live playback bridge', () => {
 
     expect(first.stepInputs?.parameters).toMatchObject({ 'p-speed': 1 });
     expect(first.stepInputs?.triggers).toContain('p-jump');
+    expect(first.evaluation.nextState.parameters).toMatchObject({ 'p-speed': 1 });
     expect(second.stepInputs?.triggers ?? []).not.toContain('p-jump');
+    expect(second.evaluation.nextState.parameters).toMatchObject({ 'p-speed': 1 });
   });
 
   it('does not activate device input or physics for a legacy machine with no opt-in fields', () => {
@@ -307,6 +309,7 @@ describe('Character Runtime live playback bridge', () => {
     expect(result.nextState).toBeNull();
     expect(result.consumedRootMotionRigId).toBeUndefined();
     expect(result.stepInputs).toBeUndefined();
+    expect(result.evaluation.nextState.machineId).toBe(machine.id);
   });
 
   it('combines world colliders and reports blocked root motion without moving the root anchor through walls', () => {
