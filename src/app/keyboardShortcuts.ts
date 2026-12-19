@@ -3,7 +3,6 @@ import {
   MAIN_CANVAS_TOOL_GROUPS,
 } from '../engines/canvas/tools/studioRegistry';
 import type { CanvasToolId } from '../engines/canvas/tools/types';
-import type { CanvasToolId } from '../engines/canvas/tools/types';
 
 export type ShortcutWorkspaceId = 'global' | 'main' | 'component' | 'layers-panels';
 export type ShortcutWorkspaceFilter = 'all' | ShortcutWorkspaceId;
