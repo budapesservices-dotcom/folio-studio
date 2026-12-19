@@ -31,6 +31,8 @@ export interface RigSecondaryMotionRig {
 export interface RigSecondaryMotionBoneState {
   readonly initialized: boolean;
   readonly parentAngleDeg: number;
+  /** Previous fixed-step angle used to interpolate the rendered pose. */
+  readonly previousAngleDeg: number;
   readonly angleDeg: number;
   readonly angularVelocityDegPerSecond: number;
 }
@@ -141,6 +143,7 @@ export function createRigSecondaryMotionKernel() {
           springState = {
             initialized: false,
             parentAngleDeg: parentAngle,
+            previousAngleDeg: 0,
             angleDeg: 0,
             angularVelocityDegPerSecond: 0,
           };
@@ -164,6 +167,7 @@ export function createRigSecondaryMotionKernel() {
           stateBones[key] = {
             initialized: true,
             parentAngleDeg: parentAngle,
+            previousAngleDeg: finite(springState.previousAngleDeg, finite(springState.angleDeg, 0)),
             angleDeg: finite(springState.angleDeg, 0),
             angularVelocityDegPerSecond: finite(springState.angularVelocityDegPerSecond, 0),
           };
@@ -190,6 +194,7 @@ export function createRigSecondaryMotionKernel() {
           stateBones[key] = {
             initialized: true,
             parentAngleDeg: springState.parentAngleDeg,
+            previousAngleDeg: angle,
             angleDeg: nextAngle,
             angularVelocityDegPerSecond: velocity,
           };
@@ -209,10 +214,13 @@ export function createRigSecondaryMotionKernel() {
         if (!bone || (bone.capabilityFlags & ELASTIC_SPRING_FLAG) === 0 ||
           (bone.jointCode !== JOINT_HINGE && bone.jointCode !== JOINT_FREE)) continue;
         const springState = stateBones[rig.id + '::' + bone.id];
-        const offset = finite(springState && springState.angleDeg, 0);
+        const currentAngle = finite(springState && springState.angleDeg, 0);
+        const previousAngle = finite(springState && springState.previousAngleDeg, currentAngle);
+        const interpolationAlpha = clamp(accumulatorMs / FIXED_STEP_MS, 0, 1);
+        const renderedOffset = previousAngle + (currentAngle - previousAngle) * interpolationAlpha;
         const sourcePose = sourceRigPoses[bone.id] || Object.create(null);
         nextRigPoses[bone.id] = Object.assign(Object.create(null), sourcePose, {
-          rotationDeg: finite(sourcePose.rotationDeg, 0) + offset,
+          rotationDeg: finite(sourcePose.rotationDeg, 0) + renderedOffset,
         });
       }
       outputPoses[rig.id] = nextRigPoses;
