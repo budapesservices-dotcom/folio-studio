@@ -89,7 +89,9 @@ describe('Character Physics runtime code generation', () => {
     expect(script).not.toBeNull();
     expect(script).toContain('function createCharacterPhysicsKernel()');
     expect(script).toContain('function createRigSecondaryMotionKernel()');
-    expect(script).toContain('secondaryMotionState: rigSecondaryMotionKernel.createState()');
+    expect(script).toContain('hasSecondaryMotion: hasSecondaryMotion');
+    expect(script).toContain('secondaryMotionState: hasSecondaryMotion ? rigSecondaryMotionKernel.createState() : null');
+    expect(script).toContain('if (inst.hasSecondaryMotion)');
     expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs)');
     expect(script).toContain('function collectCharacterPhysicsWorld(runtime)');
     expect(script).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
@@ -188,7 +190,7 @@ describe('Character Physics runtime code generation', () => {
     expect(compiledSpringBone?.secondaryMotion).toEqual({ stiffness: 180, damping: 12, inertiaSeconds: 0.2, maxAngleDeg: 25 });
     const script = buildLivePreviewStateMachineScript(springProject, springPage);
     expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs)');
-    expect(script).toContain('inst.secondaryMotionState = rigSecondaryMotionKernel.createState()');
+    expect(script).toContain('inst.secondaryMotionState = inst.hasSecondaryMotion ? rigSecondaryMotionKernel.createState() : null');
   });
 
   it('persists validated per-character physics tuning into the shared page runtime payload', () => {
