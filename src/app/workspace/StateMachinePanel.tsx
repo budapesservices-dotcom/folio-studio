@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 import type { AnimationClip, RigDefinition, StateMachineParameter } from '../../core/document/types';
 import type { BoneTimelineModeSwitcherProps } from './BoneAnimationTimeline';
@@ -61,8 +61,10 @@ export function StateMachinePanel({
   const [selection, setSelection] = useState<StateMachineSelection>(null);
   const [connectFromId, setConnectFromId] = useState<string | null>(null);
 
-  // Clear stale selection/connect state when active machine changes
-  useEffect(() => {
+  // Clear stale selection/connect state before a newly active machine is
+  // painted as interactive. A passive effect can race with immediate clicks
+  // after hydration or reload and erase the user's fresh selection.
+  useLayoutEffect(() => {
     setSelection(null);
     setConnectFromId(null);
   }, [activeMachine?.id]);
