@@ -384,6 +384,12 @@ For an initial performance pilot, use a predeclared target improvement (for exam
 - Define the typed runtime IR, engine ABI versioning, buffer ownership, diagnostics, cancellation, and fallback contracts.
 - Preserve current TypeScript engines as reference implementations.
 
+#### Character Physics kernel telemetry
+
+The `benchmark:physics` script measures the TypeScript kernel as a whole-scene frame workload at 1, 4, 16, and 32 characters, paired with 8, 32, 96, and 192 colliders. It records cold-frame latency, average and p50/p95/p99/max frame latency, simulated steps, grounded ratio, dropped simulation time, heap delta, CPU/OS/RAM metadata, finite-state checks, and deterministic replay.
+
+GitHub Actions measurements are comparative CI telemetry, not evidence of acceptance on Celeron-class hardware. Run the same command on the target Windows device and retain its JSON output before low-spec or migration decisions. This kernel benchmark excludes DOM sampling, rig evaluation, rendering, and browser event dispatch; those need separate end-to-end scenarios.
+
 ### Phase 2 — Mature the existing TypeScript engines (blocking migration gate)
 
 **This phase is now an explicit prerequisite for every production language migration.** The editor must first reach a stable, mature state using its current TypeScript implementation. A green build alone is not sufficient.

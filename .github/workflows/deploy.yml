@@ -46,6 +46,8 @@ jobs:
         run: npm run benchmark:path-skinning -- --scale=standard --samples=20
       - name: Canvas snapping performance telemetry — translation and resize (1.5k, 5k, 10k objects)
         run: npm run benchmark:snapping
+      - name: Character Physics performance telemetry (1, 4, 16, 32 characters)
+        run: npm run benchmark:physics -- --scale=all --samples=100
 
       - name: Build FOLIO Studio
         run: npm run build
