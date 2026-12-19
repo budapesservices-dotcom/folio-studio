@@ -388,7 +388,7 @@ For an initial performance pilot, use a predeclared target improvement (for exam
 
 The `benchmark:physics` script measures the TypeScript kernel as a whole-scene frame workload at 1, 4, 16, and 32 characters, paired with 8, 32, 96, and 192 colliders. It records cold-frame latency, average and p50/p95/p99/max frame latency, simulated steps, grounded ratio, dropped simulation time, heap delta, CPU/OS/RAM metadata, finite-state checks, and deterministic replay.
 
-GitHub Actions measurements are comparative CI telemetry, not evidence of acceptance on Celeron-class hardware. Run the same command on the target Windows device and retain its JSON output before low-spec or migration decisions. This kernel benchmark excludes DOM sampling, rig evaluation, rendering, and browser event dispatch; those need separate end-to-end scenarios.
+GitHub Actions measurements are comparative CI telemetry, not evidence of acceptance on Celeron-class hardware. Run the same commands on the target Windows device and retain their JSON output before low-spec or migration decisions. The Character Physics kernel benchmark isolates collision/simulation cost. The integrated Character Physics + Rig + Secondary Motion benchmark composes the same TypeScript kernels in runtime order: physics state produces a root-anchor offset, the rig's spring kernel evaluates secondary motion from that moved root, and prepared FK evaluates the resulting bone poses. This second benchmark is still an in-process kernel pipeline; it excludes DOM collider sampling, real browser input dispatch, generated State Machine orchestration, layout, path-skinning/rendering, and export.
 
 ### Phase 2 — Mature the existing TypeScript engines (blocking migration gate)
 

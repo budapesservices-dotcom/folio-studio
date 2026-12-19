@@ -25,6 +25,7 @@
     "benchmark:rig:ik": "node scripts/run-rig-ik-benchmark.mjs",
     "benchmark:state-machine": "node scripts/run-state-machine-benchmark.mjs",
     "benchmark:physics": "node scripts/run-character-physics-benchmark.mjs",
+    "benchmark:character-rig": "node scripts/run-character-rig-benchmark.mjs",
     "benchmark:snapping": "vitest run --fileParallelism=false tests/resizeSnappingPerformance.perf.test.ts tests/translationSnappingPerformance.perf.test.ts"
   },
   "dependencies": {
