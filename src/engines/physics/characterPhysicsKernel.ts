@@ -456,6 +456,10 @@ export function createCharacterPhysicsKernel() {
     const droppedTimeMs = Math.max(0, incomingDelta - acceptedDelta);
     const acceptedSeconds = acceptedDelta / 1000;
     const frameColliders = colliders.map((collider) => {
+      // DOM-sampled colliders already describe their current position. Applying
+      // velocity again would predict them past the sample and desynchronize
+      // grounded bodies. Velocity-only callers keep the legacy prediction.
+      if (Number.isFinite(collider.motionDeltaX) || Number.isFinite(collider.motionDeltaY)) return collider;
       const velocityX = finite(collider.velocityX, 0);
       const velocityY = finite(collider.velocityY, 0);
       return velocityX === 0 && velocityY === 0
@@ -499,9 +503,18 @@ export function createCharacterPhysicsKernel() {
       : undefined;
     if (groundedSupport) {
       groundedColliderId = groundedSupport.id;
+      const hasMeasuredMotion = Number.isFinite(groundedSupport.motionDeltaX) ||
+        Number.isFinite(groundedSupport.motionDeltaY);
       position = {
-        x: position.x + finite(groundedSupport.velocityX, 0) * acceptedSeconds,
-        y: position.y + finite(groundedSupport.velocityY, 0) * acceptedSeconds,
+        // A sampled displacement is authoritative and must not be scaled by
+        // the capped simulation delta. This preserves platform carry after
+        // dropped frames or a temporarily suspended tab.
+        x: position.x + (hasMeasuredMotion
+          ? finite(groundedSupport.motionDeltaX, 0)
+          : finite(groundedSupport.velocityX, 0) * acceptedSeconds),
+        y: position.y + (hasMeasuredMotion
+          ? finite(groundedSupport.motionDeltaY, 0)
+          : finite(groundedSupport.velocityY, 0) * acceptedSeconds),
       };
       if (isTerrainSurfaceCollider(groundedSupport)) {
         const movedSurfaceY = getColliderSurfaceY(groundedSupport, position.x);

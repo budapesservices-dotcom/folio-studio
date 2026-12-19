@@ -21,9 +21,12 @@ export interface CharacterPhysicsCollider {
   readonly terrainMode?: 'linear' | 'smooth';
   /** Surface traction/speed preset sampled while the character is grounded here. */
   readonly surfaceMaterial?: 'default' | 'ice' | 'mud' | 'rubber';
-  /** World-space platform surface velocity in document units per second. */
+  /** World-space platform surface velocity in document units per second (for jump momentum). */
   readonly velocityX?: number;
   readonly velocityY?: number;
+  /** Measured collider displacement since the previous physics sample, in document units. */
+  readonly motionDeltaX?: number;
+  readonly motionDeltaY?: number;
 }
 export interface CharacterPhysicsConfig {
   readonly body: CharacterPhysicsBody;

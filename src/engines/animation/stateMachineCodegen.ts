@@ -1018,6 +1018,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    world: null,'));
   lines.push(q('    measuredAt: -Infinity,'));
   lines.push(q('    colliderSamples: Object.create(null),'));
+  lines.push(q('    lastPhysicsColliderPositions: Object.create(null),'));
   lines.push(q('    refreshInterval: 150'));
   lines.push(q('  };'));
   lines.push(q('}'));
@@ -1026,11 +1027,21 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  var now = Date.now();'));
   lines.push(q('  if (runtime.world && now - runtime.measuredAt < runtime.refreshInterval) {'));
   lines.push(q('    var predictionSeconds = Math.max(0, now - runtime.measuredAt) / 1000;'));
-  lines.push(q('    return runtime.world.map(function (collider) {'));
+  lines.push(q('    var nextPhysicsPositions = Object.create(null);'));
+  lines.push(q('    var predictedWorld = runtime.world.map(function (collider) {'));
   lines.push(q('      var vx = Number.isFinite(collider.velocityX) ? collider.velocityX : 0;'));
   lines.push(q('      var vy = Number.isFinite(collider.velocityY) ? collider.velocityY : 0;'));
-  lines.push(q('      return vx === 0 && vy === 0 ? collider : Object.assign({}, collider, { x: collider.x + vx * predictionSeconds, y: collider.y + vy * predictionSeconds });'));
+  lines.push(q('      if (!Number.isFinite(collider.motionDeltaX) && !Number.isFinite(collider.motionDeltaY)) return collider;'));
+  lines.push(q('      var predictedX = collider.x + vx * predictionSeconds;'));
+  lines.push(q('      var predictedY = collider.y + vy * predictionSeconds;'));
+  lines.push(q('      var previousPosition = runtime.lastPhysicsColliderPositions && runtime.lastPhysicsColliderPositions[collider.id];'));
+  lines.push(q('      var motionDeltaX = previousPosition ? predictedX - previousPosition.x : 0;'));
+  lines.push(q('      var motionDeltaY = previousPosition ? predictedY - previousPosition.y : 0;'));
+  lines.push(q('      nextPhysicsPositions[collider.id] = { x: predictedX, y: predictedY };'));
+  lines.push(q('      return Object.assign({}, collider, { x: predictedX, y: predictedY, motionDeltaX: motionDeltaX, motionDeltaY: motionDeltaY });'));
   lines.push(q('    });'));
+  lines.push(q('    runtime.lastPhysicsColliderPositions = nextPhysicsPositions;'));
+  lines.push(q('    return predictedWorld;'));
   lines.push(q('  }'));
   lines.push(q('  var pageRoot = document.querySelector("[data-folio-page]");'));
   lines.push(q('  if (!pageRoot || typeof pageRoot.getBoundingClientRect !== "function") return runtime.world || [];'));
@@ -1042,6 +1053,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  var scaleY = pageRect.height / documentHeight;'));
   lines.push(q('  var margin = 10000;'));
   lines.push(q('  var nextColliderSamples = Object.create(null);'));
+  lines.push(q('  var nextPhysicsColliderPositions = Object.create(null);'));
   lines.push(q('  var colliders = ['));
   lines.push(q('    { id: "__folio-world-left", x: -margin, y: -margin, width: margin, height: documentHeight + margin * 2, enabled: true },'));
   lines.push(q('    { id: "__folio-world-right", x: documentWidth, y: -margin, width: margin, height: documentHeight + margin * 2, enabled: true },'));
@@ -1090,6 +1102,10 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('      var velocityY = sampleDeltaMs > 0 ? (y - previousSample.y) * 1000 / sampleDeltaMs : 0;'));
   lines.push(q('      collider.velocityX = Math.abs(velocityX) >= 0.05 ? Math.max(-5000, Math.min(5000, velocityX)) : 0;'));
   lines.push(q('      collider.velocityY = Math.abs(velocityY) >= 0.05 ? Math.max(-5000, Math.min(5000, velocityY)) : 0;'));
+  lines.push(q('      var previousPhysicsPosition = runtime.lastPhysicsColliderPositions && runtime.lastPhysicsColliderPositions[sampleKey];'));
+  lines.push(q('      collider.motionDeltaX = previousPhysicsPosition ? x - previousPhysicsPosition.x : 0;'));
+  lines.push(q('      collider.motionDeltaY = previousPhysicsPosition ? y - previousPhysicsPosition.y : 0;'));
+  lines.push(q('      nextPhysicsColliderPositions[sampleKey] = { x: x, y: y };'));
   lines.push(q('      nextColliderSamples[sampleKey] = { x: x, y: y, at: now };'));
   lines.push(q('    }'));
   lines.push(q('    colliders.push(collider);'));
@@ -1097,6 +1113,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('  runtime.world = colliders;'));
   lines.push(q('  runtime.measuredAt = now;'));
   lines.push(q('  runtime.colliderSamples = nextColliderSamples;'));
+  lines.push(q('  runtime.lastPhysicsColliderPositions = nextPhysicsColliderPositions;'));
   lines.push(q('  runtime.refreshInterval = hasMovingCollider ? 33 : 150;'));
   lines.push(q('  return colliders;'));
   lines.push(q('}'));

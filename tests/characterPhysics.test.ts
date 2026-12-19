@@ -896,6 +896,32 @@ describe('Character Physics Engine', () => {
     expect(result.state.groundedColliderId).toBe(movingPlatform.id);
   });
 
+  it('uses measured platform displacement even when the simulation delta is capped', () => {
+    const movingPlatform: CharacterPhysicsCollider = {
+      id: 'moving-platform-measured-delta',
+      x: -100,
+      y: 200,
+      width: 240,
+      height: 12,
+      oneWay: true,
+      motionDeltaX: 36,
+      motionDeltaY: 0,
+    };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      grounded: true,
+      groundedColliderId: movingPlatform.id,
+    };
+
+    const result = stepCharacterPhysics(initial, {}, [movingPlatform], config(), 1_000);
+
+    expect(result.droppedTimeMs).toBeGreaterThan(0);
+    expect(result.state.position.x).toBeCloseTo(36, 3);
+    expect(result.state.position.y).toBeCloseTo(200, 3);
+    expect(result.state.grounded).toBe(true);
+    expect(result.state.groundedColliderId).toBe(movingPlatform.id);
+  });
+
   it('carries grounded characters vertically with a moving platform without losing ground contact', () => {
     const movingPlatform: CharacterPhysicsCollider = {
       id: 'moving-platform-y',
