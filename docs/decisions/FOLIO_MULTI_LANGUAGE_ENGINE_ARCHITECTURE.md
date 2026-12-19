@@ -266,7 +266,7 @@ The repository defines a versioned negotiation surface in src/core/kernels/nativ
 - Buffer descriptors record byte offset/length, alignment, element type, ownership, and lifetime. The validator checks safe integer ranges, power-of-two alignment, allowlisted element types, ownership/lifetime tags, element alignment/length, allocation limits, and backing-buffer bounds before an adapter accesses memory.
 - Engine descriptors and requirements are treated as untrusted runtime data even though the application API is typed. Duplicate/unknown enum values, malformed version lists, invalid limits, and malformed nested shapes return typed `INVALID_DESCRIPTOR` / `INVALID_REQUIREMENT` issues instead of throwing while inspecting a manifest.
 - Compute Worker v1 remains a structured-clone message protocol. It does not transfer or detach caller buffers. Future transferable/shared/WASM-linear-memory ownership modes must be negotiated explicitly rather than assumed.
-- Spatial-index sync is stateful inside both the Worker and the TypeScript fallback. If a sync is aborted or becomes stale, dependent queries wait for outstanding Worker work where applicable and restore the last accepted snapshot (or an empty index when none exists) before querying. Concurrent Worker repair requests share one repair operation. If Worker recovery occurs after an unaccepted sync may have mutated its index, the TypeScript fallback is marked dirty and rebuilt from the last accepted snapshot before dependent queries. Abort cancels result delivery, not synchronous work already executing.
+- Spatial-index sync is stateful inside both the Worker and the TypeScript fallback. If a sync is aborted or becomes stale, dependent queries wait for outstanding Worker work where applicable and restore the last accepted snapshot (or an empty index when none exists) before querying. Concurrent Worker repair requests share one repair operation; `tests/computeKernelProtocol.test.ts` asserts that simultaneous dependent queries produce one repair snapshot. If Worker recovery occurs after an unaccepted sync may have mutated its index, the TypeScript fallback is marked dirty and rebuilt from the last accepted snapshot before dependent queries. Abort cancels result delivery, not synchronous work already executing.
 - Worker fallback, cancellation, stale-result rejection, and protocol-error counters are exposed through compute runtime status.
 
 These are implemented contract and validation primitives, not a claim that Rust, WebGPU, a complete universal IR, or every advertised capability is already active. The existing TypeScript kernels remain the correctness fallback. Native engine activation requires separate adapter implementation, parity tests, memory/latency benchmarks, and low-spec device acceptance.
@@ -310,15 +310,22 @@ FOLIO must not claim that an equation, programming language, or publicly known s
 
 ### 11.1 Baseline that must be kept visible
 
-The last recorded main checkpoint used for this decision is:
+The latest verified main checkpoint for this decision is:
 
-- Commit: f96ad2a57c5d88afb7ac5555766cd32d6309d296
-- CI verification run: 50438809077
-- Deploy run: 50438809012
-- Recorded browser suite: 25 files passed, 1 failed; 77 tests passed, 1 failed (78 total).
-- Known failure: Character Physics browser integration test for landing on authored colliders, locomotion parameters, jump root motion, and moving-platform carry. The hero carry assertion remained failing after earlier fixture adjustments.
+- Commit: 2943d56dfc893f992b1e2861e7a2093afe6ebffe
+- CI verification run: 50451192268 — completed successfully.
+- Deploy run: 50451192257 — completed successfully.
+- Type-check and lint: passed.
+- Unit suite: 215 files passed, 2,096 tests passed.
+- Chromium browser suite: 26 files passed, 78 tests passed.
+- Native path-skinning and canvas-snapping benchmark jobs: passed.
+- Production bundle: built successfully.
 
-This is a **historical checkpoint note**, not a claim that the latest CI has been re-run while this document is being written. The moving-platform carry regression is a prerequisite to resolve and verify before engine migration contaminates the baseline.
+The previously recorded Character Physics browser regression is closed at this checkpoint. The passing `tests/characterPhysicsRuntime.browser.test.mjs` coverage verifies authored-collider landing, independent controller state, locomotion and jump behavior, and moving-platform carry: the grounded hero moves with the translated platform while retaining stable vertical placement and collider identity.
+
+The spatial Worker recovery suite also verifies that two concurrent dependent queries share one accepted-snapshot repair rather than issuing duplicate repairs. This confirms the regression contract on the CI runner; it does **not** substitute for target-device performance measurements on low-spec hardware.
+
+The earlier `f96ad2a` checkpoint below is retained only as historical context and is superseded by this green main checkpoint.
 
 Previously recorded shared-runner metrics for 48 paths / 24,576 anchors:
 
@@ -362,10 +369,13 @@ For an initial performance pilot, use a predeclared target improvement (for exam
 
 ### Phase 0 — Restore a trustworthy baseline
 
-- Resolve the recorded moving-platform Character Physics regression at its runtime/root cause.
-- Re-run type-check, lint, unit tests, browser integration, and production build on current main.
-- Save a known-green baseline and reproducible test artifact.
-- Do not port code while this regression remains unresolved.
+**Completed on 2026-12-19** at main commit `2943d56dfc893f992b1e2861e7a2093afe6ebffe`.
+
+- CI verification run `50451192268` and deploy run `50451192257` both completed successfully.
+- Type-check, lint, 2,096 unit tests, 78 Chromium browser tests, both benchmark jobs, and production build passed.
+- The Character Physics browser regression is covered again, including moving-platform carry of a grounded character.
+- The spatial Worker recovery tests verify cancellation/stale-result repair and concurrent repair deduplication.
+- Keep the TypeScript implementation as the correctness fallback. This green CI checkpoint does not establish Celeron-class device performance; target-hardware measurements remain required before any engine migration.
 
 ### Phase 1 — Benchmark and contracts
 
