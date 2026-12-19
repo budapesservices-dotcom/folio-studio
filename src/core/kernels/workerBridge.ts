@@ -104,6 +104,7 @@ export class ComputeWorkerClient {
   private localFallbackQueue: Promise<void> = Promise.resolve();
   private lastSpatialSyncRequest: ComputeWorkerRequest | null = null;
   private localSpatialSyncRequestId: number | null = null;
+  private localSpatialIndexNeedsResync = false;
   private workerSpatialIndexNeedsResync = false;
   private pendingWorkerSpatialSyncs = 0;
   private spatialSyncWaiters = new Set<() => void>();
@@ -248,8 +249,9 @@ export class ComputeWorkerClient {
 
     if (job.options.signal?.aborted) {
       this.cancelledJobs += 1;
-      if (job.request.type === 'spatial.sync' && !executedLocally) {
-        this.workerSpatialIndexNeedsResync = true;
+      if (job.request.type === 'spatial.sync') {
+        if (executedLocally) this.localSpatialIndexNeedsResync = true;
+        else this.workerSpatialIndexNeedsResync = true;
       }
       this.rejectJob(
         job,
@@ -260,8 +262,9 @@ export class ComputeWorkerClient {
 
     if (job.options.isCurrent && !job.options.isCurrent()) {
       this.staleResultsDropped += 1;
-      if (job.request.type === 'spatial.sync' && !executedLocally) {
-        this.workerSpatialIndexNeedsResync = true;
+      if (job.request.type === 'spatial.sync') {
+        if (executedLocally) this.localSpatialIndexNeedsResync = true;
+        else this.workerSpatialIndexNeedsResync = true;
       }
       this.rejectJob(
         job,
@@ -279,7 +282,8 @@ export class ComputeWorkerClient {
       if (job.request.type === 'spatial.sync') {
         this.lastSpatialSyncRequest = job.request;
         this.localSpatialSyncRequestId = executedLocally ? job.request.id : null;
-        if (!executedLocally) this.workerSpatialIndexNeedsResync = false;
+        if (executedLocally) this.localSpatialIndexNeedsResync = false;
+        else this.workerSpatialIndexNeedsResync = false;
       }
     } else {
       this.failedJobs += 1;
@@ -301,19 +305,32 @@ export class ComputeWorkerClient {
         const handleComputeWorkerMessage = await loadLocalWorkerHandler();
         if (job.settled) return;
 
-        // A Worker owns its own spatial index. Rebuild the last successfully
-        // committed snapshot before replaying a query on the local TS fallback.
-        const spatialSnapshot = this.lastSpatialSyncRequest;
+        // The local TypeScript kernel is stateful too. Rebuild the last
+        // accepted snapshot (or an empty index) before replaying a query when
+        // a local sync was discarded after execution or its snapshot is stale.
+        const spatialSnapshot = this.lastSpatialSyncRequest?.type === 'spatial.sync'
+          ? this.lastSpatialSyncRequest
+          : null;
         if (
           job.request.type !== 'spatial.sync' &&
-          spatialSnapshot &&
-          this.localSpatialSyncRequestId !== spatialSnapshot.id
+          (
+            this.localSpatialIndexNeedsResync
+            || (spatialSnapshot && this.localSpatialSyncRequestId !== spatialSnapshot.id)
+          )
         ) {
-          const syncResult = handleComputeWorkerMessage(spatialSnapshot);
+          const restoreRequest: ComputeWorkerRequest = spatialSnapshot ?? {
+            protocolVersion: COMPUTE_KERNEL_PROTOCOL_VERSION,
+            ownership: COMPUTE_KERNEL_MESSAGE_OWNERSHIP,
+            id: this.nextRequestId++,
+            type: 'spatial.sync',
+            entries: [],
+          };
+          const syncResult = handleComputeWorkerMessage(restoreRequest);
           if (!syncResult.ok) {
             throw new ComputeKernelDispatchError(syncResult.errorCode, syncResult.error);
           }
-          this.localSpatialSyncRequestId = spatialSnapshot.id;
+          this.localSpatialSyncRequestId = spatialSnapshot?.id ?? null;
+          this.localSpatialIndexNeedsResync = false;
         }
 
         const response = handleComputeWorkerMessage(job.request);

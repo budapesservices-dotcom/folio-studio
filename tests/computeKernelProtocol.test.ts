@@ -271,6 +271,43 @@ describe('FOLIO Compute Kernel Protocol v1', () => {
     expect(client.getStats().staleResultsDropped).toBe(1);
   });
 
+  it('restores the last accepted spatial snapshot after a stale local TypeScript sync', async () => {
+    vi.stubGlobal('Worker', undefined);
+    vi.stubGlobal('window', undefined);
+
+    const client = new ComputeWorkerClient();
+    const accepted = {
+      id: 'local-accepted',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 0,
+    };
+    const stale = {
+      id: 'local-stale',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 1,
+    };
+
+    await client.syncSpatialIndexAsync([accepted]);
+    await expect(
+      client.syncSpatialIndexAsync([stale], undefined, { isCurrent: () => false }),
+    ).rejects.toMatchObject({ code: 'STALE_RESULT' });
+
+    await expect(
+      client.querySpatialRectAsync({ minX: 0, minY: 0, maxX: 20, maxY: 20 }),
+    ).resolves.toEqual(['local-accepted']);
+    expect(client.getStats()).toMatchObject({
+      workerActive: false,
+      fallbackJobs: 3,
+      staleResultsDropped: 1,
+    });
+  });
+
   it('rejects an already-cancelled request before dispatch', async () => {
     const client = new ComputeWorkerClient();
     const controller = new AbortController();
