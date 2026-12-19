@@ -46,6 +46,12 @@ export function createCharacterPhysicsKernel() {
       dashSpeed: clamp(finite(config && config.dashSpeed, 640), 0, 5_000),
       dashDurationMs: clamp(finite(config && config.dashDurationMs, 140), 0, 1_000),
       dashCooldownMs: clamp(finite(config && config.dashCooldownMs, 450), 0, 5_000),
+      wallSlideEnabled: !config || config.wallSlideEnabled !== false,
+      wallSlideSpeed: clamp(finite(config && config.wallSlideSpeed, 140), 0, 5_000),
+      wallJumpEnabled: !config || config.wallJumpEnabled !== false,
+      wallJumpSpeed: clamp(finite(config && config.wallJumpSpeed, 620), 0, 5_000),
+      wallJumpHorizontalSpeed: clamp(finite(config && config.wallJumpHorizontalSpeed, 420), 0, 5_000),
+      wallJumpControlLockMs: clamp(finite(config && config.wallJumpControlLockMs, 120), 0, 1_000),
       jumpHoldDurationMs: clamp(finite(config && config.jumpHoldDurationMs, 180), 0, 1_000),
       jumpHoldGravityMultiplier: clamp(finite(config && config.jumpHoldGravityMultiplier, 0.35), 0, 1),
       jumpReleaseVelocityMultiplier: clamp(finite(config && config.jumpReleaseVelocityMultiplier, 0.45), 0, 1),
@@ -99,6 +105,26 @@ export function createCharacterPhysicsKernel() {
     const half = width / 2;
     return centerX + half > collider.x + EPSILON &&
       centerX - half < collider.x + collider.width - EPSILON;
+  }
+  function findWallContactDirection(position, body, colliders, probeDistance) {
+    const halfWidth = body.width / 2;
+    let bestGap = Infinity;
+    let direction = 0;
+    for (const collider of colliders) {
+      if (!collider || collider.oneWay === true || isTerrainSurfaceCollider(collider)) continue;
+      if (!verticalOverlap(position.y, body.height, collider)) continue;
+      const rightGap = collider.x - (position.x + halfWidth);
+      if (rightGap >= -EPSILON && rightGap <= probeDistance + EPSILON && rightGap < bestGap) {
+        bestGap = rightGap;
+        direction = 1;
+      }
+      const leftGap = (position.x - halfWidth) - (collider.x + collider.width);
+      if (leftGap >= -EPSILON && leftGap <= probeDistance + EPSILON && leftGap < bestGap) {
+        bestGap = leftGap;
+        direction = -1;
+      }
+    }
+    return direction;
   }
   function verticalOverlap(feetY, bodyHeight, collider) {
     const top = feetY - bodyHeight;
@@ -390,6 +416,9 @@ export function createCharacterPhysicsKernel() {
       dashCooldownRemainingMs: 0,
       dashDirection: 1,
       dashPressPending: false,
+      wallContactDirection: 0,
+      wallJumpControlRemainingMs: 0,
+      wallSliding: false,
       dropThroughRemainingMs: 0,
       dropThroughColliderId: null,
       facing: 1,
@@ -453,6 +482,9 @@ export function createCharacterPhysicsKernel() {
     let dashCooldownRemainingMs = clamp(finite(previous.dashCooldownRemainingMs, 0), 0, 5_000);
     let dashDirection = previous.dashDirection === -1 ? -1 : 1;
     let dashPressPending = previous.dashPressPending === true || Boolean(input && input.dashPressed);
+    let wallContactDirection = previous.wallContactDirection === -1 ? -1 : previous.wallContactDirection === 1 ? 1 : 0;
+    let wallJumpControlRemainingMs = clamp(finite(previous.wallJumpControlRemainingMs, 0), 0, 1_000);
+    let wallSliding = previous.wallSliding === true;
     let facing = previous.facing === -1 ? -1 : 1;
     let coyoteRemaining = clamp(finite(previous.coyoteTimeRemainingMs, 0), 0, 2_000);
     let jumpBufferRemaining = Math.max(0, finite(previous.jumpBufferRemainingMs, 0));
@@ -506,11 +538,24 @@ export function createCharacterPhysicsKernel() {
       const collidersForStep = dropThroughRemainingMs > EPSILON && dropThroughColliderId
         ? frameColliders.filter((collider) => collider.id !== dropThroughColliderId)
         : frameColliders;
-      if (Math.abs(moveX) > EPSILON) facing = moveX < 0 ? -1 : 1;
+      wallContactDirection = findWallContactDirection(position, config.body, collidersForStep, 2);
+      if (Math.abs(moveX) > EPSILON && wallJumpControlRemainingMs <= EPSILON) facing = moveX < 0 ? -1 : 1;
       if (grounded) coyoteRemaining = config.coyoteTimeMs;
-      if (jumpBufferRemaining > 0 && (grounded || coyoteRemaining > 0)) {
+      let wallJumpedThisStep = false;
+      const canWallJump = !grounded && coyoteRemaining <= EPSILON &&
+        config.wallJumpEnabled && wallContactDirection !== 0;
+      if (jumpBufferRemaining > 0 && (grounded || coyoteRemaining > 0 || canWallJump)) {
         triggers.push('jump');
-        velocity = { ...velocity, y: -config.jumpSpeed };
+        if (canWallJump) {
+          velocity = { x: -wallContactDirection * config.wallJumpHorizontalSpeed, y: -config.wallJumpSpeed };
+          wallJumpControlRemainingMs = config.wallJumpControlLockMs;
+          facing = wallContactDirection > 0 ? -1 : 1;
+          wallContactDirection = 0;
+          wallSliding = false;
+          wallJumpedThisStep = true;
+        } else {
+          velocity = { ...velocity, y: -config.jumpSpeed };
+        }
         grounded = false;
         groundedColliderId = null;
         jumpedThisStep = true;
@@ -570,7 +615,10 @@ export function createCharacterPhysicsKernel() {
         ? acceleration
         : config.groundDeceleration * (grounded ? surfaceTuning.traction : 1);
       velocity = {
-        x: dashingThisStep ? dashDirection * config.dashSpeed : approach(velocityAfterSlopeGravity, horizontalTargetSpeed, horizontalRate * dt),
+        x: dashingThisStep ? dashDirection * config.dashSpeed
+          : wallJumpedThisStep || wallJumpControlRemainingMs > EPSILON
+            ? velocityAfterSlopeGravity
+            : approach(velocityAfterSlopeGravity, horizontalTargetSpeed, horizontalRate * dt),
         y: dashingThisStep || grounded ? 0 : Math.min(config.maxFallSpeed, velocity.y + config.gravity * gravityMultiplier * dt),
       };
 
@@ -595,6 +643,13 @@ export function createCharacterPhysicsKernel() {
           if (dashingThisStep) dashRemainingMs = 0;
         }
       }
+
+      wallContactDirection = findWallContactDirection(position, config.body, collidersForStep, 2);
+      const wallSlideRequested = config.wallSlideEnabled && !grounded &&
+        wallContactDirection !== 0 && velocity.y > EPSILON &&
+        (Math.abs(moveX) <= EPSILON || moveX * wallContactDirection > 0) && !dashingThisStep;
+      wallSliding = wallSlideRequested;
+      if (wallSliding && velocity.y > config.wallSlideSpeed) velocity = { ...velocity, y: config.wallSlideSpeed };
 
       const followedTerrain = !steppedUp && wasGrounded && !jumpedThisStep
         ? findTerrainGroundSupport(position, config.body, collidersForStep, Math.abs(horizontalDelta) * 2.5 + 3)
@@ -664,6 +719,8 @@ export function createCharacterPhysicsKernel() {
         }
       }
 
+      wallContactDirection = findWallContactDirection(position, config.body, collidersForStep, 2);
+      if (grounded || wallContactDirection === 0 || velocity.y <= EPSILON) wallSliding = false;
       if (grounded && !wasGrounded && triggers.indexOf('land') < 0) triggers.push('land');
       if (grounded) coyoteRemaining = config.coyoteTimeMs;
       else if (wasGrounded) coyoteRemaining = Math.max(0, config.coyoteTimeMs - fixedStep);
@@ -671,6 +728,7 @@ export function createCharacterPhysicsKernel() {
       if (jumpBufferRemaining > 0) jumpBufferRemaining = Math.max(0, jumpBufferRemaining - fixedStep);
       if (dashingThisStep && dashRemainingMs > EPSILON) dashRemainingMs = Math.max(0, dashRemainingMs - dashStepMs);
       if (dashCooldownRemainingMs > EPSILON) dashCooldownRemainingMs = Math.max(0, dashCooldownRemainingMs - fixedStep);
+      if (wallJumpControlRemainingMs > EPSILON) wallJumpControlRemainingMs = Math.max(0, wallJumpControlRemainingMs - fixedStep);
       if (dropThroughRemainingMs > 0) {
         dropThroughRemainingMs = Math.max(0, dropThroughRemainingMs - fixedStep);
         if (dropThroughRemainingMs <= EPSILON) dropThroughColliderId = null;
@@ -692,6 +750,9 @@ export function createCharacterPhysicsKernel() {
       dashCooldownRemainingMs,
       dashDirection,
       dashPressPending,
+      wallContactDirection,
+      wallJumpControlRemainingMs,
+      wallSliding,
       dropThroughRemainingMs,
       dropThroughColliderId: dropThroughRemainingMs > EPSILON ? dropThroughColliderId : null,
       facing,
@@ -708,6 +769,7 @@ export function createCharacterPhysicsKernel() {
       grounded,
       isCrouching: crouching,
       isDashing,
+      isWallSliding: wallSliding,
     };
     return {
       state,

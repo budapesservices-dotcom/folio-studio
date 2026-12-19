@@ -625,12 +625,75 @@ describe('Character Physics Engine', () => {
     expect(isValidCharacterPhysicsConfig({ ...persisted, dashSpeed: 5001 })).toBe(false);
     expect(isValidCharacterPhysicsConfig({ ...persisted, dashDurationMs: 1001 })).toBe(false);
     expect(isValidCharacterPhysicsConfig({ ...persisted, dashCooldownMs: -1 })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, wallSlideEnabled: 'yes' })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, wallSlideSpeed: 5001 })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, wallJumpSpeed: -1 })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, wallJumpHorizontalSpeed: 5001 })).toBe(false);
+    expect(isValidCharacterPhysicsConfig({ ...persisted, wallJumpControlLockMs: 1001 })).toBe(false);
 
     const legacy = { ...persisted };
     delete (legacy as Partial<typeof persisted>).jumpHoldDurationMs;
     delete (legacy as Partial<typeof persisted>).jumpHoldGravityMultiplier;
     delete (legacy as Partial<typeof persisted>).jumpReleaseVelocityMultiplier;
+    delete (legacy as Partial<typeof persisted>).wallSlideEnabled;
+    delete (legacy as Partial<typeof persisted>).wallSlideSpeed;
+    delete (legacy as Partial<typeof persisted>).wallJumpEnabled;
+    delete (legacy as Partial<typeof persisted>).wallJumpSpeed;
+    delete (legacy as Partial<typeof persisted>).wallJumpHorizontalSpeed;
+    delete (legacy as Partial<typeof persisted>).wallJumpControlLockMs;
     expect(isValidCharacterPhysicsConfig(legacy)).toBe(true);
+  });
+
+  it('caps downward velocity while sliding against a wall and reports the animation signal', () => {
+    const wall: CharacterPhysicsCollider = { id: 'wall-slide', x: 10, y: 0, width: 20, height: 300 };
+    const physicsConfig = config({
+      body: { width: 20, height: 40 },
+      walkSpeed: 0,
+      airAcceleration: 0,
+      wallSlideEnabled: true,
+      wallSlideSpeed: 80,
+    });
+    const falling = {
+      ...createCharacterPhysicsState({ x: 0, y: 100 }),
+      velocity: { x: 0, y: 320 },
+    };
+    const result = stepCharacterPhysics(falling, { moveX: 1 }, [wall], physicsConfig, 16.67);
+
+    expect(result.state.wallContactDirection).toBe(1);
+    expect(result.state.velocity.y).toBeLessThanOrEqual(80);
+    expect(result.animation.isWallSliding).toBe(true);
+  });
+
+  it('wall-jumps away from contact and preserves launch velocity during the control lock', () => {
+    const wall: CharacterPhysicsCollider = { id: 'wall-jump', x: 10, y: 0, width: 20, height: 300 };
+    const physicsConfig = config({
+      body: { width: 20, height: 40 },
+      walkSpeed: 240,
+      airAcceleration: 100_000,
+      wallJumpEnabled: true,
+      wallJumpSpeed: 620,
+      wallJumpHorizontalSpeed: 420,
+      wallJumpControlLockMs: 140,
+      coyoteTimeMs: 0,
+    });
+    const falling = {
+      ...createCharacterPhysicsState({ x: 0, y: 100 }),
+      velocity: { x: 0, y: 120 },
+    };
+    const jumped = stepCharacterPhysics(falling, { jumpPressed: true }, [wall], physicsConfig, 16.67);
+
+    expect(jumped.firedTriggers).toContain('jump');
+    expect(jumped.state.velocity.x).toBe(-420);
+    expect(jumped.state.velocity.y).toBeLessThan(0);
+    expect(jumped.state.position.x).toBeLessThan(0);
+    expect(jumped.state.facing).toBe(-1);
+    expect(jumped.state.wallContactDirection).toBe(0);
+    expect(jumped.state.wallJumpControlRemainingMs).toBeGreaterThan(0);
+    expect(jumped.animation.isWallSliding).toBe(false);
+
+    const locked = stepCharacterPhysics(jumped.state, { moveX: 1 }, [wall], physicsConfig, 16.67);
+    expect(locked.state.velocity.x).toBe(-420);
+    expect(locked.state.facing).toBe(-1);
   });
 
   it('buffers Dash until a fixed step, locks direction, and respects its cooldown', () => {
@@ -694,6 +757,7 @@ describe('Character Physics Engine', () => {
       grounded: true,
       isCrouching: false,
       isDashing: false,
+      isWallSliding: false,
     });
     expect(stepCharacterPhysics(initial, { moveX: 1, attackPressed: true, dashPressed: true }, [floor], config(), 16.67).firedTriggers)
       .toEqual(['attack', 'dash']);

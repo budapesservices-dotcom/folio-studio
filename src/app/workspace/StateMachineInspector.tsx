@@ -867,6 +867,28 @@ export function StateMachineInspector({
                   {renderPhysicsNumberField('Dash Cooldown (ms)', 'sm-physics-dash-cooldown', characterPhysicsSettings.dashCooldownMs ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.dashCooldownMs, 0, 5000, 10,
                     (value) => updateCharacterPhysics({ dashCooldownMs: value }, 'Update Character Physics dash cooldown', 'sm-physics-dash-cooldown:' + machine.id))}
                   <span class="sm-field-hint">Dash locks to the current movement direction (or facing), uses normal collision checks, and can be retriggered after cooldown.</span>
+                  <div class="sm-field-hint">Wall Interaction</div>
+                  <label class="sm-checkbox-label">
+                    <input type="checkbox" aria-label="Enable Wall Slide" data-testid="sm-physics-wall-slide-enabled"
+                      checked={characterPhysicsSettings.wallSlideEnabled ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.wallSlideEnabled}
+                      onChange={(e) => updateCharacterPhysics({ wallSlideEnabled: e.currentTarget.checked }, 'Update Character Physics wall slide')} />
+                    <span>Wall Slide</span>
+                  </label>
+                  <label class="sm-checkbox-label">
+                    <input type="checkbox" aria-label="Enable Wall Jump" data-testid="sm-physics-wall-jump-enabled"
+                      checked={characterPhysicsSettings.wallJumpEnabled ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.wallJumpEnabled}
+                      onChange={(e) => updateCharacterPhysics({ wallJumpEnabled: e.currentTarget.checked }, 'Update Character Physics wall jump')} />
+                    <span>Wall Jump</span>
+                  </label>
+                  {renderPhysicsNumberField('Wall Slide Speed (px/s)', 'sm-physics-wall-slide-speed', characterPhysicsSettings.wallSlideSpeed ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.wallSlideSpeed, 0, 5000, 5,
+                    (value) => updateCharacterPhysics({ wallSlideSpeed: value }, 'Update Character Physics wall slide speed', `sm-physics-wall-slide-speed:${machine.id}`))}
+                  {renderPhysicsNumberField('Wall Jump Upward Speed (px/s)', 'sm-physics-wall-jump-speed', characterPhysicsSettings.wallJumpSpeed ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.wallJumpSpeed, 0, 5000, 5,
+                    (value) => updateCharacterPhysics({ wallJumpSpeed: value }, 'Update Character Physics wall jump speed', `sm-physics-wall-jump-speed:${machine.id}`))}
+                  {renderPhysicsNumberField('Wall Jump Horizontal Speed (px/s)', 'sm-physics-wall-jump-horizontal-speed', characterPhysicsSettings.wallJumpHorizontalSpeed ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.wallJumpHorizontalSpeed, 0, 5000, 5,
+                    (value) => updateCharacterPhysics({ wallJumpHorizontalSpeed: value }, 'Update Character Physics wall jump horizontal speed', `sm-physics-wall-jump-horizontal-speed:${machine.id}`))}
+                  {renderPhysicsNumberField('Wall Jump Control Lock (ms)', 'sm-physics-wall-jump-lock', characterPhysicsSettings.wallJumpControlLockMs ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.wallJumpControlLockMs, 0, 1000, 5,
+                    (value) => updateCharacterPhysics({ wallJumpControlLockMs: value }, 'Update Character Physics wall jump control lock', `sm-physics-wall-jump-lock:${machine.id}`))}
+                  <span class="sm-field-hint">Wall Slide caps downward speed while you hold toward a wall. Jump beside a wall to launch away from it; horizontal input is briefly locked to preserve the launch.</span>
                   <div class="sm-field-hint">Step Navigation</div>
                   {renderPhysicsNumberField('Maximum Step-Up Height (px)', 'sm-physics-step-up-height', characterPhysicsSettings.maxStepHeight ?? DEFAULT_CHARACTER_PHYSICS_CONFIG.maxStepHeight, 0, 200, 1,
                     (value) => updateCharacterPhysics({ maxStepHeight: value }, 'Update Character Physics maximum step-up height', `sm-physics-step-up:${machine.id}`))}

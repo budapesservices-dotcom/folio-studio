@@ -254,6 +254,18 @@ export interface StateMachineCharacterPhysicsConfig {
   dashSpeed?: number;
   dashDurationMs?: number;
   dashCooldownMs?: number;
+  /** Enables controlled downward wall sliding while airborne. */
+  wallSlideEnabled?: boolean;
+  /** Maximum downward speed while wall sliding (px/s). */
+  wallSlideSpeed?: number;
+  /** Enables wall jumps with the configured Jump action. */
+  wallJumpEnabled?: boolean;
+  /** Upward wall-jump launch speed (px/s). */
+  wallJumpSpeed?: number;
+  /** Horizontal wall-jump launch speed away from the wall (px/s). */
+  wallJumpHorizontalSpeed?: number;
+  /** Time in which horizontal input cannot cancel wall-jump launch velocity (ms). */
+  wallJumpControlLockMs?: number;
   /** Variable-height jump: maximum hold window for reduced ascent gravity. */
   jumpHoldDurationMs?: number;
   /** Variable-height jump: gravity multiplier while Jump is held. */

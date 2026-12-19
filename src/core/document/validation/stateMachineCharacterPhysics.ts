@@ -43,6 +43,12 @@ export function isValidCharacterPhysicsConfig(value: unknown): boolean {
     (value.dashSpeed === undefined || inRange(value.dashSpeed, 0, 5000)) &&
     (value.dashDurationMs === undefined || inRange(value.dashDurationMs, 0, 1000)) &&
     (value.dashCooldownMs === undefined || inRange(value.dashCooldownMs, 0, 5000)) &&
+    (value.wallSlideEnabled === undefined || typeof value.wallSlideEnabled === 'boolean') &&
+    (value.wallSlideSpeed === undefined || inRange(value.wallSlideSpeed, 0, 5000)) &&
+    (value.wallJumpEnabled === undefined || typeof value.wallJumpEnabled === 'boolean') &&
+    (value.wallJumpSpeed === undefined || inRange(value.wallJumpSpeed, 0, 5000)) &&
+    (value.wallJumpHorizontalSpeed === undefined || inRange(value.wallJumpHorizontalSpeed, 0, 5000)) &&
+    (value.wallJumpControlLockMs === undefined || inRange(value.wallJumpControlLockMs, 0, 1000)) &&
     (value.jumpHoldDurationMs === undefined || inRange(value.jumpHoldDurationMs, 0, 1000)) &&
     (value.jumpHoldGravityMultiplier === undefined || inRange(value.jumpHoldGravityMultiplier, 0, 1)) &&
     (value.jumpReleaseVelocityMultiplier === undefined || inRange(value.jumpReleaseVelocityMultiplier, 0, 1)) &&

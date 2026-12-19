@@ -1189,6 +1189,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    writeCharacterPhysicsParameter(instance, "grounded", result.animation.grounded);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "isCrouching", result.animation.isCrouching);'));
   lines.push(q('    writeCharacterPhysicsParameter(instance, "isDashing", result.animation.isDashing);'));
+  lines.push(q('    writeCharacterPhysicsParameter(instance, "isWallSliding", result.animation.isWallSliding);'));
   lines.push(q('    for (var ti = 0; ti < result.firedTriggers.length; ti++) {'));
   lines.push(q('      var triggerParameter = instance.paramsByName[result.firedTriggers[ti]];'));
   lines.push(q('      if (triggerParameter && triggerParameter.type === "trigger" && instance.pendingTriggers.indexOf(triggerParameter.id) < 0) instance.pendingTriggers.push(triggerParameter.id);'));

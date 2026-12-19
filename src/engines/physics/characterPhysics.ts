@@ -38,6 +38,12 @@ export interface CharacterPhysicsConfig {
   readonly dashSpeed: number;
   readonly dashDurationMs: number;
   readonly dashCooldownMs: number;
+  readonly wallSlideEnabled: boolean;
+  readonly wallSlideSpeed: number;
+  readonly wallJumpEnabled: boolean;
+  readonly wallJumpSpeed: number;
+  readonly wallJumpHorizontalSpeed: number;
+  readonly wallJumpControlLockMs: number;
   /** Maximum initial ascent window in which holding Jump reduces gravity. */
   readonly jumpHoldDurationMs: number;
   /** Gravity multiplier while Jump remains held during initial ascent (0..1). */
@@ -86,6 +92,10 @@ export interface CharacterPhysicsState {
   readonly dashCooldownRemainingMs: number;
   readonly dashDirection: -1 | 1;
   readonly dashPressPending: boolean;
+  /** Direction of the nearest adjacent wall: -1 left, +1 right, 0 none. */
+  readonly wallContactDirection: -1 | 0 | 1;
+  readonly wallJumpControlRemainingMs: number;
+  readonly wallSliding: boolean;
   readonly dropThroughRemainingMs: number;
   readonly dropThroughColliderId: string | null;
   readonly facing: -1 | 1;
@@ -106,6 +116,7 @@ export interface CharacterPhysicsAnimationSignals {
   readonly grounded: boolean;
   readonly isCrouching: boolean;
   readonly isDashing: boolean;
+  readonly isWallSliding: boolean;
 }
 export interface CharacterPhysicsStepResult {
   readonly state: CharacterPhysicsState;
@@ -141,6 +152,12 @@ export const DEFAULT_CHARACTER_PHYSICS_CONFIG: CharacterPhysicsConfig = Object.f
   dashSpeed: 640,
   dashDurationMs: 140,
   dashCooldownMs: 450,
+  wallSlideEnabled: true,
+  wallSlideSpeed: 140,
+  wallJumpEnabled: true,
+  wallJumpSpeed: 620,
+  wallJumpHorizontalSpeed: 420,
+  wallJumpControlLockMs: 120,
   jumpHoldDurationMs: 180,
   jumpHoldGravityMultiplier: 0.35,
   jumpReleaseVelocityMultiplier: 0.45,
