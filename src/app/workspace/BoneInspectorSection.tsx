@@ -89,6 +89,7 @@ export function BoneInspectorSection({
     Math.abs(pose.slide ?? 0) > 1e-4 ||
     Math.abs((pose.stretch ?? 1) - 1) > 1e-4;
   const limits = bone.joint.limits;
+  const supportsElasticSpring = bone.joint.type === 'hinge' || bone.joint.type === 'free';
 
   const updateJointLimits = (patch: Partial<BoneJointLimits>) => {
     onUpdateBone(
@@ -110,7 +111,7 @@ export function BoneInspectorSection({
   };
 
   const updateCapability = (
-    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch',
+    key: 'anchor' | 'rigid' | 'stretch' | 'squashStretch' | 'elasticSpring',
     value: boolean,
   ) => {
     const nextCaps = {
@@ -489,7 +490,7 @@ export function BoneInspectorSection({
         </div>
       </div>
 
-      {/* Active Capabilities (Phase 2A/2B only — NO roadmap physics/segmented options) */}
+      {/* Native FK and temporal secondary-motion capabilities */}
       <div class="bone-inspector-card">
         <div class="bone-inspector-card-title">Capabilities</div>
         <div class="bone-capability-grid">
@@ -525,7 +526,23 @@ export function BoneInspectorSection({
             />
             <span>Squash & Stretch</span>
           </label>
+          <label class="bone-checkbox-row">
+            <input
+              type="checkbox"
+              checked={Boolean(bone.capabilities.elasticSpring)}
+              disabled={!supportsElasticSpring}
+              data-testid="bone-capability-elastic-spring"
+              onChange={(event) => updateCapability('elasticSpring', event.currentTarget.checked)}
+            />
+            <span>Elastic Spring (secondary motion)</span>
+          </label>
         </div>
+        {bone.capabilities.elasticSpring && supportsElasticSpring && (
+          <div class="bone-field-hint">Adds damped angular follow-through from parent motion. It runs in the State Machine runtime and resets with the controller.</div>
+        )}
+        {!supportsElasticSpring && (
+          <div class="bone-field-hint">Elastic Spring is available on Hinge and Free joints only.</div>
+        )}
         {canStretch && (
           <div class="bone-field-grid">
             <label class="bone-field">
