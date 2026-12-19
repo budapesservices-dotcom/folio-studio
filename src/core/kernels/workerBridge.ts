@@ -47,6 +47,7 @@ interface PendingJob {
   readonly options: ComputeKernelDispatchOptions;
   settled: boolean;
   abortListener?: () => void;
+  workerSpatialSyncTracked: boolean;
 }
 
 export interface ComputeWorkerStats {
@@ -103,6 +104,9 @@ export class ComputeWorkerClient {
   private localFallbackQueue: Promise<void> = Promise.resolve();
   private lastSpatialSyncRequest: ComputeWorkerRequest | null = null;
   private localSpatialSyncRequestId: number | null = null;
+  private workerSpatialIndexNeedsResync = false;
+  private pendingWorkerSpatialSyncs = 0;
+  private spatialSyncWaiters = new Set<() => void>();
 
   private ensureWorker(): Worker | null {
     if (this.worker) return this.worker;
@@ -143,6 +147,64 @@ export class ComputeWorkerClient {
       && response.revision === request.revision;
   }
 
+  private finishWorkerSpatialSync(job: PendingJob): void {
+    if (!job.workerSpatialSyncTracked) return;
+    job.workerSpatialSyncTracked = false;
+    this.pendingWorkerSpatialSyncs = Math.max(0, this.pendingWorkerSpatialSyncs - 1);
+    if (this.pendingWorkerSpatialSyncs === 0) {
+      const waiters = Array.from(this.spatialSyncWaiters);
+      this.spatialSyncWaiters.clear();
+      for (const resolve of waiters) resolve();
+    }
+  }
+
+  private waitForPendingWorkerSpatialSyncs(): Promise<void> {
+    if (this.pendingWorkerSpatialSyncs === 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.spatialSyncWaiters.add(resolve);
+    });
+  }
+
+  /**
+   * Spatial sync mutates state inside the Worker even when its result is
+   * later discarded. Drain earlier syncs, then restore the last accepted
+   * snapshot before allowing a dependent query to run.
+   */
+  private prepareSpatialQuery(): Promise<void> | null {
+    if (
+      this.pendingWorkerSpatialSyncs === 0 &&
+      (!this.worker || !this.workerSpatialIndexNeedsResync)
+    ) {
+      return null;
+    }
+
+    return (async () => {
+      while (this.pendingWorkerSpatialSyncs > 0) {
+        await this.waitForPendingWorkerSpatialSyncs();
+      }
+
+      if (!this.worker || !this.workerSpatialIndexNeedsResync) return;
+
+      const snapshot = this.lastSpatialSyncRequest?.type === 'spatial.sync'
+        ? this.lastSpatialSyncRequest
+        : null;
+      const response = await this.dispatch({
+        type: 'spatial.sync',
+        entries: snapshot?.entries ?? [],
+        cellSize: snapshot?.cellSize,
+      });
+      if (!response.ok) {
+        throw new ComputeKernelDispatchError(response.errorCode, response.error);
+      }
+
+      // If the repair itself fell back locally, the Worker is still unsafe.
+      // Retire it so all subsequent spatial work uses the coherent TS fallback.
+      if (this.workerSpatialIndexNeedsResync && this.worker) {
+        this.recoverWorker();
+      }
+    })();
+  }
+
   private cleanupJob(job: PendingJob): void {
     if (job.abortListener && job.options.signal) {
       job.options.signal.removeEventListener('abort', job.abortListener);
@@ -173,6 +235,9 @@ export class ComputeWorkerClient {
 
     if (job.options.signal?.aborted) {
       this.cancelledJobs += 1;
+      if (job.request.type === 'spatial.sync' && !executedLocally) {
+        this.workerSpatialIndexNeedsResync = true;
+      }
       this.rejectJob(
         job,
         new ComputeKernelDispatchError('CANCELLED', 'Compute kernel request was cancelled.'),
@@ -182,6 +247,9 @@ export class ComputeWorkerClient {
 
     if (job.options.isCurrent && !job.options.isCurrent()) {
       this.staleResultsDropped += 1;
+      if (job.request.type === 'spatial.sync' && !executedLocally) {
+        this.workerSpatialIndexNeedsResync = true;
+      }
       this.rejectJob(
         job,
         new ComputeKernelDispatchError(
@@ -198,9 +266,13 @@ export class ComputeWorkerClient {
       if (job.request.type === 'spatial.sync') {
         this.lastSpatialSyncRequest = job.request;
         this.localSpatialSyncRequestId = executedLocally ? job.request.id : null;
+        if (!executedLocally) this.workerSpatialIndexNeedsResync = false;
       }
     } else {
       this.failedJobs += 1;
+      if (job.request.type === 'spatial.sync' && !executedLocally) {
+        this.workerSpatialIndexNeedsResync = true;
+      }
     }
 
     this.resolveJob(job, response);
@@ -253,8 +325,16 @@ export class ComputeWorkerClient {
     const job = this.pending.get(response?.id);
     if (!job) return;
     this.pending.delete(response.id);
+    if (job.request.type === 'spatial.sync') {
+      this.finishWorkerSpatialSync(job);
+      if (job.settled) {
+        this.workerSpatialIndexNeedsResync = true;
+        return;
+      }
+    }
 
     if (!this.responseMatchesRequest(response, job.request)) {
+      if (job.request.type === 'spatial.sync') this.workerSpatialIndexNeedsResync = true;
       this.protocolErrors += 1;
       this.enqueueLocalFallback(job);
       return;
@@ -262,6 +342,7 @@ export class ComputeWorkerClient {
 
     if (!response.ok && response.errorCode === 'UNSUPPORTED_PROTOCOL') {
       this.protocolErrors += 1;
+      if (job.request.type === 'spatial.sync') this.workerSpatialIndexNeedsResync = true;
       this.enqueueLocalFallback(job);
       return;
     }
@@ -273,6 +354,8 @@ export class ComputeWorkerClient {
     if (!this.worker) return;
     const pendingJobs = Array.from(this.pending.values());
     this.pending.clear();
+    this.workerSpatialIndexNeedsResync = false;
+    for (const job of pendingJobs) this.finishWorkerSpatialSync(job);
 
     const failedWorker = this.worker;
     this.worker = null;
@@ -332,11 +415,16 @@ export class ComputeWorkerClient {
         reject,
         options,
         settled: false,
+        workerSpatialSyncTracked: false,
       };
 
       if (options.signal) {
         job.abortListener = () => {
-          this.pending.delete(id);
+          if (job.workerSpatialSyncTracked) {
+            this.workerSpatialIndexNeedsResync = true;
+          } else {
+            this.pending.delete(id);
+          }
           this.cancelledJobs += 1;
           this.rejectJob(
             job,
@@ -357,10 +445,16 @@ export class ComputeWorkerClient {
       }
 
       this.pending.set(id, job);
+      if (request.type === 'spatial.sync') {
+        job.workerSpatialSyncTracked = true;
+        this.pendingWorkerSpatialSyncs += 1;
+      }
       try {
         worker.postMessage(request);
       } catch {
         this.pending.delete(id);
+        this.finishWorkerSpatialSync(job);
+        if (request.type === 'spatial.sync') this.workerSpatialIndexNeedsResync = true;
         this.enqueueLocalFallback(job);
       }
     });
@@ -381,6 +475,8 @@ export class ComputeWorkerClient {
     rect: SpatialQueryRect,
     options: ComputeKernelDispatchOptions = {},
   ): Promise<string[]> {
+    const spatialPreparation = this.prepareSpatialQuery();
+    if (spatialPreparation) await spatialPreparation;
     const res = await this.dispatch({ type: 'spatial.queryRect', rect }, options);
     if (!res.ok) throw new ComputeKernelDispatchError(res.errorCode, res.error);
     return (res.payload as { ids: string[] }).ids;
@@ -392,6 +488,8 @@ export class ComputeWorkerClient {
     excludeIds?: readonly string[],
     options: ComputeKernelDispatchOptions = {},
   ): Promise<string[]> {
+    const spatialPreparation = this.prepareSpatialQuery();
+    if (spatialPreparation) await spatialPreparation;
     const res = await this.dispatch({ type: 'spatial.querySnap', rect, margin, excludeIds }, options);
     if (!res.ok) throw new ComputeKernelDispatchError(res.errorCode, res.error);
     return (res.payload as { ids: string[] }).ids;
@@ -467,7 +565,9 @@ export class ComputeWorkerClient {
 
     const pendingJobs = Array.from(this.pending.values());
     this.pending.clear();
+    this.workerSpatialIndexNeedsResync = false;
     for (const job of pendingJobs) {
+      this.finishWorkerSpatialSync(job);
       this.rejectJob(
         job,
         new ComputeKernelDispatchError(

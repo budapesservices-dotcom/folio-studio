@@ -109,6 +109,73 @@ describe('FOLIO Compute Kernel Protocol v1', () => {
     });
   });
 
+  it('restores the last accepted spatial snapshot before querying after a stale Worker sync', async () => {
+    const workers: MockComputeWorker[] = [];
+
+    class MockComputeWorker {
+      onmessage: ((event: MessageEvent<any>) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      onmessageerror: ((event: MessageEvent<any>) => void) | null = null;
+      readonly posted: ComputeWorkerRequest[] = [];
+
+      constructor(_url: string | URL, _options?: WorkerOptions) {
+        workers.push(this);
+      }
+
+      postMessage(value: unknown): void {
+        const request = value as ComputeWorkerRequest;
+        this.posted.push(request);
+        queueMicrotask(() => {
+          const response = handleComputeWorkerMessage(request);
+          this.onmessage?.({ data: response } as MessageEvent<any>);
+        });
+      }
+
+      terminate(): void {}
+    }
+
+    vi.stubGlobal('Worker', MockComputeWorker);
+    vi.stubGlobal('window', {});
+
+    const client = new ComputeWorkerClient();
+    const accepted = {
+      id: 'accepted',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 0,
+    };
+    const stale = {
+      id: 'stale',
+      minX: 0,
+      minY: 0,
+      maxX: 20,
+      maxY: 20,
+      zIndex: 1,
+    };
+
+    await client.syncSpatialIndexAsync([accepted]);
+    await expect(
+      client.syncSpatialIndexAsync([stale], undefined, { isCurrent: () => false }),
+    ).rejects.toMatchObject({ code: 'STALE_RESULT' });
+
+    await expect(
+      client.querySpatialRectAsync({ minX: 0, minY: 0, maxX: 20, maxY: 20 }),
+    ).resolves.toEqual(['accepted']);
+
+    expect(workers[0]?.posted.map((request) => request.type)).toEqual([
+      'spatial.sync',
+      'spatial.sync',
+      'spatial.sync',
+      'spatial.queryRect',
+    ]);
+    expect(workers[0]?.posted[2]).toMatchObject({
+      type: 'spatial.sync',
+      entries: [accepted],
+    });
+  });
+
   it('drops results whose source revision is no longer current', async () => {
     const client = new ComputeWorkerClient();
 
