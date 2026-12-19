@@ -940,13 +940,13 @@ describe('Character Physics Engine', () => {
       initial,
       { jumpPressed: true, jumpHeld: true },
       [movingPlatform],
-      config(),
+      config({ groundDeceleration: 0 }),
       16.67,
     );
 
     expect(result.firedTriggers).toContain('jump');
     expect(result.state.grounded).toBe(false);
-    expect(result.state.velocity.x).toBeGreaterThan(90);
+    expect(result.state.velocity.x).toBeCloseTo(120, 5);
     expect(result.state.velocity.y).toBeLessThan(-700);
     expect(result.animation.isJumping).toBe(true);
   });
