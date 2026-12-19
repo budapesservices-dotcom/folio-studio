@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { STUDIO_KEYBOARD_SHORTCUTS } from '../src/app/keyboardShortcuts';
 import {
@@ -9,6 +10,14 @@ import {
 } from '../src/engines/canvas/tools/studioRegistry';
 
 describe('on-demand Studio Canvas tool modules', () => {
+  it('keeps Canvas color sampling outside the lazy utility-tool handler module', () => {
+    const source = readFileSync(
+      new URL('../src/engines/canvas/useCanvasOverlayDerivatives.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain("from './tools/colorSampling'");
+    expect(source).not.toContain("from './tools/utility-tools'");
+  });
   it('keeps selection, navigation, and rig handlers synchronous while optional tools remain unloaded', () => {
     expect(isStudioToolLoaded('select')).toBe(true);
     expect(isStudioToolLoaded('direct-selection')).toBe(true);

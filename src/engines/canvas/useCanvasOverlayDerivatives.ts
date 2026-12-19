@@ -11,7 +11,7 @@ import {
 import { isAutoLayoutContainer } from './autoLayoutHandles';
 import type { LiveEraserPreview } from './CanvasSceneLayer';
 import { computeSpacingRedlines, type Bounds } from './geometry';
-import { extractSampledColor } from './tools/utility-tools';
+import { extractSampledColor } from './tools/colorSampling';
 import { getLoadedVectorDrawingEngine } from './tools/vectorDrawingLoader';
 import type {
   CanvasToolId,
