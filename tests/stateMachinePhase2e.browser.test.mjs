@@ -468,6 +468,19 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           'Main State Machine Inspector restores Additive pose blend for the selected State ID after reload',
         );
 
+        // Character Input must rehydrate into the authoring Inspector, not only remain in IndexedDB.
+        await browser.evaluate(`document.querySelector('.sm-graph-scroll').click()`);
+        await waitForApp(
+          browser,
+          `(() => {
+            const panel = document.querySelector('[data-testid="sm-machine-inspector"]');
+            return panel?.querySelector('[data-testid="sm-input-enabled"]')?.checked === true
+              && panel?.querySelector('[data-testid="sm-input-key-moveX-positive"]')?.value === 'KeyL'
+              && panel?.querySelector('[data-testid="sm-input-parameter-jump"]')?.value === ${JSON.stringify(mappedJumpParameterId)};
+          })()`,
+          'Character Input keyboard and Trigger parameter mappings restore in the Inspector after reload',
+        );
+
         const runtimeErrors = await browser.evaluate(`window.__folioSmErrors || []`);
         expect(runtimeErrors).toEqual([]);
       } finally {
