@@ -138,6 +138,156 @@ function buildCharacterPhysicsHtml(options = {}) {
 }
 
 
+function buildCharacterSecondaryMotionHtml() {
+  const base = createInitialProject('Character Physics + Secondary Motion Browser E2E');
+  const page = base.pages[0];
+  const hero = {
+    ...createRectNode(0),
+    id: 'secondary-motion-hero',
+    name: 'Secondary Motion Hero',
+    x: 220,
+    y: 168,
+    width: 40,
+    height: 64,
+    style: { fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const hair = {
+    ...createRectNode(1),
+    id: 'secondary-motion-hair',
+    name: 'Secondary Motion Hair',
+    x: 262,
+    y: 206,
+    width: 18,
+    height: 42,
+    style: { fill: '#a78bfa', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const platform = {
+    ...createRectNode(2),
+    id: 'physics-secondary-platform',
+    name: 'Physics Secondary Platform',
+    x: 0,
+    y: 400,
+    width: page.document.width,
+    height: 40,
+    physicsCollider: true,
+    physicsColliderMoving: false,
+    style: { fill: '#475569', stroke: '#0f172a', strokeWidth: 1 },
+  };
+  const springConfig = {
+    stiffness: 180,
+    damping: 20,
+    inertiaSeconds: 0.08,
+    linearInertiaSeconds: 0.18,
+    maxAngleDeg: 42,
+  };
+  const rig = {
+    id: 'secondary-motion-browser-rig',
+    name: 'Secondary Motion Browser Rig',
+    schemaVersion: 1,
+    rootBoneId: 'root',
+    rootAnchor: { x: 240, y: 200 },
+    bones: [
+      {
+        id: 'root',
+        name: 'Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 32 },
+        joint: { type: 'fixed' },
+        capabilities: { rigid: true },
+      },
+      {
+        id: 'hair-mid',
+        name: 'Hair Mid',
+        parentBoneId: 'root',
+        attachRatio: 0.9,
+        restPose: { x: 0, y: 0, rotationDeg: 90, length: 26 },
+        joint: { type: 'hinge' },
+        capabilities: { rigid: true, elasticSpring: true },
+        secondaryMotion: springConfig,
+      },
+      {
+        id: 'hair-tip',
+        name: 'Hair Tip',
+        parentBoneId: 'hair-mid',
+        attachRatio: 1,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 22 },
+        joint: { type: 'hinge' },
+        capabilities: { rigid: true, elasticSpring: true },
+        secondaryMotion: {
+          ...springConfig,
+          stiffness: 150,
+          damping: 18,
+          linearInertiaSeconds: 0.22,
+        },
+      },
+    ],
+    bindings: [
+      {
+        id: 'secondary-motion-root-binding',
+        kind: 'rigid',
+        boneId: 'root',
+        targetNodeId: hero.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: true,
+        bindWidth: hero.width,
+        bindHeight: hero.height,
+      },
+      {
+        id: 'secondary-motion-hair-binding',
+        kind: 'rigid',
+        boneId: 'hair-tip',
+        targetNodeId: hair.id,
+        offsetX: 0,
+        offsetY: 0,
+        rotationOffsetDeg: 0,
+        inheritScale: true,
+        bindWidth: hair.width,
+        bindHeight: hair.height,
+      },
+    ],
+  };
+  const pageWithPhysics = {
+    ...page,
+    document: {
+      ...page.document,
+      nodes: [hero, hair, platform],
+      rigs: [rig],
+    },
+  };
+  const projectWithoutController = {
+    ...base,
+    pages: base.pages.map((candidate) => candidate.id === page.id ? pageWithPhysics : candidate),
+  };
+  const preset = createCharacterControllerPresetBundle(projectWithoutController, pageWithPhysics);
+  const machine = {
+    ...preset.stateMachine,
+    id: 'secondary-motion-browser-controller',
+    name: 'Character Controller · Secondary Motion E2E',
+    characterPhysics: {
+      enabled: true,
+      rigId: rig.id,
+      ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+      body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+      keyBindings: {
+        left: 'a',
+        right: 'd',
+        run: 'shift',
+        jump: 'space',
+        crouch: 'c',
+      },
+    },
+  };
+
+  return buildLivePreviewHtml({
+    ...projectWithoutController,
+    stateMachines: [machine],
+  }, { pageId: page.id });
+}
+
+
+
 function buildComponentCharacterPhysicsHtml() {
   const base = createInitialProject('Component Character Physics Runtime Browser E2E');
   const page = base.pages[0];
@@ -1191,6 +1341,106 @@ describe('Character Physics runtime — browser integration', () => {
       await browser?.close();
       if (dropFixture?.server) {
         await new Promise((resolve) => dropFixture.server.close(resolve));
+      }
+    }
+  }, 30_000);
+
+  it('applies character-driven secondary spring motion to bound nodes in Chromium Live Preview', async () => {
+    let browser;
+    let secondaryFixture;
+    try {
+      secondaryFixture = await startHtmlFixtureServer(buildCharacterSecondaryMotionHtml());
+      browser = await launchChromiumSession(secondaryFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-character-secondary-motion-',
+        matchUrlPrefix: secondaryFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().length === 1 && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 1',
+        'page Character Controller with a spring-enabled Bone Rig mounted',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
+
+      const landed = await browser.evaluate([
+        '(() => {',
+        '  const runtime = window.__FOLIO_SM__;',
+        '  for (let frame = 0; frame < 120; frame += 1) runtime.step(16);',
+        '  const physics = runtime.getCharacterPhysicsSnapshots()[0];',
+        '  const hair = document.querySelector("[data-folio-id=\\\"secondary-motion-hair\\\"]");',
+        '  if (!hair) throw new Error("Bound secondary-motion hair node is missing.");',
+        '  const transform = getComputedStyle(hair).transform;',
+        '  const matrix = transform === "none" ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(transform);',
+        '  return {',
+        '    grounded: Boolean(physics && physics.state && physics.state.grounded),',
+        '    groundedColliderId: physics && physics.state && physics.state.groundedColliderId,',
+        '    transform,',
+        '    rotationDeg: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,',
+        '  };',
+        '})()',
+      ].join("\\n"));
+
+      expect(landed.grounded).toBe(true);
+      expect(landed.groundedColliderId).toBe('node:physics-secondary-platform');
+      expect(landed.transform).not.toBe('none');
+
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));');
+      const moving = await browser.evaluate([
+        '(() => {',
+        '  const runtime = window.__FOLIO_SM__;',
+        '  for (let frame = 0; frame < 16; frame += 1) runtime.step(16);',
+        '  const snapshot = runtime.getSnapshots()[0];',
+        '  const parameters = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));',
+        '  const physics = runtime.getCharacterPhysicsSnapshots()[0];',
+        '  const hair = document.querySelector("[data-folio-id=\\\"secondary-motion-hair\\\"]");',
+        '  const transform = getComputedStyle(hair).transform;',
+        '  const matrix = transform === "none" ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(transform);',
+        '  return {',
+        '    moveSpeed: parameters.moveSpeed,',
+        '    heldRight: Boolean(physics && physics.input && physics.input.held.right),',
+        '    transform,',
+        '    rotationDeg: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,',
+        '  };',
+        '})()',
+      ].join("\\n"));
+      await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
+
+      const movingSpringDelta = Math.abs(moving.rotationDeg - landed.rotationDeg);
+      expect(moving.moveSpeed).toBeGreaterThan(0.2);
+      expect(moving.heldRight).toBe(true);
+      expect(moving.transform).not.toBe(landed.transform);
+      expect(movingSpringDelta).toBeGreaterThan(0.25);
+
+      const settling = await browser.evaluate([
+        '(() => {',
+        '  const runtime = window.__FOLIO_SM__;',
+        '  for (let frame = 0; frame < 75; frame += 1) runtime.step(16);',
+        '  const physics = runtime.getCharacterPhysicsSnapshots()[0];',
+        '  const hair = document.querySelector("[data-folio-id=\\\"secondary-motion-hair\\\"]");',
+        '  const transform = getComputedStyle(hair).transform;',
+        '  const matrix = transform === "none" ? new DOMMatrixReadOnly() : new DOMMatrixReadOnly(transform);',
+        '  return {',
+        '    heldRight: Boolean(physics && physics.input && physics.input.held.right),',
+        '    transform,',
+        '    rotationDeg: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,',
+        '  };',
+        '})()',
+      ].join("\\n"));
+
+      const settledSpringDelta = Math.abs(settling.rotationDeg - landed.rotationDeg);
+      expect(settling.heldRight).toBe(false);
+      expect(settling.transform).not.toBe(moving.transform);
+      expect(settledSpringDelta).toBeLessThan(movingSpringDelta * 0.9);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      if (secondaryFixture?.server) {
+        await new Promise((resolve) => secondaryFixture.server.close(resolve));
       }
     }
   }, 30_000);
