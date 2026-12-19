@@ -293,6 +293,7 @@ export function compileDocumentBoneRigs(
 
     const bones: CompiledBoneRigBone[] = [];
     for (let i = 0; i < prepared.evalCount; i += 1) {
+      const boneSecondaryMotion = prepared.orderedBones[i].secondaryMotion;
       bones.push({
         id: prepared.orderedBoneIds[i],
         parentIndex: prepared.parentEvalIndex[i],
@@ -317,12 +318,12 @@ export function compileDocumentBoneRigs(
         minStretch: roundCompileNum(prepared.minStretch[i], 4),
         maxStretch: roundCompileNum(prepared.maxStretch[i], 4),
         capabilityFlags: prepared.capabilityFlags[i],
-        ...(prepared.orderedBones[i].secondaryMotion ? {
+        ...(boneSecondaryMotion ? {
           secondaryMotion: {
-            ...(prepared.orderedBones[i].secondaryMotion?.stiffness !== undefined ? { stiffness: Math.min(500, Math.max(0.1, roundCompileNum(prepared.orderedBones[i].secondaryMotion.stiffness, 3))) } : {}),
-            ...(prepared.orderedBones[i].secondaryMotion?.damping !== undefined ? { damping: Math.min(100, Math.max(0, roundCompileNum(prepared.orderedBones[i].secondaryMotion.damping, 3))) } : {}),
-            ...(prepared.orderedBones[i].secondaryMotion?.inertiaSeconds !== undefined ? { inertiaSeconds: Math.min(1, Math.max(0, roundCompileNum(prepared.orderedBones[i].secondaryMotion.inertiaSeconds, 4))) } : {}),
-            ...(prepared.orderedBones[i].secondaryMotion?.maxAngleDeg !== undefined ? { maxAngleDeg: Math.min(90, Math.max(0, roundCompileNum(prepared.orderedBones[i].secondaryMotion.maxAngleDeg, 3))) } : {}),
+            ...(boneSecondaryMotion?.stiffness !== undefined ? { stiffness: Math.min(500, Math.max(0.1, roundCompileNum(boneSecondaryMotion.stiffness, 3))) } : {}),
+            ...(boneSecondaryMotion?.damping !== undefined ? { damping: Math.min(100, Math.max(0, roundCompileNum(boneSecondaryMotion.damping, 3))) } : {}),
+            ...(boneSecondaryMotion?.inertiaSeconds !== undefined ? { inertiaSeconds: Math.min(1, Math.max(0, roundCompileNum(boneSecondaryMotion.inertiaSeconds, 4))) } : {}),
+            ...(boneSecondaryMotion?.maxAngleDeg !== undefined ? { maxAngleDeg: Math.min(90, Math.max(0, roundCompileNum(boneSecondaryMotion.maxAngleDeg, 3))) } : {}),
           },
         } : {}),
       });
