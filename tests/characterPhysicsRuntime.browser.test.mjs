@@ -1382,7 +1382,7 @@ describe('Character Physics runtime — browser integration', () => {
         '    rotationDeg: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,',
         '  };',
         '})()',
-      ].join("\\n"));
+      ].join("\n"));
 
       expect(landed.grounded).toBe(true);
       expect(landed.groundedColliderId).toBe('node:physics-secondary-platform');
@@ -1406,7 +1406,7 @@ describe('Character Physics runtime — browser integration', () => {
         '    rotationDeg: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,',
         '  };',
         '})()',
-      ].join("\\n"));
+      ].join("\n"));
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
 
       const movingSpringDelta = Math.abs(moving.rotationDeg - landed.rotationDeg);
@@ -1429,7 +1429,7 @@ describe('Character Physics runtime — browser integration', () => {
         '    rotationDeg: Math.atan2(matrix.b, matrix.a) * 180 / Math.PI,',
         '  };',
         '})()',
-      ].join("\\n"));
+      ].join("\n"));
 
       const settledSpringDelta = Math.abs(settling.rotationDeg - landed.rotationDeg);
       expect(settling.heldRight).toBe(false);
