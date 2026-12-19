@@ -290,6 +290,9 @@ Realtime collaboration should eventually support presence, shared selection, syn
 
 ### Required architecture specifications
 
+0. [Multi-Language Engine Architecture Decision](decisions/FOLIO_MULTI_LANGUAGE_ENGINE_ARCHITECTURE.md) — the agreed TypeScript/Rust/WGSL/solver strategy, ACFE model, specialist solver boundaries, interop contracts, benchmark gates, low-spec policy, and staged migration roadmap. This is a target decision; it does not claim those engines are implemented.
+
+
 1. Design System Model.
 2. Native AST Specification.
 3. Code Mapping Contract.
