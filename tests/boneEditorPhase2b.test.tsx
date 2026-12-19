@@ -471,7 +471,7 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
     // Configure custom limits and custom slider axis (vertical Y slider) + stretch capability on hinge-b
     rig = updateBoneProperties(rig, 'hinge-b', {
       limits: { minRotationDeg: -30, maxRotationDeg: 45, minStretch: 0.5, maxStretch: 1.8 },
-      capabilities: { squashStretch: true },
+      capabilities: { squashStretch: true, elasticSpring: true },
     });
     rig = updateBoneProperties(rig, 'slider-b', {
       joint: { type: 'slider', sliderAxis: { x: 0, y: 1 } },
@@ -481,11 +481,11 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
       limits: { minRotationDeg: -60, maxRotationDeg: 60, minTranslateX: -50, maxTranslateX: 50, minTranslateY: -25, maxTranslateY: 25 },
     });
 
-    // Roadmap capabilities must never be enabled by updateBoneProperties
+    // Elastic Spring is now an active temporal capability; segmented chains remain roadmap-only.
     const hingeBone = rig.bones.find((b) => b.id === 'hinge-b')!;
     expect(hingeBone.capabilities.squashStretch).toBe(true);
     expect(hingeBone.capabilities.rigid).toBeUndefined();
-    expect(hingeBone.capabilities.elasticSpring).toBeUndefined();
+    expect(hingeBone.capabilities.elasticSpring).toBe(true);
     expect(hingeBone.capabilities.segmentedChain).toBeUndefined();
 
     const restEval = evaluateRigFk(rig);
@@ -870,7 +870,7 @@ describe('Phase 2B — Native Commands, Delta History, Instance Isolation & .flo
 });
 
 describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', () => {
-  it('renders BoneHierarchyPanel rows, binding badges, Rest/Live Pose status, and zero roadmap controls in BoneInspectorSection', () => {
+  it('renders BoneHierarchyPanel rows, binding badges, Rest/Live Pose status, and the native Elastic Spring control', () => {
     let { rig } = createRigFromDrag({ x: 80, y: 80 }, { x: 160, y: 80 }, { rigId: 'ui-rig', rootBoneId: 'ui-root' });
     rig = addBoneToHierarchy(rig, 'ui-root', 'child', { name: 'Piston', jointType: 'slider' }).rig;
     const sliderBone = rig.bones[1];
@@ -926,8 +926,9 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
     expect(findByTestId(sliderInspector, 'bone-pose-slider-distance')).toBeDefined();
     expect(findByTestId(sliderInspector, 'bone-pose-rotation-slider')).toBeUndefined();
     const inspectorText = collectText(sliderInspector).toLowerCase();
-    expect(inspectorText).not.toContain('elastic');
+    expect(inspectorText).toContain('elastic spring is available on hinge and free joints only');
     expect(inspectorText).not.toContain('segmented');
+    expect(findByTestId(sliderInspector, 'bone-capability-elastic-spring')).toBeDefined();
 
     // Fixed bone inspector hides free rotation/translation sliders and shows locked notice
     const fixedInspector = BoneInspectorSection({
@@ -948,6 +949,7 @@ describe('Phase 2B — Bone Hierarchy, Contextual Inspector & SVG Overlay UI', (
       onUnbindNode: vi.fn(),
     });
     expect(findByTestId(fixedInspector, 'bone-pose-fixed-notice')).toBeDefined();
+    expect(findByTestId(fixedInspector, 'bone-capability-elastic-spring')).toBeDefined();
     expect(findByTestId(fixedInspector, 'bone-pose-rotation-slider')).toBeUndefined();
 
     // InstanceRigPreviewSection renders isolated sliders for rigged component instance
