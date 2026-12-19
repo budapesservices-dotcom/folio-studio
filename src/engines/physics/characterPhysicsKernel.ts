@@ -821,6 +821,7 @@ export function createCharacterPhysicsKernel() {
         if (steppedUp) {
           const previousY = position.y;
           position = { x: position.x + requestedRootMotion.x, y: steppedUp.surfaceY };
+          appliedRootMotion.x = position.x - rootMotionStartPosition.x;
           rootMotionSupportAdjustment.y += position.y - previousY;
           grounded = true;
           groundedColliderId = steppedUp.id;

@@ -1381,6 +1381,35 @@ describe('Character Physics Engine', () => {
     expect(result.rootMotion.blocked).toEqual({ x: 0, y: -24 });
   });
 
+
+  it('reports root-motion displacement accepted while stepping onto a low platform', () => {
+    const lowStep: CharacterPhysicsCollider = {
+      id: 'root-motion-low-step',
+      x: 20,
+      y: 185,
+      width: 20,
+      height: 15,
+    };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      grounded: true,
+      groundedColliderId: floor.id,
+    };
+    const result = stepCharacterPhysics(
+      initial,
+      { rootMotionDelta: { x: 30, y: 0 } },
+      [floor, lowStep],
+      config({ gravity: 0 }),
+      0,
+    );
+
+    expect(result.state.position).toEqual({ x: 30, y: 185 });
+    expect(result.rootMotion.applied).toEqual({ x: 30, y: 0 });
+    expect(result.rootMotion.blocked).toEqual({ x: 0, y: 0 });
+    expect(result.rootMotion.supportAdjustment).toEqual({ x: 0, y: -15 });
+    expect(result.state.grounded).toBe(true);
+  });
+
   it('reports terrain-follow correction separately from requested root displacement', () => {
     const ramp: CharacterPhysicsCollider = {
       id: 'root-motion-ramp',
