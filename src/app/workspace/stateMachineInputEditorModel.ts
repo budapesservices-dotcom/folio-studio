@@ -99,10 +99,11 @@ export function updateStateMachineKeyboardBinding(
   const otherBindings = current.filter((binding) => binding.device !== 'keyboard');
 
   if (!definition.isAxis) {
+    const codes = code.split(',').map((entry) => entry.trim()).filter(Boolean);
     return withActionBindings(
       config,
       action,
-      code ? [...otherBindings, { device: 'keyboard', code }] : otherBindings,
+      [...otherBindings, ...codes.map((entry) => ({ device: 'keyboard' as const, code: entry }))],
     );
   }
 
