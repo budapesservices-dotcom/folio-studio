@@ -15,3 +15,5 @@ export {
   type CharacterPhysicsSensorEvents,
   type CharacterPhysicsRootMotionResult,
 } from './characterPhysics';
+
+export { collectCharacterPhysicsWorld, type CharacterPhysicsWorldPosition, type CharacterPhysicsWorldResult, type CharacterPhysicsWorldSampleOptions } from './characterPhysicsWorld';
