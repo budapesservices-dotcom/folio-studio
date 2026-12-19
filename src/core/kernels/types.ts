@@ -16,6 +16,51 @@ import type { A11yAuditReport } from '../../engines/codegen/a11yAudit';
 
 export type ComputeKernelBackend = 'ts-default' | 'wasm' | 'worker';
 
+/**
+ * Stable message contract shared by TypeScript, Worker and optional WASM kernels.
+ * Bump only for incompatible envelope/payload semantics; .flop remains canonical.
+ */
+export const COMPUTE_KERNEL_PROTOCOL_VERSION = 1 as const;
+export const COMPUTE_KERNEL_MESSAGE_OWNERSHIP = 'structured-clone' as const;
+
+export type ComputeKernelErrorCode =
+  | 'UNSUPPORTED_PROTOCOL'
+  | 'UNSUPPORTED_REQUEST'
+  | 'EXECUTION_FAILED';
+
+export type ComputeKernelDispatchErrorCode =
+  | ComputeKernelErrorCode
+  | 'CANCELLED'
+  | 'STALE_RESULT'
+  | 'WORKER_TERMINATED';
+
+export interface ComputeKernelRequestEnvelope {
+  readonly protocolVersion: typeof COMPUTE_KERNEL_PROTOCOL_VERSION;
+  readonly ownership: typeof COMPUTE_KERNEL_MESSAGE_OWNERSHIP;
+  /** Correlation ID, unique for the lifetime of one ComputeWorkerClient. */
+  readonly id: number;
+  /** Optional caller revision echoed by the response for stale-result checks. */
+  readonly revision?: number;
+}
+
+export interface ComputeKernelResponseEnvelope {
+  readonly protocolVersion: typeof COMPUTE_KERNEL_PROTOCOL_VERSION;
+  readonly ownership: typeof COMPUTE_KERNEL_MESSAGE_OWNERSHIP;
+  readonly id: number;
+  readonly revision?: number;
+}
+
+/**
+ * Cancellation stops delivery/application of the result. A synchronous Worker
+ * kernel already executing cannot be pre-empted until it yields back to its event loop.
+ */
+export interface ComputeKernelDispatchOptions {
+  readonly revision?: number;
+  readonly signal?: AbortSignal;
+  /** Return false when the caller's input revision is no longer current. */
+  readonly isCurrent?: () => boolean;
+}
+
 export interface SpatialBoundsEntry {
   readonly id: string;
   readonly minX: number;

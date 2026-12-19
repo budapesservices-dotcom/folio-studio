@@ -131,10 +131,19 @@ export {
   type WasmSweepResult,
 } from './wasmGeometryKernel';
 export { ComputeWorkerClient, getComputeWorkerClient, type ComputeWorkerStats } from './workerBridge';
+export {
+  COMPUTE_KERNEL_MESSAGE_OWNERSHIP,
+  COMPUTE_KERNEL_PROTOCOL_VERSION,
+} from './types';
 export type {
   A11yAuditKernel,
   ComputeKernelBackend,
+  ComputeKernelDispatchErrorCode,
+  ComputeKernelDispatchOptions,
+  ComputeKernelErrorCode,
   ComputeKernelRegistry,
+  ComputeKernelRequestEnvelope,
+  ComputeKernelResponseEnvelope,
   ComputeKernelRuntimeStatus,
   LayoutComputeKernel,
   SpatialBoundsEntry,

@@ -1,14 +1,10 @@
 /**
  * Folio Dedicated Compute Web Worker.
  *
- * Executes heavy CPU kernels off the main UI thread so 120Hz canvas pan/zoom/drag
- * never drops frames:
- *   1. WASM-accelerated FlatGridSpatialIndex build & viewport/snap queries
- *   2. Planar Boolean / Pathfinder & Shape Builder decomposition
- *   3. Responsive Auto-Layout solver
- *   4. WCAG 2.1 AA Accessibility Audit
+ * Heavy CPU kernels run off the main UI thread. The message boundary is
+ * versioned and uses structured-clone ownership: project data is copied to
+ * the receiver; no caller-owned buffer is transferred or detached.
  */
-
 import type {
   BreakpointId,
   DesignNode,
@@ -29,33 +25,36 @@ import { computeAutoLayoutNodes } from '../../engines/layout/autoLayout';
 import { auditPageAccessibility, type A11yAuditReport } from '../../engines/codegen/a11yAudit';
 import { FlatGridSpatialIndex } from './spatialIndex';
 import { createWasmSpatialIndexKernel } from './wasmSpatialKernel';
+import {
+  COMPUTE_KERNEL_MESSAGE_OWNERSHIP,
+  COMPUTE_KERNEL_PROTOCOL_VERSION,
+} from './types';
 import type {
+  ComputeKernelErrorCode,
+  ComputeKernelRequestEnvelope,
+  ComputeKernelResponseEnvelope,
   SpatialBoundsEntry,
   SpatialIndexHandle,
   SpatialQueryRect,
 } from './types';
 
-export type ComputeWorkerRequest =
+export type ComputeWorkerRequest = ComputeKernelRequestEnvelope & (
   | {
-      readonly id: number;
       readonly type: 'spatial.sync';
       readonly entries: readonly SpatialBoundsEntry[];
       readonly cellSize?: number;
     }
   | {
-      readonly id: number;
       readonly type: 'spatial.queryRect';
       readonly rect: SpatialQueryRect;
     }
   | {
-      readonly id: number;
       readonly type: 'spatial.querySnap';
       readonly rect: SpatialQueryRect;
       readonly margin: number;
       readonly excludeIds?: readonly string[];
     }
   | {
-      readonly id: number;
       readonly type: 'vector.pathfinder';
       readonly nodes: readonly DesignNode[];
       readonly operation: PathfinderOperation;
@@ -63,12 +62,10 @@ export type ComputeWorkerRequest =
       readonly colorBlendMode?: ShapeColorBlendMode;
     }
   | {
-      readonly id: number;
       readonly type: 'vector.shapeBuilder';
       readonly nodes: readonly DesignNode[];
     }
   | {
-      readonly id: number;
       readonly type: 'layout.autoLayout';
       readonly nodes: readonly DesignNode[];
       readonly breakpoint?: BreakpointId;
@@ -76,33 +73,46 @@ export type ComputeWorkerRequest =
       readonly canvasWidth?: number;
     }
   | {
-      readonly id: number;
       readonly type: 'a11y.audit';
       readonly project: FolioProject;
       readonly page?: FolioPage;
       readonly pageId?: string;
       readonly themeId?: string;
-    };
+    }
+);
 
-export type ComputeWorkerResponse =
+type ComputeWorkerSuccessPayload =
+  | { readonly count: number; readonly indexedCount: number; readonly wasmActive: boolean }
+  | { readonly ids: string[] }
+  | { readonly node: PathNode | null }
+  | { readonly arrangement: PlanarArrangement }
+  | { readonly nodes: DesignNode[] }
+  | { readonly report: A11yAuditReport };
+
+export type ComputeWorkerResponse = ComputeKernelResponseEnvelope & (
   | {
-      readonly id: number;
       readonly ok: true;
       readonly durationMs: number;
       readonly backend: 'wasm' | 'worker';
-      readonly payload:
-        | { readonly count: number; readonly indexedCount: number; readonly wasmActive: boolean }
-        | { readonly ids: string[] }
-        | { readonly node: PathNode | null }
-        | { readonly arrangement: PlanarArrangement }
-        | { readonly nodes: DesignNode[] }
-        | { readonly report: A11yAuditReport };
+      readonly payload: ComputeWorkerSuccessPayload;
     }
   | {
-      readonly id: number;
       readonly ok: false;
+      readonly durationMs: number;
+      readonly backend: 'worker';
+      readonly errorCode: ComputeKernelErrorCode;
       readonly error: string;
-    };
+    }
+);
+
+function buildResponseEnvelope(request: ComputeWorkerRequest): ComputeKernelResponseEnvelope {
+  return {
+    protocolVersion: COMPUTE_KERNEL_PROTOCOL_VERSION,
+    ownership: COMPUTE_KERNEL_MESSAGE_OWNERSHIP,
+    id: Number.isSafeInteger(request?.id) ? request.id : -1,
+    ...(Number.isFinite(request?.revision) ? { revision: request.revision } : {}),
+  };
+}
 
 const wasmKernel = createWasmSpatialIndexKernel();
 let activeSpatialIndex: SpatialIndexHandle = wasmKernel
@@ -115,8 +125,35 @@ function nowMs(): number {
     : Date.now();
 }
 
+function createFailureResponse(
+  request: ComputeWorkerRequest,
+  startedAt: number,
+  errorCode: ComputeKernelErrorCode,
+  error: string,
+): ComputeWorkerResponse {
+  return {
+    ...buildResponseEnvelope(request),
+    ok: false,
+    durationMs: Math.max(0, nowMs() - startedAt),
+    backend: 'worker',
+    errorCode,
+    error,
+  };
+}
+
 export function handleComputeWorkerMessage(request: ComputeWorkerRequest): ComputeWorkerResponse {
   const start = nowMs();
+  if (
+    request?.protocolVersion !== COMPUTE_KERNEL_PROTOCOL_VERSION ||
+    request?.ownership !== COMPUTE_KERNEL_MESSAGE_OWNERSHIP
+  ) {
+    return createFailureResponse(
+      request,
+      start,
+      'UNSUPPORTED_PROTOCOL',
+      'Compute kernel protocol version or ownership mode is not supported.',
+    );
+  }
   try {
     switch (request.type) {
       case 'spatial.sync': {
@@ -125,7 +162,7 @@ export function handleComputeWorkerMessage(request: ComputeWorkerRequest): Compu
           : new FlatGridSpatialIndex(request.entries, request.cellSize);
         const count = activeSpatialIndex.count;
         return {
-          id: request.id,
+          ...buildResponseEnvelope(request),
           ok: true,
           durationMs: nowMs() - start,
           backend: wasmKernel ? 'wasm' : 'worker',
@@ -135,7 +172,7 @@ export function handleComputeWorkerMessage(request: ComputeWorkerRequest): Compu
       case 'spatial.queryRect': {
         const ids = activeSpatialIndex.queryRect(request.rect);
         return {
-          id: request.id,
+          ...buildResponseEnvelope(request),
           ok: true,
           durationMs: nowMs() - start,
           backend: wasmKernel ? 'wasm' : 'worker',
@@ -146,7 +183,7 @@ export function handleComputeWorkerMessage(request: ComputeWorkerRequest): Compu
         const exclude = request.excludeIds ? new Set(request.excludeIds) : undefined;
         const ids = activeSpatialIndex.querySnapCandidates(request.rect, request.margin, exclude);
         return {
-          id: request.id,
+          ...buildResponseEnvelope(request),
           ok: true,
           durationMs: nowMs() - start,
           backend: wasmKernel ? 'wasm' : 'worker',
@@ -161,7 +198,7 @@ export function handleComputeWorkerMessage(request: ComputeWorkerRequest): Compu
           request.colorBlendMode ? { colorBlendMode: request.colorBlendMode } : undefined,
         );
         return {
-          id: request.id,
+          ...buildResponseEnvelope(request),
           ok: true,
           durationMs: nowMs() - start,
           backend: 'worker',
@@ -171,7 +208,7 @@ export function handleComputeWorkerMessage(request: ComputeWorkerRequest): Compu
       case 'vector.shapeBuilder': {
         const { arrangement } = decomposeNodesForShapeBuilder(request.nodes);
         return {
-          id: request.id,
+          ...buildResponseEnvelope(request),
           ok: true,
           durationMs: nowMs() - start,
           backend: 'worker',
@@ -185,7 +222,7 @@ export function handleComputeWorkerMessage(request: ComputeWorkerRequest): Compu
           canvasWidth: request.canvasWidth,
         });
         return {
-          id: request.id,
+          ...buildResponseEnvelope(request),
           ok: true,
           durationMs: nowMs() - start,
           backend: 'worker',
@@ -201,7 +238,7 @@ export function handleComputeWorkerMessage(request: ComputeWorkerRequest): Compu
           ?? getActivePage(request.project);
         const report = auditPageAccessibility(request.project, targetPage, request.themeId);
         return {
-          id: request.id,
+          ...buildResponseEnvelope(request),
           ok: true,
           durationMs: nowMs() - start,
           backend: 'worker',
@@ -210,19 +247,21 @@ export function handleComputeWorkerMessage(request: ComputeWorkerRequest): Compu
       }
       default: {
         const unknownType = String((request as { type?: unknown })?.type ?? 'unknown');
-        return {
-          id: (request as { id?: number })?.id ?? -1,
-          ok: false,
-          error: `Unsupported compute worker request type: "${unknownType}".`,
-        };
+        return createFailureResponse(
+          request as ComputeWorkerRequest,
+          start,
+          'UNSUPPORTED_REQUEST',
+          `Unsupported compute worker request type: "${unknownType}".`,
+        );
       }
     }
   } catch (error) {
-    return {
-      id: (request as { id?: number })?.id ?? -1,
-      ok: false,
-      error: error instanceof Error ? error.message : 'Compute worker execution failed.',
-    };
+    return createFailureResponse(
+      request,
+      start,
+      'EXECUTION_FAILED',
+      error instanceof Error ? error.message : 'Compute worker execution failed.',
+    );
   }
 }
 
