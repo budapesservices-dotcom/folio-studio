@@ -123,6 +123,10 @@ export type NativeEngineBufferIssue =
   | 'INVALID_BYTE_OFFSET'
   | 'INVALID_BYTE_LENGTH'
   | 'INVALID_ALIGNMENT'
+  | 'INVALID_ELEMENT_TYPE'
+  | 'INVALID_OWNERSHIP'
+  | 'INVALID_LIFETIME'
+  | 'INVALID_MAX_BUFFER_LENGTH'
   | 'ELEMENT_ALIGNMENT_MISMATCH'
   | 'ELEMENT_LENGTH_MISMATCH'
   | 'BUFFER_LIMIT_EXCEEDED'
@@ -156,23 +160,131 @@ export interface NativeEngineIrEnvelope<TPayload> {
   readonly payload: TPayload;
 }
 
-function isNonNegativeSafeInteger(value: number | undefined): value is number {
-  return value !== undefined && Number.isSafeInteger(value) && value >= 0;
+const NATIVE_ENGINE_CAPABILITIES: readonly NativeEngineCapability[] = [
+  'compute.spatial-index',
+  'compute.vector-geometry',
+  'compute.auto-layout',
+  'compute.accessibility-audit',
+  'motion.forward-kinematics',
+  'motion.inverse-kinematics',
+  'motion.path-skinning',
+  'motion.secondary-physics',
+  'physics.character-controller',
+  'render.webgpu-batch',
+];
+
+const NATIVE_ENGINE_TRANSPORTS: readonly NativeEngineTransport[] = [
+  'direct',
+  'worker-message',
+  'wasm-linear-memory',
+  'webgpu-buffer',
+];
+
+const NATIVE_ENGINE_OWNERSHIP_MODES: readonly NativeEngineMessageOwnership[] = [
+  'structured-clone',
+  'transferred-buffer',
+  'shared-memory',
+  'wasm-linear-memory',
+];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isPositiveSafeInteger(value: number): boolean {
-  return Number.isSafeInteger(value) && value > 0;
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number'
+    && Number.isSafeInteger(value)
+    && value >= 0;
 }
 
-function hasUniqueNonEmptyString(values: readonly string[]): boolean {
-  return values.length > 0 && values.every((value) => value.trim().length > 0);
+function isPositiveSafeInteger(value: unknown): value is number {
+  return typeof value === 'number'
+    && Number.isSafeInteger(value)
+    && value > 0;
 }
 
-function isValidMemoryLimits(memory: NativeEngineMemoryLimits): boolean {
+function isPositiveSafeIntegerArray(value: unknown): value is readonly number[] {
+  return Array.isArray(value)
+    && value.length > 0
+    && value.every(isPositiveSafeInteger)
+    && new Set(value).size === value.length;
+}
+
+function isEnumValue<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): value is T {
+  return typeof value === 'string' && allowed.includes(value as T);
+}
+
+function isUniqueEnumArray<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  allowEmpty = false,
+): value is readonly T[] {
+  return Array.isArray(value)
+    && (allowEmpty || value.length > 0)
+    && value.every((entry) => isEnumValue(entry, allowed))
+    && new Set(value).size === value.length;
+}
+
+function isOptionalEnumValue<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): boolean {
+  return value === undefined || isEnumValue(value, allowed);
+}
+
+function isOptionalEnumArray<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): boolean {
+  return value === undefined || isUniqueEnumArray(value, allowed, true);
+}
+
+function isOptionalNonNegativeSafeInteger(value: unknown): boolean {
+  return value === undefined || isNonNegativeSafeInteger(value);
+}
+
+function isOptionalPositiveSafeInteger(value: unknown): boolean {
+  return value === undefined || isPositiveSafeInteger(value);
+}
+
+function isValidMemoryLimits(memory: unknown): memory is NativeEngineMemoryLimits {
+  if (!isRecord(memory)) return false;
   return isNonNegativeSafeInteger(memory.maxRequestBytes)
     && isNonNegativeSafeInteger(memory.maxResponseBytes)
     && isNonNegativeSafeInteger(memory.maxBufferBytes)
     && isPositiveSafeInteger(memory.maxInFlightRequests);
+}
+
+function isNativeEngineDescriptor(value: unknown): value is NativeEngineDescriptor {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'string'
+    && value.id.trim().length > 0
+    && typeof value.version === 'string'
+    && value.version.trim().length > 0
+    && isPositiveSafeIntegerArray(value.supportedContractVersions)
+    && isPositiveSafeIntegerArray(value.supportedIrSchemaVersions)
+    && isUniqueEnumArray(value.capabilities, NATIVE_ENGINE_CAPABILITIES)
+    && isUniqueEnumArray(value.transports, NATIVE_ENGINE_TRANSPORTS)
+    && isUniqueEnumArray(value.ownershipModes, NATIVE_ENGINE_OWNERSHIP_MODES)
+    && isValidMemoryLimits(value.memory);
+}
+
+function isNativeEngineRequirements(value: unknown): value is NativeEngineRequirements {
+  if (!isRecord(value)) return false;
+  return isPositiveSafeInteger(value.contractVersion)
+    && isPositiveSafeInteger(value.irSchemaVersion)
+    && isUniqueEnumArray(value.requiredCapabilities, NATIVE_ENGINE_CAPABILITIES, true)
+    && isOptionalEnumValue(value.requiredTransport, NATIVE_ENGINE_TRANSPORTS)
+    && isOptionalEnumArray(value.preferredTransports, NATIVE_ENGINE_TRANSPORTS)
+    && isOptionalEnumValue(value.requiredOwnershipMode, NATIVE_ENGINE_OWNERSHIP_MODES)
+    && isOptionalEnumArray(value.preferredOwnershipModes, NATIVE_ENGINE_OWNERSHIP_MODES)
+    && isOptionalNonNegativeSafeInteger(value.estimatedRequestBytes)
+    && isOptionalNonNegativeSafeInteger(value.estimatedResponseBytes)
+    && isOptionalNonNegativeSafeInteger(value.requiredBufferBytes)
+    && isOptionalPositiveSafeInteger(value.concurrentRequests);
 }
 
 const DEFAULT_OWNERSHIP_PREFERENCE: readonly NativeEngineMessageOwnership[] = [
@@ -196,36 +308,30 @@ export function negotiateNativeEngine(
     issues.push({ code, detail });
   };
 
-  const descriptorIsValid =
-    descriptor.id.trim().length > 0
-    && descriptor.version.trim().length > 0
-    && descriptor.supportedContractVersions.length > 0
-    && descriptor.supportedIrSchemaVersions.length > 0
-    && hasUniqueNonEmptyString(descriptor.capabilities)
-    && hasUniqueNonEmptyString(descriptor.transports)
-    && hasUniqueNonEmptyString(descriptor.ownershipModes)
-    && isValidMemoryLimits(descriptor.memory);
+  const engineId = isRecord(descriptor)
+    && typeof descriptor.id === 'string'
+    && descriptor.id.trim().length > 0
+    ? descriptor.id
+    : 'unknown';
 
-  if (!descriptorIsValid) {
-    addIssue('INVALID_DESCRIPTOR', 'Engine descriptor contains empty identity, capability, transport, ownership, or invalid memory-limit fields.');
+  if (!isNativeEngineDescriptor(descriptor)) {
+    addIssue(
+      'INVALID_DESCRIPTOR',
+      'Engine descriptor contains invalid identity, version lists, capabilities, transports, ownership modes, or memory limits.',
+    );
   }
 
-  const requirementNumbers = [
-    requirements.contractVersion,
-    requirements.irSchemaVersion,
-    requirements.estimatedRequestBytes,
-    requirements.estimatedResponseBytes,
-    requirements.requiredBufferBytes,
-    requirements.concurrentRequests,
-  ].filter((value): value is number => value !== undefined);
+  if (!isNativeEngineRequirements(requirements)) {
+    addIssue(
+      'INVALID_REQUIREMENT',
+      'Contract, IR schema, capability, transport, ownership, byte estimate, buffer size, or concurrency requirement is invalid.',
+    );
+  }
 
-  if (
-    !requirementNumbers.every((value) => isNonNegativeSafeInteger(value))
-    || !isPositiveSafeInteger(requirements.contractVersion)
-    || !isPositiveSafeInteger(requirements.irSchemaVersion)
-    || (requirements.concurrentRequests !== undefined && !isPositiveSafeInteger(requirements.concurrentRequests))
-  ) {
-    addIssue('INVALID_REQUIREMENT', 'Contract, IR schema, byte estimates, buffer size, or concurrency requirement is invalid.');
+  // Manifest and request data can originate outside the typed application.
+  // Stop before reading nested fields if either runtime shape is malformed.
+  if (issues.length > 0) {
+    return { compatible: false, engineId, issues };
   }
 
   if (!descriptor.supportedContractVersions.includes(requirements.contractVersion)) {
@@ -359,44 +465,70 @@ export function validateNativeEngineBufferDescriptor(
   maxBufferBytes: number,
 ): NativeEngineBufferValidationResult {
   const issues: NativeEngineBufferIssue[] = [];
-  const elementByteLength = ELEMENT_BYTE_LENGTH[descriptor.elementType];
+  const bufferRecord = isRecord(descriptor) ? descriptor : null;
+  const byteOffset = bufferRecord?.byteOffset;
+  const byteLength = bufferRecord?.byteLength;
+  const alignmentBytes = bufferRecord?.alignmentBytes;
+  const elementType = bufferRecord?.elementType;
+  const ownership = bufferRecord?.ownership;
+  const lifetime = bufferRecord?.lifetime;
+  const elementByteLength = isEnumValue(
+    elementType,
+    Object.keys(ELEMENT_BYTE_LENGTH) as NativeEngineBufferElementType[],
+  )
+    ? ELEMENT_BYTE_LENGTH[elementType]
+    : undefined;
 
   if (!isNonNegativeSafeInteger(backingBufferByteLength)) {
     issues.push('INVALID_BACKING_LENGTH');
   }
-  if (!isNonNegativeSafeInteger(descriptor.byteOffset)) {
+  if (!isNonNegativeSafeInteger(byteOffset)) {
     issues.push('INVALID_BYTE_OFFSET');
   }
-  if (!isNonNegativeSafeInteger(descriptor.byteLength)) {
+  if (!isNonNegativeSafeInteger(byteLength)) {
     issues.push('INVALID_BYTE_LENGTH');
   }
   if (
-    !isPositiveSafeInteger(descriptor.alignmentBytes)
-    || Math.log2(descriptor.alignmentBytes) % 1 !== 0
+    !isPositiveSafeInteger(alignmentBytes)
+    || Math.log2(alignmentBytes) % 1 !== 0
   ) {
     issues.push('INVALID_ALIGNMENT');
   } else if (
-    descriptor.alignmentBytes < elementByteLength
-    || descriptor.byteOffset % descriptor.alignmentBytes !== 0
+    elementByteLength !== undefined
+    && alignmentBytes >= elementByteLength
+    && isNonNegativeSafeInteger(byteOffset)
+    && byteOffset % alignmentBytes !== 0
   ) {
     issues.push('ELEMENT_ALIGNMENT_MISMATCH');
+  } else if (elementByteLength !== undefined && alignmentBytes < elementByteLength) {
+    issues.push('ELEMENT_ALIGNMENT_MISMATCH');
   }
-  if (
-    isNonNegativeSafeInteger(descriptor.byteLength)
-    && descriptor.byteLength % elementByteLength !== 0
+  if (elementByteLength === undefined) {
+    issues.push('INVALID_ELEMENT_TYPE');
+  } else if (
+    isNonNegativeSafeInteger(byteLength)
+    && byteLength % elementByteLength !== 0
   ) {
     issues.push('ELEMENT_LENGTH_MISMATCH');
   }
-  if (!isNonNegativeSafeInteger(maxBufferBytes) || descriptor.byteLength > maxBufferBytes) {
+  if (!isEnumValue(ownership, ['caller-owned', 'engine-owned', 'shared'])) {
+    issues.push('INVALID_OWNERSHIP');
+  }
+  if (!isEnumValue(lifetime, ['request', 'engine-session'])) {
+    issues.push('INVALID_LIFETIME');
+  }
+  if (!isNonNegativeSafeInteger(maxBufferBytes)) {
+    issues.push('INVALID_MAX_BUFFER_LENGTH');
+  } else if (isNonNegativeSafeInteger(byteLength) && byteLength > maxBufferBytes) {
     issues.push('BUFFER_LIMIT_EXCEEDED');
   }
   if (
     isNonNegativeSafeInteger(backingBufferByteLength)
-    && isNonNegativeSafeInteger(descriptor.byteOffset)
-    && isNonNegativeSafeInteger(descriptor.byteLength)
+    && isNonNegativeSafeInteger(byteOffset)
+    && isNonNegativeSafeInteger(byteLength)
     && (
-      !Number.isSafeInteger(descriptor.byteOffset + descriptor.byteLength)
-      || descriptor.byteOffset + descriptor.byteLength > backingBufferByteLength
+      !Number.isSafeInteger(byteOffset + byteLength)
+      || byteOffset + byteLength > backingBufferByteLength
     )
   ) {
     issues.push('BUFFER_OUT_OF_BOUNDS');

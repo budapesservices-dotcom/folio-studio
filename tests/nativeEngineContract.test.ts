@@ -106,6 +106,33 @@ describe('FOLIO Native Engine Contract v1', () => {
     expect(result.issues.map(issue => issue.code)).toContain('INVALID_REQUIREMENT');
   });
 
+  it('rejects malformed runtime manifests without throwing', () => {
+    const malformedDescriptor = {
+      ...descriptor,
+      supportedContractVersions: [1, 1, 0],
+      capabilities: ['compute.spatial-index', 'unknown-capability'],
+      transports: null,
+    } as unknown as NativeEngineDescriptor;
+    const malformedRequirements = {
+      ...requirements,
+      preferredTransports: 'worker-message',
+      requiredCapabilities: [null],
+    } as unknown as NativeEngineRequirements;
+
+    expect(() => negotiateNativeEngine(
+      malformedDescriptor,
+      malformedRequirements,
+    )).not.toThrow();
+
+    const result = negotiateNativeEngine(malformedDescriptor, malformedRequirements);
+    expect(result.compatible).toBe(false);
+    if (result.compatible) throw new Error('Expected malformed runtime data to be rejected.');
+    expect(result.issues.map(issue => issue.code)).toEqual(expect.arrayContaining([
+      'INVALID_DESCRIPTOR',
+      'INVALID_REQUIREMENT',
+    ]));
+  });
+
   it('validates typed buffer bounds, element size, and alignment', () => {
     const valid = validateNativeEngineBufferDescriptor(4096, {
       byteOffset: 64,
@@ -134,6 +161,32 @@ describe('FOLIO Native Engine Contract v1', () => {
       'BUFFER_LIMIT_EXCEEDED',
       'BUFFER_OUT_OF_BOUNDS',
     ]));
+  });
+
+  it('rejects unknown buffer element and ownership metadata without throwing', () => {
+    const invalid = validateNativeEngineBufferDescriptor(1024, {
+      byteOffset: 0,
+      byteLength: 16,
+      alignmentBytes: 8,
+      elementType: 'vec4' as NativeEngineBufferDescriptor['elementType'],
+      ownership: 'mystery' as NativeEngineBufferDescriptor['ownership'],
+      lifetime: 'forever' as NativeEngineBufferDescriptor['lifetime'],
+    }, 1024);
+
+    expect(invalid.valid).toBe(false);
+    expect(invalid.issues).toEqual(expect.arrayContaining([
+      'INVALID_ELEMENT_TYPE',
+      'INVALID_OWNERSHIP',
+      'INVALID_LIFETIME',
+    ]));
+
+    const missing = validateNativeEngineBufferDescriptor(
+      1024,
+      null as unknown as NativeEngineBufferDescriptor,
+      1024,
+    );
+    expect(missing.valid).toBe(false);
+    expect(missing.issues).toContain('INVALID_BYTE_OFFSET');
   });
 
   it('provides a typed derived-IR envelope without changing canonical .flop data', () => {
