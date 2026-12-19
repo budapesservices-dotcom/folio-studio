@@ -712,7 +712,6 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
     };
     const rig = bindNodeToBone(springRig, child.boneId, arm).rig;
     const document = { ...page.document, nodes: [arm], rigs: [rig] };
-    const exportPage = { ...page, document };
 
     let clip = createAnimationClip({
       id: 'clip-sm-raster-spring',
