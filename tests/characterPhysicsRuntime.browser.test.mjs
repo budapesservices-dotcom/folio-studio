@@ -1002,6 +1002,9 @@ describe('Character Physics runtime — browser integration', () => {
           platformLeft: platform?.getBoundingClientRect().left ?? null,
         };
       })()`);
+      // The earlier manual stepping phase deliberately paused RAF for determinism.
+      // Resume the live loop before validating DOM-driven moving-platform carry.
+      expect(await browser.evaluate('window.__FOLIO_SM__.resume();')).toBe(true);
       await browser.evaluate(`(() => {
         var platform = document.querySelector('[data-folio-id="physics-platform"]');
         // Keep FOLIO's base transform (x/y placement) intact while the collider moves.
