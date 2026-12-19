@@ -204,7 +204,7 @@ describe('FOLIO Compute Kernel Protocol v1', () => {
     vi.stubGlobal('Worker', MockComputeWorker);
     vi.stubGlobal('window', {});
 
-    const client = new ComputeKernelClient();
+    const client = new ComputeWorkerClient();
     const accepted = {
       id: 'accepted-for-concurrent-repair',
       minX: 0,
