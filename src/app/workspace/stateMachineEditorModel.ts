@@ -826,7 +826,7 @@ export function removeTransitionFromMachine(
 
 export function updateMachineMeta(
   machine: AnimationStateMachine,
-  patch: Partial<Pick<AnimationStateMachine, 'name' | 'enabled' | 'defaultStateId' | 'exitBehavior' | 'layer' | 'characterPhysics'>>,
+  patch: Partial<Pick<AnimationStateMachine, 'name' | 'enabled' | 'defaultStateId' | 'exitBehavior' | 'layer' | 'characterPhysics' | 'input'>>,
 ): AnimationStateMachine {
   return {
     ...machine,
@@ -836,6 +836,7 @@ export function updateMachineMeta(
     ...(patch.exitBehavior !== undefined ? { exitBehavior: patch.exitBehavior as StateExitBehavior } : {}),
     ...('layer' in patch ? { layer: patch.layer } : {}),
     ...('characterPhysics' in patch ? { characterPhysics: patch.characterPhysics } : {}),
+    ...('input' in patch ? { input: patch.input } : {}),
     updatedAt: new Date().toISOString(),
   };
 }
