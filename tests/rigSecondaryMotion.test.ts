@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { createRigSecondaryMotionKernel } from '../src/engines/rig/secondaryMotionKernel';
+
+const SPRING_FLAG = 1 << 4;
+
+const rig = {
+  id: 'secondary-motion-rig',
+  rootAnchorRotDeg: 0,
+  bones: [
+    { id: 'root', parentIndex: -1, restRotDeg: 0, jointCode: 1, capabilityFlags: 0 },
+    { id: 'hair', parentIndex: 0, restRotDeg: 0, jointCode: 1, capabilityFlags: SPRING_FLAG },
+  ],
+};
+
+describe('Native Rig Secondary Motion', () => {
+  it('adds damped angular follow-through from parent angular velocity without mutating authored poses', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    const restingPoses = { [rig.id]: { root: { rotationDeg: 0 } } };
+    const initialized = kernel.step(kernel.createState(), [rig], restingPoses, 16.67);
+    expect(initialized.posesByRigId[rig.id].hair?.rotationDeg ?? 0).toBe(0);
+
+    const movingPoses = { [rig.id]: { root: { rotationDeg: 60 } } };
+    const impulse = kernel.step(initialized.state, [rig], movingPoses, 16.67);
+    const impulseAngle = impulse.posesByRigId[rig.id].hair?.rotationDeg ?? 0;
+
+    expect(impulseAngle).toBeLessThan(0);
+    expect(movingPoses[rig.id].root.rotationDeg).toBe(60);
+    expect(impulse.state.bones[rig.id + '::hair'].angularVelocityDegPerSecond).toBeLessThan(0);
+  });
+
+  it('settles back toward rest when the parent stops rotating', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    let state = kernel.createState();
+    const poses = { [rig.id]: { root: { rotationDeg: 0 } } };
+    state = kernel.step(state, [rig], poses, 16.67).state;
+    const moving = kernel.step(state, [rig], { [rig.id]: { root: { rotationDeg: 60 } } }, 16.67);
+    const initialAngle = Math.abs(moving.state.bones[rig.id + '::hair'].angleDeg);
+
+    state = moving.state;
+    for (let frame = 0; frame < 90; frame += 1) {
+      state = kernel.step(state, [rig], { [rig.id]: { root: { rotationDeg: 60 } } }, 16.67).state;
+    }
+
+    expect(Math.abs(state.bones[rig.id + '::hair'].angleDeg)).toBeLessThan(initialAngle);
+  });
+
+  it('leaves non-spring bones and unsupported joint types untouched', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    const noSpringRig = {
+      ...rig,
+      bones: rig.bones.map((bone) => ({ ...bone, capabilityFlags: 0 })),
+    };
+    const poses = { [noSpringRig.id]: { root: { rotationDeg: 30 } } };
+    const result = kernel.step(kernel.createState(), [noSpringRig], poses, 16.67);
+    expect(result.posesByRigId).toBe(poses);
+
+    const fixedSpringRig = {
+      ...rig,
+      bones: rig.bones.map((bone) => bone.id === 'hair'
+        ? { ...bone, jointCode: 0 }
+        : bone),
+    };
+    const fixedResult = kernel.step(kernel.createState(), [fixedSpringRig], poses, 16.67);
+    expect(fixedResult.posesByRigId).toBe(poses);
+  });
+
+  it('uses a bounded fixed-step accumulator for large frame deltas', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    const first = kernel.step(kernel.createState(), [rig], { [rig.id]: { root: { rotationDeg: 0 } } }, 16.67);
+    const next = kernel.step(first.state, [rig], { [rig.id]: { root: { rotationDeg: 90 } } }, 1000);
+    expect(next.state.accumulatorMs).toBeLessThan(1000 / 120);
+    expect(Number.isFinite(next.state.bones[rig.id + '::hair'].angleDeg)).toBe(true);
+  });
+});
