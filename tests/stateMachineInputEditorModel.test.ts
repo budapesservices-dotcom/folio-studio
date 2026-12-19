@@ -29,8 +29,6 @@ describe('State Machine input authoring model', () => {
     const cleared = updateStateMachineKeyboardBinding(next, 'moveX', 1, '');
     expect(cleared.bindings.moveX).not.toContainEqual(expect.objectContaining({ device: 'keyboard', value: 1 }));
     expect(cleared.bindings.moveX).toContainEqual({ device: 'keyboard', code: 'KeyQ', value: -1 });
-  });
-
     const legacyImplicitPositive = {
       ...config,
       bindings: {
@@ -44,6 +42,7 @@ describe('State Machine input authoring model', () => {
     const replacedPositive = updateStateMachineKeyboardBinding(legacyImplicitPositive, 'moveX', 1, 'KeyL');
     expect(replacedPositive.bindings.moveX).toContainEqual({ device: 'keyboard', code: 'KeyL', value: 1 });
     expect(replacedPositive.bindings.moveX).not.toContainEqual({ device: 'keyboard', code: 'KeyD' });
+  });
 
   it('updates gamepad axes, deadzones, inversion, and device selection without changing keyboard input', () => {
     const config = createDefaultStateMachineInputConfig();
