@@ -182,6 +182,9 @@ describe('Character Runtime live playback bridge', () => {
     expect(result.physicsResult?.rootMotion.blocked.x).toBeCloseTo(0, 5);
     expect(result.consumedRootMotionRigId).toBe(rig.id);
     expect(result.document.rigs?.[0].rootAnchor.x).toBeCloseTo(50, 5);
+    // Physics owns the displacement now; the evaluated bone pose must not apply it again.
+    expect(result.evaluation.blendedBonePoses[rig.id]?.root?.translateX).toBe(0);
+    expect(result.evaluation.blendedBonePoses[rig.id]?.root?.translateY).toBe(0);
     expect(result.nextState?.physicsState).toBeTruthy();
   });
 
