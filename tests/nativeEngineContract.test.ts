@@ -4,6 +4,7 @@ import {
   NATIVE_ENGINE_IR_SCHEMA_VERSION,
   negotiateNativeEngine,
   validateNativeEngineBufferDescriptor,
+  type NativeEngineBufferDescriptor,
   type NativeEngineDescriptor,
   type NativeEngineIrEnvelope,
   type NativeEngineRequirements,
