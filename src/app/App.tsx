@@ -118,8 +118,7 @@ export function App() {
     inspectorVisible: windows.inspectorVisible,
   });
   const toolShell = useWorkspaceToolState({
-    activeEditorId: effectiveToolEditorId,
-    workspaceToolMode,
+    activeEditorId: effectiveToolEditorId, workspaceToolMode,
     resizingPanelRef: panelResize.resizingPanelRef,
     setActiveEditorId,
     setPagesRackOpen: windows.setPagesRackOpen,
