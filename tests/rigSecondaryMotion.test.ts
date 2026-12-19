@@ -80,6 +80,43 @@ describe('Native Rig Secondary Motion', () => {
     expect(chainState.bones[chainRig.id + '::tip'].angularVelocityDegPerSecond).not.toBe(0);
   });
 
+  it('interpolates spring output between fixed steps without mutating simulation state', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    const fixedStepMs = 1000 / 120;
+    const key = rig.id + '::hair';
+
+    let state = kernel.step(
+      kernel.createState(),
+      [rig],
+      { [rig.id]: { root: { rotationDeg: 0 } } },
+      fixedStepMs,
+    ).state;
+    const impulse = kernel.step(
+      state,
+      [rig],
+      { [rig.id]: { root: { rotationDeg: 60 } } },
+      fixedStepMs,
+    );
+    state = impulse.state;
+    const beforeInterpolation = state.bones[key];
+    const halfStep = kernel.step(
+      state,
+      [rig],
+      { [rig.id]: { root: { rotationDeg: 60 } } },
+      fixedStepMs / 2,
+    );
+    const afterInterpolation = halfStep.state.bones[key];
+    const renderedRotation = halfStep.posesByRigId[rig.id].hair.rotationDeg ?? 0;
+    const expectedRotation = beforeInterpolation.previousAngleDeg +
+      (beforeInterpolation.angleDeg - beforeInterpolation.previousAngleDeg) * 0.5;
+
+    expect(afterInterpolation.angleDeg).toBeCloseTo(beforeInterpolation.angleDeg, 8);
+    expect(renderedRotation).toBeCloseTo(expectedRotation, 6);
+    expect(Math.abs(renderedRotation - beforeInterpolation.angleDeg)).toBeLessThan(
+      Math.abs(beforeInterpolation.previousAngleDeg - beforeInterpolation.angleDeg),
+    );
+  });
+
   it('honors per-bone spring tuning and clamps the response to its configured angle', () => {
     const kernel = createRigSecondaryMotionKernel();
     const tunedRig = {
