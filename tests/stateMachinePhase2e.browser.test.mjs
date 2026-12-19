@@ -342,16 +342,11 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
 
         // 4a. Test Character Input only after the Undo/Redo history assertions.
         // This keeps input-authoring edits from changing the chronological undo sequence above.
-        await browser.evaluate(`document.querySelector('[data-testid="sm-graph-pane"]').click()`);
+        await browser.evaluate(`document.querySelector('.sm-graph-scroll').click()`);
         await waitForApp(
           browser,
           `Boolean(document.querySelector('[data-testid="sm-machine-inspector"]') && document.querySelector('[data-testid="sm-input-enabled"]'))`,
           'Machine settings restored after Undo/Redo assertions',
-        );
-        await waitForApp(
-          browser,
-          `Boolean(document.querySelector('[data-testid="sm-input-enabled"]'))`,
-          'Character Input editor available in Machine settings',
         );
         await browser.evaluate(`document.querySelector('[data-testid="sm-input-enabled"]').click()`);
         await waitForApp(
@@ -390,7 +385,6 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           `document.querySelector('[data-testid="sm-input-parameter-jump"]')?.value === ${JSON.stringify(mappedJumpParameterId)}`,
           'Jump input mapped to the State Machine Trigger parameter',
         );
-
 
         // 5. Wait for the final canonical revision to be durably committed before reload.
         // The status transitions are revision-fenced; save-saved is published only after the IndexedDB transaction completes.
