@@ -923,7 +923,23 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
         transparentBackground: false,
       });
       const html = await htmlExport.blob.text();
-      expect(html).toContain('single-clip-spring-animation-spring-0');
+      const scopesMarker = 'var SCOPES = ';
+      const scopesStart = html.indexOf(scopesMarker);
+      expect(scopesStart).toBeGreaterThanOrEqual(0);
+      const jsonStart = scopesStart + scopesMarker.length;
+      const jsonEnd = html.indexOf(';', jsonStart);
+      expect(jsonEnd).toBeGreaterThan(jsonStart);
+      const scopes = JSON.parse(html.slice(jsonStart, jsonEnd)) as Array<{
+        scopeKey: string;
+        clips: Array<{
+          id: string;
+          boneTracks: Array<{ boneId: string; keyframes: readonly unknown[] }>;
+        }>;
+      }>;
+      const pageScope = scopes.find((scope) => scope.scopeKey === 'page:' + page.id);
+      const exportedClip = pageScope?.clips.find((entry) => entry.id === clip.id);
+      const exportedSpringTrack = exportedClip?.boneTracks.find((track) => track.boneId === child.boneId);
+      expect(exportedSpringTrack?.keyframes.length).toBeGreaterThan(2);
     } finally {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
