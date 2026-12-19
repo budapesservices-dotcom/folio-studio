@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { RigDefinition } from '../src/core/document/types';
+import type { AnimationClip, AnimationStateMachine, RigDefinition } from '../src/core/document/types';
+import { createEmptyDocument } from '../src/core/document/factory';
+import {
+  createStateMachineRuntimeState,
+  evaluateStateMachineOnDocument,
+} from '../src/engines/animation';
 import { stepRigSecondaryMotion } from '../src/engines/animation/secondaryMotion';
 
 const rig: RigDefinition = {
@@ -48,6 +53,69 @@ describe('State Machine secondary-motion bridge', () => {
     expect(movingPoses[rig.id].root.rotationDeg).toBe(60);
     expect(initialized.state.bones['secondary-runtime-rig::hair-tip']).toBeDefined();
     expect(stepped.state.bones['secondary-runtime-rig::hair-tip'].angularVelocityDegPerSecond).toBeLessThan(0);
+  });
+
+  it('steps spring motion inside the canonical State Machine evaluator and returns transient state', () => {
+    const clip: AnimationClip = {
+      id: 'secondary-motion-turn',
+      name: 'Secondary Motion Turn',
+      pageId: 'page-secondary-motion',
+      durationMs: 1000,
+      loop: true,
+      autoplay: false,
+      tracks: [],
+      boneTracks: [{
+        id: 'secondary-motion-root-track',
+        rigId: rig.id,
+        boneId: 'root',
+        keyframes: [
+          { id: 'secondary-motion-start', timeMs: 0, pose: { rotationDeg: 0 }, easing: 'linear' },
+          { id: 'secondary-motion-end', timeMs: 1000, pose: { rotationDeg: 90 }, easing: 'linear' },
+        ],
+      }],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const machine: AnimationStateMachine = {
+      id: 'secondary-motion-machine',
+      name: 'Secondary Motion Machine',
+      schemaVersion: 1,
+      pageId: 'page-secondary-motion',
+      enabled: true,
+      defaultStateId: 'turn-state',
+      parameters: [],
+      states: [{ id: 'turn-state', name: 'Turn', clipId: clip.id, playbackMode: 'loop' }],
+      transitions: [],
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const document = {
+      ...createEmptyDocument('Secondary Motion Evaluation'),
+      id: 'secondary-motion-document',
+      nodes: [],
+      rigs: [rig],
+    };
+
+    const first = evaluateStateMachineOnDocument(
+      document,
+      [clip],
+      machine,
+      createStateMachineRuntimeState(machine),
+      16.67,
+    );
+    const second = evaluateStateMachineOnDocument(
+      document,
+      [clip],
+      machine,
+      first.nextState,
+      16.67,
+      undefined,
+      { secondaryMotionState: first.secondaryMotionState },
+    );
+
+    expect(first.secondaryMotionState).toBeDefined();
+    expect(second.secondaryMotionState).toBeDefined();
+    expect(second.blendedBonePoses[rig.id]['hair-tip']?.rotationDeg).toBeLessThan(0);
   });
 
   it('resets stale spring velocity when the rig capability is disabled', () => {
