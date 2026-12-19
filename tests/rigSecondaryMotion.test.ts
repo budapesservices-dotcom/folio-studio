@@ -44,6 +44,21 @@ describe('Native Rig Secondary Motion', () => {
     expect(Math.abs(state.bones[rig.id + '::hair'].angleDeg)).toBeLessThan(initialAngle);
   });
 
+  it('honors per-bone spring tuning and clamps the response to its configured angle', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    const tunedRig = {
+      ...rig,
+      bones: rig.bones.map((bone) => bone.id === 'hair'
+        ? { ...bone, secondaryMotion: { stiffness: 220, damping: 10, inertiaSeconds: 0.6, maxAngleDeg: 5 } }
+        : bone),
+    };
+    let state = kernel.step(kernel.createState(), [tunedRig], { [rig.id]: { root: { rotationDeg: 0 } } }, 16.67).state;
+    for (let frame = 0; frame < 30; frame += 1) {
+      state = kernel.step(state, [tunedRig], { [rig.id]: { root: { rotationDeg: frame === 0 ? 90 : 0 } } }, 16.67).state;
+      expect(Math.abs(state.bones[rig.id + '::hair'].angleDeg)).toBeLessThanOrEqual(5);
+    }
+  });
+
   it('leaves non-spring bones and unsupported joint types untouched', () => {
     const kernel = createRigSecondaryMotionKernel();
     const noSpringRig = {
