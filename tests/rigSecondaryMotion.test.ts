@@ -44,6 +44,46 @@ describe('Native Rig Secondary Motion', () => {
     expect(Math.abs(state.bones[rig.id + '::hair'].angleDeg)).toBeLessThan(initialAngle);
   });
 
+  it('propagates secondary motion through a parent-to-child spring chain', () => {
+    const kernel = createRigSecondaryMotionKernel();
+    const chainRig = {
+      id: 'secondary-motion-chain',
+      rootAnchorRotDeg: 0,
+      bones: [
+        { id: 'body', parentIndex: -1, restRotDeg: 0, jointCode: 1, capabilityFlags: 0 },
+        { id: 'mid', parentIndex: 0, restRotDeg: 0, jointCode: 1, capabilityFlags: SPRING_FLAG },
+        { id: 'tip', parentIndex: 1, restRotDeg: 0, jointCode: 1, capabilityFlags: SPRING_FLAG },
+      ],
+    };
+    const noMiddleSpringRig = {
+      ...chainRig,
+      id: 'secondary-motion-chain-without-middle',
+      bones: chainRig.bones.map((bone) => bone.id === 'mid' ? { ...bone, capabilityFlags: 0 } : bone),
+    };
+    let chainState = kernel.createState();
+    let plainState = kernel.createState();
+    const sample = (rootRotationDeg: number) => ({
+      [chainRig.id]: { body: { rotationDeg: rootRotationDeg } },
+      [noMiddleSpringRig.id]: { body: { rotationDeg: rootRotationDeg } },
+    });
+
+    chainState = kernel.step(chainState, [chainRig], { [chainRig.id]: { body: { rotationDeg: 0 } } }, 16.67).state;
+    plainState = kernel.step(plainState, [noMiddleSpringRig], { [noMiddleSpringRig.id]: { body: { rotationDeg: 0 } } }, 16.67).state;
+    chainState = kernel.step(chainState, [chainRig], { [chainRig.id]: { body: { rotationDeg: 60 } } }, 16.67).state;
+    plainState = kernel.step(plainState, [noMiddleSpringRig], { [noMiddleSpringRig.id]: { body: { rotationDeg: 60 } } }, 16.67).state;
+    const firstChainParentAngle = chainState.bones[chainRig.id + '::tip'].parentAngleDeg;
+    const firstPlainParentAngle = plainState.bones[noMiddleSpringRig.id + '::tip'].parentAngleDeg;
+    expect(firstChainParentAngle).toBeCloseTo(firstPlainParentAngle, 4);
+
+    chainState = kernel.step(chainState, [chainRig], { [chainRig.id]: { body: { rotationDeg: 60 } } }, 16.67).state;
+    plainState = kernel.step(plainState, [noMiddleSpringRig], { [noMiddleSpringRig.id]: { body: { rotationDeg: 60 } } }, 16.67).state;
+    const chainedParentAngle = chainState.bones[chainRig.id + '::tip'].parentAngleDeg;
+    const unchainedParentAngle = plainState.bones[noMiddleSpringRig.id + '::tip'].parentAngleDeg;
+    expect(chainedParentAngle).toBeLessThan(firstChainParentAngle);
+    expect(unchainedParentAngle).toBeCloseTo(firstPlainParentAngle, 4);
+    expect(chainState.bones[chainRig.id + '::tip'].angularVelocityDegPerSecond).not.toBe(0);
+  });
+
   it('honors per-bone spring tuning and clamps the response to its configured angle', () => {
     const kernel = createRigSecondaryMotionKernel();
     const tunedRig = {
