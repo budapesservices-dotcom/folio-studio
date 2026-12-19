@@ -8,9 +8,9 @@ export type BoneJointType = 'fixed' | 'hinge' | 'slider' | 'free';
 /**
  * Composable Bone behavior capabilities (NOT mutually exclusive bone types).
  *
- * Phase 2A active capabilities: `anchor`, `rigid`, `stretch`, `squashStretch`.
- * Roadmap (stored safely in AST, NOT active in Phase 2A FK evaluator):
- * `elasticSpring`, `segmentedChain`.
+ * Phase 2A active FK capabilities: `anchor`, `rigid`, `stretch`, `squashStretch`.
+ * Temporal runtime capability: `elasticSpring` (native damped secondary motion).
+ * Roadmap (stored safely in AST, not yet evaluated): `segmentedChain`.
  */
 export interface BoneBehaviorCapabilities {
   /** Pins local bone translation delta to zero while preserving parent inheritance and allowed rotation. */
@@ -21,7 +21,7 @@ export interface BoneBehaviorCapabilities {
   readonly stretch?: boolean;
   /** Enables area-preserving squash & stretch coupling perpendicular +Y scale to stretch. */
   readonly squashStretch?: boolean;
-  /** Roadmap (inactive in Phase 2A): secondary spring/damping physics driven by parent velocity. */
+  /** Enables native angular spring follow-through driven by parent angular velocity. */
   readonly elasticSpring?: boolean;
   /** Roadmap (inactive in Phase 2A): subdivided bendable spline chain. */
   readonly segmentedChain?: boolean;
