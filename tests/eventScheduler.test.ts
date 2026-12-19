@@ -6,6 +6,8 @@ import {
   createLogicNode,
   createPrototypeRuntime,
 } from '../src/engines/prototype';
+import { buildLivePreviewLogicScript } from '../src/engines/prototype/livePreviewCodegen';
+import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -70,6 +72,46 @@ describe('Node Logic event scheduler', () => {
     scheduler.cancelAll();
     vi.advanceTimersByTime(100);
     expect(run).not.toHaveBeenCalled();
+  });
+
+
+  it('routes configured pointer events through millisecond scheduling while keeping default events frame-coalesced in both exports', () => {
+    const base = createInitialProject('Pointer Scheduler Export Parity');
+    const page = base.pages[0];
+    const scheduledPointer = createLogicNode({
+      id: 'pointer-debounce',
+      type: 'event.on-pointer-move',
+      data: { debounceMs: 24, throttleMs: 0 },
+    });
+    const framePointer = createLogicNode({
+      id: 'pointer-frame',
+      type: 'event.on-pointer-move',
+      data: { debounceMs: 0, throttleMs: 0 },
+    });
+    const graph = createLogicGraph({
+      id: 'pointer-scheduler-parity-graph',
+      name: 'Pointer Scheduler Parity',
+      scope: 'page',
+      targetId: page.id,
+      nodes: [scheduledPointer, framePointer],
+    });
+    const project = { ...base, logicGraphs: [graph] };
+
+    const livePreview = buildLivePreviewLogicScript(project, page);
+    expect(livePreview).not.toBeNull();
+    expect(livePreview).toContain('scheduleLogicEvent(logicEventSchedulerState');
+    expect(livePreview).toContain('collectPointerMoveStarters(ev, true)');
+    expect(livePreview).toContain('runQueue(scheduledPointerStarters)');
+    expect(livePreview).toContain('collectPointerMoveStarters(pe, false)');
+    expect(livePreview).toContain('runQueue(framePointerStarters)');
+
+    const reactFiles = compileReactProjectFiles(project, page.id);
+    const reactSource = reactFiles.map((file) => file.content).join('\\n');
+    expect(reactSource).toContain('scheduledPointerNodeKeys');
+    expect(reactSource).toContain('framePointerNodeKeys');
+    expect(reactSource).toContain('onlyNodeKeys.indexOf(ig.graph.id');
+    expect(reactSource).toContain('scheduleLogicEvent(logicEventSchedulerRef.current');
+    expect(reactSource).toContain('requestAnimationFrame(flushPointer)');
   });
 
   it('publishes a runtime snapshot after a debounced global event executes', async () => {

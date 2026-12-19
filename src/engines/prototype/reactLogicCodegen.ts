@@ -95,6 +95,18 @@ export function buildReactPageLogicPlan(
 
   const config = compilePageLogicRuntimeConfig(project, page, graphs);
   const targets = discoverDynamicReactTargets(project, page, graphs);
+  const pointerMoveNodeKeys = config.graphs.flatMap((graph) =>
+    graph.nodes
+      .filter((node) => node.type === 'event.on-pointer-move')
+      .map((node) => ({
+        key: `${graph.id}:${graph.instanceId ?? ''}:${node.id}`,
+        scheduled:
+          (typeof node.data.debounceMs === 'number' && node.data.debounceMs > 0) ||
+          (typeof node.data.throttleMs === 'number' && node.data.throttleMs > 0),
+      })),
+  );
+  const scheduledPointerMoveNodeKeys = pointerMoveNodeKeys.filter((item) => item.scheduled).map((item) => item.key);
+  const framePointerMoveNodeKeys = pointerMoveNodeKeys.filter((item) => !item.scheduled).map((item) => item.key);
 
   const nodeInitialVisible: Record<string, boolean> = {};
   const instanceComponentById: Record<string, string> = {};
@@ -205,9 +217,10 @@ export function buildReactPageLogicPlan(
   const extraPayloadParam = flags.usesExtraPayloadParam
     ? 'extraPayload?: Record<string, unknown>'
     : '_extraPayload?: Record<string, unknown>';
-  const resumeStepParam = flags.usesResumeTrigger || hasEventScheduling
+  const resumeStepParam = flags.usesResumeTrigger || hasEventScheduling || targets.hasPointerMove
     ? `, resumeStep?: { graphId: string; nodeId: string; outPortId: string; ctx: ${pipelineCtxType}; eventScheduled?: boolean; initPayload?: Record<string, unknown> }`
     : '';
+  const onlyNodeKeysParam = targets.hasPointerMove ? ', onlyNodeKeys?: readonly string[]' : '';
 
   const hookLines: string[] = [
     ...(flags.usesInitialVars
@@ -387,7 +400,7 @@ export function buildReactPageLogicPlan(
       ? emitLogicLayerTimingFnsLines(setLayerTimingFnByNodeId, '  ')
       : []),
     '',
-    `  const runLogicTrigger = (${triggerKindParam}, ${targetNodeParam}, ${extraPayloadParam}${resumeStepParam}) => {`,
+    `  const runLogicTrigger = (${triggerKindParam}, ${targetNodeParam}, ${extraPayloadParam}${resumeStepParam}${onlyNodeKeysParam}) => {`,
     ...(flags.hasVariables
       ? [`    const nextVars: Record<string, ${varValType}> = { ...logicStateRef.current };`]
       : []),
@@ -488,7 +501,40 @@ export function buildReactPageLogicPlan(
   }
   if (targets.hasPointerMove) {
     hookLines.push(
-      '  useEffect(() => { let pendingFrame = 0; let latestEvent: PointerEvent | null = null; const flushPointer = () => { pendingFrame = 0; const ev = latestEvent; latestEvent = null; if (!ev) return; const width = Math.max(1, window.innerWidth || 1); const height = Math.max(1, window.innerHeight || 1); const x = Number.isFinite(ev.clientX) ? ev.clientX : 0; const y = Number.isFinite(ev.clientY) ? ev.clientY : 0; const normalizedX = Math.max(0, Math.min(1, x / width)); const normalizedY = Math.max(0, Math.min(1, y / height)); runLogicTrigger("pointer-move", undefined, { x, y, clientX: x, clientY: y, normalizedX, normalizedY, centeredX: normalizedX * 2 - 1, centeredY: normalizedY * 2 - 1, viewportWidth: width, viewportHeight: height, pointerType: ev.pointerType || "mouse", isPrimary: ev.isPrimary !== false, buttons: Number.isFinite(ev.buttons) ? ev.buttons : 0, timeStamp: Number.isFinite(ev.timeStamp) ? ev.timeStamp : 0 }); }; const onPointerMove = (ev: PointerEvent) => { latestEvent = ev; if (pendingFrame === 0) pendingFrame = window.requestAnimationFrame(flushPointer); }; window.addEventListener("pointermove", onPointerMove, { passive: true }); return () => { window.removeEventListener("pointermove", onPointerMove); if (pendingFrame !== 0) window.cancelAnimationFrame(pendingFrame); latestEvent = null; }; }, []);',
+      `  useEffect(() => {
+    const scheduledPointerNodeKeys: readonly string[] = ${JSON.stringify(scheduledPointerMoveNodeKeys)};
+    const framePointerNodeKeys: readonly string[] = ${JSON.stringify(framePointerMoveNodeKeys)};
+    let pendingFrame = 0;
+    let latestEvent: PointerEvent | null = null;
+    const dispatchPointer = (ev: PointerEvent, onlyNodeKeys: readonly string[]) => {
+      const width = Math.max(1, window.innerWidth || 1);
+      const height = Math.max(1, window.innerHeight || 1);
+      const x = Number.isFinite(ev.clientX) ? ev.clientX : 0;
+      const y = Number.isFinite(ev.clientY) ? ev.clientY : 0;
+      const normalizedX = Math.max(0, Math.min(1, x / width));
+      const normalizedY = Math.max(0, Math.min(1, y / height));
+      runLogicTrigger("pointer-move", undefined, { x, y, clientX: x, clientY: y, normalizedX, normalizedY, centeredX: normalizedX * 2 - 1, centeredY: normalizedY * 2 - 1, viewportWidth: width, viewportHeight: height, pointerType: ev.pointerType || "mouse", isPrimary: ev.isPrimary !== false, buttons: Number.isFinite(ev.buttons) ? ev.buttons : 0, timeStamp: Number.isFinite(ev.timeStamp) ? ev.timeStamp : 0 }, undefined, onlyNodeKeys);
+    };
+    const flushPointer = () => {
+      pendingFrame = 0;
+      const ev = latestEvent;
+      latestEvent = null;
+      if (ev && framePointerNodeKeys.length > 0) dispatchPointer(ev, framePointerNodeKeys);
+    };
+    const onPointerMove = (ev: PointerEvent) => {
+      if (scheduledPointerNodeKeys.length > 0) dispatchPointer(ev, scheduledPointerNodeKeys);
+      if (framePointerNodeKeys.length > 0) {
+        latestEvent = ev;
+        if (pendingFrame === 0) pendingFrame = window.requestAnimationFrame(flushPointer);
+      }
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      if (pendingFrame !== 0) window.cancelAnimationFrame(pendingFrame);
+      latestEvent = null;
+    };
+  }, []);`,
     );
   }
   if (targets.scrollViewTargets.size > 0) {
