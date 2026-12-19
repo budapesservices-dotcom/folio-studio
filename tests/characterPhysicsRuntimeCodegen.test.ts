@@ -94,6 +94,10 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y');
     expect(script).toContain('writeCharacterPhysicsParameter(instance, "isDashing", result.animation.isDashing)');
     expect(script).toContain('writeCharacterPhysicsParameter(instance, "isWallSliding", result.animation.isWallSliding)');
+    expect(script).toContain('writeCharacterPhysicsParameter(instance, "velocityX", result.animation.velocityX)');
+    expect(script).toContain('writeCharacterPhysicsParameter(instance, "velocityY", result.animation.velocityY)');
+    expect(script).toContain('writeCharacterPhysicsParameter(instance, "isJumping", result.animation.isJumping)');
+    expect(script).toContain('writeCharacterPhysicsParameter(instance, "isFalling", result.animation.isFalling)');
     expect(script).toContain('runtime.config.keyBindings');
     expect(script).toContain('runtime.input.held[action] = isDown');
     expect(script).not.toContain('characterPhysicsInput.held');
