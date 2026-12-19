@@ -5,7 +5,7 @@ import {
   COMPUTE_KERNEL_PROTOCOL_VERSION,
 } from '../src/core/kernels/types';
 import { ComputeWorkerClient } from '../src/core/kernels/workerBridge';
-import type { ComputeWorkerRequest, ComputeWorkerResponse } from '../src/core/kernels/compute.worker';
+import type { ComputeWorkerRequest } from '../src/core/kernels/compute.worker';
 
 afterEach(() => {
   vi.unstubAllGlobals();

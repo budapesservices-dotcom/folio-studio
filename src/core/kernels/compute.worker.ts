@@ -38,7 +38,15 @@ import type {
   SpatialQueryRect,
 } from './types';
 
-export type ComputeWorkerRequest = ComputeKernelRequestEnvelope & (
+type LegacyLocalComputeWorkerRequestEnvelope = {
+  /** Compatibility for direct in-process callers; WorkerBridge always sends v1. */
+  readonly id: number;
+  readonly revision?: number;
+  readonly protocolVersion?: undefined;
+  readonly ownership?: undefined;
+};
+
+export type ComputeWorkerRequest = (ComputeKernelRequestEnvelope | LegacyLocalComputeWorkerRequestEnvelope) & (
   | {
       readonly type: 'spatial.sync';
       readonly entries: readonly SpatialBoundsEntry[];
@@ -143,9 +151,14 @@ function createFailureResponse(
 
 export function handleComputeWorkerMessage(request: ComputeWorkerRequest): ComputeWorkerResponse {
   const start = nowMs();
+  const hasProtocolMetadata =
+    request?.protocolVersion !== undefined || request?.ownership !== undefined;
   if (
-    request?.protocolVersion !== COMPUTE_KERNEL_PROTOCOL_VERSION ||
-    request?.ownership !== COMPUTE_KERNEL_MESSAGE_OWNERSHIP
+    hasProtocolMetadata &&
+    (
+      request?.protocolVersion !== COMPUTE_KERNEL_PROTOCOL_VERSION ||
+      request?.ownership !== COMPUTE_KERNEL_MESSAGE_OWNERSHIP
+    )
   ) {
     return createFailureResponse(
       request,
