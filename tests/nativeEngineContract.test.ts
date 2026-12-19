@@ -118,14 +118,14 @@ describe('FOLIO Native Engine Contract v1', () => {
 
     expect(valid).toEqual({ valid: true, issues: [] });
 
-    const invalid = validateNativeEngineBufferDescriptor(128, {
+    const invalid = validateNativeEngineBufferDescriptor(16, {
       byteOffset: 6,
       byteLength: 14,
       alignmentBytes: 4,
       elementType: 'f64',
       ownership: 'caller-owned',
       lifetime: 'request',
-    }, 64);
+    }, 8);
 
     expect(invalid.valid).toBe(false);
     expect(invalid.issues).toEqual(expect.arrayContaining([
