@@ -81,7 +81,7 @@ function isRigBone(value: unknown): boolean {
   if (value.secondaryMotion !== undefined) {
     if (!isRecord(value.secondaryMotion)) return false;
     const spring = value.secondaryMotion;
-    const springKeys = new Set(['stiffness', 'damping', 'inertiaSeconds', 'maxAngleDeg']);
+    const springKeys = new Set(['stiffness', 'damping', 'inertiaSeconds', 'linearInertiaSeconds', 'maxAngleDeg']);
     if (Object.keys(spring).some((key) => !springKeys.has(key))) return false;
     const springInRange = (candidate: unknown, min: number, max: number): boolean =>
       candidate === undefined || (isFiniteNumber(candidate) && candidate >= min && candidate <= max);
@@ -89,6 +89,7 @@ function isRigBone(value: unknown): boolean {
       !springInRange(spring.stiffness, 0.1, 500) ||
       !springInRange(spring.damping, 0, 100) ||
       !springInRange(spring.inertiaSeconds, 0, 1) ||
+      !springInRange(spring.linearInertiaSeconds, 0, 1) ||
       !springInRange(spring.maxAngleDeg, 0, 90)
     ) return false;
   }
