@@ -911,6 +911,19 @@ describe('Native Animation & Video Export Engine (MP4, MOV, WebM, GIF, PNG ZIP, 
       ]);
       expect(firstSvg).not.toBe(secondSvg);
       expect(resolveActiveExportPageClips(projectWithClip, exportPage, clip)).toHaveLength(1);
+
+      const htmlExport = await exportMotionAnimation(projectWithClip, exportPage, clip, {
+        format: 'html5',
+        resolution: 'canvas',
+        fps: 30,
+        quality: 'high',
+        startMs: 0,
+        endMs: 1000,
+        loopCount: 1,
+        transparentBackground: false,
+      });
+      const html = await htmlExport.blob.text();
+      expect(html).toContain('single-clip-spring-animation-spring-0');
     } finally {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();

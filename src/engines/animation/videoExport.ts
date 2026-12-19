@@ -1421,6 +1421,11 @@ export async function exportMotionAnimation(
 
   if (options.format === 'html5') {
     options.onProgress?.({ phase: 'encoding', frame: 1, totalFrames: 1, percent: 80, message: 'Compiling standalone HTML5 animation…' });
+    const activeHtmlClips = resolveActiveExportPageClips(project, page, clip);
+    const bakedHtmlClip = activeHtmlClips.length === 1
+      ? bakeSecondaryMotionIntoClip(activeHtmlClips[0], page.document.rigs ?? []).clip
+      : null;
+    const bakedHtmlClipId = bakedHtmlClip ? activeHtmlClips[0].id : null;
     const exportProject: FolioProject = {
       ...project,
       pages: options.transparentBackground
@@ -1431,14 +1436,17 @@ export async function exportMotionAnimation(
           )
         : project.pages,
       animations: (project.animations ?? []).map((item) => {
+        const prepared = bakedHtmlClip && item.id === bakedHtmlClipId
+          ? bakedHtmlClip
+          : item;
         if (clip && item.id === clip.id) {
           return {
-            ...item,
+            ...prepared,
             autoplay: true,
-            loop: options.loopCount === 0 ? true : item.loop,
+            loop: options.loopCount === 0 ? true : prepared.loop,
           };
         }
-        return item;
+        return prepared;
       }),
     };
     const html = buildLivePreviewHtml(exportProject, {
