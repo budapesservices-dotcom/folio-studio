@@ -253,56 +253,12 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           'Starter Page State Machine created with 2 states',
         );
 
-        // 2a. Explicitly enable Character Input and author a keyboard binding.
-        await waitForApp(
-          browser,
-          `Boolean(document.querySelector('[data-testid="sm-input-enabled"]'))`,
-          'Character Input editor available in Machine settings',
-        );
-        await browser.evaluate(`document.querySelector('[data-testid="sm-input-enabled"]').click()`);
-        await waitForApp(
-          browser,
-          `document.querySelector('[data-testid="sm-input-enabled"]')?.checked === true && Boolean(document.querySelector('[data-testid="sm-input-key-moveX-positive"]'))`,
-          'Character Input enabled with default bindings',
-        );
-        await browser.evaluate(`(() => {
-          const details = document.querySelector('[data-testid="sm-character-input-settings"] details');
-          if (details) details.open = true;
-          const input = document.querySelector('[data-testid="sm-input-key-moveX-positive"]');
-          if (!input) throw new Error('Move Horizontal positive key editor was not rendered');
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'KeyL');
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-        })()`);
-        await waitForApp(
-          browser,
-          `document.querySelector('[data-testid="sm-input-key-moveX-positive"]')?.value === 'KeyL'`,
-          'Move Horizontal positive keyboard key remapped',
-        );
-
         await browser.evaluate(`document.querySelector('[data-testid="sm-add-trig-btn"]').click()`);
         await waitForApp(
           browser,
           `document.querySelectorAll('[data-testid^="sm-param-fire-"]').length === 1`,
           'Trigger parameter added',
         );
-        const mappedJumpParameterId = await browser.evaluate(`(() => {
-          const select = document.querySelector('[data-testid="sm-input-parameter-jump"]');
-          if (!select) throw new Error('Jump parameter mapping selector was not rendered');
-          const option = [...select.options].find((entry) =>
-            entry.value && entry.textContent.includes('(trigger)'),
-          );
-          if (!option) throw new Error('Trigger parameter option is missing from Jump mapping');
-          select.value = option.value;
-          select.dispatchEvent(new Event('change', { bubbles: true }));
-          return option.value;
-        })()`);
-        expect(mappedJumpParameterId).toBeTruthy();
-        await waitForApp(
-          browser,
-          `document.querySelector('[data-testid="sm-input-parameter-jump"]')?.value === ${JSON.stringify(mappedJumpParameterId)}`,
-          'Jump input mapped to the State Machine Trigger parameter',
-        );
-
         // State pose blend is an editable AST property and must survive reload.
         await browser.evaluate(`document.querySelector('.sm-node-state-select-btn').click()`);
         await waitForApp(
@@ -383,6 +339,58 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           `document.querySelector('[data-testid="sm-state-blend-mode-select"]')?.value === 'additive'`,
           'Redo restored Additive State Pose Blend',
         );
+
+        // 4a. Test Character Input only after the Undo/Redo history assertions.
+        // This keeps input-authoring edits from changing the chronological undo sequence above.
+        await browser.evaluate(`document.querySelector('[data-testid="sm-graph-pane"]').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="sm-machine-inspector"]') && document.querySelector('[data-testid="sm-input-enabled"]'))`,
+          'Machine settings restored after Undo/Redo assertions',
+        );
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="sm-input-enabled"]'))`,
+          'Character Input editor available in Machine settings',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="sm-input-enabled"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-input-enabled"]')?.checked === true && Boolean(document.querySelector('[data-testid="sm-input-key-moveX-positive"]'))`,
+          'Character Input enabled with default bindings',
+        );
+        await browser.evaluate(`(() => {
+          const details = document.querySelector('[data-testid="sm-character-input-settings"] details');
+          if (details) details.open = true;
+          const input = document.querySelector('[data-testid="sm-input-key-moveX-positive"]');
+          if (!input) throw new Error('Move Horizontal positive key editor was not rendered');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'KeyL');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-input-key-moveX-positive"]')?.value === 'KeyL'`,
+          'Move Horizontal positive keyboard key remapped',
+        );
+
+        const mappedJumpParameterId = await browser.evaluate(`(() => {
+          const select = document.querySelector('[data-testid="sm-input-parameter-jump"]');
+          if (!select) throw new Error('Jump parameter mapping selector was not rendered');
+          const option = [...select.options].find((entry) =>
+            entry.value && entry.textContent.includes('(trigger)'),
+          );
+          if (!option) throw new Error('Trigger parameter option is missing from Jump mapping');
+          select.value = option.value;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          return option.value;
+        })()`);
+        expect(mappedJumpParameterId).toBeTruthy();
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="sm-input-parameter-jump"]')?.value === ${JSON.stringify(mappedJumpParameterId)}`,
+          'Jump input mapped to the State Machine Trigger parameter',
+        );
+
 
         // 5. Wait for the final canonical revision to be durably committed before reload.
         // The status transitions are revision-fenced; save-saved is published only after the IndexedDB transaction completes.
