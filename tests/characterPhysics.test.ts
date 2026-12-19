@@ -951,6 +951,35 @@ describe('Character Physics Engine', () => {
     expect(result.animation.isJumping).toBe(true);
   });
 
+  it('inherits moving platform velocity when walking off its edge', () => {
+    const movingPlatform: CharacterPhysicsCollider = {
+      id: 'moving-platform-walk-off',
+      x: -20,
+      y: 200,
+      width: 35,
+      height: 12,
+      oneWay: true,
+      velocityX: 120,
+    };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      velocity: { x: 1000, y: 0 },
+      grounded: true,
+      groundedColliderId: movingPlatform.id,
+    };
+
+    const result = stepCharacterPhysics(
+      initial,
+      {},
+      [movingPlatform],
+      config({ groundDeceleration: 0, airAcceleration: 0, walkSpeed: 0 }),
+      50,
+    );
+
+    expect(result.state.grounded).toBe(false);
+    expect(result.state.velocity.x).toBeCloseTo(1120, 5);
+  });
+
   it('drops through the supporting one-way platform with down+jump and lands on the lower floor', () => {
     const oneWay: CharacterPhysicsCollider = {
       id: 'upper-one-way',
