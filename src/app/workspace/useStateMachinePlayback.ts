@@ -18,7 +18,7 @@ import {
   type StateMachineRuntimeState,
   type StateMachineStepEvent,
 } from '../../engines/animation';
-import type { DocumentRigsEvaluationResult } from '../../engines/rig';
+import type { DocumentRigsEvaluationResult, RigSecondaryMotionState } from '../../engines/rig';
 import type { WorkspaceCommandClient } from '../mainCanvasCommandClient';
 import { createBrowserCharacterInputAdapter } from './characterInputAdapter';
 import {
@@ -114,6 +114,7 @@ export function useStateMachinePlayback({
   const pendingParamUpdatesRef = useRef<Record<string, boolean | number>>({});
   const pendingTriggersRef = useRef<string[]>([]);
   const characterRuntimeRef = useRef<CharacterRuntimePlaybackState | null>(null);
+  const secondaryMotionStateRef = useRef<RigSecondaryMotionState | null>(null);
   const latestNoticeRef = useRef(onNotice);
   latestNoticeRef.current = onNotice;
 
@@ -141,6 +142,7 @@ export function useStateMachinePlayback({
       pendingParamUpdatesRef.current = {};
       pendingTriggersRef.current = [];
       characterRuntimeRef.current = null;
+      secondaryMotionStateRef.current = null;
     }
   }, [scopeKey, disposeClock]);
 
@@ -152,6 +154,7 @@ export function useStateMachinePlayback({
       setEvaluatedDocument(null);
       setEvaluatedRigs(null);
       characterRuntimeRef.current = null;
+      secondaryMotionStateRef.current = null;
     }
   }, [surfaceActive, disposeClock]);
 
@@ -172,6 +175,7 @@ export function useStateMachinePlayback({
       const fresh = createStateMachineRuntimeState(activeMachine);
       runtimeStateRef.current = fresh;
       characterRuntimeRef.current = null;
+      secondaryMotionStateRef.current = null;
       setRuntimeState(fresh);
       setRecentEvents([]);
       setRecoveryWarnings(fresh.recoveryWarnings);
@@ -191,6 +195,7 @@ export function useStateMachinePlayback({
         : createStateMachineRuntimeState(activeMachine);
     runtimeStateRef.current = baseState;
     characterRuntimeRef.current = null;
+    secondaryMotionStateRef.current = null;
 
     const needsDeviceInput =
       activeMachine.input?.enabled === true ||
@@ -213,8 +218,12 @@ export function useStateMachinePlayback({
       baseState,
       0,
       undefined,
-      { interactiveRigPoses: latestRigPosesRef.current },
+      {
+        interactiveRigPoses: latestRigPosesRef.current,
+        ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
+      },
     );
+    secondaryMotionStateRef.current = initialEval.secondaryMotionState ?? null;
     runtimeStateRef.current = initialEval.nextState;
     setRuntimeState(initialEval.nextState);
     setEvaluatedDocument(initialEval.document);
@@ -258,9 +267,11 @@ export function useStateMachinePlayback({
             ...(characterStep.consumedRootMotionRigId
               ? { consumedRootMotionRigId: characterStep.consumedRootMotionRigId }
               : {}),
+            ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
           },
         );
 
+        secondaryMotionStateRef.current = evaluated.secondaryMotionState ?? null;
         runtimeStateRef.current = evaluated.nextState;
         setRuntimeState(evaluated.nextState);
         setEvaluatedDocument(evaluated.document);
@@ -281,6 +292,7 @@ export function useStateMachinePlayback({
       clock.dispose();
       inputAdapter?.dispose();
       characterRuntimeRef.current = null;
+      secondaryMotionStateRef.current = null;
       if (clockRef.current === clock) {
         clockRef.current = null;
       }
@@ -305,6 +317,8 @@ export function useStateMachinePlayback({
       if (target) {
         const fresh = createStateMachineRuntimeState(target);
         runtimeStateRef.current = fresh;
+        characterRuntimeRef.current = null;
+        secondaryMotionStateRef.current = null;
         setRuntimeState(fresh);
         setRecentEvents([]);
         setRecoveryWarnings(fresh.recoveryWarnings);
@@ -327,6 +341,8 @@ export function useStateMachinePlayback({
     setActiveMachineId(created.id);
     const fresh = createStateMachineRuntimeState(created);
     runtimeStateRef.current = fresh;
+    characterRuntimeRef.current = null;
+    secondaryMotionStateRef.current = null;
     setRuntimeState(fresh);
     setRecentEvents([]);
     setRecoveryWarnings([]);
@@ -392,6 +408,7 @@ export function useStateMachinePlayback({
     pendingParamUpdatesRef.current = {};
     pendingTriggersRef.current = [];
     characterRuntimeRef.current = null;
+    secondaryMotionStateRef.current = null;
     const fresh = resetStateMachineRuntime(activeMachine);
     runtimeStateRef.current = fresh;
     setRuntimeState(fresh);
@@ -405,8 +422,12 @@ export function useStateMachinePlayback({
         fresh,
         0,
         undefined,
-        { interactiveRigPoses: latestRigPosesRef.current },
+        {
+        interactiveRigPoses: latestRigPosesRef.current,
+        ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
+      },
       );
+      secondaryMotionStateRef.current = evalReset.secondaryMotionState ?? null;
       runtimeStateRef.current = evalReset.nextState;
       setRuntimeState(evalReset.nextState);
       setEvaluatedDocument(evalReset.document);
@@ -449,8 +470,12 @@ export function useStateMachinePlayback({
           triggered,
           16,
           undefined,
-          { interactiveRigPoses: latestRigPosesRef.current },
+          {
+        interactiveRigPoses: latestRigPosesRef.current,
+        ...(secondaryMotionStateRef.current ? { secondaryMotionState: secondaryMotionStateRef.current } : {}),
+      },
         );
+        secondaryMotionStateRef.current = evaluated.secondaryMotionState ?? null;
         runtimeStateRef.current = evaluated.nextState;
         setRuntimeState(evaluated.nextState);
         setEvaluatedDocument(evaluated.document);
