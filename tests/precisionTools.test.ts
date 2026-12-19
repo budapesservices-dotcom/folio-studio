@@ -28,7 +28,7 @@ import {
   snapPointToTargets,
 } from '../src/engines/canvas/geometry';
 import { canvasToolRegistry } from '../src/engines/canvas/tools/registry';
-import { getStudioTool, studioToolRegistry } from '../src/engines/canvas/tools/studioRegistry';
+import { getStudioTool, studioToolRegistry } from './support/studioToolRegistry';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
   type CanvasToolContext,

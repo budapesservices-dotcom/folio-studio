@@ -68,10 +68,10 @@ import {
 import {
   ANIMATION_TOOL_GROUPS,
   findStudioToolByShortcut,
-  getStudioTool,
   getStudioToolGroupsForWorkspace,
   isToolAvailableInWorkspace,
 } from '../src/engines/canvas/tools/studioRegistry';
+import { getStudioTool } from './support/studioToolRegistry';
 import {
   addBoneToHierarchy,
   addBoneToRigFromDrag,

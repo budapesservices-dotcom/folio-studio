@@ -29,7 +29,7 @@ import {
 import { applyAnimatedPosesToDocument } from '../src/engines/animation/evaluator';
 import { evaluateToolOperation } from '../src/engines/canvas/geometryEngine';
 import { getBounds } from '../src/engines/canvas/geometry';
-import { getStudioTool } from '../src/engines/canvas/tools/studioRegistry';
+import { getStudioTool } from './support/studioToolRegistry';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';
 import { buildLivePreviewHtml, compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 

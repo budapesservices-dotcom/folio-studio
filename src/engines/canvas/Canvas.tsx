@@ -22,12 +22,13 @@ import {
   evaluateToolOperationBatch,
   type ValidatedToolOperation,
 } from './geometryEngine';
-import { getStudioTool } from './tools/studioRegistry';
+import { getLoadedStudioTool, loadStudioTool } from './tools/studioRegistry';
 import { preloadVectorDrawingEngine } from './tools/vectorDrawingLoader';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
   isAnimationCanvasToolId,
   type CanvasToolContext,
+  type CanvasToolId,
   type CanvasToolPointerInput,
   type CanvasToolSession,
   type CanvasToolTransition,
@@ -111,6 +112,37 @@ export function Canvas({
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; hasObjectContext: boolean } | null>(null);
   const toolSessionRef = useRef<CanvasToolSession | null>(null);
   const [toolSession, setToolSession] = useState<CanvasToolSession | null>(null);
+  const [resolvedToolId, setResolvedToolId] = useState<CanvasToolId | null>(() =>
+    getLoadedStudioTool(toolId) ? toolId : null,
+  );
+  const [toolLoadFailed, setToolLoadFailed] = useState(false);
+  const onToolNoticeRef = useRef(onToolNotice);
+  onToolNoticeRef.current = onToolNotice;
+
+  useEffect(() => {
+    if (getLoadedStudioTool(toolId)) {
+      setResolvedToolId(toolId);
+      setToolLoadFailed(false);
+      return;
+    }
+
+    let cancelled = false;
+    setResolvedToolId(null);
+    setToolLoadFailed(false);
+    void loadStudioTool(toolId)
+      .then(() => {
+        if (!cancelled) setResolvedToolId(toolId);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setToolLoadFailed(true);
+        onToolNoticeRef.current?.(
+          'Could not load the ' + toolId + ' tool. Switch tools and try again.',
+        );
+      });
+
+    return () => { cancelled = true; };
+  }, [toolId]);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [altHeld, setAltHeld] = useState(false);
   const [shiftHeld, setShiftHeld] = useState(false);
@@ -451,7 +483,11 @@ export function Canvas({
   }, [needsHoverTracking]);
 
   const canResize = selectedNodes.length > 0;
-  const activeTool = getStudioTool(toolId);
+  const toolReady =
+    resolvedToolId === toolId && getLoadedStudioTool(toolId) !== null && !toolLoadFailed;
+  const activeTool = toolReady
+    ? getLoadedStudioTool(toolId)!
+    : getLoadedStudioTool('select')!;
 
   const createToolContext = (): CanvasToolContext => ({
     document,
@@ -770,6 +806,7 @@ export function Canvas({
     if (handleMotionPathPointerDown(event)) return;
     if (handleRigPointerDown(event, resolveShapeAwareHitNodeId)) return;
 
+    if (!toolReady) return;
     const input = createPointerInput(event);
     if (needsHoverTracking) {
       setHoverPoint(input.point);
@@ -786,6 +823,7 @@ export function Canvas({
     svg: SVGSVGElement,
     pointerId: number,
   ) => {
+    if (!toolReady) return;
     lastPointerRef.current = { point: input.point, nodeId: input.targetNodeId };
     if (toolSessionRef.current) {
       lastActivePointerInputRef.current = input;
@@ -886,6 +924,10 @@ export function Canvas({
   const finishPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (handleRigPointerUp(event)) return;
     if (handleMotionPathPointerEnd()) return;
+    if (!toolReady) {
+      releaseCapturedPointer();
+      return;
+    }
     flushPendingPointerMove();
     const input = createPointerInput(event);
     const transition = activeTool.onPointerUp(input, createToolContext());
@@ -899,6 +941,11 @@ export function Canvas({
   const cancelPointer = (event: JSX.TargetedPointerEvent<SVGSVGElement>) => {
     if (handleRigPointerCancel(event)) return;
     if (handleMotionPathPointerEnd()) return;
+    if (!toolReady) {
+      cancelPendingPointerFrames();
+      releaseCapturedPointer();
+      return;
+    }
     cancelPendingPointerFrames();
     const input = createPointerInput(event);
     const transition = activeTool.onPointerCancel(input, createToolContext());
@@ -909,7 +956,7 @@ export function Canvas({
 
   syncActiveSessionModifiersRef.current = (event: KeyboardEvent) => {
     const lastInput = lastActivePointerInputRef.current;
-    if (!toolSessionRef.current || !lastInput) return;
+    if (!toolReady || !toolSessionRef.current || !lastInput) return;
     const syntheticInput: CanvasToolPointerInput = {
       ...lastInput,
       shiftKey: event.shiftKey,
@@ -918,7 +965,7 @@ export function Canvas({
       metaKey: event.metaKey,
     };
     lastActivePointerInputRef.current = syntheticInput;
-    const transition = getStudioTool(toolId).onPointerMove(syntheticInput, createToolContext());
+    const transition = activeTool.onPointerMove(syntheticInput, createToolContext());
     applyToolTransition(transition);
   };
 
@@ -954,6 +1001,10 @@ export function Canvas({
     }
 
     if (handleMotionPathKeyDown(event)) return;
+    if (!toolReady) {
+      if (event.key === 'Escape' && revertPanOnEscape()) event.preventDefault();
+      return;
+    }
 
     if (event.key === 'Escape') {
       if (revertPanOnEscape()) {
@@ -961,7 +1012,7 @@ export function Canvas({
         return;
       }
       if (toolSessionRef.current) {
-        const transition = getStudioTool(toolId).onKeyDown({
+        const transition = activeTool.onKeyDown({
           key: event.key,
           code: event.code,
           shiftKey: event.shiftKey,
@@ -990,7 +1041,7 @@ export function Canvas({
     ) {
       return;
     }
-    const transition = getStudioTool(toolId).onKeyDown({
+    const transition = activeTool.onKeyDown({
       key: event.key,
       code: event.code,
       shiftKey: event.shiftKey,
@@ -1010,8 +1061,8 @@ export function Canvas({
   }, []);
 
   const renderToolContext = createToolContext();
-  const toolCursor = activeTool.cursorStyle(renderToolContext);
-  const rawToolOverlay = activeTool.renderOverlay(renderToolContext);
+  const toolCursor = toolReady ? activeTool.cursorStyle(renderToolContext) : 'wait';
+  const rawToolOverlay = toolReady ? activeTool.renderOverlay(renderToolContext) : null;
 
   const {
     effectiveCursor,
@@ -1080,7 +1131,8 @@ export function Canvas({
         (workspace === 'component' ? ' is-component-studio' : '') +
         (spaceHeld ? ' canvas-pan-ready' : '') +
         (isPanning ? ' canvas-panning' : '') +
-        (isImageFileDragOver ? ' is-file-drop-active' : '')
+        (isImageFileDragOver ? ' is-file-drop-active' : '') +
+        (!toolReady ? ' canvas-tool-loading' : '')
       }
       onWheel={handleWheel}
       onDragOver={handleLayerDragOver}
@@ -1143,6 +1195,8 @@ export function Canvas({
             ref={svgRef}
             class={`artboard${gpuHybridActive ? ' is-gpu-hybrid' : ''}`}
             data-tool={toolId}
+            data-tool-ready={toolReady ? 'true' : 'false'}
+            data-tool-load-error={toolLoadFailed ? 'true' : 'false'}
             data-workspace={workspace}
             data-breakpoint={activeBreakpoint}
             data-renderer={gpuHybridActive ? 'gpu-hybrid' : 'svg-dom'}
@@ -1163,6 +1217,7 @@ export function Canvas({
             }}
             viewBox={'0 0 ' + effectiveDocWidth + ' ' + effectiveDocHeight}
             role="application"
+            aria-busy={!toolReady}
             aria-label="Folio design artboard. Use the active Tool Rack tool to select, draw, edit vector paths, navigate, or inspect artwork."
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}

@@ -16,7 +16,7 @@ import {
   resizeNodes,
   snapResizeBounds,
 } from '../src/engines/canvas/geometry';
-import { getStudioTool } from '../src/engines/canvas/tools/studioRegistry';
+import { getStudioTool } from './support/studioToolRegistry';
 import { getCanvasUnitsPerPixel } from '../src/engines/canvas/tools/geometry';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,

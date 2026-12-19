@@ -38,10 +38,9 @@ import {
   COMPONENT_CANVAS_TOOL_GROUPS,
   MAIN_CANVAS_TOOL_GROUPS,
   findStudioToolByShortcut,
-  getStudioTool,
   isToolAvailableInWorkspace,
-  studioToolRegistry,
 } from '../src/engines/canvas/tools/studioRegistry';
+import { getStudioTool, studioToolRegistry } from './support/studioToolRegistry';
 import { extractSampledColor } from '../src/engines/canvas/tools/utility-tools';
 import { preloadVectorDrawingEngine } from '../src/engines/canvas/tools/vectorDrawingLoader';
 import type { CanvasToolContext, CanvasToolPointerInput } from '../src/engines/canvas/tools/types';

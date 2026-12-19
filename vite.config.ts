@@ -214,7 +214,8 @@ export default defineConfig(({ command, mode }) => {
             return 'gpu-engine';
           }
           if (id.includes('/src/engines/canvas/tools/')) {
-            return 'canvas-tools';
+            // Let Rollup preserve dynamic tool-module boundaries instead of forcing eager chunking.
+            return undefined;
           }
           if (id.includes('/src/engines/canvas/')) {
             return 'canvas-engine';

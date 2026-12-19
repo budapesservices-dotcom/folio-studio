@@ -1,33 +1,7 @@
 import { directSelectionTool, scaleTool, selectTool } from './select';
-import { lassoSelectionTool } from './lasso-selection';
-import { magicWandTool } from './magic-wand';
 import { handTool } from './hand';
 import { scrubbyZoomTool } from './scrubby-zoom';
-import {
-  drawArrowTool,
-  drawEllipseTool,
-  drawLineTool,
-  drawPolygonTool,
-  drawRectTool,
-  drawStarTool,
-  drawTextTool,
-  drawTriangleTool,
-  frameTool,
-  sectionTool,
-} from './draw-tools';
-import {
-  anchorPointTool,
-  curvatureTool,
-  pencilTool,
-  penTool,
-  scissorsTool,
-  smoothTool,
-} from './vector-tools';
-import { shapeBuilderTool } from './shape-builder';
-import { paintBucketTool, vectorBrushTool, vectorEraserTool } from './drawing-tools';
-import { eyedropperTool, measureTool, rotateTool } from './utility-tools';
 import { ALL_ANIMATION_TOOLS } from './animation-tools';
-import { ToolRegistry } from './registry';
 import type {
   CanvasToolGroupId,
   CanvasToolHandler,
@@ -45,54 +19,155 @@ export interface StudioToolGroup {
   workspaces: readonly ToolWorkspaceScope[];
 }
 
-const ALL_STUDIO_TOOLS: CanvasToolHandler[] = [
-  // Selection & Transform
+const loadedStudioTools = new Map<CanvasToolId, CanvasToolHandler>();
+
+function registerStudioTools(tools: readonly CanvasToolHandler[]): void {
+  for (const tool of tools) {
+    const existing = loadedStudioTools.get(tool.id);
+    if (existing && existing !== tool) {
+      throw new Error('Duplicate Canvas tool registration: ' + tool.id);
+    }
+    loadedStudioTools.set(tool.id, tool);
+  }
+}
+
+registerStudioTools([
   selectTool,
   directSelectionTool,
   scaleTool,
-  lassoSelectionTool,
-  magicWandTool,
-  // Frame & Layout (Figma)
-  frameTool,
-  sectionTool,
-  // Shapes (Figma + Illustrator)
-  drawRectTool,
-  drawEllipseTool,
-  drawTriangleTool,
-  drawLineTool,
-  drawArrowTool,
-  drawPolygonTool,
-  drawStarTool,
-  // Vector Craft & Vector-Native Drawing Suite
-  penTool,
-  curvatureTool,
-  anchorPointTool,
-  pencilTool,
-  vectorBrushTool,
-  vectorEraserTool,
-  paintBucketTool,
-  smoothTool,
-  scissorsTool,
-  shapeBuilderTool,
-  // Typography
-  drawTextTool,
-  // Illustrator Transform
-  rotateTool,
-  // Inspect & Sample
-  eyedropperTool,
-  measureTool,
-  // Viewport Navigation (shared across Design & Animation modes)
   handTool,
   scrubbyZoomTool,
-  // Animation & Rig Mode Tools
   ...ALL_ANIMATION_TOOLS,
+]);
+
+interface StudioToolModuleDefinition {
+  key: string;
+  toolIds: readonly CanvasToolId[];
+  load: () => Promise<readonly CanvasToolHandler[]>;
+}
+
+const TOOL_MODULES: readonly StudioToolModuleDefinition[] = [
+  {
+    key: 'lasso-selection',
+    toolIds: ['lasso-selection'],
+    load: async () => {
+      const module = await import('./lasso-selection');
+      return [module.lassoSelectionTool];
+    },
+  },
+  {
+    key: 'magic-wand',
+    toolIds: ['magic-wand'],
+    load: async () => {
+      const module = await import('./magic-wand');
+      return [module.magicWandTool];
+    },
+  },
+  {
+    key: 'draw-tools',
+    toolIds: [
+      'frame', 'section', 'draw-rect', 'draw-ellipse', 'draw-triangle',
+      'draw-line', 'draw-arrow', 'draw-polygon', 'draw-star', 'draw-text',
+    ],
+    load: async () => {
+      const module = await import('./draw-tools');
+      return [
+        module.frameTool, module.sectionTool, module.drawRectTool,
+        module.drawEllipseTool, module.drawTriangleTool, module.drawLineTool,
+        module.drawArrowTool, module.drawPolygonTool, module.drawStarTool,
+        module.drawTextTool,
+      ];
+    },
+  },
+  {
+    key: 'vector-tools',
+    toolIds: ['anchor-point', 'curvature', 'pencil', 'pen', 'scissors', 'smooth'],
+    load: async () => {
+      const module = await import('./vector-tools');
+      return [
+        module.anchorPointTool, module.curvatureTool, module.pencilTool,
+        module.penTool, module.scissorsTool, module.smoothTool,
+      ];
+    },
+  },
+  {
+    key: 'shape-builder',
+    toolIds: ['shape-builder'],
+    load: async () => {
+      const module = await import('./shape-builder');
+      return [module.shapeBuilderTool];
+    },
+  },
+  {
+    key: 'drawing-tools',
+    toolIds: ['brush', 'eraser', 'paint-bucket'],
+    load: async () => {
+      const module = await import('./drawing-tools');
+      return [module.vectorBrushTool, module.vectorEraserTool, module.paintBucketTool];
+    },
+  },
+  {
+    key: 'utility-tools',
+    toolIds: ['eyedropper', 'measure', 'rotate'],
+    load: async () => {
+      const module = await import('./utility-tools');
+      return [module.eyedropperTool, module.measureTool, module.rotateTool];
+    },
+  },
 ];
 
-export const studioToolRegistry = new ToolRegistry(ALL_STUDIO_TOOLS);
+const moduleByToolId = new Map<CanvasToolId, StudioToolModuleDefinition>();
+for (const definition of TOOL_MODULES) {
+  for (const toolId of definition.toolIds) moduleByToolId.set(toolId, definition);
+}
+
+const pendingModuleLoads = new Map<string, Promise<void>>();
+
+export function getLoadedStudioTool(id: CanvasToolId): CanvasToolHandler | null {
+  return loadedStudioTools.get(id) ?? null;
+}
+
+export function isStudioToolLoaded(id: CanvasToolId): boolean {
+  return loadedStudioTools.has(id);
+}
 
 export function getStudioTool(id: CanvasToolId): CanvasToolHandler {
-  return studioToolRegistry.get(id);
+  const tool = getLoadedStudioTool(id);
+  if (!tool) {
+    throw new Error('Canvas tool is not loaded: ' + id + '. Call loadStudioTool() before using it.');
+  }
+  return tool;
 }
+
+export async function loadStudioTool(id: CanvasToolId): Promise<CanvasToolHandler> {
+  const alreadyLoaded = getLoadedStudioTool(id);
+  if (alreadyLoaded) return alreadyLoaded;
+
+  const definition = moduleByToolId.get(id);
+  if (!definition) throw new Error('Canvas tool has no registered lazy module: ' + id);
+
+  let pending = pendingModuleLoads.get(definition.key);
+  if (!pending) {
+    let tracked: Promise<void>;
+    tracked = definition.load()
+      .then(registerStudioTools)
+      .finally(() => {
+        if (pendingModuleLoads.get(definition.key) === tracked) {
+          pendingModuleLoads.delete(definition.key);
+        }
+      });
+    pendingModuleLoads.set(definition.key, tracked);
+    pending = tracked;
+  }
+
+  await pending;
+  return getStudioTool(id);
+}
+
+export const studioToolRegistry = {
+  get: getStudioTool,
+  list: (): CanvasToolHandler[] => [...loadedStudioTools.values()],
+};
 
 /**
  * Main Canvas — Complete Figma Layout & Design Studio toolset + Folio Vector Drawing & Shape Builder.

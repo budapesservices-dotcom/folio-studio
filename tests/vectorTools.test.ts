@@ -34,10 +34,9 @@ import {
   COMPONENT_CANVAS_TOOL_GROUPS,
   MAIN_CANVAS_TOOL_GROUPS,
   findStudioToolByShortcut,
-  getStudioTool,
   isToolAvailableInWorkspace,
-  studioToolRegistry,
 } from '../src/engines/canvas/tools/studioRegistry';
+import { getStudioTool, studioToolRegistry } from './support/studioToolRegistry';
 import {
   DEFAULT_CANVAS_TOOL_OPTIONS,
   type CanvasToolContext,

@@ -65,10 +65,10 @@ import type { CanvasToolId } from '../src/core/tools/operationContract';
 import {
   ANIMATION_TOOL_GROUPS,
   findStudioToolByShortcut,
-  getStudioTool,
   getStudioToolGroupsForWorkspace,
   isToolAvailableInWorkspace,
 } from '../src/engines/canvas/tools/studioRegistry';
+import { getStudioTool } from './support/studioToolRegistry';
 import { getAnimationToolDispatchSpec } from '../src/engines/canvas/tools/animation-tools';
 import { buildLivePreviewHtml, compilePageHtmlCss } from '../src/engines/codegen/htmlCssCompiler';
 import { compileReactProjectFiles } from '../src/engines/codegen/reactCompiler';
