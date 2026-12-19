@@ -770,6 +770,10 @@ export function createCharacterPhysicsKernel() {
       isCrouching: crouching,
       isDashing,
       isWallSliding: wallSliding,
+      velocityX: velocity.x,
+      velocityY: velocity.y,
+      isJumping: !grounded && velocity.y < -EPSILON,
+      isFalling: !grounded && velocity.y > EPSILON,
     };
     return {
       state,
