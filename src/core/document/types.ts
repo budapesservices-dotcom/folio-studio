@@ -16,5 +16,6 @@ export * from './types/logic';
 export * from './types/nodes';
 export * from './types/animation';
 export * from './types/stateMachine';
+export * from './types/stateMachineInput';
 export * from './types/componentsAndTokens';
 export * from './types/project';
