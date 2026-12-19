@@ -1166,9 +1166,16 @@ describe('Character Physics runtime — browser integration', () => {
       })()`);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "c", bubbles: true }));');
+      const releasedDropInputs = await browser.evaluate(`(() => {
+        var physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots()[0];
+        return { jump: Boolean(physics.input.held.jump), crouch: Boolean(physics.input.held.crouch) };
+      })()`);
 
+      expect(releasedDropInputs).toEqual({ jump: false, crouch: false });
       expect(dropped.physics.state.dropThroughRemainingMs, JSON.stringify(dropped.physics)).toBeGreaterThan(0);
       expect(dropped.physics.state.dropThroughColliderId).toBe('node:drop-through-platform');
+      expect(dropped.physics.input.held.crouch).toBe(true);
+      expect(dropped.physics.input.held.jump).toBe(true);
       expect(dropped.dropStarted).toBe(true);
       expect(dropped.dropStartedTop).toBeGreaterThan(landed.top);
       expect(dropped.grounded).toBe(true);
@@ -1236,12 +1243,22 @@ describe('Character Physics runtime — browser integration', () => {
         var b = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
         var firstRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
         var secondRect = document.querySelector('[data-folio-id="component-player-two__component-physics-hero"]').getBoundingClientRect();
-        return { firstSpeed: a.moveSpeed, secondSpeed: b.moveSpeed, firstLeft: firstRect.left, secondLeft: secondRect.left };
+        var physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();
+        return {
+          firstSpeed: a.moveSpeed,
+          secondSpeed: b.moveSpeed,
+          firstLeft: firstRect.left,
+          secondLeft: secondRect.left,
+          firstInput: physics[0] && physics[0].input,
+          secondInput: physics[1] && physics[1].input,
+        };
       })()`);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "d", bubbles: true }));');
 
       expect(firstWalking.firstSpeed).toBe(1);
       expect(firstWalking.secondSpeed).toBe(0);
+      expect(firstWalking.firstInput.held.right).toBe(true);
+      expect(firstWalking.secondInput.held.right).toBe(false);
       expect(firstWalking.firstLeft).toBeGreaterThan(landed.firstLeft);
       expect(firstWalking.secondLeft).toBeCloseTo(landed.secondLeft, 1);
 
@@ -1252,9 +1269,17 @@ describe('Character Physics runtime — browser integration', () => {
         var brakingRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
         for (var j = 0; j < 18; j++) window.__FOLIO_SM__.step(16);
         var stoppedRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
-        return { brakingLeft: brakingRect.left, stoppedLeft: stoppedRect.left };
+        var physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();
+        return {
+          brakingLeft: brakingRect.left,
+          stoppedLeft: stoppedRect.left,
+          firstHeldRight: Boolean(physics[0] && physics[0].input && physics[0].input.held.right),
+          secondHeldRight: Boolean(physics[1] && physics[1].input && physics[1].input.held.right),
+        };
       })()`);
       expect(firstStopped.stoppedLeft).toBeCloseTo(firstStopped.brakingLeft, 1);
+      expect(firstStopped.firstHeldRight).toBe(false);
+      expect(firstStopped.secondHeldRight).toBe(false);
 
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));');
       const secondWalking = await browser.evaluate(`(() => {
@@ -1264,12 +1289,27 @@ describe('Character Physics runtime — browser integration', () => {
         var b = Object.fromEntries(snapshots[1].parameters.map((parameter) => [parameter.name, parameter.value]));
         var firstRect = document.querySelector('[data-folio-id="component-player-one__component-physics-hero"]').getBoundingClientRect();
         var secondRect = document.querySelector('[data-folio-id="component-player-two__component-physics-hero"]').getBoundingClientRect();
-        return { firstSpeed: a.moveSpeed, secondSpeed: b.moveSpeed, firstLeft: firstRect.left, secondLeft: secondRect.left };
+        var physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();
+        return {
+          firstSpeed: a.moveSpeed,
+          secondSpeed: b.moveSpeed,
+          firstLeft: firstRect.left,
+          secondLeft: secondRect.left,
+          firstInput: physics[0] && physics[0].input,
+          secondInput: physics[1] && physics[1].input,
+        };
       })()`);
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "l", bubbles: true }));');
+      const secondReleasedInputs = await browser.evaluate(`(() => {
+        var physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots();
+        return physics.map(function (entry) { return Boolean(entry && entry.input && entry.input.held.right); });
+      })()`);
 
       expect(secondWalking.firstSpeed).toBe(0);
       expect(secondWalking.secondSpeed).toBe(1);
+      expect(secondWalking.firstInput.held.right).toBe(false);
+      expect(secondWalking.secondInput.held.right).toBe(true);
+      expect(secondReleasedInputs).toEqual([false, false]);
       expect(secondWalking.firstLeft).toBeCloseTo(firstStopped.stoppedLeft, 1);
       expect(secondWalking.secondLeft).toBeGreaterThan(firstWalking.secondLeft);
       expect(browser.consoleErrors ?? []).toEqual([]);

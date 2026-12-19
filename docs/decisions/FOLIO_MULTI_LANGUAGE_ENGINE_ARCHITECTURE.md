@@ -399,6 +399,16 @@ For an initial performance pilot, use a predeclared target improvement (for exam
 
 **Exit gate:** the existing product and TypeScript engines are stable across the supported workflows, their known limitations are documented, full CI/deployment is green, and low-spec acceptance evidence exists. Feature maturity means dependable behavior and compatibility, not an arbitrary 100% feature checklist.
 
+#### Verified CI checkpoint — 2026-12-19
+
+At main commit [`ee9b545`](https://github.com/budapesservices-dotcom/folio-studio/commit/ee9b545508d1f8d48a7a0b68ecb58f940a1fea7d), both required GitHub Actions workflows completed successfully:
+
+- [Verification run 50462701776](https://github.com/budapesservices-dotcom/folio-studio/actions/runs/50462701776): type-check, lint, 215 unit-test files, 26 Chromium browser-test files, both benchmark jobs, and production build passed.
+- [Build/deploy run 50462701866](https://github.com/budapesservices-dotcom/folio-studio/actions/runs/50462701866): type-check, the full test suite, both benchmark jobs, production bundle, artifact upload, and GitHub Pages deployment passed.
+- Character Physics browser regressions verified the sampled one-way collider and actual grounded support identity, the drop-through timer/collider, and two scaled Component Instances independently grounding on their expected collider.
+
+This checkpoint proves that the checked-in regression suite and deployment path are green; it does **not** close the Phase 2 maturity gate. It is not evidence of low-spec Celeron acceptance, full subsystem completeness, or zero remaining physics edge cases. Keep expanding deterministic lifecycle, compatibility, and cross-runtime coverage, and record target-device measurements separately.
+
 ### Phase 3 — One measured Rust pilot
 
 - Select one proven hot kernel; path skinning is a candidate, not a predetermined winner.
