@@ -92,6 +92,17 @@ export interface RigRootAnchorConfig {
   pinned?: boolean;
 }
 
+export interface BoneSecondaryMotionConfig {
+  /** Angular spring stiffness in the damped oscillator (0.1..500). */
+  readonly stiffness?: number;
+  /** Angular damping coefficient (0..100). */
+  readonly damping?: number;
+  /** Parent angular velocity look-ahead in seconds (0..1). */
+  readonly inertiaSeconds?: number;
+  /** Maximum absolute spring rotation offset in degrees (0..90). */
+  readonly maxAngleDeg?: number;
+}
+
 export interface RigBone {
   /** Permanent stable bone ID independent of display name or array position. */
   id: string;
@@ -102,6 +113,8 @@ export interface RigBone {
   restPose: BoneRestPose;
   joint: BoneJointConfig;
   capabilities: BoneBehaviorCapabilities;
+  /** Per-bone tuning for the optional elasticSpring capability. */
+  secondaryMotion?: BoneSecondaryMotionConfig;
 }
 
 /** Extensible binding kind: Phase 2A implements `'rigid'`; future phases may add `'skinned-mesh'`. */
