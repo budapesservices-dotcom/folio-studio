@@ -3526,7 +3526,7 @@ export function buildReactStateMachineHookSource(): string {
     '      step: (dtMs: number) => boolean;',
     '      getSnapshots: () => readonly Record<string, unknown>[];',
     '      getCharacterPhysicsSnapshots: () => readonly Record<string, unknown>[];',
-    '      getTrackDiagnostics: () => readonly (FolioStateMachineTrackDiagnostic & { readonly scopeKey: string; readonly machineId: string })[];
+    '      getTrackDiagnostics: () => readonly (FolioStateMachineTrackDiagnostic & { readonly scopeKey: string; readonly machineId: string })[];',
     '    };',
     '  }',
     '}',
