@@ -1128,13 +1128,20 @@ describe('Character Physics runtime — browser integration', () => {
       const landed = await browser.evaluate(`(() => {
         for (var i = 0; i < 90; i++) window.__FOLIO_SM__.step(16);
         var snapshot = window.__FOLIO_SM__.getSnapshots()[0];
+        var physics = window.__FOLIO_SM__.getCharacterPhysicsSnapshots()[0];
         var params = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));
         return {
           grounded: params.grounded,
+          physics,
           top: document.querySelector('[data-folio-id="drop-through-hero"]').getBoundingClientRect().top,
         };
       })()`);
       expect(landed.grounded).toBe(true);
+      expect(
+        landed.physics.sampling.colliders,
+        JSON.stringify({ physics: landed.physics, top: landed.top }),
+      ).toContainEqual(expect.objectContaining({ id: 'node:drop-through-platform', oneWay: true }));
+      expect(landed.physics.state.groundedColliderId).toBe('node:drop-through-platform');
 
       const dropped = await browser.evaluate(`(() => {
         const runtime = window.__FOLIO_SM__;
@@ -1151,6 +1158,7 @@ describe('Character Physics runtime — browser integration', () => {
         var params = Object.fromEntries(snapshot.parameters.map((parameter) => [parameter.name, parameter.value]));
         return {
           grounded: params.grounded,
+          physics: earlyPhysics,
           top: document.querySelector('[data-folio-id="drop-through-hero"]').getBoundingClientRect().top,
           dropStarted: earlyPhysics.state.grounded === false,
           dropStartedTop: earlyTop,
@@ -1159,6 +1167,8 @@ describe('Character Physics runtime — browser integration', () => {
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));');
       await browser.evaluate('document.dispatchEvent(new KeyboardEvent("keyup", { key: "c", bubbles: true }));');
 
+      expect(dropped.physics.state.dropThroughRemainingMs, JSON.stringify(dropped.physics)).toBeGreaterThan(0);
+      expect(dropped.physics.state.dropThroughColliderId).toBe('node:drop-through-platform');
       expect(dropped.dropStarted).toBe(true);
       expect(dropped.dropStartedTop).toBeGreaterThan(landed.top);
       expect(dropped.grounded).toBe(true);
@@ -1213,6 +1223,8 @@ describe('Character Physics runtime — browser integration', () => {
 
       expect(landed.first, JSON.stringify(landed.physics?.[0] ?? null)).toBe(true);
       expect(landed.second, JSON.stringify({ physics: landed.physics?.[1] ?? null, platform: landed.platform })).toBe(true);
+      expect(landed.physics?.[0]?.state.groundedColliderId, JSON.stringify(landed.physics?.[0] ?? null)).toBe('node:component-physics-platform');
+      expect(landed.physics?.[1]?.state.groundedColliderId, JSON.stringify(landed.physics?.[1] ?? null)).toBe('node:component-physics-platform');
       expect(landed.firstTop).toBeGreaterThan(100);
       expect(landed.secondTop).toBeGreaterThan(100);
 
