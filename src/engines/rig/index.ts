@@ -110,6 +110,15 @@ export {
 
 
 export {
+  createRigSecondaryMotionKernel,
+  type RigSecondaryMotionBone,
+  type RigSecondaryMotionRig,
+  type RigSecondaryMotionBoneState,
+  type RigSecondaryMotionState,
+  type RigSecondaryMotionStepResult,
+} from './secondaryMotionKernel';
+
+export {
   bindPathPointsToRig,
   normalizePathSkinInfluences,
   unbindPathFromRig,
