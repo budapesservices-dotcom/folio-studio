@@ -740,8 +740,9 @@ describe('Character Physics runtime — browser integration', () => {
       })()`);
       await browser.evaluate(`(() => {
         var platform = document.querySelector('[data-folio-id="physics-platform"]');
-        platform.style.transition = 'transform 900ms linear';
-        platform.style.transform = 'translateX(72px)';
+        // Keep FOLIO's base transform (x/y placement) intact while the collider moves.
+        platform.style.transition = 'translate 900ms linear';
+        platform.style.translate = '72px 0px';
       })()`);
       await browser.evaluate('new Promise((resolve) => setTimeout(resolve, 760))');
       const movingPlatformResult = await browser.evaluate(`(() => {
