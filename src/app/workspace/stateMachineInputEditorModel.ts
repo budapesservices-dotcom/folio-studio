@@ -8,22 +8,20 @@ export interface StateMachineInputActionDefinition {
   readonly id: StateMachineInputAction;
   readonly label: string;
   readonly isAxis: boolean;
-  readonly defaultKeys: readonly string[];
-  readonly defaultGamepadIndex: number;
 }
 
 /** Canonical starter bindings; users can edit or clear every action in the Inspector. */
 export const STATE_MACHINE_INPUT_ACTIONS: readonly StateMachineInputActionDefinition[] = [
-  { id: 'moveX', label: 'Move Horizontal', isAxis: true, defaultKeys: ['KeyA', 'KeyD'], defaultGamepadIndex: 0 },
-  { id: 'moveY', label: 'Move Vertical', isAxis: true, defaultKeys: ['KeyW', 'KeyS'], defaultGamepadIndex: 1 },
-  { id: 'lookX', label: 'Look Horizontal', isAxis: true, defaultKeys: [], defaultGamepadIndex: 2 },
-  { id: 'lookY', label: 'Look Vertical', isAxis: true, defaultKeys: [], defaultGamepadIndex: 3 },
-  { id: 'jump', label: 'Jump', isAxis: false, defaultKeys: ['Space'], defaultGamepadIndex: 0 },
-  { id: 'run', label: 'Run', isAxis: false, defaultKeys: ['ShiftLeft'], defaultGamepadIndex: 4 },
-  { id: 'crouch', label: 'Crouch', isAxis: false, defaultKeys: ['KeyC'], defaultGamepadIndex: 1 },
-  { id: 'dash', label: 'Dash', isAxis: false, defaultKeys: ['KeyE'], defaultGamepadIndex: 5 },
-  { id: 'attack', label: 'Attack', isAxis: false, defaultKeys: ['KeyF'], defaultGamepadIndex: 2 },
-  { id: 'interact', label: 'Interact', isAxis: false, defaultKeys: ['KeyG'], defaultGamepadIndex: 3 },
+  { id: 'moveX', label: 'Move Horizontal', isAxis: true },
+  { id: 'moveY', label: 'Move Vertical', isAxis: true },
+  { id: 'lookX', label: 'Look Horizontal', isAxis: true },
+  { id: 'lookY', label: 'Look Vertical', isAxis: true },
+  { id: 'jump', label: 'Jump', isAxis: false },
+  { id: 'run', label: 'Run', isAxis: false },
+  { id: 'crouch', label: 'Crouch', isAxis: false },
+  { id: 'dash', label: 'Dash', isAxis: false },
+  { id: 'attack', label: 'Attack', isAxis: false },
+  { id: 'interact', label: 'Interact', isAxis: false },
 ];
 
 export const DEFAULT_STATE_MACHINE_GAMEPAD_DEADZONE = 0.16;
@@ -171,13 +169,21 @@ export function updateStateMachineGamepadIndex(
   gamepadIndex: number | null,
 ): StateMachineInputConfig {
   const definition = STATE_MACHINE_INPUT_ACTIONS.find((entry) => entry.id === action);
+  if (!definition) return config;
   const current = config.bindings[action] ?? [];
-  const targetDevice = definition?.isAxis ? 'gamepad-axis' : 'gamepad-button';
   const next = current.map((binding): StateMachineInputBinding => {
-    if (binding.device !== targetDevice) return binding;
+    if (definition.isAxis) {
+      if (binding.device !== 'gamepad-axis') return binding;
+      if (gamepadIndex === null) {
+        const { gamepadIndex: _removed, ...rest } = binding;
+        return rest;
+      }
+      return { ...binding, gamepadIndex: Math.max(0, Math.min(15, Math.round(gamepadIndex))) };
+    }
+    if (binding.device !== 'gamepad-button') return binding;
     if (gamepadIndex === null) {
       const { gamepadIndex: _removed, ...rest } = binding;
-      return rest as StateMachineInputBinding;
+      return rest;
     }
     return { ...binding, gamepadIndex: Math.max(0, Math.min(15, Math.round(gamepadIndex))) };
   });
