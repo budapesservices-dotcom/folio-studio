@@ -111,9 +111,8 @@ export function buildDefaultJointConfig(type: BoneJointType, previous?: BoneJoin
 }
 
 /**
- * Sanitizes capabilities so only Phase 2A/2B active capabilities (`anchor`,
- * `rigid`, `stretch`, `squashStretch`) can be mutated by authoring UI, while
- * never silently activating roadmap flags (`elasticSpring`, `segmentedChain`).
+ * Sanitizes native capabilities that are active in authoring. `elasticSpring`
+ * is preserved as a temporal runtime capability; `segmentedChain` remains roadmap-only.
  */
 export function sanitizeActiveBoneCapabilities(
   input: Partial<BoneBehaviorCapabilities>,
@@ -124,12 +123,14 @@ export function sanitizeActiveBoneCapabilities(
     rigid?: boolean;
     stretch?: boolean;
     squashStretch?: boolean;
+    elasticSpring?: boolean;
   } = {};
 
   const anchor = input.anchor !== undefined ? Boolean(input.anchor) : Boolean(previous?.anchor);
   let rigid = input.rigid !== undefined ? Boolean(input.rigid) : Boolean(previous?.rigid);
   let stretch = input.stretch !== undefined ? Boolean(input.stretch) : Boolean(previous?.stretch);
   let squashStretch = input.squashStretch !== undefined ? Boolean(input.squashStretch) : Boolean(previous?.squashStretch);
+  const elasticSpring = input.elasticSpring !== undefined ? Boolean(input.elasticSpring) : Boolean(previous?.elasticSpring);
 
   // If user explicitly activates stretch or squashStretch, disable rigid lock so it takes effect immediately.
   if (input.squashStretch === true) {
@@ -149,6 +150,7 @@ export function sanitizeActiveBoneCapabilities(
   if (rigid) next.rigid = true;
   if (stretch) next.stretch = true;
   if (squashStretch) next.squashStretch = true;
+  if (elasticSpring) next.elasticSpring = true;
 
   return next;
 }
