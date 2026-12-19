@@ -166,7 +166,13 @@ describe('Character Physics runtime code generation', () => {
     };
     const springMachine = {
       ...machine,
-      characterPhysics: { ...machine.characterPhysics, enabled: true, rigId: springRig.id },
+      characterPhysics: {
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        ...(machine.characterPhysics ?? {}),
+        enabled: true,
+        rigId: springRig.id,
+        body: { ...DEFAULT_CHARACTER_PHYSICS_CONFIG.body },
+      },
     };
     const springProject = {
       ...project,
@@ -174,7 +180,9 @@ describe('Character Physics runtime code generation', () => {
       stateMachines: [springMachine],
     };
     const payload = compilePageStateMachinesPayload(springProject, springPage);
-    expect(payload[0].rigs?.[0].bones[1].capabilityFlags & (1 << 4)).toBe(1 << 4);
+    const compiledSpringRig = payload[0]?.rigs?.[0];
+    expect(compiledSpringRig).toBeDefined();
+    expect(compiledSpringRig?.bones[1].capabilityFlags & (1 << 4)).toBe(1 << 4);
     const script = buildLivePreviewStateMachineScript(springProject, springPage);
     expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs)');
     expect(script).toContain('inst.secondaryMotionState = rigSecondaryMotionKernel.createState()');
