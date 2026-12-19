@@ -584,6 +584,99 @@ describe('Character Physics runtime — browser integration', () => {
     }
   }, 30_000);
 
+  it('releases held controller keys when keyup lands in an editable target or the window loses focus', async () => {
+    let browser;
+    try {
+      browser = await launchChromiumSession(fixtureUrl, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-character-physics-input-release-',
+        matchUrlPrefix: fixtureUrl,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2',
+        'Character Controller runtimes mounted for input lifecycle verification',
+      );
+
+      const editableRelease = await browser.evaluate(`(() => {
+        const runtime = window.__FOLIO_SM__;
+        for (let frame = 0; frame < 90; frame += 1) runtime.step(16);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
+        for (let frame = 0; frame < 18; frame += 1) runtime.step(16);
+        const movingVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+
+        const input = document.createElement('input');
+        input.setAttribute('aria-label', 'Character Physics input release fixture');
+        document.body.appendChild(input);
+        input.focus();
+        const keyup = new KeyboardEvent('keyup', { key: 'd', bubbles: true, cancelable: true });
+        input.dispatchEvent(keyup);
+
+        for (let frame = 0; frame < 45; frame += 1) runtime.step(16);
+        const releasedVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+        const moveSpeed = runtime.getSnapshots()[0].parameters.find((parameter) => parameter.name === 'moveSpeed')?.value;
+
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
+        for (let frame = 0; frame < 45; frame += 1) runtime.step(16);
+        const typingVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+        return { movingVelocity, releasedVelocity, moveSpeed, typingVelocity, keyupDefaultPrevented: keyup.defaultPrevented };
+      })()`);
+
+      expect(editableRelease.movingVelocity).toBeGreaterThan(0);
+      expect(Math.abs(editableRelease.releasedVelocity)).toBeLessThan(0.01);
+      expect(editableRelease.moveSpeed).toBe(0);
+      expect(Math.abs(editableRelease.typingVelocity)).toBeLessThan(0.01);
+      expect(editableRelease.keyupDefaultPrevented).toBe(false);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+    }
+  }, 30_000);
+
+  it('clears held controller input when the browser window loses focus', async () => {
+    let browser;
+    try {
+      browser = await launchChromiumSession(fixtureUrl, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-character-physics-window-blur-',
+        matchUrlPrefix: fixtureUrl,
+        waitForComplete: true,
+        commandTimeoutMs: 20_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getCharacterPhysicsSnapshots().length === 2',
+        'Character Controller runtimes mounted for focus-loss verification',
+      );
+
+      const blurResult = await browser.evaluate(`(() => {
+        const runtime = window.__FOLIO_SM__;
+        for (let frame = 0; frame < 90; frame += 1) runtime.step(16);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }));
+        for (let frame = 0; frame < 18; frame += 1) runtime.step(16);
+        const movingVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+        window.dispatchEvent(new Event('blur'));
+        for (let frame = 0; frame < 45; frame += 1) runtime.step(16);
+        const releasedVelocity = runtime.getCharacterPhysicsSnapshots()[0].state.velocity.x;
+        const moveSpeed = runtime.getSnapshots()[0].parameters.find((parameter) => parameter.name === 'moveSpeed')?.value;
+        return { movingVelocity, releasedVelocity, moveSpeed };
+      })()`);
+
+      expect(blurResult.movingVelocity).toBeGreaterThan(0);
+      expect(Math.abs(blurResult.releasedVelocity)).toBeLessThan(0.01);
+      expect(blurResult.moveSpeed).toBe(0);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+    }
+  }, 30_000);
+
   it('lands on authored colliders, updates locomotion parameters, and applies jump root motion', async () => {
     let browser;
     try {

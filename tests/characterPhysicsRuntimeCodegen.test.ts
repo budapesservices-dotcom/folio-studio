@@ -96,6 +96,9 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('function collectCharacterPhysicsWorld(runtime)');
     expect(script).toContain('function stepCharacterPhysicsInstances(instances, dtMs)');
     expect(script).toContain('document.addEventListener("keydown", onKeyDown, true)');
+    expect(script).toContain('document.addEventListener("visibilitychange", onVisibilityChange)');
+    expect(script).toContain('window.addEventListener("blur", onWindowBlur)');
+    expect(script).toContain('releaseCharacterPhysicsInputs(instances)');
     expect(script).toContain('runtime.rig.rootAnchorY = runtime.baseRootAnchorY + offset.y');
     expect(script).toContain('writeCharacterPhysicsParameter(instance, "isDashing", result.animation.isDashing)');
     expect(script).toContain('writeCharacterPhysicsParameter(instance, "isWallSliding", result.animation.isWallSliding)');
