@@ -49,8 +49,18 @@ describe('State Machine input authoring model', () => {
     const config = createDefaultStateMachineInputConfig();
     const changedAxis = updateStateMachineGamepadAxis(config, 'moveX', 3);
     const tuned = updateStateMachineGamepadAxisSettings(changedAxis, 'moveX', { deadzone: 0.24, invert: true });
-    const device = updateStateMachineGamepadIndex(tuned, 'moveX', 2);
+    const directed = updateStateMachineGamepadAxisSettings(tuned, 'moveX', { direction: -1 });
+    const device = updateStateMachineGamepadIndex(directed, 'moveX', 2);
     expect(device.bindings.moveX).toContainEqual({
+      device: 'gamepad-axis',
+      axis: 3,
+      deadzone: 0.24,
+      invert: true,
+      direction: -1,
+      gamepadIndex: 2,
+    });
+    const bothDirections = updateStateMachineGamepadAxisSettings(device, 'moveX', { direction: null });
+    expect(bothDirections.bindings.moveX).toContainEqual({
       device: 'gamepad-axis',
       axis: 3,
       deadzone: 0.24,
