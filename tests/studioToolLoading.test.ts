@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STUDIO_KEYBOARD_SHORTCUTS } from '../src/app/keyboardShortcuts';
 import {
   getLoadedStudioTool,
   isStudioToolLoaded,
@@ -12,6 +13,8 @@ describe('on-demand Studio Canvas tool modules', () => {
     expect(isStudioToolLoaded('hand')).toBe(true);
     expect(isStudioToolLoaded('bone-create')).toBe(true);
     expect(isStudioToolLoaded('pen')).toBe(false);
+    expect(STUDIO_KEYBOARD_SHORTCUTS.some((entry) => entry.toolId === 'lasso-selection')).toBe(true);
+    expect(isStudioToolLoaded('lasso-selection')).toBe(false);
     expect(isStudioToolLoaded('draw-rect')).toBe(false);
     expect(getLoadedStudioTool('pen')).toBeNull();
   });

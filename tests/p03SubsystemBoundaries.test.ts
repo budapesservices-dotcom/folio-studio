@@ -23,7 +23,7 @@ import {
   type ValidatedToolOperation,
 } from '../src/engines/canvas/geometryEngine';
 import { getBounds } from '../src/engines/canvas/geometry';
-import { getStudioTool } from '../src/engines/canvas/tools/studioRegistry';
+import { getStudioTool } from './support/studioToolRegistry';
 import type { CanvasToolContext, CanvasToolPointerInput, CanvasToolTransition } from '../src/engines/canvas/tools/types';
 import { createEditorState } from '../src/app/editorReducer';
 import { createCanonicalEditorStore } from '../src/app/editorStore';

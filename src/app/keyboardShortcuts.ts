@@ -1,8 +1,8 @@
 import {
   COMPONENT_CANVAS_TOOL_GROUPS,
   MAIN_CANVAS_TOOL_GROUPS,
-  getStudioTool,
 } from '../engines/canvas/tools/studioRegistry';
+import type { CanvasToolId } from '../engines/canvas/tools/types';
 import type { CanvasToolId } from '../engines/canvas/tools/types';
 
 export type ShortcutWorkspaceId = 'global' | 'main' | 'component' | 'layers-panels';
@@ -230,6 +230,46 @@ const TOOL_CATEGORY_MAP: Readonly<Record<CanvasToolId, ShortcutActionCategoryId>
   'bone-anchor': 'arrange-transform',
 };
 
+const TOOL_SHORTCUT_LABELS: Partial<Record<CanvasToolId, string>> = {
+  select: 'Select',
+  'direct-selection': 'Direct Selection',
+  scale: 'Scale',
+  'lasso-selection': 'Lasso Selection',
+  'magic-wand': 'Magic Wand',
+  frame: 'Frame',
+  section: 'Section',
+  'draw-rect': 'Rectangle',
+  'draw-ellipse': 'Ellipse',
+  'draw-triangle': 'Triangle',
+  'draw-line': 'Line',
+  'draw-arrow': 'Arrow',
+  'draw-polygon': 'Polygon',
+  'draw-star': 'Star',
+  pen: 'Pen',
+  curvature: 'Curvature',
+  'anchor-point': 'Anchor Point',
+  pencil: 'Pencil',
+  brush: 'Vector Brush',
+  eraser: 'Vector Eraser',
+  'paint-bucket': 'Paint Bucket',
+  smooth: 'Smooth',
+  scissors: 'Scissors',
+  'shape-builder': 'Shape Builder',
+  'draw-text': 'Text',
+  rotate: 'Rotate',
+  eyedropper: 'Eyedropper',
+  measure: 'Measure',
+  hand: 'Hand',
+  'scrubby-zoom': 'Scrubby Zoom',
+};
+
+function getToolShortcutLabel(toolId: CanvasToolId): string {
+  return TOOL_SHORTCUT_LABELS[toolId] ?? toolId
+    .split('-')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
 function buildToolShortcutsForWorkspace(workspace: 'main' | 'component'): KeyboardShortcutEntry[] {
   const groups = workspace === 'component' ? COMPONENT_CANVAS_TOOL_GROUPS : MAIN_CANVAS_TOOL_GROUPS;
   const otherGroups = workspace === 'component' ? MAIN_CANVAS_TOOL_GROUPS : COMPONENT_CANVAS_TOOL_GROUPS;
@@ -242,19 +282,19 @@ function buildToolShortcutsForWorkspace(workspace: 'main' | 'component'): Keyboa
     for (const toolId of group.tools) {
       if (seen.has(toolId)) continue;
       seen.add(toolId);
-      const tool = getStudioTool(toolId);
+      const toolLabel = getToolShortcutLabel(toolId);
       const keys = STUDIO_TOOL_KEYBINDINGS[toolId];
       const exclusive = !otherToolIds.has(toolId);
       entries.push({
         id: `${workspace}-tool-${toolId}`,
-        action: `${tool.label} tool`,
-        description: tool.description,
+        action: `${toolLabel} tool`,
+        description: group.description,
         keys,
         workspace,
         category: TOOL_CATEGORY_MAP[toolId],
         scopeNote: exclusive ? (workspace === 'component' ? 'Vector studio only' : 'Page studio only') : undefined,
         toolId,
-        keywords: [group.label.toLowerCase(), toolId, tool.label.toLowerCase(), 'tool'],
+        keywords: [group.label.toLowerCase(), toolId, toolLabel.toLowerCase(), 'tool'],
       });
     }
   }
