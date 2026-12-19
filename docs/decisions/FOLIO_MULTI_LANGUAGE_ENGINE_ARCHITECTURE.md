@@ -384,7 +384,22 @@ For an initial performance pilot, use a predeclared target improvement (for exam
 - Define the typed runtime IR, engine ABI versioning, buffer ownership, diagnostics, cancellation, and fallback contracts.
 - Preserve current TypeScript engines as reference implementations.
 
-### Phase 2 — One measured Rust pilot
+### Phase 2 — Mature the existing TypeScript engines (blocking migration gate)
+
+**This phase is now an explicit prerequisite for every production language migration.** The editor must first reach a stable, mature state using its current TypeScript implementation. A green build alone is not sufficient.
+
+- Mature and stabilize the existing product domains: native project-file compatibility and persistence, Native Command/History, Canvas and structured layout, Node Logic, components, animation and State Machines, rigs/IK, character and secondary physics, scrolling, rendering, Live Preview, and all export paths.
+- Keep one authoritative TypeScript implementation for each domain, with deterministic contracts and regression coverage across editor, preview, browser runtime, and export.
+- Close all known P0/P1 correctness and data-loss defects. Record remaining P2/P3 limitations honestly rather than hiding them behind feature-complete claims.
+- Require the full verification and deployment workflows to pass: type-check, lint, unit tests, Chromium/browser tests, benchmarks, production build, and deployment. Do not call a checkpoint mature while a required job is skipped or failing.
+- Complete compatibility fixtures for existing project files, Undo/Redo, component instances, nested scopes, and generated-output parity.
+- Measure and accept real interaction, startup, memory, and sustained-runtime behavior on the target low-spec Windows/Celeron/8 GB class, not only on shared CI hardware.
+- Preserve the TypeScript engines as trusted reference/fallback implementations and keep optional compute engines independently disableable.
+- No Rust, Prolog/CLP, Z3/SMT, or WGSL/WebGPU production migration begins until this gate is explicitly reviewed and closed.
+
+**Exit gate:** the existing product and TypeScript engines are stable across the supported workflows, their known limitations are documented, full CI/deployment is green, and low-spec acceptance evidence exists. Feature maturity means dependable behavior and compatibility, not an arbitrary 100% feature checklist.
+
+### Phase 3 — One measured Rust pilot
 
 - Select one proven hot kernel; path skinning is a candidate, not a predetermined winner.
 - Implement behind a feature flag with a TypeScript fallback.
@@ -392,7 +407,7 @@ For an initial performance pilot, use a predeclared target improvement (for exam
 - Compare correctness, end-to-end p95, cold start, memory, and low-end behavior.
 - Roll back if adoption gates fail.
 
-### Phase 3 — Structural reasoning prototype
+### Phase 4 — Structural reasoning prototype
 
 - Build a representative freeform-to-structured layout corpus, including ambiguous cases and intentional overlap/freeform examples.
 - Establish the current TypeScript heuristic baseline.
@@ -400,21 +415,21 @@ For an initial performance pilot, use a predeclared target improvement (for exam
 - Adopt at most the engine(s) that deliver distinct, tested value. Keep inference off the pointer-move/frame hot path.
 - Never rewrite the user's layout when confidence is insufficient.
 
-### Phase 4 — GPU pilot
+### Phase 5 — GPU pilot
 
 - Choose one large, data-parallel workload such as image filtering, particle updates, or mesh deformation.
 - Compare CPU and GPU end-to-end costs, including upload/download, dispatch, compilation, and synchronization.
 - Keep WGSL optional with tested CPU fallback and documented numerical tolerances.
 - Do not move DOM/layout orchestration to GPU.
 
-### Phase 5 — Specialized engine maturity
+### Phase 6 — Specialized engine maturity
 
 - Evaluate XPBD and fixed-step stability for character/secondary motion.
 - Evaluate spatial index choices with dynamic update/query benchmarks.
 - Build CPU/GPU parity and deterministic replay suites.
 - Optimize rendering independently; do not assume numerical-kernel ports solve SVG/DOM bottlenecks.
 
-### Phase 6 — Formal verification and future services
+### Phase 7 — Formal verification and future services
 
 - Use Lean for selected invariants and K for state/command semantics where proof/test value exceeds maintenance cost.
 - Consider SQLite only after query/index/history measurements justify it over IndexedDB.
