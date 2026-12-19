@@ -43,6 +43,7 @@ import type {
   RectNode,
 } from '../src/core/document/types';
 import { validateProject } from '../src/core/document/validation';
+import { isRigDefinition } from '../src/core/document/validation/rig';
 import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
 import {
   ANIMATION_CANVAS_TOOL_IDS,
@@ -472,6 +473,7 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
     rig = updateBoneProperties(rig, 'hinge-b', {
       limits: { minRotationDeg: -30, maxRotationDeg: 45, minStretch: 0.5, maxStretch: 1.8 },
       capabilities: { squashStretch: true, elasticSpring: true },
+      secondaryMotion: { stiffness: 160, damping: 12, inertiaSeconds: 0.18, maxAngleDeg: 32 },
     });
     rig = updateBoneProperties(rig, 'slider-b', {
       joint: { type: 'slider', sliderAxis: { x: 0, y: 1 } },
@@ -486,6 +488,10 @@ describe('Phase 2B — Pure Rig Authoring, Hierarchy, Joint Types & Capabilities
     expect(hingeBone.capabilities.squashStretch).toBe(true);
     expect(hingeBone.capabilities.rigid).toBeUndefined();
     expect(hingeBone.capabilities.elasticSpring).toBe(true);
+    expect(hingeBone.secondaryMotion).toEqual({ stiffness: 160, damping: 12, inertiaSeconds: 0.18, maxAngleDeg: 32 });
+    expect(isRigDefinition(rig)).toBe(true);
+    expect(isRigDefinition({ ...rig, bones: rig.bones.map((bone) => bone.id === 'hinge-b' ? { ...bone, secondaryMotion: { stiffness: 0 } } : bone) })).toBe(false);
+    expect(isRigDefinition({ ...rig, bones: rig.bones.map((bone) => bone.id === 'hinge-b' ? { ...bone, secondaryMotion: { stiffness: 160, unknownSpringOption: true } } : bone) })).toBe(false);
     expect(hingeBone.capabilities.segmentedChain).toBeUndefined();
 
     const restEval = evaluateRigFk(rig);
