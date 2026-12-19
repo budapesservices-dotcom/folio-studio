@@ -343,3 +343,9 @@ export {
   sampleCharacterRootMotionDelta,
   type CharacterRootMotionDelta,
 } from './rootMotionSampling';
+
+export {
+  bakeSecondaryMotionIntoClip,
+  type BakeSecondaryMotionOptions,
+  type BakeSecondaryMotionResult,
+} from './secondaryMotionBaker';
