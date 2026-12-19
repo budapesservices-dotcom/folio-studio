@@ -980,6 +980,38 @@ describe('Character Physics Engine', () => {
     expect(result.state.velocity.x).toBeCloseTo(1120, 5);
   });
 
+  it('preserves horizontal platform momentum when dropping through a moving one-way surface', () => {
+    const movingPlatform: CharacterPhysicsCollider = {
+      id: 'moving-one-way-drop-through',
+      x: -100,
+      y: 200,
+      width: 240,
+      height: 12,
+      oneWay: true,
+      velocityX: 160,
+      velocityY: 120,
+    };
+    const initial = {
+      ...createCharacterPhysicsState({ x: 0, y: 200 }),
+      grounded: true,
+      groundedColliderId: movingPlatform.id,
+    };
+
+    const result = stepCharacterPhysics(
+      initial,
+      { jumpPressed: true, dropThroughPressed: true },
+      [movingPlatform],
+      config({ groundDeceleration: 0 }),
+      16.67,
+    );
+
+    expect(result.firedTriggers).not.toContain('jump');
+    expect(result.state.dropThroughColliderId).toBe(movingPlatform.id);
+    expect(result.state.dropThroughRemainingMs).toBeGreaterThan(0);
+    expect(result.state.velocity.x).toBeCloseTo(160, 5);
+    expect(result.state.velocity.y).toBeGreaterThan(120);
+  });
+
   it('drops through the supporting one-way platform with down+jump and lands on the lower floor', () => {
     const oneWay: CharacterPhysicsCollider = {
       id: 'upper-one-way',
