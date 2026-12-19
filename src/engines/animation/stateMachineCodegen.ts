@@ -3204,7 +3204,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        colliders: (runtime.world || []).map(function (collider${anyT}) {`,
     `${indent}          return { id: collider.id, x: collider.x, y: collider.y, width: collider.width, height: collider.height, oneWay: collider.oneWay === true, velocityX: collider.velocityX || 0, velocityY: collider.velocityY || 0, motionDeltaX: collider.motionDeltaX || 0, motionDeltaY: collider.motionDeltaY || 0 };`,
     `${indent}        })`,
-    `${indent}      }`
+    `${indent}      }`,
     `${indent}    };`,
     `${indent}  });`,
     `${indent}}`,
