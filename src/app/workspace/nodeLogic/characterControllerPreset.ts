@@ -152,6 +152,10 @@ export function createCharacterControllerPresetBundle(
   const parameters: StateMachineParameter[] = [
     { id: createLogicId('param'), name: 'moveSpeed', type: 'number', defaultValue: 0, min: 0, max: 2 },
     { id: createLogicId('param'), name: 'facing', type: 'number', defaultValue: 1, min: -1, max: 1 },
+    { id: createLogicId('param'), name: 'velocityX', type: 'number', defaultValue: 0 },
+    { id: createLogicId('param'), name: 'velocityY', type: 'number', defaultValue: 0 },
+    { id: createLogicId('param'), name: 'isJumping', type: 'boolean', defaultValue: false },
+    { id: createLogicId('param'), name: 'isFalling', type: 'boolean', defaultValue: false },
     { id: createLogicId('param'), name: 'isRunning', type: 'boolean', defaultValue: false },
     { id: createLogicId('param'), name: 'isDashing', type: 'boolean', defaultValue: false },
     { id: createLogicId('param'), name: 'isWallSliding', type: 'boolean', defaultValue: false },
@@ -327,7 +331,6 @@ export function createCharacterControllerPresetBundle(
   const standing = () => condition('isCrouching', 'isFalse');
 
   const grounded = () => condition('grounded', 'isTrue');
-  const airborne = () => condition('grounded', 'isFalse');
   const transitions: StateTransition[] = useLocomotionBlendSpace
     ? [
         transition(STATE_MACHINE_ANY_STATE_ID, jump, [condition('jump', 'fired')], 80),
@@ -401,7 +404,7 @@ export function createCharacterControllerPresetBundle(
   const dieState = optionalStateId('Die');
 
   if (fallState) {
-    transitions.push(transition(jump, fallState, [airborne()], 70, true));
+    transitions.push(transition(jump, fallState, [condition('isFalling', 'isTrue')], 70));
     if (landState) {
       transitions.push(transition(fallState, landState, [grounded()], 80));
     } else {
