@@ -11,7 +11,12 @@
 export interface RigSecondaryMotionBone {
   readonly id: string;
   readonly parentIndex: number;
+  readonly attachRatio?: number;
+  readonly restX?: number;
+  readonly restY?: number;
   readonly restRotDeg: number;
+  readonly restLength?: number;
+  readonly restScaleX?: number;
   readonly jointCode: number;
   readonly capabilityFlags: number;
   readonly secondaryMotion?: {
@@ -24,6 +29,8 @@ export interface RigSecondaryMotionBone {
 
 export interface RigSecondaryMotionRig {
   readonly id: string;
+  readonly rootAnchorX?: number;
+  readonly rootAnchorY?: number;
   readonly rootAnchorRotDeg?: number;
   readonly bones: readonly RigSecondaryMotionBone[];
 }
@@ -33,6 +40,8 @@ export interface RigSecondaryMotionBoneState {
   readonly parentAngleDeg: number;
   /** Previous fixed-step angle used to interpolate the rendered pose. */
   readonly previousAngleDeg: number;
+  readonly parentX: number;
+  readonly parentY: number;
   readonly angleDeg: number;
   readonly angularVelocityDegPerSecond: number;
 }
@@ -64,6 +73,7 @@ export function createRigSecondaryMotionKernel() {
   const DEFAULT_STIFFNESS = 90;
   const DEFAULT_DAMPING = 16;
   const DEFAULT_INERTIA_SECONDS = 0.12;
+  const DEFAULT_LINEAR_INERTIA_SECONDS = 0.06;
   const DEFAULT_MAX_ANGLE_DEG = 40;
   const EPSILON = 1e-7;
 
@@ -120,6 +130,8 @@ export function createRigSecondaryMotionKernel() {
       const bones = rig.bones;
       const rigPoses = sourcePoses[rig.id] || Object.create(null);
       const worldAngles = new Array(bones.length);
+      const worldHeadX = new Array(bones.length);
+      const worldHeadY = new Array(bones.length);
       const springKeys = [];
       for (let bi = 0; bi < bones.length; bi += 1) {
         const bone = bones[bi];
@@ -128,10 +140,31 @@ export function createRigSecondaryMotionKernel() {
           continue;
         }
         const parentIndex = Number.isInteger(bone.parentIndex) ? bone.parentIndex : -1;
-        const parentAngle = parentIndex >= 0 && parentIndex < bi
+        const hasParent = parentIndex >= 0 && parentIndex < bi;
+        const parentAngle = hasParent
           ? worldAngles[parentIndex]
           : finite(rig.rootAnchorRotDeg, 0);
+        const parentAngleRad = parentAngle * Math.PI / 180;
+        const parentCos = Math.cos(parentAngleRad);
+        const parentSin = Math.sin(parentAngleRad);
+        const parentFrameX = hasParent
+          ? worldHeadX[parentIndex] + parentCos * finite(bones[parentIndex].restLength, 0) *
+            finite(bones[parentIndex].restScaleX, 1) * clamp(finite(bone.attachRatio, 1), 0, 1)
+          : finite(rig.rootAnchorX, 0);
+        const parentFrameY = hasParent
+          ? worldHeadY[parentIndex] + parentSin * finite(bones[parentIndex].restLength, 0) *
+            finite(bones[parentIndex].restScaleX, 1) * clamp(finite(bone.attachRatio, 1), 0, 1)
+          : finite(rig.rootAnchorY, 0);
         const pose = rigPoses[bone.id];
+        const jointCanTranslate = bone.jointCode === JOINT_FREE || bone.jointCode === 2;
+        const localTranslateX = jointCanTranslate ? finite(pose && pose.translateX, 0) : 0;
+        const localTranslateY = jointCanTranslate
+          ? finite(pose && pose.translateY, 0)
+          : (bone.jointCode === 2 ? finite(pose && pose.slide, 0) : 0);
+        const localX = finite(bone.restX, 0) + localTranslateX;
+        const localY = finite(bone.restY, 0) + localTranslateY;
+        const headX = parentFrameX + parentCos * localX - parentSin * localY;
+        const headY = parentFrameY + parentSin * localX + parentCos * localY;
         const poseRotation = bone.jointCode === JOINT_HINGE || bone.jointCode === JOINT_FREE
           ? finite(pose && pose.rotationDeg, 0)
           : 0;
@@ -143,6 +176,8 @@ export function createRigSecondaryMotionKernel() {
           springState = {
             initialized: false,
             parentAngleDeg: parentAngle,
+            parentX: headX,
+            parentY: headY,
             previousAngleDeg: 0,
             angleDeg: 0,
             angularVelocityDegPerSecond: 0,
@@ -150,13 +185,26 @@ export function createRigSecondaryMotionKernel() {
         }
         if (springEnabled) {
           let driverVelocity = 0;
+          let lateralVelocity = 0;
           if (springState.initialized && sampleSeconds > EPSILON) {
             driverVelocity = shortestAngleDelta(parentAngle, finite(springState.parentAngleDeg, parentAngle)) / sampleSeconds;
+            const velocityX = (headX - finite(springState.parentX, headX)) / sampleSeconds;
+            const velocityY = (headY - finite(springState.parentY, headY)) / sampleSeconds;
+            const boneAngle = (parentAngle + finite(bone.restRotDeg, 0) + finite(pose && pose.rotationDeg, 0)) * Math.PI / 180;
+            lateralVelocity = -Math.sin(boneAngle) * velocityX + Math.cos(boneAngle) * velocityY;
           }
           const springConfig = bone.secondaryMotion || Object.create(null);
           const inertiaSeconds = clamp(finite(springConfig.inertiaSeconds, DEFAULT_INERTIA_SECONDS), 0, 1);
+          const linearInertiaSeconds = clamp(
+            finite(springConfig.linearInertiaSeconds, DEFAULT_LINEAR_INERTIA_SECONDS),
+            0,
+            1,
+          );
+          const leverLength = Math.max(4, finite(bone.restLength, 0) * finite(bone.restScaleX, 1));
+          const angularTarget = -driverVelocity * inertiaSeconds;
+          const linearTarget = -Math.atan2(lateralVelocity * linearInertiaSeconds, leverLength) * 180 / Math.PI;
           const maxAngleDeg = clamp(finite(springConfig.maxAngleDeg, DEFAULT_MAX_ANGLE_DEG), 0, 90);
-          const targetAngle = clamp(-driverVelocity * inertiaSeconds, -maxAngleDeg, maxAngleDeg);
+          const targetAngle = clamp(angularTarget + linearTarget, -maxAngleDeg, maxAngleDeg);
           springTargets[key] = {
             angle: targetAngle,
             stiffness: clamp(finite(springConfig.stiffness, DEFAULT_STIFFNESS), 0.1, 500),
@@ -167,12 +215,16 @@ export function createRigSecondaryMotionKernel() {
           stateBones[key] = {
             initialized: true,
             parentAngleDeg: parentAngle,
+            parentX: headX,
+            parentY: headY,
             previousAngleDeg: finite(springState.previousAngleDeg, finite(springState.angleDeg, 0)),
             angleDeg: finite(springState.angleDeg, 0),
             angularVelocityDegPerSecond: finite(springState.angularVelocityDegPerSecond, 0),
           };
           springState = stateBones[key];
         }
+        worldHeadX[bi] = headX;
+        worldHeadY[bi] = headY;
         worldAngles[bi] = parentAngle + finite(bone.restRotDeg, 0) + poseRotation +
           (springEnabled ? finite(springState.angleDeg, 0) : 0);
       }
@@ -194,6 +246,8 @@ export function createRigSecondaryMotionKernel() {
           stateBones[key] = {
             initialized: true,
             parentAngleDeg: springState.parentAngleDeg,
+            parentX: springState.parentX,
+            parentY: springState.parentY,
             previousAngleDeg: angle,
             angleDeg: nextAngle,
             angularVelocityDegPerSecond: velocity,
