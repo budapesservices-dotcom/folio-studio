@@ -60,6 +60,7 @@ export function StateMachinePanel({
     setFacialAnimationInput,
     canRecordFacialKeyframe,
     recordFacialKeyframe,
+    updateAnimationClip,
   } = controller;
 
   const [selection, setSelection] = useState<StateMachineSelection>(null);
@@ -180,6 +181,12 @@ export function StateMachinePanel({
     }
   };
 
+  const activeStateClipId = activeMachine?.states.find(
+    (state) => state.id === runtimeState?.activeStateId,
+  )?.clipId;
+  const activeFacialClip = activeStateClipId
+    ? pageClips.find((clip) => clip.id === activeStateClipId) ?? null
+    : null;
   const scopeBadgeLabel = workspaceScope === 'component' ? 'COMP SM' : 'PAGE SM';
 
   const renderModeSwitcher = () => {
@@ -579,6 +586,9 @@ export function StateMachinePanel({
             onUpdateFacialAnimationInput={setFacialAnimationInput}
             canRecordFacialKeyframe={canRecordFacialKeyframe}
             onRecordFacialKeyframe={recordFacialKeyframe}
+            activeClip={activeFacialClip}
+            currentTimeMs={runtimeState?.activeStateTimeMs ?? 0}
+            onUpdateClip={updateAnimationClip}
             onUpdateMachine={updateMachine}
             onSelect={setSelection}
             onStartConnect={setConnectFromId}
