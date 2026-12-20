@@ -1059,7 +1059,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    { id: "__folio-world-right", x: documentWidth, y: -margin, width: margin, height: documentHeight + margin * 2, enabled: true },'));
   lines.push(q('    { id: "__folio-world-floor", x: -margin, y: documentHeight, width: documentWidth + margin * 2, height: margin, enabled: true }'));
   lines.push(q('  ];'));
-  lines.push(q('  var colliderElements = document.querySelectorAll("[data-folio-physics-solid], [data-folio-physics-sensor]");'));
+  lines.push(q('  var colliderElements = pageRoot.querySelectorAll("[data-folio-physics-solid], [data-folio-physics-sensor]");'));
   lines.push(q('  var hasMovingCollider = false;'));
   lines.push(q('  for (var i = 0; i < colliderElements.length; i++) {'));
   lines.push(q('    var element = colliderElements[i];'));
