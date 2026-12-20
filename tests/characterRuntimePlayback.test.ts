@@ -10,6 +10,7 @@ import type {
 } from '../src/core/document/types';
 import {
   createStateMachineRuntimeState,
+  evaluateStateMachineOnDocument,
   stepCharacterRuntimePlayback,
   type CharacterRuntimePlaybackState,
 } from '../src/engines/animation';
@@ -98,6 +99,51 @@ function makeMachine(
 }
 
 describe('Character Runtime live playback bridge', () => {
+  it.each(['follow', 'aim'] as const)(
+    'evaluates %s constraints in a clipless rest state in the editor runtime',
+    (kind) => {
+      const rig = makeRig();
+      const document = {
+        ...createEmptyDocument('Constraint-only Character'),
+        id: 'constraint-only-character-document',
+        rigs: [rig],
+        nodes: [],
+      };
+      const pointConstraint = {
+        id: 'constraint-only-' + kind,
+        name: kind === 'aim' ? 'Aim Only' : 'Follow Only',
+        rigId: rig.id,
+        boneId: 'root',
+        targetXParameterId: 'target-x',
+        targetYParameterId: 'target-y',
+        enabled: true,
+        weight: 1,
+        ...(kind === 'follow' ? { maxIterations: 32, tolerancePx: 0.1, damping: 1 } : {}),
+      };
+      const machine = makeMachine({
+        defaultStateId: 'rest',
+        characterPhysics: undefined,
+        parameters: [
+          { id: 'target-x', name: 'Target X', type: 'number', defaultValue: 40 },
+          { id: 'target-y', name: 'Target Y', type: 'number', defaultValue: 130 },
+        ],
+        states: [{ id: 'rest', name: 'Rest', clipId: null, playbackMode: 'hold', speed: 1 }],
+        transitions: [],
+        ...(kind === 'aim' ? { aimConstraints: [pointConstraint] } : { followConstraints: [pointConstraint] }),
+      });
+
+      const evaluated = evaluateStateMachineOnDocument(
+        document,
+        [],
+        machine,
+        createStateMachineRuntimeState(machine),
+        0,
+      );
+
+      expect(evaluated.blendedBonePoses[rig.id]?.root?.rotationDeg).toBeCloseTo(90, 2);
+    },
+  );
+
   it('isolates transient character physics state by stable component instance path', () => {
     const rig = makeRig();
     const document = {
