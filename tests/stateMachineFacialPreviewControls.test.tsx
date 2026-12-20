@@ -169,6 +169,93 @@ describe('State Machine Facial Live Preview Controls', () => {
     expect(onChange).toHaveBeenLastCalledWith(rig.id, { channels: { browFurrow: 1 } });
   });
 
+  it('adds a timed phoneme interval at the active State Machine playhead', () => {
+    const onUpdateClip = vi.fn(() => true);
+    const rig = makeRig('face-rig', 'Hero Face');
+    const clip = {
+      id: 'lip-sync',
+      name: 'Lip Sync',
+      pageId: 'page-1',
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+      tracks: [],
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    };
+    const nodes = collectVNodes(StateMachineFacialPreviewControls({
+      rigs: [rig],
+      inputsByRigId: {},
+      isLivePlaying: true,
+      activeClip: clip,
+      currentTimeMs: 250,
+      onUpdateClip,
+      onChange: vi.fn(),
+    }));
+    const add = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-add-face-rig');
+    const change = add?.props?.onChange as (event: unknown) => void;
+    change({ currentTarget: { value: 'AA' } });
+
+    expect(onUpdateClip).toHaveBeenCalledTimes(1);
+    const updated = onUpdateClip.mock.calls[0][0] as typeof clip & {
+      facialPhonemeTracks: Array<{ rigId: string; tokens: Array<{ phoneme: string; startMs: number; endMs: number }> }>;
+    };
+    expect(updated.facialPhonemeTracks[0].rigId).toBe(rig.id);
+    expect(updated.facialPhonemeTracks[0].tokens[0]).toMatchObject({
+      phoneme: 'AA',
+      startMs: 250,
+      endMs: 390,
+    });
+  });
+
+  it('updates phoneme token timing and co-articulation through clip commands', () => {
+    const onUpdateClip = vi.fn(() => true);
+    const rig = makeRig('face-rig', 'Hero Face');
+    const clip = {
+      id: 'lip-sync',
+      name: 'Lip Sync',
+      pageId: 'page-1',
+      durationMs: 1000,
+      loop: false,
+      autoplay: false,
+      tracks: [],
+      facialPhonemeTracks: [{
+        id: 'face-track',
+        rigId: rig.id,
+        coarticulationMs: 55,
+        tokens: [{ id: 'phoneme-aa', phoneme: 'AA', startMs: 100, endMs: 240 }],
+      }],
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    };
+    const nodes = collectVNodes(StateMachineFacialPreviewControls({
+      rigs: [rig],
+      inputsByRigId: {},
+      isLivePlaying: false,
+      activeClip: clip,
+      currentTimeMs: 0,
+      onUpdateClip,
+      onChange: vi.fn(),
+    }));
+    const start = nodes.find((node) => node.props?.['aria-label'] === 'Phoneme start phoneme-aa');
+    const startChange = start?.props?.onChange as (event: unknown) => void;
+    startChange({ currentTarget: { value: '120' } });
+    const updated = onUpdateClip.mock.calls[0][0] as typeof clip;
+    expect(updated.facialPhonemeTracks[0].tokens[0].startMs).toBe(120);
+
+    const coarticulation = nodes.find(
+      (node) => node.props?.['data-testid'] === 'sm-phoneme-coarticulation-face-rig',
+    );
+    const coarticulationInput = coarticulation?.props?.onInput as (event: unknown) => void;
+    coarticulationInput({ currentTarget: { value: '90' } });
+    expect(onUpdateClip).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        facialPhonemeTracks: [expect.objectContaining({ coarticulationMs: 90 })],
+      }),
+      'Update Hero Face co-articulation window',
+    );
+  });
+
   it('clears per-rig facial preview inputs without affecting another rig', () => {
     const onChange = vi.fn();
     const rig = makeRig('face-rig', 'Hero Face');
