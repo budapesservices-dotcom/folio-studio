@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AnimationClip, RigDefinition } from '../src/core/document/types';
-import { StateMachineFacialPreviewControls } from '../src/app/workspace/StateMachineFacialPreviewControls';
+import { PhonemeTimelineLane, StateMachineFacialPreviewControls } from '../src/app/workspace/StateMachineFacialPreviewControls';
 
 interface VNodeLike {
   type?: unknown;
@@ -331,7 +331,7 @@ describe('State Machine Facial Live Preview Controls', () => {
       createdAt: '2026-12-20T00:00:00.000Z',
       updatedAt: '2026-12-20T00:00:00.000Z',
     };
-    const nodes = collectVNodes(StateMachineFacialPreviewControls({
+    const controls = collectVNodes(StateMachineFacialPreviewControls({
       rigs: [rig],
       inputsByRigId: {},
       isLivePlaying: true,
@@ -340,13 +340,21 @@ describe('State Machine Facial Live Preview Controls', () => {
       onUpdateClip: vi.fn(() => true),
       onChange: vi.fn(),
     }));
+    expect(controls.some((node) => node.type === PhonemeTimelineLane)).toBe(true);
 
-    const lane = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-face-rig');
-    const track = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-track-face-rig');
-    const playhead = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-playhead-face-rig');
-    const aa = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-aa');
-    const m = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-m');
-    const b = nodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-b');
+    const laneNodes = collectVNodes(PhonemeTimelineLane({
+      rigId: rig.id,
+      rigName: rig.name,
+      durationMs: clip.durationMs,
+      currentTimeMs: 350,
+      tokens: clip.facialPhonemeTracks?.[0]?.tokens ?? [],
+    }));
+    const lane = laneNodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-face-rig');
+    const track = laneNodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-track-face-rig');
+    const playhead = laneNodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-playhead-face-rig');
+    const aa = laneNodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-aa');
+    const m = laneNodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-m');
+    const b = laneNodes.find((node) => node.props?.['data-testid'] === 'sm-phoneme-lane-token-phoneme-b');
 
     expect(lane?.props?.['aria-label']).toBe('Phoneme timing overview for Hero Face');
     expect(track?.props?.style).toEqual({ height: '44px' });
