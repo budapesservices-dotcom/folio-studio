@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AnimationClip, FacialPhonemeTrack } from '../src/core/document/types';
+import type { AnimationClip, FacialPhonemeTrack, RigDefinition } from '../src/core/document/types';
+import { createInitialProject } from '../src/core/document/factory';
+import { parseFlopZipArchive, serializeProjectToFlopZip } from '../src/core/persistence/flopArchive';
 import {
   createPhonemeTimelineToken,
   deletePhonemeTokenFromClip,
@@ -93,4 +95,53 @@ describe('Facial phoneme timeline', () => {
       facialPhonemeTracks: [{ ...validTrack, tokens: [{ ...validTrack.tokens[0], endMs: 1001 }] }],
     }))).toBe(false);
   });
+
+  it('round-trips authored phoneme intervals and rig references through a native .flop archive', () => {
+    const source = createInitialProject('Phoneme Archive Round Trip');
+    const rig: RigDefinition = {
+      id: 'face-rig',
+      name: 'Face Rig',
+      schemaVersion: 1,
+      rootBoneId: 'face-root',
+      rootAnchor: { x: 0, y: 0 },
+      bones: [{
+        id: 'face-root',
+        name: 'Face Root',
+        parentBoneId: null,
+        restPose: { x: 0, y: 0, rotationDeg: 0, length: 24 },
+        joint: { type: 'fixed' },
+        capabilities: {},
+      }],
+      bindings: [],
+    };
+    const track: FacialPhonemeTrack = {
+      id: 'face-speech-track',
+      rigId: rig.id,
+      coarticulationMs: 85,
+      tokens: [
+        { id: 'token-aa', phoneme: 'AA', startMs: 100, endMs: 240 },
+        { id: 'token-m', phoneme: 'M', startMs: 220, endMs: 360 },
+      ],
+    };
+    const page = source.pages.find((entry) => entry.id === source.activePageId);
+    if (!page) throw new Error('Initial project page is missing.');
+    const clip = makeClip({
+      pageId: page.id,
+      facialPhonemeTracks: [track],
+    });
+    const project = {
+      ...source,
+      pages: source.pages.map((entry) => entry.id === page.id
+        ? { ...entry, document: { ...entry.document, rigs: [rig] } }
+        : entry),
+      animations: [clip],
+    };
+
+    const restored = parseFlopZipArchive(serializeProjectToFlopZip(project));
+
+    expect(restored.formatVersion).toBe(2);
+    expect(restored.pages.find((entry) => entry.id === page.id)?.document.rigs?.[0]?.id).toBe(rig.id);
+    expect(restored.animations?.[0]?.facialPhonemeTracks).toEqual([track]);
+  });
+
 });
