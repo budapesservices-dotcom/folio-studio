@@ -1649,6 +1649,21 @@ describe('Character Physics runtime code generation', () => {
           readonly position: { readonly x: number; readonly y: number };
           readonly velocity: { readonly x: number; readonly y: number };
           readonly grounded: boolean;
+          readonly [key: string]: unknown;
+        };
+        readonly input: {
+          readonly held: Record<string, boolean>;
+          readonly pressed: Record<string, boolean>;
+          readonly released: Record<string, boolean>;
+        };
+        readonly sampling: {
+          readonly colliders: readonly {
+            readonly id: string;
+            readonly x: number;
+            readonly y: number;
+            readonly width: number;
+            readonly height: number;
+          }[];
         };
       };
       type RuntimeApi = {
@@ -1666,7 +1681,19 @@ describe('Character Physics runtime code generation', () => {
       expect(reactApi.pause()).toBe(true);
       const readCharacters = (api: RuntimeApi) => api.getCharacterPhysicsSnapshots()
         .filter((snapshot) => snapshot.active)
-        .sort((a, b) => a.machineId.localeCompare(b.machineId));
+        .sort((a, b) => a.machineId.localeCompare(b.machineId))
+        .map((snapshot) => ({
+          machineId: snapshot.machineId,
+          state: snapshot.state,
+          input: snapshot.input,
+          colliders: snapshot.sampling.colliders.map((collider) => ({
+            id: collider.id,
+            x: collider.x,
+            y: collider.y,
+            width: collider.width,
+            height: collider.height,
+          })),
+        }));
       const getCharacter = (api: RuntimeApi, machineId: string) => {
         const snapshot = api.getCharacterPhysicsSnapshots().find((entry) => entry.machineId === machineId);
         expect(snapshot?.active).toBe(true);
