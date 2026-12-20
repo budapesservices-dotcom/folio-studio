@@ -1520,6 +1520,208 @@ describe('Character Physics runtime code generation', () => {
   });
 
 
+
+  it('propagates Character Physics pushes through a three-character chain without crossing a wall in HTML5 and React', () => {
+    const { project, page } = createPhysicsProject();
+    const originalMachine = project.stateMachines?.[0];
+    const firstRig = page.document.rigs?.[0];
+    expect(originalMachine).toBeDefined();
+    expect(firstRig).toBeDefined();
+    if (!originalMachine || !firstRig) return;
+
+    const middleHero = {
+      ...createRectNode(2),
+      id: 'physics-hero-middle',
+      name: 'Middle Character',
+      x: 260,
+      y: 180,
+      width: 40,
+      height: 64,
+    };
+    const rightHero = {
+      ...createRectNode(3),
+      id: 'physics-hero-right',
+      name: 'Right Character',
+      x: 300,
+      y: 180,
+      width: 40,
+      height: 64,
+    };
+    const pushWall = {
+      ...createRectNode(4),
+      id: 'physics-push-wall',
+      name: 'Push Boundary',
+      x: 400,
+      y: 796,
+      width: 40,
+      height: 64,
+      physicsCollider: true,
+    };
+    const middleRig = {
+      ...makeSingleRootRig(middleHero.id),
+      id: 'physics-character-rig-middle',
+      name: 'Middle Character Rig',
+      rootAnchor: { x: 280, y: 220 },
+    };
+    const rightRig = {
+      ...makeSingleRootRig(rightHero.id),
+      id: 'physics-character-rig-right',
+      name: 'Right Character Rig',
+      rootAnchor: { x: 320, y: 220 },
+    };
+    const chainPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: [...page.document.nodes, middleHero, rightHero, pushWall],
+        rigs: [firstRig, middleRig, rightRig],
+      },
+    };
+    const makeController = (id: string, name: string, rigId: string, priority: number, right: string, left: string) => ({
+      ...originalMachine,
+      id,
+      name,
+      layer: { weight: 1, priority },
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        characterCollisionEnabled: true,
+        rigId,
+        keyBindings: {
+          left,
+          right,
+          run: 'shift',
+          jump: 'space',
+          crouch: 'c',
+          attack: 'f',
+          dash: 'e',
+          hurt: 'h',
+          die: 'x',
+        },
+      },
+    });
+    const firstMachine = makeController(originalMachine.id, 'First Character Controller', firstRig.id, 0, 'd', 'a');
+    const middleMachine = makeController('character-controller-middle', 'Middle Character Controller', middleRig.id, 1, 'l', 'j');
+    const rightMachine = makeController('character-controller-right', 'Right Character Controller', rightRig.id, 2, 'r', 'u');
+    const chainProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? chainPage : candidate),
+      stateMachines: [rightMachine, middleMachine, firstMachine],
+    };
+    const script = buildLivePreviewStateMachineScript(chainProject, chainPage);
+    expect(script).not.toBeNull();
+    if (!script) return;
+
+    const characterIds = ['physics-hero', middleHero.id, rightHero.id];
+    const htmlHarness = createPreviewDomHarness(
+      script,
+      [...characterIds, 'physics-platform', pushWall.id],
+      {
+        pageWidth: chainPage.document.width,
+        pageHeight: chainPage.document.height,
+        initialAttrsById: {
+          'physics-platform': { 'data-folio-physics-solid': 'true' },
+          [pushWall.id]: { 'data-folio-physics-solid': 'true' },
+        },
+        initialRectById: {
+          'physics-platform': {
+            left: 0,
+            top: 860,
+            width: chainPage.document.width,
+            height: 80,
+          },
+          [pushWall.id]: {
+            left: 400,
+            top: 796,
+            width: 40,
+            height: 64,
+          },
+        },
+      },
+    );
+    const reactHarness = createReactTsxHarness(chainProject, page.id);
+
+    try {
+      type PhysicsSnapshot = {
+        readonly machineId: string;
+        readonly active: boolean;
+        readonly state: {
+          readonly position: { readonly x: number; readonly y: number };
+          readonly velocity: { readonly x: number; readonly y: number };
+          readonly grounded: boolean;
+        };
+      };
+      type RuntimeApi = {
+        pause: () => boolean;
+        step: (dtMs: number) => boolean;
+        getCharacterPhysicsSnapshots: () => PhysicsSnapshot[];
+      };
+      const htmlApi = (htmlHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      const reactApi = (reactHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      expect(htmlApi).toBeDefined();
+      expect(reactApi).toBeDefined();
+      if (!htmlApi || !reactApi) return;
+
+      expect(htmlApi.pause()).toBe(true);
+      expect(reactApi.pause()).toBe(true);
+      const readCharacters = (api: RuntimeApi) => api.getCharacterPhysicsSnapshots()
+        .filter((snapshot) => snapshot.active)
+        .sort((a, b) => a.machineId.localeCompare(b.machineId));
+      const getCharacter = (api: RuntimeApi, machineId: string) => {
+        const snapshot = api.getCharacterPhysicsSnapshots().find((entry) => entry.machineId === machineId);
+        expect(snapshot?.active).toBe(true);
+        if (!snapshot) throw new Error('Missing Character Physics runtime: ' + machineId);
+        return snapshot;
+      };
+      const assertParity = () => {
+        expect(readCharacters(htmlApi)).toEqual(readCharacters(reactApi));
+        for (const id of characterIds) {
+          expect(htmlHarness.elements.get(id)?.style.transform ?? '').toBe(
+            reactHarness.getDomStyle(id).transform ?? '',
+          );
+        }
+      };
+
+      for (let frame = 0; frame < 110; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      const initialPositions = [firstMachine, middleMachine, rightMachine]
+        .map((machine) => getCharacter(htmlApi, machine.id).state.position.x);
+      expect(getCharacter(htmlApi, firstMachine.id).state.grounded).toBe(true);
+      expect(getCharacter(htmlApi, middleMachine.id).state.grounded).toBe(true);
+      expect(getCharacter(htmlApi, rightMachine.id).state.grounded).toBe(true);
+      expect(initialPositions[1] - initialPositions[0]).toBeCloseTo(40, 1);
+      expect(initialPositions[2] - initialPositions[1]).toBeCloseTo(40, 1);
+
+      htmlHarness.keydown('d');
+      reactHarness.keydown('d');
+      for (let frame = 0; frame < 150; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      htmlHarness.keyup('d');
+      reactHarness.keyup('d');
+      htmlApi.step(16);
+      reactApi.step(16);
+      assertParity();
+
+      const finalPositions = [firstMachine, middleMachine, rightMachine]
+        .map((machine) => getCharacter(htmlApi, machine.id).state.position.x);
+      expect(finalPositions[0]).toBeGreaterThan(initialPositions[0] + 20);
+      expect(finalPositions[1]).toBeGreaterThan(initialPositions[1] + 20);
+      expect(finalPositions[2]).toBeGreaterThan(initialPositions[2] + 20);
+      expect(finalPositions[1] - finalPositions[0]).toBeCloseTo(40, 1);
+      expect(finalPositions[2] - finalPositions[1]).toBeCloseTo(40, 1);
+      expect(finalPositions[2] + DEFAULT_CHARACTER_PHYSICS_CONFIG.body.width / 2).toBeLessThanOrEqual(400.5);
+    } finally {
+      reactHarness.unmount();
+    }
+  });
+
+
   it('supports stacked Character Physics actors and carries riders on moving actors in HTML5 and React', () => {
     const { project, page } = createPhysicsProject();
     const sourceMachine = project.stateMachines?.[0];
