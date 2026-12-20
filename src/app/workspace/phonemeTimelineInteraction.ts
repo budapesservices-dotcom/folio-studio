@@ -146,11 +146,12 @@ export function createPhonemeTimelinePointerHandlers(options: {
   ) => boolean;
 }): PhonemeTimelinePointerHandlers {
   let session: PhonemeLaneDragSession | null = null;
+  const formatPercent = (value: number) => `${Number(value.toFixed(6))}%`;
 
   const restorePreview = (active: PhonemeLaneDragSession) => {
     const { token, element } = active;
-    element.style.left = `${(token.startMs / options.durationMs) * 100}%`;
-    element.style.width = `${((token.endMs - token.startMs) / options.durationMs) * 100}%`;
+    element.style.left = formatPercent((token.startMs / options.durationMs) * 100);
+    element.style.width = formatPercent(((token.endMs - token.startMs) / options.durationMs) * 100);
     element.title = `${token.phoneme}: ${Math.round(token.startMs)}–${Math.round(token.endMs)} ms`;
     element.setAttribute(
       'aria-label',
@@ -174,8 +175,8 @@ export function createPhonemeTimelinePointerHandlers(options: {
       snapEnabled,
     });
     const { startMs, endMs } = active.timing;
-    active.element.style.left = `${(startMs / options.durationMs) * 100}%`;
-    active.element.style.width = `${((endMs - startMs) / options.durationMs) * 100}%`;
+    active.element.style.left = formatPercent((startMs / options.durationMs) * 100);
+    active.element.style.width = formatPercent(((endMs - startMs) / options.durationMs) * 100);
     active.element.title = `${active.token.phoneme}: ${Math.round(startMs)}–${Math.round(endMs)} ms`;
     active.element.setAttribute(
       'aria-label',
