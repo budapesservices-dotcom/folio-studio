@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  createPhonemeTimelinePointerHandlers,
   phonemeTimelinePointerDeltaMs,
   resolvePhonemeTimelineDragTiming,
 } from '../src/app/workspace/phonemeTimelineInteraction';
@@ -95,6 +96,112 @@ describe('phoneme timeline pointer interaction', () => {
       deltaMs: 20,
       durationMs: 0,
     })).toEqual(token);
+  });
+
+  it('previews pointer movement but commits one command only when the pointer is released', () => {
+    const tokenData = { id: 'phoneme-aa', phoneme: 'AA' as const, startMs: 100, endMs: 240 };
+    const classNames = new Set<string>();
+    const element = {
+      dataset: { phonemeTokenId: tokenData.id, phonemeSymbol: tokenData.phoneme },
+      style: { left: '10%', width: '14%' },
+      title: 'AA: 100–240 ms',
+      classList: {
+        add: (name: string) => classNames.add(name),
+        remove: (name: string) => classNames.delete(name),
+      },
+      setAttribute: vi.fn(),
+    };
+    const target = {
+      closest: (selector: string) => selector === '[data-phoneme-token-id]' ? element : null,
+    };
+    const track = {
+      getBoundingClientRect: () => ({ width: 1000 }),
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: vi.fn(() => true),
+      releasePointerCapture: vi.fn(),
+    };
+    const onCommit = vi.fn(() => true);
+    const handlers = createPhonemeTimelinePointerHandlers({
+      tokens: [tokenData],
+      durationMs: 1000,
+      onCommit,
+    });
+    const event = (clientX: number) => ({
+      currentTarget: track,
+      target,
+      clientX,
+      pointerId: 7,
+      button: 0,
+      altKey: false,
+      preventDefault: vi.fn(),
+    });
+
+    handlers.onPointerDown(event(100) as never);
+    handlers.onPointerMove(event(116) as never);
+    expect(element.style.left).toBe('12%');
+    expect(element.style.width).toBe('14%');
+    expect(onCommit).not.toHaveBeenCalled();
+
+    handlers.onPointerUp(event(116) as never);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(
+      tokenData,
+      { startMs: 120, endMs: 260 },
+      'move',
+    );
+    expect(track.setPointerCapture).toHaveBeenCalledWith(7);
+    expect(track.releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(classNames.has('is-dragging')).toBe(false);
+  });
+
+  it('uses edge handles for resize and restores the original preview on pointer cancellation', () => {
+    const tokenData = { id: 'phoneme-aa', phoneme: 'AA' as const, startMs: 100, endMs: 240 };
+    const element = {
+      dataset: { phonemeTokenId: tokenData.id, phonemeSymbol: tokenData.phoneme },
+      style: { left: '10%', width: '14%' },
+      title: 'AA: 100–240 ms',
+      classList: { add: vi.fn(), remove: vi.fn() },
+      setAttribute: vi.fn(),
+    };
+    const handle = { dataset: { phonemeResize: 'start' } };
+    const target = {
+      closest: (selector: string) => {
+        if (selector === '[data-phoneme-token-id]') return element;
+        if (selector === '[data-phoneme-resize]') return handle;
+        return null;
+      },
+    };
+    const track = {
+      getBoundingClientRect: () => ({ width: 1000 }),
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: vi.fn(() => true),
+      releasePointerCapture: vi.fn(),
+    };
+    const onCommit = vi.fn(() => true);
+    const handlers = createPhonemeTimelinePointerHandlers({
+      tokens: [tokenData],
+      durationMs: 1000,
+      onCommit,
+    });
+    const event = (clientX: number) => ({
+      currentTarget: track,
+      target,
+      clientX,
+      pointerId: 9,
+      button: 0,
+      altKey: false,
+      preventDefault: vi.fn(),
+    });
+
+    handlers.onPointerDown(event(100) as never);
+    handlers.onPointerMove(event(124) as never);
+    expect(element.style.left).toBe('12%');
+    expect(element.style.width).toBe('14%');
+    handlers.onPointerCancel(event(124) as never);
+    expect(element.style.left).toBe('10%');
+    expect(element.style.width).toBe('14%');
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(track.releasePointerCapture).toHaveBeenCalledWith(9);
   });
 
   it('converts pointer travel proportionally to milliseconds and guards invalid widths', () => {
