@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRectNode } from '../src/core/document/factory';
+import { isDesignNode } from '../src/core/document/validation/nodesAndDocument';
 import { collectCharacterPhysicsWorld } from '../src/engines/physics';
 
 describe('Character Physics document world collector', () => {
@@ -50,6 +51,45 @@ describe('Character Physics document world collector', () => {
       '__folio-world-floor',
       platform.id,
     ]);
+  });
+
+  it('validates sensor volumes as non-blocking collider nodes', () => {
+    const sensor = {
+      ...createRectNode(0),
+      physicsCollider: true,
+      physicsColliderSensor: true,
+    };
+    expect(isDesignNode(sensor)).toBe(true);
+    expect(isDesignNode({ ...sensor, physicsCollider: undefined })).toBe(false);
+    expect(isDesignNode({ ...sensor, physicsColliderOneWay: true })).toBe(false);
+    expect(isDesignNode({ ...sensor, physicsColliderMoving: true })).toBe(false);
+    expect(isDesignNode({ ...sensor, physicsColliderMaterial: 'ice' })).toBe(false);
+  });
+
+  it('collects a sensor volume as non-blocking overlap geometry', () => {
+    const sensor = {
+      ...createRectNode(0),
+      id: 'sensor-trigger-zone',
+      x: 180,
+      y: 140,
+      width: 160,
+      height: 120,
+      physicsCollider: true,
+      physicsColliderSensor: true,
+    };
+    const result = collectCharacterPhysicsWorld({
+      ...baseDocument,
+      nodes: [sensor],
+    }, { includeBoundaries: false });
+    expect(result.colliders).toEqual([{
+      id: sensor.id,
+      x: 180,
+      y: 140,
+      width: 160,
+      height: 120,
+      enabled: true,
+      sensor: true,
+    }]);
   });
 
   it('excludes hidden, off-canvas, and non-collider nodes', () => {
