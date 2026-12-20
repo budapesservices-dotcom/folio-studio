@@ -19,6 +19,7 @@ export interface MockDomElement {
   setAttribute: (name: string, value: string) => void;
   removeAttribute: (name: string) => void;
   contains: (other: unknown) => boolean;
+  closest: (selector: string) => MockDomElement | null;
   dispatch: (type: string, ev?: Record<string, unknown>) => void;
 }
 
@@ -93,8 +94,20 @@ export function createPreviewDomHarness(
       removeAttribute(name) {
         delete this.attributes[name];
       },
+      closest(selector) {
+        if (!selector.includes('data-folio-component-instance-id')) return null;
+        if (this.getAttribute('data-folio-component-instance-id')) return this;
+        return Array.from(elements.values())
+          .filter((candidate) =>
+            candidate !== this
+            && Boolean(candidate.getAttribute('data-folio-component-instance-id'))
+            && this.id.startsWith(`${candidate.id}__`),
+          )
+          .sort((a, b) => b.id.length - a.id.length)[0] ?? null;
+      },
       contains(other) {
-        return other === this;
+        const otherId = (other as { id?: string } | null)?.id ?? '';
+        return other === this || otherId.startsWith(`${this.id}__`);
       },
       dispatch(type, ev = {}) {
         for (const cb of this.listeners[type] ?? []) {
@@ -130,6 +143,11 @@ export function createPreviewDomHarness(
       return other === this || elements.has((other as { id?: string } | null)?.id ?? '');
     },
     querySelectorAll(selector: string) {
+      if (selector === '[data-folio-component-instance-id]') {
+        return Array.from(elements.values()).filter((element) =>
+          Boolean(element.getAttribute('data-folio-component-instance-id')),
+        );
+      }
       if (!selector.includes('data-folio-physics-solid') && !selector.includes('data-folio-physics-sensor')) return [];
       return Array.from(elements.values()).filter((element) =>
         element.getAttribute('data-folio-physics-solid') === 'true' ||
@@ -174,6 +192,11 @@ export function createPreviewDomHarness(
     querySelectorAll(selector: string) {
       if (selector === '[data-folio-id]') {
         return Array.from(elements.values());
+      }
+      if (selector === '[data-folio-component-instance-id]') {
+        return Array.from(elements.values()).filter((element) =>
+          Boolean(element.getAttribute('data-folio-component-instance-id')),
+        );
       }
       return [];
     },
@@ -526,6 +549,7 @@ export function createReactTsxHarness(
     querySelector: (selector: string) => null;
     querySelectorAll: (selector: string) => readonly [];
     contains: (other: unknown) => boolean;
+    closest: (selector: string) => MockHarnessEl | null;
     focus: () => void;
     blur: () => void;
     reset: () => void;
@@ -535,7 +559,10 @@ export function createReactTsxHarness(
   const getOrCreateMockEl = (targetId: string): MockHarnessEl => {
     let el = mockDomCache.get(targetId);
     if (!el) {
-      const renderedNode = findNodeByPredicate(currentTree, (node) => node.props['data-folio-id'] === targetId);
+      const renderedNode = findNodeByPredicate(currentTree, (node) =>
+        node.props['data-folio-id'] === targetId
+        || node.props['data-folio-component-instance-id'] === targetId,
+      );
       const attributes: Record<string, string> = { 'data-folio-id': targetId };
       for (const [key, value] of Object.entries(renderedNode?.props ?? {})) {
         if (!key.startsWith('data-') || value === undefined || value === null) continue;
@@ -557,16 +584,42 @@ export function createReactTsxHarness(
         id: targetId,
         style: Object.fromEntries(Object.entries(style).map(([key, value]) => [key, String(value)])),
         getBoundingClientRect() {
-          const currentNode = findNodeByPredicate(currentTree, (node) => node.props['data-folio-id'] === targetId);
+          const currentNode = findNodeByPredicate(currentTree, (node) =>
+            node.props['data-folio-id'] === targetId
+            || node.props['data-folio-component-instance-id'] === targetId,
+          );
           const currentStyle = currentNode?.props.style;
           const current = typeof currentStyle === 'object' && currentStyle !== null
             ? currentStyle as Record<string, unknown>
             : style;
           const authoredNode = activePage?.document.nodes.find((node) => node.id === targetId);
-          const left = toPx(current.left ?? current.marginLeft ?? authoredNode?.x);
-          const top = toPx(current.top ?? current.marginTop ?? authoredNode?.y);
-          const width = toPx(current.width ?? currentNode?.props.width ?? authoredNode?.width);
-          const height = toPx(current.height ?? currentNode?.props.height ?? authoredNode?.height);
+          const possibleInstance = activePage?.document.nodes
+            .filter((node) => node.type === 'component-instance' && targetId.startsWith(`${node.id}__`))
+            .sort((a, b) => b.id.length - a.id.length)[0];
+          const componentInstance = possibleInstance?.type === 'component-instance' ? possibleInstance : undefined;
+          const componentChildId = componentInstance ? targetId.slice(componentInstance.id.length + 2) : undefined;
+          const componentDefinition = componentInstance
+            ? project.components.find((candidate) => candidate.id === componentInstance.componentId)
+            : undefined;
+          const componentChild = componentDefinition?.document.nodes.find((node) => node.id === componentChildId);
+          const scaleX = componentInstance && componentDefinition
+            ? componentInstance.width / Math.max(1, componentDefinition.document.width)
+            : 1;
+          const scaleY = componentInstance && componentDefinition
+            ? componentInstance.height / Math.max(1, componentDefinition.document.height)
+            : 1;
+          const left = componentInstance && componentChild
+            ? componentInstance.x + componentChild.x * scaleX
+            : toPx(current.left ?? current.marginLeft ?? authoredNode?.x);
+          const top = componentInstance && componentChild
+            ? componentInstance.y + componentChild.y * scaleY
+            : toPx(current.top ?? current.marginTop ?? authoredNode?.y);
+          const width = componentInstance && componentChild
+            ? componentChild.width * scaleX
+            : toPx(current.width ?? currentNode?.props.width ?? authoredNode?.width);
+          const height = componentInstance && componentChild
+            ? componentChild.height * scaleY
+            : toPx(current.height ?? currentNode?.props.height ?? authoredNode?.height);
           return { left, top, width, height, right: left + width, bottom: top + height };
         },
         getAttribute(attr: string) {
@@ -584,8 +637,19 @@ export function createReactTsxHarness(
         querySelectorAll() {
           return [];
         },
+        closest(selector: string) {
+          if (!selector.includes('data-folio-component-instance-id')) return null;
+          if (attributes['data-folio-component-instance-id']) return this;
+          const possibleInstance = activePage?.document.nodes
+            .filter((node) => node.type === 'component-instance' && targetId.startsWith(`${node.id}__`))
+            .sort((a, b) => b.id.length - a.id.length)[0];
+          return possibleInstance?.type === 'component-instance'
+            ? getOrCreateMockEl(possibleInstance.id)
+            : null;
+        },
         contains(other: unknown) {
-          return other === this;
+          const otherId = (other as { id?: string } | null)?.id ?? '';
+          return other === this || otherId.startsWith(`${targetId}__`);
         },
         focus() {
           domActions.push({ type: 'focus', id: targetId });
@@ -625,16 +689,30 @@ export function createReactTsxHarness(
     },
     querySelectorAll(selector: string) {
       if (!selector.includes('data-folio-physics-solid') && !selector.includes('data-folio-physics-sensor')) return [];
+      const elementsById = new Map<string, MockHarnessEl>();
       const colliderNodes = (activePage?.document.nodes ?? []).filter((node) =>
         node.physicsCollider === true || node.physicsColliderSensor === true,
       );
-      return colliderNodes.map((node) => {
+      for (const node of colliderNodes) {
         const element = getOrCreateMockEl(node.id);
         if (node.physicsCollider === true) element.setAttribute('data-folio-physics-solid', 'true');
         if (node.physicsColliderSensor === true) element.setAttribute('data-folio-physics-sensor', 'true');
         if (node.physicsColliderMoving === true) element.setAttribute('data-folio-physics-moving', 'true');
-        return element;
-      });
+        elementsById.set(node.id, element);
+      }
+      const renderedColliders = findAllNodesByPredicate(currentTree, (node) =>
+        node.props['data-folio-physics-solid'] === 'true'
+        || node.props['data-folio-physics-sensor'] === 'true',
+      );
+      for (const node of renderedColliders) {
+        const id = node.props['data-folio-id'];
+        if (typeof id !== 'string' || !id) continue;
+        elementsById.set(id, getOrCreateMockEl(id));
+      }
+      return Array.from(elementsById.values()).filter((element) =>
+        element.getAttribute('data-folio-physics-solid') === 'true'
+        || element.getAttribute('data-folio-physics-sensor') === 'true',
+      );
     },
   };
 
@@ -677,13 +755,15 @@ export function createReactTsxHarness(
       return getOrCreateMockEl(targetId);
     },
     querySelectorAll: (selector: string) => {
-      if (selector !== '[data-folio-id]') return [];
+      if (selector !== '[data-folio-id]' && selector !== '[data-folio-component-instance-id]') return [];
       const collected: MockHarnessEl[] = [];
       const walk = (node: RenderedVNode | null) => {
         if (!node) return;
-        const fid = node.props['data-folio-id'];
-        if (typeof fid === 'string' && fid.length > 0) {
-          collected.push(getOrCreateMockEl(fid));
+        const id = selector === '[data-folio-id]'
+          ? node.props['data-folio-id']
+          : node.props['data-folio-component-instance-id'];
+        if (typeof id === 'string' && id.length > 0) {
+          collected.push(getOrCreateMockEl(id));
         }
         for (const child of node.children) {
           if (typeof child !== 'string') walk(child);
