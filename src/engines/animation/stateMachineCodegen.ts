@@ -3245,6 +3245,7 @@ function emitStateMachineRuntimeCoreLines(indent: string, mode: 'js' | 'ts'): st
     `${indent}        jumpBufferRemainingMs: runtime.state.jumpBufferRemainingMs,`,
     `${indent}        coyoteTimeRemainingMs: runtime.state.coyoteTimeRemainingMs,`,
     `${indent}        tick: runtime.state.tick`,
+    `${indent}        overlappingSensorIds: Array.isArray(runtime.state.overlappingSensorIds) ? runtime.state.overlappingSensorIds.slice() : []`,
     `${indent}      },`,
     `${indent}      input: {`,
     `${indent}        held: Object.assign({}, runtime.input && runtime.input.held),`,
