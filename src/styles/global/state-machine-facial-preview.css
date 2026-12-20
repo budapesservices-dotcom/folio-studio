@@ -83,3 +83,61 @@
   color: #0369a1;
   background: rgba(2, 132, 199, 0.1);
 }
+
+
+.sm-phoneme-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.22);
+}
+.sm-phoneme-timeline-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sm-phoneme-token-row {
+  display: grid;
+  grid-template-columns: minmax(54px, 0.7fr) minmax(54px, 1fr) minmax(54px, 1fr) 22px;
+  align-items: end;
+  gap: 4px;
+}
+.sm-phoneme-token-symbol,
+.sm-phoneme-time-field input {
+  min-width: 0;
+  width: 100%;
+}
+.sm-phoneme-time-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: #94a3b8;
+  font-size: 9px;
+}
+.sm-phoneme-time-field input {
+  box-sizing: border-box;
+  height: 26px;
+  padding: 3px 5px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 4px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.5);
+  font: inherit;
+}
+[data-studio-theme="light"] .sm-phoneme-timeline {
+  background: rgba(226, 232, 240, 0.4);
+  border-color: rgba(2, 132, 199, 0.25);
+}
+[data-studio-theme="light"] .sm-phoneme-time-field {
+  color: #475569;
+}
+[data-studio-theme="light"] .sm-phoneme-time-field input {
+  color: #334155;
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(15, 23, 42, 0.16);
+}
