@@ -378,6 +378,49 @@ describe('Character Physics runtime code generation', () => {
           attack: 'f', dash: 'e', hurt: 'h', die: 'x',
         },
       },
+      parameters: [
+        ...project.stateMachines![0].parameters,
+        { id: 'instance-constraint-x', name: 'Instance Constraint X', type: 'number', defaultValue: 80 },
+        { id: 'instance-constraint-y', name: 'Instance Constraint Y', type: 'number', defaultValue: 120 },
+      ],
+      ikConstraints: [{
+        id: 'instance-ik',
+        name: 'Instance IK',
+        rigId: rig.id,
+        endEffectorBoneId: 'root',
+        targetXParameterId: 'instance-constraint-x',
+        targetYParameterId: 'instance-constraint-y',
+        enabled: true,
+        chainLength: 1,
+        maxIterations: 24,
+        tolerancePx: 0.5,
+        damping: 0.85,
+        weight: 1,
+      }],
+      aimConstraints: [{
+        id: 'instance-aim',
+        name: 'Instance Aim',
+        rigId: rig.id,
+        boneId: 'root',
+        targetXParameterId: 'instance-constraint-x',
+        targetYParameterId: 'instance-constraint-y',
+        enabled: true,
+        offsetDeg: 0,
+        weight: 1,
+      }],
+      followConstraints: [{
+        id: 'instance-follow',
+        name: 'Instance Follow',
+        rigId: rig.id,
+        boneId: 'root',
+        targetXParameterId: 'instance-constraint-x',
+        targetYParameterId: 'instance-constraint-y',
+        enabled: true,
+        maxIterations: 24,
+        tolerancePx: 0.5,
+        damping: 0.85,
+        weight: 1,
+      }],
     };
     const component = {
       ...baseComponent,
@@ -422,12 +465,34 @@ describe('Character Physics runtime code generation', () => {
     expect(payload[1].characterPhysics?.keyBindings?.right).toBe('l');
     expect(payload[0].rigs?.[0].bindings[0].targetNodeId).toBe('component-player-one__component-physics-hero');
     expect(payload[1].rigs?.[0].bindings[0].targetNodeId).toBe('component-player-two__component-physics-hero');
+    for (const entry of payload) {
+      expect(entry.ikConstraints).toEqual([
+        expect.objectContaining({ id: 'instance-ik', rigId: rig.id, endEffectorBoneId: 'root' }),
+      ]);
+      expect(entry.aimConstraints).toEqual([
+        expect.objectContaining({ id: 'instance-aim', rigId: rig.id, boneId: 'root' }),
+      ]);
+      expect(entry.followConstraints).toEqual([
+        expect.objectContaining({ id: 'instance-follow', rigId: rig.id, boneId: 'root' }),
+      ]);
+    }
 
     const script = buildLivePreviewStateMachineScript(instanceProject, pageWithInstances);
     expect(script).toContain('findCharacterPhysicsComponentElement(machine.instanceId)');
     expect(script).toContain('coordinateScaleX');
     expect(script).toContain('"instanceDocumentSize":');
     expect(script).toContain('"right":"l"');
+    expect(script).toContain('"ikConstraints":');
+    expect(script).toContain('"aimConstraints":');
+    expect(script).toContain('"followConstraints":');
+    const reactFiles = compileReactProjectFiles(instanceProject, page.id);
+    const reactHook = reactFiles.find((file) => file.path.endsWith('useFolioStateMachine.ts'));
+    expect(reactHook).toBeDefined();
+    expect(reactHook?.content).toContain('"ikConstraints":');
+    expect(reactHook?.content).toContain('"aimConstraints":');
+    expect(reactHook?.content).toContain('"followConstraints":');
+    expect(reactHook?.content).toContain('component-player-one__component-physics-hero');
+    expect(reactHook?.content).toContain('component-player-two__component-physics-hero');
     const html = buildLivePreviewHtml(instanceProject, { pageId: page.id });
     expect(html).toContain('data-folio-component-instance-id="component-player-one"');
     expect(html).toContain('data-folio-component-instance-id="component-player-two"');
