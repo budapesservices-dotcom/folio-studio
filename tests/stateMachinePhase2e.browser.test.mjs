@@ -1072,6 +1072,29 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           '85ms co-articulation saved in the editor',
         );
 
+        const visualPhonemeLane = await browser.evaluate(`(() => {
+          const aa = document.querySelector('[data-testid="sm-phoneme-lane-token-${firstPhonemeId}"]');
+          const m = document.querySelector('[data-testid="sm-phoneme-lane-token-${secondPhonemeId}"]');
+          const playhead = document.querySelector('[data-testid="sm-phoneme-lane-playhead-${facialRig.rigId}"]');
+          return {
+            laneReady: Boolean(document.querySelector('[data-testid="sm-phoneme-lane-${facialRig.rigId}"]')),
+            tokenCount: document.querySelectorAll('[data-testid^="sm-phoneme-lane-token-"]').length,
+            aaLeft: aa?.style.left ?? null,
+            aaTop: aa?.style.top ?? null,
+            mLeft: m?.style.left ?? null,
+            mTop: m?.style.top ?? null,
+            playheadLeft: playhead?.style.left ?? null,
+          };
+        })()`);
+        expect(visualPhonemeLane).toMatchObject({
+          laneReady: true,
+          tokenCount: 2,
+          aaLeft: '0%',
+          playheadLeft: '0%',
+        });
+        expect(visualPhonemeLane.mLeft).not.toBe('0%');
+        expect(visualPhonemeLane.aaTop).not.toBe(visualPhonemeLane.mTop);
+
         // 5. Persist the real Component Master, including rig, clip, phonemes and State Machine.
         await browser.evaluate(`document.querySelector('.component-master-save-button').click()`);
         const persistedFacialComponent = await browser.evaluate(`(async () => {
