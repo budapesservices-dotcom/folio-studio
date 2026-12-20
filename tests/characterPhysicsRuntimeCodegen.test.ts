@@ -1495,8 +1495,8 @@ describe('Character Physics runtime code generation', () => {
       name: 'Component Physics Sensor',
       x: 0,
       y: 0,
-      width: 80,
-      height: 80,
+      width: 100,
+      height: 100,
       physicsCollider: true,
       physicsColliderSensor: true,
     };
@@ -1604,8 +1604,8 @@ describe('Character Physics runtime code generation', () => {
           [secondInstance.id]: { left: 800, top: 100, width: 400, height: 500 },
           [firstFloorId]: firstFloorRect,
           [secondFloorId]: secondFloorRect,
-          [firstSensorId]: { left: 100, top: 100, width: 160, height: 80 * 500 / 270 },
-          [secondSensorId]: { left: 800, top: 100, width: 160, height: 80 * 500 / 270 },
+          [firstSensorId]: { left: 100, top: 100, width: 200, height: 100 * 500 / 270 },
+          [secondSensorId]: { left: 800, top: 100, width: 200, height: 100 * 500 / 270 },
         },
       },
     );
@@ -1657,33 +1657,16 @@ describe('Character Physics runtime code generation', () => {
       expect(htmlApi.pause()).toBe(true);
       expect(reactApi.pause()).toBe(true);
 
-      const htmlFirstSensorEvents: string[][] = [];
-      const htmlSecondSensorEvents: string[][] = [];
-      const reactFirstSensorEvents: string[][] = [];
-      const reactSecondSensorEvents: string[][] = [];
-      const captureSensorIds = (target: string[][]) => (event: unknown) => {
-        const detail = (event as { detail?: { sensorIds?: unknown } }).detail;
-        const ids = Array.isArray(detail?.sensorIds)
+      const readSensorEvents = (events: readonly { detail?: unknown }[]) => events.flatMap((event) => {
+        const detail = event.detail as { sensorIds?: unknown } | undefined;
+        return Array.isArray(detail?.sensorIds)
           ? detail.sensorIds.filter((id): id is string => typeof id === 'string')
           : [];
-        target.push(ids);
-      };
-      htmlHarness.elements.get(firstInstance.id)?.addEventListener(
-        'folio:physics-sensor-enter',
-        captureSensorIds(htmlFirstSensorEvents),
-      );
-      htmlHarness.elements.get(secondInstance.id)?.addEventListener(
-        'folio:physics-sensor-enter',
-        captureSensorIds(htmlSecondSensorEvents),
-      );
-      reactHarness.getDomElement(firstInstance.id).addEventListener(
-        'folio:physics-sensor-enter',
-        captureSensorIds(reactFirstSensorEvents),
-      );
-      reactHarness.getDomElement(secondInstance.id).addEventListener(
-        'folio:physics-sensor-enter',
-        captureSensorIds(reactSecondSensorEvents),
-      );
+      });
+      const htmlFirstSensorEvents = () => readSensorEvents(htmlHarness.getDispatchedEvents(firstInstance.id, 'folio:physics-sensor-enter'));
+      const htmlSecondSensorEvents = () => readSensorEvents(htmlHarness.getDispatchedEvents(secondInstance.id, 'folio:physics-sensor-enter'));
+      const reactFirstSensorEvents = () => readSensorEvents(reactHarness.getDispatchedEvents(firstInstance.id, 'folio:physics-sensor-enter'));
+      const reactSecondSensorEvents = () => readSensorEvents(reactHarness.getDispatchedEvents(secondInstance.id, 'folio:physics-sensor-enter'));
 
       const getCharacter = (api: RuntimeApi, instanceId: string) => {
         const scopeKey = 'instance:' + instanceId + ':' + masterMachine.id;
@@ -1741,14 +1724,14 @@ describe('Character Physics runtime code generation', () => {
       expect(getCharacter(htmlApi, secondInstance.id).state.grounded).toBe(true);
       expect(getCharacter(htmlApi, firstInstance.id).state.groundedColliderId).toBe('node:' + firstFloorId);
       expect(getCharacter(htmlApi, secondInstance.id).state.groundedColliderId).toBe('node:' + secondFloorId);
-      expect(htmlFirstSensorEvents.flat()).toContain(firstSensorId);
-      expect(htmlSecondSensorEvents.flat()).toContain(secondSensorId);
-      expect(reactFirstSensorEvents.flat()).toContain(firstSensorId);
-      expect(reactSecondSensorEvents.flat()).toContain(secondSensorId);
-      expect(htmlFirstSensorEvents.flat()).not.toContain(secondSensorId);
-      expect(htmlSecondSensorEvents.flat()).not.toContain(firstSensorId);
-      expect(reactFirstSensorEvents.flat()).not.toContain(secondSensorId);
-      expect(reactSecondSensorEvents.flat()).not.toContain(firstSensorId);
+      expect(htmlFirstSensorEvents()).toContain(firstSensorId);
+      expect(htmlSecondSensorEvents()).toContain(secondSensorId);
+      expect(reactFirstSensorEvents()).toContain(firstSensorId);
+      expect(reactSecondSensorEvents()).toContain(secondSensorId);
+      expect(htmlFirstSensorEvents()).not.toContain(secondSensorId);
+      expect(htmlSecondSensorEvents()).not.toContain(firstSensorId);
+      expect(reactFirstSensorEvents()).not.toContain(secondSensorId);
+      expect(reactSecondSensorEvents()).not.toContain(firstSensorId);
 
       await new Promise((resolve) => setTimeout(resolve, 40));
       const movedFirstFloorRect = { ...firstFloorRect, left: firstFloorRect.left + 20 };
