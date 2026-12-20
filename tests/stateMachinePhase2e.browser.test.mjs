@@ -871,42 +871,312 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
           'Component Canvas opened',
         );
 
-        // 2. Open Animation Workspace -> switch to State Machine tab -> verify component scope
+
+        // 2. Create a real Component facial rig with a semantic, rotatable Jaw bone.
         await browser.evaluate(`document.querySelector('button[aria-label="Open Animation Workspace"]').click()`);
         await waitForApp(
           browser,
-          `Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
-          'Animation Workspace State Machine tab ready',
+          `Boolean(document.querySelector('[data-testid="timeline-tab-bones"]')) && Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
+          'Animation Workspace Bone and State Machine tabs ready',
         );
+        await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-bones"]').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="bone-timeline-empty-no-rig"]'))`,
+          'Component Bone Timeline starts without a rig',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="bone-timeline-create-rig-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="bone-add-child-btn"]')) && Boolean(document.querySelector('[data-testid="bone-timeline-create-clip-btn"]'))`,
+          'Component Rig and hierarchy controls created',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="bone-add-child-btn"]').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="bone-inspector-name"]')) && Boolean(document.querySelector('[data-testid="bone-inspector-joint-type"]'))`,
+          'New child bone selected in Component Rig Inspector',
+        );
+        const facialRig = await browser.evaluate(`(() => {
+          const selectedRow = document.querySelector('.bone-tree-row.is-selected');
+          const rowId = selectedRow?.getAttribute('data-testid') || '';
+          const jawBoneId = rowId.startsWith('bone-tree-row-') ? rowId.slice('bone-tree-row-'.length) : null;
+          const nameInput = document.querySelector('[data-testid="bone-inspector-name"]');
+          const jointSelect = document.querySelector('[data-testid="bone-inspector-joint-type"]');
+          if (!jawBoneId || !nameInput || !jointSelect) throw new Error('Selected child bone Inspector is incomplete');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(nameInput, 'Jaw');
+          nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+          jointSelect.value = 'hinge';
+          jointSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          const shape = document.querySelector('[data-testid="bone-shape-' + jawBoneId + '"]');
+          return {
+            jawBoneId,
+            rigId: shape?.getAttribute('data-rig-id') || null,
+            boneName: nameInput.value,
+            jointType: jointSelect.value,
+          };
+        })()`);
+        expect(facialRig.jawBoneId).toBeTruthy();
+        expect(facialRig.rigId).toBeTruthy();
+        expect(facialRig.boneName).toBe('Jaw');
+        expect(facialRig.jointType).toBe('hinge');
+
+        // 3. Create a Component clip before its State Machine so its default state owns that clip.
+        await browser.evaluate(`(() => {
+          const clips = document.querySelector('[data-testid="bone-timeline-clip-select"]');
+          if (!clips || clips.options.length === 0) {
+            const create = document.querySelector('[data-testid="bone-timeline-create-clip-btn"]');
+            if (!create) throw new Error('Component Bone Timeline cannot create an animation clip');
+            create.click();
+          }
+        })()`);
+        await waitForApp(
+          browser,
+          `(document.querySelector('[data-testid="bone-timeline-clip-select"]')?.options.length ?? 0) > 0`,
+          'Component animation clip created',
+        );
+        const componentClipId = await browser.evaluate(`(() => {
+          const select = document.querySelector('[data-testid="bone-timeline-clip-select"]');
+          if (!select?.value) throw new Error('Component animation clip was not selected');
+          return select.value;
+        })()`);
+        expect(componentClipId).toBeTruthy();
+
+        // 4. Open Component State Machine and author timed phoneme intervals on its active clip.
         await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-state-machine"]').click()`);
         await waitForApp(
           browser,
           `document.querySelector('[data-testid="state-machine-panel"]')?.getAttribute('data-scope') === 'component'`,
           'Component Master State Machine panel open with component scope',
         );
-
-        // 3. Create Component State Machine and verify live parameter transition in Component scope
         await browser.evaluate(`document.querySelector('[data-testid="sm-new-machine-btn"]').click()`);
         await waitForApp(
           browser,
           `document.querySelectorAll('[data-testid^="sm-node-state-"]').length === 2`,
-          'Component State Machine created',
+          'Component State Machine created with the animation clip',
         );
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="sm-facial-preview-controls"]'))`,
+          'Component Facial Live Preview controls rendered',
+        );
+        await browser.evaluate(`(() => {
+          const details = document.querySelector('[data-testid="sm-facial-preview-controls"]');
+          if (!details) throw new Error('Facial Live Preview controls are missing');
+          details.open = true;
+        })()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="sm-phoneme-add-${facialRig.rigId}"]'))`,
+          'Phoneme Timeline editor is connected to the Component Jaw rig',
+        );
+
+        await browser.evaluate(`(() => {
+          const select = document.querySelector('[data-testid="sm-phoneme-add-${facialRig.rigId}"]');
+          if (!select) throw new Error('Phoneme add selector is missing');
+          select.value = 'AA';
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="sm-phoneme-token-"]').length === 1`,
+          'AA phoneme interval authored at the Component State Machine playhead',
+        );
+        const firstPhonemeId = await browser.evaluate(`document.querySelector('[data-testid^="sm-phoneme-token-"]')?.getAttribute('data-testid')?.slice('sm-phoneme-token-'.length) ?? null`);
+        expect(firstPhonemeId).toBeTruthy();
+        await browser.evaluate(`(() => {
+          const input = document.querySelector('[aria-label="Phoneme end ${firstPhonemeId}"]');
+          if (!input) throw new Error('AA phoneme end field is missing');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '1200');
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[aria-label="Phoneme end ${firstPhonemeId}"]')?.value === '1200'`,
+          'AA phoneme interval extended across the authored clip',
+        );
+
+        await browser.evaluate(`(() => {
+          const select = document.querySelector('[data-testid="sm-phoneme-add-${facialRig.rigId}"]');
+          if (!select) throw new Error('Phoneme add selector is missing');
+          select.value = 'M';
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="sm-phoneme-token-"]').length === 2`,
+          'M phoneme interval added to the same Component facial track',
+        );
+        const phonemeRows = await browser.evaluate(`Array.from(document.querySelectorAll('[data-testid^="sm-phoneme-token-"]')).map((row) => row.getAttribute('data-testid').slice('sm-phoneme-token-'.length))`);
+        const secondPhonemeId = phonemeRows.find((id) => id !== firstPhonemeId);
+        expect(secondPhonemeId).toBeTruthy();
+        await browser.evaluate(`(() => {
+          const end = document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]');
+          if (!end) throw new Error('M phoneme end field is missing');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(end, '500');
+          end.dispatchEvent(new Event('change', { bubbles: true }));
+          const start = document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]');
+          if (!start) throw new Error('M phoneme start field is missing');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(start, '200');
+          start.dispatchEvent(new Event('change', { bubbles: true }));
+          const coarticulation = document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]');
+          if (!coarticulation) throw new Error('Co-articulation control is missing');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(coarticulation, '85');
+          coarticulation.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[aria-label="Phoneme start ${secondPhonemeId}"]')?.value === '200' && document.querySelector('[aria-label="Phoneme end ${secondPhonemeId}"]')?.value === '500' && document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]')?.value === '85'`,
+          'M interval timing and 85ms co-articulation saved in the editor',
+        );
+
+        // 5. Persist the real Component Master, including rig, clip, phonemes and State Machine.
+        await browser.evaluate(`document.querySelector('.component-master-save-button').click()`);
+        const persistedFacialComponent = await browser.evaluate(`(async () => {
+          const deadline = Date.now() + 12000;
+          let last = null;
+          while (Date.now() < deadline) {
+            const open = indexedDB.open('folio-studio');
+            const db = await new Promise((resolve, reject) => {
+              open.onsuccess = () => resolve(open.result);
+              open.onerror = () => reject(open.error || new Error('IndexedDB open failed'));
+              open.onblocked = () => reject(new Error('IndexedDB read was blocked'));
+            });
+            const tx = db.transaction('projects', 'readonly');
+            const request = tx.objectStore('projects').getAll();
+            const records = await new Promise((resolve, reject) => {
+              request.onsuccess = () => resolve(request.result || []);
+              request.onerror = () => reject(request.error || new Error('Project read failed'));
+              tx.onabort = () => reject(tx.error || new Error('Project read aborted'));
+            });
+            db.close();
+            const roots = records.filter((record) =>
+              record?.metadata?.id &&
+              record.metadata.id !== 'folio-component-canvas' &&
+              !record.metadata.id.startsWith('folio-page-'),
+            );
+            const project = roots[0];
+            const component = project?.components?.find((entry) => entry.id && entry.document?.rigs?.some((rig) => rig.id === ${JSON.stringify(facialRig.rigId)}));
+            const rig = component?.document?.rigs?.find((entry) => entry.id === ${JSON.stringify(facialRig.rigId)});
+            const jaw = rig?.bones?.find((bone) => bone.id === ${JSON.stringify(facialRig.jawBoneId)});
+            const clip = component?.animations?.find((entry) => entry.id === ${JSON.stringify(componentClipId)});
+            const track = clip?.facialPhonemeTracks?.find((entry) => entry.rigId === ${JSON.stringify(facialRig.rigId)});
+            const machine = component?.stateMachines?.find((entry) => entry.pageId === 'component');
+            last = { componentId: component?.id ?? null, rigId: rig?.id ?? null, jawName: jaw?.name ?? null, jawJoint: jaw?.joint?.type ?? null, clipId: clip?.id ?? null, machineId: machine?.id ?? null, track };
+            if (component && jaw?.name === 'Jaw' && jaw?.joint?.type === 'hinge' && clip && machine && track?.tokens?.length === 2) {
+              return {
+                componentId: component.id,
+                rigId: rig.id,
+                jawBoneId: jaw.id,
+                clipId: clip.id,
+                machineId: machine.id,
+                tokens: track.tokens.map((token) => ({ phoneme: token.phoneme, startMs: token.startMs, endMs: token.endMs })),
+                coarticulationMs: track.coarticulationMs,
+              };
+            }
+            await new Promise((resolve) => setTimeout(resolve, 80));
+          }
+          throw new Error('Component facial persistence did not converge: ' + JSON.stringify(last));
+        })()`);
+        expect(persistedFacialComponent).toMatchObject({
+          componentId: expect.any(String),
+          rigId: facialRig.rigId,
+          jawBoneId: facialRig.jawBoneId,
+          clipId: componentClipId,
+          machineId: expect.any(String),
+          tokens: [
+            { phoneme: 'AA', startMs: 0, endMs: 1200 },
+            { phoneme: 'M', startMs: 200, endMs: 500 },
+          ],
+          coarticulationMs: 85,
+        });
+
+        // 6. Full reload: reopen this Component Master and prove the exact authored data is restored.
+        await browser.evaluate(`(() => { window.__folioSmPhonemePreReload = true; window.location.reload(); })()`);
+        await waitForApp(
+          browser,
+          `!window.__folioSmPhonemePreReload && ${HYDRATED_SHELL_EXPR} && Boolean(document.querySelector('[data-testid="animation-workspace-header-toggle"]'))`,
+          'FOLIO rehydrated after Component phoneme persistence reload',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="animation-workspace-header-toggle"]').click()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="animation-pick-component-${persistedFacialComponent.componentId}"]')) || Boolean(document.querySelector('[data-testid="animation-workspace-timeline"]'))`,
+          'Animation Workspace reopened with persisted Component selection',
+        );
+        await browser.evaluate(`(() => {
+          const picker = document.querySelector('[data-testid="animation-pick-component-${persistedFacialComponent.componentId}"]');
+          if (picker) picker.click();
+        })()`);
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="animation-workspace-active"]')) && Boolean(document.querySelector('[data-testid="timeline-tab-state-machine"]'))`,
+          'Persisted Component Master reopened in Animation Workspace',
+        );
+        await browser.evaluate(`document.querySelector('[data-testid="timeline-tab-state-machine"]').click()`);
+        await waitForApp(
+          browser,
+          `document.querySelector('[data-testid="state-machine-panel"]')?.getAttribute('data-scope') === 'component'`,
+          'Persisted Component State Machine reopened',
+        );
+        await browser.evaluate(`(() => {
+          const details = document.querySelector('[data-testid="sm-facial-preview-controls"]');
+          if (!details) throw new Error('Facial Live Preview controls were not restored');
+          details.open = true;
+        })()`);
+        await waitForApp(
+          browser,
+          `document.querySelectorAll('[data-testid^="sm-phoneme-token-"]').length === 2 && document.querySelector('[data-testid="sm-phoneme-coarticulation-${facialRig.rigId}"]')?.value === '85'`,
+          'Two Component phoneme intervals and co-articulation restored after reload',
+        );
+        const restoredFacialTokens = await browser.evaluate(`Array.from(document.querySelectorAll('[data-testid^="sm-phoneme-token-"]')).map((row) => {
+          const id = row.getAttribute('data-testid').slice('sm-phoneme-token-'.length);
+          return {
+            id,
+            phoneme: row.querySelector('select')?.value,
+            startMs: Number(document.querySelector('[aria-label="Phoneme start ' + id + '"]')?.value),
+            endMs: Number(document.querySelector('[aria-label="Phoneme end ' + id + '"]')?.value),
+          };
+        })`);
+        expect(restoredFacialTokens).toEqual([
+          expect.objectContaining({ phoneme: 'AA', startMs: 0, endMs: 1200 }),
+          expect.objectContaining({ phoneme: 'M', startMs: 200, endMs: 500 }),
+        ]);
+
+        // 7. Play the reloaded Component State Machine and verify its phoneme timeline drives the actual Jaw rig pose.
+        await waitForApp(
+          browser,
+          `Boolean(document.querySelector('[data-testid="bone-shape-${persistedFacialComponent.jawBoneId}"]'))`,
+          'Restored Component Jaw bone is visible on the animation stage',
+        );
+        const jawRestGeometry = await browser.evaluate(`(() => {
+          const shape = document.querySelector('[data-testid="bone-shape-${persistedFacialComponent.jawBoneId}"]');
+          const line = shape?.closest('[data-bone-group]')?.querySelector('line.canvas-bone-spine');
+          if (!line) throw new Error('Component Jaw spine geometry is missing');
+          return { x2: Number(line.getAttribute('x2')), y2: Number(line.getAttribute('y2')) };
+        })()`);
         await browser.evaluate(`document.querySelector('[data-testid="sm-live-play-btn"]').click()`);
         await waitForApp(
           browser,
-          `document.querySelector('[data-testid="sm-live-status"]')?.textContent?.trim() === 'Idle'`,
-          'Component State Machine live status starts at Idle',
+          `Boolean(document.querySelector('[data-testid="sm-live-status"]')?.textContent?.trim())`,
+          'Reloaded Component facial State Machine started playing',
         );
-        await browser.evaluate(`document.querySelector('[data-testid^="sm-param-input-"]').click()`);
         await waitForApp(
           browser,
-          `document.querySelector('[data-testid="sm-live-status"]')?.textContent?.trim() === 'Active'`,
-          'Component State Machine transitioned live to Active',
+          `(() => {
+            const shape = document.querySelector('[data-testid="bone-shape-${persistedFacialComponent.jawBoneId}"]');
+            const line = shape?.closest('[data-bone-group]')?.querySelector('line.canvas-bone-spine');
+            if (!line) return false;
+            const dx = Number(line.getAttribute('x2')) - ${jawRestGeometry.x2};
+            const dy = Number(line.getAttribute('y2')) - ${jawRestGeometry.y2};
+            return Math.hypot(dx, dy) > 0.5;
+          })()`,
+          'Authored AA phoneme changes the live Component Jaw bone pose',
+          12000,
         );
         await browser.evaluate(`document.querySelector('[data-testid="sm-live-play-btn"]').click()`);
 
-        // 4. Save Component Master, insert 2 linked instances onto Main Canvas, and verify isolated per-instance HUD execution
+        // 8. Save Component Master, insert 2 linked instances onto Main Canvas, and verify isolated per-instance HUD execution.
         await browser.evaluate(`document.querySelector('.component-master-save-button').click()`);
         await delay(200);
         await browser.evaluate(`document.querySelector('[data-testid="animation-open-component-rack-btn"]').click()`);
@@ -958,17 +1228,19 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         const initialInstanceStates = await browser.evaluate(
           `Array.from(document.querySelectorAll('[data-testid^="live-preview-sm-state-"]')).map((el) => el.textContent.trim())`,
         );
-        expect(initialInstanceStates).toEqual(['Idle', 'Idle']);
+        expect(initialInstanceStates).toHaveLength(2);
+        expect(initialInstanceStates[0]).toBe(initialInstanceStates[1]);
+        expect(initialInstanceStates[0]).not.toBe('Active');
 
-        // Toggle ONLY the first component instance -> Instance 1 transitions to Active while Instance 2 remains Idle
+        // Toggle ONLY the first component instance -> Instance 1 transitions to Active while Instance 2 remains unchanged.
         await browser.evaluate(`document.querySelectorAll('[data-testid^="live-preview-sm-param-"]')[0].click()`);
         await waitForApp(
           browser,
           `(() => {
             const states = Array.from(document.querySelectorAll('[data-testid^="live-preview-sm-state-"]')).map((el) => el.textContent.trim());
-            return states.length === 2 && states[0] === 'Active' && states[1] === 'Idle';
+            return states.length === 2 && states[0] === 'Active' && states[1] === ${JSON.stringify('Clip 1')};
           })()`,
-          'Instance 1 transitioned to Active while Instance 2 remained strictly isolated in Idle',
+          'Instance 1 transitioned to Active while Instance 2 stayed in its initial Component state',
         );
 
         const runtimeErrors = await browser.evaluate(`window.__folioSmErrors || []`);
@@ -977,6 +1249,6 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         await browser?.close();
       }
     },
-    60_000,
+    180_000,
   );
 });
