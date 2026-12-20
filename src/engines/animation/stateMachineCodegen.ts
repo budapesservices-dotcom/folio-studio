@@ -1224,7 +1224,11 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    var actorHeight = actorState.crouching ? actorRuntime.config.crouchHeight : actorRuntime.config.body.height;'));
   lines.push(q('    if (!(actorWidth > 0) || !(actorHeight > 0)) continue;'));
   lines.push(q('    var actorScopeKey = String(actorRuntime.scopeKey || actorRuntime.machineId || ai);'));
-  lines.push(q('    actors.push({ scopeKey: actorScopeKey, runtime: actorRuntime, collider: { id: "__folio-character-physics__:" + actorScopeKey, x: actorState.position.x - actorWidth / 2, y: actorState.position.y - actorHeight, width: actorWidth, height: actorHeight, enabled: true } });'));
+  lines.push(q('    var actorStepMs = Math.min(Math.max(Number.isFinite(dtMs) ? dtMs : 0, 0), actorRuntime.config.fixedStepMs * actorRuntime.config.maxSubSteps);'));
+  lines.push(q('    var actorStepSeconds = actorStepMs / 1000;'));
+  lines.push(q('    var platformDeltaX = actorState.velocity.x * actorStepSeconds;'));
+  lines.push(q('    var platformDeltaY = actorState.velocity.y * actorStepSeconds;'));
+  lines.push(q('    actors.push({ scopeKey: actorScopeKey, runtime: actorRuntime, collider: { id: "__folio-character-physics__:" + actorScopeKey, x: actorState.position.x - actorWidth / 2, y: actorState.position.y - actorHeight, width: actorWidth, height: actorHeight, enabled: true, velocityX: actorState.velocity.x, velocityY: actorState.velocity.y, motionDeltaX: platformDeltaX, motionDeltaY: platformDeltaY } });'));
   lines.push(q('  }'));
   lines.push(q('  actors.sort(function (a, b) { return a.scopeKey < b.scopeKey ? -1 : (a.scopeKey > b.scopeKey ? 1 : 0); });'));
   lines.push(q('  var staged = [];'));

@@ -1492,6 +1492,197 @@ describe('Character Physics runtime code generation', () => {
   });
 
 
+  it('supports stacked Character Physics actors and carries riders on moving actors in HTML5 and React', () => {
+    const { project, page } = createPhysicsProject();
+    const sourceMachine = project.stateMachines?.[0];
+    const sourceRig = page.document.rigs?.[0];
+    expect(sourceMachine).toBeDefined();
+    expect(sourceRig).toBeDefined();
+    if (!sourceMachine || !sourceRig) return;
+
+    const lowerHero = {
+      ...page.document.nodes.find((node) => node.id === 'physics-hero')!,
+      y: 796,
+    };
+    const upperHero = {
+      ...createRectNode(2),
+      id: 'physics-hero-upper',
+      name: 'Upper Character',
+      x: 220,
+      y: 600,
+      width: 40,
+      height: 64,
+    };
+    const lowerRig = {
+      ...sourceRig,
+      rootAnchor: { x: 240, y: 828 },
+    };
+    const upperRig = {
+      ...makeSingleRootRig(upperHero.id),
+      id: 'physics-character-rig-upper',
+      name: 'Upper Character Rig',
+      rootAnchor: { x: 240, y: 632 },
+    };
+    const stackPage = {
+      ...page,
+      document: {
+        ...page.document,
+        nodes: [lowerHero, upperHero, ...page.document.nodes.filter((node) => node.id !== 'physics-hero')],
+        rigs: [lowerRig, upperRig],
+      },
+    };
+    const lowerMachine = {
+      ...sourceMachine,
+      layer: { weight: 1, priority: 0 },
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        characterCollisionEnabled: true,
+        rigId: lowerRig.id,
+        keyBindings: {
+          left: 'a', right: 'd', run: 'shift', jump: 'space', crouch: 'c',
+          attack: 'f', dash: 'e', hurt: 'h', die: 'x',
+        },
+      },
+    };
+    const upperMachine = {
+      ...sourceMachine,
+      id: 'character-controller-upper',
+      name: 'Character Controller Upper',
+      layer: { weight: 1, priority: 1 },
+      characterPhysics: {
+        enabled: true,
+        ...DEFAULT_CHARACTER_PHYSICS_CONFIG,
+        characterCollisionEnabled: true,
+        rigId: upperRig.id,
+        keyBindings: {
+          left: 'j', right: 'l', run: 'shift', jump: 'i', crouch: 'k',
+          attack: 'o', dash: 'p', hurt: 'u', die: 'y',
+        },
+      },
+    };
+    const stackProject = {
+      ...project,
+      pages: project.pages.map((candidate) => candidate.id === page.id ? stackPage : candidate),
+      stateMachines: [upperMachine, lowerMachine],
+    };
+    const script = buildLivePreviewStateMachineScript(stackProject, stackPage);
+    expect(script).not.toBeNull();
+    if (!script) return;
+
+    const htmlHarness = createPreviewDomHarness(
+      script,
+      ['physics-hero', 'physics-hero-upper', 'physics-platform'],
+      {
+        pageWidth: stackPage.document.width,
+        pageHeight: stackPage.document.height,
+        initialAttrsById: {
+          'physics-platform': { 'data-folio-physics-solid': 'true' },
+        },
+        initialRectById: {
+          'physics-platform': {
+            left: 0,
+            top: 860,
+            width: stackPage.document.width,
+            height: 80,
+          },
+        },
+      },
+    );
+    const reactHarness = createReactTsxHarness(stackProject, page.id);
+
+    try {
+      type PhysicsSnapshot = {
+        readonly machineId: string;
+        readonly scopeKey: string;
+        readonly active: boolean;
+        readonly state: {
+          readonly position: { readonly x: number; readonly y: number };
+          readonly velocity: { readonly x: number; readonly y: number };
+          readonly grounded: boolean;
+          readonly groundedColliderId: string | null;
+        };
+      };
+      type RuntimeApi = {
+        pause: () => boolean;
+        step: (dtMs: number) => boolean;
+        getCharacterPhysicsSnapshots: () => PhysicsSnapshot[];
+      };
+      const htmlApi = (htmlHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      const reactApi = (reactHarness.getWindow() as unknown as { __FOLIO_SM__?: RuntimeApi }).__FOLIO_SM__;
+      expect(htmlApi).toBeDefined();
+      expect(reactApi).toBeDefined();
+      if (!htmlApi || !reactApi) return;
+      expect(htmlApi.pause()).toBe(true);
+      expect(reactApi.pause()).toBe(true);
+
+      const getCharacter = (api: RuntimeApi, machineId: string) => {
+        const snapshot = api.getCharacterPhysicsSnapshots().find((entry) => entry.machineId === machineId);
+        expect(snapshot?.active).toBe(true);
+        if (!snapshot) throw new Error('Missing Character Physics actor: ' + machineId);
+        return snapshot;
+      };
+      const assertParity = () => {
+        const html = htmlApi.getCharacterPhysicsSnapshots()
+          .filter((snapshot) => snapshot.active)
+          .sort((a, b) => a.scopeKey.localeCompare(b.scopeKey))
+          .map((snapshot) => ({ scopeKey: snapshot.scopeKey, state: snapshot.state }));
+        const react = reactApi.getCharacterPhysicsSnapshots()
+          .filter((snapshot) => snapshot.active)
+          .sort((a, b) => a.scopeKey.localeCompare(b.scopeKey))
+          .map((snapshot) => ({ scopeKey: snapshot.scopeKey, state: snapshot.state }));
+        expect(html).toEqual(react);
+        for (const id of ['physics-hero', 'physics-hero-upper']) {
+          expect(htmlHarness.elements.get(id)?.style.transform ?? '').toBe(
+            reactHarness.getDomStyle(id).transform ?? '',
+          );
+        }
+      };
+
+      for (let frame = 0; frame < 150; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+
+      const lower = getCharacter(htmlApi, lowerMachine.id);
+      const upper = getCharacter(htmlApi, upperMachine.id);
+      expect(lower.state.grounded).toBe(true);
+      expect(lower.state.position.y).toBeCloseTo(860, 3);
+      expect(upper.state.grounded).toBe(true);
+      expect(upper.state.groundedColliderId).toBe('__folio-character-physics__:' + lower.scopeKey);
+      expect(upper.state.position.y).toBeCloseTo(lower.state.position.y - DEFAULT_CHARACTER_PHYSICS_CONFIG.body.height, 3);
+
+      const lowerXBeforeCarry = lower.state.position.x;
+      const upperXBeforeCarry = upper.state.position.x;
+      htmlHarness.keydown('d');
+      reactHarness.keydown('d');
+      for (let frame = 0; frame < 45; frame += 1) {
+        htmlApi.step(16);
+        reactApi.step(16);
+        assertParity();
+      }
+      htmlHarness.keyup('d');
+      reactHarness.keyup('d');
+      htmlApi.step(16);
+      reactApi.step(16);
+      assertParity();
+
+      const lowerAfterCarry = getCharacter(htmlApi, lowerMachine.id).state;
+      const upperAfterCarry = getCharacter(htmlApi, upperMachine.id).state;
+      expect(lowerAfterCarry.position.x).toBeGreaterThan(lowerXBeforeCarry + 30);
+      expect(upperAfterCarry.position.x).toBeGreaterThan(upperXBeforeCarry + 25);
+      expect(upperAfterCarry.position.x).toBeCloseTo(lowerAfterCarry.position.x, 1);
+      expect(upperAfterCarry.position.y).toBeCloseTo(
+        lowerAfterCarry.position.y - DEFAULT_CHARACTER_PHYSICS_CONFIG.body.height,
+        3,
+      );
+    } finally {
+      reactHarness.unmount();
+    }
+  });
+
+
   it('keeps HTML5 and React Component Character Physics instances isolated at runtime', async () => {
     const { project, page } = createPhysicsProject();
     const sourceMachine = project.stateMachines?.[0];
