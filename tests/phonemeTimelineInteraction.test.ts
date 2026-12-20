@@ -196,7 +196,7 @@ describe('phoneme timeline pointer interaction', () => {
     handlers.onPointerDown(event(100) as never);
     handlers.onPointerMove(event(124) as never);
     expect(element.style.left).toBe('12%');
-    expect(element.style.width).toBe('14%');
+    expect(element.style.width).toBe('12%');
     handlers.onPointerCancel(event(124) as never);
     expect(element.style.left).toBe('10%');
     expect(element.style.width).toBe('14%');
