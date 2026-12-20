@@ -737,11 +737,15 @@ export function buildComponentFiles(
     }
     attrs.push(`className=${escapeTsString(`${cls}${extraClass}`)}`);
     if (node.physicsCollider === true) {
-      attrs.push('data-folio-physics-solid="true"');
-      if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
-      if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
+      if (node.physicsColliderSensor === true) {
+        attrs.push('data-folio-physics-sensor="true"');
+      } else {
+        attrs.push('data-folio-physics-solid="true"');
+        if (node.physicsColliderOneWay === true) attrs.push('data-folio-physics-one-way="true"');
+        if (node.physicsColliderMoving === true) attrs.push('data-folio-physics-moving="true"');
+      }
     }
-    if (!requiredAnchorIds || requiredAnchorIds.has(node.id) || node.physicsCollider === true) {
+    if (!requiredAnchorIds || requiredAnchorIds.has(node.id) || node.physicsCollider === true || node.physicsColliderSensor === true) {
       attrs.push(supportsScopedLogic ? `data-folio-id={${scopedIdExpr}}` : `data-folio-id=${nodeIdLit}`);
     }
     const nodeEventKinds = supportsScopedLogic ? eventKindsByNodeId.get(node.id) : undefined;
