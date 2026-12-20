@@ -1497,6 +1497,7 @@ describe('Character Physics runtime code generation', () => {
       y: 0,
       width: 80,
       height: 80,
+      physicsCollider: true,
       physicsColliderSensor: true,
     };
     const baseComponent = buildComponentDefinitionFromNodes(
