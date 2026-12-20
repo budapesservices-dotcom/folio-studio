@@ -154,6 +154,7 @@ export function countActiveAdvancedSettings(node: DesignNode): number {
   if (node.pointerEvents && node.pointerEvents !== 'auto') count += 1;
   if (node.userSelect && node.userSelect !== 'auto') count += 1;
   if (node.physicsCollider === true) count += 1;
+  if (node.physicsColliderSensor === true) count += 1;
   if (node.physicsColliderOneWay === true) count += 1;
   if (node.physicsColliderMoving === true) count += 1;
   if (node.physicsColliderSlope) count += 1;
@@ -816,7 +817,7 @@ export function InspectorAdvancedSection({
         <div class="folio-prop-group" data-testid="inspector-character-physics-collider">
           <div class="folio-prop-header-row">
             <span class="folio-prop-label">Character Physics</span>
-            <span class="folio-field-hint">{selectedNode.physicsCollider ? 'Solid collider enabled' : 'No physics collision'}</span>
+            <span class="folio-field-hint">{selectedNode.physicsColliderSensor ? 'Sensor volume enabled' : selectedNode.physicsCollider ? 'Solid collider enabled' : 'No physics collision'}</span>
           </div>
           <button
             type="button"
@@ -825,6 +826,7 @@ export function InspectorAdvancedSection({
             onClick={() => {
               onUpdateSelected({
                 physicsCollider: selectedNode.physicsCollider ? undefined : true,
+                physicsColliderSensor: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderSensor,
                 physicsColliderOneWay: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderOneWay,
                 physicsColliderMoving: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderMoving,
                 physicsColliderSlope: selectedNode.physicsCollider ? undefined : selectedNode.physicsColliderSlope,
@@ -835,10 +837,36 @@ export function InspectorAdvancedSection({
               onCommitEdit();
             }}
           >
-            {selectedNode.physicsCollider ? 'Disable Solid Collider' : 'Enable Solid Collider'}
+            {selectedNode.physicsCollider ? 'Disable Physics Collider' : 'Enable Solid Collider'}
           </button>
-          <span class="folio-field-hint">Uses this object’s visible bounds as a solid surface in Character Controller previews and exports.</span>
+          <span class="folio-field-hint">Uses this object’s visible bounds in Character Controller previews and exports.</span>
           {selectedNode.physicsCollider === true && (
+            <button
+              type="button"
+              data-testid="inspector-physics-sensor-toggle"
+              class={`framer-seg-btn${selectedNode.physicsColliderSensor ? ' is-active' : ''}`}
+              aria-pressed={selectedNode.physicsColliderSensor === true}
+              onClick={() => {
+                const enablingSensor = selectedNode.physicsColliderSensor !== true;
+                onUpdateSelected({
+                  physicsColliderSensor: enablingSensor ? true : undefined,
+                  physicsColliderOneWay: undefined,
+                  physicsColliderMoving: undefined,
+                  physicsColliderSlope: undefined,
+                  physicsColliderTerrain: undefined,
+                  physicsColliderTerrainMode: undefined,
+                  physicsColliderMaterial: undefined,
+                });
+                onCommitEdit();
+              }}
+            >
+              {selectedNode.physicsColliderSensor ? 'Use Solid Collider' : 'Make Sensor Volume'}
+            </button>
+          )}
+          {selectedNode.physicsColliderSensor === true && (
+            <span class="folio-field-hint">Detects character overlap without blocking movement. Runtime emits bubbling `folio:physics-sensor-enter` and `folio:physics-sensor-exit` DOM events with the sensor node IDs.</span>
+          )}
+          {selectedNode.physicsCollider === true && selectedNode.physicsColliderSensor !== true && (
             <>
               <button
                 type="button"
