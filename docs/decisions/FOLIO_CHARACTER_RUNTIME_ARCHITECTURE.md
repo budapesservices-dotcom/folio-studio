@@ -42,7 +42,7 @@ The guiding rule is:
 
 The canonical physics engine now includes the previously identified selective extensions as well as the established controller behavior:
 
-- Sensor AABBs with deterministic overlap state and enter/exit events. `DesignNode.physicsColliderSensor` is an optional, validated authoring flag; the canonical collector and HTML/React runtime exports preserve sensor identity without turning it into a solid collider. Generated runtimes dispatch bubbling `folio:physics-sensor-enter` and `folio:physics-sensor-exit` events from the page or component-instance scope, with `{ sensorIds }` in `event.detail`.
+- Sensor AABBs with deterministic overlap state and enter/exit events. `DesignNode.physicsColliderSensor` is an optional, validated authoring flag; the canonical collector and HTML/React runtime exports preserve sensor identity without turning it into a solid collider. Generated runtimes dispatch bubbling `folio:physics-sensor-enter` and `folio:physics-sensor-exit` events from the page or component-instance scope, with `{ machineId, instanceId, scopeKey, sensorIds }` in `event.detail`.
 - Crouch hitbox resizing that preserves the foot anchor and prevents standing when a solid ceiling blocks the expanded body.
 - External root-motion displacement passed into collision resolution, with requested/applied/blocked deltas reported separately from normal velocity.
 - Existing fixed-step, one-way platforms, coyote time, jump buffering, dash/cooldown, wall slide/jump, variable-height jump, drop-through, slopes/custom terrain, step-up/down, surface response, and moving-platform carry.
