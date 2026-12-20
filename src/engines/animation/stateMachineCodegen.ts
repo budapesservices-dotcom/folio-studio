@@ -1010,6 +1010,7 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('    baseRootAnchorY: baseRootAnchorY,'));
   lines.push(q('    scopeKind: machine.scopeKind,'));
   lines.push(q('    scopeElement: scopeElement,'));
+  lines.push(q('    pageRoot: pageRoot,'));
   lines.push(q('    machineId: machine.machineId,'));
   lines.push(q('    instanceId: machine.instanceId,'));
   lines.push(q('    scopeKey: machine.scopeKey,'));
@@ -1027,6 +1028,8 @@ function emitCharacterPhysicsRuntimeLines(indent: string): string[] {
   lines.push(q('}'));
   lines.push(q('function collectCharacterPhysicsWorld(runtime) {'));
   lines.push(q('  if (typeof document === "undefined") return [];'));
+  lines.push(q('  var pageRoot = runtime.pageRoot;'));
+  lines.push(q('  if (!pageRoot || typeof pageRoot.querySelectorAll !== "function") return [];'));
   lines.push(q('  var now = Date.now();'));
   lines.push(q('  if (runtime.world && now - runtime.measuredAt < runtime.refreshInterval) {'));
   lines.push(q('    var predictionSeconds = Math.max(0, now - runtime.measuredAt) / 1000;'));
