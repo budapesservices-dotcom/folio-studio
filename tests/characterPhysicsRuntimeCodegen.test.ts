@@ -445,6 +445,7 @@ describe('Character Physics runtime code generation', () => {
     expect(script).toContain('if (isSensor) collider.sensor = true;');
     expect(script).toContain('new CustomEvent("folio:physics-sensor-enter"');
     expect(script).toContain('new CustomEvent("folio:physics-sensor-exit"');
+    expect(script).toContain('machineId: runtime.machineId, instanceId: runtime.instanceId, scopeKey: runtime.scopeKey');
     expect(script).toContain('var sensorEventTarget = runtime.scopeElement;');
     expect(reactFiles.some((file) => file.content.includes('data-folio-physics-sensor="true"'))).toBe(true);
     expect(reactFiles.some((file) => file.content.includes('data-folio-physics-solid="true"'))).toBe(false);
