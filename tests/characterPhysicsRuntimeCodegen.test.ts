@@ -1639,6 +1639,7 @@ describe('Character Physics runtime code generation', () => {
             readonly y: number;
             readonly width: number;
               readonly height: number;
+            readonly sensor?: boolean;
             readonly velocityX?: number;
             readonly motionDeltaX?: number;
           }[];
@@ -1690,6 +1691,7 @@ describe('Character Physics runtime code generation', () => {
             y: collider.y,
             width: collider.width,
             height: collider.height,
+            sensor: collider.sensor === true,
           })),
         }));
       const assertParity = () => {
@@ -1714,6 +1716,12 @@ describe('Character Physics runtime code generation', () => {
       expect(firstColliders).not.toContain('node:' + secondFloorId);
       expect(secondColliders).toContain('node:' + secondFloorId);
       expect(secondColliders).not.toContain('node:' + firstFloorId);
+      expect(reactHarness.getAttr(firstSensorId, 'data-folio-physics-sensor')).toBe('true');
+      expect(reactHarness.getAttr(secondSensorId, 'data-folio-physics-sensor')).toBe('true');
+      expect(getCharacter(htmlApi, firstInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + firstSensorId)?.sensor).toBe(true);
+      expect(getCharacter(reactApi, firstInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + firstSensorId)?.sensor).toBe(true);
+      expect(getCharacter(htmlApi, secondInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + secondSensorId)?.sensor).toBe(true);
+      expect(getCharacter(reactApi, secondInstance.id).sampling.colliders.find((collider) => collider.id === 'node:' + secondSensorId)?.sensor).toBe(true);
       expect(getCharacter(htmlApi, firstInstance.id).state.overlappingSensorIds).toContain('node:' + firstSensorId);
       expect(getCharacter(reactApi, firstInstance.id).state.overlappingSensorIds).toContain('node:' + firstSensorId);
       expect(getCharacter(htmlApi, secondInstance.id).state.overlappingSensorIds).toContain('node:' + secondSensorId);
