@@ -118,6 +118,26 @@ describe('State Machine Facial Live Preview Controls', () => {
     expect(onChange).toHaveBeenCalledWith(rig.id, {});
   });
 
+  it('renders and invokes the per-rig facial keyframe recording action', () => {
+    const onRecordKeyframes = vi.fn(() => true);
+    const rig = makeRig('face-rig', 'Hero Face');
+    const tree = StateMachineFacialPreviewControls({
+      rigs: [rig],
+      inputsByRigId: { [rig.id]: { expressions: { happy: 1 } } },
+      isLivePlaying: true,
+      canRecordKeyframes: true,
+      onRecordKeyframes,
+      onChange: vi.fn(),
+    });
+    const record = collectVNodes(tree).find(
+      (node) => node.props?.['data-testid'] === 'sm-facial-record-face-rig',
+    );
+    expect(record?.props?.disabled).toBe(false);
+    const click = record?.props?.onClick as () => boolean;
+    expect(click()).toBe(true);
+    expect(onRecordKeyframes).toHaveBeenCalledWith(rig.id);
+  });
+
   it('shows a useful empty state when the project has no rig', () => {
     const nodes = collectVNodes(StateMachineFacialPreviewControls({
       rigs: [],

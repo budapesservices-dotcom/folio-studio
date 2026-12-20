@@ -46,6 +46,8 @@ export interface StateMachineFacialPreviewControlsProps {
   readonly rigs: readonly RigDefinition[];
   readonly inputsByRigId: FacialAnimationInputsByRigId;
   readonly isLivePlaying: boolean;
+  readonly canRecordKeyframes?: boolean;
+  readonly onRecordKeyframes?: (rigId: string) => boolean;
   readonly onChange: (rigId: string, input: FacialAnimationInput) => void;
 }
 
@@ -54,6 +56,8 @@ export function StateMachineFacialPreviewControls({
   rigs,
   inputsByRigId,
   isLivePlaying,
+  canRecordKeyframes = false,
+  onRecordKeyframes = () => false,
   onChange,
 }: StateMachineFacialPreviewControlsProps) {
   if (rigs.length === 0) {
@@ -72,9 +76,14 @@ export function StateMachineFacialPreviewControls({
         <span class="sm-pane-subtitle">{isLivePlaying ? ' · Live' : ' · Preview only'}</span>
       </summary>
       <p class="sm-facial-preview-copy">
-        These controls feed the live facial pose layer. Start Play Live to see changes on the stage.
-        Values are transient and are not saved to .flop.
+        These controls feed the live facial pose layer. Record writes the evaluated facial pose to the active clip's bone tracks.
+        Preview inputs stay transient until recorded.
       </p>
+      {!canRecordKeyframes && (
+        <span class="sm-field-hint">
+          Assign an override clip to the active State Machine state and wait for transitions to finish before recording.
+        </span>
+      )}
       {rigs.map((rig, rigIndex) => {
         const input = inputsByRigId[rig.id] ?? {};
         const activeExpression = resolveActiveExpression(input);
@@ -158,14 +167,25 @@ export function StateMachineFacialPreviewControls({
                 </label>
               );
             })}
-            <button
-              type="button"
-              class="mt-btn sm-btn-compact"
-              data-testid={`sm-facial-reset-${rig.id}`}
-              onClick={() => onChange(rig.id, {})}
-            >
-              Reset Facial Preview
-            </button>
+            <div class="sm-facial-preview-actions">
+              <button
+                type="button"
+                class="mt-btn sm-btn-compact sm-facial-record-btn"
+                data-testid={`sm-facial-record-${rig.id}`}
+                disabled={!canRecordKeyframes}
+                onClick={() => onRecordKeyframes(rig.id)}
+              >
+                Record Facial Keyframes
+              </button>
+              <button
+                type="button"
+                class="mt-btn sm-btn-compact"
+                data-testid={`sm-facial-reset-${rig.id}`}
+                onClick={() => onChange(rig.id, {})}
+              >
+                Reset Facial Preview
+              </button>
+            </div>
           </details>
         );
       })}

@@ -10,9 +10,15 @@ import type {
 import {
   createMotionRuntimeClock,
   createStateMachineRuntimeState,
+  evaluateClipBonePosesAtTime,
+  evaluateFacialAnimationForRigs,
   evaluateStateMachineOnDocument,
+  mergeDocumentRigPoses,
   fireStateMachineTrigger,
   resetStateMachineRuntime,
+  resolveClipSampleTimeMs,
+  resolveStateEffectiveLoop,
+  recordFacialPoseKeyframesInClip,
   setStateMachineParameter,
   stepCharacterRuntimePlayback,
   type CharacterRuntimePlaybackState,
@@ -78,6 +84,8 @@ export interface StateMachinePlaybackController {
   /** Transient per-rig facial preview inputs; never persisted to .flop. */
   readonly facialAnimationInputsByRigId: FacialAnimationInputsByRigId;
   readonly setFacialAnimationInput: (rigId: string, input: FacialAnimationInput) => void;
+  readonly canRecordFacialKeyframe: boolean;
+  readonly recordFacialKeyframe: (rigId: string) => boolean;
   readonly selectMachine: (machineId: string) => void;
   readonly createMachine: () => AnimationStateMachine | null;
   readonly updateMachine: (
@@ -479,10 +487,100 @@ export function useStateMachinePlayback({
         const next = { ...previous };
         if (hasActiveFacialAnimationInput(input)) next[rigId] = input;
         else delete next[rigId];
+        latestFacialAnimationInputsRef.current = next;
         return next;
       });
     },
     [],
+  );
+
+  const canRecordFacialKeyframe = Boolean(
+    activeMachine &&
+    runtimeState &&
+    runtimeState.machineId === activeMachine.id &&
+    runtimeState.activeStateId &&
+    !runtimeState.exited &&
+    !runtimeState.activeTransition &&
+    activeMachine.layer?.blendMode !== 'additive' &&
+    activeMachine.states.some((state) =>
+      state.id === runtimeState.activeStateId &&
+      state.blendMode !== 'additive' &&
+      state.clipId !== null &&
+      pageClips.some((clip) => clip.id === state.clipId),
+    ),
+  );
+
+  const recordFacialKeyframe = useCallback(
+    (rigId: string): boolean => {
+      const machine = latestMachineRef.current;
+      const current = runtimeStateRef.current;
+      if (!machine || !current || current.machineId !== machine.id || current.exited) {
+        onNotice('Start or reset the State Machine before recording facial keyframes.');
+        return false;
+      }
+      if (current.activeTransition) {
+        onNotice('Wait for the State Machine transition to finish before recording facial keyframes.');
+        return false;
+      }
+
+      const state = machine.states.find((candidate) => candidate.id === current.activeStateId);
+      if (!state?.clipId) {
+        onNotice('Assign a single animation clip to the active State Machine state before recording facial keyframes.');
+        return false;
+      }
+      if (state.blendMode === 'additive' || machine.layer?.blendMode === 'additive') {
+        onNotice('Facial keyframe recording currently requires an override State Machine layer.');
+        return false;
+      }
+      const clip = latestClipsRef.current.find((candidate) => candidate.id === state.clipId);
+      if (!clip) {
+        onNotice('The active State Machine clip could not be found in this page scope.');
+        return false;
+      }
+      const rig = latestDocRef.current.rigs?.find((candidate) => candidate.id === rigId);
+      if (!rig) {
+        onNotice('The selected facial rig is no longer available in this page scope.');
+        return false;
+      }
+
+      const timeMs = resolveClipSampleTimeMs(
+        clip.durationMs,
+        current.activeStateTimeMs,
+        resolveStateEffectiveLoop(state, clip),
+      );
+      // Record at the same composition stage as the facial layer: after clip sampling,
+      // before secondary motion and IK/constraints. This avoids baking those runtime effects
+      // into the clip and applying them a second time during subsequent playback.
+      const sampledClipPoses = evaluateClipBonePosesAtTime(clip, timeMs, { exactTime: true });
+      const sampledFacialPoses = evaluateFacialAnimationForRigs(
+        [rig],
+        mergeDocumentRigPoses(sampledClipPoses, undefined),
+        { [rigId]: latestFacialAnimationInputsRef.current[rigId] ?? {} },
+      );
+      const input = latestFacialAnimationInputsRef.current[rigId] ?? {};
+      const recorded = recordFacialPoseKeyframesInClip(
+        clip,
+        rig,
+        input,
+        sampledFacialPoses,
+        timeMs,
+      );
+      if (recorded.recordedBoneIds.length === 0) {
+        onNotice('No compatible facial bone roles were found on this rig. Check its jaw, eyelid, brow, eye, or mouth bone names.');
+        return false;
+      }
+
+      const description = `Record facial keyframes for "${rig.name}" at ${(timeMs / 1000).toFixed(2)}s`;
+      const result = commandClient.updateAnimationClip(recorded.clip, description);
+      if (result.status !== 'applied') return false;
+
+      // The evaluated absolute face pose now lives in the clip. Clear the transient
+      // input so the same expression is not added a second time on the next runtime tick.
+      setFacialAnimationInput(rigId, {});
+      onNotice(`Recorded ${recorded.recordedBoneIds.length} facial bone keyframes for "${rig.name}" at ${(timeMs / 1000).toFixed(2)}s.`);
+      return true;
+    },
+    [commandClient, onNotice, setFacialAnimationInput],
   );
 
   const setLiveParameter = useCallback(
@@ -547,6 +645,8 @@ export function useStateMachinePlayback({
     evaluatedRigs,
     facialAnimationInputsByRigId: facialInputsByRigId,
     setFacialAnimationInput,
+    canRecordFacialKeyframe,
+    recordFacialKeyframe,
     selectMachine,
     createMachine,
     updateMachine,

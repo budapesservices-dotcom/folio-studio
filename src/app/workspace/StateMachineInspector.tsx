@@ -59,6 +59,8 @@ export interface StateMachineInspectorProps {
   isLivePlaying?: boolean;
   facialAnimationInputsByRigId?: FacialAnimationInputsByRigId;
   onUpdateFacialAnimationInput?: (rigId: string, input: FacialAnimationInput) => void;
+  canRecordFacialKeyframe?: boolean;
+  onRecordFacialKeyframe?: (rigId: string) => boolean;
   onUpdateMachine: (
     nextMachine: AnimationStateMachine,
     description?: string,
@@ -164,6 +166,8 @@ export function StateMachineInspector({
   isLivePlaying = false,
   facialAnimationInputsByRigId = {},
   onUpdateFacialAnimationInput,
+  canRecordFacialKeyframe = false,
+  onRecordFacialKeyframe,
   onUpdateMachine,
   onSelect,
   onStartConnect,
@@ -790,6 +794,8 @@ export function StateMachineInspector({
           inputsByRigId={facialAnimationInputsByRigId}
           isLivePlaying={isLivePlaying}
           onChange={onUpdateFacialAnimationInput ?? (() => undefined)}
+          canRecordKeyframes={canRecordFacialKeyframe}
+          onRecordKeyframes={onRecordFacialKeyframe ?? (() => false)}
         />
 
         <section class="sm-ik-constraints" data-testid="sm-character-physics-settings">
