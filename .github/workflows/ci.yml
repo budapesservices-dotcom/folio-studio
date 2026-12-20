@@ -9,6 +9,7 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -26,6 +27,7 @@ jobs:
       - name: Lint
         run: npm run lint
       - name: Run tests
+        timeout-minutes: 15
         run: npm test
       - name: Native Path Skinning benchmark telemetry (512, 6.1k, 24.5k anchors)
         run: npm run benchmark:path-skinning -- --scale=standard --samples=20
