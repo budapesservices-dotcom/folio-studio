@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
-import { createInitialProject, createRectNode } from '../src/core/document/factory.ts';
+import { createEmptyDocument, createInitialProject, createRectNode } from '../src/core/document/factory.ts';
 import { createCharacterControllerPresetBundle } from '../src/app/workspace/nodeLogic/characterControllerPreset.ts';
 import { buildComponentDefinitionFromNodes } from '../src/core/document/components.ts';
 import { buildLivePreviewHtml } from '../src/engines/codegen/htmlCssCompiler.ts';
@@ -60,7 +60,7 @@ async function startCompiledExportServer(files) {
 }
 
 
-async function startCompiledReactExportServer(files) {
+async function startPreactCompatReactExportServer(files) {
   const root = await mkdtemp(join(process.cwd(), '.folio-react-export-'));
   let server = null;
   try {
@@ -598,6 +598,145 @@ function createComponentCharacterPhysicsProject(options = {}) {
     stateMachines: [],
   };
   return { project, pageId: page.id };
+}
+
+
+function createComponentStateMachineReactExportProject() {
+  const base = createInitialProject('Component State Machine React Export Browser E2E');
+  const page = base.pages[0];
+  const createdAt = '2026-12-21T00:00:00.000Z';
+  const badgeRect = {
+    ...createRectNode(0),
+    id: 'react-export-state-machine-badge',
+    name: 'React Export State Machine Badge',
+    x: 0,
+    y: 0,
+    width: 80,
+    height: 40,
+    opacity: 1,
+    style: { fill: '#10b981', stroke: 'transparent', strokeWidth: 0, radius: 8 },
+  };
+  const clipOff = {
+    id: 'clip-react-export-badge-off',
+    name: 'Badge Off',
+    pageId: 'component',
+    durationMs: 500,
+    loop: false,
+    autoplay: false,
+    createdAt,
+    updatedAt: createdAt,
+    tracks: [{
+      id: 'track-react-export-badge-off',
+      targetNodeId: badgeRect.id,
+      property: 'opacity',
+      keyframes: [{ id: 'key-react-export-badge-off', timeMs: 0, value: 0.5, easing: 'linear' }],
+    }],
+  };
+  const clipOn = {
+    id: 'clip-react-export-badge-on',
+    name: 'Badge On',
+    pageId: 'component',
+    durationMs: 500,
+    loop: false,
+    autoplay: false,
+    createdAt,
+    updatedAt: createdAt,
+    tracks: [{
+      id: 'track-react-export-badge-on',
+      targetNodeId: badgeRect.id,
+      property: 'opacity',
+      keyframes: [{ id: 'key-react-export-badge-on', timeMs: 0, value: 1, easing: 'linear' }],
+    }],
+  };
+  const stateMachine = {
+    id: 'sm-react-export-badge',
+    schemaVersion: 1,
+    name: 'Export Badge Toggle',
+    pageId: 'component',
+    enabled: true,
+    exitBehavior: 'hold-last-pose',
+    createdAt,
+    updatedAt: createdAt,
+    parameters: [{ id: 'parameter-lit', name: 'lit', type: 'boolean', defaultValue: false }],
+    states: [
+      { id: 'state-off', name: 'Off', clipId: clipOff.id, playbackMode: 'hold', speed: 1 },
+      { id: 'state-on', name: 'On', clipId: clipOn.id, playbackMode: 'hold', speed: 1 },
+    ],
+    defaultStateId: 'state-off',
+    transitions: [
+      {
+        id: 'transition-badge-on',
+        fromStateId: 'state-off',
+        toStateId: 'state-on',
+        conditions: [{ id: 'condition-badge-on', parameterId: 'parameter-lit', op: 'isTrue' }],
+        durationMs: 0,
+        easing: 'linear',
+        hasExitTime: false,
+        priority: 5,
+        interruptionPolicy: 'any',
+      },
+      {
+        id: 'transition-badge-off',
+        fromStateId: 'state-on',
+        toStateId: 'state-off',
+        conditions: [{ id: 'condition-badge-off', parameterId: 'parameter-lit', op: 'isFalse' }],
+        durationMs: 0,
+        easing: 'linear',
+        hasExitTime: false,
+        priority: 5,
+        interruptionPolicy: 'any',
+      },
+    ],
+  };
+  const component = {
+    id: 'component-react-export-badge',
+    name: 'React Export Badge',
+    scope: 'global',
+    createdAt,
+    updatedAt: createdAt,
+    document: {
+      ...createEmptyDocument('React Export Badge'),
+      width: 80,
+      height: 40,
+      nodes: [badgeRect],
+    },
+    animations: [clipOff, clipOn],
+    stateMachines: [stateMachine],
+  };
+  const createInstance = (id, x) => ({
+    id,
+    type: 'component-instance',
+    name: id,
+    parentId: null,
+    componentId: component.id,
+    x,
+    y: 240,
+    width: 80,
+    height: 40,
+    rotation: 0,
+    opacity: 1,
+    visible: true,
+    locked: false,
+    onCanvas: true,
+    overrides: {},
+  });
+  const updatedPage = {
+    ...page,
+    document: {
+      ...page.document,
+      nodes: [createInstance('instance-a', 40), createInstance('instance-b', 160)],
+    },
+  };
+  return {
+    project: {
+      ...base,
+      pages: [updatedPage],
+      components: [component],
+      animations: [],
+      stateMachines: [],
+    },
+    pageId: updatedPage.id,
+  };
 }
 
 function buildComponentCharacterPhysicsHtml(options = {}) {
@@ -2264,13 +2403,13 @@ describe('Character Physics runtime — browser integration', () => {
     }
   }, 30_000);
 
-  it('runs the compiled React Component Character Physics export in Chromium with isolated instance input', async () => {
+  it('runs the compiled React Component Character Physics export through Preact/compat in Chromium with isolated instance input', async () => {
     let browser;
     let reactFixture;
     try {
       const { project, pageId } = createComponentCharacterPhysicsProject();
       const compiled = compileFolioProject(project, { target: 'react', pageId });
-      reactFixture = await startCompiledReactExportServer(compiled.files);
+      reactFixture = await startPreactCompatReactExportServer(compiled.files);
       browser = await launchChromiumSession(reactFixture.url, {
         chromiumBin: chromium,
         profilePrefix: 'folio-character-physics-react-export-',
@@ -2313,6 +2452,96 @@ describe('Character Physics runtime — browser integration', () => {
       expect(secondMoved.secondRight).toBe(true);
       expect(secondMoved.firstLeft).toBeCloseTo(firstStopped.firstLeft, 1);
       expect(secondMoved.secondLeft).toBeGreaterThan(firstStopped.secondLeft + 0.5);
+      expect(browser.consoleErrors ?? []).toEqual([]);
+      expect(browser.pageErrors ?? []).toEqual([]);
+    } finally {
+      await browser?.close();
+      await reactFixture?.close();
+    }
+  }, 60_000);
+
+
+  it('runs the compiled React Component State Machine export through Preact/compat in Chromium with per-instance isolation', async () => {
+    let browser;
+    let reactFixture;
+    try {
+      const { project, pageId } = createComponentStateMachineReactExportProject();
+      const compiled = compileFolioProject(project, { target: 'react', pageId });
+      reactFixture = await startPreactCompatReactExportServer(compiled.files);
+      browser = await launchChromiumSession(reactFixture.url, {
+        chromiumBin: chromium,
+        profilePrefix: 'folio-component-state-machine-react-export-',
+        matchUrlPrefix: reactFixture.url,
+        waitForComplete: true,
+        commandTimeoutMs: 25_000,
+        initialViewport: { width: 1280, height: 900 },
+      });
+
+      await waitFor(
+        browser,
+        'Boolean(window.__FOLIO_SM__) && window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-export-badge").length === 2',
+        'React TSX export mounted two isolated Component State Machine instances',
+      );
+      await browser.evaluate('window.__FOLIO_SM__.pause();');
+
+      const readStateExpression = [
+        '(() => {',
+        '  const readOpacity = (id) => {',
+        '    const node = Array.from(document.querySelectorAll("[data-folio-id]")).find((element) => element.getAttribute("data-folio-id") === id);',
+        '    if (!node) throw new Error("Missing React-exported badge node: " + id);',
+        '    return Number(getComputedStyle(node).opacity);',
+        '  };',
+        '  const states = Object.fromEntries(window.__FOLIO_SM__.getSnapshots().filter((snapshot) => snapshot.machineId === "sm-react-export-badge").map((snapshot) => [snapshot.instanceId, snapshot.activeStateId]));',
+        '  return { firstOpacity: readOpacity("instance-a__react-export-state-machine-badge"), secondOpacity: readOpacity("instance-b__react-export-state-machine-badge"), states };',
+        '})()',
+      ].join("\\n");
+      const readState = () => browser.evaluate(readStateExpression);
+      const initial = await readState();
+      expect(initial.firstOpacity).toBeCloseTo(0.5, 3);
+      expect(initial.secondOpacity).toBeCloseTo(0.5, 3);
+      expect(initial.states).toEqual({
+        'instance-a': 'state-off',
+        'instance-b': 'state-off',
+      });
+
+      const firstSet = await browser.evaluate(
+        'window.__FOLIO_SM__.setParameter("sm-react-export-badge", "parameter-lit", true, "instance-a");',
+      );
+      expect(firstSet).toBe(true);
+      await browser.evaluate('window.__FOLIO_SM__.step(16);');
+      const firstActivated = await readState();
+      expect(firstActivated.firstOpacity).toBeCloseTo(1, 3);
+      expect(firstActivated.secondOpacity).toBeCloseTo(0.5, 3);
+      expect(firstActivated.states).toEqual({
+        'instance-a': 'state-on',
+        'instance-b': 'state-off',
+      });
+
+      const secondSet = await browser.evaluate(
+        'window.__FOLIO_SM__.setParameter("sm-react-export-badge", "parameter-lit", true, "instance-b");',
+      );
+      expect(secondSet).toBe(true);
+      await browser.evaluate('window.__FOLIO_SM__.step(16);');
+      const bothActivated = await readState();
+      expect(bothActivated.firstOpacity).toBeCloseTo(1, 3);
+      expect(bothActivated.secondOpacity).toBeCloseTo(1, 3);
+      expect(bothActivated.states).toEqual({
+        'instance-a': 'state-on',
+        'instance-b': 'state-on',
+      });
+
+      const firstReset = await browser.evaluate(
+        'window.__FOLIO_SM__.setParameter("sm-react-export-badge", "parameter-lit", false, "instance-a");',
+      );
+      expect(firstReset).toBe(true);
+      await browser.evaluate('window.__FOLIO_SM__.step(16);');
+      const firstReturned = await readState();
+      expect(firstReturned.firstOpacity).toBeCloseTo(0.5, 3);
+      expect(firstReturned.secondOpacity).toBeCloseTo(1, 3);
+      expect(firstReturned.states).toEqual({
+        'instance-a': 'state-off',
+        'instance-b': 'state-on',
+      });
       expect(browser.consoleErrors ?? []).toEqual([]);
       expect(browser.pageErrors ?? []).toEqual([]);
     } finally {
