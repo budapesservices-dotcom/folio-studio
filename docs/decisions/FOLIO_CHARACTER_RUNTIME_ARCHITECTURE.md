@@ -1,7 +1,7 @@
 # FOLIO Character Runtime Architecture Decision
 
 **Decision ID:** FOLIO-ADR-CHAR-001  
-**Version:** 1.4  
+**Version:** 1.5  
 **Date:** 2026-12-20  
 **Status:** Accepted — core runtime integration landed in main; product acceptance remains staged  
 **Scope:** Character Controller, physics, input mapping, root motion, facial animation, secondary motion, State Machine integration, component instances, preview, and export
@@ -159,7 +159,7 @@ A stage is not complete because it type-checks. It must pass focused unit tests,
 
 - **PR #25:** retain as a research reference for alternative physics, facial, and spring algorithms. Only verified gaps should be selectively ported; its competing physics kernel and persisted spring schema are not canonical.
 - **PR #26:** retain as a reference for deterministic spring baking and controller ideas. The canonical baker and physics engine now own those responsibilities.
-- **PR #27:** its core input, browser adapter, Character Runtime orchestration, root-motion sampling, and pose-stage integration have been superseded by canonical implementations on `main`. The old branch must **not** be merged wholesale: it diverges substantially from current `main`, includes obsolete schema/API shapes, and its historical CI head failed TypeScript checks in `StateMachineInspector.tsx`. The one remaining isolated optimization—caching immutable source-node indexes for Path Skinning—is being ported separately onto a branch based on current `main`.
+- **PR #27:** its core input, browser adapter, Character Runtime orchestration, root-motion sampling, and pose-stage integration have been superseded by canonical implementations on `main`. The old branch must **not** be merged wholesale: it diverges substantially from current `main`, includes obsolete schema/API shapes, and its historical CI head failed TypeScript checks in `StateMachineInspector.tsx`. The immutable source-node index cache is already integrated on `main` in `src/engines/rig/pathSkinningRuntime.ts`. It uses a `WeakMap` keyed by the `sourceDocument.nodes` array identity, while evaluated-node indexes remain frame-local; playback can therefore reuse the source lookup when consecutive frames share the same source AST array. The existing Path Skinning benchmark measures full document evaluation and does not isolate the cache's before/after contribution, so no quantified FPS gain is claimed. Low-spec hardware acceptance remains an open product gate.
 
 After the selective ports and validation are complete, the three original draft PRs should be closed as superseded. Their branches and commit histories remain useful research references; they are not merge candidates.
 
