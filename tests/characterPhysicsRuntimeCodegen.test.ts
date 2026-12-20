@@ -218,7 +218,7 @@ describe('Character Physics runtime code generation', () => {
     expect((compiledSpringBone?.capabilityFlags ?? 0) & (1 << 4)).toBe(1 << 4);
     expect(compiledSpringBone?.secondaryMotion).toEqual({ stiffness: 180, damping: 12, inertiaSeconds: 0.2, linearInertiaSeconds: 0.08, maxAngleDeg: 25 });
     const script = buildLivePreviewStateMachineScript(springProject, springPage);
-    expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, constrainedBonePoses, deltaMs)');
+    expect(script).toContain('rigSecondaryMotionKernel.step(inst.secondaryMotionState, m.rigs, bonePoses, deltaMs)');
     expect(script).toContain('inst.secondaryMotionState = inst.hasSecondaryMotion ? rigSecondaryMotionKernel.createState() : null');
   });
 
