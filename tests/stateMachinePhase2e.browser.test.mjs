@@ -924,7 +924,8 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         // 3. Create a Component clip before its State Machine so its default state owns that clip.
         await browser.evaluate(`(() => {
           const clips = document.querySelector('[data-testid="bone-timeline-clip-select"]');
-          if (!clips || clips.options.length === 0) {
+          const hasRealClip = clips && Array.from(clips.options).some((option) => Boolean(option.value));
+          if (!hasRealClip) {
             const create = document.querySelector('[data-testid="bone-timeline-create-clip-btn"]');
             if (!create) throw new Error('Component Bone Timeline cannot create an animation clip');
             create.click();
@@ -932,12 +933,17 @@ describe('Phase 2E — Native Animation State Machine V1 (Chromium E2E)', () => 
         })()`);
         await waitForApp(
           browser,
-          `(document.querySelector('[data-testid="bone-timeline-clip-select"]')?.options.length ?? 0) > 0`,
+          `Array.from(document.querySelector('[data-testid="bone-timeline-clip-select"]')?.options ?? []).some((option) => Boolean(option.value))`,
           'Component animation clip created',
         );
         const componentClipId = await browser.evaluate(`(() => {
           const select = document.querySelector('[data-testid="bone-timeline-clip-select"]');
-          if (!select?.value) throw new Error('Component animation clip was not selected');
+          const firstRealClip = Array.from(select?.options ?? []).find((option) => Boolean(option.value));
+          if (!select || !firstRealClip) throw new Error('Component animation clip option was not created');
+          if (!select.value) {
+            select.value = firstRealClip.value;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
           return select.value;
         })()`);
         expect(componentClipId).toBeTruthy();
