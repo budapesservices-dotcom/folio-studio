@@ -142,8 +142,16 @@ describe('phoneme timeline pointer interaction', () => {
     expect(element.style.width).toBe('14%');
     expect(onCommit).not.toHaveBeenCalled();
 
-    handlers.onPointerUp(event(116) as never);
+    // A live-playhead update may replace the component handlers mid-gesture.
+    const rerenderedCommit = vi.fn(() => true);
+    const rerenderedHandlers = createPhonemeTimelinePointerHandlers({
+      tokens: [tokenData],
+      durationMs: 1000,
+      onCommit: rerenderedCommit,
+    });
+    rerenderedHandlers.onPointerUp(event(116) as never);
     expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(rerenderedCommit).not.toHaveBeenCalled();
     expect(onCommit).toHaveBeenCalledWith(
       tokenData,
       { startMs: 120, endMs: 260 },
