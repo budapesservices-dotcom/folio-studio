@@ -1193,7 +1193,8 @@ describe('Character Physics runtime — browser integration', () => {
         }
       }
     },
-    30_000,
+    // Allow both 20s isolated Chromium startup attempts, the 12s mount wait, and CDP cleanup.
+    75_000,
   );
 
   it('dispatches sensor enter and exit events while characters pass through a non-blocking volume', async () => {
