@@ -2061,7 +2061,7 @@ describe('Character Physics runtime — browser integration', () => {
   }, 30_000);
 
 
-  it('reports throttled browser step and DOM layout cost for two scaled Component Runtime actors', async () => {
+  it('reports browser step, DOM layout cost, and frame cadence for two scaled Component Runtime actors', async () => {
     let browser;
     let componentFixture;
     try {
