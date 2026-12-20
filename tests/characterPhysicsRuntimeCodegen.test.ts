@@ -488,11 +488,18 @@ describe('Character Physics runtime code generation', () => {
     const reactFiles = compileReactProjectFiles(instanceProject, page.id);
     const reactHook = reactFiles.find((file) => file.path.endsWith('useFolioStateMachine.ts'));
     expect(reactHook).toBeDefined();
-    expect(reactHook?.content).toContain('"ikConstraints":');
-    expect(reactHook?.content).toContain('"aimConstraints":');
-    expect(reactHook?.content).toContain('"followConstraints":');
-    expect(reactHook?.content).toContain('component-player-one__component-physics-hero');
-    expect(reactHook?.content).toContain('component-player-two__component-physics-hero');
+    // The hook owns shared runtime behavior; page files own their serialized machine payload.
+    expect(reactHook?.content).toContain('(m.ikConstraints && m.ikConstraints.length)');
+    expect(reactHook?.content).toContain('(m.aimConstraints && m.aimConstraints.length)');
+    expect(reactHook?.content).toContain('(m.followConstraints && m.followConstraints.length)');
+    expect(reactHook?.content).toContain('applyMachineRigConstraints(inst, bonePoses)');
+    const reactPage = reactFiles.find((file) => file.content.includes('const FOLIO_STATE_MACHINES'));
+    expect(reactPage).toBeDefined();
+    expect(reactPage?.content).toContain('"ikConstraints":');
+    expect(reactPage?.content).toContain('"aimConstraints":');
+    expect(reactPage?.content).toContain('"followConstraints":');
+    expect(reactPage?.content).toContain('component-player-one__component-physics-hero');
+    expect(reactPage?.content).toContain('component-player-two__component-physics-hero');
     const html = buildLivePreviewHtml(instanceProject, { pageId: page.id });
     expect(html).toContain('data-folio-component-instance-id="component-player-one"');
     expect(html).toContain('data-folio-component-instance-id="component-player-two"');
