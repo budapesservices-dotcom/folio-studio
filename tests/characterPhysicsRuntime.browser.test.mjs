@@ -1,4 +1,5 @@
 import http from 'node:http';
+import os from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromiumSession } from './helpers/chromiumHarness.mjs';
 import { createInitialProject, createRectNode } from '../src/core/document/factory.ts';
@@ -2154,6 +2155,13 @@ describe('Character Physics runtime — browser integration', () => {
         return {
           cpuThrottleRate: browserRuntimeCpuThrottleRate,
           browserUserAgent: navigator.userAgent,
+          hostPlatform: process.platform,
+          hostArchitecture: process.arch,
+          hostOsRelease: os.release(),
+          hostCpuModel: os.cpus()[0]?.model ?? null,
+          hostLogicalCpuCount: os.cpus().length,
+          hostMemoryTotalBytes: os.totalmem(),
+          hostMemoryFreeBytes: os.freemem(),
           hardwareConcurrency: navigator.hardwareConcurrency ?? null,
           deviceMemoryGb: navigator.deviceMemory ?? null,
           viewport: { width: innerWidth, height: innerHeight },
