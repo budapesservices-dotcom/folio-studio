@@ -86,6 +86,7 @@ export interface StateMachinePlaybackController {
   readonly setFacialAnimationInput: (rigId: string, input: FacialAnimationInput) => void;
   readonly canRecordFacialKeyframe: boolean;
   readonly recordFacialKeyframe: (rigId: string) => boolean;
+  readonly updateAnimationClip: (nextClip: AnimationClip, description?: string) => boolean;
   readonly selectMachine: (machineId: string) => void;
   readonly createMachine: () => AnimationStateMachine | null;
   readonly updateMachine: (
@@ -404,6 +405,18 @@ export function useStateMachinePlayback({
     [commandClient, onNotice],
   );
 
+  const updateAnimationClip = useCallback(
+    (nextClip: AnimationClip, description = 'Update animation clip'): boolean => {
+      const result = commandClient.updateAnimationClip(nextClip, description);
+      if (result.status !== 'applied' && result.status !== 'no-op') {
+        onNotice(result.message ?? 'Could not update animation clip.');
+        return false;
+      }
+      return true;
+    },
+    [commandClient, onNotice],
+  );
+
   const deleteActiveMachine = useCallback(() => {
     if (!activeMachine) return;
     disposeClock();
@@ -647,6 +660,7 @@ export function useStateMachinePlayback({
     setFacialAnimationInput,
     canRecordFacialKeyframe,
     recordFacialKeyframe,
+    updateAnimationClip,
     selectMachine,
     createMachine,
     updateMachine,
