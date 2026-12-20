@@ -474,7 +474,12 @@ export function createReactTsxHarness(
   let currentTree: RenderedVNode | null = null;
   type MockHarnessEl = {
     id: string;
+    style: Record<string, string>;
     getAttribute: (attr: string) => string | null;
+    setAttribute: (attr: string, value: string) => void;
+    removeAttribute: (attr: string) => void;
+    querySelector: (selector: string) => null;
+    querySelectorAll: (selector: string) => readonly [];
     contains: (other: unknown) => boolean;
     focus: () => void;
     blur: () => void;
@@ -485,10 +490,24 @@ export function createReactTsxHarness(
   const getOrCreateMockEl = (targetId: string): MockHarnessEl => {
     let el = mockDomCache.get(targetId);
     if (!el) {
+      const attributes: Record<string, string> = { 'data-folio-id': targetId };
       el = {
         id: targetId,
+        style: {},
         getAttribute(attr: string) {
-          return attr === 'data-folio-id' ? targetId : null;
+          return attributes[attr] ?? null;
+        },
+        setAttribute(attr: string, value: string) {
+          attributes[attr] = value;
+        },
+        removeAttribute(attr: string) {
+          delete attributes[attr];
+        },
+        querySelector() {
+          return null;
+        },
+        querySelectorAll() {
+          return [];
         },
         contains(other: unknown) {
           return other === this;
@@ -790,6 +809,10 @@ export function createReactTsxHarness(
     sessionStorageStore: reactSessionStore.store,
     getTree: () => currentTree,
     getByFolioId,
+    getWindow: () => mockWindow,
+    getDomStyle(id: string): Record<string, string> {
+      return { ...(mockDomCache.get(id)?.style ?? {}) };
+    },
     getText(id: string): string {
       const node = getByFolioId(id);
       return node ? collectText(node) : '';
