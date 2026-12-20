@@ -1,7 +1,6 @@
 import type {
   AnimationClip,
   FacialPhonemeTrack,
-  FacialAnimationTrack,
   PhonemeTimelineToken,
 } from '../../core/document/types';
 import type { FacialAnimationInput, VisemeId } from './facialAnimation';
