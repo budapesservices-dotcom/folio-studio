@@ -198,8 +198,10 @@ describe('State Machine Facial Live Preview Controls', () => {
 
     expect(onUpdateClip).toHaveBeenCalledTimes(1);
     const updated = onUpdateClip.mock.calls[0][0];
-    expect(updated.facialPhonemeTracks[0].rigId).toBe(rig.id);
-    expect(updated.facialPhonemeTracks[0].tokens[0]).toMatchObject({
+    expect(updated.facialPhonemeTracks).toHaveLength(1);
+    const tracks = updated.facialPhonemeTracks ?? [];
+    expect(tracks[0]?.rigId).toBe(rig.id);
+    expect(tracks[0]?.tokens[0]).toMatchObject({
       phoneme: 'AA',
       startMs: 250,
       endMs: 390,
@@ -239,7 +241,8 @@ describe('State Machine Facial Live Preview Controls', () => {
     const startChange = start?.props?.onChange as (event: unknown) => void;
     startChange({ currentTarget: { value: '120' } });
     const updated = onUpdateClip.mock.calls[0][0];
-    expect(updated.facialPhonemeTracks[0].tokens[0].startMs).toBe(120);
+    expect(updated.facialPhonemeTracks).toHaveLength(1);
+    expect(updated.facialPhonemeTracks?.[0].tokens[0].startMs).toBe(120);
 
     const coarticulation = nodes.find(
       (node) => node.props?.['data-testid'] === 'sm-phoneme-coarticulation-face-rig',
